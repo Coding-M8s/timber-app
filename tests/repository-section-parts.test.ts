@@ -101,6 +101,7 @@ describe("a row's menu entries that need no dialog", () => {
 		const store = {
 			snoozeWorktree: async (id: string) => void calls.push(`snooze ${id}`),
 			wakeWorktree: async (id: string) => void calls.push(`wake ${id}`),
+			setPinned: (repository: string, path: string, pinned: boolean) => void calls.push(`${pinned ? "pin" : "unpin"} ${repository} ${path}`),
 			setWorktreeTag: async (repository: string, path: string, tag: string) => void calls.push(`tag ${repository} ${path} ${tag}`),
 			copyWorktreePath: async (repository: string, path: string) => void calls.push(`copy ${repository} ${path}`),
 			showInFileManager: async (repository: string, path: string) => void calls.push(`show ${repository} ${path}`),
@@ -113,6 +114,13 @@ describe("a row's menu entries that need no dialog", () => {
 		const { calls, store } = recorded();
 		for (const id of ["snooze", "wake", "tag:review", "copy-path", "show-in-file-manager", "open-terminal"]) expect(rowChoiceDoneAtOnce(store, "/r", worktree, id)).toBe(true);
 		expect(calls).toEqual(["snooze w1", "wake w1", "tag /r /r-w/x review", "copy /r /r-w/x", "show /r /r-w/x", "terminal /r /r-w/x"]);
+	});
+
+	test("Pin and Unpin act at once on the row's worktree in its repository (issue 848)", () => {
+		const { calls, store } = recorded();
+		expect(rowChoiceDoneAtOnce(store, "/r", worktree, "pin")).toBe(true);
+		expect(rowChoiceDoneAtOnce(store, "/r", worktree, "unpin")).toBe(true);
+		expect(calls).toEqual(["pin /r /r-w/x", "unpin /r /r-w/x"]);
 	});
 
 	test("an entry that opens a dialog, or Tag itself, is left to the dialog", () => {

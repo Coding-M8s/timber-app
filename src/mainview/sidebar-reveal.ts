@@ -9,7 +9,7 @@
  * agent worktrees that opens once the transcripts are read. The wish waits
  * until the row is drawn. It is for one showing only: the
  * row that scrolls uses it up, and it is dropped once another worktree is
- * selected, or while a typed filter hides the row.
+ * selected, or while a filter, typed or from the Filters menu, hides the row.
  */
 
 let wish: string | null = null;
@@ -33,7 +33,7 @@ export interface RevealRoot {
  * the one wished for, moving it only as far as needed (`block: "nearest"`),
  * so a row already in sight does not move. `selected` is the selected
  * worktree's identity, or null while none is shown; `filtering` says a typed
- * filter decides which rows show. Answers whether a row scrolled.
+ * filter or one of the Filters menu (issue 848) decides which rows show. Answers whether a row scrolled.
  */
 export function revealWishedRow(selected: string | null, filtering: boolean, root: RevealRoot = document as unknown as RevealRoot): boolean {
 	if (wish === null) return false;

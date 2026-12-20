@@ -39,7 +39,7 @@
 /** The shortcuts, by id, in the order Settings lists them. */
 export const SHORTCUT_IDS = [
 	"palette", "quick-open", "search-files", "next-waiting", "next-working", "session-chips", "files-panel", "changes-panel", "bots-panel", "workflows-panel", "chops-panel", "run-chop",
-	"new-worktree", "new-terminal", "new-agent-session", "settings",
+	"new-worktree", "new-terminal", "new-agent-session", "hide-snoozed", "settings",
 ] as const;
 export type ShortcutId = typeof SHORTCUT_IDS[number];
 
@@ -76,6 +76,8 @@ export const DEFAULT_SHORTCUTS = {
 	"new-worktree": "Ctrl+N",
 	"new-terminal": "Ctrl+T",
 	"new-agent-session": null,
+	// No key until one is set (issue 848): hiding rows by surprise would look like losing them.
+	"hide-snoozed": null,
 	settings: "Ctrl+,",
 } as const satisfies Readonly<Record<ShortcutId, Chord | null>>;
 
@@ -104,6 +106,7 @@ export const SHORTCUT_LABELS: Readonly<Record<ShortcutId, string>> = {
 	"new-worktree": "New worktree in the selected worktree's repository",
 	"new-terminal": "New terminal session in the selected worktree",
 	"new-agent-session": "New agent session in the selected worktree, with the default agent",
+	"hide-snoozed": "Hide or show the snoozed worktrees in the sidebar",
 	settings: "Open Settings",
 };
 
@@ -124,6 +127,7 @@ export const SHORTCUT_WORDS: Readonly<Record<ShortcutId, string>> = {
 	"new-worktree": "opens New worktree",
 	"new-terminal": "opens a new terminal session",
 	"new-agent-session": "starts a new agent session",
+	"hide-snoozed": "hides or shows the snoozed worktrees",
 	settings: "opens Settings",
 };
 
@@ -373,6 +377,7 @@ export interface ShortcutGroup {
 const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
 	{ title: "General", ids: ["palette", "quick-open", "search-files", "settings", "next-waiting", "next-working", "session-chips"] },
 	{ title: "Panels", ids: ["files-panel", "changes-panel", "bots-panel", "workflows-panel"] },
+	{ title: "Sidebar", ids: ["hide-snoozed"] },
 	{ title: "New", ids: ["new-worktree", "new-terminal", "new-agent-session"] },
 	{ title: "Chops", ids: CHOP_SHORTCUT_IDS },
 ];

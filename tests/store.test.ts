@@ -33,6 +33,7 @@ import type { DoneApplyRequest, DoneApplyResult, DonePreviewRequest, DonePreview
 import { createMockEngine, mockTimberFor, sampleChanges, samplePickableRepository, sampleRepositories, sampleTimberStatuses, sampleUnavailableRepository } from "../src/mainview/engine/mock";
 import { isRunning, selectedWorktree } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
+import { nestedRowsOf } from "../src/mainview/agent-worktree-rows";
 
 const settle = () => Bun.sleep(0);
 const TIMBER = "/work/timber";
@@ -1971,5 +1972,84 @@ describe("a sidebar state heard from the engine (issue 913)", () => {
 		loads.shift()!.resolve(structuredClone(sampleRepositories[0]!));
 		await reading;
 		expect(worktreePaths(store)).toEqual(reversed);
+	});
+});
+
+describe("pinned worktrees and the sidebar's filters (issue 848)", () => {
+	const first = sampleRepositories[0]!.worktrees.map(worktree => worktree.path);
+	const topOf = (store: ReturnType<typeof createAppStore>) => {
+		const state = store.getState();
+		return nestedRowsOf(state, state.repositories.find(repository => repository.path === TIMBER)!).top.map(worktree => worktree.path);
+	};
+
+	test("a pinned row sits first, the pinned ones in their saved order, and unpinning puts it back", async () => {
+		const { store } = await loadedStore();
+		store.setPinned(TIMBER, first[3]!, true);
+		store.setPinned(TIMBER, first[2]!, true);
+		expect(store.getState().layout.pinnedWorktrees).toEqual({ [TIMBER]: [first[3]!, first[2]!] });
+		expect(topOf(store)).toEqual([first[2]!, first[3]!, first[0]!, first[1]!]);
+		store.setPinned(TIMBER, first[2]!, false);
+		store.setPinned(TIMBER, first[3]!, false);
+		expect(store.getState().layout.pinnedWorktrees).toEqual({});
+		expect(topOf(store)).toEqual(first);
+	});
+
+	test("a pinned row moves only among the pinned ones, and the whole order is saved pinned first", async () => {
+		const { store, worktreeReorders } = await loadedStore();
+		store.setPinned(TIMBER, first[2]!, true);
+		store.setPinned(TIMBER, first[3]!, true);
+		// To the end of the pinned block: before the first row that is not pinned.
+		const moving = store.moveWorktree(TIMBER, first[2]!, null);
+		expect(topOf(store)).toEqual([first[3]!, first[2]!, first[0]!, first[1]!]);
+		await settle();
+		expect(worktreeReorders.map(pending => pending.order)).toEqual([[first[3]!, first[2]!, first[0]!, first[1]!]]);
+		worktreeReorders.shift()!.resolve({ outcome: "saved" });
+		await moving;
+		// Into the other block, or past either edge of its own, nothing moves.
+		await store.moveWorktree(TIMBER, first[0]!, first[2]!);
+		await store.stepWorktree(TIMBER, first[0]!, -1);
+		await store.stepWorktree(TIMBER, first[2]!, 1);
+		expect(worktreeReorders).toEqual([]);
+		expect(topOf(store)).toEqual([first[3]!, first[2]!, first[0]!, first[1]!]);
+	});
+
+	test("a row that is not pinned goes to the end of its own block", async () => {
+		const { store, worktreeReorders } = await loadedStore();
+		store.setPinned(TIMBER, first[3]!, true);
+		const moving = store.moveWorktree(TIMBER, first[0]!, null);
+		expect(topOf(store)).toEqual([first[3]!, first[1]!, first[2]!, first[0]!]);
+		await settle();
+		worktreeReorders.shift()!.resolve({ outcome: "saved" });
+		await moving;
+	});
+
+	test("a removed worktree drops its pin, and a repository Timber could not read keeps its pins", async () => {
+		const { store, lists } = await loadedStore();
+		store.setPinned(TIMBER, first[1]!, true);
+		store.setPinned(TIMBER, first[2]!, true);
+		const failed = structuredClone(sampleRepositories);
+		failed[0] = { ...failed[0]!, failure: "timber list failed", worktrees: [] };
+		void store.refresh();
+		await settle();
+		lists.shift()!.resolve(failed);
+		await settle();
+		expect(store.getState().layout.pinnedWorktrees).toEqual({ [TIMBER]: [first[1]!, first[2]!] });
+		const removed = structuredClone(sampleRepositories);
+		removed[0] = { ...removed[0]!, worktrees: removed[0]!.worktrees.filter(worktree => worktree.path !== first[1]) };
+		void store.refresh();
+		await settle();
+		lists.shift()!.resolve(removed);
+		await settle();
+		expect(store.getState().layout.pinnedWorktrees).toEqual({ [TIMBER]: [first[2]!] });
+	});
+
+	test("the filters are set and cleared in the layout, and the shortcut's toggle flips Hide snoozed", async () => {
+		const { store } = await loadedStore();
+		store.setSidebarFilters({ hideSnoozed: false, hidePrimary: true, onlyFromTimber: false, onlyDetached: true });
+		expect(store.getState().layout.sidebarFilters).toEqual({ hideSnoozed: false, hidePrimary: true, onlyFromTimber: false, onlyDetached: true });
+		store.toggleSnoozedFilter();
+		expect(store.getState().layout.sidebarFilters.hideSnoozed).toBe(true);
+		store.toggleSnoozedFilter();
+		expect(store.getState().layout.sidebarFilters.hideSnoozed).toBe(false);
 	});
 });

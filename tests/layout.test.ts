@@ -11,7 +11,10 @@ import {
 	chosenComparison,
 	clampChopsWidth,
 	clampSidebarWidth,
+	choosePinned,
+	chooseSidebarFilters,
 	defaultLayout,
+	keepListedPins,
 	dismissSetup,
 	forgetGroup,
 	forgetRepository,
@@ -103,7 +106,7 @@ describe("what the side panel shows in the layout", () => {
 
 	test("a layout saved before the Changes view reads as it was", () => {
 		// Saved by the app before the Changes view: two views, and every part kept.
-		const before = { sidebarWidth: 300, collapsed: ["/a"], setupDismissed: [], uncommittedChanges: ["wt-1"], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: true, chopsWidth: 400, sidePanel: "files" };
+		const before = { sidebarWidth: 300, collapsed: ["/a"], setupDismissed: [], uncommittedChanges: ["wt-1"], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: true, chopsWidth: 400, sidePanel: "files" };
 		expect(readLayout(before)).toEqual({ ...defaultLayout(), ...before, sidePanel: "files" });
 	});
 });
@@ -128,7 +131,7 @@ describe("the diff tab's layout in the layout", () => {
 
 describe("readLayout", () => {
 	test("reads a width and the collapsed repositories", () => {
-		expect(readLayout({ sidebarWidth: 320, collapsed: ["/work/timber"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} })).toEqual({ sidebarWidth: 320, collapsed: ["/work/timber"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} });
+		expect(readLayout({ sidebarWidth: 320, collapsed: ["/work/timber"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} })).toEqual({ sidebarWidth: 320, collapsed: ["/work/timber"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} });
 	});
 
 	test("gives the defaults for anything that is not a layout", () => {
@@ -136,13 +139,13 @@ describe("readLayout", () => {
 	});
 
 	test("keeps the readable part when the other part is damaged", () => {
-		expect(readLayout({ sidebarWidth: "wide", collapsed: ["/work/timber"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} })).toEqual({ sidebarWidth: DEFAULT_SIDEBAR_WIDTH, collapsed: ["/work/timber"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} });
-		expect(readLayout({ sidebarWidth: 320, collapsed: "all" })).toEqual({ sidebarWidth: 320, collapsed: [], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} });
-		expect(readLayout({ collapsed: ["/work/timber"] })).toEqual({ sidebarWidth: DEFAULT_SIDEBAR_WIDTH, collapsed: ["/work/timber"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} });
+		expect(readLayout({ sidebarWidth: "wide", collapsed: ["/work/timber"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} })).toEqual({ sidebarWidth: DEFAULT_SIDEBAR_WIDTH, collapsed: ["/work/timber"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} });
+		expect(readLayout({ sidebarWidth: 320, collapsed: "all" })).toEqual({ sidebarWidth: 320, collapsed: [], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} });
+		expect(readLayout({ collapsed: ["/work/timber"] })).toEqual({ sidebarWidth: DEFAULT_SIDEBAR_WIDTH, collapsed: ["/work/timber"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} });
 	});
 
 	test("brings a width back within the limits, and drops entries that are not paths or are repeated", () => {
-		expect(readLayout({ sidebarWidth: 9000, collapsed: ["/a", 7, "", null, "/a", "/b"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} })).toEqual({ sidebarWidth: MAX_SIDEBAR_WIDTH, collapsed: ["/a", "/b"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} });
+		expect(readLayout({ sidebarWidth: 9000, collapsed: ["/a", 7, "", null, "/a", "/b"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} })).toEqual({ sidebarWidth: MAX_SIDEBAR_WIDTH, collapsed: ["/a", "/b"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} });
 	});
 });
 
@@ -156,17 +159,17 @@ describe("toggleCollapsed, forgetRepository, and sameLayout", () => {
 	});
 
 	test("forget a repository that leaves the list", () => {
-		const layout = { sidebarWidth: 300, collapsed: ["/a", "/b"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} };
-		expect(forgetRepository(layout, "/a")).toEqual({ sidebarWidth: 300, collapsed: ["/b"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} });
+		const layout = { sidebarWidth: 300, collapsed: ["/a", "/b"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} };
+		expect(forgetRepository(layout, "/a")).toEqual({ sidebarWidth: 300, collapsed: ["/b"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} });
 		expect(forgetRepository(layout, "/other")).toBe(layout);
 	});
 
 	test("compare width and collapsed groups", () => {
-		const layout = { sidebarWidth: 300, collapsed: ["/a"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} };
-		expect(sameLayout(layout, { sidebarWidth: 300, collapsed: ["/a"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} })).toBe(true);
-		expect(sameLayout(layout, { sidebarWidth: 301, collapsed: ["/a"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} })).toBe(false);
-		expect(sameLayout(layout, { sidebarWidth: 300, collapsed: [], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} })).toBe(false);
-		expect(sameLayout(layout, { sidebarWidth: 300, collapsed: ["/b"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} })).toBe(false);
+		const layout = { sidebarWidth: 300, collapsed: ["/a"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} };
+		expect(sameLayout(layout, { sidebarWidth: 300, collapsed: ["/a"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} })).toBe(true);
+		expect(sameLayout(layout, { sidebarWidth: 301, collapsed: ["/a"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} })).toBe(false);
+		expect(sameLayout(layout, { sidebarWidth: 300, collapsed: [], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} })).toBe(false);
+		expect(sameLayout(layout, { sidebarWidth: 300, collapsed: ["/b"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} })).toBe(false);
 	});
 });
 
@@ -176,40 +179,40 @@ describe("dismissed setup prompts", () => {
 	});
 
 	test("are read as distinct paths, dropping anything else", () => {
-		expect(readLayout({ setupDismissed: ["/a", 7, "", null, "/a", "/b"], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const }).setupDismissed).toEqual(["/a", "/b"]);
+		expect(readLayout({ setupDismissed: ["/a", 7, "", null, "/a", "/b"], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const }).setupDismissed).toEqual(["/a", "/b"]);
 		expect(readLayout({ setupDismissed: "all" }).setupDismissed).toEqual([]);
 	});
 
 	test("dismissing adds the repository once and leaves the given layout as it was", () => {
 		const start = defaultLayout();
 		const dismissed = dismissSetup(start, "/work/docs-site");
-		expect(dismissed).toEqual({ ...start, setupDismissed: ["/work/docs-site"], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const });
+		expect(dismissed).toEqual({ ...start, setupDismissed: ["/work/docs-site"], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const });
 		expect(start.setupDismissed).toEqual([]);
 		expect(dismissSetup(dismissed, "/work/docs-site")).toBe(dismissed);
 	});
 
 	test("a repository that leaves the list is forgotten here too", () => {
-		const layout = { sidebarWidth: 300, collapsed: ["/b"], setupDismissed: ["/a", "/b"], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} };
-		expect(forgetRepository(layout, "/a")).toEqual({ sidebarWidth: 300, collapsed: ["/b"], setupDismissed: ["/b"], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} });
-		expect(forgetRepository(layout, "/b")).toEqual({ sidebarWidth: 300, collapsed: [], setupDismissed: ["/a"], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} });
+		const layout = { sidebarWidth: 300, collapsed: ["/b"], setupDismissed: ["/a", "/b"], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} };
+		expect(forgetRepository(layout, "/a")).toEqual({ sidebarWidth: 300, collapsed: ["/b"], setupDismissed: ["/b"], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} });
+		expect(forgetRepository(layout, "/b")).toEqual({ sidebarWidth: 300, collapsed: [], setupDismissed: ["/a"], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} });
 	});
 
 	test("count when comparing layouts", () => {
-		const layout = { sidebarWidth: 300, collapsed: [], setupDismissed: ["/a"], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} };
-		expect(sameLayout(layout, { sidebarWidth: 300, collapsed: [], setupDismissed: ["/a"], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} })).toBe(true);
-		expect(sameLayout(layout, { sidebarWidth: 300, collapsed: [], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} })).toBe(false);
-		expect(sameLayout(layout, { sidebarWidth: 300, collapsed: [], setupDismissed: ["/b"], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} })).toBe(false);
+		const layout = { sidebarWidth: 300, collapsed: [], setupDismissed: ["/a"], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} };
+		expect(sameLayout(layout, { sidebarWidth: 300, collapsed: [], setupDismissed: ["/a"], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} })).toBe(true);
+		expect(sameLayout(layout, { sidebarWidth: 300, collapsed: [], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} })).toBe(false);
+		expect(sameLayout(layout, { sidebarWidth: 300, collapsed: [], setupDismissed: ["/b"], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} })).toBe(false);
 	});
 
 	test("are written to the settings file and read back", () => {
-		const settings = { repositories: [one], layout: { sidebarWidth: 300, collapsed: [], setupDismissed: [one.path], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} } };
+		const settings = { repositories: [one], layout: { sidebarWidth: 300, collapsed: [], setupDismissed: [one.path], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} } };
 		expect(parseSettings(serializeSettings(settings))).toEqual(settings);
 	});
 });
 
 describe("the layout part of the settings file", () => {
 	test("round-trips beside the repositories", () => {
-		const settings = { repositories: [one, two], layout: { sidebarWidth: 340, collapsed: [two.path], setupDismissed: [], uncommittedChanges: [], issueLists: {}, issueMilestones: { "/work/x": { tracker: "github" as const, id: "16", name: "16 Notifications" } }, savedIssueFilters: { "/work/x": [{ id: "10174", name: "Needs My attention" }] }, issueFilters: { "/work/x": [{ id: "101", name: "To Do" }, { id: "104", name: "Needs my attention" }] }, issueViews: { "/work/x": "list" as const }, quickFilters: { "/work/x": { text: "", label: null, blocked: false, people: [null] } }, collapsedGroups: ["g-work"], openAgentLists: ["/work/one-worktrees/feature"], chopsOpen: true, chopsWidth: 400, sidePanel: "files" as const, diffLayout: "split" as const, reviewLogins: { "/work/x": "octo-sam" } } };
+		const settings = { repositories: [one, two], layout: { sidebarWidth: 340, collapsed: [two.path], setupDismissed: [], uncommittedChanges: [], issueLists: {}, issueMilestones: { "/work/x": { tracker: "github" as const, id: "16", name: "16 Notifications" } }, savedIssueFilters: { "/work/x": [{ id: "10174", name: "Needs My attention" }] }, issueFilters: { "/work/x": [{ id: "101", name: "To Do" }, { id: "104", name: "Needs my attention" }] }, issueViews: { "/work/x": "list" as const }, quickFilters: { "/work/x": { text: "", label: null, blocked: false, people: [null] } }, collapsedGroups: ["g-work"], openAgentLists: ["/work/one-worktrees/feature"], pinnedWorktrees: { [one.path]: ["/work/one-worktrees/feature"] }, sidebarFilters: { hideSnoozed: true, hidePrimary: false, onlyFromTimber: true, onlyDetached: false }, chopsOpen: true, chopsWidth: 400, sidePanel: "files" as const, diffLayout: "split" as const, reviewLogins: { "/work/x": "octo-sam" } } };
 		const text = serializeSettings(settings);
 		expect(JSON.parse(text)).toEqual({ version: 1, ...settings });
 		expect(parseSettings(text)).toEqual(settings);
@@ -227,8 +230,8 @@ describe("the layout part of the settings file", () => {
 		for (const layout of [null, "wide", 7, [], { sidebarWidth: "wide", collapsed: 3 }]) {
 			expect(parseSettings(JSON.stringify({ version: 1, repositories: [one, two], layout }))).toEqual({ repositories: [one, two], layout: defaultLayout() });
 		}
-		expect(parseSettings(JSON.stringify({ version: 1, repositories: [one], layout: { sidebarWidth: 1, collapsed: [one.path, 5], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} } })))
-			.toEqual({ repositories: [one], layout: { sidebarWidth: MIN_SIDEBAR_WIDTH, collapsed: [one.path], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} } });
+		expect(parseSettings(JSON.stringify({ version: 1, repositories: [one], layout: { sidebarWidth: 1, collapsed: [one.path, 5], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} } })))
+			.toEqual({ repositories: [one], layout: { sidebarWidth: MIN_SIDEBAR_WIDTH, collapsed: [one.path], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} } });
 	});
 
 	test("a damaged repository list is still a damaged file, whatever the layout says", () => {
@@ -265,7 +268,7 @@ describe("folded repository groups", () => {
 	});
 
 	test("are read as distinct non-empty ids, dropping anything else", () => {
-		expect(readLayout({ collapsedGroups: ["g1", 7, "", null, "g1", "g2"], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const }).collapsedGroups).toEqual(["g1", "g2"]);
+		expect(readLayout({ collapsedGroups: ["g1", 7, "", null, "g1", "g2"], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const }).collapsedGroups).toEqual(["g1", "g2"]);
 		expect(readLayout({ collapsedGroups: "all" }).collapsedGroups).toEqual([]);
 	});
 
@@ -278,16 +281,16 @@ describe("folded repository groups", () => {
 	});
 
 	test("a deleted group is forgotten", () => {
-		const layout = { ...defaultLayout(), collapsedGroups: ["g1", "g2"], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const };
-		expect(forgetGroup(layout, "g1")).toEqual({ ...defaultLayout(), collapsedGroups: ["g2"], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const });
+		const layout = { ...defaultLayout(), collapsedGroups: ["g1", "g2"], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const };
+		expect(forgetGroup(layout, "g1")).toEqual({ ...defaultLayout(), collapsedGroups: ["g2"], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const });
 		expect(forgetGroup(layout, "other")).toBe(layout);
 	});
 
 	test("count when comparing layouts", () => {
-		const layout = { ...defaultLayout(), collapsedGroups: ["g1"], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const };
-		expect(sameLayout(layout, { ...defaultLayout(), collapsedGroups: ["g1"], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const })).toBe(true);
+		const layout = { ...defaultLayout(), collapsedGroups: ["g1"], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const };
+		expect(sameLayout(layout, { ...defaultLayout(), collapsedGroups: ["g1"], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const })).toBe(true);
 		expect(sameLayout(layout, defaultLayout())).toBe(false);
-		expect(sameLayout(layout, { ...defaultLayout(), collapsedGroups: ["g2"], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const })).toBe(false);
+		expect(sameLayout(layout, { ...defaultLayout(), collapsedGroups: ["g2"], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const })).toBe(false);
 	});
 });
 
@@ -367,5 +370,36 @@ describe("the milestone picked on each issues board (issue 636)", () => {
 		});
 		expect(read.issueMilestones).toEqual({ "/work/a": notifications, "/work/b": { tracker: "jira", id: "10042", name: "1.2" } });
 		expect(readLayout({ issueMilestones: [notifications] }).issueMilestones).toEqual({});
+	});
+});
+
+describe("pinned worktrees and the sidebar's filters in the layout (issue 848)", () => {
+	test("pins are kept by repository, and the last unpin forgets the repository's entry", () => {
+		const pinned = choosePinned(choosePinned(defaultLayout(), "/a", "/a-worktrees/x", true), "/a", "/a-worktrees/y", true);
+		expect(pinned.pinnedWorktrees).toEqual({ "/a": ["/a-worktrees/x", "/a-worktrees/y"] });
+		expect(choosePinned(pinned, "/a", "/a-worktrees/x", true)).toBe(pinned);
+		expect(choosePinned(choosePinned(pinned, "/a", "/a-worktrees/x", false), "/a", "/a-worktrees/y", false).pinnedWorktrees).toEqual({});
+	});
+
+	test("only the pins of listed worktrees are kept, and forgetting a repository drops its pins", () => {
+		const pinned = { ...defaultLayout(), pinnedWorktrees: { "/a": ["/a-worktrees/x", "/a-worktrees/y"], "/b": ["/b-worktrees/z"] } };
+		expect(keepListedPins(pinned, "/a", ["/a", "/a-worktrees/y"]).pinnedWorktrees).toEqual({ "/a": ["/a-worktrees/y"], "/b": ["/b-worktrees/z"] });
+		expect(keepListedPins(pinned, "/a", ["/a-worktrees/x", "/a-worktrees/y"])).toBe(pinned);
+		expect(forgetRepository(pinned, "/b").pinnedWorktrees).toEqual({ "/a": ["/a-worktrees/x", "/a-worktrees/y"] });
+	});
+
+	test("unreadable pins and filters fall back to none, and the rest is kept", () => {
+		const read = readLayout({ pinnedWorktrees: { "/a": ["/a-worktrees/x", 7, "", "/a-worktrees/x"], "": ["/x"], "/b": "all", "/c": [] }, sidebarFilters: { hideSnoozed: true, onlyDetached: "on" } });
+		expect(read.pinnedWorktrees).toEqual({ "/a": ["/a-worktrees/x"] });
+		expect(read.sidebarFilters).toEqual({ hideSnoozed: true, hidePrimary: false, onlyFromTimber: false, onlyDetached: false });
+		expect(readLayout({ pinnedWorktrees: ["/x"], sidebarFilters: "all" })).toEqual(defaultLayout());
+	});
+
+	test("the filters change only when they differ, and sameLayout tells pins and filters apart", () => {
+		const layout = defaultLayout();
+		expect(chooseSidebarFilters(layout, { ...layout.sidebarFilters })).toBe(layout);
+		const filtered = chooseSidebarFilters(layout, { ...layout.sidebarFilters, hidePrimary: true });
+		expect(sameLayout(layout, filtered)).toBe(false);
+		expect(sameLayout(layout, choosePinned(layout, "/a", "/a-worktrees/x", true))).toBe(false);
 	});
 });

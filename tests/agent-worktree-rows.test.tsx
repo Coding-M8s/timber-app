@@ -53,6 +53,16 @@ describe("the rows that show", () => {
 		expect(pathsOf(shown.lists.get(SEARCH)?.all)).toEqual([B7, C4, D9]);
 	});
 
+	test("under a filter of the Filters menu (issue 848), a parent hidden by it shows its list open on its rows that pass, and a parent that passes keeps its list as left", () => {
+		// The primary checkout hidden, as Hide the primary checkout does: its agent worktree still passes.
+		const passing = worktrees.filter(worktree => worktree.path !== MAIN);
+		const shown = shownAgentRows(nested(), passing, "", []);
+		expect(pathsOf(shown.top)).toEqual([MAIN, SEARCH, LINKS]);
+		expect(shown.lists.get(MAIN)).toMatchObject({ open: true });
+		expect(pathsOf(shown.lists.get(MAIN)?.shown)).toEqual([A1]);
+		expect(shown.lists.get(SEARCH)?.open).toBe(false);
+	});
+
 	test("while a filter is typed, a parent that matches with none of its rows keeps its list collapsed, even one opened before", () => {
 		const shown = shownAgentRows(nested(), [byPath(SEARCH)], "search", [SEARCH]);
 		expect(pathsOf(shown.top)).toEqual([SEARCH]);

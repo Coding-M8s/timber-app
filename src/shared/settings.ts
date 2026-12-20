@@ -8,6 +8,7 @@ import { isAgentName } from "./repository-agents";
 import { type PortAddresses, readPortAddresses } from "./port-addresses";
 import { type Preferences, readPreferences, writePreferences } from "./preferences";
 import { type SidebarIcons, hasIcons, readIcons, writeIcons } from "./sidebar-icons";
+import { sidebarFiltersOn } from "./sidebar-filters";
 import { type SlackItemsByRepository, readSlackItems } from "./slack-items";
 import { type SavedWindow, readSavedWindow } from "./window-frame";
 import { type TagColor, isTagColor, readWorktreeTags } from "./worktree-tags";
@@ -354,6 +355,10 @@ function writeLayout(layout: Layout) {
 		...listWhenAny("collapsedGroups", layout.collapsedGroups),
 		// Written only once a list of agent worktrees was opened, so an older file stays as it was.
 		...listWhenAny("openAgentLists", layout.openAgentLists),
+		// Written only once a worktree was pinned, so an older file stays as it was.
+		...recordWhenAny("pinnedWorktrees", layout.pinnedWorktrees),
+		// Written only while a filter of the sidebar's menu is on, so an older file stays as it was.
+		...(sidebarFiltersOn(layout.sidebarFilters) > 0 ? { sidebarFilters: { ...layout.sidebarFilters } } : {}),
 		// Written only once the chops panel was shown or resized, so an older file stays as it was until then.
 		...(layout.chopsOpen ? { chopsOpen: true } : {}),
 		...(layout.chopsWidth !== DEFAULT_CHOPS_WIDTH ? { chopsWidth: layout.chopsWidth } : {}),

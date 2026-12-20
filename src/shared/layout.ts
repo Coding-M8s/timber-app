@@ -4,6 +4,7 @@ import { BOARD_FILTER_LIMIT, FILTER_NAME_LIMIT, type FilterRef, isFilterId } fro
 import { SAVED_FILTER_LIMIT } from "./saved-filters";
 import { type QuickFilters, hasQuickFilters, readQuickFilters, sameQuickFilters } from "./quick-filters";
 import { ISSUE_TRACKERS } from "./issue-trackers";
+import { type SidebarFilters, noSidebarFilters, readSidebarFilters, sameSidebarFilters } from "./sidebar-filters";
 import { isMilestoneFilter } from "./issue-milestones";
 import type { IssueTracker } from "./model";
 
@@ -77,6 +78,15 @@ export interface Layout {
 	 * path (issue 503). Every other list is collapsed.
 	 */
 	openAgentLists: string[];
+	/**
+	 * The pinned worktrees of each repository, by the path of its primary
+	 * checkout, each named by its path as the worktree order is (issue 848).
+	 * A pinned row sits first in its repository. Kept in the window's layout,
+	 * so phones do not see them.
+	 */
+	pinnedWorktrees: Record<string, string[]>;
+	/** The kinds of worktree the sidebar's filter menu hides (issue 848). All off until the person turns one on. */
+	sidebarFilters: SidebarFilters;
 	/**
 	 * Whether the side panel shows beside the workspace, with the chops, the
 	 * files, or the changes (`sidePanel`). Hidden until the person shows it. Named for
@@ -158,6 +168,8 @@ export function defaultLayout(): Layout {
 		quickFilters: {},
 		collapsedGroups: [],
 		openAgentLists: [],
+		pinnedWorktrees: {},
+		sidebarFilters: noSidebarFilters(),
 		chopsOpen: false,
 		chopsWidth: DEFAULT_CHOPS_WIDTH,
 		sidePanel: "chops",
@@ -190,7 +202,7 @@ export function clampChopsWidth(width: number): number {
 export function readLayout(value: unknown): Layout {
 	const layout = defaultLayout();
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return layout;
-	const { sidebarWidth, collapsed, setupDismissed, uncommittedChanges, issueLists, issueFilters, savedIssueFilters, issueMilestones, issueViews, quickFilters, collapsedGroups, openAgentLists, chopsOpen, chopsWidth, sidePanel, diffLayout, reviewLogins } = value as Record<string, unknown>;
+	const { sidebarWidth, collapsed, setupDismissed, uncommittedChanges, issueLists, issueFilters, savedIssueFilters, issueMilestones, issueViews, quickFilters, collapsedGroups, openAgentLists, pinnedWorktrees, sidebarFilters, chopsOpen, chopsWidth, sidePanel, diffLayout, reviewLogins } = value as Record<string, unknown>;
 	if (typeof sidebarWidth === "number") layout.sidebarWidth = clampSidebarWidth(sidebarWidth);
 	if (typeof chopsOpen === "boolean") layout.chopsOpen = chopsOpen;
 	if (typeof chopsWidth === "number") layout.chopsWidth = clampChopsWidth(chopsWidth);
@@ -207,6 +219,8 @@ export function readLayout(value: unknown): Layout {
 	layout.quickFilters = readQuickFiltersByPath(quickFilters);
 	layout.collapsedGroups = readPaths(collapsedGroups);
 	layout.openAgentLists = readPaths(openAgentLists);
+	layout.pinnedWorktrees = readPathsByPath(pinnedWorktrees);
+	layout.sidebarFilters = readSidebarFilters(sidebarFilters);
 	layout.reviewLogins = readReviewLogins(reviewLogins);
 	return layout;
 }
@@ -331,6 +345,20 @@ function readPaths(value: unknown): string[] {
 const samePaths = (one: readonly string[], other: readonly string[]) =>
 	one.length === other.length && one.every((path, index) => path === other[index]);
 
+/** Lists of paths by the path of a repository's primary checkout. An empty or unreadable list is left out. */
+function readPathsByPath(value: unknown): Record<string, string[]> {
+	const read: Record<string, string[]> = {};
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return read;
+	for (const [path, paths] of Object.entries(value)) {
+		const one = path === "" ? [] : readPaths(paths);
+		if (one.length > 0) read[path] = one;
+	}
+	return read;
+}
+
+const samePathsByPath = (one: Readonly<Record<string, readonly string[]>>, other: Readonly<Record<string, readonly string[]>>) =>
+	Object.keys(one).length === Object.keys(other).length && Object.entries(one).every(([path, paths]) => other[path] !== undefined && samePaths(paths, other[path]!));
+
 export function sameLayout(one: Layout, other: Layout): boolean {
 	return one.sidebarWidth === other.sidebarWidth
 		&& samePaths(one.collapsed, other.collapsed)
@@ -344,6 +372,8 @@ export function sameLayout(one: Layout, other: Layout): boolean {
 		&& sameQuickFiltersByPath(one.quickFilters, other.quickFilters)
 		&& samePaths(one.collapsedGroups, other.collapsedGroups)
 		&& samePaths(one.openAgentLists, other.openAgentLists)
+		&& samePathsByPath(one.pinnedWorktrees, other.pinnedWorktrees)
+		&& sameSidebarFilters(one.sidebarFilters, other.sidebarFilters)
 		&& one.chopsOpen === other.chopsOpen
 		&& one.chopsWidth === other.chopsWidth
 		&& one.sidePanel === other.sidePanel
@@ -438,7 +468,7 @@ export function chooseQuickFilters(layout: Layout, repository: string, filters: 
 
 /** The layout without anything remembered about this repository, for when it leaves the list. */
 export function forgetRepository(layout: Layout, repository: string): Layout {
-	const remembered = layout.collapsed.includes(repository) || layout.setupDismissed.includes(repository) || repository in layout.issueLists || repository in layout.issueFilters || repository in layout.savedIssueFilters || repository in layout.issueMilestones || repository in layout.issueViews || repository in layout.quickFilters;
+	const remembered = layout.collapsed.includes(repository) || layout.setupDismissed.includes(repository) || repository in layout.issueLists || repository in layout.issueFilters || repository in layout.savedIssueFilters || repository in layout.issueMilestones || repository in layout.issueViews || repository in layout.quickFilters || repository in layout.pinnedWorktrees;
 	if (!remembered) return layout;
 	const { [repository]: _forgotten, ...issueLists } = layout.issueLists;
 	const { [repository]: _forgottenFilter, ...issueFilters } = layout.issueFilters;
@@ -446,6 +476,7 @@ export function forgetRepository(layout: Layout, repository: string): Layout {
 	const { [repository]: _forgottenMilestone, ...issueMilestones } = layout.issueMilestones;
 	const { [repository]: _forgottenView, ...issueViews } = layout.issueViews;
 	const { [repository]: _forgottenQuick, ...quickFilters } = layout.quickFilters;
+	const { [repository]: _forgottenPins, ...pinnedWorktrees } = layout.pinnedWorktrees;
 	return {
 		...layout,
 		collapsed: layout.collapsed.filter(path => path !== repository),
@@ -456,7 +487,41 @@ export function forgetRepository(layout: Layout, repository: string): Layout {
 		issueMilestones,
 		issueViews,
 		quickFilters,
+		pinnedWorktrees,
 	};
+}
+
+/** The worktrees pinned in a repository, by path (issue 848). */
+export function pinsOf(layout: Pick<Layout, "pinnedWorktrees">, repository: string): readonly string[] {
+	return layout.pinnedWorktrees[repository] ?? [];
+}
+
+/** The layout with this worktree of the repository pinned or not; the same layout when nothing changes. The last unpin forgets the repository's entry. */
+export function choosePinned(layout: Layout, repository: string, worktree: string, pinned: boolean): Layout {
+	const now = pinsOf(layout, repository);
+	if (now.includes(worktree) === pinned) return layout;
+	return withPins(layout, repository, pinned ? [...now, worktree] : now.filter(path => path !== worktree));
+}
+
+/**
+ * The layout with only the pins of the repository whose worktree is still
+ * listed (issue 848), from a read of the repository that listed its worktrees.
+ * The same layout when none went.
+ */
+export function keepListedPins(layout: Layout, repository: string, listed: readonly string[]): Layout {
+	const now = pinsOf(layout, repository);
+	const kept = now.filter(path => listed.includes(path));
+	return kept.length === now.length ? layout : withPins(layout, repository, kept);
+}
+
+function withPins(layout: Layout, repository: string, pins: string[]): Layout {
+	const { [repository]: _was, ...rest } = layout.pinnedWorktrees;
+	return { ...layout, pinnedWorktrees: pins.length === 0 ? rest : { ...rest, [repository]: pins } };
+}
+
+/** The layout with these sidebar filters; the same layout when they are the ones it has. */
+export function chooseSidebarFilters(layout: Layout, filters: SidebarFilters): Layout {
+	return sameSidebarFilters(layout.sidebarFilters, filters) ? layout : { ...layout, sidebarFilters: { ...filters } };
 }
 
 /** The layout with this repository group folded when it was open, and open when it was folded. */

@@ -112,17 +112,21 @@ export function sectionHeaderTitle(described: string, menuOpen: boolean, movable
 }
 
 /** The store methods a row's menu entries that need no dialog call. */
-type AtOnceStore = Pick<AppStore, "snoozeWorktree" | "wakeWorktree" | "setWorktreeTag" | "copyWorktreePath" | "showInFileManager" | "openTerminalIn">;
+type AtOnceStore = Pick<AppStore, "snoozeWorktree" | "wakeWorktree" | "setPinned" | "setWorktreeTag" | "copyWorktreePath" | "showInFileManager" | "openTerminalIn">;
 
 /**
  * Do what a row's menu entry does at once, with no dialog, for the row's own
- * worktree: Snooze and Wake (issue 533), a tag, and the folder's entries
+ * worktree: Snooze and Wake (issue 533), Pin and Unpin (issue 848), a tag, and the folder's entries
  * (issue 336; Open terminal here selects the worktree to show its shell).
  * Answers whether the entry was one of them; any other opens a dialog.
  */
 export function rowChoiceDoneAtOnce(store: AtOnceStore, repository: string, worktree: Pick<Worktree, "id" | "path">, id: string): boolean {
 	if (id === "snooze" || id === "wake") {
 		void (id === "snooze" ? store.snoozeWorktree(worktree.id) : store.wakeWorktree(worktree.id));
+		return true;
+	}
+	if (id === "pin" || id === "unpin") {
+		store.setPinned(repository, worktree.path, id === "pin");
 		return true;
 	}
 	if (folderActionChosen(store, repository, worktree.path, id)) return true;

@@ -24,10 +24,10 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		await page?.close();
 	});
 
-	test("shows General, Panels, New, Chops, then Fixed keys, top to bottom, and the terminal note once", async () => {
+	test("shows General, Panels, Sidebar, New, Chops, then Fixed keys, top to bottom, and the terminal note once", async () => {
 		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "shortcuts" })`);
 		await page.until(`${FIELD} != null`, "Shortcuts showed");
-		expect(await page.evaluate<string[]>(`[...${PANEL}.querySelectorAll(".settings-group-title")].map(title => title.textContent)`)).toEqual(["General", "Panels", "New", "Chops", "Fixed keys"]);
+		expect(await page.evaluate<string[]>(`[...${PANEL}.querySelectorAll(".settings-group-title")].map(title => title.textContent)`)).toEqual(["General", "Panels", "Sidebar", "New", "Chops", "Fixed keys"]);
 		expect(await page.evaluate<boolean>(`[...${PANEL}.querySelectorAll(".settings-group")].map(group => group.getBoundingClientRect().top).every((top, index, tops) => index === 0 || top > tops[index - 1])`)).toBe(true);
 		expect(await page.evaluate<number>(`${PANEL}.textContent.split("in a terminal too").length - 1`)).toBe(1);
 		expect(await page.evaluate<number>(`${PANEL}.querySelectorAll(".timber-block-title").length`)).toBe(0);

@@ -8,7 +8,9 @@ import { type RepositoryGroup, ancestorsOf, itemsInGroup } from "../../shared/re
 import { opensWorktreeMenu, cleanUpMenuItems, groupCleanUpMenuItem } from "../worktree-menu-format";
 import { clashMarksOf } from "../ports-format";
 import { useAppState, useStore } from "../store/react";
-import { type AppState, isRunning } from "../store/state";
+import { type AppState, isRunning, isSnoozed } from "../store/state";
+import { passesSidebarFilters, sidebarFiltersOn } from "../../shared/sidebar-filters";
+import { SIDEBAR_FILTERS_MENU, chooseSidebarFilter, describeFiltersButton, describeNothingMatches, sidebarFilterItems } from "../sidebar-filter-format";
 import { onScreen, worktreeShown } from "../on-screen";
 import { mostUrgent, summarizeStatuses } from "../../shared/session-status";
 import { unseenStatuses } from "../seen-status";
@@ -34,8 +36,8 @@ import type { Picks } from "../sidebar-picks";
 /** Where a menu is asked to be. */
 type MenuPlace = { left: number; top: number };
 
-/** An open menu: of a repository header, a group header, or an arena header, and where it was asked to be. */
-type OpenMenu = { kind: "repository"; path: string; at: MenuPlace } | { kind: "group"; id: string; at: MenuPlace } | { kind: "arena"; repository: string; name: string; at: MenuPlace };
+/** An open menu: of a repository header, a group header, an arena header, or the filters (issue 848), and where it was asked to be. */
+type OpenMenu = { kind: "repository"; path: string; at: MenuPlace } | { kind: "group"; id: string; at: MenuPlace } | { kind: "arena"; repository: string; name: string; at: MenuPlace } | { kind: "filters"; at: MenuPlace };
 
 /** A repository's row in the list: the repository, and its worktrees that match the filter. */
 type Row = { repository: Repository; matches: Worktree[] };
@@ -68,11 +70,12 @@ function useSidebarControls() {
 	// Arena headers, by `arenaKey`.
 	const arenaHeaders = useRef(new Map<string, HTMLButtonElement>());
 	const newGroupButton = useRef<HTMLButtonElement>(null);
+	const filtersButton = useRef<HTMLButtonElement>(null);
 	const [naming, setNaming] = useState<Naming | null>(null);
 	const [menu, setMenu] = useState<OpenMenu | null>(null);
 	// A browser may follow Shift+F10 with a contextmenu event; the menu the key opened stays where it is (see WorktreeRow).
 	const menuByKey = useRef(false);
-	return { groupElements, headerButtons, repositoryGroupHeads, repositoryGroupHeaders, arenaHeaders, newGroupButton, naming, setNaming, menu, setMenu, menuByKey };
+	return { groupElements, headerButtons, repositoryGroupHeads, repositoryGroupHeaders, arenaHeaders, newGroupButton, filtersButton, naming, setNaming, menu, setMenu, menuByKey };
 }
 
 /** Everything the sidebar keeps between draws: what the store holds, and its own filter, presses, drags, fields, menus, and controls. */
@@ -97,19 +100,22 @@ function sidebarView(hooks: ReturnType<typeof useSidebarHooks>) {
 	// Which repositories and groups are collapsed is part of the layout the store holds, so it is remembered between runs.
 	const { collapsed, collapsedGroups } = state.layout;
 	const query = hooks.filter.trim().toLowerCase();
+	// The filter menu (issue 848) narrows the rows as the typed filter does, but opens nothing.
+	const filters = state.layout.sidebarFilters;
+	const filtering = query !== "" || sidebarFiltersOn(filters) > 0;
 	const rows: Row[] = repositories.map(repository => ({
 		repository,
-		matches: repository.worktrees.filter(worktree => !query || worktreeLabel(worktree).toLowerCase().includes(query)),
+		matches: repository.worktrees.filter(worktree => (!query || worktreeLabel(worktree).toLowerCase().includes(query)) && passesSidebarFilters(worktree, filters, isSnoozed(state, worktree.id))),
 	}));
-	const arranged = arrangeSidebar(rows, repositoryGroups, collapsedGroups, query);
+	const arranged = arrangeSidebar(rows, repositoryGroups, collapsedGroups, query, filtering);
 	return {
-		...hooks, repositories, repositoryGroups, collapsed, collapsedGroups, query, arranged,
+		...hooks, repositories, repositoryGroups, collapsed, collapsedGroups, query, filtering, arranged,
 		// While an issues board or an arena's dashboard shows, no worktree row is the one shown.
 		selectedId: worktreeShown(onScreen(state)),
 		failure: state.error && describeReloadError(state.error, repositories),
 		now: Date.now(),
 		groupCount: repositoryGroups.groups.length,
-		nothingMatches: query !== "" && rows.every(row => row.matches.length === 0),
+		nothingMatches: filtering && rows.every(row => row.matches.length === 0),
 		// Where the line that shows a repository's drop goes. Nothing while it would land where it is.
 		dropMark: drag ? repositoryDropMark(arranged, drag.path, drag.place) : null,
 		// The same for a group: a line beside the group it lands next to, or around the one it goes inside or cannot go to.
@@ -322,10 +328,17 @@ function openMenuAt(view: SidebarView, next: OpenMenu, event: MouseEvent<HTMLEle
 	view.setMenu(next);
 }
 
-/** The header whose menu this is, which the keyboard goes back to when the menu closes. */
-function menuOpener(view: SidebarView, menu: OpenMenu): HTMLButtonElement | undefined {
-	if (menu.kind === "repository") return view.headerButtons.current.get(menu.path);
-	return menu.kind === "arena" ? view.arenaHeaders.current.get(arenaKey(menu.repository, menu.name)) : view.repositoryGroupHeaders.current.get(menu.id);
+/** For each kind of menu, the control that opened it, which the keyboard goes back to when the menu closes. */
+const MENU_OPENERS: { [Kind in OpenMenu["kind"]]: (view: SidebarView, menu: Extract<OpenMenu, { kind: Kind }>) => HTMLButtonElement | null | undefined } = {
+	repository: (view, menu) => view.headerButtons.current.get(menu.path),
+	group: (view, menu) => view.repositoryGroupHeaders.current.get(menu.id),
+	arena: (view, menu) => view.arenaHeaders.current.get(arenaKey(menu.repository, menu.name)),
+	filters: view => view.filtersButton.current,
+};
+
+/** The control whose menu this is. */
+function menuOpener(view: SidebarView, menu: OpenMenu): HTMLButtonElement | null | undefined {
+	return (MENU_OPENERS[menu.kind] as (view: SidebarView, menu: OpenMenu) => HTMLButtonElement | null | undefined)(view, menu);
 }
 
 function closeMenu(view: SidebarView, backToOpener: boolean) {
@@ -438,7 +451,7 @@ function section(view: SidebarView, { repository, matches }: Row) {
 	return (
 		<Fragment key={repository.path}>
 			{RepositorySection({
-				state, store, theme: view.theme, repository, matches, query, now: view.now, idBase: view.idBase, index, selectedId: view.selectedId, open,
+				state, store, theme: view.theme, repository, matches, query, filtering: view.filtering, now: view.now, idBase: view.idBase, index, selectedId: view.selectedId, open,
 				marks: repositoryMarks(repository.path, view.drag, view.dropMark),
 				sectionRef: keep(view.groupElements.current, repository.path),
 				movable: repositories.length > 1,
@@ -636,6 +649,49 @@ function groupSection(view: SidebarView, shown: ShownGroup<Row>): ReactNode {
 	);
 }
 
+/**
+ * The Filters button beside the filter box (issue 848), and its menu while open. It is marked while a filter is on,
+ * so rows a saved filter hides after a restart are never hidden without a sign.
+ */
+function filtersControl(view: SidebarView) {
+	const { menu, store } = view;
+	const filters = view.state.layout.sidebarFilters;
+	const label = describeFiltersButton(filters);
+	const on = sidebarFiltersOn(filters);
+	const open = menu?.kind === "filters";
+	return (
+		<>
+			<button
+				ref={view.filtersButton}
+				type="button"
+				className={on > 0 ? "icon-button sidebar-filters on" : "icon-button sidebar-filters"}
+				aria-label={label}
+				title={open ? undefined : label}
+				aria-haspopup="menu"
+				aria-expanded={open}
+				onClick={event => {
+					view.menuByKey.current = false;
+					view.setMenu(open ? null : { kind: "filters", at: underneath(event.currentTarget) });
+				}}
+			>
+				<svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+					<path d="M2 3.5h12L9.5 9v4l-3-1.5V9z" />
+				</svg>
+				{on > 0 && <span className="sidebar-filters-count" aria-hidden="true">{on}</span>}
+			</button>
+			{open && (
+				<RepositoryMenu
+					label={SIDEBAR_FILTERS_MENU}
+					items={sidebarFilterItems(filters)}
+					at={menu.at}
+					onClose={backToOpener => closeMenu(view, backToOpener)}
+					onChoose={choice => store.setSidebarFilters(chooseSidebarFilter(filters, choice))}
+				/>
+			)}
+		</>
+	);
+}
+
 function sidebarTools(view: SidebarView) {
 	const { store } = view;
 	return (
@@ -648,6 +704,7 @@ function sidebarTools(view: SidebarView) {
 				value={view.filter}
 				onChange={event => view.setFilter(event.target.value)}
 			/>
+			{filtersControl(view)}
 			<button
 				type="button"
 				className="icon-button"
@@ -747,10 +804,10 @@ function sidebarBottom({ state, store }: SidebarView) {
 
 export function Sidebar() {
 	const view = sidebarView(useSidebarHooks());
-	const { arranged, naming, selectedId, query } = view;
+	const { arranged, naming, selectedId, filtering } = view;
 	// After each draw, before it shows: a row a session was brought to scrolls into sight once it is drawn (see ../sidebar-reveal.ts).
 	useLayoutEffect(() => {
-		revealWishedRow(selectedId, query !== "");
+		revealWishedRow(selectedId, filtering);
 	});
 	// Another worktree shown, by a click, the palette, or a shortcut, clears the picks (issue 849).
 	const { setPicks } = view;
@@ -779,7 +836,7 @@ export function Sidebar() {
 				{arranged.loose.map(row => section(view, row))}
 			</div>
 
-			{view.nothingMatches && <p className="sidebar-note">No worktree matches that filter.</p>}
+			{view.nothingMatches && <p className="sidebar-note">{describeNothingMatches(view.query !== "", view.state.layout.sidebarFilters)}</p>}
 
 			{sidebarFoot(view)}
 

@@ -64,6 +64,8 @@ export type PaletteAction =
 	| { kind: "side-panel-side"; side: SidePanelSide }
 	/** Close every folder in the file explorer of a worktree, by its identity. */
 	| { kind: "collapse-folders"; worktree: string }
+	/** Hide the snoozed worktrees in the sidebar, or show them again (issue 848), as the filter menu does. */
+	| { kind: "hide-snoozed" }
 	/** Have the program of this session, the one on screen, draw its whole screen again (issue 709). */
 	| { kind: "redraw-terminal"; session: string; worktree: string };
 
@@ -495,12 +497,21 @@ function appEntries(state: AppState, mac: boolean): PaletteEntry[] {
 		...workingEntries(state, mac),
 		...chopsAppEntries(state, mac),
 		...sidePanelEntries(state, mac),
+		hideSnoozedEntry(state, mac),
 		actionEntry(inApp("settings"), "settings", "Settings", "Opens Settings.", null, { kind: "dialog", request: { kind: "settings" } }, ["preferences", "options"], "", shortcutKeys(state.preferences.shortcuts, "settings", mac)),
 		actionEntry(inApp("add-repository"), "add-repository", "Add repository", "Adds a Git repository's folder to the list.", isRunning(state, "add-repository") ? ADDING_REPOSITORY : null,
 			{ kind: "add-repository" }, ["folder", "project"]),
 		actionEntry(inApp("search"), "open-review-link", OPEN_REVIEW_LINK_LABEL, "Opens a review link a teammate shared on its worktree's Review tab, after showing where it leads.", null,
 			{ kind: "dialog", request: { kind: "open-review-link" } }, ["review", "link", "url", "paste", "timber://"]),
 	];
+}
+
+/** Hide or show the snoozed worktrees in the sidebar (issue 848), the filter menu's first entry. */
+function hideSnoozedEntry(state: AppState, mac: boolean): PaletteEntry {
+	const hidden = state.layout.sidebarFilters.hideSnoozed;
+	return actionEntry(inApp("worktree"), "hide-snoozed", hidden ? "Show snoozed worktrees" : "Hide snoozed worktrees",
+		hidden ? "Shows the snoozed worktrees in the sidebar again." : "Hides the snoozed worktrees from the sidebar, as its Filters menu does.", null,
+		{ kind: "hide-snoozed" }, ["filter", "sidebar", "sleeping", "snooze"], "", shortcutKeys(state.preferences.shortcuts, "hide-snoozed", mac));
 }
 
 /** Show next working agent, and one entry per working agent, in any repository (issue 561). */

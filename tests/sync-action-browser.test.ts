@@ -76,7 +76,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Pull in a
 		await page.evaluate(`document.querySelector('[data-worktree-path="/work/timber"] .row').focus()`);
 		await page.press("F10", "shift");
 		await page.until(`document.querySelector("[role=menu]") !== null`, "the menu opened");
-		expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[role=menuitem]")].map(item => item.textContent.trim())`)).toEqual(["Pull", "Copy path", expect.stringMatching(/^Show in (Files|Finder|Explorer)$/), "Open terminal here", "Tag\u203a", "Snooze", "Done"]);
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[role=menuitem]")].map(item => item.textContent.trim())`)).toEqual(["Pull", "Copy path", expect.stringMatching(/^Show in (Files|Finder|Explorer)$/), "Open terminal here", "Pin", "Tag\u203a", "Snooze", "Done"]);
 		// The keyboard starts on the first entry.
 		expect(await page.evaluate<string>(`document.activeElement.getAttribute("role") + " " + document.activeElement.textContent.trim()`)).toBe("menuitem Pull");
 		await page.press("Enter");
@@ -143,7 +143,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Push in a
 		await page.evaluate(`document.querySelector('[data-worktree-path="${AHEAD}"] .row').focus()`);
 		await page.press("F10", "shift");
 		await page.until(`document.querySelector("[role=menu]") !== null`, "the menu opened");
-		expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[role=menuitem]")].map(item => item.textContent.trim())`)).toEqual(["Rebase\u2026", "Push", "Copy path", expect.stringMatching(/^Show in (Files|Finder|Explorer)$/), "Open terminal here", "Tag\u203a", "Run setup", "Snooze", "Done"]);
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[role=menuitem]")].map(item => item.textContent.trim())`)).toEqual(["Rebase\u2026", "Push", "Copy path", expect.stringMatching(/^Show in (Files|Finder|Explorer)$/), "Open terminal here", "Pin", "Tag\u203a", "Run setup", "Snooze", "Done"]);
 		// Rebase comes first (issue 758); Push is next.
 		await page.press("ArrowDown");
 		expect(await page.evaluate<string>(`document.activeElement.getAttribute("role") + " " + document.activeElement.textContent.trim()`)).toBe("menuitem Push");
@@ -158,7 +158,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Push in a
 		await page.evaluate(`document.querySelector('[data-worktree-path="${UNPUBLISHED}"] .row').focus()`);
 		await page.press("F10", "shift");
 		await page.until(`document.querySelector("[role=menu]") !== null`, "the menu opened");
-		expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[role=menuitem]")].map(item => item.textContent.trim())`)).toEqual(["Rebase\u2026", "Push", "Copy path", expect.stringMatching(/^Show in (Files|Finder|Explorer)$/), "Open terminal here", "Tag\u203a", "Run setup", "Snooze", "Done"]);
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[role=menuitem]")].map(item => item.textContent.trim())`)).toEqual(["Rebase\u2026", "Push", "Copy path", expect.stringMatching(/^Show in (Files|Finder|Explorer)$/), "Open terminal here", "Pin", "Tag\u203a", "Run setup", "Snooze", "Done"]);
 		await page.press("ArrowDown");
 		await page.press("Enter");
 		await page.until(DIALOG_OPEN, "the dialog opened");

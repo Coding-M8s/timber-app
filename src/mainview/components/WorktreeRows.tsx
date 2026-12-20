@@ -2,14 +2,20 @@ import { Fragment, type KeyboardEvent, type PointerEvent, type ReactNode, useRef
 import type { Worktree } from "../../shared/model";
 import { dragsNow, moveStep, pressBy, worktreeDropPlace, worktreeStaysPut } from "../repository-drag";
 import { useStore } from "../store/react";
+import { blockOf } from "../sidebar-pins";
 
 export interface WorktreeRowsProps {
 	/** The path of the repository the rows belong to. They never move out of it. */
 	repository: string;
 	/** The rows that move among each other, top to bottom as shown. */
 	worktrees: readonly Worktree[];
-	/** Whether they can be moved: no filter is typed and there are at least two. */
+	/** Whether they can be moved: no filter is typed or on in the Filters menu, and there are at least two. */
 	movable: boolean;
+	/**
+	 * The pinned rows' paths (issue 848). They come first, and a row moves
+	 * only among the rows of its block, pinned or not.
+	 */
+	pins: readonly string[];
 	/** What comes first in the list and never moves: the Issues row. */
 	first?: ReactNode;
 	/** The row of one worktree. */
@@ -44,7 +50,7 @@ interface Press {
  * a row never leaves its repository, the Issues row, or its arena. The ones
  * that came before and after it are only drawn here, never measured.
  */
-export function WorktreeRows({ repository, worktrees, movable, first, render, after }: WorktreeRowsProps) {
+export function WorktreeRows({ repository, worktrees, movable, pins, first, render, after }: WorktreeRowsProps) {
 	const store = useStore();
 	const list = useRef<HTMLUListElement>(null);
 	const press = useRef<Press | null>(null);
@@ -54,9 +60,15 @@ export function WorktreeRows({ repository, worktrees, movable, first, render, af
 
 	const rowOf = (path: string) => [...(list.current?.querySelectorAll<HTMLElement>("li[data-row-path]") ?? [])].find(item => item.dataset.rowPath === path);
 
-	/** The row the pointer is at, among the others: the path it would go before, or null for the end. */
+	const paths = worktrees.map(worktree => worktree.path);
+	// The rows a row moves among: those of its block, pinned or not.
+	const blockPaths = (path: string) => blockOf(paths, pins, path);
+	const movesHere = (path: string) => movable && blockPaths(path).length >= 2;
+
+	/** The row the pointer is at, among the others of its block: the path it would go before, or null for the block's end. */
 	const placeAt = (path: string, y: number): string | null => {
-		const slots = worktrees.filter(worktree => worktree.path !== path).flatMap(worktree => {
+		const block = blockPaths(path);
+		const slots = worktrees.filter(worktree => worktree.path !== path && block.includes(worktree.path)).flatMap(worktree => {
 			const box = rowOf(worktree.path)?.getBoundingClientRect();
 			return box ? [{ path: worktree.path, middle: box.top + box.height / 2 }] : [];
 		});
@@ -66,7 +78,7 @@ export function WorktreeRows({ repository, worktrees, movable, first, render, af
 	function onPointerDown(path: string, event: PointerEvent<HTMLLIElement>) {
 		// Whatever press was left over, such as one released outside the list, is over.
 		press.current = null;
-		if (event.button !== 0 || !movable || onControl(event.target)) return;
+		if (event.button !== 0 || !movesHere(path) || onControl(event.target)) return;
 		press.current = { path, pointerId: event.pointerId, startY: event.clientY, dragging: false };
 	}
 
@@ -113,7 +125,7 @@ export function WorktreeRows({ repository, worktrees, movable, first, render, af
 
 	function onKeyDown(path: string, event: KeyboardEvent<HTMLLIElement>) {
 		// Only the row's own button: a control beside it keeps its keys.
-		if (!movable || !(event.target as Element).classList.contains("row")) return;
+		if (!movesHere(path) || !(event.target as Element).classList.contains("row")) return;
 		const step = moveStep(event);
 		if (step === 0) return;
 		event.preventDefault();
@@ -122,9 +134,10 @@ export function WorktreeRows({ repository, worktrees, movable, first, render, af
 		requestAnimationFrame(() => rowOf(path)?.querySelector<HTMLElement>(".row")?.focus());
 	}
 
-	const paths = worktrees.map(worktree => worktree.path);
-	const mark = drag && !worktreeStaysPut(paths, drag.path, drag.before) ? drag : null;
-	const last = paths[paths.length - 1];
+	// Measured in the dragged row's block, so the end of the pinned block shows under its last row.
+	const block = drag ? blockPaths(drag.path) : paths;
+	const mark = drag && !worktreeStaysPut(block, drag.path, drag.before) ? drag : null;
+	const last = block[block.length - 1];
 	return (
 		<ul className="rows" ref={list}>
 			{first}

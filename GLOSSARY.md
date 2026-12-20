@@ -198,6 +198,12 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   filter is, and only the drawn ones count. The selected worktree is the one
   shown, which picking never changes; boxes in a dialog are ticked, not
   picked. src/mainview/sidebar-picks.ts.
+- **Pinned worktree.** A row the person pinned from its menu (issue 848): it
+  sits first in its repository, with the other pinned rows in their saved
+  order, and moves only among them. Kept in the window's layout per
+  repository, not shared with phones; a worktree that leaves the list drops
+  its pin. `pinnedWorktrees` in src/shared/layout.ts;
+  src/mainview/sidebar-pins.ts.
 - **Recent files.** The files opened lately on the phone's Files tab, per
   worktree, newest first, 20 a worktree. They are kept on that phone only and
   forgotten with the desktop. They head the search by name when nothing is
@@ -249,9 +255,15 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   colors. The window shows a change of its own at once, keeps it over a list
   read until it is saved, puts the last saved arrangement back when a save
   fails, and holds one heard from a phone until no change, removal, or read
-  of another list of its own is pending. Not a chop's arrangement
+  of another list of its own is pending. Pinned worktrees are not part of
+  it: they are the window's own, in its layout. Not a chop's arrangement
   (`ChopArrangement`). `createSidebarArrangement` in
   src/mainview/store/sidebar-arrangement.ts.
+- **Sidebar filters.** The kinds of worktree the sidebar's Filters menu hides
+  (issue 848): snoozed worktrees, the primary checkout, worktrees not created
+  with Timber, and all but those on a detached HEAD. Beside the typed filter,
+  which matches names. Saved in the layout, off by default.
+  `SidebarFilters` in src/shared/sidebar-filters.ts.
 - **Sidebar state.** What the sidebar draws that only the settings file
   holds: the repository list and order, each worktree order, the groups, the
   tags, and the header colors. Sent as `sidebarChanged` to the window and the

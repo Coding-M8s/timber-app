@@ -13,6 +13,10 @@ export interface ChoiceItem<Choice> {
 	swatch?: TagColor | "none";
 	/** Set for an entry of a choice of one: whether it is the one chosen now. */
 	checked?: boolean;
+	/** Set for an entry that is on or off by itself, as a filter is: `checked` says which. */
+	checkbox?: boolean;
+	/** Set for an entry the menu draws a line after. */
+	separatorAfter?: boolean;
 	/** The entries of the menu this one opens beside it. Choosing this entry itself only opens it. */
 	submenu?: { label: string; items: readonly ChoiceItem<Choice>[] };
 	choice: Choice;
@@ -28,6 +32,8 @@ export function repositoryMenuEntries(items: readonly ChoiceItem<unknown>[]): Me
 		description: item.description ?? null,
 		...(item.swatch === undefined ? {} : { swatch: item.swatch }),
 		...(item.checked === undefined ? {} : { checked: item.checked }),
+		...(item.checkbox === undefined ? {} : { checkbox: item.checkbox }),
+		...(item.separatorAfter === undefined ? {} : { separatorAfter: item.separatorAfter }),
 		...(item.submenu === undefined ? {} : { submenu: { label: item.submenu.label, items: repositoryMenuEntries(item.submenu.items) } }),
 	}));
 }

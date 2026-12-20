@@ -17,6 +17,8 @@ import { wantTerminalFocus } from "../terminal-focus";
 import { BackupsSection } from "./BackupsSection";
 import { WorktreeRow } from "./WorktreeRow";
 import { WorktreeRows } from "./WorktreeRows";
+import { pinsOf } from "../../shared/layout";
+import { blockOf } from "../sidebar-pins";
 import { SidebarIconView } from "./SidebarIcon";
 import { repositoryIcon } from "../../shared/sidebar-icons";
 import { IssuesRow } from "./IssuesBoard";
@@ -52,6 +54,8 @@ export interface RepositorySectionProps {
 	open: boolean;
 	/** The filter, trimmed and in lower case. */
 	query: string;
+	/** Whether a filter is typed or one of the filter menu is on (issue 848), so some rows may not show and none moves. */
+	filtering: boolean;
 	now: number;
 	/** What the ids that tie the header to its descriptions start with, and the place of the section, so they are unique. */
 	idBase: string;
@@ -347,7 +351,8 @@ function pickParts(props: ListProps, worktree: Worktree, single: () => void) {
 	};
 }
 
-function rowOf(props: ListProps, worktree: Worktree, label?: string, canMove = false) {
+/** One worktree's row. `pinned` is left out for a row that cannot be pinned: an arena's attempt or an agent worktree (issue 848). */
+function rowOf(props: ListProps, worktree: Worktree, label?: string, canMove = false, pinned?: boolean) {
 	const { state, store, repository, clashMarks, selectedId } = props;
 	const pullRequests = state.pullRequests[repository.path];
 	const removal = removalAt(state, repository.path, worktree.path);
@@ -364,6 +369,7 @@ function rowOf(props: ListProps, worktree: Worktree, label?: string, canMove = f
 			worktree={worktree}
 			label={label}
 			movable={canMove}
+			pinned={pinned}
 			selected={worktree.id === selectedId}
 			onSelect={() => {
 				// A plain click clears the picks (issue 849).
@@ -503,18 +509,23 @@ function boardRows(preferences: Pick<AppState["preferences"], "showOrchestration
 
 /** The worktrees of an open section, the issues board first. */
 function worktreeList(props: ListProps, rows: ShownRows) {
-	const { repository, query } = props;
-	// Rows can be moved among each other unless a filter is typed. Attempts of an arena, and agent worktrees, stay where they are.
-	const movable = canMoveWorktrees(rows.agents.top.length, query);
+	const { repository, query, filtering } = props;
+	// Rows can be moved among each other unless a filter is on. Attempts of an arena, and agent worktrees, stay where they are.
+	const movable = canMoveWorktrees(rows.agents.top.length, filtering);
+	// Pinned rows come first (issue 848), and each moves only among the rows of its block, so one alone in it does not move.
+	const pins = pinsOf(props.state.layout, repository.path);
+	const paths = rows.agents.top.map(worktree => worktree.path);
+	const movesInBlock = (path: string) => movable && blockOf(paths, pins, path).length >= 2;
 	return (
 		<>
 			<WorktreeRows
 				repository={repository.path}
 				worktrees={rows.agents.top}
 				movable={movable}
+				pins={pins}
 				// The board comes first in each repository, then its Orchestration board while Settings shows it (issue 1090). While a filter is typed, only worktrees are searched, so they step aside.
 				first={query === "" && boardRows(props.state.preferences, repository.path)}
-				render={worktree => rowOf(props, worktree, undefined, movable)}
+				render={worktree => rowOf(props, worktree, undefined, movesInBlock(worktree.path), pins.includes(worktree.path))}
 				after={worktree => agentList(props, worktree, rows.agents.lists.get(worktree.path))}
 			/>
 			{rows.arenas.map(arena => arenaRows(props, arena))}

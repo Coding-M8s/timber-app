@@ -16,6 +16,25 @@
 	padding: 10px 8px 5px 10px;
 }
 
+/* The Filters button (issue 848): marked, with how many are on, while a filter hides rows. */
+.sidebar-filters {
+	position: relative;
+}
+
+.sidebar-filters.on {
+	color: var(--text);
+	background: var(--fill-selected);
+}
+
+.sidebar-filters-count {
+	position: absolute;
+	right: 1px;
+	bottom: 0;
+	font-size: 9px;
+	font-weight: 600;
+	line-height: 1;
+}
+
 /* A quiet line under the tools; RepositorySection's notes in a repository use it too. */
 .sidebar-note {
 	margin: 0;

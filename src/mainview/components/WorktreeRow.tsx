@@ -8,7 +8,7 @@ import { describeIssue, issueTitlePart } from "../issue-format";
 import { type RowMarker, type RowMarkerKind, describeRow, describeRowMarkers, describeWorktreeKind, worktreeLabel } from "../format";
 import type { SeenStatuses } from "../seen-status";
 import { type RowSession, type RowSessionMark, describeRowSessions } from "../terminal-format";
-import { SNOOZED_DESCRIPTION, SNOOZED_WORD, type SnoozeEntry, WORKTREE_MENU_SHORTCUTS, type WorktreeMenuItem, type WorktreeMenuItemId, describeWorktreeMenu, opensWorktreeMenu, worktreeMenuItems } from "../worktree-menu-format";
+import { PINNED_DESCRIPTION, SNOOZED_DESCRIPTION, SNOOZED_WORD, type SnoozeEntry, WORKTREE_MENU_SHORTCUTS, type WorktreeMenuItem, type WorktreeMenuItemId, describeWorktreeMenu, opensWorktreeMenu, worktreeMenuItems } from "../worktree-menu-format";
 import { DEFAULT_TAGS, type Tag, describeTag } from "../../shared/worktree-tags";
 import { useTagStyle } from "../tag-style";
 import { MOVE_WORKTREE_HINT, MOVE_WORKTREE_SHORTCUTS } from "../repository-drag";
@@ -298,6 +298,8 @@ interface WorktreeRowProps {
 	 * No Snooze entry when left out.
 	 */
 	snooze?: SnoozeEntry;
+	/** Whether the row is pinned (issue 848), for Pin or Unpin in its menu and its mark; left out where a row cannot be pinned. */
+	pinned?: boolean | undefined;
 	/** The row's menu opens, so what it offers can be checked again, such as whether Snooze can run. */
 	onMenuOpen?: () => void;
 	/** Whether the row is picked (issue 849): it is marked, and says so in its description. */
@@ -389,8 +391,10 @@ export function rowShowsFlags(flags: number, portClash: string | null, bot: stri
 /** What a row says and shows, worked out from its props: a snoozed row says only that it is snoozed. */
 export function describeWorktreeRow(p: ResolvedRowProps): RowLook {
 	const look = p.snooze?.snoozed === true ? describeSnoozedRow(p) : describeAwakeRow(p);
+	// Pinned is said before the rest (issue 848), as its mark shows before the name.
+	const pinned = p.pinned === true ? { ...look, description: `${PINNED_DESCRIPTION} ${look.description}`.trim() } : look;
 	// Picked is said first, so it is never told by the row's look alone (issue 849).
-	return p.picked === true ? { ...look, description: `${PICKED_DESCRIPTION} ${look.description}` } : look;
+	return p.picked === true ? { ...pinned, description: `${PICKED_DESCRIPTION} ${pinned.description}` } : pinned;
 }
 
 export type RowLook = ReturnType<typeof describeAwakeRow>;
@@ -450,6 +454,15 @@ function describeSnoozedRow(p: ResolvedRowProps): RowLook {
 		...rowNaming(p, null),
 		itemClass: `${rowItemClass(p.selected, false, p.removal, null, p.actions !== undefined, p.picked === true)} snoozed`,
 	};
+}
+
+/** A pinned row's mark (issue 848), before its name. Its words are in the row's description. */
+function Pin() {
+	return (
+		<svg className="row-pin" aria-hidden="true" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+			<path d="M4.5 1.5h3M5 1.5v3.5L3 7h6L7 5V1.5M6 7v3.5" />
+		</svg>
+	);
 }
 
 /** The moon a snoozed row shows before the word. */
@@ -584,6 +597,7 @@ function rowButton(parts: RowParts) {
 			onKeyDown={event => onRowKeyDown(parts, event)}
 		>
 			<span className="row-line">
+				{p.pinned === true && <Pin />}
 				<span className="row-name">{name}</span>
 				{at(parts, "branch")}
 			</span>
@@ -722,7 +736,7 @@ function rowMenu(parts: RowParts) {
 	return (
 		<WorktreeMenu
 			label={describeWorktreeMenu(worktree)}
-			items={worktreeMenuItems(worktree, look.removing, p.syncOptions, tags && { tags, current: tag.id }, p.snooze, p.pullInstead ?? null)}
+			items={worktreeMenuItems(worktree, look.removing, p.syncOptions, tags && { tags, current: tag.id }, p.snooze, p.pullInstead ?? null, p.pinned)}
 			at={menuAt}
 			onClose={backToRow => closeMenu(parts, backToRow)}
 			onChoose={onMenuChoice}

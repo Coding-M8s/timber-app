@@ -142,6 +142,31 @@ describe("what a key runs", () => {
 	});
 });
 
+describe("the key that hides the snoozed worktrees (issue 848)", () => {
+	test("has no key until one is set, then is taken from the page and a terminal, and runs with nothing selected", async () => {
+		const store = await startedStore();
+		expect(workspaceShortcutOf(press("B"), store.getState(), false)).toBeNull();
+		expect(await store.savePreferences({ shortcuts: { "hide-snoozed": "Ctrl+B" } })).toMatchObject({ outcome: "saved" });
+		const state = store.getState();
+		expect(workspaceShortcutOf(press("B"), state, false)).toBe("hide-snoozed");
+		expect(terminalLeavesToApp(press("B"), state, false)).toBe(true);
+		const none = { ...state, selection: null, timber: null } as AppState;
+		expect(workspaceShortcutEntry("hide-snoozed", none, false)?.label).toBe("Hide snoozed worktrees");
+	});
+
+	test("its row hides the snoozed worktrees, and then says it shows them again", async () => {
+		const store = await startedStore();
+		const size = () => ({ cols: 80, rows: 24 });
+		runPaletteEntry(store, workspaceShortcutEntry("hide-snoozed", store.getState(), false)!, size);
+		expect(store.getState().layout.sidebarFilters.hideSnoozed).toBe(true);
+		const entry = workspaceShortcutEntry("hide-snoozed", store.getState(), false)!;
+		expect(entry.label).toBe("Show snoozed worktrees");
+		expect(entry.shortcut).toBeUndefined();
+		runPaletteEntry(store, entry, size);
+		expect(store.getState().layout.sidebarFilters.hideSnoozed).toBe(false);
+	});
+});
+
 describe("the tooltips that name the keys", () => {
 	test("a key is named at the end, and a shortcut with no key adds nothing", () => {
 		expect(withKeys("Settings", "Ctrl+,")).toBe("Settings (Ctrl+,)");

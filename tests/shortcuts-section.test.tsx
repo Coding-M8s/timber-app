@@ -82,10 +82,11 @@ describe("Settings, Shortcuts", () => {
 		expect(markup).toContain("Cmd+C and Cmd+V");
 	});
 
-	test("sets the keys in groups, General, Panels, New, Chops, and Fixed keys, each shortcut in exactly one", () => {
+	test("sets the keys in groups, General, Panels, Sidebar, New, Chops, and Fixed keys, each shortcut in exactly one", () => {
 		expect(shortcutGroups(true).map(group => [group.title, [...group.ids]])).toEqual([
 			["General", ["palette", "quick-open", "search-files", "settings", "next-waiting", "next-working", "session-chips"]],
 			["Panels", ["files-panel", "changes-panel", "bots-panel", "workflows-panel"]],
+			["Sidebar", ["hide-snoozed"]],
 			["New", ["new-worktree", "new-terminal", "new-agent-session"]],
 			["Chops", ["chops-panel", "run-chop"]],
 		]);
@@ -95,7 +96,7 @@ describe("Settings, Shortcuts", () => {
 		expect(new Set(grouped).size).toBe(grouped.length);
 		const markup = view({});
 		const titles = [...markup.matchAll(/class="settings-group-title">([^<]*)</g)].map(found => found[1]);
-		expect(titles).toEqual(["General", "Panels", "New", "Chops", "Fixed keys"]);
+		expect(titles).toEqual(["General", "Panels", "Sidebar", "New", "Chops", "Fixed keys"]);
 		// Each field follows its group's heading, in the group's order.
 		const order = [...markup.matchAll(/data-shortcut="([^"]*)"/g)].map(found => found[1]);
 		expect(order).toEqual(grouped);
@@ -260,12 +261,12 @@ describe("a focused terminal and the shortcuts as set", () => {
 		const { store } = await startedStore();
 		// Each moved to a key no default has, so every default is set aside at once.
 		const moved: ShortcutSettings = { palette: "Ctrl+E", "quick-open": "Ctrl+Shift+Q", "search-files": "Ctrl+Shift+8", "next-waiting": "Ctrl+Shift+N", "next-working": "Ctrl+Shift+9", "session-chips": "Ctrl+Shift+A", "files-panel": "Ctrl+Shift+X", "changes-panel": "Ctrl+Shift+R", "bots-panel": "Ctrl+Shift+1", "workflows-panel": "Ctrl+Shift+2", "chops-panel": "Ctrl+Shift+L", "run-chop": "Ctrl+Shift+Y",
-			"new-worktree": "Ctrl+Shift+7", "new-terminal": "Ctrl+Shift+6", "new-agent-session": "Ctrl+Shift+I", settings: "Ctrl+Shift+H",
+			"new-worktree": "Ctrl+Shift+7", "new-terminal": "Ctrl+Shift+6", "new-agent-session": "Ctrl+Shift+I", "hide-snoozed": "Ctrl+B", settings: "Ctrl+Shift+H",
 		};
 		expect(Object.keys(moved).sort()).toEqual([...SHORTCUT_IDS].sort());
 		const before = store.getState();
-		// The agent session's key has no default, so there is none to set aside.
-		const keyed = SHORTCUT_IDS.filter(id => id !== "session-chips" && id !== "new-agent-session");
+		// The agent session's key and Hide snoozed worktrees' have no default, so there is none to set aside.
+		const keyed = SHORTCUT_IDS.filter(id => id !== "session-chips" && DEFAULT_SHORTCUTS[id] !== null);
 		for (const id of keyed) expect(terminalLeavesToApp(press(DEFAULT_SHORTCUTS[id]!), before, false)).toBe(true);
 		expect(await store.savePreferences({ shortcuts: moved })).toMatchObject({ outcome: "saved" });
 		const state = store.getState();
@@ -280,7 +281,7 @@ describe("a focused terminal and the shortcuts as set", () => {
 		const { store } = await startedStore();
 		const moved: ShortcutSettings = {
 			palette: "Ctrl+O", "quick-open": "Ctrl+4", "search-files": "Ctrl+6", "next-waiting": "Ctrl+K", "next-working": "Ctrl+5", "session-chips": "Ctrl+B", "files-panel": "Ctrl+1", "changes-panel": "Ctrl+Shift+2", "bots-panel": "Ctrl+7", "workflows-panel": "Ctrl+8", "chops-panel": "Ctrl+L", "run-chop": "Ctrl+R",
-			"new-worktree": "Ctrl+J", "new-terminal": "Ctrl+3", "new-agent-session": "Ctrl+I", settings: "Ctrl+U",
+			"new-worktree": "Ctrl+J", "new-terminal": "Ctrl+3", "new-agent-session": "Ctrl+I", "hide-snoozed": "Ctrl+9", settings: "Ctrl+U",
 		};
 		for (const id of SHORTCUT_IDS.filter(id => id !== "session-chips")) expect(terminalLeavesToApp(press(moved[id]!), store.getState(), false)).toBe(false);
 		expect(sessionKey(press("Ctrl+B"), false)).toBeNull();

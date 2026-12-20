@@ -138,10 +138,11 @@ export const MOVE_WORKTREE_HINT = MOVE_REPOSITORY_HINT;
 
 /**
  * Whether the worktree rows of a repository can be moved: nothing is typed
- * in the filter, and at least two rows share the list they move in.
+ * in the filter and no filter of the menu is on (issue 848), so every row
+ * shows, and at least two rows share the list they move in.
  */
-export function canMoveWorktrees(rowCount: number, query: string): boolean {
-	return query === "" && rowCount >= 2;
+export function canMoveWorktrees(rowCount: number, filtering: boolean): boolean {
+	return !filtering && rowCount >= 2;
 }
 
 /** A worktree row drawn, with the vertical middle of the row and its second line together. */
