@@ -13558,10 +13558,11 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   and the demo both count by it (issue 1080). `src/bun/phone-uploads.ts` (`createPhoneUploads`) owns
   `phone-uploads/` beside the settings file, each file as its own folder
   under `pending/` or `sent/`, and `sendAttachments` in `src/bun/terminals.ts`
-  types the paths and the text. The bridge's `uploadsFor` and `answerUpload`
-  in `src/bun/phone-bridge.ts` answer the calls only while the socket is the
-  phone's live one and the phone is still paired. Each upload belongs to the
-  socket that began it: that socket's close drops the files not yet whole
+  types the paths and the text. The bridge's `uploadsFor` and its entries in
+  `socketAnswers` (`src/bun/phone-bridge.ts`) answer the calls only while the
+  socket is the phone's live one and the phone is still paired. Each answers
+  the result `PhoneUploads` declares (`PhoneSocketResult`, issue 1081). Each
+  upload belongs to the socket that began it: that socket's close drops the files not yet whole
   (`closed`), and a revoke drops the phone's unsent files (`forget`). The
   store is synchronous, so each part is written before its call is answered
   and parts keep their order without a queue. A file that was sent is

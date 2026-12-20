@@ -40,6 +40,19 @@ export interface PhoneFileEditing {
 	saveWorktreeFile(request: PhoneSaveRequest): Promise<PhoneSaveResult>;
 }
 
+/**
+ * The calls `saveWorktreeFile` makes in turn over the socket (issue 1081): the bridge answers each with the result
+ * declared here, and the page reads each as it. Only the results are read from this; the params are as the page sends them.
+ */
+export interface PhoneFileSaveCalls {
+	/** Begin a save. The desktop answers the id its parts are sent under. */
+	startFileSave(start: FileSaveStart): Promise<{ id: string }>;
+	/** The next part of the new text. */
+	fileSavePart(part: { id: string; offset: number; data: string }): Promise<void>;
+	/** Write the save whose text came whole. */
+	finishFileSave(id: string): ReturnType<PhoneFileEditing["saveWorktreeFile"]>;
+}
+
 const DIGEST = /^[A-Za-z0-9+/]{86}==$/;
 
 /** The SHA-512 of a text, in base64. Not `crypto.subtle`, which a page over plain http does not have. */

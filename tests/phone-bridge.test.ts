@@ -2581,6 +2581,13 @@ describe("what changes on the desktop reaches the phone (issue 867)", () => {
 		expect(new Set(stand.calls.map(call => call.owner)).size).toBe(2);
 	});
 
+	test("watchWorktree answers null on a desktop that watches nothing for phones", async () => {
+		const started = start();
+		const client = await connect(started.socketUrl, scan(started));
+		expect(await client.ask("watchWorktree", place)).toEqual({ id: 1, result: null });
+		expect(await client.ask("watchWorktree", null)).toEqual({ id: 2, result: null });
+	});
+
 	test("a request that is not a place or null is refused, and no watch is asked for", async () => {
 		const stand = edits();
 		const started = start({ edits: stand });

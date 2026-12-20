@@ -14,7 +14,7 @@ import { readAddFolderParams, readHostFoldersParams, readRemovePathParams } from
 import { readBotSwitchParams } from "./bot-params";
 import { readDoneApplyParams, readDonePreviewParams } from "./done-params";
 import { type PushState, type PushSubscriptionData, readPushParams } from "./push";
-import { type PhoneFileEditing, readFileSavePartParams, readFileSaveStartParams } from "./file-saves";
+import { type PhoneFileEditing, type PhoneFileSaveCalls, readFileSavePartParams, readFileSaveStartParams } from "./file-saves";
 import { type PhoneUploads, readUploadPartParams, readUploadSendParams, readUploadStartParams } from "./uploads";
 import { type WatchedWorktree, readWatchWorktreeParams } from "./watch-params";
 import type { PhonePermission, PhonePermissions } from "./settings";
@@ -50,6 +50,11 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * more than one, which the page sends as one record (`params` reads it). The
  * page's engine (src/phone/socket-engine.ts) derives every "engine" request
  * from this table, so a new plain request needs no change there.
+ *
+ * Issue 1081: a "socket" call answers what the phone's own interfaces declare
+ * for it (`PhoneSocketResult`). The bridge's table of answers and the page's
+ * socket calls both take their result types from there, so one changed side
+ * fails to compile until the other matches.
  *
  * `params` reads what a request carries: the one argument of the call, or
  * undefined for a call that takes none. A request whose params it does not
@@ -588,6 +593,15 @@ export interface PhoneHandover {
 	/** A one-time code the app made from this page pairs with. It works for 10 minutes, and not once this phone is revoked. */
 	newAppCode(): Promise<AppCode>;
 }
+
+/**
+ * Every call the bridge answers itself, as the page makes it: the phone's own interfaces, and the calls a save makes
+ * in turn. Each socket method must be one of these, or `PhoneSocketResult` does not compile.
+ */
+type PhoneSocketCalls = PhoneTerminals & PhonePush & PhoneUploads & PhoneFileSaveCalls & Pick<PhoneLive, "readPermissions" | "watchWorktree"> & PhoneHandover;
+
+/** What the bridge answers a socket method with, and what the page reads its answer as (issue 1081). */
+export type PhoneSocketResult<Method extends PhoneSocketMethod> = Awaited<ReturnType<PhoneSocketCalls[Method]>>;
 
 /** What the phone page may call of the desktop. Its screens take this, never the socket. */
 export type PhoneEngine = Pick<Engine, PhoneEngineMethod | PhoneEngineListener> & PhoneTerminals & PhonePush & PhoneUploads & PhoneFileEditing & PhoneLive & PhoneHandover;
