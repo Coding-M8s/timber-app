@@ -22,7 +22,8 @@ import { agentBrand } from "../src/shared/session-status";
 import { defaultStateSounds } from "../src/shared/sound-setting";
 import { createStatusAlerts } from "../src/shared/status-notices";
 import { PROMPT_STILL_STARTING } from "../src/shared/agent-prompt";
-import { CHOP_NOT_TYPED, type OpenTerminalRequest, PASTE_NOT_READY, type SessionNaming, type TerminalChange, type TerminalOutput, type TerminalSession, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, bracketedPaste } from "../src/shared/terminal";
+import { CHOP_NOT_TYPED, type OpenTerminalRequest, PASTE_NOT_READY, SCROLLBACK_LIMIT, type SessionNaming, type TerminalChange, type TerminalOutput, type TerminalSession, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, bracketedPaste } from "../src/shared/terminal";
+import { REDRAW_LIMIT_MILLISECONDS } from "../src/shared/terminal-redraw";
 import type { WorkflowList } from "../src/shared/workflows";
 
 /** A short review as it is pasted. */
@@ -513,6 +514,102 @@ describe.skipIf(!posix)("terminal sessions in a real temporary repository", () =
 		sessions.lend(session.id, 120);
 		sessions.lend(session.id, null);
 		expect(sizes).toEqual(["true 90x20", "true 120x20", "true 90x20"]);
+	});
+
+	describe("a full-screen program drawn again for a phone (issue 1123)", () => {
+		/** Sessions whose pseudo terminals note each size and each key they are given. The agent draws its whole screen when its size changes, and otherwise prints only ticks. */
+		async function idleAgent() {
+			const bin = join(root, "drawing bin");
+			mkdirSync(bin, { recursive: true });
+			writeFileSync(join(bin, "drawer"), `#!/bin/sh
+draw() { printf '\\033[2J\\033[Hwhole %s\\r\\n' "$(stty size)"; }
+trap draw WINCH
+printf 'first screen'
+head -c ${SCROLLBACK_LIMIT + 1000} /dev/zero | tr '\\0' '.'
+printf 'idle'
+while :; do sleep 0.02; done
+`);
+			chmodSync(join(bin, "drawer"), 0o755);
+			const sizes: string[] = [];
+			const written: string[] = [];
+			start({
+				environment: { PATH: `${bin}:${process.env.PATH}`, HOME: root, SHELL: "/bin/sh", PS1: "$ ", LANG: "C.UTF-8" },
+				agents: async () => [{ name: "Drawer", command: "drawer" }],
+				undrawnLimit: Number.POSITIVE_INFINITY,
+				startTerminal: options => {
+					const child = startPseudoTerminal(process.platform)!(options);
+					return {
+						...child,
+						write: data => { written.push(data); child.write(data); },
+						resize: (cols, rows) => { sizes.push(`${cols}x${rows}`); child.resize(cols, rows); },
+					};
+				},
+			});
+			const agent = await sessions.open({ repository, worktree, cols: 80, rows: 24, agent: "Drawer" });
+			if (agent.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(agent)}`);
+			const { id } = agent.session;
+			expect(await until(() => printed(id).endsWith("idle"))).toBe(true);
+			return { id, sizes, written };
+		}
+
+		test("an idle agent whose first screen is no longer kept draws its whole screen, once for two phones at once, with no key written", async () => {
+			const { id, sizes, written } = await idleAgent();
+			expect(sessions.read(id)!.data).not.toContain("first screen");
+			expect(sessions.read(id)!.data).not.toContain("whole");
+			sessions.redraw(id);
+			sessions.redraw(id);
+			// What the phones are told stays the size the session has.
+			expect(sessions.size(id)).toEqual({ cols: 80, rows: 24 });
+			expect(await until(() => printed(id).includes("whole 24 80"))).toBe(true);
+			expect(sessions.read(id)!.data).toContain("whole 24 80");
+			expect(sizes).toEqual(["80x23", "80x24"]);
+			expect(written).toEqual([]);
+			// A phone that comes later has it drawn again.
+			sessions.redraw(id);
+			expect(await until(() => sizes.length === 4)).toBe(true);
+			expect(sizes.slice(2)).toEqual(["80x23", "80x24"]);
+		});
+
+		test("a size the window or a phone gives meanwhile goes through at once, and is the one that stays", async () => {
+			const { id, sizes } = await idleAgent();
+			sessions.redraw(id);
+			sessions.resize(id, 90, 30);
+			sessions.lend(id, 120);
+			expect(sizes).toEqual(["80x23", "90x30", "120x30"]);
+			expect(await until(() => sizes.length > 3)).toBe(true);
+			expect(sizes.at(-1)).toBe("120x30");
+			expect(await until(() => printed(id).includes("whole 30 120"))).toBe(true);
+		});
+
+		test("a shell at its prompt is left alone, one with a program on the alternate screen is not", async () => {
+			const sizes: string[] = [];
+			start({ onSize: (_id, cols, rows) => sizes.push(`${cols}x${rows}`) });
+			const { session } = await opened();
+			await run(session.id, "echo at-$((40+1))", "at-41");
+			sessions.redraw(session.id);
+			sessions.redraw("no-such-session");
+			expect(sizes).toEqual([]);
+			await run(session.id, "printf '\\033[?1049h'; echo on-$((40+2))", "on-42");
+			sessions.redraw(session.id);
+			expect(sizes).toEqual(["80x23"]);
+			expect(await until(() => sizes.length === 2)).toBe(true);
+			expect(sizes).toEqual(["80x23", "80x24"]);
+		});
+
+		test("a session that is closed meanwhile gets no size back, and an ended one is not drawn again", async () => {
+			const { id, sizes } = await idleAgent();
+			sessions.redraw(id);
+			await sessions.close(id);
+			await Bun.sleep(REDRAW_LIMIT_MILLISECONDS + 100);
+			expect(sizes).toEqual(["80x23"]);
+			const told: string[] = [];
+			start({ onSize: (_id, cols, rows) => told.push(`${cols}x${rows}`) });
+			const { session } = await opened();
+			sessions.write(session.id, "printf '\\033[?1049h'; exit 0\r");
+			expect(await until(() => sessions.list()[0]!.state.kind === "exited")).toBe(true);
+			sessions.redraw(session.id);
+			expect(told).toEqual([]);
+		});
 	});
 
 	test("three sessions in one worktree each keep their own output, and closing one leaves the others running", async () => {

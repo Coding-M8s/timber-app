@@ -7,7 +7,8 @@ import { Terminal } from "@xterm/xterm";
 import { type Draw, type DrawPace, asksTerminal, createShownDraws, createTerminalFeed, mergeDraw } from "../src/mainview/terminal-feed";
 import { createDrawWriter, muteReplies } from "../src/mainview/terminal-replies";
 import { createModeTracker } from "../src/shared/terminal-modes";
-import { clipboardKey, ctrlClipboardKey, closeTerminalLabel, describeTerminalState, leftInAlternateScreen, newLineKey, opensLink, shellName } from "../src/mainview/terminal-format";
+import { clipboardKey, ctrlClipboardKey, closeTerminalLabel, describeTerminalState, newLineKey, opensLink, shellName } from "../src/mainview/terminal-format";
+import { leftInAlternateScreen } from "../src/shared/terminal-redraw";
 
 const keydown = (key: string, modifiers: Partial<Record<"ctrlKey" | "shiftKey" | "metaKey" | "altKey", boolean>> = {}) =>
 	({ type: "keydown", key, ctrlKey: false, shiftKey: false, metaKey: false, altKey: false, ...modifiers });

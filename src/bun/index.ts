@@ -1638,7 +1638,7 @@ function startPhoneBridgeNow(): void {
 		handlers: phoneHandlers(createEngineCore(engineParts, { by: "phone" })),
 		// Read once: whether a pseudo terminal can start is fixed for the platform while the app runs.
 		terminals: {
-			snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(), graphemes: () => graphemes,
+			snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(), redraw: id => terminals.redraw(id), graphemes: () => graphemes,
 			// A phone turned sideways lends columns: the window hears it through the session's record, every following phone through its size.
 			lend: (id, cols) => {
 				terminals.lend(id, cols);

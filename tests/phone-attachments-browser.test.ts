@@ -118,7 +118,7 @@ function startBridge(options: { port?: number; pairing?: PhonePairing } = {}) {
 			repositories: { includes: async path => path === repository.path },
 			terminals: { list: () => terminals.list(), read: id => terminals.read(id), write: (id, data) => terminals.write(id, data), open: request => terminals.open(request), close: id => terminals.close(id) },
 		}),
-		terminals: { snapshot: id => terminals.read(id), size: id => terminals.size(id), lend: (id, cols) => terminals.lend(id, cols), unsupported: terminals.unsupported() },
+		terminals: { snapshot: id => terminals.read(id), size: id => terminals.size(id), lend: (id, cols) => terminals.lend(id, cols), redraw: id => terminals.redraw(id), unsupported: terminals.unsupported() },
 	});
 	return { port: bridge.port, pairing, link: bridge.newOffer().link };
 }

@@ -4,9 +4,9 @@ import { createMockEngine } from "../src/mainview/engine/mock";
 import type { PaletteEntry } from "../src/mainview/palette";
 import { runPaletteEntry } from "../src/mainview/palette-run";
 import { createAppStore } from "../src/mainview/store/store";
-import { drawsWholeScreen, redrawsAfter } from "../src/mainview/terminal-format";
-import { REDRAW_LIMIT_MILLISECONDS, REDRAW_WAIT_MILLISECONDS, UNSEEN_MILLISECONDS, createPaneSizes, onRedrawRequest, redrawTerminal } from "../src/mainview/terminal-redraw";
+import { onRedrawRequest, redrawTerminal } from "../src/mainview/terminal-redraw";
 import type { TerminalSession } from "../src/shared/terminal";
+import { REDRAW_LIMIT_MILLISECONDS, REDRAW_WAIT_MILLISECONDS, UNSEEN_MILLISECONDS, createPaneSizes, drawsWholeScreen, redrawsAfter } from "../src/shared/terminal-redraw";
 
 /**
  * Making a full-screen program draw its whole screen again when its
@@ -105,7 +105,9 @@ describe("the size change", () => {
 		sizes.heard(REPAINT);
 		pass(REDRAW_WAIT_MILLISECONDS - 1);
 		expect(sent).toEqual(["80x23"]);
+		expect(sizes.holding()).toBe(true);
 		pass(1);
+		expect(sizes.holding()).toBe(false);
 		expect(sent).toEqual(["80x23", "80x24"]);
 	});
 

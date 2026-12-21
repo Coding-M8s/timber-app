@@ -1800,6 +1800,14 @@ no field (see [Issue 949](#issue-949-typing-straight-into-the-terminal)).
   after a reconnect. Off, or with a desktop that does not say, nothing loads:
   the Terminal screen counts by xterm's own Unicode 6 table and the cards by
   Unicode 11, as before.
+- **A whole screen (issue 1123).** The scrollback keeps the last 512 Ki
+  characters, and an idle Claude Code with a ticking status line can fill that
+  with ticks alone. So when a phone starts to follow a full-screen program, or
+  caught up after falling behind, the desktop has the program draw its whole
+  screen again by making its terminal one row smaller for a moment, as the
+  window does. No key is sent, a shell at its prompt is left alone, and phones
+  that open the same session at once cause one redraw. An agent typed into a
+  Terminal chip is known on Linux only.
 - **Each phone's own back-pressure.** While more than 4 MiB waits to go out
   on a phone's socket, its parts are dropped. Once its socket is empty again
   (checked when Bun says it drained, with each new part, and every 250 ms
@@ -1812,7 +1820,7 @@ no field (see [Issue 949](#issue-949-typing-straight-into-the-terminal)).
 - **The size is the desktop's, plus lent columns.** The phone draws xterm at
   the pseudo terminal's own size and scrolls sideways when that is wider than
   the phone. `resizeTerminal` is not on the allowlist. Held upright, a phone
-  never changes the size. Turned sideways, it may lend columns, never rows
+  never changes the size, but for the moment of a redraw (above). Turned sideways, it may lend columns, never rows
   (see [Turned sideways](#turned-sideways-issue-862)). The text size the page
   draws in is the phone's own and never changes the size (see
   [Issue 811](#issue-811-the-terminals-text-size)).
@@ -4454,6 +4462,8 @@ repository's arenas were read, since an arena's attempt is no worker.
   the board has stayed still for 300 ms, and one is asked for after another
   (`src/phone/screen-pool.ts`). A card keeps its last lines after that. The
   board never counts as having seen a session, and lends no columns.
+  A card followed has a full-screen program draw its whole screen again, as the
+  Terminal screen does (issue 1123), so it does not show a few digits alone.
 
 ### Not checked on a real phone
 

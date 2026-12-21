@@ -9878,8 +9878,9 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   output, so a full-screen program is drawn from half a picture (issue 709).
   When it is one, the session's size is made one row smaller and then put
   back, and the program draws its whole screen again
-  (`redrawsAfter` in `src/mainview/terminal-format.ts`,
-  `createPaneSizes` in `src/mainview/terminal-redraw.ts`). Full-screen
+  (`redrawsAfter` and `createPaneSizes` in `src/shared/terminal-redraw.ts`).
+  The main process does the same for a phone (see "A phone's redraw" below).
+  Full-screen
   means on the alternate screen, as vim, less, and htop are, or a coding
   agent, which draws in the normal screen: an agent session whose agent
   still runs, or an agent typed into a Terminal chip, known on Linux only.
@@ -9892,8 +9893,7 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   it again, or after 1 second.
 
   A pane that shrinks and soon grows back, as when a note above it comes and
-  goes, is told the same way (`createPaneSizes` in
-  `src/mainview/terminal-redraw.ts`, issue 900). xterm drops the rows below
+  goes, is told the same way (`createPaneSizes`, issue 900). xterm drops the rows below
   the cursor as it shrinks, such as an agent's status line, and they are
   blank as it grows. A program that saw
   neither size takes its screen for whole and then draws only what changes,
@@ -9902,7 +9902,7 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   after it, or for 1 second at most, when that one was sent less than 2
   seconds before. A shell is told each size at once. No key is sent; a shell clears its screen on Ctrl+L. The
   palette's "Redraw terminal" does the same to the session on screen, as a
-  way out (`redrawTerminal`, reached through a registry the drawn terminal
+  way out (`redrawTerminal` in `src/mainview/terminal-redraw.ts`, reached through a registry the drawn terminal
   joins, so the palette does not load xterm). The phone sees the brief size
   change too. The pane's size goes to the shell after it
   has rested for 50 ms, never while a drag moves. A pane takes the keyboard
@@ -14097,6 +14097,20 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   and takes its colors from `phoneTerminalColors` in
   `src/phone/appearance.ts`. The demo answers the bridge's own calls with
   `demoTerminals` in `src/phone/demo-engine.ts`.
+- **A phone's redraw (issue 1123).** The kept text a phone is given may start
+  in the middle of the output, and an idle full-screen program prints only
+  what changes. So after a subscribe's snapshot, and after the fresh one for a
+  phone that fell behind, the bridge calls `TerminalSessions.redraw`. For a
+  session `redrawsAfter` holds for, it nudges the program with the window's
+  own `createPaneSizes`: one row fewer, and the size back once the program
+  drew. A nudge while one is under way does nothing, so phones that open a
+  session at once cause one. `size` and the phones are not told of the moment's
+  smaller size, only the recordings are. A size from the window or a lending
+  phone goes through at once, and is the one given back at the end. The end of
+  the program drops the nudge, and a quit first gives a kept session its row
+  back. The redraw is output like any other: it marks the chip of a session
+  not on screen in the window as unseen, and counts as activity for putting
+  idle agents to sleep.
 - **Lent columns (issue 862).** `widenTerminal` (`{ id, cols }`, or null
   columns to give them back) is a call the bridge answers itself. It keeps
   what each phone asks on that phone's subscription, and `settleLending`

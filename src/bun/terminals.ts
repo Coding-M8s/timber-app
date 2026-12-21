@@ -16,6 +16,7 @@ import {
 	type StopKeptResult, type TerminalReading, type TypedMark, REBASE_RESOLVE_SESSION_NAME, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, SCROLLBACK_LIMIT, clampTerminalSize, cleanSessionName, createScrollback, defaultSessionName, pickShell, sessionNameBase,
 	pickWindowsShell, agentEndedNote, resolveStartNote, timberEndedNote, PASTE_NOT_READY, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes, sameTypedMark, bracketedPaste, pasteBytes,
 } from "../shared/terminal";
+import { type PaneSizes, createPaneSizes, redrawsAfter } from "../shared/terminal-redraw";
 import { shellQuote } from "../shared/shell-quote";
 import { type ShownStatusKind, recordsForWindow, withRecordChange, withSeen } from "../shared/session-status";
 import { PROMPT_BUSY_MILLISECONDS, PROMPT_ENTER_MILLISECONDS, PROMPT_QUIET_MILLISECONDS, PROMPT_STILL_STARTING, PROMPT_WAIT_MILLISECONDS, type DeliveredText, isReadyForPrompt, promptEndedMessage, promptNotReadyMessage, waitsForReport } from "../shared/agent-prompt";
@@ -359,6 +360,13 @@ export interface TerminalSessions {
 	 */
 	lend(id: string, cols: number | null): void;
 	/**
+	 * Have a full-screen program draw its whole screen again, for a phone that got the session's kept text (issue 1123):
+	 * that text may start in the middle of the output. The pseudo terminal is one row smaller for a moment, as when the
+	 * window reads a session afresh (`createPaneSizes` in src/shared/terminal-redraw.ts), and `size` does not say so.
+	 * No key is written. Nothing for a shell at its prompt, a session that is not running, or while one is under way.
+	 */
+	redraw(id: string): void;
+	/**
 	 * End a session and forget it. Everything in the shell's session is hung
 	 * up on, as when a terminal window closes, and whatever is still there
 	 * after a moment is killed. Answers once the shell has ended. Safe to
@@ -508,6 +516,8 @@ interface Live {
 	rows: number;
 	/** The columns phones turned sideways lend the session (issue 862), or null. */
 	lent: number | null;
+	/** Makes the program draw its whole screen again for a phone (issue 1123). Null until a phone first needs it. */
+	redraws: PaneSizes | null;
 	/** What the session was launched as: the agent's name in Settings, the workflow's, or the attempt's label. */
 	launchName: string;
 	/** Reads OSC 7501 reports, OSC 133 prompts, and full resets out of the output. */
@@ -965,6 +975,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	 */
 	function take(live: Live, text: string): void {
 		if (text !== "") touch(live);
+		if (live.redraws?.holding()) live.redraws.heard(text);
 		live.pasteMode.scan(text);
 		if (live.prompt !== null) live.prompt.lastOutput = Date.now();
 		takeChop(live);
@@ -1218,6 +1229,31 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	function sizeTo(live: Live, child: PseudoTerminal = live.process): void {
 		child.resize(ptyCols(live), live.rows);
 		onSize?.(live.session.id, ptyCols(live), live.rows);
+	}
+
+	/** What changes a session's size for a moment so its program draws its whole screen again. Only `nudge` is used: the window paces the sizes of its own pane. */
+	function redrawsOf(live: Live): PaneSizes {
+		return createPaneSizes({
+			size: () => ({ cols: ptyCols(live), rows: live.rows }),
+			resize(cols, rows) {
+				live.process.resize(cols, rows);
+				onSize?.(live.session.id, cols, rows);
+			},
+			wholeScreen: () => true,
+			later(milliseconds, run) {
+				const timer = setTimeout(run, milliseconds);
+				return () => clearTimeout(timer);
+			},
+			now: () => performance.now(),
+		});
+	}
+
+	/** Forget a redraw under way: its program ended, or the app lets go of the session. Answers whether the pseudo terminal still had the smaller size. */
+	function dropRedraw(live: Live): boolean {
+		const holding = live.redraws?.holding() ?? false;
+		live.redraws?.dispose();
+		live.redraws = null;
+		return holding;
 	}
 
 	/** A record with no lent columns and no seen mark, for what outlives them: the session host's copy. Both are the app's own. */
@@ -1573,6 +1609,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		live.records.exited();
 		live.native = false;
 		live.statusChanged = false;
+		dropRedraw(live);
 		flush(live);
 	}
 
@@ -1686,6 +1723,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		};
 		// What the agent left running is still signalled when the session closes. On Windows there is nothing to follow.
 		live.former = live.leftovers !== null && live.leftovers.length > 0 ? { pid: old.pid, leftovers: live.leftovers } : null;
+		dropRedraw(live);
 		live.process = started.child;
 		live.ended = started.ended;
 		live.leftovers = null;
@@ -2008,7 +2046,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	): Live {
 		return {
 			session: made.session, process: made.child, kept: made.kept, scrollback: createScrollback(), pending: "", flushTimer: null, undrawn: [], undrawnSize: 0, held: false, leftovers: null, former: null, ended: made.ended,
-			environment: made.environment, cols: made.cols, rows: made.rows, lent: null, launchName: start.base,
+			environment: made.environment, cols: made.cols, rows: made.rows, lent: null, redraws: null, launchName: start.base,
 			scanner: createStatusScanner(), records: createStatusRecords(), pasteMode: createPasteModeScanner(), statusChanged: false, native: false, probedAt: Number.NEGATIVE_INFINITY, chop: null, prompt: null,
 			agent: plan.agent?.name ?? null, resumable: start.resumable, program: start.program, conversation: start.conversation, conversationFolder: start.conversationFolder, startedAt: now(), lastActive: now(), renamed: saved.name !== null, terminalBase: sessionNameBase(plan.naming, "Terminal", plan.worktree.branch, false), restored: saved.restored, typed: saved.typed,
 			attempt: plan.attempt !== null && start.kind === "agent",
@@ -2152,6 +2190,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 				continue;
 			}
 			dropChop(live);
+			dropRedraw(live);
 			// Its agent ended here, so a later session's search never takes its conversation.
 			noteEnded(live);
 			live.pending += live.session.kind === "agent" ? HOST_LOST_AGENT_NOTE : HOST_LOST_NOTE;
@@ -2171,6 +2210,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		sessions.delete(live.session.id);
 		releaseStatusFile(live);
 		dropChop(live);
+		dropRedraw(live);
 		if (live.flushTimer !== null) clearTimeout(live.flushTimer);
 		changed(live, null);
 	}
@@ -2304,9 +2344,10 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		for (const live of kept) {
 			dropChop(live);
 			if (live.flushTimer !== null) clearTimeout(live.flushTimer);
+			const smaller = dropRedraw(live);
 			if (live.process.ended() !== null) keptOf(live).dismiss();
-			// It runs on without the app, so no phone can give these back later.
-			else if (ptyCols(live) !== live.cols) live.process.resize(live.cols, live.rows);
+			// It runs on without the app, so no phone can give these back later, and no redraw under way its row.
+			else if (smaller || ptyCols(live) !== live.cols) live.process.resize(live.cols, live.rows);
 			sessions.delete(live.session.id);
 		}
 		host!.detach();
@@ -2340,7 +2381,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const known = adoptedAgent(item, from);
 		return {
 			session: made.session, process: made.child, kept: true, scrollback, pending: "", flushTimer: null, undrawn: [], undrawnSize: 0, held: false, leftovers: item.leftovers, former: null, ended: made.ended,
-			environment: made.environment, cols, rows, lent: null, launchName: known.agent ?? item.session.name,
+			environment: made.environment, cols, rows, lent: null, redraws: null, launchName: known.agent ?? item.session.name,
 			scanner: createStatusScanner(), records: createStatusRecords(item.status), pasteMode: createPasteModeScanner(item.pasteMode), statusChanged: false, native: item.status.native, probedAt: Number.NEGATIVE_INFINITY, chop: null, prompt: null,
 			...known, program: item.session.program ?? null, lastActive: now(),
 			renamed: from?.name != null, restored: from?.restored ?? null,
@@ -2400,6 +2441,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const live = sessions.get(id);
 		if (!live) return;
 		noteEnded(live);
+		dropRedraw(live);
 		sessions.delete(id);
 		releaseStatusFile(live);
 		dropChop(live);
@@ -2529,6 +2571,15 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			if (ptyCols(live) !== before) sizeTo(live);
 			noteLent(live);
 		},
+		redraw(id) {
+			const live = sessions.get(id);
+			if (!live) return;
+			// What the program printed last may be what put it on the alternate screen.
+			flush(live);
+			if (!redrawsAfter({ data: live.scrollback.snapshot().data, reset: true }, live.session)) return;
+			live.redraws ??= redrawsOf(live);
+			live.redraws.nudge();
+		},
 		close,
 		async closeAll() {
 			const own = [...sessions].filter(([, live]) => !live.kept).map(([id]) => id);
@@ -2543,6 +2594,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		killAll() {
 			letGo();
 			for (const live of sessions.values()) {
+				dropRedraw(live);
 				dropChop(live);
 				// Killed first: on Windows the process tree is found through the shell, which closing the pseudo console may end first.
 				killLeftovers(live);

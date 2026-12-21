@@ -81,7 +81,7 @@ async function pairedDesktop(answered: (answer: Promise<DispatchAnswer>) => Prom
 	const listen = (port = 0) => void (bridge = startPhoneBridge({
 		host: "127.0.0.1", port, pageFolder, log: () => {}, pairing,
 		handlers: { ...otherReads, ...phoneHandlers(core as unknown as PhoneCore) },
-		terminals: { unsupported: null, lend: () => undefined, size: () => ({ cols: 80, rows: 24 }), snapshot: () => ({ data: "at work", seq: 1 }) },
+		terminals: { unsupported: null, lend: () => undefined, redraw: () => undefined, size: () => ({ cols: 80, rows: 24 }), snapshot: () => ({ data: "at work", seq: 1 }) },
 	}));
 	listen();
 	engine.onTerminalChanged(change => bridge?.send("terminalChanged", change));

@@ -1426,6 +1426,10 @@ describe("terminals on a phone (issue 450)", () => {
 		const kept = new Map<string, { data: string; seq: number; pending: string; cols: number; rows: number }>();
 		/** Every call of `lend`, in order. */
 		const lends: Array<[string, number | null]> = [];
+		/** Every session asked to draw its whole screen again, in order. */
+		const redraws: string[] = [];
+		/** What a program prints as it is asked to, or null for none. */
+		const program: { draws: string | null } = { draws: null };
 		const append = (id: string, data: string) => {
 			const session = kept.get(id)!;
 			session.seq += 1;
@@ -1439,6 +1443,8 @@ describe("terminals on a phone (issue 450)", () => {
 			},
 			append,
 			lends,
+			redraws,
+			program,
 			/** Text gathered and not yet flushed: the next snapshot flushes it, as `read` does. */
 			gather(id: string, data: string) {
 				kept.get(id)!.pending += data;
@@ -1466,6 +1472,10 @@ describe("terminals on a phone (issue 450)", () => {
 					return session ? { cols: session.cols, rows: session.rows } : null;
 				},
 				lend: (id: string, cols: number | null) => void lends.push([id, cols]),
+				redraw(id: string) {
+					redraws.push(id);
+					if (program.draws !== null) append(id, program.draws);
+				},
 				unsupported: null,
 			},
 		};
@@ -1645,9 +1655,43 @@ describe("terminals on a phone (issue 450)", () => {
 		const client = await connect(started.socketUrl, scan(started));
 		expect(await client.ask("subscribeTerminal", "nope")).toEqual({ id: 1, result: { outcome: "gone" } });
 		expect(await client.ask("subscribeTerminal", "")).toMatchObject({ error: "subscribeTerminal was asked with what it does not take." });
-		const unsupported = start({ terminals: { snapshot: () => null, size: () => null, lend: () => {}, unsupported: "No pseudo terminal here." } });
+		const unsupported = start({ terminals: { snapshot: () => null, size: () => null, lend: () => {}, redraw: () => {}, unsupported: "No pseudo terminal here." } });
 		const other = await connect(unsupported.socketUrl, scan(unsupported));
 		expect(await other.ask("subscribeTerminal", "s1")).toEqual({ id: 1, result: { outcome: "unsupported", message: "No pseudo terminal here." } });
+	});
+
+	test("a phone that starts to follow has the program draw its whole screen again, which it gets after the kept text (issue 1123)", async () => {
+		const { started, terminals } = withTerminals();
+		terminals.open("s1", "12:00");
+		// It draws at once here: a part printed before the phone counted as following would be lost.
+		terminals.program.draws = "whole screen";
+		const client = await connect(started.socketUrl, scan(started));
+		client.socket.send(client.channel!.seal({ id: 1, method: "subscribeTerminal", params: "s1" }));
+		const got: unknown[] = [];
+		while (got.length < 2) got.push(await client.read());
+		expect(got).toContainEqual({ id: 1, result: { outcome: "subscribed", data: "12:00", seq: 1, cols: 80, rows: 24 } });
+		expect(got).toContainEqual({ event: "terminalOutput", data: { id: "s1", seq: 2, data: "whole screen" } });
+		expect(terminals.redraws).toEqual(["s1"]);
+	});
+
+	test("a session that is gone is not asked to draw again, and one a phone caught up with is, after its fresh snapshot (issue 1123)", async () => {
+		let waiting = 0;
+		const { started, terminals } = withTerminals({ outputLimit: 100, bufferedAmount: () => waiting });
+		const client = await connect(started.socketUrl, scan(started));
+		await client.ask("subscribeTerminal", "nope");
+		expect(terminals.redraws).toEqual([]);
+		terminals.open("s1", "start ");
+		await client.ask("subscribeTerminal", "s1");
+		terminals.program.draws = "whole screen";
+		waiting = 1000;
+		terminals.append("s1", "dropped");
+		expect(terminals.redraws).toEqual(["s1"]);
+		waiting = 0;
+		expect(await events(client, 2)).toEqual([
+			{ event: "terminalOutput", data: { id: "s1", seq: 2, data: "start dropped", reset: true } },
+			{ event: "terminalOutput", data: { id: "s1", seq: 3, data: "whole screen" } },
+		]);
+		expect(terminals.redraws).toEqual(["s1", "s1"]);
 	});
 
 	test("only a phone that follows a terminal gets its output, and a phone follows at most four", async () => {
