@@ -37,6 +37,10 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the commi
 			${STORE}.showSidePanel("changes");
 		})()`);
 		await page.until(`${ROWS} === ${HISTORY_PAGE}`, "the first page of commits showed");
+		// The end of the read with a spinner makes the graph read its first page again: let that be over too.
+		await page.until(`${STORE}.getState().operations.length === 0 && document.querySelector(".changes-spinner") === null`, "the first reads ended");
+		await page.evaluate(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
+		await page.until(`document.querySelector('.graph-scroll[aria-busy="false"]') !== null`, "the graph read its first page again");
 	}, 30_000);
 
 	test("the rows show the lanes, the worktree's branch, its pull request, and who and when; scrolling reads the next page, and the window stays its height", async () => {

@@ -41,6 +41,13 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a termina
 		})()`);
 		await page.until(`document.querySelector(".terminal-screen .xterm-screen") !== null`, "the session's terminal showed");
 		await page.until(`${ENGINE}.windowSize(${JSON.stringify(session)}) !== null && document.querySelector(".terminal-host").clientWidth > 0`, "the terminal was fitted");
+		// It is fitted twice as it shows: at once, and again after its pane's size rested, by the narrower cells WebGL draws
+		// (issue 1129). Until then many columns of the pane are empty; after it, less than the scroll bar's room and one cell.
+		await page.until(`(() => {
+			const width = document.querySelector(".terminal-screen .xterm-screen").getBoundingClientRect().width;
+			const { cols } = ${ENGINE}.windowSize(${JSON.stringify(session)});
+			return document.querySelector(".terminal-screen .xterm").getBoundingClientRect().width - width < 14 + width / cols;
+		})()`, "the terminal filled its pane");
 	}, 60_000);
 
 	afterAll(async () => {

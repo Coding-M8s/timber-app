@@ -30,16 +30,16 @@ function alive(pid: number): boolean {
 }
 
 /**
- * Every process's parent, read once with Windows PowerShell, which takes about
- * a second. `childrenOf` then lists the processes whose parent is `pid`.
+ * Every process's parent and program, read once with Windows PowerShell, which takes about
+ * a second. `childrenOf` then lists the processes of `program` whose parent is `pid`.
  */
-async function processTable(): Promise<{ childrenOf(pid: number): number[] }> {
+async function processTable(): Promise<{ childrenOf(pid: number, program: string): number[] }> {
 	const powershell = join(SYSTEM32, "WindowsPowerShell", "v1.0", "powershell.exe");
-	const run = Bun.spawn([powershell, "-NoLogo", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }"], { stdout: "pipe", stderr: "ignore" });
+	const run = Bun.spawn([powershell, "-NoLogo", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $($_.Name)\" }"], { stdout: "pipe", stderr: "ignore" });
 	const text = await new Response(run.stdout).text();
 	await run.exited;
-	const rows = text.split(/\r?\n/).map(line => line.trim().split(/\s+/).map(Number)).filter(row => row.length === 2);
-	return { childrenOf: pid => rows.filter(row => row[1] === pid).map(row => row[0]!) };
+	const rows = text.split(/\r?\n/).map(line => /^(\d+) (\d+) (.+)$/.exec(line.trim())).filter(row => row !== null);
+	return { childrenOf: (pid, program) => rows.filter(row => Number(row[2]) === pid && row[3]!.toLowerCase() === program).map(row => Number(row[1])) };
 }
 
 describe.if(windows)("terminal sessions on Windows, on a real ConPTY", () => {
@@ -158,15 +158,15 @@ describe.if(windows)("terminal sessions on Windows, on a real ConPTY", () => {
 			await seen(session.id, ">");
 			sessions.write(session.id, "ping -n 600 127.0.0.1\r");
 			await seen(session.id, "127.0.0.1");
-			// The shell is the test's child process that has a child of its own: the ping.
-			// With node-pty the pseudo console's OpenConsole.exe is the test's child too, with no children.
+			// The shell is the test process's cmd.exe that runs the ping, each found by its program: other test files run in
+			// the same process, and what they started, or the PowerShell that reads this table, may have children too.
 			// The echo of the typed line shows 127.0.0.1 before the ping starts, so read the table until it has.
 			let shells: number[] = [];
 			let children: number[] = [];
 			await until(async () => {
 				const table = await processTable();
-				shells = table.childrenOf(process.pid).filter(pid => table.childrenOf(pid).length > 0);
-				children = shells.length === 1 ? table.childrenOf(shells[0]!) : [];
+				shells = table.childrenOf(process.pid, "cmd.exe").filter(pid => table.childrenOf(pid, "ping.exe").length > 0);
+				children = shells.length === 1 ? table.childrenOf(shells[0]!, "ping.exe") : [];
 				return shells.length === 1;
 			}, 15_000);
 			expect(shells.length).toBe(1);
@@ -280,6 +280,8 @@ describe.if(windows)("terminal sessions on Windows, on a real ConPTY", () => {
 		start({ environment: process.env });
 		const session = await opened();
 		const status = () => sessions.list().find(listed => listed.id === session.id)?.status ?? null;
+		// Typed at its prompt: what comes while PowerShell still starts can be dropped.
+		await seen(session.id, /PS [A-Z]:\\/i);
 		sessions.write(session.id, `Write-Host -NoNewline "$([char]27)]7501;state=working$([char]27)\\"; Write-Host sent1\r`);
 		await seen(session.id, "sent1");
 		expect(await until(() => status()?.state === "working", 8000)).toBe(true);

@@ -340,6 +340,30 @@ describe.skipIf(browserPath === null || realTimber === null)("the phone page's c
 		await askedFrom(behavior.calls, FAKE);
 	});
 
+	test("a pull made before the page draws any of it still reads the list again (issue 1130)", async () => {
+		const worktree = await makeWorktree();
+		const counted = { pages: [] as number[], failures: 0 };
+		await openChanges(worktree, { handlers: counting(counted)(realHandlers()) });
+		await openHistory();
+		await showsCommits(HISTORY_PAGE, "the first page showed");
+		expect(counted.pages).toEqual([0]);
+		// Every touch in one task, as a busy phone hands them over after a quick pull.
+		await phone!.evaluate(`(() => {
+			const row = document.querySelector("[data-screen=commits] button[data-commit]");
+			const top = row.getBoundingClientRect().top;
+			const touch = (type, down) => {
+				const at = new Touch({ identifier: 1, target: row, clientX: 100, clientY: top + down });
+				row.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === "touchend" ? [] : [at], changedTouches: [at] }));
+			};
+			touch("touchstart", 0);
+			for (let step = 1; step <= 8; step += 1) touch("touchmove", 25 * step);
+			touch("touchend", 200);
+		})()`);
+		const deadline = Date.now() + 10_000;
+		while (counted.pages.length < 2 && Date.now() < deadline) await Bun.sleep(25);
+		expect(counted.pages).toEqual([0, 0]);
+	});
+
 	test("a commit that cannot be read says why on its files, and on a file's diff, and stays", async () => {
 		const worktree = await makeWorktree();
 		const handlers = realHandlers();

@@ -277,6 +277,10 @@ describe.skipIf(browserPath === null || realTimber === null)("the phone page hea
 
 		await openChanges(worktree);
 		await arrives(shown(fileRow("a.txt")), "the earlier edit showed once the tab opened");
+		// The list is read twice as the tab opens: at once, and again once the desktop watches, for an edit made before it did.
+		const deadline = Date.now() + 25_000;
+		while (seen.changeReads.length < 2 && Date.now() < deadline) await Bun.sleep(25);
+		expect(seen.changeReads).toEqual([worktree, worktree]);
 		const reads = seen.changeReads.length;
 		const reported = seen.reports.length;
 		// An ignored folder, which is never watched, and an edit of another worktree.
