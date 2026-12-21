@@ -32,6 +32,7 @@ import { SettingsDialog } from "./SettingsDialog";
 import { SidebarIconDialog } from "./SidebarIconDialog";
 import { HeaderColorDialog } from "./HeaderColorDialog";
 import { SetTagDialog } from "./TagField";
+import { DispatchDialog } from "./DispatchDialog";
 import { StartWorkDialog } from "./StartWorkDialog";
 import { NewIssueDialog } from "./NewIssueDialog";
 import { SetupWizardDialog } from "./SetupWizardDialog";
@@ -39,7 +40,7 @@ import { SyncActionDialog } from "./SyncActionDialog";
 import { UnsavedFileDialog } from "./UnsavedFileDialog";
 
 /** A dialog that runs in a repository's folder, so the repository has to be listed and there. */
-const REPOSITORY_DIALOG_KINDS = ["new-worktree", "restore-backup", "delete-backup", "arena-compare", "new-bot", "slack-connect", "slack-callers", "check-out-pull-request", "start-work", "new-issue", "set-up-timber"] as const satisfies readonly DialogRequest["kind"][];
+const REPOSITORY_DIALOG_KINDS = ["new-worktree", "restore-backup", "delete-backup", "arena-compare", "new-bot", "slack-connect", "slack-callers", "check-out-pull-request", "start-work", "dispatch-issues", "new-issue", "set-up-timber"] as const satisfies readonly DialogRequest["kind"][];
 
 type RepositoryDialogRequest = Extract<DialogRequest, { kind: (typeof REPOSITORY_DIALOG_KINDS)[number] }>;
 
@@ -86,6 +87,9 @@ export function repositoryDialog(dialog: RepositoryDialogRequest, repository: Re
 		case "start-work":
 			// Timber runs in the repository's folder, so the repository has to be listed and there. A key per issue, so another starts from nothing.
 			return <StartWorkDialog key={`${dialog.repository}\n${dialog.issue.url}`} request={dialog} repository={repository} />;
+		case "dispatch-issues":
+			// Timber runs in the repository's folder, so the repository has to be listed and there.
+			return <DispatchDialog key={repository.path} repository={repository} />;
 		case "new-issue":
 			// Timber runs in the repository's folder, so the repository has to be listed and there. A key per tracker, so another starts from nothing.
 			return <NewIssueDialog key={`${dialog.repository}\n${dialog.tracker}`} request={dialog} repository={repository} />;

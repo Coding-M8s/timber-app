@@ -76,7 +76,19 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a path th
 		return false;
 	};
 
+	/** A terminal just shown is fitted more than once, and a line typed before the last fit wraps at another width: wait until its size holds. */
+	const settledSize = async () => {
+		let last = "";
+		let since = Date.now();
+		for (const deadline = Date.now() + 5_000; Date.now() < deadline && Date.now() - since < 300;) {
+			const size = JSON.stringify((await grid()).size);
+			if (size !== last) [last, since] = [size, Date.now()];
+			await Bun.sleep(25);
+		}
+	};
+
 	const run = async (command: string) => {
+		await settledSize();
 		await page.evaluate(`${STORE}.writeTerminal(${JSON.stringify(session)}, "clear\\r")`);
 		await page.evaluate(`${STORE}.writeTerminal(${JSON.stringify(session)}, ${JSON.stringify(command)})`);
 	};

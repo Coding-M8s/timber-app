@@ -111,8 +111,9 @@ import { applyWindowIcon, windowIconFile } from "./window-icon";
 import { connectToastHost } from "./windows-toasts";
 import { createWindowReveal } from "./window-reveal";
 import { createWorktreeCommands } from "./worktree-commands";
+import { createDispatchedWorkers } from "./dispatched-workers";
 import { type EngineCoreParts, createEngineCore, windowRequests } from "./engine-core";
-import { createListParts, createSessionParts } from "./engine-parts";
+import { createDispatches, createListParts, createSessionParts } from "./engine-parts";
 import { createBackupCommands } from "./backups";
 import { createArenaCommands } from "./arenas";
 import { createAgentWorktreeParents, createAgentWorktreeReader } from "./agent-worktrees";
@@ -541,13 +542,20 @@ function marked(repository: Repository, marks: ForcePushMarks[string] | undefine
 	return reviewsSeen.mark(shown);
 }
 
+/** Drop the dispatched workers whose worktree is gone, and tell the window, which would else show one on a new worktree at the same path. */
+async function forgetRemovedWorkers(listed: readonly Repository[], mark: number): Promise<void> {
+	for (const path of await dispatchedWorkers.forgetRemoved(listed, mark)) dispatches.workersChanged(path);
+}
+
 /** Every listed repository with its force-push marks: what the window's `listRepositories` answers, and a phone's too. */
 async function listMarkedRepositories(): Promise<Repository[]> {
 	const marks = fetcher.allMarks();
 	const tagMark = sidebarTags.mark();
+	const workerMark = dispatchedWorkers.mark();
 	const listed = await repositories.list();
 	// The tags of worktrees this listing no longer names go before it answers, so the window never shows one on a new worktree at the same path.
 	await sidebarTags.forgetRemoved(listed, tagMark);
+	await forgetRemovedWorkers(listed, workerMark);
 	return listed.map(repository => marked(repository, marks[repository.path]));
 }
 
@@ -555,8 +563,12 @@ async function listMarkedRepositories(): Promise<Repository[]> {
 async function loadMarkedRepository(path: string): Promise<Repository | null> {
 	const marks = fetcher.marks(path);
 	const tagMark = sidebarTags.mark();
+	const workerMark = dispatchedWorkers.mark();
 	const repository = await repositories.reload(path);
-	if (repository) await sidebarTags.forgetRemoved([repository], tagMark);
+	if (repository) {
+		await sidebarTags.forgetRemoved([repository], tagMark);
+		await forgetRemovedWorkers([repository], workerMark);
+	}
 	return repository && marked(repository, marks);
 }
 
@@ -591,6 +603,7 @@ async function afterRepositoryRemoved(path: string): Promise<void> {
 	reviewsSeen.remove(path);
 	slackBots.forget(path);
 	botOverviews.forget(path);
+	dispatches.forget(path);
 	await watchRepositories();
 }
 
@@ -964,6 +977,16 @@ const { fileChanges, terminals, commitHistory, trialSections, textSearch: worktr
 		},
 	},
 });
+// The workers Dispatch made, on their repository's entry in the settings file, and what makes them (issue 1091).
+const dispatchedWorkers = createDispatchedWorkers(settings);
+const dispatches = createDispatches({ repositories, preferences, terminals }, {
+	saved: dispatchedWorkers,
+	create: request => worktrees.create(request),
+	workflows: repository => workflows.list(repository),
+	setupWait: repository => readSetupWait(repository),
+	tell: state => events.tell("dispatchesChanged", state),
+	changed: heard,
+});
 /**
  * What the one built handler set answers from (see ./engine-core.ts): the window's build below, and each phone bridge's
  * build (`by: "phone"`). Parts made further down are reached through a function, asked only once the app runs.
@@ -976,6 +999,7 @@ const engineParts: EngineCoreParts = {
 	textSearch: worktreeTextSearch,
 	phone: phoneParts,
 	worktrees,
+	dispatches,
 	createPullRequest: (request, by) => by === "phone" ? createdByPhone(request) : createdByWindow(request),
 	runSyncAction: (request, by) => by === "phone" ? syncedByPhone(request) : syncedByWindow(request),
 	files: worktreeFiles,

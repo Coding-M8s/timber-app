@@ -6,6 +6,8 @@ import { type AgentSkillControls, createMockAgentSkill } from "./mock-agent-skil
 import { type Attention, assumedAttention } from "../../shared/attention";
 import { type AlertSettings, type StatusNotice, createAlertRunner } from "../../shared/status-notices";
 import { type ChooseSoundResult, type SoundChoice, type SoundOutcome, readSoundChoice } from "../../shared/sound-setting";
+import { type DispatchedWorker, withDispatchedWorker } from "../../shared/dispatch";
+import { createDispatchRunner } from "../../shared/dispatch-runner";
 import { foundNames, readSetupWaitWith } from "../../shared/setup-wait";
 import { sessionStartsOf } from "../../shared/session-starts";
 import { type AgentSetting, agentCommand } from "../../shared/agent";
@@ -1836,6 +1838,28 @@ export function createMockEngine(
 		return fields && !fieldsSupported() ? { outcome: "failed", reason: "unsupported", message: UNSUPPORTED_FIELDS_MESSAGE, detail: null } : null;
 	}
 
+	// As the main process does, with the same runner (issue 1091): the workers last as long as the mock.
+	const dispatchedWorkers = new Map<string, DispatchedWorker[]>();
+	const dispatches = createDispatchRunner({
+		includes: async path => current.some(repository => repository.path === path),
+		find: async path => structuredClone(current.find(repository => repository.path === path) ?? null),
+		agents: async () => preferences.agents,
+		workflows: repository => workflows.listWorkflows(repository),
+		setupWait: repository => engine.readSetupWait(repository),
+		create: request => engine.newWorktree(request),
+		open: request => terminals.openTerminal(request),
+		sessions: () => terminals.listTerminals(),
+		saved: {
+			load: async repository => {
+				const listed = current.find(candidate => candidate.path === repository)?.worktrees.map(worktree => worktree.path) ?? [];
+				return (dispatchedWorkers.get(repository) ?? []).filter(worker => listed.includes(worker.worktree));
+			},
+			add: async (repository, worker) => void dispatchedWorkers.set(repository, withDispatchedWorker(dispatchedWorkers.get(repository) ?? [], worker)),
+		},
+		tell: next => emit("dispatchesChanged", next),
+		changed: announce,
+	});
+	subscriptions.onTerminalChanged(change => dispatches.terminalChanged(change));
 	const engine: MockEngine = {
 		...subscriptions,
 		// As the main process does, from the latest listing: what the transcripts of the sample would say.
@@ -1986,6 +2010,8 @@ export function createMockEngine(
 		},
 		moveRepositoryGroup: (id, parent, before) => changeGroups(list => moveGroupIn(list, id, parent, before)),
 		placeRepository: (path, group, order) => changeGroups(list => placeIn(list, path, group, order)),
+		dispatchIssues: request => dispatches.dispatch(request),
+		readDispatches: repository => dispatches.read(repository),
 		newWorktree: request => command(request.repository, repository => actOutNew(repository, request, ending, workflowNames(repository.path))),
 		openWorktree: request => command(request.repository, repository => actOutOpen(repository, request, ending, listedBranches(repository) ?? [], workflowNames(repository.path))),
 		async rebaseWorktree(request) {

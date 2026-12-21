@@ -65,6 +65,9 @@ export interface ArenaSight {
 	kept: ReadonlySet<string>;
 }
 
+/** The listings that worked: one that is missing or that Timber could not list says nothing of which worktrees are gone. */
+export const goodListings = (repositories: readonly Repository[]) => repositories.filter(repository => repository.available && repository.failure === null);
+
 /** The request as the bridge sent it, checked: its shape is never assumed. */
 function readTagRequest(value: unknown): SetWorktreeTagRequest | null {
 	if (typeof value !== "object" || value === null) return null;
@@ -193,7 +196,7 @@ export function createSidebarTags(holder: SettingsHolder, environment: Record<st
 
 		async forgetRemoved(repositories, mark) {
 			if (overridden()) return;
-			const read = repositories.filter(repository => repository.available && repository.failure === null);
+			const read = goodListings(repositories);
 			if (read.length === 0) return;
 			const tidied = (current: Settings) => {
 				let changed = false;

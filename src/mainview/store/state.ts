@@ -1,3 +1,4 @@
+import type { DispatchState } from "../../shared/dispatch";
 import type { AgentSkillView } from "../../shared/agent-skill";
 import type { CommentsRead } from "../review-comments-format";
 import type { ReportDecision, ReviewDocument, ReviewRecord } from "../../shared/review-artifact";
@@ -660,6 +661,8 @@ export type DialogRequest =
 	 * `issue` is the card as the board listed it.
 	 */
 	| { kind: "start-work"; repository: string; issue: SuggestedIssue }
+	/** Dispatch several issues from the Orchestration board (issue 1091). `repository` is the path of the primary checkout. */
+	| { kind: "dispatch-issues"; repository: string }
 	/**
 	 * Make an issue from the issues board (issue 635) with `timber
 	 * __app-issue-create`. `repository` is the path of the primary checkout;
@@ -1162,6 +1165,8 @@ export interface AppState {
 	main: MainView | null;
 	/** Each repository's issues board as last read, by the path of its primary checkout (./issue-board.ts). Kept for the run. */
 	issueBoards: Readonly<Record<string, IssueBoard>>;
+	/** Where Dispatch stands in each repository (issue 1091), by the path of its primary checkout. Missing until its Orchestration board first shows, or something is dispatched. */
+	dispatches: Readonly<Record<string, DispatchState>>;
 	/**
 	 * The form in the Pull request tab of each worktree that has no pull
 	 * request yet, by worktree id, with its run and how the last one ended.
@@ -1313,6 +1318,7 @@ export const initialState: AppState = {
 	issues: {},
 	main: null,
 	issueBoards: {},
+	dispatches: {},
 	backups: {},
 	arenas: {},
 	agentParents: {},

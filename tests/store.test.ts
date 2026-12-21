@@ -213,6 +213,9 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		fetchBaseBranch: async () => ({ outcome: "failed", message: "Not acted out here." }),
 		syncBase: async () => ({ outcome: "refused", message: "Not acted out here." }),
 		undoSyncBase: async () => ({ outcome: "refused", message: "Not acted out here." }),
+		// Dispatch has its own tests, in dispatch-dialog.test.tsx.
+		dispatchIssues: async () => ({ outcome: "started" }),
+		readDispatches: async () => null,
 		newWorktree: request => new Promise((resolve, reject) => {
 			commands.push({ kind: "new", request, path: request.repository, resolve, reject });
 		}),

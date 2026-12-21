@@ -10,6 +10,7 @@ import type { ArenaCommands } from "./arenas";
 import type { BaseRefs } from "./base-refs";
 import type { BotOverviews } from "./bot-overviews";
 import type { CommitHistory } from "./commit-history";
+import type { DispatchRunner } from "../shared/dispatch-runner";
 import type { EventHub } from "./event-hub";
 import type { FileChanges } from "./file-changes";
 import { type PhoneCore, type PhoneRuleParts, phoneCore } from "./phone-handlers";
@@ -36,7 +37,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
@@ -93,6 +94,8 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	};
 	sidebarTags: Pick<SidebarTagStore, "list" | "setWorktreeTag" | "setHeaderColor">;
 	worktrees: Pick<WorktreeCommands, "create" | "open" | "rebase" | "headSubject">;
+	/** Dispatch (issue 1091), which also hears every terminal change (see ../shared/dispatch-runner.ts). */
+	dispatches: Pick<DispatchRunner, "dispatch" | "read" | "terminalChanged">;
 	/** The window's own pull request and Pull or Push, which tell who did it (see ./pull-request-changes.ts). */
 	createPullRequest(request: Parameters<Engine["createPullRequest"]>[0], by: By): ReturnType<Engine["createPullRequest"]>;
 	runSyncAction(request: Parameters<Engine["runSyncAction"]>[0], by: By): ReturnType<Engine["runSyncAction"]>;
@@ -193,6 +196,8 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 		newWorktree: request => parts.worktrees.create(request),
 		openWorktree: request => parts.worktrees.open(request),
 		rebaseWorktree: request => parts.worktrees.rebase(request),
+		dispatchIssues: request => parts.dispatches.dispatch(request),
+		readDispatches: repository => parts.dispatches.read(repository),
 		createPullRequest: request => parts.createPullRequest(request, "window"),
 		runSyncAction: request => parts.runSyncAction(request, "window"),
 		listWorktreeFolder: request => parts.folders.list(request),
@@ -263,6 +268,8 @@ export function createEngineCore(parts: EngineCoreParts, { by }: { by: By }): Wi
 			// A Done push never holds the program's own message; the desktop's notice above keeps it.
 			parts.phoneAlerts.changed(withoutDoneMessage(change));
 			parts.phoneBells.changed(change);
+			// Setup that ended lets a dispatched agent that waits for it start.
+			parts.dispatches.terminalChanged(change);
 		},
 	};
 }

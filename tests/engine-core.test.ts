@@ -22,6 +22,7 @@ function listening() {
 		alerts: { changed: tell("alerts changed"), review: tell("alerts review") },
 		phoneAlerts: { changed: change => void heard.push(`phone alerts changed ${change.session?.status?.message ?? "none"}`), review: tell("phone alerts review") },
 		phoneBells: { changed: tell("bells changed") },
+		dispatches: { terminalChanged: tell("dispatches changed") },
 		seeSession: id => void heard.push(`seen ${id}`),
 		watching: { window: tell("watching") },
 		worktreeEdits: { want: async (owner, place) => void heard.push(`edits ${owner} ${place?.worktree ?? "none"}`) },
@@ -30,11 +31,11 @@ function listening() {
 }
 
 describe("the window's build of the one handler set (issue 1036)", () => {
-	test("a terminal change reaches the window, the save of the sessions, and the alerts of the desktop and the phones", () => {
+	test("a terminal change reaches the window, the save of the sessions, the alerts of the desktop and the phones, and Dispatch", () => {
 		const { heard, core } = listening();
 		const change: TerminalChange = { id: "s1", session: null };
 		core.terminalChanged(change);
-		expect(heard).toEqual(["window terminalChanged", "layout save", "alerts changed", "phone alerts changed none", "bells changed"]);
+		expect(heard).toEqual(["window terminalChanged", "layout save", "alerts changed", "phone alerts changed none", "bells changed", "dispatches changed"]);
 	});
 
 	test("the window's attention is kept, followed by the saved sessions, the alerts, what is watched, and its edits, and a session coming forward is seen", () => {

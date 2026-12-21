@@ -1,4 +1,5 @@
 import type { SessionStarts } from "./session-starts";
+import type { DispatchAnswer, DispatchRequest, DispatchState } from "./dispatch";
 import type { EngineEventSubscriptions } from "./engine-events";
 import type { AgentLocation } from "./agent-lookup";
 import type { AgentSignIn } from "./agent-sign-in";
@@ -353,6 +354,24 @@ export interface Engine extends EngineEventSubscriptions {
 	 * here. Not safe to call again blindly: read the list after every outcome.
 	 */
 	newWorktree(request: NewWorktreeRequest): Promise<WorktreeCommandResult>;
+	/**
+	 * Dispatch issues (issue 1091): for each in turn, `timber new` for the
+	 * issue, linked and assigned, with the workflow chosen, then setup and one
+	 * agent in the background, as Start work starts them. The command is
+	 * `newWorktreeArguments` of `dispatchWorktreeRequest` in ./dispatch.ts, so
+	 * the interface can show it before asking. Answers once the request was
+	 * checked: `onDispatchesChanged` tells how the work goes on, and one issue
+	 * that fails never stops the rest. An issue already in line, or with a
+	 * worktree by its turn, is not started twice. Quitting drops the issues
+	 * whose turn has not come.
+	 */
+	dispatchIssues(request: DispatchRequest): Promise<DispatchAnswer>;
+	/**
+	 * Where Dispatch stands in a repository from the list: the issues in line,
+	 * what went wrong since the app started, and the dispatched workers, with
+	 * the workflow and agent of each. Null for a repository not in the list.
+	 */
+	readDispatches(repository: string): Promise<DispatchState | null>;
 	/**
 	 * Open a branch or an existing worktree by running `timber open` in a
 	 * repository from the list, with setup run again when asked. The command is

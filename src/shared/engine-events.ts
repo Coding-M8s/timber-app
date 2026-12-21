@@ -1,4 +1,5 @@
 import type { AppUpdateState } from "./app-update";
+import type { DispatchState } from "./dispatch";
 import type { RepositoryFetch } from "./git-fetch";
 import type { WorktreeHandoff } from "./handoff";
 import type { PairedPhone, PhoneBridgeStatus } from "./phone/settings";
@@ -70,6 +71,12 @@ export const ENGINE_EVENTS = {
 	 * Bots view; on a phone, what the window shows changed.
 	 */
 	botsChanged: { audience: "both", open: ({ repository }: { repository: string }) => repository },
+	/**
+	 * Where Dispatch stands in a repository changed (issue 1091): an issue's
+	 * worktree was made or failed, or its agent did not start. It carries the
+	 * whole new state, as `Engine.readDispatches` answers it.
+	 */
+	dispatchesChanged: { audience: "window", open: asIs<DispatchState>() },
 	/**
 	 * What a Slack bot did on this machine, for its log (issue 672): who
 	 * called it or was refused, by name, and whether a reply was posted or
