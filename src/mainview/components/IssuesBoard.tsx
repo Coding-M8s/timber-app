@@ -151,7 +151,7 @@ function issueWorktree(listed: Repository | undefined, issue: SuggestedIssue) {
 function jumpTo({ store, state, listed }: BoardParts, issue: SuggestedIssue): (() => void) | null {
 	const worktree = issueWorktree(listed, issue);
 	return worktree ? () => {
-		// Choosing a worktree from the board puts the keyboard in its shown session, as its row does.
+		// Choosing a worktree from the board keeps the tab, unlike its row in the sidebar, and puts the keyboard in its shown session on the Workspace tab.
 		if (state.tab === "workspace") wantTerminalFocus(worktree.id);
 		store.select(worktree.id);
 	} : null;

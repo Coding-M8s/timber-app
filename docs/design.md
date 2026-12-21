@@ -1251,8 +1251,9 @@ change them here first when they change.
 - A row is its button, which holds the first line (the name and the branch
   state), and its second line beside it, so the pull request's or issue's
   link can be a button of its own. A click elsewhere on the second line
-  selects the worktree as the row does; the keyboard selects with the row,
-  then Tab reaches the link. The tint under the pointer, the selected tint, and the
+  selects the worktree and shows its Workspace tab, as the row does, and
+  puts the keyboard on the row until a terminal takes it; the keyboard
+  selects with the row, then Tab reaches the link. The tint under the pointer, the selected tint, and the
   focus ring go around both lines, and so does the row's tooltip.
 - The second line starts with the worktree's progress at a glance: one small
   mark whose shape and color say open (a pull request arrow, green), draft
@@ -1330,8 +1331,9 @@ change them here first when they change.
   worktree and shows its Review tab at the latest round, from any tab or the
   issues board, as a click on an agent's mark shows its session; a review not
   read yet is read first. The click does not also select the row the usual
-  way, and a click anywhere else on the line still only selects the row. Like
-  the agent marks, it takes no focus and has no role: the keyboard reaches
+  way, and a click anywhere else on the line does what a click on the row
+  does: it shows the worktree's Workspace tab. Like the agent marks, the
+  chip takes no focus and has no role: the keyboard reaches
   the review through the row and the Review tab. The phone's chip has no
   click of its own. It goes once the worktree's Review tab shows that round in a
   window that shows and has the focus, and stays gone after a restart; while
@@ -2397,7 +2399,13 @@ issues with one press (issue 1091).
   it when a worktree is chosen by any route but the arrows in the sidebar: a
   click, Enter, or Space on its row, its chip, the command palette (also for
   the worktree already shown), the issues board, or the jump to the next
-  waiting session, and when the app starts a session. Every jump to an
+  waiting session, and when the app starts a session. A click, Enter, or
+  Space on a row shows the worktree's Workspace tab first, from any tab and
+  also for the worktree already selected, so a Pull request or Review tab
+  does not stay open. Its shown chip does not change: a file or diff that
+  showed there still shows, and then no terminal takes the keyboard. The
+  palette's worktree entries and the issues board keep the tab, and move the
+  keyboard only when it is the Workspace tab. Every jump to an
   agent puts the keyboard in that agent's terminal, in its pane: the
   working agents menu, the next-waiting and next-working keys, the
   palette's agent and next entries, an agent's mark on a sidebar row, an

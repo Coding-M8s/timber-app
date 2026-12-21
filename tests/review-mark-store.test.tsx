@@ -85,6 +85,32 @@ describe("a new review round on its row", () => {
 	});
 });
 
+describe("choosing the marked row from another worktree's Review tab (issue 1145)", () => {
+	test("shows its Workspace tab, and its Review tab never shows on the way, so the round is not seen", async () => {
+		const { engine, store, id, round } = await marked();
+		const other = store.getState().repositories.flatMap(repository => repository.worktrees).find(entry => entry.id !== id)!;
+		// The Review tab chosen while the window has no focus, so nothing is seen yet, stays chosen in the other worktree.
+		store.windowChanged({ visible: true, focused: false });
+		store.showTab("review");
+		store.select(other.id);
+		store.windowChanged({ visible: true, focused: true });
+		expect(store.getState().tab).toBe("review");
+		const seenOn: string[] = [];
+		const stop = store.subscribe(() => {
+			const on = onScreen(store.getState());
+			if (on.kind === "worktree" && on.worktree === id) seenOn.push(on.tab);
+		});
+		store.showWorktree(id);
+		await settle();
+		stop();
+		expect(store.getState().selection?.worktree).toBe(id);
+		expect(store.getState().tab).toBe("workspace");
+		expect(seenOn).not.toContain("review");
+		expect(engine.seenReviewRounds()).toEqual([]);
+		expect(render(store)).toContain(`New review round ${round} by alice.`);
+	});
+});
+
 /**
  * A click on the chip (issue 745): `store.showReview` selects the worktree
  * and shows its Review tab at the latest round, which marks the round seen.

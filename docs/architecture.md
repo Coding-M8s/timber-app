@@ -3132,8 +3132,8 @@ cancels the event it used and is left alone.
   selected or while a typed filter hides the row. Before the transcripts
   are read, an agent worktree's row is at the top level; when
   `refreshAgentParents` then moves the selected row into a list and opens
-  it, it asks for the scroll again, so the row stays in sight. `select`,
-  which a plain click on a row calls, asks for nothing.
+  it, it asks for the scroll again, so the row stays in sight.
+  `showWorktree`, which a plain click on a row calls, asks for nothing.
 - **Chops panel.** `src/mainview/components/ChopsPanel.tsx`, with its
   words and key in `src/mainview/chops-panel-format.ts`. It is one of the
   side panel's views; the others are [the file explorer](#the-file-explorer),
@@ -9885,14 +9885,20 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   has rested for 50 ms, never while a drag moves. A pane takes the keyboard
   when nothing else has it, or when it was asked for
   (`src/mainview/terminal-focus.ts`): choosing its worktree's row by click,
-  Enter, or Space, choosing its chip, or a session the app started there,
-  such as the agent of a new worktree after its dialog closed. The command
+  Enter, or Space, which also shows the Workspace tab, choosing its chip,
+  or a session the app started there, such as the agent of a new worktree
+  after its dialog closed. The command
   palette's worktree entries ask for it once the palette has closed
   (`keyboardToTerminal` in `src/mainview/palette-run.ts`), since a terminal
   on screen would try while the palette still holds the keyboard, and the
   guards there skip a worktree no longer shown or showing a file; its
   entries that reveal a session leave it to the dialog rule below. The
-  issues board asks as a row does.
+  sidebar's row asks the same way (issue 1145), after
+  `AppStore.showWorktree` has selected the worktree and shown its Workspace
+  tab in one update: two would show the new worktree's Review tab in between
+  when a Review tab was open, which marks its new round seen and fetches it,
+  or wake the chip of the worktree it leaves. The issues board asks only
+  while the Workspace tab is the chosen one, and keeps the tab.
   A click on the Workspace tab asks the same way (`clickTab` in
   `src/mainview/components/Workspace.tsx`), also when the tab already
   shows; the tab list's arrow keys do not ask. Of the worktree's drawn

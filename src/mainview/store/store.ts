@@ -375,6 +375,13 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	/** Select a worktree by its identity (`Worktree.id`). One that no repository has is ignored. */
 	select(worktreeId: string): void;
 	/**
+	 * Select a worktree and show its Workspace tab, as choosing its row in the
+	 * sidebar does (issue 1145). In one update, so a worktree chosen from
+	 * another's Review tab never shows its own, which would mark its new round
+	 * seen and fetch it. One that no repository has is ignored.
+	 */
+	showWorktree(worktreeId: string): void;
+	/**
 	 * Show a repository's issues board in place of the selected worktree, and
 	 * read its trackers and the list it shows. Opening it is the only time it
 	 * reads by itself: there is no timer.
@@ -4505,12 +4512,12 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		void reviewTabs.reveal(selection.repository, worktreeId, worktree.path, worktree.branch, state.preferences.fetch.background).then(() => catchUpReview());
 	}
 
-	function select(worktreeId: string): void {
+	function select(worktreeId: string, tab: WorkspaceTab = state.tab): void {
 		const selection = selectionFor(state.repositories, worktreeId);
 		if (!selection) return;
 		// Choosing a worktree puts the issues board or an arena's dashboard away, even the worktree that was selected under it.
-		if (selection.worktree !== state.selection?.worktree) update({ selection, main: null, noteInView: null });
-		else if (state.main !== null) update({ main: null });
+		if (selection.worktree !== state.selection?.worktree) update({ selection, tab, main: null, noteInView: null });
+		else if (state.main !== null || tab !== state.tab) update({ tab, main: null });
 		openAgentListOf(selection);
 		wakeShown(selection.worktree);
 	}
@@ -6331,7 +6338,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		dismissNotice() {
 			if (state.notice) update({ notice: null });
 		},
-		select,
+		select: worktreeId => select(worktreeId),
+		showWorktree: worktreeId => select(worktreeId, "workspace"),
 		showReview,
 		showArena: (repository, arena) => arenaSessions.showArena(repository, arena),
 		openBoard(repository) {
