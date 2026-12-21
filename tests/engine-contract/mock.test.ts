@@ -2,6 +2,7 @@ import { createMockEngine } from "../../src/mainview/engine/mock";
 import { mockEngine } from "./engines";
 import { changesSuite } from "./suites/changes";
 import { conflictsSuite } from "./suites/conflicts";
+import { dispatchesSuite } from "./suites/dispatches";
 import { eventsSuite } from "./suites/events";
 import { historySuite } from "./suites/history";
 import { repositorySuite } from "./suites/repositories";
@@ -12,6 +13,7 @@ import { terminalSuite } from "./suites/terminals";
 repositorySuite("mock engine", mockEngine);
 changesSuite("mock engine", mockEngine);
 conflictsSuite("mock engine", mockEngine);
+dispatchesSuite("mock engine", mockEngine);
 historySuite("mock engine", mockEngine);
 terminalSuite("mock engine", mockEngine);
 eventsSuite("mock engine", () => {

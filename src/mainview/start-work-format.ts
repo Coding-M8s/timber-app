@@ -1,6 +1,6 @@
 import type { Blocker, SuggestedIssue } from "../shared/issue-search";
 import { issueLinkSelector } from "../shared/issue-trackers";
-import type { Assignment, IssueTracker, NewWorktreeRequest, WorktreeCommandResult } from "../shared/model";
+import type { Assignment, IssueTracker, NewWorktreeRequest } from "../shared/model";
 import { displayText } from "../shared/timber-record";
 import { githubLink, sameRepository } from "./check-out-format";
 import { TRACKER_NAMES, issueKeyLabel } from "./issue-format";
@@ -160,25 +160,6 @@ export function describeReassign(question: StartWorkQuestion, tracker: IssueTrac
 }
 
 /**
- * The assignees of a run Timber refused because someone else has the issue,
- * or null when the failure is any other. Timber's record says
- * `not-attempted` and names them in `previous`. It says the same when a
- * later step failed before the write, so this counts only a run that
- * created nothing and whose assignees, as Timber read them, are all others:
- * an issue that is the person's names the signed-in account. The card's
- * `assignedToMe` is not asked, since the board may have read it before
- * someone else took the issue.
- */
-export function assigneeRefusal(result: WorktreeCommandResult): string[] | null {
-	if (result.outcome !== "failed" || result.created) return null;
-	const assignment = result.assignment;
-	if (assignment === undefined || assignment.result !== "not-attempted") return null;
-	const me = assignment.me.toLowerCase();
-	const others = assignment.previous.filter(name => name.toLowerCase() !== me);
-	return others.length > 0 && others.length === assignment.previous.length ? others : null;
-}
-
-/**
  * The failure the dialog shows in place of Timber's words when Timber refused
  * because someone else has the issue, which the board could not tell: the
  * dialog now asks whether to replace them.
@@ -218,7 +199,8 @@ export function startWorkRequest(repository: string, selector: string, fields: O
 	};
 }
 
-const joinNames = (names: readonly string[]) =>
+/** Names in a sentence: "a", "a and b", "a, b and c". */
+export const joinNames = (names: readonly string[]) =>
 	names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
 /** The question as the dialog words it, one sentence per thing to agree to, or none. */

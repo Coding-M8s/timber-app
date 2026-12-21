@@ -1,8 +1,9 @@
+import { workflowPromptOf } from "../src/shared/workflows";
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { WorktreeDialogFrame } from "../src/mainview/components/NewWorktreeDialog";
-import { agentOptionLabel, agentPickHint, chosenAgent, followUps, plannedAgent, runAndStart, startingAgent, withEditedPrompt, workflowAgentHint, workflowPromptOf } from "../src/mainview/components/worktree-modes/agent-choice";
+import { agentOptionLabel, agentPickHint, chosenAgent, followUps, plannedAgent, runAndStart, startingAgent, withEditedPrompt, workflowAgentHint } from "../src/mainview/components/worktree-modes/agent-choice";
 import { createWorktreeDialogController, pickOfOption } from "../src/mainview/components/worktree-modes/dialog-controller";
 import { existingBranchMode } from "../src/mainview/components/worktree-modes/existing-branch";
 import { createExistingBranchForm } from "../src/mainview/components/worktree-modes/existing-branch-form";

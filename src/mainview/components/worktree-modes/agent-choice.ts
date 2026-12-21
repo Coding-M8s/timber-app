@@ -2,6 +2,7 @@ import { type AgentSetting, agentCommand, describeAgentCommand, findAgent } from
 import { type AgentLocation, type AgentLookup, type MissingPick, type RepositoryPick, agentFound, agentMark, agentsLocated, defaultAgent, describeMissingPick, isFullPath, lookupOf, whyNoDefaultAgent } from "../../../shared/agent-lookup";
 import { type AgentSignIn, isSignedOut, signInOf, signInOffer } from "../../../shared/agent-sign-in";
 import { describeCommandLine } from "../../../shared/command-line";
+import { workflowPromptOf } from "../../../shared/workflows";
 import type { ReportedWorktree } from "../../../shared/model";
 import { WORKTREE_PLACEHOLDER, describeTimberCommand } from "../../../shared/timber-result";
 import { worktreeSetupArguments } from "../../../shared/worktree-commands";
@@ -98,22 +99,6 @@ export function plannedAgent(agents: readonly AgentSetting[], locations: readonl
 	if (picked === undefined) return { source: "workflow", workflow, ...decided };
 	const prompt = found.agent.kind === "command" ? workflowPromptOf(found.agent.args) : "";
 	return { source: "override", workflow, decided, agent: picked, multiplexer: isMultiplexer(agents, multiplexers, picked), prompt };
-}
-
-/**
- * The prompt in a workflow's agent arguments, as the Prompt field starts
- * with when another agent is picked in its place (issue 769): the last
- * argument, unless it is an option, or the value of the option before it,
- * such as `plan` in `--permission-mode plan`. Empty when there is none. A
- * guess, since Timber keeps the prompt among the arguments: the person
- * can edit it.
- */
-export function workflowPromptOf(args: readonly string[]): string {
-	const last = args.at(-1);
-	if (last === undefined || last.startsWith("-")) return "";
-	const before = args.at(-2);
-	if (before !== undefined && before.startsWith("-") && !before.includes("=")) return "";
-	return last;
 }
 
 /** Whether a plan sends the workflow's prompt to the agent it starts: an override with a saved agent, not a multiplexer, and a prompt that is not blank. */

@@ -1,3 +1,4 @@
+import type { TerminalSession } from "./terminal";
 import type { TimberSettingsReadResult, TimberSettingsRequest, TimberValues } from "./timber-config";
 
 /**
@@ -91,4 +92,29 @@ export function agentStartsByItself(effective: TimberValues): boolean {
 	const agent = effective.agent;
 	if (agent === false) return false;
 	return !(typeof agent === "object" && agent !== null && (agent as { enabled?: unknown }).enabled === false);
+}
+
+/**
+ * Why an agent that waits for setup does not start, as the end of a
+ * sentence, or null when setup succeeded. `ended` is the setup session's exit
+ * code, null when it was closed or a signal stopped it, and undefined when it
+ * did not start.
+ */
+export function setupWaitReason(ended: number | null | undefined): string | null {
+	if (ended === 0) return null;
+	if (ended === undefined) return "setup did not start";
+	if (ended === null) return "setup was closed or stopped before it finished";
+	return `setup ended with exit code ${ended}`;
+}
+
+/**
+ * How a setup session stands, as `setupWaitReason` reads it: its exit code
+ * once setup ended, null when a signal stopped it, and undefined while setup
+ * runs. Setup that went on as a shell (`endedSetup`, issue 885) ended, and
+ * how it did wins over how that shell later exits. A session that is gone
+ * is each caller's to read.
+ */
+export function setupExitOf(session: Pick<TerminalSession, "state"> & Partial<Pick<TerminalSession, "endedSetup">>): number | null | undefined {
+	if (session.endedSetup !== undefined) return session.endedSetup.exitCode;
+	return session.state.kind === "exited" ? session.state.exitCode : undefined;
 }

@@ -92,6 +92,7 @@
 @import "./components/RebaseConflictsView.css" layer(components);
 @import "./components/worktree-modes/arena.css" layer(components);
 @import "./components/StartWorkDialog.css" layer(components);
+@import "./components/DispatchDialog.css" layer(components);
 @import "./components/DiscardFilesDialog.css" layer(components);
 @import "./components/Workspace.css" layer(components);
 @import "./components/OpenInEditor.css" layer(components);

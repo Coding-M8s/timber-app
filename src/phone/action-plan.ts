@@ -2,7 +2,7 @@ import { messageOf } from "../shared/error-message";
 import type { BranchSuggestion, CapturedOutput, NewWorktreeRequest, OpenWorktreeRequest, ReportedWorktree, TimberFailure, Worktree } from "../shared/model";
 import type { PhoneEngine } from "../shared/phone/methods";
 import { PHONE_COLS, PHONE_ROWS } from "../shared/phone/action-params";
-import { waitsForSetup } from "../shared/setup-wait";
+import { waitsForSetup, setupExitOf, setupWaitReason } from "../shared/setup-wait";
 import type { OpenTerminalRequest, TerminalSession } from "../shared/terminal";
 import type { AgentId } from "../shared/agent-registry";
 import type { SessionStarts } from "../shared/session-starts";
@@ -16,7 +16,7 @@ import { newWorktreeArguments, openWorktreeArguments, worktreeSetupArguments } f
 import { worktreeLabel } from "../mainview/format";
 import { defaultPullRequestTitle, presentPullRequestCreation } from "../mainview/pull-request-create-format";
 import { REBASE_FAILED_NOTE, REBASE_FAILED_TITLE, REBASE_FOLDER_MISSING, REBASE_NOT_RUN_TITLE, REBASE_REFUSED_NOTE, REBASE_REFUSED_TITLE, RESOLVE_YOURSELF_STEPS, describeConflictsAdvice, describeConflictsTitle, describeDirty, describeOnto, describeRewrites, describeUnusableBase, ontoBases, presentRebase, rebasePlan } from "../mainview/rebase-format";
-import { RUN_SETUP_FOLDER_MISSING, RUN_SETUP_NOTE, describeAgentHeldBack, describeAgentWaiting, describeRunSetupTitle, setupExitOf, setupWaitReason } from "../mainview/setup-format";
+import { RUN_SETUP_FOLDER_MISSING, RUN_SETUP_NOTE, describeAgentHeldBack, describeAgentWaiting, describeRunSetupTitle } from "../mainview/setup-format";
 import { fitsOneMessage } from "./commit-plan";
 
 /**

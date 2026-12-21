@@ -1,0 +1,77 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
+
+/**
+ * Dispatch (issue 1091) in a real browser, over the mock engine: three
+ * issues ticked, one given another agent, the commands read, and one press
+ * makes three tiles on the board, which stays in view. Only the dialog's
+ * body scrolls. Skipped where no browser is installed.
+ */
+
+const STORE = "window.timberTestStore";
+const TIMBER = JSON.stringify("/work/timber");
+const DIALOG = `document.querySelector("dialog.dispatch-dialog[open]")`;
+const KEYS = ["TIM-91", "TIM-8", "TIM-80"];
+const row = (key: string) => `[...${DIALOG}.querySelectorAll("tbody tr")].find(row => row.querySelector(".dispatch-key").textContent === ${JSON.stringify(key)})`;
+const button = (start: string) => `[...${DIALOG}.querySelectorAll("button")].find(one => one.textContent.startsWith(${JSON.stringify(start)}))`;
+const commands = `${DIALOG}.querySelector(".dialog-foot .dialog-command").textContent`;
+
+describe.skipIf(browserPath === null || process.platform === "win32")("Dispatch in a real browser", () => {
+	let page: BrowserPage;
+
+	beforeAll(async () => {
+		page = await openSidebarPage();
+		await page.resize(1000, 620);
+		await page.evaluate(`${STORE}.savePreferences({ showOrchestration: true })`);
+		await page.evaluate(`${STORE}.openOrchestration(${TIMBER})`);
+		await page.until(`document.querySelector(".orchestration-dispatch") !== null`, "the board's button");
+	}, 60_000);
+
+	afterAll(async () => {
+		await page?.close();
+	});
+
+	const pickJira = async () => {
+		await page.click(".orchestration-dispatch");
+		await page.until(`${DIALOG}?.querySelector('select[name="tracker"]') != null`, "the Tracker field");
+		await page.evaluate(`(() => { const field = ${DIALOG}.querySelector('select[name="tracker"]'); field.value = "jira"; field.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+		await page.until(`${DIALOG}?.querySelector(".dispatch-key")?.textContent.startsWith("TIM-") === true`, "the Jira issues");
+	};
+
+	test("only the dialog's body scrolls: the page stays the window's height, and the buttons stay in view", async () => {
+		await pickJira();
+		const sizes = await page.evaluate<object>(`(() => {
+			const body = ${DIALOG}.querySelector(".dialog-body"), press = ${button("Dispatch")}.getBoundingClientRect();
+			return { page: document.documentElement.scrollHeight, window: innerHeight, scrolls: body.scrollHeight > body.clientHeight, position: getComputedStyle(body).position, seen: press.bottom <= innerHeight && press.top >= 0, sideways: body.scrollWidth <= body.clientWidth };
+		})()`);
+		expect(sizes).toEqual({ page: 620, window: 620, scrolls: true, position: "relative", seen: true, sideways: true });
+		expect(await page.evaluate<boolean>(`${button("Dispatch")}.disabled`)).toBe(true);
+	});
+
+	test("Cancel starts nothing", async () => {
+		const count = `${STORE}.getState().repositories.find(one => one.path === ${TIMBER}).worktrees.length`;
+		const before = await page.evaluate<number>(count);
+		await page.evaluate(`${row("TIM-91")}.querySelector("input").click()`);
+		await page.until(`${button("Dispatch 1")} != null`, "the count");
+		await page.evaluate(`${button("Cancel")}.click()`);
+		await page.until(`${DIALOG} === null`, "the dialog closed");
+		await Bun.sleep(300);
+		expect(await page.evaluate<number>(count)).toBe(before);
+	});
+
+	test("three ticked issues, one with another agent, become three tiles", async () => {
+		await pickJira();
+		for (const key of KEYS) await page.evaluate(`${row(key)}.querySelector("input").click()`);
+		await page.until(`${button("Dispatch 3")}?.disabled === false`, "Dispatch 3");
+		expect((await page.evaluate<string>(commands)).split("\n").map(line => line.split(" ").at(-1)).sort()).toEqual(KEYS.map(key => `jira:${key}`).sort());
+		await page.evaluate(`(() => { const field = ${row("TIM-8")}.querySelector('select[aria-label^="Agent"]'); field.value = [...field.options].at(-1).value; field.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+		const agent = await page.evaluate<string>(`${row("TIM-8")}.querySelector('select[aria-label^="Agent"]').value`);
+		await page.evaluate(`${button("Dispatch 3")}.click()`);
+		await page.until(`${DIALOG} === null`, "the dialog closed");
+		await page.until(`${JSON.stringify(KEYS)}.every(key => [...document.querySelectorAll(".screen-tile")].some(tile => tile.textContent.includes(key)))`, "three tiles");
+		expect(await page.evaluate<unknown>(`${STORE}.getState().main`)).toEqual({ kind: "orchestration", repository: "/work/timber" });
+		expect(await page.evaluate<string>(`${STORE}.getState().dispatches[${TIMBER}].workers.find(worker => worker.key === "TIM-8").agent`)).toBe(agent);
+		await pickJira();
+		for (const key of KEYS) expect(await page.evaluate<unknown>(`(() => { const found = ${row(key)}; return found === undefined ? null : [found.querySelector("input").disabled, found.querySelector(".dispatch-note").textContent]; })()`)).toEqual([true, "Has a worktree"]);
+	});
+});

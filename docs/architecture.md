@@ -1825,6 +1825,9 @@ The app keeps its own list of repositories, so it is the same after a restart.
   one after another, and a move overtaken by a later one is not saved on its
   own. A save that fails reads the list again, so the saved order comes back,
   and says why. No Git command runs.
+- **Dispatched workers.** Each saved repository may hold `dispatched`, the
+  workers Dispatch made (issue 1091; see Dispatch under the Orchestration
+  board). One that cannot be read is dropped on its own.
 - **Worktree order.** Each saved repository may hold `worktreeOrder`, the
   paths of its worktrees in the order the person arranged them (issue 418),
   written only once one was moved, so an older file is unchanged and one
@@ -5884,8 +5887,8 @@ done issue 7 drops out and the board says the list may be incomplete
 ### Orchestration board
 
 A repository's workers on one screen (issue 1090; docs/design.md,
-Orchestration board). It adds no `Engine` request or event: everything it
-shows is state the window already holds, so it has no contract suite case.
+Orchestration board). Its tiles show state the window already holds; only
+Dispatch, below, adds requests and an event.
 
 - **The preference.** `showOrchestration` in `Preferences`
   (`src/shared/preferences.ts`), false by default and for a file saved
@@ -5939,6 +5942,62 @@ shows is state the window already holds, so it has no contract suite case.
   more at its end, fix/sidebar-search (idle, its issue's title unread) and
   fix/stale-fetch (merged #57), so every group shows. Tests that use
   `sampleRepositories` see the timber sample as before.
+
+#### Dispatch
+
+Several issues started with one press (issue 1091; docs/design.md,
+Dispatch). The window sends only names, and the main process does the work,
+so it goes on when the window reloads, and a phone can ask for it later
+(issue 1094) with the same requests.
+
+- **The contract.** `Engine.dispatchIssues({ repository, issues })`, each issue
+  with its `tracker`, `key`, `workflow` (null for none), and `agent` (a saved
+  agent's name, or null for the workflow's own command). It answers once
+  the request was checked: `started`, or `refused` with why, and then
+  nothing was started. The work can outlast the bridge's time limit, so how it goes
+  is told by the `dispatchesChanged` event with the whole `DispatchState`,
+  which `Engine.readDispatches` also answers: the issues in line, what went
+  wrong, and the dispatched workers. Both requests are in `createEngineCore`,
+  for the window only. The contract suite (`suites/dispatches.ts`) checks the
+  refusals and the empty state; a dispatch that runs needs a tracker's
+  issue, so what it does is `tests/dispatch-runner.test.ts`'s.
+- **The runner.** `createDispatchRunner` in `src/shared/dispatch-runner.ts`
+  has no Bun or Node import: `createDispatches` in `src/bun/engine-parts.ts`
+  runs it over the app's parts, and the mock engine over its own. Each
+  repository has one line of issues. For each in turn it lists the
+  repository, passes over an issue that has a worktree by now, runs
+  `timber new` (`dispatchWorktreeRequest` in `src/shared/dispatch.ts`, whose
+  command the dialog shows), keeps the worker, and goes on to the next while
+  setup and the agent start in the background, as Start work starts them:
+  a Setup session when Timber left setup to the app, and the agent beside it,
+  or once it exits with 0 when `wait_for_setup` says so. It hears setup end
+  through `WindowCore.terminalChanged`. An issue already in line is not
+  added again, so two devices dispatching one issue make one worktree. A
+  worktree Timber found rather than made gets no agent.
+- **What goes wrong.** `DispatchFailure`: `not-created` with Timber's reason, or
+  whoever else has the issue; the other kinds name the worktree that is there.
+  None stops the rest. They are kept in memory until the issue is
+  dispatched again or what did not start runs after all. Dismiss hides one in
+  this window only (`dismissDispatchFailure` in the store), and the window
+  leaves out one whose issue has a worktree by now, or whose worktree is
+  gone (`standingFailures`). What Timber printed is never logged.
+- **The dispatched workers.** Timber does not keep a worktree's workflow, so
+  the app does: `dispatched` on the saved repository in `settings.json`, each
+  with the worktree's path, the issue, the workflow, and the agent
+  (`src/bun/dispatched-workers.ts`). An entry goes once a good listing no
+  longer names its worktree, which tells the event again, and with the
+  repository. One that could not be saved is a failure (`not-saved`), and its
+  agent starts all the same. A tile uses one only
+  while its worktree still links the same issue. While `TIMBER_APP_REPOS`
+  names the list, they last as long as the app runs.
+- **Quitting** drops the issues whose turn has not come. Nothing starts them
+  at the next launch.
+- **The dialog.** `DispatchDialog.tsx`, with its words, rows, and commands in
+  `src/mainview/dispatch-format.ts` (pure). It reads the trackers and the
+  `open` list, with no filters, onto the repository's issues board state, and
+  shows only an answer that came after it opened. `boardBodyOf` gives the
+  words when there is no list, and `plannedAgent` each row's agent. Its body
+  scrolls (`.dialog.steady`), never the window.
 
 ## Recovery backups
 

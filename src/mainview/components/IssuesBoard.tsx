@@ -85,7 +85,7 @@ function useNow(every = 30_000): number {
 	return now;
 }
 
-function Quiet({ title, text, detail, command, onSettings }: {
+export function Quiet({ title, text, detail, command, onSettings }: {
 	title: string;
 	text?: string | undefined;
 	detail?: string | null | undefined;

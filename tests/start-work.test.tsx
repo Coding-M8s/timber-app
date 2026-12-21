@@ -8,10 +8,7 @@ import { backgroundAgentToast } from "../src/mainview/components/worktree-modes/
 import { createWorktreeDialogController } from "../src/mainview/components/worktree-modes/dialog-controller";
 import { createStartWorkModel } from "../src/mainview/components/worktree-modes/start-work-model";
 import { createMockEngine } from "../src/mainview/engine/mock";
-import {
-	START_ELSEWHERE_REFUSAL, START_KEY_REFUSAL, assigneeRefusal, branchPrefix, describeAssigneeRefusal, describeAssignment, describeBlock, describeQuestion, describeReassign,
-	initialQuestion, startWorkChoice, startWorkRequest, startWorkSubmitLabel,
-} from "../src/mainview/start-work-format";
+import { START_ELSEWHERE_REFUSAL, START_KEY_REFUSAL, branchPrefix, describeAssigneeRefusal, describeAssignment, describeBlock, describeQuestion, describeReassign, initialQuestion, startWorkChoice, startWorkRequest, startWorkSubmitLabel } from "../src/mainview/start-work-format";
 import { selectedWorktree } from "../src/mainview/store/state";
 import { boardShown, onScreen } from "../src/mainview/on-screen";
 import { createAppStore } from "../src/mainview/store/store";
@@ -20,7 +17,7 @@ import { ISSUE_LISTS, type IssueList } from "../src/shared/issue-lists";
 import { type SuggestedIssue, readListedIssue } from "../src/shared/issue-search";
 import type { NewWorktreeRequest, WorktreeCommandResult } from "../src/shared/model";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand, readTimberResult } from "../src/shared/timber-result";
-import { newWorktreeArguments, readAssignment, unknownStartWorkOption, worktreeCommandResult } from "../src/shared/worktree-commands";
+import { newWorktreeArguments, readAssignment, unknownStartWorkOption, worktreeCommandResult, assigneeRefusal } from "../src/shared/worktree-commands";
 import { takeTerminalFocus, wantTerminalFocus } from "../src/mainview/terminal-focus";
 import { recordedResult } from "./support/timber";
 

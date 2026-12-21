@@ -81,6 +81,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   the repository's agent from Settings, Agents, else the first saved agent
   whose executable was found, else none. `defaultAgent` and
   `whyNoDefaultAgent` in src/shared/agent-lookup.ts.
+- **Dispatch.** Start several issues with one press on the Orchestration
+  board (issue 1091): a worktree for each, made one after another, and one
+  agent in each, with the workflow chosen for it. src/shared/dispatch.ts,
+  src/shared/dispatch-runner.ts. Not Start work, which starts one issue from
+  the issues board and can also take over one someone else has.
 - **Engine event.** Something the main process tells the window without
   being asked, such as a repository changing or a session printing, heard
   through an `on*` subscription of `Engine`. Each is one entry of the
@@ -346,8 +351,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   shown or in a new one. src/phone/screens/WorkflowsPanel.tsx.
   Not the Workflow group of Settings, Shortcuts.
 - **Worker.** A worktree Timber lists as linked to an issue, however it was
-  made (Start work, a bot, or the command line), the primary checkout too,
-  unless it is an arena's attempt. What the Orchestration board shows.
+  made (Dispatch, Start work, a bot, or the command line), the primary
+  checkout too, unless it is an arena's attempt. What the Orchestration board
+  shows. A **dispatched worker** is one Dispatch made, whose workflow and
+  agent the app remembers.
   `workersOf` in src/mainview/orchestration-format.ts. Not an agent: a worker
   may have no agent session, or several.
 - **Worktree.** A Git worktree as Timber lists it (`timber ls --json`), one

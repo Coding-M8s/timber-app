@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { createMockEngine } from "../src/mainview/engine/mock";
-import { agentAfterSetupNote, describeAgentHeldBack, sessionAgentLabel, setupExitOf, setupWaitReason } from "../src/mainview/setup-format";
+import { agentAfterSetupNote, describeAgentHeldBack, sessionAgentLabel } from "../src/mainview/setup-format";
 import { hasStatusMark, shownStatus } from "../src/shared/session-status";
 import { createAppStore } from "../src/mainview/store/store";
-import { STARTS_BESIDE, agentStartsByItself, foundNames, readEffectiveWith, readSetupWaitWith, setupWaitOf, waitsForSetup } from "../src/shared/setup-wait";
+import { STARTS_BESIDE, agentStartsByItself, foundNames, readEffectiveWith, readSetupWaitWith, setupWaitOf, waitsForSetup, setupExitOf, setupWaitReason } from "../src/shared/setup-wait";
 import type { TimberValues } from "../src/shared/timber-config";
 import { until } from "./support/runtime";
 

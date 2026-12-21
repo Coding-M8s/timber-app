@@ -2121,8 +2121,12 @@ unless it is an arena's attempt.
   each with its name and count, in the order Needs you, Pull request open,
   Working, Idle, Merged; a group with no workers is not drawn. Only the
   groups scroll, never the window. With no workers, the board says "No
-  workers yet" and "A worker is a worktree linked to an issue. Use Start
-  work on an issue on the Issues board to start one."
+  workers yet" and "A worker is a worktree linked to an issue. Use Dispatch
+  to start several, or Start work on an issue on the Issues board to start
+  one." At the header's right is "Dispatch…" (see Dispatch, below). Over the
+  groups, and scrolled with them, the board says which worktree Dispatch is
+  making and which issues are next, and names each issue that went wrong
+  with Timber's reason.
 - **The groups.** Each worker is in one group, the first rule that fits
   deciding: Needs you, its newest agent session needs you (a subagent that
   needs you counts, as in the sidebar), whatever its pull request says;
@@ -2137,9 +2141,10 @@ unless it is an arena's attempt.
   "TIM-88") and title, or the key alone when the title could not be read,
   and the agent's state in the dashboard's words ("Working", "Needs you:
   approval", "Running", "Asleep", "Not started"); under them, the agent's
-  name and the worktree's name. Its middle is the live, read-only screen of
-  the worker's newest agent session, drawn only while the tile is in view,
-  or why there is none ("No agent runs in this worktree."). Its foot has
+  name, the workflow of a worker Dispatch made, and the worktree's name, as
+  in "Codex · implement workflow · GH-51". Its middle is the live, read-only
+  screen of the worker's newest agent session, drawn only while the tile is
+  in view, or why there is none ("No agent runs in this worktree."). Its foot has
   the worktree's changes in the sidebar's words ("4 ahead, 1 behind base",
   "6 modified, 1 untracked", "Clean") and, for an open pull request, its
   number, checks, and review as the row's flags say them ("#38 · checks
@@ -2150,9 +2155,44 @@ unless it is an arena's attempt.
   has the amber border.
 - **Merged** is one line for each worker: its key, its title, and a button
   "Open pull request #57". Cleaning up a merged worker stays with Done.
-- **What it reads.** Nothing new: the worktree list and its links, the
-  linked issues' titles the window already reads, the pull requests and
-  changes the sidebar already has, and the sessions.
+- **What it reads.** The worktree list and its links, the linked issues'
+  titles the window already reads, the pull requests and changes the
+  sidebar already has, the sessions, and where Dispatch stands.
+
+### Dispatch
+
+"Dispatch…" on the Orchestration board starts an agent on each of several
+issues with one press (issue 1091).
+
+- **The dialog**, "Dispatch issues in timber", says "Each issue gets its own
+  worktree and one agent, which runs the workflow you choose." It lists the
+  tracker's open issues under "Open issues, 6", and says when the tracker has more
+  than are listed. With two or more trackers set up, a Tracker field
+  chooses one. While there is no list, it shows the issues board's words for
+  why, and Refresh.
+- **A row** has a tick, the issue's key and title, a note, and its Workflow and
+  Agent. A ticked one says "Starts now". One not ticked says "Left out", and
+  its two fields are dimmed and off. Workflow begins as None, as in Start
+  work, and there is no column without workflows. Agent begins as the
+  default agent; a workflow that sets its own shows "The workflow's agent",
+  and another can be picked in its place, which then gets the workflow's
+  prompt. A ticked row with no agent to start says why, in the words used
+  elsewhere, and Dispatch is off until one is picked.
+- **What cannot be ticked** says why in its note: "Has a worktree", "Being
+  dispatched", "Assigned to jo-park", or "Blocked by #12" in the issues
+  board's words. Start work on the issues board still offers an issue
+  someone else has, and asks first.
+- **The commands.** The footer has the `timber new` line of each ticked issue,
+  in the order they run. Under the list, once each, is what starts after
+  them: setup, the agents, and a prompt, with the issues each is for.
+- **The buttons** are Cancel, which starts nothing, and Dispatch, which counts
+  ("Dispatch 3") and is off with none ticked.
+- **After it**, the dialog closes and the board stays. Worktrees are made one
+  after another, and each tile appears as its worktree does. An issue that
+  fails never stops the rest: the board names it with Timber's reason, or a
+  toast does while something else is on screen, and Dispatch offers it
+  again. Dismiss beside it takes the line away. One whose worktree is there but whose setup or agent did not start
+  says what to do in that worktree.
 
 ## Workspace
 

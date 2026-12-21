@@ -2,7 +2,8 @@ import { afterAll, beforeAll, expect } from "bun:test";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type By, type WindowCore, createEngineCore } from "../../src/bun/engine-core";
-import { createListParts, createSessionParts } from "../../src/bun/engine-parts";
+import { createDispatchedWorkers } from "../../src/bun/dispatched-workers";
+import { createDispatches, createListParts, createSessionParts } from "../../src/bun/engine-parts";
 import { createSettingsHolder } from "../../src/bun/settings";
 import { readBranches } from "../../src/bun/git-engine";
 import { createBaseRefs } from "../../src/bun/base-refs";
@@ -30,7 +31,7 @@ export type ContractEngine = Pick<Engine,
 	| "listRepositories" | "loadRepository" | "listBranches" | "readFileChanges" | "stageFiles" | "unstageFiles"
 	| "resolveConflict" | "finishOperation" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff"
 	| "readTrialSections" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "closeTerminal"
-	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase"
+	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches"
 >;
 
 export interface RunningEngine {
@@ -202,9 +203,10 @@ function bunEngineBy(by: By): EngineFactory {
 		const timber = await findTimber(environment);
 		if (timber.state !== "ready") throw new Error(`Timber is not ready: ${JSON.stringify(timber)}`);
 		const settingsFile = join(scene.app, "config", "timber-app", "settings.json");
+		const settings = createSettingsHolder(settingsFile);
 		const listParts = createListParts({
 			settingsFile,
-			settings: createSettingsHolder(settingsFile),
+			settings,
 			pickFolder: async () => scene.primary,
 			timber: async () => timber,
 			environment,
@@ -238,6 +240,15 @@ function bunEngineBy(by: By): EngineFactory {
 			baseRefs: createBaseRefs({ includes: path => repositories.includes(path), runGit: createGitRunner(), turns: createRepositoryTurns(), fetch: async () => null }),
 			preferences,
 			botOverviews,
+			// The scene has no tracker, so no issue can be dispatched there: the suites check the refusals and the reads. What a dispatch does is tests/dispatch-runner.test.ts's.
+			dispatches: createDispatches({ repositories, preferences: { ...preferences, load: async () => ({ ...await preferences.load(), agents: CONTRACT_AGENTS }) }, terminals: sessionParts.terminals }, {
+				saved: createDispatchedWorkers(settings, environment),
+				create: async () => { throw new Error("The suites run no timber new."); },
+				workflows: async () => CONTRACT_WORKFLOWS,
+				setupWait: async () => null,
+				tell: () => {},
+				changed: () => {},
+			}),
 			sessionLayout: { restored: () => {}, attend: () => {}, changed: () => void (heard.layoutSaves += 1) },
 			phoneAlerts: { changed: change => void heard.phoneAlerts.push(change), review: () => {} },
 		});
@@ -254,7 +265,7 @@ function bunEngineBy(by: By): EngineFactory {
 }
 
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase"] as const;
+const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "dispatchIssues", "readDispatches"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;

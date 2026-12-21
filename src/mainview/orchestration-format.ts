@@ -1,5 +1,6 @@
 import { agentById } from "../shared/agent-registry";
 import type { ArenaList } from "../shared/arenas";
+import type { DispatchState } from "../shared/dispatch";
 import type { OrchestrationPlace } from "../shared/preferences";
 import type { Repository, Worktree } from "../shared/model";
 import { type PullRequestList, type PullRequestState, pullRequestOf } from "../shared/pull-requests";
@@ -11,6 +12,7 @@ import { groupArenaRows } from "./arena-format";
 import { describeBaseCounts } from "./base-format";
 import { describeChanges, worktreeLabel } from "./format";
 import { issueKeyLabel } from "./issue-format";
+import { dispatchedWorkerOf } from "./dispatch-format";
 import { describePullRequestMarkers } from "./pull-request-format";
 import { type SeenStatuses, isSeen } from "./seen-status";
 import type { IssueEntry } from "./store/state";
@@ -46,7 +48,7 @@ export const ORCHESTRATION_PLACE_LABELS: Readonly<Record<OrchestrationPlace, str
 /** What the board says with no workers. */
 export const NO_WORKERS_TEXT = {
 	title: "No workers yet",
-	text: "A worker is a worktree linked to an issue. Use Start work on an issue on the Issues board to start one.",
+	text: "A worker is a worktree linked to an issue. Use Dispatch to start several, or Start work on an issue on the Issues board to start one.",
 } as const;
 
 /** A worker's pull request, in the words of its worktree's row in the sidebar. */
@@ -75,8 +77,10 @@ export interface WorkerTile {
 	seen: boolean;
 	/** The agent's state in the arena dashboard's words: "Working", "Needs you: approval", "Asleep", "Not started". */
 	words: string;
-	/** The agent's name, or null with no agent session. */
+	/** The agent's name: its session's, or, with no session, the one Dispatch was given. Null when neither says. */
 	agent: string | null;
+	/** The workflow Dispatch started it with, in words: "implement workflow". Null for none, and for a worker made another way. */
+	workflow: string | null;
 	/** The worktree's name, as the sidebar says it. */
 	name: string;
 	/** For a tile with no screen to show: why, in a sentence. */
@@ -93,6 +97,8 @@ export interface WorkerSources {
 	arenas: ArenaList | undefined;
 	pullRequests: PullRequestList | undefined;
 	issues: Readonly<Record<string, IssueEntry>>;
+	/** Where Dispatch stands, once read. */
+	dispatches: DispatchState | undefined;
 	sessionsOf: (worktree: Worktree) => readonly TerminalSession[];
 	/** Whether an agent's chip sleeps in the worktree. */
 	asleep: (worktree: Worktree) => boolean;
@@ -150,11 +156,14 @@ export function workerTile(worktree: Worktree, sources: WorkerSources, remotes?:
 	if (worktree.issue?.kind !== "linked") return null;
 	const agent = agentPart(worktree, sources);
 	const found = workerPullRequest(worktree, sources.pullRequests);
+	const dispatched = dispatchedWorkerOf(sources.dispatches, worktree);
 	return {
 		worktree,
 		key: issueKeyLabel(worktree.issue.tracker, worktree.issue.key),
 		title: issueTitle(worktree, sources.issues[worktree.id]),
 		...agent,
+		agent: agent.agent ?? dispatched?.agent ?? null,
+		workflow: dispatched?.workflow ? `${dispatched.workflow} workflow` : null,
 		name: worktreeLabel(worktree),
 		changes: describeWorkerChanges(worktree, remotes),
 		pull: found?.pull ?? null,
@@ -183,3 +192,6 @@ export function describeWorkerIssue(worker: Pick<WorkerTile, "key" | "title">): 
 
 /** The button on a merged worker's line, and beside Open on a tile with an open pull request. */
 export const openPullRequestLabel = (number: number | null) => number === null ? "Open pull request" : `Open pull request #${number}`;
+
+/** The line under a worker's issue: its agent, its workflow, and the worktree's name, as far as they are known. */
+export const describeWorkerDetail = (worker: Pick<WorkerTile, "agent" | "workflow" | "name">) => [worker.agent, worker.workflow, worker.name].filter(Boolean).join(" \u00b7 ");

@@ -1,0 +1,67 @@
+/*
+ * The Dispatch dialog (DispatchDialog.tsx, issue 1091): one height, and only its body scrolls (`.dialog.steady`), so the
+ * commands and the buttons stay in view however many issues the tracker lists.
+ */
+.dispatch-dialog {
+	--steady-height: 720px;
+	width: min(860px, calc(100% - 48px));
+	max-width: none;
+}
+
+.dispatch-dialog .dialog-body {
+	position: relative;
+}
+
+.dispatch-list {
+	width: 100%;
+	border-collapse: collapse;
+	table-layout: fixed;
+	font-size: 12.5px;
+}
+
+.dispatch-list th {
+	padding: 4px 8px;
+	font-weight: 500;
+	text-align: left;
+	color: var(--text-3);
+}
+
+.dispatch-list td {
+	padding: 7px 8px;
+	border-top: 1px solid var(--line);
+	vertical-align: top;
+}
+
+.dispatch-list .dispatch-pick {
+	width: 190px;
+}
+
+.dispatch-issue {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+}
+
+.dispatch-issue-text {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.dispatch-key {
+	font-weight: 600;
+}
+
+.dispatch-note {
+	display: block;
+	color: var(--text-3);
+}
+
+.dispatch-list select {
+	width: 100%;
+	min-width: 0;
+}
+
+/* A row that is left out, or cannot be ticked: its workflow and agent say nothing yet. */
+.dispatch-left-out {
+	opacity: 0.5;
+}

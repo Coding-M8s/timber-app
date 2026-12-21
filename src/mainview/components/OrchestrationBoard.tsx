@@ -3,8 +3,9 @@ import { WORKER_GROUP_NAMES, WORKER_GROUP_ORDER, type WorkerGroup, describeWorke
 import { describeWaiting } from "../waiting";
 import {
 	NO_WORKERS_TEXT, ORCHESTRATION_LABEL, type WorkerTile,
-	describeWorkerIssue, needsYouCount, openPullRequestLabel, workersOf,
+	describeWorkerDetail, describeWorkerIssue, needsYouCount, openPullRequestLabel, workersOf,
 } from "../orchestration-format";
+import { DISPATCH_LABEL, describeDispatchFailure, describeStarting, standingFailures } from "../dispatch-format";
 import { onScreen, orchestrationShown } from "../on-screen";
 import { useAppState, useStore } from "../store/react";
 import { type AppState, sessionsOf, sleepsAnAgent } from "../store/state";
@@ -19,6 +20,7 @@ function workersIn(state: AppState, repository: string): WorkerTile[] {
 		arenas: state.arenas[repository],
 		pullRequests: state.pullRequests[repository],
 		issues: state.issues,
+		dispatches: state.dispatches[repository],
 		sessionsOf: worktree => sessionsOf(state, worktree.id),
 		asleep: worktree => sleepsAnAgent(state, worktree.id),
 		seen: state.seenStatuses,
@@ -61,6 +63,11 @@ export interface OrchestrationBoardViewProps {
 	/** The repository's name. */
 	name: string;
 	workers: readonly WorkerTile[];
+	/** That worktrees are being made, or null. */
+	starting?: string | null;
+	/** What went wrong for each issue Dispatch could not start whole. */
+	failures?: readonly { text: string; dismiss: () => void }[];
+	onDispatch: () => void;
 	onOpen: (worker: WorkerTile) => void;
 	onOpenPullRequest: (url: string) => void;
 	/** The live screen of a worker's session, drawn only in a window. */
@@ -79,7 +86,7 @@ function workerTileOf(props: OrchestrationBoardViewProps, worker: WorkerTile) {
 			status={worker.status}
 			seen={worker.seen}
 			notStarted={worker.status === null && worker.words === "Not started"}
-			detail={[worker.agent, worker.name].filter(Boolean).join(" · ")}
+			detail={describeWorkerDetail(worker)}
 			screen={worker.session !== null ? props.screen?.(worker) ?? false : null}
 			onScreenClick={() => props.onOpen(worker)}
 			screenTitle={`Open ${worker.name}`}
@@ -130,17 +137,25 @@ function groupOf(props: OrchestrationBoardViewProps, group: WorkerGroup, workers
  * holds no state; `OrchestrationBoard` gives it what the store has.
  */
 export function OrchestrationBoardView(props: OrchestrationBoardViewProps) {
-	const { name, workers } = props;
+	const { name, workers, starting = null, failures = [] } = props;
 	return (
 		<main className="workspace orchestration-board" aria-label={`${ORCHESTRATION_LABEL} of ${name}`}>
 			<header className="orchestration-header">
 				<div className="orchestration-heading">
 					<h2>{ORCHESTRATION_LABEL}</h2>
 					<span className="orchestration-repository">{name}</span>
+					<button type="button" className="button primary orchestration-dispatch" onClick={props.onDispatch}>{DISPATCH_LABEL}</button>
 				</div>
 				<p className="orchestration-summary" role="status">{describeWorkerSummary(workers.map(worker => worker.group))}</p>
 			</header>
 			<div className="orchestration-groups">
+				{starting !== null && <p className="orchestration-starting" role="status">{starting}</p>}
+				{failures.length > 0 && <ul className="orchestration-failures" role="alert">{failures.map(({ text, dismiss }) => (
+					<li key={text}>
+						<span>{text}</span>
+						<button type="button" className="button quiet" onClick={dismiss}>Dismiss</button>
+					</li>
+				))}</ul>}
 				{workers.length === 0
 					? (
 						<div className="board-quiet" role="status">
@@ -176,6 +191,9 @@ export function OrchestrationBoard({ repository }: { repository: string }) {
 		<OrchestrationBoardView
 			name={listed?.name ?? repository}
 			workers={workersIn(state, repository)}
+			starting={describeStarting(state.dispatches[repository])}
+			failures={standingFailures(state.dispatches[repository], listed?.worktrees ?? []).map(failure => ({ text: describeDispatchFailure(failure, listed?.worktrees ?? []), dismiss: () => store.dismissDispatchFailure(repository, failure) }))}
+			onDispatch={() => store.openDialog({ kind: "dispatch-issues", repository })}
 			onOpen={worker => openWorker(store, worker)}
 			onOpenPullRequest={url => void store.openLink(url)}
 			screen={worker => worker.session && <SessionScreen key={worker.session.id} store={store} id={worker.session.id} />}

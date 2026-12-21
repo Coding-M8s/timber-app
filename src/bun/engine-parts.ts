@@ -1,3 +1,4 @@
+import { type DispatchParts, type DispatchRunner, createDispatchRunner } from "../shared/dispatch-runner";
 import type { TimberStatus } from "../shared/model";
 import { type BotOverviews, createBotOverviews } from "./bot-overviews";
 import { type CommitHistory, createCommitHistory } from "./commit-history";
@@ -107,4 +108,19 @@ export function createSessionParts({ repositories }: Pick<ListParts, "repositori
 		textSearch: createWorktreeTextSearch({ findRepository: find }),
 		phone: { commitHistory: createCommitHistory({ findRepository: find }), textSearch: createWorktreeTextSearch({ findRepository: find }) },
 	};
+}
+
+/** Dispatch over the list, the saved agents, and the sessions of the parts above (see ../shared/dispatch-runner.ts). */
+export function createDispatches(
+	{ repositories, preferences, terminals }: Pick<ListParts, "repositories" | "preferences"> & Pick<SessionParts, "terminals">,
+	options: Pick<DispatchParts, "saved" | "create" | "workflows" | "setupWait" | "tell" | "changed">,
+): DispatchRunner {
+	return createDispatchRunner({
+		...options,
+		includes: repository => repositories.includes(repository),
+		find: repository => repositories.find(repository),
+		agents: async () => (await preferences.load()).agents,
+		open: request => terminals.open(request),
+		sessions: async () => terminals.list(),
+	});
 }

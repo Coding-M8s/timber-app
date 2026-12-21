@@ -7,7 +7,7 @@ import { titleBarNames } from "../src/mainview/components/TitleBar";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { describeRowMarkers } from "../src/mainview/format";
 import { boardShown, onScreen, orchestrationShown, sessionShown, worktreeShown } from "../src/mainview/on-screen";
-import { type WorkerSources, type WorkerTile, describeWorkerChanges, needsYouCount, workersOf } from "../src/mainview/orchestration-format";
+import { type WorkerSources, type WorkerTile, describeWorkerChanges, describeWorkerDetail, needsYouCount, workersOf } from "../src/mainview/orchestration-format";
 import type { IssueEntry } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import type { ArenaList } from "../src/shared/arenas";
@@ -50,7 +50,7 @@ const found = (key: string, title: string): IssueEntry => ({
 
 function sources(fields: Partial<WorkerSources> & { sessions?: TerminalSession[] } = {}): WorkerSources {
 	const { sessions = [], ...rest } = fields;
-	return { arenas: undefined, pullRequests: undefined, issues: {}, sessionsOf: listed => sessions.filter(candidate => candidate.path === listed.path), asleep: () => false, seen: {}, ...rest };
+	return { arenas: undefined, pullRequests: undefined, issues: {}, dispatches: undefined, sessionsOf: listed => sessions.filter(candidate => candidate.path === listed.path), asleep: () => false, seen: {}, ...rest };
 }
 const repositoryOf = (worktrees: Worktree[]) => ({ worktrees, remotes: ["origin"] });
 
@@ -103,6 +103,16 @@ describe("a worker's tile in words", () => {
 		expect(workers[2]!.note).toBe("No agent runs in this worktree.");
 	});
 
+	test("a worker Dispatch made names its workflow, and its agent while no session says it", () => {
+		const dispatched = (path: string, key: string, workflow: string | null, agent: string | null) => ({ worktree: path, tracker: "github" as const, key, workflow, agent });
+		const workers = workersOf(repositoryOf([worktree("/w/a", { issue: linked("1") }), worktree("/w/b", { issue: linked("2") }), worktree("/w/c", { issue: linked("3") }), worktree("/w/d", { issue: linked("4") })]), sources({
+			sessions: [session("s1", "/w/a", { program: "codex" })],
+			// The last one was made for another issue, at a path used again.
+			dispatches: { repository: TIMBER, starting: [], failures: [], workers: [dispatched("/w/a", "1", "implement", null), dispatched("/w/b", "2", "review", "Claude Code"), dispatched("/w/d", "9", "implement", "Codex")] },
+		}));
+		expect(workers.map(describeWorkerDetail)).toEqual(["Codex \u00b7 implement workflow \u00b7 a", "Claude Code \u00b7 review workflow \u00b7 b", "c", "d"]);
+	});
+
 	test("a subagent that needs you puts the worker in Needs you, as the sidebar counts it", () => {
 		const children = [{ id: "review", path: ["review"], title: "review", state: "blocked", kind: "permission", message: null, progress: null }] as unknown as TerminalSession["children"];
 		const [worker] = workersOf(repositoryOf([worktree("/w/a", { issue: linked("1") })]), sources({
@@ -152,15 +162,15 @@ describe("a worker's tile in words", () => {
 
 describe("the board's view", () => {
 	const tile = (fields: Partial<WorkerTile>): WorkerTile => ({
-		worktree: worktree("/w/a"), key: "#1", title: "Fix the thing", session: null, status: null, seen: false, words: "Not started", agent: null, name: "a",
+		worktree: worktree("/w/a"), key: "#1", title: "Fix the thing", session: null, status: null, seen: false, words: "Not started", agent: null, workflow: null, name: "a",
 		note: "No agent runs in this worktree.", changes: ["Clean"], pull: null, group: "idle", ...fields,
 	});
-	const view = (workers: WorkerTile[]) => renderToStaticMarkup(<OrchestrationBoardView name="timber" workers={workers} onOpen={() => {}} onOpenPullRequest={() => {}} />);
+	const view = (workers: WorkerTile[]) => renderToStaticMarkup(<OrchestrationBoardView name="timber" workers={workers} onDispatch={() => {}} onOpen={() => {}} onOpenPullRequest={() => {}} />);
 
 	test("with no workers, says so and names Start work on the Issues board", () => {
 		const markup = view([]);
 		expect(markup).toContain("No workers yet");
-		expect(markup).toContain("Use Start work on an issue on the Issues board to start one.");
+		expect(markup).toContain("Use Dispatch to start several, or Start work on an issue on the Issues board to start one.");
 		expect(markup).toContain("No workers</p>");
 	});
 

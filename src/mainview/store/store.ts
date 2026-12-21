@@ -163,7 +163,9 @@ import {
 	reconcileRemovals, removalAt, reconcileSelection, keptMain, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, shownNow, workingSessions, shownSession, timberReady, chipId, chipOverDocs, chipsOf, docById, docId, shownDoc, docsOf, fileTabsOf, type DiffTab, type SavedChip, staysAsleep, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 import { messageOf, notHeard as notHeardMessage } from "../../shared/error-message";
-import { boardShown, onScreen, reviewShown, sessionShown, workspaceShown } from "../on-screen";
+import type { DispatchFailure, DispatchRequest, DispatchState } from "../../shared/dispatch";
+import { describeDispatchFailure, sameFailure } from "../dispatch-format";
+import { boardShown, onScreen, orchestrationShown, reviewShown, sessionShown, workspaceShown } from "../on-screen";
 
 /** How `AppStore.runChop` runs a chop, beyond which one and where. */
 export interface RunChopOptions {
@@ -374,11 +376,23 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	openBoard(repository: string): void;
 	/**
 	 * Show a repository's Orchestration board (issue 1090) in place of the
-	 * selected worktree, whose sessions keep running. It reads nothing of its
-	 * own. Nothing happens while Settings does not show Orchestration, or for
+	 * selected worktree, whose sessions keep running. It reads only where
+	 * Dispatch stands. Nothing happens while Settings does not show Orchestration, or for
 	 * a repository not in the list.
 	 */
 	openOrchestration(repository: string): void;
+	/**
+	 * Dispatch issues (issue 1091). The main process does the work, one issue
+	 * after another; the board shows how it goes (`AppState.dispatches`).
+	 * Answers why nothing was started, or null once it began. Never throws.
+	 */
+	dispatchIssues(request: DispatchRequest): Promise<string | null>;
+	/** Take a failure of Dispatch off the board, in this window, until it happens again. */
+	dismissDispatchFailure(repository: string, failure: DispatchFailure): void;
+	/** Read which trackers a repository has onto its issues board, for the Dispatch dialog. A failed read keeps the ones read before. Never throws. */
+	readBoardTrackers(repository: string): Promise<void>;
+	/** Read a tracker's open issues, with no filters, onto the repository's issues board, for the Dispatch dialog. Never throws. */
+	readOpenIssues(repository: string, tracker: IssueTracker): Promise<void>;
 	/**
 	 * Show an arena's dashboard (issue 782) in place of the selected worktree,
 	 * whose sessions keep running. Choosing a worktree puts it away. A
@@ -4702,12 +4716,80 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (view.tracker !== null && view.list !== null) await listOnBoard(repository, view.tracker, view.list, null, viewFilters(view));
 	}
 
-	async function refreshBoard(repository: string): Promise<void> {
-		if (boardOf(repository).reading.includes("trackers")) return;
+	// The Dispatch dialog and the issues board may ask at once: both then wait for the one read.
+	const trackerReads = new Map<string, Promise<void>>();
+	function trackersOnBoard(repository: string): Promise<void> {
+		const running = trackerReads.get(repository) ?? readTrackersOnBoard(repository).finally(() => trackerReads.delete(repository));
+		trackerReads.set(repository, running);
+		return running;
+	}
+
+	async function readTrackersOnBoard(repository: string): Promise<void> {
 		changeBoard(repository, board => withReading(board, "trackers"));
 		const trackers = await engine.readIssueTrackers(repository);
-		// A read that failed keeps the trackers read before, so the last list stays on screen. The Project's statuses are read again with the next list.
-		changeBoard(repository, board => withMovesForgotten({ ...board, trackers: !trackers.ok && board.trackers?.ok ? board.trackers : trackers, statusesFresh: false, reading: board.reading.filter(key => key !== "trackers") }));
+		// A read that failed keeps the trackers read before, so the last list stays on screen.
+		changeBoard(repository, board => ({ ...board, trackers: !trackers.ok && board.trackers?.ok ? board.trackers : trackers, reading: board.reading.filter(key => key !== "trackers") }));
+	}
+
+	async function openIssuesOnBoard(repository: string, tracker: IssueTracker): Promise<void> {
+		const key = boardKey(tracker, "open");
+		if (boardOf(repository).reading.includes(key)) return;
+		changeBoard(repository, board => withReading(board, key));
+		const result = await engine.listIssues({ repository, list: "open", tracker });
+		changeBoard(repository, board => withRead(board, key, { result, at: Date.now() }));
+	}
+
+	// How many times where Dispatch stands was heard, so an answer asked for before the latest never takes its place.
+	let dispatchesHeard = 0;
+	// The failures dismissed in this window, until it reloads. One the main process no longer has is forgotten, so it shows when it happens again.
+	const dismissedFailures = new Map<string, DispatchFailure[]>();
+	function keepDispatches(repository: string, next: DispatchState): void {
+		const dismissed = (dismissedFailures.get(repository) ?? []).filter(failure => next.failures.some(other => sameFailure(failure, other)));
+		dismissedFailures.set(repository, dismissed);
+		update({ dispatches: { ...state.dispatches, [repository]: { ...next, failures: next.failures.filter(failure => !dismissed.some(other => sameFailure(failure, other))) } } });
+	}
+
+	function dismissDispatchFailure(repository: string, failure: DispatchFailure): void {
+		const known = state.dispatches[repository];
+		if (known === undefined) return;
+		dismissedFailures.set(repository, [...dismissedFailures.get(repository) ?? [], failure]);
+		update({ dispatches: { ...state.dispatches, [repository]: { ...known, failures: known.failures.filter(other => !sameFailure(failure, other)) } } });
+	}
+
+	async function readDispatches(repository: string): Promise<void> {
+		const heard = dispatchesHeard;
+		const answer = await engine.readDispatches(repository).catch(() => null);
+		if (answer !== null && heard === dispatchesHeard) keepDispatches(repository, answer);
+	}
+
+	function dispatchesChanged(next: DispatchState): void {
+		const { repository } = next;
+		dispatchesHeard += 1;
+		const known = state.dispatches[repository]?.failures ?? [];
+		keepDispatches(repository, next);
+		// The board names what failed. With something else on screen, a toast does.
+		if (orchestrationShown(onScreen(state)) === repository) return;
+		const worktrees = state.repositories.find(candidate => candidate.path === repository)?.worktrees ?? [];
+		const fresh = state.dispatches[repository]!.failures.find(failure => !known.some(before => sameFailure(before, failure)));
+		if (fresh !== undefined) showToast(describeDispatchFailure(fresh, worktrees), true);
+	}
+
+	async function dispatchIssues(request: DispatchRequest): Promise<string | null> {
+		try {
+			const answer = await engine.dispatchIssues(request);
+			return answer.outcome === "refused" ? answer.message : null;
+		} catch (error) {
+			return `${unheard("the dispatch", error)}. Some of it may have started: look at the board before trying again.`;
+		}
+	}
+
+	const refreshingTrackers = new Set<string>();
+	async function refreshBoard(repository: string): Promise<void> {
+		if (refreshingTrackers.has(repository)) return;
+		refreshingTrackers.add(repository);
+		await trackersOnBoard(repository).finally(() => refreshingTrackers.delete(repository));
+		// The Project's statuses are read again with the next list.
+		changeBoard(repository, board => withMovesForgotten({ ...board, statusesFresh: false }));
 		const { details, people } = boardOf(repository);
 		// People read before are read again; the others wait until a menu asks for them.
 		const peopleReads = (Object.keys(people) as IssueTracker[]).map(tracker => peopleOnBoard(repository, tracker, true));
@@ -6000,6 +6082,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 					if (state.chops?.repository === repository) void readChops(repository);
 				}),
 				engine.onRepositoryChanged(repositoryChanged),
+				engine.onDispatchesChanged(dispatchesChanged),
 				// A folder the file explorer shows changed: read it again, if it still shows.
 				engine.onWorktreeFolderChanged(change => fileTree.heard(change)),
 				// A file a file tab shows changed on disk: check the shown files (issues 923 and 1041).
@@ -6167,7 +6250,12 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		openOrchestration(repository) {
 			if (!state.preferences.showOrchestration || !state.repositories.some(candidate => candidate.path === repository)) return;
 			if (state.main?.kind !== "orchestration" || state.main.repository !== repository) update({ main: { kind: "orchestration", repository } });
+			void readDispatches(repository);
 		},
+		dispatchIssues,
+		dismissDispatchFailure,
+		readBoardTrackers: trackersOnBoard,
+		readOpenIssues: openIssuesOnBoard,
 		refreshBoard,
 		openIssueDetails: detailsOnBoard,
 		closeIssueDetails(repository) {

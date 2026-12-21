@@ -185,3 +185,22 @@ export function worktreeCommandResult(run: TimberRun): WorktreeCommandResult {
 		}
 	}
 }
+
+/**
+ * The assignees of a run Timber refused because someone else has the issue,
+ * or null when the failure is any other. Timber's record says
+ * `not-attempted` and names them in `previous`. It says the same when a
+ * later step failed before the write, so this counts only a run that
+ * created nothing and whose assignees, as Timber read them, are all others:
+ * an issue that is the person's names the signed-in account. The card's
+ * `assignedToMe` is not asked, since the board may have read it before
+ * someone else took the issue.
+ */
+export function assigneeRefusal(result: WorktreeCommandResult): string[] | null {
+	if (result.outcome !== "failed" || result.created) return null;
+	const assignment = result.assignment;
+	if (assignment === undefined || assignment.result !== "not-attempted") return null;
+	const me = assignment.me.toLowerCase();
+	const others = assignment.previous.filter(name => name.toLowerCase() !== me);
+	return others.length > 0 && others.length === assignment.previous.length ? others : null;
+}
