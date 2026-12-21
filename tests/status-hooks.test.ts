@@ -143,6 +143,7 @@ describe("the states an agent reports", () => {
 		expect(reportedStates(agentById("claude"))).toEqual(["working", "blocked", "done"]);
 		expect(reportedStates(agentById("codex"))).toEqual(["working", "done"]);
 		expect(reportedStates(agentById("copilot"))).toEqual(["working", "blocked", "done"]);
+		expect(reportedStates(agentById("antigravity"))).toEqual(["working", "blocked", "done"]);
 		expect(reportedStates(agentById("opencode"))).toEqual(["working", "blocked", "done"]);
 	});
 

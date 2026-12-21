@@ -303,6 +303,41 @@ describe.skipIf(!posix)("terminal sessions in a real temporary repository", () =
 			}
 		});
 
+		test("the reports Antigravity CLI writes show and alert, and its sign-in while it starts does not", async () => {
+			// What Antigravity CLI 1.6.1 wrote, in the order it wrote it (see docs/verification/1065-agy-status-generate.md): nothing until its probe is answered.
+			const steps: [report: string, state: string][] = [
+				["state=blocked:kind=auth:app=antigravity:msg=U2lnbiBpbiByZXF1aXJlZA==", "blocked"],
+				["state=idle:app=antigravity", "idle"],
+				["state=working:app=antigravity:title=UmVkIG9yIEJsdWUgUXVlc3Rpb24=", "working"],
+				["state=blocked:kind=question:app=antigravity:title=UmVkIG9yIEJsdWUgUXVlc3Rpb24=:msg=UmVkIG9yIGJsdWU/", "blocked"],
+				["state=working:app=antigravity:title=UmVkIG9yIEJsdWUgUXVlc3Rpb24=", "working"],
+				["state=done:app=antigravity:title=QmFuYW5hIFJlcXVlc3QgSGFuZGxpbmc=:msg=YmFuYW5h", "done"],
+			];
+			const bin = join(root, "antigravity bin");
+			mkdirSync(bin, { recursive: true });
+			const reports = steps.map(([report]) => `printf '\\033]7501;${report}\\033\\\\'; head -c 1 > /dev/null`).join("\n");
+			writeFileSync(join(bin, "agy"), `#!/bin/sh\nstty raw -echo\nprintf '\\033]7501;?\\033\\\\'\nhead -c ${PROBE_ANSWER.length} > /dev/null\n${reports}\n`);
+			chmodSync(join(bin, "agy"), 0o755);
+			start({
+				environment: { PATH: `${bin}:${process.env.PATH}`, HOME: root, SHELL: "/bin/sh", PS1: "$ ", LANG: "C.UTF-8" },
+				agents: async () => [{ name: "Antigravity CLI", command: "agy" }],
+			});
+			const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, agent: "Antigravity CLI" });
+			if (result.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(result)}`);
+			const { id } = result.session;
+			for (const [report, state] of steps) {
+				expect([report, await until(() => statusOf(id)?.state === state)]).toEqual([report, true]);
+				if (state !== "done") sessions.write(id, "n");
+			}
+			expect(agentBrand(sessions.list().find(session => session.id === id)!)).toBe("antigravity");
+			const alerts = createStatusAlerts();
+			const shown = changes.filter(change => change.id === id).flatMap((change, index) => alerts.changed(change, { visible: false, focused: false, selected: null, session: null }, { notify: true, notifyStates: ["needs-you", "done", "error", "crashed"], sounds: defaultStateSounds() }, index * 100));
+			expect(shown.flatMap(action => action.kind === "show" ? [action.notice] : [])).toEqual([
+				{ session: id, title: "Antigravity CLI needs you", body: "In feat login: Red or blue?" },
+				{ session: id, title: "Antigravity CLI is done", body: "In feat login: banana" },
+			]);
+		});
+
 		test("reports set the session's status, a new prompt ends working, and done stays through the exit", async () => {
 			start();
 			const { session } = await opened();

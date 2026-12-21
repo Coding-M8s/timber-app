@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type AlertAction, type AlertSettings, createAlertRunner, createStatusAlerts, shownInFocusedWindow } from "../src/shared/status-notices";
+import { type AlertAction, type AlertSettings, SIGN_IN_HOLD_MILLISECONDS, createAlertRunner, createStatusAlerts, shownInFocusedWindow } from "../src/shared/status-notices";
 import { type SoundChoice, defaultStateSounds } from "../src/shared/sound-setting";
 import type { TerminalSession } from "../src/shared/terminal";
 import { createStatusRecords, parseStatusReport } from "../src/shared/program-status";
@@ -128,6 +128,65 @@ describe("one notification per session, withdrawn once it no longer holds", () =
 		alerts.changed(change({ status: status("blocked") }, "t"), away, all, 0);
 		expect(alerts.review(away, { ...all, notifyStates: ["needs-you"] }, 1)).toEqual([withdraw()]);
 		expect(alerts.clear()).toEqual([withdraw("t")]);
+	});
+});
+
+describe("a sign-in is told about once it held (issue 1065)", () => {
+	const signIn = change({ status: status("blocked", { kind: "auth", message: "Sign in required" }) });
+	const started = () => {
+		const alerts = createStatusAlerts(10_000);
+		alerts.changed(change(), away, all, 0);
+		return alerts;
+	};
+
+	test("Antigravity CLI's start, which asks for one until it read its login, raises nothing", () => {
+		const alerts = started();
+		expect(alerts.changed(signIn, away, all, 1200)).toEqual([]);
+		expect(alerts.changed(change({ status: status("idle") }), away, all, 1300)).toEqual([]);
+		expect(alerts.nextDue()).toBeNull();
+		expect(alerts.review(away, all, 60_000)).toEqual([]);
+	});
+
+	test("one still asked for is told, and an approval asked for instead is told at once", () => {
+		const alerts = started();
+		alerts.changed(signIn, away, all, 1000);
+		expect(alerts.nextDue()).toBe(1000 + SIGN_IN_HOLD_MILLISECONDS);
+		expect(alerts.review(away, all, 999 + SIGN_IN_HOLD_MILLISECONDS)).toEqual([]);
+		expect(alerts.review(away, all, 1000 + SIGN_IN_HOLD_MILLISECONDS)).toEqual([show("Codex needs you", "In feat-github-issue-lookup: Sign in required")]);
+		const trust = started();
+		trust.changed(signIn, away, all, 0);
+		expect(trust.changed(change({ status: status("blocked", { kind: "permission", message: "Trust this folder?" }) }), away, all, 10))
+			.toEqual([show("Codex needs you", "In feat-github-issue-lookup: Trust this folder?")]);
+		expect(trust.nextDue()).toBeNull();
+	});
+
+	test("the hold never shortens the interval, and no other reason waits", () => {
+		const alerts = started();
+		expect(alerts.changed(change({ status: status("blocked", { kind: "question" }) }), away, all, 0)).toHaveLength(1);
+		alerts.changed(working, away, all, 1000);
+		alerts.changed(signIn, away, all, 2000);
+		expect(alerts.nextDue()).toBe(10_000);
+		// A question waits for the interval, and turns into a sign-in just before it ends.
+		alerts.changed(change({ status: status("blocked", { kind: "question" }) }), away, all, 3000);
+		expect(alerts.nextDue()).toBe(10_000);
+		expect(alerts.changed(signIn, away, all, 9900)).toEqual([]);
+		expect(alerts.nextDue()).toBe(9900 + SIGN_IN_HOLD_MILLISECONDS);
+	});
+
+	test("the timer lets it out when nothing else happens, and a task's own sign-in does not wait", () => {
+		let clock = 0;
+		const timers: { run: () => void; delay: number }[] = [];
+		const acted: AlertAction[] = [];
+		const runner = createAlertRunner({ attention: () => away, settings: () => all, act: action => void acted.push(action), now: () => clock, setTimer: (run, delay) => timers.push({ run, delay }), clearTimer: () => {} });
+		runner.changed(change());
+		runner.changed(signIn);
+		expect(acted).toEqual([]);
+		expect(timers.at(-1)!.delay).toBe(SIGN_IN_HOLD_MILLISECONDS);
+		clock = SIGN_IN_HOLD_MILLISECONDS;
+		timers.at(-1)!.run();
+		expect(acted).toEqual([show("Codex needs you", "In feat-github-issue-lookup: Sign in required")]);
+		const alerts = started();
+		expect(alerts.changed(change({ status: status("working"), children: [{ id: "a", ...status("blocked", { kind: "auth" }) }] }), away, all, 0)).toHaveLength(1);
 	});
 });
 
