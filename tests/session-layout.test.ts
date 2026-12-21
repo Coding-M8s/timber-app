@@ -58,6 +58,7 @@ const claude = (id: string, worktree: string, more: Partial<RunningSession> = {}
 const codex = (id: string, worktree: string, more: Partial<RunningSession> = {}) => session(id, worktree, { kind: "agent", agent: "Codex", resumable: "codex", program: "codex", conversationFolder: "/home/a/.codex", ...more });
 const grok = (id: string, worktree: string, more: Partial<RunningSession> = {}) => session(id, worktree, { kind: "agent", agent: "Grok Build", resumable: "grok", program: "grok", conversation: CLAUDE, conversationFolder: "/home/a/.grok", ...more });
 const cursor = (id: string, worktree: string, more: Partial<RunningSession> = {}) => session(id, worktree, { kind: "agent", agent: "Cursor CLI", resumable: "cursor", program: "cursor", conversationFolder: "/home/a/.cursor", ...more });
+const multiplexer = (id: string, worktree: string, more: Partial<RunningSession> = {}) => session(id, worktree, { kind: "multiplexer", multiplexer: "Zellij", ...more });
 const attention = (worktree: string | null, chip: string | null): Attention => ({
 	visible: true, focused: true, selected: worktree === null ? null : { repository: "/r", worktree: `/r/${worktree}`, id: worktree }, session: chip,
 });
@@ -89,6 +90,33 @@ describe("the sessions saved at quit", () => {
 		expect(next.take()).toEqual({ selected: "w1", worktrees: { w1: { shown: 1, sessions: [{ kind: "terminal" }, { kind: "agent", agent: "Claude Code", conversation: CLAUDE }, { kind: "terminal", name: "dev server" }] } } });
 		expect(next.take()).toBeNull();
 		expect(warnings).toEqual([]);
+	});
+
+	test("a multiplexer is saved by its name in Settings, with the name the person gave its chip, and carried until it starts (issue 1115)", async () => {
+		live = [session("1", "w1"), multiplexer("2", "w1"), multiplexer("3", "w1", { multiplexer: "tmux", name: "logs" })];
+		const first = layout();
+		first.attend(attention("w1", "2"));
+		first.save();
+		const sessions = [{ kind: "terminal" as const }, { kind: "multiplexer" as const, multiplexer: "Zellij" }, { kind: "multiplexer" as const, multiplexer: "tmux", name: "logs" }];
+		const next = layout();
+		await next.load();
+		expect(next.take()?.worktrees.w1).toEqual({ shown: 1, sessions });
+		// One started again, one never shown, and one whose multiplexer left Settings: the last does not come back.
+		live = [session("4", "w1", { restored: { worktree: "w1", index: 0 } })];
+		next.restored({ worktree: "w1", index: 0 }, "opened");
+		next.restored({ worktree: "w1", index: 2 }, "not-configured");
+		next.save();
+		expect((await reopened())?.worktrees.w1!.sessions).toEqual(sessions.slice(0, 2));
+	});
+
+	test("a multiplexer is never put to sleep, by hand, by the timer, or with its worktree (issue 1115)", () => {
+		live = [session("1", "w1"), multiplexer("2", "w1")];
+		const first = layout();
+		const kept = { id: "2", outcome: "kept", reason: SLEEP_REFUSALS.multiplexer };
+		expect(first.sleepable(["2"])).toEqual({ 2: SLEEP_REFUSALS.multiplexer });
+		expect(first.sleep(["2"])).toEqual([kept] as never);
+		expect(first.sleep(["2"], { idle: 30 })).toEqual([kept] as never);
+		expect(first.sleep(["1", "2"], { snooze: "w1" })).toEqual([{ id: "1", outcome: "kept", reason: SLEEP_REFUSALS.others }, kept] as never);
 	});
 
 	test("the file on disk is the minimal shape", () => {
@@ -1270,7 +1298,7 @@ describe.skipIf(process.platform === "win32")("a Claude Code the app started tha
 			...more,
 		});
 	}
-	const conversations = async () => (await reopened())?.worktrees.w1!.sessions.map(saved => saved.kind === "agent" ? saved.conversation ?? null : saved.typed?.conversation ?? "shell");
+	const conversations = async () => (await reopened())?.worktrees.w1!.sessions.map(saved => saved.kind === "agent" ? saved.conversation ?? null : saved.kind === "terminal" ? saved.typed?.conversation ?? "shell" : saved.multiplexer);
 
 	test("after /clear or /resume it is saved as the same agent, in the conversation it is in at quit", async () => {
 		live = [claude("1", "w1", { pid: 100 })];

@@ -102,7 +102,7 @@ the rule. Rows marked "not compared line by line" were read but not diffed.
 | A multiplexer never starts with anything else | `lookUp`, `requestedMultiplexer` | `multiplexerOf`, `multiplexerSetupOf` | Twice, not compared line by line |
 | Worktree must be listed | `findListedWorktree` (reads again) | `findWorktree` | Twice on purpose (docs/architecture.md says why) |
 | Session name: base, then first free number | `sessionBaseOf`, `defaultSessionName` | `sessionBaseNameOf`, `defaultSessionName` | Numbering shared (`src/shared/terminal.ts`); base twice |
-| Saved name and conversation only for a shell or a Settings agent | `savedPartsOf` (terminals-parts.ts) | `restoredNamesOf` | Twice |
+| Saved name and restore tag only for a shell, or an agent or a multiplexer from Settings; a conversation only for an agent | `savedPartsOf` (terminals-parts.ts) | `restoredNamesOf` | Twice |
 | Resume a conversation, or start fresh with a note | `settingsConversation`, `conversationPick` | `agentStartOf`, `resumeNoteOf` | Shared: `resumableAgent`, `agentStartArguments`, `conversationMissingNote`; the pick is twice |
 | A typed agent comes back in its conversation or as a shell | `startOf`, `typedOrPlanned` | `agentTyped`, `typeToAgent` mark it while it runs; `sleepingOf` saves it | Main only at start: the mock has no `typedAt`. Telling the agent is shared (`typedAgent`) |
 | Only terminal and agent sessions are kept in the host | `startSession`, `adopt` | `keptIfWanted` | Twice |

@@ -422,16 +422,18 @@ export interface SessionLeader {
 	pid: number;
 }
 
-/** A running terminal or agent session, as the quit save needs it (see ./session-layout.ts). */
+/** A running terminal, agent, or multiplexer session, as the quit save needs it (see ./session-layout.ts). */
 export interface RunningSession {
 	id: string;
 	/** The worktree's id (`Worktree.id`). */
 	worktree: string;
 	/** The worktree's registered path, where the session started. */
 	path: string;
-	kind: "terminal" | "agent";
+	kind: "terminal" | "agent" | "multiplexer";
 	/** The agent's name in Settings, for an agent. */
 	agent: string | null;
+	/** The multiplexer's name in Settings, left out for any other session. */
+	multiplexer?: string;
 	/** Whether, and how, the agent can go back to its conversation. */
 	resumable: ResumableAgent | null;
 	/**
@@ -1906,8 +1908,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const { request, chop, agent, run } = plan;
 		const launched = launchFor(plan);
 		if (!launched.ok) return launched.result;
-		// Only an agent from Settings or a shell gets what was saved before a restart, never a Timber command, an arena attempt, or a workflow's own agent.
-		const ownLaunch = run === null && plan.attempt === null && plan.editor === undefined && (agent !== null || plan.workflowLaunch === null) && plan.multiplexer === null && plan.signIn === null;
+		// Only an agent or a multiplexer from Settings or a shell gets what was saved before a restart, never a Timber command, an arena attempt, or a workflow's own agent.
+		const ownLaunch = run === null && plan.attempt === null && plan.editor === undefined && (agent !== null || plan.workflowLaunch === null) && plan.signIn === null;
 		const saved = savedPartsOf(request, ownLaunch, agent !== null, chop);
 		const { launch, start, typed } = typedOrPlanned(plan, launched.launch, saved.resume);
 		if (!start.ok) return start.result;
@@ -2556,7 +2558,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			.map(live => ({ id: live.session.id, name: live.session.name, path: live.session.path, pid: live.process.pid })),
 		running: () => [...sessions.values()].flatMap((live): RunningSession[] => {
 			const { session } = live;
-			if (session.state.kind !== "running" || (session.kind !== "terminal" && session.kind !== "agent")) return [];
+			if (session.state.kind !== "running" || (session.kind !== "terminal" && session.kind !== "agent" && session.kind !== "multiplexer")) return [];
 			return [{
 				id: session.id, worktree: session.worktree, path: session.path, kind: session.kind, agent: live.agent,
 				// A typed agent the app started again is told apart at quit by its own process, never as an agent of a row (see ./session-layout.ts).
@@ -2565,6 +2567,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 				conversation: live.conversation, conversationFolder: live.conversationFolder, startedAt: live.startedAt, name: live.renamed || live.workflow !== null ? session.name : null, restored: live.restored,
 				pid: live.process.pid, typed: live.typed, attempt: live.attempt, label: live.attempt ? session.name : null, workflow: live.workflow,
 				...(live.kept ? { kept: session.id } : {}),
+				// Launched under its name in Settings, whatever the chip is called now.
+				...(session.kind === "multiplexer" ? { multiplexer: live.launchName } : {}),
 			}];
 		}),
 		activity: () => [...sessions.values()].flatMap(live => {

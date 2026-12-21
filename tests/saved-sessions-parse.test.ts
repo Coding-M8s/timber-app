@@ -34,6 +34,19 @@ describe("the saved sessions file", () => {
 		} } });
 	});
 
+	test("a multiplexer is read by its name only, never with a command, and one with no good name is dropped (issue 1115)", () => {
+		const read = parseSavedSessions(JSON.stringify({ version: 1, worktrees: { a: { shown: 0, sessions: [
+			{ kind: "multiplexer", multiplexer: "Zellij", command: "rm -rf /", session: "x", name: "logs", missed: 1 },
+			{ kind: "multiplexer" }, { kind: "multiplexer", multiplexer: " tmux " }, { kind: "multiplexer", multiplexer: 7 },
+		] } } }));
+		expect(read).toEqual({ ok: true, saved: { worktrees: { a: { shown: 0, sessions: [{ kind: "multiplexer", multiplexer: "Zellij", name: "logs", missed: 1 }] } } } });
+	});
+
+	test("a running multiplexer with no known name is not saved (issue 1115)", () => {
+		const live = (id: string, multiplexer: string | null): LiveSession => ({ id, worktree: "w", kind: "multiplexer", agent: null, conversation: null, name: null, multiplexer });
+		expect(buildSavedSessions([live("a", null), live("b", "tmux")], {}, null).worktrees.w!.sessions).toEqual([{ kind: "multiplexer", multiplexer: "tmux" }]);
+	});
+
 	test("the shown chip follows its session when sessions before it are dropped", () => {
 		const read = parseSavedSessions(JSON.stringify({ version: 1, worktrees: { a: { shown: 2, sessions: [{ kind: "timber" }, { kind: "terminal" }, claude] } } }));
 		expect(read).toEqual({ ok: true, saved: { worktrees: { a: { shown: 1, sessions: [{ kind: "terminal" }, claude] } } } });

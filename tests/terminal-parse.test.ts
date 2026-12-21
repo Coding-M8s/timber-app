@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createQuitGuard } from "../src/bun/quit-guard";
 import {
-	SCROLLBACK_LIMIT, clampTerminalSize, createPasteModeScanner, createScrollback, describeQuitRequest, describeTerminalExit, isWebLink, pickShell, pickWindowsShell, webLink,
+	SCROLLBACK_LIMIT, clampTerminalSize, createPasteModeScanner, createScrollback, describeQuitRequest, describeTerminalExit, quitGroupsOf, isWebLink, pickShell, pickWindowsShell, webLink,
 } from "../src/shared/terminal";
 import { Terminal } from "@xterm/xterm";
 import { type Draw, type DrawPace, asksTerminal, createShownDraws, createTerminalFeed, mergeDraw } from "../src/mainview/terminal-feed";
@@ -77,6 +77,24 @@ describe("terminal rules", () => {
 	test("the question before quitting counts the terminals", () => {
 		expect(describeQuitRequest(1).text).toBe("A session is still running. Quitting stops it and everything running in it. It opens again when Timber does, and an agent goes back to its conversation.");
 		expect(describeQuitRequest(3).text).toBe("3 sessions are still running. Quitting stops them and everything running in them. They open again when Timber does, and agents go back to their conversations.");
+	});
+
+	test("the question before quitting says what a multiplexer does, and what does not open again (issue 1115)", () => {
+		const text = (live: number, multiplexers = 0, notSaved = 0) => describeQuitRequest(live, 0, { multiplexers, notSaved }).text;
+		expect(text(1, 1)).toBe("A session is still running. Quitting closes its tab, and what runs in the multiplexer keeps running. Its tab opens again when Timber does and attaches to it.");
+		expect(text(2, 2)).toBe("2 sessions are still running. Quitting closes their tabs, and what runs in the multiplexers keeps running. Their tabs open again when Timber does and attach to them.");
+		expect(text(5, 1)).toBe("5 sessions are still running. Quitting stops them and everything running in them, but what runs in a multiplexer keeps running. They open again when Timber does, and agents go back to their conversations.");
+		expect(text(1, 0, 1)).toBe("A session is still running. Quitting stops it and everything running in it. It does not open again: it runs a Timber command, an editor, or a sign-in.");
+		expect(text(2, 0, 2)).toEndWith("They do not open again: they run Timber commands, editors, or sign-ins.");
+		expect(text(3, 0, 1)).toEndWith("and agents go back to their conversations, except 1 that runs a Timber command, an editor, or a sign-in.");
+		expect(text(2, 1, 1)).toEndWith("but what runs in a multiplexer keeps running. They open again when Timber does, except 1 that runs a Timber command, an editor, or a sign-in.");
+		expect(text(4, 1, 2)).toEndWith("but what runs in a multiplexer keeps running. They open again when Timber does, and agents go back to their conversations, except 2 that run a Timber command, an editor, or a sign-in.");
+	});
+
+	test("the quit question counts only running sessions of the app, and leaves out what there is none of (issue 1115)", () => {
+		const session = (kind: "terminal" | "agent" | "timber" | "editor" | "multiplexer" | "sign-in", more = {}) => ({ kind, state: { kind: "running" as const }, ...more });
+		expect(quitGroupsOf([session("terminal"), session("agent", { kept: true })])).toEqual({});
+		expect(quitGroupsOf([session("multiplexer"), session("multiplexer", { state: { kind: "exited", exitCode: 0, signal: null } }), session("timber"), session("editor"), session("sign-in")])).toEqual({ multiplexers: 1, notSaved: 3 });
 	});
 });
 

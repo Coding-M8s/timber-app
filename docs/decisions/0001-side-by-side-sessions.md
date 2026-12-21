@@ -122,9 +122,8 @@ and resize only inside it, never into the sidebar or other tabs.
   and the close button's label says so.
 - **The phone** cannot start a multiplexer, and no phone method reads or
   writes Settings. A multiplexer session shows on the phone as "Shell".
-- **After a restart** (issue 137), a restored chip was meant to start its
-  command again and so attach to what kept running. It does not come back
-  yet (issue 1115): starting it from "+" attaches.
+- **After a restart** (issues 137 and 1115), a restored chip starts its
+  command from Settings again and so attaches to what kept running.
 
 ### Why both
 
@@ -327,8 +326,8 @@ read on 2026-11-20:
 So on Windows, bring your own means Zellij or psmux inside ConPTY. Both were
 run there on 2026-12-20 with the built-in panes (issue 843): they start,
 follow a resize, and reattach after their tab is closed. After Timber quits
-their sessions keep running and "+" attaches to them, but the tab does not
-come back by itself (issue 1115). See [the record](../verification/843-windows-panes-and-multiplexers.md).
+their sessions keep running and "+" attaches to them. Since issue 1115 the tab
+comes back by itself too, which has not been tried on Windows yet. See [the record](../verification/843-windows-panes-and-multiplexers.md).
 
 ## What bring your own costs a person
 

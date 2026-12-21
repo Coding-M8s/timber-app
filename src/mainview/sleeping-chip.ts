@@ -9,12 +9,14 @@ import type { AgentBrand } from "../shared/session-status";
  * window.
  */
 
-/** What its chip says: the name the person gave it, else its agent's name, else "Terminal". */
+/** What its chip says: the name the person gave it, else its agent's or multiplexer's name, else "Terminal". */
 export function sleepingChipName(saved: SavedSession): string {
-	return saved.name ?? (saved.kind === "agent" ? saved.agent : "Terminal");
+	if (saved.name !== undefined) return saved.name;
+	if (saved.kind === "multiplexer") return saved.multiplexer;
+	return saved.kind === "agent" ? saved.agent : "Terminal";
 }
 
-/** The agent's mark, from the agent called so in Settings, or null for a shell, an agent that left Settings, or one with no mark. */
+/** The agent's mark, from the agent called so in Settings, or null for a shell, a multiplexer, an agent that left Settings, or one with no mark. */
 export function sleepingChipBrand(saved: SavedSession, agents: readonly AgentSetting[]): AgentBrand | null {
 	if (saved.kind !== "agent") return null;
 	const setting = findAgent(agents, saved.agent);
@@ -29,6 +31,7 @@ export function sleepingChipBrand(saved: SavedSession, agents: readonly AgentSet
 /** What will start when the chip is shown, for the pane and the chip's description. */
 export function describeSleepingChip(saved: SavedSession, path: string): string {
 	if (saved.kind === "terminal") return `Terminal in ${path}`;
+	if (saved.kind === "multiplexer") return `${saved.multiplexer}, attached to its session again`;
 	return saved.conversation === undefined ? `${saved.agent}, in a new conversation` : `${saved.agent}, back in its conversation`;
 }
 

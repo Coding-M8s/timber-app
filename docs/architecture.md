@@ -10162,7 +10162,10 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   sessions run is saved, synchronously (see "After a restart" below). The
   question says so: "A session is still running. Quitting stops it and
   everything running in it. It opens again when Timber does, and an agent
-  goes back to its conversation."
+  goes back to its conversation." The words follow the kinds of the running
+  sessions (`quitGroupsOf` and `describeQuitRequest` in
+  `src/shared/terminal.ts`, issue 1115): what runs in a multiplexer keeps
+  running, and a Timber command, an editor, or a sign-in does not open again.
 - **The quit sequence.** `src/bun/shutdown.ts` (issue 474) holds what the
   main process does at `before-quit`, with no Electrobun import, so
   `tests/shutdown.test.ts` runs it without a window. `src/bun/index.ts`
@@ -10184,12 +10187,13 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   runs every step again; each step can run twice. A step that throws
   stops the ones after it, as before the move. The window's `will-close`
   asks the quit guard in `src/bun/index.ts` and runs no step.
-- **After a restart.** Every worktree gets back a chip for each terminal and
-  agent session it had running when the app quit, in the same order, with
-  the same chip showing and the same worktree selected. A chip does not
-  start until it is shown, and an agent then goes back into its own
-  conversation (see
-  [going back to a conversation](#going-back-to-a-conversation)).
+- **After a restart.** Every worktree gets back a chip for each terminal,
+  agent, and multiplexer session it had running when the app quit, in the
+  same order, with the same chip showing and the same worktree selected. A
+  chip does not start until it is shown, and an agent then goes back into its
+  own conversation (see
+  [going back to a conversation](#going-back-to-a-conversation)), and a
+  multiplexer attaches to its session, which kept running.
   - *When it is saved.* At quit, through the quit guard, so also when
     the app restarts itself and when it is uninstalled without its
     settings: right after the person agreed, or when the window could not
@@ -10255,8 +10259,8 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     (`Worktree.id`, which holds the common Git directory and the folder):
     the kinds of its running sessions in chip order, a name only when the
     person renamed the chip, an agent's name in Settings and the id of its
-    own conversation when one is known, for a Terminal chip an agent was
-    typed into, that agent (see *An agent typed into a Terminal chip*
+    own conversation when one is known, a multiplexer's name in Settings
+    (issue 1115), for a Terminal chip an agent was typed into, that agent (see *An agent typed into a Terminal chip*
     below), and the index of the chip that showed. Then the id of the
     selected worktree. A closed session is left
     out, so it stays closed; saved sessions that did not start again in this
@@ -10273,6 +10277,7 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     				{"kind":"terminal"},
     				{"kind":"agent","agent":"Claude Code","conversation":"0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a11"},
     				{"kind":"agent","agent":"Codex","conversation":"01a17995-a303-7160-8d6d-d7587e0d5d50","name":"review"},
+    				{"kind":"multiplexer","multiplexer":"Zellij"},
     				{"kind":"terminal","typed":{"program":"claude","row":"Claude work","executable":"claude-work","conversation":"5d1e7a40-3c2b-4f6e-8a9d-0b1c2d3e4f50"}}
     			]
     		}
@@ -10297,7 +10302,7 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     only the name it was typed as, never its arguments), states, exit
     codes, times, default names (made again by the naming Settings choose),
     and anything a session printed. Only running sessions of kind
-    `terminal` and `agent` are saved; a Timber session such as setup, an
+    `terminal`, `agent`, and `multiplexer` are saved; a Timber session such as setup, an
     arena attempt or a workflow's own agent (their commands come from
     Timber, not Settings), an editor session started by Open in editor,
     and a session whose process had ended, are not.
@@ -10305,6 +10310,14 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     A workflow's own agent that was put to sleep is kept as a typed
     Terminal chip with its name (see *Sleep and snooze*), so it does come
     back after a restart.
+  - *A multiplexer* (issue 1115). Its chip starts through the ordinary
+    `openTerminal` with `multiplexer: <name>`, so the command comes from
+    Settings as it is then, never from the file, and `{session}` is made
+    again from the repository and the worktree's branch, as "+" makes it.
+    That is the session that kept running, unless the worktree's branch or
+    the command in Settings changed meanwhile: then it attaches to, or
+    makes, the session of the new name, as "+" would. An older version of
+    the app leaves the entry out.
   - *The pane layout* (issue 840, `src/shared/saved-panes.ts`). The window
     tells the main process each worktree's layout through `reportPanes`, a
     moment (`PANE_REPORT_MILLISECONDS`) after it changes, so dragging a
@@ -10424,8 +10437,8 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     them back from what is carried.
   - *What is skipped.* A saved worktree that Timber no longer lists, whose
     folder is gone, or whose repository was removed or is unavailable, is
-    skipped without a word. An agent that Settings no longer has cannot
-    start: its chip is dropped when it is shown and started, and the pane
+    skipped without a word. An agent or a multiplexer that Settings no
+    longer has, by its name, cannot start: its chip is dropped when it is shown and started, and the pane
     says why, as for any session that did not start. A worktree that is
     removed while the app runs drops its sleeping chips and its saved
     sessions (`forgetSavedSessions`), and Start is disabled while Timber
@@ -10565,7 +10578,7 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     saved one by saved index, then the others in the order they started
     (`buildSavedSessions`). A saved session is dropped when it started again
     (from then on its running session counts, and closing it closes it),
-    when its agent left Settings, when the person closed its sleeping chip
+    when its agent or multiplexer left Settings, when the person closed its sleeping chip
     (`dropSavedSession`, which settles it as a started one is settled),
     or when the window found its worktree gone (`forgetSavedSessions`,
     `goneSavedWorktrees` in `src/mainview/store/restore.ts`): not listed in
@@ -10603,8 +10616,9 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     conversation. Otherwise the reason is said (`SLEEP_REFUSALS` in
     `src/shared/sleep.ts`), and the chip menu's Sleep, the session
     controls' Sleep, and the worktree menu's Snooze are off with it. A
-    Timber command or an editor session never sleeps, so a worktree with
-    one running cannot be snoozed.
+    Timber command, an editor, or a multiplexer session never sleeps, so a
+    worktree with one running cannot be snoozed. A multiplexer keeps running
+    after its chip closes, so sleeping it would free nothing.
   - *A workflow's own agent (issue 640).* A workflow that sets its own agent
     command starts it as Timber gives it, with no row in Settings. When
     the agent it is by its name takes the id of a new conversation
@@ -10916,7 +10930,8 @@ running when the app quits. The reasons and the options not chosen are in
   | Restart now (Settings) | keeps the *k*; the new app reattaches | same |
   | Uninstall | ends the *k* first, and stops if that fails | same |
 
-  `QuitRequest` is `{live, kept}`; `confirmQuit({stopKept})` carries the choice.
+  `QuitRequest` is `{live, kept}`, with `multiplexers` and `notSaved`, how many
+  of the live ones are of those kinds, left out for none; `confirmQuit({stopKept})` carries the choice.
   Settings, Terminal shows "N sessions running in the background" with Stop
   all whenever a host holds sessions, whatever the setting says now.
 - **Without the app.** `bun session-host.js --stop-all [--socket <path>]`
@@ -11291,10 +11306,9 @@ pane looks as the tab did before.
   with one child collapses, and a child split on the same axis joins its
   parent. An expanded pane collapses when the focus leaves it or the panes
   change. A session is in exactly one group.
-- **Where state lives.** In memory in the web view only. The layout, the
-  pins, and the expanded pane are not saved: after a restart the restored
-  sessions start in one pane. Nothing is sent to the main process, and the
-  main process knows nothing of panes.
+- **Where state lives.** In memory in the web view, which reports it to the
+  main process to be saved with the sessions (issue 840, see *The pane
+  layout* under "After a restart").
 - **Multiplexers.** `src/shared/multiplexer.ts` (pure) holds the
   `MultiplexerSetting` (name and command), the presets (Zellij, tmux),
   `multiplexerSessionName` (repository and branch, cut to `[A-Za-z0-9_-]`
@@ -11309,7 +11323,9 @@ pane looks as the tab did before.
   through a shell, and it is refused together with an agent, a workflow, an
   arena attempt, an editor, a chop, or a Timber command. The session's kind
   is `multiplexer`. Closing its chip hangs up on the client only; the
-  multiplexer's server keeps running. Large output is slow in tmux in any
+  multiplexer's server keeps running, and so it does when Timber quits: the
+  chip comes back after a restart and attaches again (see "After a restart").
+  Large output is slow in tmux in any
   terminal: see [multiplexers](multiplexers.md).
 - **Where it starts.** The "+" menu (with "Set up multiplexers"), the Start
   buttons of an empty Workspace, and the New worktree dialog's "Agent or

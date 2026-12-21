@@ -132,6 +132,10 @@ describe("how a sleeping chip reads", () => {
 	test("the pane says what will start", () => {
 		expect(describeSleepingChip({ kind: "agent", agent: "Claude Code", conversation: "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a11" }, "/w")).toBe("Claude Code, back in its conversation");
 		expect(describeSleepingChip({ kind: "agent", agent: "Claude Code" }, "/w")).toBe("Claude Code, in a new conversation");
+		expect(describeSleepingChip({ kind: "multiplexer", multiplexer: "Zellij", name: "logs" }, "/w")).toBe("Zellij, attached to its session again");
+		expect(sleepingChipName({ kind: "multiplexer", multiplexer: "Zellij" })).toBe("Zellij");
+		expect(sleepingChipName({ kind: "multiplexer", multiplexer: "Zellij", name: "logs" })).toBe("logs");
+		expect(sleepingChipBrand({ kind: "multiplexer", multiplexer: "Zellij" }, [])).toBeNull();
 		expect(describeSleepingChip({ kind: "terminal", name: "dev" }, "/home/me/gits/w")).toBe("Terminal in /home/me/gits/w");
 	});
 });

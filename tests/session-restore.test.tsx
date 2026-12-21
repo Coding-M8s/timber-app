@@ -4,6 +4,7 @@ import { type MockSessionStorage, memorySessionStorage } from "../src/mainview/e
 import { sleepingChipName } from "../src/mainview/sleeping-chip";
 import { SAVED_SESSIONS_ELSEWHERE, SAVED_SESSIONS_HANDED_OVER, goneSavedWorktrees, restoreJobs } from "../src/mainview/store/restore";
 import { type Chip, chipsOf, runningSessionCount, sessionsOf, shownChip, shownSession } from "../src/mainview/store/state";
+import { QuitDialog } from "../src/mainview/components/QuitDialog";
 import { renderToStaticMarkup } from "react-dom/server";
 import { StoreProvider } from "../src/mainview/store/react";
 import { createAppStore } from "../src/mainview/store/store";
@@ -12,6 +13,7 @@ import type { Attention } from "../src/shared/attention";
 import type { Repository } from "../src/shared/model";
 import type { OpenTerminalRequest, TerminalSession } from "../src/shared/terminal";
 import { type SavedSessions, parseSavedSessions, serializeSavedSessions } from "../src/shared/saved-sessions";
+import { SLEEP_REFUSALS } from "../src/shared/sleep";
 
 const settle = async (rounds = 8) => {
 	for (let round = 0; round < rounds; round += 1) await Bun.sleep(0);
@@ -329,6 +331,66 @@ describe("sessions after a restart", () => {
 		engine.requestQuit();
 		const read = parseSavedSessions(storage.read()!);
 		expect(read.ok && read.saved.worktrees[featureId]!.sessions).toEqual([{ kind: "terminal" }, { kind: "agent", agent: "Codex", conversation: expect.any(String) }]);
+	});
+
+	/** FEATURE with a terminal and tmux beside each other in two panes, tmux renamed when `name` is given; then the app quits. */
+	async function multiplexerRun(storage: MockSessionStorage, name?: string) {
+		const { engine, store } = run(storage);
+		await settle();
+		store.select(featureId);
+		await open(store, FEATURE);
+		await store.openTerminal({ repository: TIMBER, worktree: FEATURE, cols: 80, rows: 24, multiplexer: "tmux" });
+		const [terminal, tmux] = sessionsOf(store.getState(), featureId);
+		if (name !== undefined) await store.renameTerminal(tmux!.id, name);
+		await engine.reportPanes(featureId, { tree: { axis: "row", sizes: [0.5, 0.5], children: [{ tabs: [{ session: terminal!.id }], active: { session: terminal!.id } }, { tabs: [{ session: tmux!.id }], active: { session: tmux!.id } }] }, pinned: [] });
+		store.showSession(terminal!.id);
+		await settle();
+		expect(engine.requestQuit()).toBe(false);
+		expect(store.getState().quitRequest).toEqual({ live: 2, kept: 0, multiplexers: 1 });
+		expect(renderToStaticMarkup(<StoreProvider store={store}><QuitDialog /></StoreProvider>)).toContain("but what runs in a multiplexer keeps running.");
+		await store.confirmQuit();
+		return tmux!;
+	}
+
+	test("a multiplexer is back in its pane, and starts the same command, so it attaches to its session (issue 1115)", async () => {
+		const storage = memorySessionStorage();
+		const before = await multiplexerRun(storage, "logs");
+		const { engine, store } = run(storage);
+		await settle(20);
+		expect(chips(store, featureId)).toEqual([["terminal", "Terminal", "running"], ["sleeping", "logs"]]);
+		await wakeAll(store, featureId);
+		const [, after] = sessionsOf(store.getState(), featureId);
+		expect(after).toMatchObject({ kind: "multiplexer", name: "logs", command: before.command });
+		await quit(engine, store);
+		const read = parseSavedSessions(storage.read()!);
+		if (!read.ok) throw new Error("the save did not read");
+		expect(read.saved.worktrees[featureId]).toMatchObject({
+			sessions: [{ kind: "terminal" }, { kind: "multiplexer", multiplexer: "tmux", name: "logs" }],
+			panes: { tree: { axis: "row", children: [{ tabs: [0] }, { tabs: [1] }] } },
+		});
+	});
+
+	test("a multiplexer that Settings no longer has ends its chip, says why in its pane, and is not saved again (issue 1115)", async () => {
+		const storage = memorySessionStorage();
+		await multiplexerRun(storage);
+		const { engine, store } = run(storage);
+		await settle(20);
+		await store.savePreferences({ multiplexers: [] });
+		store.showSession(sleeping(store, featureId)[0]!.chip.id);
+		await until(() => store.getState().terminalProblem !== null);
+		expect(store.getState().terminalProblem).toMatchObject({ worktree: featureId, agent: "tmux", message: 'No multiplexer called "tmux" is set in Settings, Multiplexers. Nothing was started.' });
+		expect(chips(store, featureId)).toEqual([["terminal", "Terminal", "running"]]);
+		await quit(engine, store);
+		expect(storage.read()).not.toContain("tmux");
+	});
+
+	test("a multiplexer is not put to sleep (issue 1115)", async () => {
+		const { engine, store } = run(memorySessionStorage());
+		await settle();
+		await store.openTerminal({ repository: TIMBER, worktree: FEATURE, cols: 80, rows: 24, multiplexer: "tmux" });
+		const { id } = sessionsOf(store.getState(), featureId)[0]!;
+		expect(await engine.sleepable([id])).toEqual({ [id]: SLEEP_REFUSALS.multiplexer });
+		expect(await engine.sleepSessions({ sessions: [id] })).toEqual([{ id, outcome: "kept", reason: SLEEP_REFUSALS.multiplexer }]);
 	});
 
 	test("a start that failed leaves the chip asleep with why in its pane, and Start tries again", async () => {

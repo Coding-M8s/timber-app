@@ -218,6 +218,7 @@ export interface OpenTerminalRequest {
 	 * of the shell, with `{session}` in its command replaced by a name made
 	 * from the repository and the worktree (`multiplexerSessionName` in
 	 * ./multiplexer.ts). Taken from the saved setting only, as `agent` is.
+	 * A saved chip starts again with it, `name`, and `restore` (issue 1115).
 	 * Not together with `agent` or `timberWorktreeSetup`.
 	 */
 	multiplexer?: string;
@@ -655,6 +656,21 @@ export type StopKeptResult = { outcome: "stopped"; count: number } | { outcome: 
 export interface QuitRequest {
 	live: number;
 	kept: number;
+	/** How many of `live` are multiplexers, whose own sessions run on (issue 1115). Left out for none. */
+	multiplexers?: number;
+	/** How many of `live` do not open again: Timber commands, editors, and sign-ins. Left out for none. */
+	notSaved?: number;
+}
+
+/** The kinds of session that are not saved, so they do not open again after a quit. */
+const NOT_SAVED_KINDS: readonly SessionKind[] = ["timber", "editor", "sign-in"];
+
+/** Which of the running sessions the app itself runs do not simply end and open again, for the quit question. */
+export function quitGroupsOf(sessions: readonly Pick<TerminalSession, "kind" | "state" | "kept">[]): Pick<QuitRequest, "multiplexers" | "notSaved"> {
+	const live = sessions.filter(session => session.state.kind === "running" && session.kept !== true);
+	const multiplexers = live.filter(session => session.kind === "multiplexer").length;
+	const notSaved = live.filter(session => NOT_SAVED_KINDS.includes(session.kind)).length;
+	return { ...(multiplexers === 0 ? {} : { multiplexers }), ...(notSaved === 0 ? {} : { notSaved }) };
 }
 
 /** What happens to the kept sessions when Timber quits: they run on in the background. Empty when there are none. */
@@ -665,11 +681,41 @@ export function describeKeptRunning(kept: number): string {
 		: `${kept} other sessions keep running in the background. Stop all and quit ends them too.`;
 }
 
-/** The question before quitting while sessions run. `kept` sessions run on in the background unless the person stops all. */
-export function describeQuitRequest(live: number, kept = 0): { title: string; text: string } {
-	const text = live === 1
-		? "A session is still running. Quitting stops it and everything running in it. It opens again when Timber does, and an agent goes back to its conversation."
-		: `${live} sessions are still running. Quitting stops them and everything running in them. They open again when Timber does, and agents go back to their conversations.`;
+/** What quitting ends: a session and what runs in it, but of a multiplexer only its tab. */
+function describeQuitEnds(live: number, multiplexers: number): string {
+	if (multiplexers >= live) {
+		return live === 1
+			? "Quitting closes its tab, and what runs in the multiplexer keeps running."
+			: "Quitting closes their tabs, and what runs in the multiplexers keeps running.";
+	}
+	if (live === 1) return "Quitting stops it and everything running in it.";
+	return `Quitting stops them and everything running in them${multiplexers > 0 ? ", but what runs in a multiplexer keeps running" : ""}.`;
+}
+
+/** Which of the sessions that end open again. */
+function describeQuitReturns(live: number, multiplexers: number, notSaved: number): string {
+	if (notSaved >= live) {
+		return live === 1
+			? "It does not open again: it runs a Timber command, an editor, or a sign-in."
+			: "They do not open again: they run Timber commands, editors, or sign-ins.";
+	}
+	if (multiplexers >= live) return live === 1 ? "Its tab opens again when Timber does and attaches to it." : "Their tabs open again when Timber does and attach to them.";
+	if (live === 1) return "It opens again when Timber does, and an agent goes back to its conversation.";
+	const except = notSaved === 0 ? "" : `, except ${notSaved} that ${notSaved === 1 ? "runs" : "run"} a Timber command, an editor, or a sign-in`;
+	// With only multiplexers beside those, no agent runs.
+	const agents = multiplexers + notSaved >= live ? "" : ", and agents go back to their conversations";
+	return `They open again when Timber does${agents}${except}.`;
+}
+
+/**
+ * The question before quitting while sessions run. `kept` sessions run on in
+ * the background unless the person stops all. `groups` says which of the
+ * `live` ones are multiplexers, or do not open again (`quitGroupsOf`).
+ */
+export function describeQuitRequest(live: number, kept = 0, groups: Pick<QuitRequest, "multiplexers" | "notSaved"> = {}): { title: string; text: string } {
+	const { multiplexers = 0, notSaved = 0 } = groups;
+	const running = live === 1 ? "A session is still running." : `${live} sessions are still running.`;
+	const text = `${running} ${describeQuitEnds(live, multiplexers)} ${describeQuitReturns(live, multiplexers, notSaved)}`;
 	return { title: "Quit Timber?", text: kept > 0 ? `${text} ${describeKeptRunning(kept)}` : text };
 }
 

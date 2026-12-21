@@ -8,7 +8,7 @@ import { type AgentSetting, agentCommand, conversationsOf, expandConfigFolder, r
 import { AGENTS, type AgentId, type ConversationStore, agentById } from "../shared/agent-registry";
 import type { Attention } from "../shared/attention";
 import { createPaneReports } from "../shared/pane-reports";
-import { type RestoreTag, type SavedCarry, type SavedSession, type SavedSessions, type SavedTyped, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag, parseSavedSessions, SAVED_SESSIONS_FILE_LIMIT, savedSessionOf, savedSessionsText } from "../shared/saved-sessions";
+import { type RestoreTag, type SavedCarry, type SavedSession, type SavedSessions, type SavedTyped, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag, isSavedAgent, parseSavedSessions, SAVED_SESSIONS_FILE_LIMIT, savedSessionOf, savedSessionsText } from "../shared/saved-sessions";
 import { type OwnCommandReading as Reading, SLEEP_REFUSALS, type SleepOutcome, type SleptSession, readsAsTyped, workflowSleepRefusal } from "../shared/sleep";
 import type { OpenTerminalResult } from "../shared/terminal";
 import { startsAsTyped } from "../shared/agent-resume";
@@ -771,6 +771,8 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 
 	/** Why a session, as it runs (`before`) and as it would be saved (`after`), could not come back whole, or null. */
 	function sleepRefusal(before: RunningSession, after: RunningSession, fronted: boolean): string | null {
+		// Only its client would end, which frees nothing.
+		if (before.kind === "multiplexer") return SLEEP_REFUSALS.multiplexer;
 		// A typed agent that comes back in its conversation is whole, and so is an arena attempt's or a workflow's own agent read as one.
 		const typedWhole = after.typed != null && after.conversation !== null;
 		if (before.kind === "agent") return ownCommandWhole(before, typedWhole) ? null : agentSleepRefusal(before, after);
@@ -999,7 +1001,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 	}
 
 	function sleepingNow(): string[] {
-		return [...carry.pending()].flatMap(([worktree, entries]) => entries.some(({ session }) => session.kind === "agent" || session.typed !== undefined) ? [worktree] : []).sort();
+		return [...carry.pending()].flatMap(([worktree, entries]) => entries.some(({ session }) => isSavedAgent(session)) ? [worktree] : []).sort();
 	}
 
 	/** The worktrees last told, as one text, so only a change is told. */
@@ -1117,7 +1119,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		},
 		restored(tag, outcome) {
 			if (!isRestoreTag(tag)) return;
-			// Its agent left Settings: it cannot come back. Any other failure may pass by the next launch.
+			// Its agent or multiplexer left Settings: it cannot come back. Any other failure may pass by the next launch.
 			if (outcome === "opened" || outcome === "not-configured") carry.settle(tag);
 			else carry.miss(tag);
 			changed();
