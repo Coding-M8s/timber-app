@@ -7,7 +7,7 @@ import { menuKey } from "../side-panel-format";
  * when `tabReturns`, are taken; a Tab that lets the keyboard go on is not.
  */
 export function onMenuKey(event: ReactKeyboardEvent<HTMLElement>, tabReturns: boolean, close: (focusBack: boolean) => void) {
-	const items = [...event.currentTarget.querySelectorAll<HTMLElement>("[role='menuitem']")];
+	const items = [...event.currentTarget.querySelectorAll<HTMLElement>("[role^='menuitem']")];
 	const action = menuKey(event.key, items.indexOf(document.activeElement as HTMLElement), items.length, tabReturns);
 	if (action === null) return;
 	if (action.kind === "move") {

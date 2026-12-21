@@ -4,6 +4,7 @@ import { reviewTextSizeChoices } from "../../../shared/review-text-size";
 import { zoomChoices, zoomLabel } from "../../../shared/zoom";
 import { REMEMBER_DIALOGS_TEXT } from "../../dialog-memory-format";
 import { FILES_IGNORED_LABEL } from "../../files-panel-format";
+import { CHANGES_SECTIONS, CHANGES_SECTION_ORDER } from "../../changes-sections-format";
 import { TRIAL_SECTIONS_LABEL } from "../../commit-graph-format";
 import { AGENT_STATUS_LABEL, SIDEBAR_SIDE_LABELS } from "../../shell";
 import { useAppState, useStore } from "../../store/react";
@@ -94,6 +95,28 @@ function DialogsGroup({ rememberDialogs, choose }: Pick<LayoutChoice, "rememberD
 }
 
 /**
+ * Changes: the switch of each section at the foot of the Changes view (issue
+ * 1110). Like Side panel side they are saved at once, as the view's ⋯ menu
+ * saves them, so Settings and the menu are the one setting.
+ */
+function ChangesSectionSwitches() {
+	const store = useStore();
+	const { preferences } = useAppState();
+	return CHANGES_SECTION_ORDER.map(section => {
+		const { label, hint, preference } = CHANGES_SECTIONS[section];
+		return (
+			<label key={section} className="check">
+				<input type="checkbox" checked={preferences[preference]} onChange={event => void store.setChangesSectionShown(section, event.target.checked)} />
+				<span className="check-text">
+					{label}
+					<span className="check-hint">{hint}</span>
+				</span>
+			</label>
+		);
+	});
+}
+
+/**
  * Workspace: copy on select (issue 415), and under it copy on select in file
  * tabs (issue 997), which only counts, and can only be changed, while copy
  * on select is on.
@@ -131,7 +154,8 @@ function CopyOnSelectGroup({ copyOnSelect, copyOnSelectInFiles, choose }: Pick<L
  * Window (the side of the sidebar and of the side panel, the order of the
  * side panel's buttons, where the title
  * bar's agent status shows, the zoom, and the Review tab's text size), Plan limits
- * (where they show), Files (ignored files), Issues board (whether Start
+ * (where they show), Files (ignored files), Changes (the sections at the
+ * Changes view's foot), Issues board (whether Start
  * work shows the new worktree), and Workspace (copy on select, issue 415,
  * and in file tabs, issue 997), and Dialogs (whether they open where they
  * were left, issue 838).
@@ -159,7 +183,7 @@ export function LayoutSection() {
 	return (
 		<SettingsSection
 			title="Layout"
-			description="How the window is laid out, where the plan limits show, what the Files view lists, what the Changes view shows under its graph, what Start work shows, and whether selecting text copies it, saved in the app's settings file."
+			description="How the window is laid out, where the plan limits show, what the Files view lists, what the Changes view shows under the files, what Start work shows, and whether selecting text copies it, saved in the app's settings file."
 			save={save}
 			canSave={differsFromSaved(draft, saved)}
 			onSave={() => void commit(draft)}
@@ -238,6 +262,7 @@ export function LayoutSection() {
 			</SettingsGroup>
 			<SettingsGroup title="Changes">
 				<SettingsRows>
+					<ChangesSectionSwitches />
 					<label className="check">
 						<input type="checkbox" checked={trialSections} onChange={event => choose({ changesTrialSections: event.target.checked })} />
 						<span className="check-text">

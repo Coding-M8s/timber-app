@@ -3383,7 +3383,8 @@ Settings dialog and kept by the app. They are never Timber's configuration.
 - **Kept apart from the layout.** The layout is saved whole and often,
   starting from the defaults when the person changes it before it was read.
   Preferences change only when a section is saved, a few choices at once as
-  they are made, and `dialogFrames` as a dialog is let go of, so they are not
+  they are made, in Settings or in a menu (Side panel side and the Changes
+  view's sections are in both), and `dialogFrames` as a dialog is let go of, so they are not
   part of it.
 - **Saving.** `savePreferences` sends only the preferences one section
   changes. The main process merges them with what was saved last, in turn
@@ -3452,7 +3453,9 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   after the chips takes the free space, so they sit right after the
   branch; a saved `"left"`, the old Top left, is salvaged as
   `"after-name"`), where the plan limits show, "Show ignored files" (`showIgnoredFiles`, on
-  by default; see [the file explorer](#the-file-explorer)), the zoom
+  by default; see [the file explorer](#the-file-explorer)), whether the
+  Changes view shows Graph and Review (`changesGraph` and `changesReview`,
+  on by default, issue 1110; see [the commit graph](#the-commit-graph)), the zoom
   (see [interface zoom](#interface-zoom)), "Review text size"
   (`reviewTextSize`, issue 663; see "The Review tab" under
   [pull requests](#pull-requests)), "Show the new worktree after
@@ -7488,8 +7491,8 @@ Comparing against a backup is a later step.
   (`PanelMenu` in `SidePanelStates.tsx`) in the header, Compare with and
   "Filter files" in the toolbar, the commit box in the shell's pinned part
   under the toolbar (issue 908), the base, the counts with the total
-  lines, and the file list in the body, and the Review section (see
-  [review notes](#review-notes)) in the footer. Each file shows its name, its folder, a
+  lines, and the file list in the body, and Graph and the Review section
+  (see [review notes](#review-notes)), unless hidden, in the footer. Each file shows its name, its folder, a
   check when it is marked Viewed, its `+n -m`, and Git's letter (M, A, D,
   R, C, T, U, and ! for a conflict). The filter is `changeFilters` in the
   store, by worktree, and `filterFiles` in `src/mainview/changes-format.ts`
@@ -8187,6 +8190,35 @@ they were.
   graph when the `changesTrialSections` preference is on (off by default).
   Each folds and starts folded, and nothing is read until one is open. A
   click on a branch reads it into the graph (scope "ref").
+- **Showing and hiding Graph and Review** (issue 1110). The preferences
+  `changesGraph` and `changesReview`, both on by default, for every
+  worktree. They are two switches, not one list, so each save changes one
+  and two quick choices both hold. `CHANGES_SECTIONS` in
+  `src/mainview/changes-sections-format.ts` names each section, its
+  preference, and its words in Settings: a section kept later is one more
+  row there. `changesSectionEntries` is the one list that the view's ⋯ menu
+  (`PanelMenu`) and the headings' menu (`useSectionMenu` in
+  `src/mainview/components/ChangesSectionMenu.tsx`, a `WorktreeMenu`) both
+  draw, and the switches in Settings, Layout, Changes are saved at once by
+  the same `setChangesSectionShown`, so the three always agree. A choice
+  that could not be saved changes nothing and shows a toast.
+  - A hidden section is not drawn (`changesFooter` in `ChangesList.tsx`), so
+    a hidden graph reads nothing. `changesSectionShown` answers no until the
+    saved preferences were read, so it does not read as the app starts
+    either. With nothing to show there is no footer.
+  - `showBranchInGraph`, a click on a branch of the trial sections, shows a
+    hidden graph again, unfolded. A graph that shows but is folded stays so.
+  - Hiding Review only stops drawing it: the notes are in the store's
+    `reviews`. The entry of a hidden Review counts them, and the diff tab's
+    Review button (`showReviewSection` in `DiffTab.tsx`) shows whenever the
+    section is not on screen, and shows the view and the section.
+  - The footer's styles for a hidden section are in `ChangesList.css`. With
+    Review hidden the files start taller by an empty Review's height, so
+    they take its room and an open graph keeps its own.
+  - A menu in the panel asks where the engine counts a fixed box from: the
+    panel, a size container, or the window (`fixedOrigin` in
+    `WorktreeMenu.tsx`, for `PanelMenu` and every `WorktreeMenu`). Engines
+    differ, and the wrong answer put the ⋯ menu away from its button.
 - **Trying it.** In `bun run dev:web` each worktree has 140 sample commits
   with a merged branch, a tag, a branch per linked worktree, an incoming
   commit on the first worktree's upstream, and two stashes.
@@ -9308,7 +9340,8 @@ matching line in a file tab (issue 734).
 
 Notes on lines of a diff in a diff tab, sent to an agent as one
 message, kept in the Review section at the foot of the side panel's
-Changes view (`ReviewSection`). The rules are pure, in `src/shared/review.ts`; the words and the
+Changes view (`ReviewSection`), which a person can hide without losing them
+(see [the commit graph](#the-commit-graph)). The rules are pure, in `src/shared/review.ts`; the words and the
 choice of agent are in `src/mainview/review-format.ts` and
 `src/mainview/agent-sessions.ts` (which running agents can take text,
 shared with prompt chops), and the views in

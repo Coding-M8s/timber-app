@@ -59,6 +59,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/changes-icons-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/changes-quiet-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/changes-quiet-long-browser.test.ts": NOT_STEADY_IN_CI,
+	"tests/changes-sections-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/chops-order-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/chops-panel-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/clean-up-merged-browser.test.ts": NOT_STEADY_IN_CI,

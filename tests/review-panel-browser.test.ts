@@ -123,7 +123,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Chang
 		await page.until(`document.activeElement?.classList.contains("change-file") === true`, "the selected file took the keyboard");
 		await page.click('[aria-label="More changes actions"]');
 		await page.until(`document.querySelector('.side-panel-menu [role="menuitem"]') === document.activeElement`, "the menu opened with its first entry");
-		expect(await page.evaluate<string[]>(`[...document.querySelectorAll('.side-panel-menu [role="menuitem"]')].map(item => item.textContent)`)).toEqual(["Change base…", "Discard all…"]);
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll('.side-panel-menu [role^="menuitem"] .session-menu-label, .side-panel-menu [role="menuitem"]')].map(item => item.textContent)`)).toEqual(["Change base…", "Discard all…", "Graph", "Review"]);
 		await page.press("Escape");
 		await page.until(`document.querySelector(".side-panel-menu") === null`, "Escape closed the menu");
 		expect(await page.evaluate<string>(ACTIVE)).toBe("More changes actions");

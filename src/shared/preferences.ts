@@ -130,6 +130,10 @@ export interface Preferences {
 	 * whether each earns a place. Off by default.
 	 */
 	changesTrialSections: boolean;
+	/** Whether the Changes view shows the commit graph at its foot (issue 1110). On by default. Hidden, it reads nothing from Git. */
+	changesGraph: boolean;
+	/** Whether the Changes view shows the Review section at its foot (issue 1110). On by default. Hiding it keeps the notes. */
+	changesReview: boolean;
 	/**
 	 * The tags a worktree can have (issue 409), Work first: it is the default
 	 * and cannot be removed. Work and Review until a list is saved.
@@ -444,6 +448,18 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 	},
 	changesTrialSections: {
 		fallback: () => false,
+		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	changesGraph: {
+		fallback: () => true,
+		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	changesReview: {
+		fallback: () => true,
 		read: value => typeof value === "boolean" ? value : undefined,
 		same: (one, other) => one === other,
 		write: value => value,

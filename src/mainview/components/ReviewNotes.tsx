@@ -17,6 +17,9 @@ import {
 	describeNewReviewAgent, describeNoteCount, describeReference, reviewAlreadyWaiting, reviewTooLong,
 } from "../review-format";
 import { NO_NOTES_HINT } from "../changes-panel-format";
+import { REVIEW_TITLE } from "../changes-sections-format";
+import { WORKTREE_MENU_SHORTCUTS } from "../worktree-menu-format";
+import type { SectionHeadProps } from "./ChangesSectionMenu";
 import { NEW_AGENT, type ReviewSendLook, firstReviewPick, reviewSendLook } from "./review-notes-parts";
 import { CONFLICTS_SEND_TEXT, conflictsPromptProblem, conflictsTooLong, describeBackupMade, rebaseConflictsPrompt } from "../rebase-format";
 import { backupPausedRebaseArguments } from "../../shared/backups";
@@ -314,16 +317,16 @@ function reviewBar(parts: ReviewSectionParts) {
 }
 
 /** The Review section's one line: its fold, with the count, and Send review…, which is "Send…" in a narrow panel. */
-function ReviewHead({ store, worktree, count, open, bodyId, onFold }: { store: AppStore; worktree: string; count: number; open: boolean; bodyId: string; onFold: () => void }) {
+function ReviewHead({ store, worktree, count, open, bodyId, onFold, head }: { store: AppStore; worktree: string; count: number; open: boolean; bodyId: string; onFold: () => void; head: SectionHeadProps }) {
 	return (
-		<div className="review-head">
+		<div className="review-head" {...head}>
 			<h3 className="change-group-title">
 				{/* Folded, the review is one line, so the commit box keeps its room (issue 757). */}
-				<button type="button" className="review-fold" aria-expanded={open} aria-controls={bodyId} onClick={onFold}>
+				<button type="button" className="review-fold" aria-expanded={open} aria-controls={bodyId} aria-keyshortcuts={WORKTREE_MENU_SHORTCUTS} onClick={onFold}>
 					<svg aria-hidden="true" width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
 						<path d={open ? "M3 6l5 5 5-5" : "M6 3l5 5-5 5"} />
 					</svg>
-					Review
+					{REVIEW_TITLE}
 					{count > 0 && <span className="change-group-count" aria-hidden="true">{count}</span>}
 					<span className="visually-hidden">{describeNoteCount(count)}</span>
 				</button>
@@ -345,9 +348,10 @@ function ReviewHead({ store, worktree, count, open, bodyId, onFold }: { store: A
  * review, and Send review below. Nothing is sent from here: Send review
  * opens the preview. Before the first note it says how to leave one.
  * `onGone` is told when the last note went, so the keyboard has somewhere
- * to go.
+ * to go. `head` opens the menu that hides the section (issue 1110), which
+ * keeps the notes.
  */
-export function ReviewSection({ worktree, onGone }: { worktree: string; onGone: () => void }) {
+export function ReviewSection({ worktree, onGone, head }: { worktree: string; onGone: () => void; head: SectionHeadProps }) {
 	const store = useStore();
 	const state = useAppState();
 	const notes = state.reviews[worktree] ?? [];
@@ -371,7 +375,7 @@ export function ReviewSection({ worktree, onGone }: { worktree: string; onGone: 
 	const bodyId = `review-body-${worktree}`;
 	return (
 		<section ref={panel} className="review-panel" aria-label="Review">
-			<ReviewHead store={store} worktree={worktree} count={notes.length} open={open} bodyId={bodyId} onFold={() => setOpen(value => !value)} />
+			<ReviewHead store={store} worktree={worktree} count={notes.length} open={open} bodyId={bodyId} onFold={() => setOpen(value => !value)} head={head} />
 			<div id={bodyId} className="review-body" hidden={!open}>
 				{notes.length === 0 ? <p className="review-hint">{NO_NOTES_HINT}</p> : reviewItems(parts)}
 				{copyProblem !== null && <p className="review-problem" role="alert">{copyProblem}</p>}

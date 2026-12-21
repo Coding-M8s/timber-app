@@ -26,7 +26,7 @@ function BranchesBody({ read, repository, worktree }: { read: Exclude<Read, null
 						type="button"
 						className="trial-row"
 						title={`Show ${branch.name} in the graph${branch.sync ? `. ${describeSync(branch.sync)}` : ""}`}
-						onClick={() => store.setGraphChoice(worktree.id, { scope: "ref", ref: branch.name })}
+						onClick={() => store.showBranchInGraph(worktree.id, branch.name)}
 					>
 						<span className="trial-name">{branch.name}</span>
 						<span className="trial-meta">{shortSync(branch.sync)}</span>

@@ -1,5 +1,7 @@
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import type { MenuCount } from "../changes-sections-format";
 import { onMenuKey } from "./menu-keys";
+import { MenuCheck, MenuCountMark, fixedOrigin } from "./WorktreeMenu";
 import { type PanelMenuPlace, panelMenuPlace } from "../side-panel-format";
 import type { SidePanelView } from "../../shared/layout";
 import { RAIL_ICONS } from "./SidePanelRail";
@@ -108,6 +110,50 @@ export interface PanelMenuItem {
 	label: string;
 	onSelect: () => void;
 	unavailable?: string | null;
+	/** Set for an entry that is on or off, such as a section of the view: whether it is on. */
+	checked?: boolean;
+	count?: MenuCount;
+	/** Set for an entry the menu draws a line after. */
+	separatorAfter?: boolean;
+}
+
+/** An entry's words, then what it counts, then its check mark. A screen reader hears the check from the entry's role. */
+function PanelMenuItemText({ item }: { item: PanelMenuItem }) {
+	return (
+		<>
+			<span className="session-menu-label">{item.label}</span>
+			<MenuCountMark count={item.count} />
+			{item.checked && <MenuCheck />}
+		</>
+	);
+}
+
+/** One entry's attributes and what choosing it does. An entry that is on or off gives the keyboard back to the button, since no dialog follows. */
+export function PanelMenuEntry({ item, close }: { item: PanelMenuItem; close: (focusBack: boolean) => void }) {
+	const toggles = item.checked !== undefined;
+	return (
+		<button
+			type="button"
+			role={toggles ? "menuitemcheckbox" : "menuitem"}
+			aria-checked={item.checked}
+			className="session-menu-item"
+			tabIndex={-1}
+			aria-disabled={item.unavailable ? true : undefined}
+			title={item.unavailable ?? undefined}
+			onClick={() => {
+				if (item.unavailable) return;
+				close(toggles);
+				item.onSelect();
+			}}
+		>
+			{toggles ? <PanelMenuItemText item={item} /> : item.label}
+		</button>
+	);
+}
+
+/** The box a fixed menu is placed in: the panel's, in an engine where it holds fixed boxes (see `fixedOrigin`), else undefined, for the window. */
+function fixedFrame(menu: HTMLElement): DOMRect | undefined {
+	return fixedOrigin(menu).top === 0 ? undefined : menu.closest(".side-panel")?.getBoundingClientRect();
 }
 
 /**
@@ -125,11 +171,10 @@ export function PanelMenu({ label, items, disabled = null, focusTarget = false }
 	// Placed in the window, not in the panel's body, so a scrolling list never cuts it: under its button, or over it with no room below.
 	useLayoutEffect(() => {
 		if (!open || !button.current || !menu.current) return;
-		const frame = button.current.closest(".side-panel")?.getBoundingClientRect();
-		setPlace(panelMenuPlace(button.current.getBoundingClientRect(), menu.current.offsetHeight, { width: window.innerWidth, height: window.innerHeight }, frame));
+		setPlace(panelMenuPlace(button.current.getBoundingClientRect(), menu.current.offsetHeight, { width: window.innerWidth, height: window.innerHeight }, fixedFrame(menu.current)));
 	}, [open]);
 	useEffect(() => {
-		if (open) menu.current?.querySelector<HTMLElement>("[role='menuitem']")?.focus();
+		if (open) menu.current?.querySelector<HTMLElement>("[role^='menuitem']")?.focus();
 	}, [open]);
 	const close = (focusBack: boolean) => {
 		setOpen(false);
@@ -172,22 +217,10 @@ export function PanelMenu({ label, items, disabled = null, focusTarget = false }
 					}}
 				>
 					{items.map(item => (
-						<button
-							key={item.label}
-							type="button"
-							role="menuitem"
-							className="session-menu-item"
-							tabIndex={-1}
-							aria-disabled={item.unavailable ? true : undefined}
-							title={item.unavailable ?? undefined}
-							onClick={() => {
-								if (item.unavailable) return;
-								close(false);
-								item.onSelect();
-							}}
-						>
-							{item.label}
-						</button>
+						<Fragment key={item.label}>
+							<PanelMenuEntry item={item} close={close} />
+							{item.separatorAfter && <div className="session-menu-separator" role="separator" />}
+						</Fragment>
 					))}
 				</div>
 			)}

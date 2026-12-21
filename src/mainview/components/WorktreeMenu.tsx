@@ -1,4 +1,5 @@
 import { type KeyboardEvent, type ReactNode, type Ref, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import type { MenuCount } from "../changes-sections-format";
 import { tagColorVariable } from "../../shared/worktree-tags";
 import { type WorktreeMenuItem, type WorktreeMenuItemId, type WorktreeMenuKeyAction, placeMenu, worktreeMenuKeyAction } from "../worktree-menu-format";
 
@@ -7,6 +8,7 @@ export type MenuEntry<Id extends string = WorktreeMenuItemId> = Omit<WorktreeMen
 	id: Id;
 	/** The entries of the menu this entry opens beside it. */
 	submenu?: { label: string; items: readonly MenuEntry<Id>[] };
+	count?: MenuCount;
 };
 
 export interface WorktreeMenuViewProps<Id extends string = WorktreeMenuItemId> {
@@ -84,7 +86,8 @@ export function WorktreeMenuView<Id extends string = WorktreeMenuItemId>({ label
 						>
 							{item.swatch !== undefined && <Swatch swatch={item.swatch} />}
 							<span className="session-menu-label">{item.label}</span>
-							{item.checked && <span className="worktree-menu-check" aria-hidden="true">{"\u2713"}</span>}
+							<MenuCountMark count={item.count} />
+							{item.checked && <MenuCheck />}
 							{opens && <span className="worktree-menu-more" aria-hidden="true">{"\u203a"}</span>}
 						</button>
 						{item.note !== null && <p id={noteId} className="worktree-menu-note" role="none">{item.note}</p>}
@@ -95,6 +98,21 @@ export function WorktreeMenuView<Id extends string = WorktreeMenuItemId>({ label
 				);
 			})}
 		</div>
+	);
+}
+
+/** The mark at the end of an entry that is chosen or on. Its role says it to assistive technology. */
+export function MenuCheck() {
+	return <span className="worktree-menu-check" aria-hidden="true">{"\u2713"}</span>;
+}
+
+/** What an entry counts, such as the notes of a hidden Review: the number for the eye, the words for a screen reader. */
+export function MenuCountMark({ count }: { count: MenuCount | undefined }) {
+	return count !== undefined && (
+		<>
+			<span className="worktree-menu-count" aria-hidden="true">{count.count}</span>
+			<span className="visually-hidden">{count.spoken}</span>
+		</>
 	);
 }
 
@@ -159,10 +177,24 @@ function useMenuPlacement(menu: RefObject<HTMLDivElement | null>, at: { left: nu
 	}, [at]);
 }
 
-/** Put a menu where it was placed. */
+/**
+ * Where the engine counts a fixed menu's place from, in window pixels: the
+ * window's corner, or that of the side panel, a size container, in an engine
+ * where one holds fixed boxes. Asked of the menu itself, since engines differ.
+ */
+export function fixedOrigin(menu: HTMLElement): { left: number; top: number } {
+	const { position, left, top } = menu.style;
+	Object.assign(menu.style, { position: "fixed", left: "0px", top: "0px" });
+	const box = menu.getBoundingClientRect();
+	Object.assign(menu.style, { position, left, top });
+	return { left: box.left, top: box.top };
+}
+
+/** Put a menu where it was placed in the window. */
 function moveTo(element: HTMLElement, placed: { left: number; top: number }) {
-	element.style.left = `${placed.left}px`;
-	element.style.top = `${placed.top}px`;
+	const origin = fixedOrigin(element);
+	element.style.left = `${placed.left - origin.left}px`;
+	element.style.top = `${placed.top - origin.top}px`;
 }
 
 /** Put an inner menu beside the entry that opens it in its owner menu, or beside the owner's top when the entry is not drawn. */

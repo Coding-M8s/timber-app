@@ -145,9 +145,11 @@ describe.skipIf(desktopLauncher === null || !ownDisplay)("panes in the desktop a
 			},
 		}));
 		const app = launchApp(sandbox, desktopLauncher!);
-		const before = await app.waitFor("both panes and the asleep tab", state => state.page.panes.length === 2 && state.page.chips.length === 3 && state.sessions.some(session => session.name === "left" && session.running), 60_000);
+		// The left shell's tab looks asleep too, under an id of its own, until the page has its session: wait until only the agent's does in that pane. The right shell is not the shown tab, so it stays asleep.
+		const asleepInLeft = (state: ControlState) => state.page.chips.filter(each => each.sleeping && each.pane === state.page.panes[0]?.id);
+		const before = await app.waitFor("both panes and only the agent's tab asleep in the left one", state => state.page.panes.length === 2 && state.page.chips.length === 3 && asleepInLeft(state).length === 1 && state.sessions.some(session => session.name === "left" && session.running), 60_000);
 		const [leftPane, rightPane] = before.page.panes.map(pane => pane.id) as [string, string];
-		const chip = before.page.chips.filter(each => each.sleeping && each.pane === leftPane)[0]!;
+		const chip = asleepInLeft(before)[0]!;
 
 		// Pressed on its icon, then on its name: the web view must not start a drag of its own from either.
 		const pressAt = (state: ControlState, fromLeft: number): Point => {

@@ -25,6 +25,8 @@ import { CommitBox, CommitFromBase } from "./CommitBox";
 import { useHandHeight } from "./fitted-message-box";
 import { KindLetter, fileKey } from "./KindLetter";
 import { ReviewSection } from "./ReviewNotes";
+import { type ChangesSection, changesSectionShown } from "../changes-sections-format";
+import { type SectionHeadProps, sectionPanelItems, useSectionMenu } from "./ChangesSectionMenu";
 import { CommitGraph } from "./CommitGraph";
 import { LineCounts } from "./LineCounts";
 import { TrialSections } from "./TrialSections";
@@ -358,6 +360,8 @@ interface ChangesParts {
 	look: WorktreeChangesLook;
 	/** Whether a write button waits, as while another write or a commit runs. */
 	waits: boolean;
+	/** How many review notes the worktree has. */
+	notes: number;
 }
 
 /**
@@ -580,8 +584,8 @@ function refreshButton({ store, repository, refreshing }: ChangesParts) {
 	);
 }
 
-/** The header's ⋯: Change base…, and Discard all… for every file Uncommitted lists that can be discarded. */
-function moreMenu({ store, repository, worktree, look }: ChangesParts) {
+/** The header's ⋯: Change base…, Discard all… for every file Uncommitted lists that can be discarded, and the sections at the foot to show or hide. */
+function moreMenu({ store, repository, worktree, look, notes }: ChangesParts) {
 	const view = look.view;
 	const discardable = view?.compared === "uncommitted" ? (look.files ?? []).filter(file => fileDiscardable(file, view.hasCommit)) : [];
 	return (
@@ -591,9 +595,11 @@ function moreMenu({ store, repository, worktree, look }: ChangesParts) {
 				{ label: describeBaseAction(worktree.base), onSelect: () => store.openDialog({ kind: "set-base", repository: repository.path, worktree: worktree.id }) },
 				{
 					label: `${DISCARD_ALL_LABEL}…`,
+					separatorAfter: true,
 					unavailable: discardable.length === 0 ? "Only in Uncommitted, with a change to discard." : null,
 					onSelect: () => store.openDialog({ kind: "discard-files", repository: repository.path, worktree: worktree.id, files: discardable.map(file => ({ area: file.area, path: file.path, previousPath: file.previousPath })) }),
 				},
+				...sectionPanelItems(store, notes),
 			]}
 		/>
 	);
@@ -611,6 +617,31 @@ function useRefreshCount(refreshing: boolean): number {
 	return count;
 }
 
+/**
+ * The foot of the view: the commit graph, the trial sections when turned on,
+ * and Review, each of the first and last unless hidden (issue 1110). A hidden
+ * graph is not drawn, so it reads nothing. With none there is no foot, and
+ * the files take its room.
+ */
+function changesFooter({ repository, worktree, list }: ChangesParts, state: AppState, refreshed: number, head: (section: ChangesSection) => SectionHeadProps): ReactNode {
+	const shown = [
+		changesSectionShown(state, "graph") && <CommitGraph key="graph" repository={repository} worktree={worktree} refreshed={refreshed} head={head("graph")} />,
+		state.preferences.changesTrialSections && <TrialSections key="trial" repository={repository} worktree={worktree} refreshed={refreshed} />,
+		changesSectionShown(state, "review") && (
+			<ReviewSection
+				key="review"
+				worktree={worktree.id}
+				head={head("review")}
+				onGone={() => {
+					// The section goes back to its hint with its last note: the keyboard goes to the list.
+					setTimeout(() => (list.current?.querySelector<HTMLElement>('.change-file[tabindex="0"]') ?? document.getElementById(CHOPS_PANEL_ID))?.focus());
+				}}
+			/>
+		),
+	].filter(Boolean);
+	return shown.length > 0 ? shown : null;
+}
+
 /** What the Changes view shows for a worktree: in the header Refresh and ⋯; Compare with and the filter under it; the commit box pinned under them; the base, the counts, and the files; and the commit graph, the trial sections when turned on, and Review at its foot. */
 function WorktreeChanges({ repository, worktree, titleId }: { repository: Repository; worktree: Worktree; titleId: string }) {
 	const store = useStore();
@@ -623,35 +654,23 @@ function WorktreeChanges({ repository, worktree, titleId }: { repository: Reposi
 	const refreshed = useRefreshCount(refreshing);
 	const list = useRef<HTMLDivElement>(null);
 	const commit = useCommitFocus(state.commitMessages[worktree.id] ?? "");
+	const notes = state.reviews[worktree.id]?.length ?? 0;
+	const sections = useSectionMenu(notes);
 	const shell = { view: "changes", className: "changes-panel", bodyClassName: "changes-panel-body", titleId, context: worktreeLabel(worktree), closeLabel: CHANGES_CLOSE_LABEL } as const;
 
 	if (!worktree.pathExists) return <SidePanelShell {...shell}>{missingFolder()}</SidePanelShell>;
 
 	const look = describeWorktreeChanges(state, worktree, overList);
 	const waits = look.view !== null && writesWait(state, look.view);
-	const parts: ChangesParts = { store, repository, worktree, ids, list, refreshing, overList, commit, look, waits };
+	const parts: ChangesParts = { store, repository, worktree, ids, list, refreshing, overList, commit, look, waits, notes };
 	const toolbar = (
 		<>
 			{compareSwitch(parts)}
 			{filterBox(parts)}
 		</>
 	);
-	const footer = (
-		<>
-			<CommitGraph repository={repository} worktree={worktree} refreshed={refreshed} />
-			{state.preferences.changesTrialSections && <TrialSections repository={repository} worktree={worktree} refreshed={refreshed} />}
-			<ReviewSection
-			key={worktree.id}
-			worktree={worktree.id}
-			onGone={() => {
-				// The section goes back to its hint with its last note: the keyboard goes to the list.
-				setTimeout(() => (list.current?.querySelector<HTMLElement>('.change-file[tabindex="0"]') ?? document.getElementById(CHOPS_PANEL_ID))?.focus());
-			}}
-			/>
-		</>
-	);
 	return (
-		<SidePanelShell {...shell} actions={<>{refreshButton(parts)}{moreMenu(parts)}</>} toolbar={toolbar} pinned={commitArea(parts) || null} footer={footer}>
+		<SidePanelShell {...shell} actions={<>{refreshButton(parts)}{moreMenu(parts)}</>} toolbar={toolbar} pinned={commitArea(parts) || null} footer={changesFooter(parts, state, refreshed, sections.head)} extra={sections.menu}>
 			<div className="changes">{changesFiles(parts)}</div>
 		</SidePanelShell>
 	);
