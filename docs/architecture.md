@@ -2969,9 +2969,10 @@ the browser engine (`routeWheels` in `src/mainview/wheel-routing.ts`, issue
 [docs/decision-wheel-routing.md](decision-wheel-routing.md)): the panel
 under the pointer, else the one in focus; while a dialog is open, only a
 panel in the dialog; and a panel at its end keeps the wheel. Where the
-engine would scroll the same panel, with no dialog open, the window lets it
-(issue 902): WebKitGTK can draw a panel a script scrolled away from where
-the pointer acts. A part that scrolls on its own, such as a terminal,
+engine would scroll the same panel, in a dialog too, the window lets it
+(issues 902 and 1153): WebKitGTK can draw a panel a script scrolled away
+from where the pointer acts. A wheel already turning when a dialog opened
+stays the window's. A part that scrolls on its own, such as a terminal,
 cancels the event it used and is left alone.
 
 - **Title bar.** The logo, a breadcrumb of the selected repository and

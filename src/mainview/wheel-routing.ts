@@ -12,7 +12,9 @@
  *
  * Where the engine would scroll the same panel, it is left to: in WebKitGTK
  * a panel a script scrolled can stay drawn at its old place while the
- * pointer acts on the new one, a row or more off (issue 902).
+ * pointer acts on the new one, a row or more off (issue 902). That holds in
+ * an open dialog too (issue 1153), except for a wheel already turning when
+ * the dialog opened, which the engine may still tie to a panel behind it.
  */
 
 export type Axis = "x" | "y";
@@ -78,6 +80,9 @@ const OWN_WHEEL = ".xterm";
 const LINE_PIXELS = 40;
 
 const SCROLLING = new Set(["auto", "scroll"]);
+
+/** A field whose number the engine's own wheel changes while it has the keyboard. */
+const NUMBER_FIELD = "input[type=number]";
 
 /**
  * How much more than it shows a box must hold to count as scrolling: at a
@@ -181,16 +186,18 @@ function canMove(box: WheelBox, axis: Axis, delta: number): boolean {
 
 /**
  * Whether the engine scrolls this wheel event itself, as the window would
- * (issues 902, 948): no dialog is open, at least one direction moves a panel
- * under the pointer, and in each direction the wheel asks for, either neither
- * side has a scrolling panel or the panel the window picks is the nearest one
- * under the pointer that can scroll and has more to show that way. Elsewhere
- * the engine might pick another panel, pass the wheel on at a panel's end, or
- * scroll behind a dialog, so the window handles the event.
+ * (issues 902, 948, 1153): it is not aimed at the dimmed window around an
+ * open dialog or outside that dialog, not at a number field with the
+ * keyboard, at least one direction moves a panel under the pointer, and in
+ * each direction the wheel asks for, either neither side has a scrolling
+ * panel or the panel the window picks is the nearest one under the pointer
+ * that can scroll and has more to show that way. Elsewhere the engine might
+ * pick another panel, pass the wheel on at a panel's end, or scroll behind a
+ * dialog, so the window handles the event.
  */
 export function engineScrolls<Box extends WheelBox>(turn: WheelTurn<Box>, scene: WheelScene<Box>): boolean {
-	const { target } = turn;
-	if (scene.dialog !== null || target === null) return false;
+	const target = aimed(turn, scene.dialog);
+	if (target === null || (target === scene.focused && target.matches(NUMBER_FIELD))) return false;
 	const delta = asked(turn);
 	let moves = false;
 	for (const axis of ["y", "x"] as const) {
@@ -252,6 +259,13 @@ function topDialog(document: Document): HTMLDialogElement | null {
 /** How long after a wheel event the next one still belongs to the same turn of the wheel, in milliseconds. */
 const TURN_MILLISECONDS = 200;
 
+/**
+ * How long after a wheel event a dialog opening may still find the engine
+ * tying the wheel to a panel behind it, in milliseconds. Longer than a turn:
+ * issue 889 saw it 450 ms after a dialog opened, and not after 600.
+ */
+const ENGINE_TIE_MILLISECONDS = 600;
+
 /** The panels the last turn of the wheel scrolled, while it goes on. */
 export interface Latch<Box> {
 	x: Box | null;
@@ -262,6 +276,8 @@ export interface Latch<Box> {
 	at: number;
 	/** Where the pointer was. A move elsewhere ends the turn; an engine that says the pointer moved as content scrolled under it does not. */
 	pointer: { x: number; y: number };
+	/** A dialog opened while the wheel was turning, so the window keeps the wheel. */
+	crossed: boolean;
 }
 
 /** The latch's panels, while the turn goes on and nothing changed under it; none otherwise. */
@@ -271,15 +287,26 @@ export function heldPanels<Box extends { readonly isConnected: boolean }>(latch:
 	return { x: kept(latch.x), y: kept(latch.y) };
 }
 
+/**
+ * Whether the open dialog came up while the wheel was turning. The engine may
+ * then still tie the wheel to a panel behind it, so it is not left an event
+ * until the wheel pauses or the pointer moves. A dialog closing hides what was
+ * in it, so there is nothing behind to guard.
+ */
+export function crossedDialog(latch: Latch<unknown> | null, dialog: unknown, now: number): boolean {
+	if (dialog === null || latch === null || now - latch.at > ENGINE_TIE_MILLISECONDS) return false;
+	return latch.crossed || latch.dialog !== dialog;
+}
+
 /** Whether a pointer move to this point ends the turn of the wheel. */
 export function moveEndsTurn(latch: Latch<unknown> | null, at: { x: number; y: number }): boolean {
 	return latch !== null && (latch.pointer.x !== at.x || latch.pointer.y !== at.y);
 }
 
 /** The panels this wheel event scrolled, kept for the rest of its turn. */
-function latchOf(scrolls: WheelScroll<Element>[], dialog: Element | null, event: WheelEvent): Latch<Element> {
+function latchOf(scrolls: WheelScroll<Element>[], dialog: Element | null, event: WheelEvent, crossed: boolean): Latch<Element> {
 	const panel = (moved: (entry: WheelScroll<Element>) => boolean) => scrolls.find(moved)?.panel ?? null;
-	return { x: panel(entry => entry.left !== 0), y: panel(entry => entry.top !== 0), dialog, at: event.timeStamp, pointer: { x: event.clientX, y: event.clientY } };
+	return { x: panel(entry => entry.left !== 0), y: panel(entry => entry.top !== 0), dialog, at: event.timeStamp, pointer: { x: event.clientX, y: event.clientY }, crossed };
 }
 
 /** One axis's pixels to scroll, clearing any leftover subpixel fraction when that axis is at its end. */
@@ -344,7 +371,8 @@ function liveScene(window: Window, dialog: Element | null, latched: { x: Element
  * one with Ctrl held (a pinch, or zoom), and one the engine says cannot be
  * cancelled, which it scrolls itself. A turn of the wheel keeps the panels it
  * started on until it pauses, the pointer moves elsewhere, or a dialog opens
- * or closes. Answers a function that stops it.
+ * or closes, and one a dialog opened under stays the window's. Answers a
+ * function that stops it.
  */
 export function routeWheels(window: Window): () => void {
 	const document = window.document;
@@ -357,8 +385,9 @@ export function routeWheels(window: Window): () => void {
 		const turn = { ...wheelTurnOf(event), target };
 		const scene = liveScene(window, dialog, heldPanels(latch, dialog, event.timeStamp));
 		const scrolls = wheelScrolls<Element>(turn, scene);
-		latch = latchOf(scrolls, dialog, event);
-		if (engineScrolls(turn, scene)) return;
+		const crossed = crossedDialog(latch, dialog, event.timeStamp);
+		latch = latchOf(scrolls, dialog, event, crossed);
+		if (!crossed && engineScrolls(turn, scene)) return;
 		event.preventDefault();
 		for (const { panel, left, top } of scrolls) scrollPanel(panel, left, top, rests);
 	};

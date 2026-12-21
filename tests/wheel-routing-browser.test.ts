@@ -74,8 +74,26 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the mouse
 		return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
 	})()`);
 
+	/** Wait until no panel has moved for a while: the engine animates the scrolls it is left. */
+	async function settle() {
+		await page.evaluate(`void (window.stillFor = 0, window.lastScrolls = null)`);
+		await page.until(`(() => { const now = JSON.stringify([...document.querySelectorAll(".sidebar .groups, .settings-nav, .settings-panel, dialog[open], dialog[open] .dialog-body")].map(element => [element.scrollTop, element.scrollLeft])); window.stillFor = now === window.lastScrolls ? window.stillFor + 1 : 0; window.lastScrolls = now; return window.stillFor >= 8; })()`, "the scrolling stopped");
+	}
+
 	async function wheel(at: { x: number; y: number }, ticks: number, deltaY = 100, deltaX = 0) {
 		for (let tick = 0; tick < ticks; tick += 1) await page.wheelAt(at, deltaY, deltaX);
+		await settle();
+	}
+
+	/** Whether the window cancelled each wheel event `run` sends, so the engine did not scroll for it. */
+	async function cancelledDuring(run: () => Promise<void>): Promise<boolean[]> {
+		await page.evaluate(`void (window.wheelsCancelled = [], window.recordWheel = event => window.wheelsCancelled.push(event.defaultPrevented), window.addEventListener("wheel", window.recordWheel))`);
+		try {
+			await run();
+			return await page.evaluate<boolean[]>("window.wheelsCancelled");
+		} finally {
+			await page.evaluate(`window.removeEventListener("wheel", window.recordWheel)`);
+		}
 	}
 
 	/** The page stays the window's height, whatever was wheeled (docs/decision-window-never-scrolls.md). */
@@ -103,19 +121,22 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the mouse
 			}
 			await openSettings();
 
+			// A pointer move ends a wheel that was turning as Settings opened.
+			await page.moveTo(await middleOf(NAV));
 			await mark();
-			await wheel(await middleOf(NAV), 2);
+			// The engine scrolls them, not the window, as with no dialog open (issue 1153).
+			expect(await cancelledDuring(async () => wheel(await middleOf(NAV), 2))).toEqual([false, false]);
 			expect(await moved()).toEqual(["settings-nav"]);
 
 			await mark();
-			await wheel(await middleOf(CONTENT), 2);
+			expect(await cancelledDuring(async () => wheel(await middleOf(CONTENT), 2))).toEqual([false, false]);
 			expect(await moved()).toEqual(["settings-panel"]);
 
 			// Over the dimmed window, where the sidebar shows through, and above the dialog: the section list has the focus.
 			for (const at of [{ x: 6, y: sidebar.y }, { x: 500, y: 8 }]) {
 				await page.evaluate(`${NAV}.scrollTop = 0`);
 				await mark();
-				await wheel(at, 2);
+				expect(await cancelledDuring(() => wheel(at, 2))).toEqual([true, true]);
 				expect(await moved()).toEqual(["settings-nav"]);
 			}
 
@@ -161,6 +182,22 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the mouse
 		await wheel(sidebar, 10, 40);
 		expect(await moved()).toEqual(["settings-nav"]);
 		expect(await page.evaluate<number>(`${SIDEBAR}.scrollTop`)).toBe(before);
+	}, 30_000);
+
+	test("a wheel over a number field with the keyboard scrolls the dialog and leaves the number", async () => {
+		await page.evaluate(`${STORE}.openDialog({ kind: "new-worktree", repository: ${STORE}.getState().repositories[0].path, mode: "arena" })`);
+		const RUNS = `document.querySelector(".arena-runs input")`;
+		await page.until(`${RUNS} !== null`, "the arena's runs field showed");
+		await page.evaluate(`${RUNS}.scrollIntoView({ block: "center" }); ${RUNS}.focus({ preventScroll: true })`);
+		await settle();
+		const before = await page.evaluate<string>(`${RUNS}.value`);
+		const at = await middleOf(RUNS);
+		await page.moveTo(at);
+		await mark();
+		// One tick: it scrolls the field away from under the pointer.
+		expect(await cancelledDuring(() => wheel(at, 1))).toEqual([true]);
+		expect(await moved()).toHaveLength(1);
+		expect(await page.evaluate<string>(`${RUNS}.value`)).toBe(before);
 	}, 30_000);
 
 	test("New worktree: the dialog scrolls wherever the pointer is, and keeps the wheel at its ends", async () => {
