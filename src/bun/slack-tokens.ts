@@ -1,11 +1,15 @@
 import { dirname, join } from "node:path";
 import { type SlackBotHeld, cleanSlackToken, isSlackAppId, isSlackMemberId, isSlackTeamId } from "../shared/slack";
-import { readPrivateFile, writePrivateFile } from "./private-file";
+import { isRecord } from "../shared/agent-usage";
+import { messageOf } from "../shared/error-message";
+import { type SecretFile, type SecretKeeper, type SecretSlot, createSecretKeeper } from "./secret-store";
 
 /**
- * The Slack tokens of this machine (issue 669): slack-tokens.json beside the
- * settings file, made for this user only and written to a temporary file that
- * is then renamed over it, as agent-keys.json is (./agent-keys.ts).
+ * The Slack tokens of this machine (issue 669): in the system keyring, or in
+ * slack-tokens.json beside the settings file when there is no usable keyring
+ * (./secret-store.ts). The file also holds what is not secret, is made for
+ * this user only, and is written to a temporary file that is then renamed over
+ * it.
  *
  * - Per workspace, the person's App Configuration access and refresh tokens,
  *   with when the access token expires and the person's member ID.
@@ -49,8 +53,12 @@ export interface SlackBotTokens {
 }
 
 export interface SlackTokens {
-	/** Why the file cannot be used, or null. While it cannot, nothing is read; saving writes a new file in its place. */
+	/** The file's tokens in the keyring: loaded at start, forgotten on uninstall. */
+	readonly secrets: SecretFile;
+	/** Why the file cannot be used, or null. While it cannot, nothing is read; saving writes a new file in its place, except while blocked. */
 	problem(): string | null;
+	/** Why the tokens are in a keyring that does not give them, or null. While set, nothing is saved and no bot can be connected or disconnected. */
+	blocked(): string | null;
 	workspace(team: string): SlackWorkspace | null;
 	/** The workspace saved last, or null. */
 	latestWorkspace(): SlackWorkspace | null;
@@ -70,7 +78,6 @@ interface StoredFile {
 	bots: Map<string, Map<string, SlackBotTokens>>;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const tokenOrNull = (value: unknown) => value === null ? null : cleanSlackToken(value) ?? undefined;
 const isTime = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
@@ -127,26 +134,54 @@ function serialize(file: StoredFile): string {
 	return `${JSON.stringify({ v: 1, workspaces, bots }, null, "\t")}\n`;
 }
 
-export function createSlackTokens(file: string): SlackTokens {
+/** Where the file holds tokens: each workspace's, and each bot's. An id is its path in the file, as JSON, so no name can stand for another's. */
+function slackTokenSlots(file: Record<string, unknown>): SecretSlot[] {
+	const slots: SecretSlot[] = [];
+	const add = (holder: unknown, path: string[], fields: string[]) => {
+		if (isRecord(holder)) slots.push(...fields.map(field => ({ id: JSON.stringify([...path, field]), holder, field })));
+	};
+	const entries = (value: unknown) => isRecord(value) ? Object.entries(value) : [];
+	for (const [team, workspace] of entries(file.workspaces)) add(workspace, ["workspaces", team], ["configToken", "refreshToken"]);
+	for (const [repository, bots] of entries(file.bots)) {
+		for (const [name, bot] of entries(bots)) add(bot, ["bots", repository, name], ["botToken", "appToken"]);
+	}
+	return slots;
+}
+
+export function createSlackTokens(file: string, keeper: SecretKeeper = createSecretKeeper(null)): SlackTokens {
+	const secrets = keeper.file(file, { slots: slackTokenSlots, accepts: text => parseFile(text) !== null, again: "connect the bots to Slack again" });
 	let stored: StoredFile = { workspaces: new Map(), bots: new Map() };
 	let problem: string | null = null;
-	try {
-		const text = readPrivateFile(file);
-		const read = text === null ? stored : parseFile(text);
-		if (read === null) problem = `${SLACK_TOKENS_FILE} is not one this version of Timber can read. Connecting a bot to Slack replaces it.`;
-		else stored = read;
-	} catch (error) {
-		problem = `${SLACK_TOKENS_FILE} cannot be read: ${error instanceof Error ? error.message : String(error)}`;
+
+	function readTokens(): void {
+		stored = { workspaces: new Map(), bots: new Map() };
+		problem = null;
+		try {
+			const text = secrets.read();
+			const read = text === null ? stored : parseFile(text);
+			if (read === null) problem = `${SLACK_TOKENS_FILE} is not one this version of Timber can read. Connecting a bot to Slack replaces it.`;
+			else stored = read;
+		} catch (error) {
+			problem = secrets.blocked() ?? `${SLACK_TOKENS_FILE} cannot be read: ${messageOf(error)}`;
+		}
 	}
+	readTokens();
+	secrets.onLoad(readTokens);
 
 	const readable = (): StoredFile => problem === null ? stored : { workspaces: new Map(), bots: new Map() };
 
 	/** Save a change to a copy; a file that cannot be read is replaced by one with only this change. */
 	function change(edit: (next: StoredFile) => void): string | null {
+		const blocked = secrets.blocked();
+		if (blocked !== null) return blocked;
 		const base = readable();
 		const next: StoredFile = { workspaces: new Map(base.workspaces), bots: new Map([...base.bots].map(([repository, entries]) => [repository, new Map(entries)])) };
 		edit(next);
-		if (!writePrivateFile(file, serialize(next))) return `${SLACK_TOKENS_FILE} cannot be written.`;
+		try {
+			secrets.write(serialize(next));
+		} catch {
+			return `${SLACK_TOKENS_FILE} cannot be written.`;
+		}
 		stored = next;
 		problem = null;
 		return null;
@@ -155,6 +190,8 @@ export function createSlackTokens(file: string): SlackTokens {
 	const bot = (repository: string, name: string) => readable().bots.get(repository)?.get(name) ?? null;
 
 	return {
+		secrets,
+		blocked: secrets.blocked,
 		problem: () => problem,
 		workspace: team => readable().workspaces.get(team) ?? null,
 		latestWorkspace: () => [...readable().workspaces.values()].reduce<SlackWorkspace | null>((latest, entry) => latest === null || entry.savedAt > latest.savedAt ? entry : latest, null),

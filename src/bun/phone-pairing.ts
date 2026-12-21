@@ -3,20 +3,23 @@ import { closeSync, openSync, renameSync, rmSync, writeSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import nacl from "tweetnacl";
+import { isRecord } from "../shared/agent-usage";
 import { fingerprint } from "../shared/phone/fingerprint";
 import { type AppCode, type OfferData, codeOfToken, makeCode } from "../shared/phone/offer";
 import { readJson } from "../shared/phone/protocol";
 import { type PushSubscriptionData, readPushSubscription } from "../shared/phone/push";
 import { b64, b64url, fromB64, fromB64url } from "../shared/phone/secure-channel";
 import { PHONE_PERMISSIONS, type PairedPhone, type PhonePermission, type PhonePermissions, type PhoneTrigger } from "../shared/phone/settings";
-import { readPrivateFile } from "./private-file";
+import { type SecretFile, type SecretKeeper, type SecretSlot, createSecretKeeper } from "./secret-store";
 import { type VapidKeys, makeVapidKeys, scalar32, validVapidKeys } from "./web-push";
 
 /**
  * What the desktop keeps about its phones (see docs/phone.md): phone.json
  * beside the settings file, with this desktop's long-term key pair, whether
  * phones may connect, the paired phones, and the removed ones. It imports
- * nothing of Electrobun. The file is made for this user only. A device token
+ * nothing of Electrobun. The file is made for this user only, and its two
+ * private keys are kept in the system keyring when there is a usable one
+ * (./secret-store.ts). A device token
  * is kept as its SHA-256 hash, never as is. The one pairing offer and the
  * handover codes (issue 860) live in memory only, so a restart voids them.
  */
@@ -111,6 +114,8 @@ export interface PendingOffer extends OfferData {
 }
 
 export interface PhonePairing {
+	/** The file's private keys in the keyring: loaded at start, forgotten on uninstall. */
+	readonly secrets: SecretFile;
 	/** Why phone.json cannot be used, or null. While it is set, nothing is written and the bridge stays off. */
 	problem(): string | null;
 	enabled(): boolean;
@@ -321,12 +326,37 @@ export interface PhonePairingOptions {
 	now?: () => number;
 	/** Shown on the phone when pairing. The computer's name by default. */
 	desktopName?: string;
+	/** Keeps the private keys in the system keyring. None, and they stay in the file, by default. */
+	keeper?: SecretKeeper;
+}
+
+/** Where the file holds keys: the desktop's secret key and its push private key. */
+function phoneSlots(file: Record<string, unknown>): SecretSlot[] {
+	const secretKey = { id: "secretKey", holder: file, field: "secretKey" };
+	return isRecord(file.vapid) ? [secretKey, { id: "vapid", holder: file.vapid, field: "privateKey" }] : [secretKey];
+}
+
+/** By temporary file and rename, for this user only. Throws when it cannot be written; a folder that is gone is not made again. */
+function writePhoneFile(file: string, text: string): void {
+	const temporary = `${file}.${b64url(nacl.randomBytes(6))}.tmp`;
+	const descriptor = openSync(temporary, "wx", 0o600);
+	try {
+		writeSync(descriptor, text);
+	} catch (error) {
+		closeSync(descriptor);
+		rmSync(temporary, { force: true });
+		throw error;
+	}
+	closeSync(descriptor);
+	renameSync(temporary, file);
 }
 
 export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 	const { file, now = Date.now } = options;
 	const desktopName = (options.desktopName ?? hostname()).slice(0, 32);
-	let data: StoredFile = { v: 1, enabled: false, secretKey: null, devices: [], revoked: [], notify: false, notifyDone: false, notifyBell: false, permissions: {}, vapid: null };
+	const secrets = (options.keeper ?? createSecretKeeper(null)).file(file, { slots: phoneSlots, accepts: text => parseFile(text).ok, again: "pair the phones again", write: writePhoneFile });
+	const empty = (): StoredFile => ({ v: 1, enabled: false, secretKey: null, devices: [], revoked: [], notify: false, notifyDone: false, notifyBell: false, permissions: {}, vapid: null });
+	let data = empty();
 	let problem: string | null = null;
 	let offer: PendingOffer | null = null;
 	let misses = 0;
@@ -337,27 +367,23 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 
 	function save(): void {
 		if (problem !== null) return;
-		const temporary = `${file}.${b64url(nacl.randomBytes(6))}.tmp`;
-		const descriptor = openSync(temporary, "wx", 0o600);
-		try {
-			writeSync(descriptor, `${JSON.stringify(data, null, "\t")}\n`);
-		} catch (error) {
-			closeSync(descriptor);
-			rmSync(temporary, { force: true });
-			throw error;
-		}
-		closeSync(descriptor);
-		renameSync(temporary, file);
+		secrets.write(`${JSON.stringify(data, null, "\t")}\n`);
 	}
 
-	try {
-		const text = readPrivateFile(file);
-		const read = text === null ? null : parseFile(text);
-		if (read?.ok) data = read.file;
-		else if (read !== null) problem = read.reason;
-	} catch (error) {
-		problem = `phone.json cannot be read: ${error instanceof Error ? error.message : String(error)}`;
+	function readFile(): void {
+		data = empty();
+		problem = null;
+		try {
+			const text = secrets.read();
+			const read = text === null ? null : parseFile(text);
+			if (read?.ok) data = read.file;
+			else if (read !== null) problem = read.reason;
+		} catch (error) {
+			problem = secrets.blocked() ?? `phone.json cannot be read: ${error instanceof Error ? error.message : String(error)}`;
+		}
 	}
+	readFile();
+	secrets.onLoad(readFile);
 
 	function keys(): nacl.BoxKeyPair {
 		if (data.secretKey === null) {
@@ -406,6 +432,7 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 	}
 
 	return {
+		secrets,
 		problem: () => problem,
 		enabled: () => data.enabled,
 		setEnabled(enabled) {

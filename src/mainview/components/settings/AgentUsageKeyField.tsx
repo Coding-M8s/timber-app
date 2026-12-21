@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { type AgentId, type AgentKeyUsage, agentById } from "../../../shared/agent-registry";
 import type { AgentUsageKeys } from "../../../shared/agent-usage";
+import { UnlockKeysFor } from "./UnlockKeys";
 
 /** What the key fields are given: which agents have a key, and saving or removing one. */
 export interface UsageKeyProps {
@@ -71,9 +72,10 @@ export function AgentUsageKeyField({ agent, keys, onSet }: { agent: AgentId } & 
 				</div>
 			)}
 			{(problem ?? fileProblem) !== null && <p className="field-error" role="alert">{problem ?? fileProblem}</p>}
+			{fileProblem !== null && <UnlockKeysFor part="agents" problem={fileProblem} onUnlocked={() => setProblem(null)} />}
 			<p id={`${id}-hint`} className="field-hint">
 				{definition.name} has no command that prints its plan limits, so the app asks {definition.label} for them with an API key you make in {recipe.keyFrom}. To show none, turn off Show plan limits on its row.
-				The key is kept in agent-keys.json beside the app's settings, made readable only by you on Linux and macOS, and is sent only to {definition.label}, at most every 5 minutes. The app never reads {definition.name}'s own sign-in.
+				The key is kept in your system keyring, or in a file only you can read when there is no usable one (Settings, About says which), and is sent only to {definition.label}, at most every 5 minutes. The app never reads {definition.name}'s own sign-in.
 				Removing the key clears its last reading.
 			</p>
 		</div>

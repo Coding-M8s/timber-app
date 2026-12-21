@@ -1770,6 +1770,96 @@ newer Timber reaches people who use it with the next app release.
 - **Another choice.** When another Timber is chosen, the newest release is
   required of it at once, even if the last one was usable.
 
+## The keys the app keeps
+
+Three files beside the settings file held secrets as plain text, which any
+program running as the person could read, agents among them. Since issue 1154
+the secrets are in the system keyring (the macOS Keychain, the Secret Service
+on Linux, the Windows Credential Manager, all through `Bun.secrets`), and the
+files keep the rest. `src/bun/secret-store.ts` is the only code that talks to
+the keyring.
+
+| File | Secrets |
+| --- | --- |
+| `phone.json` | the desktop's secret key, the VAPID private key |
+| `agent-keys.json` | each agent's API key |
+| `slack-tokens.json` | each workspace's configuration and refresh tokens, each bot's bot and app-level tokens |
+
+- **Entries.** One per secret, under the service `com.codingm8s.timber-app`,
+  named by the file's full path, `#`, and the secret's place in it. A test, a
+  sandbox run, or a second settings folder therefore never reads or replaces
+  another's keys.
+- **In the file.** `{"keyring": true}` stands for a secret the keyring holds,
+  and a `keyring` list at the top names the entries the file may have there.
+- **Saving.** The file is written first, with the value in it. Then the value
+  is set in the keyring, read back, and only then taken out of the file. A new
+  key is therefore in the file, readable only by the person, until the keyring
+  has answered. A value written in the file is always the newer one. A move
+  that stops part way (a crash, a refused write, a wrong read-back) loses
+  nothing and is tried again at the next start. Keys saved before issue 1154
+  move the same way at the first start. A file a store cannot read is left as
+  it is, and nothing of it goes to the keyring.
+- **Two running copies** of the app share the files without a lock, as before:
+  the last save wins. A move that ends after another copy saved leaves the
+  file as that copy wrote it. A save keeps the mark for a key only where the file
+  still has one, so a copy that read a key before the other removed it writes
+  the key out again, and it moves again, rather than marking an entry that is
+  gone.
+- **No usable keyring** (no Secret Service, for one): nothing moves, and the
+  files are as before.
+- **A keyring that does not give the keys.** A locked keyring answers "not
+  found", not an error, so a missing entry never means "no key". While a file
+  names entries the keyring does not give, nothing reads or writes it: the
+  phone bridge is off with the reason, connecting and disconnecting Slack
+  refuse, and agent keys cannot be saved. "Unlock keys" brings them back with
+  no restart (`Engine.unlockKeys`, `createKeyUnlock`): it reads each such file
+  again and asks the keyring for its keys, which can bring up the system's own
+  prompt. After two files in a row that are not given it stops, so a dismissed
+  prompt does not come back for each. Then what a late keyring starts at the
+  start of the app starts here too. After a reset keyring, or in settings copied from another
+  computer or folder, or a settings folder that was moved or renamed, they do
+  not come back: the person deletes the file the message names and pairs,
+  saves, or connects again.
+- **Few prompts.** All files share one queue, loading a file stops at the
+  first entry not given, and a locked keyring asks to be unlocked for one thing
+  at a time. After a refused write the next secret tried is another file's,
+  when one has any. When that is taken, only the refused value stays in its
+  file and the rest are moved. When it is refused too, nothing more is moved.
+  Both are tried again when a secret changes. At a start with a locked keyring
+  that never had the keys, the reads and writes of those two secrets can each
+  ask, so a dismissed prompt can come back.
+- **At start.** `src/bun/index.ts` loads the three files, and the window does
+  not wait for them. When none has keys in the keyring, or they are already
+  here, the phone bridge starts at once. Otherwise it starts when the keyring
+  has answered, and the bots and the plan limits of the agents read with a key
+  are read again, since the window may have read them before.
+- **Removing.** Removing an agent key, disconnecting a bot, or forgetting a
+  refused configuration token deletes its entry. While the keyring is locked
+  the deletion is owed: the file keeps the entry listed, and a later start
+  deletes it. A paired phone has no entry (`phone.json` holds its public key
+  and a hash of its token), so unpairing has none to delete; the desktop's two
+  keys stay.
+- **Uninstalling** with forget settings deletes the entries and the three
+  files. It waits at most 10 seconds for the keyring, and says so when an
+  entry may be left. Deleting the settings folder by hand leaves the entries;
+  look for `com.codingm8s.timber-app` in the keyring.
+- **What the person sees.** Settings, About, "Saved keys" says for each file
+  whether its keys are in the keyring, in the file, not readable now, or in a
+  file this version cannot read
+  (`Engine.keyPlaces`). While some are not readable, "Unlock keys" shows
+  there, and beside the problem it causes in Settings, Phone, at an agent's
+  key field, and in Connect Slack (`UnlockKeys.tsx`).
+- **Tests** never reach the person's keyring. Only `src/bun/index.ts` asks for
+  it, with `systemKeyring`, which gives none under the desktop test's control;
+  that test's sandbox also points the session bus at a missing socket. Other
+  tests make the stores with a keyring in memory, or with none.
+- **Limits.** A program running as the person can still ask the keyring for an
+  entry. This keeps the keys out of files an agent reads by chance or is told
+  to read, not out of reach of code that means to take them. An older build
+  cannot use keys that have moved: going back means saving agent keys and
+  connecting Slack again, and deleting `phone.json` and pairing the phones
+  again.
+
 ## Saved repository list
 
 The app keeps its own list of repositories, so it is the same after a restart.
@@ -6924,7 +7014,9 @@ controls; issue 673 issue mode; issue 674 answer mode.
 
 - **Tokens.** `src/bun/slack-tokens.ts` keeps `slack-tokens.json` beside the
   settings file, mode `0600`, written to a temporary file that is renamed
-  over it (`src/bun/private-file.ts`, shared with `agent-keys.json`). A
+  over it (`src/bun/private-file.ts`, shared with `agent-keys.json`). The
+  tokens themselves move to the system keyring (see
+  [the keys the app keeps](#the-keys-the-app-keeps)). A
   temporary file left by a crash is never read; a file that cannot be read
   reports `problem()`, reads nothing, and the next save replaces it. Per
   workspace (team ID) it holds the person's App Configuration access and
@@ -12152,7 +12244,9 @@ one can be read.
   settings file, `{ "v": 1, "keys": { "cursor": "..." } }`, made with mode
   0600 (which holds on Linux and macOS only), written and synced to a
   temporary file renamed over it, as `phone.json` is, in the settings folder,
-  made if missing; a file others can read is made private when read. One
+  made if missing; a file others can read is made private when read. The
+  key itself moves to the system keyring (see
+  [the keys the app keeps](#the-keys-the-app-keeps)). One
   key for each agent whose recipe reads with a key (Cursor and OpenCode); a
   key for another is refused. A key is one line without spaces, of 4096 characters
   at most (`cleanAgentKey` in `src/shared/agent-usage.ts`, which the mock
@@ -13877,7 +13971,9 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   public key), and what phones may do (`permissions`). It is written through a temporary file and renamed, with mode
   0600, and a wider mode is tightened on load. A file that cannot be read
   turns the bridge off with the reason, and is never overwritten. Uninstall's
-  forget settings deletes it. The one pairing offer and the handover codes
+  forget settings deletes it. The secret key and the VAPID private key move
+  to the system keyring (see
+  [the keys the app keeps](#the-keys-the-app-keeps)). The one pairing offer and the handover codes
   are in memory only.
 - **The home-screen app (issue 860).** The bridge answers the socket-kind
   call `newAppCode` with a handover code (`newHandover`), kept apart from the
@@ -14975,7 +15071,9 @@ Neither way touches these, which belong to no install:
 - `~/.config/timber-app/`: the [saved repository list](#saved-repository-list)
   and the app's other settings. It is not under a folder Electrobun manages,
   so a later install finds the same repositories. Delete the folder to
-  forget them, or tick the box when uninstalling from the app.
+  forget them, or tick the box when uninstalling from the app, which also
+  deletes [the keys in the system keyring](#the-keys-the-app-keeps). Deleting
+  the folder by hand does not.
 - Timber's own configuration and state, and the caches of other tools the
   app used (Mesa's shader cache, for one). They are not the app's.
 

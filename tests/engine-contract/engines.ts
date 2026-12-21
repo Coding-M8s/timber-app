@@ -3,7 +3,11 @@ import { isRestoreTag } from "../../src/shared/saved-sessions";
 import { createTerminalRecordings } from "../../src/bun/terminal-recordings";
 import { afterAll, beforeAll, expect } from "bun:test";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { agentKeysFilePath, createAgentKeys } from "../../src/bun/agent-keys";
+import { createPhonePairing, phoneFilePath } from "../../src/bun/phone-pairing";
+import { createKeyPlaces, createKeyUnlock, createSecretKeeper } from "../../src/bun/secret-store";
+import { createSlackTokens, slackTokensFilePath } from "../../src/bun/slack-tokens";
 import { type By, type WindowCore, createEngineCore } from "../../src/bun/engine-core";
 import type { PhoneCore } from "../../src/bun/phone-handlers";
 import { createDispatchedWorkers } from "../../src/bun/dispatched-workers";
@@ -40,7 +44,7 @@ export type ContractEngine = Pick<Engine,
 	| "resolveConflict" | "finishOperation" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff"
 	| "readTrialSections" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "saveTerminalRecording" | "closeTerminal" | "answerTerminal" | "listSleepingSessions" | "wakeSession"
 	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "changeDispatchQueue"
-	| "savePreferences" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription"
+	| "savePreferences" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys"
 >;
 
 /** The name of the shell that sleeps in the linked worktree. */
@@ -183,6 +187,8 @@ export const mockEngine: EngineFactory = async scene => {
 	const saved = await engine.savePreferences({ agents: CONTRACT_AGENTS, multiplexers: CONTRACT_MULTIPLEXERS, showOrchestration: true });
 	if (saved.outcome !== "saved") throw new Error(`The mock's agents were not saved: ${JSON.stringify(saved)}`);
 	engine.setWorkflows(scene.primary, CONTRACT_WORKFLOWS);
+	// No keys are saved yet, as in the main process's engine's scene.
+	engine.setKeyPlaces({ phone: "none", agents: "none", slack: "none" });
 	// The mock finds every full path; the one that is not on disk is acted out as missing.
 	engine.missingExecutables([CONTRACT_AGENTS[1]!.command]);
 	return {
@@ -288,6 +294,14 @@ function bunEngineBy(by: By): EngineFactory {
 		const recordings = createTerminalRecordings({ folder: join(scene.root, "terminal-recordings"), sessions: () => [], read: id => sessionParts.terminals.read(id) });
 		/** The worktrees whose sleeping session was started. */
 		const woken = new Set<string>();
+		// The real stores over the scene's settings folder, with no keyring: the suites never reach the person's.
+		const keeper = createSecretKeeper(null);
+		const keys = {
+			phone: createPhonePairing({ file: phoneFilePath(settingsFile), keeper }).secrets,
+			agents: createAgentKeys(agentKeysFilePath(settingsFile), keeper).secrets,
+			slack: createSlackTokens(slackTokensFilePath(settingsFile), keeper).secrets,
+		};
+		const keyPlaces = createKeyPlaces(dirname(settingsFile), keys);
 		const parts = fakeEngineParts({
 			...sessionParts,
 			// One shell sleeps in each worktree. What the saved sessions keep is tests/session-layout.test.ts's.
@@ -298,6 +312,8 @@ function bunEngineBy(by: By): EngineFactory {
 				},
 			},
 			find: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
+			keyPlaces,
+			unlockKeys: createKeyUnlock(Object.values(keys), keyPlaces, () => {}),
 			repositories,
 			shown: { list: () => repositories.list(), reload: path => repositories.reload(path) },
 			readBranches,
@@ -348,7 +364,7 @@ const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
 const noTracker = async () => ({ ok: false as const, unsupported: false as const, message: "The scene has no tracker." });
 
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription"] as const;
+const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;

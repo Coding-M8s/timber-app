@@ -7,6 +7,7 @@ import { ABOUT_LICENSES, ABOUT_LICENSES_TEXT, aboutRows } from "../src/mainview/
 import { BUNDLED_SOUND_FILES } from "../src/bun/sounds";
 import { UNSUPPORTED_REVIEW_MESSAGE } from "../src/shared/review-artifact";
 import { AboutSectionView } from "../src/mainview/components/settings/AboutSection";
+import { KeyPlacesView } from "../src/mainview/components/settings/KeyPlacesPanel";
 import { createMockEngine, sampleTimberStatuses } from "../src/mainview/engine/mock";
 import { SETTINGS_SECTION_LABELS, TIMBER_SETTINGS_SECTIONS } from "../src/mainview/shell";
 import { SETTINGS_SECTIONS } from "../src/mainview/store/state";
@@ -196,9 +197,24 @@ describe("About", () => {
 		expect(markup).toContain("all rights reserved");
 	});
 
+	test("shows Saved keys after Updates, with where each key is (issue 1154)", () => {
+		const places = { folder: "/home/sam/.config/timber-app", phone: "keyring", agents: "file", slack: "unreadable" } as const;
+		const markup = renderToStaticMarkup(<AboutSectionView rows={aboutRows("0.4.0", null)} updates={<p>updates</p>} keys={<KeyPlacesView places={places} />} uninstall={<p>uninstall</p>} />);
+		expect([...markup.matchAll(/class="settings-group-title">([^<]+)</g)].map(match => match[1])).toEqual(["Version", "Updates", "Saved keys", "Licenses", "Uninstall"]);
+		expect([...markup.matchAll(/<dt class="about-label">(Phone|Agent keys|Slack)<\/dt><dd class="about-value">([^<]+)<\/dd>/g)].map(match => [match[1], match[2]])).toEqual([
+			["Phone", "In the system keyring."],
+			["Agent keys", "In agent-keys.json in /home/sam/.config/timber-app, readable only by you on Linux and macOS. There is no usable system keyring, it is locked, or it did not take every key."],
+			["Slack", "In the system keyring, which did not give them."],
+		]);
+		expect(renderToStaticMarkup(<KeyPlacesView places={null} />)).toContain("Reading where the keys are.");
+		expect(renderToStaticMarkup(<KeyPlacesView places={{ ...places, phone: "none" }} />)).toContain("None saved.");
+		expect(renderToStaticMarkup(<KeyPlacesView places={{ ...places, phone: "invalid" }} />)).toContain("phone.json in /home/sam/.config/timber-app cannot be read, so no key in it is used.");
+		expect(renderToStaticMarkup(<KeyPlacesView places="failed" />)).toContain("Where the keys are could not be read.");
+	});
+
 	test("opens with the shared header, with no Save, then Version, Updates, Licenses, and Uninstall in that order", () => {
 		const markup = renderToStaticMarkup(<AboutSectionView rows={aboutRows("0.4.0", null)} updates={<p>updates</p>} uninstall={<p>uninstall</p>} />);
-		expect(markup).toMatch(/<section class="settings-section" aria-labelledby="[^"]+"><header class="settings-section-head"><h3 id="[^"]+" class="settings-section-title">About<\/h3><p class="settings-section-text">The app&#x27;s version, the Timber in use, updates, the licenses of what the app bundles, and uninstalling. Nothing here is saved.<\/p><\/header><div class="dialog-fields">/);
+		expect(markup).toMatch(/<section class="settings-section" aria-labelledby="[^"]+"><header class="settings-section-head"><h3 id="[^"]+" class="settings-section-title">About<\/h3><p class="settings-section-text">The app&#x27;s version, the Timber in use, updates, where the app keeps its keys, the licenses of what the app bundles, and uninstalling. Nothing here is saved.<\/p><\/header><div class="dialog-fields">/);
 		expect([...markup.matchAll(/class="settings-group-title">([^<]+)</g)].map(match => match[1])).toEqual(["Version", "Updates", "Licenses", "Uninstall"]);
 		expect(markup).toContain('<div class="settings-rows"><p>updates</p></div>');
 		expect(markup).not.toContain("<form");

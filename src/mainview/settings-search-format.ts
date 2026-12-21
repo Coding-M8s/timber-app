@@ -155,7 +155,7 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 	],
 	fetch: inGroup("Background fetching", ["Fetch in the background", "Minutes between fetches"]),
 	pull: [...inGroup("Confirmation", ["Ask before pulling"]), { label: "Skip for these repositories" }],
-	about: [{ label: "Version" }, { label: "Updates" }, { label: "Licenses" }, { label: "Uninstall" }],
+	about: [{ label: "Version" }, { label: "Updates" }, { label: "Saved keys", keywords: ["keyring", "unlock", "locked"] }, { label: "Licenses" }, { label: "Uninstall" }],
 	executable: [{ label: "In use" }, ...inGroup("Which Timber", ["Path"])],
 	machine: timberItems("machine"),
 	repository: timberItems("repository"),

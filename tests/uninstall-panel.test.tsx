@@ -55,7 +55,7 @@ describe("what the Uninstall part of About says", () => {
 
 	test("the hint under the checkbox says what happens to the settings either way", () => {
 		expect(describeForgetHint("/home/sam/.config/timber-app", false)).toBe("/home/sam/.config/timber-app stays, so another install finds the same repositories.");
-		expect(describeForgetHint("/home/sam/.config/timber-app", true)).toBe("/home/sam/.config/timber-app is deleted once the app is removed. Another install starts with an empty list.");
+		expect(describeForgetHint("/home/sam/.config/timber-app", true)).toBe("/home/sam/.config/timber-app is deleted once the app is removed, and the app's keys are deleted from the system keyring. Another install starts with an empty list.");
 	});
 
 	test("running terminals are counted, and none is not mentioned", () => {

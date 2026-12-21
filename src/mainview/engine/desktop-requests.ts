@@ -8,6 +8,8 @@ import { answerUnheard, isUnansweredRead } from "./unanswered-reads";
  * gets the default. `Infinity` waits for as long as the main process takes.
  */
 export const REQUEST_TIME_LIMITS = {
+	// The system's prompt to unlock the keyring stays open for as long as the person likes.
+	unlockKeys: Infinity,
 	// The folder picker stays open for as long as the person likes.
 	addRepository: Infinity,
 	// The file picker stays open for as long as the person likes.

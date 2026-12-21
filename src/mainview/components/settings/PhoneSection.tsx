@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { PHONE_GROUPS, describePhoneState, qrPath } from "../../phone-settings-format";
 import { useStore } from "../../store/react";
 import type { PairedPhone, PhoneBridgeStatus, PhoneOffer, PhonePermission, PhoneTrigger } from "../../../shared/phone/settings";
 import { SettingsCard, SettingsGroup, SettingsPage, SettingsRows } from "./SettingsSection";
+import { UnlockKeysFor } from "./UnlockKeys";
 
 export interface PhoneSectionViewProps {
 	status: PhoneBridgeStatus;
@@ -13,6 +14,8 @@ export interface PhoneSectionViewProps {
 	now: number;
 	/** What went wrong with the last action, in plain words, or null. */
 	problem: string | null;
+	/** Shown under what went wrong: the button that unlocks the keys, when they are why. */
+	unlock?: ReactNode;
 	/** What the last action did that is not a problem, such as a test sent, or null. */
 	note?: string | null;
 	/** Show the Wi-Fi link in the QR code and Copy link, though an https one is on offer. */
@@ -62,7 +65,7 @@ function Addresses({ id, status }: { id: string; status: PhoneBridgeStatus }) {
  * could not be renewed when it ran out, which nobody pressed: it is rare and
  * told once. The keyboard stays on the button that was pressed.
  */
-function Problems({ bridgeProblemId, status, problem }: Pick<PhoneSectionViewProps, "status" | "problem"> & { bridgeProblemId: string }) {
+function Problems({ bridgeProblemId, status, problem, unlock }: Pick<PhoneSectionViewProps, "status" | "problem" | "unlock"> & { bridgeProblemId: string }) {
 	const place = useRef<HTMLDivElement>(null);
 	useEffect(() => {
 		if (problem !== null) place.current?.scrollIntoView({ block: "nearest" });
@@ -72,12 +75,13 @@ function Problems({ bridgeProblemId, status, problem }: Pick<PhoneSectionViewPro
 		<div ref={place} className="phone-lines">
 			{status.problem !== null && <p id={bridgeProblemId} className="field-error">{status.problem}</p>}
 			{problem !== null && problem !== status.problem && <p className="field-error" role="alert">{problem}</p>}
+			{unlock}
 		</div>
 	);
 }
 
 /** Connection: the switch, the addresses, and what went wrong, in one row of the panel. */
-function ConnectionGroup({ status, problem, onToggle }: Pick<PhoneSectionViewProps, "status" | "problem" | "onToggle">) {
+function ConnectionGroup({ status, problem, unlock, onToggle }: Pick<PhoneSectionViewProps, "status" | "problem" | "unlock" | "onToggle">) {
 	const bridgeProblemId = useId();
 	const addressesId = useId();
 	const describedBy = [status.running ? addressesId : null, status.problem === null ? null : bridgeProblemId].filter(id => id !== null).join(" ");
@@ -91,7 +95,7 @@ function ConnectionGroup({ status, problem, onToggle }: Pick<PhoneSectionViewPro
 					</label>
 					<Addresses id={addressesId} status={status} />
 					{status.running && status.secureProblem !== null && <span className="field-hint">{status.secureProblem}</span>}
-					<Problems bridgeProblemId={bridgeProblemId} status={status} problem={problem} />
+					<Problems bridgeProblemId={bridgeProblemId} status={status} problem={problem} unlock={unlock} />
 				</div>
 			</SettingsRows>
 		</SettingsGroup>
@@ -227,10 +231,10 @@ function PairedPhones({ phones, now, note, onRevoke, onTest }: Pick<PhoneSection
 }
 
 /** Settings, Phone as drawn from its data, so it can be tested without a window. Nothing here is saved with a Save: each action takes effect at once. */
-export function PhoneSectionView({ status, offer, phones, now, problem, note = null, useWifi = false, onSwitchLink, onToggle, onCopyLink, onNewCode, onRevoke, onNotify, onPermission, onTest }: PhoneSectionViewProps) {
+export function PhoneSectionView({ status, offer, phones, now, problem, unlock, note = null, useWifi = false, onSwitchLink, onToggle, onCopyLink, onNewCode, onRevoke, onNotify, onPermission, onTest }: PhoneSectionViewProps) {
 	return (
 		<SettingsPage title="Phone" description="Watch and control worktrees, sessions, and agents from your phone on the same Wi-Fi, or anywhere through Tailscale.">
-			<ConnectionGroup status={status} problem={problem} onToggle={onToggle} />
+			<ConnectionGroup status={status} problem={problem} unlock={unlock} onToggle={onToggle} />
 			{status.running && <PairGroup status={status} offer={offer} useWifi={useWifi} onSwitchLink={onSwitchLink} onCopyLink={onCopyLink} onNewCode={onNewCode} />}
 			<PairedPhones phones={phones} now={now} note={note} onRevoke={onRevoke} onTest={onTest} />
 			<NotifyGroup status={status} onNotify={onNotify} />
@@ -408,6 +412,7 @@ export function PhoneSection() {
 			phones={data.phones}
 			now={now}
 			problem={problem}
+			unlock={<UnlockKeysFor part="phone" problem={data.status.problem} />}
 			note={actions.note}
 			useWifi={data.useWifi}
 			onSwitchLink={() => data.setUseWifi(wifi => !wifi)}

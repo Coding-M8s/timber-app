@@ -1,3 +1,4 @@
+import type { KeyPlaces } from "../../shared/key-places";
 import { type AgentSkillAction, type AgentSkillResult, agentSkillCommand } from "../../shared/agent-skill";
 import type { SaveRecordingResult } from "../../shared/terminal-recording";
 import type { BaseFetchRequest, BaseFetchResult, BaseRead, BaseReadRequest, SyncBaseRequest, SyncBaseResult, UndoSyncBaseRequest, UndoSyncBaseResult } from "../../shared/base-ref";
@@ -1581,6 +1582,10 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	playSound(choice: SoundChoice): Promise<SoundOutcome>;
 	/** Whether this copy of the app can uninstall itself, and what that would do. A failed read says why in `reason`. */
 	uninstallPlan(): Promise<UninstallPlan>;
+	/** Where the app's keys are. Null when it could not be asked. */
+	keyPlaces(): Promise<KeyPlaces | null>;
+	/** Ask the system keyring again for the keys it did not give, then read again what the window knows of them. Null when it could not be asked. */
+	unlockKeys(): Promise<KeyPlaces | null>;
 	/** Where the phone bridge stands. A failed read says why in `problem`. Never throws. */
 	phoneBridgeStatus(): Promise<PhoneBridgeStatus>;
 	/** Let phones connect or not, at once. Answers with the status after. A failure to ask says why in `problem`. */
@@ -6951,6 +6956,23 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				return await engine.uninstallPlan();
 			} catch (error) {
 				return { available: false, reason: `Could not check whether this copy can be uninstalled: ${messageOf(error)}` };
+			}
+		},
+		async keyPlaces() {
+			try {
+				return await engine.keyPlaces();
+			} catch {
+				return null;
+			}
+		},
+		async unlockKeys() {
+			try {
+				const places = await engine.unlockKeys();
+				await loadAgentUsageKeys();
+				void loadAgentUsage();
+				return places;
+			} catch {
+				return null;
 			}
 		},
 		async phoneBridgeStatus() {

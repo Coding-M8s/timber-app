@@ -2,9 +2,9 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
 
 /**
- * Settings, About in four groups (issue 601): the shared header with no
- * Save, then Version, Updates, Licenses as a card each, and Uninstall as a
- * danger zone, its panel edged in the error color. The Uninstall panel is
+ * Settings, About in its groups (issue 601): the shared header with no
+ * Save, then Version, Updates, Saved keys, Licenses as a card each, and
+ * Uninstall as a danger zone, its panel edged in the error color. The Uninstall panel is
  * one row before and while it asks, and Cancel gives the focus back to
  * Uninstall Timber. Layout needs a real browser, so this is skipped where
  * none is installed.
@@ -31,7 +31,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		await page.until(`${button("Uninstall Timber")} != null`, "About showed with Uninstall Timber");
 	};
 
-	test("opens with the shared header and no Save, then the four groups top to bottom, in a wide window and a narrow one", async () => {
+	test("opens with the shared header and no Save, then the groups top to bottom, in a wide window and a narrow one", async () => {
 		await open();
 		const layout = `(() => {
 			const titles = [...${PANEL}.querySelectorAll(".settings-group-title")];
@@ -47,14 +47,16 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 			};
 		})()`;
 		const expected = {
-			head: "The app's version, the Timber in use, updates, the licenses of what the app bundles, and uninstalling. Nothing here is saved.",
-			titles: ["Version", "Updates", "Licenses", "Uninstall"],
+			head: "The app's version, the Timber in use, updates, where the app keeps its keys, the licenses of what the app bundles, and uninstalling. Nothing here is saved.",
+			titles: ["Version", "Updates", "Saved keys", "Licenses", "Uninstall"],
 			topToBottom: true,
 			save: false,
 			cards: 7,
 			overflow: 0,
 		};
 		expect(await page.evaluate<Record<string, unknown>>(layout)).toEqual(expected);
+		// Saved keys asks where the keys are once the section shows.
+		await page.until(`${PANEL}.textContent.includes("In the system keyring.")`, "Saved keys said where the keys are");
 		await page.resize(360, 800);
 		expect(await page.evaluate<Record<string, unknown>>(layout)).toEqual(expected);
 		await page.resize(1280, 800);

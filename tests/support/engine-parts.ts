@@ -61,6 +61,8 @@ export function fakeEngineParts(overrides: PartsOverrides = {}): EngineCoreParts
 		listArenas: notGivenCall("listArenas"),
 		addRepositoryFolder: notGivenCall("addRepositoryFolder"),
 		removeRepository: notGivenCall("removeRepository"),
+		keyPlaces: notGivenCall("keyPlaces"),
+		unlockKeys: notGivenCall("unlockKeys"),
 		unsavedOnDesktop: notGivenCall("unsavedOnDesktop"),
 		unsavedWorktrees: notGivenCall("unsavedWorktrees"),
 		// What only hears.

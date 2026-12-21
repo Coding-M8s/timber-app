@@ -1,16 +1,18 @@
 import { dirname, join } from "node:path";
 import { AGENTS, type AgentId } from "../shared/agent-registry";
-import { NOT_A_KEY, cleanAgentKey } from "../shared/agent-usage";
-import { readPrivateFile, writePrivateFile } from "./private-file";
+import { NOT_A_KEY, cleanAgentKey, isRecord } from "../shared/agent-usage";
+import { messageOf } from "../shared/error-message";
+import { type SecretFile, type SecretKeeper, type SecretSlot, createSecretKeeper } from "./secret-store";
 
 /**
  * The API keys a person pastes in Settings, Agents for an agent whose plan
  * limits are read with a key rather than through its own client (issue 556):
- * agent-keys.json beside the settings file, made for this user only and
- * written to a temporary file that is then renamed over it, as phone.json is
- * (./phone-pairing.ts). One key for each agent. A key never leaves the main
- * process: the window learns only which agents have one, and it is never
- * logged. It imports nothing of Electrobun.
+ * the system keyring, or agent-keys.json beside the settings file when there
+ * is no usable keyring (./secret-store.ts). The file is made for this user
+ * only and written to a temporary file that is then renamed over it. One key
+ * for each agent. A key never leaves the main process: the window learns only
+ * which agents have one, and it is never logged. It imports nothing of
+ * Electrobun.
  */
 
 export const AGENT_KEYS_FILE = "agent-keys.json";
@@ -20,9 +22,12 @@ export function agentKeysFilePath(settingsFile: string): string {
 }
 
 export interface AgentKeys {
+	/** The file's keys in the keyring: loaded at start, forgotten on uninstall. */
+	readonly secrets: SecretFile;
 	/**
 	 * Why the file cannot be used, or null. While it cannot, no key is read;
-	 * saving or removing a key writes a new file in its place.
+	 * saving or removing a key writes a new file in its place, except while the
+	 * keys are in a keyring that does not give them, when nothing changes.
 	 */
 	problem(): string | null;
 	/** The agent's key, or null when none is saved. */
@@ -59,22 +64,43 @@ function parseFile(text: string): Map<AgentId, string> | null {
 	return read;
 }
 
-export function createAgentKeys(file: string): AgentKeys {
+/** Where the file holds keys: each agent's. */
+const agentKeySlots = (file: Record<string, unknown>): SecretSlot[] => {
+	const { keys } = file;
+	return isRecord(keys) ? Object.keys(keys).map(agent => ({ id: agent, holder: keys, field: agent })) : [];
+};
+
+export function createAgentKeys(file: string, keeper: SecretKeeper = createSecretKeeper(null)): AgentKeys {
+	const secrets = keeper.file(file, { slots: agentKeySlots, accepts: text => parseFile(text) !== null, again: "save the keys again" });
 	let keys = new Map<AgentId, string>();
 	let problem: string | null = null;
 
-	try {
-		const text = readPrivateFile(file);
-		const read = text === null ? new Map<AgentId, string>() : parseFile(text);
-		if (read === null) problem = `${AGENT_KEYS_FILE} is not one this version of Timber can read. Saving or removing a key replaces it.`;
-		else keys = read;
-	} catch (error) {
-		problem = `${AGENT_KEYS_FILE} cannot be read: ${error instanceof Error ? error.message : String(error)}`;
+	function readKeys(): void {
+		keys = new Map();
+		problem = null;
+		try {
+			const text = secrets.read();
+			const read = text === null ? new Map<AgentId, string>() : parseFile(text);
+			if (read === null) problem = `${AGENT_KEYS_FILE} is not one this version of Timber can read. Saving or removing a key replaces it.`;
+			else keys = read;
+		} catch (error) {
+			problem = secrets.blocked() ?? `${AGENT_KEYS_FILE} cannot be read: ${messageOf(error)}`;
+		}
+	}
+	readKeys();
+	secrets.onLoad(readKeys);
+
+	function save(next: Map<AgentId, string>): boolean {
+		try {
+			secrets.write(`${JSON.stringify({ v: 1, keys: Object.fromEntries(next) }, null, "\t")}\n`);
+			return true;
+		} catch {
+			return false;
+		}
 	}
 
-	const save = (next: Map<AgentId, string>) => writePrivateFile(file, `${JSON.stringify({ v: 1, keys: Object.fromEntries(next) }, null, "\t")}\n`);
-
 	return {
+		secrets,
 		problem: () => problem,
 		key: agent => problem === null ? keys.get(agent) ?? null : null,
 		agents: () => problem === null ? AGENTS.flatMap(agent => keys.has(agent.id) ? [agent.id] : []) : [],
@@ -82,6 +108,8 @@ export function createAgentKeys(file: string): AgentKeys {
 			if (!KEYED.has(agent)) return "That agent's plan limits are not read with a key.";
 			const clean = key === null ? null : cleanAgentKey(key);
 			if (key !== null && clean === null) return NOT_A_KEY;
+			const blocked = secrets.blocked();
+			if (blocked !== null) return blocked;
 			// A file that cannot be read is replaced by one with only this change.
 			const next = new Map(problem === null ? keys : []);
 			if (clean === null) next.delete(agent);

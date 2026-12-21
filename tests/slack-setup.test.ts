@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSlackApi } from "../src/bun/slack-api";
 import { SLACK_ROTATE_BEFORE_MS, createSlackSetup } from "../src/bun/slack-setup";
+import { createSecretKeeper } from "../src/bun/secret-store";
 import { type SlackTokens, createSlackTokens } from "../src/bun/slack-tokens";
+import { fakeKeyring } from "./support/keyring";
 import { createRepositoryTurns } from "../src/bun/repository-turns";
 import { type BotApprovals, type BotList, type BotSettings, botApproval, withBotApproval } from "../src/shared/bots";
 import { SLACK_APP_TOKEN_WRONG, SLACK_BOT_TOKEN_WRONG, SLACK_CONFIG_REFUSED } from "../src/shared/slack";
@@ -274,6 +276,29 @@ describe("Connect Slack, one step at a time", () => {
 		expect(await setup().start(repository, BOT)).toMatchObject({ outcome: "failed", message: expect.stringContaining("Paste the configuration tokens to start over.") });
 		expect(await setup().start(repository, BOT, CONFIG)).toMatchObject({ outcome: "created", app: APP });
 		expect(tokens.problem()).toBeNull();
+	});
+});
+
+describe("tokens in a keyring that does not give them (issue 1154)", () => {
+	test("Connect asks Slack for nothing, and neither finishing nor Disconnect says it did anything", async () => {
+		const path = join(folder, "settings", "slack-tokens.json");
+		const ring = fakeKeyring();
+		tokens = createSlackTokens(path, createSecretKeeper(ring));
+		saveWorkspace(3_600_000);
+		await setup().start(repository, BOT);
+		await setup().finish(repository, BOT, BOT_TOKEN, APP_TOKEN);
+		await tokens.secrets.settled();
+		ring.mode = "locked";
+		tokens = createSlackTokens(path, createSecretKeeper(ring));
+		await tokens.secrets.load();
+		asked = [];
+		const refused = { outcome: "failed", message: expect.stringContaining("did not give them") };
+		expect(await setup().start(repository, BOT)).toMatchObject(refused);
+		expect(await setup().start(repository, BOT, CONFIG)).toMatchObject(refused);
+		expect(await setup().finish(repository, BOT, BOT_TOKEN, APP_TOKEN)).toMatchObject(refused);
+		expect(await setup().disconnect(repository, BOT)).toMatchObject(refused);
+		expect(asked).toEqual([]);
+		expect(ring.entries.size).toBe(4);
 	});
 });
 

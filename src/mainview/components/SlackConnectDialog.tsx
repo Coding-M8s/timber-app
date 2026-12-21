@@ -1,9 +1,10 @@
-import { type RefObject, type SubmitEvent, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, type RefObject, type SubmitEvent, useEffect, useId, useRef, useState } from "react";
 import type { SlackConnectStartResult } from "../../shared/slack";
 import { SLACK_APPS_URL, SLACK_CONNECT_WORDS as WORDS, type SlackConnectShown, slackBasicInfoUrl, slackInstallUrl, slackStartShown, slackTokensProblem } from "../slack-format";
 import { useAppState, useStore } from "../store/react";
 import { useDialogDismiss, useShownModal } from "./dialog-dismiss";
 import { focusFirstTextField } from "./OperationDialog";
+import { UnlockKeysFor } from "./settings/UnlockKeys";
 
 
 /** A pair of tokens as typed. Kept in this dialog only: never in the store, never in a toast or log. */
@@ -42,6 +43,8 @@ export interface SlackConnectViewProps {
 	running: boolean;
 	/** Slack's reason the last step failed, or null. */
 	failure: string | null;
+	/** Shown under the failure: the button that unlocks the keys, when they are why. */
+	unlock?: ReactNode;
 	onConfig: (config: Pair) => void;
 	onTokens: (tokens: Pair) => void;
 	onSubmit: () => void;
@@ -111,7 +114,7 @@ function ConnectButtons({ label, ready, running, onClose }: { label: string | nu
 }
 
 export function SlackConnectView(props: SlackConnectViewProps) {
-	const { bot, step, config, tokens, running, failure, onSubmit, onClose } = props;
+	const { bot, step, config, tokens, running, failure, unlock, onSubmit, onClose } = props;
 	const dialog = useRef<HTMLDialogElement>(null);
 	const fields = useRef<HTMLFieldSetElement>(null);
 	const titleId = useId();
@@ -136,6 +139,7 @@ export function SlackConnectView(props: SlackConnectViewProps) {
 				</header>
 				<fieldset ref={fields} className="dialog-fields" disabled={running}><StepFields {...props} /></fieldset>
 				{failure !== null && <p className="dialog-note slack-connect-failure" role="alert">{failure}</p>}
+				{unlock}
 				<ConnectButtons label={label} ready={ready} running={running} onClose={onClose} />
 			</form>
 		</dialog>
@@ -210,6 +214,8 @@ export function SlackConnectDialog({ repository, bot }: { repository: string; bo
 		};
 	}, [store, repository, bot]);
 
+	/** The keyring gave the keys: start again, as the dialog did when it opened. */
+	const startAgain = () => void run(async () => started(await store.startSlackConnect(repository, bot), !resume, true));
 	const sendConfig = async () => {
 		const result = await store.startSlackConnect(repository, bot, { configToken: config.first.trim(), refreshToken: config.second.trim() });
 		if (result.outcome !== "failed") setConfig(EMPTY);
@@ -232,6 +238,7 @@ export function SlackConnectDialog({ repository, bot }: { repository: string; bo
 			tokens={tokens}
 			running={running}
 			failure={failure}
+			unlock={<UnlockKeysFor part="slack" problem={failure} onUnlocked={startAgain} />}
 			onConfig={next => {
 				setConfig(next);
 				setFailure(null);
