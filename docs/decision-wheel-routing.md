@@ -2,7 +2,9 @@
 
 Status: accepted, 2026-12-14, for issue 889. Narrowed 2026-12-15 for issue
 902: the engine scrolls wherever it would pick the same panel (see "Left to
-the engine"). Not yet checked in the desktop window on any platform.
+the engine"). Widened 2026-12-21 for issue 1153: that holds in an open dialog
+too. The change for 1153 is not yet checked in the desktop window on any
+platform.
 
 ## The problem
 
@@ -28,8 +30,9 @@ nothing, while the issue asks for the area of Settings in focus.
 
 One `wheel` listener on the window (`routeWheels` in
 `src/mainview/wheel-routing.ts`, installed by `App`), not passive, picks the
-panel for every wheel event, cancels the engine's own scrolling, and
-scrolls that panel with `scrollBy`:
+panel for every wheel event. Unless the engine would scroll that same panel
+(see "Left to the engine"), it cancels the engine's own scrolling and scrolls
+the panel with `scrollBy`:
 
 1. The panel under the pointer scrolls, if it can: the nearest element,
    from the one under the pointer outward, whose `overflow` in that
@@ -68,32 +71,43 @@ opening always ends it.
 Left to the engine:
 
 - An event the engine scrolls as the window would (`engineScrolls`, issues
-  902 and 948): no dialog is open, at least one direction moves a panel
-  under the pointer, and in each direction the wheel asks for, either
-  neither the window nor the engine has a scrolling panel (as with small
-  sideways drift from a touchpad or Magic Mouse over a vertical-only panel)
-  or the panel the window picks is the nearest one under the pointer that
-  can scroll, with more to show that way. Scrolling every panel with
+  902, 948, and 1153): it is not aimed at the dimmed window around a dialog
+  or outside the open dialog, at least one direction moves a panel under the
+  pointer, and in each direction the wheel asks for, either neither the
+  window nor the engine has a scrolling panel (as with small sideways drift
+  from a touchpad or Magic Mouse over a vertical-only panel) or the panel the
+  window picks is the nearest one under the pointer that can scroll, with
+  more to show that way. Scrolling every panel with
   `scrollBy` broke the sidebar and Review tab in the Linux window:
   WebKitGTK drew the list at its old place while the pointer acted on the
   new one, so hover, tooltips and clicks landed offset from where elements
   were drawn. With the router off in a test build, the rows lined up again.
   The engine's own scrolling keeps what is drawn and what the pointer hits
-  in step. The window still scrolls while a dialog is open, over something
-  that cannot scroll (the panel in focus), and for a turn another panel
-  holds. At a panel's end, it cancels the event so the wheel does not pass
-  on, without calling `scrollBy` on an axis that cannot move.
+  in step. The window still scrolls for the dimmed window around a dialog,
+  over something that cannot scroll (the panel in focus), for a turn another
+  panel holds, and over a number field with the keyboard, whose number the
+  engine would change. At a panel's end, it cancels the event so the wheel
+  does not pass on, without calling `scrollBy` on an axis that cannot move.
 - An event a part already cancelled. A terminal (xterm) scrolls its
   scrollback itself, or gives the wheel to the program that reads the
   mouse, and cancels the event when it did. One it left alone, at the end
   of the scrollback, stops at the terminal and moves nothing else.
 - An event with Ctrl held: a pinch or a zoom.
 - An event the engine says cannot be cancelled. It scrolls it itself; the
-  app does not scroll on top of it. Cancelling every event from the first
-  one of a turn keeps the engines sending each one as cancelable. If the
-  desktop window still sends some that cannot be, a dialog does not stop
-  them: that is the first thing to look at if the sidebar still moves behind
-  one.
+  app does not scroll on top of it. In a turn the window handles,
+  cancelling every event from the first one keeps the engines sending each
+  one as cancelable; a turn left to the engine need not stay so (see the
+  costs below). If the desktop window still sends some that cannot be, a
+  dialog does not stop them: that is the first thing to look at if the
+  sidebar still moves behind one.
+
+One wheel over a dialog is not left to the engine: one that was already
+turning when the dialog opened (`crossedDialog`). The engine may still tie it
+to a panel behind the dialog, as issue 889 found. The window keeps it until
+it pauses for 600 milliseconds, longer than a turn, or the pointer moves. 889
+saw the tie 450 milliseconds after a dialog opened and not after 600. A
+touchpad that stops for longer and then goes on might still be tied; that is
+not tried.
 
 A new part that scrolls by itself without a scrolling element, as a
 terminal does, must cancel the wheel events it uses, or the window scrolls
@@ -103,13 +117,15 @@ the panel around it as well.
 
 - Every wheel event waits for the page's main thread, so a busy page (a
   terminal printing fast) scrolls a little later.
-- Where the window scrolls (in a dialog, the panel in focus, a held turn),
-  no smooth animation of a mouse wheel's steps, and no rubber band at a
-  panel's end on macOS: the panel moves at once by the wheel's pixels.
-- A turn the engine started with no dialog open is the engine's: if it
-  stops sending a turn's events as cancelable, a dialog that opens during
-  that turn cannot stop the panel behind it. Headless Chrome kept them
-  cancelable.
+- Where the window scrolls (the dimmed window around a dialog, the panel in
+  focus, a held turn, a wheel a dialog opened under, a number field with the
+  keyboard), no smooth animation of a mouse wheel's steps, and no rubber band
+  at a panel's end on macOS: the panel moves at once by the wheel's pixels.
+  In WebKitGTK such a panel may also be drawn away from where the pointer
+  acts, as in issue 902.
+- A turn the engine started is the engine's: if it stops sending a turn's
+  events as cancelable, a dialog that opens during that turn cannot stop the
+  panel behind it. Headless Chrome kept them cancelable.
 
 ## What was not chosen
 
@@ -118,6 +134,10 @@ the panel around it as well.
   panel must remember it.
 - **Stepping in only while a dialog is open.** Latching would still decide
   for the sidebar and sessions, which the issue also reports.
+- **The window scrolling everything in a dialog**, as it did until issue
+  1153. Settings > Agents was reported to take clicks below where its toggles
+  were drawn after scrolling. That was not reproduced; the cause suspected is
+  the one of issues 902 and 948, `scrollBy` in WebKitGTK.
 - **CSS only, such as making the sidebar's list stop scrolling while a
   dialog is open.** The engine cannot scroll a box that does not scroll, but
   it covers only the panels behind a dialog, and not the dialog's own areas
@@ -130,8 +150,11 @@ the panel around it as well.
 over each area of Settings, the dimmed window around it, the New worktree
 dialog, a session with scrollback, and the sidebar while a session has the
 keyboard, with the sidebar scrolled just before and not, and checks that
-only the right element moved and the window stayed still. Without the
-router only the Settings tests fail there: Chrome did not show the latching.
+only the right element moved and the window stayed still. It also checks
+that the engine is left the wheel over a dialog's panels, and not over the
+dimmed window or a number field with the keyboard. Without the router only
+the Settings tests failed there when it came: Chrome did not show the
+latching.
 The same file runs in WebKitGTK's MiniBrowser through WebKitWebDriver too
 ([decision 0003](decisions/0003-webkit-browser-tests.md)), and passes. With
 the router off, the same Settings tests failed there and no others: WebKit

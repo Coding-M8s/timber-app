@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { engineScrolls, heldPanels, type Latch, moveEndsTurn, routeWheels, type WheelBox, type WheelScene, type WheelTurn, wheelScrolls } from "../src/mainview/wheel-routing";
+import { crossedDialog, engineScrolls, heldPanels, type Latch, moveEndsTurn, routeWheels, type WheelBox, type WheelScene, type WheelTurn, wheelScrolls } from "../src/mainview/wheel-routing";
 
 /**
  * Which panel one wheel event scrolls (issue 889), without a window: the one
@@ -47,7 +47,7 @@ function box(name: string, parent: Box | null, spec: BoxSpec = {}): Box {
 		clientHeight: 100,
 		scrollWidth: spec.scrollsX ? 900 : 100,
 		clientWidth: 100,
-		matches: selectors => selectors === ".xterm" && (spec.classes ?? []).includes("xterm"),
+		matches: selectors => (spec.classes ?? []).includes(selectors === ".xterm" ? "xterm" : selectors === "input[type=number]" ? "number" : ""),
 		getBoundingClientRect: () => made.rect,
 	};
 	parent?.children.push(made);
@@ -196,13 +196,52 @@ describe("left to the engine (issue 902)", () => {
 		expect(engineScrolls(turn(page.row), scene())).toBe(false);
 	});
 
-	test("the window scrolls while a dialog is open, over something that cannot scroll, over a terminal, and for a turn another panel holds", () => {
+	test("the window scrolls over something that cannot scroll, over a terminal, and for a turn another panel holds", () => {
 		const page = window();
-		expect(engineScrolls(turn(page.navItem), scene({ dialog: page.settings, focused: page.navItem }))).toBe(false);
 		expect(engineScrolls(turn(page.header), scene({ focused: page.row }))).toBe(false);
 		expect(engineScrolls(turn(page.terminalInput), scene())).toBe(false);
 		expect(engineScrolls(turn(page.codeLine), scene({ latched: { x: null, y: page.sidebar } }))).toBe(false);
 		expect(engineScrolls(turn(null), scene())).toBe(false);
+	});
+});
+
+describe("left to the engine in a dialog (issue 1153)", () => {
+	test("the panel under the pointer that can move that way is the engine's to scroll, whatever has the keyboard", () => {
+		const page = window();
+		const open = scene({ dialog: page.settings, focused: page.navItem });
+		expect(engineScrolls(turn(page.navItem), open)).toBe(true);
+		expect(engineScrolls(turn(page.field), open)).toBe(true);
+		expect(engineScrolls(turn(page.codeLine, { deltaX: 20, deltaY: 50 }), open)).toBe(true);
+		expect(engineScrolls(turn(page.navItem, { deltaX: 2, deltaY: 50 }), open)).toBe(true);
+	});
+
+	test("the window keeps the dimmed window, what is outside the dialog, a panel at its end, and a turn another panel holds", () => {
+		const page = window();
+		const open = scene({ dialog: page.settings, focused: page.field });
+		expect(engineScrolls(turn(page.settings, { clientX: 6 }), open)).toBe(false);
+		expect(engineScrolls(turn(page.row), open)).toBe(false);
+		expect(engineScrolls(turn(page.close), open)).toBe(false);
+		expect(engineScrolls(turn(page.field), scene({ dialog: page.settings, latched: { x: null, y: page.nav } }))).toBe(false);
+		page.content.scrollTop = 800;
+		expect(engineScrolls(turn(page.field), open)).toBe(false);
+	});
+
+	test("the window keeps a wheel over a number field with the keyboard, whose number the engine would change", () => {
+		const page = window();
+		const number = box("number", page.content, { classes: ["number"] });
+		expect(engineScrolls(turn(number), scene({ dialog: page.settings, focused: number }))).toBe(false);
+		// Without the keyboard, the engine leaves its number alone.
+		expect(engineScrolls(turn(number), scene({ dialog: page.settings, focused: page.field }))).toBe(true);
+		expect(scrolled(turn(number), scene({ dialog: page.settings, focused: number }))).toEqual([{ panel: "content", left: 0, top: 100 }]);
+	});
+
+	test("a dialog inside a panel that scrolls never passes the wheel on to it", () => {
+		const root = box("root", null);
+		const behind = box("behind", root, { scrollsY: true });
+		const dialog = box("dialog", behind);
+		const field = box("field", dialog);
+		expect(engineScrolls(turn(field), scene({ dialog }))).toBe(false);
+		expect(scrolled(turn(field), scene({ dialog }))).toEqual([]);
 	});
 });
 
@@ -282,6 +321,7 @@ describe("a turn of the wheel", () => {
 		dialog: null,
 		at: 1000,
 		pointer: { x: 50, y: 300 },
+		crossed: false,
 		...over,
 	});
 
@@ -296,6 +336,18 @@ describe("a turn of the wheel", () => {
 		expect(heldPanels(latch(), settings, 1050)).toEqual({ x: null, y: null });
 		expect(heldPanels(latch({ dialog: settings }), null, 1050)).toEqual({ x: null, y: null });
 		expect(heldPanels(latch({ y: panel("gone", false) }), null, 1050)).toEqual({ x: null, y: null });
+	});
+
+	test("crosses a dialog that opens while it goes on, for 600 milliseconds after its last event, and not one that closes", () => {
+		const settings = panel("settings");
+		const confirm = panel("confirm");
+		expect(crossedDialog(latch(), settings, 1600)).toBe(true);
+		expect(crossedDialog(latch(), settings, 1601)).toBe(false);
+		expect(crossedDialog(latch({ dialog: settings }), confirm, 1050)).toBe(true);
+		expect(crossedDialog(latch({ dialog: settings }), settings, 1050)).toBe(false);
+		expect(crossedDialog(latch({ dialog: settings, crossed: true }), settings, 1600)).toBe(true);
+		expect(crossedDialog(latch({ dialog: settings, crossed: true }), null, 1050)).toBe(false);
+		expect(crossedDialog(null, settings, 1000)).toBe(false);
 	});
 
 	test("ends when the pointer moves elsewhere, not when the engine says it moved where it stands", () => {
@@ -438,6 +490,35 @@ describe("the window's wheel listener", () => {
 		listeners.get("wheel")!(fresh);
 		expect(fresh.cancelled).toBe(false);
 		expect([outer.scrollTop, inner.scrollTop]).toEqual([200, 0]);
+	});
+
+	test("keeps a wheel still turning as a dialog opens until it pauses or the pointer moves (issues 889, 1153)", () => {
+		const { window, listeners, body } = fakeWindow();
+		const sidebar = element(body, true);
+		const dialog = element(body, false);
+		const panel = element(dialog, true);
+		let open: FakeElement[] = [];
+		(window.document as unknown as { querySelectorAll(): FakeElement[] }).querySelectorAll = () => open;
+		routeWheels(window);
+		const cancelled = (target: FakeElement, timeStamp: number, clientX = 50) => {
+			const event = wheelEvent(target, { timeStamp, clientX, deltaY: 10 });
+			listeners.get("wheel")!(event);
+			return event.cancelled;
+		};
+		expect(cancelled(sidebar, 1000)).toBe(false);
+		open = [dialog];
+		expect([cancelled(panel, 1100), cancelled(panel, 1600), cancelled(panel, 2100)]).toEqual([true, true, true]);
+		expect([sidebar.scrollTop, panel.scrollTop]).toEqual([0, 30]);
+		// After a pause, the engine's again.
+		expect(cancelled(panel, 2800)).toBe(false);
+		// A dialog closing under the wheel leaves the engine in charge.
+		open = [];
+		expect(cancelled(sidebar, 2850)).toBe(false);
+		// A pointer move ends the engine's tie, so the window lets go at once.
+		open = [dialog];
+		expect(cancelled(panel, 2900)).toBe(true);
+		listeners.get("mousemove")!({ clientX: 60, clientY: 300 });
+		expect(cancelled(panel, 2950, 60)).toBe(false);
 	});
 
 	test("adds up less than a pixel from a slow touchpad stroke, in an engine that keeps whole pixels", () => {
