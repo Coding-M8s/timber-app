@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { TERMINAL_FIND_LABEL, terminalFindHint } from "../src/mainview/terminal-find-format";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -353,12 +354,22 @@ describe("Settings, Terminal, when Timber quits", () => {
 		expect(record(true).split(RECORD_TERMINALS_LABEL)[0]).toMatch(/<input type="checkbox"[^>]*checked=""[^>]*>[^>]*>$/);
 		expect(record(false).split(RECORD_TERMINALS_LABEL)[0]).not.toMatch(/<input type="checkbox"[^>]*checked=""[^>]*>[^>]*>$/);
 		expect(view({})).not.toContain(RECORD_TERMINALS_LABEL);
-		const off = { keepSessions: false, recordTerminals: false, terminalCtrlCopyPaste: false, terminalProgramCopy: false };
+		const off = { keepSessions: false, recordTerminals: false, terminalCtrlCopyPaste: false, terminalProgramCopy: false, terminalFind: false };
 		expect(switchesDiffer(off, off)).toBe(false);
 		expect(switchesDiffer({ ...off, recordTerminals: true }, off)).toBe(true);
 		expect(switchesDiffer({ ...off, keepSessions: true }, off)).toBe(true);
 		expect(switchesDiffer({ ...off, terminalCtrlCopyPaste: true }, off)).toBe(true);
 		expect(switchesDiffer({ ...off, terminalProgramCopy: true }, off)).toBe(true);
+		expect(switchesDiffer({ ...off, terminalFind: true }, off)).toBe(true);
+	});
+
+	test("Find text in a terminal is a switch, shown as chosen, whose hint names the key (issue 1126)", () => {
+		const group = (checked: boolean) => view({ find: { checked, keys: "Ctrl+Shift+L", onChange: () => {} } });
+		const box = (html: string) => /<input type="checkbox"[^>]*>/.exec(html)![0];
+		expect(view({})).not.toContain(TERMINAL_FIND_LABEL);
+		expect(group(false)).toContain(terminalFindHint("Ctrl+Shift+L"));
+		expect(box(group(false))).not.toContain("checked");
+		expect(box(group(true))).toContain('checked=""');
 	});
 
 	test("Copy and paste with Ctrl+C and Ctrl+V is a switch, shown as chosen, and off with the reason on macOS (issue 901)", () => {

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
 
 /**
- * Settings, Terminal in its groups (issue 592): Appearance, Copy and paste (issue 901), New sessions,
+ * Settings, Terminal in its groups (issue 592): Appearance, Copy and paste (issue 901), Find (issue 1126), New sessions,
  * and When Timber quits (issue 171). A size that cannot be read is told under Text size, between it
  * and Cursor, and each row after the first has its hairline along its top,
  * Cursor's included, with its label as far below it as the others'.
@@ -26,10 +26,10 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		await page?.close();
 	});
 
-	test("shows Appearance, then Copy and paste, then New sessions, then When Timber quits, then Recordings, with a hairline above every row after the first", async () => {
+	test("shows Appearance, then Copy and paste, then Find, then New sessions, then When Timber quits, then Recordings, with a hairline above every row after the first", async () => {
 		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "terminal" })`);
 		await page.until(`${PANEL}?.querySelector('input[name="terminal-cursor"]') != null`, "Terminal showed");
-		expect(await page.evaluate<string[]>(`[...${PANEL}.querySelectorAll(".settings-group-title")].map(title => title.textContent)`)).toEqual(["Appearance", "Copy and paste", "New sessions", "When Timber quits", "Recordings"]);
+		expect(await page.evaluate<string[]>(`[...${PANEL}.querySelectorAll(".settings-group-title")].map(title => title.textContent)`)).toEqual(["Appearance", "Copy and paste", "Find", "New sessions", "When Timber quits", "Recordings"]);
 		expect(await page.evaluate<boolean>(`[...${PANEL}.querySelectorAll(".settings-group")].map(group => group.getBoundingClientRect().top).every((top, index, tops) => index === 0 || top > tops[index - 1])`)).toBe(true);
 		// Font, Text size, then Cursor: the two after Font each have a line along their top edge,
 		// and each row's label sits the same distance below it.

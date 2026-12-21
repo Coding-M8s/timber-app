@@ -99,6 +99,7 @@
 @import "./components/OpenInEditor.css" layer(components);
 @import "./components/SetupPrompt.css" layer(components);
 @import "./components/TerminalPanel.css" layer(components);
+@import "./components/TerminalFindBar.css" layer(components);
 @import "./components/DocTabs.css" layer(components);
 @import "./components/ChildTasks.css" layer(components);
 @import "./components/BackupsSection.css" layer(components);

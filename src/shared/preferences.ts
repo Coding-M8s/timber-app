@@ -145,6 +145,12 @@ export interface Preferences {
 	 */
 	terminalProgramCopy: boolean;
 	/**
+	 * Whether text can be found in what a terminal printed (issue 1126): Find
+	 * in the pane's menu, and the `terminal-find` shortcut in a focused
+	 * terminal. Off by default, and then the program gets the key.
+	 */
+	terminalFind: boolean;
+	/**
 	 * Whether the Changes view shows the trial sections under its graph
 	 * (issue 836): Branches, Stashes, Remotes, and Repository, tried to learn
 	 * whether each earns a place. Off by default.
@@ -485,6 +491,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		write: value => value,
 	},
 	terminalProgramCopy: {
+		fallback: () => false,
+		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	terminalFind: {
 		fallback: () => false,
 		read: value => typeof value === "boolean" ? value : undefined,
 		same: (one, other) => one === other,

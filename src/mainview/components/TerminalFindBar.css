@@ -1,0 +1,29 @@
+/*
+ * A terminal's find bar (TerminalFindBar.tsx). Its controls look like the
+ * editor's (TextEditor.css). It lies over the terminal, which keeps its
+ * size; xterm draws the marks (../terminal-find.ts).
+ */
+.terminal-find-bar {
+	position: absolute;
+	top: 0;
+	right: 14px;
+	z-index: 10;
+	max-width: calc(100% - 14px);
+	box-sizing: border-box;
+	border: 1px solid var(--line);
+	border-top: 0;
+	border-radius: 0 0 6px 6px;
+	background: var(--bg-main);
+	box-shadow: 0 4px 12px var(--shadow);
+}
+
+.terminal-find-bar .text-editor-find-bar {
+	border-bottom: 0;
+}
+
+.terminal-find-note {
+	margin: 0;
+	padding: 0 12px 6px;
+	font-size: 12px;
+	color: var(--text-2);
+}

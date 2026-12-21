@@ -10030,6 +10030,24 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   terminal's: a redraw's one row fewer is in the file, and that the window
   draws a hidden or unfocused pane later is not. So a fault of the window's
   drawing alone does not show in a replay.
+- **Find in a terminal** (issue 1126), while the `terminalFind` preference is on
+  (Settings, Terminal, off by default). The `terminal-find` shortcut, Ctrl+F by
+  default, is the only one that works in a focused terminal alone: the
+  terminal's own key handler takes it (`handleFindKey` in
+  `src/mainview/terminal-view.ts`), not the window, so `shortcutProblem` lets it
+  have the text editor's Ctrl+F (`SHARED_CHORDS`). It and the pane menu's Find
+  call `requestTerminalFind` (`src/mainview/terminal-find-format.ts`), which
+  opens the bar of that session (`TerminalFindBar.tsx`). The bar lies over the
+  pane, since taking height from it would resize the pseudo terminal. The search
+  (`src/mainview/terminal-find.ts`) is xterm's search addon, loaded when the bar
+  opens and disposed when it closes. It marks at most `MAX_MATCHES` matches.
+  Marks are cell backgrounds, because xterm hides a decoration's border on the
+  alternate screen; the match stepped to is xterm's selection, which it draws
+  over them, so the theme's inactive selection color is changed while the bar is
+  open. The addon searches again by itself, but only once output pauses, so the
+  search also runs at most every 250 ms while output comes, less often when a search takes
+  long, without moving what is on screen. A change to or from the alternate
+  screen drops the marks at once.
 - **Copy, paste, links.** [Terminal keys](terminal-keys.md) records what each
   key does today, and each agent's own. Ctrl+Shift+C and Ctrl+Shift+V on Linux and
   Windows, Cmd+C and Cmd+V on macOS, through the system clipboard in the

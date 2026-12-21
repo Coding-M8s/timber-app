@@ -20,6 +20,8 @@ import { createDrawWriter } from "./terminal-replies";
 import { createPaneSizes, onRedrawRequest } from "./terminal-redraw";
 import { SCROLLBACK_LIMIT } from "../shared/terminal";
 import { isMac } from "./platform";
+import { type TerminalFind, type TerminalFindOptions, createTerminalFind } from "./terminal-find";
+import { requestTerminalFind, takesTerminalFindKey } from "./terminal-find-format";
 import { type TerminalPress, forcesSelection, pressMadeSelection, terminalCopies, textToCopy } from "./copy-on-select";
 import { WEBGL_CONTEXT_BUDGET, createWebglLender } from "./webgl-lender";
 
@@ -52,6 +54,8 @@ export interface TerminalView {
 	 * 842), unless the keyboard is in it. A view starts focused.
 	 */
 	setFocused(focused: boolean): void;
+	/** Search what it printed, until the search is closed (issue 1126). */
+	find(options: TerminalFindOptions): TerminalFind;
 	/** Whether typing reaches the session. Off once its process ended. */
 	setInput(enabled: boolean): void;
 	dispose(): void;
@@ -115,6 +119,14 @@ export function handleSessionKey(store: AppStore, id: string, event: KeyboardEve
 	event.preventDefault();
 	if (move === "chips") document.getElementById(sessionChipId(id))?.focus();
 	else store.stepSession(id, move === "next" ? 1 : -1);
+	return true;
+}
+
+/** The key that finds text in this terminal, while that is turned on in Settings, Terminal: whether this was it. Off, the program gets it. */
+export function handleFindKey(store: AppStore, id: string, terminal: Pick<Terminal, "getSelection">, event: KeyboardEvent, mac: boolean): boolean {
+	if (!takesTerminalFindKey(event, store.getState().preferences, mac)) return false;
+	event.preventDefault();
+	requestTerminalFind(id, terminal.getSelection());
 	return true;
 }
 
@@ -290,6 +302,7 @@ function createView(store: AppStore, id: string): TerminalView {
 			// The app's shortcuts, by the keys set in Settings, Shortcuts, are never sent to the program.
 			() => terminalLeavesToApp(event, store.getState(), mac),
 			() => handleSessionKey(store, id, event, mac),
+			() => handleFindKey(store, id, terminal, event, mac),
 			() => handleNewLineKey(terminal, event),
 		];
 		return !appKeys.some(takes => takes()) && !handleClipboardKey(store, terminal, event, mac);
@@ -491,6 +504,7 @@ function createView(store: AppStore, id: string): TerminalView {
 			paneFocused = focused;
 			pace();
 		},
+		find: options => createTerminalFind(terminal, options),
 		setInput(enabled) {
 			terminal.options.disableStdin = !enabled;
 			terminal.options.cursorBlink = enabled;

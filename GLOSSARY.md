@@ -104,7 +104,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   diff tab shows, open or closed. It changes only through named events (`typed`,
   `step`, `contentReread`, `fileChanged`, `comparisonChanged`, `opened`,
   `closed`, and `caseChanged`) in `reduceFind`, src/mainview/diff-search.ts.
-  Not search in files (Ctrl+Shift+F), nor the editor's own search.
+  Not search in files (Ctrl+Shift+F), the editor's own search, nor find in a
+  terminal (src/mainview/terminal-find.ts).
 - **Focused pane.** Of a worktree's Workspace panes, the one that last had
   the keyboard (`layout.focus` in src/mainview/tiling/layout-state.ts),
   whose active tab is the worktree's shown chip. It stays focused while the
