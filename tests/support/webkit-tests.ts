@@ -160,6 +160,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/settings-fetch-browser.test.ts": "a test lays the page out narrower than 447 pixels, which MiniBrowser's window does not go below, here 360 pixels",
 	"tests/settings-layout-browser.test.ts": "Tab skips the four plan limit thresholds (Below 50% and the rest) and goes on past Save; not looked into",
 	"tests/settings-notifications-browser.test.ts": "a test lays the page out narrower than 447 pixels, which MiniBrowser's window does not go below, here 360 pixels",
+	"tests/settings-phone-browser.test.ts": "a test lays the page out narrower than 447 pixels, which MiniBrowser's window does not go below, here 360 pixels",
 	"tests/settings-pull-browser.test.ts": "a test lays the page out narrower than 447 pixels, which MiniBrowser's window does not go below, here 360 pixels; and after Save with Ask before pulling off, the first repository was not turned on",
 	"tests/settings-rendering-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/settings-search-browser.test.ts": NOT_STEADY_IN_CI,

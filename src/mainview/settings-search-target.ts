@@ -19,7 +19,7 @@ export interface TargetNode {
 }
 
 /** Where a setting's or a group's words are drawn in a section. */
-const LABELS = ".settings-group-title, .phone-subtitle, .field-label, legend, .check-text, label > span";
+const LABELS = ".settings-group-title, .field-label, legend, .check-text, label > span";
 const GROUP_TITLES = ".settings-group-title";
 /** What holds a group of settings: a `SettingsGroup`, or one of Timber's groups, each its own form. */
 const GROUPS = '[role="group"], form';

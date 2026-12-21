@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { describePhoneState, qrPath } from "../../phone-settings-format";
+import { PHONE_GROUPS, describePhoneState, qrPath } from "../../phone-settings-format";
 import { useStore } from "../../store/react";
 import type { PairedPhone, PhoneBridgeStatus, PhoneOffer, PhonePermission, PhoneTrigger } from "../../../shared/phone/settings";
+import { SettingsCard, SettingsGroup, SettingsPage, SettingsRows } from "./SettingsSection";
 
 export interface PhoneSectionViewProps {
 	status: PhoneBridgeStatus;
@@ -43,27 +44,57 @@ function QrCode({ link }: { link: string }) {
 	);
 }
 
-function Addresses({ status }: { status: PhoneBridgeStatus }) {
+/** Where a phone reaches this desktop while the bridge runs: the https address, then the Wi-Fi one. */
+function Addresses({ id, status }: { id: string; status: PhoneBridgeStatus }) {
 	if (!status.running) return null;
 	return (
-		<>
-			{status.secureAddress !== null && <span className="phone-address mono">{`https://${status.secureAddress}`}</span>}
-			{status.address !== null && <span className="phone-address mono">{status.address}</span>}
-		</>
+		<div id={id} className="phone-lines">
+			{status.secureAddress !== null && <span className="field-hint mono">{`https://${status.secureAddress}`}</span>}
+			{status.address !== null && <span className="field-hint mono">{status.address}</span>}
+		</div>
 	);
 }
 
-function SwitchRow({ status, onToggle }: Pick<PhoneSectionViewProps, "status" | "onToggle">) {
-	const switchId = useId();
+/**
+ * The one place the section says what went wrong: why the bridge does not
+ * run, and how the last action failed. The buttons that can fail sit further
+ * down, so a new failure brings this into view. That includes a code that
+ * could not be renewed when it ran out, which nobody pressed: it is rare and
+ * told once. The keyboard stays on the button that was pressed.
+ */
+function Problems({ bridgeProblemId, status, problem }: Pick<PhoneSectionViewProps, "status" | "problem"> & { bridgeProblemId: string }) {
+	const place = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		if (problem !== null) place.current?.scrollIntoView({ block: "nearest" });
+	}, [problem]);
+	if (status.problem === null && problem === null) return null;
 	return (
-		<div className="phone-switch">
-			<label className="phone-switch-label" htmlFor={switchId}>
-				<input id={switchId} type="checkbox" className="phone-checkbox" checked={status.enabled} onChange={event => onToggle(event.currentTarget.checked)} />
-				<span>Let phones connect</span>
-				<Addresses status={status} />
-			</label>
-			{status.problem !== null && <p className="field-error phone-problem">{status.problem}</p>}
+		<div ref={place} className="phone-lines">
+			{status.problem !== null && <p id={bridgeProblemId} className="field-error">{status.problem}</p>}
+			{problem !== null && problem !== status.problem && <p className="field-error" role="alert">{problem}</p>}
 		</div>
+	);
+}
+
+/** Connection: the switch, the addresses, and what went wrong, in one row of the panel. */
+function ConnectionGroup({ status, problem, onToggle }: Pick<PhoneSectionViewProps, "status" | "problem" | "onToggle">) {
+	const bridgeProblemId = useId();
+	const addressesId = useId();
+	const describedBy = [status.running ? addressesId : null, status.problem === null ? null : bridgeProblemId].filter(id => id !== null).join(" ");
+	return (
+		<SettingsGroup title={PHONE_GROUPS.connection}>
+			<SettingsRows>
+				<div className="field">
+					<label className="check">
+						<input type="checkbox" role="switch" checked={status.enabled} aria-describedby={describedBy === "" ? undefined : describedBy} onChange={event => onToggle(event.currentTarget.checked)} />
+						<span className="check-text">Let phones connect</span>
+					</label>
+					<Addresses id={addressesId} status={status} />
+					{status.running && status.secureProblem !== null && <span className="field-hint">{status.secureProblem}</span>}
+					<Problems bridgeProblemId={bridgeProblemId} status={status} problem={problem} />
+				</div>
+			</SettingsRows>
+		</SettingsGroup>
 	);
 }
 
@@ -74,24 +105,28 @@ const NOTIFY_ROWS: readonly { trigger: PhoneTrigger; field: "notify" | "notifyDo
 	{ trigger: "bell", field: "notifyBell", label: "Notify phones when a terminal rings its bell" },
 ];
 
-/** One Notify phones check: its own switch, which needs Let phones connect. */
-function NotifyCheck({ status, onNotify, row }: Pick<PhoneSectionViewProps, "status" | "onNotify"> & { row: typeof NOTIFY_ROWS[number] }) {
-	const notifyId = useId();
+/** One switch that needs Let phones connect, with its hint when it has one. */
+function PhoneSwitch({ label, hint, checked, enabled, onChange }: { label: string; hint?: string; checked: boolean; enabled: boolean; onChange: (checked: boolean) => void }) {
+	const hintId = useId();
 	return (
-		<label className="phone-switch-label" htmlFor={notifyId}>
-			<input id={notifyId} type="checkbox" className="phone-checkbox" checked={status[row.field]} disabled={!status.enabled} onChange={event => onNotify(row.trigger, event.currentTarget.checked)} />
-			<span>{row.label}</span>
-		</label>
+		<div className="field">
+			<label className="check">
+				<input type="checkbox" role="switch" checked={checked} disabled={!enabled} aria-describedby={hint === undefined ? undefined : hintId} onChange={event => onChange(event.currentTarget.checked)} />
+				<span className="check-text">{label}</span>
+			</label>
+			{hint !== undefined && <span id={hintId} className="field-hint">{hint}</span>}
+		</div>
 	);
 }
 
-/** Notify phones: three checks under Let phones connect, which they need, and what a phone does to turn its own notifications on. */
-function NotifyRow({ status, onNotify }: Pick<PhoneSectionViewProps, "status" | "onNotify">) {
+/** Phone notifications: a switch per trigger, and what a phone does to turn its own notifications on. */
+function NotifyGroup({ status, onNotify }: Pick<PhoneSectionViewProps, "status" | "onNotify">) {
 	return (
-		<div className="phone-switch">
-			{NOTIFY_ROWS.map(row => <NotifyCheck key={row.trigger} status={status} onNotify={onNotify} row={row} />)}
-			<p className="phone-copy">A phone turns notifications on in its own Timber page, opened from the HTTPS address and added to the home screen.</p>
-		</div>
+		<SettingsGroup title={PHONE_GROUPS.notifications} description="These need Let phones connect. A phone turns notifications on in its own Timber page, opened from the HTTPS address and added to the home screen.">
+			<SettingsRows>
+				{NOTIFY_ROWS.map(row => <PhoneSwitch key={row.trigger} label={row.label} checked={status[row.field]} enabled={status.enabled} onChange={checked => onNotify(row.trigger, checked)} />)}
+			</SettingsRows>
+		</SettingsGroup>
 	);
 }
 
@@ -103,27 +138,14 @@ const PERMISSION_ROWS: readonly { permission: PhonePermission; label: string; co
 	{ permission: "removal", label: "Allow Done and Discard from phones", copy: "A paired phone can remove a worktree with Done, which deletes its folder, its local branch, and its uncommitted changes and ends its sessions, and throw changed files away with Discard. Each shows its command first." },
 ];
 
-/** One thing phones may do once it is allowed here: its own switch, which needs Let phones connect. */
-function PermissionRow({ status, onPermission, row }: Pick<PhoneSectionViewProps, "status" | "onPermission"> & { row: typeof PERMISSION_ROWS[number] }) {
-	const permissionId = useId();
+/** What phones may do once it is allowed here: a switch per permission. */
+function PermissionsGroup({ status, onPermission }: Pick<PhoneSectionViewProps, "status" | "onPermission">) {
 	return (
-		<div className="phone-switch">
-			<label className="phone-switch-label" htmlFor={permissionId}>
-				<input id={permissionId} type="checkbox" className="phone-checkbox" checked={status.permissions[row.permission]} disabled={!status.enabled} onChange={event => onPermission(row.permission, event.currentTarget.checked)} />
-				<span>{row.label}</span>
-			</label>
-			<p className="phone-copy">{row.copy}</p>
-		</div>
-	);
-}
-
-function Problems({ status, problem, note }: Pick<PhoneSectionViewProps, "status" | "problem" | "note">) {
-	return (
-		<>
-			{status.running && status.secureProblem !== null && <p className="phone-copy phone-note">{status.secureProblem}</p>}
-			{problem !== null && problem !== status.problem && <p className="field-error phone-problem" role="alert">{problem}</p>}
-			{note != null && <p className="phone-copy phone-note" role="status">{note}</p>}
-		</>
+		<SettingsGroup title={PHONE_GROUPS.permissions} description="These need Let phones connect. Each is off until you allow it.">
+			<SettingsRows>
+				{PERMISSION_ROWS.map(row => <PhoneSwitch key={row.permission} label={row.label} hint={row.copy} checked={status.permissions[row.permission]} enabled={status.enabled} onChange={checked => onPermission(row.permission, checked)} />)}
+			</SettingsRows>
+		</SettingsGroup>
 	);
 }
 
@@ -136,77 +158,82 @@ interface PairProps extends Pick<PhoneSectionViewProps, "status" | "offer" | "on
 function PairButtons({ status, offer, useWifi, onSwitchLink, onCopyLink, onNewCode }: PairProps) {
 	const canSwitch = offer !== null && offer.wifiLink !== null && status.secureAddress !== null && onSwitchLink !== undefined;
 	return (
-		<div className="phone-buttons">
-			<button type="button" className="phone-button" disabled={offer === null} onClick={onCopyLink}>Copy link</button>
-			<button type="button" className="phone-button" onClick={onNewCode}>New code</button>
-			{canSwitch && <button type="button" className="phone-button" onClick={onSwitchLink}>{useWifi ? "Use HTTPS address" : "Use Wi-Fi address"}</button>}
+		<div className="button-row">
+			<button type="button" className="button quiet" disabled={offer === null} onClick={onCopyLink}>Copy link</button>
+			<button type="button" className="button quiet" onClick={onNewCode}>New code</button>
+			{canSwitch && <button type="button" className="button quiet" onClick={onSwitchLink}>{useWifi ? "Use HTTPS address" : "Use Wi-Fi address"}</button>}
 		</div>
 	);
 }
 
-function PairPanel({ status, offer, useWifi, onSwitchLink, onCopyLink, onNewCode }: PairProps) {
+function PairGroup({ status, offer, useWifi, onSwitchLink, onCopyLink, onNewCode }: PairProps) {
 	return (
-		<div className="phone-pair">
-			{/* Black on white in every theme, so any phone camera reads it; the colors live here, beside the code, since the stylesheet has none of its own. */}
-			<div className="phone-qr-tile" style={{ background: "#fff" }}>{offer !== null && <QrCode link={shownLink(offer, useWifi)} />}</div>
-			<div className="phone-pair-text">
-				<h4 className="phone-subtitle">Pair a phone</h4>
-				<p className="phone-copy">Open Timber on the phone and scan this code. It holds this desktop's key, so the phone only talks to this desktop. A new code is made for each phone.</p>
-				{offer !== null && (
-					<p className="phone-copy">Or type this code in the Timber app: <span className="mono phone-code">{offer.code}</span></p>
-				)}
-				{status.fingerprint !== null && (
-					<div className="phone-key">
-						<span className="phone-copy">This desktop's key</span>
-						<span className="mono phone-fingerprint">{status.fingerprint}</span>
+		<SettingsGroup title={PHONE_GROUPS.pair} description="Open Timber on the phone and scan this code. A new code is made for each phone.">
+			<SettingsRows>
+				<div className="phone-pair">
+					{/* Black on white in every theme, so any phone camera reads it; the colors live here, beside the code, since the stylesheet has none of its own. */}
+					<div className="phone-qr-tile" style={{ background: "#fff" }}>{offer !== null && <QrCode link={shownLink(offer, useWifi)} />}</div>
+					<div className="phone-pair-text">
+						{offer !== null && (
+							<p className="phone-pair-line">Or type this code in the Timber app: <span className="mono phone-code">{offer.code}</span></p>
+						)}
+						{status.fingerprint !== null && (
+							<div className="phone-key">
+								<p className="phone-pair-line">This desktop's key: <span className="mono">{status.fingerprint}</span></p>
+								<p className="field-hint">The code holds this key, so the phone only talks to this desktop.</p>
+							</div>
+						)}
+						<PairButtons status={status} offer={offer} useWifi={useWifi} onSwitchLink={onSwitchLink} onCopyLink={onCopyLink} onNewCode={onNewCode} />
 					</div>
-				)}
-				<PairButtons status={status} offer={offer} useWifi={useWifi} onSwitchLink={onSwitchLink} onCopyLink={onCopyLink} onNewCode={onNewCode} />
-			</div>
-		</div>
+				</div>
+			</SettingsRows>
+		</SettingsGroup>
 	);
 }
 
-function PairedPhones({ phones, now, onRevoke, onTest }: Pick<PhoneSectionViewProps, "phones" | "now" | "onRevoke" | "onTest">) {
+/** One paired phone in a card: its name and buttons, then whether it is connected. */
+function PhoneCard({ phone, now, onRevoke, onTest }: Pick<PhoneSectionViewProps, "now" | "onRevoke" | "onTest"> & { phone: PairedPhone }) {
 	return (
-		<div className="phone-paired">
-			<h4 className="phone-subtitle">Paired phones</h4>
+		<SettingsCard
+			fields={(
+				<div className="phone-card-line">
+					<h5 className="settings-card-title">{phone.name}</h5>
+					<div className="button-row">
+						{phone.push && <button type="button" className="button quiet" aria-label={`Send test to ${phone.name}`} onClick={() => onTest(phone.id)}>Send test</button>}
+						<button type="button" className="button danger" aria-label={`Revoke ${phone.name}`} onClick={() => onRevoke(phone.id)}>Revoke</button>
+					</div>
+				</div>
+			)}
+			status={<p className="field-hint">{`${describePhoneState(phone, now)}${phone.push ? " · Notifications on" : ""}`}</p>}
+		/>
+	);
+}
+
+function PairedPhones({ phones, now, note, onRevoke, onTest }: Pick<PhoneSectionViewProps, "phones" | "now" | "note" | "onRevoke" | "onTest">) {
+	return (
+		<SettingsGroup title={PHONE_GROUPS.paired}>
 			{phones.length === 0
-				? <p className="phone-copy">No phones paired yet.</p>
+				? <p className="settings-group-text">No phones paired yet.</p>
 				: (
-					<ul className="phone-list">
-						{phones.map(phone => (
-							<li key={phone.id} className="phone-row">
-								<span className="phone-row-name">
-									{phone.name}
-									<span className="phone-row-state">{` · ${describePhoneState(phone, now)}${phone.push ? " · Notifications on" : ""}`}</span>
-								</span>
-								{phone.push && <button type="button" className="phone-button" aria-label={`Send test to ${phone.name}`} onClick={() => onTest(phone.id)}>Send test</button>}
-								<button type="button" className="phone-revoke" aria-label={`Revoke ${phone.name}`} onClick={() => onRevoke(phone.id)}>Revoke</button>
-							</li>
-						))}
+					<ul className="settings-cards" aria-label={PHONE_GROUPS.paired}>
+						{phones.map(phone => <PhoneCard key={phone.id} phone={phone} now={now} onRevoke={onRevoke} onTest={onTest} />)}
 					</ul>
 				)}
-		</div>
+			{note != null && <p className="settings-group-text" role="status">{note}</p>}
+		</SettingsGroup>
 	);
 }
 
 /** Settings, Phone as drawn from its data, so it can be tested without a window. Nothing here is saved with a Save: each action takes effect at once. */
 export function PhoneSectionView({ status, offer, phones, now, problem, note = null, useWifi = false, onSwitchLink, onToggle, onCopyLink, onNewCode, onRevoke, onNotify, onPermission, onTest }: PhoneSectionViewProps) {
-	const titleId = useId();
 	return (
-		<section className="settings-section phone-section" aria-labelledby={titleId}>
-			<header className="settings-section-head">
-				<h3 id={titleId} className="settings-section-title">Phone</h3>
-				<p className="settings-section-text">Watch and control worktrees, sessions, and agents from your phone on the same Wi-Fi, or anywhere through Tailscale.</p>
-			</header>
-			<SwitchRow status={status} onToggle={onToggle} />
-			<NotifyRow status={status} onNotify={onNotify} />
-			{PERMISSION_ROWS.map(row => <PermissionRow key={row.permission} status={status} onPermission={onPermission} row={row} />)}
-			<Problems status={status} problem={problem} note={note} />
-			{status.running && <PairPanel status={status} offer={offer} useWifi={useWifi} onSwitchLink={onSwitchLink} onCopyLink={onCopyLink} onNewCode={onNewCode} />}
-			<PairedPhones phones={phones} now={now} onRevoke={onRevoke} onTest={onTest} />
-		</section>
+		<SettingsPage title="Phone" description="Watch and control worktrees, sessions, and agents from your phone on the same Wi-Fi, or anywhere through Tailscale.">
+			<ConnectionGroup status={status} problem={problem} onToggle={onToggle} />
+			{status.running && <PairGroup status={status} offer={offer} useWifi={useWifi} onSwitchLink={onSwitchLink} onCopyLink={onCopyLink} onNewCode={onNewCode} />}
+			<PairedPhones phones={phones} now={now} note={note} onRevoke={onRevoke} onTest={onTest} />
+			<NotifyGroup status={status} onNotify={onNotify} />
+			<PermissionsGroup status={status} onPermission={onPermission} />
+		</SettingsPage>
 	);
 }
 
@@ -352,7 +379,7 @@ function usePhoneActions(store: AppStore, data: ReturnType<typeof usePhoneData>,
 /**
  * Settings, Phone: whether phones may connect, the one-time pairing code, and
  * the paired phones. Each action goes through the store at once and an error
- * is shown in the section. A new code is asked for when the bridge runs and
+ * is shown in Connection. A new code is asked for when the bridge runs and
  * none is on offer, when the one on offer runs out, when New code is pressed,
  * and when a phone pairs with it.
  */

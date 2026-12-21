@@ -26,9 +26,9 @@ describe("the Settings search", () => {
 
 	test("finds the three Notify phones settings (issue 825)", () => {
 		expect(rows("notify phones")).toEqual([
-			"setting: Notify phones when an agent needs you (Workflow › Phone)",
-			"setting: Notify phones when an agent finishes (Workflow › Phone)",
-			"setting: Notify phones when a terminal rings its bell (Workflow › Phone)",
+			"setting: Notify phones when an agent needs you (Workflow › Phone › Phone notifications)",
+			"setting: Notify phones when an agent finishes (Workflow › Phone › Phone notifications)",
+			"setting: Notify phones when a terminal rings its bell (Workflow › Phone › Phone notifications)",
 		]);
 	});
 

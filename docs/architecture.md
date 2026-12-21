@@ -13994,8 +13994,9 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   phone.json that cannot be read) says why in Settings, Phone and the app
   runs on.
 - **The window's section.** `src/mainview/components/settings/PhoneSection.tsx`
-  is the Settings, Phone section, under Workflow after Shortcuts. Its
-  formatting (last seen times, the QR path) is in
+  is the Settings, Phone section, under Workflow after Shortcuts, a
+  `SettingsPage` in groups, since each action applies at once. Its
+  formatting (group headings, last seen times, the QR path) is in
   `src/mainview/phone-settings-format.ts`, kept pure for tests.
 - **The page (`src/phone`).** Built by `vite.phone.config.ts` (`bun run
   build:phone`) into `dist-phone/`, never `dist/`, which the desktop build

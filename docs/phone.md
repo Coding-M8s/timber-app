@@ -3769,13 +3769,13 @@ app has to be running: nothing is pushed while it is closed.
 
 ### Turning it on
 
-- **On the desktop.** Settings, Phone, three checks under "Let phones
-  connect", each its own switch: "Notify phones when an agent needs you"
+- **On the desktop.** Settings, Phone, three switches under
+  "Phone notifications": "Notify phones when an agent needs you"
   (`notify`), "Notify phones when an agent finishes" (`notifyDone`), and
   "Notify phones when a terminal rings its bell" (`notifyBell`). Each is off by
   default, is disabled while "Let phones connect" is off, and is saved in
   `phone.json`. They are independent: finished can be on with needs-you off.
-  One line follows all three. It says: "A phone turns
+  The group's line says: "These need Let phones connect. A phone turns
   notifications on in its own Timber page, opened from the HTTPS address and
   added to the home screen." A paired phone with notifications on shows
   "Notifications on" and a "Send test" button, which sends one test

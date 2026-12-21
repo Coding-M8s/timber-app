@@ -790,59 +790,64 @@ change them here first when they change.
   copy and paste in a terminal, and zoom.
 - Settings, Phone, after Shortcuts, is the phone section. Its intro is
   "Watch and control worktrees, sessions, and agents from your phone on the
-  same Wi-Fi, or anywhere through Tailscale." A "Let phones connect" checkbox (16px, in the ahead color)
-  sits under it, with the address in mono text 3 while the bridge runs. It is
-  off by default and takes effect at once, with no Save. A problem the bridge
-  has, such as a port in use, shows under it in the error color. While the
-  bridge runs, "Pair a phone" has a 168px white QR tile with a 10px radius,
-  drawn from the pairing link, beside the text "Open Timber on the phone and
-  scan this code. It holds this desktop's key, so the phone only talks to
-  this desktop. A new code is made for each phone." Below it come "This
-  desktop's key" and the fingerprint in mono, and two 30px buttons on
-  bgRaised, "Copy link" and "New code". Under the QR tile, "Or type this
-  code in the Timber app:" and the short code, `XXXX-XXXX`, in mono, for a
-  home-screen app that no camera link reaches (issue 459). When Tailscale
-  gives the desktop an https address, the address line shows it beside the
-  Wi-Fi address, the QR code and Copy link use it, and a third button, "Use
-  Wi-Fi address" (then "Use HTTPS address"), switches them to the same
-  offer's http link, one QR code at a time. Why Tailscale gives no https
-  address, when it is on, is a plain note in text 3, not an error. A new code is asked for when the
-  bridge starts, when the last one runs out, and when a phone pairs. "Paired
-  phones" lists each phone's name, then "connected now" or "last seen" and
-  how long ago, with a 28px Revoke button outlined in the error color.
-  "No phones paired yet." shows when the list is empty.
-- Under "Let phones connect", "Notify phones when an agent needs you" is a
-  checkbox (issue 460), followed by "Notify phones when an agent finishes" and
-  "Notify phones when a terminal rings its bell" (issue 825), each its own
-  switch. Each is off by default and disabled while Let phones connect is off.
-  A fourth checkbox, "Allow adding and removing repositories from phones" (issue
-  914), follows them with one line under it: "A phone can then browse the names
-  of folders in your home folder, hidden ones left out, and add a repository it
-  finds there. It can open terminals in a repository it adds, so turn this on
-  only for phones you trust." It is off by default and disabled while Let phones connect is
-  off.
-  One line follows all three: "A phone turns notifications on in its own
-  Timber page, opened from the HTTPS address and added to the home screen."
-  A paired phone with notifications on shows "Notifications on" after its
-  state, and a "Send test" button, which sends one test notification.
-- Under the notification switches, "Let phones resolve merge conflicts" is a
-  checkbox (issue 817), off by default and disabled while Let phones connect
-  is off, with one line: "A paired phone can keep one side of a conflicted
-  file, then continue or abort the merge or rebase."
-- Under it, "Let phones edit files" (issue 823), a checkbox of the same kind:
-  off by default and disabled while Let phones connect is off, with one line:
-  "A paired phone can change and save any text file of a listed worktree,
-  ignored files such as .env included, but not Git's own files under .git."
-- Under it, "Allow adding and removing repositories from phones" (issue 914),
-  a checkbox of the same kind, with two lines: "A paired phone can browse the
-  names of folders in your home folder, hidden ones left out, add a repository
-  it finds there, and remove one from the list. It can open terminals in a
-  repository it adds, so turn this on only for phones you trust."
-- Last, "Allow Done and Discard from phones" (issue 458), a checkbox of the same
-  kind, with one line: "A paired phone can remove a worktree with Done, which
-  deletes its folder, its local branch, and its uncommitted changes and ends its
-  sessions, and throw changed files away with Discard. Each shows its command
-  first."
+  same Wi-Fi, or anywhere through Tailscale." Each action takes effect at
+  once, so it opens with the shared header and no Save (`SettingsPage`), and
+  each on or off setting is the shared switch. It has five groups, in this
+  order (issue 597); the last two hold the switches that came after the
+  first three were planned, so Connection stays short:
+  - "Connection": the "Let phones connect" switch, off by default, with the
+    address in mono under it, outside its label but describing it, while the
+    bridge runs. When
+    Tailscale gives the desktop an https address, that shows above the Wi-Fi
+    one; why it gives none, when it is on, is a plain hint, not an error.
+    What goes wrong shows here and nowhere else in the section, in the error
+    color: a problem the bridge has, such as a port in use, which also
+    describes the switch, and how the last action failed, as an alert. The
+    buttons that can fail sit further down, so a new failure scrolls this
+    into view, while the keyboard stays on the button that was pressed.
+  - "Pair a phone" ("Open Timber on the phone and scan this code. A new code
+    is made for each phone."), only while the bridge runs: a 168px white QR
+    tile with a 10px radius, drawn from the pairing link, beside "Or type
+    this code in the Timber app:" and the short code, `XXXX-XXXX`, in mono,
+    for a home-screen app that no camera link reaches (issue 459), then "This
+    desktop's key:" and the fingerprint in mono, with the hint "The code
+    holds this key, so the phone only talks to this desktop.", then the quiet
+    buttons "Copy link" and "New code". With an https address the QR code and
+    Copy link use it, and a third button, "Use Wi-Fi address" (then "Use
+    HTTPS address"), switches them to the same offer's http link, one QR code
+    at a time. In a window 560px wide or less the tile sits above the rest. A
+    new code is asked for when the bridge starts, when the last one runs out,
+    and when a phone pairs.
+  - "Paired phones": a card per phone, in a list of that name, with its name
+    and a danger Revoke button on top and, below, "Connected now" or "Last
+    seen" and how long ago. A phone with notifications on shows
+    "Notifications on" after its state, and a quiet "Send test" button,
+    which sends one test notification; that it was sent is told under the
+    cards. "No phones paired yet." shows when there are none.
+  - "Phone notifications" ("These need Let phones connect. A phone turns
+    notifications on in its own Timber page, opened from the HTTPS address
+    and added to the home screen."): "Notify phones when an agent needs you"
+    (issue 460), "Notify phones when an agent finishes", and "Notify phones
+    when a terminal rings its bell" (issue 825).
+  - "What phones may do" ("These need Let phones connect. Each is off until
+    you allow it."): a switch per permission, each with a hint. These hints
+    run longer than others, since they say what a paired phone is trusted
+    with. "Let phones resolve merge conflicts" (issue 817): "A paired phone
+    can keep one side of a conflicted file, then continue or abort the merge
+    or rebase." "Let phones edit files" (issue 823): "A paired phone can
+    change and save any text file of a listed worktree, ignored files such as
+    .env included, but not Git's own files under .git." "Allow adding and
+    removing repositories from phones" (issue 914): "A paired phone can
+    browse the names of folders in your home folder, hidden ones left out,
+    add a repository it finds there, and remove one from the list. It can
+    open terminals in a repository it adds, so turn this on only for phones
+    you trust." "Allow Done and Discard from phones" (issue 458): "A paired
+    phone can remove a worktree with Done, which deletes its folder, its
+    local branch, and its uncommitted changes and ends its sessions, and
+    throw changed files away with Discard. Each shows its command first."
+
+  The switches of the last two groups are off by default and disabled while
+  Let phones connect is off.
 - No tooltip covers a menu. Whatever opened a menu (a More button, a
   chop's actions button, the terminal "+", a session chip, a worktree row,
   a repository, group, or arena header) has no tooltip while the menu is open, and
@@ -4206,7 +4211,7 @@ unless it is an arena's attempt.
   a bar along the bottom while the rest scrolls.
   Settings layout rules (issue 588), for a section with more than one kind
   of setting; About, Agents, Chops, Editor, Executable, Fetching, Layout,
-  Machine, Notifications, Pull, Rendering, Repository, Shortcuts, Tags,
+  Machine, Notifications, Phone, Pull, Rendering, Repository, Shortcuts, Tags,
   Terminal, and Theme follow them, and each other section adopts them in
   its own issue:
   - Settings that belong together are a group (`SettingsGroup` in
