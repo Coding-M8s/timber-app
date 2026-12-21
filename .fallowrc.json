@@ -25,8 +25,9 @@
   // .github/workflows/ci.yml as a test path and warns that `}}/5/**` is a bad
   // glob. The entries above already name every file a bun command runs.
   "ignoreCommandEntries": ["bun"],
-  // setsid is the operating system's (tests/ports.test.ts), not a package's.
-  "ignoreBinaries": ["setsid"],
+  // setsid is the operating system's (tests/ports.test.ts), and tmux one the
+  // person installs (scripts/measure-multiplexers.ts), not a package's.
+  "ignoreBinaries": ["setsid", "tmux"],
   // The npm package electrobun is only the CLI that fetches the Hutch devkit;
   // its own exports throw. electrobun/main and electrobun/view resolve to
   // .hutch/devkit (tsconfig.desktop.json paths, the vite alias), and the

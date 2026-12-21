@@ -171,6 +171,7 @@ Details, the home-screen app, and what this exposes:
 - [Design](docs/design.md): the agreed interface decisions
 - [Setting up a repository](docs/setup.md): settings, setup scripts, and what runs in a new worktree, also for a repository first used with the CLI
 - [Terminal keys](docs/terminal-keys.md): what copy, paste, and each agent's own keys do in a terminal
+- [tmux and Zellij](docs/multiplexers.md): why large output is slow in tmux, and what to do
 - [Timber on a phone](docs/phone.md): the phone bridge, pairing, and what a phone may read and write
 - [Installing on Windows](docs/install-windows.md): from a release or from source, where it goes, and removing it
 - [Releasing](docs/releasing.md): one tag builds unsigned Linux and Windows installers into a draft release
