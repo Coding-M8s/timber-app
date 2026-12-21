@@ -1,3 +1,4 @@
+import { RECORDING_GONE, RECORDING_OFF } from "../../shared/terminal-recording";
 import { type AgentReviewSetting, agentReviewVariables, defaultAgentReviewSetting } from "../../shared/agent-review-setting";
 import { SLEEP_REFUSALS, type SessionsSlept, type SleepOutcome, readsAsTyped, workflowSleepRefusal } from "../../shared/sleep";
 import { agentWrappedPath, currentFolderReport, terminalSample, testFailures } from "../terminal-sample";
@@ -36,7 +37,7 @@ import { createPaneReports } from "../../shared/pane-reports";
 
 /** The part of the engine about terminals, and how they are acted out. */
 export type TerminalCapabilities = Pick<Engine,
-	| "listTerminals" | "openTerminal" | "renameTerminal" | "readTerminal" | "drawnTerminal" | "writeTerminal" | "pasteTerminal" | "resizeTerminal" | "closeTerminal"
+	| "listTerminals" | "openTerminal" | "renameTerminal" | "readTerminal" | "saveTerminalRecording" | "drawnTerminal" | "writeTerminal" | "pasteTerminal" | "resizeTerminal" | "closeTerminal"
 	| "onQuitRequested" | "confirmQuit" | "keptSessionsPlan" | "stopKeptSessions" | "writeClipboard" | "readClipboard" | "openLink" | "takeSavedSessions"
 	| "forgetSavedSessions" | "dropSavedSession" | "locateAgents" | "sleepable" | "sleepSessions" | "setSnoozed" | "reportPanes" | "moveSavedSessions"
 	| "listSleepingAgents" | "onPickAsked" | "savedSessionsElsewhere"
@@ -163,6 +164,8 @@ export interface TerminalControls {
 }
 
 export interface MockTerminalOptions {
+	/** Whether the sessions are recorded, as the `recordTerminals` preference says. */
+	recordTerminals?: () => boolean;
 	/** Tells the engine's events (sessions, output, sleep, hand-over). Told to nobody when left out. */
 	emit?: EmitEngineEvent;
 	/** Where the open sessions are kept between runs. A second engine made with the same storage is the app after a restart. Memory of its own when left out. */
@@ -690,6 +693,9 @@ export function actedOf(
 		environment: { ...agentReviewVariables(reviews) },
 	};
 }
+
+/** Where the mock says a saved recording is. Nothing is written. */
+const MOCK_RECORDING_PATH = "/home/dev/.config/timber-app/terminal-recordings/2026-01-05T09-00-00-000Z.cast";
 
 export function createMockTerminals(
 	findWorktree: (repository: string, path: string) => Worktree | null,
@@ -1269,6 +1275,10 @@ export function createMockTerminals(
 		readTerminal: async id => {
 			const acted = sessions.get(id);
 			return acted ? { ...acted.scrollback.snapshot(), ...ptySize(acted) } : null;
+		},
+		async saveTerminalRecording(id) {
+			if (options.recordTerminals?.() !== true) return { outcome: "failed", message: RECORDING_OFF };
+			return sessions.has(id) ? { outcome: "saved", path: MOCK_RECORDING_PATH } : { outcome: "failed", message: RECORDING_GONE };
 		},
 		drawnTerminal(id, seq) {
 			const acted = sessions.get(id);

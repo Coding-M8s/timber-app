@@ -125,6 +125,12 @@ export interface Preferences {
 	 */
 	copyOnSelectInFiles: boolean;
 	/**
+	 * Whether the app records what each terminal prints and its sizes, in
+	 * memory, so "Save terminal recording" can write it to a file for a report
+	 * of a screen drawn wrong (issue 900). Off by default.
+	 */
+	recordTerminals: boolean;
+	/**
 	 * Whether the Changes view shows the trial sections under its graph
 	 * (issue 836): Branches, Stashes, Remotes, and Repository, tried to learn
 	 * whether each earns a place. Off by default.
@@ -447,6 +453,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		write: value => value,
 	},
 	copyOnSelectInFiles: {
+		fallback: () => false,
+		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	recordTerminals: {
 		fallback: () => false,
 		read: value => typeof value === "boolean" ? value : undefined,
 		same: (one, other) => one === other,

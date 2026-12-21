@@ -1674,6 +1674,7 @@ export function createMockEngine(
 			addRebaseBackup(repositoryPath, worktreePath, branch);
 		},
 		keepSessions: () => preferences.keepSessions,
+		recordTerminals: () => preferences.recordTerminals,
 		openPullRequest: (path, worktreePath) => {
 			const repository = current.find(candidate => candidate.path === path && candidate.available);
 			const branch = repository?.worktrees.find(candidate => candidate.path === worktreePath)?.branch ?? null;

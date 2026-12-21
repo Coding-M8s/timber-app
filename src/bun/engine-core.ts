@@ -20,6 +20,7 @@ import type { SavedPreferences } from "./preferences";
 import type { RepositoryList, WhyNot } from "./repository-list";
 import type { SessionLayout } from "./session-layout";
 import type { SidebarTagStore } from "./sidebar-tags";
+import type { TerminalRecordings } from "./terminal-recordings";
 import type { TerminalSessions } from "./terminals";
 import type { TrialSections } from "./trial-sections";
 import type { WindowPick } from "./window-pick";
@@ -38,7 +39,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches" | "changeDispatchQueue" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches" | "changeDispatchQueue" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
@@ -126,6 +127,8 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	seeSession(id: string): void;
 	/** What is watched and fetched follows what the window shows (see ./watching.ts). */
 	watching: { window(attention: Attention): void };
+	/** What the sessions printed, recorded while the setting is on (issue 900). */
+	recordings: Pick<TerminalRecordings, "save">;
 	worktreeEdits: { want(owner: string, place: ReturnType<typeof editPlaceOf>): Promise<void> };
 	/** What the app does after a save of the preferences, besides the phones' `agentsChanged`: Timber, fetching, zoom, alerts. */
 	afterPreferencesSaved(before: Preferences, after: Preferences): void;
@@ -186,6 +189,7 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 		},
 		readTerminal: async id => terminals.read(id),
 		writeTerminal: (id, data) => terminals.write(id, data),
+		saveTerminalRecording: async id => parts.recordings.save(id),
 		renameTerminal: async (id, name) => terminals.rename(id, name),
 		closeTerminal: id => terminals.close(id),
 		listSessionStarts: () => terminals.sessionStarts(),

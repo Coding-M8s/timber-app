@@ -24,7 +24,8 @@ change them here first when they change.
     repeat them. Backspace in the empty box, or the chip, widens it to every
     repository. With nothing selected it starts unscoped.
   - With nothing typed, entries are in sections: In the worktree (terminal,
-    agents, Redraw terminal while a session's terminal shows, Rebase, Open
+    agents, Redraw terminal while a session's terminal shows, Save terminal recording
+    then too while Settings, Terminal records, Rebase, Open
     in editor, Done, and Collapse all folders while the Files view shows),
     In the repository (New worktree,
     Open existing branch, New arena, Fetch now, Set up Timber, Clean up
@@ -4471,7 +4472,9 @@ issues with one press (issue 1091).
   where sessions cannot be kept (not Linux x64, or a socket path too long)
   the reason shows in its place; and "N sessions running in the background"
   with a Stop all button whenever sessions are kept or a host of another
-  version holds some. Its description is one sentence. A font or a size that cannot be
+  version holds some. Last is "Recordings" (issue 900): a checkbox "Record
+  what terminals print", off at first, whose hint says that a saved file
+  holds everything the terminal showed. Its description is one sentence. A font or a size that cannot be
   saved is told under its own field, in place of the field's hint, each at
   once when both are wrong, and holds Save. Text size stays a field to type
   in, as before.

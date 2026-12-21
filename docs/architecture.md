@@ -9849,17 +9849,31 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   (on the first show, after more than `SCROLLBACK_LIMIT` was kept off
   screen, or after the window fell behind) starts in the middle of the
   output, so a full-screen program is drawn from half a picture (issue 709).
-  When it is one, the session's size is made one row smaller for 100 ms and
-  then put back, and the program draws its whole screen again
+  When it is one, the session's size is made one row smaller and then put
+  back, and the program draws its whole screen again
   (`redrawsAfter` in `src/mainview/terminal-format.ts`,
-  `createRedrawNudge` in `src/mainview/terminal-redraw.ts`). Full-screen
+  `createPaneSizes` in `src/mainview/terminal-redraw.ts`). Full-screen
   means on the alternate screen, as vim, less, and htop are, or a coding
   agent, which draws in the normal screen: an agent session whose agent
   still runs, or an agent typed into a Terminal chip, known on Linux only.
   A shell at its prompt is left alone, and so is text drawn as it was
   printed. The two sizes are not sent back to back: a program reads its
   size when it handles the signal, so it would read the size it had and
-  draw nothing. No key is sent; a shell clears its screen on Ctrl+L. The
+  draw nothing. A fixed wait is not enough either: a program held up for all
+  of it reads the size it had (issue 900). So the size comes back after at
+  least 100 ms and once the program erased its screen, a sign that it draws
+  it again, or after 1 second.
+
+  A pane that shrinks and soon grows back, as when a note above it comes and
+  goes, is told the same way (`createPaneSizes` in
+  `src/mainview/terminal-redraw.ts`, issue 900). xterm drops the rows below
+  the cursor as it shrinks, such as an agent's status line, and they are
+  blank as it grows. A program that saw
+  neither size takes its screen for whole and then draws only what changes,
+  so a few digits stand alone on a blank status line. So a full-screen
+  program is not sent the size it last drew for until it drew for the one
+  after it, or for 1 second at most, when that one was sent less than 2
+  seconds before. A shell is told each size at once. No key is sent; a shell clears its screen on Ctrl+L. The
   palette's "Redraw terminal" does the same to the session on screen, as a
   way out (`redrawTerminal`, reached through a registry the drawn terminal
   joins, so the palette does not load xterm). The phone sees the brief size
@@ -9990,7 +10004,30 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   the Program Status Protocol before it is kept and sent, and a session
   carries what its program last reported as `status`. The output goes on to
   the window unchanged. See [agent status](#agent-status).
-- **Copy, paste, links.** Ctrl+Shift+C and Ctrl+Shift+V on Linux and
+- **Terminal recordings.** While the `recordTerminals` preference is on
+  (Settings, Terminal, "Record what terminals print", off by default, issue
+  900), the main process holds what each session prints and every size its
+  pseudo terminal gets, with the times (`createTerminalRecordings` in
+  `src/bun/terminal-recordings.ts`, fed by `onPart` and `onSize` of the
+  sessions). It is held in memory, the last 2 Mi characters of each session,
+  and forgotten when the session goes or the setting is turned off. The
+  palette's "Save terminal recording" writes the session on screen to
+  `terminal-recordings/<time>.cast` beside the settings file
+  (`saveTerminalRecording`), for this user only (folder 0700, file 0600). The
+  file holds everything the terminal showed, secrets too, so read it before
+  sharing it; what was typed is in it only where the program printed it
+  back. Nothing of it is logged or sent. The file is asciicast v2
+  (`src/shared/terminal-recording.ts`). `bun scripts/replay-terminal.ts
+  <file>` plays it in the terminal it runs in, a Timber one or another, and
+  `asciinema play` can too; with `--screen` it is drawn by the app's
+  terminal library without a window, resizes included, and the last screen
+  is printed as text. Drawn wrong there and in the app, but right in another
+  terminal, the fault is on Timber's side. The sizes are the pseudo
+  terminal's: a redraw's one row fewer is in the file, and that the window
+  draws a hidden or unfocused pane later is not. So a fault of the window's
+  drawing alone does not show in a replay.
+- **Copy, paste, links.** [Terminal keys](terminal-keys.md) records what each
+  key does today, and each agent's own. Ctrl+Shift+C and Ctrl+Shift+V on Linux and
   Windows, Cmd+C and Cmd+V on macOS, through the system clipboard in the
   main process (`writeClipboard`, `readClipboard`), so Ctrl+C and Ctrl+V stay
   the program's. Pasting marks the text as pasted for programs that ask.

@@ -469,6 +469,17 @@ describe.skipIf(!posix)("terminal sessions in a real temporary repository", () =
 		expect(sessions.leaders().every(leader => Number.isInteger(leader.pid) && leader.pid > 0)).toBe(true);
 	});
 
+	test("every size a session's pseudo terminal gets is told, for the recordings: the window's, and a phone's wider one (issue 900)", async () => {
+		const sizes: string[] = [];
+		start({ onSize: (id, cols, rows) => sizes.push(`${id === session.id} ${cols}x${rows}`) });
+		const { session } = await opened();
+		sessions.resize(session.id, 90, 20);
+		sessions.lend(session.id, 120);
+		sessions.lend(session.id, 120);
+		sessions.lend(session.id, null);
+		expect(sizes).toEqual(["true 90x20", "true 120x20", "true 90x20"]);
+	});
+
 	test("three sessions in one worktree each keep their own output, and closing one leaves the others running", async () => {
 		start();
 		const one = (await opened()).session;

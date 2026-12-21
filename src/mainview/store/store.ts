@@ -1,4 +1,5 @@
 import { type AgentSkillAction, type AgentSkillResult, agentSkillCommand } from "../../shared/agent-skill";
+import type { SaveRecordingResult } from "../../shared/terminal-recording";
 import type { BaseFetchRequest, BaseFetchResult, BaseRead, BaseReadRequest, SyncBaseRequest, SyncBaseResult, UndoSyncBaseRequest, UndoSyncBaseResult } from "../../shared/base-ref";
 import { describeSynced, describeUndone, undoCommands } from "../base-read-format";
 import { createReviewComments } from "./review-comments";
@@ -1528,6 +1529,8 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	 * answer leaves the name as it was. Never throws.
 	 */
 	renameTerminal(id: string, name: string): Promise<boolean>;
+	/** Write a session's recording to a file (issue 900). A toast says where it is, or why there is none. Never throws. */
+	saveTerminalRecording(id: string): Promise<void>;
 	/**
 	 * End a session and take it away, running or exited. The others are left
 	 * alone. A sleeping chip is forgotten, here and in the save at quit.
@@ -6864,6 +6867,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		watchTerminal,
 		writeTerminal: (id, data) => engine.writeTerminal(id, data),
 		resizeTerminal: (id, cols, rows) => engine.resizeTerminal(id, cols, rows),
+		async saveTerminalRecording(id) {
+			const result = await engine.saveTerminalRecording(id).catch((error: unknown): SaveRecordingResult => ({ outcome: "failed", message: messageOf(error) }));
+			if (result.outcome === "saved") showToast(`Saved the recording to ${result.path}`);
+			else showToast(`Could not save the recording. ${result.message}`, true);
+		},
 		async copyText(text) {
 			try {
 				await engine.writeClipboard(text);

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { RECORDING_OFF } from "../src/shared/terminal-recording";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { BEING_REMOVED_REASON, DONE_PRIMARY_NOTE } from "../src/mainview/done-format";
 import {
@@ -616,5 +617,21 @@ describe("Redraw terminal (issue 709)", () => {
 		expect(redrawOf({ ...store.getState(), main: { kind: "board", repository: store.getState().selection!.repository } })).toBeUndefined();
 		const { state } = await sampleState();
 		expect(redrawOf(state)).toBeUndefined();
+	});
+
+	test("Save terminal recording is listed only while the app records, and says where the file is (issue 900)", async () => {
+		const { store } = await withSessionOnScreen();
+		const saveOf = (state: AppState) => paletteEntries(state).find(entry => entry.id === "action:save-recording");
+		expect(saveOf(store.getState())).toBeUndefined();
+		const session = sessionShown(onScreen(store.getState()))!;
+		await store.saveTerminalRecording(session.id);
+		expect(store.getState().toasts.at(-1)).toMatchObject({ problem: true, text: expect.stringContaining(RECORDING_OFF) });
+		await store.savePreferences({ recordTerminals: true });
+		const entry = saveOf(store.getState())!;
+		expect(entry).toMatchObject({ label: "Save terminal recording", disabledReason: null, action: { kind: "save-recording", session: session.id } });
+		runPaletteEntry(store, entry, () => ({ cols: 80, rows: 24 }));
+		await settle();
+		expect(store.getState().toasts.at(-1)!.text).toMatch(/^Saved the recording to .*\.cast$/);
+		expect(saveOf({ ...store.getState(), tab: "review" })).toBeUndefined();
 	});
 });

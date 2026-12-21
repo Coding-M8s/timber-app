@@ -67,7 +67,9 @@ export type PaletteAction =
 	/** Hide the snoozed worktrees in the sidebar, or show them again (issue 848), as the filter menu does. */
 	| { kind: "hide-snoozed" }
 	/** Have the program of this session, the one on screen, draw its whole screen again (issue 709). */
-	| { kind: "redraw-terminal"; session: string; worktree: string };
+	| { kind: "redraw-terminal"; session: string; worktree: string }
+	/** Write the recording of this session, the one on screen, to a file (issue 900). */
+	| { kind: "save-recording"; session: string };
 
 /**
  * Where an entry is listed: actions for the selected worktree, actions for a
@@ -120,6 +122,8 @@ export const OPENING_IN_EDITOR = "The editor is being opened for this worktree."
 export const FOLDER_MISSING_FOR_SESSION = "The worktree's folder is missing, so a terminal cannot start there.";
 export const REDRAW_TERMINAL_LABEL = "Redraw terminal";
 export const SHOWN_SESSION_ENDED = "The session on screen has ended.";
+export const SAVE_RECORDING_LABEL = "Save terminal recording";
+const SAVE_RECORDING_KEYWORDS: readonly string[] = ["capture", "replay", "broken", "session", "report"];
 const REDRAW_KEYWORDS: readonly string[] = ["refresh", "repaint", "screen", "broken", "session"];
 const COLLAPSE_KEYWORDS: readonly string[] = ["close folders", "files", "explorer", "tree"];
 export const OTHER_REPOSITORIES = "Other repositories";
@@ -326,6 +330,7 @@ function sessionEntries(state: AppState, { repository, worktree }: Selection, ma
 	// Only while a session's terminal is on screen, as it is the one redrawn; an issues board or an arena's dashboard covers it.
 	const shown = sessionShown(onScreen(state));
 	if (shown !== null) entries.push(redrawEntry(shown, repository, worktree.id));
+	if (shown !== null && state.preferences.recordTerminals) entries.push(saveRecordingEntry(shown, repository));
 	return entries;
 }
 
@@ -334,6 +339,13 @@ function redrawEntry(shown: TerminalSession, repository: Repository, worktree: s
 	return actionEntry(inWorktree("terminal", repository), "redraw-terminal", REDRAW_TERMINAL_LABEL,
 		`Has the program in ${shown.name} draw its whole screen again, by changing its size for a moment.`, shown.state.kind === "running" ? null : SHOWN_SESSION_ENDED,
 		{ kind: "redraw-terminal", session: shown.id, worktree }, REDRAW_KEYWORDS);
+}
+
+/** Save terminal recording, for the session on screen, only while the app records (issue 900). It works on an ended session too. */
+function saveRecordingEntry(shown: TerminalSession, repository: Repository): PaletteEntry {
+	return actionEntry(inWorktree("terminal", repository), "save-recording", SAVE_RECORDING_LABEL,
+		`Writes what ${shown.name} printed to a file on this computer. It holds everything the terminal showed.`, null,
+		{ kind: "save-recording", session: shown.id }, SAVE_RECORDING_KEYWORDS);
 }
 
 /** What choosing a chop's entry does, in one sentence: run it, send it to an agent, or copy it when no agent is saved. */

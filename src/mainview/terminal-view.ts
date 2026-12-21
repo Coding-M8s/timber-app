@@ -9,14 +9,14 @@ import type { AppStore } from "./store/store";
 import { TERMINAL_LINE_HEIGHT, type TerminalAppearance, terminalFontStack } from "../shared/terminal-appearance";
 import { TERMINAL_MINIMUM_CONTRAST, terminalColors, watchTerminalColors } from "./terminal-colors";
 import { terminalAppearance, watchTerminalAppearance } from "./terminal-look";
-import { NEW_LINE_INPUT, clipboardKey, newLineKey, redrawsAfter, sessionChipId, sessionKey } from "./terminal-format";
+import { NEW_LINE_INPUT, clipboardKey, drawsWholeScreen, newLineKey, redrawsAfter, sessionChipId, sessionKey } from "./terminal-format";
 import { terminalLinks } from "./terminal-links";
 import { watchWebLinks } from "./terminal-web-links";
 import { type Cell, type TerminalRow, pathsOnRow, placeOf } from "./terminal-paths";
 import { shellFolderOfOsc7 } from "./terminal-path-target";
 import { UNFOCUSED_DRAW_MILLISECONDS, createShownDraws } from "./terminal-feed";
 import { createDrawWriter } from "./terminal-replies";
-import { createRedrawNudge, onRedrawRequest } from "./terminal-redraw";
+import { createPaneSizes, onRedrawRequest } from "./terminal-redraw";
 import { SCROLLBACK_LIMIT } from "../shared/terminal";
 import { isMac } from "./platform";
 import { type TerminalPress, forcesSelection, pressMadeSelection, terminalCopies, textToCopy } from "./copy-on-select";
@@ -235,17 +235,12 @@ function createView(store: AppStore, id: string): TerminalView {
 		},
 	});
 	terminal.onData(data => store.writeTerminal(id, data));
-	// The pane's own size, as the window asks it of the session (`fit`), and the size last sent. Never the lent width: xterm may be wider than the pane while a phone lends columns (issue 862).
+	// The pane's own size, as the window asks it of the session (`fit`). Never the lent width: xterm may be wider than the pane while a phone lends columns (issue 862).
 	let own = { cols: terminal.cols, rows: terminal.rows };
-	let sent: { cols: number; rows: number } | null = null;
 	const lentColumns = () => store.getState().terminals.find(session => session.id === id)?.phoneColumns ?? 0;
 	// xterm is as wide as the pane or the columns a phone lends, whichever is more, and the pane scrolls sideways within itself (the `lent` class).
 	const showSize = () => showTerminalSize(terminal, host, own, lentColumns());
-	const sendOwn = () => {
-		if (sent?.cols === own.cols && sent.rows === own.rows) return;
-		sent = own;
-		store.resizeTerminal(id, own.cols, own.rows);
-	};
+	const thisSession = () => store.getState().terminals.find(session => session.id === id);
 	let shownLent = lentColumns();
 	showSize();
 	// At once, also while the view is off screen: the session's pseudo terminal has this width now, and what it prints is for it.
@@ -376,19 +371,26 @@ function createView(store: AppStore, id: string): TerminalView {
 		const timer = setTimeout(run, milliseconds);
 		return () => clearTimeout(timer);
 	};
-	const redraw = createRedrawNudge({
+	const sizes = createPaneSizes({
 		size: () => ({ ...own }),
 		resize: (cols, rows) => store.resizeTerminal(id, cols, rows),
+		wholeScreen: () => drawsWholeScreen(terminal.buffer.active.type === "alternate", thisSession()),
 		later,
+		now: () => performance.now(),
 	});
-	const stopRedrawRequests = onRedrawRequest(id, () => redraw.nudge());
+	const stopRedrawRequests = onRedrawRequest(id, () => sizes.nudge());
 	const draws = createShownDraws({
-		watch: draw => store.watchTerminal(id, draw),
+		watch: draw => store.watchTerminal(id, (part, done) => {
+			// Before it is drawn: a pane that is not focused draws it later.
+			// Text read afresh was printed before the change.
+			if (!part.reset) sizes.heard(part.data);
+			draw(part, done);
+		}),
 		write: (draw, replay, done) => writer.write(draw, replay, () => {
 			// The terminal is fitted to its place before this (by `done` when what was kept is drawn, at once on a fresh read), so the nudge starts from its size there.
 			done();
 			// Text read afresh starts somewhere in the middle, so a full-screen program is drawn from half a picture.
-			if (redrawsAfter(draw, store.getState().terminals.find(session => session.id === id))) redraw.nudge();
+			if (redrawsAfter(draw, thisSession())) sizes.nudge();
 		}),
 		limit: SCROLLBACK_LIMIT,
 		pace: { every: UNFOCUSED_DRAW_MILLISECONDS, later },
@@ -438,7 +440,7 @@ function createView(store: AppStore, id: string): TerminalView {
 			// Fitting as before keeps xterm's own redraw of the screen; with columns lent it is wider than the pane, so `showSize` sizes it.
 			if (lentColumns() <= own.cols) fitAddon.fit();
 			showSize();
-			sendOwn();
+			sizes.fitted();
 		},
 		focus() {
 			terminal.focus();
@@ -462,7 +464,7 @@ function createView(store: AppStore, id: string): TerminalView {
 			window.removeEventListener("mouseup", onRelease);
 			draws.stop();
 			stopRedrawRequests();
-			redraw.dispose();
+			sizes.dispose();
 			writer.dispose();
 			stopColors();
 			stopAppearance();

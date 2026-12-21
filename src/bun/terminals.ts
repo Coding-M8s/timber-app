@@ -154,6 +154,8 @@ export interface TerminalDependencies {
 	 * never moves what the window has left to draw.
 	 */
 	onPart?: (output: TerminalOutput) => void;
+	/** Hears every size a session's pseudo terminal gets after it started, for the recordings (see ./terminal-recordings.ts). */
+	onSize?: (id: string, cols: number, rows: number) => void;
 	/** Hears every session that started, ended, or is gone. */
 	onChange: (change: TerminalChange) => void;
 	/**
@@ -878,7 +880,7 @@ export function sessionEnvironment(
  */
 export function createTerminalSessions(dependencies: TerminalDependencies): TerminalSessions {
 	const {
-		findRepository, findKnownRepository, multiplexers = async () => [], onOutput, onPart, onChange, onBell, onActive, agents: readSavedAgents = async () => [], typedAt = () => null, sessionNaming = async (): Promise<SessionNaming> => "plain", agentReviews = async () => defaultAgentReviewSetting(), timber = async (): Promise<TimberStatus> => ({ state: "not-found", source: "path", path: null }), rebasePaused = rebasePausedIn, environment = process.env, handoffFolder = async () => null, statusFolder = async () => null, platform = process.platform,
+		findRepository, findKnownRepository, multiplexers = async () => [], onOutput, onPart, onSize, onChange, onBell, onActive, agents: readSavedAgents = async () => [], typedAt = () => null, sessionNaming = async (): Promise<SessionNaming> => "plain", agentReviews = async () => defaultAgentReviewSetting(), timber = async (): Promise<TimberStatus> => ({ state: "not-found", source: "path", path: null }), rebasePaused = rebasePausedIn, environment = process.env, handoffFolder = async () => null, statusFolder = async () => null, platform = process.platform,
 		arenaLaunch = async () => ({ outcome: "failed", message: "Arena attempts cannot start here. Nothing was started." }),
 		workflows = async (): Promise<WorkflowList> => ({ ok: false, message: "Workflows cannot be read here." }),
 		startTerminal = startPseudoTerminal(platform),
@@ -1193,6 +1195,12 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	/** The pseudo terminal's columns: the window's own, or more while phones lend them. */
 	function ptyCols(live: Live): number {
 		return Math.max(live.cols, live.lent ?? 0);
+	}
+
+	/** Give the pseudo terminal of a session, or the one about to be its own, the size the session has now. */
+	function sizeTo(live: Live, child: PseudoTerminal = live.process): void {
+		child.resize(ptyCols(live), live.rows);
+		onSize?.(live.session.id, ptyCols(live), live.rows);
 	}
 
 	/** A record with no lent columns and no seen mark, for what outlives them: the session host's copy. Both are the app's own. */
@@ -1649,7 +1657,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		swapToShell(live, old, end, notSent, shell, { child, ended: watch(child, () => live) });
 		sink.bind(child);
 		// Sized meanwhile, by the window or a phone: that went to the program that ended.
-		if (ptyCols(live) !== asked.cols || live.rows !== asked.rows) child.resize(ptyCols(live), live.rows);
+		if (ptyCols(live) !== asked.cols || live.rows !== asked.rows) sizeTo(live, child);
 		return true;
 	}
 
@@ -2492,7 +2500,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			const size = clampTerminalSize(cols, rows);
 			live.cols = size.cols;
 			live.rows = size.rows;
-			live.process.resize(ptyCols(live), size.rows);
+			sizeTo(live);
 			// A wider pane may take over the lent columns, or give them back to a window that is narrower again.
 			noteLent(live);
 		},
@@ -2501,7 +2509,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			if (!live || live.session.state.kind !== "running") return;
 			const before = ptyCols(live);
 			live.lent = cols;
-			if (ptyCols(live) !== before) live.process.resize(ptyCols(live), live.rows);
+			if (ptyCols(live) !== before) sizeTo(live);
 			noteLent(live);
 		},
 		close,

@@ -6,8 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createSavedPreferences } from "../src/bun/preferences";
 import { createSettingsHolder } from "../src/bun/settings";
 import { App } from "../src/mainview/App";
-import { type KeepSessionsView, TerminalSectionView, type TerminalSectionViewProps } from "../src/mainview/components/settings/TerminalSection";
-import { KEEP_SESSIONS_HINT, KEEP_SESSIONS_LABEL, backgroundCount, describeBackgroundSessions, describeStopResult } from "../src/mainview/kept-sessions-format";
+import { type KeepSessionsView, TerminalSectionView, switchesDiffer, type TerminalSectionViewProps } from "../src/mainview/components/settings/TerminalSection";
+import { KEEP_SESSIONS_HINT, RECORD_TERMINALS_LABEL, KEEP_SESSIONS_LABEL, backgroundCount, describeBackgroundSessions, describeStopResult } from "../src/mainview/kept-sessions-format";
 import { estimateTerminalSize } from "../src/mainview/terminal-look";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { createAppStore } from "../src/mainview/store/store";
@@ -344,6 +344,18 @@ describe("Settings, Terminal, when Timber quits", () => {
 	test("the switch alone makes the section savable", () => {
 		expect(view({ keep: keep() })).toContain('aria-disabled="true">Save');
 		expect(view({ keep: keep(), keepChanged: true })).toContain('aria-disabled="false">Save');
+	});
+
+	test("Record what terminals print is a switch, shown as chosen, and either switch that differs is something to save (issue 900)", () => {
+		const record = (checked: boolean) => view({ record: { checked, onChange: () => {} } });
+		expect(record(false)).toContain(RECORD_TERMINALS_LABEL);
+		expect(record(true).split(RECORD_TERMINALS_LABEL)[0]).toMatch(/<input type="checkbox"[^>]*checked=""[^>]*>[^>]*>$/);
+		expect(record(false).split(RECORD_TERMINALS_LABEL)[0]).not.toMatch(/<input type="checkbox"[^>]*checked=""[^>]*>[^>]*>$/);
+		expect(view({})).not.toContain(RECORD_TERMINALS_LABEL);
+		const off = { keepSessions: false, recordTerminals: false };
+		expect(switchesDiffer(off, off)).toBe(false);
+		expect(switchesDiffer({ ...off, recordTerminals: true }, off)).toBe(true);
+		expect(switchesDiffer({ ...off, keepSessions: true }, off)).toBe(true);
 	});
 
 	test("the words", () => {
