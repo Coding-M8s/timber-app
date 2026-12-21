@@ -4,7 +4,7 @@ import type { Preferences } from "../../../shared/preferences";
 import { useAppState, useStore } from "../../store/react";
 import { type KeptSessionsPlan, SESSION_NAMINGS, type SessionNaming } from "../../../shared/terminal";
 import { KEEP_SESSIONS_HINT, KEEP_SESSIONS_LABEL, QUIT_GROUP_TEXT, QUIT_GROUP_TITLE, RECORDINGS_GROUP_TEXT, RECORDINGS_GROUP_TITLE, RECORD_TERMINALS_HINT, RECORD_TERMINALS_LABEL, backgroundCount, describeBackgroundSessions, describeStopResult } from "../../kept-sessions-format";
-import { CTRL_COPY_PASTE_HINT, CTRL_COPY_PASTE_LABEL, CTRL_COPY_PASTE_MAC, COPY_PASTE_GROUP_TITLE, keptTerminalCount } from "../../terminal-format";
+import { CTRL_COPY_PASTE_HINT, CTRL_COPY_PASTE_LABEL, CTRL_COPY_PASTE_MAC, COPY_PASTE_GROUP_TITLE, PROGRAM_COPY_HINT, PROGRAM_COPY_LABEL, keptTerminalCount } from "../../terminal-format";
 import { isMac } from "../../platform";
 import {
 	NEW_SESSIONS_TEXT, SESSION_NAMING_HINTS, SESSION_NAMING_LABELS, TERMINAL_APPEARANCE_TEXT, TERMINAL_CURSOR_HINTS, TERMINAL_CURSOR_LABELS, TERMINAL_FONT_HINT,
@@ -28,6 +28,17 @@ export interface KeepSessionsView {
 	onStop: () => void;
 }
 
+/** The group "Copy and paste", as drawn from its data. */
+export interface CopyPasteView {
+	mac: boolean;
+	/** Whether Ctrl+C and Ctrl+V copy and paste, as chosen. Off and disabled on macOS. */
+	ctrlKeys: boolean;
+	onCtrlKeys: (checked: boolean) => void;
+	/** Whether programs may copy to the clipboard, as chosen. */
+	programs: boolean;
+	onPrograms: (checked: boolean) => void;
+}
+
 export interface TerminalSectionViewProps {
 	draft: TerminalDraft;
 	saved: TerminalAppearance;
@@ -46,8 +57,8 @@ export interface TerminalSectionViewProps {
 	keep?: KeepSessionsView;
 	/** The group "Recordings": whether the app records, as chosen. Left out, the section shows none. */
 	record?: { checked: boolean; onChange: (checked: boolean) => void };
-	/** The group "Copy and paste": whether Ctrl+C and Ctrl+V copy and paste, as chosen, off and disabled on macOS. Left out, the section shows none. */
-	ctrlCopyPaste?: { checked: boolean; mac: boolean; onChange: (checked: boolean) => void };
+	/** The group "Copy and paste". Left out, the section shows none. */
+	copyPaste?: CopyPasteView;
 }
 
 /** Whether there is something to save, and the appearance can be: a changed font or size, naming, or choice to keep sessions. */
@@ -56,15 +67,15 @@ function canSaveSection(model: ReturnType<typeof terminalDraftModel>, namingChan
 }
 
 /** The section's switches, on or off. */
-type TerminalSwitches = Pick<Preferences, "keepSessions" | "recordTerminals" | "terminalCtrlCopyPaste">;
+type TerminalSwitches = Pick<Preferences, "keepSessions" | "recordTerminals" | "terminalCtrlCopyPaste" | "terminalProgramCopy">;
 
 /** Whether a switch differs from what is saved. */
 export function switchesDiffer(chosen: TerminalSwitches, saved: TerminalSwitches): boolean {
-	return chosen.keepSessions !== saved.keepSessions || chosen.recordTerminals !== saved.recordTerminals || chosen.terminalCtrlCopyPaste !== saved.terminalCtrlCopyPaste;
+	return (Object.keys(saved) as (keyof TerminalSwitches)[]).some(name => chosen[name] !== saved[name]);
 }
 
 /** The Terminal section as drawn from its data, so it can be tested without a window. */
-export function TerminalSectionView({ draft, saved, naming, savedNaming, save, fontInstalled, onEdit, onNaming, onSave, keepChanged = false, keep, record, ctrlCopyPaste }: TerminalSectionViewProps) {
+export function TerminalSectionView({ draft, saved, naming, savedNaming, save, fontInstalled, onEdit, onNaming, onSave, keepChanged = false, keep, record, copyPaste }: TerminalSectionViewProps) {
 	const fontId = useId();
 	const fontNoteId = useId();
 	const sizeId = useId();
@@ -115,7 +126,7 @@ export function TerminalSectionView({ draft, saved, naming, savedNaming, save, f
 					<CursorChoice cursor={draft.cursor} onEdit={onEdit} />
 				</SettingsRows>
 			</SettingsGroup>
-			<CopyPasteGroup ctrlCopyPaste={ctrlCopyPaste} />
+			<CopyPasteGroup copyPaste={copyPaste} />
 			<NewSessionsGroup naming={naming} onNaming={onNaming} />
 			<KeepSessionsGroup keep={keep} />
 			<RecordingsGroup record={record} />
@@ -143,17 +154,24 @@ function CursorChoice({ cursor, onEdit }: { cursor: TerminalDraft["cursor"]; onE
 	);
 }
 
-function CopyPasteGroup({ ctrlCopyPaste }: { ctrlCopyPaste: TerminalSectionViewProps["ctrlCopyPaste"] }) {
-	if (ctrlCopyPaste === undefined) return null;
-	const { checked, mac, onChange } = ctrlCopyPaste;
+function CopyPasteGroup({ copyPaste }: { copyPaste: TerminalSectionViewProps["copyPaste"] }) {
+	if (copyPaste === undefined) return null;
+	const { mac, ctrlKeys, onCtrlKeys, programs, onPrograms } = copyPaste;
 	return (
 		<SettingsGroup title={COPY_PASTE_GROUP_TITLE}>
 			<SettingsRows>
 				<label className="check">
-					<input type="checkbox" checked={checked && !mac} disabled={mac} onChange={event => onChange(event.target.checked)} />
+					<input type="checkbox" checked={ctrlKeys && !mac} disabled={mac} onChange={event => onCtrlKeys(event.target.checked)} />
 					<span className="check-text">
 						{CTRL_COPY_PASTE_LABEL}
 						<span className="check-hint">{mac ? CTRL_COPY_PASTE_MAC : CTRL_COPY_PASTE_HINT}</span>
+					</span>
+				</label>
+				<label className="check">
+					<input type="checkbox" checked={programs} onChange={event => onPrograms(event.target.checked)} />
+					<span className="check-text">
+						{PROGRAM_COPY_LABEL}
+						<span className="check-hint">{PROGRAM_COPY_HINT}</span>
 					</span>
 				</label>
 			</SettingsRows>
@@ -237,7 +255,7 @@ export function TerminalSection() {
 	const naming = editedNaming ?? savedNaming;
 	const { terminals } = useAppState();
 	const store = useStore();
-	const savedSwitches: TerminalSwitches = { keepSessions: preferences.keepSessions, recordTerminals: preferences.recordTerminals, terminalCtrlCopyPaste: preferences.terminalCtrlCopyPaste };
+	const savedSwitches: TerminalSwitches = { keepSessions: preferences.keepSessions, recordTerminals: preferences.recordTerminals, terminalCtrlCopyPaste: preferences.terminalCtrlCopyPaste, terminalProgramCopy: preferences.terminalProgramCopy };
 	const [editedSwitches, setEditedSwitches] = useState<Partial<TerminalSwitches>>({});
 	const switches = { ...savedSwitches, ...editedSwitches };
 	const switchesChanged = switchesDiffer(switches, savedSwitches);
@@ -304,10 +322,12 @@ export function TerminalSection() {
 				checked: switches.recordTerminals,
 				onChange: recordTerminals => onSwitch({ recordTerminals }),
 			}}
-			ctrlCopyPaste={{
-				checked: switches.terminalCtrlCopyPaste,
+			copyPaste={{
 				mac: isMac(),
-				onChange: terminalCtrlCopyPaste => onSwitch({ terminalCtrlCopyPaste }),
+				ctrlKeys: switches.terminalCtrlCopyPaste,
+				onCtrlKeys: terminalCtrlCopyPaste => onSwitch({ terminalCtrlCopyPaste }),
+				programs: switches.terminalProgramCopy,
+				onPrograms: terminalProgramCopy => onSwitch({ terminalProgramCopy }),
 			}}
 		/>
 	);

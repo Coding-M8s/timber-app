@@ -47,6 +47,8 @@ export const COPY_PASTE_GROUP_TITLE = "Copy and paste";
 export const CTRL_COPY_PASTE_LABEL = "Copy and paste with Ctrl+C and Ctrl+V";
 export const CTRL_COPY_PASTE_HINT = "Ctrl+C copies selected text; with nothing selected it stops the program, as before. Ctrl+V pastes text; with an image on the clipboard the program gets the key. Ctrl+Shift+C and Ctrl+Shift+V work either way.";
 export const CTRL_COPY_PASTE_MAC = "For Linux and Windows. On macOS, Cmd+C and Cmd+V copy and paste.";
+export const PROGRAM_COPY_LABEL = "Let programs copy to the clipboard";
+export const PROGRAM_COPY_HINT = "For programs that copy through the terminal (OSC 52), such as Neovim, tmux, and agents over SSH. Anything that prints to a terminal, on a remote computer too, can then replace what is on the clipboard. No program can read it this way.";
 
 /**
  * Ctrl+C and Ctrl+V as copy and paste keys, while the

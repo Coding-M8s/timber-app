@@ -4469,7 +4469,10 @@ issues with one press (issue 1091).
   size, then Cursor; open terminals change their look as soon as you save),
   "Copy and paste" (issue 901: a checkbox "Copy and paste with Ctrl+C and
   Ctrl+V", off at first, whose hint says when the program still gets the keys;
-  disabled on macOS, with the reason), and "New sessions" (Name new sessions after; open sessions keep their
+  disabled on macOS, with the reason; and issue 1125: a checkbox "Let programs
+  copy to the clipboard", off at first, whose hint names the programs it is for
+  and says that anything printing to a terminal can then replace the clipboard,
+  and that none can read it), and "New sessions" (Name new sessions after; open sessions keep their
   names), and, after them, "When Timber quits" (issue 171): a checkbox "Keep
   sessions running when Timber quits" with the hint "Applies to sessions
   started after it is turned on. Notifications and sounds still come while

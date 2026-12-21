@@ -11,7 +11,8 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
  * a program in the terminal takes the mouse (unless Shift is held), or with
  * the setting off, nor in a file tab with copying there off, so pasting over
  * a selected word replaces it. The copy keys still copy, and Ctrl+C and
- * Ctrl+V in a terminal copy and paste while their setting is on (issue 901). The rules are tested without a
+ * Ctrl+V in a terminal copy and paste while their setting is on (issue 901).
+ * A program's own copy (OSC 52, issue 1125) is here too, for its clipboard. The rules are tested without a
  * window in ./copy-on-select.test.ts. Skipped where no browser is installed.
  */
 
@@ -267,6 +268,57 @@ describe.skipIf(browserPath === null || process.platform === "win32")("copy on s
 					await page.press("V", "ctrlShift");
 					await got("first");
 				}
+			}, 30_000);
+		});
+
+		describe("a program's own copy, OSC 52 (issue 1125)", () => {
+			const copyOf = (text: string) => `\x1b]52;c;${Buffer.from(text).toString("base64")}\x07`;
+			const allow = async (on: boolean) => {
+				await page.evaluate(`${STORE}.savePreferences({ terminalProgramCopy: ${on} })`);
+				await page.until(`${STORE}.getState().preferences.terminalProgramCopy === ${on}`, "the setting was saved");
+			};
+
+			afterAll(async () => {
+				await allow(false);
+			});
+
+			test("on, the text is on the clipboard, and a read is not answered", async () => {
+				await showLine();
+				await allow(true);
+				const typed = `${ENGINE}.typedInto(${JSON.stringify(session)})`;
+				const before = await page.evaluate<string>(typed);
+				await print(`\x1b]52;c;?\x07${copyOf("from the program")}`);
+				await copied("from the program");
+				await settle();
+				expect(await page.evaluate<string>(typed)).toBe(before);
+			}, 30_000);
+
+			test("off, nothing is copied", async () => {
+				await showLine();
+				await allow(false);
+				await print(copyOf("from the program"));
+				await settle();
+				expect(await clipboard()).toBe(BEFORE);
+			}, 30_000);
+
+			test("on, a hidden session copies nothing, also once it shows again", async () => {
+				await showLine();
+				await allow(true);
+				const other = await page.evaluate<string>(OPEN_SESSION);
+				const shows = (id: string) => page.until(`${STORE}.getState().terminals.some(one => one.id === ${JSON.stringify(id)}) && Object.values(${STORE}.getState().shownSessions).includes(${JSON.stringify(id)})`, "the session showed");
+				await page.evaluate(`${STORE}.showSession(${JSON.stringify(other)})`);
+				await shows(other);
+				await settle();
+				await print(copyOf("hidden"));
+				await settle();
+				expect(await clipboard()).toBe(BEFORE);
+				await page.evaluate(`${STORE}.showSession(${JSON.stringify(session)})`);
+				await shows(session);
+				await settle();
+				expect(await clipboard()).toBe(BEFORE);
+				// It draws again: what it copies now is copied.
+				await print(copyOf("shown"));
+				await copied("shown");
 			}, 30_000);
 		});
 	});

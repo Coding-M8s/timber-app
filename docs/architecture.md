@@ -10041,6 +10041,16 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   so a repeating key never stops the program and the next press does; Ctrl+V
   pastes, or sends `0x16` when `readClipboard` has no text, as for an image,
   which agents read themselves. Pasting marks the text as pasted for programs that ask.
+  A program's own copy (OSC 52, issue 1125) is heard by `watchProgramCopies`
+  (`src/mainview/terminal-program-copy.ts`), which goes through
+  `writeClipboard` while the `terminalProgramCopy` preference is on (Settings,
+  Terminal, off by default), read at each copy, and never answers a read. Old
+  text copies nothing: `drawingOld` of the draw writer
+  (`src/mainview/terminal-replies.ts`) is true for a replay and for every part
+  that starts the screen afresh. The first read of a session is such a part
+  and no replay: its questions are answered, but after a reload of the window,
+  or for a kept session, it holds old output. The preview of a session and the
+  phone do not hear OSC 52.
   Copy on select (issue 415, `src/mainview/copy-on-select.ts`), while the
   `copyOnSelect` preference is on: a left press on a terminal, in the
   capture phase, decides whether it may copy (no mouse tracking, or a

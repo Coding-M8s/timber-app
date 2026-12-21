@@ -138,6 +138,13 @@ export interface Preferences {
 	 */
 	terminalCtrlCopyPaste: boolean;
 	/**
+	 * Whether a program in a terminal may put text on the clipboard by asking
+	 * the terminal to (OSC 52, issue 1125). Off by default, since anything
+	 * that prints to the terminal can then change the clipboard. Reading it
+	 * is never allowed.
+	 */
+	terminalProgramCopy: boolean;
+	/**
 	 * Whether the Changes view shows the trial sections under its graph
 	 * (issue 836): Branches, Stashes, Remotes, and Repository, tried to learn
 	 * whether each earns a place. Off by default.
@@ -472,6 +479,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		write: value => value,
 	},
 	terminalCtrlCopyPaste: {
+		fallback: () => false,
+		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	terminalProgramCopy: {
 		fallback: () => false,
 		read: value => typeof value === "boolean" ? value : undefined,
 		same: (one, other) => one === other,
