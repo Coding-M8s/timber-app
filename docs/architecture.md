@@ -11301,7 +11301,8 @@ pane looks as the tab did before.
   through a shell, and it is refused together with an agent, a workflow, an
   arena attempt, an editor, a chop, or a Timber command. The session's kind
   is `multiplexer`. Closing its chip hangs up on the client only; the
-  multiplexer's server keeps running.
+  multiplexer's server keeps running. Large output is slow in tmux in any
+  terminal: see [multiplexers](multiplexers.md).
 - **Where it starts.** The "+" menu (with "Set up multiplexers"), the Start
   buttons of an empty Workspace, and the New worktree dialog's "Agent or
   multiplexer" field.

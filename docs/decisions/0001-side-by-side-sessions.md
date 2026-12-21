@@ -230,7 +230,8 @@ parsed, in milliseconds, p50 / p95.
   time. The resets are the app's existing rule that drops output the window
   is more than 1 MiB behind on.
 - tmux was 5 times slower than built-in panes at two and 15 times at four.
-  Why was not looked into.
+  Issue 846 found the cause in tmux itself: see
+  [multiplexers](../multiplexers.md#large-output-is-slow-in-tmux).
 - Zellij matched built-in panes and dropped no frames.
 
 ### Many panes
@@ -341,7 +342,8 @@ come back by itself (issue 1115). See [the record](../verification/843-windows-p
   one by one.
 - Links, selection, and copy work on the whole terminal, not on a pane,
   unless the multiplexer's own mouse mode handles them.
-- tmux printed a large output 5 to 15 times slower.
+- tmux printed a large output 5 to 15 times slower. The cause is tmux; see
+  [what to do about it](../multiplexers.md#what-to-do) (issue 846).
 
 ## Issue 137: sessions after a restart
 
@@ -397,8 +399,8 @@ they stay as findings, not as promised work:
 - Two repeats for each figure, on one machine with one graphics setup. The
   many-pane run had a busy machine and a larger window than the first.
 - At 20 panes, typing was measured only in a pane that had lost WebGL.
-- Why tmux prints slowly, and why keys went untimed under a flood in the
-  built-in runs, were not looked into.
+- Why keys went untimed under a flood in the built-in runs was not looked
+  into. Why tmux prints slowly was, later (issue 846).
 - Zellij's session resurrection was not tested.
 
 ## Where the evidence is
