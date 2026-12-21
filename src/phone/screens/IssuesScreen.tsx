@@ -226,7 +226,7 @@ function Column({ laid, githubRepository, onOpen }: { laid: NonNullable<ReturnTy
 }
 
 /** Why there is nothing to list, in the desktop's words, with Timber's own and the command that signs in. */
-function Quiet({ body }: { body: Omit<QuietBody, "kind" | "settings"> }) {
+export function Quiet({ body }: { body: Omit<QuietBody, "kind" | "settings"> }) {
 	return (
 		<div className="issues-quiet" role="status">
 			<h2>{body.title}</h2>

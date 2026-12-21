@@ -42,6 +42,8 @@ const FIELDS = {
 	// CodeMirror's text, by the accessible name the editor gives it, and its bar's one field.
 	editor: ["Text of README.md", "edit-field"],
 	compare: ["compared-attempt"],
+	// The Dispatch screen's choosers, a workflow's once its issue is ticked (issue 1094).
+	dispatch: ["dispatch-tracker", "dispatch-workflow"],
 };
 
 /** Fields their own packages make, which no tag in src/phone names: xterm's textarea and CodeMirror's editable text. */
@@ -49,6 +51,9 @@ const PACKAGE_FIELDS = ["xterm-helper-textarea", "Text of README.md"];
 
 /** New worktree's fields that are the desktop's own components, so no tag in src/phone names them: by `name`. */
 const SHARED_FIELDS = ["name", "tracker"];
+
+/** Dispatch's Workers at once, the desktop's own component too: by `id`. */
+const SHARED_DISPATCH_FIELDS = ["dispatch-limit"];
 
 const timber = sampleRepositories[0]!;
 const worktreeAt = (branch: string) => timber.worktrees.find(worktree => worktree.branch === branch)!;
@@ -289,4 +294,22 @@ test.skipIf(browserPath === null)("the viewport still lets a pinch zoom", async 
 	const content = await phone!.evaluate<string>(`document.querySelector("meta[name=viewport]").content`);
 	expect(content).not.toContain("maximum-scale");
 	expect(content).not.toContain("user-scalable");
+});
+
+test.skipIf(browserPath === null)("Dispatch's choosers are 16px (issue 1094)", async () => {
+	const page = await openWorkspace();
+	await page.tap("[data-open=settings]");
+	await screen("settings");
+	await page.tap("[data-orchestration-switch] [role=switch]");
+	await page.tap("button[aria-label=Back]");
+	const row = `[data-repository="${timber.path}"] [data-repository-row=orchestration]`;
+	await page.until(`document.querySelector(${JSON.stringify(row)})`, "the Orchestration row showed");
+	await page.tap(row);
+	await screen("orchestration");
+	await page.tap("[data-dispatch]");
+	await screen("dispatch");
+	await page.until(`document.querySelector("[data-dispatch-issue] input:not(:disabled)")`, "the open issues showed");
+	await page.tap("[data-dispatch-issue]:has(input:not(:disabled)) .dispatch-tick");
+	await page.until(`document.querySelector("[name=dispatch-workflow]")`, "the ticked issue showed its workflow");
+	await expectFields([...SHARED_DISPATCH_FIELDS, ...FIELDS.dispatch]);
 });

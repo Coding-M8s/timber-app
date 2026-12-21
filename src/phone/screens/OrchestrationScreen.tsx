@@ -1,15 +1,19 @@
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import type { Repository } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import type { PullRequestList } from "../../shared/pull-requests";
 import type { TerminalSession } from "../../shared/terminal";
 import { WORKER_GROUP_NAMES } from "../../shared/worker-groups";
 import { NotStartedGlyph, StatusGlyph } from "../../mainview/components/StatusGlyph";
-import type { QueuedRow } from "../../mainview/dispatch-queue-format";
+import { DISPATCH_LABEL } from "../../mainview/dispatch-format";
+import { type QueuedRow, REMOVE_FROM_QUEUE, START_NOW } from "../../mainview/dispatch-queue-format";
 import { NO_WORKERS_TEXT, ORCHESTRATION_LABEL, type WorkerTile, describeWorkerDetail, describeWorkerIssue, openPullRequestLabel } from "../../mainview/orchestration-format";
+import { sendQueueChange } from "../dispatch-send";
 import { type PhoneBoardGroup, type PhoneBoardView, type PhoneWorkerSources, boardLayout, describeCardFoot, describeMergedPull, describeQueuedWait, phoneBoard, queuedCardKey, workerCardKey } from "../orchestration";
 import type { PhoneOrchestration } from "../orchestration-reads";
+import { SIDEWAYS_QUERY } from "../sideways";
 import { useCardPlace } from "../use-card-place";
+import { useMedia } from "../use-media";
 import { useOrchestration, useScreens } from "../use-orchestration";
 import { Chevron, ConnectionStatus, type Status } from "./parts";
 
@@ -25,15 +29,34 @@ export interface OrchestrationScreenProps {
 	status: Status;
 	onBack: () => void;
 	onOpen: OpenWorker;
+	/** Open the Dispatch screen (issue 1094). */
+	onDispatch: () => void;
+}
+
+/** What a queued issue's two buttons do, or null while they are off: not connected, or another press still runs. */
+type ChangeQueue = ((kind: "start" | "remove", row: QueuedRow) => void) | null;
+
+/** Start now and Remove (issue 1094), one at a time, each sent once. What went wrong shows over the cards. */
+function useQueueChange(engine: PhoneEngine | null, repository: string, board: PhoneOrchestration): ChangeQueue {
+	const [running, setRunning] = useState(false);
+	if (engine === null || running) return null;
+	return (kind, { line: { tracker, key } }) => {
+		setRunning(true);
+		board.tell(null);
+		void sendQueueChange(engine, { repository, change: { kind, issue: { tracker, key } } }).then(sent => {
+			setRunning(false);
+			if (sent.outcome !== "done") board.tell(sent.message);
+		});
+	};
 }
 
 /**
  * A repository's Orchestration board on the phone (issue 1093): the desktop's groups, order, and words, each worker a
- * square card with the last lines of its agent's screen. Nothing on it changes the queue or a worker. Upright the cards
- * are stacked and the board scrolls down; sideways the same cards are one row that scrolls along, which is
- * styles.css's alone, under the page's one sideways rule.
+ * square card with the last lines of its agent's screen. Dispatch, and a queued issue's Start now and Remove (issue
+ * 1094), are the desktop's own; nothing here changes a worker. Upright the cards are stacked and the board scrolls down,
+ * with Dispatch at the foot; sideways the same cards are one row that scrolls along, and Dispatch is in the header.
  */
-export function OrchestrationScreen({ engine, repository, board, workspace, status, onBack, onOpen }: OrchestrationScreenProps) {
+export function OrchestrationScreen({ engine, repository, board, workspace, status, onBack, onOpen, onDispatch }: OrchestrationScreenProps) {
 	const scroller = useRef<HTMLDivElement>(null);
 	const live = status === "not-connected" ? null : engine;
 	const read = useOrchestration(board, live, repository, workspace.pullRequests);
@@ -41,27 +64,43 @@ export function OrchestrationScreen({ engine, repository, board, workspace, stat
 	const layout = boardLayout(view.groups);
 	const screens = useScreens(scroller, live, layout);
 	useCardPlace(scroller, board.place, layout);
+	const sideways = useMedia(SIDEWAYS_QUERY);
+	const changeQueue = useQueueChange(live, repository.path, board);
+	const dispatch = <button type="button" className={sideways ? "button-small worker-dispatch" : "button-main"} data-dispatch="true" disabled={live === null} onClick={onDispatch}>{DISPATCH_LABEL}</button>;
+	const back = () => {
+		board.tell(null);
+		onBack();
+	};
 	return (
 		<main className="screen" data-screen="orchestration">
 			<header className="header diff-header">
-				<button type="button" className="back" aria-label="Back to Workspace" onClick={onBack}><Chevron back size={20} /></button>
+				<button type="button" className="back" aria-label="Back to Workspace" onClick={back}><Chevron back size={20} /></button>
 				<div className="worktree-title">
 					<h1>{ORCHESTRATION_LABEL}</h1>
 					<span className="row-detail">{repository.name}</span>
 				</div>
 				<ConnectionStatus status={status} />
+				{sideways && dispatch}
 			</header>
 			<BoardLines view={view} />
+			{read.notice !== null && <p className="field-error worker-notice" role="alert" data-worker-notice="true">{read.notice}</p>}
 			<div ref={scroller} className="scroller worker-board">
-				{view.groups.map(group => <Group key={group.group} group={group} screens={screens} onOpen={onOpen} />)}
-				{view.groups.length === 0 && view.notes.length === 0 && (
-					<div className="empty" data-no-workers="true">
-						<p>{NO_WORKERS_TEXT.title}</p>
-						<p>{NO_WORKERS_TEXT.text}</p>
-					</div>
-				)}
+				{view.groups.map(group => <Group key={group.group} group={group} screens={screens} onOpen={onOpen} changeQueue={changeQueue} />)}
+				<NoWorkers view={view} />
 			</div>
+			{!sideways && <div className="form-foot">{dispatch}</div>}
 		</main>
+	);
+}
+
+/** What an empty board says, once nothing is being read. */
+function NoWorkers({ view: { groups, notes } }: { view: PhoneBoardView }) {
+	if (groups.length > 0 || notes.length > 0) return null;
+	return (
+		<div className="empty" data-no-workers="true">
+			<p>{NO_WORKERS_TEXT.title}</p>
+			<p>{NO_WORKERS_TEXT.text}</p>
+		</div>
 	);
 }
 
@@ -76,19 +115,27 @@ function BoardLines({ view: { summary, limit, notes } }: { view: PhoneBoardView 
 	);
 }
 
-function Group({ group, screens, onOpen }: { group: PhoneBoardGroup; screens: Readonly<Record<string, string>>; onOpen: OpenWorker }) {
+interface GroupProps {
+	group: PhoneBoardGroup;
+	screens: Readonly<Record<string, string>>;
+	onOpen: OpenWorker;
+	changeQueue: ChangeQueue;
+}
+
+function Group(props: GroupProps) {
+	const { group } = props;
 	const count = group.group === "queued" ? group.queued.length : group.workers.length;
 	const id = `workers-${group.group}`;
 	return (
 		<section className="worker-group" data-worker-group={group.group} aria-labelledby={id}>
 			<h2 id={id} className="worker-group-name">{WORKER_GROUP_NAMES[group.group]} <span className="worker-group-count">{count}</span></h2>
-			<ul className="worker-cards">{cardsOf(group, screens, onOpen)}</ul>
+			<ul className="worker-cards">{cardsOf(props)}</ul>
 		</section>
 	);
 }
 
-function cardsOf(group: PhoneBoardGroup, screens: Readonly<Record<string, string>>, onOpen: OpenWorker): ReactNode {
-	if (group.group === "queued") return group.queued.map(row => <QueuedCard key={queuedCardKey(row)} row={row} />);
+function cardsOf({ group, screens, onOpen, changeQueue }: GroupProps): ReactNode {
+	if (group.group === "queued") return group.queued.map(row => <QueuedCard key={queuedCardKey(row)} row={row} changeQueue={changeQueue} />);
 	if (group.group === "merged") return group.workers.map(worker => <MergedCard key={worker.worktree.id} worker={worker} onOpen={onOpen} />);
 	return group.workers.map(worker => <WorkerCard key={worker.worktree.id} worker={worker} lines={worker.session === null ? undefined : screens[worker.session.id]} onOpen={onOpen} />);
 }
@@ -123,13 +170,19 @@ function WorkerCard({ worker, lines, onOpen }: { worker: WorkerTile; lines: stri
 	);
 }
 
-/** A queued issue: what it waits for. Starting it now or taking it out is the desktop's. */
-function QueuedCard({ row }: { row: QueuedRow }) {
+/** A queued issue: what it waits for, the command it runs, and Start now and Remove, which the desktop does. */
+function QueuedCard({ row, changeQueue }: { row: QueuedRow; changeQueue: ChangeQueue }) {
+	const off = changeQueue === null || row.starting;
 	return (
-		<li className="worker-card worker-line" data-card={queuedCardKey(row)} data-queued={row.label}>
+		<li className="worker-card worker-line worker-queued" data-card={queuedCardKey(row)} data-queued={row.label}>
 			<div className="worker-head">
 				<span className="worker-issue">{describeWorkerIssue({ key: row.label, title: row.title })}</span>
 				<span className="worker-detail">{describeQueuedWait(row)}</span>
+			</div>
+			<pre className="worker-command" data-commands="queued">{row.command}</pre>
+			<div className="worker-foot">
+				<button type="button" className="button-small" data-queue-start={row.label} aria-label={`${START_NOW}: ${row.label}`} disabled={off} onClick={() => changeQueue?.("start", row)}>{START_NOW}</button>
+				<button type="button" className="button-small" data-queue-remove={row.label} aria-label={`${REMOVE_FROM_QUEUE} ${row.label} from the queue`} disabled={off} onClick={() => changeQueue?.("remove", row)}>{REMOVE_FROM_QUEUE}</button>
 			</div>
 		</li>
 	);

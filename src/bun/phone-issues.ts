@@ -18,6 +18,8 @@ export interface ListedIssues {
 	 * up in this one, so there the listed address must be this repository's.
 	 */
 	allows(issue: { repository: string; tracker: IssueTracker; key: string }): Promise<boolean>;
+	/** `allows` for every one of a repository's issues at once (issue 1094), with one read of its trackers. */
+	allowsAll(repository: string, issues: readonly { tracker: IssueTracker; key: string }[]): Promise<boolean>;
 }
 
 /** The most issues kept, over every repository. The ones listed longest ago go first. */
@@ -32,6 +34,16 @@ const idOf = (repository: string, tracker: IssueTracker, key: string) => JSON.st
 export function createListedIssues(readTrackers: (repository: string) => Promise<IssueTrackers>, limit = MAX_LISTED_ISSUES): ListedIssues {
 	/** Every address listed for a key: a Project can list the same number of two repositories. */
 	const listed = new Map<string, Set<string>>();
+	async function allowsAll(repository: string, issues: readonly { tracker: IssueTracker; key: string }[]): Promise<boolean> {
+		const held = issues.map(({ tracker, key }) => ({ tracker, key, urls: listed.get(idOf(repository, tracker, key)) }));
+		if (held.some(({ urls }) => urls === undefined)) return false;
+		const numbers = held.filter(({ tracker }) => tracker === "github");
+		if (numbers.length === 0) return true;
+		const trackers = await readTrackers(repository);
+		if (!trackers.ok || trackers.githubRepository === null) return false;
+		const { githubRepository } = trackers;
+		return numbers.every(({ key, urls }) => urls!.has(addressOf(`https://github.com/${githubRepository}/issues/${key}`)));
+	}
 	return {
 		add(repository, result) {
 			if (!result.ok || result.outcome !== "found") return;
@@ -48,12 +60,7 @@ export function createListedIssues(readTrackers: (repository: string) => Promise
 				listed.delete(id);
 			}
 		},
-		async allows({ repository, tracker, key }) {
-			const urls = listed.get(idOf(repository, tracker, key));
-			if (urls === undefined) return false;
-			if (tracker !== "github") return true;
-			const trackers = await readTrackers(repository);
-			return trackers.ok && trackers.githubRepository !== null && urls.has(addressOf(`https://github.com/${trackers.githubRepository}/issues/${key}`));
-		},
+		allows: ({ repository, tracker, key }) => allowsAll(repository, [{ tracker, key }]),
+		allowsAll,
 	};
 }

@@ -85,20 +85,21 @@ async function startSampleAgents(
 
 /**
  * What Dispatch keeps for timber, for the Orchestration board (issue 1093): the first worktree is a worker it made, and
- * two issues wait, one for a place and one for another issue. Orchestration is off in the mock's own settings, so
- * nothing in the queue starts; the demo says it is on (`demoLive`), so this phone's switch is all it takes.
+ * two issues wait, each blocked in the tracker, one by another issue. Orchestration is on in the mock's own settings,
+ * so Dispatch and Start now work as at a desktop (issue 1094), and the two start only when the person says so.
  */
-async function addSampleQueue(engine: Pick<MockEngine, "setDispatches">, repository: string, { path }: Worktree): Promise<void> {
-	const chosen = { tracker: "github", workflow: "implement", agent: "Claude Code", unread: null } as const;
-	const url = (key: string) => `https://github.com/example/timber/issues/${key}`;
+async function addSampleQueue(engine: Pick<MockEngine, "setDispatches" | "savePreferences">, repository: string, { path }: Worktree): Promise<void> {
+	const chosen = { tracker: "jira", workflow: "explore", agent: "Claude Code", unread: null } as const;
+	const url = (key: string) => `https://example.atlassian.net/browse/${key}`;
 	await engine.setDispatches(repository, {
 		workers: [{ tracker: "github", key: "41", workflow: "implement", agent: "Claude Code", worktree: path }],
 		queue: [
-			{ ...chosen, key: "54", title: "Say which files a rebase stopped on", url: url("54"), wait: null },
-			{ ...chosen, key: "55", title: "Sort worktrees by their last commit", url: url("55"), wait: { on: "blockers", blockers: [{ key: "54", url: url("54") }] } },
+			{ ...chosen, key: "TIM-95", title: "Ports list misses services started by a second Compose file in a nested folder of the worktree", url: url("TIM-95"), wait: { on: "tracker" } },
+			{ ...chosen, key: "TIM-96", title: "Retry the proxy login after a timeout", url: url("TIM-96"), wait: { on: "blockers", blockers: [{ key: "TIM-91", url: url("TIM-91") }] } },
 		],
 		limit: 3,
 	});
+	await engine.savePreferences({ showOrchestration: true });
 }
 
 /**

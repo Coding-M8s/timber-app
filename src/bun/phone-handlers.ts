@@ -11,6 +11,7 @@ import type { CommitHistory } from "./commit-history";
 import type { Done } from "./done";
 import { type LaunchFinders, findListedWorktree } from "./listed-worktree";
 import type { PhoneHandlers } from "./phone-bridge";
+import { dispatchHandlers } from "./phone-dispatch";
 import { createListedIssues } from "./phone-issues";
 import { removalHandlers } from "./phone-removal";
 import type { WhyNot } from "./repository-list";
@@ -181,6 +182,8 @@ function phoneRules(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRulePar
 			const state = await shared.readShowOrchestration() ? await shared.readDispatches(repository) : null;
 			return state === null ? null : dispatchesForPhone(state);
 		},
+		// Issue 1094. The window's own Dispatch and queue; what a phone's call must pass first is in ./phone-dispatch.ts.
+		...dispatchHandlers(shared, { repositories: parts.repositories, listed: listedIssues }),
 		// Issue 920. A phone's pick is run by the window's own pick, so the winner's sessions sleep and wake as they do there.
 		pickArena: (request, whyGone) => parts.windowPick.pick(request, whyGone),
 		// Issue 917. The switch turns on only a bot approved on the desktop (./bot-overviews.ts).

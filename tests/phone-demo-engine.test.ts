@@ -392,11 +392,14 @@ test("the demo has bots in the window's words: one at work with its session, and
 	expect(heard).toEqual([path]);
 });
 
-test("the demo says Orchestration is on and has two issues queued, which never start by themselves (issue 1093)", async () => {
+test("the demo says Orchestration is on and has two issues queued, both blocked, which never start by themselves (issue 1093)", async () => {
 	const engine = await createDemoEngine();
 	expect(await engine.readShowOrchestration()).toBe(true);
+	// Pull requests read free the places of the workers that have one, and still neither starts.
+	await engine.readPullRequests(REPOSITORY);
+	for (let turn = 0; turn < 20; turn += 1) await new Promise(resolve => setTimeout(resolve, 0));
 	const state = await engine.readDispatches(REPOSITORY);
-	expect([state?.limit, state?.starting, state?.queue.map(line => [line.key, line.wait])]).toEqual([3, [], [["54", null], ["55", { on: "blockers", blockers: [{ key: "54", url: "https://github.com/example/timber/issues/54" }] }]]]);
+	expect([state?.limit, state?.starting, state?.queue.map(line => [line.key, line.wait])]).toEqual([3, [], [["TIM-95", { on: "tracker" }], ["TIM-96", { on: "blockers", blockers: [{ key: "TIM-91", url: "https://example.atlassian.net/browse/TIM-91" }] }]]]);
 	expect(state?.workers.map(worker => [worker.key, worker.workflow])).toEqual([["41", "implement"]]);
 });
 
@@ -408,4 +411,20 @@ test("the demo's desktop turns a recording into its sample words, and gives one 
 	const given = engine.dictateClip(new Uint8Array(32_000), stop.signal);
 	stop.abort();
 	expect(await given).toEqual({ outcome: "cancelled" });
+});
+
+test("the demo dispatches and starts a queued issue as a desktop does, and removing one starts no other (issue 1094)", async () => {
+	const engine = await createDemoEngine();
+	const state = async () => (await engine.readDispatches(REPOSITORY))!;
+	const settle = async (what: (now: Awaited<ReturnType<typeof state>>) => boolean) => {
+		for (let turn = 0; turn < 200 && !what(await state()); turn += 1) await new Promise(resolve => setTimeout(resolve, 0));
+	};
+	const at = (key: string) => ({ tracker: "jira" as const, key });
+	expect(await engine.changeDispatchQueue({ repository: REPOSITORY, change: { kind: "start", issue: at("TIM-96") } })).toEqual({ outcome: "changed" });
+	await settle(now => now.workers.some(worker => worker.key === "TIM-96"));
+	expect(await engine.dispatchIssues({ repository: REPOSITORY, issues: [{ tracker: "github", key: "42", workflow: null, agent: "Claude Code" }] })).toEqual({ outcome: "started" });
+	expect(await engine.changeDispatchQueue({ repository: REPOSITORY, change: { kind: "remove", issue: at("TIM-95") } })).toEqual({ outcome: "changed" });
+	await settle(now => now.workers.some(worker => worker.key === "42") && now.queue.every(line => line.key !== "TIM-95"));
+	expect((await state()).queue).toEqual([]);
+	expect((await state()).workers.map(worker => worker.key)).toEqual(["41", "TIM-96", "42"]);
 });

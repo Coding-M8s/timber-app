@@ -394,9 +394,11 @@ Issue 920 adds the reads `listArenas`, `inspectArena`, and
 list, so a phone cannot start an arena or an attempt's agent.
 Issue 1093 adds the reads `readShowOrchestration`, with no arguments, and
 `readDispatches`, exactly one repository (see
-[Orchestration](#issue-1093-the-orchestration-row-and-board)). Dispatch's
-writes are not on the list, so a phone cannot start a queued issue, take one
-out, or change how many run at once.
+[Orchestration](#issue-1093-the-orchestration-row-and-board)).
+Issue 1094 adds the writes `dispatchIssues` and `changeDispatchQueue`, taken
+only in the shapes of `src/shared/phone/dispatch-params.ts` (see
+[Dispatch](#issue-1094-dispatch-from-the-phone)). The queue's other changes,
+the limit alone and a new look at what waits, stay the window's.
 Issue 862 adds the write `widenTerminal`, which lends a followed terminal
 columns while the phone is sideways (see
 [Turned sideways](#turned-sideways-issue-862)).
@@ -4380,8 +4382,8 @@ label and the tracker have not been tried on a real phone.
 ## Issue 1093: the Orchestration row and board
 
 A repository's Orchestration board, as the desktop has it (issue 1090), on the
-phone. It is for looking and for getting to a worker: nothing on it starts,
-stops, or queues anything.
+phone. It is for looking, for getting to a worker, and for
+[Dispatch](#issue-1094-dispatch-from-the-phone). Nothing on it changes a worker.
 
 ### The switch
 
@@ -4408,8 +4410,9 @@ repository's arenas were read, since an arena's attempt is no worker.
   workers-at-once line come from the desktop's own functions
   (`src/phone/orchestration.ts` over `src/mainview/orchestration-format.ts` and
   `src/mainview/dispatch-queue-format.ts`).
-- Upright, each worker is a square card and the board scrolls down. A queued or
-  merged issue is one line. Sideways, the same cards are one row that scrolls
+- Upright, each worker is a square card and the board scrolls down. A merged
+  issue is one line, and a queued one a line with its command and its buttons
+  under it. Sideways, the same cards are one row that scrolls
   along, and queued and merged issues are squares too.
 - Open goes to the worker's Terminal screen, or to its worktree when it has no
   session or is merged. Pull request goes to that tab. Back returns to the
@@ -4439,6 +4442,71 @@ repository's arenas were read, since an arena's attempt is no worker.
 - Turning the phone with the board open: the home-screen app has been seen not
   to turn at all (issue 954). The board was turned in headless Chrome only.
 - How smooth the board scrolls with four agents printing.
+
+## Issue 1094: Dispatch from the phone
+
+Dispatch from a repository's Orchestration board, and Start now and Remove on
+its queued issues. It lives inside Orchestration, so it shows only while
+Orchestration is on on this phone and at the desktop.
+
+### The screen
+
+- "Dispatch…" is at the foot of the board, and in the header sideways. It opens
+  "Dispatch issues": the open issues of a tracker with a tick each, "Workers at
+  once", the commands under "Runs on the desktop", and Cancel and Dispatch at
+  the foot.
+- The notes ("Starts now", "Waits for #51"), what can be ticked, and the
+  commands come from the desktop dialog's own functions
+  (`src/phone/dispatch-plan.ts` over `src/mainview/dispatch-format.ts`).
+- A ticked issue shows its workflow and its agent. A workflow that sets an agent
+  names it. Otherwise the desktop's agents are chips, on the repository's
+  default agent. When there is no default agent, none is chosen, the desktop's
+  reason shows, and Dispatch is off until one is picked. A workflow that turns
+  its agent off offers the chips with none chosen, as the desktop's dialog does.
+- A phone knows a saved agent by name only, so what starts after the worktrees
+  names it without its command.
+- The issues are read when the screen opens and again for a new connection,
+  apart from the Issues screen's own list. The limit is sent only when it was
+  picked here, so one changed at the desktop meanwhile stays.
+
+### What the desktop runs
+
+- The phone sends names: each issue's tracker and key, a workflow or none, an
+  agent or none, and perhaps the limit. Any other key is refused, so there is no
+  command, prompt, base, or branch to send.
+- The desktop runs its own Dispatch, on the one queue it keeps, so closing the
+  phone changes nothing, each issue is assigned, and two devices that dispatch
+  the same issue make one worktree.
+- `src/bun/phone-dispatch.ts` refuses the whole request, and starts nothing,
+  while Orchestration is off at the desktop, for an issue that no list answered
+  to a phone held (as for the issues board), for an agent the desktop does not
+  offer, and for an agent in place of one the workflow sets. The desktop's own
+  check refuses a workflow Timber does not list.
+- Those reads can take a while, so the desktop asks again right before it
+  dispatches: a phone removed meanwhile, or Orchestration turned off, starts
+  nothing. A phone that only disconnected, as a locked one does, still
+  dispatches.
+- Start now and Remove take one issue that is in the queue now.
+- A phone needs no permission of its own for this, as for New worktree.
+
+### When the connection drops
+
+A dispatch or a change is sent once. When it was sent and no answer came, the
+board says that it may still have run, and nothing is sent again. The next
+connection reads the queue again, so the board shows what started, and an issue
+that is queued or has a worktree cannot be ticked.
+
+An issue that Timber refuses later leaves the phone's queue without a reason,
+since what went wrong is not sent to a phone (see above). The desktop's board
+says why.
+
+### Not checked on a real phone
+
+- The phone's own pickers for the tracker, a workflow, and Workers at once.
+- Scrolling a long list of issues over the buttons at the foot, with the
+  phone's safe areas, and turning the phone with issues ticked.
+- Locking the phone, or losing Wi-Fi, right after Dispatch.
+- A dispatch with a real tracker and real agents.
 
 ## Not yet
 

@@ -322,7 +322,7 @@ describe("choosing the address and the handlers", () => {
 
 	test("the Changes reads and the terminal reads write nothing; typing, staging, committing, Pull and Push, the Actions, and a bot's switch write, and resizing is not allowed", () => {
 		for (const name of ["readCommitHistory", "readCommitFiles", "readCommitFileDiff"] as const) expect(PHONE_METHODS[name]).toMatchObject({ kind: "engine", writes: false });
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["addRepositoryFolder", "applyDone", "clipPart", "closeTerminal", "commitStaged", "createPullRequest", "discardFiles", "dropClip", "dropUpload", "fetchNow", "fileSavePart", "finishClip", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "pickArena", "placeRepository", "previewDone", "rebaseWorktree", "removeRepository", "reorderRepositories", "reorderWorktrees", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendUploads", "setBotEnabled", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startClip", "startFileSave", "startUpload", "unstageFiles", "updateIssue", "uploadPart", "widenTerminal", "writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["addRepositoryFolder", "applyDone", "changeDispatchQueue", "clipPart", "closeTerminal", "commitStaged", "createPullRequest", "discardFiles", "dispatchIssues", "dropClip", "dropUpload", "fetchNow", "fileSavePart", "finishClip", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "pickArena", "placeRepository", "previewDone", "rebaseWorktree", "removeRepository", "reorderRepositories", "reorderWorktrees", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendUploads", "setBotEnabled", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startClip", "startFileSave", "startUpload", "unstageFiles", "updateIssue", "uploadPart", "widenTerminal", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -993,6 +993,29 @@ describe("removing a phone", () => {
 				else started.bridge.stop();
 				expect([method, end, whyGone()]).toEqual([method, end, "This phone is not connected. Connect again."]);
 			}
+		}
+	});
+
+	test("a Dispatch that waits learns that its phone was removed or the bridge stopped, and goes on when the phone only disconnected (issue 1094)", async () => {
+		for (const end of ["removed", "stopped", "disconnected"] as const) {
+			const asked = Promise.withResolvers<() => string | null>();
+			const started = start({ handlers: { ...handlers, dispatchIssues: async (_, whyGone) => {
+				asked.resolve(whyGone);
+				return { outcome: "started" as const };
+			} } });
+			const held = scan(started);
+			const client = await connect(started.socketUrl, held);
+			await client.ask("dispatchIssues", PHONE_SAMPLES.dispatchIssues);
+			const whyGone = await asked.promise;
+			expect(whyGone()).toBeNull();
+			if (end === "removed") started.bridge.revoke(held.deviceId);
+			else if (end === "stopped") started.bridge.stop();
+			else {
+				// A second connection takes the first one's place, so the first is known to be gone.
+				await connect(started.socketUrl, held);
+				await client.ended;
+			}
+			expect([end, whyGone()]).toEqual([end, end === "disconnected" ? null : "This phone is not connected. Connect again."]);
 		}
 	});
 

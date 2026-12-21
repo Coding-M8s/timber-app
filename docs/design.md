@@ -4818,7 +4818,7 @@ issues with one press (issue 1091).
 ## Phone
 
 The phone page (issues 449, 450, 451, 453, 454, 456, 457, 816, 818, 822, 912,
-914, 919, and 1093, see [docs/phone.md](phone.md)) has sixteen screens, in Timber Light or Timber Dark
+914, 919, 1093, and 1094, see [docs/phone.md](phone.md)) has seventeen screens, in Timber Light or Timber Dark
 (issue 457) through the desktop's theme variables: `bgApp` behind the
 screens, the header, tabs, and rows on `--surface` (`bgApp` in dark,
 white `bgRaised` in light), `bgRaised` for fields and the Confirm card, 1px
@@ -5268,10 +5268,25 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   tile's line in 12px `text2`. In the middle are the agent's last lines in 11px
   mono on `bgPane`, cut at the right and at the top. The foot has its changes or
   its pull request in 12px `text2`, then "Pull request" and "Open", 44px high. A
-  queued or merged issue is a line without the middle.
+  merged issue is a line without the middle. A queued one (issue 1094) has its
+  command in 11px mono on `bgPane` under that line, then "Start now" and
+  "Remove", 44px high. "Dispatch…" is the main button across the foot. What went
+  wrong with a press is under the lines, in `error`.
   Sideways the lines under the header are one line, and the groups stand side by
   side with their names above. Every card is a square as high as the row,
-  queued and merged ones too, and one with two buttons hides its foot's text.
+  queued and merged ones too, and one with two buttons hides its foot's text. A
+  queued one's command scrolls in the room that is left, and "Dispatch…" is a
+  44px button at the right of the header, before the connection's state as other
+  header buttons are.
+- **Dispatch issues** (issue 1094), from the board's "Dispatch…": New
+  worktree's header, one column, and foot, with Cancel and "Dispatch 2". The
+  desktop dialog's sentence in 13px `text2`, Tracker (when two are set up), and
+  "Open issues, 6" over a row per issue with a `line` divider: a tick at least
+  44px high, the key in weight 600 with the title in 14px, and the note in 13px
+  `text2`. A ticked issue has a Workflow picker and, under "Agent", chips or the
+  workflow's own agent; why it cannot start is in `error`. Then Workers at once
+  with its hint, and "Runs on the desktop" with a commands box for each issue,
+  or "Tick an issue to see its command."
 - **Issue** (issue 919), over the Issues screen: Back and the key, then the
   title in 18px weight 600, "Open worktree" or "Start work" as the main button,
   "Move to", and "Open in GitHub" (or Jira, or Linear) as second buttons, the
