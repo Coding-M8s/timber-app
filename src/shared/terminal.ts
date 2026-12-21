@@ -549,13 +549,36 @@ export function webLink(url: string): string | null {
 
 export const isWebLink = (url: string): boolean => webLink(url) !== null;
 
+/** Cut a string into parts of at most `limit` code units, never between a surrogate pair. */
+export function partsOf(text: string, limit: number): string[] {
+	if (text.length <= limit) return [text];
+	const parts: string[] = [];
+	for (let at = 0; at < text.length;) {
+		let end = Math.min(at + limit, text.length);
+		const last = text.charCodeAt(end - 1);
+		if (end < text.length && last >= 0xd800 && last <= 0xdbff) end -= 1;
+		parts.push(text.slice(at, end));
+		at = end;
+	}
+	return parts;
+}
+
 /**
- * The end of a session's output, kept within `limit` code units. Whole parts
- * are dropped from the front; a single part longer than the limit keeps its
- * end. Every part takes the next `seq`. A snapshot starts with the sequences
- * that set the terminal modes the dropped text left on, such as bracketed
- * paste, the mouse, or the alternate screen (issue 604), so a terminal that
- * draws it from a fresh screen is in the modes the session's program set.
+ * The longest piece a scrollback keeps its text in, in code units: what one
+ * character over the limit can cost at most.
+ */
+const SCROLLBACK_PIECE = 1024;
+
+/**
+ * The end of a session's output, kept within `limit` code units. A part is
+ * kept in small pieces, and whole pieces are dropped from the front, so a
+ * long part, such as the replay of a kept session, loses only its oldest
+ * text (issue 1121). A single part longer than the limit keeps its end.
+ * Every part appended takes the next `seq`, however many pieces it is kept
+ * in. A snapshot starts with the sequences that set the terminal modes the
+ * dropped text left on, such as bracketed paste, the mouse, or the
+ * alternate screen (issue 604), so a terminal that draws it from a fresh
+ * screen is in the modes the session's program set.
  */
 export interface Scrollback {
 	append(data: string): number;
@@ -564,7 +587,7 @@ export interface Scrollback {
 
 /** `from` is the number of the part before the first one, for a scrollback that replaces another, so the numbers go on rising. */
 export function createScrollback(limit: number = SCROLLBACK_LIMIT, from = 0): Scrollback {
-	const parts: string[] = [];
+	const pieces: string[] = [];
 	const dropped = createModeTracker();
 	let length = 0;
 	let seq = from;
@@ -572,18 +595,18 @@ export function createScrollback(limit: number = SCROLLBACK_LIMIT, from = 0): Sc
 		append(data) {
 			seq += 1;
 			const kept = data.length > limit ? data.slice(data.length - limit) : data;
-			parts.push(kept);
+			pieces.push(...partsOf(kept, SCROLLBACK_PIECE));
 			length += kept.length;
-			// Read in the order printed: the older parts first, then the head cut from this one.
-			while (length > limit && parts.length > 1) {
-				const part = parts.shift()!;
-				dropped.read(part);
-				length -= part.length;
+			// Read in the order printed: the older parts first, then the head cut from this one. What is kept of this one fits the limit, so none of it goes here.
+			while (length > limit) {
+				const piece = pieces.shift()!;
+				dropped.read(piece);
+				length -= piece.length;
 			}
 			if (kept !== data) dropped.read(data.slice(0, data.length - limit));
 			return seq;
 		},
-		snapshot: () => ({ data: dropped.restore() + parts.join(""), seq }),
+		snapshot: () => ({ data: dropped.restore() + pieces.join(""), seq }),
 	};
 }
 

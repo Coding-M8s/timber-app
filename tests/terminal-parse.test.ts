@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createQuitGuard } from "../src/bun/quit-guard";
 import {
-	SCROLLBACK_LIMIT, clampTerminalSize, createPasteModeScanner, createScrollback, describeQuitRequest, describeTerminalExit, quitGroupsOf, isWebLink, pickShell, pickWindowsShell, webLink,
+	SCROLLBACK_LIMIT, clampTerminalSize, createPasteModeScanner, createScrollback, describeQuitRequest, describeTerminalExit, quitGroupsOf, isWebLink, partsOf, pickShell, pickWindowsShell, webLink,
 } from "../src/shared/terminal";
 import { Terminal } from "@xterm/xterm";
 import { type Draw, type DrawPace, asksTerminal, createShownDraws, createTerminalFeed, mergeDraw } from "../src/mainview/terminal-feed";
@@ -63,6 +63,38 @@ describe("terminal rules", () => {
 		scrollback.append("0123456789XYZ");
 		expect(scrollback.snapshot()).toEqual({ data: "3456789XYZ", seq: 4 });
 		expect(SCROLLBACK_LIMIT).toBeGreaterThan(64 * 1024);
+	});
+
+	test("a replay that fills the limit loses about as much from its front as is printed after it, not all of it (issue 1121)", () => {
+		const replay = Array.from({ length: SCROLLBACK_LIMIT / 16 }, (_, line) => `line ${String(line).padStart(9, "0")}\r\n`).join("").slice(0, SCROLLBACK_LIMIT);
+		expect(replay.length).toBe(SCROLLBACK_LIMIT);
+		const scrollback = createScrollback(SCROLLBACK_LIMIT, 7);
+		expect(scrollback.append(replay)).toBe(8);
+		expect(scrollback.snapshot()).toEqual({ data: replay, seq: 8 });
+		const more = "x".repeat(300);
+		expect(scrollback.append(more)).toBe(9);
+		const { data, seq } = scrollback.snapshot();
+		expect(seq).toBe(9);
+		expect(data.length).toBeLessThanOrEqual(SCROLLBACK_LIMIT);
+		expect(data.length).toBeGreaterThan(SCROLLBACK_LIMIT - 1024);
+		expect((replay + more).endsWith(data)).toBe(true);
+	});
+
+	test("a character of two code units is not cut in half when the front of a replay is dropped (issue 1121)", () => {
+		const scrollback = createScrollback(SCROLLBACK_LIMIT);
+		scrollback.append(`a${"\u{1f600}".repeat(SCROLLBACK_LIMIT / 2 - 1)}b`);
+		scrollback.append("c");
+		const { data } = scrollback.snapshot();
+		expect(data.length).toBeGreaterThan(SCROLLBACK_LIMIT - 2048);
+		expect(data.isWellFormed()).toBe(true);
+	});
+
+	test("output is cut into parts that never split a surrogate pair", () => {
+		expect(partsOf("abc", 10)).toEqual(["abc"]);
+		const text = "a\u{1f333}b\u{1f333}c";
+		const parts = partsOf(text, 2);
+		expect(parts.join("")).toBe(text);
+		for (const part of parts) expect(part).not.toMatch(/^[\udc00-\udfff]|[\ud800-\udbff]$/);
 	});
 
 	test("how a session ended, in words", () => {
@@ -490,6 +522,29 @@ describe("terminal modes the dropped text left (issue 604)", () => {
 		cut.append("abcdefg\x1b[?10");
 		cut.append("49h1234567");
 		expect(cut.snapshot().data).toBe("\x1b[?1049h1234567");
+	});
+
+	test("the modes in the dropped front of a full replay are put back, wherever a sequence lies in it (issue 1121)", () => {
+		// The host's replay begins with the modes its own dropped text left, so it can be a little over the limit.
+		const start = "\x1b[?1047h";
+		// Every place a sequence can lie around the first few cuts, so one is cut in each way.
+		for (let before = 1000; before < 1040; before += 1) {
+			const scrollback = createScrollback();
+			const front = `${"a".repeat(before)}\x1b[?2004h`;
+			scrollback.append(start + front + "b".repeat(SCROLLBACK_LIMIT - front.length));
+			scrollback.append("c".repeat(3000));
+			const { data } = scrollback.snapshot();
+			expect(data).toMatch(/^\x1b\[\?1047h\x1b\[\?2004hb+c{3000}$/);
+			expect(data.length).toBeGreaterThan(SCROLLBACK_LIMIT - 1024);
+		}
+		// The front that is kept starts inside the sequence: what was dropped of it is put back, so it is drawn whole.
+		for (let before = 1017; before < 1024; before += 1) {
+			const scrollback = createScrollback();
+			const front = `${"a".repeat(before)}\x1b[?2004h`;
+			scrollback.append(front + "b".repeat(SCROLLBACK_LIMIT - front.length));
+			scrollback.append("c");
+			expect(scrollback.snapshot().data).toMatch(/^\x1b\[\?2004hb+c$/);
+		}
 	});
 
 	test("a snapshot past the limit starts in the modes the dropped text left, so a fresh xterm drawing it is in them", async () => {

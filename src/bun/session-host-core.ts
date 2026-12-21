@@ -16,7 +16,7 @@ import {
 	createFrameReader, encodeProtocolMessage, isClientMessageType, parseClientMessage,
 } from "../shared/host-protocol";
 import type { WorktreeHandoff } from "../shared/handoff";
-import { type Scrollback, type TerminalSession, SCROLLBACK_LIMIT, createScrollback, sameTypedMark } from "../shared/terminal";
+import { type Scrollback, type TerminalSession, SCROLLBACK_LIMIT, createScrollback, partsOf, sameTypedMark } from "../shared/terminal";
 import { messageOf } from "../shared/error-message";
 import { isTaskLine } from "../shared/task-lines";
 import { type HandoffFolder, openHandoffFolder } from "./handoffs";
@@ -141,20 +141,6 @@ function sameToken(given: string, expected: string): boolean {
 	return one.length === other.length && timingSafeEqual(one, other);
 }
 
-/** Cut a string into parts of at most `limit` code units, never between a surrogate pair. */
-export function partsOf(text: string, limit: number = OUTPUT_PART_LIMIT): string[] {
-	if (text.length <= limit) return [text];
-	const parts: string[] = [];
-	for (let at = 0; at < text.length;) {
-		let end = Math.min(at + limit, text.length);
-		const last = text.charCodeAt(end - 1);
-		if (end < text.length && last >= 0xd800 && last <= 0xdbff) end -= 1;
-		parts.push(text.slice(at, end));
-		at = end;
-	}
-	return parts;
-}
-
 export function createSessionHost(dependencies: SessionHostDependencies): SessionHost {
 	const { socketPath, token, startTerminal, away } = dependencies;
 	const closeMilliseconds = dependencies.closeMilliseconds ?? CLOSE_MILLISECONDS;
@@ -212,7 +198,7 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 			connection.behind.add(id);
 			return;
 		}
-		for (const data of partsOf(text)) send(connection, { type: "output", id, data });
+		for (const data of partsOf(text, OUTPUT_PART_LIMIT)) send(connection, { type: "output", id, data });
 	}
 
 	/**

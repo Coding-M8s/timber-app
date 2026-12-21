@@ -5,7 +5,7 @@ import { type ClientMessage, type HostMessage, PROTOCOL_VERSION, createFrameRead
 import type { TerminalSession } from "../src/shared/terminal";
 import { loadToken } from "../src/bun/host-paths";
 import { startBunTerminal } from "../src/bun/pseudo-terminal";
-import { type SessionHost, createSessionHost, partsOf } from "../src/bun/session-host-core";
+import { type SessionHost, createSessionHost } from "../src/bun/session-host-core";
 import { main, parseHostArguments, socketsToStop } from "../src/bun/session-host";
 import { until } from "./support/runtime";
 
@@ -121,14 +121,6 @@ describe("reading the host's arguments", () => {
 		expect(parseHostArguments(["--stop-all", "--socket", "/a"])).toEqual({ socket: "/a", stopAll: true });
 		expect(parseHostArguments(["--socket"])).toBeNull();
 		expect(parseHostArguments(["--other"])).toBeNull();
-	});
-
-	test("output is cut into parts that never split a surrogate pair", () => {
-		expect(partsOf("abc", 10)).toEqual(["abc"]);
-		const text = "a\u{1f333}b\u{1f333}c";
-		const parts = partsOf(text, 2);
-		expect(parts.join("")).toBe(text);
-		for (const part of parts) expect(part).not.toMatch(/^[\udc00-\udfff]|[\ud800-\udbff]$/);
 	});
 });
 
