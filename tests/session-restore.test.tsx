@@ -525,6 +525,23 @@ describe("sessions after a restart", () => {
 		await until(() => sessionsOf(store.getState(), featureId).length === 2);
 	});
 
+	test("choosing another worktree's row from the Pull request tab wakes its shown chip, and not the one it leaves (issue 1145)", async () => {
+		const storage = memorySessionStorage();
+		const first = await firstRun(storage);
+		await quit(first.engine, first.store);
+		const { store } = run(storage);
+		await until(() => sessionsOf(store.getState(), featureId).length === 1);
+		store.showTab("pull-request");
+		store.showSession(sleeping(store, featureId)[0]!.chip.id, false);
+		await settle(20);
+		expect(sessionsOf(store.getState(), featureId)).toHaveLength(1);
+		store.showWorktree(primaryId);
+		await until(() => sessionsOf(store.getState(), primaryId).length === 1);
+		await settle(20);
+		expect(store.getState().tab).toBe("workspace");
+		expect(sessionsOf(store.getState(), featureId)).toHaveLength(1);
+	});
+
 	test("a click on the Workspace tab wakes a sleeping shown chip, and its terminal, once started, takes the keyboard", async () => {
 		const storage = memorySessionStorage();
 		const first = await firstRun(storage);

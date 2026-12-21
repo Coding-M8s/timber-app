@@ -511,11 +511,14 @@ function onContextMenu(parts: RowParts, event: MouseEvent<HTMLElement>) {
 /**
  * A click on the row or its second line: a modified one picks (issue 849),
  * and keeps the keyboard on the row, so Escape and Delete reach it; a plain
- * one selects.
+ * one selects the worktree and shows its Workspace tab. A plain click on the
+ * second line puts the keyboard on the row too, as one on the row does, so
+ * that it is not left free for a session started later (issue 1145).
  */
 function onRowClick({ p, button }: RowParts, event: MouseEvent<HTMLElement>) {
 	const mode = p.onPick ? pickModeOf(event, isMac()) : null;
 	if (mode === null || !p.onPick) {
+		button.current?.focus();
 		p.onSelect();
 		return;
 	}

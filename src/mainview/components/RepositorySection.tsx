@@ -13,7 +13,7 @@ import { describeRemovalFailed } from "../done-format";
 import { type PortClashMark, describePortClash } from "../ports-format";
 import { describeCleanUpButton } from "../clean-up-format";
 import { OpenInEditorIconButton } from "./OpenInEditor";
-import { wantTerminalFocus } from "../terminal-focus";
+import { keyboardToTerminal } from "../palette-run";
 import { BackupsSection } from "./BackupsSection";
 import { WorktreeRow } from "./WorktreeRow";
 import { WorktreeRows } from "./WorktreeRows";
@@ -374,9 +374,9 @@ function rowOf(props: ListProps, worktree: Worktree, label?: string, canMove = f
 			onSelect={() => {
 				// A plain click clears the picks (issue 849).
 				props.onPicks(null);
-				// Choosing a worktree, by click, Enter, or Space, puts the keyboard in its shown session, as a chip does.
-				if (state.tab === "workspace") wantTerminalFocus(worktree.id);
-				store.select(worktree.id);
+				// Choosing a worktree, by click, Enter, or Space, shows its Workspace tab from any tab, with the keyboard in its shown session (issue 1145).
+				store.showWorktree(worktree.id);
+				keyboardToTerminal(store, worktree.id);
 			}}
 			pullRequest={pullRequestOf(pullRequests, worktree.path)}
 			pullRequestHost={pullRequests?.ok ? pullRequests.host : undefined}

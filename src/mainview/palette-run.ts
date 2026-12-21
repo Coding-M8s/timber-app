@@ -87,8 +87,8 @@ export function runPaletteEntry(store: AppStore, entry: PaletteEntry, size: Sess
  * closed, when the Workspace tab shows. Asked for at once, a terminal already
  * on screen would try while the palette still holds the keyboard, and the
  * palette, closing, would hand it back to where it was opened from. A click
- * on the Workspace tab asks the same way, after the click has put the
- * keyboard on the tab.
+ * on the Workspace tab, or on a worktree's row in the sidebar, asks the same
+ * way, after the click has put the keyboard on the tab or the row.
  */
 export function keyboardToTerminal(store: Pick<AppStore, "getState">, worktree: string, later: (run: () => void) => void = run => void setTimeout(run, 0)): void {
 	later(() => {

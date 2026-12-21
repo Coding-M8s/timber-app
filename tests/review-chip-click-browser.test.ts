@@ -4,8 +4,8 @@ import { type BrowserPage, browserPath, openSidebarPageForEach } from "./support
 /**
  * A real click on a row's new review round chip (issue 745), over the mock
  * engine: it selects the worktree and shows its Review tab, which marks the
- * round seen, so the chip goes. A click elsewhere on the same line still only
- * selects the row. Skipped where no browser is installed.
+ * round seen, so the chip goes. A click elsewhere on the same line selects the
+ * row, which shows the Workspace tab (issue 1145). Skipped where no browser is installed.
  */
 
 const STORE = "window.timberTestStore";
@@ -53,6 +53,25 @@ describe.skipIf(browserPath === null)("a click on a row's new review round chip"
 		await page.clickAt(at);
 		await page.until(`${STORE}.getState().selection?.worktree === ${REVIEWED}.id`, "the row was selected");
 		expect(await page.evaluate<string>(`${STORE}.getState().tab`)).toBe("workspace");
+		expect(await page.evaluate<number>(`${ENGINE}.seenReviewRounds().length`)).toBe(0);
+	}, 30_000);
+
+	test("a click on the row from another worktree's Review tab shows the Workspace tab, and the round is not seen", async () => {
+		await markOther(page);
+		// The store refuses the Review tab of a worktree with no review, so the reviewed one's is left chosen, unseen, as the other is selected.
+		await page.evaluate(`(async () => {
+			const store = ${STORE};
+			const other = store.getState().selection.worktree;
+			store.windowChanged({ visible: true, focused: false });
+			store.showReview(${REVIEWED}.id);
+			while (store.getState().tab !== "review") await new Promise(resolve => setTimeout(resolve, 5));
+			store.select(other);
+			store.windowChanged({ visible: true, focused: true });
+		})()`);
+		expect(await page.evaluate<string>(`${STORE}.getState().tab`)).toBe("review");
+		await page.click(`.row-item[data-worktree-path="${WORKTREE}"] .row`);
+		await page.until(`${STORE}.getState().selection?.worktree === ${REVIEWED}.id && ${STORE}.getState().tab === "workspace"`, "the row's Workspace tab showed");
+		await Bun.sleep(100);
 		expect(await page.evaluate<number>(`${ENGINE}.seenReviewRounds().length`)).toBe(0);
 	}, 30_000);
 });
