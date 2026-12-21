@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type DictationSettings, dictatedText, dictationProblem, quietOutcome, readDictationSettings } from "./dictation";
+import { type DictationSettings, FIRST_WORD_SECONDS, dictatedText, dictationProblem, quietOutcome, readDictationSettings } from "./dictation";
 import type { BrowserDictation } from "./platform";
 
 /** What the hook needs of the Terminal screen's field. */
@@ -19,7 +19,7 @@ export interface DictationField {
 }
 
 /** How long listening waits for a first word, when the quiet time is shorter: the phone may still be asking for the microphone. */
-const FIRST_WORD_MS = 8000;
+const FIRST_WORD_MS = FIRST_WORD_SECONDS * 1000;
 
 /** A recognition that ended sooner than this after it began is not begun again. */
 const RESTART_AFTER_MS = 300;

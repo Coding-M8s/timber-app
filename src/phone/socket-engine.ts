@@ -409,6 +409,26 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		// Typing a message with files is a write, but it only types: it waits a short while, not a Pull's, and says it may have gone when it hears nothing.
 		sendUploads: uploads => ask("sendUploads", uploads),
 		newAppCode: () => ask("newAppCode"),
+		// Issue 829: a recording in parts, then its words. One given up, by the person or by a lost answer, is dropped on the desktop too.
+		async dictateClip(clip, signal) {
+			const { id } = await ask("startClip", { size: clip.length });
+			const drop = () => void request("dropClip", id).catch(() => undefined);
+			signal.addEventListener("abort", drop, { once: true });
+			try {
+				for (let offset = 0; offset < clip.length && !signal.aborted; offset += UPLOAD_PART_BYTES) {
+					await request("clipPart", { id, offset, data: b64(clip.subarray(offset, offset + UPLOAD_PART_BYTES)) });
+				}
+				if (!signal.aborted) return await ask("finishClip", id);
+				drop();
+				return { outcome: "cancelled" };
+			} catch (error) {
+				if (signal.aborted) return { outcome: "cancelled" };
+				drop();
+				throw error;
+			} finally {
+				signal.removeEventListener("abort", drop);
+			}
+		},
 	};
 }
 

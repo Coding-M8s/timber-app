@@ -15,7 +15,7 @@ export const SPEECH_TEXT = {
 	group: "Speech to text",
 	groupDescription: "The audio stays on this computer. It is never sent to an online service, kept, or logged, and neither are the words.",
 	label: "Turn speech into text",
-	hint: "Off at first. It needs a speech model, which is downloaded only when you press Download below. Dictation will use it; nothing in Timber records you yet.",
+	hint: "Off at first. It needs a speech model, which is downloaded only when you press Download below. A phone paired with this computer can dictate with it, once that is turned on in the phone's own Settings.",
 	modelGroup: "Speech model",
 	model: `${SPEECH_MODEL.name}, by ${SPEECH_MODEL.maker}`,
 	modelNote: `${SPEECH_MODEL_SIZE} to download, license ${SPEECH_MODEL.license}, ${SPEECH_MODEL.languages}. While it works it takes 1 to 2 GB of memory.`,

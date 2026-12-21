@@ -6,7 +6,7 @@ import { type ShownStatusKind, canBeSeen, shownStatus } from "../../shared/sessi
 import type { TerminalSession } from "../../shared/terminal";
 import { type PhoneAppearance, appearanceTheme } from "../appearance";
 import { type FollowState, terminalNotice, terminalSubtitle, terminalTakesInput, worktreeName } from "../phone-format";
-import { FIELD_LIMIT, listeningLine } from "../dictation";
+import { FIELD_LIMIT } from "../dictation";
 import type { BrowserDictation, TerminalDevice, TextSizeStore } from "../platform";
 import { keyboardIsOpen, keyboardMark } from "../keyboard";
 import { SIDEWAYS_QUERY, wantsToLend } from "../sideways";
@@ -15,7 +15,7 @@ import { DEFAULT_SIZE, type TextSizeChoice, biggerSize, canBigger, canSmaller, r
 import { type Held, INTERRUPT, ROW_KEYS, ROW_KEY_LABELS, ROW_KEY_NAMES, type RowKey, agentRuns, enterWrites, fieldChange, pressKey } from "../terminal-keys";
 import { type TypedOutput, createTerminalOutput } from "../terminal-output";
 import { useAttachments, type Attachments } from "../use-attachments";
-import { useDictation } from "../use-dictation";
+import { type Voice, useVoice } from "../use-voice";
 import { useTerminalSelection } from "../use-terminal-selection";
 import { useKeyboardInset } from "../use-keyboard-inset";
 import { useLendColumns } from "../use-lend-columns";
@@ -85,7 +85,7 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 			<TerminalTop worktree={worktree} session={session} live={live} notice={notice} takes={takes} size={size} onBack={onBack} stop={stop} onBranch={onBranch} />
 			<TerminalView spot={device?.spot} theme={theme} textSize={size.choice} onTextSize={size.shown} onReady={setDrawing} onSelect={selection.select} onLink={links.open} onMissed={selection.onMissed} />
 			<SelectionFoot selection={selection}>
-				<KeyRow disabled={!takes} out={out} agent={agentRuns(session)} session={session.id} files={files} drawing={drawing} dictation={device?.dictation} stopListening={stopListening} keyboardOpen={keyboardIsOpen(keyboard)} focusField={more.focusField} />
+				<KeyRow engine={engine} disabled={!takes} out={out} agent={agentRuns(session)} session={session.id} files={files} drawing={drawing} dictation={device?.dictation} stopListening={stopListening} keyboardOpen={keyboardIsOpen(keyboard)} focusField={more.focusField} />
 			</SelectionFoot>
 			<LinkSheet links={links} />
 		</main>
@@ -269,6 +269,8 @@ function TextSizeRow({ size }: { size: ReturnType<typeof useTextSize> }) {
 
 /** Everything the key row and the field need of the screen. */
 interface KeyRowProps {
+	/** The desktop, which may turn speech into words. */
+	engine: PhoneEngine;
 	disabled: boolean;
 	out: TypedOutput;
 	/** Whether an agent runs in the session, which decides how Enter sends text (see `enterWrites`). */
@@ -297,7 +299,7 @@ function useFocusOnce(field: RefObject<HTMLInputElement | null>, wanted: boolean
 const withoutSent = (words: string, sent: string) => words.startsWith(sent) ? words.slice(sent.length) : words;
 
 /** The key bar, and under it the field, the microphone where there is one, and Enter. */
-function KeyRow({ disabled, out, agent, session, files, drawing, dictation, stopListening, keyboardOpen, focusField }: KeyRowProps) {
+function KeyRow({ engine, disabled, out, agent, session, files, drawing, dictation, stopListening, keyboardOpen, focusField }: KeyRowProps) {
 	const [held, setHeld] = useState<Held>(null);
 	const [text, setText] = useState("");
 	const field = useRef<HTMLInputElement>(null);
@@ -328,7 +330,7 @@ function KeyRow({ disabled, out, agent, session, files, drawing, dictation, stop
 		put(withoutSent(current.current, sent));
 		setHeld(null);
 	};
-	const voice = useDictation({ dictation, disabled, text: () => current.current, put, submit, started: () => setHeld(null) });
+	const voice = useVoice({ engine, dictation, disabled, text: () => current.current, put, submit, started: () => setHeld(null) });
 	stopListening.current = voice.stop;
 	useEffect(() => {
 		if (disabled) setHeld(null);
@@ -351,13 +353,13 @@ function KeyRow({ disabled, out, agent, session, files, drawing, dictation, stop
 	};
 	const enter = (event: FormEvent) => {
 		event.preventDefault();
-		if (disabled) return;
-		voice.stop();
+		// Words still to come from the desktop go with this Enter, once they are in the field.
+		if (disabled || voice.enter()) return;
 		submit();
 	};
 	// Emptied by hand: listening ends, the words are gone, nothing is sent, and the field keeps the focus it had.
 	const clear = () => {
-		voice.stop();
+		voice.clear();
 		put("");
 	};
 	// Hide is a blur. Show is a focus inside the tap, which iPhone needs; a field that kept focus after Android's back button is blurred first so it opens again.
@@ -368,7 +370,6 @@ function KeyRow({ disabled, out, agent, session, files, drawing, dictation, stop
 		if (document.activeElement === input) input.blur();
 		input.focus({ preventScroll: true });
 	};
-	const microphone = dictation?.available() === true;
 
 	return (
 		<div className="terminal-input">
@@ -379,12 +380,12 @@ function KeyRow({ disabled, out, agent, session, files, drawing, dictation, stop
 				<AttachButton files={files} disabled={disabled} />
 				<label className="visually-hidden" htmlFor="terminal-field">Send to terminal</label>
 				<FieldBox field={field} text={text} disabled={disabled} typed={typed} clear={clear} />
-				{microphone && (
+				{voice.offered && (
 					<button
 						type="button"
 						className="mic"
-						aria-label={voice.listening === null ? "Dictate" : "Recording. Tap to stop"}
-						aria-pressed={voice.listening !== null}
+						aria-label={voice.label}
+						aria-pressed={voice.recording}
 						disabled={disabled}
 						onPointerDown={keepFocus}
 						onClick={voice.toggle}
@@ -401,10 +402,9 @@ function KeyRow({ disabled, out, agent, session, files, drawing, dictation, stop
 }
 
 /** What dictation is doing, or what went wrong, over the field. */
-function DictationLine({ voice }: { voice: ReturnType<typeof useDictation> }) {
-	const line = voice.listening === null ? voice.problem : listeningLine(voice.listening);
-	if (line === null) return null;
-	return <p className={voice.listening === null ? "dictation-line dictation-problem" : "dictation-line"} role="status">{line}</p>;
+function DictationLine({ voice }: { voice: Voice }) {
+	if (voice.line === null) return null;
+	return <p className={voice.line.problem ? "dictation-line dictation-problem" : "dictation-line"} role="status">{voice.line.text}</p>;
 }
 
 /** The keys, which scroll sideways, and pinned at the bar's right end, outside the scroller, the button for the phone's keyboard. */

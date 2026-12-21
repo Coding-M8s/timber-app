@@ -16,6 +16,7 @@ import { readBotSwitchParams } from "./bot-params";
 import { readDoneApplyParams, readDonePreviewParams } from "./done-params";
 import { type PushState, type PushSubscriptionData, readPushParams } from "./push";
 import { type PhoneFileEditing, type PhoneFileSaveCalls, readFileSavePartParams, readFileSaveStartParams } from "./file-saves";
+import { FINISH_CLIP_WAIT_MS, type PhoneClipCalls, type PhoneClips, readClipPartParams, readClipStartParams } from "./clips";
 import { type PhoneUploads, readUploadPartParams, readUploadSendParams, readUploadStartParams } from "./uploads";
 import { type WatchedWorktree, readWatchWorktreeParams } from "./watch-params";
 import type { PhonePermission, PhonePermissions } from "./settings";
@@ -199,6 +200,11 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * winner's sessions sleep, move, and start again as they do there. The
  * window's other arena calls (newArena, the presets, tools, and models) are
  * not here, and openTerminal takes no attempt from a phone.
+ *
+ * Issue 829: speechStatus is the window's own read. startClip, clipPart,
+ * finishClip, and dropClip carry one recording to the desktop's speech to text
+ * and its words back (./clips.ts). They write nothing on the desktop's disk;
+ * they are writes only so that none is shared or answered unencrypted.
  *
  * Issue 917 (bots): readBotOverview answers the rows of the window's Bots view
  * (../bot-overview.ts), which hold no file, instruction, digest, or token, and
@@ -424,6 +430,13 @@ export const PHONE_METHODS = {
 	dropUpload: { kind: "socket", writes: true, wait: "answer", params: path },
 	// Typing a message with files only types: it waits 30 seconds, not a Pull's, and says it may have gone when it hears nothing.
 	sendUploads: { kind: "socket", writes: true, wait: "write", waitMs: 30_000, params: (params: unknown) => checked(readUploadSendParams, params) },
+	// Issue 829: whether the desktop can turn speech into words, and a clip recorded on the phone, in parts. The bridge
+	// answers the clip's calls, since each belongs to the connection that sent it. A lost answer changed nothing.
+	speechStatus: { kind: "engine", writes: false, wait: "answer", params: none },
+	startClip: { kind: "socket", writes: true, wait: "answer", params: (params: unknown) => checked(readClipStartParams, params) },
+	clipPart: { kind: "socket", writes: true, wait: "answer", params: (params: unknown) => checked(readClipPartParams, params) },
+	finishClip: { kind: "socket", writes: true, wait: "answer", waitMs: FINISH_CLIP_WAIT_MS, params: path },
+	dropClip: { kind: "socket", writes: true, wait: "answer", params: path },
 	// Issue 867: the worktree this phone shows, so the desktop tells it of edits there. Null stops. The bridge answers it itself, per connection.
 	watchWorktree: { kind: "socket", writes: false, wait: "answer", params: (params: unknown) => checked(readWatchWorktreeParams, params) },
 	// Issue 916: a repository's chops, what the settings say about them, and running one exactly as the phone showed it (./chop-params.ts).
@@ -616,13 +629,13 @@ export interface PhoneHandover {
  * Every call the bridge answers itself, as the page makes it: the phone's own interfaces, and the calls a save makes
  * in turn. Each socket method must be one of these, or `PhoneSocketResult` does not compile.
  */
-type PhoneSocketCalls = PhoneTerminals & PhonePush & PhoneUploads & PhoneFileSaveCalls & Pick<PhoneLive, "readPermissions" | "watchWorktree"> & PhoneHandover;
+type PhoneSocketCalls = PhoneTerminals & PhonePush & PhoneUploads & PhoneFileSaveCalls & PhoneClipCalls & Pick<PhoneLive, "readPermissions" | "watchWorktree"> & PhoneHandover;
 
 /** What the bridge answers a socket method with, and what the page reads its answer as (issue 1081). */
 export type PhoneSocketResult<Method extends PhoneSocketMethod> = Awaited<ReturnType<PhoneSocketCalls[Method]>>;
 
 /** What the phone page may call of the desktop. Its screens take this, never the socket. */
-export type PhoneEngine = Pick<Engine, PhoneEngineMethod | PhoneEngineListener> & PhoneTerminals & PhonePush & PhoneUploads & PhoneFileEditing & PhoneLive & PhoneHandover;
+export type PhoneEngine = Pick<Engine, PhoneEngineMethod | PhoneEngineListener> & PhoneTerminals & PhonePush & PhoneUploads & PhoneFileEditing & PhoneClips & PhoneLive & PhoneHandover;
 
 /** Whether `name` is on the allowlist. Only its own keys count, never what every object has. */
 export function isPhoneMethod(name: string): name is PhoneMethod {

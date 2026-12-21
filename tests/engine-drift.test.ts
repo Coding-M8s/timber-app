@@ -74,7 +74,7 @@ function recordingParts(): { parts: EngineCoreParts; calls: Call[] } {
 		return decide(...args);
 	};
 	const part = (name: string) => new Proxy({}, { get: (_target, member) => member === "then" ? undefined : call(`${name}.${String(member)}`) });
-	const names = ["repositories", "shown", "preferences", "fileChanges", "terminals", "commitHistory", "textSearch", "trialSections", "botOverviews", "botSwitch", "sidebarTags", "worktrees", "files", "find", "folders", "fileList", "arenas", "dispatches", "windowPick", "done", "reads", "sessionLayout", "events", "alerts", "phoneAlerts", "phoneBells", "watching", "worktreeEdits"] as const;
+	const names = ["repositories", "shown", "preferences", "fileChanges", "terminals", "commitHistory", "textSearch", "trialSections", "botOverviews", "botSwitch", "sidebarTags", "worktrees", "files", "find", "folders", "fileList", "arenas", "dispatches", "windowPick", "done", "reads", "sessionLayout", "events", "alerts", "phoneAlerts", "phoneBells", "watching", "worktreeEdits", "speech"] as const;
 	const calls1 = ["readBranches", "createPullRequest", "runSyncAction", "listArenas", "addRepositoryFolder", "removeRepository", "unsavedOnDesktop", "unsavedWorktrees", "seeSession", "afterPreferencesSaved", "changed"] as const;
 	const parts = fakeEngineParts({
 		...Object.fromEntries(names.map(name => [name, part(name)])),
@@ -108,7 +108,7 @@ const CASES: { [Method in PhoneEngineMethod]: Parameters<Engine[Method]> } = {
 	readImageFile: [request({ path: "a.png" })], readFileStamp: [request({ path: "a.txt" })], readShowIgnoredFiles: [], readShowOrchestration: [], readDispatches: [REPOSITORY], searchWorktreeText: [request({ query: "x" })],
 	listWorkflows: [REPOSITORY], listArenas: [REPOSITORY], inspectArena: [request({ arena: "demo" })], listSleepingAgents: [],
 	pickArena: [request({ arena: "demo", winner: "codex-1", takeName: false })], readBotOverview: [REPOSITORY], setBotEnabled: [REPOSITORY, "bug-fixer", true],
-	listChops: [request()], readChopOptions: [REPOSITORY], runChop: [request({ chop: "Test" })],
+	listChops: [request()], readChopOptions: [REPOSITORY], runChop: [request({ chop: "Test" })], speechStatus: [],
 };
 
 /** The parts a phone's write passes its own `whyNot` to. */

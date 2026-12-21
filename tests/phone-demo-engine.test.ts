@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { createPhoneUploads } from "../src/bun/phone-uploads";
 import { textDigest } from "../src/shared/phone/file-saves";
 import type { Engine } from "../src/shared/engine";
+import { MOCK_WORDS } from "../src/mainview/engine/mock-speech";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import { agentsSummary } from "../src/phone/phone-format";
 import { shownStatus } from "../src/shared/session-status";
@@ -397,4 +398,14 @@ test("the demo says Orchestration is on and has two issues queued, which never s
 	const state = await engine.readDispatches(REPOSITORY);
 	expect([state?.limit, state?.starting, state?.queue.map(line => [line.key, line.wait])]).toEqual([3, [], [["54", null], ["55", { on: "blockers", blockers: [{ key: "54", url: "https://github.com/example/timber/issues/54" }] }]]]);
 	expect(state?.workers.map(worker => [worker.key, worker.workflow])).toEqual([["41", "implement"]]);
+});
+
+test("the demo's desktop turns a recording into its sample words, and gives one up (issue 829)", async () => {
+	const engine = await createDemoEngine();
+	expect(await engine.speechStatus()).toEqual({ kind: "ready" });
+	expect(await engine.dictateClip(new Uint8Array(32_000), new AbortController().signal)).toEqual({ outcome: "words", text: MOCK_WORDS });
+	const stop = new AbortController();
+	const given = engine.dictateClip(new Uint8Array(32_000), stop.signal);
+	stop.abort();
+	expect(await given).toEqual({ outcome: "cancelled" });
 });

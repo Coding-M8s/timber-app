@@ -25,6 +25,7 @@ import { type PushState, type PushSubscriptionData } from "../shared/phone/push"
 import type { WatchedWorktree } from "../shared/phone/watch-params";
 import { type PhoneDevice, type PhonePairing, phonesNotified, sameSubscription } from "./phone-pairing";
 import type { PhoneFileSaves } from "./phone-file-saves";
+import type { PhoneClipStore } from "./phone-clips";
 import type { PhoneUploadStore } from "./phone-uploads";
 
 /**
@@ -149,6 +150,8 @@ export interface PhoneBridgeOptions {
 	uploads?: PhoneUploadStore;
 	/** Saves of files edited on a phone (issue 823). Without it, every save is refused. */
 	fileSaves?: PhoneFileSaves;
+	/** The clips phones record for the desktop to turn into words (issue 829). Without it, every clip call answers that dictation is not available. */
+	clips?: PhoneClipStore;
 	/** Tests change the limit, and act out a phone's socket with this much waiting, by device id. */
 	outputLimit?: number;
 	bufferedAmount?: (deviceId: string) => number;
@@ -430,7 +433,7 @@ export function cacheControlOf(pathname: string, extension: string): string | nu
 }
 
 /** The bridge's own calls that wait for nothing, so each answers before anything the socket is sent later. */
-type AtOnce = Exclude<PhoneSocketMethod, "watchWorktree" | "finishFileSave">;
+type AtOnce = Exclude<PhoneSocketMethod, "watchWorktree" | "finishFileSave" | "finishClip">;
 
 /**
  * The bridge's answer to each of its own calls (issue 1081): given the socket and the params its entry's reader took,
@@ -660,6 +663,13 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		return options.fileSaves;
 	}
 
+	/** The store for a phone's clips, when this socket is the phone's live one and the phone is still paired. Throws the plain reason otherwise. */
+	function clipsFor(socket: Socket): PhoneClipStore {
+		if (options.clips === undefined) throw new Error("Dictation is not available on this desktop.");
+		if (!stillConnected(socket)) throw new Error("This phone is not connected. Connect again to dictate.");
+		return options.clips;
+	}
+
 	/** Write a save whose text came whole. Asked again just before the write, so a phone removed meanwhile writes nothing. */
 	const finishSave = (socket: Socket, id: string): Promise<PhoneSaveResult> => savesFor(socket).finish(socket, id, () => !stopped && stillConnected(socket));
 
@@ -697,6 +707,14 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			savesFor(socket).part(socket, part);
 		},
 		finishFileSave: finishSave,
+		startClip: (socket, start) => clipsFor(socket).start(socket, start),
+		clipPart: (socket, part) => {
+			clipsFor(socket).part(socket, part);
+		},
+		finishClip: async (socket, id) => clipsFor(socket).finish(socket, id),
+		dropClip: (socket, id) => {
+			clipsFor(socket).drop(socket, id);
+		},
 		// A phone's files are answered from the store, only while this socket is the phone's live one.
 		startUpload: (socket, start) => uploadsFor(socket).start(socket.data.deviceId, socket, start),
 		uploadPart: (socket, part) => {
@@ -714,13 +732,13 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	};
 
 	/**
-	 * Answers one of the bridge's own calls: the two that wait once their promise settles, every other at once. Chosen
+	 * Answers one of the bridge's own calls: the three that wait once their promise settles, every other at once. Chosen
 	 * by method, not by what the entry gives, since a void entry made async would still compile.
 	 */
 	function answerSocket(socket: Socket, method: PhoneSocketMethod, params: unknown, reply: (message: PhoneAnswer) => void, request: number): Promise<void> | void {
 		// The params were taken by this method's own reader in `admitted`, which TypeScript cannot pair with the method.
 		const answerOf = socketAnswers[method] as (socket: Socket, params: unknown) => unknown;
-		if (method === "watchWorktree" || method === "finishFileSave") return settle(reply, request, () => answerOf(socket, params));
+		if (method === "watchWorktree" || method === "finishFileSave" || method === "finishClip") return settle(reply, request, () => answerOf(socket, params));
 		try {
 			reply({ id: request, result: answerOf(socket, params) ?? null });
 		} catch (error) {
@@ -967,6 +985,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			// Replaced or not, the files this socket began that are not whole can never be finished.
 			options.uploads?.closed(socket);
 			options.fileSaves?.closed(socket);
+			options.clips?.closed(socket);
 			if (connected.get(socket.data.deviceId) === socket) {
 				connected.delete(socket.data.deviceId);
 				touch(socket.data.deviceId);
@@ -1088,7 +1107,10 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			stopped = true;
 			options.uploads?.stopped();
 			clock.stop(beat);
-			for (const socket of connected.values()) unwatch(socket);
+			for (const socket of connected.values()) {
+				unwatch(socket);
+				options.clips?.closed(socket);
+			}
 			for (const socket of waiting) if (socket.data.timer) clock.clear(socket.data.timer);
 			waiting.clear();
 			for (const [id, socket] of connected) {

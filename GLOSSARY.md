@@ -29,7 +29,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   the repository's `.timber/chops.json`. `Chop` in src/shared/chops.ts.
 - **Clip.** A short recording given to speech to text: up to a minute of 16 kHz
   mono samples. It is in memory only and gone once its words are answered.
-  `transcribeClip` in src/shared/engine.ts.
+  `transcribeClip` in src/shared/engine.ts; a phone's comes in parts,
+  src/bun/phone-clips.ts.
 - **Commit graph.** The Changes view's list of the worktree's commits, in its
   footer above Review, with their lanes, badges, author, and time; interface
   text calls it "Graph". It can be hidden, as Review can (issue 1110).

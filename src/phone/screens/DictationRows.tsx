@@ -1,14 +1,16 @@
 import { type KeyboardEvent, useState } from "react";
-import { type DictationSettings, QUIET_MAX, QUIET_MIN, quietSecondsFrom, readDictationSettings, serializeDictationSettings } from "../dictation";
+import { type DictationSettings, QUIET_MAX, QUIET_MIN, dictationEngine, quietSecondsFrom, readDictationSettings, serializeDictationSettings } from "../dictation";
 import type { BrowserDictation } from "../platform";
 
 /**
  * The phone's own dictation settings (issue 461, see docs/phone.md), under "Notify this phone" on the Settings
  * screen: send the words after a pause or keep them in the field, and how long the pause is, by slider or typed in
- * a box. Kept on the phone, so every change is written at once. Shown only where dictation is available.
+ * a box. Kept on the phone, so every change is written at once. Shown only where dictation is available. Last, where
+ * the page can record, the switch that has the desktop turn speech into words (issue 829), off at first. A browser that
+ * cannot hear speech itself shows only that switch until it is on.
  */
 export function DictationRows({ dictation }: { dictation: BrowserDictation | undefined }) {
-	if (dictation === undefined || !dictation.available()) return null;
+	if (dictation === undefined || !(dictation.available() || dictation.canRecord())) return null;
 	return <Rows dictation={dictation} />;
 }
 
@@ -31,9 +33,13 @@ function Rows({ dictation }: { dictation: BrowserDictation }) {
 		event.preventDefault();
 		commit();
 	};
+	const setThroughDesktop = (on: boolean) => {
+		const { throughDesktop: _, ...rest } = settings;
+		save(on ? { ...rest, throughDesktop: true } : rest);
+	};
 
-	return (
-		<section className="push-row dictation-rows" data-dictation="settings">
+	const pauseRows = () => (
+		<>
 			<div className="push-line">
 				<div className="push-text">
 					<span className="push-title" id="dictation-send-title">Send dictated words after a pause</span>
@@ -76,6 +82,26 @@ function Rows({ dictation }: { dictation: BrowserDictation }) {
 					<span className="dictation-unit" aria-hidden="true">seconds</span>
 				</div>
 			</div>
+		</>
+	);
+
+	return (
+		<section className="push-row dictation-rows" data-dictation="settings">
+			{dictationEngine(settings, { browser: dictation.available(), record: dictation.canRecord() }) !== null && pauseRows()}
+			{dictation.canRecord() && <DesktopRow on={settings.throughDesktop === true} onChange={setThroughDesktop} />}
 		</section>
+	);
+}
+
+/** Who turns speech into words: this browser, or the desktop. */
+function DesktopRow({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+	return (
+		<div className="push-line" data-dictation="desktop">
+			<div className="push-text">
+				<span className="push-title" id="dictation-desktop-title">Dictate through the desktop</span>
+				<span className="push-note">The microphone button records, and the desktop turns it into words. Turn on Speech to text there first, in Settings, Speech.</span>
+			</div>
+			<button type="button" role="switch" className="switch" aria-labelledby="dictation-desktop-title" aria-checked={on} onClick={() => onChange(!on)} />
+		</div>
 	);
 }

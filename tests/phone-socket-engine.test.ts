@@ -1,3 +1,5 @@
+import { FINISH_CLIP_WAIT_MS } from "../src/shared/phone/clips";
+import { TRANSCRIBE_LIMIT_MILLISECONDS } from "../src/shared/speech-service";
 import { UPLOAD_PART_BYTES } from "../src/shared/phone/uploads";
 import { PHONE_METHODS } from "../src/shared/phone/methods";
 import { afterEach, describe, expect, test } from "bun:test";
@@ -58,6 +60,7 @@ const answers: Record<string, unknown> = {
 	listRepositories: repositories, listTerminals: sessions, readFileChanges: listed,
 	readPermissions: { conflicts: false, edit: true, repositories: false, removal: true },
 	startFileSave: { id: "f1" }, fileSavePart: null, finishFileSave: { outcome: "saved", path: "a.ts" },
+	startClip: { id: "c1" }, clipPart: null, finishClip: { outcome: "words", text: "run the tests" }, dropClip: null,
 };
 const methodsAsked: string[] = [];
 /** The params of each request the fake desktop was asked. */
@@ -523,6 +526,25 @@ describe("terminals (issue 450)", () => {
 		engine.close();
 	});
 
+	test("a clip goes over in parts of at most UPLOAD_PART_BYTES and answers the words; one given up is dropped on the desktop (issue 829)", async () => {
+		const { engine } = await connected();
+		asked.length = 0;
+		methodsAsked.length = 0;
+		const clip = Uint8Array.from({ length: UPLOAD_PART_BYTES + 2 }, (_, index) => index % 251);
+		expect(await engine.dictateClip(clip, new AbortController().signal)).toEqual({ outcome: "words", text: "run the tests" });
+		expect(methodsAsked).toEqual(["startClip", "clipPart", "clipPart", "finishClip"]);
+		expect(asked[0]).toEqual({ size: clip.length });
+		const parts = asked.slice(1, 3) as { id: string; offset: number; data: string }[];
+		expect(parts.map(({ id, offset }) => [id, offset])).toEqual([["c1", 0], ["c1", UPLOAD_PART_BYTES]]);
+		expect(new Uint8Array(Buffer.concat(parts.map(({ data }) => Buffer.from(data, "base64"))))).toEqual(clip);
+
+		methodsAsked.length = 0;
+		expect(await engine.dictateClip(clip, AbortSignal.abort())).toEqual({ outcome: "cancelled" });
+		await until(() => methodsAsked.length === 2);
+		expect(methodsAsked).toEqual(["startClip", "dropClip"]);
+		engine.close();
+	});
+
 	test("typing while not connected goes nowhere and is never sent later", async () => {
 		const { engine, fake } = await connected();
 		engine.close();
@@ -608,6 +630,8 @@ describe("the events of issue 867 and the watchdog", () => {
 
 /** Saving a file is three requests behind one call of the page's Engine, tested on their own. */
 const SAVE = ["startFileSave", "fileSavePart", "finishFileSave"];
+/** So is a clip for the desktop to turn into words, with one more to give it up. */
+const CLIP = ["startClip", "clipPart", "finishClip", "dropClip"];
 
 describe("how long each request waits, and what it says when no answer comes (issue 1035)", () => {
 	/** The page's three waits, set apart from their defaults and from every wait of its own, so each tells which it got. */
@@ -664,7 +688,7 @@ describe("how long each request waits, and what it says when no answer comes (is
 		const engine = engineFor(fake.origin, options);
 		const clock = clockOf(engine);
 		expect(await engine.connect()).toEqual({ state: "connected" });
-		for (const method of (Object.keys(PHONE_METHODS) as (keyof typeof PHONE_METHODS)[]).filter(each => each !== "hello" && !SAVE.includes(each))) {
+		for (const method of (Object.keys(PHONE_METHODS) as (keyof typeof PHONE_METHODS)[]).filter(each => each !== "hello" && !SAVE.includes(each) && !CLIP.includes(each))) {
 			const [wait, says] = expected(method);
 			methodsAsked.length = 0;
 			const started = (engine as unknown as Record<string, (...args: unknown[]) => unknown>)[method]!("a", "b", "c");
@@ -716,6 +740,44 @@ describe("how long each request waits, and what it says when no answer comes (is
 	});
 });
 
+describe("a clip that waits for its words (issue 829)", () => {
+	async function waiting() {
+		const fake = fakeDesktop("pair", desktop, true);
+		const engine = engineFor(fake.origin, { silenceMs: Number.POSITIVE_INFINITY });
+		await engine.connect();
+		methodsAsked.length = 0;
+		const stop = new AbortController();
+		const call = watch(engine.dictateClip(new Uint8Array(2), stop.signal));
+		for (const _ of ["startClip", "clipPart"]) {
+			await until(() => fake.held.length === 1);
+			fake.release();
+		}
+		await until(() => fake.held.length === 1);
+		expect(methodsAsked).toEqual(["startClip", "clipPart", "finishClip"]);
+		return { fake, engine, stop, call };
+	}
+
+	test("waits past the desktop's own limit, then says plainly that no answer came, and drops the clip", async () => {
+		const { fake, engine, call } = await waiting();
+		expect(clockOf(engine).waits()).toEqual([FINISH_CLIP_WAIT_MS]);
+		expect(FINISH_CLIP_WAIT_MS).toBeGreaterThan(TRANSCRIBE_LIMIT_MILLISECONDS);
+		clockOf(engine).advance(FINISH_CLIP_WAIT_MS);
+		await expect(call.promise).rejects.toThrow(new Error("Timber did not answer in time."));
+		await until(() => methodsAsked.includes("dropClip"));
+		fake.release();
+		engine.close();
+	});
+
+	test("given up meanwhile, it is dropped on the desktop at once", async () => {
+		const { fake, engine, stop, call } = await waiting();
+		stop.abort();
+		await until(() => methodsAsked.includes("dropClip"));
+		fake.release();
+		await expect(call.promise).resolves.toMatchObject({ outcome: "words" });
+		engine.close();
+	});
+});
+
 describe("what each request sends, and what it gives back (issue 1083)", () => {
 	/** The calls of the page's Engine that take their request's fields one by one, though their entry names no `args`. */
 	const SPREAD: Partial<Record<keyof typeof PHONE_SAMPLES, (sample: never) => unknown[]>> = {
@@ -741,7 +803,7 @@ describe("what each request sends, and what it gives back (issue 1083)", () => {
 		const engine = engineFor(fakeDesktop("pair").origin);
 		await engine.connect();
 		const calls = engine as unknown as Record<string, (...given: unknown[]) => unknown>;
-		for (const method of (Object.keys(PHONE_SAMPLES) as (keyof typeof PHONE_SAMPLES)[]).filter(each => !SAVE.includes(each))) {
+		for (const method of (Object.keys(PHONE_SAMPLES) as (keyof typeof PHONE_SAMPLES)[]).filter(each => !SAVE.includes(each) && !CLIP.includes(each))) {
 			asked.length = 0;
 			methodsAsked.length = 0;
 			const answer = calls[method]!(...argumentsOf(method));
@@ -755,7 +817,7 @@ describe("what each request sends, and what it gives back (issue 1083)", () => {
 		}
 		engine.close();
 		methodsAsked.length = 0;
-		for (const method of (Object.keys(PHONE_SAMPLES) as (keyof typeof PHONE_SAMPLES)[]).filter(each => !SAVE.includes(each) && !QUIET.includes(each))) {
+		for (const method of (Object.keys(PHONE_SAMPLES) as (keyof typeof PHONE_SAMPLES)[]).filter(each => !SAVE.includes(each) && !CLIP.includes(each) && !QUIET.includes(each))) {
 			const error = await (calls[method]!(...argumentsOf(method)) as Promise<unknown>).then(() => null, (failed: unknown) => (failed as Error).message);
 			expect({ method, error }).toEqual({ method, error: NOT_CONNECTED });
 		}

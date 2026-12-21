@@ -1,3 +1,6 @@
+import { type PhoneClipStore, createPhoneClips } from "../src/bun/phone-clips";
+import type { DictationSettings } from "../src/phone/dictation";
+import { type SpeechStatus, clipBytes } from "../src/shared/speech";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -118,7 +121,7 @@ beforeEach(() => void (seen.length = 0));
 
 let stores = 0;
 /** The bridge as the main process starts it, over the terminal sessions, on a port and pairing it may reuse, with any handler a test replaces. */
-function startBridge(options: { port?: number; pairing?: PhonePairing; handlers?: Partial<PhoneHandlers> } = {}) {
+function startBridge(options: { port?: number; pairing?: PhonePairing; handlers?: Partial<PhoneHandlers>; clips?: PhoneClipStore } = {}) {
 	if (options.pairing === undefined) mkdirSync(join(root, `store-${stores += 1}`));
 	const pairing = options.pairing ?? createPhonePairing({ file: join(root, `store-${stores}`, "phone.json"), desktopName: "Test desktop" });
 	bridge = startPhoneBridge({
@@ -141,6 +144,7 @@ function startBridge(options: { port?: number; pairing?: PhonePairing; handlers?
 		},
 		log: () => {},
 		pairing,
+		...(options.clips === undefined ? {} : { clips: options.clips }),
 		onSeen: session => void seen.push(session),
 	});
 	return { port: bridge.port, pairing, link: bridge.newOffer().link };
@@ -159,7 +163,7 @@ async function typedUntil(count: number): Promise<string[]> {
 
 /** What a test sets up before the page's own script: the saved dictation settings, or none, and the address's flags. */
 interface OpenOptions {
-	settings?: { whenQuiet: "send" | "keep"; quietSeconds: number } | null;
+	settings?: DictationSettings | null;
 	flags?: string[];
 	/** The text size the phone has kept, as written in localStorage, set once before the first load only. */
 	textSize?: string;
@@ -193,6 +197,34 @@ const FAKE_RECOGNIZER = `
 		else recognizer.onend?.();
 	};`;
 
+/**
+ * A stand-in for the microphone, put in before the page's own script: no sound is recorded, and nothing depends on how
+ * fast this machine is. window.microphone says what was asked of it, and window.hear gives the page `seconds` of
+ * sound of a loudness, at 16 kHz.
+ */
+const FAKE_MICROPHONE = `
+	window.microphone = { opened: 0, live: 0 };
+	// Over plain http a browser gives the page no microphone at all.
+	if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = async () => {
+		if (window.microphoneBlocked) throw new DOMException("no", "NotAllowedError");
+		window.microphone.opened += 1;
+		window.microphone.live += 1;
+		return { getTracks: () => [{ stop() { window.microphone.live -= 1; } }] };
+	};
+	window.AudioContext = class {
+		constructor() { this.sampleRate = 16000; this.destination = {}; this.audioWorklet = { addModule: async () => {} }; }
+		resume() { return Promise.resolve(); }
+		close() { return Promise.resolve(); }
+		createMediaStreamSource() { return { connect() {} }; }
+	};
+	window.AudioWorkletNode = class {
+		constructor() { this.port = {}; window.microphone.node = this; }
+		connect() {}
+	};
+	window.hear = (seconds, level) => {
+		window.microphone.node.port.onmessage({ data: Float32Array.from({ length: seconds * 16000 }, (_, index) => index % 2 === 0 ? level : -level) });
+	};`;
+
 const settingsScript = (settings: OpenOptions["settings"]) => settings === undefined || settings === null
 	? ""
 	: `localStorage.setItem("timber-phone-dictation", ${JSON.stringify(JSON.stringify(settings))});`;
@@ -207,7 +239,7 @@ const QUIET = { whenQuiet: "send", quietSeconds: 1 } as const;
 /** Pair from the link and wait for the Workspace screen, with the stand-in recognizer in. */
 async function pairToWorkspace(link: string, options: OpenOptions = {}): Promise<void> {
 	const { settings = QUIET, flags } = options;
-	phone = await openPhonePage(link, { before: FAKE_RECOGNIZER + settingsScript(settings) + textSizeScript(options.textSize), ...(flags === undefined ? {} : { flags }) });
+	phone = await openPhonePage(link, { before: FAKE_RECOGNIZER + FAKE_MICROPHONE + settingsScript(settings) + textSizeScript(options.textSize), ...(flags === undefined ? {} : { flags }) });
 	await onScreen("confirm");
 	await phone.tap(".button-main");
 	await onScreen("workspace");
@@ -1179,7 +1211,7 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			const payload = JSON.parse(Buffer.from(link.split("#")[1]!, "base64url").toString("utf8"));
 			const named = `timber.test:${port}`;
 			const offer = Buffer.from(JSON.stringify({ ...payload, endpoint: named })).toString("base64url");
-			await pairToWorkspace(`http://${named}/#${offer}`, { flags: ["--host-resolver-rules=MAP timber.test 127.0.0.1"] });
+			await pairToWorkspace(`http://${named}/#${offer}`, { settings: { ...QUIET, throughDesktop: true }, flags: ["--host-resolver-rules=MAP timber.test 127.0.0.1"] });
 			expect(await phone!.evaluate(`[isSecureContext, location.protocol, typeof webkitSpeechRecognition]`)).toEqual([false, "http:", "function"]);
 			expect(await phone!.evaluate(`location.port`)).toBe(String(port));
 			await openSettings();
@@ -1242,6 +1274,140 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			await phone!.evaluate(`document.querySelector("#dictation-seconds").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))`);
 			expect((await saved()).quietSeconds).toBe(1.5);
 			expect(await phone!.evaluate(`document.querySelector("#dictation-seconds").value`)).toBe("1.5");
+		});
+	});
+
+	describe("dictation through the desktop (issue 829)", () => {
+		const THROUGH: DictationSettings = { ...QUIET, throughDesktop: true };
+		const field = () => phone!.evaluate<string>(`document.querySelector("#terminal-field").value`);
+		const mic = () => phone!.evaluate<[string | null, string | null]>(`(() => { const mic = document.querySelector(".mic"); return [mic.getAttribute("aria-label"), mic.getAttribute("aria-pressed")]; })()`);
+		const lineIs = (text: string) => phone!.until(`document.querySelector(".dictation-line")?.textContent === ${JSON.stringify(text)}`, `the line said ${text}`);
+		const hear = (seconds: number, level: number) => phone!.evaluate(`window.hear(${seconds}, ${level})`);
+		const live = () => phone!.evaluate<number>(`window.microphone.live`);
+
+		/** A desktop whose speech to text stands at `status` and answers each clip with `words`, once `go` is called when it is held. */
+		function desktop(status: SpeechStatus = { kind: "ready" }, held = false) {
+			const clips: number[] = [];
+			const asked = Promise.withResolvers<void>();
+			const cancelled = Promise.withResolvers<void>();
+			let go = () => {};
+			const waits = held ? new Promise<void>(resolve => { go = resolve; }) : Promise.resolve();
+			const { link } = startBridge({
+				handlers: { speechStatus: async () => status },
+				clips: createPhoneClips({
+					status: async () => status,
+					transcribe: async ({ audio }) => {
+						clips.push(clipBytes(audio));
+						asked.resolve();
+						await waits;
+						return { outcome: "words", text: "run the tests" };
+					},
+					cancel: () => cancelled.resolve(),
+				}),
+			});
+			return { link, clips, asked: asked.promise, cancelled: cancelled.promise, go: () => go() };
+		}
+
+		async function open(link: string, settings: DictationSettings = THROUGH): Promise<number> {
+			await openAgent(link, { settings });
+			await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
+			return agent().typed.length;
+		}
+
+		/** Taps the microphone and says something: half a second of the room, then a second of a voice. */
+		async function speak(): Promise<void> {
+			await phone!.tap(".mic");
+			await phone!.until(`window.microphone.node !== undefined && window.microphone.live === 1`, "the microphone opened");
+			await hear(0.5, 0.001);
+			await hear(1, 0.1);
+			await lineIs("Listening. Sends after 1 second of quiet. Tap the microphone to stop without sending.");
+			expect(await mic()).toEqual(["Recording. Tap to stop", "true"]);
+		}
+
+		test("records, sends the clip to the desktop after the quiet time, and the words are sent once, with Enter's bytes", async () => {
+			const { link, clips } = desktop();
+			const before = await open(link);
+			await speak();
+			await hear(1.1, 0.001);
+			expect((await typedUntil(before + 1)).slice(before)).toEqual(["run the tests\r"]);
+			expect(clips).toEqual([2.6 * 32_000]);
+			await phone!.until(`document.querySelector(".mic").getAttribute("aria-label") === "Dictate"`, "the microphone went idle");
+			expect([await field(), await live(), await phone!.evaluate(`window.recognizers.length`)]).toEqual(["", 0, 0]);
+		});
+
+		test("set to keep, or stopped by a second tap, the words stay in the field until Enter sends them", async () => {
+			const { link } = desktop();
+			const before = await open(link);
+			await speak();
+			await phone!.tap(".mic");
+			await phone!.until(`document.querySelector("#terminal-field").value === "run the tests"`, "the words came");
+			expect([await live(), agent().typed.length]).toEqual([0, before]);
+			await phone!.tap(".enter");
+			expect((await typedUntil(before + 1)).slice(before)).toEqual(["run the tests\r"]);
+		});
+
+		test("while the desktop works the button is not red and says so, and Enter waits for the words", async () => {
+			const { link, go } = desktop({ kind: "ready" }, true);
+			const before = await open(link);
+			await speak();
+			await phone!.tap(".enter");
+			await lineIs("The desktop is turning what you said into words. Tap the microphone to cancel.");
+			expect(await mic()).toEqual(["Turning speech into words. Tap to cancel", "false"]);
+			expect(agent().typed.length).toBe(before);
+			go();
+			expect((await typedUntil(before + 1)).slice(before)).toEqual(["run the tests\r"]);
+		});
+
+		test("a tap while the desktop works, or leaving the screen, stops the work there", async () => {
+			const { link, asked, cancelled } = desktop({ kind: "ready" }, true);
+			await open(link);
+			await speak();
+			await phone!.tap(".mic");
+			await lineIs("The desktop is turning what you said into words. Tap the microphone to cancel.");
+			await asked;
+			await phone!.tap(".mic");
+			await cancelled;
+			expect((await mic())[0]).toBe("Dictate");
+			await speak();
+			await phone!.tap("button.back");
+			await onScreen("worktree");
+			expect(await live()).toBe(0);
+		});
+
+		test("a page put away lets the microphone go, and what was said stays in the field", async () => {
+			const { link } = desktop();
+			const before = await open(link);
+			await speak();
+			await phone!.evaluate(`Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange"))`);
+			await phone!.until(`document.querySelector("#terminal-field").value === "run the tests"`, "the words came");
+			expect([await live(), agent().typed.length]).toEqual([0, before]);
+		});
+
+		test("with the desktop's speech to text off, a tap says why and never opens the microphone; a blocked microphone says so", async () => {
+			const { link } = desktop({ kind: "off", model: false });
+			await open(link);
+			await phone!.tap(".mic");
+			await lineIs("Speech to text is off on the desktop. Turn it on there in Settings, Speech.");
+			expect([await mic(), await phone!.evaluate(`window.microphone.opened`)]).toEqual([["Dictate", "false"], 0]);
+			await phone!.close();
+			bridge?.stop();
+			await open(desktop().link);
+			await phone!.evaluate(`window.microphoneBlocked = true`);
+			await phone!.tap(".mic");
+			await lineIs("The microphone is blocked for Timber in this phone's settings.");
+		});
+
+		test("the switch is off at first and the phone keeps it; off, the microphone listens as before", async () => {
+			await pairToWorkspace(desktop().link, { settings: null });
+			await openSettings();
+			const desktopSwitch = "[data-dictation=desktop] .switch";
+			await phone!.until(`document.querySelector("${desktopSwitch}")?.getAttribute("aria-checked") === "false"`, "the switch showed, off");
+			await phone!.tap(desktopSwitch);
+			const saved = () => phone!.evaluate<unknown>(`JSON.parse(localStorage.getItem("timber-phone-dictation"))`);
+			expect(await saved()).toEqual({ whenQuiet: "send", quietSeconds: 2, throughDesktop: true });
+			await phone!.tap(desktopSwitch);
+			expect(await saved()).toEqual({ whenQuiet: "send", quietSeconds: 2 });
+			expect(await phone!.evaluate(`document.documentElement.scrollWidth <= innerWidth`)).toBe(true);
 		});
 	});
 

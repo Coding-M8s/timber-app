@@ -9,7 +9,7 @@ import { PHONE_EVENT_SAMPLES, PHONE_SAMPLES } from "./support/phone-samples";
  */
 
 /** The methods whose reader gives another shape than the wire's: a part's base64 `data` is read as bytes. */
-const READ_AS_BYTES = ["fileSavePart", "uploadPart"];
+const READ_AS_BYTES = ["fileSavePart", "uploadPart", "clipPart"];
 
 describe("the sample requests", () => {
 	test("cover every method a phone may ask but hello, which is never a request", () => {

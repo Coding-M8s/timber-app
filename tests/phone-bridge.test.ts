@@ -1,3 +1,4 @@
+import { createPhoneClips } from "../src/bun/phone-clips";
 import { doneOptionsOf } from "../src/phone/done-format";
 import { PERMISSION_REFUSED, PHONE_PERMISSIONS } from "../src/shared/phone/settings";
 import { createPhoneFileSaves } from "../src/bun/phone-file-saves";
@@ -321,7 +322,7 @@ describe("choosing the address and the handlers", () => {
 
 	test("the Changes reads and the terminal reads write nothing; typing, staging, committing, Pull and Push, the Actions, and a bot's switch write, and resizing is not allowed", () => {
 		for (const name of ["readCommitHistory", "readCommitFiles", "readCommitFileDiff"] as const) expect(PHONE_METHODS[name]).toMatchObject({ kind: "engine", writes: false });
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["addRepositoryFolder", "applyDone", "closeTerminal", "commitStaged", "createPullRequest", "discardFiles", "dropUpload", "fetchNow", "fileSavePart", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "pickArena", "placeRepository", "previewDone", "rebaseWorktree", "removeRepository", "reorderRepositories", "reorderWorktrees", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendUploads", "setBotEnabled", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startFileSave", "startUpload", "unstageFiles", "updateIssue", "uploadPart", "widenTerminal", "writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["addRepositoryFolder", "applyDone", "clipPart", "closeTerminal", "commitStaged", "createPullRequest", "discardFiles", "dropClip", "dropUpload", "fetchNow", "fileSavePart", "finishClip", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "pickArena", "placeRepository", "previewDone", "rebaseWorktree", "removeRepository", "reorderRepositories", "reorderWorktrees", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendUploads", "setBotEnabled", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startClip", "startFileSave", "startUpload", "unstageFiles", "updateIssue", "uploadPart", "widenTerminal", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -2779,6 +2780,72 @@ describe("files saved from a phone (issue 823)", () => {
 		for (const go of checks) go();
 		await Bun.sleep(20);
 		expect(written).toEqual([]);
+	});
+});
+
+describe("clips recorded on a phone (issue 829)", () => {
+	const words = { outcome: "words", text: "run the tests" } as const;
+
+	/** A bridge over the real clip store and a pretend speech service, which holds each clip until `answer`. */
+	function startDictating() {
+		const heard: string[] = [];
+		const cancelled: string[] = [];
+		const answers: (() => void)[] = [];
+		const clips = createPhoneClips({
+			status: async () => ({ kind: "ready" }),
+			transcribe: ({ audio }) => new Promise(answer => {
+				heard.push(audio);
+				answers.push(() => answer(words));
+			}),
+			cancel: id => void cancelled.push(id),
+		});
+		return { ...start({ clips }), heard, cancelled, answers };
+	}
+
+	async function send(client: Awaited<ReturnType<typeof connect>>, bytes: Uint8Array): Promise<string> {
+		const { result } = await client.ask("startClip", { size: bytes.length }) as { result: { id: string } };
+		for (let offset = 0; offset < bytes.length; offset += UPLOAD_PART_BYTES) {
+			expect(await client.ask("clipPart", { id: result.id, offset, data: b64(bytes.slice(offset, offset + UPLOAD_PART_BYTES)) })).toMatchObject({ result: null });
+		}
+		return result.id;
+	}
+
+	test("a clip larger than a message comes whole, other requests are answered while it is read, and its words come back", async () => {
+		const started = startDictating();
+		const client = await connect(started.socketUrl, scan(started));
+		const bytes = Uint8Array.from({ length: UPLOAD_PART_BYTES * 2 + 10 }, (_, index) => index % 251);
+		const id = await send(client, bytes);
+		const answer = client.ask("finishClip", id);
+		expect(await client.ask("readPermissions")).toMatchObject({ result: {} });
+		expect(started.heard).toEqual([Buffer.from(bytes).toString("base64")]);
+		started.answers[0]!();
+		expect(await answer).toMatchObject({ result: words });
+		expect(await client.ask("dropClip", id)).toMatchObject({ result: null });
+		expect(started.cancelled).toEqual([]);
+	});
+
+	test("a phone that drops its clip, or is removed, ends the work on it", async () => {
+		const started = startDictating();
+		const held = scan(started);
+		const client = await connect(started.socketUrl, held);
+		const first = await send(client, new Uint8Array(4));
+		client.socket.send(client.channel!.seal({ id: 900, method: "finishClip", params: first }));
+		await client.ask("dropClip", first);
+		expect(started.cancelled).toEqual([first]);
+		const second = await send(client, new Uint8Array(4));
+		client.socket.send(client.channel!.seal({ id: 901, method: "finishClip", params: second }));
+		// Answered after the request above was taken.
+		await client.ask("readPermissions");
+		started.bridge.revoke(held.deviceId);
+		await client.ended;
+		while (started.cancelled.length < 2) await Bun.sleep(5);
+		expect(started.cancelled).toEqual([first, second]);
+	});
+
+	test("a bridge with no clip store says that dictation is not available", async () => {
+		const started = start();
+		const client = await connect(started.socketUrl, scan(started));
+		expect(await client.ask("startClip", { size: 4 })).toMatchObject({ error: "Dictation is not available on this desktop." });
 	});
 });
 

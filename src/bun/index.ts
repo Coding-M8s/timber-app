@@ -141,6 +141,7 @@ import { createSidebarIcons } from "./sidebar-icons";
 import { arenasWithColors, createSidebarTags, goodListings } from "./sidebar-tags";
 import { createPortAddresses } from "./port-addresses";
 import { createPhoneFileSaves } from "./phone-file-saves";
+import { createPhoneClips } from "./phone-clips";
 import { createPhoneUploads, phoneUploadsFolder } from "./phone-uploads";
 import { type PhoneBridge, bridgeStatus, phoneHost, startPhoneBridge, startedBridge } from "./phone-bridge";
 import { createPhonePairing, phoneFilePath, phonesNotified, setNotifyFor, setPermissionFor } from "./phone-pairing";
@@ -1650,6 +1651,7 @@ function startPhoneBridgeNow(): void {
 		held: () => keptSessionsKnown ? [...new Set([...phoneAlerts.held(), ...phoneBells.held()])] : null,
 		uploads: phoneUploads,
 		fileSaves: phoneFileSaves,
+		clips: createPhoneClips(speech),
 		edits: worktreeEdits,
 		onChange: () => {
 			tellPhones();

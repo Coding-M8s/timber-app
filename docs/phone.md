@@ -495,13 +495,14 @@ about one method:
   no answer, by time or a lost connection, says it may still have run on the
   desktop (`writeUnknown`); the others say only that no answer came. `wait`
   and `writes` differ on purpose: typing, lending columns, saying a session is
-  seen, a file's parts, the uploads' parts, and a new app code are writes for
+  seen, a file's parts, the uploads' parts, a clip's four calls, and a new app code are writes for
   the bridge but plain
   `answer` calls on the page, which never says they may have run.
 - `waitMs`: a wait of its own, in place of its class's, keeping the class's
   words: 15 seconds for `setWorktreeTag`, `setHeaderColor`, and
   `closeTerminal`; 30 seconds for the four moves of the Workspace list and
-  `sendUploads`; 60 seconds for `previewDone` and `finishFileSave`. These do not
+  `sendUploads`; 60 seconds for `previewDone` and `finishFileSave`; 100 seconds for
+  `finishClip`. These do not
   follow the page's `timeoutMs`, `readTimeoutMs`, or `writeTimeoutMs` options,
   which the page itself never sets.
 - `args`: for an `Engine` call of more than one argument, the name each
@@ -2147,7 +2148,9 @@ words land in it and wait for Enter.
 ### The microphone button
 
 On the Terminal screen a microphone button sits in the input row between the
-field and Enter. It dictates into the field with the phone browser's own Web
+field and Enter. What follows is how it works unless the phone is set to
+dictate through the desktop ([issue 829](#issue-829-dictation-through-the-desktop)).
+It dictates into the field with the phone browser's own Web
 Speech API (`SpeechRecognition`, or `webkitSpeechRecognition` where the browser
 still names it that way). Nothing new crosses the bridge: no engine method, no
 phone call, no desktop preference. The words are sent like typed text.
@@ -2256,6 +2259,75 @@ None of this has been tried on a real phone. Not known yet:
   twice in the field and be sent.
 - Whether a recognition started again after an end is refused. The line then
   still says "Listening" until the quiet time runs out, with nothing heard.
+
+## Issue 829: dictation through the desktop
+
+A phone's own speech recognition differs from phone to phone, and some
+browsers have none. With the phone's switch "Dictate through the desktop" on,
+the same microphone button records, and the desktop's speech to text
+([how it works](architecture.md#speech-to-text)) turns the recording into
+words. The audio goes only to the paired desktop, encrypted like everything
+else on the bridge. It is held in memory there, never written to a file or
+logged, and gone once the words are answered.
+
+- **Turning it on.** On the desktop, turn on Speech to text in Settings,
+  Speech, and download its model. On the phone, turn on "Dictate through the
+  desktop" under the dictation rows of Settings. It is off at first, and
+  then the button works as issue 461 says. The switch is kept on the phone,
+  in `timber-phone-dictation`, as `throughDesktop`, only while it is on.
+- **When it shows.** The switch and the button need a secure context, so they
+  work over the Tailscale HTTPS address and are not drawn over plain http,
+  where browsers block the microphone. They need no recognizer: in a browser
+  without one, the switch shows alone and turning it on brings the button.
+- **When the desktop cannot.** A tap says why over the field, such as "Speech
+  to text is off on the desktop. Turn it on there in Settings, Speech." The
+  microphone is not opened then. The page asks the desktop when the Terminal
+  screen opens and at each tap; where the last answer was that it can, the
+  microphone opens without waiting.
+- **Recording.** The line over the field and the red button are those of issue
+  461. The page records samples with an `AudioWorklet`
+  (`src/phone/recorder.ts`), since browsers disagree about recording files.
+  No words show while you speak: the engine reads a whole clip.
+- **The quiet time.** The page hears the pause from how loud the samples are
+  (`src/phone/quiet.ts`): a voice is three times as loud as the quietest
+  moment of the last three seconds, and never below a fixed level. After the
+  phone's quiet time without a voice, recording stops and the clip goes to
+  the desktop. The words then land after the text the field holds, and are
+  sent as Enter sends them, or stay, as the phone's setting says. Words that
+  take over 20 seconds to come stay too, and the line says so: the session
+  may ask something else by then. When no
+  voice was heard for 8 seconds (or the quiet time, when longer), the clip is
+  still read in case the voice was low, but its words are never sent by
+  themselves. Recording also stops at 60 seconds, the longest clip, and then
+  the words stay in the field.
+- **Tapping the microphone again** stops recording and sends nothing to the
+  session; the words land in the field. A tap while the desktop works cancels.
+- **Enter while recording** ends it, waits for the words, and sends the field
+  once with them. If no words come because something failed, nothing is sent
+  and the line says why.
+- **Typing, a key of the row, Stop, selecting text, putting the page away, and a
+  call that takes the microphone** end recording. The words still land in the field and are not sent, not even
+  when Enter was waiting for them. Clear, leaving the screen, and a lost
+  connection forget the recording, and the desktop stops working on it.
+- **The bridge.** `speechStatus` is the window's own read. `startClip`,
+  `clipPart`, `finishClip`, and `dropClip` (`src/shared/phone/clips.ts`) carry
+  a clip in parts of 32 KB, as files go. The desktop keeps one a connection
+  (`src/bun/phone-clips.ts`) and refuses one longer than a minute. It needs no
+  phone permission: the desktop's own switch decides, and a paired phone can
+  type the same words anyway. The desktop reads one clip at a time, so a
+  second phone is told to try again.
+- **The clip** is made on the phone, 16 kHz samples whatever the microphone's
+  rate (`src/phone/clip.ts`). The rules of the button are in
+  `src/phone/desktop-dictation.ts`, without a page.
+
+### Not checked on a real phone
+
+- Recording on an iPhone or an Android phone, in the browser or the
+  home-screen app, and over the Tailscale HTTPS address.
+- Whether the pause is heard with a real voice in a real room. The levels in
+  `src/phone/quiet.ts` are a first guess.
+- Whether words that land while a phone keyboard is in the middle of a word
+  disturb it.
 
 ## Issue 866: photos and files
 
@@ -2620,7 +2692,8 @@ demo too); Back returns to Workspace. It holds, in order:
   has not answered, the switch cannot be tapped and says "Waiting for the
   desktop to say whether it is on."
 - "Worktree colors" (issue 912): Full color or Left edge only, kept on the phone.
-- The dictation settings (issue 461), only where dictation is available.
+- The dictation settings (issue 461), only where dictation is available, with
+  "Dictate through the desktop" (issue 829) where the page can record.
 - "Disconnect this phone from the desktop" ("Leave the demo" in the demo),
   with Disconnect, which forgets the desktop and goes to Welcome, or leaves
   the demo.
@@ -4379,6 +4452,4 @@ Not done for the issues board (919): assigning an issue when work starts, and th
 "Left out" in [Issue 919](#issue-919-the-issues-board).
 
 Not done for talking to agents by voice (461): a floating dictation control
-that stays on screen between screens, which needs a design mock first, and
-dictation through the desktop's speech-to-text (issue 829; its engine is picked in
-[decision 0004](decisions/0004-microphone-and-speech-to-text.md)).
+that stays on screen between screens, which needs a design mock first.

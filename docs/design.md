@@ -800,7 +800,8 @@ change them here first when they change.
   model; a progress bar and Cancel the download; Try again after a failure,
   whose reason is in the danger color; and Remove the model, also while the
   switch is off. The line is announced when the state changes, not at each
-  percent. No button in the app records yet.
+  percent. Nothing in the window records: only a phone's microphone button
+  uses it (issue 829).
 - Settings, Phone, after Shortcuts, is the phone section. Its intro is
   "Watch and control worktrees, sessions, and agents from your phone on the
   same Wi-Fi, or anywhere through Tailscale." Each action takes effect at
@@ -5095,13 +5096,17 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   a worktree or a header in the list to pick its tag or color. This choice
   stays on this phone." It changes the list at once and nothing on the
   desktop or on another phone, and is shown in the demo too.
-  Only where dictation is available (a secure context and a speech
-  recognizer in the browser), the dictation rows (issue 461), in the same
+  Only where dictation is available (a secure context, and a speech
+  recognizer in the browser or a microphone it can record), the dictation rows (issue 461), in the same
   style, kept on the phone: a switch, "Send dictated words after a pause",
   with "Off: the words stay in the field until Enter." under it; and "Pause
   before sending" ("Pause before listening stops" with the switch off) with a
   slider from 0.5 to 10 seconds and an 88px box in 16px type with "seconds" beside it, each
-  at least 44px high. Last, a row "Disconnect this phone from the desktop" ("Leave
+  at least 44px high. Under them, where the page can record, a switch "Dictate
+  through the desktop" (issue 829), off at first, with "The microphone button
+  records, and the desktop turns it into words. Turn on Speech to text there
+  first, in Settings, Speech." under it; a browser with no recognizer shows
+  only this switch until it is on. Last, a row "Disconnect this phone from the desktop" ("Leave
   the demo" in the demo) with a 36px "Disconnect" button in `text2`, which
   forgets the desktop and goes to Welcome, or leaves the demo. In the
   Workspace header the gear sits against the sun with no gap.
@@ -5568,7 +5573,10 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   a 20px line microphone in `text`; while recording it is filled with `error`
   and the icon is drawn in the surface color (3:1 or more on it in both
   themes). A 12px line over the input row says what listening does (`text2`)
-  or what went wrong (`error`). Where it is not available it is not drawn at
+  or what went wrong (`error`). Through the desktop (issue 829) the
+  button looks the same and is red from the tap until recording ends; while the
+  desktop turns the recording into words it is back to `bgRaised`, and the
+  line says so. Where it is not available it is not drawn at
   all. Attached
   files (issue 866) add four parts. The attach button sits at the start of the
   input row, before the field: 44 by 44, radius 10, on `bgRaised` with a 1px
