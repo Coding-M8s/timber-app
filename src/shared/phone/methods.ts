@@ -491,11 +491,13 @@ export interface PhoneTerminalSize {
 /**
  * What subscribing to a terminal answers: the scrollback with the `seq` of its
  * last part and the pseudo terminal's size, then every later part as a
- * `terminalOutput` event. `gone` for a session that is not there, and
+ * `terminalOutput` event. `graphemes` says that the desktop's terminals count
+ * emoji as today's agents do (`Preferences.terminalGraphemes`, issue 1124), and
+ * is left out while they do not. `gone` for a session that is not there, and
  * `unsupported` with the desktop's reason where terminals cannot run.
  */
 export type TerminalSubscription =
-	| { outcome: "subscribed"; data: string; seq: number; cols: number; rows: number }
+	| { outcome: "subscribed"; data: string; seq: number; cols: number; rows: number; graphemes?: true }
 	| { outcome: "gone" }
 	| { outcome: "unsupported"; message: string };
 

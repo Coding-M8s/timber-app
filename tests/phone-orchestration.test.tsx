@@ -318,6 +318,28 @@ describe("which sessions are followed", () => {
 	});
 });
 
+test("a card counts emoji as the desktop's setting says, so its lines break where the desktop's do (issue 1124)", async () => {
+	const frames = globalThis.requestAnimationFrame;
+	globalThis.requestAnimationFrame = run => Number(setTimeout(run, 0, 0));
+	using _frames = { [Symbol.dispose]: () => void (globalThis.requestAnimationFrame = frames) };
+	const family = "\u{1f468}\u200d\u{1f469}\u200d\u{1f467}";
+	const drawnWith = async (more: { graphemes?: true }) => {
+		const engine = {
+			onTerminalOutput: () => () => undefined, onTerminalSize: () => () => undefined, onShownAsked: () => () => undefined,
+			// Eight columns: the letters fit after two cells, not after six.
+			subscribeTerminal: async () => ({ outcome: "subscribed", data: `${family}abcd`, seq: 1, cols: 8, rows: 4, ...more }),
+			unsubscribeTerminal: () => undefined,
+		} as unknown as Parameters<typeof followLines>[0];
+		const drawn = Promise.withResolvers<string>();
+		const stop = followLines(engine)("a", drawn.resolve, () => undefined);
+		const text = await drawn.promise;
+		stop();
+		return text;
+	};
+	expect(await drawnWith({})).toBe(`${family}ab\ncd`);
+	expect(await drawnWith({ graphemes: true })).toBe(`${family}abcd`);
+});
+
 test("following a card's session draws its last lines, says it was not seen, and stops with one unsubscribe", async () => {
 	type Output = (part: { id: string; seq: number; data: string }) => void;
 	type Asked = (asked: { id: string; ask: number }) => void;

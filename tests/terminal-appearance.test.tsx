@@ -8,7 +8,7 @@ import { createSavedPreferences } from "../src/bun/preferences";
 import { createSettingsHolder } from "../src/bun/settings";
 import { App } from "../src/mainview/App";
 import { type KeepSessionsView, TerminalSectionView, switchesDiffer, type TerminalSectionViewProps } from "../src/mainview/components/settings/TerminalSection";
-import { CTRL_COPY_PASTE_HINT, CTRL_COPY_PASTE_LABEL, CTRL_COPY_PASTE_MAC, PROGRAM_COPY_HINT, PROGRAM_COPY_LABEL } from "../src/mainview/terminal-format";
+import { CTRL_COPY_PASTE_HINT, CTRL_COPY_PASTE_LABEL, CTRL_COPY_PASTE_MAC, EMOJI_WIDTH_HINT, EMOJI_WIDTH_LABEL, PROGRAM_COPY_HINT, PROGRAM_COPY_LABEL } from "../src/mainview/terminal-format";
 import { KEEP_SESSIONS_HINT, RECORD_TERMINALS_LABEL, KEEP_SESSIONS_LABEL, backgroundCount, describeBackgroundSessions, describeStopResult } from "../src/mainview/kept-sessions-format";
 import { estimateTerminalSize } from "../src/mainview/terminal-look";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
@@ -354,13 +354,23 @@ describe("Settings, Terminal, when Timber quits", () => {
 		expect(record(true).split(RECORD_TERMINALS_LABEL)[0]).toMatch(/<input type="checkbox"[^>]*checked=""[^>]*>[^>]*>$/);
 		expect(record(false).split(RECORD_TERMINALS_LABEL)[0]).not.toMatch(/<input type="checkbox"[^>]*checked=""[^>]*>[^>]*>$/);
 		expect(view({})).not.toContain(RECORD_TERMINALS_LABEL);
-		const off = { keepSessions: false, recordTerminals: false, terminalCtrlCopyPaste: false, terminalProgramCopy: false, terminalFind: false };
+		const off = { keepSessions: false, recordTerminals: false, terminalCtrlCopyPaste: false, terminalProgramCopy: false, terminalFind: false, terminalGraphemes: false };
 		expect(switchesDiffer(off, off)).toBe(false);
 		expect(switchesDiffer({ ...off, recordTerminals: true }, off)).toBe(true);
 		expect(switchesDiffer({ ...off, keepSessions: true }, off)).toBe(true);
 		expect(switchesDiffer({ ...off, terminalCtrlCopyPaste: true }, off)).toBe(true);
 		expect(switchesDiffer({ ...off, terminalProgramCopy: true }, off)).toBe(true);
 		expect(switchesDiffer({ ...off, terminalFind: true }, off)).toBe(true);
+		expect(switchesDiffer({ ...off, terminalGraphemes: true }, off)).toBe(true);
+	});
+
+	test("Count emoji as agents do is a switch, shown as chosen (issue 1124)", () => {
+		const group = (checked: boolean) => view({ emoji: { checked, onChange: () => {} } });
+		const box = (html: string) => /<input type="checkbox"[^>]*>/.exec(html)![0];
+		expect(view({})).not.toContain(EMOJI_WIDTH_LABEL);
+		expect(group(false)).toContain(EMOJI_WIDTH_HINT);
+		expect(box(group(false))).not.toContain("checked");
+		expect(box(group(true))).toContain('checked=""');
 	});
 
 	test("Find text in a terminal is a switch, shown as chosen, whose hint names the key (issue 1126)", () => {

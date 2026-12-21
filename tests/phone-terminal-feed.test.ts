@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createTerminalFeed } from "../src/phone/terminal-feed";
+import { createTerminalFeed, drawSubscribed } from "../src/phone/terminal-feed";
 
 /** A screen that keeps what it shows as text, cleared like xterm's reset. */
 function screen() {
@@ -93,4 +93,40 @@ describe("the terminal feed", () => {
 		expect(drawn.shown()).toBe("abcdef");
 		expect(drawn.clears()).toBe(2);
 	});
+});
+
+/** Draws a subscribe's snapshot (issue 1124), and lists what was done, in order. */
+function subscribed(options: { graphemes?: true; loading?: Promise<void>; gone?: () => boolean }) {
+	const steps: string[] = [];
+	const done = drawSubscribed({
+		drawing: {
+			resize: (cols, rows) => void steps.push(`size ${cols}x${rows}`),
+			countGraphemes: on => {
+				steps.push(`graphemes ${on}`);
+				return options.loading;
+			},
+		},
+		feed: { snapshot: ({ data }) => void steps.push(`snapshot ${data}`) },
+		answer: { data: "text", seq: 1, cols: 80, rows: 24, ...options.graphemes ? { graphemes: true } : {} },
+		gone: options.gone ?? (() => false),
+		drawn: () => void steps.push("drawn"),
+	});
+	return { steps, done };
+}
+
+test("a subscribe's snapshot is drawn at once after its size and its way of counting emoji", () => {
+	expect(subscribed({}).steps).toEqual(["size 80x24", "graphemes false", "snapshot text", "drawn"]);
+});
+
+test("the snapshot waits for the table of emoji to load, and is not drawn on a screen that stopped following meanwhile", async () => {
+	const loaded = Promise.withResolvers<void>();
+	const { steps, done } = subscribed({ graphemes: true, loading: loaded.promise });
+	expect(steps).toEqual(["size 80x24", "graphemes true"]);
+	loaded.resolve();
+	await done;
+	expect(steps.slice(2)).toEqual(["snapshot text", "drawn"]);
+
+	const left = subscribed({ graphemes: true, loading: Promise.resolve(), gone: () => true });
+	await left.done;
+	expect(left.steps).toEqual(["size 80x24", "graphemes true"]);
 });

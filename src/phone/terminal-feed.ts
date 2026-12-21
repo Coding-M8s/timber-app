@@ -65,3 +65,29 @@ export function createTerminalFeed(screen: FeedScreen): TerminalFeed {
 		seq: () => seq,
 	};
 }
+
+/** What a subscribe's snapshot is drawn on and from. */
+export interface SubscribedDraw {
+	drawing: { resize(cols: number, rows: number): void; countGraphemes(on: boolean): Promise<void> | undefined };
+	feed: Pick<TerminalFeed, "snapshot">;
+	answer: { data: string; seq: number; cols: number; rows: number; graphemes?: true };
+	/** Whether the screen stopped following meanwhile: then nothing is drawn. */
+	gone(): boolean;
+	/** Told once the snapshot is drawn. */
+	drawn(): void;
+}
+
+/**
+ * Draws a subscribe's snapshot: at the pseudo terminal's own size, and with
+ * the desktop's way of counting emoji (issue 1124), both set first. Only a
+ * table that has to load is waited for; parts that come meanwhile wait for
+ * the snapshot in the feed.
+ */
+export async function drawSubscribed({ drawing, feed, answer, gone, drawn }: SubscribedDraw): Promise<void> {
+	drawing.resize(answer.cols, answer.rows);
+	const loading = drawing.countGraphemes(answer.graphemes === true);
+	if (loading !== undefined) await loading;
+	if (gone()) return;
+	feed.snapshot(answer);
+	drawn();
+}

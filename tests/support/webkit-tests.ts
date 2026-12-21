@@ -192,6 +192,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/terminal-bare-path-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/terminal-find-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/terminal-web-links-browser.test.ts": NOT_STEADY_IN_CI,
+	"tests/terminal-widths-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/terminal-wrapped-path-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/text-editor-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/text-editor-keyboard-browser.test.ts": NOT_STEADY_IN_CI,

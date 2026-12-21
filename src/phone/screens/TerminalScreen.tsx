@@ -11,7 +11,7 @@ import { FIELD_LIMIT } from "../dictation";
 import type { BrowserDictation, TerminalDevice, TextSizeStore } from "../platform";
 import { keyboardIsOpen, openMark, partStyle, showKeyboard } from "../keyboard";
 import { SIDEWAYS_QUERY, wantsToLend } from "../sideways";
-import { createTerminalFeed } from "../terminal-feed";
+import { createTerminalFeed, drawSubscribed } from "../terminal-feed";
 import { readPinch } from "../pinch";
 import { DEFAULT_SIZE, type TextSizeChoice, biggerSize, canBigger, canSmaller, readTextSize, serializeTextSize, shownSizeText, smallerSize } from "../text-size";
 import { type Held, INTERRUPT, ROW_KEYS, type RowKey, agentRuns, enterWrites, fieldChange, pressKey } from "../terminal-keys";
@@ -197,10 +197,7 @@ function useFollow(engine: PhoneEngine, id: string, live: boolean, drawing: Term
 		engine.subscribeTerminal(id).then(answer => {
 			if (gone) return;
 			if (answer.outcome === "subscribed") {
-				// Sized first, so the scrollback is drawn at the pseudo terminal's own width.
-				drawing.resize(answer.cols, answer.rows);
-				feed.snapshot(answer);
-				setFollow({ kind: "following" });
+				void drawSubscribed({ drawing, feed, answer, gone: () => gone, drawn: () => setFollow({ kind: "following" }) });
 			} else setFollow(answer.outcome === "gone" ? { kind: "gone" } : { kind: "unsupported", message: answer.message });
 		}, (error: unknown) => {
 			if (!gone) setFollow({ kind: "failed", message: messageOf(error) });

@@ -1791,6 +1791,15 @@ no field (see [Issue 949](#issue-949-typing-straight-into-the-terminal)).
   (`src/phone/terminal-feed.ts`). A phone follows at most 4 terminals at
   once; following one again replaces it. Closing the socket, a revoke, or
   the session closing on the desktop ends a phone's subscriptions.
+- **Emoji.** While "Count emoji as agents do" is on in the desktop's Settings,
+  Terminal (issue 1124), the answer also says `graphemes: true`, and the
+  phone loads the desktop's table for them (`src/phone/terminal-emoji.ts`)
+  before it draws the snapshot; parts that come meanwhile wait for it. The
+  cards on the Orchestration board do the same. A phone hears a change of the
+  setting when it follows the session again, as on opening the terminal or
+  after a reconnect. Off, or with a desktop that does not say, nothing loads:
+  the Terminal screen counts by xterm's own Unicode 6 table and the cards by
+  Unicode 11, as before.
 - **Each phone's own back-pressure.** While more than 4 MiB waits to go out
   on a phone's socket, its parts are dropped. Once its socket is empty again
   (checked when Bun says it drained, with each new part, and every 250 ms

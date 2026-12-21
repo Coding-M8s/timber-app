@@ -119,6 +119,10 @@ afterEach(async () => {
 const seen: string[] = [];
 beforeEach(() => void (seen.length = 0));
 
+/** The desktop's "Count emoji as agents do" (issue 1124). */
+let graphemes = false;
+beforeEach(() => void (graphemes = false));
+
 let stores = 0;
 /** The bridge as the main process starts it, over the terminal sessions, on a port and pairing it may reuse, with any handler a test replaces. */
 function startBridge(options: { port?: number; pairing?: PhonePairing; handlers?: Partial<PhoneHandlers>; clips?: PhoneClipStore } = {}) {
@@ -135,7 +139,7 @@ function startBridge(options: { port?: number; pairing?: PhonePairing; handlers?
 			terminals: { list: () => terminals.list(), read: id => terminals.read(id), write: (id, data) => terminals.write(id, data), open: request => terminals.open(request), close: id => terminals.close(id) },
 		}), ...options.handlers },
 		terminals: {
-			snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(),
+			snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(), graphemes: () => graphemes,
 			// As the main process wires it: the session's record carries the lent columns, and the phones hear the size.
 			lend: (id, cols) => {
 				terminals.lend(id, cols);
@@ -322,6 +326,36 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 		// Nothing the phone did changed the pseudo terminal's size.
 		expect(agent().sizes).toEqual([]);
 		expect(terminals.size(agentId)).toEqual({ cols: 100, rows: 30 });
+	});
+
+	test("counts emoji as the desktop's setting said when the terminal opened, in the history and in what comes after (issue 1124)", async () => {
+		// 100 columns: with two cells for each of the 20 joined emoji the line fits in one row, and with xterm's own three it does not.
+		const line = (name: string) => `${name}-start${"\u{1f468}\u200d\u{1f469}\u200d\u{1f467}".repeat(20)}${"x".repeat(35)}${name}-end\r\n`;
+		const inOneRow = (name: string) => phone!.evaluate<boolean>(`[...document.querySelectorAll(".xterm-rows > div")].some(row => row.textContent.includes("${name}-start") && row.textContent.includes("${name}-end"))`);
+		agent().print(line("history"));
+		await openAgent(startBridge().link);
+		await showing("history-end");
+		expect(await inOneRow("history")).toBe(false);
+		await phone!.close();
+		bridge!.stop();
+		graphemes = true;
+		const { link, port, pairing } = startBridge();
+		await openAgent(link);
+		await showing("history-end");
+		expect(await inOneRow("history")).toBe(true);
+		agent().print(line("later"));
+		await showing("later-end");
+		expect(await inOneRow("later")).toBe(true);
+
+		// Turned off meanwhile, the same screen counts as before once it follows the session again.
+		bridge!.stop();
+		await phone!.until(`document.querySelector(".terminal-notice")?.textContent === "Not connected"`, "the screen said it lost the desktop");
+		graphemes = false;
+		agent().print(line("last"));
+		startBridge({ port, pairing });
+		await phone!.evaluate(`document.dispatchEvent(new Event("visibilitychange"))`);
+		await showing("last-end");
+		expect(await inOneRow("last")).toBe(false);
 	});
 
 	test("tells the desktop the session is shown on open, after a reconnect, and when the page comes back, never while it is hidden (issue 827)", async () => {

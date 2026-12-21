@@ -4,7 +4,7 @@ import type { Preferences } from "../../../shared/preferences";
 import { useAppState, useStore } from "../../store/react";
 import { type KeptSessionsPlan, SESSION_NAMINGS, type SessionNaming } from "../../../shared/terminal";
 import { KEEP_SESSIONS_HINT, KEEP_SESSIONS_LABEL, QUIT_GROUP_TEXT, QUIT_GROUP_TITLE, RECORDINGS_GROUP_TEXT, RECORDINGS_GROUP_TITLE, RECORD_TERMINALS_HINT, RECORD_TERMINALS_LABEL, backgroundCount, describeBackgroundSessions, describeStopResult } from "../../kept-sessions-format";
-import { CTRL_COPY_PASTE_HINT, CTRL_COPY_PASTE_LABEL, CTRL_COPY_PASTE_MAC, COPY_PASTE_GROUP_TITLE, PROGRAM_COPY_HINT, PROGRAM_COPY_LABEL, keptTerminalCount } from "../../terminal-format";
+import { CTRL_COPY_PASTE_HINT, CTRL_COPY_PASTE_LABEL, CTRL_COPY_PASTE_MAC, COPY_PASTE_GROUP_TITLE, EMOJI_GROUP_TITLE, EMOJI_WIDTH_HINT, EMOJI_WIDTH_LABEL, PROGRAM_COPY_HINT, PROGRAM_COPY_LABEL, keptTerminalCount } from "../../terminal-format";
 import { TERMINAL_FIND_GROUP_TITLE, TERMINAL_FIND_LABEL, terminalFindHint } from "../../terminal-find-format";
 import { shortcutKeys } from "../../../shared/shortcuts";
 import { isMac } from "../../platform";
@@ -63,6 +63,8 @@ export interface TerminalSectionViewProps {
 	copyPaste?: CopyPasteView;
 	/** The group "Find": whether text can be found in a terminal, as chosen, and the key that opens it. Left out, the section shows none. */
 	find?: { checked: boolean; keys: string; onChange: (checked: boolean) => void };
+	/** The group "Emoji": whether emoji take the cells agents count, as chosen. Left out, the section shows none. */
+	emoji?: { checked: boolean; onChange: (checked: boolean) => void };
 }
 
 /** Whether there is something to save, and the appearance can be: a changed font or size, naming, or choice to keep sessions. */
@@ -71,7 +73,7 @@ function canSaveSection(model: ReturnType<typeof terminalDraftModel>, namingChan
 }
 
 /** The section's switches, on or off. */
-type TerminalSwitches = Pick<Preferences, "keepSessions" | "recordTerminals" | "terminalCtrlCopyPaste" | "terminalProgramCopy" | "terminalFind">;
+type TerminalSwitches = Pick<Preferences, "keepSessions" | "recordTerminals" | "terminalCtrlCopyPaste" | "terminalProgramCopy" | "terminalFind" | "terminalGraphemes">;
 
 /** Whether a switch differs from what is saved. */
 export function switchesDiffer(chosen: TerminalSwitches, saved: TerminalSwitches): boolean {
@@ -79,7 +81,7 @@ export function switchesDiffer(chosen: TerminalSwitches, saved: TerminalSwitches
 }
 
 /** The Terminal section as drawn from its data, so it can be tested without a window. */
-export function TerminalSectionView({ draft, saved, naming, savedNaming, save, fontInstalled, onEdit, onNaming, onSave, keepChanged = false, keep, record, copyPaste, find }: TerminalSectionViewProps) {
+export function TerminalSectionView({ draft, saved, naming, savedNaming, save, fontInstalled, onEdit, onNaming, onSave, keepChanged = false, keep, record, copyPaste, find, emoji }: TerminalSectionViewProps) {
 	const fontId = useId();
 	const fontNoteId = useId();
 	const model = terminalDraftModel(draft, saved);
@@ -116,6 +118,7 @@ export function TerminalSectionView({ draft, saved, naming, savedNaming, save, f
 			</SettingsGroup>
 			<CopyPasteGroup copyPaste={copyPaste} />
 			<FindGroup find={find} />
+			<EmojiGroup emoji={emoji} />
 			<NewSessionsGroup naming={naming} onNaming={onNaming} />
 			<KeepSessionsGroup keep={keep} />
 			<RecordingsGroup record={record} />
@@ -207,6 +210,23 @@ function FindGroup({ find }: { find: TerminalSectionViewProps["find"] }) {
 	);
 }
 
+function EmojiGroup({ emoji }: { emoji: TerminalSectionViewProps["emoji"] }) {
+	if (emoji === undefined) return null;
+	return (
+		<SettingsGroup title={EMOJI_GROUP_TITLE}>
+			<SettingsRows>
+				<label className="check">
+					<input type="checkbox" checked={emoji.checked} onChange={event => emoji.onChange(event.target.checked)} />
+					<span className="check-text">
+						{EMOJI_WIDTH_LABEL}
+						<span className="check-hint">{EMOJI_WIDTH_HINT}</span>
+					</span>
+				</label>
+			</SettingsRows>
+		</SettingsGroup>
+	);
+}
+
 function NewSessionsGroup({ naming, onNaming }: { naming: SessionNaming; onNaming: (naming: SessionNaming) => void }) {
 	return (
 		<SettingsGroup title="New sessions" description={NEW_SESSIONS_TEXT}>
@@ -283,7 +303,7 @@ export function TerminalSection() {
 	const naming = editedNaming ?? savedNaming;
 	const { terminals } = useAppState();
 	const store = useStore();
-	const savedSwitches: TerminalSwitches = { keepSessions: preferences.keepSessions, recordTerminals: preferences.recordTerminals, terminalCtrlCopyPaste: preferences.terminalCtrlCopyPaste, terminalProgramCopy: preferences.terminalProgramCopy, terminalFind: preferences.terminalFind };
+	const savedSwitches: TerminalSwitches = { keepSessions: preferences.keepSessions, recordTerminals: preferences.recordTerminals, terminalCtrlCopyPaste: preferences.terminalCtrlCopyPaste, terminalProgramCopy: preferences.terminalProgramCopy, terminalFind: preferences.terminalFind, terminalGraphemes: preferences.terminalGraphemes };
 	const [editedSwitches, setEditedSwitches] = useState<Partial<TerminalSwitches>>({});
 	const switches = { ...savedSwitches, ...editedSwitches };
 	const switchesChanged = switchesDiffer(switches, savedSwitches);
@@ -361,6 +381,10 @@ export function TerminalSection() {
 				checked: switches.terminalFind,
 				keys: shortcutKeys(preferences.shortcuts, "terminal-find", isMac()),
 				onChange: terminalFind => onSwitch({ terminalFind }),
+			}}
+			emoji={{
+				checked: switches.terminalGraphemes,
+				onChange: terminalGraphemes => onSwitch({ terminalGraphemes }),
 			}}
 		/>
 	);

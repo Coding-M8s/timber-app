@@ -89,6 +89,8 @@ export interface PhoneTerminalSource {
 	lend(id: string, cols: number | null): void;
 	/** Why terminals cannot run here, or null where they can. */
 	unsupported: string | null;
+	/** Whether the desktop's terminals count emoji as today's agents do now (`Preferences.terminalGraphemes`). Left out, they do not. */
+	graphemes?(): boolean;
 }
 
 /**
@@ -593,7 +595,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		const size = terminals?.size(id) ?? null;
 		if (snapshot === null || size === null) return { outcome: "gone" };
 		subscriptions.set(id, { seq: snapshot.seq, behind: false, catching: false, cols: size.cols, rows: size.rows, lent: null });
-		return { outcome: "subscribed", data: snapshot.data, seq: snapshot.seq, cols: size.cols, rows: size.rows };
+		return { outcome: "subscribed", data: snapshot.data, seq: snapshot.seq, cols: size.cols, rows: size.rows, ...terminals?.graphemes?.() ? { graphemes: true } : {} };
 	}
 
 	/** Settles every question this socket was asked as not shown, so nobody waits for a socket that is gone. */

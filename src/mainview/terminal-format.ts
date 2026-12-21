@@ -50,6 +50,10 @@ export const CTRL_COPY_PASTE_MAC = "For Linux and Windows. On macOS, Cmd+C and C
 export const PROGRAM_COPY_LABEL = "Let programs copy to the clipboard";
 export const PROGRAM_COPY_HINT = "For programs that copy through the terminal (OSC 52), such as Neovim, tmux, and agents over SSH. Anything that prints to a terminal, on a remote computer too, can then replace what is on the clipboard. No program can read it this way.";
 
+export const EMOJI_GROUP_TITLE = "Emoji";
+export const EMOJI_WIDTH_LABEL = "Count emoji as agents do";
+export const EMOJI_WIDTH_HINT = "An emoji with a skin tone, one joined from several, and newer ones each take two columns, as Claude Code and Codex count them, so text after them lines up. zsh counts them the old way, so a command line with one can be drawn wrong there while you edit it. Applies to what is printed after you save, on phones once they open the terminal again.";
+
 /**
  * Ctrl+C and Ctrl+V as copy and paste keys, while the
  * `terminalCtrlCopyPaste` preference is on (issue 901). Never on macOS.

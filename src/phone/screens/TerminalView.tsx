@@ -11,6 +11,7 @@ import { type TerminalSelection, watchSelecting } from "../terminal-selecting";
 import { type SpotKeeper, spotOf, unkeptSpot } from "../places";
 import { FIRST_PLACE, type Place, afterScroll, lastLinesBottom, lastLinesRow, mayMovePane, settledTop } from "../terminal-place";
 import { createCursorWatch, cursorLook, linkAfter, tapAfter, wakeCursor } from "../terminal-cursor";
+import { countEmoji } from "../terminal-emoji";
 import { NO_PINCH, pinchFor } from "../terminal-pinch";
 import { createTextSizing, type TextSizing } from "../terminal-sizing";
 import { DEFAULT_SIZE, type TextSizeChoice } from "../text-size";
@@ -34,6 +35,8 @@ export interface TerminalDrawing {
 	clear(): void;
 	write(data: string): void;
 	resize(cols: number, rows: number): void;
+	/** Count the cells of emoji as today's agents do, or as before (issue 1124). A promise only while the table loads. */
+	countGraphemes(on: boolean): Promise<void> | undefined;
 	/** Whether the program asked for application cursor keys, as xterm read it from the output. */
 	applicationCursor(): boolean;
 	/** Whether the program asked for bracketed paste (mode 2004), as xterm read it from the output. */
@@ -134,6 +137,8 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 				// Always 12 first: the cell width the columns lent are worked out from is measured here, then the remembered choice is applied, all before a paint.
 				fontSize: DEFAULT_SIZE,
 				disableStdin: true,
+				// The width table for emoji is a proposed part of xterm's API.
+				allowProposedApi: true,
 				cursorBlink: false,
 				...cursorLook(selected.current.taps.onTap !== undefined),
 				scrollback: 10000,
@@ -304,6 +309,12 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 				clear: hold.clear,
 				write: hold.write,
 				resize: hold.resize,
+				countGraphemes(on) {
+					if (on) return countEmoji(shown);
+					// xterm's own table, as before.
+					shown.unicode.activeVersion = "6";
+					return undefined;
+				},
 				applicationCursor: () => shown.modes.applicationCursorKeysMode,
 				bracketedPaste: () => shown.modes.bracketedPasteMode,
 				typed() {

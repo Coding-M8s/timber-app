@@ -4494,7 +4494,7 @@ issues with one press (issue 1091).
   (the level, then the check), and "Colors" (one row per color group).
   The maker's groups sit in its fields column beside the previews, so a
   section counts as grouped when a group is anywhere in its fields.
-  Settings, Terminal (issue 592) starts with four groups: "Appearance" (Font, Text
+  Settings, Terminal (issue 592) starts with five groups: "Appearance" (Font, Text
   size, then Cursor; open terminals change their look as soon as you save),
   "Copy and paste" (issue 901: a checkbox "Copy and paste with Ctrl+C and
   Ctrl+V", off at first, whose hint says when the program still gets the keys;
@@ -4502,7 +4502,10 @@ issues with one press (issue 1091).
   copy to the clipboard", off at first, whose hint names the programs it is for
   and says that anything printing to a terminal can then replace the clipboard,
   and that none can read it), "Find" (issue 1126: a checkbox "Find text in a
-  terminal", off at first, whose hint names the key as set), and "New sessions" (Name new sessions after; open sessions keep their
+  terminal", off at first, whose hint names the key as set), "Emoji" (issue
+  1124: a checkbox "Count emoji as agents do", off at first, whose hint names
+  the agents that count so and says that a command line in zsh, which counts
+  the old way, can then be drawn wrong while it is edited), and "New sessions" (Name new sessions after; open sessions keep their
   names), and, after them, "When Timber quits" (issue 171): a checkbox "Keep
   sessions running when Timber quits" with the hint "Applies to sessions
   started after it is turned on. Notifications and sounds still come while

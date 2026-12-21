@@ -1490,6 +1490,19 @@ describe("terminals on a phone (issue 450)", () => {
 		return got;
 	}
 
+	test("subscribing says that emoji are counted as agents do, while the desktop's setting is on (issue 1124)", async () => {
+		const terminals = terminalSource(() => started.bridge);
+		let graphemes = false;
+		const started = start({ terminals: { ...terminals.source, graphemes: () => graphemes } });
+		terminals.open("s1", "hello");
+		const client = await connect(started.socketUrl, scan(started));
+		const answer = { outcome: "subscribed", data: "hello", seq: 1, cols: 80, rows: 24 };
+		expect(await client.ask("subscribeTerminal", "s1")).toMatchObject({ result: answer });
+		expect(await client.ask("subscribeTerminal", "s1")).not.toHaveProperty("result.graphemes");
+		graphemes = true;
+		expect(await client.ask("subscribeTerminal", "s1")).toMatchObject({ result: { ...answer, graphemes: true } });
+	});
+
 	test("subscribing answers the scrollback with its seq and the pseudo terminal's size, then every later part in order", async () => {
 		const { started, terminals } = withTerminals();
 		terminals.open("s1", "hello ", 120, 40);
