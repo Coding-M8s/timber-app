@@ -1409,8 +1409,7 @@ change them here first when they change.
   square faint), GitHub Copilot CLI (GitHub's Copilot mark), Qwen Code
   (Qwen Code's mark), Amp (Amp's wordmark), and Pi (Pi's mark); Qwen Code
   0.28.4, Amp 0.0.1795809628-g8ae72c, and Pi 1.7.0 are the versions tested,
-  with the others' in docs/architecture.md. Antigravity CLI 1.5.28 was run
-  only for its sign-in check, not in a session. Every mark but Claude's is
+  with the others' in docs/architecture.md. Every mark but Claude's is
   drawn in the theme's text color, so it reads in light and dark themes alike. Each
   is its maker's trademark, shown only to say which agent a session runs.
   An agent that reports nothing shows as running. Gemini CLI is deprecated

@@ -207,7 +207,7 @@ describe("the agent registry", () => {
 		expect(agentById("amp").signIn).toEqual({ status: null, login: null });
 	});
 
-	test("Antigravity CLI is its own row: its mark in one color, a sign-in check, an arena tool, and nothing else known yet", () => {
+	test("Antigravity CLI is its own row: its mark in one color, a sign-in check, an arena tool, its own status, and text written once", () => {
 		const antigravity = agentById("antigravity");
 		expect(agentByExecutable("/home/me/.local/bin/agy")).toBe(antigravity);
 		expect(antigravity.mark.fill).toBe("currentColor");
@@ -218,12 +218,14 @@ describe("the agent registry", () => {
 			login: { arguments: ["login"], checked: "Antigravity CLI 1.6.1 on Linux on 2026-12-20" },
 		});
 		expect(antigravity.usage).toEqual({ source: "client", arguments: ["usage", "--json"], protocol: "agy-usage", checked: "Antigravity CLI 1.5.28 on Linux on 2026-12-10" });
-		expect([antigravity.resume, antigravity.generate, antigravity.answer]).toEqual([null, null, null]);
+		expect([antigravity.resume, antigravity.answer]).toEqual([null, null]);
+		expect(antigravity.generate?.checked).toBe("Antigravity CLI 1.6.1 on 2026-12-21");
 		// Timber 0.5.2 runs it in an arena. With no resume, a session of it gets no config folder variable from the app, and no API key stands in for
 		// its sign-in, so the app has nothing of its own to pass an attempt (see tests/terminals.test.ts, "an attempt of Antigravity CLI").
 		expect(antigravity.arenaTool).toBe("antigravity");
 		expect(antigravity.signIn.status?.keysNotCounted).toEqual([]);
-		expect(antigravity.status).toEqual({ source: "none", app: null });
+		expect(antigravity.status).toEqual({ source: "osc-7501", app: "antigravity", reports: ["working", "blocked", "done"] });
+		expect(agentBrand({ kind: "terminal", shell: "/bin/sh", status: { state: "working", kind: null, progress: null, app: "antigravity", title: null, message: null } })).toBe("antigravity");
 		const session = (shell: string) => ({ kind: "agent" as const, shell, status: null });
 		expect(agentBrand(session("/home/me/.local/bin/agy"))).toBe("antigravity");
 		expect(agentProgram("agy")).toBe("antigravity");

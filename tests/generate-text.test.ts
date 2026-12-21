@@ -48,13 +48,27 @@ describe("which agent writes", () => {
 
 	test("every agent that can says the version it was run with, and Cursor's folder denies every tool", () => {
 		for (const agent of AGENTS) if (agent.generate) expect(agent.generate.checked).toMatch(/\d.* on \d{4}-\d{2}-\d{2}$/);
-		expect(AGENTS.filter(agent => agent.generate).map(agent => agent.id)).toEqual(["claude", "codex", "cursor", "grok"]);
+		expect(AGENTS.filter(agent => agent.generate).map(agent => agent.id)).toEqual(["claude", "codex", "cursor", "antigravity", "grok"]);
 		const denied = JSON.parse(agentById("cursor").generate!.files[0]!.text) as { permissions: { allow: string[]; deny: string[] } };
 		expect(denied.permissions.allow).toEqual([]);
 		expect(denied.permissions.deny).toContain("Shell(*)");
 		// To Grok, an empty list of tools is every tool.
 		const grok = agentById("grok").generate!.arguments;
 		expect(grok[grok.indexOf("--tools") + 1]).not.toBe("");
+	});
+
+	test("Antigravity CLI runs an agent of the folder's own with no tools, over rules that deny them, and gets its prompt on standard input", () => {
+		const { arguments: words, files, caveat } = agentById("antigravity").generate!;
+		const file = (...path: string[]) => files.find(one => one.path.join("/") === path.join("/"))!.text;
+		const agent = file(".agents", "agents", "timber-app-text.md");
+		expect(agent).toStartWith(`---\nname: ${words[words.indexOf("--agent") + 1]}\n`);
+		expect(agent).toContain("\ntools: []\nexcludeDefaultComponents: true\n---\n");
+		const { permissions } = JSON.parse(file(words[words.indexOf("--settings") + 1]!)) as { permissions: { allow: string[]; ask: string[]; deny: string[] } };
+		expect(permissions).toEqual({ allow: [], ask: [], deny: ["command(*)", "read_file(*)", "write_file(*)", "read_url(*)", "execute_url(*)", "mcp(*)"] });
+		expect(words.slice(-2)).toEqual(["--output-format", "text"]);
+		// Its print flags take the prompt as an argument, which would put the diff on the command line.
+		for (const flag of ["-p", "--print", "--prompt", "--dangerously-skip-permissions"]) expect(words).not.toContain(flag);
+		expect(caveat).toContain("keeps each run as a conversation");
 	});
 });
 
@@ -229,6 +243,13 @@ describe.skipIf(windows)("an agent that writes, on real repositories", () => {
 		expect((await cursor.generator.generate(cursor.request())).outcome).toBe("generated");
 		expect(cursor.read("denied")).toContain("Shell(*)");
 		expect(cursor.left()).toEqual([]);
+		const agy = sample("agy", `cat > "$OUT/stdin"; cat .agents/agents/timber-app-text.md settings.json > "$OUT/files"; printf '%s\\n' "$@" > "$OUT/args"; echo Message`, { agents: [{ name: "Antigravity CLI", command: "agy --model x" }], executable: "agy" });
+		expect(await agy.generator.generate(agy.request())).toMatchObject({ outcome: "generated", changed: [] });
+		expect(agy.read("args").trim().split("\n")).toEqual([...agentById("antigravity").generate!.arguments]);
+		expect(agy.read("stdin")).toContain("+staged text");
+		expect(agy.read("files")).toContain("tools: []");
+		expect(agy.read("files")).toContain("command(*)");
+		expect(agy.left()).toEqual([]);
 	}, 30_000);
 
 	test("writes a pull request from the branch's commits and committed diff only", async () => {

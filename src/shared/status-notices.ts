@@ -21,6 +21,13 @@ import type { TerminalChange, TerminalSession } from "./terminal";
  */
 export const NOTICE_INTERVAL_MILLISECONDS = 10_000;
 
+/**
+ * How long a program must ask for a sign-in before it is told about.
+ * Antigravity CLI says it needs one for about 0.1 seconds at each start,
+ * until it has read the login it saved (issue 1065).
+ */
+export const SIGN_IN_HOLD_MILLISECONDS = 2_000;
+
 /** The statuses that call for the person, in the order Settings lists them. */
 export const ALERT_STATES = ["needs-you", "done", "error", "crashed"] as const;
 export type AlertState = typeof ALERT_STATES[number];
@@ -108,15 +115,16 @@ export interface StatusAlerts {
 	 * A session changed. Only a marked session that moves into Needs you,
 	 * Done, Error, or crashed is told about, when the settings ask for it and
 	 * its worktree is not on screen in a focused window. Inside the interval
-	 * for that status it waits instead (see `review`). A session whose
+	 * for that status, or while a sign-in has not held long enough, it waits
+	 * instead (see `review`). A session whose
 	 * notification no longer holds has it withdrawn.
 	 */
 	changed(change: TerminalChange, attention: Attention, settings: AlertSettings, now: number): AlertAction[];
 	/**
 	 * Look again at every session: withdraw a notification whose worktree is
 	 * now on screen or whose status the settings no longer notify for, drop a
-	 * waiting one that no longer holds, and let out each waiting one whose
-	 * interval ended. For `attend`, a saved setting, and the timer.
+	 * waiting one that no longer holds, and let out each waiting one that is
+	 * due. For `attend`, a saved setting, and the timer.
 	 */
 	review(attention: Attention, settings: AlertSettings, now: number): AlertAction[];
 	/**
@@ -157,7 +165,7 @@ interface Tracked {
 	shown: AlertState | null;
 	/** When each status was last told about, by notification or sound. */
 	last: Map<AlertState, number>;
-	/** A status that waits for its interval to end, and when it may go out. */
+	/** A status that waits for its interval, or the hold on a sign-in, to end, and when it may go out. */
 	waiting: { state: AlertState; due: number } | null;
 	/** The person saw the session since its status last moved (issue 827), so it no longer needs a notification. */
 	seen: boolean;
@@ -239,21 +247,39 @@ function staysQuiet(entry: Tracked, state: AlertState, moment: AlertMoment): boo
 	return shownInFocusedWindow(entry.session, moment.attention);
 }
 
-/** Tell about a session that just moved to its status, or let it wait for its interval. `actions` withdraw what was on screen. */
+/** Whether the session's own program, not one of its tasks, waits for a sign-in. */
+function asksSignIn(entry: Tracked): boolean {
+	return entry.child === null && entry.status.kind === "needs-you" && entry.status.reason === "auth";
+}
+
+/** When a session that just moved to `state` may be told about: after the interval since the last time, and a sign-in only once it held. */
+function dueAt(alerts: AlertsState, entry: Tracked, state: AlertState, now: number): number {
+	const last = entry.last.get(state);
+	return Math.max(asksSignIn(entry) ? now + SIGN_IN_HOLD_MILLISECONDS : now, last === undefined ? now : last + alerts.interval);
+}
+
+/** Tell about a session that just moved to its status, or let it wait until it is due. `actions` withdraw what was on screen. */
 function tellMove(alerts: AlertsState, id: string, entry: Tracked, marked: boolean, moment: AlertMoment, actions: AlertAction[]): AlertAction[] {
 	const kind = entry.status.kind;
 	// A session with no status mark, such as a plain shell, is never told about, not even when it ends badly.
 	if (!marked || !isAlertState(kind)) return actions;
 	const state = kind;
 	if (staysQuiet(entry, state, moment)) return actions;
-	const last = entry.last.get(state);
-	if (last !== undefined && moment.now - last < alerts.interval) {
-		entry.waiting = { state, due: last + alerts.interval };
+	const due = dueAt(alerts, entry, state, moment.now);
+	if (due > moment.now) {
+		entry.waiting = { state, due };
 		return actions;
 	}
 	// A new notification replaces the old one, so there is nothing to withdraw first.
 	const told = alert(id, entry, state, moment.settings, moment.now);
 	return told.some(action => action.kind === "show") ? told : [...actions, ...told];
+}
+
+/** A waiting alert whose reason became, or stopped being, a sign-in is due at another time. */
+function retimeWaiting(alerts: AlertsState, id: string, entry: Tracked, marked: boolean, moment: AlertMoment): AlertAction[] {
+	if (entry.waiting === null) return [];
+	entry.waiting = null;
+	return tellMove(alerts, id, entry, marked, moment, []);
 }
 
 /** A session that ended: it is no longer tracked, and its notification goes. */
@@ -278,10 +304,11 @@ function changeSession(alerts: AlertsState, change: TerminalChange, moment: Aler
 	const marked = hasStatusMark(session) || hasStatusMark(entry.session);
 	// Another child taking over the same status is a move too: the notification on screen was about the one before.
 	const moved = entry.status.kind !== status.kind || entry.child !== child;
+	const askedSignIn = asksSignIn(entry);
 	entry.session = session;
 	entry.status = status;
 	entry.child = child;
-	if (!moved) return [];
+	if (!moved) return askedSignIn === asksSignIn(entry) ? [] : retimeWaiting(alerts, change.id, entry, marked, moment);
 	entry.seen = false;
 	// The notification on screen, and any waiting one, were for the status it just left.
 	entry.waiting = null;

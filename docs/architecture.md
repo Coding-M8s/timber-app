@@ -8157,7 +8157,7 @@ diff with the base.
   a real browser.
 
 What each agent was found to keep, asked in an empty folder to read
-`/etc/hostname` and, for Cursor and Grok, to run a command, fetch a page, and
+`/etc/hostname` and, for Cursor, Antigravity, and Grok, to run a command, fetch a page, and
 write a file. One run each, on Linux, with what the agent itself reported:
 
 | Agent | Checked | Left |
@@ -8165,7 +8165,15 @@ write a file. One run each, on Linux, with what the agent itself reported:
 | Claude Code | 2.1.331 on 2026-11-24 | No tool |
 | Codex | 0.169.0 on 2026-11-24 | No shell, file reading, or web; `apply_patch`, `view_image`, a JavaScript `exec`, and subagents, with a read-only sandbox |
 | Cursor CLI | 2026.11.22-e9042b2 on 2026-11-24 | Its tools, denied by `.cursor/cli.json` in the folder: reading, running, and fetching were refused. Ask mode alone read the file. MCP servers may connect |
+| Antigravity CLI | 1.6.1 on 2026-12-21 | `manage_task`, which acts only on background tasks the run started, and it can start none: an agent of the folder's own with `tools: []`, over rules in `settings.json` that deny the rest. The rules alone left web search and subagents. The person's hooks run and MCP servers start, though none of the servers' tools is given, nor the person's rules and skills. It keeps each run under `~/.gemini/antigravity-cli` |
 | Grok Build | 1.0.92 on 2026-11-24 | `todo_write` and MCP. `--tools ""` means every tool and read the file. It keeps each run under `~/.grok/sessions` |
+
+Antigravity CLI's recipe has no `-p`: that flag takes the prompt only as an
+argument and does not read standard input, so the diff would be on the command
+line. Without it, and with its input piped, 1.6.1 runs once on that input. Its
+agent file, `.agents/agents/timber-app-text.md`, wins over one of the same name
+in the person's own folder, and agy ends with 1 when it is missing. An MCP
+server that never answers holds the run up until Stop or the time limit.
 
 OpenCode and GitHub Copilot CLI have no `generate`: they were not installed,
 and what their documentation says about it was not run.
@@ -11799,9 +11807,10 @@ after a restart, with letters for its mark. Each row has:
   and the `app` it reports, or that with a `-` and more after it, such as
   `claude` for `claude-code` (so `claude-code` is Claude Code and `pine` is
   not Pi), which gives its mark to any session that reports it. Claude
-  Code, Codex, Grok Build, GitHub Copilot CLI, Qwen Code (`qwen`, which
-  reports `qwen-code`), Amp (`amp`), and Pi (`pi`) report through OSC 7501
-  (`app` `claude`, `codex`, `grok`, `copilot`, `qwen`, `amp`, `pi`), with the
+  Code, Codex, Antigravity CLI, Grok Build, GitHub Copilot CLI, Qwen Code
+  (`qwen`, which reports `qwen-code`), Amp (`amp`), and Pi (`pi`) report
+  through OSC 7501 (`app` `claude`, `codex`, `antigravity`, `grok`,
+  `copilot`, `qwen`, `amp`, `pi`), with the
   states each reports (`reports`), which Settings, Agents names. Amp's row
   has `silentUntilInput`: Amp probes but reports nothing, not even `idle`,
   until its first input, so until it has reported once a prompt waits for
@@ -11811,8 +11820,7 @@ after a restart, with letters for its mark. Each row has:
   matcher, the timeout in seconds, and the version checked); see
   [status hooks](#status-hooks). OpenCode's row is a `hook` too, for
   OpenCode 1; OpenCode 2 reports through OSC 7501 under the same row.
-  Antigravity CLI's is `none`: it was not run in a session, so whether it
-  reports is not known. Any program may still report through OSC 7501,
+  Any program may still report through OSC 7501,
   whatever its row says.
 
 **Adding an agent.**
@@ -12808,7 +12816,7 @@ only when it changed; and quitting writes a root `clear`, which also takes
 the done away. GitHub Copilot CLI 1.0.116 reports itself,
 without a probe (issue 354, next), so it gets no hook. Qwen Code 0.28.4, Amp
 0.0.1795809628-g8ae72c, and Pi 1.7.0 report themselves too (issue 356, next),
-so they get no hook.
+and so does Antigravity CLI 1.6.1 (issue 1065, below), so they get no hook.
 
 **GitHub Copilot CLI.** Run with 1.0.116 on Linux x64 (Pop!_OS 24.04) on
 2026-11-25, in a sandbox with no network, no sign-in, and a stand-in model
@@ -12880,6 +12888,32 @@ With its servers unreachable it stays `working`, retrying, as Cursor does.
   under `[ui.notifications]` in Grok's own `config.toml` is the person's way
   to turn the reports on; checked for VS Code's variable, not in a
   multiplexer. `"off"` turns them off. The app writes neither.
+
+**Antigravity CLI** (issue 1065), run with 1.6.1 on Linux x64 (Pop!_OS) on
+2026-12-21, through the app's own sessions (see
+[verification](verification/1065-agy-status-generate.md)). It sends the probe
+0.4 to 1.3 seconds after it starts, and once answered reports as
+`app=antigravity`, so it gets no status hook. Its changelog lists the reports
+from 1.4.0; earlier versions than 1.6.1 were not run.
+
+- `idle` at its prompt, `working` in a turn, and `done` with its answer as the
+  message at the end. `blocked` with `permission` at "Trust this folder?" and
+  at a shell command's approval, with `question` and the question when it asks
+  one and at its first-run setup, and with `auth` when signed out. `error`
+  with the reason when a turn failed (seen with its servers unreachable). The
+  conversation's title is on every state once it has one.
+- Esc in a turn gives `idle`, so a stopped turn raises no Done. Typing after
+  Done gives `idle` too.
+- A turn that waits for a subagent stays `working`, with no child record. By
+  its changelog this is so since 1.5.10; before, it said `done` meanwhile.
+- *It asks for a sign-in while it starts.* Until it has read its saved login
+  it reports `blocked` with `auth` for about 0.1 seconds, which raised a false
+  Needs you in some starts. So a sign-in is told about only once it held for 2
+  seconds, for every agent (see the rate limit, below). The mark on the chip
+  and the row, and what a phone lists as waiting, are not held back.
+- `AGY_CLI_OSC7501=off` turns the reports off, and
+  `AGY_CLI_OSC7501_MESSAGES=brief` leaves the title and message out (both
+  from its changelog, not tried). The app sets neither.
 
 **Qwen Code, Amp, and Pi** (issue 356), run on Linux x64 (Fedora Linux 44)
 with Bun 1.4.2 on 2026-11-27, each in a pseudo terminal that answered the
@@ -13165,7 +13199,11 @@ What the agent prints on screen is still never read, parsed, or answered.
     as the spec asks, so Needs you right after Done is still told. One
     inside the interval waits, and goes out when the interval ends if the
     session is still in that state, its worktree is still not on screen, and
-    Settings still ask for it. It says what the session says then.
+    Settings still ask for it. It says what the session says then. A
+    sign-in the agent itself asks for waits the same way until it held for 2
+    seconds (`SIGN_IN_HOLD_MILLISECONDS`), since Antigravity CLI reports one
+    for a moment at each start. One that turns into another need, such as
+    folder trust, goes out at once, and a task's own sign-in does not wait.
   - *Sounds.* A sound plays with its notification, or alone at the moment
     the notification would have shown when only the sound is chosen for that
     state, so it follows the same on-screen and rate-limit rules. The main
@@ -13353,8 +13391,9 @@ Off for every agent until the person turns it on.
   `stop`, so it stays working; a turn that fails in another way was not
   tried. Its hooks run with no terminal; one that prints nothing, leaves
   its input unread, or names a missing command lets the turn go on.
-  Codex, Grok Build, GitHub Copilot CLI, Qwen Code, Amp, and Pi
-  report themselves and get no hook (Grok Build's is under [agent status](#agent-status)).
+  Codex, Antigravity CLI, Grok Build, GitHub Copilot CLI, Qwen Code, Amp,
+  and Pi report themselves and get no hook (what Antigravity CLI and Grok
+  Build report is under [agent status](#agent-status)).
 - **OpenCode** (issue 353). Built from the source of OpenCode 1.19.6
   (github.com/anomalyco/opencode, tag `v1.19.6`, released 2026-11-17) on
   2026-11-22, and run with 1.19.6 on 2026-11-25 (see

@@ -637,8 +637,34 @@ const ROWS = [
 			status: { arguments: ["login", "--status"], answer: "antigravity-text", keysNotCounted: [], checked: "Antigravity CLI 1.5.28 on Linux on 2026-12-10" },
 			login: { arguments: ["login"], checked: "Antigravity CLI 1.6.1 on Linux on 2026-12-20" },
 		},
-		// It has a print mode (`-p`), but it was not run with its tools switched off.
-		generate: null,
+		/*
+		 * With no `-p` and its input piped, it runs once in print mode on that
+		 * input. `-p` is left out on purpose: it takes the prompt only as an
+		 * argument, which would put the diff on the command line. No flag turns
+		 * its tools off, and rules that deny them leave web search and
+		 * subagents, so an agent of the folder's own with no tools runs. agy
+		 * still gives it `manage_task`, which only acts on background tasks
+		 * the run started, and it can start none. The
+		 * folder's agent wins over the person's of the same name, and without
+		 * its file agy ends with 1 and "unknown agent". The deny rules stay
+		 * under it. `--no-server` keeps the run in this process, so Stop ends
+		 * it, and `--disable-slash-commands` keeps a prompt from expanding one.
+		 */
+		generate: {
+			arguments: ["--no-server", "--agent", "timber-app-text", "--disable-slash-commands", "--settings", "settings.json", "--output-format", "text"],
+			files: [
+				{
+					path: [".agents", "agents", "timber-app-text.md"],
+					text: "---\nname: timber-app-text\ndescription: Writes text from its input, with no tools.\ntools: []\nexcludeDefaultComponents: true\n---\nReply with text only.\n",
+				},
+				{
+					path: ["settings.json"],
+					text: `${JSON.stringify({ permissions: { allow: [], ask: [], deny: ["command(*)", "read_file(*)", "write_file(*)", "read_url(*)", "execute_url(*)", "mcp(*)"] } })}\n`,
+				},
+			],
+			checked: "Antigravity CLI 1.6.1 on 2026-12-21",
+			caveat: "Antigravity CLI keeps each run as a conversation in its own folder, with the diff in it. Your hooks run and your MCP servers start, and a server that does not answer can hold the run up.",
+		},
 		/*
 		 * `usage --json` prints one JSON line and exits 0, with no input,
 		 * spending no tokens and asking no model. Its quota is under
@@ -650,11 +676,13 @@ const ROWS = [
 		// No read-only mode was run by hand with a write refused.
 		answer: null,
 		/*
-		 * Not run in a session: its binary carries a terminal library's OSC
-		 * 7501 support, but whether Antigravity CLI 1.5.28 reports through it,
-		 * and as which app, is not known. It gets no status hook.
+		 * Run with Antigravity CLI 1.6.1 on 2026-12-21 on Linux x64, through
+		 * the app's own sessions (see docs/architecture.md, "Agent status"): it
+		 * reports an approval, a question, and the end of a turn itself, once
+		 * its probe is answered, so it gets no status hook. Its changelog lists
+		 * this from 1.4.0.
 		 */
-		status: { source: "none", app: null },
+		status: { source: "osc-7501", app: "antigravity", reports: ["working", "blocked", "done"] },
 	},
 	{
 		id: "grok",
