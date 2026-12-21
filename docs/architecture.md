@@ -12697,7 +12697,7 @@ What the agent prints on screen is still never read, parsed, or answered.
     window comes forward through Electrobun's `activate`. On COSMIC it did,
     behind another window, without the token (see "What has been
     verified"); other compositors have not been tried.
-  - *Windows.* Electrobun 2.0.6 shows a notification as a tray balloon it
+  - *Windows.* Electrobun 2.0.8 shows a notification as a tray balloon it
     cannot click through, replace, or withdraw, so the app shows WinRT
     toasts itself (`src/bun/windows-toasts.ts`). The main process keeps one
     Windows PowerShell 5.1 running a fixed script, given as
