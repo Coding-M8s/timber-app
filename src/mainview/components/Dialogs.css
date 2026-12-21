@@ -5,6 +5,9 @@
  * and the buttons. What OperationDialog adds is in OperationDialog.css.
  */
 .dialog {
+	/* The least a person can shrink a dialog to (dialog-window.ts): the smallest app window, 480 by 320, less a margin. */
+	--least-width: 448px;
+	--least-height: 272px;
 	width: min(520px, calc(100% - 32px));
 	max-height: calc(100% - 48px);
 	padding: 0;
@@ -89,6 +92,12 @@
 	gap: 12px;
 }
 
+/* The header reaches the dialog's top and sides, over the form's padding, so a press there moves the dialog (issue 837). */
+.dialog-form > .dialog-head {
+	margin: -18px -18px 0;
+	padding: 18px 18px 0;
+}
+
 .dialog-head .dialog-title {
 	min-width: 0;
 	overflow-wrap: anywhere;
@@ -112,4 +121,57 @@
 	position: sticky;
 	bottom: 0;
 	background: var(--bg-main);
+}
+
+/*
+ * A dialog a person has moved or resized (issue 837, dialog-window.ts) is placed by inline style. Its form fills the
+ * height it was given and its footer sits at the bottom, and the lists that stop at a height of their own use the room.
+ */
+.dialog[data-sized] > .dialog-form {
+	min-height: 100%;
+}
+
+.dialog[data-sized] .dialog-foot {
+	margin-top: auto;
+}
+
+.dialog[data-sized] :is(.clean-up-list, .discard-files, .done-files-list, .rebase-conflicts, .review-preview, .slack-callers-list) {
+	max-height: none;
+}
+
+/* The pointer on an edge or corner of a dialog shows the resize it takes, also over what is at the edge and on the backdrop. */
+.dialog[data-edge="n"],
+.dialog[data-edge="n"] *,
+.dialog[data-edge="n"]::backdrop,
+.dialog[data-edge="s"],
+.dialog[data-edge="s"] *,
+.dialog[data-edge="s"]::backdrop {
+	cursor: ns-resize;
+}
+
+.dialog[data-edge="e"],
+.dialog[data-edge="e"] *,
+.dialog[data-edge="e"]::backdrop,
+.dialog[data-edge="w"],
+.dialog[data-edge="w"] *,
+.dialog[data-edge="w"]::backdrop {
+	cursor: ew-resize;
+}
+
+.dialog[data-edge="ne"],
+.dialog[data-edge="ne"] *,
+.dialog[data-edge="ne"]::backdrop,
+.dialog[data-edge="sw"],
+.dialog[data-edge="sw"] *,
+.dialog[data-edge="sw"]::backdrop {
+	cursor: nesw-resize;
+}
+
+.dialog[data-edge="nw"],
+.dialog[data-edge="nw"] *,
+.dialog[data-edge="nw"]::backdrop,
+.dialog[data-edge="se"],
+.dialog[data-edge="se"] *,
+.dialog[data-edge="se"]::backdrop {
+	cursor: nwse-resize;
 }

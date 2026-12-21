@@ -3517,6 +3517,41 @@ issues with one press (issue 1091).
   before. A press that starts inside and ends outside, as when selecting
   text, or the other way round, is not a click outside. A dialog over
   another, such as a status hook's over Settings, closes alone.
+- A dialog moves and resizes (issue 837). Dragging its title area moves it:
+  the header, the title, and in Settings the section's head, but not a button,
+  link, field, or label in them, so the mode switch of New worktree still
+  switches. Dragging any edge or corner resizes it, and the pointer shows the
+  matching cursor on hover. The edge takes a press from 6 pixels outside the
+  box to 2 inside it, and a corner from 14 pixels along either side, so a
+  scroll bar and the buttons at the edge still work. A press at the edge is
+  not a click on the backdrop, so it never closes the dialog, nor does a drag
+  that ends outside it; Escape, Cancel, and the focus trap are as before. A
+  drag in a field selects text and does not move the dialog.
+  - It stays in the window. The title area can never leave it: the dialog
+    stays inside sideways and its top below the window's, its lower part may
+    hang below the window, and the point it is moved by stays 20 pixels or
+    more above the window's bottom, so it can always be taken there again.
+    While it hangs, its top edge only goes up. A dialog never grows past the window's size.
+  - It has a least size: 448 by 272 pixels, 493 high for a dialog that keeps
+    one height (the wizard, New worktree, Start work, Dispatch), and 689 wide
+    for Settings, each cut to the size the dialog opened at and to the
+    window. The smallest app window, 480 by 320, always has room for the
+    least size. A dialog is not shrunk to nothing.
+  - What is in it reflows. Dialogs that fill the dialog's height give the
+    footer the bottom, and the lists that stop at a height of their own, as
+    Clean up merged's and Done's, use the room. When it is too small for
+    everything, it scrolls, under a footer that stays at the bottom, and
+    never cuts content off. Settings still scrolls its section alone, and the
+    theme maker's two columns follow the section's own width, not the window's,
+    so one column shows from a window of about 960 pixels or less at Settings'
+    default size.
+  - It opens at its default size, centered, every time. The size and the place
+    are not kept (issue 838 may keep them). When the window changes
+    size, a dialog that was moved or resized is pulled back whole inside it,
+    with its size cut to the window, and back up to the least size once there
+    is room.
+  - The command palette, Quick open, Search in files, and Run chop are
+    pickers, not windows: they stay where they are and take no drag.
 - The submit button of a dialog that runs Timber keeps room for "Running",
   so the buttons beside it do not move while the command runs.
 - The setup wizard, New worktree, and Start work keep their footer buttons

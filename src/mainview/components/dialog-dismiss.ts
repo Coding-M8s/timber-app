@@ -1,4 +1,5 @@
 import { type MouseEvent, type PointerEvent, type RefObject, type SyntheticEvent, useEffect, useRef } from "react";
+import { endDrag, moveOnDialog, pressDialog } from "./dialog-window";
 
 /** Where a press or a click landed, as a mouse event says it. */
 interface Landing {
@@ -47,6 +48,11 @@ export function backdropDismisses(state: { pressed: boolean; released: boolean; 
  * while a command runs. `busy` says an operation runs, so a click outside
  * does nothing even where Escape may still close. Spread the result on the
  * `<dialog>`.
+ *
+ * The same handlers also let a person move the dialog by its title and
+ * resize it by an edge or corner (issue 837, dialog-window.ts), except the
+ * pickers, which carry the `palette` class. A press that begins either is
+ * never a press on the backdrop, so a drag cannot close the dialog.
  */
 export function useDialogDismiss(dismiss: () => void, options: { busy?: boolean } = {}) {
 	const pressed = useRef(false);
@@ -58,8 +64,12 @@ export function useDialogDismiss(dismiss: () => void, options: { busy?: boolean 
 			dismiss();
 		},
 		onPointerDown: (event: PointerEvent<HTMLDialogElement>) => {
-			pressed.current = onBackdrop(event, event.currentTarget.getBoundingClientRect());
+			pressed.current = !pressDialog(event) && onBackdrop(event, event.currentTarget.getBoundingClientRect());
 		},
+		onPointerMove: moveOnDialog,
+		onPointerUp: (event: PointerEvent<HTMLDialogElement>) => endDrag(event.currentTarget),
+		onPointerCancel: (event: PointerEvent<HTMLDialogElement>) => endDrag(event.currentTarget),
+		onLostPointerCapture: (event: PointerEvent<HTMLDialogElement>) => endDrag(event.currentTarget),
 		onClick: (event: MouseEvent<HTMLDialogElement>) => {
 			const started = pressed.current;
 			pressed.current = false;

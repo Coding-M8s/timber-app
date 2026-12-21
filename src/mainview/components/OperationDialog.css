@@ -47,6 +47,8 @@
  * usual steps unscrolled. The body reaches the dialog's edges, so its scroll bar sits there and focus rings are not cut.
  */
 .dialog.steady {
+	/* Header, footer, and the body's own least, so the dialog is never too short for its footer: the 540px window's rule below is never needed. */
+	--least-height: 493px;
 	height: min(var(--steady-height), calc(100% - 48px));
 	overflow: hidden;
 }
@@ -101,6 +103,7 @@
 	}
 
 	.dialog.steady .dialog-head {
+		margin-top: 0;
 		padding-top: 18px;
 	}
 

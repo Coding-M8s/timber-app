@@ -2807,6 +2807,31 @@ Every operation reports how it ended in the same way.
   request's agent writes. tests/dialog-dismiss.test.ts also checks every
   `<dialog>` in `src/mainview` uses the hook and has no `onCancel` or
   `onClick` of its own.
+  The same hook moves and resizes the dialog (issue 837), so no dialog
+  carries code for it: its `onPointerDown`, `onPointerMove`, `onPointerUp`,
+  `onPointerCancel`, and `onLostPointerCapture` call
+  `src/mainview/components/dialog-window.ts`, except for a dialog with the
+  `palette` class, which stays fixed. A press on the title area
+  (`.dialog-head`, `.dialog-title`, `.settings-section-head`, not a control in
+  them) or on an edge or corner begins a drag with pointer capture, and is
+  never a press on the backdrop, so a drag cannot close the dialog. The
+  drag writes the dialog's left, top, size, and maximum sizes straight on the
+  element, never through React state, so Settings does not draw again while
+  it moves; `data-edge` names the edge under the pointer for its cursor
+  (`Dialogs.css`), and `data-sized` marks a height set by hand. The rules are
+  pure, in `dialog-frame.ts`, with tests: `edgeAt`, `movedFrame`,
+  `resizedFrame`, `keptInside`, `leastSize`, `tallest`. `readFrame` and
+  `placeFrame` read and write a dialog's frame, so a later ticket that keeps
+  the size and place (issue 838) saves what `readFrame` gives and applies it
+  with `placeFrame`, and Reset is `placeFrame(element, null, view)`. It must
+  do what `show` in dialog-window.ts does besides: add the dialog to `placed`
+  and listen for the window's `resize`, or a changed window does not keep a
+  restored dialog inside. A
+  stylesheet sets the least size with `--least-width` and `--least-height`
+  on the dialog. A window `resize` listener, added with the first drag, keeps
+  each placed dialog inside the window, and puts one that is closed back where
+  its stylesheet has it. A dialog hidden and shown again on the same element
+  (a parked one, or `useModalOnShow` with a new key) keeps its frame.
 - **Dialogs.** Every dialog that runs a Timber command is an
   `OperationDialog` (`src/mainview/components`) driven by a submission
   (`src/mainview/store/submission.ts`, through `useSubmission`). The command

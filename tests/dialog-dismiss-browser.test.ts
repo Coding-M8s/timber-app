@@ -51,7 +51,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a click o
 
 	test("a press that starts inside and ends outside, or the other way round, leaves it open", async () => {
 		await openNewWorktree();
-		const title = await page.middle(`${NEW_WORKTREE}[open] .dialog-title`);
+		// A field, not the title: a press on the title moves the dialog (issue 837), and the dialog would follow the pointer out.
+		const title = await page.middle(`${NEW_WORKTREE}[open] input[name=name]`);
 		await page.dragTo(title, OUTSIDE);
 		await page.release();
 		await page.dragTo(OUTSIDE, title);

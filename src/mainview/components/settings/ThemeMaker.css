@@ -26,7 +26,12 @@
 	min-width: 0;
 }
 
-@media (max-width: 900px) {
+/* Its columns follow the panel's width, not the window's, since Settings can be made narrower than the window (issue 837). */
+.settings-panel:has(.theme-maker) {
+	container: theme-maker-panel / inline-size;
+}
+
+@container theme-maker-panel (max-width: 690px) {
 	.theme-maker {
 		grid-template-columns: minmax(0, 1fr);
 	}
