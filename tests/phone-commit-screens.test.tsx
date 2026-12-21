@@ -229,7 +229,7 @@ describe("the Workspace list's screen and Push sheet", () => {
 
 	test("Notify this phone in Settings is a switch where it can work, and a reason and steps where it cannot", () => {
 		const row = (push: PushView | null) => {
-			const markup = renderToStaticMarkup(<SettingsScreen status="connected" push={push} colors="full" onChangeColors={ignore} onBack={ignore} onDisconnect={ignore} />);
+			const markup = renderToStaticMarkup(<SettingsScreen orchestration={{ on: false, desktop: null, change: () => undefined }} status="connected" push={push} colors="full" onChangeColors={ignore} onBack={ignore} onDisconnect={ignore} />);
 			return /<section class="push-row" data-push.*?<\/section>/.exec(markup)?.[0] ?? null;
 		};
 		const view = (shown: PushRow, change: Partial<PushView> = {}): PushView => ({ row: shown, busy: false, error: null, onToggle: ignore, ...change });
@@ -275,7 +275,7 @@ describe("the Workspace list's screen and Push sheet", () => {
 	});
 
 	test("Settings always has the Notify this phone row and Disconnect, and no Not now; the demo has no row", () => {
-		const settings = (push: PushView | null) => renderToStaticMarkup(<SettingsScreen status="connected" push={push} colors="full" onChangeColors={ignore} onBack={ignore} onDisconnect={ignore} />);
+		const settings = (push: PushView | null) => renderToStaticMarkup(<SettingsScreen orchestration={{ on: false, desktop: null, change: () => undefined }} status="connected" push={push} colors="full" onChangeColors={ignore} onBack={ignore} onDisconnect={ignore} />);
 		const view = (row: PushRow): PushView => ({ row, busy: false, error: null, onToggle: ignore });
 		const rows: PushRow[] = [{ kind: "unavailable", reason: "Why not.", steps: ["First."] }, { kind: "desktop-off", reason: "Turn it on there.", steps: [] }, { kind: "switch", on: true, ready: true }, { kind: "switch", on: false, ready: false }];
 		for (const row of rows) {

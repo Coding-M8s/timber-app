@@ -1,0 +1,329 @@
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { limitOf, limitWords, queuedRows } from "../src/mainview/dispatch-queue-format";
+import { OrchestrationBoardView } from "../src/mainview/components/OrchestrationBoard";
+import { workersOf } from "../src/mainview/orchestration-format";
+import { createDemoEngine } from "../src/phone/demo-engine";
+import { type PhoneWorkerSources, boardLayout, describeCardFoot, describeMergedPull, describeQueuedWait, describeRowCount, lastLines, orchestrationOn, phoneBoard, phoneWorkers, readOrchestrationChoice, writeOrchestrationChoice } from "../src/phone/orchestration";
+import { type OrchestrationEngine, createPhoneOrchestration } from "../src/phone/orchestration-reads";
+import { type FollowSession, createScreenPool } from "../src/phone/screen-pool";
+import { OrchestrationSwitch } from "../src/phone/screens/OrchestrationSwitch";
+import { OrchestrationScreen } from "../src/phone/screens/OrchestrationScreen";
+import { followLines } from "../src/phone/follow-lines";
+import { sessionsIn } from "../src/phone/phone-format";
+import { cardPlace, shiftOfCard } from "../src/phone/use-card-place";
+import type { DispatchState } from "../src/shared/dispatch";
+import type { IssueLookup } from "../src/shared/issues";
+import type { Repository } from "../src/shared/model";
+import { PHONE_METHODS, type PhoneEngine } from "../src/shared/phone/methods";
+import { MAX_PATH_LENGTH } from "../src/shared/phone/action-params";
+
+/** The phone's Orchestration row, board, and switch (issue 1093), over the demo's own data, without a page. */
+
+const TIMBER = "/work/timber";
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+/** Long enough for reads that answer at once, one after another, to end. */
+const quiet = async () => {
+	for (let turn = 0; turn < 10; turn += 1) await settle();
+};
+
+/** The demo's timber as the phone reads it, with fix/macos-portability's agent needing the person and one worktree merged. */
+async function demo() {
+	const engine = await createDemoEngine();
+	const repository = (await engine.listRepositories()).find(each => each.path === TIMBER)!;
+	const sources = {
+		arenas: await engine.listArenas(TIMBER), pullRequests: await engine.readPullRequests(TIMBER),
+		sessions: await engine.listTerminals(), sleeping: [], dispatches: await engine.readDispatches(TIMBER), issues: {},
+	} satisfies PhoneWorkerSources;
+	return { engine, repository, sources };
+}
+
+/** The same repository with the first worktree's pull request merged. */
+const withMerged = (sources: Awaited<ReturnType<typeof demo>>["sources"], branch: string) => ({
+	...sources,
+	pullRequests: sources.pullRequests.ok ? { ...sources.pullRequests, worktrees: sources.pullRequests.worktrees.map(entry => entry.branch === branch && entry.outcome === "found" ? { ...entry, pullRequest: { ...entry.pullRequest, state: "merged" as const } } : entry) } : sources.pullRequests,
+});
+
+function render(engine: PhoneEngine, repository: Repository, sources: Awaited<ReturnType<typeof demo>>["sources"], read = true) {
+	const board = createPhoneOrchestration(TIMBER);
+	const state = { dispatches: read ? sources.dispatches : undefined, pullRequests: sources.pullRequests, issues: {} };
+	return renderToStaticMarkup(<OrchestrationScreen engine={engine} repository={repository} board={{ ...board, getState: () => state }} workspace={sources} status="demo" onBack={() => undefined} onOpen={() => undefined} />);
+}
+
+/** Each group's name and count, in the order they are drawn. */
+const groupsIn = (markup: string, heading: RegExp) => [...markup.matchAll(heading)].map(([, name, count]) => [name!.trim(), Number(count)]);
+
+describe("the switch", () => {
+	test("is off until the person turns it on, and the row shows only while both are on", () => {
+		expect([null, "", "true", "off"].map(readOrchestrationChoice)).toEqual([false, false, false, false]);
+		expect([true, false].map(on => readOrchestrationChoice(writeOrchestrationChoice(on)))).toEqual([true, false]);
+		expect([orchestrationOn(true, true), orchestrationOn(true, false), orchestrationOn(true, null), orchestrationOn(false, true)]).toEqual([true, false, false, false]);
+	});
+
+	test("says to turn it on at the desktop only when the desktop said it is off", () => {
+		const row = (desktop: boolean | null) => renderToStaticMarkup(<OrchestrationSwitch on={false} desktop={desktop} onChange={() => undefined} />);
+		expect(row(false)).toContain("Turn it on there, in Settings, Orchestration.");
+		for (const desktop of [true, null]) expect(row(desktop)).not.toContain("Turn it on there");
+		expect(row(true)).toContain("Shows an Orchestration row in each repository on this phone. It must be on at the desktop too.");
+		expect(row(true)).toContain('aria-checked="false"');
+	});
+});
+
+test("what the phone sends is taken only in its exact shape, and neither call writes", () => {
+	expect([PHONE_METHODS.readShowOrchestration.writes, PHONE_METHODS.readDispatches.writes]).toEqual([false, false]);
+	expect(PHONE_METHODS.readShowOrchestration.params()).toEqual({ ok: true, value: undefined });
+	expect(PHONE_METHODS.readDispatches.params("/r")).toEqual({ ok: true, value: "/r" });
+	for (const bad of [undefined, null, "", 7, { repository: "/r" }, ["/r"], "x".repeat(MAX_PATH_LENGTH + 1)]) expect(PHONE_METHODS.readDispatches.params(bad)).toMatchObject({ ok: false });
+});
+
+describe("the board", () => {
+	test("has the desktop board's groups, order, and counts, for the same data", async () => {
+		const { engine, repository, sources: read } = await demo();
+		for (const sources of [read, withMerged(read, "feat/github-issue-lookup")]) {
+			const workers = workersOf(repository, { ...sources, sessionsOf: worktree => sessionsIn(sources.sessions, worktree), asleep: () => false, seen: {}, dispatches: sources.dispatches ?? undefined });
+			const queued = queuedRows(sources.dispatches ?? undefined);
+			const nothing = () => undefined;
+			const desktop = renderToStaticMarkup(<OrchestrationBoardView name="timber" workers={workers} queued={queued} limit={limitOf(sources.dispatches!)} limitText={limitWords(sources.dispatches!)} onLimit={nothing} onStart={nothing} onRemove={nothing} onDispatch={nothing} onOpen={nothing} onOpenPullRequest={nothing} />);
+			const phone = render(engine, repository, sources);
+			const groups = groupsIn(phone, /class="worker-group-name">([^<]+)<span class="worker-group-count">(\d+)/g);
+			expect(groups).toEqual(groupsIn(desktop, /class="orchestration-group-title">([^<]+)<span class="orchestration-group-count">(\d+)/g));
+			expect(groups.map(([name]) => name)).toEqual(sources === read ? ["Needs you", "Pull request open", "Queued"] : ["Needs you", "Queued", "Merged"]);
+			const summary = /class="orchestration-summary" role="status">([^<]+)/.exec(desktop)![1]!;
+			expect(phone).toContain(`data-worker-summary="true">${summary}<`);
+		}
+	});
+
+	test("has two buttons on a card with an open pull request, a highlighted card for a worker that needs you, and nothing that changes the queue", async () => {
+		const { engine, repository, sources } = await demo();
+		const phone = render(engine, repository, sources);
+		expect(phone.match(/data-buttons="2"/g)).toHaveLength(2);
+		expect(phone.match(/worker-card highlighted/g)).toHaveLength(1);
+		expect(phone).toContain("Workers run <code>implement</code>, at most 3 at once");
+		expect(phone).toContain("Starts when a place is free");
+		expect(phone).toContain("Waits for #54");
+		expect(phone).not.toContain("Start now");
+		expect(phone).not.toContain("<select");
+	});
+
+	test("says what is being read before it states a limit or that there are no workers", async () => {
+		const { engine, repository, sources } = await demo();
+		const empty = { ...repository, worktrees: repository.worktrees.filter(worktree => worktree.primary) };
+		const reading = render(engine, empty, sources, false);
+		expect(reading).toContain("Reading the queue.");
+		expect(reading).not.toContain("at once");
+		expect(reading).not.toContain("No workers yet");
+		expect(render(engine, empty, { ...sources, dispatches: { ...sources.dispatches!, queue: [] } })).toContain("No workers yet");
+		expect(phoneBoard(empty, { ...sources, dispatches: null }).notes).toEqual(["Where the queue stands could not be read."]);
+		const being = phoneBoard(empty, { ...sources, pullRequests: undefined, dispatches: { ...sources.dispatches!, starting: [{ tracker: "github", key: "54" }] } });
+		expect(being.notes).toEqual(["Creating the worktree for #54.", "Reading the pull requests."]);
+	});
+
+	test("counts who needs you on the row, once the arenas are known", async () => {
+		const { repository, sources } = await demo();
+		expect(describeRowCount(repository, sources)).toBe("1 needs you");
+		expect(describeRowCount(repository, { ...sources, arenas: undefined })).toBe("");
+		expect(describeRowCount(repository, { ...sources, sessions: [] })).toBe("");
+	});
+
+	test("words a queued issue, a merged worker, and a card's foot", async () => {
+		const { sources, repository } = await demo();
+		const [line] = queuedRows(sources.dispatches!);
+		expect(describeQueuedWait(line!)).toBe("Starts when a place is free");
+		expect(describeQueuedWait({ ...line!, starting: true, note: "Starting in a new worktree" })).toBe("Starting in a new worktree");
+		const pull = { number: 57, url: "", open: false, flags: ["#57", "merged"], sentence: "" };
+		expect([describeMergedPull({ pull }), describeMergedPull({ pull: null })]).toEqual(["PR #57, merged", "Merged"]);
+		expect(describeCardFoot({ pull, changes: ["2 ahead of base", "Clean"] })).toBe("2 ahead of base, Clean");
+		expect(describeCardFoot({ pull: { ...pull, open: true, flags: ["#57", "checks fail"] }, changes: ["Clean"] })).toBe("#57 \u00b7 checks fail");
+		const before = phoneBoard(repository, sources).groups;
+		expect(boardLayout(before)).toBe(boardLayout(phoneBoard(repository, sources).groups));
+		expect(boardLayout(phoneBoard(repository, { ...sources, sessions: [] }).groups)).not.toBe(boardLayout(before));
+		expect(phoneWorkers(repository, { ...sources, sessions: [], sleeping: repository.worktrees.map(worktree => worktree.id) }).every(worker => worker.words === "Asleep")).toBe(true);
+	});
+
+	test("draws a screen's last lines: down to the cursor or the last text, without the blank rows above", () => {
+		expect(lastLines(0, ["", "", ""])).toBe("");
+		expect(lastLines(1, ["", "one", "two", "", ""])).toBe("one\ntwo");
+		expect(lastLines(3, ["one", "", "", "", ""])).toBe("one\n\n\n");
+	});
+});
+
+describe("what the board reads", () => {
+	const found = (key: string): IssueLookup => ({ ok: true, outcome: "found", issue: { tracker: "github", key, url: "", title: `Title ${key}`, status: { name: "Open", category: "open" }, assignee: null } });
+	const worktree = (id: string, key: string) => ({ id, path: `/w/${id}`, issue: { kind: "linked", tracker: "github", key, url: "" } });
+	const repositoryOf = (...worktrees: object[]) => ({ path: "/r", worktrees }) as unknown as Repository;
+	const state = (limit: number, repository = "/r"): DispatchState => ({ repository, starting: [], failures: [], workers: [], queue: [], limit, taken: 0 });
+
+	function engine(over: Partial<OrchestrationEngine> = {}) {
+		const asked: string[] = [];
+		let tell: (next: DispatchState) => void = () => {};
+		const made: OrchestrationEngine = {
+			readDispatches: async () => state(3),
+			onDispatchesTold: listener => {
+				tell = listener;
+				return () => void (tell = () => {});
+			},
+			readIssue: async ({ worktree }) => {
+				asked.push(worktree);
+				return found(worktree.slice(-1));
+			},
+			...over,
+		};
+		return { made, asked, tell: (next: DispatchState) => tell(next) };
+	}
+
+	test("the titles are read one after another, once each, and again for an issue linked since", async () => {
+		let now = 0;
+		let most = 0;
+		const { made, asked } = engine();
+		const slow = { ...made, readIssue: async (request: Parameters<OrchestrationEngine["readIssue"]>[0]) => {
+			most = Math.max(most, now += 1);
+			await settle();
+			now -= 1;
+			return made.readIssue(request);
+		} };
+		const board = createPhoneOrchestration("/r");
+		board.listed(repositoryOf(worktree("a1", "1"), worktree("a2", "2")), undefined);
+		board.open(slow);
+		await quiet();
+		board.listed(repositoryOf(worktree("a1", "1"), worktree("a2", "2")), undefined);
+		await quiet();
+		expect([asked, most]).toEqual([["/w/a1", "/w/a2"], 1]);
+		// The worktree links another issue now: its title is read, and an answer about the old one is not taken for it.
+		board.listed(repositoryOf(worktree("a1", "9")), undefined);
+		await quiet();
+		expect(asked).toEqual(["/w/a1", "/w/a2", "/w/a1"]);
+		expect(board.getState().issues.a1).toMatchObject({ key: "9", lookup: { ok: false } });
+	});
+
+	test("a state told while the read runs is newer, another repository's is not this one's, and a failed read keeps what was read", async () => {
+		const answers: ((value: DispatchState | null) => void)[] = [];
+		const { made, tell } = engine({ readDispatches: () => new Promise(resolve => answers.push(resolve)) });
+		const board = createPhoneOrchestration("/r");
+		const close = board.open(made);
+		tell(state(9, "/other"));
+		expect(board.getState().dispatches).toBeUndefined();
+		tell(state(5));
+		answers[0]!(state(1));
+		await settle();
+		expect(board.getState().dispatches?.limit).toBe(5);
+		close();
+		board.open(made);
+		answers[1]!(null);
+		await settle();
+		expect(board.getState().dispatches?.limit).toBe(5);
+		const unread = createPhoneOrchestration("/r");
+		unread.open(engine({ readDispatches: () => Promise.reject(new Error("busy")) }).made);
+		await settle();
+		expect(unread.getState().dispatches).toBeNull();
+	});
+
+	test("the pull requests last read are kept while a new connection has none yet", () => {
+		const board = createPhoneOrchestration("/r");
+		const list = { ok: true as const, worktrees: [] };
+		board.listed(repositoryOf(), list);
+		board.listed(repositoryOf(), undefined);
+		expect(board.getState().pullRequests).toBe(list);
+	});
+});
+
+describe("the card a board holds", () => {
+	/** Cards 100 long with 10 between them, on a board scrolled this far whose view starts at 50. */
+	const at = (scrolled: number, sideways = false) => ({ sideways, scrolled, start: 50, cards: ["a", "b", "c"].map((key, index) => ({ key, top: 50 + index * 110 - scrolled, bottom: 150 + index * 110 - scrolled })) });
+
+	test("is the first in view, and none at the board's start", () => {
+		expect(cardPlace(at(0))).toBeNull();
+		expect(cardPlace(at(130))).toEqual({ kind: "row", key: "b", offset: -20, sideways: false });
+		expect(cardPlace({ ...at(130), cards: [] })).toBeNull();
+	});
+
+	test("comes back where it was, at the start of the view after a turn, and is let go once it is gone", () => {
+		const held = cardPlace(at(130))!;
+		expect(shiftOfCard(at(200), held)).toBe(-70);
+		expect(shiftOfCard(at(0, true), held)).toBe(110);
+		expect(shiftOfCard(at(200), null)).toBe(-200);
+		expect(shiftOfCard({ ...at(200), cards: [] }, held)).toBeNull();
+	});
+});
+
+describe("which sessions are followed", () => {
+	function pool(limit: number) {
+		const log: string[] = [];
+		const begun = new Map<string, () => void>();
+		let rested: (() => void) | null = null;
+		const follow: FollowSession = (id, _draw, ready) => {
+			log.push(`+${id}`);
+			begun.set(id, ready);
+			return () => void log.push(`-${id}`);
+		};
+		const made = createScreenPool({ limit, follow, draw: () => undefined, later: act => {
+			rested = act;
+			return () => void (rested = null);
+		} });
+		return { made, log, begin: (id: string) => begun.get(id)!(), rest: () => rested?.() };
+	}
+
+	test("nothing before the board rests, then one after another, never more than the limit", () => {
+		const { made, log, begin, rest } = pool(4);
+		made.show(["a"]);
+		made.show(["a", "b", "c", "d", "e"]);
+		expect(log).toEqual([]);
+		rest();
+		expect(log).toEqual(["+a"]);
+		for (const id of ["a", "b", "c", "d"]) begin(id);
+		expect(log).toEqual(["+a", "+b", "+c", "+d"]);
+		// The first card left the view, so the fifth gets its place.
+		made.show(["b", "c", "d", "e"]);
+		rest();
+		expect(log).toEqual(["+a", "+b", "+c", "+d", "-a", "+e"]);
+	});
+
+	test("a card that moved keeps its place, and all end at once with the screen, also one still starting", () => {
+		const { made, log, begin, rest } = pool(4);
+		made.show(["a", "b"]);
+		rest();
+		begin("a");
+		made.show(["b", "a"]);
+		rest();
+		expect(log).toEqual(["+a", "+b"]);
+		made.show(["c"]);
+		made.stop();
+		rest();
+		begin("b");
+		expect(log).toEqual(["+a", "+b", "-a", "-b"]);
+	});
+});
+
+test("following a card's session draws its last lines, says it was not seen, and stops with one unsubscribe", async () => {
+	type Output = (part: { id: string; seq: number; data: string }) => void;
+	type Asked = (asked: { id: string; ask: number }) => void;
+	const listeners: { output?: Output; asked?: Asked } = {};
+	const said: unknown[] = [];
+	// Bun has no frames: each is drawn a turn later.
+	const frames = globalThis.requestAnimationFrame;
+	globalThis.requestAnimationFrame = run => Number(setTimeout(run, 0, 0));
+	using _frames = { [Symbol.dispose]: () => void (globalThis.requestAnimationFrame = frames) };
+	const engine = {
+		onTerminalOutput: (listener: Output) => (listeners.output = listener, () => void delete listeners.output),
+		onTerminalSize: () => () => undefined,
+		onShownAsked: (listener: Asked) => (listeners.asked = listener, () => void delete listeners.asked),
+		subscribeTerminal: async () => ({ outcome: "subscribed", data: "one\r\n", seq: 1, cols: 40, rows: 10 }),
+		unsubscribeTerminal: (id: string) => void said.push(["unsubscribe", id]),
+		answerShown: (ask: number, seen: boolean) => void said.push(["shown", ask, seen]),
+	} as unknown as Parameters<typeof followLines>[0];
+	const drawn = Promise.withResolvers<void>();
+	const texts: string[] = [];
+	const begun = Promise.withResolvers<void>();
+	const stop = followLines(engine)("a", text => {
+		texts.push(text);
+		if (text.endsWith("two")) drawn.resolve();
+	}, begun.resolve);
+	await begun.promise;
+	listeners.output!({ id: "other", seq: 2, data: "not this one" });
+	listeners.output!({ id: "a", seq: 2, data: "two" });
+	await drawn.promise;
+	expect(texts.at(-1)).toBe("one\ntwo");
+	listeners.asked!({ id: "a", ask: 7 });
+	stop();
+	expect(said).toEqual([["shown", 7, false], ["unsubscribe", "a"]]);
+	expect(listeners).toEqual({});
+});

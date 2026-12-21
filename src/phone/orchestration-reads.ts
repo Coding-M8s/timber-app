@@ -1,0 +1,115 @@
+import type { DispatchState } from "../shared/dispatch";
+import type { Repository, Worktree } from "../shared/model";
+import type { PullRequestList } from "../shared/pull-requests";
+import type { PhoneEngine } from "../shared/phone/methods";
+import { checkedLookup } from "../mainview/store/issue-reads";
+import type { IssueEntry } from "../mainview/store/state";
+import type { Held } from "./use-hold-place";
+
+/**
+ * What the Orchestration board of one repository reads beyond the workspace (issue 1093): where Dispatch stands,
+ * and the titles of its linked issues. No React here, so it is tested on its own. It is kept while the desktop is
+ * the same, so Back from a worker shows the board as it was, where it was scrolled.
+ *
+ * The bridge answers "busy" past 8 reads in flight, so the titles are read one after another. An issue is read once
+ * for each time the board opens or connects while it has no title. A card says only its issue's key meanwhile.
+ */
+
+export interface OrchestrationReads {
+	/** Undefined until read, and null when it could not be. */
+	dispatches: DispatchState | null | undefined;
+	/** The repository's pull requests as last read: a new connection empties the workspace's, and a worker must not change its group until they are read again. */
+	pullRequests: PullRequestList | undefined;
+	/** What Timber answered for each worktree's linked issue, by `Worktree.id`. */
+	issues: Readonly<Record<string, IssueEntry>>;
+}
+
+export type OrchestrationEngine = Pick<PhoneEngine, "readDispatches" | "onDispatchesTold" | "readIssue">;
+
+export interface PhoneOrchestration {
+	getState: () => OrchestrationReads;
+	subscribe: (listener: () => void) => () => void;
+	/** Read from this engine and hear its changes until the answer is called. */
+	open: (engine: OrchestrationEngine) => () => void;
+	/** The repository and its pull requests as they are now: the titles of issues linked meanwhile are read too. */
+	listed: (repository: Repository, pullRequests: PullRequestList | undefined) => void;
+	/** Where the board was scrolled, or null for its start. */
+	place: { current: CardPlace | null };
+}
+
+/** The first card in view, and how far from the start of the view it was along the way the board scrolls. */
+export type CardPlace = Extract<Held, { kind: "row" }> & { sideways: boolean };
+
+type Linked = Worktree & { issue: { kind: "linked" } };
+const isLinked = (worktree: Worktree): worktree is Linked => worktree.issue?.kind === "linked";
+
+/** Whether the worktree's title was read for the issue it links now. */
+function hasTitle(worktree: Linked, entry: IssueEntry | undefined): boolean {
+	return entry !== undefined && entry.tracker === worktree.issue.tracker && entry.key === worktree.issue.key && entry.lookup.ok && entry.lookup.outcome === "found";
+}
+
+export function createPhoneOrchestration(repository: string): PhoneOrchestration {
+	let state: OrchestrationReads = { dispatches: undefined, pullRequests: undefined, issues: {} };
+	const listeners = new Set<() => void>();
+	const set = (change: Partial<OrchestrationReads>) => {
+		state = { ...state, ...change };
+		for (const listener of [...listeners]) listener();
+	};
+	/** The opening that reads now, and the issues it asked for. Null while the board is closed. */
+	let opened: { engine: OrchestrationEngine; asked: Set<string>; reading: boolean } | null = null;
+	let worktrees: readonly Worktree[] = [];
+
+	const askKey = ({ id, issue }: Linked) => `${id}\0${issue.tracker}\0${issue.key}`;
+
+	async function readTitles(): Promise<void> {
+		const mine = opened;
+		if (mine === null || mine.reading) return;
+		mine.reading = true;
+		for (;;) {
+			const next = worktrees.filter(isLinked).find(each => !hasTitle(each, state.issues[each.id]) && !mine.asked.has(askKey(each)));
+			if (next === undefined) break;
+			mine.asked.add(askKey(next));
+			const { tracker, key } = next.issue;
+			const lookup = await mine.engine.readIssue({ repository, worktree: next.path }).catch(() => null);
+			if (opened !== mine) return;
+			if (lookup !== null) set({ issues: { ...state.issues, [next.id]: { tracker, key, lookup: checkedLookup(lookup, tracker, key) } } });
+		}
+		mine.reading = false;
+	}
+
+	async function readDispatches(engine: OrchestrationEngine, heard: () => boolean): Promise<void> {
+		const dispatches = await engine.readDispatches(repository).catch(() => null);
+		// A state told meanwhile is newer than this answer, and a read that failed keeps what was read before.
+		if (opened?.engine === engine && !heard()) set({ dispatches: dispatches ?? state.dispatches ?? null });
+	}
+
+	return {
+		getState: () => state,
+		subscribe(listener) {
+			listeners.add(listener);
+			return () => void listeners.delete(listener);
+		},
+		open(engine) {
+			const mine = { engine, asked: new Set<string>(), reading: false };
+			opened = mine;
+			let told = false;
+			const stop = engine.onDispatchesTold(dispatches => {
+				if (dispatches.repository !== repository) return;
+				told = true;
+				set({ dispatches });
+			});
+			void readDispatches(engine, () => told);
+			void readTitles();
+			return () => {
+				stop();
+				if (opened === mine) opened = null;
+			};
+		},
+		listed(repository, pullRequests) {
+			worktrees = repository.worktrees;
+			if (pullRequests !== undefined && pullRequests !== state.pullRequests) set({ pullRequests });
+			void readTitles();
+		},
+		place: { current: null },
+	};
+}

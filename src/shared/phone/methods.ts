@@ -1,3 +1,4 @@
+import type { DispatchState } from "../dispatch";
 import type { Engine } from "../engine";
 import type { EngineRequestName } from "../rpc";
 import type { EngineEventSubscriptionName, EngineEventWire, PhoneEngineEventName } from "../engine-events";
@@ -121,6 +122,12 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * readTextSearchParams (./files-params.ts). It reads only, and runs on its own
  * search instance so a phone never stops the window's search
  * (src/bun/phone-handlers.ts).
+ *
+ * Issue 1093 (the Orchestration board): readShowOrchestration answers that
+ * one setting alone. readDispatches is the window's own read of a listed
+ * repository's queue, limit, and workers, without its failures, and only
+ * while Orchestration is on (src/bun/phone-handlers.ts). Both only read. What
+ * changes them (dispatchIssues, changeDispatchQueue) is not here.
  *
  * Issue 818 (commit history): readCommitHistory, readCommitFiles, and
  * readCommitFileDiff are the window's own reads (issue 836), taken only in the
@@ -402,6 +409,9 @@ export const PHONE_METHODS = {
 	inspectArena: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readInspectArenaParams, params) },
 	listSleepingAgents: { kind: "engine", writes: false, wait: "answer", params: none },
 	pickArena: { kind: "engine", writes: true, wait: "write", asksAgain: true, params: (params: unknown) => checked(readPickArenaParams, params) },
+	// Issue 1093: the Orchestration board, read only: whether it is on at the desktop, and where Dispatch stands in a listed repository.
+	readShowOrchestration: { kind: "engine", writes: false, wait: "answer", params: none },
+	readDispatches: { kind: "engine", writes: false, wait: "answer", params: (params: unknown) => checked(readRepositoryParam, params) },
 	// Issue 917: a repository's bots as the window shows them, and a bot's switch.
 	readBotOverview: { kind: "engine", writes: false, wait: "answer", params: (params: unknown) => checked(readRepositoryParam, params) },
 	setBotEnabled: { kind: "engine", writes: true, wait: "write", args: ["repository", "name", "on"], asksAgain: true, params: (params: unknown) => checked(readBotSwitchParams, params) },
@@ -478,6 +488,10 @@ interface PhoneOwnBroadcasts {
 	chopOptionsChanged: Record<string, never>;
 	/** The worktrees where an agent sleeps changed (issue 920): what `listSleepingAgents` answers now. To every paired phone. */
 	sleepingChanged: { worktrees: string[] };
+	/** Orchestration was turned on or off in Settings (issue 1093): what `readShowOrchestration` answers now. To every paired phone. */
+	orchestrationChanged: { shown: boolean };
+	/** Where Dispatch stands in a repository changed (issue 1093): the window's `dispatchesChanged` without its failures, as `readDispatches` answers a phone. To every paired phone. */
+	dispatchesTold: DispatchState;
 	/** The desktop's switch for notifying phones changed: what `readPush` answers as `enabled`. To every paired phone. */
 	pushChanged: { enabled: boolean };
 	/** What phones may do changed in Settings, Phone (issue 817): what `readPermissions` answers. To every paired phone. */
@@ -507,7 +521,7 @@ type PhoneEngineEvents = { [Name in PhoneEngineEventName]: EngineEventWire<Name>
  * (`terminalChanged`, `repositoryChanged`, `fetchChanged`, `sidebarChanged`,
  * `pullRequestsChanged`, `botsChanged`, `chopsChanged`), the phone-only
  * broadcasts (`noticeCleared`, `agentsChanged`, `chopOptionsChanged`,
- * `sleepingChanged`, `pushChanged`, `permissionsChanged`), and the per-socket
+ * `sleepingChanged`, `orchestrationChanged`, `dispatchesTold`, `pushChanged`, `permissionsChanged`), and the per-socket
  * events (`terminalOutput`, `terminalSize`, `shownAsked`, `worktreeEdited`).
  */
 export type PhoneEvents = PhoneEngineEvents & PhoneOwnBroadcasts & PhoneDirectEvents;
@@ -573,6 +587,10 @@ export interface PhoneLive {
 	onChopOptionsChanged(listener: () => void): () => void;
 	/** The worktrees where an agent sleeps changed (issue 920), by `Worktree.id`: what `listSleepingAgents` answers now. */
 	onSleepingChanged(listener: (worktrees: string[]) => void): () => void;
+	/** Orchestration was turned on or off at the desktop (issue 1093): what `readShowOrchestration` answers now. */
+	onOrchestrationChanged(listener: (shown: boolean) => void): () => void;
+	/** Where Dispatch stands in a repository changed (issue 1093): what `readDispatches` answers now. */
+	onDispatchesTold(listener: (state: DispatchState) => void): () => void;
 	/** The desktop's switch for notifying phones changed. `enabled` is what `readPush` answers as `enabled`. */
 	onPushChanged(listener: (enabled: boolean) => void): () => void;
 	/** What the desktop lets phones do beyond the rest (issue 817). The bridge refuses the rest whatever the page shows. */

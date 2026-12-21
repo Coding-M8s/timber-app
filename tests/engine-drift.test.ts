@@ -44,7 +44,9 @@ function recordingParts(): { parts: EngineCoreParts; calls: Call[] } {
 		"repositories.agentOf": async () => null,
 		"shown.reload": async () => listed,
 		"readBranches": async () => [{ selector: "feat", kind: "local" }],
-		"preferences.load": async () => ({ ...defaultPreferences(), useChops: true }),
+		"preferences.load": async () => ({ ...defaultPreferences(), useChops: true, showOrchestration: true }),
+		// With no failures, which only the window is told (tests/phone-handlers.test.ts).
+		"dispatches.read": async () => ({ repository: REPOSITORY, starting: [], failures: [], workers: [], queue: [], limit: 3, taken: 0 }),
 		"terminals.locateAgents": async () => [],
 		"terminals.list": async () => [],
 		"find.known": async () => listed,
@@ -72,7 +74,7 @@ function recordingParts(): { parts: EngineCoreParts; calls: Call[] } {
 		return decide(...args);
 	};
 	const part = (name: string) => new Proxy({}, { get: (_target, member) => member === "then" ? undefined : call(`${name}.${String(member)}`) });
-	const names = ["repositories", "shown", "preferences", "fileChanges", "terminals", "commitHistory", "textSearch", "trialSections", "botOverviews", "botSwitch", "sidebarTags", "worktrees", "files", "find", "folders", "fileList", "arenas", "windowPick", "done", "reads", "sessionLayout", "events", "alerts", "phoneAlerts", "phoneBells", "watching", "worktreeEdits"] as const;
+	const names = ["repositories", "shown", "preferences", "fileChanges", "terminals", "commitHistory", "textSearch", "trialSections", "botOverviews", "botSwitch", "sidebarTags", "worktrees", "files", "find", "folders", "fileList", "arenas", "dispatches", "windowPick", "done", "reads", "sessionLayout", "events", "alerts", "phoneAlerts", "phoneBells", "watching", "worktreeEdits"] as const;
 	const calls1 = ["readBranches", "createPullRequest", "runSyncAction", "listArenas", "addRepositoryFolder", "removeRepository", "unsavedOnDesktop", "unsavedWorktrees", "seeSession", "afterPreferencesSaved", "changed"] as const;
 	const parts = fakeEngineParts({
 		...Object.fromEntries(names.map(name => [name, part(name)])),
@@ -103,7 +105,7 @@ const CASES: { [Method in PhoneEngineMethod]: Parameters<Engine[Method]> } = {
 	placeRepository: [REPOSITORY, null, [REPOSITORY]], moveRepositoryGroup: ["g-1", null, null], readPullRequestComments: [request()],
 	readIssue: [request()], readIssueDetails: [request(ISSUE)], listHostFolders: [{ path: null }], addRepositoryFolder: [{ folder: "/work/new" }],
 	removeRepository: [REPOSITORY], listWorktreeFolder: [request({ folder: "" })], listWorktreeFiles: [request()], readWorktreeFile: [request({ path: "a.txt" })],
-	readImageFile: [request({ path: "a.png" })], readFileStamp: [request({ path: "a.txt" })], readShowIgnoredFiles: [], searchWorktreeText: [request({ query: "x" })],
+	readImageFile: [request({ path: "a.png" })], readFileStamp: [request({ path: "a.txt" })], readShowIgnoredFiles: [], readShowOrchestration: [], readDispatches: [REPOSITORY], searchWorktreeText: [request({ query: "x" })],
 	listWorkflows: [REPOSITORY], listArenas: [REPOSITORY], inspectArena: [request({ arena: "demo" })], listSleepingAgents: [],
 	pickArena: [request({ arena: "demo", winner: "codex-1", takeName: false })], readBotOverview: [REPOSITORY], setBotEnabled: [REPOSITORY, "bug-fixer", true],
 	listChops: [request()], readChopOptions: [REPOSITORY], runChop: [request({ chop: "Test" })],
@@ -129,7 +131,7 @@ function asWindowWould([part, args]: Call): Call {
 
 /**
  * The calls only a phone's rules make to decide, which read and change nothing: whether the repository is listed, its
- * worktrees, the chops setting, a stamp's worktree, the window's unsaved text, and the sessions to close.
+ * worktrees, the chops setting, whether Orchestration is on, a stamp's worktree, the window's unsaved text, and the sessions to close.
  */
 const PHONE_CHECKS = new Set(["repositories.includes", "shown.reload", "readBranches", "preferences.load", "terminals.locateAgents", "repositories.agentOf", "find.known", "unsavedOnDesktop", "unsavedWorktrees"]);
 /** The calls the window's build makes that only answer its own question: what stops a pick, and the default agent of chops. */

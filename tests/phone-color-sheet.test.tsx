@@ -171,7 +171,7 @@ describe("the sheet of a worktree and of a header (issue 912)", () => {
 describe("the Settings row for Worktree colors (issue 912)", () => {
 	test("is a two option switch with the choice checked, the note, and nothing sent to the desktop", () => {
 		for (const colors of ["full", "edge"] as const) {
-			const markup = renderToStaticMarkup(<SettingsScreen status="connected" push={null} colors={colors} onChangeColors={ignore} onBack={ignore} onDisconnect={ignore} />);
+			const markup = renderToStaticMarkup(<SettingsScreen orchestration={{ on: false, desktop: null, change: () => undefined }} status="connected" push={null} colors={colors} onChangeColors={ignore} onBack={ignore} onDisconnect={ignore} />);
 			expect(markup).toContain('data-colors-row="settings"');
 			expect(markup).toContain("Worktree colors");
 			expect(markup).toContain("Full color");
@@ -181,7 +181,7 @@ describe("the Settings row for Worktree colors (issue 912)", () => {
 			expect(checked).toEqual(colors === "full" ? [true, false] : [false, true]);
 		}
 		// The row sits after Notify this phone's place and before Disconnect.
-		const markup = renderToStaticMarkup(<SettingsScreen status="demo" push={null} colors="full" onChangeColors={ignore} onBack={ignore} onDisconnect={ignore} />);
+		const markup = renderToStaticMarkup(<SettingsScreen orchestration={{ on: false, desktop: null, change: () => undefined }} status="demo" push={null} colors="full" onChangeColors={ignore} onBack={ignore} onDisconnect={ignore} />);
 		expect(markup.indexOf("Worktree colors")).toBeLessThan(markup.indexOf("Leave the demo"));
 	});
 });

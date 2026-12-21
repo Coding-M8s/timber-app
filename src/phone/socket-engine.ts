@@ -394,6 +394,8 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		onChopsChanged: listener => listen("chopsChanged", ({ repository }) => listener(repository)),
 		onChopOptionsChanged: listener => listen("chopOptionsChanged", () => listener()),
 		onSleepingChanged: listener => listen("sleepingChanged", ({ worktrees }) => listener(worktrees)),
+		onOrchestrationChanged: listener => listen("orchestrationChanged", ({ shown }) => listener(shown)),
+		onDispatchesTold: listener => listen("dispatchesTold", listener),
 		onPushChanged: listener => listen("pushChanged", ({ enabled }) => listener(enabled)),
 		onWorktreeEdited: listener => listen("worktreeEdited", listener),
 		watchWorktree: place => request("watchWorktree", place).then(() => undefined),
@@ -420,6 +422,13 @@ function readRepositoryNamed(data: unknown): { repository: string } | null {
 const readNothing = (data: unknown): Record<string, never> | null => (typeof data === "object" && data !== null && !Array.isArray(data) ? {} : null);
 
 const isCount = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+/** Where Dispatch stands as the desktop sends it (issue 1093): a repository, its lists, and its two counts. Anything else is null. */
+function readDispatchState(data: unknown): PhoneEvents["dispatchesTold"] | null {
+	const state = data as Partial<Record<keyof PhoneEvents["dispatchesTold"], unknown>> | null;
+	if (typeof state?.repository !== "string" || state.repository === "" || !isCount(state.limit) || !isCount(state.taken)) return null;
+	return [state.starting, state.failures, state.workers, state.queue].every(Array.isArray) ? data as PhoneEvents["dispatchesTold"] : null;
+}
 
 /** A part of output as the desktop sends it: an id, a seq, the text, and perhaps reset. Anything else is null. */
 function readTerminalOutput(data: unknown): PhoneEvents["terminalOutput"] | null {
@@ -477,6 +486,11 @@ export const EVENT_READERS: { [Name in PhoneEventName]-?: (data: unknown) => Pho
 		const worktrees = (data as { worktrees?: unknown } | null)?.worktrees;
 		return Array.isArray(worktrees) && worktrees.every(each => typeof each === "string") ? { worktrees } : null;
 	},
+	orchestrationChanged: data => {
+		const shown = (data as { shown?: unknown } | null)?.shown;
+		return typeof shown === "boolean" ? { shown } : null;
+	},
+	dispatchesTold: data => readDispatchState(data),
 	pushChanged: data => {
 		const enabled = (data as { enabled?: unknown } | null)?.enabled;
 		return typeof enabled === "boolean" ? { enabled } : null;

@@ -39,7 +39,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches" | "changeDispatchQueue" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "changeDispatchQueue" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
@@ -199,6 +199,7 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 			const [saved, locations, pick] = await Promise.all([parts.preferences.load(), terminals.locateAgents(), repositories.agentOf(repository)]);
 			return chopOptionsOf(saved, repository, saved.agents, locations, pick);
 		},
+		readShowOrchestration: async () => (await parts.preferences.load()).showOrchestration,
 		readHeadSubject: request => parts.worktrees.headSubject(request),
 		newWorktree: request => parts.worktrees.create(request),
 		openWorktree: request => parts.worktrees.open(request),

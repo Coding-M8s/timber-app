@@ -6021,7 +6021,9 @@ so it goes on when the window reloads, and a phone can ask for it later
   places taken, what went wrong, and the dispatched workers.
   `Engine.changeDispatchQueue({ repository, change })` sets the limit, starts
   or removes one queued issue, or reads again what the waiting ones wait
-  for. All three requests are in `createEngineCore`, for the window only. The
+  for. All three requests are in `createEngineCore`. A phone may ask only
+  `readDispatches` (issue 1093), which `phone-handlers.ts` answers with null
+  while Orchestration is off, and else without the failures. The
   contract suite (`suites/dispatches.ts`) checks the
   refusals and the empty state; a dispatch that runs needs a tracker's
   issue, so what it does is `tests/dispatch-runner.test.ts`'s.
@@ -13827,6 +13829,16 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   change of status alone, and `createListedIssues` (`src/bun/phone-issues.ts`)
   refuses an issue no list answered to a phone held. Rules are in
   [docs/phone.md](phone.md#issue-919-the-issues-board).
+- **The Orchestration board (issue 1093).** `src/phone/orchestration.ts` is the
+  board as text, from `workersOf` and the queue's functions, so its groups are the
+  window's. `src/phone/orchestration-reads.ts` holds what one repository's board
+  read, with no React, and `App.tsx` keeps one for each repository opened, as for
+  issues. `readShowOrchestration` and `readDispatches` are reads.
+  `orchestrationChanged` and `dispatchesTold` are phone-only broadcasts from
+  `src/bun/index.ts`; `dispatchesChanged` stays the window's, since it carries the
+  failures. `src/phone/screen-pool.ts` decides which sessions are followed, and
+  `src/phone/follow-lines.ts` follows one with an xterm that is never opened.
+  Rules are in [docs/phone.md](phone.md#issue-1093-the-orchestration-row-and-board).
 - **The Workspace list as the sidebar (issue 464).** `readPullRequests`,
   `fetchStatuses`, and `listRepositoryGroups` are reads and `fetchNow` is a
   write (a fetch moves remote-tracking refs, so the page waits for it as for

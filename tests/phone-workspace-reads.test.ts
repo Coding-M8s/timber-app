@@ -59,6 +59,9 @@ function heldEngine() {
 		sleepingReads: [] as ReturnType<typeof held<string[]>>[],
 		holdSleeping: false,
 		sleepingFails: false,
+		/** Whether Orchestration is on at the desktop: each read waits for the test when `holdOrchestration` is set. */
+		orchestrationReads: [] as ReturnType<typeof held<boolean>>[],
+		holdOrchestration: false,
 	};
 	const engine: ReadingEngine = {
 		listRepositories: () => {
@@ -124,6 +127,12 @@ function heldEngine() {
 			if (!asked.holdSleeping) return Promise.resolve([]);
 			const read = held<string[]>();
 			asked.sleepingReads.push(read);
+			return read.promise;
+		},
+		readShowOrchestration: () => {
+			if (!asked.holdOrchestration) return Promise.resolve(false);
+			const read = held<boolean>();
+			asked.orchestrationReads.push(read);
 			return read.promise;
 		},
 	};
@@ -747,5 +756,31 @@ describe("the arenas and the sleeping agents (issue 920)", () => {
 		page.replace();
 		page.reads.sleepingChanged(old, ["/stale"]);
 		expect(page.workspace().sleeping).toEqual(["/told"]);
+	});
+
+	test("whether Orchestration is on at the desktop is unknown until read, told at once, and kept over a new connection until it answers (issue 1093)", async () => {
+		const page = reading();
+		page.asked.holdOrchestration = true;
+		expect(page.workspace().orchestration).toBeNull();
+		const loaded = page.reads.load();
+		page.asked.terminals[0]!.answer([]);
+		page.asked.repositories[0]!.answer([]);
+		await loaded;
+		expect(page.workspace().orchestration).toBeNull();
+		page.reads.orchestrationChanged(page.engine, true);
+		page.asked.orchestrationReads[0]!.answer(false);
+		await settle();
+		expect(page.workspace().orchestration).toBe(true);
+
+		const old = page.engine;
+		const next = page.replace();
+		next.asked.holdOrchestration = true;
+		void page.reads.load();
+		page.reads.orchestrationChanged(old, false);
+		await settle();
+		expect(page.workspace().orchestration).toBe(true);
+		next.asked.orchestrationReads[0]!.answer(false);
+		await settle();
+		expect(page.workspace().orchestration).toBe(false);
 	});
 });

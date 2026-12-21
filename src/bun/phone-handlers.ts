@@ -1,4 +1,5 @@
 import type { Engine } from "../shared/engine";
+import { dispatchesForPhone } from "../shared/dispatch";
 import type { IssueDetailsRequest } from "../shared/issue-details";
 import type { OpenWorktreeRequest, RemoveRepositoryResult, WorktreeCommandResult } from "../shared/model";
 import { MAX_PHONE_IMAGE_BYTES, MAX_PHONE_LISTED_FILES } from "../shared/phone/files-params";
@@ -175,6 +176,11 @@ function phoneRules(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRulePar
 		},
 		createPullRequest: request => parts.createPullRequest(request, "phone"),
 		runSyncAction: request => parts.runSyncAction(request, "phone"),
+		// Issue 1093. The board shows on a phone only while Orchestration is on at the desktop, and never what went wrong.
+		readDispatches: async repository => {
+			const state = await shared.readShowOrchestration() ? await shared.readDispatches(repository) : null;
+			return state === null ? null : dispatchesForPhone(state);
+		},
 		// Issue 920. A phone's pick is run by the window's own pick, so the winner's sessions sleep and wake as they do there.
 		pickArena: (request, whyGone) => parts.windowPick.pick(request, whyGone),
 		// Issue 917. The switch turns on only a bot approved on the desktop (./bot-overviews.ts).

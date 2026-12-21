@@ -200,7 +200,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   drawn in the order Needs you, Pull request open, Working, Queued (the queue's
   issues), Idle, Merged. A
   tile shows the worker's newest agent session live, as an arena's dashboard
-  does. src/mainview/components/OrchestrationBoard.tsx. Not the issues board,
+  does. src/mainview/components/OrchestrationBoard.tsx. A phone has it too, as
+  square cards, while its own switch is also on (issue 1093). Not the issues board,
   which lists a tracker's issues, linked or not.
 - **Phone permission.** Something a paired phone may do only once Settings,
   Phone allows it, off at the start, such as resolving merge conflicts,

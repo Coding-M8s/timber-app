@@ -29,7 +29,7 @@ import { messageOf } from "../shared/error-message";
  * read of a repository at a time with one more after it if asked meanwhile. A read that throws keeps the list that was
  * there. A repository whose Timber has no arenas for apps is asked again only when the whole list is read. Which
  * worktrees have a sleeping agent is read with the list and told as `sleepingChanged`, which is newer than a read
- * begun before it.
+ * begun before it. Whether Orchestration is on at the desktop (issue 1093) is read and told the same way.
  *
  * What only the settings file holds (issue 867: the tags, the groups, the list
  * and its order, the order of each repository's worktrees) is told by the
@@ -53,12 +53,14 @@ export interface Workspace {
 	arenas: Record<string, ArenaList>;
 	/** The worktrees (`Worktree.id`) where an agent sleeps, as the desktop last said. */
 	sleeping: string[];
+	/** Whether Orchestration is on at the desktop (issue 1093), as it last said. Null until it was read. */
+	orchestration: boolean | null;
 	groups: RepositoryGroups;
 	problem: string | null;
 	refreshing: boolean;
 }
 
-export const EMPTY: Workspace = { repositories: null, sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: {}, fetches: {}, arenas: {}, sleeping: [], groups: emptyGroups(), problem: null, refreshing: false };
+export const EMPTY: Workspace = { repositories: null, sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: {}, fetches: {}, arenas: {}, sleeping: [], orchestration: null, groups: emptyGroups(), problem: null, refreshing: false };
 
 /** How many repositories' pull requests are read at once. */
 export const PULL_READS_AT_ONCE = 2;
@@ -81,7 +83,7 @@ export function withTerminalChange(sessions: readonly TerminalSession[], change:
 export type FetchAnswer = FetchResult | { outcome: "unheard"; message: string };
 
 /** The reads the page asks of the desktop's Engine. */
-export type ReadingEngine = Pick<PhoneEngine, "listRepositories" | "listTerminals" | "listSidebarTags" | "listTags" | "loadRepository" | "listRepositoryGroups" | "fetchStatuses" | "readPullRequests" | "fetchNow" | "listArenas" | "listSleepingAgents">;
+export type ReadingEngine = Pick<PhoneEngine, "listRepositories" | "listTerminals" | "listSidebarTags" | "listTags" | "loadRepository" | "listRepositoryGroups" | "fetchStatuses" | "readPullRequests" | "fetchNow" | "listArenas" | "listSleepingAgents" | "readShowOrchestration">;
 
 export interface WorkspaceReadsOptions<E extends ReadingEngine> {
 	/** The engine connected now, or null. A read of an engine since replaced changes nothing but that it refreshes. */
@@ -103,6 +105,8 @@ export interface WorkspaceReads<E extends ReadingEngine> {
 	readArenas: (current: E, path: string) => Promise<void>;
 	/** The desktop said which worktrees have a sleeping agent: applied at once, and newer than any read begun before it. */
 	sleepingChanged: (current: E, worktrees: readonly string[]) => void;
+	/** The desktop said Orchestration was turned on or off (issue 1093): applied as `sleepingChanged` is. */
+	orchestrationChanged: (current: E, shown: boolean) => void;
 	/** The desktop said what the sidebar draws from the settings file changed: applied at once, and a repository the page does not show reads the whole list. */
 	sidebarChanged: (current: E, state: SidebarState) => void;
 	/** The desktop said a pull request was created or a Push worked in a repository: its pull requests are read again. */
@@ -189,7 +193,8 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		lists.clear();
 		pulls.clear();
 		arenaReads.clear();
-		heardSleeping += 1;
+		sleeping.outdate();
+		orchestration.outdate();
 		update(before => ({ ...before, pullRequests: {}, fetches: {} }));
 	};
 	/** The repositories whose fetch status was heard since the last whole list was asked for: it is newer than the list's answer. */
@@ -320,28 +325,31 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		}
 	};
 
-	/** How many times the sleeping agents were told or the engine changed: a read begun before the last is older than it. */
-	let heardSleeping = 0;
-
-	/** Which worktrees have a sleeping agent. A read that failed, or that a later told set outdates, changes nothing. */
-	const readSleeping = async (current: E) => {
-		const heardBefore = heardSleeping;
-		let worktrees: string[];
-		try {
-			worktrees = await current.listSleepingAgents();
-		} catch {
-			return;
-		}
-		if (engine() !== current || heardSleeping !== heardBefore) return;
-		update(before => ({ ...before, sleeping: worktrees }));
+	/**
+	 * A small state of the desktop's, read with the list and told when it changes. A read that failed, or that a later
+	 * told state or a new engine outdates, changes nothing.
+	 */
+	const toldState = <Answer>(ask: (current: E) => Promise<Answer>, put: (answer: Answer) => Partial<Workspace>) => {
+		/** How many times it was told or the engine changed: a read begun before the last is older than it. */
+		let heard = 0;
+		return {
+			outdate: () => void (heard += 1),
+			async read(current: E) {
+				const heardBefore = heard;
+				const answer = await ask(current).then(value => ({ value }), () => null);
+				if (answer === null || engine() !== current || heard !== heardBefore) return;
+				update(before => ({ ...before, ...put(answer.value) }));
+			},
+			changed(current: E, value: Answer) {
+				if (engine() !== current) return;
+				adopt(current);
+				heard += 1;
+				update(before => ({ ...before, ...put(value) }));
+			},
+		};
 	};
-
-	const sleepingChanged = (current: E, worktrees: readonly string[]) => {
-		if (engine() !== current) return;
-		adopt(current);
-		heardSleeping += 1;
-		update(before => ({ ...before, sleeping: [...worktrees] }));
-	};
+	const sleeping = toldState<readonly string[]>(current => current.listSleepingAgents(), worktrees => ({ sleeping: [...worktrees] }));
+	const orchestration = toldState(current => current.readShowOrchestration(), shown => ({ orchestration: shown }));
 
 	const fetchNow = async (current: E, path: string): Promise<FetchAnswer | null> => {
 		let answer: FetchAnswer;
@@ -384,7 +392,8 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		heardFetches = heard;
 		const heardBefore = heardStates;
 		update(before => ({ ...before, refreshing: before.repositories !== null }));
-		void readSleeping(current);
+		void sleeping.read(current);
+		void orchestration.read(current);
 		let answer: Awaited<ReturnType<typeof readWhole>>;
 		try {
 			answer = await readWhole(current, heard, heardBefore);
@@ -440,7 +449,7 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		if (engine() === current) void readPulls(current, path);
 	};
 
-	return { load, reload, readPulls, readArenas, sleepingChanged, fetchChanged, fetchNow, sidebarChanged, pullRequestsChanged };
+	return { load, reload, readPulls, readArenas, sleepingChanged: sleeping.changed, orchestrationChanged: orchestration.changed, fetchChanged, fetchNow, sidebarChanged, pullRequestsChanged };
 }
 
 /** One repository, or null when the read failed: the next change or refresh reads it again. */

@@ -10,6 +10,9 @@ import type { TerminalSession } from "../../shared/terminal";
 import type { Theme } from "../../shared/theme";
 import { type SidebarTags, type Tag, type TagColor, describeTag, describeTagColor, headerColor } from "../../shared/worktree-tags";
 import { ISSUES_ROW_LABEL } from "../../mainview/issue-board-format";
+import { OrchestrationIcon } from "../../mainview/components/OrchestrationIcon";
+import { ORCHESTRATION_LABEL } from "../../mainview/orchestration-format";
+import { ORCHESTRATION_SWITCH_TEXT, describeRowCount } from "../orchestration";
 import { ISSUES_TEXT, describeIssuesButton } from "../issue-screen-format";
 import { AgentMarks, OutArrow, SyncActionButton, drawMarkers } from "../../mainview/components/WorktreeRow";
 import { ProgressMark } from "../../mainview/components/ProgressMark";
@@ -65,6 +68,8 @@ export interface WorkspaceListProps {
 	onNewWorktree: (path: string) => void;
 	/** Open the repository's issues (issue 919). */
 	onIssues: (path: string) => void;
+	/** Open the repository's Orchestration board (issue 1093). Absent while its row does not show. */
+	onOrchestration?: ((path: string) => void) | undefined;
 	/** The paths of the repositories folded: their worktrees are not drawn (issue 861). */
 	folded: readonly string[];
 	/** Fold or open the repository at this path, or the group by `groupFoldKey` (issue 913). */
@@ -330,14 +335,22 @@ interface RepositoryRow {
 	/** What a screen reader says for it. */
 	label: string;
 	icon: ReactNode;
+	/** What it says at its end, or empty. */
+	count: string;
 	/** Why it does nothing while the phone is not connected. */
 	off: string;
 	open: (path: string) => void;
 }
 
-/** The rows an open repository shows before its worktrees, as the sidebar shows its Issues row first (issue 919). */
-function repositoryRows(repository: Repository, { onIssues }: Pick<WorkspaceListProps, "onIssues">): RepositoryRow[] {
-	return [{ id: "issues", name: ISSUES_ROW_LABEL, label: describeIssuesButton(repository.name), icon: <IssuesIcon />, off: ISSUES_TEXT.notConnected, open: onIssues }];
+type RowSources = Pick<WorkspaceListProps, "onIssues" | "onOrchestration" | "arenas" | "pullRequests" | "sessions">;
+
+/** The rows an open repository shows before its worktrees, as the sidebar shows them: Issues (issue 919), then Orchestration (issue 1093) while it is on. */
+function repositoryRows(repository: Repository, { onIssues, onOrchestration, arenas, pullRequests, sessions }: RowSources): RepositoryRow[] {
+	const issues: RepositoryRow = { id: "issues", name: ISSUES_ROW_LABEL, label: describeIssuesButton(repository.name), icon: <IssuesIcon />, count: "", off: ISSUES_TEXT.notConnected, open: onIssues };
+	if (onOrchestration === undefined) return [issues];
+	const count = describeRowCount(repository, { arenas: arenas[repository.path], pullRequests: pullRequests[repository.path], sessions });
+	const label = `${ORCHESTRATION_LABEL} of ${repository.name}${count === "" ? "" : `, ${count}`}`;
+	return [issues, { id: "orchestration", name: ORCHESTRATION_LABEL, label, icon: <OrchestrationIcon className="repository-row-icon" />, count, off: ORCHESTRATION_SWITCH_TEXT.notConnected, open: onOrchestration }];
 }
 
 /** The sidebar's Issues icon: a board of two columns. */
@@ -351,8 +364,8 @@ function IssuesIcon() {
 }
 
 /** The repository's own rows. Each is off, with the reason, while the phone is not connected. */
-function RepositoryRows({ repository, connected, onIssues }: Pick<WorkspaceListProps, "connected" | "onIssues"> & { repository: Repository }) {
-	return repositoryRows(repository, { onIssues }).map(row => (
+function RepositoryRows({ repository, connected, ...sources }: RowSources & Pick<WorkspaceListProps, "connected"> & { repository: Repository }) {
+	return repositoryRows(repository, sources).map(row => (
 		<button
 			key={row.id}
 			type="button"
@@ -368,6 +381,7 @@ function RepositoryRows({ repository, connected, onIssues }: Pick<WorkspaceListP
 		>
 			{row.icon}
 			<span className="row-name">{row.name}</span>
+			{row.count !== "" && <span className="repository-row-count" data-row-count={row.id}>{row.count}</span>}
 		</button>
 	));
 }
