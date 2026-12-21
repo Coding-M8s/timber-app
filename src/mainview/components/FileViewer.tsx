@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { Worktree } from "../../shared/model";
 import { terminalFontStack } from "../../shared/terminal-appearance";
 import { type EditorAction, OPEN_IN_EDITOR } from "../editor-format";
-import { canTickTasks, describeImageSize, hasUnsavedEdits } from "../file-view-format";
+import { canTickTasks, describeImageSize, hasUnsavedEdits, tickRefusal } from "../file-view-format";
 import { useAppState, useStore } from "../store/react";
 import type { FileMode, FileView } from "../store/state";
 import type { AppStore } from "../store/store";
@@ -214,6 +214,7 @@ function fileBody({ store, id, view, look, font, save, blame }: FileViewerParts,
 					onOpenLink={url => void store.openLink(url)}
 					onOpenFile={path => store.openFile(view.worktree, path)}
 					onToggleTask={canTickTasks(view) ? (task, done) => void store.toggleTask(id, task, done) : undefined}
+					taskRefusal={tickRefusal(view)}
 				/>
 			</div>
 		);

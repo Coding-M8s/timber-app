@@ -3332,7 +3332,10 @@ unless it is an arena's attempt.
   problem with "Save over it" and is not written over. The box shows a
   pointer, and its label says what a click does ("Mark done", "Mark not
   done"). Boxes stay disabled in a file outside the worktree, in an issue's
-  text, while a save runs, and while the text holds unsaved edits.
+  text, in a file whose line endings could not be saved as they were, while
+  a save runs, and while the text holds unsaved edits; a disabled box's
+  tooltip says which ("Not done. This file has unsaved edits. Save or
+  discard them to tick a task.").
 - Review comments: in Base, for a worktree with an open pull request on
   GitHub or Bitbucket Cloud, the reviewers' comments show in its diff tab,
   read by Timber with its own login (see docs/architecture.md, "Review

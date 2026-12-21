@@ -227,12 +227,24 @@ export function openFileMode(path: string, goTo: FilePlace | null): FileMode {
 }
 
 /**
+ * Why no task of the rendered file can be ticked now, as its disabled boxes'
+ * tooltips say, or null when a Markdown file read as text can be ticked. The
+ * file cannot be edited here, a save runs, or it holds unsaved edits, which
+ * a tick would save too.
+ */
+export function tickRefusal(view: Pick<FileView, "result" | "outside" | "saving" | "draft">): string | null {
+	const refusal = editRefusal(view);
+	if (refusal !== null) return `This file is read-only here. ${refusal}`;
+	if (view.saving) return "This file is being saved.";
+	return hasUnsavedEdits(view) ? "This file has unsaved edits. Save or discard them to tick a task." : null;
+}
+
+/**
  * Whether a task of the rendered file can be ticked, which saves it at once:
- * a Markdown file of the worktree that can be edited here, while it is not
- * saving and holds no unsaved edits.
+ * a Markdown file read as text, with no `tickRefusal`.
  */
 export function canTickTasks(view: Pick<FileView, "path" | "result" | "outside" | "saving" | "draft">): boolean {
-	return isMarkdownPath(view.path) && !view.saving && canEditFile(view) && !hasUnsavedEdits(view);
+	return isMarkdownPath(view.path) && canEditFile(view) && tickRefusal(view) === null;
 }
 
 /** Whether the file holds edits that are not saved: a draft that differs from the file as read, or any draft once the file is no longer text. */

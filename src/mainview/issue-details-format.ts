@@ -18,6 +18,8 @@ import type { CommentOutcome } from "./store/issue-details";
  */
 
 export const DETAILS_TEXT = {
+	/** Why a task in the description or a comment cannot be ticked, for its box's tooltip. */
+	tasksReadOnly: "An issue's tasks are ticked in its tracker.",
 	description: "Description",
 	noDescription: "No description.",
 	comments: "Comments",

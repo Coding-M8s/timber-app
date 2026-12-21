@@ -6,7 +6,7 @@ import { type Context, MarkdownAnchor, MarkdownView, blocks } from "../src/mainv
 import { RestartPromptView } from "../src/mainview/components/settings/RestartPrompt";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { updateConfirmText } from "../src/mainview/app-update-format";
-import { afterSave, describeQuitQuestion, describeUnsavedFileQuestion, describeUnsavedFiles, hasUnsavedEdits, unsavedFileCount } from "../src/mainview/file-view-format";
+import { afterSave, canTickTasks, describeQuitQuestion, describeUnsavedFileQuestion, describeUnsavedFiles, hasUnsavedEdits, tickRefusal, unsavedFileCount } from "../src/mainview/file-view-format";
 import { decodeEntities, headingId, headingIds, markdownLink, markdownTokens, taskBoxes } from "../src/mainview/markdown-format";
 import { restartStepAfterPlan } from "../src/mainview/restart-format";
 import { createAppStore } from "../src/mainview/store/store";
@@ -67,7 +67,7 @@ describe("rendering Markdown", () => {
 		expect(markup).toContain("<em>slanted</em>");
 		expect(markup).toContain("<del>struck</del>");
 		expect(markup).toContain("<code>code</code> &amp; more.");
-		expect(markup).toMatch(/<input type="checkbox" class="markdown-checkbox" disabled="" readOnly="" aria-label="Done" checked=""\/>/);
+		expect(markup).toMatch(/<input type="checkbox" class="markdown-checkbox" disabled="" readOnly="" aria-label="Done" title="Done" checked=""\/>/);
 		expect(markup).toContain('aria-label="Not done"');
 		expect(markup).toContain('<ol start="3">');
 		expect(markup).toContain("<blockquote><p>quoted</p></blockquote>");
@@ -478,6 +478,7 @@ describe("the Markdown reader in the File tab", () => {
 
 describe("ticking a task in the rendered Markdown", () => {
 	const boxes = (markup: string) => [...markup.matchAll(/<input type="checkbox" class="markdown-checkbox"[^>]*\/>/g)].map(match => match[0]);
+	const titleOf = (box: string) => / title="([^"]*)"/.exec(box)?.[1];
 	const enabled = (markup: string) => boxes(markup).filter(box => !box.includes("disabled"));
 
 	async function opened(text: string, path = "tasks.md") {
@@ -497,7 +498,9 @@ describe("ticking a task in the rendered Markdown", () => {
 		]);
 		// An issue's text, with no way to open files or tick tasks, keeps every box disabled.
 		const issue = renderToStaticMarkup(<MarkdownView text={"- [ ] to do\n"} path="" onOpenLink={nothing} />);
-		expect(boxes(issue)).toEqual(['<input type="checkbox" class="markdown-checkbox" disabled="" readOnly="" aria-label="Not done"/>']);
+		expect(boxes(issue)).toEqual(['<input type="checkbox" class="markdown-checkbox" disabled="" readOnly="" aria-label="Not done" title="Not done"/>']);
+		const refused = renderToStaticMarkup(<MarkdownView text={"- [x] done\n- [ ] to do\n"} path="docs/plan.md" onOpenLink={nothing} taskRefusal="This file is being saved." />);
+		expect(boxes(refused).map(titleOf)).toEqual(["Done. This file is being saved.", "Not done. This file is being saved."]);
 	});
 
 	test("a click on a box asks for its own task, in the order the tasks show, as it shows", () => {
@@ -602,6 +605,7 @@ describe("ticking a task in the rendered Markdown", () => {
 		store.showFileAs(fileIdOf(store.getState(), FEATURE.id), "rendered");
 		expect(boxes(render(store))).toHaveLength(2);
 		expect(enabled(render(store))).toEqual([]);
+		expect(boxes(render(store)).map(titleOf)).toEqual(Array(2).fill("Not done. This file has unsaved edits. Save or discard them to tick a task."));
 		expect(await store.toggleTask(fileIdOf(store.getState(), FEATURE.id), 0, false)).toBe(false);
 		store.discardEdits(fileIdOf(store.getState(), FEATURE.id));
 
@@ -613,6 +617,7 @@ describe("ticking a task in the rendered Markdown", () => {
 		const saving = store.toggleTask(fileIdOf(store.getState(), FEATURE.id), 0, false);
 		expect(fileTabOf(store.getState(), FEATURE.id)?.saving).toBe(true);
 		expect(enabled(render(store))).toEqual([]);
+		expect(boxes(render(store)).map(titleOf)).toEqual(["Not done. This file is being saved."]);
 		expect(await store.toggleTask(fileIdOf(store.getState(), FEATURE.id), 0, false)).toBe(false);
 		expect(await saving).toBe(true);
 		expect(engine.readWorktreeFileNow(FEATURE.path, "tasks.md")).toBe("- [x] one\n");
@@ -620,6 +625,28 @@ describe("ticking a task in the rendered Markdown", () => {
 		const text = await opened("- [ ] one\n", "tasks.txt");
 		expect(await text.store.toggleTask(fileIdOf(store.getState(), FEATURE.id), 0, false)).toBe(false);
 		expect(text.engine.readWorktreeFileNow(FEATURE.path, "tasks.txt")).toBe("- [ ] one\n");
+	});
+
+	test("a file whose line endings could not be saved as they were says so on its boxes", async () => {
+		const { engine, store } = await opened("# Tasks\r\n\n- [ ] one\n");
+		const markup = render(store);
+		expect(enabled(markup)).toEqual([]);
+		expect(boxes(markup).map(titleOf)).toEqual(["Not done. This file is read-only here. Its lines end in both CR LF and LF, and saving here would make them all one kind. Open it in your editor to change it."]);
+		expect(await store.toggleTask(fileIdOf(store.getState(), FEATURE.id), 0, false)).toBe(false);
+		expect(engine.readWorktreeFileNow(FEATURE.path, "tasks.md")).toBe("# Tasks\r\n\n- [ ] one\n");
+	});
+
+	test("a Markdown file read as text has tasks to tick exactly when there is no reason why not", () => {
+		const read = (text: string): WorktreeFileResult => ({ outcome: "read", path: "tasks.md", content: { kind: "text", text, lines: 1 } });
+		const texts = ["- [ ] one\n", "- [ ] one\r\n\n"];
+		for (const text of texts) for (const outside of [false, true]) for (const saving of [false, true]) for (const draft of [null, "- [ ] one\n", "typed\n"]) {
+			const view = { path: "tasks.md", result: read(text), outside, saving, draft };
+			expect(canTickTasks(view)).toBe(tickRefusal(view) === null);
+		}
+		// Unsaved edits over a file that is not text any more are still unsaved.
+		const gone = { path: "tasks.md", result: { outcome: "read", path: "tasks.md", content: { kind: "binary" } } as const, outside: false, saving: false, draft: "typed\n" };
+		expect(canTickTasks(gone)).toBe(false);
+		expect(tickRefusal(gone)).toContain("unsaved edits");
 	});
 
 	test("a file outside the worktree shows its tasks disabled", async () => {
@@ -635,7 +662,7 @@ describe("ticking a task in the rendered Markdown", () => {
 		await settle();
 		expect(fileTabOf(store.getState(), FEATURE.id)).toMatchObject({ outside: true, mode: "rendered" });
 		const markup = render(store);
-		expect(boxes(markup)).toHaveLength(1);
+		expect(boxes(markup).map(titleOf)).toEqual(["Not done. This file is read-only here. It is outside this worktree. Open it in your own editor to change it."]);
 		expect(enabled(markup)).toEqual([]);
 		expect(await store.toggleTask(fileIdOf(store.getState(), FEATURE.id), 0, false)).toBe(false);
 	});
