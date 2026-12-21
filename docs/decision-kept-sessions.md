@@ -273,8 +273,19 @@ if it had just arrived:
 - no chop or prompt is typed, and no notification or sound fires.
 
 Live output after the replay is treated as today. Paste mode comes from the
-host's tracker, not from the replay. A status report older than the 512 KiB
-the host keeps is lost; the program's next report puts it right.
+host's tracker, not from the replay.
+
+The same holds when an attached app falls more than 1 MiB behind on output
+and gets a session's kept 512 KiB in one part (`catchUp`): that replay carries
+the status the host read (`status`, since version 4, issue 897), and the app
+takes it as it is. It cannot come from the text. Claude Code 2.1.353 and Codex
+0.179.0 report `working` once, at the start of a turn, so in a long turn the
+report is older than what is kept, and the lines of status hooks and tasks
+are never in it. The host ends a typed agent's Working, as the app does, when
+the record the app sends says another program runs in front (`frontChanged`),
+so it never gives back the state of an agent that left. A host before version 4
+sends no status, so its sessions are still read from the text, and a working
+agent can show as Running until its next report.
 
 ### While the app is away
 
@@ -411,7 +422,8 @@ sessions that would end with the app (`liveCount` less the kept ones, in
 Nothing has shipped yet, so version 1 was dropped and `MIN_HOST_VERSION`
 is 2; this path has run in tests only. Version 3 (issue 1088) added the
 host's `task` message, which passes on a task line from a session's status
-file; a version 2 host drops those lines.
+file; a version 2 host drops those lines. Version 4 (issue 897) added the
+optional `status` of a `replay` that catches the app up.
 Uninstalling stops the host first, through the sessions' own
 stop path (`src/bun/uninstall.ts`, `terminals.stopKept`).
 

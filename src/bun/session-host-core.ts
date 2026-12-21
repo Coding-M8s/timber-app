@@ -12,11 +12,11 @@
 import { timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, renameSync, statSync, unlinkSync } from "node:fs";
 import {
-	type ClientMessage, type Frame, type HostExit, type HostLaunch, type HostMessage, type HostSession, type KeptCarry, PROTOCOL_VERSION, type StartRequest,
+	type ClientMessage, type Frame, type HostExit, type HostLaunch, type HostMessage, type HostSession, type HostStatus, type KeptCarry, PROTOCOL_VERSION, type StartRequest,
 	createFrameReader, encodeProtocolMessage, isClientMessageType, parseClientMessage,
 } from "../shared/host-protocol";
 import type { WorktreeHandoff } from "../shared/handoff";
-import { type Scrollback, type TerminalSession, SCROLLBACK_LIMIT, createScrollback } from "../shared/terminal";
+import { type Scrollback, type TerminalSession, SCROLLBACK_LIMIT, createScrollback, sameTypedMark } from "../shared/terminal";
 import { messageOf } from "../shared/error-message";
 import { isTaskLine } from "../shared/task-lines";
 import { type HandoffFolder, openHandoffFolder } from "./handoffs";
@@ -215,6 +215,14 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 		for (const data of partsOf(text)) send(connection, { type: "output", id, data });
 	}
 
+	/**
+	 * What the host read of a session's status, for an app that fell behind:
+	 * an agent says it works once, at the start of a turn, so that report can
+	 * be older than the output kept (issue 897). The tasks' messages are cut
+	 * as the window shows them, so the longest list fits a frame's header.
+	 */
+	const statusOf = (entry: Entry): HostStatus => ({ ...entry.tracker.status(), children: shown(entry).children ?? [] });
+
 	/** The app caught up: each session it fell behind on is drawn afresh from what is kept. */
 	function catchUp(connection: Connection): void {
 		if (connection.behind.size === 0 || connection.queued > 0) return;
@@ -222,7 +230,7 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 		connection.behind.clear();
 		for (const id of ids) {
 			const entry = entries.get(id);
-			if (entry) send(connection, { type: "replay", id, data: entry.ring.snapshot().data, resync: true });
+			if (entry) send(connection, { type: "replay", id, data: entry.ring.snapshot().data, resync: true, status: statusOf(entry) });
 		}
 	}
 
@@ -438,6 +446,8 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 
 	function updateEntry(entry: Entry | undefined, message: Extract<ClientMessage, { type: "meta" }>): void {
 		if (!entry) return;
+		// The app tells a typed agent that left by the record alone. Without this the host would give its Working back, in a catch-up or after a restart (issue 897).
+		if (!sameTypedMark(entry.session.typed, message.session.typed)) entry.tracker.frontChanged();
 		entry.session = message.session;
 		if (message.carry !== undefined) entry.carry = message.carry;
 	}

@@ -32,6 +32,9 @@ interface Peer {
 	/** A frame with any header, as a newer app or a broken one might send. */
 	sendFrame(header: Record<string, unknown>): void;
 	end(): void;
+	/** Read nothing more until `resume`, as an app too busy to. */
+	pause(): void;
+	resume(): void;
 	closed(): boolean;
 	/** The output a session printed, from its replay and its output frames. */
 	text(id: string): string;
@@ -61,6 +64,8 @@ async function connect(socketPath: string, speaks: number = PROTOCOL_VERSION): P
 		send: message => void socket.write(encodeProtocolMessage(message)),
 		sendFrame: header => void socket.write(encodeFrame(header)),
 		end: () => socket.end(),
+		pause: () => void socket.pause(),
+		resume: () => void socket.resume(),
 		closed: () => closed,
 		text: id => messages.map(message => (message.type === "output" || message.type === "replay") && message.id === id ? message.data : "").join(""),
 		has: (type, id) => messages.some(message => message.type === type && (id === undefined || ("id" in message && message.id === id))),
@@ -439,6 +444,48 @@ describe.skipIf(!linux)("the session host", () => {
 		await until(() => away.closed());
 		const back = await client();
 		expect(await until(() => back.text(two).includes("7501;?:states="))).toBe(true);
+	});
+
+	test("an app that fell behind is told the status with what was kept, though the report is too old to be in it (issue 897)", async () => {
+		await host.stopAll();
+		await make({ sendLimit: 0 }).listen();
+		const peer = await client();
+		const written = join(root, "written");
+		peer.send(startOf(one, `read go; printf '\\033]7501;state=working:app=codex\\033\\\\\\033]7501;state=working:id=lint\\033\\\\'; head -c 3000000 /dev/zero | tr '\\0' x; echo > ${written}; sleep 30`));
+		await started(peer, one);
+		peer.pause();
+		peer.send({ type: "write", id: one, data: "go\n" });
+		expect(await until(() => existsSync(written))).toBe(true);
+		peer.resume();
+		const resynced = () => peer.messages.find(message => message.type === "replay" && message.resync) as Extract<HostMessage, { type: "replay" }> | undefined;
+		expect(await until(() => resynced() !== undefined)).toBe(true);
+		expect(resynced()!.data).not.toContain("7501");
+		expect(resynced()!.status).toMatchObject({ root: { state: "working", app: "codex" }, children: [{ id: "lint", state: "working" }], native: true });
+	});
+
+	test("a typed agent that left mid-turn is not given back as Working, and one still there is (issue 897)", async () => {
+		const peer = await client();
+		const typed = { program: "codex", executable: "/usr/bin/codex" } as const;
+		const root = async (id: string) => {
+			// A second app takes over, and its hello says what the host read.
+			const next = await client();
+			return (next.messages.find(message => message.type === "hello") as Extract<HostMessage, { type: "hello" }>).sessions.find(each => each.id === id)!.status;
+		};
+		const reports = "read go; printf '\\033]7501;state=working:app=codex\\033\\\\said'; sleep 30";
+		for (const id of [one, two]) {
+			peer.send(startOf(id, reports));
+			await started(peer, id);
+			peer.send({ type: "meta", id, session: session(id, { typed }) });
+			peer.send({ type: "write", id, data: "go\n" });
+			expect(await until(() => peer.text(id).includes("said"))).toBe(true);
+		}
+		peer.send({ type: "meta", id: one, session: session(one) });
+		peer.send({ type: "meta", id: two, session: session(two, { typed, name: "Renamed" }) });
+		// Answered after both, so the host has read them.
+		peer.send(startOf("after", "sleep 30"));
+		await started(peer, "after");
+		expect(await root(one)).toEqual({ root: null, children: [], native: false });
+		expect(await root(two)).toMatchObject({ root: { state: "working" }, native: true });
 	});
 
 	test("reads status out of the output and out of hook lines, and hands both to the next app", async () => {

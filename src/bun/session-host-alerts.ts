@@ -43,6 +43,8 @@ export interface SessionTracker {
 	hook(line: StatusFileLine, program: string | null): boolean;
 	/** The program ended: working and blocked end with it. True when a record changed. */
 	exited(): boolean;
+	/** What runs in front of the shell changed, as the app read it: what the program before said it was doing ends, as at a new prompt (`markTyped` in `terminals.ts`). */
+	frontChanged(): void;
 	/** A new program takes the session over, as a shell takes over from an agent that ended. */
 	reset(): void;
 	status(): HostStatus;
@@ -98,6 +100,10 @@ export function createSessionTracker(options: SessionTrackerOptions): SessionTra
 			native = false;
 			paste.reset();
 			return changed;
+		},
+		frontChanged() {
+			records.apply({ type: "prompt" });
+			native = false;
 		},
 		reset() {
 			scanner = createStatusScanner();

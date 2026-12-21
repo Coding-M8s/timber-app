@@ -199,3 +199,93 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the worki
 		expect(seen).toEqual([ids.docs, ids.api, ids.docs]);
 	});
 });
+
+/**
+ * The rings on the sidebar's rows (issue 897): each turns by its own agent's
+ * state, never by which worktree is selected. A ring is followed as its
+ * animation object, marked at the start: one that stopped and started again,
+ * or was drawn afresh, is another object without the mark.
+ */
+describe.skipIf(browserPath === null || process.platform === "win32")("the working rings while the selection moves", () => {
+	let page: BrowserPage;
+	/** Two agents in docs-site's worktree, one in each of the others. */
+	let ids: { docs: string; docsToo: string; api: string; timber: string };
+	const PATHS = [AGENT, API, TIMBER];
+
+	/** Each row's rings, as whether each turns and still is the animation marked at the start. */
+	const RINGS = `Object.fromEntries(${JSON.stringify(PATHS)}.map(path => [path,
+		[...document.querySelectorAll('.sidebar [data-worktree-path="' + path + '"] .row-agent .status-working')].map(ring => {
+			const turning = ring.getAnimations().find(one => one.animationName === "status-turn");
+			return turning === undefined ? "still" : (turning.playState === "running" && turning.followed === true ? "same, turning" : "started again");
+		})]))`;
+	const say = (id: string, report: string) => page.evaluate(`${ENGINE}.agentStatus(${JSON.stringify(id)}, ${JSON.stringify(report)})`);
+	const select = async (path: string) => {
+		await page.evaluate(`${STORE}.select(${idOf(path)})`);
+		await page.until(`${ITEM(path)}?.classList.contains("selected")`, `${path} was selected`);
+	};
+	const follow = () => page.evaluate(`document.querySelectorAll(".sidebar .row-agent .status-working").forEach(ring => ring.getAnimations().forEach(one => { one.followed = true; }))`);
+
+	beforeAll(async () => {
+		page = await openSidebarPage("browser-sample-page.tsx");
+		await page.resize(1200, 900);
+		ids = await page.evaluate(`(async () => {
+			const store = ${STORE};
+			const open = async (repository, worktree, agent) => {
+				await store.openTerminal({ repository, worktree, cols: 80, rows: 24, agent });
+				return store.getState().terminals.at(-1).id;
+			};
+			if (store.getState().layout.collapsed.includes(${JSON.stringify(DOCS)})) store.toggleGroup(${JSON.stringify(DOCS)});
+			return {
+				docs: await open(${JSON.stringify(DOCS)}, ${JSON.stringify(AGENT)}, "Codex"),
+				docsToo: await open(${JSON.stringify(DOCS)}, ${JSON.stringify(AGENT)}, "Claude Code"),
+				api: await open(${JSON.stringify(API)}, ${JSON.stringify(API)}, "Claude Code"),
+				timber: await open(${JSON.stringify(TIMBER)}, ${JSON.stringify(TIMBER)}, "Codex"),
+			};
+		})()`);
+	}, 60_000);
+
+	afterAll(async () => {
+		await page?.close();
+	});
+
+	test("every working agent's ring turns, and selecting each worktree in turn stops, starts, and draws none again", async () => {
+		// The agent's row in docs-site shows only while its worktree is selected or its line is open.
+		await select(AGENT);
+		for (const id of Object.values(ids)) await say(id, "state=working");
+		await page.until(`document.querySelector(".titlebar-working")?.textContent === "4 working"`, "four agents work");
+		await page.until(`document.querySelectorAll(".sidebar .row-agent .status-working").length === 4`, "four rings are drawn");
+		await follow();
+		const all = { [AGENT]: ["same, turning", "same, turning"], [API]: ["same, turning"], [TIMBER]: ["same, turning"] };
+		expect(await page.evaluate<unknown>(RINGS)).toEqual(all);
+		for (const path of [API, TIMBER, API]) {
+			await select(path);
+			expect({ path, rings: await page.evaluate<unknown>(RINGS) }).toEqual({ path, rings: all });
+		}
+	});
+
+	test("an agent that finishes or starts while another worktree is selected changes only its own ring", async () => {
+		await select(TIMBER);
+		await say(ids.api, "state=done");
+		await page.until(`${ITEM(API)}.querySelector(".row-agent.status-done") !== null`, "the agent finished");
+		expect(await page.evaluate<unknown>(RINGS)).toEqual({ [AGENT]: ["same, turning", "same, turning"], [API]: [], [TIMBER]: ["same, turning"] });
+		await say(ids.api, "state=working");
+		await page.until(`${ITEM(API)}.querySelector(".row-agent.status-working") !== null`, "the agent started again");
+		expect(await page.evaluate<unknown>(RINGS)).toEqual({ [AGENT]: ["same, turning", "same, turning"], [API]: ["started again"], [TIMBER]: ["same, turning"] });
+	});
+
+	test("a row whose agent is done while its tasks still run shows them at work, selected or not", async () => {
+		await say(ids.api, "state=working:id=lint");
+		await say(ids.api, "state=done");
+		for (const path of [API, TIMBER]) {
+			await select(path);
+			await page.until(`${ITEM(API)}.querySelector(".row-agent.status-done") !== null && ${ITEM(API)}.querySelector(".row-subagents.status-working")?.textContent === "1"`, `the task still shows with ${path} selected`);
+		}
+	});
+
+	test("the rings stand still while the window is away, and turn again once it is back", async () => {
+		await page.evaluate(`document.documentElement.toggleAttribute("data-away", true)`);
+		expect(await page.evaluate<unknown>(RINGS)).toEqual({ [AGENT]: ["still", "still"], [API]: [], [TIMBER]: ["still"] });
+		await page.evaluate(`document.documentElement.toggleAttribute("data-away", false)`);
+		expect(await page.evaluate<unknown>(RINGS)).toEqual({ [AGENT]: ["started again", "started again"], [API]: [], [TIMBER]: ["started again"] });
+	});
+});

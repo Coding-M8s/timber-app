@@ -13,6 +13,7 @@ import { startBunTerminal } from "../src/bun/pseudo-terminal";
 import { type SessionHost, createSessionHost } from "../src/bun/session-host-core";
 import { createSessionLayout } from "../src/bun/session-layout";
 import { type RunningSession, type TerminalDependencies, type TerminalSessions, createTerminalSessions } from "../src/bun/terminals";
+import type { ProgramStatus } from "../src/shared/program-status";
 import { until } from "./support/runtime";
 
 const linux = process.platform === "linux";
@@ -250,6 +251,76 @@ describe.skipIf(!posix)("terminal sessions with the setting on or off", () => {
 		datas.get(id)!(" and more");
 		await until(() => run.read(id)!.data === "fresh screen and more");
 		expect(run.read(id)!.data).toBe("fresh screen and more");
+	});
+
+	describe("an agent's status after the app fell behind the host (issue 897)", () => {
+		const report = (text: string) => `\x1b]7501;${text}\x1b\\`;
+
+		/** One kept agent, in a worktree that is never shown, that said it is at work, with a task under it. */
+		async function working() {
+			const { port, datas } = fakeHost();
+			const run = start({ host: port, keepSessions: async () => true });
+			const opened = await run.open(request());
+			if (opened.outcome !== "opened") throw new Error("not opened");
+			const { id } = opened.session;
+			const told = () => changes.filter(change => change.id === id).at(-1)?.session;
+			datas.get(id)!(report("state=working:app=codex") + report("state=working:id=lint"));
+			expect(await until(() => told()?.status?.state === "working")).toBe(true);
+			return { run, id, told, data: datas.get(id)! };
+		}
+
+		const at = (state: "working" | "done", more: Partial<ProgramStatus> = {}): ProgramStatus => ({ state, kind: null, progress: null, app: null, title: null, message: null, ...more });
+
+		test("a report too old to be in what the host kept still counts, so a working agent stays Working", async () => {
+			const { run, told, data } = await working();
+			const since = told()!.workingSince;
+			// An agent says it works once, at the start of its turn: the kept output, the newest part only, does not say it again. The host does.
+			data("the newest output", true, { root: at("working", { app: "codex" }), children: [{ id: "lint", ...at("working") }], native: true });
+			expect(run.activity()[0]).toMatchObject({ status: { state: "working" }, children: [{ id: "lint" }] });
+			// The next report, a task's, sends what is known of them all.
+			data(report("state=working:id=tests"));
+			expect(await until(() => told()?.children.some(child => child.id === "tests") === true)).toBe(true);
+			expect(told()).toMatchObject({ status: { state: "working" }, children: [{ id: "lint", state: "working" }, { id: "tests", state: "working" }], workingSince: since });
+		});
+
+		test("what a status hook said stays, though the kept output holds only an older prompt", async () => {
+			const { port, datas } = fakeHost();
+			let hook: Parameters<HostPort["onHook"]>[0] = () => {};
+			const run = start({ host: { ...port, onHook: listener => void (hook = listener) }, keepSessions: async () => true });
+			const opened = await run.open(request());
+			if (opened.outcome !== "opened") throw new Error("not opened");
+			const { id } = opened.session;
+			const state = () => run.activity()[0]!.status?.state;
+			hook(id, { agent: "cursor", event: "beforeSubmitPrompt" });
+			expect(state()).toBe("working");
+			datas.get(id)!("\x1b]133;A\x07the newest output", true, { root: at("working", { app: "cursor" }), children: [], native: false });
+			expect(state()).toBe("working");
+			// Its hook is still listened to.
+			hook(id, { agent: "cursor", event: "stop" });
+			expect(state()).toBe("done");
+		});
+
+		test("a change the app missed is told at once: a turn that ended meanwhile is Done, and a task that went is gone", async () => {
+			const { told, data } = await working();
+			data("the newest output", true, { root: at("done", { app: "codex" }), children: [], native: true });
+			expect(told()).toMatchObject({ status: { state: "done" }, children: [] });
+			data("fresh", true, { root: null, children: [], native: false });
+			expect(told()).toMatchObject({ status: null, children: [] });
+		});
+
+		test("a host too old to say the status has it read from what it kept", async () => {
+			const { told, data } = await working();
+			data(report("state=done:app=codex"), true);
+			expect(told()).toMatchObject({ status: { state: "done" }, children: [] });
+		});
+
+		test("a report cut at the end of the kept output is read once the rest comes", async () => {
+			const { told, data } = await working();
+			const [head, tail] = ["\x1b]7501;state=do", "ne:app=codex\x1b\\"];
+			data(head, true, { root: at("working", { app: "codex" }), children: [], native: true });
+			data(tail);
+			expect(await until(() => told()?.status?.state === "done")).toBe(true);
+		});
 	});
 
 	test("a bell a kept session's program rings is heard, but not one in output read again after the app fell behind, nor one in what an adopted session replays (issue 825)", async () => {
@@ -503,6 +574,25 @@ describe.skipIf(!posix)("terminal sessions with the setting on or off", () => {
 		const [running] = run.running();
 		expect(running).toMatchObject({ agent: "Claude", resumable: "claude", conversation: "conv-1", conversationFolder: "/home/me/.claude", startedAt: 1234 });
 		expect(run.keptCount()).toBe(1);
+	});
+
+	test("agents at work in one worktree are taken over as Working, and stay so at the next report, with none shown (issue 897)", async () => {
+		const { port, datas } = fakeHost();
+		const run = start({ host: port });
+		const working: ProgramStatus = { state: "working", kind: null, progress: null, app: "codex", title: null, message: null };
+		const held = ["11111111-2222-4333-8444-555555555551", "11111111-2222-4333-8444-555555555552"].map((id): KeptSession => ({
+			id, pid: 7, status: { root: working, children: [], native: true }, pasteMode: false, exit: null, leftovers: null, bytes: 0, replay: "only the newest output",
+			session: { id, kind: "agent", name: "Codex", repository, worktree: `id:${worktree}`, path: worktree, shell: "/bin/sh", command: "codex", state: { kind: "running" }, status: working, children: [], program: "codex", kept: true },
+			cols: 80, rows: 24, carry: null,
+		}));
+		run.adopt(held);
+		const told = (id: string) => changes.filter(change => change.id === id).at(-1)?.session;
+		for (const { id } of held) {
+			expect(told(id)?.status?.state).toBe("working");
+			datas.get(id)!("\x1b]7501;state=working:id=lint\x1b\\");
+			expect(await until(() => told(id)?.children.length === 1)).toBe(true);
+			expect(told(id)?.status?.state).toBe("working");
+		}
 	});
 
 	test("a session taken over after a crash, with no saved session matched, drops the place the host kept, and keeps its workflow, attempt, and naming base", async () => {
