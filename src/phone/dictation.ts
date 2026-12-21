@@ -1,8 +1,9 @@
 /**
  * Talking to an agent by voice on the phone (issue 461, see docs/phone.md): what the Terminal screen's microphone
  * button and the Settings screen's dictation rows decide. The phone browser's own speech recognition hears the
- * audio; nothing here touches the page, so every rule is tested without one. The settings are the phone's own,
- * kept on the phone like the sun button's theme, and are not desktop preferences.
+ * audio, or the desktop's speech to text when the phone is set so (issue 829, ./desktop-dictation.ts). Nothing here
+ * touches the page, so every rule is tested without one. The settings are the phone's own, kept on the phone like the
+ * sun button's theme, and are not desktop preferences.
  */
 
 /** The field's own limit, which the words are cut to. */
@@ -11,6 +12,9 @@ export const FIELD_LIMIT = 4096;
 /** The quiet time's bounds, in seconds. */
 export const QUIET_MIN = 0.5;
 export const QUIET_MAX = 10;
+
+/** How long listening waits for a first word, in seconds, when the quiet time is shorter. */
+export const FIRST_WORD_SECONDS = 8;
 
 /** Whether the microphone button and the dictation rows show: a secure context, and a recognizer in the browser. */
 export const dictationAvailable = ({ secure, recognizer }: { secure: boolean; recognizer: boolean }): boolean => secure && recognizer;
@@ -65,6 +69,17 @@ export interface DictationSettings {
 	whenQuiet: WhenQuiet;
 	/** From 0.5 to 10, to five decimal places. */
 	quietSeconds: number;
+	/** The desktop turns speech into words, not this browser (issue 829). Absent, as at first: this browser does. */
+	throughDesktop?: true;
+}
+
+/** Who hears the audio for the microphone button, or null for no button. */
+export type DictationEngine = "browser" | "desktop";
+
+/** The desktop when the phone is set so and can record, otherwise this browser where it can. Neither can over plain http. */
+export function dictationEngine(settings: DictationSettings, can: { browser: boolean; record: boolean }): DictationEngine | null {
+	if (settings.throughDesktop && can.record) return "desktop";
+	return can.browser ? "browser" : null;
 }
 
 export const DEFAULT_DICTATION: DictationSettings = { whenQuiet: "send", quietSeconds: 2 };
@@ -80,11 +95,12 @@ export function readDictationSettings(raw: string | null): DictationSettings {
 	} catch {
 		saved = null;
 	}
-	const { whenQuiet, quietSeconds } = (typeof saved === "object" && saved !== null ? saved : {}) as Record<string, unknown>;
+	const { whenQuiet, quietSeconds, throughDesktop } = (typeof saved === "object" && saved !== null ? saved : {}) as Record<string, unknown>;
 	const inRange = typeof quietSeconds === "number" && quietSeconds >= QUIET_MIN && quietSeconds <= QUIET_MAX;
 	return {
 		whenQuiet: whenQuiet === "send" || whenQuiet === "keep" ? whenQuiet : DEFAULT_DICTATION.whenQuiet,
 		quietSeconds: inRange ? fiveDecimals(quietSeconds) : DEFAULT_DICTATION.quietSeconds,
+		...(throughDesktop === true ? { throughDesktop } : {}),
 	};
 }
 

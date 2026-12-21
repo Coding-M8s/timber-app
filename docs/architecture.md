@@ -14351,8 +14351,8 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
 ## Speech to text
 
 A recorded clip in, words out, on this computer (issue 922). It is off until
-turned on in Settings, Speech. Nothing in the app records yet; the phone's
-microphone (issue 829) is its first user. Why this engine and this model:
+turned on in Settings, Speech. The phone's microphone button uses it when the
+phone is set so (issue 829); nothing in the window records. Why this engine and this model:
 [decision 0004](decisions/0004-microphone-and-speech-to-text.md).
 
 - **The contract.** `Engine.speechStatus()`, `downloadSpeechModel()`,
@@ -14361,8 +14361,11 @@ microphone (issue 829) is its first user. Why this engine and this model:
   with a reason in words. `speechChanged` tells it when it changes, during a
   download once for each whole percent. `transcribeClip({ id, audio })`
   answers words, cancelled, or a failure with its reason, and
-  `cancelTranscription(id)` stops it. All are for the window only until a
-  phone needs them.
+  `cancelTranscription(id)` stops it. A phone may ask only `speechStatus`.
+- **A phone's clip** (`src/bun/phone-clips.ts`) comes in parts over the
+  bridge, one a connection, in memory only, and goes to the same service.
+  Closing the connection, removing the phone, or a cancel ends its work. See
+  [issue 829 in the phone's doc](phone.md#issue-829-dictation-through-the-desktop).
 - **A clip** is base64 of 16-bit little-endian samples, mono, 16 kHz, with no
   header, up to 60 seconds. Its length is checked before it is read. One
   shorter than a tenth of a second answers no words without asking the

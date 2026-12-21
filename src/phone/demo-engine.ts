@@ -3,7 +3,9 @@ import type { Repository, Worktree } from "../shared/model";
 import type { MockEngine } from "../mainview/engine/mock";
 import type { PhoneEngine, PhoneHandover, PhoneLive, PhonePush, PhoneTerminalSize, PhoneTerminals } from "../shared/phone/methods";
 import { type PhoneFileEditing, saveIfUnchanged } from "../shared/phone/file-saves";
+import type { PhoneClips } from "../shared/phone/clips";
 import { removeWithSessions } from "../shared/phone/remove-with-sessions";
+import { b64 } from "../shared/phone/secure-channel";
 import { createUploadLedger } from "../shared/phone/upload-ledger";
 import { demoBots } from "./demo-bots";
 import { type PhoneUploads, readUploadPartParams, readUploadSendParams, readUploadStartParams } from "../shared/phone/uploads";
@@ -55,7 +57,7 @@ export async function createDemoEngine(): Promise<PhoneEngine> {
 	const removing: Pick<Engine, "removeRepository"> = {
 		removeRepository: path => removeWithSessions({ removeRepository, listTerminals, closeTerminal }, path),
 	};
-	return Object.assign(engine, removing, bots, demoTerminals({ readTerminal, terminalSize, widenTerminal, see }), demoPush(), demoUploads(), demoFileEditing(engine), demoLive(engine), { pickArena: demoPick(engine) });
+	return Object.assign(engine, removing, bots, demoTerminals({ readTerminal, terminalSize, widenTerminal, see }), demoPush(), demoUploads(), demoFileEditing(engine), await demoDictation(engine), demoLive(engine), { pickArena: demoPick(engine) });
 }
 
 /**
@@ -176,6 +178,34 @@ export function demoUploads(): PhoneUploads {
 			if (typeof batch === "string") return { outcome: "refused", message: batch };
 			files.usedUp(batch);
 			return { outcome: "pasted" };
+		},
+	};
+}
+
+/**
+ * Dictation through the desktop in the demo (issue 829): the mock engine's pretend speech to text, turned on with its
+ * model there, so the switch on the Settings screen has something to use. Every recording says the same words.
+ */
+export async function demoDictation(engine: Pick<MockEngine, "savePreferences" | "endSpeechDownloads" | "downloadSpeechModel" | "onSpeechChanged" | "transcribeClip" | "cancelTranscription">): Promise<PhoneClips> {
+	await engine.savePreferences({ speechToText: true });
+	engine.endSpeechDownloads("whole");
+	const ready = new Promise<void>(resolve => {
+		const stop = engine.onSpeechChanged(({ kind }) => {
+			if (kind !== "ready") return;
+			stop();
+			resolve();
+		});
+	});
+	await engine.downloadSpeechModel();
+	await ready;
+	let last = 0;
+	return {
+		dictateClip(clip, signal) {
+			last += 1;
+			const id = `demo-clip-${last}`;
+			signal.addEventListener("abort", () => void engine.cancelTranscription(id), { once: true });
+			// The mock reads no audio, so silence as long as the clip stands for it.
+			return engine.transcribeClip({ id, audio: b64(new Uint8Array(clip.length)) });
 		},
 	};
 }

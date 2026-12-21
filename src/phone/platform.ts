@@ -2,7 +2,9 @@ import { b64url, fromB64url } from "../shared/phone/secure-channel";
 import type { PushSubscriptionData } from "../shared/phone/push";
 import { type BrowserClipboard, browserClipboard } from "./clipboard";
 import type { DraftStorage } from "./file-drafts";
+import type { Recording, RecordingListener } from "./desktop-dictation";
 import { dictationAvailable, transcriptsOf } from "./dictation";
+import { canRecord, startRecording } from "./recorder";
 import { type BrowserBadge, browserBadge } from "./badge";
 import type { SpotKeeper } from "./places";
 import { PUSH_BLOCKED, type PushAvailability, closeNotices, pushAvailabilityOf, takesClears } from "./push-state";
@@ -125,6 +127,10 @@ export interface BrowserDictation {
 	available(): boolean;
 	/** Start listening, in the phone's language. Call it inside the tap, with nothing awaited before it. Throws when the browser refuses at once. */
 	start(listener: DictationListener): { abort(): void };
+	/** Whether this page can record, for dictation through the desktop (issue 829): a secure context, and a browser that gives samples. */
+	canRecord(): boolean;
+	/** Get ready to record. Call it inside the tap, as `start`. Throws when the browser refuses at once. */
+	record(listener: RecordingListener): Recording;
 	/** The phone's dictation settings as JSON (`src/phone/dictation.ts` writes it), or null when none are kept. */
 	settings: {
 		get(): string | null;
@@ -362,6 +368,8 @@ function browserDictation(storage: () => Storage | null): BrowserDictation {
 				},
 			};
 		},
+		canRecord,
+		record: startRecording,
 		settings: kept(storage, DICTATION_KEY),
 	};
 }
