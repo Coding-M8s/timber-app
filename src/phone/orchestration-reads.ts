@@ -22,6 +22,8 @@ export interface OrchestrationReads {
 	pullRequests: PullRequestList | undefined;
 	/** What Timber answered for each worktree's linked issue, by `Worktree.id`. */
 	issues: Readonly<Record<string, IssueEntry>>;
+	/** Why the last Dispatch, Start now, or Remove did nothing, or that nobody said how it ended (issue 1094). Null when there is nothing to say. */
+	notice: string | null;
 }
 
 export type OrchestrationEngine = Pick<PhoneEngine, "readDispatches" | "onDispatchesTold" | "readIssue">;
@@ -33,6 +35,8 @@ export interface PhoneOrchestration {
 	open: (engine: OrchestrationEngine) => () => void;
 	/** The repository and its pull requests as they are now: the titles of issues linked meanwhile are read too. */
 	listed: (repository: Repository, pullRequests: PullRequestList | undefined) => void;
+	/** Say how a Dispatch or a change to the queue went, over the cards, or null to take it away. */
+	tell: (notice: string | null) => void;
 	/** Where the board was scrolled, or null for its start. */
 	place: { current: CardPlace | null };
 }
@@ -49,7 +53,7 @@ function hasTitle(worktree: Linked, entry: IssueEntry | undefined): boolean {
 }
 
 export function createPhoneOrchestration(repository: string): PhoneOrchestration {
-	let state: OrchestrationReads = { dispatches: undefined, pullRequests: undefined, issues: {} };
+	let state: OrchestrationReads = { dispatches: undefined, pullRequests: undefined, issues: {}, notice: null };
 	const listeners = new Set<() => void>();
 	const set = (change: Partial<OrchestrationReads>) => {
 		state = { ...state, ...change };
@@ -110,6 +114,7 @@ export function createPhoneOrchestration(repository: string): PhoneOrchestration
 			if (pullRequests !== undefined && pullRequests !== state.pullRequests) set({ pullRequests });
 			void readTitles();
 		},
+		tell: notice => set({ notice }),
 		place: { current: null },
 	};
 }

@@ -39,7 +39,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "changeDispatchQueue" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the

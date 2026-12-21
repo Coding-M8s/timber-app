@@ -4,7 +4,7 @@ import { REAL_TIMBER_TIMEOUT_MS, realTimber } from "../support/timber";
 import { bunEngine, phoneEngine } from "./engines";
 import { changesSuite } from "./suites/changes";
 import { conflictsSuite } from "./suites/conflicts";
-import { dispatchesSuite } from "./suites/dispatches";
+import { dispatchesSuite, phoneDispatchesSuite } from "./suites/dispatches";
 import { speechSuite } from "./suites/speech";
 import { historySuite } from "./suites/history";
 import { repositorySuite } from "./suites/repositories";
@@ -35,5 +35,6 @@ if (realTimber !== null) {
 	changesSuite("phone's engine", phoneEngine);
 	conflictsSuite("phone's engine", phoneEngine);
 	historySuite("phone's engine", phoneEngine);
+	phoneDispatchesSuite("phone's engine", phoneEngine);
 	terminalSuite("phone's engine", phoneEngine, { skip: windows, listens: true });
 }

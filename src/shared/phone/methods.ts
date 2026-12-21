@@ -13,6 +13,7 @@ import { readMoveGroupParams, readPlaceRepositoryParams, readRepositoryOrderPara
 import type { AppCode } from "./offer";
 import { readAddFolderParams, readHostFoldersParams, readRemovePathParams } from "./repository-params";
 import { readBotSwitchParams } from "./bot-params";
+import { readDispatchParams, readQueueChangeParams } from "./dispatch-params";
 import { readDoneApplyParams, readDonePreviewParams } from "./done-params";
 import { type PushState, type PushSubscriptionData, readPushParams } from "./push";
 import { type PhoneFileEditing, type PhoneFileSaveCalls, readFileSavePartParams, readFileSaveStartParams } from "./file-saves";
@@ -44,7 +45,8 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * `asksAgain` marks an engine write that waits for a turn behind other work,
  * so the bridge hands its handler `whyGone` to ask right before it changes
  * anything whether the phone is still connected and the entry's `permission`
- * is still on.
+ * is still on. With "paired" it asks only that the phone was not removed, for
+ * a write that goes on when its phone is locked or loses its connection.
  *
  * Issue 1035: `wait` says how long the page waits for the answer (`PhoneWait`),
  * and `waitMs`, where set, a wait of its own in place of its class's, keeping
@@ -127,8 +129,16 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * Issue 1093 (the Orchestration board): readShowOrchestration answers that
  * one setting alone. readDispatches is the window's own read of a listed
  * repository's queue, limit, and workers, without its failures, and only
- * while Orchestration is on (src/bun/phone-handlers.ts). Both only read. What
- * changes them (dispatchIssues, changeDispatchQueue) is not here.
+ * while Orchestration is on (src/bun/phone-handlers.ts). Both only read.
+ *
+ * Issue 1094 (dispatch from the phone): dispatchIssues and changeDispatchQueue
+ * are the window's own Dispatch and its one queue, taken only in the shapes of
+ * ./dispatch-params.ts: names of issues, workflows, and agents and the limit,
+ * never a command, and for the queue only Start now and Remove. Both are
+ * refused while Orchestration is off, and dispatchIssues for an issue that
+ * listIssues did not answer to a phone or an agent the desktop does not offer
+ * (src/bun/phone-dispatch.ts), which asks again right before it dispatches
+ * whether Orchestration is on and the phone is still paired.
  *
  * Issue 818 (commit history): readCommitHistory, readCommitFiles, and
  * readCommitFileDiff are the window's own reads (issue 836), taken only in the
@@ -290,7 +300,7 @@ interface PhoneMethodBase {
 
 /** One method of the table. Only an engine write may set `asksAgain`, so a read never bypasses its limits and a socket call never ignores it. See PHONE_METHODS. */
 export type PhoneMethodEntry = PhoneMethodBase & (
-	| { kind: "engine"; writes: true; asksAgain?: true }
+	| { kind: "engine"; writes: true; asksAgain?: true | "paired" }
 	| { kind: "engine"; writes: false; asksAgain?: never }
 	| { kind: "hello" | "socket"; writes: boolean; asksAgain?: never }
 );
@@ -415,9 +425,13 @@ export const PHONE_METHODS = {
 	inspectArena: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readInspectArenaParams, params) },
 	listSleepingAgents: { kind: "engine", writes: false, wait: "answer", params: none },
 	pickArena: { kind: "engine", writes: true, wait: "write", asksAgain: true, params: (params: unknown) => checked(readPickArenaParams, params) },
-	// Issue 1093: the Orchestration board, read only: whether it is on at the desktop, and where Dispatch stands in a listed repository.
+	// Issue 1093: the Orchestration board's reads: whether it is on at the desktop, and where Dispatch stands in a listed repository.
 	readShowOrchestration: { kind: "engine", writes: false, wait: "answer", params: none },
 	readDispatches: { kind: "engine", writes: false, wait: "answer", params: (params: unknown) => checked(readRepositoryParam, params) },
+	// Issue 1094: dispatching issues, and Start now and Remove on a queued one (./dispatch-params.ts).
+	// Both answer once the queue is saved, and the desktop works on: a dispatch reads the trackers and workflows first, so it waits 60 seconds, and a change 30.
+	dispatchIssues: { kind: "engine", writes: true, wait: "write", waitMs: 60_000, asksAgain: "paired", params: (params: unknown) => checked(readDispatchParams, params) },
+	changeDispatchQueue: { kind: "engine", writes: true, wait: "write", waitMs: 30_000, params: (params: unknown) => checked(readQueueChangeParams, params) },
 	// Issue 917: a repository's bots as the window shows them, and a bot's switch.
 	readBotOverview: { kind: "engine", writes: false, wait: "answer", params: (params: unknown) => checked(readRepositoryParam, params) },
 	setBotEnabled: { kind: "engine", writes: true, wait: "write", args: ["repository", "name", "on"], asksAgain: true, params: (params: unknown) => checked(readBotSwitchParams, params) },
@@ -456,12 +470,12 @@ export type PhoneEngineMethod = { [Method in PhoneMethod]: typeof PHONE_METHODS[
 export type PhoneSocketMethod = { [Method in PhoneMethod]: typeof PHONE_METHODS[Method]["kind"] extends "socket" ? Method : never }[PhoneMethod];
 
 /** The engine writes that wait for a turn behind other work, so they ask again right before they change anything. */
-export type AsksAgain = { [Method in PhoneEngineMethod]: typeof PHONE_METHODS[Method] extends { asksAgain: true } ? Method : never }[PhoneEngineMethod];
+export type AsksAgain = { [Method in PhoneEngineMethod]: typeof PHONE_METHODS[Method] extends { asksAgain: true | "paired" } ? Method : never }[PhoneEngineMethod];
 
 /** Whether `method` asks again right before it changes anything, derived from `PHONE_METHODS`. */
 export const methodAsksAgain = (method: PhoneMethod): method is AsksAgain => {
 	const entry = PHONE_METHODS[method];
-	return "asksAgain" in entry && entry.asksAgain === true;
+	return "asksAgain" in entry && entry.asksAgain !== undefined;
 };
 
 /** What a method's request carries once its `params` took it. */

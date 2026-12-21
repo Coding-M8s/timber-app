@@ -42,6 +42,7 @@ import { type PhoneIssueBoard, createPhoneIssueBoard } from "./issue-board";
 import { orchestrationOn, readOrchestrationChoice, writeOrchestrationChoice } from "./orchestration";
 import { type PhoneOrchestration, createPhoneOrchestration } from "./orchestration-reads";
 import { IssuesScreen } from "./screens/IssuesScreen";
+import { DispatchScreen } from "./screens/DispatchScreen";
 import { OrchestrationScreen } from "./screens/OrchestrationScreen";
 import { withListed } from "./repository-words";
 import { AddRepositoryScreen } from "./screens/AddRepositoryScreen";
@@ -130,6 +131,8 @@ type Screen =
 	| { name: "issues"; repository: string }
 	/** A repository's Orchestration board (issue 1093), by path, opened from its row on Workspace. */
 	| { name: "orchestration"; repository: string }
+	/** Dispatch issues in a repository (issue 1094), by path, opened from its Orchestration board, where it goes back to. */
+	| { name: "dispatch"; repository: string }
 	/** The phone's own settings (issue 808), opened from Workspace's header. */
 	| { name: "settings" }
 	/** Add repository (issue 914): the desktop's folders, opened from the button at the end of the Workspace list. */
@@ -803,6 +806,7 @@ function deeperScreen(view: ScreenView, screen: Screen) {
 /** One of a repository's own boards, or null for another screen. */
 function boardScreen(view: ScreenView, screen: Screen) {
 	if (screen.name === "issues") return issuesScreen(view, screen);
+	if (screen.name === "dispatch") return dispatchScreen(view, screen);
 	return screen.name === "orchestration" ? orchestrationScreen(view, screen) : null;
 }
 
@@ -984,14 +988,25 @@ function issuesScreen({ phone }: ScreenView, screen: Extract<Screen, { name: "is
 	);
 }
 
-/**
- * A repository's Orchestration board (issue 1093), or null while the list has not the repository or Orchestration is off
- * on this phone or at the desktop: Workspace shows then. A worker opened from it comes back to it.
- */
+/** The repository of an Orchestration screen, or undefined while the list has it not or Orchestration is off on this phone or at the desktop: Workspace shows then. */
+function orchestratedRepository({ workspace, orchestration }: PhoneState, path: string) {
+	return orchestrationOn(orchestration.on, workspace.orchestration) ? workspace.repositories?.find(each => each.path === path && each.available) : undefined;
+}
+
+/** Dispatch issues (issue 1094). It goes back to the repository's board, which says how a dispatch with no answer went. */
+function dispatchScreen({ phone }: ScreenView, { repository: path }: Extract<Screen, { name: "dispatch" }>) {
+	const repository = orchestratedRepository(phone, path);
+	const engine = engineOf(phone);
+	if (repository === undefined || engine === null) return null;
+	const back = () => phone.setScreen({ name: "orchestration", repository: path });
+	return <DispatchScreen key={path} engine={engine} repository={repository} board={orchestrationBoardOf(phone, path)} pullRequests={phone.workspace.pullRequests[path]} status={statusOf(phone)} onBack={back} onDone={back} />;
+}
+
+/** A repository's Orchestration board (issue 1093), or null. A worker opened from it comes back to it. */
 function orchestrationScreen({ phone }: ScreenView, screen: Extract<Screen, { name: "orchestration" }>) {
-	const { workspace, setScreen, orchestration } = phone;
-	const repository = workspace.repositories?.find(each => each.path === screen.repository && each.available);
-	if (repository === undefined || !orchestrationOn(orchestration.on, workspace.orchestration)) return null;
+	const { workspace, setScreen } = phone;
+	const repository = orchestratedRepository(phone, screen.repository);
+	if (repository === undefined) return null;
 	const { path } = repository;
 	return (
 		<OrchestrationScreen
@@ -1003,6 +1018,7 @@ function orchestrationScreen({ phone }: ScreenView, screen: Extract<Screen, { na
 			status={statusOf(phone)}
 			onBack={() => setScreen({ name: "workspace" })}
 			onOpen={(id, to) => setScreen({ name: "worktree", id, ...to, from: { repository: path } })}
+			onDispatch={() => setScreen({ name: "dispatch", repository: path })}
 		/>
 	);
 }

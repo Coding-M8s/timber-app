@@ -44,10 +44,10 @@ const withMerged = (sources: Awaited<ReturnType<typeof demo>>["sources"], branch
 	pullRequests: sources.pullRequests.ok ? { ...sources.pullRequests, worktrees: sources.pullRequests.worktrees.map(entry => entry.branch === branch && entry.outcome === "found" ? { ...entry, pullRequest: { ...entry.pullRequest, state: "merged" as const } } : entry) } : sources.pullRequests,
 });
 
-function render(engine: PhoneEngine, repository: Repository, sources: Awaited<ReturnType<typeof demo>>["sources"], read = true) {
+function render(engine: PhoneEngine, repository: Repository, sources: Awaited<ReturnType<typeof demo>>["sources"], read = true, notice: string | null = null) {
 	const board = createPhoneOrchestration(TIMBER);
-	const state = { dispatches: read ? sources.dispatches : undefined, pullRequests: sources.pullRequests, issues: {} };
-	return renderToStaticMarkup(<OrchestrationScreen engine={engine} repository={repository} board={{ ...board, getState: () => state }} workspace={sources} status="demo" onBack={() => undefined} onOpen={() => undefined} />);
+	const state = { dispatches: read ? sources.dispatches : undefined, pullRequests: sources.pullRequests, issues: {}, notice };
+	return renderToStaticMarkup(<OrchestrationScreen engine={engine} repository={repository} board={{ ...board, getState: () => state }} workspace={sources} status="demo" onBack={() => undefined} onOpen={() => undefined} onDispatch={() => undefined} />);
 }
 
 /** Each group's name and count, in the order they are drawn. */
@@ -93,16 +93,40 @@ describe("the board", () => {
 		}
 	});
 
-	test("has two buttons on a card with an open pull request, a highlighted card for a worker that needs you, and nothing that changes the queue", async () => {
+	test("has two buttons on a card with an open pull request, a highlighted card for a worker that needs you, and no field for the limit", async () => {
 		const { engine, repository, sources } = await demo();
 		const phone = render(engine, repository, sources);
 		expect(phone.match(/data-buttons="2"/g)).toHaveLength(2);
 		expect(phone.match(/worker-card highlighted/g)).toHaveLength(1);
 		expect(phone).toContain("Workers run <code>implement</code>, at most 3 at once");
-		expect(phone).toContain("Starts when a place is free");
-		expect(phone).toContain("Waits for #54");
-		expect(phone).not.toContain("Start now");
+		expect(phone).toContain("Blocked in Jira");
+		expect(phone).toContain("Waits for TIM-91");
 		expect(phone).not.toContain("<select");
+	});
+
+	test("a queued card has the command it runs and Start now and Remove, off while it starts, and Dispatch is under the board (issue 1094)", async () => {
+		const { engine, repository, sources } = await demo();
+		const phone = render(engine, repository, sources);
+		for (const { command, label } of queuedRows(sources.dispatches!)) {
+			expect(phone).toContain(renderToStaticMarkup(<>{command}</>));
+			for (const button of ["start", "remove"]) expect(new RegExp(`<button[^>]*data-queue-${button}="${label}"[^>]*>`).exec(phone)?.[0]).not.toContain("disabled");
+		}
+		expect(phone).toMatch(/class="form-foot"><button[^>]*class="button-main"[^>]*data-dispatch="true"[^>]*>Dispatch\u2026</);
+		const [first, ...rest] = sources.dispatches!.queue;
+		const starting = render(engine, repository, { ...sources, dispatches: { ...sources.dispatches!, queue: [{ ...first!, now: true }, ...rest] } });
+		expect(/<button[^>]*data-queue-start="TIM-95"[^>]*>/.exec(starting)?.[0]).toContain("disabled");
+		expect(/<button[^>]*data-queue-start="TIM-96"[^>]*>/.exec(starting)?.[0]).not.toContain("disabled");
+	});
+
+	test("says over the cards how a press went, and only then (issue 1094)", async () => {
+		const { engine, repository, sources } = await demo();
+		expect(render(engine, repository, sources)).not.toContain("data-worker-notice");
+		expect(render(engine, repository, sources, true, "51 is not in the queue any more.")).toMatch(/role="alert"[^>]*>51 is not in the queue any more\.</);
+		const board = createPhoneOrchestration(TIMBER);
+		board.tell("why");
+		expect(board.getState().notice).toBe("why");
+		board.tell(null);
+		expect(board.getState().notice).toBeNull();
 	});
 
 	test("says what is being read before it states a limit or that there are no workers", async () => {
@@ -114,8 +138,8 @@ describe("the board", () => {
 		expect(reading).not.toContain("No workers yet");
 		expect(render(engine, empty, { ...sources, dispatches: { ...sources.dispatches!, queue: [] } })).toContain("No workers yet");
 		expect(phoneBoard(empty, { ...sources, dispatches: null }).notes).toEqual(["Where the queue stands could not be read."]);
-		const being = phoneBoard(empty, { ...sources, pullRequests: undefined, dispatches: { ...sources.dispatches!, starting: [{ tracker: "github", key: "54" }] } });
-		expect(being.notes).toEqual(["Creating the worktree for #54.", "Reading the pull requests."]);
+		const being = phoneBoard(empty, { ...sources, pullRequests: undefined, dispatches: { ...sources.dispatches!, starting: [{ tracker: "jira", key: "TIM-95" }] } });
+		expect(being.notes).toEqual(["Creating the worktree for TIM-95.", "Reading the pull requests."]);
 	});
 
 	test("counts who needs you on the row, once the arenas are known", async () => {
@@ -128,7 +152,8 @@ describe("the board", () => {
 	test("words a queued issue, a merged worker, and a card's foot", async () => {
 		const { sources, repository } = await demo();
 		const [line] = queuedRows(sources.dispatches!);
-		expect(describeQueuedWait(line!)).toBe("Starts when a place is free");
+		expect(describeQueuedWait(line!)).toBe("Blocked in Jira");
+		expect(describeQueuedWait({ ...line!, line: { ...line!.line, wait: null } })).toBe("Starts when a place is free");
 		expect(describeQueuedWait({ ...line!, starting: true, note: "Starting in a new worktree" })).toBe("Starting in a new worktree");
 		const pull = { number: 57, url: "", open: false, flags: ["#57", "merged"], sentence: "" };
 		expect([describeMergedPull({ pull }), describeMergedPull({ pull: null })]).toEqual(["PR #57, merged", "Merged"]);

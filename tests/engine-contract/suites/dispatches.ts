@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { NOT_LISTED_TO_DISPATCH } from "../../../src/bun/phone-dispatch";
 import type { DispatchIssue, DispatchRequest } from "../../../src/shared/dispatch";
 import type { DispatchQueueRequest } from "../../../src/shared/dispatch-queue";
 import { type EngineFactory, onScene } from "../engines";
@@ -49,6 +50,33 @@ export function dispatchesSuite(engineName: string, factory: EngineFactory): voi
 			expect(await change({ kind: "recheck" })).toEqual({ outcome: "changed" });
 			expect(await change({ kind: "limit", limit: 2 })).toEqual({ outcome: "changed" });
 			expect((await engine().readDispatches(repository))?.limit).toBe(2);
+		});
+	});
+}
+
+/**
+ * Dispatch as a phone asks it (issue 1094), on the main process's engine
+ * alone: the mock engine has no phone build. The scene has no tracker, so no
+ * list ever holds an issue, and only what is refused runs here:
+ * tests/phone-dispatch-rules.test.ts covers what a phone may dispatch.
+ */
+export function phoneDispatchesSuite(engineName: string, factory: EngineFactory): void {
+	describe(`${engineName}: dispatch from a phone`, () => {
+		const { scene, engine, readOnly } = onScene(factory);
+
+		test("an issue no list answered to a phone held is refused, and starts nothing", async () => {
+			const repository = scene().primary;
+			for (const path of [repository, "/not/listed"]) {
+				expect(await readOnly(() => engine().dispatchIssues({ repository: path, issues: [issue()] }))).toEqual({ outcome: "refused", message: NOT_LISTED_TO_DISPATCH });
+			}
+			expect(await engine().readDispatches(repository)).toMatchObject({ starting: [], workers: [], queue: [] });
+		});
+
+		test("Start now and Remove answer as the window's, on the one queue", async () => {
+			const repository = scene().primary;
+			for (const kind of ["start", "remove"] as const) {
+				expect(await readOnly(() => engine().changeDispatchQueue({ repository, change: { kind, issue: { tracker: "github", key: "51" } } }))).toEqual({ outcome: "refused", message: "51 is not in the queue any more." });
+			}
 		});
 	});
 }

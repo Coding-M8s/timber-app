@@ -1,0 +1,44 @@
+import { type DispatchIssue, type DispatchRequest, WORKERS_AT_ONCE_MOST, readDispatchRequest } from "../dispatch";
+import { type DispatchQueueRequest, QUEUE_LIMIT, readDispatchQueueRequest } from "../dispatch-queue";
+import { MAX_NAME_LENGTH, asRecord, limited, only, path } from "./action-params";
+
+/**
+ * Reads what a phone sent for the calls of issue 1094: dispatching issues,
+ * and starting or removing a queued one. Each must be exactly the request
+ * below: a key that is not named is refused, so a phone can send no command,
+ * prompt, base, or branch. Pure; a bad shape throws an Error, which the
+ * bridge answers as an error without calling the handler.
+ */
+
+const nameOrNull = (record: Record<string, unknown>, key: string): string | null => record[key] === null ? null : limited(record, key, MAX_NAME_LENGTH);
+
+/** One issue's choices, as names alone. What the names may be is `readDispatchRequest`'s. */
+function issueOf(value: unknown): Omit<DispatchIssue, "tracker"> & { tracker: unknown } {
+	const record = asRecord(value, "an issue to dispatch");
+	only(record, ["tracker", "key", "workflow", "agent"], "an issue to dispatch");
+	return { tracker: record.tracker, key: limited(record, "key", MAX_NAME_LENGTH), workflow: nameOrNull(record, "workflow"), agent: nameOrNull(record, "agent") };
+}
+
+/** The issues to dispatch, each with a workflow's name or null and an agent's name or null, and perhaps the limit. Throws when it is not exactly that. */
+export function readDispatchParams(params: unknown): DispatchRequest {
+	const record = asRecord(params, "a dispatch");
+	only(record, ["repository", "issues", "limit"], "a dispatch");
+	const { issues } = record;
+	if (!Array.isArray(issues) || issues.length === 0 || issues.length > QUEUE_LIMIT) throw new Error(`The request needs from 1 to ${QUEUE_LIMIT} issues.`);
+	const request = readDispatchRequest({ repository: path(record, "repository"), issues: issues.map(issueOf), ...(Object.hasOwn(record, "limit") ? { limit: record.limit ?? null } : {}) });
+	if (request === null) throw new Error(`The request needs issues by tracker and key, none twice, each with a workflow and an agent by name or null, and a limit from 1 to ${WORKERS_AT_ONCE_MOST} or none.`);
+	return request;
+}
+
+/** Start now or Remove for one queued issue: never the limit alone, nor a new look at what the issues wait for. Throws when it is not exactly that. */
+export function readQueueChangeParams(params: unknown): DispatchQueueRequest {
+	const record = asRecord(params, "a change to the queue");
+	only(record, ["repository", "change"], "a change to the queue");
+	const change = asRecord(record.change, "a change to the queue");
+	only(change, ["kind", "issue"], "a change to the queue");
+	const issue = asRecord(change.issue, "a queued issue");
+	only(issue, ["tracker", "key"], "a queued issue");
+	const request = readDispatchQueueRequest({ repository: path(record, "repository"), change: { kind: change.kind, issue: { tracker: issue.tracker, key: limited(issue, "key", MAX_NAME_LENGTH) } } });
+	if (request === null || (request.change.kind !== "start" && request.change.kind !== "remove")) throw new Error("The request needs a change of start or remove, with the issue's tracker and key.");
+	return request;
+}

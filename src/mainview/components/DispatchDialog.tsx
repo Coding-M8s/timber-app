@@ -8,13 +8,14 @@ import {
 	type DispatchRow, type DispatchSources, type RowChoice, type RowChoices, DISPATCH_TEXT, NOTHING_TICKED,
 	describeDispatching, dispatchCommands, dispatchFollowUps, dispatchRows, dispatchSubmitLabel, dispatchTitle, dispatchedIssues, fieldOf, openIssuesHeading, withChoice, workflowPicked,
 } from "../dispatch-format";
-import { LIMIT_CHOICES, LIMIT_HINT, LIMIT_LABEL, QUEUE_RUNS_TEXT, freePlaces, limitOf } from "../dispatch-queue-format";
+import { freePlaces, limitOf } from "../dispatch-queue-format";
 import { type BoardBody, boardBodyOf } from "../issue-board-body";
 import { boardTracker, boardTrackerChoices, boardTrackerOption, describeTruncated } from "../issue-board-format";
 import { type IssueBoard, boardKey, emptyBoard } from "../store/issue-board";
 import { useAppState, useStore, useSubmission } from "../store/react";
 import { type AppState, repositoryPick } from "../store/state";
 import type { SubmissionOutcome } from "../store/submission";
+import { DispatchLimitField, DispatchWorkflowOptions } from "./DispatchFields";
 import { Quiet } from "./IssuesBoard";
 import { OperationDialog } from "./OperationDialog";
 import { agentOptionLabel } from "./worktree-modes/agent-choice";
@@ -81,8 +82,7 @@ function issueRow(props: DispatchListProps, row: DispatchRow, workflows: readonl
 			{workflows.length > 0 && (
 				<td className={pick}>
 					<select className="field-input" aria-label={fieldOf("Workflow", issue.tracker, issue.key)} value={row.workflow ?? ""} disabled={!row.ticked} onChange={event => props.onWorkflow(row.key, workflowOfOption(event.target.value))}>
-						<option value="">None</option>
-						{workflows.map(({ name }) => <option key={name} value={name}>{name}</option>)}
+						<DispatchWorkflowOptions workflows={workflows} />
 					</select>
 				</td>
 			)}
@@ -204,19 +204,6 @@ function trackerField({ board: { trackers }, tracker, setPicked }: DispatchForm)
 	);
 }
 
-/** The Workers at once field, under the list. */
-function limitField({ limit, setLimit }: DispatchForm) {
-	return (
-		<div className="field dispatch-limit">
-			<label className="field-label" htmlFor="dispatch-limit">{LIMIT_LABEL}</label>
-			<select id="dispatch-limit" className="field-input" aria-describedby="dispatch-limit-hint" value={limit} onChange={event => setLimit(Number(event.target.value))}>
-				{LIMIT_CHOICES.map(choice => <option key={choice} value={choice}>{choice}</option>)}
-			</select>
-			<span id="dispatch-limit-hint" className="field-hint">{LIMIT_HINT} {QUEUE_RUNS_TEXT}</span>
-		</div>
-	);
-}
-
 /** The open issues, or, in the issues board's words, why there are none to show. */
 function issuesPart(form: DispatchForm, openTrackingSettings: () => void) {
 	const { body, state, tracker } = form;
@@ -267,7 +254,7 @@ export function DispatchDialog({ repository }: { repository: Repository }) {
 			<p className="dialog-note">{DISPATCH_TEXT}</p>
 			{trackerField(form)}
 			{issuesPart(form, () => store.openDialog({ kind: "settings", section: "repository", repository: path, group: "tracking" }))}
-			{rows.length > 0 && limitField(form)}
+			{rows.length > 0 && <DispatchLimitField limit={form.limit} onLimit={form.setLimit} />}
 			{dispatchFollowUps(rows, form.state.setupWaits[path]).map(({ note, command }) => (
 				<div key={`${note}\n${command}`}>
 					<p className="dialog-note">{note}</p>

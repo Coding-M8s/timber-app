@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect } from "bun:test";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type By, type WindowCore, createEngineCore } from "../../src/bun/engine-core";
+import type { PhoneCore } from "../../src/bun/phone-handlers";
 import { createDispatchedWorkers } from "../../src/bun/dispatched-workers";
 import { createDispatches, createListParts, createSessionParts } from "../../src/bun/engine-parts";
 import { createSettingsHolder } from "../../src/bun/settings";
@@ -309,7 +310,7 @@ function bunEngineBy(by: By): EngineFactory {
 			phoneAlerts: { changed: change => void heard.phoneAlerts.push(change), review: () => {} },
 		});
 		window = createEngineCore(parts, { by: "window" });
-		const engine: ContractEngine = by === "window" ? window : { ...pick(window, WINDOW_ONLY), ...createEngineCore(parts, { by: "phone" }) };
+		const engine: ContractEngine = by === "window" ? window : askedByPhone(window, createEngineCore(parts, { by: "phone" }));
 		return {
 			engine,
 			heard,
@@ -322,11 +323,15 @@ function bunEngineBy(by: By): EngineFactory {
 	};
 }
 
+/** A phone's requests, asked as by one that stays paired, with the window's own for what a phone may not ask. */
+const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
+	({ ...pick(window, WINDOW_ONLY), ...phone, dispatchIssues: request => phone.dispatchIssues(request, () => null) });
+
 /** The scene has no tracker to read. */
 const noTracker = async () => ({ ok: false as const, unsupported: false as const, message: "The scene has no tracker." });
 
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "dispatchIssues", "changeDispatchQueue", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription"] as const;
+const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;

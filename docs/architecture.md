@@ -345,7 +345,7 @@ built handler set:
   call one part each.
 - **A phone's build** (`by: "phone"`) is the same requests narrowed to
   `PhoneEngineMethod`, with `Engine`'s signatures and `whyGone` last for the
-  writes marked `asksAgain: true` in `PHONE_METHODS`, plus the phone's own rules
+  writes with `asksAgain` in `PHONE_METHODS`, plus the phone's own rules
   (`src/bun/phone-handlers.ts`): the linked or listed issue checks of
   `readIssue`, `readIssueDetails`, `readIssueStatuses`, and `updateIssue`;
   `openWorktree` only for a listed branch; the size caps of
@@ -6021,9 +6021,11 @@ so it goes on when the window reloads, and a phone can ask for it later
   places taken, what went wrong, and the dispatched workers.
   `Engine.changeDispatchQueue({ repository, change })` sets the limit, starts
   or removes one queued issue, or reads again what the waiting ones wait
-  for. All three requests are in `createEngineCore`. A phone may ask only
+  for. All three requests are in `createEngineCore`. A phone may ask
   `readDispatches` (issue 1093), which `phone-handlers.ts` answers with null
-  while Orchestration is off, and else without the failures. The
+  while Orchestration is off, and else without the failures, and, since issue
+  1094, `dispatchIssues` and `changeDispatchQueue` behind the rules of
+  `src/bun/phone-dispatch.ts`. The
   contract suite (`suites/dispatches.ts`) checks the
   refusals and the empty state; a dispatch that runs needs a tracker's
   issue, so what it does is `tests/dispatch-runner.test.ts`'s.
@@ -13846,6 +13848,16 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   failures. `src/phone/screen-pool.ts` decides which sessions are followed, and
   `src/phone/follow-lines.ts` follows one with an xterm that is never opened.
   Rules are in [docs/phone.md](phone.md#issue-1093-the-orchestration-row-and-board).
+- **Dispatch on the phone (issue 1094).** `src/phone/dispatch-plan.ts` is the
+  desktop dialog's rows and commands over what a phone knows: agents by name, and
+  the default agent or the desktop's reason that there is none.
+  `src/phone/use-dispatch.ts` reads it with the phone's own issue board, made for
+  the screen, and holds the choices. `src/phone/dispatch-send.ts` sends a dispatch
+  or a queue change once and tells a refusal from a write that got no answer,
+  which the board then says (`PhoneOrchestration.tell`). Workers at once and the
+  workflow choices are one part for both, `src/mainview/components/DispatchFields.tsx`.
+  The requests are read in `src/shared/phone/dispatch-params.ts`. Rules are in
+  [docs/phone.md](phone.md#issue-1094-dispatch-from-the-phone).
 - **The Workspace list as the sidebar (issue 464).** `readPullRequests`,
   `fetchStatuses`, and `listRepositoryGroups` are reads and `fetchNow` is a
   write (a fetch moves remote-tracking refs, so the page waits for it as for
@@ -14050,8 +14062,9 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `PERMISSION_REFUSED` without calling the handler while it is off. A waiting
   write marked `asksAgain: true` in `PHONE_METHODS` also gets `whyGone` from the
   bridge, which checks that the phone is still connected and then checks that
-  entry's `permission` again right before it changes anything. They are
-  kept in `phone.json`, not in the preferences, and set with
+  entry's `permission` again right before it changes anything. With
+  `asksAgain: "paired"`, as `dispatchIssues` has, it checks only that the phone
+  was not removed, so a lost connection does not stop it. They are kept in `phone.json`, not in the preferences, and set with
   `Engine.setPhonePermission`. `readPermissions` and the broadcast
   `permissionsChanged` tell the page what to offer. A permission whose save
   fails is off in memory, whichever way it was being changed.

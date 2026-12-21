@@ -91,6 +91,8 @@ export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
 	readShowIgnoredFiles: undefined,
 	readShowOrchestration: undefined,
 	readDispatches: "/work/sample",
+	dispatchIssues: { repository: "/work/sample", issues: [{ tracker: "github", key: "51", workflow: "implement", agent: null }], limit: 2 },
+	changeDispatchQueue: { repository: "/work/sample", change: { kind: "start", issue: { tracker: "github", key: "51" } } },
 	searchWorktreeText: { ...place, query: "needle", wholeWord: true },
 	listWorkflows: "/work/sample",
 	listArenas: "/work/sample",

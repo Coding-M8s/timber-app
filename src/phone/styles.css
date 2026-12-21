@@ -5685,7 +5685,114 @@ select.sheet-input {
 	overflow-wrap: anywhere;
 }
 
+/* A queued issue has its command and its two buttons under it (issue 1094). Sideways the command takes the room that is left, and scrolls. */
+.worker-queued {
+	flex-direction: column;
+	align-items: stretch;
+}
+
+.worker-queued .worker-head {
+	flex: none;
+}
+
+.worker-command {
+	position: relative;
+	margin: 0;
+	padding: 6px 12px;
+	border-top: 1px solid var(--line);
+	border-bottom: 1px solid var(--line);
+	background: var(--bg-pane);
+	color: var(--text);
+	font-family: var(--mono);
+	font-size: 11px;
+	line-height: 1.5;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.worker-foot .button-small:disabled {
+	color: var(--text-3);
+}
+
+.worker-notice {
+	flex: none;
+	padding: 8px 16px;
+	overflow-wrap: anywhere;
+}
+
+/* The Dispatch screen (issue 1094): each issue with its tick, and once ticked its workflow and agent. */
+.dispatch-heading {
+	margin: 0;
+	font-weight: 400;
+}
+
+.dispatch-issues {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.dispatch-issue {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 4px 0 8px;
+	border-bottom: 1px solid var(--line);
+}
+
+.dispatch-tick {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+	min-height: 44px;
+	padding: 6px 0;
+}
+
+.dispatch-tick input {
+	flex: none;
+	width: 18px;
+	height: 18px;
+	margin: 2px 0 0;
+	accent-color: var(--ahead);
+}
+
+.dispatch-text {
+	display: flex;
+	flex: 1 1 0;
+	flex-direction: column;
+	min-width: 0;
+	font-size: 14px;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+}
+
+.dispatch-key {
+	font-weight: 600;
+}
+
+.dispatch-step {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
 @media (orientation: landscape) and (max-height: 500px) and (min-width: 560px) {
+	.worker-dispatch {
+		flex: none;
+		height: 44px;
+		color: var(--text);
+	}
+
+	.worker-notice {
+		padding: 4px calc(var(--safe-right) + 20px) 4px calc(var(--safe-left) + 20px);
+	}
+
+	.worker-command {
+		flex: 1 1 0;
+		min-height: 0;
+		overflow-y: auto;
+	}
+
 	/* One line, so the squares keep the height. */
 	.worker-lines {
 		display: flex;

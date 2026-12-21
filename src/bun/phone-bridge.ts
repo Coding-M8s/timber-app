@@ -70,9 +70,10 @@ export const PHONE_IDLE_SECONDS = 60;
 
 /**
  * The main process's handler for each phone method, called with the request's params, already checked
- * (src/shared/phone/methods.ts). One marked `asksAgain: true` in `PHONE_METHODS` is given `whyGone` too: why the phone
+ * (src/shared/phone/methods.ts). One with `asksAgain` in `PHONE_METHODS` is given `whyGone` too: why the phone
  * may not go on, because it was removed, its connection was replaced or closed, or the bridge stopped, or else because
- * the entry's permission is now off (`PERMISSION_REFUSED`), or null while it may.
+ * the entry's permission is now off (`PERMISSION_REFUSED`), or null while it may. With `asksAgain: "paired"`, a
+ * connection that was replaced or closed is no reason.
  */
 export type PhoneHandlers = {
 	[Method in PhoneEngineMethod]: (params: PhoneParams<Method>, ...more: Method extends AsksAgain ? [whyGone: () => string | null] : []) => Promise<Awaited<ReturnType<Engine[Method]>>>;
@@ -877,9 +878,12 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	const permissionRefusal = (entry: (typeof PHONE_METHODS)[PhoneMethod]): string | null =>
 		"permission" in entry && !pairing.permissions()[entry.permission] ? PERMISSION_REFUSED[entry.permission] : null;
 
-	/** Why a waiting write may not go on right before it changes anything: the phone is gone first, then its entry's permission. */
-	const whyGone = (socket: Socket, method: AsksAgain): string | null =>
-		stopped || !stillConnected(socket) ? NOT_CONNECTED_AGAIN : permissionRefusal(PHONE_METHODS[method]);
+	/** Why a waiting write may not go on right before it changes anything: the phone is gone first, then its entry's permission. One that asks for "paired" goes on after its phone only disconnected. */
+	const whyGone = (socket: Socket, method: AsksAgain): string | null => {
+		const entry = PHONE_METHODS[method];
+		const here = entry.asksAgain === "paired" ? pairing.device(socket.data.deviceId) !== null : stillConnected(socket);
+		return stopped || !here ? NOT_CONNECTED_AGAIN : permissionRefusal(entry);
+	};
 
 	/** A request the bridge may answer, with its params taken, or why it may not. */
 	function admitted(request: PhoneRequest): { method: Exclude<PhoneMethod, "hello">; params: unknown } | { error: string } {
