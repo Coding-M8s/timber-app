@@ -79,8 +79,8 @@ describe.skipIf(browserPath === null)("the badge on the app icon in the phone pa
 
 		// Turn on Notify this phone in Settings: the two that need you are on the icon.
 		await openSettings();
-		await phone!.until(`document.querySelector("[data-screen=settings] [role=switch]:not([disabled])")`, "the switch was ready");
-		await phone!.tap("[data-screen=settings] [role=switch]");
+		await phone!.until(`document.querySelector("[data-screen=settings] [data-push] [role=switch]:not([disabled])")`, "the switch was ready");
+		await phone!.tap("[data-screen=settings] [data-push] [role=switch]");
 		await lastIs("set 2");
 		await phone!.tap(`button[aria-label^="Back"]`);
 		await onScreen("workspace");

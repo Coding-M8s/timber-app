@@ -36,7 +36,7 @@ export type ContractEngine = Pick<Engine,
 	| "listRepositories" | "loadRepository" | "listBranches" | "readFileChanges" | "stageFiles" | "unstageFiles"
 	| "resolveConflict" | "finishOperation" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff"
 	| "readTrialSections" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "saveTerminalRecording" | "closeTerminal"
-	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches" | "changeDispatchQueue"
+	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "changeDispatchQueue"
 	| "savePreferences" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription"
 >;
 
@@ -172,7 +172,7 @@ export const mockEngine: EngineFactory = async scene => {
 		}],
 		stashes: [],
 	});
-	const saved = await engine.savePreferences({ agents: CONTRACT_AGENTS, multiplexers: CONTRACT_MULTIPLEXERS });
+	const saved = await engine.savePreferences({ agents: CONTRACT_AGENTS, multiplexers: CONTRACT_MULTIPLEXERS, showOrchestration: true });
 	if (saved.outcome !== "saved") throw new Error(`The mock's agents were not saved: ${JSON.stringify(saved)}`);
 	engine.setWorkflows(scene.primary, CONTRACT_WORKFLOWS);
 	// The mock finds every full path; the one that is not on disk is acted out as missing.
@@ -258,6 +258,8 @@ function bunEngineBy(by: By): EngineFactory {
 		const { repositories, preferences, botOverviews } = listParts;
 		const added = await repositories.add();
 		if (added.outcome !== "added") throw new Error(`The scene was not added: ${JSON.stringify(added)}`);
+		// A phone is answered where Dispatch stands only while Orchestration is on (issue 1093).
+		await preferences.save({ showOrchestration: true });
 		const bin = contractClaude(scene);
 		const heard: HeardTerminalChanges = { layoutSaves: 0, phoneAlerts: [] };
 		let window: WindowCore | undefined;
@@ -324,7 +326,7 @@ function bunEngineBy(by: By): EngineFactory {
 const noTracker = async () => ({ ok: false as const, unsupported: false as const, message: "The scene has no tracker." });
 
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "dispatchIssues", "readDispatches", "changeDispatchQueue", "savePreferences", "speechStatus", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription"] as const;
+const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "dispatchIssues", "changeDispatchQueue", "savePreferences", "speechStatus", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;

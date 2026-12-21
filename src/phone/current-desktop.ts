@@ -69,7 +69,7 @@ export type Outcome =
 export type DemoOutcome = { outcome: "started" } | { outcome: "failed"; reason: string } | { outcome: "gone" };
 
 /** The reads the engine events go to, for whichever engine is held. */
-export type DesktopReads = Pick<WorkspaceReads<PhoneEngine>, "reload" | "fetchChanged" | "sidebarChanged" | "pullRequestsChanged" | "sleepingChanged">;
+export type DesktopReads = Pick<WorkspaceReads<PhoneEngine>, "reload" | "fetchChanged" | "sidebarChanged" | "pullRequestsChanged" | "sleepingChanged" | "orchestrationChanged">;
 
 export interface CurrentDesktopOptions {
 	platform: Pick<PhonePlatform, "secret" | "pending" | "left" | "homeScreen">;
@@ -153,6 +153,7 @@ export function createCurrentDesktop(options: CurrentDesktopOptions): CurrentDes
 			engine.onPullRequestsChanged(path => reads.pullRequestsChanged(engine, path)),
 			// The worktrees where an agent sleeps, told with the whole set (issue 920).
 			engine.onSleepingChanged(worktrees => reads.sleepingChanged(engine, worktrees)),
+			engine.onOrchestrationChanged(shown => reads.orchestrationChanged(engine, shown)),
 		];
 	};
 

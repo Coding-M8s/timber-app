@@ -311,6 +311,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		runChop: async () => ({ outcome: "no-chop", message: "No chops here." }),
 		readPullSetting: async () => ({ ask: true, skip: [] }),
 		readShowIgnoredFiles: async () => false,
+		readShowOrchestration: async () => false,
 		listStartableAgents: async () => [],
 		listSessionStarts: async () => ({ agents: [], multiplexers: [] }),
 		readSetupWait: async () => null,

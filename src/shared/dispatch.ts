@@ -90,6 +90,9 @@ export interface DispatchState {
 	taken: number;
 }
 
+/** Where Dispatch stands as a phone is told it (issue 1093): without what went wrong, which holds what commands printed and the phone's board does not show. */
+export const dispatchesForPhone = (state: DispatchState): DispatchState => ({ ...state, failures: [] });
+
 /** A queued issue as the board shows it. `now` is set once Start now was pressed. */
 export interface QueueLine extends QueuedIssue {
 	now: boolean;

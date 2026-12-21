@@ -294,6 +294,13 @@ export interface Engine extends EngineEventSubscriptions {
 	 */
 	readShowIgnoredFiles(): Promise<boolean>;
 	/**
+	 * Whether Orchestration is on (`Preferences.showOrchestration`). Read from
+	 * the app's settings only. The phone reads this instead of the whole
+	 * preferences (issue 1093), so its row and board show only while the
+	 * window's do.
+	 */
+	readShowOrchestration(): Promise<boolean>;
+	/**
 	 * Give a worktree of a repository in the list one of the saved tags, or
 	 * with Work take its tag away. Only the app's settings change. A tag that
 	 * is not saved, or a repository not in the list, is `unknown` and saves

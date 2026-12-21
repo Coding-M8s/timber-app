@@ -544,6 +544,8 @@ export const sampleTimberStatuses = {
 export interface MockEngine extends Engine, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, PullRequestCommentControls, IssueControls, ReviewerControls, ReviewControls, ReviewArtifactControls, IssueListControls, IssueStatusControls, IssueMoveControls, IssueDetailsControls, BackupControls, ArenaControls, BotControls, SlackControls, ThemeFileControls, ChopsControls, PortControls, SpeechControls, PhoneControls, SidebarIconControls, RemoteControls, StatusHookControls, AgentSkillControls, MockGenerateControls, MockSignInControls, MockUsageControls, MockLineBlameControls, MockHistoryControls {
 	/** Replace the data, without telling the interface. */
 	setRepositories(repositories: Repository[]): void;
+	/** Put a queue, its workers, and the limit in a repository, as if they were saved, and tell it (issue 1093). */
+	setDispatches(repository: string, saved: SavedDispatches): Promise<void>;
 	/** Report that a repository changed, as the main process would. */
 	announceChange(path: string): void;
 	/** Report that a phone created a pull request or pushed in a repository, as the main process would (see `Engine.onPullRequestsChanged`). */
@@ -1947,6 +1949,7 @@ export function createMockEngine(
 		readSetupWait: repository => readSetupWaitWith(request => timberConfig.readTimberSettings(request), repository),
 		readPullSetting: async () => structuredClone(preferences.pull),
 		readShowIgnoredFiles: async () => preferences.showIgnoredFiles,
+		readShowOrchestration: async () => preferences.showOrchestration,
 		...workflows,
 		...createMockIssueTrackers(request => timberConfig.readTimberSettings(request)),
 		...pullRequests,
@@ -2039,6 +2042,11 @@ export function createMockEngine(
 		placeRepository: (path, group, order) => changeGroups(list => placeIn(list, path, group, order)),
 		dispatchIssues: request => dispatches.dispatch(request),
 		readDispatches: repository => dispatches.read(repository),
+		async setDispatches(repository, saved) {
+			savedDispatches.set(repository, structuredClone(saved));
+			const next = await dispatches.read(repository);
+			if (next !== null) emit("dispatchesChanged", next);
+		},
 		changeDispatchQueue: request => dispatches.changeQueue(request),
 		newWorktree: request => command(request.repository, repository => actOutNew(repository, request, ending, workflowNames(repository.path))),
 		openWorktree: request => command(request.repository, repository => actOutOpen(repository, request, ending, listedBranches(repository) ?? [], workflowNames(repository.path))),

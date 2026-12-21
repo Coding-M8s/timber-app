@@ -392,6 +392,11 @@ Issue 920 adds the reads `listArenas`, `inspectArena`, and
 `src/shared/phone/arena-params.ts` (see
 [Arenas](#issue-920-arenas)). The window's other arena calls are not on the
 list, so a phone cannot start an arena or an attempt's agent.
+Issue 1093 adds the reads `readShowOrchestration`, with no arguments, and
+`readDispatches`, exactly one repository (see
+[Orchestration](#issue-1093-the-orchestration-row-and-board)). Dispatch's
+writes are not on the list, so a phone cannot start a queued issue, take one
+out, or change how many run at once.
 Issue 862 adds the write `widenTerminal`, which lends a followed terminal
 columns while the phone is sideways (see
 [Turned sideways](#turned-sideways-issue-862)).
@@ -550,7 +555,7 @@ the table came, and by its own entry for one added later.
 
 ## Live updates (issue 452)
 
-The desktop passes on its events to every connected phone, inside its encrypted session, through the main-process event hub (`src/bun/event-hub.ts`, issue 1034). The events shared with the window (`terminalChanged`, `repositoryChanged`, `fetchChanged`, `sidebarChanged`, `pullRequestsChanged`, `chopsChanged`, and `botsChanged`) derive in `src/shared/phone/methods.ts` from the `ENGINE_EVENTS` entries whose audience includes phones, and `src/phone/socket-engine.ts` requires a reader in `EVENT_READERS` for every phone event. Phone-only broadcasts (`agentsChanged`, `pushChanged`, `permissionsChanged` from issue 817, `sleepingChanged` from issue 920, `chopOptionsChanged` from issue 916, and `noticeCleared`) go through the hub's `tellPhone`, while `worktreeEdited` goes only to the phone that watches that worktree. The page reads a changed repository again. Only to a phone that follows that terminal does the desktop send `shownAsked` (issue 826), which says a session's id and a counter and is answered with `answerShown`. A connected phone counts as someone watching:
+The desktop passes on its events to every connected phone, inside its encrypted session, through the main-process event hub (`src/bun/event-hub.ts`, issue 1034). The events shared with the window (`terminalChanged`, `repositoryChanged`, `fetchChanged`, `sidebarChanged`, `pullRequestsChanged`, `chopsChanged`, and `botsChanged`) derive in `src/shared/phone/methods.ts` from the `ENGINE_EVENTS` entries whose audience includes phones, and `src/phone/socket-engine.ts` requires a reader in `EVENT_READERS` for every phone event. Phone-only broadcasts (`agentsChanged`, `pushChanged`, `permissionsChanged` from issue 817, `sleepingChanged` from issue 920, `chopOptionsChanged` from issue 916, `orchestrationChanged` and `dispatchesTold` from issue 1093, and `noticeCleared`) go through the hub's `tellPhone`, while `worktreeEdited` goes only to the phone that watches that worktree. The page reads a changed repository again. Only to a phone that follows that terminal does the desktop send `shownAsked` (issue 826), which says a session's id and a counter and is answered with `answerShown`. A connected phone counts as someone watching:
 with the desktop window hidden, the
 desktop still passes changes on, checks the selected worktree, and fetches
 in the background, as if the window showed. It costs a second listing per
@@ -593,6 +598,10 @@ The phone keeps one live connection and does not wait for a refresh. This table 
 | Arena screen: an attempt's status and time worked | `terminalChanged` | At once, with no read. |
 | Arena screen: an attempt that is asleep | `sleepingChanged` | At once, with no read. |
 | Arena screen: how each attempt differs from the base | `repositoryChanged` | Counted again 1.5 seconds after a commit or file count changed. |
+| Workspace: the Orchestration row, and the note under its switch in Settings | `orchestrationChanged` | At once, with no read. |
+| Orchestration row and board: which group a worker is in, its state, and its counts | `terminalChanged`, `sleepingChanged`, `repositoryChanged`, `pullRequestsChanged` | As the same thing on the Workspace list. |
+| Orchestration board: the queue, the limit, and what is being made | `dispatchesTold` for that repository | At once, with no read. Sent only while Orchestration is on at the desktop. |
+| Orchestration board: the last lines of the agents in view | the terminal's output | As it comes, at most once per frame. |
 | Compare changes: the files and the open diff | `repositoryChanged` | Read again quietly. |
 | Settings: the "Notify this phone" switch | `pushChanged` | At once. |
 
@@ -2050,7 +2059,9 @@ the screen and what was typed. The looks are in [design](design.md#phone).
 - **The place in a list.** Workspace, Settings, a worktree's tabs and views,
   File, Diff, Commit, and New worktree put the row that was at the top back there
   after a turn
-  (`src/phone/use-keep-place.ts`).
+  (`src/phone/use-keep-place.ts`). The Orchestration board keeps its first
+  card, from top to bottom upright and from left to right sideways
+  (`src/phone/use-card-place.ts`, issue 1093).
 
 ### Not checked on a real phone
 
@@ -2616,6 +2627,9 @@ demo too); Back returns to Workspace. It holds, in order:
 
 Workspace has no notification row and no footer: its list runs to the bottom
 of the screen and ends clear of the home indicator (`--safe-bottom`).
+
+Above all of these is "Orchestration" (issue 1093), in the demo too: see
+[Orchestration](#issue-1093-the-orchestration-row-and-board).
 
 ## Issue 912: the Workspace list's full colors, and changing them
 
@@ -4289,6 +4303,69 @@ The board is checked in headless Chrome, upright at 390 by 844 and sideways at
 844 by 390 and 568 by 320, with a column of 500 issues. How smooth that list
 scrolls, the back gesture over an open sheet, and Safari's own pickers for the
 label and the tracker have not been tried on a real phone.
+
+## Issue 1093: the Orchestration row and board
+
+A repository's Orchestration board, as the desktop has it (issue 1090), on the
+phone. It is for looking and for getting to a worker: nothing on it starts,
+stops, or queues anything.
+
+### The switch
+
+- "Orchestration" is the first row of the phone's Settings. It is off at first
+  and changes this phone only. While it is off, the phone looks and works as
+  before.
+- The row and the board show only while the desktop's own Orchestration is on
+  too. While that is off, a note under the switch says to turn it on there. The
+  note waits for the desktop's answer, and a lost connection keeps the last one.
+- The choice is kept as `timber-phone-orchestration` in the page's storage. It
+  belongs to the paired desktop: Disconnect and pairing with another desktop
+  turn it off. Worktree colors stay through both, since they are only a look.
+- The demo has a switch of its own, off at first and never saved.
+
+### The row
+
+Orchestration is under Issues in each open repository, and folds away with it.
+It says "1 needs you" when a worker does. It counts nobody until the
+repository's arenas were read, since an arena's attempt is no worker.
+
+### The board
+
+- The groups, their order, names, and counts, the summary, and the
+  workers-at-once line come from the desktop's own functions
+  (`src/phone/orchestration.ts` over `src/mainview/orchestration-format.ts` and
+  `src/mainview/dispatch-queue-format.ts`).
+- Upright, each worker is a square card and the board scrolls down. A queued or
+  merged issue is one line. Sideways, the same cards are one row that scrolls
+  along, and queued and merged issues are squares too.
+- Open goes to the worker's Terminal screen, or to its worktree when it has no
+  session or is merged. Pull request goes to that tab. Back returns to the
+  board, at the card that was first in view. Done and Discard go to Workspace,
+  as they do for an arena's attempt.
+- While something is read, the board says so, and it says "No workers yet" only
+  once everything was read. "Creating the worktree for" an issue shows as on the
+  desktop, since such an issue is in no group yet.
+
+### What the phone reads
+
+- `readShowOrchestration` answers whether the desktop shows Orchestration.
+- `readDispatches` answers the queue, the limit, and the dispatched workers of
+  a repository in the app's list. A phone gets null for any other, and for all of
+  them while Orchestration is off at the desktop. What went wrong with a dispatch
+  is left out (`dispatchesForPhone`), since it can hold what a command printed.
+- Issue titles come from `readIssue`, one after another, once for each time the
+  board opens.
+- The last lines come from `subscribeTerminal`, as on the Terminal screen. Only
+  cards in view are followed, the first four at most (`MAX_SUBSCRIPTIONS`), once
+  the board has stayed still for 300 ms, and one is asked for after another
+  (`src/phone/screen-pool.ts`). A card keeps its last lines after that. The
+  board never counts as having seen a session, and lends no columns.
+
+### Not checked on a real phone
+
+- Turning the phone with the board open: the home-screen app has been seen not
+  to turn at all (issue 954). The board was turned in headless Chrome only.
+- How smooth the board scrolls with four agents printing.
 
 ## Not yet
 

@@ -39,7 +39,10 @@ import { useHomeScreen } from "./use-home-screen";
 import { startBaseOf } from "./action-plan";
 import { createSetupWaits } from "./setup-waits";
 import { type PhoneIssueBoard, createPhoneIssueBoard } from "./issue-board";
+import { orchestrationOn, readOrchestrationChoice, writeOrchestrationChoice } from "./orchestration";
+import { type PhoneOrchestration, createPhoneOrchestration } from "./orchestration-reads";
 import { IssuesScreen } from "./screens/IssuesScreen";
+import { OrchestrationScreen } from "./screens/OrchestrationScreen";
 import { withListed } from "./repository-words";
 import { AddRepositoryScreen } from "./screens/AddRepositoryScreen";
 import { NewWorktreeScreen } from "./screens/NewWorktreeScreen";
@@ -99,14 +102,17 @@ interface ArenaPlace {
 	arena: string;
 }
 
+/** What a worktree was opened from, where Back goes: an arena, or a repository's Orchestration board (issue 1093), which has no `arena`. */
+type Origin = ArenaPlace | { repository: string; arena?: undefined };
+
 type Screen =
 	/** `note` says that nothing is saved here, when that is all that is known. */
 	| { name: "welcome"; reason: string | null; note?: string | null }
 	| ({ name: "confirm"; reason: string | null } & Offered)
 	| { name: "workspace" }
 	/** `session` opens that session's Terminal screen at once (a mark on the Workspace list, or a tapped notification). */
-	/** `restored` is the one the app came back to by itself (issue 911). `from` is the arena it was opened from (issue 920): Back goes there. */
-	| { name: "worktree"; id: string; session?: string | undefined; tab?: OpeningTab | undefined; restored?: boolean; from?: ArenaPlace | undefined }
+	/** `restored` is the one the app came back to by itself (issue 911). `from` is the arena (issue 920) or the Orchestration board (issue 1093) it was opened from: Back goes there. */
+	| { name: "worktree"; id: string; session?: string | undefined; tab?: OpeningTab | undefined; restored?: boolean; from?: Origin | undefined }
 	/** An arena's attempts, opened from its header on Workspace (issue 920). */
 	| ({ name: "arena" } & ArenaPlace)
 	/** Two of an arena's attempts compared file by file, opened from the Arena screen. */
@@ -117,11 +123,13 @@ type Screen =
 	 * `issue` is the selector of the issue Start work chose: Name starts with it, and Back goes to the issues (issue 919).
 	 * With `base`, opened from the Branch sheet of the worktree `from` to start a new branch from it: Start from holds
 	 * `base`, and Back goes to that worktree and the session `session` whose terminal was open (issue 820).
-	 * `attemptOf` is the arena the worktree `from` was opened from (issue 920), so Back from that worktree still goes there.
+	 * `origin` is what the worktree `from` was itself opened from, so Back from that worktree still goes there.
 	 */
-	| { name: "new-worktree"; repository: string; workflow?: string; from?: string; issue?: string | undefined; base?: string | undefined; session?: string | undefined; attemptOf?: ArenaPlace | undefined }
+	| { name: "new-worktree"; repository: string; workflow?: string; from?: string; issue?: string | undefined; base?: string | undefined; session?: string | undefined; origin?: Origin | undefined }
 	/** A repository's issues (issue 919), by path, opened from its header on Workspace. */
 	| { name: "issues"; repository: string }
+	/** A repository's Orchestration board (issue 1093), by path, opened from its row on Workspace. */
+	| { name: "orchestration"; repository: string }
 	/** The phone's own settings (issue 808), opened from Workspace's header. */
 	| { name: "settings" }
 	/** Add repository (issue 914): the desktop's folders, opened from the button at the end of the Workspace list. */
@@ -280,8 +288,9 @@ function useKeptForDesktop(platform: PhonePlatform, desktop: CurrentDesktop, dem
 	const recentFiles = useRecentFiles(platform, desktop, demoActive);
 	const fileDrafts = useFileDrafts(platform, desktop, demoActive);
 	const issueBoards = useIssueBoards(desktop);
+	const orchestration = useOrchestrationKept(platform, desktop, demoActive);
 	usePlatformKept(platform, desktop);
-	return { keepNotice, setKeepNotice, waitingOrder, setWaitingOrder, notice, setupWaits, reveal, setReveal, places, folded, foldsNow, keepFolds, recentFiles, fileDrafts, issueBoards };
+	return { keepNotice, setKeepNotice, waitingOrder, setWaitingOrder, notice, setupWaits, reveal, setReveal, places, folded, foldsNow, keepFolds, recentFiles, fileDrafts, issueBoards, orchestration };
 }
 
 interface CurrentDesktopParts {
@@ -344,6 +353,26 @@ function useIssueBoards(desktop: CurrentDesktop) {
 	const issueBoards = useRef(new Map<string, PhoneIssueBoard>());
 	useKept(desktop, { drop: () => issueBoards.current.clear(), pairing: () => issueBoards.current.clear() });
 	return issueBoards;
+}
+
+/**
+ * This phone's Orchestration switch and the boards that were opened (issue 1093). The switch is the saved desktop's, so
+ * a phone paired anew has it off; the demo has its own, never saved. The boards go with the desktop's view.
+ */
+function useOrchestrationKept(platform: PhonePlatform, desktop: CurrentDesktop, demoActive: boolean) {
+	const [on, setOn] = useState(() => ({ saved: readOrchestrationChoice(platform.orchestration.get()), demo: false }));
+	const boards = useRef(new Map<string, PhoneOrchestration>());
+	const clear = () => {
+		platform.orchestration.clear();
+		setOn(before => ({ ...before, saved: false }));
+	};
+	const dropBoards = () => boards.current.clear();
+	useKept(desktop, { forget: clear, replaced: clear, leaveDemo: () => setOn(before => ({ ...before, demo: false })), drop: dropBoards, pairing: dropBoards });
+	const change = (next: boolean) => {
+		if (!demoActive) platform.orchestration.set(writeOrchestrationChoice(next));
+		setOn(before => ({ ...before, [demoActive ? "demo" : "saved"]: next }));
+	};
+	return { on: demoActive ? on.demo : on.saved, change, boards };
 }
 
 /** What the platform keeps for the saved desktop: the number on the icon, and this phone's notifications. */
@@ -768,8 +797,13 @@ function screenOf(view: ScreenView) {
 /** A screen below Workspace, or null when its repository or worktree is not in the list. */
 function deeperScreen(view: ScreenView, screen: Screen) {
 	if (screen.name === "new-worktree") return newWorktreeScreen(view, screen);
+	return boardScreen(view, screen) ?? listlessScreen(view, screen) ?? openedScreen(view, screen);
+}
+
+/** One of a repository's own boards, or null for another screen. */
+function boardScreen(view: ScreenView, screen: Screen) {
 	if (screen.name === "issues") return issuesScreen(view, screen);
-	return listlessScreen(view, screen) ?? openedScreen(view, screen);
+	return screen.name === "orchestration" ? orchestrationScreen(view, screen) : null;
 }
 
 /** What a row or an arena's header of the list opens: an arena, the comparison of its attempts, or a worktree. Null when it is not listed. */
@@ -807,6 +841,7 @@ function settingsScreen({ phone, platform, push, colors }: ScreenView) {
 		<SettingsScreen
 			status={statusOf(phone)}
 			push={push}
+			orchestration={{ on: phone.orchestration.on, desktop: phone.workspace.orchestration, change: phone.orchestration.change }}
 			colors={colors.colors}
 			onChangeColors={colors.change}
 			dictation={platform.dictation}
@@ -825,8 +860,8 @@ function worktreeScreen({ phone, platform, appearance, reload, looked }: ScreenV
 	const engine = engineOf(phone);
 	if (found === null || engine === null) return null;
 	const { workspace, setScreen, setupWaits, reloadTick } = phone;
-	const attemptOf = arenaOfWorktree(screen);
-	return <WorktreeScreen key={found.key} engine={engine} place={phone.demoActive ? undefined : phone.places.worktree(found.worktree.id)} restored={found.restored} openSession={found.session} initialTab={found.tab} recentFiles={phone.recentFiles} drafts={phone.fileDrafts} pullRequests={workspace.pullRequests[found.repository.path]} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} device={platform} onBack={() => setScreen(attemptOf === undefined ? { name: "workspace" } : { name: "arena", ...attemptOf })} onReload={() => void reload(engine, found.repository.path)} onRemoved={() => leaveRemoved(phone, found.worktree.id, () => void reload(engine, found.repository.path))} onSession={session => applySession(phone, session)} onWaiting={waiting => setupWaits.run(engine, () => engineOf(phone), { notes: [], waiting })} onNewWorktree={workflow => setScreen({ name: "new-worktree", repository: found.repository.path, workflow, from: found.worktree.id, attemptOf })} onNewBranch={session => setScreen({ name: "new-worktree", repository: found.repository.path, from: found.worktree.id, base: startBaseOf(found.worktree), session, attemptOf })} onOpenElsewhere={session => setScreen({ name: "worktree", id: session.worktree, session: session.id })} />;
+	const origin = originOfWorktree(screen);
+	return <WorktreeScreen key={found.key} engine={engine} place={phone.demoActive ? undefined : phone.places.worktree(found.worktree.id)} restored={found.restored} openSession={found.session} initialTab={found.tab} recentFiles={phone.recentFiles} drafts={phone.fileDrafts} pullRequests={workspace.pullRequests[found.repository.path]} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} device={platform} onBack={() => setScreen(originScreen(origin))} leaveFromSession={isBoard(origin)} onReload={() => void reload(engine, found.repository.path)} onRemoved={() => leaveRemoved(phone, found.worktree.id, () => void reload(engine, found.repository.path))} onSession={session => applySession(phone, session)} onWaiting={waiting => setupWaits.run(engine, () => engineOf(phone), { notes: [], waiting })} onNewWorktree={workflow => setScreen({ name: "new-worktree", repository: found.repository.path, workflow, from: found.worktree.id, origin })} onNewBranch={session => setScreen({ name: "new-worktree", repository: found.repository.path, from: found.worktree.id, base: startBaseOf(found.worktree), session, origin })} onOpenElsewhere={session => setScreen({ name: "worktree", id: session.worktree, session: session.id })} />;
 }
 
 /** Done removed a worktree (issue 458): its screen goes to Workspace, and its repository is read again. */
@@ -835,8 +870,17 @@ function leaveRemoved({ setScreen }: PhoneState, id: string, readAgain: () => vo
 	readAgain();
 }
 
-/** The arena a worktree's screen was opened from (issue 920), where Back goes, or undefined for one opened from anywhere else. */
-const arenaOfWorktree = (screen: Screen): ArenaPlace | undefined => (screen.name === "worktree" ? screen.from : undefined);
+/** What a worktree's screen was opened from, where Back goes, or undefined for one opened from anywhere else than an arena or a board. */
+const originOfWorktree = (screen: Screen): Origin | undefined => (screen.name === "worktree" ? screen.from : undefined);
+
+/** Whether it is an Orchestration board, which opens a worker's terminal at once, so Back from that terminal is Back to the board. */
+const isBoard = (origin: Origin | undefined): boolean => origin !== undefined && origin.arena === undefined;
+
+/** The screen of what a worktree was opened from: its arena, its board, or Workspace. */
+function originScreen(origin: Origin | undefined): Screen {
+	if (origin === undefined) return { name: "workspace" };
+	return origin.arena === undefined ? { name: "orchestration", repository: origin.repository } : { name: "arena", repository: origin.repository, arena: origin.arena };
+}
 
 /** The repository an arena screen names, with the engine, or null when the list no longer has the repository: Workspace shows, and a screen is back when it is read again. */
 function arenaPlace({ phone }: ScreenView, screen: ArenaPlace) {
@@ -898,7 +942,7 @@ function applySession({ setWorkspace }: PhoneState, session: TerminalSession) {
  * 820), the Workflows view it came from (issue 918), the issues Start work came from (issue 919), or Workspace.
  */
 function newWorktreeBack(screen: Extract<Screen, { name: "new-worktree" }>): Screen {
-	if (screen.from !== undefined) return { name: "worktree", id: screen.from, from: screen.attemptOf, ...(screen.base === undefined ? { tab: "workflows" } : { session: screen.session }) };
+	if (screen.from !== undefined) return { name: "worktree", id: screen.from, from: screen.origin, ...(screen.base === undefined ? { tab: "workflows" } : { session: screen.session }) };
 	if (screen.issue !== undefined) return { name: "issues", repository: screen.repository };
 	return { name: "workspace" };
 }
@@ -938,6 +982,37 @@ function issuesScreen({ phone }: ScreenView, screen: Extract<Screen, { name: "is
 			onOpenWorktree={id => setScreen({ name: "worktree", id })}
 		/>
 	);
+}
+
+/**
+ * A repository's Orchestration board (issue 1093), or null while the list has not the repository or Orchestration is off
+ * on this phone or at the desktop: Workspace shows then. A worker opened from it comes back to it.
+ */
+function orchestrationScreen({ phone }: ScreenView, screen: Extract<Screen, { name: "orchestration" }>) {
+	const { workspace, setScreen, orchestration } = phone;
+	const repository = workspace.repositories?.find(each => each.path === screen.repository && each.available);
+	if (repository === undefined || !orchestrationOn(orchestration.on, workspace.orchestration)) return null;
+	const { path } = repository;
+	return (
+		<OrchestrationScreen
+			key={path}
+			engine={engineOf(phone)}
+			repository={repository}
+			board={orchestrationBoardOf(phone, path)}
+			workspace={{ arenas: workspace.arenas[path], pullRequests: workspace.pullRequests[path], sessions: workspace.sessions, sleeping: workspace.sleeping }}
+			status={statusOf(phone)}
+			onBack={() => setScreen({ name: "workspace" })}
+			onOpen={(id, to) => setScreen({ name: "worktree", id, ...to, from: { repository: path } })}
+		/>
+	);
+}
+
+/** What a repository's Orchestration board reads, made the first time it is opened. */
+function orchestrationBoardOf(phone: PhoneState, repository: string): PhoneOrchestration {
+	const boards = phone.orchestration.boards.current;
+	const kept = boards.get(repository) ?? createPhoneOrchestration(repository);
+	boards.set(repository, kept);
+	return kept;
 }
 
 /** The board of a repository's issues, made the first time it is opened. */
@@ -1081,6 +1156,13 @@ function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, c
 				phone.issueBoards.current.get(path)?.closeIssue();
 				setScreen({ name: "issues", repository: path });
 			}}
+			onOrchestration={orchestrationOn(phone.orchestration.on, workspace.orchestration) ? path => {
+				phone.setupWaits.seen();
+				setReveal(null);
+				// From the row the board starts at its start. Only Back from a worker returns to where it was.
+				orchestrationBoardOf(phone, path).place.current = null;
+				setScreen({ name: "orchestration", repository: path });
+			} : undefined}
 			onReadAgain={() => void load()}
 			vibrate={milliseconds => platform.vibrate(milliseconds)}
 			folded={phone.folded}

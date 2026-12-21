@@ -117,6 +117,7 @@ import { connectToastHost } from "./windows-toasts";
 import { createWindowReveal } from "./window-reveal";
 import { createWorktreeCommands } from "./worktree-commands";
 import { createDispatchedWorkers } from "./dispatched-workers";
+import { dispatchesForPhone } from "../shared/dispatch";
 import type { DispatchRunner } from "../shared/dispatch-runner";
 import { type EngineCoreParts, createEngineCore, windowRequests } from "./engine-core";
 import { createDispatches, createListParts, createSessionParts } from "./engine-parts";
@@ -1033,12 +1034,18 @@ const { fileChanges, terminals, commitHistory, trialSections, textSearch: worktr
 });
 // The workers Dispatch made, on their repository's entry in the settings file, and what makes them (issue 1091).
 const dispatchedWorkers = createDispatchedWorkers(settings);
+/** Whether Orchestration is on, as last saved: only then a phone hears where Dispatch stands (issue 1093). */
+let orchestrationShown = false;
+void preferences.load().then(({ showOrchestration }) => (orchestrationShown = showOrchestration));
 const dispatches = createDispatches({ repositories, preferences, terminals }, {
 	saved: dispatchedWorkers,
 	create: request => worktrees.create(request),
 	workflows: repository => workflows.list(repository),
 	setupWait: repository => readSetupWait(repository),
-	tell: state => events.tell("dispatchesChanged", state),
+	tell: state => {
+		events.tell("dispatchesChanged", state);
+		if (orchestrationShown) events.tellPhone("dispatchesTold", dispatchesForPhone(state));
+	},
 	changed: heard,
 	// The kept sessions are known before anything is counted as ended.
 	ready: () => keptSessionsKnown && !quitting && !hostTaken && !queuesElsewhere,
@@ -1707,6 +1714,12 @@ settings.onSaved((before, after) => {
 // How a phone lists or runs chops (issue 916): told whenever a save changed it. The window reads its own preferences.
 settings.onSaved((before, after) => {
 	if (chopOptionsDiffer(before, after)) events.tellPhone("chopOptionsChanged", {});
+});
+
+// Orchestration turned on or off (issue 1093): a phone shows its row and board only while it is on here.
+settings.onSaved((before, after) => {
+	orchestrationShown = after.preferences?.showOrchestration === true;
+	if (orchestrationShown !== (before.preferences?.showOrchestration === true)) events.tellPhone("orchestrationChanged", { shown: orchestrationShown });
 });
 
 // A repository that left the list ends the watches of its worktrees (issue 867). Nothing while TIMBER_APP_REPOS names the list.

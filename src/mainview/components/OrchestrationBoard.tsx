@@ -11,6 +11,7 @@ import { onScreen, orchestrationShown } from "../on-screen";
 import { useAppState, useStore } from "../store/react";
 import { type AppState, sessionsOf, sleepsAnAgent } from "../store/state";
 import type { AppStore } from "../store/store";
+import { OrchestrationIcon } from "./OrchestrationIcon";
 import { ScreenTile, SessionScreen } from "./ScreenTile";
 
 /** The workers of one repository, as the store holds them now. */
@@ -47,12 +48,7 @@ export function OrchestrationRow({ repository }: { repository: string }) {
 			onClick={() => store.openOrchestration(repository)}
 		>
 			<span className="row-line">
-				<svg className="orchestration-row-icon" aria-hidden="true" width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" strokeWidth="1.3">
-					<rect x="1.5" y="1.5" width="4" height="4" rx="1" />
-					<rect x="7.5" y="1.5" width="4" height="4" rx="1" />
-					<rect x="1.5" y="7.5" width="4" height="4" rx="1" />
-					<rect x="7.5" y="7.5" width="4" height="4" rx="1" />
-				</svg>
+				<OrchestrationIcon className="orchestration-row-icon" />
 				<span className="row-name">{ORCHESTRATION_LABEL}</span>
 				{waiting > 0 && <span className="orchestration-row-count" title={describeWaiting(waiting)} aria-label={describeWaiting(waiting)}>{waiting}</span>}
 			</span>

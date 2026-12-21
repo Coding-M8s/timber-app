@@ -38,6 +38,12 @@ export interface PhonePlatform {
 		get(): string | null;
 		set(value: string): void;
 	};
+	/** This phone's Orchestration switch, as `src/phone/orchestration.ts` writes it, or null when none is kept (issue 1093). */
+	orchestration: {
+		get(): string | null;
+		set(value: string): void;
+		clear(): void;
+	};
 	/** The Terminal screen's text size, as `src/phone/text-size.ts` writes it, or null when none is kept (issue 811). */
 	textSize: TextSizeStore;
 	/** The repositories folded in the Workspace list, as `src/phone/folded.ts` writes them, or null when none is kept. */
@@ -172,6 +178,7 @@ const SECRET_KEY = "timber-phone-desktop";
 const OLD_SECRET_KEY = "timber-phone-token";
 const APPEARANCE_KEY = "timber-phone-appearance";
 const WORKTREE_COLORS_KEY = "timber-phone-worktree-colors";
+const ORCHESTRATION_KEY = "timber-phone-orchestration";
 const FOLDED_KEY = "timber-phone-folded";
 const RECENT_FILES_KEY = "timber-phone-recent-files";
 const CONNECTION_LOG_KEY = "timber-phone-connection-log";
@@ -205,6 +212,7 @@ export function browserPlatform(): PhonePlatform {
 		homeScreen: browserHomeScreen(storage),
 		appearance: kept(storage, APPEARANCE_KEY),
 		worktreeColors: kept(storage, WORKTREE_COLORS_KEY),
+		orchestration: keptAndCleared(storage, ORCHESTRATION_KEY),
 		textSize: kept(storage, TEXT_SIZE_KEY),
 		folded: keptAndCleared(storage, FOLDED_KEY),
 		recentFiles: keptAndCleared(storage, RECENT_FILES_KEY),

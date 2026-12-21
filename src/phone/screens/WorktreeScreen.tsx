@@ -67,6 +67,8 @@ export interface WorktreeScreenProps {
 	/** Where this phone keeps edits of files that are not saved yet (issue 823). */
 	drafts: FileDrafts;
 	onBack: () => void;
+	/** Back from the Terminal screen of the session it opened on goes where `onBack` does, as for a worker opened from the Orchestration board (issue 1093). */
+	leaveFromSession?: boolean | undefined;
 	/** Read the repository's worktrees again, as after a commit, a pull, or a push. */
 	onReload: () => void;
 	/** A session the start sheet or another sheet started, to put in the page's list. The screen opens its terminal. */
@@ -102,10 +104,10 @@ export interface WorktreeScreenProps {
  * with a note. More, at the end of the tabs, opens the other views of the desktop's side panel (issue 916).
  */
 export function WorktreeScreen(props: WorktreeScreenProps) {
-	const { engine, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onSession, onNewBranch, onRemoved, onWaiting, onNewWorktree, onOpenElsewhere, pullRequests, recentFiles, drafts } = props;
+	const { engine, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onNewBranch, onRemoved, onWaiting, onNewWorktree, onOpenElsewhere, pullRequests, recentFiles, drafts } = props;
 	const { place, start } = useStart(props);
 	const [tab, setTab] = useState<WorktreeTab>(start.tab);
-	const { shownSession, closedNote, open, fresh, started, opened, closeShown } = useShownSession(sessions, start.session, onSession, place);
+	const { shownSession, closedNote, open, fresh, started, opened, closeShown } = useShownSession(props, start.session, place);
 	const onChanges = tab === "changes";
 	const changes = useChanges(engine, repository, worktree, status, onChanges, reloadTick, place, start.diff);
 	const { commit } = changes;
@@ -262,14 +264,15 @@ function tabPanels(view: {
  * The session shown on the Terminal screen (`useOpenSession`), and the one started from this screen last, whose field
  * takes the focus once it can be typed in (issue 950). `started` takes whether the start sheet started it; `opened` is
  * for another sheet, such as a rebase's shell, whose session opens without the focus; `closeShown` goes back from a
- * terminal, which opened again later was not just started.
+ * terminal, which opened again later was not just started, or leaves the worktree (`leaveFromSession`).
  */
-function useShownSession(sessions: readonly TerminalSession[], openSession: string | null, onSession: (session: TerminalSession) => void, place: PlaceKeeper) {
+function useShownSession({ sessions, onSession, onBack, leaveFromSession, openSession: from }: WorktreeScreenProps, openSession: string | null, place: PlaceKeeper) {
 	const { shownSession, closedNote, open, close } = useOpenSession(sessions, openSession, place);
 	const [fresh, setFresh] = useState<string | null>(null);
 	const started = startedBy(onSession, open, setFresh);
 	const opened = (session: TerminalSession) => started(session, false);
 	const closeShown = () => {
+		if (leaveFromSession && shownSession?.id === from) return onBack();
 		setFresh(null);
 		close();
 	};

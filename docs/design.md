@@ -4813,7 +4813,7 @@ issues with one press (issue 1091).
 ## Phone
 
 The phone page (issues 449, 450, 451, 453, 454, 456, 457, 816, 818, 822, 912,
-914, and 919, see [docs/phone.md](phone.md)) has fifteen screens, in Timber Light or Timber Dark
+914, 919, and 1093, see [docs/phone.md](phone.md)) has sixteen screens, in Timber Light or Timber Dark
 (issue 457) through the desktop's theme variables: `bgApp` behind the
 screens, the header, tabs, and rows on `--surface` (`bgApp` in dark,
 white `bgRaised` in light), `bgRaised` for fields and the Confirm card, 1px
@@ -5075,6 +5075,10 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
 - **Settings** (issue 808), from the gear in Workspace's header, in the demo
   too: a header like New worktree's with Back, "Settings", and the
   connection, then a scrolling list of rows on the surface, in this order.
+  "Orchestration" (issue 1093), in the demo too: a switch right of the title,
+  off at first, and under it in 12px `text2` "Shows an Orchestration row in each
+  repository on this phone. It must be on at the desktop too." While the desktop
+  has it off, one more line says to turn it on there.
   "Notify this phone", always shown except in the demo: a switch right of the title, off until the person
   turns it on, which asks for notification permission only then; or, where
   notifications cannot work, no switch, but under the title the reason in
@@ -5242,6 +5246,23 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   desktop". Filters is a bottom sheet with Tracker (when two are set up), Label,
   Blocked, the people as chips, "Clear filters" when any is set, and Done; each choice
   applies at once.
+- **Orchestration** (issue 1093), from the Orchestration row under an open
+  repository's Issues row: the same row with the sidebar's icon of four tiles,
+  and "1 needs you" at its end in 12px `behind`. It shows only while the switch
+  is on here and at the desktop. The screen's header has Back, "Orchestration",
+  and the repository's name. Under it in 12px `text2`: the desktop's summary, its
+  workers-at-once line, and what is still being read. Then the groups, each name
+  in 13px weight 600 with its count in `text2`. A worker is a square card on the
+  surface with a 1px `line` border and radius 10, at most 440px wide, and a
+  `behind` border when it needs you. Its head has the issue in 14px weight 600 on
+  two lines at most, its state with the arena screen's mark, and the desktop
+  tile's line in 12px `text2`. In the middle are the agent's last lines in 11px
+  mono on `bgPane`, cut at the right and at the top. The foot has its changes or
+  its pull request in 12px `text2`, then "Pull request" and "Open", 44px high. A
+  queued or merged issue is a line without the middle.
+  Sideways the lines under the header are one line, and the groups stand side by
+  side with their names above. Every card is a square as high as the row,
+  queued and merged ones too, and one with two buttons hides its foot's text.
 - **Issue** (issue 919), over the Issues screen: Back and the key, then the
   title in 18px weight 600, "Open worktree" or "Start work" as the main button,
   "Move to", and "Open in GitHub" (or Jira, or Linear) as second buttons, the

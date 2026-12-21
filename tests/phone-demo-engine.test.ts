@@ -390,3 +390,11 @@ test("the demo has bots in the window's words: one at work with its session, and
 	await engine.setBotEnabled(path, "review-watcher", false);
 	expect(heard).toEqual([path]);
 });
+
+test("the demo says Orchestration is on and has two issues queued, which never start by themselves (issue 1093)", async () => {
+	const engine = await createDemoEngine();
+	expect(await engine.readShowOrchestration()).toBe(true);
+	const state = await engine.readDispatches(REPOSITORY);
+	expect([state?.limit, state?.starting, state?.queue.map(line => [line.key, line.wait])]).toEqual([3, [], [["54", null], ["55", { on: "blockers", blockers: [{ key: "54", url: "https://github.com/example/timber/issues/54" }] }]]]);
+	expect(state?.workers.map(worker => [worker.key, worker.workflow])).toEqual([["41", "implement"]]);
+});

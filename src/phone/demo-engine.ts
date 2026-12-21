@@ -1,5 +1,5 @@
 import type { Engine } from "../shared/engine";
-import type { Repository } from "../shared/model";
+import type { Repository, Worktree } from "../shared/model";
 import type { MockEngine } from "../mainview/engine/mock";
 import type { PhoneEngine, PhoneHandover, PhoneLive, PhonePush, PhoneTerminalSize, PhoneTerminals } from "../shared/phone/methods";
 import { type PhoneFileEditing, saveIfUnchanged } from "../shared/phone/file-saves";
@@ -46,6 +46,7 @@ export async function createDemoEngine(): Promise<PhoneEngine> {
 	// An empty group beside the sample's own (issue 913): a repository can be moved into it, and the two groups past each other.
 	await engine.createRepositoryGroup("Tools");
 	await addSampleArena(engine, timber);
+	await addSampleQueue(engine, timber.path, worktree);
 	// The mock's own calls, taken before the demo's `widenTerminal` replaces the mock's on the same object.
 	const { readTerminal, terminalSize, widenTerminal, see } = engine;
 	const bots = await demoBots(engine, timber.path, worktree);
@@ -54,7 +55,7 @@ export async function createDemoEngine(): Promise<PhoneEngine> {
 	const removing: Pick<Engine, "removeRepository"> = {
 		removeRepository: path => removeWithSessions({ removeRepository, listTerminals, closeTerminal }, path),
 	};
-	return Object.assign(engine, removing, bots, demoTerminals({ readTerminal, terminalSize, widenTerminal, see }), demoPush(), demoUploads(), demoFileEditing(engine), demoLive(), { pickArena: demoPick(engine) });
+	return Object.assign(engine, removing, bots, demoTerminals({ readTerminal, terminalSize, widenTerminal, see }), demoPush(), demoUploads(), demoFileEditing(engine), demoLive(engine), { pickArena: demoPick(engine) });
 }
 
 /**
@@ -78,6 +79,24 @@ async function startSampleAgents(
 		const opened = await engine.openTerminal({ repository: owner, worktree: sample.worktree.path, cols: 80, rows: 24, agent: sample.agent, name: sample.name });
 		if (opened.outcome === "opened") engine.agentStatus(opened.session.id, sample.report);
 	}
+}
+
+/**
+ * What Dispatch keeps for timber, for the Orchestration board (issue 1093): the first worktree is a worker it made, and
+ * two issues wait, one for a place and one for another issue. Orchestration is off in the mock's own settings, so
+ * nothing in the queue starts; the demo says it is on (`demoLive`), so this phone's switch is all it takes.
+ */
+async function addSampleQueue(engine: Pick<MockEngine, "setDispatches">, repository: string, { path }: Worktree): Promise<void> {
+	const chosen = { tracker: "github", workflow: "implement", agent: "Claude Code", unread: null } as const;
+	const url = (key: string) => `https://github.com/example/timber/issues/${key}`;
+	await engine.setDispatches(repository, {
+		workers: [{ tracker: "github", key: "41", workflow: "implement", agent: "Claude Code", worktree: path }],
+		queue: [
+			{ ...chosen, key: "54", title: "Say which files a rebase stopped on", url: url("54"), wait: null },
+			{ ...chosen, key: "55", title: "Sort worktrees by their last commit", url: url("55"), wait: { on: "blockers", blockers: [{ key: "54", url: url("54") }] } },
+		],
+		limit: 3,
+	});
 }
 
 /**
@@ -172,12 +191,15 @@ export function demoFileEditing(engine: Pick<Engine, "readWorktreeFile" | "write
  * when the demo changes the sidebar. Its fetches show only Fetch now's answer, as before the current desktop wired
  * the demo as it wires a desktop (issue 1078): the mock's `fetchChanged` is not passed on.
  */
-export function demoLive(): PhoneLive & Pick<PhoneEngine, "onFetchChanged"> {
+export function demoLive(engine: Pick<Engine, "onDispatchesChanged">): PhoneLive & Pick<PhoneEngine, "onFetchChanged" | "readShowOrchestration"> {
 	return {
 		onFetchChanged: () => () => undefined,
 		onAgentsChanged: () => () => undefined,
 		onChopOptionsChanged: () => () => undefined,
 		onSleepingChanged: () => () => undefined,
+		onOrchestrationChanged: () => () => undefined,
+		readShowOrchestration: async () => true,
+		onDispatchesTold: engine.onDispatchesChanged,
 		onPushChanged: () => () => undefined,
 		readPermissions: async () => ({ conflicts: true, edit: true, repositories: true, removal: true }),
 		onPermissionsChanged: () => () => undefined,

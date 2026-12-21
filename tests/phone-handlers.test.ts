@@ -1,3 +1,4 @@
+import type { DispatchState } from "../src/shared/dispatch";
 import { describe, expect, test } from "bun:test";
 import { NOT_LISTED_ISSUE } from "../src/bun/phone-handlers";
 import { defaultPreferences } from "../src/shared/preferences";
@@ -425,5 +426,19 @@ describe("the phone's handlers", () => {
 		expect(await handlers.readBotOverview(listed.path)).toEqual({ state: "listed", bots: [] });
 		expect(await handlers.setBotEnabled({ repository: listed.path, name: "bug-fixer", on: false }, () => "gone")).toEqual({ ok: true });
 		expect(botsAsked).toEqual([["read", listed.path], ["switch", listed.path, "bug-fixer", false, "gone"]]);
+	});
+
+	test("where Dispatch stands is answered without its failures, only while Orchestration is on, and never for a repository not listed (issue 1093)", async () => {
+		const state: DispatchState = { repository: listed.path, starting: [], failures: [{ tracker: "github", key: "51", kind: "not-created", message: "what a command printed" }], workers: [], queue: [], limit: 3, taken: 0 };
+		const table = (showOrchestration: boolean) => phoneTable({
+			...sources,
+			preferences: { load: async () => ({ ...defaultPreferences(), showOrchestration }) },
+			dispatches: { read: async (path: string) => path === listed.path ? state : null },
+		});
+		expect(await table(true).readShowOrchestration(undefined)).toBe(true);
+		expect(await table(true).readDispatches(listed.path)).toEqual({ ...state, failures: [] });
+		expect(await table(true).readDispatches("/not/listed")).toBeNull();
+		expect(await table(false).readShowOrchestration(undefined)).toBe(false);
+		expect(await table(false).readDispatches(listed.path)).toBeNull();
 	});
 });
