@@ -14,7 +14,7 @@ import type { TimberStatus, Worktree } from "../shared/model";
 import {
 	type EndedAgent, type OpenTerminalRequest, type OpenTerminalResult, type PasteModeScanner, type PasteResult, type PromptDelivery, type Scrollback, type SessionNaming, type TerminalChange, type TerminalOutput, type TerminalSession,
 	type StopKeptResult, type TerminalReading, type TypedMark, REBASE_RESOLVE_SESSION_NAME, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, SCROLLBACK_LIMIT, clampTerminalSize, cleanSessionName, createScrollback, defaultSessionName, pickShell, sessionNameBase,
-	pickWindowsShell, agentEndedNote, resolveStartNote, timberEndedNote, PASTE_NOT_READY, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes, sameTypedMark, bracketedPaste,
+	pickWindowsShell, agentEndedNote, resolveStartNote, timberEndedNote, PASTE_NOT_READY, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes, sameTypedMark, bracketedPaste, pasteBytes,
 } from "../shared/terminal";
 import { shellQuote } from "../shared/shell-quote";
 import { type ShownStatusKind, recordsForWindow, withRecordChange, withSeen } from "../shared/session-status";
@@ -345,8 +345,11 @@ export interface TerminalSessions {
 	 * then Enter a moment later, as `sendPrompt` does: an agent opens a file
 	 * only when its path stands alone. Any other session gets one line, the
 	 * text and then the paths, and Enter, so `cat` and a file works.
+	 * With `enter` false (issue 949) nothing is submitted: each path goes in
+	 * alone at the cursor of whatever program runs there, an agent a person
+	 * typed into a shell included, and the text after them.
 	 */
-	sendAttachments(id: string, paths: string[], text: string): PasteResult;
+	sendAttachments(id: string, paths: string[], text: string, enter?: boolean): PasteResult;
 	resize(id: string, cols: number, rows: number): void;
 	/**
 	 * A phone turned sideways lends a running session `cols` columns (issue 862), or with null gives them back. The
@@ -1055,10 +1058,22 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		return { pastes: blank ? pastes : [...pastes, text] };
 	}
 
+	/** Type each paste at the cursor, with no Enter. An agent that has not asked for bracketed paste is on a screen of its own, not at its prompt. */
+	function insertPastes(live: Live, pastes: string[]): PasteResult {
+		const asked = live.pasteMode.on();
+		const runsAgent = live.session.kind === "agent" && live.session.endedAgent === undefined;
+		const writes = pastes.map(paste => pasteBytes(paste, asked));
+		if ((runsAgent && !asked) || writes.includes(null)) return { outcome: "not-ready", message: PASTE_NOT_READY };
+		touch(live);
+		for (const bytes of writes) if (bytes !== null) live.process.write(bytes);
+		return { outcome: "pasted" };
+	}
+
 	/** Type a phone's files into a running session (`sendAttachments`). */
-	function attach(live: Live, paths: string[], text: string): PasteResult {
+	function attach(live: Live, paths: string[], text: string, enter: boolean): PasteResult {
 		const typed = attachmentPastes(paths, text);
 		if ("refused" in typed) return { outcome: "refused", message: typed.refused };
+		if (!enter) return insertPastes(live, typed.pastes);
 		if (live.session.kind !== "agent") {
 			const line = [...(text.trim() === "" ? [] : [text]), ...paths.map(shellQuote)].join(" ");
 			return deliver(live, line, true);
@@ -2490,9 +2505,9 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			if (live.prompt !== null) return { outcome: "not-ready", message: PROMPT_STILL_STARTING };
 			return deliver(live, text, true);
 		},
-		sendAttachments(id, paths, text) {
+		sendAttachments(id, paths, text, enter = true) {
 			const taking = takingText(id);
-			return "outcome" in taking ? taking : attach(taking, paths, text);
+			return "outcome" in taking ? taking : attach(taking, paths, text, enter);
 		},
 		resize(id, cols, rows) {
 			const live = sessions.get(id);

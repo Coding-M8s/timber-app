@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type AttachmentPage, createAttachmentStore } from "../src/phone/attachment-store";
-import { BLOCKED_BY_FAILURE, BLOCKED_BY_UPLOAD } from "../src/phone/attachments";
+import { BLOCKED_BY_FAILURE, BLOCKED_BY_UPLOAD, PICTURE_UNKNOWN } from "../src/phone/attachments";
 import { NOT_CONNECTED } from "../src/phone/socket-engine";
 import { type PhoneUploads, UPLOAD_PART_BYTES } from "../src/shared/phone/uploads";
 import type { PasteResult } from "../src/shared/terminal";
@@ -31,8 +31,8 @@ function desktop(name = "d") {
 		async dropUpload(id) {
 			calls.push(`drop ${id}`);
 		},
-		async sendUploads({ session, text, ids }) {
-			calls.push(`send ${session} ${text} ${ids.join(",")}`);
+		async sendUploads({ session, text, ids, enter }) {
+			calls.push(`${enter === false ? "insert" : "send"} ${session} ${text} ${ids.join(",")}`);
 			return state.answer;
 		},
 	};
@@ -215,6 +215,37 @@ describe("the files of a message", () => {
 		await settled();
 		expect(store.view().items.map(item => [item.state, item.problem])).toEqual([["refused", "This file is empty."], ["refused", "This file is empty."]]);
 		expect(calls).toEqual([]);
+	});
+
+	test("puts the files that are ready into the prompt without Enter (issue 949), and the others go on", async () => {
+		const { engine, calls, state } = desktop();
+		const store = createAttachmentStore(browser().page, engine, true);
+		store.add([file("a.txt")]);
+		await settled();
+		let go = () => {};
+		state.hold = new Promise(done => void (go = done));
+		store.add([file("b.txt")]);
+		await settled();
+		expect(await store.insert("s1")).toEqual({ sent: true });
+		expect(calls).toContain("insert s1  d1");
+		expect(store.view().items.map(item => item.name)).toEqual(["b.txt"]);
+		go();
+		await settled();
+		expect(store.view().items[0]!.state).toBe("ready");
+	});
+
+	test("a file that may or may not have gone in leaves the tray, says so, and is not tried again; a refused one stays", async () => {
+		const { engine, calls, state } = desktop();
+		const store = createAttachmentStore(browser().page, engine, true);
+		store.add([file("a.txt")]);
+		await settled();
+		state.answer = { outcome: "not-ready", message: "Not now." };
+		expect(await store.insert("s1")).toMatchObject({ sent: false });
+		expect(store.view()).toMatchObject({ note: "Not now.", items: [{ state: "ready" }] });
+		state.answer = Promise.reject(new Error("Lost. It may still have run on the desktop."));
+		await store.insert("s1");
+		expect(store.view()).toMatchObject({ note: PICTURE_UNKNOWN, items: [] });
+		expect(calls.at(-1)).toBe("drop d1");
 	});
 
 	test("hears its changes until told to stop", () => {

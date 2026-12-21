@@ -124,6 +124,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 	let lastId = 0;
 	const waiting = new Map<number, Waiting>();
 	const listeners = new Set<(connection: Connection) => void>();
+	const typingLost = new Set<(id: string) => void>();
 	const heard = new Map<PhoneEventName, Set<(data: unknown) => void>>();
 	for (const name of PHONE_EVENT_NAMES) heard.set(name, new Set());
 	function listen<Name extends PhoneEventName>(event: Name, listener: (data: PhoneEvents[Name]) => void): () => void {
@@ -357,7 +358,14 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		onTerminalChanged: listener => listen("terminalChanged", listener),
 		onRepositoryChanged: listener => listen("repositoryChanged", ({ path }) => listener(path)),
 		// Typing is never queued: while not connected it goes nowhere, and the Terminal screen turns its keys off.
-		writeTerminal: (id, data) => void request("writeTerminal", { id, data }).catch((error: unknown) => console.warn(`Typing did not reach Timber: ${messageOf(error)}`)),
+		writeTerminal: (id, data) => void request("writeTerminal", { id, data }).catch((error: unknown) => {
+			console.warn(`Typing did not reach Timber: ${messageOf(error)}`);
+			for (const listener of typingLost) listener(id);
+		}),
+		onTypingLost(listener) {
+			typingLost.add(listener);
+			return () => void typingLost.delete(listener);
+		},
 		subscribeTerminal: id => ask("subscribeTerminal", id),
 		unsubscribeTerminal: id => void request("unsubscribeTerminal", id).catch(() => undefined),
 		widenTerminal: (id, cols) => void request("widenTerminal", { id, cols }).catch(() => undefined),

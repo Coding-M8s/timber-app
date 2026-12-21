@@ -144,6 +144,12 @@ export interface SpotKeeper {
 	set(spot: Spot | null): void;
 }
 
+/** A terminal's place: null at its last lines, else how far down the pane is, with the scrollback line on top when scrolled up in it. */
+export function spotOf(following: boolean, { viewportY, baseY }: { viewportY: number; baseY: number }, top: number): Spot | null {
+	if (viewportY < baseY) return { top, line: viewportY };
+	return following ? null : { top };
+}
+
 /** A spot that is kept nowhere. */
 export const unkeptSpot: SpotKeeper = { get: () => null, set: () => undefined };
 

@@ -33,6 +33,8 @@ const FIELDS = {
 	pullRequest: ["pr-title", "pr-body"],
 	startCommand: ["start-command"],
 	terminal: ["terminal-field", "xterm-helper-textarea"],
+	// Typed into directly (issue 949): the field nobody sees, and the box to paste into where the page may not read the clipboard.
+	directTyping: ["terminal-typing", "paste-box"],
 	copyByHand: ["copy-box"],
 	settings: ["dictation-seconds"],
 	// The issues board's search, and its Filters sheet's Tracker (the sample repository has two) and Label (issue 919).
@@ -236,6 +238,29 @@ test.skipIf(browserPath === null)("the Terminal screen's field, xterm's own hidd
 	await page.tap(".selection-bar [data-action=copy]");
 	await page.until(`document.querySelector("[data-copy-box]")`, "the box to copy by hand showed");
 	await expectFields(FIELDS.copyByHand);
+});
+
+test.skipIf(browserPath === null)("the hidden field typed into directly, and the box to paste into, are 16px (issue 949)", async () => {
+	const page = await openWorkspace();
+	await page.tap("[data-open=settings]");
+	await screen("settings");
+	await page.tap("[data-direct-typing] [role=switch]");
+	await page.until(`document.querySelector("[data-direct-typing=on]")`, "the switch turned on");
+	await page.tap(".back");
+	await screen("workspace");
+	await page.tap(`button[data-path="${timber.worktrees.find(worktree => worktree.branch === "feat/github-issue-lookup")!.path}"]`);
+	await screen("worktree");
+	await page.tap(".tab:nth-child(1)");
+	await page.tap("[data-start-session]");
+	await page.until(`document.querySelector("[data-sheet=start] [data-field=command]")`, "the start sheet opened");
+	await Bun.sleep(RUN_GUARD_MS + 100);
+	await page.tap("[data-action-row=shell]");
+	await screen("terminal");
+	await page.until(`document.querySelector("[data-key=paste]:not(:disabled)")`, "the keys turned on");
+	// This browser does not let the page read the clipboard, so Paste shows the box.
+	await page.tap("[data-key=paste]");
+	await page.until(`document.querySelector("#paste-box")`, "the box to paste into showed");
+	await expectFields(FIELDS.directTyping);
 });
 
 test.skipIf(browserPath === null)("Settings' dictation box is 16px", async () => {

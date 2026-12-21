@@ -137,6 +137,8 @@ export function demoTerminals(
 			return () => void listeners.delete(listener);
 		},
 		onShownAsked: () => () => undefined,
+		// The demo has no connection to lose.
+		onTypingLost: () => () => undefined,
 		answerShown: () => undefined,
 	};
 }

@@ -1,4 +1,4 @@
-import { type FormEvent, type PointerEvent, type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { messageOf } from "../../shared/error-message";
 import type { Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
@@ -6,22 +6,26 @@ import { type ShownStatusKind, canBeSeen, shownStatus } from "../../shared/sessi
 import type { TerminalSession } from "../../shared/terminal";
 import { type PhoneAppearance, appearanceTheme } from "../appearance";
 import { type FollowState, terminalNotice, terminalSubtitle, terminalTakesInput, worktreeName } from "../phone-format";
+import { readDirectTyping } from "../direct-typing";
 import { FIELD_LIMIT } from "../dictation";
 import type { BrowserDictation, TerminalDevice, TextSizeStore } from "../platform";
-import { keyboardIsOpen, keyboardMark } from "../keyboard";
+import { keyboardIsOpen, openMark, partStyle, showKeyboard } from "../keyboard";
 import { SIDEWAYS_QUERY, wantsToLend } from "../sideways";
 import { createTerminalFeed } from "../terminal-feed";
 import { DEFAULT_SIZE, type TextSizeChoice, biggerSize, canBigger, canSmaller, readTextSize, serializeTextSize, shownSizeText, smallerSize } from "../text-size";
-import { type Held, INTERRUPT, ROW_KEYS, ROW_KEY_LABELS, ROW_KEY_NAMES, type RowKey, agentRuns, enterWrites, fieldChange, pressKey } from "../terminal-keys";
+import { type Held, INTERRUPT, ROW_KEYS, type RowKey, agentRuns, enterWrites, fieldChange, pressKey } from "../terminal-keys";
 import { type TypedOutput, createTerminalOutput } from "../terminal-output";
 import { useAttachments, type Attachments } from "../use-attachments";
-import { type Voice, useVoice } from "../use-voice";
+import { useVoice } from "../use-voice";
 import { useTerminalSelection } from "../use-terminal-selection";
 import { useKeyboardInset } from "../use-keyboard-inset";
+import { useVisiblePart } from "../use-visible-part";
 import { useLendColumns } from "../use-lend-columns";
 import { useMedia } from "../use-media";
 import { AttachButton, AttachmentPicker, AttachmentTray } from "./Attachments";
-import { BranchButton, Chevron, ClearIcon, KeyboardIcon, MicrophoneIcon, type Status } from "./parts";
+import { DirectKeys, useFocusOnce } from "./DirectKeys";
+import { DictationLine, KeyBar, MicrophoneButton, keepFocus, rowKey } from "./KeyBar";
+import { BranchButton, Chevron, ClearIcon, type Status } from "./parts";
 import { LinkSheet, useTerminalLinks } from "./LinkSheet";
 import { SelectionFoot } from "./SelectionBar";
 import { type TerminalDrawing, TerminalView } from "./TerminalView";
@@ -29,7 +33,8 @@ import { type TerminalDrawing, TerminalView } from "./TerminalView";
 /**
  * One session on the phone (issue 450, see docs/phone.md): its scrollback
  * and then its live output in xterm, and a key row and a field for typing,
- * since typing straight into xterm is unreliable on phone keyboards. It
+ * since typing straight into xterm is unreliable on phone keyboards. With the
+ * phone's own switch on, there is no field: ./DirectKeys.tsx (issue 949). It
  * follows the session through `subscribeTerminal` while connected, and again
  * after every reconnect, which draws one clean snapshot. Stop sends Ctrl-C.
  * An ended session says how it ended and takes no more input; the Worktree
@@ -73,23 +78,48 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 	useSidewaysColumns(engine, session.id, drawing, takes, follow);
 	// Everything typed goes through one output, which holds a late carriage return (issue 865) until it is due, or drops it.
 	const out = useTypedOutput(engine, session.id, takes);
-	const keyboard = useKeyboardInset();
 	const files = useAttachments({ engine, live });
+	const typing = useTyping(device?.directTyping);
 	const stop = () => {
-		stopListening.current();
+		typing.stopped.current();
 		out.send(INTERRUPT);
+		// Last: words heard and typed into the terminal wait at its cursor, and the interrupt would clear them.
+		stopListening.current();
 	};
+	const foot = { engine, disabled: !takes, out, files, drawing, dictation: device?.dictation, stopListening, keyboardOpen: typing.keyboardOpen, focusField: more.focusField };
 
 	return (
-		<main className="screen terminal-screen" data-screen="terminal" data-session={session.id} data-keyboard={keyboardMark(keyboard)} style={{ height: `calc(100dvh - ${keyboard}px)` }}>
+		<main className="screen terminal-screen" data-screen="terminal" data-session={session.id} data-keyboard={openMark(typing.keyboardOpen)} style={typing.style}>
 			<TerminalTop worktree={worktree} session={session} live={live} notice={notice} takes={takes} size={size} onBack={onBack} stop={stop} onBranch={onBranch} />
-			<TerminalView spot={device?.spot} theme={theme} textSize={size.choice} onTextSize={size.shown} onReady={setDrawing} onSelect={selection.select} onLink={links.open} onMissed={selection.onMissed} />
+			<TerminalView spot={device?.spot} theme={theme} textSize={size.choice} onTextSize={size.shown} onReady={setDrawing} onSelect={selection.select} taps={{ onLink: links.open, onTap: typing.onTap }} onMissed={selection.onMissed} />
 			<SelectionFoot selection={selection}>
-				<KeyRow engine={engine} disabled={!takes} out={out} agent={agentRuns(session)} session={session.id} files={files} drawing={drawing} dictation={device?.dictation} stopListening={stopListening} keyboardOpen={keyboardIsOpen(keyboard)} focusField={more.focusField} />
+				<TypingFoot typing={typing} foot={foot} session={session} clipboard={device?.clipboard} />
 			</SelectionFoot>
 			<LinkSheet links={links} />
 		</main>
 	);
+}
+
+/**
+ * Whether typing goes straight into the terminal (issue 949), read once since the switch is on another screen, and what
+ * the screen does for it: it fills what the keyboard leaves of the page, a tap focuses the hidden field, and Stop tells the typing.
+ */
+function useTyping(store: TextSizeStore | undefined) {
+	const [direct] = useState(() => readDirectTyping(store?.get() ?? null));
+	const field = useRef<HTMLTextAreaElement>(null);
+	const stopped = useRef<() => void>(() => undefined);
+	const inset = useKeyboardInset();
+	const part = useVisiblePart(direct);
+	const shared = { direct, field, stopped };
+	if (!direct) return { ...shared, keyboardOpen: keyboardIsOpen(inset), style: { height: `calc(100dvh - ${inset}px)` }, onTap: undefined };
+	return { ...shared, keyboardOpen: part !== null, style: partStyle(part), onTap: () => showKeyboard(field.current, part !== null) };
+}
+
+/** What is typed with: the key row alone when typing goes straight into the terminal, else the keys, the field, and Enter. */
+function TypingFoot({ typing, foot, session, clipboard }: { typing: ReturnType<typeof useTyping>; foot: Omit<Parameters<typeof KeyRow>[0], "agent" | "session">; session: TerminalSession; clipboard: TerminalDevice["clipboard"] }) {
+	return typing.direct
+		? <DirectKeys {...foot} session={session} stopped={typing.stopped} field={typing.field} clipboard={clipboard} />
+		: <KeyRow {...foot} agent={agentRuns(session)} session={session.id} />;
 }
 
 /** The header, with Back, the text size, Stop, and Branch, and under it the text size row and what keeps the session from being typed into. */
@@ -123,7 +153,7 @@ function useSidewaysColumns(engine: PhoneEngine, id: string, drawing: TerminalDr
 /** The screen's one output (see `createTerminalOutput`): a late carriage return is dropped when the screen goes, the session changes, or the keys turn off. */
 function useTypedOutput(engine: PhoneEngine, id: string, takes: boolean): TypedOutput {
 	const out = useMemo(() => createTerminalOutput(bytes => engine.writeTerminal(id, bytes)), [engine, id]);
-	useEffect(() => () => out.cancel(), [out]);
+	useEffect(() => () => void out.cancel(), [out]);
 	useEffect(() => {
 		if (!takes) out.cancel();
 	}, [takes, out]);
@@ -215,9 +245,6 @@ function useSeen(engine: PhoneEngine, id: string, live: boolean, seeable: ShownS
 	}, [engine, id, live]);
 }
 
-/** Keeps a tap on a key from taking focus off the field, so the phone's keyboard stays up. */
-const keepFocus = (event: PointerEvent) => event.preventDefault();
-
 /**
  * The text size (issue 811): the choice, read from the phone once and written when it changes, the size xterm
  * reports it shows (a fit size has decimals and may be under 8), and whether the row of buttons is open. It works
@@ -285,16 +312,6 @@ interface KeyRowProps {
 	focusField: boolean | undefined;
 }
 
-/** Focuses the field once, when it is `wanted` and first not `disabled`, and never again while the screen shows. */
-function useFocusOnce(field: RefObject<HTMLInputElement | null>, wanted: boolean | undefined, disabled: boolean): void {
-	const done = useRef(false);
-	useEffect(() => {
-		if (wanted !== true || disabled || done.current) return;
-		done.current = true;
-		field.current?.focus({ preventScroll: true });
-	}, [field, wanted, disabled]);
-}
-
 /** The field's words once `sent` went: what was typed after them, or all of them when they were changed since. */
 const withoutSent = (words: string, sent: string) => words.startsWith(sent) ? words.slice(sent.length) : words;
 
@@ -357,6 +374,11 @@ function KeyRow({ engine, disabled, out, agent, session, files, drawing, dictati
 		if (disabled || voice.enter()) return;
 		submit();
 	};
+	// The phone's picker covers the page: a pause heard behind it would send the words without the picture they belong with (issue 949).
+	const attach = () => {
+		voice.stop();
+		files.choose(true);
+	};
 	// Emptied by hand: listening ends, the words are gone, nothing is sent, and the field keeps the focus it had.
 	const clear = () => {
 		voice.clear();
@@ -373,71 +395,18 @@ function KeyRow({ engine, disabled, out, agent, session, files, drawing, dictati
 
 	return (
 		<div className="terminal-input">
-			<KeyBar held={held} disabled={disabled} keyboardOpen={keyboardOpen} press={press} toggleKeyboard={toggleKeyboard} />
+			<KeyBar keys={ROW_KEYS.map(key => rowKey(key, held, press))} disabled={disabled} keyboardOpen={keyboardOpen} toggleKeyboard={toggleKeyboard} />
 			<DictationLine voice={voice} />
 			<AttachmentTray files={files} />
 			<form className="input-row" onSubmit={enter}>
-				<AttachButton files={files} disabled={disabled} />
+				<AttachButton files={files} disabled={disabled} open={attach} />
 				<label className="visually-hidden" htmlFor="terminal-field">Send to terminal</label>
 				<FieldBox field={field} text={text} disabled={disabled} typed={typed} clear={clear} />
-				{voice.offered && (
-					<button
-						type="button"
-						className="mic"
-						aria-label={voice.label}
-						aria-pressed={voice.recording}
-						disabled={disabled}
-						onPointerDown={keepFocus}
-						onClick={voice.toggle}
-					>
-						<MicrophoneIcon />
-					</button>
-				)}
+				<MicrophoneButton voice={voice} disabled={disabled} />
 				<button type="submit" className="enter" disabled={disabled} onPointerDown={keepFocus}>Enter</button>
 			</form>
 			{/* After the field, which is positioned for its Clear button and would be drawn over the sheet. */}
 			<AttachmentPicker files={files} />
-		</div>
-	);
-}
-
-/** What dictation is doing, or what went wrong, over the field. */
-function DictationLine({ voice }: { voice: Voice }) {
-	if (voice.line === null) return null;
-	return <p className={voice.line.problem ? "dictation-line dictation-problem" : "dictation-line"} role="status">{voice.line.text}</p>;
-}
-
-/** The keys, which scroll sideways, and pinned at the bar's right end, outside the scroller, the button for the phone's keyboard. */
-function KeyBar({ held, disabled, keyboardOpen, press, toggleKeyboard }: { held: Held; disabled: boolean; keyboardOpen: boolean; press: (key: RowKey) => void; toggleKeyboard: () => void }) {
-	return (
-		<div className="key-bar">
-			<div className="key-row" role="toolbar" aria-label="Keys">
-				{ROW_KEYS.map(key => (
-					<button
-						key={key}
-						type="button"
-						className="key"
-						data-key={key}
-						aria-label={ROW_KEY_NAMES[key]}
-						aria-pressed={key === "ctrl" || key === "alt" ? held === key : undefined}
-						disabled={disabled}
-						onPointerDown={keepFocus}
-						onClick={() => press(key)}
-					>
-						{ROW_KEY_LABELS[key]}
-					</button>
-				))}
-			</div>
-			<button
-				type="button"
-				className="keyboard-toggle"
-				aria-label={keyboardOpen ? "Hide keyboard" : "Show keyboard"}
-				disabled={disabled}
-				onPointerDown={keepFocus}
-				onClick={toggleKeyboard}
-			>
-				<KeyboardIcon open={keyboardOpen} />
-			</button>
 		</div>
 	);
 }

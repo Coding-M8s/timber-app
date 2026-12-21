@@ -17,6 +17,17 @@ describe("the Terminal screen's writes (issue 865)", () => {
 		expect(written).toEqual(["1", "\r"]);
 	});
 
+	test("a late Return waits the pause, and cancelling answers whether one waited (issue 949)", async () => {
+		const { written, output } = setup();
+		output.soon("\r");
+		expect(output.cancel()).toBe(true);
+		expect(output.cancel()).toBe(false);
+		output.soon("\r");
+		expect(written).toEqual([]);
+		await later();
+		expect(written).toEqual(["\r"]);
+	});
+
 	test("a submit of one write sends it and nothing later", async () => {
 		const { written, output } = setup();
 		output.submit(["text\r"]);

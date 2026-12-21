@@ -6,10 +6,11 @@ import { phoneTerminalColors } from "../appearance";
 import { watchFingers } from "../fingers";
 import { fittingColumns } from "../sideways";
 import { createHold } from "../terminal-hold";
-import { GLIDE_MS, type TappedLink } from "../terminal-select";
+import type { TappedLink } from "../terminal-select";
 import { type TerminalSelection, watchSelecting } from "../terminal-selecting";
-import { type Spot, type SpotKeeper, unkeptSpot } from "../places";
+import { type SpotKeeper, spotOf, unkeptSpot } from "../places";
 import { FIRST_PLACE, type Place, afterScroll, lastLinesBottom, lastLinesRow, mayMovePane, settledTop } from "../terminal-place";
+import { createCursorWatch, cursorLook, linkAfter, tapAfter, wakeCursor } from "../terminal-cursor";
 import { createTextSizing, type TextSizing } from "../terminal-sizing";
 import { DEFAULT_SIZE, type TextSizeChoice } from "../text-size";
 
@@ -22,7 +23,8 @@ import { DEFAULT_SIZE, type TextSizeChoice } from "../text-size";
  * text size (issue 811, see terminal-sizing.ts).
  * Nothing typed into xterm is sent: `onData` is never wired, so a snapshot
  * drawn again never answers a program's queries a second time, and every
- * byte goes through the screen's field and key row. xterm is loaded with the
+ * byte goes through the screen's field and key row, also when the terminal is
+ * typed into directly (issue 949): then the field is one nobody sees. xterm is loaded with the
  * screen, so a phone that never opens a terminal never loads it.
  */
 
@@ -40,8 +42,18 @@ export interface TerminalDrawing {
 	 * a cell at 12px whatever size is shown, so the text size never changes the columns the desktop is asked for.
 	 */
 	fittingColumns(): number | null;
+	/** Something was typed at the cursor (issue 949): go to the last lines, and keep the cursor in view as it moves until the person scrolls. */
+	typed(): void;
 	/** Hear when the pane's width changes. Answers how to stop hearing. */
 	onPaneWidth(listener: () => void): () => void;
+}
+
+/** What a quick, still tap on the terminal does. */
+export interface TerminalTaps {
+	/** A web link was tapped, told inside the tap (issue 812). */
+	onLink(link: TappedLink): void;
+	/** A quick, still tap elsewhere, told inside it, when the terminal is typed into directly (issue 949). Absent: a tap does nothing, and no cursor is drawn for a program that shows none. */
+	onTap?: (() => void) | undefined;
 }
 
 export interface TerminalViewProps {
@@ -54,8 +66,7 @@ export interface TerminalViewProps {
 	onReady(drawing: TerminalDrawing | null): void;
 	/** Text was selected, or null once selecting is over (issue 810). */
 	onSelect(selection: TerminalSelection | null): void;
-	/** A web link was tapped, told inside the tap (issue 812). */
-	onLink(link: TappedLink): void;
+	taps: TerminalTaps;
 	/** Output that waited during a selection was too much to keep: follow the session again for a fresh snapshot. */
 	onMissed(): void;
 	/** Where the person left the pane when not at the last lines (issue 911): put back once the first output is drawn. */
@@ -90,14 +101,14 @@ function useNewLooks(terminal: RefObject<Terminal | null>, sizing: RefObject<Tex
 	}, [textSize]);
 }
 
-export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, onLink, onMissed, spot }: TerminalViewProps) {
+export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, taps, onMissed, spot }: TerminalViewProps) {
 	const pane = useRef<HTMLDivElement>(null);
 	const host = useRef<HTMLDivElement>(null);
 	const terminal = useRef<Terminal | null>(null);
 	const ready = useRef(onReady);
 	ready.current = onReady;
-	const selected = useRef({ onSelect, onLink, onMissed, onTextSize });
-	selected.current = { onSelect, onLink, onMissed, onTextSize };
+	const selected = useRef({ onSelect, taps, onMissed, onTextSize });
+	selected.current = { onSelect, taps, onMissed, onTextSize };
 	const colors = useRef(theme);
 	colors.current = theme;
 	const choice = useRef(textSize);
@@ -120,6 +131,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, o
 				fontSize: DEFAULT_SIZE,
 				disableStdin: true,
 				cursorBlink: false,
+				...cursorLook(selected.current.taps.onTap !== undefined),
 				scrollback: 10000,
 				theme: phoneTerminalColors(colors.current),
 				// As on the desktop: a program's color fainter than AA is drawn a shade lighter or darker.
@@ -128,6 +140,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, o
 			made.open(host.current);
 			terminal.current = made;
 			const shown = made;
+			wakeCursor(made, selected.current.taps.onTap !== undefined);
 			const scroller = pane.current;
 			const hostElement = host.current;
 			if (scroller === null) return;
@@ -162,24 +175,18 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, o
 				hush();
 				scroller.scrollTop = top;
 			};
+			const caret = createCursorWatch({ terminal: shown, scroller, screen: () => hostElement.querySelector(".xterm-screen")!, mayMove: () => mayMovePane({ selecting, now: false, fingerDown: fingers.down(), rows: shown.rows }), hush });
 			// When the person last scrolled the pane, or it glided on from that.
 			let scrolledAt = Number.NEGATIVE_INFINITY;
 			scroller.addEventListener("scroll", () => {
 				if (quiet > 0 || selecting) return;
 				scrolledAt = performance.now();
+				caret.off();
 				const { bottom, below } = measure();
 				place = afterScroll(scroller, bottom, below);
 				keepSpot.current();
 			});
-			/** The scrollback line at the top when scrolled up in it, or null at its end. */
-			const lineNow = () => {
-				const { viewportY, baseY } = shown.buffer.active;
-				return viewportY < baseY ? viewportY : null;
-			};
-			const spotNow = (): Spot | null => {
-				const line = lineNow();
-				return place.following && line === null ? null : { top: scroller.scrollTop, ...(line === null ? {} : { line }) };
-			};
+			const spotNow = () => spotOf(place.following, shown.buffer.active, scroller.scrollTop);
 			/** A place to put back once the next output is drawn: the remembered one, or the one a redraw is about to lose. */
 			let owed = keeper.current.get();
 			keepSpot.current = () => {
@@ -194,6 +201,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, o
 					settle();
 				}
 				follow();
+				caret.show();
 			};
 			// New output moves only a pane that follows: one scrolled up may still be gliding, and a set would stop it.
 			const follow = () => {
@@ -250,7 +258,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, o
 				// A full reset (RIS) written in the same stream, so a write still queued in xterm is drawn before it, not after.
 				clear() {
 					// After a reconnect the same output is drawn again: a place up in the scrollback is put back after it.
-					if (lineNow() !== null) owed ??= spotNow();
+					if (spotNow()?.line !== undefined) owed ??= spotNow();
 					shown.write("\x1bc");
 				},
 				write: data => shown.write(data, drawn),
@@ -272,8 +280,9 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, o
 					hold.hold();
 				},
 				started: selection => selected.current.onSelect(selection),
-				linkAt: point => (performance.now() - scrolledAt < GLIDE_MS ? null : links.at(point)),
-				openLink: link => selected.current.onLink(link),
+				linkAt: point => linkAfter(() => links.at(point), performance.now() - scrolledAt),
+				openLink: link => selected.current.taps.onLink(link),
+				tapAt: () => tapAfter(selected.current.taps.onTap, performance.now() - scrolledAt),
 				ended() {
 					selecting = false;
 					delete hostElement.dataset.selecting;
@@ -291,6 +300,13 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, o
 				resize: hold.resize,
 				applicationCursor: () => shown.modes.applicationCursorKeysMode,
 				bracketedPaste: () => shown.modes.bracketedPasteMode,
+				typed() {
+					caret.on();
+					place = FIRST_PLACE;
+					shown.scrollToBottom();
+					settle();
+					caret.show();
+				},
 				fittingColumns() {
 					// Null while the 12px cell was not measurable.
 					return fittingColumns({ paneWidth: scroller.clientWidth, hostPadding: padding("Left") + padding("Right"), cellWidth: standardCell ?? 0 });

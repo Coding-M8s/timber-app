@@ -79,7 +79,7 @@ beforeAll(async () => {
 		closeMilliseconds: 100,
 		flushMilliseconds: 5,
 	});
-	uploads = createPhoneUploads({ folder: uploadsFolder, deliver: (session, paths, text) => terminals.sendAttachments(session, paths, text) });
+	uploads = createPhoneUploads({ folder: uploadsFolder, deliver: (session, paths, text, enter) => terminals.sendAttachments(session, paths, text, enter) });
 	const opened = await terminals.open({ repository: primary, worktree: primary, cols: 100, rows: 30, agent: "Prober" });
 	if (opened.outcome !== "opened") throw new Error(`The agent did not open: ${opened.outcome}`);
 	agentId = opened.session.id;

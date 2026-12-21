@@ -1,0 +1,269 @@
+import { describe, expect, test } from "bun:test";
+import { type Attachment, BLOCKED_BY_FAILURE, newAttachment } from "../src/phone/attachments";
+import { TYPING_LOST, createDirectInput } from "../src/phone/direct-input";
+import type { RowKey } from "../src/phone/terminal-keys";
+import { PICTURE_SETTLES_MS, RETURN_NOT_SENT, RETURN_WAITS } from "../src/phone/waiting-return";
+import { FILLER } from "../src/phone/typing-field";
+
+/* Issue 949: everything the Terminal screen sends while the terminal is typed into directly, with a stand-in clock, files and output. */
+
+const file = (state: Attachment["state"], key = 1): Attachment => ({ ...newAttachment(key, { name: `${key}.jpg`, size: 10 }, null), state, id: state === "ready" ? `id${key}` : null });
+const settled = async () => {
+	for (let round = 0; round < 10; round += 1) await Promise.resolve();
+};
+
+function made({ agent = true, applicationCursor = false } = {}) {
+	const state = { items: [] as Attachment[], picking: false, sending: false, takes: true, note: null as string | null, held: null as string | null, value: FILLER, now: 1000, late: null as string | null };
+	const sent: string[] = [];
+	let timers: { at: number; run: () => void }[] = [];
+	const input = createDirectInput({
+		set: value => void (state.value = value),
+		out: {
+			submit: writes => void sent.push(...writes),
+			soon: bytes => void sent.push(`soon:${bytes}`),
+			send: bytes => void sent.push(bytes),
+			cancel: () => state.late !== null,
+		},
+		program: () => ({ agent, bracketed: true, applicationCursor, clear: "<clear>" }),
+		files: () => ({ items: state.items, sending: state.sending, picking: state.picking }),
+		async insert() {
+			state.sending = true;
+			sent.push(`insert:${state.items.filter(item => item.state === "ready").map(item => item.key).join()}`);
+			await Promise.resolve();
+			state.sending = false;
+			if (state.takes) state.items = state.items.filter(item => item.state !== "ready");
+			return state.takes;
+		},
+		returned: () => input.enter(),
+		typed: () => undefined,
+		held: held => void (state.held = held),
+		tell: note => void (state.note = note),
+		after(milliseconds, run) {
+			const timer = { at: state.now + milliseconds, run };
+			timers.push(timer);
+			return () => void (timers = timers.filter(each => each !== timer));
+		},
+		now: () => state.now,
+	});
+	const type = (text: string, kind = "insertText", composing = false) => {
+		state.value += text;
+		input.changed({ value: state.value, kind, composing });
+	};
+	return {
+		state, sent, input, type,
+		wait(milliseconds: number) {
+			state.now += milliseconds;
+			const due = timers.filter(timer => timer.at <= state.now);
+			timers = timers.filter(timer => timer.at > state.now);
+			for (const timer of due) timer.run();
+		},
+		async files(...items: Attachment[]) {
+			state.items = items;
+			input.filesChanged();
+			await settled();
+		},
+	};
+}
+
+describe("keys", () => {
+	test("a letter goes as itself, and Return as Enter, a moment later when it comes on the heels of a letter to an agent", () => {
+		const { sent, type, wait } = made();
+		type("y");
+		type("\n", "insertLineBreak");
+		wait(500);
+		type("\n", "insertLineBreak");
+		expect(sent).toEqual(["y", "soon:\r", "\r"]);
+		const shell = made({ agent: false });
+		shell.type("y");
+		shell.type("\n", "insertLineBreak");
+		expect(shell.sent).toEqual(["y", "\r"]);
+	});
+
+	test("Ctrl and Alt are held for the next letter, which is not edited afterwards", () => {
+		const { sent, input, type, state } = made();
+		type("ab");
+		input.press("ctrl");
+		expect(state.held).toBe("ctrl");
+		type("c");
+		expect(state.held).toBeNull();
+		expect(state.value).toBe(FILLER);
+		input.press("alt");
+		type("b");
+		expect(sent).toEqual(["\x1b[200~ab\x1b[201~", "\x03", "\x1bb"]);
+		// Dictation lets it go too.
+		input.press("ctrl");
+		input.release();
+		expect(state.held).toBeNull();
+	});
+
+	test("Alt is held for the keyboard's Return as for the row's, also when that Return accepts a correction, and Ctrl means nothing for it", () => {
+		const { sent, input, type, state, wait } = made();
+		input.press("alt");
+		type("\n", "insertLineBreak");
+		input.press("alt");
+		input.press("enter");
+		expect(sent.splice(0)).toEqual(["\x1b\r", "\x1b\r"]);
+		type("teh");
+		sent.length = 0;
+		input.press("alt");
+		input.changed({ value: `${FILLER}the\n`, kind: "insertLineBreak", composing: false });
+		expect(sent.splice(0)).toEqual(["\x7f\x7f", "\x1b[200~he\x1b[201~", "\x1b\r"]);
+		expect(state.held).toBeNull();
+		wait(500);
+		input.press("ctrl");
+		type("\n", "insertLineBreak");
+		expect(sent).toEqual(["\r"]);
+		expect(state.held).toBeNull();
+	});
+
+	test("the row's keys, a real keyboard's, a paste and Clear go to the terminal, and what was typed before them is not edited", () => {
+		const { sent, input, type, state } = made({ applicationCursor: true });
+		type("x");
+		input.press("up");
+		expect(state.value).toBe(FILLER);
+		const real = { ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, isComposing: false };
+		input.keyDown({ ...real, key: "ArrowDown" });
+		input.keyDown({ ...real, key: "c", ctrlKey: true });
+		input.keyDown({ ...real, key: "a" });
+		input.paste("a\nb");
+		input.clear();
+		for (const key of ["enter", "backspace"] satisfies RowKey[]) input.press(key);
+		expect(sent).toEqual(["x", "\x1bOA", "\x1bOB", "\x03", "\x1b[200~a\rb\x1b[201~", "<clear>", "soon:\r", "\x7f"]);
+	});
+
+	test("dictated words go in a space apart, and wait for Return", () => {
+		const { sent, input, type } = made();
+		input.say("");
+		input.say("fix the");
+		input.say("tests");
+		type("\n", "insertLineBreak");
+		expect(sent).toEqual(["\x1b[200~fix the\x1b[201~", "\x1b[200~ tests\x1b[201~", "soon:\r"]);
+	});
+});
+
+describe("files and Return", () => {
+	test("a file goes into the prompt once it is on the desktop, a space from the words, and a Return waits until an agent has read it", async () => {
+		const { sent, input, type, files, wait, state } = made();
+		type("a");
+		await files(file("ready"));
+		input.enter();
+		expect(sent).toEqual(["a", " ", "insert:1"]);
+		wait(PICTURE_SETTLES_MS - 1);
+		expect(sent.length).toBe(3);
+		wait(1);
+		expect(sent.at(-1)).toBe("\r");
+		expect(state.note).toBeNull();
+		wait(5000);
+		expect(sent.filter(each => each === "\r").length).toBe(1);
+	});
+
+	test("a Return pressed during an upload is sent once, after the last file is in", async () => {
+		const { sent, type, files, wait, state } = made();
+		type("a");
+		await files(file("uploading"), file("waiting", 2));
+		type("\n", "insertLineBreak");
+		expect(state.note).toBe(RETURN_WAITS);
+		await files(file("ready"), file("uploading", 2));
+		wait(5000);
+		expect(sent).toEqual(["a", " ", "insert:1"]);
+		await files(file("ready", 2));
+		wait(PICTURE_SETTLES_MS);
+		expect(sent).toEqual(["a", " ", "insert:1", "insert:2", "\r"]);
+	});
+
+	test("in a plain terminal the Return goes at once, and with the last file removed it goes too", async () => {
+		const shell = made({ agent: false });
+		await shell.files(file("uploading"));
+		shell.input.enter();
+		await shell.files(file("ready"));
+		expect(shell.sent).toEqual(["insert:1", "\r"]);
+		const removed = made();
+		await removed.files(file("uploading"));
+		removed.input.enter();
+		await removed.files();
+		expect(removed.sent).toEqual(["\r"]);
+	});
+
+	test("while the phone's picker has not answered a Return waits, and a second one goes", () => {
+		const { sent, input, state } = made();
+		state.picking = true;
+		input.enter();
+		expect([sent.length, state.note]).toEqual([0, RETURN_WAITS]);
+		input.enter();
+		expect(sent).toEqual(["\r"]);
+	});
+
+	test("typing, Clear, Stop, or a session that takes nothing drops a Return that waits, and says so", async () => {
+		const drops: ((made_: ReturnType<typeof made>) => void)[] = [({ type }) => type("x"), ({ input }) => input.clear(), ({ input }) => input.stopped(), ({ input }) => input.off()];
+		for (const drop of drops) {
+			const each = made();
+			await each.files(file("uploading"));
+			each.input.enter();
+			drop(each);
+			expect(each.state.note).toBe(RETURN_NOT_SENT);
+			await each.files(file("ready"));
+			each.wait(5000);
+			expect(each.sent).not.toContain("\r");
+		}
+	});
+
+	test("a file that failed blocks the Return, and one the desktop did not take is tried again only by a Return", async () => {
+		const failed = made();
+		await failed.files(file("failed"));
+		failed.input.enter();
+		expect([failed.state.note, failed.sent.length]).toEqual([BLOCKED_BY_FAILURE, 0]);
+		const refused = made();
+		refused.state.takes = false;
+		await refused.files(file("ready"));
+		refused.input.filesChanged();
+		await settled();
+		expect(refused.sent).toEqual(["insert:1"]);
+		refused.state.takes = true;
+		refused.input.enter();
+		await settled();
+		refused.wait(PICTURE_SETTLES_MS);
+		expect(refused.sent).toEqual(["insert:1", "insert:1", "\r"]);
+	});
+
+	test("a file waits for the end of a word that is being composed, which could still change", async () => {
+		const { sent, type, files, input, state } = made();
+		type("he", "insertCompositionText", true);
+		await files(file("ready"));
+		expect(sent).toEqual(["\x1b[200~he\x1b[201~"]);
+		input.changed({ value: state.value, kind: "", composing: false });
+		await settled();
+		expect(sent.slice(1)).toEqual([" ", "insert:1"]);
+	});
+
+	test("a Return of the row in the middle of a composed word sends the file too: it does not wait for the word to end", async () => {
+		const { sent, input, type, files, wait } = made();
+		await files(file("uploading"));
+		type("he", "insertCompositionText", true);
+		input.enter();
+		await files(file("ready"));
+		wait(PICTURE_SETTLES_MS);
+		expect(sent).toEqual(["\x1b[200~he\x1b[201~", " ", "insert:1", "\r"]);
+	});
+
+	test("nothing goes once the screen is left", async () => {
+		const { sent, input, files } = made();
+		await files(file("uploading"));
+		input.enter();
+		input.leave();
+		await files(file("ready"));
+		expect(sent).toEqual([]);
+	});
+});
+
+test("a lost key and a late Return that was dropped are told, and the next key clears the line", () => {
+	const { input, state, type } = made();
+	input.lost();
+	expect(state.note).toBe(TYPING_LOST);
+	type("a");
+	expect(state.note).toBeNull();
+	state.late = "\r";
+	input.off();
+	expect(state.note).toBe(RETURN_NOT_SENT);
+	input.focused();
+	expect(state.value).toBe(FILLER);
+});

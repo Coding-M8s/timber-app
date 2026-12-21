@@ -1,4 +1,4 @@
-import { type ChangeEvent, type RefObject, useRef } from "react";
+import { type ChangeEvent, type RefObject, useEffect, useRef } from "react";
 import { type Attachment, canRetry, stateWords } from "../attachments";
 import type { Attachments } from "../use-attachments";
 
@@ -45,10 +45,10 @@ function CloseIcon() {
 	);
 }
 
-/** The button at the start of the input row: one line of JSX in the row, so the row's other buttons change nothing around it. */
-export function AttachButton({ files, disabled }: { files: Attachments; disabled: boolean }) {
+/** The button at the start of the input row, which opens the sheet by `open`: one line of JSX in the row, so the row's other buttons change nothing around it. */
+export function AttachButton({ files, disabled, open }: { files: Attachments; disabled: boolean; open: () => void }) {
 	return (
-		<button type="button" className="attach" data-action="attach" aria-label="Attach files or a photo" disabled={disabled || files.sending} onPointerDown={event => event.preventDefault()} onClick={() => files.choose(true)}>
+		<button type="button" className="attach" data-action="attach" aria-label="Attach files or a photo" disabled={disabled || files.sending} onPointerDown={event => event.preventDefault()} onClick={open}>
 			<PaperclipIcon />
 		</button>
 	);
@@ -61,13 +61,25 @@ export function AttachButton({ files, disabled }: { files: Attachments; disabled
  */
 export function AttachmentPicker({ files }: { files: Attachments }) {
 	const inputs = { camera: useRef<HTMLInputElement>(null), library: useRef<HTMLInputElement>(null), files: useRef<HTMLInputElement>(null) } satisfies Record<Choice, RefObject<HTMLInputElement | null>>;
+	const { pick } = files;
+	// React tells of a file input's `cancel` on dialogs only.
+	useEffect(() => {
+		const made = [inputs.camera.current, inputs.library.current, inputs.files.current];
+		const closed = () => pick(false);
+		for (const input of made) input?.addEventListener("cancel", closed);
+		return () => {
+			for (const input of made) input?.removeEventListener("cancel", closed);
+		};
+	}, [pick]);
 	const picked = (event: ChangeEvent<HTMLInputElement>) => {
 		const list = Array.from(event.target.files ?? []);
 		event.target.value = "";
+		files.pick(false);
 		if (list.length > 0) files.add(list);
 	};
 	const open = (name: Choice) => {
 		inputs[name].current?.click();
+		files.pick(true);
 		files.choose(false);
 	};
 	return (

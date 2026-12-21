@@ -436,7 +436,8 @@ for the files a phone attaches on the Terminal screen. All four are writes,
 marked `writes: true`, and the bridge answers them for the asking phone only,
 on its own live, paired socket. They change the desktop only in the folder
 `phone-uploads/` (see "Issue 866" below), and `sendUploads` types into a
-session, as `writeTerminal` does.
+session, as `writeTerminal` does. Issue 949 lets it carry `enter: false`, which
+types the files without Enter. No other value is taken.
 Issue 916 adds the reads `listChops` and `readChopOptions` and the write
 `runChop`, each in one exact shape (see "Issue 916" below). A phone never sends
 the text to run as its own: it says which chop, and what it showed of it.
@@ -1771,7 +1772,8 @@ pull request with thousands of comments.
 
 A session row on the Worktree screen can be tapped, and opens the Terminal
 screen: the session's scrollback, then its live output, in xterm.js, and a
-key row and a field for typing.
+key row and a field for typing. With one of the phone's own settings on there is
+no field (see [Issue 949](#issue-949-typing-straight-into-the-terminal)).
 
 - **The phone's own tap.** The window's output stops once the window is
   1 MiB of draws behind (`held` in `src/bun/terminals.ts`), so a hidden
@@ -2354,7 +2356,8 @@ the file. Retry starts a failed file again. A message carries at most 10
 files. A pick past that adds the first ones that fit and says how many.
 
 The page sends the files one at a time, in the order they were picked, while
-typing goes on. Nothing is typed into the session until Enter.
+typing goes on. Nothing is typed into the session until Enter. Opening the sheet
+ends dictation and keeps its words, so a pause never sends them without the file.
 
 ### Photos and HEIC
 
@@ -2694,6 +2697,8 @@ demo too); Back returns to Workspace. It holds, in order:
   has not answered, the switch cannot be tapped and says "Waiting for the
   desktop to say whether it is on."
 - "Worktree colors" (issue 912): Full color or Left edge only, kept on the phone.
+- "Type straight into the terminal" (issue 949), off at first: see
+  [Issue 949](#issue-949-typing-straight-into-the-terminal).
 - The dictation settings (issue 461), only where dictation is available, with
   "Dictate through the desktop" (issue 829) where the page can record.
 - "Disconnect this phone from the desktop" ("Leave the demo" in the demo),
@@ -4507,6 +4512,107 @@ says why.
   phone's safe areas, and turning the phone with issues ticked.
 - Locking the phone, or losing Wi-Fi, right after Dispatch.
 - A dispatch with a real tracker and real agents.
+
+## Issue 949: typing straight into the terminal
+
+With the phone's switch "Type straight into the terminal" on, the Terminal
+screen has no text box and no Enter button. A tap on the terminal opens the
+phone's keyboard, and what is typed shows at the terminal's own cursor, in a
+plain terminal, in Claude Code and Codex, and in any other program. The switch
+is in the phone's Settings, off at first, and kept on the phone under
+`timber-phone-direct-typing`. While it is off the screen is as described above.
+
+### How a phone's keyboard becomes keys
+
+- **A hidden field.** The keyboard needs a field to type into, so there is one
+  nobody sees (`#terminal-typing`). xterm's own is not used: it misses and
+  doubles letters on phone keyboards. After each change the page compares the
+  field with what it held before, and sends Backspaces for what went and the
+  text that came (`src/phone/typing-field.ts`, `src/phone/direct-typing.ts`).
+  Autocorrect, swiped words, emoji, accents, and a word still being composed all
+  arrive that way, once.
+- **Backspace always has something to delete.** The field begins with 64
+  spaces that are never sent, so a held Backspace goes on past what was typed
+  here. The field starts over after Return, a key of the row, or a paste, since
+  the text before the terminal's cursor is not known then.
+- **One letter goes as a key.** An agent's menu can be answered with "1". A
+  whole word goes to an agent as a bracketed paste, since an agent reads many
+  letters at once as a paste anyway. Backspaces count whole characters for an
+  agent and code points for a plain terminal, as each deletes.
+- **Return** is Enter. To an agent it waits 100 ms after the last letter: Claude
+  Code takes a carriage return read together with text as a line break (issue 865).
+- **Autocorrect** is on for an agent and off in a plain terminal, where it
+  would change commands.
+- **The cursor** is drawn even though xterm never has the keyboard, and the pane
+  follows it sideways while you type, until you scroll.
+- **What does not open the keyboard:** a tap on a link, a scroll, a tap that
+  stops a glide, and a long press, which selects.
+
+### The key row
+
+Ctrl, Clear, then the other keys, and Paste at the end. Attach, the microphone,
+and the keyboard button stay in place at the right.
+
+- **Clear** empties the prompt. For Claude Code and Codex it sends `^K` and
+  forward delete, then `^U` and forward delete, 100 times each, which empties a
+  prompt of many lines wherever its cursor is. Anywhere else it sends `^E` and
+  `^U`. Neither stops an agent or clears the screen.
+- **Ctrl and Alt** hold for the next key, the keyboard's Return included: Alt and
+  Return is a line break to an agent.
+- **Paste** is there because an iPhone offers no Paste for a field that is not
+  seen. Where the page may not read the clipboard, a box opens to paste into.
+  Several lines are one paste where the program asks for that, and otherwise run
+  line by line, as on the desktop.
+
+### Dictation
+
+The words show over the keys while you talk, and go to the terminal's cursor
+once, when listening ends. Stop sends its interrupt first, so they stay. They wait there for Return, whatever the phone's own
+"Send dictated words after a pause" says. Settings says so under the switch.
+
+### Pictures and files
+
+- A file goes into the prompt by itself once it is on the desktop
+  (`sendUploads` with `enter: false`), beside the words. Claude Code and Codex
+  show a picture there, and Backspace removes it. A plain terminal gets the path,
+  quoted. Until then it is in the tray, where Remove drops it.
+- One Return sends the words and the pictures. Pressed while a file uploads, it
+  waits, says "Return waits for the files, then sends.", and goes one second
+  after the last file, which is how long an agent may need to read it. Typing,
+  Clear, or Stop drops a waiting Return, and the page says so. A file that failed
+  blocks it until Retry or Remove.
+- An agent that did not ask for bracketed paste is not at its prompt, so a file
+  is not typed there. It stays in the tray with the reason, and Return tries again.
+
+### Why a picture arrived as its own message
+
+With the text box, the attach button did not end dictation. The quiet time then
+ran out behind the phone's picker and sent the words alone, and the next Enter
+sent the picture alone. Attach now ends listening, with the switch on or off,
+and the words stay. With the switch on, a Return pressed after a picture was
+chosen but before the phone handed it over waits as well.
+
+### A lost connection
+
+Typing is never sent again. When a key could not be sent, or was sent and never
+answered, the page says "What you typed last may not have reached the terminal.
+Look before you type it again." A file whose answer was lost leaves the tray and
+is not tried again, since it may be in the prompt already.
+
+### The screen and the keyboard
+
+While the keyboard is open the screen is laid over exactly the part of the page
+that still shows (`visiblePart` in `src/phone/keyboard.ts`). An iPhone pushes the
+page up under the clock as its keyboard opens, and the older rule left a gap
+above the keyboard. The older rule still holds while the switch is off.
+
+### Not checked on a real phone
+
+Everything above was checked in headless Chrome at a phone's size, and the bytes
+against Claude Code and Codex on Linux. Not known yet: what the iPhone's, Gboard's,
+and Samsung's keyboards do with the hidden field (autocorrect on Return, held
+Backspace, swiping, the keyboard's own dictation, dragging the cursor), and whether
+the gap above the keyboard is gone in Safari and in the home-screen app.
 
 ## Not yet
 

@@ -848,6 +848,7 @@ function settingsScreen({ phone, platform, push, colors }: ScreenView) {
 			orchestration={{ on: phone.orchestration.on, desktop: phone.workspace.orchestration, change: phone.orchestration.change }}
 			colors={colors.colors}
 			onChangeColors={colors.change}
+			directTyping={platform.directTyping}
 			dictation={platform.dictation}
 			onBack={() => phone.setScreen({ name: "workspace" })}
 			onDisconnect={() => {

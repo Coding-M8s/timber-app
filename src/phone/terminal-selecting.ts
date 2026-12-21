@@ -14,6 +14,7 @@ import {
 	extendWord,
 	isTap,
 	linkOfLift,
+	tapOfLift,
 	rowOfLine,
 	selectArguments,
 	swallowsLift,
@@ -52,6 +53,8 @@ export interface SelectingOptions {
 	linkAt(point: Point): TappedLink | null;
 	/** A quick, still tap on that link. Called inside the touchend, so the browser lets the page open a tab. */
 	openLink(link: TappedLink): void;
+	/** What a quick, still tap here that is on no link does (issue 949), or null to leave the tap to the page. Asked as the finger goes down, and never while text is selected. */
+	tapAt(): (() => void) | null;
 	/** Selecting is over, whether it began or not: draw output again. */
 	ended(): void;
 }
@@ -72,6 +75,8 @@ interface Press {
 	recognized: boolean;
 	/** The link under it as it went down, so output that moves the text before the lift does not change what opens. */
 	link: TappedLink | null;
+	/** What the tap does when there is none. */
+	tap: (() => void) | null;
 	timer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -224,9 +229,15 @@ export function watchSelecting(options: SelectingOptions): Selecting {
 		startPress(target, pointOf(touch), event.touches.length);
 	}
 
+	/** What a tap here would do, as the finger goes down: nothing of the page's while text is selected. */
+	function aimedAt(start: Point): Pick<Press, "link" | "tap"> {
+		if (current !== null) return { link: null, tap: null };
+		return { link: options.linkAt(start), tap: options.tapAt() };
+	}
+
 	function startPress(target: Node, start: Point, fingers: number): void {
 		if (fingers > 1) return cancelPress();
-		const held: Press = { start, last: start, at: Date.now(), dead: false, recognized: false, link: current === null ? options.linkAt(start) : null, timer: null };
+		const held: Press = { start, last: start, at: Date.now(), dead: false, recognized: false, ...aimedAt(start), timer: null };
 		press = held;
 		held.timer = setTimeout(() => recognize(held), LONG_PRESS_MS);
 		track(target, move => pressMoved(held, move), end => lift(held, end));
@@ -257,6 +268,7 @@ export function watchSelecting(options: SelectingOptions): Selecting {
 	function lift(held: Press, event: TouchEvent): void {
 		const tap = isTap(held, Date.now(), current !== null);
 		const link = linkOfLift(held, Date.now(), current !== null, event);
+		const plain = tapOfLift(held, Date.now(), current !== null, event);
 		cancelPress();
 		if (press === held) press = null;
 		edge.stop();
@@ -264,6 +276,14 @@ export function watchSelecting(options: SelectingOptions): Selecting {
 		if (swallowsLift(held, tap, event.cancelable)) event.preventDefault();
 		if (tap) finish();
 		openTapped(link, event);
+		runTap(plain, event);
+	}
+
+	function runTap(tap: (() => void) | null, event: TouchEvent): void {
+		if (tap === null) return;
+		// No mouse events here either: xterm would take the keyboard from the page's field. A phone opens its keyboard only for a focus inside the touchend.
+		event.preventDefault();
+		tap();
 	}
 
 	function openTapped(link: TappedLink | null, event: TouchEvent): void {

@@ -1741,6 +1741,47 @@ button.status {
 	padding-bottom: 6px;
 }
 
+/* Typed into directly (issue 949): one key row, and at its right end attach, the microphone, and the keyboard button. */
+.direct-input {
+	position: relative;
+}
+
+.direct-input .attach,
+.direct-input .mic {
+	border-radius: 8px;
+}
+
+/* A line over the keys keeps clear of the border above it. */
+.direct-input > .dictation-line:first-child,
+.direct-input > .attach-area:first-child {
+	padding-top: 8px;
+}
+
+.direct-heard {
+	max-height: 20dvh;
+	overflow-y: auto;
+	font-size: 14px;
+	color: var(--text);
+}
+
+/* What the phone's keyboard types into: in the page, so it may have the keyboard, and never seen. 16px, so an iPhone does not zoom. */
+.direct-field {
+	position: absolute;
+	bottom: 0;
+	left: 0;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	border: 0;
+	outline: none;
+	opacity: 0;
+	overflow: hidden;
+	resize: none;
+	font-size: 16px;
+	caret-color: transparent;
+	pointer-events: none;
+}
+
 /* The field, with the x that clears it inside its right end. */
 .input-field {
 	position: relative;
@@ -5022,6 +5063,16 @@ select.sheet-input {
 	.key-row {
 		gap: 6px;
 		padding: 0;
+	}
+
+	/* No field beside the keys: the lines and the keys one under another. */
+	.direct-input {
+		display: block;
+	}
+
+	.direct-input .dictation-line,
+	.direct-input .attach-area {
+		width: auto;
 	}
 
 	.keyboard-toggle {

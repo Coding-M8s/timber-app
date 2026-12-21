@@ -17,6 +17,8 @@ export interface ClipboardParts {
 export interface BrowserClipboard {
 	/** Copy `text`. Call it inside the tap, with nothing awaited before it. Answers whether the text is on the clipboard. */
 	copy(text: string): Promise<boolean>;
+	/** The clipboard's text, or null where the page may not ask for it. Call it inside the tap. The phone may ask the person first, and rejects when they say no. */
+	read?(): Promise<string> | null;
 }
 
 export function clipboardOf(parts: ClipboardParts): BrowserClipboard {
@@ -65,5 +67,6 @@ export function browserClipboard(): BrowserClipboard {
 			const write = window.isSecureContext && navigator.clipboard !== undefined ? (value: string) => navigator.clipboard.writeText(value) : null;
 			return clipboardOf({ write, command: copyCommand }).copy(text);
 		},
+		read: () => window.isSecureContext && navigator.clipboard?.readText !== undefined ? navigator.clipboard.readText() : null,
 	};
 }

@@ -45,6 +45,8 @@ export interface UploadSend {
 	text: string;
 	/** The finished uploads, in the order they are attached. */
 	ids: string[];
+	/** False types them at the prompt and leaves Enter to the person (issue 949). Absent: Enter follows. */
+	enter?: false;
 }
 
 /** The calls the bridge answers for a phone's own files. */
@@ -55,7 +57,7 @@ export interface PhoneUploads {
 	uploadPart(part: UploadPart): Promise<void>;
 	/** Cancel a file that is still coming, or remove one not sent yet. */
 	dropUpload(id: string): Promise<void>;
-	/** Type the files' paths and the text into a session, then Enter. Files that went are never sent again. */
+	/** Type the files' paths and the text into a session, then Enter unless told not to. Files that went are never sent again. */
 	sendUploads(request: UploadSend): Promise<PasteResult>;
 }
 
@@ -96,5 +98,6 @@ export function readUploadSendParams(params: unknown): UploadSend {
 	const ids: unknown[] = params.ids;
 	if (ids.length === 0 || ids.length > MAX_ATTACHMENTS || new Set(ids).size !== ids.length || !ids.every(id => typeof id === "string" && id !== "")) throw new Error(`The request needs ids, 1 to ${MAX_ATTACHMENTS} different ones.`);
 	if (params.text.length > MAX_TEXT) throw new Error(`A phone types at most ${MAX_TEXT} characters at once.`);
-	return { session: text(params, "session"), text: params.text, ids: [...ids] as string[] };
+	if (params.enter !== undefined && params.enter !== false) throw new Error("The request's enter may only be false.");
+	return { session: text(params, "session"), text: params.text, ids: [...ids] as string[], ...(params.enter === false ? { enter: false as const } : {}) };
 }

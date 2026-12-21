@@ -121,14 +121,18 @@ export interface PressFacts {
 export const isTap = (press: PressFacts, now: number, selecting: boolean): boolean => !press.dead && !press.recognized && selecting && now - press.at < LONG_PRESS_MS;
 
 /**
- * Whether a lift opens the link the finger went down on (issue 812): quick, still, one finger, and nothing selected. A
+ * Whether a lift is a tap that opens the link the finger went down on (issue 812) or, elsewhere, the keyboard (issue 949): quick, still, one finger, and nothing selected. A
  * lift the browser will not let the page stop is the end of a scroll.
  */
-const opensLinkOnLift = (press: PressFacts, now: number, selecting: boolean, cancelable: boolean): boolean => cancelable && !press.dead && !press.recognized && !selecting && now - press.at < LONG_PRESS_MS;
+const isQuickTap = (press: PressFacts, now: number, selecting: boolean, cancelable: boolean): boolean => cancelable && !press.dead && !press.recognized && !selecting && now - press.at < LONG_PRESS_MS;
 
 /** The link a touch that ends opens: the one it went down on, when the end is a lift, not a touch the browser took away. */
 export const linkOfLift = (press: PressFacts & { link: TappedLink | null }, now: number, selecting: boolean, event: { type: string; cancelable: boolean }): TappedLink | null =>
-	event.type === "touchend" && opensLinkOnLift(press, now, selecting, event.cancelable) ? press.link : null;
+	event.type === "touchend" && isQuickTap(press, now, selecting, event.cancelable) ? press.link : null;
+
+/** What such a touch does where it went down on no link: null for nothing, as while the terminal has a field of its own. */
+export const tapOfLift = (press: PressFacts & { link: TappedLink | null; tap: (() => void) | null }, now: number, selecting: boolean, event: { type: string; cancelable: boolean }): (() => void) | null =>
+	press.link === null && event.type === "touchend" && isQuickTap(press, now, selecting, event.cancelable) ? press.tap : null;
 
 /** A link in the terminal: where it leads, and its text there, which for one a program marked can be anything. */
 export interface TappedLink {
