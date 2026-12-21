@@ -2267,6 +2267,17 @@ issues with one press (issue 1091).
     a preview tab: its name is in italics, and the next file opened that
     way takes its place, in the same tab. A preview with unsaved edits is
     never replaced.
+  - Settings, Editor, "Opening a file" (issue 910) changes that for a
+    single click: "Replace the preview tab" (the default, and everything
+    above) or "Always open a new tab", which gives each file opened by a
+    single click, a pick in quick open or search in files, a link in a
+    terminal, a changed file's diff in Changes, or a commit's file in the
+    commit graph, a kept tab of its own,
+    so several files stay open. A double click keeps the tab either way.
+    It is saved at once and applies to the next file opened, with no
+    restart. Tabs already open stay as they are, except that a preview
+    that is opened again becomes a kept tab. Next file and Previous file
+    still move on in the tab they are in.
   - A preview becomes a kept tab, whose name is upright, by a double click
     on its file in Files or Changes, a double click on the tab itself,
     typing in it, or dragging it to another pane. A double click opens a
@@ -2917,7 +2928,8 @@ issues with one press (issue 1091).
   small "diff" before the name; a double click opens a kept one. The
   file's row stays marked while its diff is open. Up, Down, Home, and End
   move through the files without opening them. Another file opened with
-  one click replaces the preview. Closing it, from its close button or the
+  one click replaces the preview, unless Settings' Opening a file keeps
+  each file in a tab of its own. Closing it, from its close button or the
   Close at the end of its title line, shows what its pane showed before. A
   diff tab closes by itself when its file is no longer changed, and when
   "Compare with" switches, since the other comparison lists other files.
@@ -2955,7 +2967,8 @@ issues with one press (issue 1091).
   draws them (icon, name, folder, counts, kind letter), against its first
   parent. Another click closes it. A click on a file opens its diff in a
   preview commit's diff tab of the Workspace panes, named after the file
-  with "diff" before it as a diff tab is; a double click opens a kept one.
+  with "diff" before it as a diff tab is; a double click, or Settings'
+  Opening a file, opens a kept one.
   The tab is read-only and one column: its title line has Previous file and
   Next file, which go round the commit's files, the kind letter, the file,
   the commit's short hash and subject, the counts, and Close. It has no
@@ -4404,13 +4417,15 @@ issues with one press (issue 1091).
   an Editor button back. The executable's field is called Command in all
   three places; in Timber's groups its hint says it holds the executable
   only, with the arguments below.
-  Settings, Editor (issue 594) has four groups, in this order: "Editor"
+  Settings, Editor (issue 594) has five groups, in this order: "Editor"
   (the choice, with "With no editor, Open in editor brings you here to
   choose one." under it while None is chosen, then Timber's editor note
   and its buttons), "Command" (Command, then Runs in a terminal), and
   "Preview" ("For a worktree at ... this runs", then the exact command,
   with the note on other names the executable is looked for under, such as
-  zeditor for zed, under it), and "File tabs" ("Show who last changed the
+  zeditor for zed, under it), "Opening a file" (a choice of "Replace the
+  preview tab" or "Always open a new tab", issue 910, saved at once), and
+  "File tabs" ("Show who last changed the
   cursor's line", issue 856, saved at once, so a command that cannot be
   saved does not hold it). With None chosen Command and Preview are
   left out, and Preview is too while the command cannot be read or is

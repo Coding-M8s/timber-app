@@ -42,6 +42,12 @@ describe("the Settings search", () => {
 		expect(rows("blame line")).toEqual([found]);
 	});
 
+	test("finds how a file opens by its choices and by preview tab (issue 910)", () => {
+		expect(rows("always open")).toEqual(["setting: Always open a new tab (Workflow › Editor › Opening a file)"]);
+		expect(rows("replace preview")).toEqual(["setting: Replace the preview tab (Workflow › Editor › Opening a file)"]);
+		expect(rows("double click")).toEqual(["setting: A file opened by a single click or from quick open (Workflow › Editor › Opening a file)"]);
+	});
+
 	test("finds the Orchestration section and its one switch (issue 1090)", () => {
 		expect(rows("show orchestration")).toEqual(["setting: Show Orchestration (Workflow › Orchestration › Orchestration board)"]);
 		expect(rows("side by side")).toEqual(["setting: Orchestration row (Workflow › Orchestration › Orchestration board)"]);

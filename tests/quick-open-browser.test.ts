@@ -70,6 +70,26 @@ describe.skipIf(browserPath === null || process.platform === "win32")("quick ope
 		await page.until(`${OPEN_FILE} === "docs/plan.md"`, "the file opened in the File tab");
 	}, 30_000);
 
+	test("a pick replaces the preview tab, and with Always open a new tab each pick keeps its own (issue 910)", async () => {
+		const TABS = `[...document.querySelectorAll(".doc-chip")].map(chip => chip.classList.contains("preview")).join(",")`;
+		const pick = async (typed: string, path: string) => {
+			await openBox();
+			await page.type(typed);
+			await page.until(`${ROWS}.startsWith("${typed}")`, `${typed} was found`);
+			await page.press("Enter");
+			await page.until(CLOSED, "quick open closed");
+			await page.until(`${OPEN_FILE} === "${path}"`, `${path} opened`);
+		};
+		await pick("plan.md", "docs/plan.md");
+		await pick("report.txt", "report.txt");
+		await page.until(`${TABS} === "true"`, "one preview tab showed");
+		await page.evaluate(`${STORE}.savePreferences({ fileOpensIn: "tab" })`);
+		await pick("plan.md", "docs/plan.md");
+		await pick("README.md", "README.md");
+		await page.until(`${TABS} === "true,false,false"`, "two kept tabs showed beside the preview");
+		await page.evaluate(`${STORE}.savePreferences({ fileOpensIn: "preview" })`);
+	}, 30_000);
+
 	test("the arrows move the highlight, and a query ending in :line opens the file at that line", async () => {
 		await openBox();
 		await page.type("re");

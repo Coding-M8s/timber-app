@@ -4,6 +4,7 @@ import {
 	EDITOR_CHOICES, EDITOR_SECTION_TEXT, type EditorChoice, type EditorDraft, chooseEditor, draftOf, editEditor, editorDraftModel,
 } from "../../editor-format";
 import { useAppState } from "../../store/react";
+import { FileOpensGroup } from "./FileOpensGroup";
 import { LineBlameGroup } from "./LineBlameGroup";
 import { SettingsLinks } from "./SettingsLinks";
 import { FieldNote, type SectionSave, SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from "./SettingsSection";
@@ -15,7 +16,7 @@ export interface EditorSectionViewProps {
 	onChoose: (choice: EditorChoice) => void;
 	onEdit: (change: { command?: string; terminal?: boolean }) => void;
 	onSave: () => void;
-	/** A last group that saves by itself, for this app's own file tabs. */
+	/** The last groups, which save by themselves, for this app's own file tabs. */
 	fileTabs?: ReactNode;
 }
 
@@ -26,8 +27,8 @@ export interface EditorSectionViewProps {
  * terminal, with what is wrong with the command, or what to do, in place of
  * its hint; and Preview, the exact command for an example worktree. With
  * None chosen, Command and Preview are left out, and Preview is too while
- * the command is empty or cannot be read. `fileTabs`, the File tabs group
- * (issue 856), comes last.
+ * the command is empty or cannot be read. `fileTabs`, the Opening a file
+ * (issue 910) and File tabs (issue 856) groups, comes last.
  */
 export function EditorSectionView({ draft, saved, save, onChoose, onEdit, onSave, fileTabs }: EditorSectionViewProps) {
 	const commandId = useId();
@@ -126,7 +127,7 @@ export function EditorSection() {
 			onChoose={choice => change(chooseEditor(draft, choice))}
 			onEdit={edit => change(editEditor(draft, edit))}
 			onSave={() => void onSave()}
-			fileTabs={<LineBlameGroup />}
+			fileTabs={<><FileOpensGroup /><LineBlameGroup /></>}
 		/>
 	);
 }

@@ -8,6 +8,7 @@ import { wordsOf } from "../shared/issue-search";
 import { SHORTCUT_LABELS, shortcutGroups } from "../shared/shortcuts";
 import { AGENT_STATUS_LABEL, SETTINGS_NAV_FOOT, SETTINGS_NAV_GROUPS, SETTINGS_SECTION_LABELS } from "./shell";
 import type { SettingsSection } from "./store/state";
+import { FILE_OPENS_LABELS, FILE_OPENS_TEXT } from "./file-opens-format";
 import { LINE_BLAME_TEXT } from "./line-blame-format";
 import { ORCHESTRATION_SETTINGS_TEXT } from "./orchestration-format";
 import { PHONE_GROUPS } from "./phone-settings-format";
@@ -89,7 +90,7 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 	],
 	rendering: [...inGroup("Renderer", ["DMA-BUF renderer"]), { label: COMPOSITING_TEXT.group }, { label: COMPOSITING_TEXT.label, group: COMPOSITING_TEXT.group, keywords: ["GPU", "hardware acceleration"] }],
 	multiplexers: inGroup("Your multiplexers", []),
-	editor: [{ label: "Editor" }, { label: "Timber's editor" }, { label: "Command" }, { label: "Preview" }, { label: LINE_BLAME_TEXT.group }, { label: LINE_BLAME_TEXT.label, group: LINE_BLAME_TEXT.group, keywords: ["git blame", "author", "commit"] }],
+	editor: [{ label: "Editor" }, { label: "Timber's editor" }, { label: "Command" }, { label: "Preview" }, { label: FILE_OPENS_TEXT.group }, { label: FILE_OPENS_TEXT.legend, group: FILE_OPENS_TEXT.group, keywords: ["preview tab", "new tab", "double click"] }, { label: FILE_OPENS_LABELS.preview, group: FILE_OPENS_TEXT.group }, { label: FILE_OPENS_LABELS.tab, group: FILE_OPENS_TEXT.group }, { label: LINE_BLAME_TEXT.group }, { label: LINE_BLAME_TEXT.label, group: LINE_BLAME_TEXT.group, keywords: ["git blame", "author", "commit"] }],
 	agents: [
 		...inGroup("Your agents", ["Show plan limits"]),
 		...inGroup("Sessions", ["Put idle agents to sleep"]),

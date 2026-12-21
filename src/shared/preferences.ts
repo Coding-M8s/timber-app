@@ -60,6 +60,14 @@ export type AgentChipsPlace = typeof AGENT_CHIPS_PLACES[number];
 export const ORCHESTRATION_PLACES = ["below", "beside"] as const;
 export type OrchestrationPlace = typeof ORCHESTRATION_PLACES[number];
 
+/**
+ * Where a file opened by a single click or a quick open pick goes (issue
+ * 910): "preview" replaces the pane's preview tab, as always; "tab" gives it
+ * a kept tab of its own. A double click keeps the tab either way.
+ */
+export const FILE_OPENS_IN = ["preview", "tab"] as const;
+export type FileOpensIn = typeof FILE_OPENS_IN[number];
+
 export interface Preferences {
 	/** Which side of the window the sidebar is on. */
 	sidebarSide: SidebarSide;
@@ -139,6 +147,8 @@ export interface Preferences {
 	 * and so is a file saved before it. Off, Git is not asked.
 	 */
 	showLineBlame: boolean;
+	/** Whether a file opened by a single click replaces the preview tab (the default, and so is a file saved before it) or keeps a tab of its own (issue 910). */
+	fileOpensIn: FileOpensIn;
 	/**
 	 * Whether each repository has an Orchestration row under its Issues row,
 	 * which opens the Orchestration board (issue 1090). Off by default, and so
@@ -446,6 +456,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 	showLineBlame: {
 		fallback: () => true,
 		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	fileOpensIn: {
+		fallback: () => "preview",
+		read: value => FILE_OPENS_IN.includes(value as FileOpensIn) ? value as FileOpensIn : undefined,
 		same: (one, other) => one === other,
 		write: value => value,
 	},

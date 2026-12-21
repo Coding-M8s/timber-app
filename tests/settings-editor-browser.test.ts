@@ -43,13 +43,13 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		await page.until(`${choice("zed")} != null`, "Editor showed");
 		await page.evaluate(`${choice("zed")}.click()`);
 		await page.until(`${COMMAND}?.value === "zed"`, "Zed was chosen");
-		expect(await page.evaluate<string[]>(TITLES)).toEqual(["Editor", "Command", "Preview", "File tabs"]);
+		expect(await page.evaluate<string[]>(TITLES)).toEqual(["Editor", "Command", "Preview", "Opening a file", "File tabs"]);
 		expect(await page.evaluate<boolean>(`[...${PANEL}.querySelectorAll(".settings-group")].map(group => group.getBoundingClientRect().top).every((top, index, tops) => index === 0 || top > tops[index - 1])`)).toBe(true);
 
 		await page.evaluate(`${choice("none")}.focus()`);
 		await page.press(" ");
 		await page.until(`${COMMAND} == null`, "Command went away");
-		expect(await page.evaluate<string[]>(TITLES)).toEqual(["Editor", "File tabs"]);
+		expect(await page.evaluate<string[]>(TITLES)).toEqual(["Editor", "Opening a file", "File tabs"]);
 		// The keyboard moves on to Other, which brings Command back, still on the choice.
 		await page.press("ArrowUp");
 		await page.until(`${COMMAND} != null`, "Command came back");
@@ -103,6 +103,19 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		expect(await page.evaluate<string>(`${COMMAND}.value`)).toBe(`code "x`);
 		await page.evaluate(`${BLAME}.click()`);
 		await page.until(`${STORE}.getState().preferences.showLineBlame === true`, "the switch was saved on");
+		await page.evaluate(`${STORE}.closeDialog()`);
+	}, 30_000);
+
+	test("a file opens in the preview tab, and Always open a new tab is chosen and saved at once (issue 910)", async () => {
+		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "editor" })`);
+		const RADIO = (value: string) => `${PANEL}.querySelector('input[name="file-opens-in"][value="${value}"]')`;
+		await page.until(`${RADIO("tab")} != null`, "Opening a file showed");
+		expect(await page.evaluate<boolean>(`${RADIO("preview")}.checked`)).toBe(true);
+		await page.evaluate(`${RADIO("tab")}.click()`);
+		await page.until(`${STORE}.getState().preferences.fileOpensIn === "tab"`, "the choice was saved");
+		await page.until(`${RADIO("tab")}.checked === true`, "the choice showed");
+		await page.evaluate(`${RADIO("preview")}.click()`);
+		await page.until(`${STORE}.getState().preferences.fileOpensIn === "preview"`, "the default was saved again");
 		await page.evaluate(`${STORE}.closeDialog()`);
 	}, 30_000);
 });

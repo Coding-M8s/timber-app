@@ -731,7 +731,8 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	 * worktree, or absolute inside it; anything else is refused without a
 	 * read. A file open already shows its tab. Otherwise a single-click open
 	 * replaces the preview tab of the pane that last had the keyboard, unless
-	 * it holds unsaved edits, and `sticky` (a double click) opens a normal tab.
+	 * it holds unsaved edits, and `sticky` (a double click), or the setting
+	 * Opening a file (issue 910), opens a normal tab.
 	 * With `at`, as a terminal link such as `src/a.ts:45:4` gives, the editor
 	 * puts the caret there, Markdown showing its source; a file open already
 	 * keeps its unsaved edits and only moves the caret. With `jump`, the
@@ -979,7 +980,8 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	 * Open the diff of a file of `changes` in a diff tab of its worktree's
 	 * panes, show it, and read the diff (issue 746). A diff open already shows
 	 * its tab; otherwise a single click replaces the focused pane's preview
-	 * tab, and `sticky` (a double click) opens a normal tab. Never throws.
+	 * tab, and `sticky` (a double click), or the setting Opening a file (issue
+	 * 910), opens a normal tab. Never throws.
 	 */
 	selectChangedFile(file: FileChangeTarget, sticky?: boolean): Promise<void>;
 	/**
@@ -3007,6 +3009,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return { ...(selection ? { selection, main: null } : {}), tab: "workspace", shownDocs: { ...state.shownDocs, [worktreeId]: id } };
 	}
 
+	/** Whether a file opened now keeps a tab of its own: a double click (`sticky`), or the setting Opening a file set to a new tab (issue 910). */
+	function keepsTab(sticky: boolean): boolean {
+		return sticky || state.preferences.fileOpensIn === "tab";
+	}
+
 	/**
 	 * The preview tab a single-click open replaces: the one of the pane that
 	 * last had the keyboard, the shown one first, never one with unsaved
@@ -3054,6 +3061,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		newDocId,
 		docShown,
 		previewToReplace,
+		keepsTab,
 		withoutDoc,
 		closedDoc,
 	});
@@ -3141,15 +3149,16 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const open = fileTabsOf(state, worktreeId).find(candidate => isOpenAlready(candidate, wanted, outside !== null, worktree.path));
 		if (open) {
 			const { goTo, mode } = reopened(open, place);
-			const preview = open.preview && !sticky;
+			const preview = open.preview && !keepsTab(sticky);
 			const files = goTo !== open.goTo || mode !== open.mode || preview !== open.preview ? { files: { ...state.files, [open.id]: { ...open, goTo, mode, preview } } } : {};
 			editorJumps.opened(worktreeId, jump);
 			update({ ...docShown(worktreeId, open.id), ...files });
 			return;
 		}
-		// A single click opens in the pane's preview tab, in place of what it showed; a double click opens a tab of its own.
-		const id = (sticky ? null : previewToReplace(worktreeId)) ?? newDocId();
-		const view = newFileView({ id, worktree: worktreeId, preview: !sticky, repository: selection.repository, worktreePath: worktree.path, path, wanted, outside: outside !== null, place });
+		// A single click opens in the pane's preview tab, in place of what it showed; a double click, or the setting Opening a file (issue 910), opens a tab of its own.
+		const keep = keepsTab(sticky);
+		const id = (keep ? null : previewToReplace(worktreeId)) ?? newDocId();
+		const view = newFileView({ id, worktree: worktreeId, preview: !keep, repository: selection.repository, worktreePath: worktree.path, path, wanted, outside: outside !== null, place });
 		const rest = withoutDoc(id);
 		editorJumps.opened(worktreeId, jump);
 		update({ ...docShown(worktreeId, id), diffs: rest.diffs, commitDiffs: rest.commitDiffs, files: { ...rest.files, [id]: view } });
@@ -3916,12 +3925,16 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	/**
 	 * What shows a file's diff in a diff tab: the tab open on it already,
 	 * else `into`, else the preview tab a single click replaces, else a new
-	 * tab. A double click (`sticky`) keeps the tab; a kept tab stays kept.
+	 * tab. A double click (`sticky`), or the setting Opening a file, keeps the
+	 * tab, but not when `into` names one, which stays as it was: a step in it,
+	 * or a tab shown again with no file opened. A kept tab stays kept.
 	 */
 	function diffTabShowing(worktreeId: string, file: DiffTab["file"], sticky: boolean, into: string | undefined): Partial<AppState> {
 		const open = Object.values(state.diffs).find(candidate => candidate.worktree === worktreeId && sameFileChange(candidate.file, file));
-		const id = open?.id ?? (into !== undefined && state.diffs[into] ? into : null) ?? (sticky ? null : previewToReplace(worktreeId)) ?? newDocId();
-		const kept = sticky || (open ?? state.diffs[id])?.preview === false;
+		const stepsInto = into !== undefined && state.diffs[into] !== undefined;
+		const keep = sticky || (!stepsInto && keepsTab(false));
+		const id = open?.id ?? (stepsInto ? into : null) ?? (keep ? null : previewToReplace(worktreeId)) ?? newDocId();
+		const kept = keep || (open ?? state.diffs[id])?.preview === false;
 		const { files, commitDiffs } = withoutDoc(id);
 		return { ...docShown(worktreeId, id), files, commitDiffs, diffs: { ...state.diffs, [id]: { id, worktree: worktreeId, file, preview: !kept } } };
 	}
@@ -3929,7 +3942,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	/**
 	 * Open a changed file's diff in a diff tab and show it: the tab that
 	 * shows it already, else `into` (a diff tab a step moves on), else the
-	 * focused pane's preview tab for a single click, else a new tab.
+	 * focused pane's preview tab for a single click, unless the setting Opening
+	 * a file keeps each in its own, else a new tab.
 	 */
 	async function selectChangedFile(file: FileChangeTarget, sticky = false, into?: string): Promise<void> {
 		const view = state.changes;
@@ -3989,7 +4003,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		void (reading ? changesView.selectFile(null, patch) : update(patch));
 		// A diff tab that shows now reads its own diff, or one in sight in another pane does.
 		const shown = state.diffs[state.shownDocs[tab.worktree] ?? ""];
-		if (shown && state.changes?.worktree === tab.worktree) void selectChangedFile(shown.file);
+		if (shown && state.changes?.worktree === tab.worktree) void selectChangedFile(shown.file, false, shown.id);
 		else readSeenDiff();
 	}
 
@@ -5612,7 +5626,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (state.shownDocs[worktreeId] !== id) update({ shownDocs: { ...state.shownDocs, [worktreeId]: id } });
 		const diff = state.diffs[id];
 		const view = state.changes;
-		if (diff && view?.worktree === worktreeId && !(view.selected !== null && sameFileChange(view.selected, diff.file))) void selectChangedFile(diff.file);
+		if (diff && view?.worktree === worktreeId && !(view.selected !== null && sameFileChange(view.selected, diff.file))) void selectChangedFile(diff.file, false, id);
 	}
 
 	/**

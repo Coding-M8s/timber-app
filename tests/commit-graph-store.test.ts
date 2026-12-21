@@ -84,6 +84,29 @@ describe("the commit graph in the store (issue 836)", () => {
 		expect(docsOf(state, FEATURE.id).filter(doc => doc.kind === "commit").map(doc => doc.diff.preview)).toEqual([true, false]);
 	});
 
+	test("with Always open a new tab, each file of a commit keeps a tab, and one with a tab shows it (issue 910)", async () => {
+		const { store } = await started();
+		await store.savePreferences({ fileOpensIn: "tab" });
+		const { commit, files } = await firstPage(store);
+		await store.openCommitFile(FEATURE.id, commit, files, files[0]!);
+		await store.openCommitFile(FEATURE.id, commit, files, files[1]!);
+		const kept = () => docsOf(store.getState(), FEATURE.id).filter(doc => doc.kind === "commit").map(doc => `${doc.diff.file.path} ${doc.diff.preview}`);
+		expect(kept()).toEqual([`${files[0]!.path} false`, `${files[1]!.path} false`]);
+		await store.openCommitFile(FEATURE.id, commit, files, files[0]!);
+		expect(kept()).toHaveLength(2);
+		expect(shownDoc(store.getState(), FEATURE.id)).toMatchObject({ kind: "commit", diff: { file: files[0] } });
+	});
+
+	test("with Always open a new tab, a step to the next file of a commit stays in its tab (issue 910)", async () => {
+		const { store } = await started();
+		await store.savePreferences({ fileOpensIn: "tab" });
+		const { commit, files } = await firstPage(store);
+		await store.openCommitFile(FEATURE.id, commit, files, files[0]!);
+		const [id] = Object.keys(store.getState().commitDiffs);
+		await store.stepCommitFile(id!, 1);
+		expect(Object.values(store.getState().commitDiffs).map(tab => [tab.id, tab.file.path, tab.preview])).toEqual([[id!, files[1]!.path, false]]);
+	});
+
 	test("a file or a changed file's diff opened over a commit's preview tab takes its place", async () => {
 		const { store } = await started();
 		const { commit, files } = await firstPage(store);

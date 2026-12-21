@@ -21,6 +21,8 @@ export interface CommitGraphDeps {
 	docShown: (worktreeId: string, id: string) => Partial<AppState>;
 	/** The preview tab a single-click open replaces, or null. */
 	previewToReplace: (worktreeId: string) => string | null;
+	/** Whether a file opened now keeps a tab of its own (a double click, or the Opening a file setting). */
+	keepsTab: (sticky: boolean) => boolean;
 	/** The file and diff tabs without `id`. */
 	withoutDoc: (id: string) => Pick<AppState, "files" | "diffs" | "commitDiffs">;
 	/** What closing a tab changes. */
@@ -41,7 +43,8 @@ export interface CommitGraphStore {
 	/**
 	 * Open one file of a commit in a commit's diff tab and show it: the tab
 	 * that shows it already, else `into`, else the preview tab a single click
-	 * replaces, else a new one. A double click (`sticky`) keeps the tab.
+	 * replaces, else a new one. A double click (`sticky`), or the setting
+	 * Opening a file (issue 910), keeps the tab, but not one stepped `into`.
 	 */
 	openCommitFile(worktreeId: string, commit: Pick<CommitSummary, "hash" | "subject">, files: readonly CommitFile[], file: CommitFile, sticky?: boolean, into?: string): Promise<void>;
 	/** The previous or next file of the commit, round at either end, in the same tab. Answers the file it opened, or null. */
@@ -54,7 +57,7 @@ const sameFile = (one: Pick<CommitFile, "path" | "previousPath">, other: Pick<Co
 /** Why nothing was read: the worktree left the list. */
 const GONE = "The worktree is no longer in the list.";
 
-export function createCommitGraph({ engine, state, update, worktreeOf, newDocId, docShown, previewToReplace, withoutDoc, closedDoc }: CommitGraphDeps): CommitGraphStore {
+export function createCommitGraph({ engine, state, update, worktreeOf, newDocId, docShown, previewToReplace, keepsTab, withoutDoc, closedDoc }: CommitGraphDeps): CommitGraphStore {
 	/** Runs a read, turning a throw into a failure with its reason. */
 	async function guarded<Result>(read: () => Promise<Result>, failed: (message: string) => Result): Promise<Result> {
 		try {
@@ -81,9 +84,11 @@ export function createCommitGraph({ engine, state, update, worktreeOf, newDocId,
 	async function openCommitFile(worktreeId: string, commit: Pick<CommitSummary, "hash" | "subject">, files: readonly CommitFile[], file: CommitFile, sticky = false, into?: string): Promise<void> {
 		const all = state().commitDiffs;
 		const open = Object.values(all).find(tab => tab.worktree === worktreeId && tab.commit.hash === commit.hash && sameFile(tab.file, file));
-		const id = open?.id ?? (into !== undefined && all[into] ? into : null) ?? (sticky ? null : previewToReplace(worktreeId)) ?? newDocId();
+		const stepsInto = into !== undefined && all[into] !== undefined;
+		const keep = sticky || (!stepsInto && keepsTab(false));
+		const id = open?.id ?? (stepsInto ? into : null) ?? (keep ? null : previewToReplace(worktreeId)) ?? newDocId();
 		const was = open ?? all[id];
-		const kept = sticky || was?.preview === false;
+		const kept = keep || was?.preview === false;
 		const rest = withoutDoc(id);
 		const unchanged = open !== undefined && open.diff !== null;
 		const tab: CommitDiffTab = { id, worktree: worktreeId, commit: { hash: commit.hash, subject: commit.subject }, files: [...files], file, preview: !kept, diff: unchanged ? open.diff : null };
