@@ -2955,6 +2955,26 @@ sleep 30
 			expect((await open("Mux")).outcome).toBe("not-configured");
 		});
 
+		test("a running one is told for the save by its name in Settings, whatever its chip is called (issue 1115)", async () => {
+			startWithMultiplexers();
+			const result = await open("Mux");
+			if (result.outcome !== "opened") throw new Error("not opened");
+			const { id } = result.session;
+			expect(sessions.running()).toMatchObject([{ id, kind: "multiplexer", multiplexer: "Mux", agent: null, conversation: null, program: null, resumable: null, name: null, restored: null }]);
+			sessions.rename(id, "logs");
+			expect(sessions.running()).toMatchObject([{ multiplexer: "Mux", name: "logs" }]);
+		});
+
+		test("one from before a restart gets its chip's name and restore tag, and its command from Settings only (issue 1115)", async () => {
+			startWithMultiplexers();
+			const restore = { worktree: listed().worktrees.find(item => item.path === worktree)!.id, index: 1 };
+			const result = await open("Mux", { name: "logs", restore, resume: "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a11" });
+			if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
+			expect(result.session).toMatchObject({ kind: "multiplexer", name: "logs", restored: restore });
+			expect(result.session.command).toEndWith("fake-mux' attach --create my-repo-feat-login");
+			expect(sessions.running()).toMatchObject([{ multiplexer: "Mux", name: "logs", restored: restore }]);
+		});
+
 		test("closing the chip ends the client", async () => {
 			startWithMultiplexers();
 			const result = await open("Mux");

@@ -13,6 +13,7 @@ import { type Preferences, defaultPreferences } from "../shared/preferences";
 import { sameTimberChoice } from "../shared/timber-choice";
 import { readSoundChoice } from "../shared/sound-setting";
 import { waitingCount } from "../shared/session-status";
+import { quitGroupsOf } from "../shared/terminal";
 import type { AppRPC, BunHandlers } from "../shared/rpc";
 import { availableThemes, themeStyleSheet } from "../shared/theme";
 import { DEFAULT_WINDOW_FRAME, type WindowFrame, fitWindowFrame } from "../shared/window-frame";
@@ -1218,7 +1219,7 @@ const quitGuard = createQuitGuard({
 	unsavedCount: () => unsavedFiles,
 	// The window answers at once whether it shows the question. One that is broken, or no longer drawn because
 	// Electrobun's native side stopped it (as on SIGTERM), does not answer in time, and then the app quits.
-	ask: (live, kept) => rpc.request.askQuit({ live, kept }, { maxRequestTime: 2000 }),
+	ask: (live, kept) => rpc.request.askQuit({ live, kept, ...quitGroupsOf(terminals.list()) }, { maxRequestTime: 2000 }),
 	// The kept sessions are let go and run on, unless the person chose to stop them too.
 	endAll: options => options?.stopKept ? terminals.stopAll() : terminals.closeAll(),
 	quit: () => Utils.quit(),

@@ -46,7 +46,7 @@ import type { Repository, TimberFailure, TimberStatus, Worktree } from "../../sh
 import { type TurnStarts, editedThisTurn } from "../turn-edits";
 import type { AttendedWorktree } from "../../shared/attention";
 import { type Preferences, defaultPreferences } from "../../shared/preferences";
-import type { SavedSession } from "../../shared/saved-sessions";
+import { type SavedSession, isSavedAgent } from "../../shared/saved-sessions";
 import type { QuitRequest, TerminalSession } from "../../shared/terminal";
 import type { RowSession } from "../terminal-format";
 import { sleepingChipBrand, sleepingChipName } from "../sleeping-chip";
@@ -1648,7 +1648,7 @@ export function chipsOf(state: Pick<AppState, "terminals" | "savedChips" | "sett
  * quit (issue 791), which Start brings back in its conversation.
  */
 export function sleepsAnAgent(state: Pick<AppState, "terminals" | "savedChips" | "settledChips">, worktreeId: string): boolean {
-	return chipsOf(state, worktreeId).some(chip => chip.kind === "sleeping" && (chip.chip.saved.kind === "agent" || chip.chip.saved.typed !== undefined));
+	return chipsOf(state, worktreeId).some(chip => chip.kind === "sleeping" && isSavedAgent(chip.chip.saved));
 }
 
 /**

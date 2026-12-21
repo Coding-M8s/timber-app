@@ -311,6 +311,7 @@ describe("what Sleep and Snooze say", () => {
 		expect(sleepMenuItem(session({ status: { state: "blocked" } } as Partial<TerminalSession>), undefined).note).toBe(BUSY_NOTE);
 		expect(sleepMenuItem(session(), "Timber does not know its conversation, so it could not come back to it.")).toMatchObject({ disabled: true, note: "Timber does not know its conversation, so it could not come back to it." });
 		expect(sleepMenuItem(session({ kind: "timber" } as Partial<TerminalSession>), undefined).disabled).toBe(true);
+		expect(sleepMenuItem(session({ kind: "multiplexer" } as Partial<TerminalSession>), undefined)).toMatchObject({ disabled: true, note: "A multiplexer keeps running after its chip closes, so it is not put to sleep." });
 	});
 
 	test("Snooze is off with the first session's reason", () => {
@@ -321,6 +322,8 @@ describe("what Sleep and Snooze say", () => {
 	test("the pane of a slept chip says what Start does, and how long it was idle", () => {
 		expect(asleepNote({ kind: "agent", agent: "Claude Code", asleep: true })).toBe("Asleep to free memory. Start brings it back in the same conversation. What it printed is not kept.");
 		expect(asleepNote({ kind: "agent", agent: "Claude Code", asleep: true, idle: 30 })).toBe("Put to sleep after 30 minutes idle. Start brings it back in the same conversation. What it printed is not kept.");
+		// One that has not started, in a snoozed worktree (issue 1115).
+		expect(asleepNote({ kind: "multiplexer", multiplexer: "Zellij" })).toBe("Asleep to free memory. Start attaches to its session again. What it printed is not kept.");
 		expect(asleepNote({ kind: "terminal", asleep: true })).toBe("Asleep to free memory. Start opens a new shell in its folder. What it printed is not kept.");
 	});
 

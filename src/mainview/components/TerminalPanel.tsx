@@ -645,7 +645,7 @@ function SleepingChip({ chip, agents, selected, ids, shownId, closingIds }: {
 				<span className="session-dot" aria-hidden="true" />
 				{brand !== null
 					? <span className="session-kind branded" aria-hidden="true"><AgentIcon brand={brand} /></span>
-					: <span className="session-kind" aria-hidden="true">{chip.saved.kind === "agent" ? "\u2726" : ">_"}</span>}
+					: <span className="session-kind" aria-hidden="true">{sessionKindMark(chip.saved.kind)}</span>}
 				<span className="session-name">{name}</span>
 				<span id={descriptionId} hidden>{description}</span>
 			</button>

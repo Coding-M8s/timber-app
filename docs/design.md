@@ -2539,7 +2539,10 @@ issues with one press (issue 1091).
   section), from the Start buttons of a worktree with no session, and from
   the New worktree dialog's "Agent or multiplexer" field. Its chip has its
   own mark. Closing it hangs up on the client only; the multiplexer's
-  sessions keep running, and the close button says so. The phone cannot
+  sessions keep running, and the close button says so. Its chip comes back
+  after a restart and attaches again, its sleeping pane says "Zellij,
+  attached to its session again", and the Quit dialog says that what runs
+  in it keeps running (issue 1115). It is never put to sleep. The phone cannot
   start one and shows such a session as "Shell".
 - When an agent's process ends by itself, such as after `/exit` in Claude
   Code, Ctrl+C twice, or Codex quitting, its chip does not go dead. The same
@@ -2589,7 +2592,8 @@ issues with one press (issue 1091).
   chip starts only when it is shown: the shown chip of the selected
   worktree starts at once, and any other starts when the person clicks it,
   steps to it, or selects its worktree. Agents go back to their
-  conversations, terminals start a fresh shell. An agent that ended and
+  conversations, multiplexers attach to their sessions, terminals start a
+  fresh shell. An agent that ended and
   left a shell in its chip comes back as a terminal. An agent the person
   typed into a Terminal (`claude`, `codex`, or an agent row's own command
   such as a wrapper) comes back as that agent in the same conversation,

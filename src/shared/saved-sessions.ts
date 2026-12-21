@@ -12,9 +12,9 @@ import { cleanSessionName } from "./terminal";
  *
  * Only what cannot be worked out again at launch is kept: per worktree, the
  * kinds of its running sessions in chip order, a name the person gave a chip,
- * an agent's name in Settings and the id of its own conversation, and which
- * chip showed. For an agent typed into a Terminal chip, which agent of the
- * registry it was, the row in Settings it matched, the name it was typed as,
+ * an agent's name in Settings and the id of its own conversation, a
+ * multiplexer's name in Settings (issue 1115), and which chip showed. For an
+ * agent typed into a Terminal chip, which agent of the registry it was, the row in Settings it matched, the name it was typed as,
  * and its conversation, never what was typed after that name. No session
  * ids, folders, commands, shells, states, or output.
  *
@@ -108,7 +108,14 @@ export type SavedSession = SleepMarks & KeptMark & (
 	 * `missed`: how many launches in a row it failed to open, from 1 up to `SAVED_MISS_LIMIT` - 1.
 	 */
 	| { kind: "agent"; agent: string; conversation?: string; name?: string; missed?: number }
+	/** A multiplexer by its name in Settings (issue 1115), which gives its command when it starts again. An older version leaves it out. */
+	| { kind: "multiplexer"; multiplexer: string; name?: string; missed?: number }
 );
+
+/** Whether a saved session comes back as an agent: one from Settings, or one typed into a Terminal chip. */
+export function isSavedAgent(saved: SavedSession): boolean {
+	return saved.kind === "agent" || (saved.kind === "terminal" && saved.typed !== undefined);
+}
 
 export interface SavedWorktree {
 	/** The index into `sessions` of the chip that showed. */
@@ -179,7 +186,7 @@ function typedPlaces(row: unknown, folder: unknown, cwd: unknown): Pick<SavedTyp
 
 /** Whether a saved row name is left out or one the app could have written. */
 function isRowName(row: unknown): row is string | undefined {
-	return row === undefined || (typeof row === "string" && cleanSessionName(row) === row);
+	return row === undefined || isSettingsName(row);
 }
 
 /** A typed agent as read, or null when any part of it cannot be trusted. */
@@ -202,6 +209,11 @@ function readSleepMarks(value: Record<string, unknown>): SleepMarks {
 	return Number.isInteger(idle) && (idle as number) >= 1 && (idle as number) <= IDLE_LIMIT ? { asleep: true, idle: idle as number } : { asleep: true };
 }
 
+/** Whether a value can be the name of an agent or a multiplexer in Settings. */
+function isSettingsName(value: unknown): value is string {
+	return typeof value === "string" && cleanSessionName(value) === value;
+}
+
 /** One saved session as read, or null when it cannot be trusted. */
 function readSession(value: unknown): SavedSession | null {
 	if (!isRecord(value)) return null;
@@ -217,9 +229,10 @@ function readSession(value: unknown): SavedSession | null {
 		const typed = readTyped(value.typed);
 		return { kind: "terminal", ...extra, ...(typed === null ? {} : { typed }) };
 	}
+	if (value.kind === "multiplexer") return isSettingsName(value.multiplexer) ? { kind: "multiplexer", multiplexer: value.multiplexer, ...extra } : null;
 	if (value.kind !== "agent") return null;
 	const agent = value.agent;
-	if (typeof agent !== "string" || cleanSessionName(agent) !== agent) return null;
+	if (!isSettingsName(agent)) return null;
 	return { kind: "agent", agent, ...(isConversationId(value.conversation) ? { conversation: value.conversation } : {}), ...extra };
 }
 
@@ -333,9 +346,11 @@ export interface LiveSession {
 	id: string;
 	/** The worktree's id (`Worktree.id`). */
 	worktree: string;
-	kind: "terminal" | "agent";
+	kind: "terminal" | "agent" | "multiplexer";
 	/** The agent's name in Settings, for an agent. */
 	agent: string | null;
+	/** The multiplexer's name in Settings, for a multiplexer. */
+	multiplexer?: string | null;
 	/** The agent's own conversation id, when one is known. */
 	conversation: string | null;
 	/** When the person renamed the chip; also the chip's name of a workflow's own agent (issue 640), and of an arena attempt's agent at quit (issue 791), read as typed. */
@@ -573,10 +588,11 @@ function copySaved(saved: SavedSessions): SavedSessions {
 	return { ...saved, worktrees };
 }
 
-/** What is saved of one running session: its kind, a name the person gave, and an agent's name and conversation, or a typed agent with its conversation. */
+/** What is saved of one running session: its kind, a name the person gave, and an agent's name and conversation, a multiplexer's name, or a typed agent with its conversation. */
 export function savedSessionOf(session: LiveSession): SavedSession {
 	const named = session.name === null ? {} : { name: session.name };
 	if (session.kind === "agent") return { kind: "agent", agent: session.agent!, ...(session.conversation === null ? {} : { conversation: session.conversation }), ...named };
+	if (session.kind === "multiplexer") return { kind: "multiplexer", multiplexer: session.multiplexer!, ...named };
 	if (!session.typed || session.conversation === null) return { kind: "terminal", ...named };
 	const { program, row, executable, folder, cwd } = session.typed;
 	return { kind: "terminal", ...named, typed: { program, ...(row === null ? {} : { row }), executable, conversation: session.conversation, ...(row === null && folder !== undefined ? { folder } : {}), ...(cwd === undefined ? {} : { cwd }) } };
@@ -589,8 +605,9 @@ interface SavedItem { id: string | null; index: number | null; session: SavedSes
 function liveItems(live: readonly LiveSession[]): Map<string, SavedItem[]> {
 	const items = new Map<string, SavedItem[]>();
 	for (const session of live) {
-		// An agent is always named; one that is not could not be opened again.
+		// An agent and a multiplexer are always named; one that is not could not be opened again.
 		if (session.kind === "agent" && session.agent === null) continue;
+		if (session.kind === "multiplexer" && session.multiplexer == null) continue;
 		// A session in the session host keeps its id there, so the next launch finds it. A session put to sleep never does (`savedSessionOf`).
 		const saved: SavedSession = { ...savedSessionOf(session), ...(session.kept ? { kept: session.kept } : {}) };
 		const tag = session.restored;

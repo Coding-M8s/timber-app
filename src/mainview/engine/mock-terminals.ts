@@ -17,7 +17,7 @@ import type { TimberStatus, Worktree } from "../../shared/model";
 import {
 	type EndedAgent, type OpenTerminalResult, type PromptDelivery, type QuitRequest, type Scrollback, type TerminalChange, type TerminalSession, type TypedMark, cleanSessionName, createScrollback,
 	agentEndedNote, resolveStartNote, timberEndedNote, defaultSessionName, isWebLink, type SessionNaming, sessionNameBase, REBASE_RESOLVE_SESSION_NAME, WORKTREE_SETUP_SESSION_NAME, type PasteModeScanner, PASTE_NOT_READY, CHOP_NOT_TYPED,
-	type OpenTerminalRequest, type PasteResult, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes,
+	type OpenTerminalRequest, type PasteResult, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes, quitGroupsOf,
 } from "../../shared/terminal";
 import { type ShownStatusKind, recordsForWindow, withRecordChange, withSeen } from "../../shared/session-status";
 import { agentByExecutable, agentById } from "../../shared/agent-registry";
@@ -25,7 +25,7 @@ import { typedAgent } from "../../shared/typed-agent";
 import { PROMPT_STILL_STARTING, promptEndedMessage } from "../../shared/agent-prompt";
 import { PROBE_ANSWER, type StatusRecords, type StatusScanner, createStatusRecords, createStatusScanner } from "../../shared/program-status";
 import {
-	type LiveSession, type RestoreTag, type SavedSessions, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag, parseSavedSessions, savedSessionOf, savedSessionsText,
+	type LiveSession, type RestoreTag, type SavedSessions, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag, isSavedAgent, parseSavedSessions, savedSessionOf, savedSessionsText,
 } from "../../shared/saved-sessions";
 import { notFoundOnPath } from "../../shared/search-path";
 import type { WorkflowList } from "../../shared/workflows";
@@ -741,13 +741,13 @@ export function createMockTerminals(
 	let holdAgents = false;
 	const unsaved = new Set<string>();
 
-	/** A running terminal or agent session as the save keeps it, or null for any other. */
+	/** A running terminal, agent, or multiplexer session as the save keeps it, or null for any other. */
 	function liveOf(acted: Acted): LiveSession | null {
 		const { session } = acted;
-		if (session.state.kind !== "running" || (session.kind !== "terminal" && session.kind !== "agent")) return null;
+		if (session.state.kind !== "running" || (session.kind !== "terminal" && session.kind !== "agent" && session.kind !== "multiplexer")) return null;
 		// A workflow's own agent keeps its chip's name when it sleeps as typed, as the main process has it.
 		const name = acted.renamed || acted.workflow !== null ? session.name : null;
-		return { id: session.id, worktree: session.worktree, kind: session.kind, agent: acted.agent, conversation: acted.conversation, name, restored: acted.restored };
+		return { id: session.id, worktree: session.worktree, kind: session.kind, agent: acted.agent, conversation: acted.conversation, name, restored: acted.restored, ...(session.kind === "multiplexer" ? { multiplexer: acted.launchName } : {}) };
 	}
 
 	function saveSessions(): void {
@@ -782,6 +782,7 @@ export function createMockTerminals(
 		const acted = sessions.get(id);
 		const live = acted === undefined ? null : sleepingOf(acted, attempts);
 		if (live === null) return SLEEP_REFUSALS.notRunning;
+		if (live.kind === "multiplexer") return SLEEP_REFUSALS.multiplexer;
 		if (live.kind !== "agent" || live.conversation !== null) return null;
 		return acted!.workflow !== null ? workflowSleepRefusal(acted!.workflow) : SLEEP_REFUSALS.conversation;
 	}
@@ -1319,7 +1320,7 @@ export function createMockTerminals(
 		},
 		// The worktrees with a saved agent not started again yet, as the main process answers (issue 920).
 		async listSleepingAgents() {
-			return [...carry.pending()].flatMap(([worktree, entries]) => entries.some(({ session }) => session.kind === "agent" || session.typed !== undefined) ? [worktree] : []).sort();
+			return [...carry.pending()].flatMap(([worktree, entries]) => entries.some(({ session }) => isSavedAgent(session)) ? [worktree] : []).sort();
 		},
 		onPickAsked() {
 			// A pick asked by a phone reaches the window only through the desktop's bridge.
@@ -1376,7 +1377,7 @@ export function createMockTerminals(
 				confirmed = true;
 				return true;
 			}
-			for (const listener of [...quitListeners]) listener({ live: count, kept: kept() });
+			for (const listener of [...quitListeners]) listener({ live: count, kept: kept(), ...quitGroupsOf([...sessions.values()].map(acted => acted.session)) });
 			return false;
 		},
 		quitConfirmed: () => confirmed,

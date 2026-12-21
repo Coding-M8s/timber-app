@@ -109,6 +109,8 @@ export function restoreRequest(chip: SavedChip): OpenTerminalRequest {
 		request.agent = saved.agent;
 		if (saved.conversation !== undefined) request.resume = saved.conversation;
 	}
+	// By its name only: the main process takes its command from Settings.
+	if (saved.kind === "multiplexer") request.multiplexer = saved.multiplexer;
 	if (saved.name !== undefined) request.name = saved.name;
 	return request;
 }

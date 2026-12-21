@@ -2,6 +2,7 @@ import { useEffect, useId, useRef } from "react";
 import { useAppState, useStore } from "../store/react";
 import { describeQuitQuestion, unsavedFilePaths } from "../file-view-format";
 import { describeUnsavedReview, unsavedReview } from "../review-artifact-format";
+import type { QuitRequest } from "../../shared/terminal";
 import { useDialogDismiss } from "./dialog-dismiss";
 
 /**
@@ -17,8 +18,7 @@ export function QuitDialog() {
 	if (quitRequest === null) return null;
 	return (
 		<QuitQuestion
-			live={quitRequest.live}
-			kept={quitRequest.kept}
+			request={quitRequest}
 			unsaved={unsavedFilePaths(files)}
 			review={describeUnsavedReview(unsavedReview(state))}
 			onQuit={() => void store.confirmQuit()}
@@ -29,8 +29,7 @@ export function QuitDialog() {
 }
 
 interface QuitQuestionProps {
-	live: number;
-	kept: number;
+	request: QuitRequest;
 	unsaved: readonly string[];
 	/** What the Review tab would lose (issue 951), or null. */
 	review: string | null;
@@ -39,11 +38,12 @@ interface QuitQuestionProps {
 	onStay: () => void;
 }
 
-function QuitQuestion({ live, kept, unsaved, review, onQuit, onStopAndQuit, onStay }: QuitQuestionProps) {
+function QuitQuestion({ request, unsaved, review, onQuit, onStopAndQuit, onStay }: QuitQuestionProps) {
+	const { live, kept } = request;
 	const dialog = useRef<HTMLDialogElement>(null);
 	const titleId = useId();
 	const textId = useId();
-	const { title, text, stay } = describeQuitQuestion(live, unsaved, kept, review);
+	const { title, text, stay } = describeQuitQuestion(live, unsaved, kept, review, request);
 
 	useEffect(() => {
 		const element = dialog.current;

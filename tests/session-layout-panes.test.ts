@@ -46,6 +46,15 @@ describe("the pane layout saved with the sessions", () => {
 		expect(warnings).toEqual([]);
 	});
 
+	test("a multiplexer keeps its pane (issue 1115)", () => {
+		live = [session("1", "w1"), session("2", "w1", { kind: "multiplexer", multiplexer: "Zellij" }), session("3", "w1")];
+		const first = layout();
+		first.panes("w1", SPLIT);
+		first.save();
+		expect(saved().worktrees.w1!.sessions[1]).toEqual({ kind: "multiplexer", multiplexer: "Zellij" });
+		expect(saved().worktrees.w1!.panes).toEqual({ tree: { axis: "row", sizes: [0.7, 0.3], children: [{ tabs: [0, 2], active: 0 }, { tabs: [1], active: 1 }] }, pinned: [0], expanded: true });
+	});
+
 	test("a session that ended leaves its pane, and the empty pane closes", () => {
 		live = [session("1", "w1"), session("3", "w1")];
 		const first = layout();

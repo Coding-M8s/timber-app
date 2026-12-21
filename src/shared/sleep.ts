@@ -75,6 +75,7 @@ export const SLEEP_REFUSALS = {
 	conversation: "Timber does not know its conversation, so it could not come back to it.",
 	program: "A program runs in it that Timber could not bring back.",
 	full: "Its worktree has too many sleeping sessions to keep another.",
+	multiplexer: "A multiplexer keeps running after its chip closes, so it is not put to sleep.",
 	shell: "Only an agent is put to sleep when idle.",
 	others: "Another session of this worktree cannot be put to sleep.",
 	elsewhere: "Another copy of Timber that is running keeps the saved sessions, so this one cannot keep a sleeping one until that copy quits.",

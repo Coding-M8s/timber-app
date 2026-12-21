@@ -19,8 +19,8 @@ export function deliveredTextOf(chop: Extract<ChopInput, { kind: "prompt" }>): D
 
 /**
  * A conversation, a name, and a restore tag from before a restart, read only
- * as a UUID, a clean name, and a tag, only for an agent from Settings or a
- * shell (`own`), and never for a Timber command, an arena attempt, or a
+ * as a UUID, a clean name, and a tag, only for an agent or a multiplexer from
+ * Settings or a shell (`own`), and never for a Timber command, an arena attempt, or a
  * workflow's own agent.
  */
 export function savedPartsOf(request: OpenTerminalRequest, own: boolean, agentFound: boolean, chop: ChopInput | undefined): { resume: string | null; name: string | null; restored: RestoreTag | null } {

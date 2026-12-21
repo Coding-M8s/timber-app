@@ -1,5 +1,6 @@
 import { idleDuration } from "../shared/idle-sleep";
-import type { SavedSession } from "../shared/saved-sessions";
+import { type SavedSession, isSavedAgent } from "../shared/saved-sessions";
+import { SLEEP_REFUSALS } from "../shared/sleep";
 import type { TerminalSession } from "../shared/terminal";
 import type { SnoozeEntry, WorktreeMenuItem } from "./worktree-menu-format";
 
@@ -11,7 +12,9 @@ import type { SnoozeEntry, WorktreeMenuItem } from "./worktree-menu-format";
 /** The note under a sleeping chip's description for a session put to sleep: what Start does, and why it sleeps. */
 export function asleepNote(saved: SavedSession): string {
 	const why = saved.idle === undefined ? "Asleep to free memory." : `Put to sleep after ${idleDuration(saved.idle)} idle.`;
-	return `${why} ${comesBack(saved.kind === "agent" || saved.typed !== undefined)} What it printed is not kept.`;
+	// A multiplexer's chip that has not started sleeps on in a snoozed worktree.
+	const back = saved.kind === "multiplexer" ? "Start attaches to its session again." : comesBack(isSavedAgent(saved));
+	return `${why} ${back} What it printed is not kept.`;
 }
 
 /** What Start does for a session put to sleep: an agent goes back to its conversation, a shell starts anew in its folder. */
@@ -22,6 +25,7 @@ function comesBack(agent: boolean): string {
 /** Why a running session's Sleep is off, or null when it is on. */
 export function sleepOff(session: TerminalSession, refusal: string | undefined): string | null {
 	if (session.state.kind !== "running") return "It has ended.";
+	if (session.kind === "multiplexer") return SLEEP_REFUSALS.multiplexer;
 	if (session.kind !== "terminal" && session.kind !== "agent") return SLEEP_OTHER;
 	return refusal ?? null;
 }
