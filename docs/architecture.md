@@ -3442,7 +3442,12 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   [opening a worktree in an editor](#opening-a-worktree-in-an-editor)),
   and "Show who last changed the cursor's line" (`showLineBlame`, on by
   default, issue 856, saved at once by `LineBlameGroup`; see "Who last
-  changed a line" under the file viewer).
+  changed a line" under the file viewer), and "Opening a file"
+  (`fileOpensIn`, `"preview"` by default or `"tab"`, issue 910, saved at
+  once by `FileOpensGroup`). `keepsTab` in the store is the one rule: a
+  double click, or `"tab"`, gives a file's tab, a changed file's diff tab,
+  and a commit file's diff tab a tab of its own; a step with `into` keeps
+  the tab it is in.
   Agents: the coding agents the "+" menu starts (see
   [agent sessions](#agent-sessions)), and the Agent reviews group (issue
   775, `agentReviews`): "Agents write reviews as Timber reviews", on by
@@ -11186,7 +11191,8 @@ and one diff tab per worktree.
   tab without unsaved edits (`previewToReplace`: the shown doc first), in
   place, keeping its id, so its place in its pane stays; else a new id
   joins the focused group through `reconcile`. A `sticky` open (a double
-  click) never takes the preview and opens a kept tab. `keepTab` keeps a
+  click), or any open while `fileOpensIn` is `"tab"` (`keepsTab`, issue
+  910), never takes the preview and opens a kept tab. `keepTab` keeps a
   preview: a double click on its chip, typing (`changeDraft` once the file
   has unsaved edits), and a drag to another pane (`keepMoved` in
   `src/mainview/tiling/layout-state.ts`, through `host.keep`). A step to

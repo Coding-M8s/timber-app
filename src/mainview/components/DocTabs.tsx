@@ -1,11 +1,12 @@
 // File and diff tabs in a worktree's Workspace panes (issue 746): their chips in a pane's strip, and their panes.
 import { useId, useState } from "react";
 import type { Repository, Worktree } from "../../shared/model";
+import type { FileOpensIn } from "../../shared/preferences";
 import { diffTabLabel, diffTabTitle } from "../changes-panel-format";
 import { commitDiffTabTitle } from "../commit-graph-format";
 import { fileTabLabel, fileTabTitle, hasUnsavedEdits } from "../file-view-format";
 import { iconFor } from "../file-icons";
-import { useStore } from "../store/react";
+import { useAppState, useStore } from "../store/react";
 import { type DocTab, docId } from "../store/state";
 import type { AppStore } from "../store/store";
 import { sessionChipId } from "../terminal-format";
@@ -37,9 +38,15 @@ export function docChipLook(doc: DocTab): { name: string; title: string; preview
 	return { name: diffTabLabel(doc.diff.file), title: diffTabTitle(doc.diff.file), preview: doc.diff.preview, unsaved: false, diff: true };
 }
 
-/** The tooltip of a doc chip: its own, then that a preview is replaced by the next single click, and the keys. */
-function chipTitle(look: ReturnType<typeof docChipLook>): string {
-	const preview = look.preview ? ". Preview: the next file opened with one click replaces it. Double-click to keep it" : "";
+/** What a preview's tooltip says of it: the next single click replaces it, unless each file opens in a tab of its own (issue 910). */
+const PREVIEW_TITLE: Readonly<Record<FileOpensIn, string>> = {
+	preview: ". Preview: the next file opened with one click replaces it. Double-click to keep it",
+	tab: ". Preview. Double-click to keep it",
+};
+
+/** The tooltip of a doc chip: its own, then what a preview is, and the keys. */
+export function chipTitle(look: ReturnType<typeof docChipLook>, opensIn: FileOpensIn): string {
+	const preview = look.preview ? PREVIEW_TITLE[opensIn] : "";
 	return `${look.title}${preview}. Delete closes.`;
 }
 
@@ -58,6 +65,7 @@ export function DocChip({ doc, selected, ids, onMenu }: { doc: DocTab; selected:
 	const store = useStore();
 	const id = docId(doc);
 	const look = docChipLook(doc);
+	const opensIn = useAppState().preferences.fileOpensIn;
 	const descriptionId = useId();
 	const [menuAt, setMenuAt] = useState<{ left: number; top: number } | null>(null);
 	const close = () => closeDoc(store, doc);
@@ -82,7 +90,7 @@ export function DocChip({ doc, selected, ids, onMenu }: { doc: DocTab; selected:
 				aria-describedby={descriptionId}
 				aria-keyshortcuts="Delete"
 				tabIndex={selected ? 0 : -1}
-				title={menuAt === null ? chipTitle(look) : undefined}
+				title={menuAt === null ? chipTitle(look, opensIn) : undefined}
 				// A press activates on pointer up, unless it became a drag.
 				onPointerDown={event => beginDrag(event, id, look.name, () => tabClick(id))}
 				onClick={event => {

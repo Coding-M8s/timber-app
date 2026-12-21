@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { chipTitle } from "../src/mainview/components/DocTabs";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { modifiedSample } from "../src/mainview/engine/mock-file-changes";
 import { focusedTabs, shownAfterClose, visibleTabs } from "../src/mainview/store/panes";
@@ -126,6 +127,114 @@ describe("a preview tab", () => {
 		splitTab(preview, "right");
 		expect(store.getState().files[preview]?.preview).toBe(false);
 		expect(fileTabs(store, PRIMARY.id)).toEqual(["a.md", "b.txt"]);
+	});
+});
+
+/** The worktree's diff tabs as `path` or `path (preview)`, oldest first. */
+const diffTabs = (store: Store) =>
+	Object.values(store.getState().diffs)
+		.filter(diff => diff.worktree === FEATURE.id)
+		.map(diff => `${diff.file.path}${diff.preview ? " (preview)" : ""}`);
+
+async function startedWithChanges() {
+	const engine = engineWithFiles();
+	engine.setFileChanges(FEATURE.path, [modifiedSample("a.md"), modifiedSample("b.txt")]);
+	const store = await started(engine);
+	await store.readChanges(TIMBER, FEATURE.id);
+	await store.compareChanges("uncommitted");
+	return store;
+}
+
+describe("Opening a file (issue 910)", () => {
+	test("Replace the preview tab, the default, changes nothing: a single click replaces, a double click keeps", async () => {
+		const store = await started();
+		expect(store.getState().preferences.fileOpensIn).toBe("preview");
+		store.openFile(FEATURE.id, "a.md");
+		store.openFile(FEATURE.id, "b.txt");
+		expect(fileTabs(store)).toEqual(["b.txt (preview)"]);
+		store.openFile(FEATURE.id, "c.txt", undefined, undefined, true);
+		expect(fileTabs(store)).toEqual(["b.txt (preview)", "c.txt"]);
+	});
+
+	test("Always open a new tab: files from Files and quick open each keep a tab, and a file with a tab shows it", async () => {
+		const store = await started();
+		await store.savePreferences({ fileOpensIn: "tab" });
+		store.openFile(FEATURE.id, "a.md");
+		store.openFile(FEATURE.id, "b.txt", { line: 1 });
+		expect(fileTabs(store)).toEqual(["a.md", "b.txt"]);
+		store.openFile(FEATURE.id, "a.md");
+		expect(fileTabs(store)).toEqual(["a.md", "b.txt"]);
+		expect(shownPath(store)).toBe("a.md");
+		store.openFile(FEATURE.id, "c.txt", undefined, undefined, true);
+		expect(fileTabs(store)).toEqual(["a.md", "b.txt", "c.txt"]);
+	});
+
+	test("Always open a new tab: a file's diff from Changes keeps a tab, and one with a tab shows it", async () => {
+		const store = await startedWithChanges();
+		await store.savePreferences({ fileOpensIn: "tab" });
+		const [first, second] = store.getState().changes!.files!;
+		await store.selectChangedFile(first!);
+		await store.selectChangedFile(second!);
+		expect(diffTabs(store)).toEqual(["a.md", "b.txt"]);
+		await store.selectChangedFile(first!);
+		expect(diffTabs(store)).toEqual(["a.md", "b.txt"]);
+		expect(store.getState().diffs[store.getState().shownDocs[FEATURE.id]!]?.file.path).toBe("a.md");
+	});
+
+	test("Always open a new tab: a preview diff left from before stays one when its tab is shown again, or shows once another closes", async () => {
+		const store = await startedWithChanges();
+		const [first, second] = store.getState().changes!.files!;
+		await store.selectChangedFile(first!);
+		await store.savePreferences({ fileOpensIn: "tab" });
+		await store.selectChangedFile(second!);
+		const idOf = (path: string) => Object.values(store.getState().diffs).find(diff => diff.file.path === path)!.id;
+		store.showSession(idOf("a.md"));
+		expect(diffTabs(store)).toEqual(["a.md (preview)", "b.txt"]);
+		store.showSession(idOf("b.txt"));
+		store.closeDiff(idOf("b.txt"));
+		expect(diffTabs(store)).toEqual(["a.md (preview)"]);
+		await store.selectChangedFile(first!);
+		expect(diffTabs(store)).toEqual(["a.md"]);
+	});
+
+	test("Always open a new tab: a step to the next changed file stays in its tab", async () => {
+		const store = await startedWithChanges();
+		await store.savePreferences({ fileOpensIn: "tab" });
+		await store.selectChangedFile(store.getState().changes!.files![0]!);
+		await store.stepChangedFile(1);
+		expect(diffTabs(store)).toEqual(["b.txt"]);
+	});
+
+	test("Replace the preview tab: Changes replaces the preview diff tab, as before", async () => {
+		const store = await startedWithChanges();
+		const [first, second] = store.getState().changes!.files!;
+		await store.selectChangedFile(first!);
+		await store.selectChangedFile(second!);
+		expect(diffTabs(store)).toEqual(["b.txt (preview)"]);
+	});
+
+	test("a preview's tooltip says the next file replaces it only while it does", () => {
+		const look = { name: "a.md", title: "a.md", preview: true, unsaved: false, diff: false };
+		expect(chipTitle(look, "preview")).toBe("a.md. Preview: the next file opened with one click replaces it. Double-click to keep it. Delete closes.");
+		expect(chipTitle(look, "tab")).toBe("a.md. Preview. Double-click to keep it. Delete closes.");
+		expect(chipTitle({ ...look, preview: false }, "tab")).toBe("a.md. Delete closes.");
+	});
+
+	test("switching the setting with tabs open changes only the next file: a preview stays one until it is opened again", async () => {
+		const store = await started();
+		store.openFile(FEATURE.id, "a.md");
+		await store.savePreferences({ fileOpensIn: "tab" });
+		expect(fileTabs(store)).toEqual(["a.md (preview)"]);
+		store.openFile(FEATURE.id, "b.txt");
+		expect(fileTabs(store)).toEqual(["a.md (preview)", "b.txt"]);
+		store.openFile(FEATURE.id, "a.md");
+		expect(fileTabs(store)).toEqual(["a.md", "b.txt"]);
+		await store.savePreferences({ fileOpensIn: "preview" });
+		store.openFile(FEATURE.id, "c.txt");
+		store.openFile(FEATURE.id, "a.md");
+		expect(fileTabs(store)).toEqual(["a.md", "b.txt", "c.txt (preview)"]);
+		store.openFile(FEATURE.id, "c.txt");
+		expect(fileTabs(store)).toEqual(["a.md", "b.txt", "c.txt (preview)"]);
 	});
 });
 
