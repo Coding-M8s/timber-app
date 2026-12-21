@@ -122,8 +122,9 @@ and resize only inside it, never into the sidebar or other tabs.
   and the close button's label says so.
 - **The phone** cannot start a multiplexer, and no phone method reads or
   writes Settings. A multiplexer session shows on the phone as "Shell".
-- **After a restart** (issue 137), a restored chip starts its command
-  again and so attaches to what kept running.
+- **After a restart** (issue 137), a restored chip was meant to start its
+  command again and so attach to what kept running. It does not come back
+  yet (issue 1115): starting it from "+" attaches.
 
 ### Why both
 
@@ -312,8 +313,8 @@ which probes with `ESC ] 7501 ; ?` on start and reported
 
 ### Windows
 
-Nothing was run on Windows. From the projects' own pages, read on
-2026-11-20:
+Nothing was run on Windows for this trial. From the projects' own pages,
+read on 2026-11-20:
 
 - tmux has no native Windows build, and its maintainers call a port
   unlikely (tmux discussion 3682). It runs under WSL, MSYS2, or Cygwin.
@@ -321,11 +322,12 @@ Nothing was run on Windows. From the projects' own pages, read on
   ships a Windows `.zip` and `.msi`.
 - psmux is a native Windows multiplexer with tmux's commands (MIT). How
   mature it is was not confirmed.
-- The app's own Windows terminals are not verified either (see
-  `docs/architecture.md`, terminal sessions, Windows).
 
-So on Windows, bring your own means Zellij or psmux inside ConPTY, untested
-here. The built-in split view does not have that question.
+So on Windows, bring your own means Zellij or psmux inside ConPTY. Both were
+run there on 2026-12-20 with the built-in panes (issue 843): they start,
+follow a resize, and reattach after their tab is closed. After Timber quits
+their sessions keep running and "+" attaches to them, but the tab does not
+come back by itself (issue 1115). See [the record](../verification/843-windows-panes-and-multiplexers.md).
 
 ## What bring your own costs a person
 
@@ -381,12 +383,11 @@ they stay as findings, not as promised work:
   of the second was not looked into.
 - Showing Zellij's combined status (`app=zellij`, with the pane named in its
   message) better than as one status for the chip.
-- Running split panes, Zellij, and psmux on Windows, once the app's Windows
-  terminals are verified.
 
 ## What was not done
 
-- No run on Windows or macOS.
+- No run on macOS. Windows was run later (see "Windows" above), without the
+  loads measured here.
 - Loads were scripted, on the fixed 2 and 4 pane trial that was dropped. The
   shipped tab groups were not measured under load. Claude Code was started
   once to read its status reports, and no two live agents were run side by
@@ -398,7 +399,7 @@ they stay as findings, not as promised work:
 - At 20 panes, typing was measured only in a pane that had lost WebGL.
 - Why tmux prints slowly, and why keys went untimed under a flood in the
   built-in runs, were not looked into.
-- Zellij's session resurrection and its Windows build were not tested.
+- Zellij's session resurrection was not tested.
 
 ## Where the evidence is
 

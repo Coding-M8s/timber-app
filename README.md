@@ -14,8 +14,8 @@ quick fixes; real work happens in your own editor.
   one (`timber open`), or starts an arena (`timber arena new`); Done removes one after a preview of what would be lost.
 - **Workspace tab:** several terminals and coding agents, such as Claude Code
   and Codex, per worktree, in panes with their own tabs you drag to split, and
-  tmux or Zellij if you bring one. On Windows an agent must be its own `.exe`,
-  not a `.cmd` launcher.
+  tmux, Zellij, or on Windows psmux if you bring one. On Windows an agent must
+  be its own `.exe`, not a `.cmd` launcher.
 - **Changes:** staged, unstaged, and untracked files in the side panel, staged, unstaged, discarded, and committed from there, each with a read-only diff in its own tab.
 - **Fetching:** in the background or on "Fetch now", updating only
   remote-tracking branches, with marks for upstreams that moved, were
