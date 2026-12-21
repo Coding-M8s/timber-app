@@ -4,9 +4,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createDemoEngine } from "../src/phone/demo-engine";
 import { DIRECT_TYPING_TEXT } from "../src/phone/direct-typing";
 import { serializeDictationSettings } from "../src/phone/dictation";
+import { PINCH_TEXT } from "../src/phone/pinch";
 import type { BrowserDictation, TerminalDevice, TextSizeStore } from "../src/phone/platform";
 import { DirectKeys, Lines } from "../src/phone/screens/DirectKeys";
 import { DirectTypingRow } from "../src/phone/screens/DirectTypingRow";
+import { PinchRow } from "../src/phone/screens/PinchRow";
 import { TerminalScreen } from "../src/phone/screens/TerminalScreen";
 import { DictationLine } from "../src/phone/screens/KeyBar";
 import { ROW_KEYS } from "../src/phone/terminal-keys";
@@ -87,6 +89,14 @@ test("the Settings row is off at first, and on it says that dictated words wait"
 	const on = renderToStaticMarkup(<DirectTypingRow store={store("on")} />);
 	expect(on).toContain('aria-checked="true"');
 	expect(on).toContain("wait at the terminal");
+});
+
+test("the pinch switch (issue 954) is a row of its own, off at first", () => {
+	const off = renderToStaticMarkup(<PinchRow store={store(null)} />);
+	expect(off).toContain('data-pinch="off"');
+	expect(off).toContain('aria-checked="false"');
+	expect(off).toContain(PINCH_TEXT.note);
+	expect(renderToStaticMarkup(<PinchRow store={store("on")} />)).toContain('aria-checked="true"');
 });
 
 test("dictated words are kept whatever the phone's setting says, with its own quiet time", () => {

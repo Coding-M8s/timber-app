@@ -4872,6 +4872,11 @@ Settings is on; see [docs/phone.md](phone.md)):
 - While the keyboard is open the screen is exactly the part it leaves: nothing
   under the clock, and at most 8px between the keys and the keyboard.
 
+Changing the Terminal's text size with a pinch (issue 954; off until its switch in
+the phone's Settings is on; see [docs/phone.md](phone.md)): the text follows the
+two fingers and settles on a whole size when one lifts. Nothing is drawn over the
+terminal for it, and the "Aa" row, when open, shows the size as it changes.
+
 Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
 
 - The selection is xterm's own, in the theme's selection color. Its two

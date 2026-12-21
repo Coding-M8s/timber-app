@@ -8,6 +8,7 @@ import { ColorsRow } from "./ColorsRow";
 import { DirectTypingRow } from "./DirectTypingRow";
 import { DictationRows } from "./DictationRows";
 import { OrchestrationSwitch } from "./OrchestrationSwitch";
+import { PinchRow } from "./PinchRow";
 import { PushRow } from "./PushRow";
 
 export interface SettingsScreenProps {
@@ -16,6 +17,8 @@ export interface SettingsScreenProps {
 	push: PushView | null;
 	/** Where this phone keeps "Type straight into the terminal" (issue 949). Absent means no row. */
 	directTyping?: TextSizeStore | undefined;
+	/** Where it keeps "Pinch to change the terminal's text size" (issue 954). Absent means no row. */
+	pinch?: TextSizeStore | undefined;
 	/** The phone's dictation (issue 461): its rows show where it is available. Absent means none. */
 	dictation?: BrowserDictation | undefined;
 	/** This phone's Orchestration switch (issue 1093), the desktop's, and the change of this phone's. */
@@ -28,9 +31,9 @@ export interface SettingsScreenProps {
 }
 
 /**
- * The phone's Settings screen (issue 808): Orchestration (issue 1093), Notify this phone, the only place notifications are turned on, the worktree colors (issue 912), typing straight into the terminal (issue 949), the dictation settings, and Disconnect.
+ * The phone's Settings screen (issue 808): Orchestration (issue 1093), Notify this phone, the only place notifications are turned on, the worktree colors (issue 912), typing straight into the terminal (issue 949), a pinch for its text size (issue 954), the dictation settings, and Disconnect.
  */
-export function SettingsScreen({ status, push, directTyping, dictation, orchestration, colors, onChangeColors, onBack, onDisconnect }: SettingsScreenProps) {
+export function SettingsScreen({ status, push, directTyping, pinch, dictation, orchestration, colors, onChangeColors, onBack, onDisconnect }: SettingsScreenProps) {
 	const scroller = useRef<HTMLDivElement>(null);
 	useKeepPlace(scroller);
 	return (
@@ -47,6 +50,7 @@ export function SettingsScreen({ status, push, directTyping, dictation, orchestr
 				{push !== null && <PushRow row={push.row} busy={push.busy} error={push.error} onToggle={push.onToggle} />}
 				<ColorsRow colors={colors} onChange={onChangeColors} />
 				{directTyping !== undefined && <DirectTypingRow store={directTyping} />}
+				{pinch !== undefined && <PinchRow store={pinch} />}
 				<DictationRows dictation={dictation} />
 				<section className="push-row">
 					<div className="push-line">

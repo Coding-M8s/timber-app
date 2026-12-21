@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { keyboardInset, keyboardIsOpen, keyboardMark } from "../src/phone/keyboard";
+import { NO_KEYBOARD, keyboardInset, keyboardIsOpen, keyboardMark, viewportReader, visiblePart } from "../src/phone/keyboard";
 import { SIDEWAYS_QUERY, fittingColumns, wantsToLend } from "../src/phone/sideways";
 import { MAX_LENT_COLUMNS } from "../src/shared/phone/methods";
 
@@ -42,6 +42,46 @@ describe("the keyboard's inset", () => {
 		expect(keyboardInset({ ...reading, height: 200, scale: 1.5 }, 0)).toBe(0);
 		expect(keyboardInset({ ...reading, height: 200, scale: 1.5 }, 220)).toBe(220);
 		expect(keyboardInset({ ...reading, height: 200, scale: 1.01 }, 0)).toBe(190);
+	});
+
+	test("a page turned while pinch zoomed is measured the new way, not kept with the other way's keyboard (issue 954)", () => {
+		const page = { innerWidth: 390, innerHeight: 844, document: { documentElement: { clientWidth: 390, clientHeight: 844 } } };
+		const viewport = { height: 544, offsetTop: 0, scale: 1 };
+		const read = viewportReader(page, viewport);
+		const upright = keyboardInset(read(), 0);
+		expect(upright).toBe(300);
+		// Zoomed, and not turned: the last inset stands.
+		Object.assign(viewport, { height: 272, scale: 2 });
+		expect(keyboardInset(read(), upright)).toBe(300);
+		// Turned, the keyboard gone. The browser says its own sizes in zoomed pixels, as some do.
+		Object.assign(page, { innerWidth: 422, innerHeight: 195, document: { documentElement: { clientWidth: 844, clientHeight: 390 } } });
+		Object.assign(viewport, { height: 195, offsetTop: 40 });
+		expect(keyboardInset(read(), upright)).toBe(0);
+		expect(visiblePart(read(), { width: 390, tallest: 844, part: { top: 0, height: 544 } }).part).toBeNull();
+		// Its bars are no keyboard, and a keyboard that is open is measured.
+		viewport.height = 170;
+		expect(keyboardInset(read(), upright)).toBe(0);
+		viewport.height = 90;
+		expect(keyboardInset(read(), upright)).toBe(210);
+		const sideways = visiblePart(read(), NO_KEYBOARD);
+		expect(sideways.part).toEqual({ top: 0, height: 180 });
+		// Turned back, still zoomed: the upright keyboard's height, and none once it closed.
+		Object.assign(page, { innerWidth: 390, innerHeight: 844, document: { documentElement: { clientWidth: 390, clientHeight: 844 } } });
+		viewport.height = 272;
+		expect(keyboardInset(read(), 210)).toBe(300);
+		expect(visiblePart(read(), sideways).part).toEqual({ top: 0, height: 544 });
+		viewport.height = 422;
+		expect(keyboardInset(read(), 300)).toBe(0);
+		// Zoomed out and in again, a zoom says nothing of the keyboard once more.
+		Object.assign(viewport, { height: 844, offsetTop: 0, scale: 1 });
+		expect(keyboardInset(read(), 0)).toBe(0);
+		Object.assign(viewport, { height: 272, scale: 2 });
+		expect(keyboardInset(read(), 0)).toBe(0);
+	});
+
+	test("a page zoomed from the start keeps what it had", () => {
+		const page = { innerWidth: 390, innerHeight: 844, document: { documentElement: { clientWidth: 390, clientHeight: 844 } } };
+		expect(keyboardInset(viewportReader(page, { height: 300, offsetTop: 0, scale: 2 })(), 0)).toBe(0);
 	});
 
 	test("counts as an open keyboard above 60 pixels", () => {

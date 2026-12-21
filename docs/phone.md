@@ -2076,8 +2076,8 @@ keyboard. A person with an iPhone still has to check:
 - That nothing is under the notch or the home bar, in Safari and in the
   home-screen app.
 - That the home-screen app turns at all with the rotation lock off. It has
-  been seen not to. The manifest sets no `orientation`, so the cause is not
-  known.
+  been seen not to, and the cause is not known (see
+  [Issue 954](#issue-954-a-pinch-and-turning-on-a-real-phone)).
 - The keyboard open sideways, with Safari's own bars on the screen.
 - That turning keeps a pinch zoom.
 
@@ -2107,10 +2107,12 @@ draws. Sideways with the keyboard open the row hides, as the header does.
   button's theme and the dictation settings. It is a phone choice, not a
   desktop preference. What cannot be read, or is out of range, is 12px
   (`src/phone/text-size.ts`).
-- **Pinch is not ours.** Two fingers stay the phone's own page zoom, without
-  limits, on the terminal too: the page adds no `touch-action`, no
-  `preventDefault` on touch or gesture events, and no `maximum-scale` or
-  `user-scalable`. The buttons are the way to change xterm's own size.
+- **Pinch is not ours, unless the phone's switch says so.** Two fingers stay the
+  phone's own page zoom, without limits, on the terminal too: the page adds no
+  `touch-action`, no `preventDefault` for two fingers, and no `maximum-scale` or
+  `user-scalable`. The buttons are the way to change xterm's own size. With "Pinch
+  to change the terminal's text size" on, a pinch on the terminal does it too (see
+  [Issue 954](#issue-954-a-pinch-and-turning-on-a-real-phone)).
 - **The text size never resizes the desktop's terminal.** Sideways, the
   columns lent (`widenTerminal`) are worked out from the width of a cell at
   12px whatever size is shown. Measured at the live size, a smaller text would
@@ -2699,6 +2701,8 @@ demo too); Back returns to Workspace. It holds, in order:
 - "Worktree colors" (issue 912): Full color or Left edge only, kept on the phone.
 - "Type straight into the terminal" (issue 949), off at first: see
   [Issue 949](#issue-949-typing-straight-into-the-terminal).
+- "Pinch to change the terminal's text size" (issue 954), off at first: see
+  [Issue 954](#issue-954-a-pinch-and-turning-on-a-real-phone).
 - The dictation settings (issue 461), only where dictation is available, with
   "Dictate through the desktop" (issue 829) where the page can record.
 - "Disconnect this phone from the desktop" ("Leave the demo" in the demo),
@@ -4613,6 +4617,67 @@ against Claude Code and Codex on Linux. Not known yet: what the iPhone's, Gboard
 and Samsung's keyboards do with the hidden field (autocorrect on Return, held
 Backspace, swiping, the keyboard's own dictation, dragging the cursor), and whether
 the gap above the keyboard is gone in Safari and in the home-screen app.
+
+## Issue 954: a pinch, and turning, on a real phone
+
+### A pinch on the terminal
+
+With the phone's switch "Pinch to change the terminal's text size" on, two
+fingers on the Terminal screen make its text bigger or smaller. The switch is in
+the phone's Settings, off at first, and kept on the phone under
+`timber-phone-pinch-text-size`. While it is off nothing listens for two fingers,
+and a pinch zooms the page as before.
+
+- **While the fingers move** the text is drawn once a frame, in tenths of a
+  pixel, from 8 to 24. When one lifts it goes to the nearest whole size, which
+  is kept in the same place as the "Aa" buttons' (`src/phone/pinch.ts`,
+  `src/phone/terminal-pinch.ts`).
+- **Fit to width** ends with a pinch, as it does with the buttons. From a fit
+  size under 8 the pinch ends at 8 or more. A pinch that ends at the size it
+  began at leaves the fit as it was.
+- **The place stays.** The row at the top stays there, or the last lines do when
+  they were in view. Two fingers that move the same way do nothing, a third finger changes nothing, and after a
+  pinch the pane does not scroll until both fingers have lifted.
+- **It is never a tap or a press.** The second finger ends both, so no keyboard
+  opens, no link opens, and no text is selected, also while typing goes straight
+  into the terminal (issue 949). While text is selected two fingers do nothing.
+- **The page's zoom.** On every other screen a pinch zooms the page. When the page
+  is zoomed already, two fingers on the terminal are left to the browser, so the
+  page can be zoomed back out there.
+- **The desktop's terminal is never resized by it.** The columns a sideways phone
+  asks for are still worked out at 12px (see
+  [Issue 811](#issue-811-the-terminals-text-size)).
+
+### Turning
+
+- **Found in the code and repaired:** a page that was pinch zoomed while the
+  keyboard was open, and then turned, kept the keyboard's height from the way it was
+  held before. The Terminal and the file editor were then a strip of the screen
+  with a gap under it. A zoomed page that was turned is now measured anew
+  (`viewportReader` in `src/phone/keyboard.ts`).
+- **Not found:** why the home-screen app did not turn. Nothing in the page holds
+  it upright. The manifest sets no `orientation`, and adding one would not help
+  by what is documented: MDN's compatibility data lists the member as not supported
+  in Safari on iPhone, and Chrome on Android follows the phone's rotation setting
+  without it. So this is still to be seen on a phone.
+
+### Not checked on a real phone
+
+Checked in headless Chrome with real two-finger touches. Neither fault was
+reproduced on a phone, so their causes there are not known. A person with an
+iPhone and an Android phone still has to check, in the browser and in the
+home-screen app:
+
+- With the switch on, that a pinch changes the text smoothly, with no page zoom,
+  keyboard, or selection, and that a scroll that becomes a pinch behaves.
+- That "Aa" and Fit to width work, and that a pinch zooms the other screens and
+  back out.
+- That every screen turns and turns back with the rotation lock off, with
+  nothing under the notch, no gap, and the place, the typed text, and the text
+  size kept, with the keyboard open and closed.
+
+If the iPhone's home-screen app does not turn while Safari does, use the page in
+Safari, and note it on issue 954: the app does not say so yet.
 
 ## Not yet
 
