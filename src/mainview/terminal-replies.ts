@@ -39,22 +39,35 @@ export function muteReplies(parser: Pick<IParser, "registerCsiHandler" | "regist
 export interface DrawWriter {
 	/** Draw a part, from a fresh screen when it says so, and call `done` once it is drawn. With `replay`, xterm answers none of its questions. */
 	write(draw: Draw, replay: boolean, done: () => void): void;
+	/**
+	 * Whether the text being drawn now may have been printed a while ago: a
+	 * replay, or a part that starts the screen afresh. Such a part holds what
+	 * the engine kept, old output too, also on the first read of a session,
+	 * which is no replay because a new program waits for its answers.
+	 */
+	drawingOld(): boolean;
 	dispose(): void;
 }
 
 export function createDrawWriter(terminal: Pick<Terminal, "reset" | "write" | "parser">): DrawWriter {
 	let replaying = false;
+	let old = false;
 	const stop = muteReplies(terminal.parser, () => replaying);
 	return {
 		write(draw, replay, done) {
 			if (draw.reset) terminal.reset();
-			// An empty write's callback runs once everything written before it is drawn, so only this text is muted.
-			if (replay) terminal.write("", () => { replaying = true; });
+			// An empty write's callback runs once everything written before it is drawn, so only this text is muted, or old.
+			if (replay || draw.reset) terminal.write("", () => {
+				replaying = replay;
+				old = true;
+			});
 			terminal.write(draw.data, () => {
-				if (replay) replaying = false;
+				replaying = false;
+				old = false;
 				done();
 			});
 		},
+		drawingOld: () => old,
 		dispose: stop,
 	};
 }

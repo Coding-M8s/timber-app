@@ -7,7 +7,7 @@ import { createSavedPreferences } from "../src/bun/preferences";
 import { createSettingsHolder } from "../src/bun/settings";
 import { App } from "../src/mainview/App";
 import { type KeepSessionsView, TerminalSectionView, switchesDiffer, type TerminalSectionViewProps } from "../src/mainview/components/settings/TerminalSection";
-import { CTRL_COPY_PASTE_HINT, CTRL_COPY_PASTE_LABEL, CTRL_COPY_PASTE_MAC } from "../src/mainview/terminal-format";
+import { CTRL_COPY_PASTE_HINT, CTRL_COPY_PASTE_LABEL, CTRL_COPY_PASTE_MAC, PROGRAM_COPY_HINT, PROGRAM_COPY_LABEL } from "../src/mainview/terminal-format";
 import { KEEP_SESSIONS_HINT, RECORD_TERMINALS_LABEL, KEEP_SESSIONS_LABEL, backgroundCount, describeBackgroundSessions, describeStopResult } from "../src/mainview/kept-sessions-format";
 import { estimateTerminalSize } from "../src/mainview/terminal-look";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
@@ -353,15 +353,16 @@ describe("Settings, Terminal, when Timber quits", () => {
 		expect(record(true).split(RECORD_TERMINALS_LABEL)[0]).toMatch(/<input type="checkbox"[^>]*checked=""[^>]*>[^>]*>$/);
 		expect(record(false).split(RECORD_TERMINALS_LABEL)[0]).not.toMatch(/<input type="checkbox"[^>]*checked=""[^>]*>[^>]*>$/);
 		expect(view({})).not.toContain(RECORD_TERMINALS_LABEL);
-		const off = { keepSessions: false, recordTerminals: false, terminalCtrlCopyPaste: false };
+		const off = { keepSessions: false, recordTerminals: false, terminalCtrlCopyPaste: false, terminalProgramCopy: false };
 		expect(switchesDiffer(off, off)).toBe(false);
 		expect(switchesDiffer({ ...off, recordTerminals: true }, off)).toBe(true);
 		expect(switchesDiffer({ ...off, keepSessions: true }, off)).toBe(true);
 		expect(switchesDiffer({ ...off, terminalCtrlCopyPaste: true }, off)).toBe(true);
+		expect(switchesDiffer({ ...off, terminalProgramCopy: true }, off)).toBe(true);
 	});
 
 	test("Copy and paste with Ctrl+C and Ctrl+V is a switch, shown as chosen, and off with the reason on macOS (issue 901)", () => {
-		const group = (checked: boolean, mac = false) => view({ ctrlCopyPaste: { checked, mac, onChange: () => {} } });
+		const group = (checked: boolean, mac = false) => view({ copyPaste: { mac, ctrlKeys: checked, onCtrlKeys: () => {}, programs: false, onPrograms: () => {} } });
 		const box = (html: string) => /<input type="checkbox"[^>]*>/.exec(html)![0];
 		expect(view({})).not.toContain(CTRL_COPY_PASTE_LABEL);
 		expect(group(false)).toContain(CTRL_COPY_PASTE_HINT);
@@ -370,6 +371,16 @@ describe("Settings, Terminal, when Timber quits", () => {
 		expect(group(true, true)).toContain(CTRL_COPY_PASTE_MAC);
 		expect(box(group(true, true))).toContain('disabled=""');
 		expect(box(group(true, true))).not.toContain("checked");
+	});
+
+	test("Let programs copy to the clipboard is a switch, shown as chosen, on macOS too (issue 1125)", () => {
+		const group = (checked: boolean, mac = false) => view({ copyPaste: { mac, ctrlKeys: false, onCtrlKeys: () => {}, programs: checked, onPrograms: () => {} } });
+		const box = (html: string) => [...html.matchAll(/<input type="checkbox"[^>]*>/g)][1]![0];
+		expect(view({})).not.toContain(PROGRAM_COPY_LABEL);
+		expect(group(false)).toContain(PROGRAM_COPY_HINT);
+		expect(box(group(false))).not.toContain("checked");
+		expect(box(group(true, true))).toContain('checked=""');
+		expect(box(group(true, true))).not.toContain("disabled");
 	});
 
 	test("the words", () => {

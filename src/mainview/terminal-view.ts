@@ -15,6 +15,7 @@ import { watchWebLinks } from "./terminal-web-links";
 import { type Cell, type TerminalRow, pathsOnRow, placeOf } from "./terminal-paths";
 import { shellFolderOfOsc7 } from "./terminal-path-target";
 import { UNFOCUSED_DRAW_MILLISECONDS, createShownDraws } from "./terminal-feed";
+import { watchProgramCopies } from "./terminal-program-copy";
 import { createDrawWriter } from "./terminal-replies";
 import { createPaneSizes, onRedrawRequest } from "./terminal-redraw";
 import { SCROLLBACK_LIMIT } from "../shared/terminal";
@@ -399,6 +400,8 @@ function createView(store: AppStore, id: string): TerminalView {
 	});
 	// While text printed a while ago is drawn, the questions in it go unanswered: the answer would reach whatever runs now.
 	const writer = createDrawWriter(terminal);
+	// A program's own copy (OSC 52, issue 1125), only while the setting is on, and never from old text, which would put back what was copied long ago.
+	watchProgramCopies(terminal.parser, () => store.getState().preferences.terminalProgramCopy && !writer.drawingOld(), text => void store.copyText(text));
 	// Changing the size for a moment makes a full-screen program draw its whole screen again (./terminal-redraw.ts).
 	const later = (milliseconds: number, run: () => void) => {
 		const timer = setTimeout(run, milliseconds);

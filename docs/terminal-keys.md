@@ -70,7 +70,31 @@ disabled.
   are dropped. Lines that an agent broke itself stay broken.
 - Right-click opens the pane's menu, with Copy and Paste. A program that
   takes the mouse hears that click too.
-- A copy that a program asks of the terminal (OSC 52) is dropped (issue 1125).
+- A program can ask the terminal to copy for it (OSC 52), as Neovim, tmux, and
+  agents over SSH do. Timber drops that unless a setting allows it: see "Copies
+  that programs make".
+
+## Copies that programs make
+
+Settings, Terminal has "Let programs copy to the clipboard" (issue 1125), off
+at first, since anything that prints to a terminal can then replace what is on
+the clipboard: a program on a remote computer, or a file shown with `cat`. Once
+saved, it works in terminals already open too.
+
+- The text goes on the system clipboard. A copy meant only for the primary
+  selection (`p`) or a cut buffer is dropped, and so is data that is not text.
+- A program that asks to read the clipboard gets no answer, whatever the
+  setting says.
+- Only a terminal on screen copies. What a hidden session copied is dropped,
+  also once it shows again, and so is a copy in text drawn again from history.
+- A terminal's first text and its catch-up after a program printed faster than
+  the window could draw come from history too, so a copy in them is dropped.
+- Neovim uses OSC 52 by itself only where the terminal says it can, which
+  Timber does not. `vim.g.clipboard = 'osc52'` turns it on, and then `"+y`
+  copies. `"*y` asks for the primary selection, so it copies nothing. With that
+  setting `"+p` asks to read the clipboard and waits about 10 seconds for an
+  answer that never comes: paste with Timber's keys, or give Neovim another
+  `paste` in `vim.g.clipboard`. From its docs and source, not tried in Timber.
 
 ## Paste
 
