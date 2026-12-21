@@ -11,6 +11,8 @@
 	font: inherit;
 	cursor: pointer;
 	text-decoration: underline dotted;
+	/* Said outright: left to itself, Chrome drew the dots now thicker, now thinner, for the same text (issue 1130). */
+	text-decoration-thickness: 1px;
 	text-underline-offset: 2px;
 }
 

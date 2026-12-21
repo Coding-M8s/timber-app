@@ -551,8 +551,13 @@ async function connect(browser: ChildProcessByStdio<null, null, Readable>, stop:
 		const entry = waiting.get(message.id);
 		if (!entry) return;
 		waiting.delete(message.id);
-		if (message.error) entry.failed(new Error(message.error.message));
-		else entry.done(message.result);
+		// Once the socket is done with these bytes, never inside its callback: a test that went on in there and waited with
+		// `expect(...).rejects`, which runs the event loop inside itself, had the next bytes read in the middle of a message,
+		// and an answer was lost or cut (issue 1130).
+		setImmediate(() => {
+			if (message.error) entry.failed(new Error(message.error.message));
+			else entry.done(message.result);
+		});
 	});
 	const send = <Result = unknown>(method: string, params: Record<string, unknown> = {}) => new Promise<Result>((done, failed) => {
 		lastId += 1;

@@ -140,6 +140,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("an arena'
 	});
 
 	test("the question goes away by itself when a session opens in the attempt meanwhile", async () => {
+		await page.until(compared("amp-1"), "amp-1's changes compared");
 		await page.until(markButton("amp-1", "Start agent"), "amp-1's Start agent");
 		await page.click("[data-under-test]");
 		await page.until(`${QUESTION} != null`, "the question on amp-1's tile");

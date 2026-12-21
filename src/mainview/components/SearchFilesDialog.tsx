@@ -101,6 +101,17 @@ function useBoxElements() {
 	return { dialog, input, pointer, id, rowId: (index: number) => `${id}-row-${index}` };
 }
 
+/** The highlighted row, back on the first when new rows come. Set while rendering, not in an effect: an effect runs after the rows show, and took back an arrow key pressed by then (issue 1130). */
+function useActiveRow(answer: SearchFilesAnswer | null) {
+	const [active, setActive] = useState(0);
+	const [listed, setListed] = useState(answer);
+	if (listed !== answer) {
+		setListed(answer);
+		setActive(0);
+	}
+	return [active, setActive] as const;
+}
+
 /** The box's state, and the focus and scrolling that follow it. It starts with `start`'s text, selected, so typing replaces it. */
 function useSearchFiles(worktree: string, start: SearchFilesStart): SearchFilesParts {
 	const store = useStore();
@@ -110,14 +121,12 @@ function useSearchFiles(worktree: string, start: SearchFilesStart): SearchFilesP
 	useEffect(() => input.current?.select(), []);
 	const [query, setQuery] = useState(start.query ?? "");
 	const [wholeWord, setWholeWord] = useState(start.wholeWord === true);
-	const [active, setActive] = useState(0);
 	const { answer, searching } = useSearch(store, worktree, query, wholeWord, start);
+	const [active, setActive] = useActiveRow(answer);
 	const label = name ?? "the worktree";
 	const model = useMemo(() => searchFilesModel(query, answer, searching, label), [query, answer, searching, label]);
 	const current = Math.min(active, model.rows.length - 1);
 	useWorktreeBoxUpkeep(store, name, current, rowId);
-	// New rows start from the first.
-	useEffect(() => setActive(0), [answer]);
 	const highlighted = current >= 0 ? model.rows[current] : undefined;
 	const from = start.from;
 	const pick = useCallback((row: SearchFilesRow) => choose(store, worktree, row, from), [store, worktree, from]);

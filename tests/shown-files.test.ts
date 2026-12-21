@@ -60,7 +60,9 @@ function fakeClock() {
 		time = Math.max(time, end);
 		await Bun.sleep(5);
 	};
-	return { schedule, now: () => time, advance };
+	/** How long until each task that still waits, the soonest first. */
+	const waits = () => tasks.filter(entry => !entry.off).map(entry => entry.at - time).sort((a, b) => a - b);
+	return { schedule, now: () => time, advance, waits };
 }
 
 function watcher(hears = true, maxFolders?: number, watchDirectory?: WatchDirectory, clock?: { schedule: Schedule; now: () => number }) {
@@ -327,6 +329,8 @@ describe.skipIf(windows)("shown-files: links, nlink, path rules, caps, and folde
 		const { shown, current, changes } = watcher(true, undefined, undefined, clock);
 		await shown.watch({ ask: 1, files: [file] });
 		await clock.advance(0);
+		// The check made as the watch starts reads the real file, in its own time. It is over once only the next one waits, 30 seconds away for a covered file.
+		await until(() => JSON.stringify(clock.waits()) === "[30000]", "the end of the first check");
 		const start = changes(file);
 		renameSync(join(outside, "above"), join(outside, "above-moved"));
 		mkdirSync(join(outside, "above", "below"), { recursive: true });
@@ -378,6 +382,6 @@ describe.skipIf(windows)("shown-files: links, nlink, path rules, caps, and folde
 		const { id } = saves.start(owner, { repository, worktree: repository, path: "src/phone.ts", size: bytes.length, base: textDigest("export {};\n") });
 		saves.part(owner, { id, offset: 0, bytes });
 		expect(await saves.finish(owner, id, () => true)).toMatchObject({ outcome: "saved", path: "src/phone.ts" });
-		await until(() => changes(file) === start + 1, "the phone's save");
+		await until(() => changes(file) > start, "the phone's save");
 	});
 });

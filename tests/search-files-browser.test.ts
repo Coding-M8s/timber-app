@@ -110,6 +110,26 @@ describe.skipIf(browserPath === null || process.platform === "win32")("search in
 		await page.until(`${STATUS} === "Ln 6, Col 4"`, "the caret went to the match");
 	}, 30_000);
 
+	test("an arrow key pressed the moment new rows show moves the highlight, and it stays there (issue 1130)", async () => {
+		await openBox();
+		await page.type("expect(chec");
+		await page.until(`${ROW_COUNT} === 2`, "both lines were found");
+		// Pressed by the page itself as the marked text changes, before the browser has drawn it: a key sent from here comes later.
+		await page.evaluate(`(() => {
+			window.arrowPressed = false;
+			new MutationObserver((_, watch) => {
+				if (${BOX}.querySelector("mark")?.textContent !== "expect(check") return;
+				watch.disconnect();
+				${INPUT}.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+				window.arrowPressed = true;
+			}).observe(${BOX}.querySelector(".search-files-list"), { subtree: true, childList: true, characterData: true });
+		})()`);
+		await page.type("k");
+		await page.until(`window.arrowPressed`, "the new rows showed and the arrow key was pressed");
+		await page.evaluate(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
+		expect(await page.evaluate<string>(`${BOX}.querySelector(".search-files-row.active .search-files-place").textContent`)).toBe("tests/unit/login.test.ts:3");
+	}, 30_000);
+
 	test("a click opens the line clicked, and a capital letter minds case", async () => {
 		await openBox();
 		await page.type("expect(check");

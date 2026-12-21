@@ -417,7 +417,8 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		await phone!.open(link());
 		await onScreen("confirm");
 		expect(await phone!.evaluate(`[".confirm", ".confirm-card"].map(part => getComputedStyle(document.querySelector(part)).backgroundColor)`)).toEqual([light.app, "rgb(255, 255, 255)"]);
-		expect(await phone!.evaluate(`document.querySelector("meta[name=theme-color]").content`)).toBe("#f4f4f5");
+		// The app sets it in an effect, which may run after the screen shows.
+		await phone!.until(`document.querySelector("meta[name=theme-color]").content === "#f4f4f5"`, "the status bar took Confirm's color");
 	});
 
 	test("Notify this phone with the desktop's switch off: Workspace has no notification row and no footer, and Settings has the row with the reason and no switch", async () => {

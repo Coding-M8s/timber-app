@@ -637,9 +637,10 @@ describe.skipIf(!posix)("terminal sessions in a real temporary repository", () =
 		start();
 		const { session } = await opened();
 		await run(session.id, "echo one; echo two", "two\r\n");
+		// The snapshot first: reading it sends what still waited, such as the shell's next prompt, as a part of its own.
+		const snapshot = sessions.read(session.id)!;
 		const seqs = outputs.filter(output => output.id === session.id).map(output => output.seq);
 		expect(seqs).toEqual(seqs.map((_, index) => index + 1));
-		const snapshot = sessions.read(session.id)!;
 		expect(snapshot.seq).toBe(seqs.at(-1)!);
 		expect(snapshot.data).toBe(printed(session.id));
 		expect(sessions.read("no-such-session")).toBeNull();
