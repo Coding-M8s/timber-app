@@ -69,6 +69,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/custom-filters-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/dialog-dismiss-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/dialog-footer-browser.test.ts": NOT_STEADY_IN_CI,
+	"tests/dialog-window-browser.test.ts": "not tried on WebKit yet: the WebKit window here could not be made 1300 by 900 pixels, which the page asks for first (issue 837); its drags and focus are the kind NOT_STEADY_IN_CI names",
 	"tests/diff-colors-browser.test.ts": "its frame-time budget for scrolling a long diff is Chrome's: on CI's runner WebKit, drawing in software, took 52 ms where the budget is 50",
 	"tests/diff-split-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/discard-files-browser.test.ts": NOT_STEADY_IN_CI,
