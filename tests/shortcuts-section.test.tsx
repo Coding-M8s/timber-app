@@ -39,9 +39,9 @@ async function startedStore() {
 	return { engine, store };
 }
 
-const view = (shortcuts: ShortcutSettings, more: { useChops?: boolean; mac?: boolean; canSave?: boolean } = {}) => renderToStaticMarkup(
+const view = (shortcuts: ShortcutSettings, more: { useChops?: boolean; mac?: boolean; canSave?: boolean; ctrlCopyPaste?: boolean } = {}) => renderToStaticMarkup(
 	<ShortcutsSectionView
-		mac={more.mac ?? false} shortcuts={shortcuts} useChops={more.useChops ?? true} canSave={more.canSave ?? false} save={{ state: "idle" }} onChange={() => {}} onSave={() => {}}
+		mac={more.mac ?? false} shortcuts={shortcuts} useChops={more.useChops ?? true} ctrlCopyPaste={more.ctrlCopyPaste ?? false} canSave={more.canSave ?? false} save={{ state: "idle" }} onChange={() => {}} onSave={() => {}}
 	/>,
 );
 
@@ -180,6 +180,16 @@ describe("Settings, Shortcuts", () => {
 		const markup = view({});
 		expect(markup).toContain('<dl class="settings-rows shortcut-fixed-list">');
 		expect(markup).toContain("These follow the ways of terminals and browsers.");
+	});
+});
+
+describe("Ctrl+C and Ctrl+V in Fixed keys (issue 901)", () => {
+	test("are listed only while they copy and paste in a terminal, and never on macOS", () => {
+		const ROW = ">Ctrl+C and Ctrl+V</dt>";
+		expect(view({})).not.toContain(ROW);
+		expect(view({}, { ctrlCopyPaste: true })).toContain(ROW);
+		expect(view({}, { ctrlCopyPaste: true })).toContain(">Ctrl+Shift+C and Ctrl+Shift+V</dt>");
+		expect(view({}, { ctrlCopyPaste: true, mac: true })).not.toContain(ROW);
 	});
 });
 

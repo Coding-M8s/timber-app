@@ -10,7 +10,8 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
  * white space, one made by search, one outside the workspace center, while
  * a program in the terminal takes the mouse (unless Shift is held), or with
  * the setting off, nor in a file tab with copying there off, so pasting over
- * a selected word replaces it. The copy keys still copy. The rules are tested without a
+ * a selected word replaces it. The copy keys still copy, and Ctrl+C and
+ * Ctrl+V in a terminal copy and paste while their setting is on (issue 901). The rules are tested without a
  * window in ./copy-on-select.test.ts. Skipped where no browser is installed.
  */
 
@@ -211,6 +212,63 @@ describe.skipIf(browserPath === null || process.platform === "win32")("copy on s
 				await page.evaluate(`${STORE}.savePreferences({ copyOnSelect: true })`);
 			}
 		}, 30_000);
+
+		describe("Ctrl+C and Ctrl+V (issue 901)", () => {
+			const TYPED = () => `${ENGINE}.typedInto(${JSON.stringify(session)})`;
+			/** Set the setting, and answer how to wait for exactly `text` to have reached the program since. */
+			const start = async (on: boolean) => {
+				await page.evaluate(`${STORE}.savePreferences({ terminalCtrlCopyPaste: ${on} })`);
+				await page.until(`${STORE}.getState().preferences.terminalCtrlCopyPaste === ${on}`, "the setting was saved");
+				const before = (await page.evaluate<string>(TYPED())).length;
+				return (text: string) => page.until(`${TYPED()}.slice(${before}) === ${JSON.stringify(text)}`, `the program got ${JSON.stringify(text)}`);
+			};
+
+			afterAll(async () => {
+				await page.evaluate(`${STORE}.savePreferences({ terminalCtrlCopyPaste: false })`);
+			});
+
+			test("on, Ctrl+C copies the selection, and with nothing selected it reaches the program", async () => {
+				// "first" is selected, and the clipboard holds what it held before.
+				await showLine();
+				const got = await start(true);
+				await page.press("C", "ctrl");
+				await copied("first");
+				await got("");
+				await page.press("C", "ctrl");
+				await got("\x03");
+			}, 30_000);
+
+			test("on, Ctrl+V pastes text, and with no text on the clipboard it reaches the program", async () => {
+				await showLine();
+				const got = await start(true);
+				await page.press("V", "ctrl");
+				await got(BEFORE);
+				await page.evaluate(`${ENGINE}.writeClipboard("")`);
+				await page.press("V", "ctrl");
+				await got(`${BEFORE}\x16`);
+			}, 30_000);
+
+			test("off, both reach the program and nothing is copied or pasted", async () => {
+				await showLine();
+				const got = await start(false);
+				await page.press("C", "ctrl");
+				await got("\x03");
+				await page.press("V", "ctrl");
+				await got("\x03\x16");
+				expect(await clipboard()).toBe(BEFORE);
+			}, 30_000);
+
+			test("on or off, Ctrl+Shift+C and Ctrl+Shift+V copy and paste", async () => {
+				for (const on of [true, false]) {
+					await showLine();
+					const got = await start(on);
+					await page.press("C", "ctrlShift");
+					await copied("first");
+					await page.press("V", "ctrlShift");
+					await got("first");
+				}
+			}, 30_000);
+		});
 	});
 
 	describe("in the File tab", () => {

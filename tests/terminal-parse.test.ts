@@ -7,7 +7,7 @@ import { Terminal } from "@xterm/xterm";
 import { type Draw, type DrawPace, asksTerminal, createShownDraws, createTerminalFeed, mergeDraw } from "../src/mainview/terminal-feed";
 import { createDrawWriter, muteReplies } from "../src/mainview/terminal-replies";
 import { createModeTracker } from "../src/shared/terminal-modes";
-import { clipboardKey, closeTerminalLabel, describeTerminalState, leftInAlternateScreen, newLineKey, opensLink, shellName } from "../src/mainview/terminal-format";
+import { clipboardKey, ctrlClipboardKey, closeTerminalLabel, describeTerminalState, leftInAlternateScreen, newLineKey, opensLink, shellName } from "../src/mainview/terminal-format";
 
 const keydown = (key: string, modifiers: Partial<Record<"ctrlKey" | "shiftKey" | "metaKey" | "altKey", boolean>> = {}) =>
 	({ type: "keydown", key, ctrlKey: false, shiftKey: false, metaKey: false, altKey: false, ...modifiers });
@@ -502,6 +502,19 @@ describe("keys and clicks in a terminal", () => {
 		expect(clipboardKey(keydown("c", { metaKey: true }), true)).toBe("copy");
 		expect(clipboardKey(keydown("v", { metaKey: true }), true)).toBe("paste");
 		expect(clipboardKey(keydown("c", { ctrlKey: true }), true)).toBeNull();
+	});
+
+	test("Ctrl+C and Ctrl+V are copy and paste keys only while the setting is on, never on macOS or with another modifier (issue 901)", () => {
+		const c = keydown("c", { ctrlKey: true });
+		const v = keydown("v", { ctrlKey: true });
+		expect([ctrlClipboardKey(c, false, true), ctrlClipboardKey(v, false, true)]).toEqual(["copy", "paste"]);
+		// Caps Lock types the capital without Shift.
+		expect(ctrlClipboardKey(keydown("C", { ctrlKey: true }), false, true)).toBe("copy");
+		expect([ctrlClipboardKey(c, false, false), ctrlClipboardKey(v, false, false)]).toEqual([null, null]);
+		expect([ctrlClipboardKey(c, true, true), ctrlClipboardKey(v, true, true)]).toEqual([null, null]);
+		for (const more of [{ shiftKey: true }, { altKey: true }, { metaKey: true }, { ctrlKey: false }]) expect(ctrlClipboardKey(keydown("v", { ctrlKey: true, ...more }), false, true)).toBeNull();
+		expect(ctrlClipboardKey({ ...c, type: "keyup" }, false, true)).toBeNull();
+		expect(ctrlClipboardKey(keydown("x", { ctrlKey: true }), false, true)).toBeNull();
 	});
 
 	test("Shift+Enter adds a new line like Alt+Enter; Enter, Alt+Enter and other combinations stay the program's", () => {

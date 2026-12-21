@@ -1,8 +1,9 @@
 # Terminal keys
 
 What copy, paste, and new line do in a terminal today (issue 900), written
-down on 2026-12-21. The setting for Ctrl+C and Ctrl+V (issue 901) starts from
-this.
+down on 2026-12-21. The setting for Ctrl+C and Ctrl+V (issue 901) started from
+this, and "Ctrl+C and Ctrl+V as copy and paste" says what it changes. It is off
+at first, and everything else here is with it off.
 
 The first three parts are read from Timber's code and xterm.js 6.0.0. On
 Linux, the copy, paste, and new line keys in the first table were also tried
@@ -27,6 +28,36 @@ agents is from their own docs and source.
 
 The app also keeps its own shortcuts, the pane keys, the zoom keys, and the
 keys that switch sessions. Settings, Shortcuts lists them.
+
+## Ctrl+C and Ctrl+V as copy and paste
+
+Settings, Terminal has "Copy and paste with Ctrl+C and Ctrl+V", off at first,
+for Linux and Windows. Turned on or off, it works at the next key press, in
+terminals already open too. macOS keeps Cmd+C and Cmd+V, and shows the setting
+disabled.
+
+| Key, with the setting on | What it does |
+|---|---|
+| Ctrl+C, text selected in the terminal | Copies it, and unselects it when the key is let go |
+| Ctrl+C, nothing selected | Goes to the program, which it stops, as with the setting off |
+| Ctrl+V, text on the clipboard | Pastes it, as Ctrl+Shift+V does |
+| Ctrl+V, no text on the clipboard | Goes to the program, so an agent can read an image itself |
+| Ctrl+Shift+C, Ctrl+Shift+V | Copy and paste, as with the setting off |
+
+- Since a copy unselects, a second Ctrl+C stops the program. Held down, the key
+  only copies.
+- An agent that takes the mouse makes its own selection, which Timber does not
+  see. Ctrl+C then goes to the agent, unless the text was selected with
+  Shift+drag.
+- A clipboard with both an image and text, as some programs copy, pastes the
+  text. A file copied in a file manager may offer its path as text, and then
+  the path is pasted.
+- In vim and in a shell, Ctrl+V has a use of its own. With the setting on, they
+  get it only when the clipboard holds no text.
+- Timber reads the clipboard before it pastes, so a key typed in that moment
+  can arrive first, as with Ctrl+Shift+V.
+- On a keyboard layout whose C and V keys type other letters, such as a
+  Cyrillic one, neither Ctrl+C nor Ctrl+Shift+C copies.
 
 ## Copy
 
@@ -58,8 +89,8 @@ keys that switch sessions. Settings, Shortcuts lists them.
 ## Each agent's own keys
 
 From each agent's docs, and where they say nothing from its public source,
-which may be newer than what is installed. Not tried in Timber. "?" means
-that neither says.
+which may be newer than what is installed. "?" means that neither says. Only
+the image keys of the agents under "Tried in Timber" were tried.
 
 New line: Shift+Enter adds one in every agent here, by its docs. In Timber
 they get `ESC CR` for it, the same as for Alt+Enter, which Cursor, Amp, and
@@ -81,6 +112,22 @@ Pi do not list, or list only after a setup command.
 So Ctrl+C and Ctrl+V already mean something in every agent whose docs name
 them: Ctrl+C stops or clears, and Ctrl+V pastes an image. On macOS, Cmd+V in
 Timber pastes text only, so Grok Build's image key does not reach it there.
+
+### Tried in Timber
+
+On 2026-12-21, in the desktop app on Linux, with a PNG and then a text on the
+clipboard and Ctrl+V pressed for each, with nothing sent to a model:
+
+| Agent | Setting on | Setting off |
+|---|---|---|
+| Claude Code 2.1.353 | Image attached, text pasted | The same: it reads the text itself |
+| Codex 0.179.0 | Image attached, text pasted | The same: it reads the text itself |
+| GitHub Copilot CLI 1.0.117 | Image attached, text pasted | The same: it reads the text itself |
+| Grok Build 1.0.116 | Image attached, text pasted | Not seen: it stopped at its sign-in |
+
+Not tried: Cursor CLI, which needs an account, and Antigravity CLI, OpenCode,
+Qwen Code, Amp, and Pi, which were not installed. All of them get the same
+`0x16` byte as with the setting off when the clipboard holds an image.
 
 Long pasted text is folded into a short label by all of them except Amp,
 whose docs say nothing. The text is still sent whole.

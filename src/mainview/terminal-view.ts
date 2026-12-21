@@ -9,7 +9,7 @@ import type { AppStore } from "./store/store";
 import { TERMINAL_LINE_HEIGHT, type TerminalAppearance, terminalFontStack } from "../shared/terminal-appearance";
 import { TERMINAL_MINIMUM_CONTRAST, terminalColors, watchTerminalColors } from "./terminal-colors";
 import { terminalAppearance, watchTerminalAppearance } from "./terminal-look";
-import { NEW_LINE_INPUT, clipboardKey, drawsWholeScreen, newLineKey, redrawsAfter, sessionChipId, sessionKey } from "./terminal-format";
+import { NEW_LINE_INPUT, clipboardKey, ctrlClipboardKey, drawsWholeScreen, newLineKey, redrawsAfter, sessionChipId, sessionKey } from "./terminal-format";
 import { terminalLinks } from "./terminal-links";
 import { watchWebLinks } from "./terminal-web-links";
 import { type Cell, type TerminalRow, pathsOnRow, placeOf } from "./terminal-paths";
@@ -147,11 +147,44 @@ export function releasedSelection(terminal: Pick<Terminal, "getSelectionPosition
 
 export function handleClipboardKey(store: AppStore, terminal: Terminal, event: KeyboardEvent, mac: boolean): boolean {
 	const action = clipboardKey(event, mac);
-	if (action === null) return false;
+	if (action === null) return handleCtrlClipboardKey(store, terminal, event, mac);
 	event.preventDefault();
 	if (action === "copy" && terminal.hasSelection()) void store.copyText(terminal.getSelection());
 	// `paste` marks it as pasted for programs that ask to know, so a pasted line is not run by itself.
 	if (action === "paste") void store.pasteText().then(text => text && terminal.paste(text));
+	return true;
+}
+
+/** What a terminal sends the program for Ctrl+V. */
+const CTRL_V_INPUT = "\x16";
+
+/** Ctrl+C and Ctrl+V while they copy and paste (issue 901), read from the preference at each press: whether this was one that the program must not get. */
+function handleCtrlClipboardKey(store: AppStore, terminal: Terminal, event: KeyboardEvent, mac: boolean): boolean {
+	const action = ctrlClipboardKey(event, mac, store.getState().preferences.terminalCtrlCopyPaste);
+	if (action === "copy") return copyWithCtrlC(store, terminal, event);
+	if (action === null) return false;
+	event.preventDefault();
+	// With no text to paste, such as an image, the program gets the key: agents read the image from the clipboard themselves.
+	void store.pasteText().then(text => text ? terminal.paste(text) : terminal.input(CTRL_V_INPUT));
+	return true;
+}
+
+/** Ctrl+C copies what is selected. With nothing selected it is the program's, which it stops. */
+function copyWithCtrlC(store: AppStore, terminal: Terminal, event: KeyboardEvent): boolean {
+	const text = terminal.getSelection();
+	if (text === "") return false;
+	event.preventDefault();
+	void store.copyText(text);
+	// Unselected, so the next Ctrl+C stops the program, but only as a key is let go: held down, the key repeats, and must not stop it.
+	const element = terminal.element;
+	const letGo = () => {
+		element?.removeEventListener("keyup", letGo, true);
+		element?.removeEventListener("focusout", letGo, true);
+		terminal.clearSelection();
+	};
+	element?.addEventListener("keyup", letGo, true);
+	// The release goes elsewhere when the keyboard does, and must not wait here for a later selection.
+	element?.addEventListener("focusout", letGo, true);
 	return true;
 }
 
