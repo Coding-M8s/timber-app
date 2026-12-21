@@ -9763,7 +9763,10 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   parts numbered per session. The main process keeps the last 512 KiB
   (`SCROLLBACK_LIMIT`) so the interface can draw a session again, for
   example after the window reloads; `readTerminal` answers it with the
-  size the session's pseudo terminal has now (`TerminalReading`). What it keeps starts with the sequences
+  size the session's pseudo terminal has now (`TerminalReading`). It keeps a
+  long part in pieces of at most 1024 code units, so what is printed after
+  the replay of a kept session drops about as much of the oldest text, not
+  the whole replay. What it keeps starts with the sequences
   that set the terminal modes the dropped text left on, such as bracketed
   paste, the mouse, focus reports, or the alternate screen
   (`createModeTracker` in `src/shared/terminal-modes.ts`), so a terminal

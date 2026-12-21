@@ -253,6 +253,36 @@ describe.skipIf(!posix)("terminal sessions with the setting on or off", () => {
 		expect(run.read(id)!.data).toBe("fresh screen and more");
 	});
 
+	test("a full replay stays when the session prints on, after the app fell behind and after a takeover (issue 1121)", async () => {
+		const { port, datas } = fakeHost();
+		const run = start({ host: port, keepSessions: async () => true });
+		const replay = "0123456789abcde\n".repeat(SCROLLBACK_LIMIT / 16);
+		const more = "x".repeat(300);
+		const printsOn = async (id: string) => {
+			const before = run.read(id)!;
+			expect(before.data).toBe(replay);
+			datas.get(id)!(more);
+			expect(await until(() => run.read(id)!.data.endsWith(more))).toBe(true);
+			const after = run.read(id)!;
+			expect(after.data.length).toBeGreaterThan(SCROLLBACK_LIMIT - 1024);
+			expect((replay + more).endsWith(after.data)).toBe(true);
+			expect(after.seq).toBeGreaterThan(before.seq);
+		};
+		const opened = await run.open(request());
+		if (opened.outcome !== "opened") throw new Error("not opened");
+		datas.get(opened.session.id)!(replay, true);
+		await printsOn(opened.session.id);
+
+		const held: KeptSession = {
+			id: "11111111-2222-4333-8444-999999999999", pid: 9, status: { root: null, children: [], native: false }, pasteMode: false, exit: null, leftovers: null, bytes: 0, replay,
+			session: { id: "11111111-2222-4333-8444-999999999999", kind: "terminal", name: "Terminal", repository, worktree: `id:${worktree}`, path: worktree, shell: "/bin/sh", command: "sh", state: { kind: "running" }, status: null, children: [], kept: true },
+			cols: 80, rows: 24,
+			carry: { agent: null, resumable: null, conversation: null, conversationFolder: null, typed: null, startedAt: 5 },
+		} satisfies HostSession & { replay: string };
+		run.adopt([held], () => null);
+		await printsOn(held.id);
+	});
+
 	describe("an agent's status after the app fell behind the host (issue 897)", () => {
 		const report = (text: string) => `\x1b]7501;${text}\x1b\\`;
 
