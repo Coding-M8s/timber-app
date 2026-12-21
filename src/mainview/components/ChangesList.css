@@ -498,6 +498,42 @@
 	flex-grow: 1;
 }
 
+/*
+ * With Graph or Review hidden (issue 1110), the least the footer keeps is the
+ * heading that is left. Without Review, the files start 104 pixels taller,
+ * the height of a Review with no notes, and the footer's cap is as much
+ * lower, so the files take that room and not an open graph. A footer with
+ * everything in it is as above, and one with nothing is not drawn.
+ */
+.changes-panel .side-panel-footer:not(:has(> .review-panel)) {
+	min-height: 30px;
+}
+
+.changes-panel .side-panel-footer:not(:has(> .graph-panel)) {
+	min-height: 37px;
+}
+
+.changes-panel .side-panel-footer:has(> .graph-panel):not(:has(> .review-panel)) {
+	max-height: calc(45% - 104px);
+}
+
+.changes-panel:has(> .side-panel-footer > .graph-panel):not(:has(> .side-panel-footer > .review-panel)) .changes-panel-body {
+	flex-basis: 304px;
+}
+
+/* The footer's own line is above whichever section comes first. */
+.side-panel-footer > .review-panel:first-child,
+.side-panel-footer > .trial-sections:first-child > .trial-section:first-child {
+	border-top: 0;
+}
+
+/* With no graph the trial sections share the footer with Review alone, and still give way first; with no Review, a folded graph leaves them its room. */
+.side-panel-footer:not(:has(> .graph-panel)) > .trial-sections,
+.side-panel-footer:not(:has(> .review-panel)):has(> .graph-panel > .graph-body[hidden]) > .trial-sections {
+	flex-shrink: 4;
+	max-height: none;
+}
+
 /* Below 280 pixels a changed file's folder goes, and stays in its tooltip, so the name has the room. */
 @container side-panel (max-width: 279px) {
 	.change-file-folder {

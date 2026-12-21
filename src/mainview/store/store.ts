@@ -129,6 +129,7 @@ import type { FileJump, JumpPlace } from "../jump-history";
 import { unlistedDropped } from "./changes-read";
 import { createChangesView } from "./changes-view";
 import { createReviewTabs } from "./review-tabs";
+import { CHANGES_SECTIONS, type ChangesSection } from "../changes-sections-format";
 import { type CommitGraphStore, createCommitGraph } from "./commit-graph";
 import { createReviewLinks } from "./review-links";
 import type { ReviewLinkPlace, ReviewLinkResolution } from "../review-link-format";
@@ -580,6 +581,8 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	 * agents of repositories in the same save (`Engine.savePreferences`).
 	 */
 	savePreferences(change: Partial<Preferences>, repositoryAgents?: RepositoryAgentChange): Promise<SavePreferencesResult>;
+	/** Show or hide a section at the foot of the Changes view, for every worktree (issue 1110). A choice that was not saved changes nothing and says so in a toast. */
+	setChangesSectionShown(section: ChangesSection, shown: boolean): Promise<void>;
 	/** Preview the plan limit colors immediately and save the latest choice. */
 	setPlanLimitsColors(colors: Preferences["planLimitsColors"]): Promise<void>;
 	/**
@@ -2854,6 +2857,12 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (result.outcome === "failed") showToast(`Could not save the order of the side panel's buttons. ${result.message}`, true);
 	}
 
+	async function setChangesSectionShown(section: ChangesSection, shown: boolean): Promise<void> {
+		const { title, preference } = CHANGES_SECTIONS[section];
+		const result = await savePreferences({ [preference]: shown });
+		if (result.outcome === "failed") showToast(`Could not ${shown ? "show" : "hide"} ${title}. ${result.message}`, true);
+	}
+
 	const arrangeSidePanel = (views: readonly SidePanelView[]) => saveSidePanelOrder(reorderShownViews(shownSidePanelOrder(state), views));
 	const resetSidePanelOrder = () => saveSidePanelOrder([]);
 
@@ -3081,6 +3090,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	// The Changes view's commit graph, its trial sections, and the commits' diff tabs (issue 836).
 	const commitGraph = createCommitGraph({
+		showGraph: () => void setChangesSectionShown("graph", true),
 		engine,
 		state: () => state,
 		update: patch => update(patch),
@@ -6450,6 +6460,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (state.layoutProblem) update({ layoutProblem: null });
 		},
 		savePreferences,
+		setChangesSectionShown,
 		setPlanLimitsColors,
 		locateAgents,
 		loadAgentSignIns,

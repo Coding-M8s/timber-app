@@ -411,6 +411,20 @@ describe("the Changes view with notes", () => {
 		expect(render(store)).toContain("review-toggle");
 	});
 
+	test("with the Review section hidden, the diff shows Review beside the Changes view, and the notes stay (issue 1110)", async () => {
+		const { store } = await startedStore();
+		await notesOnTwoFiles(store);
+		await store.setChangesSectionShown("review", false);
+		const hidden = render(store);
+		expect(hidden).toContain('data-view="changes"');
+		expect(hidden).not.toContain('class="review-panel"');
+		expect(hidden).toContain('aria-label="Review, 2 review notes. Show the Review section"');
+		await store.setChangesSectionShown("review", true);
+		const shown = render(store);
+		expect(shown).not.toContain("review-toggle");
+		expect(shown.match(/class="review-item"/g)).toHaveLength(2);
+	});
+
 	test("has no notes, no Review button, and no count without notes, and says how to leave one", async () => {
 		const { store } = await startedStore();
 		const markup = render(store);

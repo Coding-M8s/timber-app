@@ -10,6 +10,8 @@ import { useAppState, useStore } from "../store/react";
 import { BRANCH_GRAPH, sectionFolded } from "../store/state";
 import type { AppStore } from "../store/store";
 import { currentAppearance, onAppearanceChange } from "../theme-apply";
+import { WORKTREE_MENU_SHORTCUTS } from "../worktree-menu-format";
+import type { SectionHeadProps } from "./ChangesSectionMenu";
 import { LineCounts } from "./LineCounts";
 import { FileIcon } from "./FileIcon";
 import { KindLetter } from "./KindLetter";
@@ -295,13 +297,13 @@ function GraphBody({ repository, worktree, context, refreshed }: { repository: R
 }
 
 /** The heading of the graph: its fold, its title, and where it reads from. */
-function GraphHead({ store, worktree, open, bodyId }: { store: AppStore; worktree: Worktree; open: boolean; bodyId: string }) {
+function GraphHead({ store, worktree, open, bodyId, head }: { store: AppStore; worktree: Worktree; open: boolean; bodyId: string; head: SectionHeadProps }) {
 	const state = useAppState();
 	const choice = state.graphChoices[worktree.id] ?? BRANCH_GRAPH;
 	return (
-		<div className="graph-head">
+		<div className="graph-head" {...head}>
 			<h3 className="change-group-title">
-				<button type="button" className="section-fold" aria-expanded={open} aria-controls={bodyId} onClick={() => store.setSectionFolded("graph", open)}>
+				<button type="button" className="section-fold" aria-expanded={open} aria-controls={bodyId} aria-keyshortcuts={WORKTREE_MENU_SHORTCUTS} onClick={() => store.setSectionFolded("graph", open)}>
 					<FoldIcon open={open} />
 					{GRAPH_TITLE}
 				</button>
@@ -333,9 +335,9 @@ function GraphHead({ store, worktree, open, bodyId }: { store: AppStore; worktre
  * a time as the list scrolls. A click opens a commit's files; a click on a
  * file opens its diff in a commit's diff tab. Read-only. Folded, it reads
  * nothing. `refreshed` counts the Changes view's refreshes, each of which
- * reads it again.
+ * reads it again. `head` opens the menu that hides it (issue 1110).
  */
-export function CommitGraph({ repository, worktree, refreshed }: { repository: Repository; worktree: Worktree; refreshed: number }) {
+export function CommitGraph({ repository, worktree, refreshed, head }: { repository: Repository; worktree: Worktree; refreshed: number; head: SectionHeadProps }) {
 	const store = useStore();
 	const state = useAppState();
 	const open = !sectionFolded(state, "graph");
@@ -350,7 +352,7 @@ export function CommitGraph({ repository, worktree, refreshed }: { repository: R
 	};
 	return (
 		<section className="graph-panel" aria-label={GRAPH_TITLE}>
-			<GraphHead store={store} worktree={worktree} open={open} bodyId={bodyId} />
+			<GraphHead store={store} worktree={worktree} open={open} bodyId={bodyId} head={head} />
 			<div id={bodyId} className="graph-body" hidden={!open}>
 				{open && <GraphBody repository={repository} worktree={worktree} context={context} refreshed={refreshed} />}
 			</div>

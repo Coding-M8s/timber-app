@@ -242,7 +242,8 @@ change them here first when they change.
   does the same. Hidden while the keyboard is elsewhere, the keyboard
   stays where it is. The command palette has "Show chops", "Show files",
   "Show changes", and "Show bots", each "Hide" while it shows, and "Move
-  side panel to the left" (or right). The diff's Review button, "All
+  side panel to the left" (or right). The diff's Review button, which also
+  shows a hidden Review section, "All
   chops", and "Hide side panel" under a narrow diff still lead there
   too.
 - Settings, Layout, Window has "Side panel side", Left or Right, under
@@ -2899,7 +2900,8 @@ issues with one press (issue 1091).
 - The side panel's Changes view holds, top to bottom (issue 757): in its
   header the worktree's name, Refresh, which turns while it reads, and ⋯
   with "Change base…" and "Discard all…" (Uncommitted only, every file that
-  can be discarded, asked first as the group's Discard all is); under the
+  can be discarded, asked first as the group's Discard all is), then, after
+  a line, Graph and Review, each with a check mark while it shows; under the
   header a full-width Base or Uncommitted switch, drawn as Chops' Commands
   and Prompts are, whose name "Compare with" is spoken but not shown, and a
   "Filter files" box; pinned under those, above the files, the commit box
@@ -2935,6 +2937,19 @@ issues with one press (issue 1091).
   "Compare with" switches, since the other comparison lists other files.
   Each worktree keeps its own diff tabs. A
   layout saved before the Changes view moved here reads as it was.
+- **Graph and Review can be hidden** (issue 1110), each by itself and for
+  every worktree. Choosing one in the ⋯ menu hides it, heading included, or
+  shows it, and closes the menu; the keyboard goes back to ⋯. A right-click
+  on either heading, or Shift+F10 or the Menu key in it, opens the same list
+  alone; the keyboard goes back to the heading, or to ⋯ when that heading
+  went. Both are switches in Settings, Layout, Changes too, "Show Graph" and
+  "Show Review", saved at once, and both are on by default. The files take
+  the room: hiding Review leaves an open graph as tall as it was, and with
+  nothing left the footer goes. A hidden Graph reads nothing; a branch
+  clicked in the trial sections, which keep their own setting, shows it
+  again. Hiding Review deletes no notes: while there are some, its entry in
+  the list says how many, and the diff tab's Review button shows the section
+  again.
 - The commit graph sits in the Changes view's footer above Review (issue
   836), under a "Graph" heading that folds it to one line, slimmer than
   Review's (28 pixels). Folded, it reads nothing. On that line a small
@@ -4383,14 +4398,17 @@ issues with one press (issue 1091).
   what is wrong. A status that cannot be read shows "Could not read the
   agent skill" with the command, and no buttons. The group is read again
   each time the section shows, and when the saved agent rows change.
-  Settings, Layout has five groups, in this order: "Window" (Sidebar side,
+  Settings, Layout has seven groups, in this order: "Window" (Sidebar side,
   then Side panel side, then Side panel order, then Agent status, then Zoom, then Review text size), "Plan limits" ("Where the limits
   show": in the title bar or at the foot of the sidebar, and "Usage colors", with one picker for each
   range and "Restore default colors"), "Files" (Show ignored files),
-  "Issues board" (Show the new worktree after Start work, issue 701), and
+  "Changes" (Show Graph and Show Review, issue 1110, both on by default and
+  saved as they are clicked, then Show trial sections under the graph),
+  "Issues board" (Show the new worktree after Start work, issue 701),
   "Workspace" (Copy text when it is selected, issue 415, on by default,
   then Copy text when it is selected in file tabs, issue 997, off by
-  default and disabled while the first is off). The
+  default and disabled while the first is off), and "Dialogs" (Remember
+  each dialog's size and place, issue 838, off by default). The
   colors take effect and save as they are picked. Restoring the defaults
   makes the ranges follow the active theme again. A custom color with too
   little contrast stays on the meter fill, and the percentage uses the

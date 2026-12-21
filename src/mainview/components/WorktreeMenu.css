@@ -44,6 +44,12 @@
 	color: var(--text-2);
 }
 
+/* A number beside an entry, as the headings of the Changes view show theirs. */
+.worktree-menu-count {
+	font-family: var(--font-mono);
+	color: var(--text-2);
+}
+
 .worktree-menu-check + .worktree-menu-more {
 	margin-left: 4px;
 }

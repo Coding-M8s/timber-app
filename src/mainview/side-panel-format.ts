@@ -183,9 +183,10 @@ export type PanelMenuPlace =
 /**
  * Where a view's ⋯ menu goes (issue 757): right-aligned to its button and
  * under it, or over it when it would not fit below but does above, so a
- * scrolling list never cuts it. The panel is a size container, which holds
- * fixed boxes as the window would, so the place is measured from `frame`,
- * the panel's box; it fits against the window.
+ * scrolling list never cuts it. Where the engine makes the panel, a size
+ * container, hold fixed boxes as the window would, the place is measured
+ * from `frame`, the panel's box, else from the window; it fits against the
+ * window.
  */
 export function panelMenuPlace(
 	box: { top: number; bottom: number; right: number }, height: number, window: { width: number; height: number },

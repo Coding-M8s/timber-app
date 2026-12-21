@@ -2,6 +2,7 @@ import type { CommitFile, CommitFilesResult, CommitHistoryResult, CommitSummary 
 import type { Engine, RepositoryRemote } from "../../shared/engine";
 import { messageOf } from "../../shared/error-message";
 import type { TrialSectionsResult } from "../../shared/trial-sections";
+import { changesSectionShown } from "../changes-sections-format";
 import { type AppState, type CommitDiffTab, type FoldingSection, type GraphChoice, sectionFolded } from "./state";
 
 /**
@@ -17,6 +18,8 @@ export interface CommitGraphDeps {
 	/** A worktree of the list, by its identity, with its repository's path. */
 	worktreeOf: (worktreeId: string) => { repository: string; path: string } | null;
 	newDocId: () => string;
+	/** Show the hidden graph again, for every worktree. */
+	showGraph: () => void;
 	/** What shows a tab of a worktree: the worktree selected, its Workspace tab, and the tab shown there. */
 	docShown: (worktreeId: string, id: string) => Partial<AppState>;
 	/** The preview tab a single-click open replaces, or null. */
@@ -32,6 +35,8 @@ export interface CommitGraphDeps {
 export interface CommitGraphStore {
 	/** Read the graph of a worktree from somewhere else: This branch, All, or one branch. */
 	setGraphChoice(worktreeId: string, choice: GraphChoice): void;
+	/** Read one branch into a worktree's graph, as a click in the trial sections does. A hidden graph shows again, unfolded, so the branch is seen. */
+	showBranchInGraph(worktreeId: string, ref: string): void;
 	/** Fold or unfold a part of the Changes view, for every worktree. */
 	setSectionFolded(section: FoldingSection, folded: boolean): void;
 	/** One page of a worktree's history (see `Engine.readCommitHistory`). Never throws. */
@@ -57,7 +62,7 @@ const sameFile = (one: Pick<CommitFile, "path" | "previousPath">, other: Pick<Co
 /** Why nothing was read: the worktree left the list. */
 const GONE = "The worktree is no longer in the list.";
 
-export function createCommitGraph({ engine, state, update, worktreeOf, newDocId, docShown, previewToReplace, keepsTab, withoutDoc, closedDoc }: CommitGraphDeps): CommitGraphStore {
+export function createCommitGraph({ engine, state, update, worktreeOf, newDocId, showGraph, docShown, previewToReplace, keepsTab, withoutDoc, closedDoc }: CommitGraphDeps): CommitGraphStore {
 	/** Runs a read, turning a throw into a failure with its reason. */
 	async function guarded<Result>(read: () => Promise<Result>, failed: (message: string) => Result): Promise<Result> {
 		try {
@@ -96,15 +101,25 @@ export function createCommitGraph({ engine, state, update, worktreeOf, newDocId,
 		if (!unchanged) await readDiffInto(id);
 	}
 
+	function setGraphChoice(worktreeId: string, choice: GraphChoice): void {
+		const now = state().graphChoices[worktreeId];
+		if (now?.scope === choice.scope && now.ref === choice.ref) return;
+		update({ graphChoices: { ...state().graphChoices, [worktreeId]: choice } });
+	}
+
+	function setSectionFolded(section: FoldingSection, folded: boolean): void {
+		if (sectionFolded(state(), section) !== folded) update({ foldedSections: { ...state().foldedSections, [section]: folded } });
+	}
+
 	return {
-		setGraphChoice(worktreeId, choice) {
-			const now = state().graphChoices[worktreeId];
-			if (now?.scope === choice.scope && now.ref === choice.ref) return;
-			update({ graphChoices: { ...state().graphChoices, [worktreeId]: choice } });
+		setGraphChoice,
+		showBranchInGraph(worktreeId, ref) {
+			setGraphChoice(worktreeId, { scope: "ref", ref });
+			if (changesSectionShown(state(), "graph")) return;
+			setSectionFolded("graph", false);
+			showGraph();
 		},
-		setSectionFolded(section, folded) {
-			if (sectionFolded(state(), section) !== folded) update({ foldedSections: { ...state().foldedSections, [section]: folded } });
-		},
+		setSectionFolded,
 		async readHistory(worktreeId, choice, tips, skip) {
 			const place = worktreeOf(worktreeId);
 			if (!place) return { outcome: "not-listed", message: GONE };

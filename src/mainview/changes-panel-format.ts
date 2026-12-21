@@ -67,7 +67,7 @@ export function diffTabTitle(file: Pick<FileChangeTarget, "path" | "previousPath
 	return file.previousPath === null ? `Diff of ${file.path}` : `Diff of ${file.path}, renamed from ${file.previousPath}`;
 }
 
-/** The Review button of a diff tab, which opens the Changes view at its Review section. */
-export function reviewButtonLabel(count: number): string {
-	return `Review, ${describeNoteCount(count)}. Show the Changes view`;
+/** The Review button of a diff tab, which shows the Changes view with its Review section. With the view on screen already, only the section was hidden. */
+export function reviewButtonLabel(count: number, panelShown = false): string {
+	return `Review, ${describeNoteCount(count)}. Show the ${panelShown ? "Review section" : "Changes view"}`;
 }

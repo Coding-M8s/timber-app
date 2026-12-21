@@ -3,6 +3,7 @@ import { type Comparison, type FileChange, type FileChangeTarget, sameFileChange
 import type { Repository, Worktree } from "../../shared/model";
 import { NEXT_FILE, PREVIOUS_FILE, describeSteppedTo, filterFiles, listedOrder } from "../changes-format";
 import { reviewButtonLabel, takesFileStepKey } from "../changes-panel-format";
+import { changesSectionShown } from "../changes-sections-format";
 import { onScreen } from "../on-screen";
 import { useAppState, useStore } from "../store/react";
 import { type DiffTab as DiffTabState, changesPanelShown, fileViewed } from "../store/state";
@@ -10,7 +11,7 @@ import type { AppStore } from "../store/store";
 import { FOLDER_MISSING_CHANGES } from "./ChangesList";
 import { DiffLayoutSwitch, DiffView } from "./DiffView";
 import { inTextField } from "../diff-search";
-import { toggleSidePanel } from "./SidePanel";
+import { showSidePanel } from "./SidePanel";
 
 /** What a screen reader is told once a step opened `opened`: where the keyboard went, among the files the list shows. */
 export function describeOpened(store: AppStore, opened: FileChange | null): string {
@@ -85,11 +86,17 @@ function notReady(problem: string | null | undefined) {
 	return <p className="diff-reading" role="status">Reading the diff</p>;
 }
 
-/** The title line's Review button, while the Changes view is not on screen and the worktree has review notes. */
-function reviewButton(store: AppStore, notes: number, panelShown: boolean) {
-	if (notes === 0 || panelShown) return null;
+/** Show the Changes view with its Review section, which a person may have hidden (issue 1110). */
+function showReviewSection(store: AppStore) {
+	showSidePanel(store, "changes");
+	if (!changesSectionShown(store.getState(), "review")) void store.setChangesSectionShown("review", true);
+}
+
+/** The title line's Review button, while the worktree has review notes and their section is not on screen: the Changes view is not, or Review is hidden in it. */
+function reviewButton(store: AppStore, notes: number, panelShown: boolean, sectionShown: boolean) {
+	if (notes === 0 || (panelShown && sectionShown)) return null;
 	return (
-		<button type="button" className="button quiet review-toggle" aria-label={reviewButtonLabel(notes)} title="Show the review in the Changes view" onClick={() => void toggleSidePanel(store, "changes")}>
+		<button type="button" className="button quiet review-toggle" aria-label={reviewButtonLabel(notes, panelShown)} title="Show the review in the Changes view" onClick={() => showReviewSection(store)}>
 			Review
 			<span className="change-group-count" aria-hidden="true">{notes}</span>
 		</button>
@@ -132,9 +139,9 @@ function otherDiffShows(store: AppStore, tab: DiffTabState) {
 /**
  * A diff tab of a worktree's panes (issue 746): the diff of a changed file
  * chosen in the side panel's Changes view, as a file tab shows a file.
- * While the Changes view is not on screen and the worktree has review
- * notes, its title line has a Review button with their count, which shows
- * the Changes view. Its title line also has the previous and next file
+ * While the Changes view is not on screen, or its Review section is hidden,
+ * and the worktree has review notes, its title line has a Review button with
+ * their count, which shows both. Its title line also has the previous and next file
  * buttons, Alt+Up and Alt+Down, the Viewed box, and Unified | Split.
  */
 export function DiffTab({ repository, worktree, tab }: { repository: Repository; worktree: Worktree; tab: DiffTabState }) {
@@ -156,7 +163,7 @@ export function DiffTab({ repository, worktree, tab }: { repository: Repository;
 	if (!view || !file) return notReady(view?.problem);
 	// The diff read is another tab's: this one asks to be shown first.
 	if (view.selected === null || !sameFileChange(view.selected, tab.file)) return state.shownDocs[worktree.id] === tab.id ? notReady(null) : otherDiffShows(store, tab);
-	const review = reviewButton(store, state.reviews[worktree.id]?.length ?? 0, changesPanelShown(state));
+	const review = reviewButton(store, state.reviews[worktree.id]?.length ?? 0, changesPanelShown(state), changesSectionShown(state, "review"));
 	const several = filterFiles(view.files ?? [], state.changeFilters[worktree.id] ?? "").length > 1;
 	const steps = stepButtons(several, onStep);
 	return (
