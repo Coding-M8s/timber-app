@@ -791,6 +791,10 @@ change them here first when they change.
   group lists the keys that stay as they are: moving between sessions,
   copy and paste in a terminal, and zoom. Ctrl+C and Ctrl+V are listed there
   only while they copy and paste in a terminal (Settings, Terminal, issue 901).
+  The Terminal group has one key, Ctrl+F at first, to find text in the focused
+  terminal (issue 1126). It is the one shortcut that works only in a terminal,
+  so it may have the text editor's Ctrl+F. The group's line says that it works
+  only while "Find text in a terminal" is on in Settings, Terminal.
 - Settings, Speech, after Phone, turns speech to text on (issue 922). It is
   off at first and changes nothing else on screen. Its group "Speech to text"
   has one switch, "Turn speech into text", saved at once, and says that the
@@ -2338,6 +2342,19 @@ issues with one press (issue 1091).
   - Closing a diff opened from the Review or Pull request tab no longer
     goes back to that tab: the Workspace tab stays, showing what its pane
     showed before.
+- Find in a terminal (issue 1126), off until "Find text in a terminal" is
+  turned on in Settings, Terminal. Find in the pane's menu, after Paste, or the
+  key in a focused terminal opens a bar with the diff's find controls over the
+  pane's top right corner, filled from the text selected in the terminal when
+  that is on one line. The terminal keeps its size. Every match is marked in the
+  theme's yellow, and the one stepped to stands out; one under the bar scrolls
+  out from under it where there is room. Typing goes to the match printed last;
+  Enter goes to the next one and Shift+Enter to the previous one, round at either
+  end. On the alternate screen a line under the controls says "Only the rows
+  shown are searched: this program keeps its own history." Escape or Close closes
+  the bar and gives the keyboard back to the terminal. Showing another session in
+  the pane closes it too. With the setting off the menu has no Find and the
+  program gets the key.
 - Copy on select (issue 415). Text selected with the mouse anywhere in
   the workspace center is copied when the button is released, as Claude
   Code and Codex do: a terminal or agent session, a diff tab, the Pull
@@ -4469,14 +4486,15 @@ issues with one press (issue 1091).
   (the level, then the check), and "Colors" (one row per color group).
   The maker's groups sit in its fields column beside the previews, so a
   section counts as grouped when a group is anywhere in its fields.
-  Settings, Terminal (issue 592) starts with three groups: "Appearance" (Font, Text
+  Settings, Terminal (issue 592) starts with four groups: "Appearance" (Font, Text
   size, then Cursor; open terminals change their look as soon as you save),
   "Copy and paste" (issue 901: a checkbox "Copy and paste with Ctrl+C and
   Ctrl+V", off at first, whose hint says when the program still gets the keys;
   disabled on macOS, with the reason; and issue 1125: a checkbox "Let programs
   copy to the clipboard", off at first, whose hint names the programs it is for
   and says that anything printing to a terminal can then replace the clipboard,
-  and that none can read it), and "New sessions" (Name new sessions after; open sessions keep their
+  and that none can read it), "Find" (issue 1126: a checkbox "Find text in a
+  terminal", off at first, whose hint names the key as set), and "New sessions" (Name new sessions after; open sessions keep their
   names), and, after them, "When Timber quits" (issue 171): a checkbox "Keep
   sessions running when Timber quits" with the hint "Applies to sessions
   started after it is turned on. Notifications and sounds still come while
@@ -4564,10 +4582,11 @@ issues with one press (issue 1091).
   shares, read-only, in a list named "Chops from the repository"). Add a
   chop sits above the cards, as the rules ask. Its description, each
   group's line, and each hint are one or two sentences.
-  Settings, Shortcuts (issue 596) has five groups, in this order:
+  Settings, Shortcuts (issue 596) has these groups, in this order:
   "General" (open the command palette, quick open, search in files, Settings, the next
   session that needs you, the next working agent, and the session chips),
-  "Panels" (the files and the changes), "New" (New worktree, a new
+  "Panels" (the files and the changes), "Terminal" (find in a terminal), "Sidebar"
+  (the snoozed worktrees), "New" (New worktree, a new
   terminal session, a new agent session), "Chops" (the chops panel and
   the chop search), and "Fixed keys" ("These follow the ways of terminals
   and browsers.", then the keys that stay as they are, a row each). Each

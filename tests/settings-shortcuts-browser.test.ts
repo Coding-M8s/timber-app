@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
 
 /**
- * Settings, Shortcuts in its five groups (issue 596): General, Panels, New,
+ * Settings, Shortcuts in its groups (issue 596): General, Panels, Terminal, Sidebar, New,
  * Chops, and Fixed keys, top to bottom, with the terminal note said once,
  * and a field that keeps its place when Reset shows beside it. Layout needs
  * a real browser, so this is skipped where none is installed.
@@ -24,10 +24,10 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		await page?.close();
 	});
 
-	test("shows General, Panels, Sidebar, New, Chops, then Fixed keys, top to bottom, and the terminal note once", async () => {
+	test("shows General, Panels, Terminal, Sidebar, New, Chops, then Fixed keys, top to bottom, and the terminal note once", async () => {
 		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "shortcuts" })`);
 		await page.until(`${FIELD} != null`, "Shortcuts showed");
-		expect(await page.evaluate<string[]>(`[...${PANEL}.querySelectorAll(".settings-group-title")].map(title => title.textContent)`)).toEqual(["General", "Panels", "Sidebar", "New", "Chops", "Fixed keys"]);
+		expect(await page.evaluate<string[]>(`[...${PANEL}.querySelectorAll(".settings-group-title")].map(title => title.textContent)`)).toEqual(["General", "Panels", "Terminal", "Sidebar", "New", "Chops", "Fixed keys"]);
 		expect(await page.evaluate<boolean>(`[...${PANEL}.querySelectorAll(".settings-group")].map(group => group.getBoundingClientRect().top).every((top, index, tops) => index === 0 || top > tops[index - 1])`)).toBe(true);
 		expect(await page.evaluate<number>(`${PANEL}.textContent.split("in a terminal too").length - 1`)).toBe(1);
 		expect(await page.evaluate<number>(`${PANEL}.querySelectorAll(".timber-block-title").length`)).toBe(0);

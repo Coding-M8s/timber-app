@@ -5,6 +5,8 @@ import { useAppState, useStore } from "../../store/react";
 import { type KeptSessionsPlan, SESSION_NAMINGS, type SessionNaming } from "../../../shared/terminal";
 import { KEEP_SESSIONS_HINT, KEEP_SESSIONS_LABEL, QUIT_GROUP_TEXT, QUIT_GROUP_TITLE, RECORDINGS_GROUP_TEXT, RECORDINGS_GROUP_TITLE, RECORD_TERMINALS_HINT, RECORD_TERMINALS_LABEL, backgroundCount, describeBackgroundSessions, describeStopResult } from "../../kept-sessions-format";
 import { CTRL_COPY_PASTE_HINT, CTRL_COPY_PASTE_LABEL, CTRL_COPY_PASTE_MAC, COPY_PASTE_GROUP_TITLE, PROGRAM_COPY_HINT, PROGRAM_COPY_LABEL, keptTerminalCount } from "../../terminal-format";
+import { TERMINAL_FIND_GROUP_TITLE, TERMINAL_FIND_LABEL, terminalFindHint } from "../../terminal-find-format";
+import { shortcutKeys } from "../../../shared/shortcuts";
 import { isMac } from "../../platform";
 import {
 	NEW_SESSIONS_TEXT, SESSION_NAMING_HINTS, SESSION_NAMING_LABELS, TERMINAL_APPEARANCE_TEXT, TERMINAL_CURSOR_HINTS, TERMINAL_CURSOR_LABELS, TERMINAL_FONT_HINT,
@@ -59,6 +61,8 @@ export interface TerminalSectionViewProps {
 	record?: { checked: boolean; onChange: (checked: boolean) => void };
 	/** The group "Copy and paste". Left out, the section shows none. */
 	copyPaste?: CopyPasteView;
+	/** The group "Find": whether text can be found in a terminal, as chosen, and the key that opens it. Left out, the section shows none. */
+	find?: { checked: boolean; keys: string; onChange: (checked: boolean) => void };
 }
 
 /** Whether there is something to save, and the appearance can be: a changed font or size, naming, or choice to keep sessions. */
@@ -67,7 +71,7 @@ function canSaveSection(model: ReturnType<typeof terminalDraftModel>, namingChan
 }
 
 /** The section's switches, on or off. */
-type TerminalSwitches = Pick<Preferences, "keepSessions" | "recordTerminals" | "terminalCtrlCopyPaste" | "terminalProgramCopy">;
+type TerminalSwitches = Pick<Preferences, "keepSessions" | "recordTerminals" | "terminalCtrlCopyPaste" | "terminalProgramCopy" | "terminalFind">;
 
 /** Whether a switch differs from what is saved. */
 export function switchesDiffer(chosen: TerminalSwitches, saved: TerminalSwitches): boolean {
@@ -75,11 +79,9 @@ export function switchesDiffer(chosen: TerminalSwitches, saved: TerminalSwitches
 }
 
 /** The Terminal section as drawn from its data, so it can be tested without a window. */
-export function TerminalSectionView({ draft, saved, naming, savedNaming, save, fontInstalled, onEdit, onNaming, onSave, keepChanged = false, keep, record, copyPaste }: TerminalSectionViewProps) {
+export function TerminalSectionView({ draft, saved, naming, savedNaming, save, fontInstalled, onEdit, onNaming, onSave, keepChanged = false, keep, record, copyPaste, find }: TerminalSectionViewProps) {
 	const fontId = useId();
 	const fontNoteId = useId();
-	const sizeId = useId();
-	const sizeNoteId = useId();
 	const model = terminalDraftModel(draft, saved);
 	const missing = model.fontError === null ? missingFontNote(draft.fontFamily, fontInstalled) : null;
 	return (
@@ -108,25 +110,12 @@ export function TerminalSectionView({ draft, saved, naming, savedNaming, save, f
 						/>
 						<FieldNote id={fontNoteId} error={model.fontError ?? missing} hint={TERMINAL_FONT_HINT} alert={model.fontError !== null} />
 					</div>
-					<div className="field">
-						<label className="field-label" htmlFor={sizeId}>Text size</label>
-						<input
-							id={sizeId}
-							className="field-input"
-							type="text"
-							inputMode="numeric"
-							autoComplete="off"
-							aria-describedby={sizeNoteId}
-							aria-invalid={model.sizeError !== null}
-							value={draft.fontSize}
-							onChange={event => onEdit({ fontSize: event.target.value })}
-						/>
-						<FieldNote id={sizeNoteId} error={model.sizeError} hint={TERMINAL_SIZE_HINT} alert />
-					</div>
+					<TextSizeField size={draft.fontSize} error={model.sizeError} onEdit={onEdit} />
 					<CursorChoice cursor={draft.cursor} onEdit={onEdit} />
 				</SettingsRows>
 			</SettingsGroup>
 			<CopyPasteGroup copyPaste={copyPaste} />
+			<FindGroup find={find} />
 			<NewSessionsGroup naming={naming} onNaming={onNaming} />
 			<KeepSessionsGroup keep={keep} />
 			<RecordingsGroup record={record} />
@@ -154,6 +143,28 @@ function CursorChoice({ cursor, onEdit }: { cursor: TerminalDraft["cursor"]; onE
 	);
 }
 
+function TextSizeField({ size, error, onEdit }: { size: TerminalDraft["fontSize"]; error: string | null; onEdit: TerminalSectionViewProps["onEdit"] }) {
+	const sizeId = useId();
+	const sizeNoteId = useId();
+	return (
+		<div className="field">
+			<label className="field-label" htmlFor={sizeId}>Text size</label>
+			<input
+				id={sizeId}
+				className="field-input"
+				type="text"
+				inputMode="numeric"
+				autoComplete="off"
+				aria-describedby={sizeNoteId}
+				aria-invalid={error !== null}
+				value={size}
+				onChange={event => onEdit({ fontSize: event.target.value })}
+			/>
+			<FieldNote id={sizeNoteId} error={error} hint={TERMINAL_SIZE_HINT} alert />
+		</div>
+	);
+}
+
 function CopyPasteGroup({ copyPaste }: { copyPaste: TerminalSectionViewProps["copyPaste"] }) {
 	if (copyPaste === undefined) return null;
 	const { mac, ctrlKeys, onCtrlKeys, programs, onPrograms } = copyPaste;
@@ -172,6 +183,23 @@ function CopyPasteGroup({ copyPaste }: { copyPaste: TerminalSectionViewProps["co
 					<span className="check-text">
 						{PROGRAM_COPY_LABEL}
 						<span className="check-hint">{PROGRAM_COPY_HINT}</span>
+					</span>
+				</label>
+			</SettingsRows>
+		</SettingsGroup>
+	);
+}
+
+function FindGroup({ find }: { find: TerminalSectionViewProps["find"] }) {
+	if (find === undefined) return null;
+	return (
+		<SettingsGroup title={TERMINAL_FIND_GROUP_TITLE}>
+			<SettingsRows>
+				<label className="check">
+					<input type="checkbox" checked={find.checked} onChange={event => find.onChange(event.target.checked)} />
+					<span className="check-text">
+						{TERMINAL_FIND_LABEL}
+						<span className="check-hint">{terminalFindHint(find.keys)}</span>
 					</span>
 				</label>
 			</SettingsRows>
@@ -255,7 +283,7 @@ export function TerminalSection() {
 	const naming = editedNaming ?? savedNaming;
 	const { terminals } = useAppState();
 	const store = useStore();
-	const savedSwitches: TerminalSwitches = { keepSessions: preferences.keepSessions, recordTerminals: preferences.recordTerminals, terminalCtrlCopyPaste: preferences.terminalCtrlCopyPaste, terminalProgramCopy: preferences.terminalProgramCopy };
+	const savedSwitches: TerminalSwitches = { keepSessions: preferences.keepSessions, recordTerminals: preferences.recordTerminals, terminalCtrlCopyPaste: preferences.terminalCtrlCopyPaste, terminalProgramCopy: preferences.terminalProgramCopy, terminalFind: preferences.terminalFind };
 	const [editedSwitches, setEditedSwitches] = useState<Partial<TerminalSwitches>>({});
 	const switches = { ...savedSwitches, ...editedSwitches };
 	const switchesChanged = switchesDiffer(switches, savedSwitches);
@@ -328,6 +356,11 @@ export function TerminalSection() {
 				onCtrlKeys: terminalCtrlCopyPaste => onSwitch({ terminalCtrlCopyPaste }),
 				programs: switches.terminalProgramCopy,
 				onPrograms: terminalProgramCopy => onSwitch({ terminalProgramCopy }),
+			}}
+			find={{
+				checked: switches.terminalFind,
+				keys: shortcutKeys(preferences.shortcuts, "terminal-find", isMac()),
+				onChange: terminalFind => onSwitch({ terminalFind }),
 			}}
 		/>
 	);

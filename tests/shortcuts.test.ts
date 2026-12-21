@@ -108,7 +108,7 @@ describe("a changeable shortcut's chord", () => {
 	test("each defaults to the key it always had, and the new ones to theirs or none", () => {
 		expect(DEFAULT_SHORTCUTS).toEqual({
 			palette: "Ctrl+Shift+P", "quick-open": "Ctrl+P", "search-files": "Ctrl+Shift+F", "next-waiting": "Ctrl+Shift+J", "next-working": "Ctrl+Shift+M", "session-chips": "Ctrl+Shift+S", "files-panel": "Ctrl+Shift+E", "changes-panel": "Ctrl+Shift+G", "bots-panel": "Ctrl+Shift+B", "workflows-panel": "Ctrl+Shift+O", "chops-panel": "Ctrl+Shift+K",
-			"run-chop": "Ctrl+Shift+T", "new-worktree": "Ctrl+N", "new-terminal": "Ctrl+T", "new-agent-session": null, "hide-snoozed": null, settings: "Ctrl+,",
+			"run-chop": "Ctrl+Shift+T", "terminal-find": "Ctrl+F", "new-worktree": "Ctrl+N", "new-terminal": "Ctrl+T", "new-agent-session": null, "hide-snoozed": null, settings: "Ctrl+,",
 		});
 		// Settings lists the new ones last.
 		expect(SHORTCUT_IDS.slice(-5)).toEqual(["new-worktree", "new-terminal", "new-agent-session", "hide-snoozed", "settings"]);
@@ -148,7 +148,8 @@ describe("the keys a changeable shortcut cannot take", () => {
 	});
 
 	test("each letter: a Ctrl+Shift key the app takes is a default, no Ctrl default is the terminal's or the editor's, and a clipboard key is kept", () => {
-		const defaults = new Set<string | null>(Object.values(DEFAULT_SHORTCUTS));
+		// Finding in a terminal shares the editor's Ctrl+F (issue 1126).
+		const defaults = new Set<string | null>(Object.values({ ...DEFAULT_SHORTCUTS, "terminal-find": null }));
 		for (const letter of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
 			const taken = isPaletteShortcut(chord(letter), false) || isWaitingShortcut(chord(letter), false) || isFilesPanelShortcut(chord(letter), false) || isChangesPanelShortcut(chord(letter), false)
 				|| sessionKey(chord(letter), false) !== null;
@@ -159,7 +160,7 @@ describe("the keys a changeable shortcut cannot take", () => {
 		}
 	});
 
-	test("no default takes a kept key, and no two share one; two shortcuts have none", () => {
+	test("no default takes a kept key but find's Ctrl+F, and no two share one; two shortcuts have none", () => {
 		const defaults = new Set<string | null>(Object.values(DEFAULT_SHORTCUTS));
 		// New agent session and Hide snoozed worktrees both have none, so they share null.
 		expect(defaults.size).toBe(SHORTCUT_IDS.length - 1);
@@ -208,10 +209,25 @@ describe("the keys a changeable shortcut cannot take", () => {
 		expect(shortcutProblem("run-chop", "Ctrl+0", {})).toBe("Ctrl+0 zooms back to 100%, so it cannot be the key that searches and runs a chop.");
 		for (const kept of Object.keys(RESERVED_CHORDS)) {
 			for (const id of SHORTCUT_IDS) {
+				// Finding in a terminal may have the editor's Ctrl+F, as only a focused terminal takes it (issue 1126).
+				if (id === "terminal-find" && kept === "Ctrl+F") continue;
 				expect(shortcutProblem(id, kept, {})).not.toBeNull();
 				expect(shortcutProblem(id, kept, {}, { mac: true })).not.toBeNull();
 			}
 		}
+	});
+
+	test("finding in a terminal has Ctrl+F by default, which saved shortcuts keep reading with, and no other shortcut takes (issue 1126)", () => {
+		expect(shortcutProblem("terminal-find", "Ctrl+F", {})).toBeNull();
+		expect(shortcutProblem("terminal-find", "Ctrl+F", {}, { mac: true })).toBeNull();
+		expect(shortcutProblem("terminal-find", "Ctrl+G", {})).toBe("Ctrl+G finds the next match in the text editor, so it cannot be the key that finds text in a terminal.");
+		expect(readShortcuts({})).toEqual({});
+		expect(readShortcuts({ palette: "Ctrl+Shift+Q" })).toEqual({ palette: "Ctrl+Shift+Q" });
+		expect(readShortcuts({ "terminal-find": "Ctrl+Shift+L" })).toEqual({ "terminal-find": "Ctrl+Shift+L" });
+		expect(readShortcuts({ palette: "Ctrl+F" })).toBeUndefined();
+		// Not even once finding has another key: the editor's is still there.
+		expect(readShortcuts({ palette: "Ctrl+F", "terminal-find": "Ctrl+Shift+L" })).toBeUndefined();
+		expect(salvageShortcuts({ palette: "Ctrl+F", "run-chop": "Ctrl+Shift+Y" })).toEqual({ "run-chop": "Ctrl+Shift+Y" });
 	});
 
 	test("on macOS a refusal says what Cmd and the key does there, or what it does on the others", () => {

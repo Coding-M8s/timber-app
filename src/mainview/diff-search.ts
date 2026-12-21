@@ -199,8 +199,8 @@ export function initialFind<Focus extends Placed>(shown: ShownDiff): FindSession
 	return { open: false, query: "", caseSensitive: false, stepped: null, returnTo: null, shown };
 }
 
-/** The text a search opens with: the selection in the diff, when it is on one line, else what was searched last. */
-function openingQuery(selected: string, last: string): string {
+/** The text a search opens with, here and in a terminal: the selection, when it is on one line, else what was searched last. */
+export function openingQuery(selected: string, last: string): string {
 	return selected !== "" && !/[\r\n]/.test(selected) ? selected : last;
 }
 

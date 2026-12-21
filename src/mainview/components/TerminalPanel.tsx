@@ -8,6 +8,7 @@ import { ChildBadge, ChildTasks } from "./ChildTasks";
 import { AgentIcon } from "./AgentIcon";
 import { isSeen } from "../seen-status";
 import { StatusGlyph } from "./StatusGlyph";
+import { TerminalFindBar } from "./TerminalFindBar";
 import { estimateTerminalSize } from "../terminal-look";
 import { useAppState, useStore } from "../store/react";
 import { DROP_SESSION_ATTRIBUTE, watchPathDrops } from "../path-drop";
@@ -207,8 +208,14 @@ export function TerminalScreen({ session, focused = true }: { session: TerminalS
 	// Also on every mount: the drawn terminal outlives this pane, and may still be paced from a pane it showed in before.
 	useEffect(() => withSessionView(store, session.id, view => view.setFocused(focused)), [store, session.id, focused]);
 
-	// A running session is a place to drop files: their paths paste at its prompt.
-	return <div className="terminal-screen" ref={place} {...{ [DROP_SESSION_ATTRIBUTE]: running ? session.id : undefined }} />;
+	return (
+		<div className="terminal-pane">
+			{/* A running session is a place to drop files: their paths paste at its prompt. */}
+			<div className="terminal-screen" ref={place} {...{ [DROP_SESSION_ATTRIBUTE]: running ? session.id : undefined }} />
+			{/* By session: a split pane draws its next session in this same place, and the bar does not go with it. */}
+			<TerminalFindBar key={session.id} session={session} />
+		</div>
+	);
 }
 
 interface SessionProps {

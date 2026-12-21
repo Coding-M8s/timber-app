@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { handleWaitingKey } from "../src/mainview/components/WaitingShortcut";
-import { CHOPS_OFF_NOTE, ShortcutsSectionView, TERMINAL_NOTE, fixedKeys, pressedShortcutChange, pressedShortcutProblem, resetShortcutChange } from "../src/mainview/components/settings/ShortcutsSection";
+import { CHOPS_OFF_NOTE, ShortcutsSectionView, TERMINAL_FIND_NOTE, TERMINAL_NOTE, fixedKeys, pressedShortcutChange, pressedShortcutProblem, resetShortcutChange } from "../src/mainview/components/settings/ShortcutsSection";
 import { shortcutGroups } from "../src/shared/shortcuts";
 import { takesChangesPanelKey } from "../src/mainview/changes-panel-format";
 import { takesChopsPanelKey } from "../src/mainview/chops-panel-format";
@@ -39,9 +39,9 @@ async function startedStore() {
 	return { engine, store };
 }
 
-const view = (shortcuts: ShortcutSettings, more: { useChops?: boolean; mac?: boolean; canSave?: boolean; ctrlCopyPaste?: boolean } = {}) => renderToStaticMarkup(
+const view = (shortcuts: ShortcutSettings, more: { useChops?: boolean; mac?: boolean; canSave?: boolean; ctrlCopyPaste?: boolean; terminalFind?: boolean } = {}) => renderToStaticMarkup(
 	<ShortcutsSectionView
-		mac={more.mac ?? false} shortcuts={shortcuts} useChops={more.useChops ?? true} ctrlCopyPaste={more.ctrlCopyPaste ?? false} canSave={more.canSave ?? false} save={{ state: "idle" }} onChange={() => {}} onSave={() => {}}
+		mac={more.mac ?? false} shortcuts={shortcuts} useChops={more.useChops ?? true} ctrlCopyPaste={more.ctrlCopyPaste ?? false} terminalFind={more.terminalFind ?? false} canSave={more.canSave ?? false} save={{ state: "idle" }} onChange={() => {}} onSave={() => {}}
 	/>,
 );
 
@@ -76,16 +76,24 @@ describe("Settings, Shortcuts", () => {
 		expect(view({ "new-agent-session": "Ctrl+Shift+A" }, { mac: true })).toContain('value="Cmd+Shift+A"');
 	});
 
+	test("the Terminal group says when its key works: only while finding is on in Settings, Terminal (issue 1126)", () => {
+		expect(view({})).toContain('value="Ctrl+F"');
+		expect(view({})).toContain("Until then the program in a terminal gets the key.");
+		expect(view({}, { terminalFind: true })).toContain(TERMINAL_FIND_NOTE);
+		expect(view({}, { terminalFind: true })).not.toContain("Until then the program");
+	});
+
 	test("names the keys with Cmd on macOS", () => {
 		const markup = view({}, { mac: true });
 		expect(markup).toContain('value="Cmd+Shift+P"');
 		expect(markup).toContain("Cmd+C and Cmd+V");
 	});
 
-	test("sets the keys in groups, General, Panels, Sidebar, New, Chops, and Fixed keys, each shortcut in exactly one", () => {
+	test("sets the keys in groups, General, Panels, Terminal, Sidebar, New, Chops, and Fixed keys, each shortcut in exactly one", () => {
 		expect(shortcutGroups(true).map(group => [group.title, [...group.ids]])).toEqual([
 			["General", ["palette", "quick-open", "search-files", "settings", "next-waiting", "next-working", "session-chips"]],
 			["Panels", ["files-panel", "changes-panel", "bots-panel", "workflows-panel"]],
+			["Terminal", ["terminal-find"]],
 			["Sidebar", ["hide-snoozed"]],
 			["New", ["new-worktree", "new-terminal", "new-agent-session"]],
 			["Chops", ["chops-panel", "run-chop"]],
@@ -96,7 +104,7 @@ describe("Settings, Shortcuts", () => {
 		expect(new Set(grouped).size).toBe(grouped.length);
 		const markup = view({});
 		const titles = [...markup.matchAll(/class="settings-group-title">([^<]*)</g)].map(found => found[1]);
-		expect(titles).toEqual(["General", "Panels", "Sidebar", "New", "Chops", "Fixed keys"]);
+		expect(titles).toEqual(["General", "Panels", "Terminal", "Sidebar", "New", "Chops", "Fixed keys"]);
 		// Each field follows its group's heading, in the group's order.
 		const order = [...markup.matchAll(/data-shortcut="([^"]*)"/g)].map(found => found[1]);
 		expect(order).toEqual(grouped);
@@ -267,38 +275,41 @@ describe("the shortcuts as set, over the mock engine", () => {
 });
 
 describe("a focused terminal and the shortcuts as set", () => {
+	/** The keys a terminal handles itself: the session chips', and find's (tests/terminal-find.test.ts). */
+	const OWN_KEYS: readonly string[] = ["session-chips", "terminal-find"];
+
 	test("leaves each key as set to the app, and sends each default set aside to the program", async () => {
 		const { store } = await startedStore();
 		// Each moved to a key no default has, so every default is set aside at once.
-		const moved: ShortcutSettings = { palette: "Ctrl+E", "quick-open": "Ctrl+Shift+Q", "search-files": "Ctrl+Shift+8", "next-waiting": "Ctrl+Shift+N", "next-working": "Ctrl+Shift+9", "session-chips": "Ctrl+Shift+A", "files-panel": "Ctrl+Shift+X", "changes-panel": "Ctrl+Shift+R", "bots-panel": "Ctrl+Shift+1", "workflows-panel": "Ctrl+Shift+2", "chops-panel": "Ctrl+Shift+L", "run-chop": "Ctrl+Shift+Y",
+		const moved: ShortcutSettings = { palette: "Ctrl+E", "quick-open": "Ctrl+Shift+Q", "search-files": "Ctrl+Shift+8", "next-waiting": "Ctrl+Shift+N", "next-working": "Ctrl+Shift+9", "session-chips": "Ctrl+Shift+A", "files-panel": "Ctrl+Shift+X", "changes-panel": "Ctrl+Shift+R", "bots-panel": "Ctrl+Shift+1", "workflows-panel": "Ctrl+Shift+2", "chops-panel": "Ctrl+Shift+L", "run-chop": "Ctrl+Shift+Y", "terminal-find": "Ctrl+K",
 			"new-worktree": "Ctrl+Shift+7", "new-terminal": "Ctrl+Shift+6", "new-agent-session": "Ctrl+Shift+I", "hide-snoozed": "Ctrl+B", settings: "Ctrl+Shift+H",
 		};
 		expect(Object.keys(moved).sort()).toEqual([...SHORTCUT_IDS].sort());
 		const before = store.getState();
 		// The agent session's key and Hide snoozed worktrees' have no default, so there is none to set aside.
-		const keyed = SHORTCUT_IDS.filter(id => id !== "session-chips" && DEFAULT_SHORTCUTS[id] !== null);
+		const keyed = SHORTCUT_IDS.filter(id => !OWN_KEYS.includes(id) && DEFAULT_SHORTCUTS[id] !== null);
 		for (const id of keyed) expect(terminalLeavesToApp(press(DEFAULT_SHORTCUTS[id]!), before, false)).toBe(true);
 		expect(await store.savePreferences({ shortcuts: moved })).toMatchObject({ outcome: "saved" });
 		const state = store.getState();
 		const chips = shortcutChord(state.preferences.shortcuts, "session-chips");
 		expect(sessionKey(press(chips), false, chips)).toBe("chips");
 		expect(sessionKey(press(DEFAULT_SHORTCUTS["session-chips"]), false, chips)).toBeNull();
-		for (const id of SHORTCUT_IDS.filter(id => id !== "session-chips")) expect(terminalLeavesToApp(press(shortcutChord(state.preferences.shortcuts, id)!), state, false)).toBe(true);
+		for (const id of SHORTCUT_IDS.filter(id => !OWN_KEYS.includes(id))) expect(terminalLeavesToApp(press(shortcutChord(state.preferences.shortcuts, id)!), state, false)).toBe(true);
 		for (const id of keyed) expect(terminalLeavesToApp(press(DEFAULT_SHORTCUTS[id]!), state, false)).toBe(false);
 	});
 
 	test("leaves Ctrl and a letter or digit, without Shift, to the app once it is a shortcut, and sends it to the program otherwise", async () => {
 		const { store } = await startedStore();
 		const moved: ShortcutSettings = {
-			palette: "Ctrl+O", "quick-open": "Ctrl+4", "search-files": "Ctrl+6", "next-waiting": "Ctrl+K", "next-working": "Ctrl+5", "session-chips": "Ctrl+B", "files-panel": "Ctrl+1", "changes-panel": "Ctrl+Shift+2", "bots-panel": "Ctrl+7", "workflows-panel": "Ctrl+8", "chops-panel": "Ctrl+L", "run-chop": "Ctrl+R",
+			palette: "Ctrl+O", "quick-open": "Ctrl+4", "search-files": "Ctrl+6", "next-waiting": "Ctrl+K", "next-working": "Ctrl+5", "session-chips": "Ctrl+B", "files-panel": "Ctrl+1", "changes-panel": "Ctrl+Shift+2", "bots-panel": "Ctrl+7", "workflows-panel": "Ctrl+8", "chops-panel": "Ctrl+L", "run-chop": "Ctrl+R", "terminal-find": "Ctrl+Shift+L",
 			"new-worktree": "Ctrl+J", "new-terminal": "Ctrl+3", "new-agent-session": "Ctrl+I", "hide-snoozed": "Ctrl+9", settings: "Ctrl+U",
 		};
-		for (const id of SHORTCUT_IDS.filter(id => id !== "session-chips")) expect(terminalLeavesToApp(press(moved[id]!), store.getState(), false)).toBe(false);
+		for (const id of SHORTCUT_IDS.filter(id => !OWN_KEYS.includes(id))) expect(terminalLeavesToApp(press(moved[id]!), store.getState(), false)).toBe(false);
 		expect(sessionKey(press("Ctrl+B"), false)).toBeNull();
 		expect(await store.savePreferences({ shortcuts: moved })).toMatchObject({ outcome: "saved" });
 		const state = store.getState();
 		for (const id of SHORTCUT_IDS) {
-			if (id === "session-chips") continue;
+			if (OWN_KEYS.includes(id)) continue;
 			expect(terminalLeavesToApp(press(moved[id]!), state, false)).toBe(true);
 			expect(terminalLeavesToApp(press(moved[id]!, true), state, true)).toBe(true);
 			// On macOS the program keeps Ctrl and the key; the shortcut is Cmd and the key.

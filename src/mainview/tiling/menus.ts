@@ -19,15 +19,14 @@ export function tabMenuItems(session: string): WorktreeMenuItem[] {
 	];
 }
 
-/** The entries of the menu of a pane's terminal. */
-export function paneMenuItems(hasSelection: boolean): WorktreeMenuItem[] {
+/** The entries of the menu of a pane's terminal. `find`: finding in a terminal is on (Settings, Terminal), so the menu has Find. */
+export function paneMenuItems(hasSelection: boolean, find = false): WorktreeMenuItem[] {
 	const several = paneCount() >= 2;
 	const copy = item("copy", "Copy", hasSelection ? null : "Nothing is selected.");
-	const paste = item("paste", "Paste");
-	paste.separatorAfter = true;
+	const usual = [copy, item("paste", "Paste"), ...(find ? [item("find", "Find")] : [])];
+	usual.at(-1)!.separatorAfter = true;
 	return [
-		copy,
-		paste,
+		...usual,
 		item("pane-right", "Split right"),
 		item("pane-down", "Split down"),
 		item("equalize", "Equalize pane sizes", several ? null : "There is one pane."),

@@ -190,6 +190,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/tab-names-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/tag-color-picker-browser.test.ts": "a click on a row's More button misses it: WebKitGTK's overlay scroll bar of the sidebar takes no width but takes the pointer over the right 14 to 20 pixels of the list, and the button's middle is under it (a group's More)",
 	"tests/terminal-bare-path-browser.test.ts": NOT_STEADY_IN_CI,
+	"tests/terminal-find-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/terminal-web-links-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/terminal-wrapped-path-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/text-editor-browser.test.ts": NOT_STEADY_IN_CI,

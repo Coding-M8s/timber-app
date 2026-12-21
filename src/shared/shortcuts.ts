@@ -25,7 +25,8 @@
  * modifier, so a Cmd+T set on macOS leaves Ctrl+T to the program in a
  * terminal.
  *
- * A shortcut works anywhere in the window, a focused terminal included:
+ * A shortcut works anywhere in the window, a focused terminal included,
+ * but `terminal-find`, which works only in a focused terminal:
  * the window hears keys first, so a shortcut takes its key from the
  * program in a terminal and from the text editor. The keys they keep
  * (`RESERVED_CHORDS`) are refused with the reason.
@@ -38,7 +39,7 @@
 
 /** The shortcuts, by id, in the order Settings lists them. */
 export const SHORTCUT_IDS = [
-	"palette", "quick-open", "search-files", "next-waiting", "next-working", "session-chips", "files-panel", "changes-panel", "bots-panel", "workflows-panel", "chops-panel", "run-chop",
+	"palette", "quick-open", "search-files", "next-waiting", "next-working", "session-chips", "files-panel", "changes-panel", "bots-panel", "workflows-panel", "chops-panel", "run-chop", "terminal-find",
 	"new-worktree", "new-terminal", "new-agent-session", "hide-snoozed", "settings",
 ] as const;
 export type ShortcutId = typeof SHORTCUT_IDS[number];
@@ -72,6 +73,8 @@ export const DEFAULT_SHORTCUTS = {
 	"workflows-panel": "Ctrl+Shift+O",
 	"chops-panel": "Ctrl+Shift+K",
 	"run-chop": "Ctrl+Shift+T",
+	// As in the diff and the text editor (`SHARED_CHORDS`). Only a focused terminal takes it, while find is turned on in Settings, Terminal.
+	"terminal-find": "Ctrl+F",
 	// Taken from shells and agents on purpose: Ctrl+N recalls the next command, and Ctrl+T swaps two characters.
 	"new-worktree": "Ctrl+N",
 	"new-terminal": "Ctrl+T",
@@ -103,6 +106,7 @@ export const SHORTCUT_LABELS: Readonly<Record<ShortcutId, string>> = {
 	"workflows-panel": "Show or hide the workflows",
 	"chops-panel": "Show or hide the chops panel",
 	"run-chop": "Search and run a chop",
+	"terminal-find": "Find text in the focused terminal",
 	"new-worktree": "New worktree in the selected worktree's repository",
 	"new-terminal": "New terminal session in the selected worktree",
 	"new-agent-session": "New agent session in the selected worktree, with the default agent",
@@ -124,6 +128,7 @@ export const SHORTCUT_WORDS: Readonly<Record<ShortcutId, string>> = {
 	"workflows-panel": "shows or hides the workflows",
 	"chops-panel": "shows or hides the chops panel",
 	"run-chop": "searches and runs a chop",
+	"terminal-find": "finds text in a terminal",
 	"new-worktree": "opens New worktree",
 	"new-terminal": "opens a new terminal session",
 	"new-agent-session": "starts a new agent session",
@@ -185,6 +190,13 @@ export const RESERVED_CHORDS: Readonly<Record<Chord, ReservedChord>> = {
 	"Ctrl+Shift+4": { does: "takes a screenshot on macOS", mac: "takes a screenshot" },
 	"Ctrl+Shift+5": { does: "takes a screenshot on macOS", mac: "takes a screenshot" },
 };
+
+/**
+ * A kept key that one shortcut may have all the same: finding in a terminal
+ * takes Ctrl+F only while a terminal has the keyboard, so the text editor
+ * and the diff never lose theirs.
+ */
+const SHARED_CHORDS: Partial<Record<ShortcutId, Chord>> = { "terminal-find": "Ctrl+F" };
 
 /** What a kept key does, as this platform's refusal says it, with the key named as this platform names it. */
 export function reservedReason(chord: Chord, mac: boolean): string | null {
@@ -255,7 +267,7 @@ export interface ShortcutContext {
 export function shortcutProblem(id: ShortcutId, chord: Chord, settings: ShortcutSettings, context: ShortcutContext = {}): string | null {
 	const mac = context.mac ?? false;
 	const named = describeChord(chord, mac);
-	const kept = reservedReason(chord, mac);
+	const kept = SHARED_CHORDS[id] === chord ? null : reservedReason(chord, mac);
 	if (kept !== null) return `${kept}, so it cannot be the key that ${SHORTCUT_WORDS[id]}.`;
 	const other = SHORTCUT_IDS.find(candidate => candidate !== id && shortcutChord(settings, candidate) === chord);
 	if (other === undefined) return null;
@@ -377,6 +389,7 @@ export interface ShortcutGroup {
 const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
 	{ title: "General", ids: ["palette", "quick-open", "search-files", "settings", "next-waiting", "next-working", "session-chips"] },
 	{ title: "Panels", ids: ["files-panel", "changes-panel", "bots-panel", "workflows-panel"] },
+	{ title: "Terminal", ids: ["terminal-find"] },
 	{ title: "Sidebar", ids: ["hide-snoozed"] },
 	{ title: "New", ids: ["new-worktree", "new-terminal", "new-agent-session"] },
 	{ title: "Chops", ids: CHOP_SHORTCUT_IDS },

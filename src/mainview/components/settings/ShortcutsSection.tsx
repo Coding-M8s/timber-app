@@ -5,6 +5,7 @@ import {
 } from "../../../shared/shortcuts";
 import type { ZoomStep } from "../../../shared/zoom";
 import { isMac } from "../../platform";
+import { TERMINAL_FIND_LABEL } from "../../terminal-find-format";
 import { tilingKeys } from "../../tiling/keys";
 import { zoomKey } from "../../zoom-keys";
 import { useAppState } from "../../store/react";
@@ -15,6 +16,10 @@ export const TERMINAL_NOTE = "Each key in General, Panels, New, and Chops works 
 
 /** What the Chops group says in place of its keys while "Use chops" is off. */
 export const CHOPS_OFF_NOTE = "The chop shortcuts are listed here while Use chops is on, in Settings, Chops.";
+
+/** The Terminal group's line, while finding in a terminal is on and while it is off. */
+export const TERMINAL_FIND_NOTE = "While a terminal has the keyboard, the program there does not get this key.";
+export const TERMINAL_FIND_OFF_NOTE = `Works while "${TERMINAL_FIND_LABEL}" is on, in Settings, Terminal. Until then the program in a terminal gets the key.`;
 
 /** What a field shows for a shortcut with no key. */
 export const NO_KEY = "None";
@@ -159,9 +164,10 @@ export function ShortcutField({ id, settings, context, onChange }: { id: Shortcu
 	);
 }
 
-/** A shortcut group's line: the terminal note for the first, where the chop shortcuts went for an empty Chops, or none. */
-function groupLine(group: ShortcutGroup, first: boolean): { description?: string } {
+/** A shortcut group's line: the terminal note for the first, whether Terminal's key works, where the chop shortcuts went for an empty Chops, or none. */
+function groupLine(group: ShortcutGroup, first: boolean, terminalFind: boolean): { description?: string } {
 	if (first) return { description: TERMINAL_NOTE };
+	if (group.ids.includes("terminal-find")) return { description: terminalFind ? TERMINAL_FIND_NOTE : TERMINAL_FIND_OFF_NOTE };
 	return group.ids.length === 0 ? { description: CHOPS_OFF_NOTE } : {};
 }
 
@@ -174,6 +180,8 @@ export interface ShortcutsSectionViewProps {
 	useChops: boolean;
 	/** Whether Ctrl+C and Ctrl+V copy and paste in a terminal, as saved in Settings, Terminal. */
 	ctrlCopyPaste?: boolean;
+	/** Whether text can be found in a terminal, as saved in Settings, Terminal. */
+	terminalFind?: boolean;
 	canSave: boolean;
 	save: SectionSave;
 	onChange: (next: ShortcutSettings) => void;
@@ -181,7 +189,7 @@ export interface ShortcutsSectionViewProps {
 }
 
 /** Settings, Shortcuts as drawn from its data, so it can be tested without a window. */
-export function ShortcutsSectionView({ mac = false, shortcuts, useChops, ctrlCopyPaste = false, canSave, save, onChange, onSave }: ShortcutsSectionViewProps) {
+export function ShortcutsSectionView({ mac = false, shortcuts, useChops, ctrlCopyPaste = false, terminalFind = false, canSave, save, onChange, onSave }: ShortcutsSectionViewProps) {
 	const context: ShortcutContext = { mac, useChops };
 	const modifier = mac ? "Cmd" : "Ctrl";
 	return (
@@ -193,7 +201,7 @@ export function ShortcutsSectionView({ mac = false, shortcuts, useChops, ctrlCop
 			onSave={onSave}
 		>
 			{shortcutGroups(useChops).map((group, index) => (
-				<SettingsGroup key={group.title} title={group.title} {...groupLine(group, index === 0)}>
+				<SettingsGroup key={group.title} title={group.title} {...groupLine(group, index === 0, terminalFind)}>
 					{group.ids.length > 0 && (
 						<SettingsRows>
 							{group.ids.map(id => <ShortcutField key={id} id={id} settings={shortcuts} context={context} onChange={onChange} />)}
@@ -233,6 +241,7 @@ export function ShortcutsSection() {
 			shortcuts={draft}
 			useChops={state.preferences.useChops}
 			ctrlCopyPaste={state.preferences.terminalCtrlCopyPaste}
+			terminalFind={state.preferences.terminalFind}
 			canSave={canSave}
 			save={save}
 			onChange={change}

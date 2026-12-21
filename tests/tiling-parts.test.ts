@@ -102,6 +102,13 @@ describe("the menus of a tab and of a pane", () => {
 		expect(items.find(i => i.id === "tiling:split-right")!.note).toBe("It is the only tab of its pane.");
 	});
 
+	test("a pane's menu has Find after Paste only while finding in a terminal is on (issue 1126)", () => {
+		expect(byId(paneMenuItems(false)).slice(0, 3)).toEqual(["tiling:copy", "tiling:paste", "tiling:pane-right"]);
+		expect(byId(paneMenuItems(false, true)).slice(0, 4)).toEqual(["tiling:copy", "tiling:paste", "tiling:find", "tiling:pane-right"]);
+		// One line sets the usual entries apart from the tiling ones either way.
+		for (const find of [false, true]) expect(paneMenuItems(false, find).filter(i => i.separatorAfter).map(i => i.id)).toEqual([find ? "tiling:find" : "tiling:paste"]);
+	});
+
 	test("a pane's menu says what cannot be done: copy without a selection, equalize with one pane", () => {
 		expect(paneMenuItems(false).find(i => i.id === "tiling:copy")).toMatchObject({ disabled: true, note: "Nothing is selected." });
 		expect(paneMenuItems(true).find(i => i.id === "tiling:copy")!.disabled).toBe(false);

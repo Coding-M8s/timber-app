@@ -2,7 +2,8 @@
 import { type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { TerminalSession } from "../../shared/terminal";
 import { WorktreeMenu } from "../components/WorktreeMenu";
-import { useStore } from "../store/react";
+import { useAppState, useStore } from "../store/react";
+import { requestTerminalFind } from "../terminal-find-format";
 import { useDrag } from "./drag";
 import { equalize, findLeaf, leaves, single as singleLayout, type Layout, type Node as TreeNode, type Split } from "./layout";
 import { focusLeaf, getLayout, handleKey, host, layoutFollowing, setLayout, stripOrder, useExpandedPane, useTabLayout } from "./layout-state";
@@ -132,17 +133,20 @@ function Branch({ node, layout, parts, style, open, onMenu }: { node: TreeNode; 
 	return <div style={{ ...style, display: hidden ? "none" : "flex", flexDirection: node.axis, minWidth: 0, minHeight: 0 }}>{out}</div>;
 }
 
-/** The menu of a pane's terminal: the usual Copy and Paste, then the tiling entries. */
+/** The menu of a pane's terminal: the usual Copy and Paste, Find while it is on, then the tiling entries. */
 function PaneMenu({ at, onClose }: { at: { left: number; top: number; session: string; selected: boolean }; onClose: () => void }) {
 	const store = useStore();
+	const { terminalFind } = useAppState().preferences;
 	const terminal = () => import("../terminal-view").then(m => m.sessionTerminal(at.session));
 	return (
 		<WorktreeMenu
 			label="Actions for this pane"
-			items={paneMenuItems(at.selected)}
+			items={paneMenuItems(at.selected, terminalFind)}
 			at={{ left: at.left, top: at.top }}
 			onClose={() => onClose()}
 			onChoose={id => {
+				// The bar's field takes the keyboard, so the terminal does not.
+				if (id === "tiling:find") return void terminal().then(drawn => requestTerminalFind(at.session, drawn?.getSelection() ?? ""));
 				choosePaneMenuItem(id.slice("tiling:".length), store, terminal);
 				host.focusTerminal?.(at.session);
 			}}

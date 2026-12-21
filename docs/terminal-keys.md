@@ -59,6 +59,27 @@ disabled.
 - On a keyboard layout whose C and V keys type other letters, such as a
   Cyrillic one, neither Ctrl+C nor Ctrl+Shift+C copies.
 
+## Find
+
+Settings, Terminal has "Find text in a terminal", off at first (issue 1126).
+On, Ctrl+F in a focused terminal, or Cmd+F on macOS, opens a find bar over the
+terminal's top right corner, as does Find in the menu a right-click opens. The
+key is set in Settings, Shortcuts.
+
+- With it off, the program gets the key. With it on, a program loses what
+  Ctrl+F does there: a page forward in vim and less, a character forward in a
+  shell. On macOS Ctrl+F stays the program's.
+- Enter goes to the next match, printed later, and Shift+Enter to the previous
+  one, round at either end. Typing goes to the match printed last. Escape closes
+  the bar and gives the keyboard back to the terminal.
+- A program on the alternate screen, such as Claude Code in full screen, keeps
+  its own history. Only the rows it shows are searched, and the bar says so.
+- The match stepped to is selected while the bar is open. With "Copy and paste
+  with Ctrl+C and Ctrl+V" on, the first Ctrl+C typed in the terminal then copies
+  it. Closing the bar unselects it.
+- Text selected with the mouse while the bar holds a search is unselected when
+  the program prints more. Copy on select has copied it by then.
+
 ## Copy
 
 - Text selected with the mouse is copied as the button is released, while

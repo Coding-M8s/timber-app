@@ -19,7 +19,8 @@ import { workspaceShortcutOf } from "./workspace-keys";
  * new session, and Settings whenever no other dialog is open, even when
  * they can do nothing then. The session chips' key and
  * the keys that move between sessions are `sessionKey`'s, which the
- * terminal handles itself.
+ * terminal handles itself, as it does the key that finds text in it
+ * (`takesTerminalFindKey`).
  */
 export function terminalLeavesToApp(event: ChordKeys, state: AppState, mac: boolean): boolean {
 	const keys = state.preferences.shortcuts;
