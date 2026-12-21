@@ -226,7 +226,7 @@ test("CI's desktop job builds the app and starts it under xvfb on ubuntu-24.04, 
 	const steps = runs(job);
 	expect(steps.at(-1)).toBe("bun run test:desktop");
 	const install = steps.find(run => run.includes("apt-get install"))!;
-	for (const name of ["libwebkit2gtk-4.1-0", "libayatana-appindicator3-1", "libgl1-mesa-dri", "xvfb"]) expect(install).toContain(name);
+	for (const name of ["libwebkit2gtk-4.1-0", "libayatana-appindicator3-1", "libgl1-mesa-dri", "libxtst6", "xvfb"]) expect(install).toContain(name);
 	const scripts = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
 	expect(scripts["test:desktop"]).toBe("bun scripts/test-desktop.ts");
 });

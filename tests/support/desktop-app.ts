@@ -2,7 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TEST_CONTROL_VARIABLE, type ControlState } from "../../src/bun/test-control";
+import { TEST_CONTROL_VARIABLE, type ControlSession, type ControlState } from "../../src/bun/test-control";
 import { killProcessesOf, processesOf } from "../../scripts/test";
 import { type Preferences, defaultPreferences } from "../../src/shared/preferences";
 import { serializeSettings } from "../../src/shared/settings";
@@ -87,7 +87,8 @@ export function createRepository(sandbox: Sandbox, { name = "sample", preference
 /** The environment the app gets: only what it needs, every folder in the sandbox. */
 function sandboxEnvironment(sandbox: Sandbox): Record<string, string> {
 	const environment: Record<string, string> = {
-		PATH: process.env.PATH ?? "/usr/bin:/bin",
+		// A test may put a stand-in for a program in the sandbox's own bin.
+		PATH: `${join(sandbox.root, "bin")}:${process.env.PATH ?? "/usr/bin:/bin"}`,
 		HOME: sandbox.home,
 		XDG_CONFIG_HOME: join(sandbox.root, "config"),
 		XDG_CACHE_HOME: join(sandbox.root, "cache"),
@@ -187,6 +188,31 @@ export function launchApp(sandbox: Sandbox, launcher: string): RunningApp {
 	};
 	return app;
 }
+
+/** The running shells in a worktree's folder. */
+export const shellsIn = (state: ControlState, path: string): ControlSession[] =>
+	state.sessions.filter(session => session.kind === "terminal" && session.path === path && session.running);
+
+/** What `tty` answers in a real pseudo terminal. */
+export const tty = /\/dev\/pts\/\d+/;
+
+/** Open a shell as a person does: wait for the repository's row, select the worktree, then Open terminal. Answers the shell once it answers `tty`. */
+export async function openShell(app: RunningApp, repository: string): Promise<ControlSession> {
+	await app.waitFor("the page and the repository's row", state => state.page.loaded && state.page.rows.length > 0, 60_000);
+	if (!await app.page("select-first-worktree")) throw new Error("The sidebar has no worktree to select.");
+	await app.waitFor("the worktree to be selected", state => state.page.selected !== null);
+	if (!await app.page("open-terminal")) throw new Error("The worktree has no Open terminal to click.");
+	const opened = await app.waitFor("a shell in the repository", state => shellsIn(state, repository).length === 1);
+	const shell = shellsIn(opened, repository)[0]!;
+	// It runs in a real pseudo terminal: tty names one.
+	await app.write(shell.id, "tty\r");
+	await app.waitFor("tty's answer", state => tty.test(shellsIn(state, repository)[0]?.output ?? ""));
+	await app.waitFor("the shell's chip", state => state.page.chips.some(chip => chip.id === shell.id && !chip.sleeping));
+	return shell;
+}
+
+/** The end of what a session printed. */
+export const outputOf = (state: ControlState, id: string): string => state.sessions.find(session => session.id === id)?.output ?? "";
 
 /** A session host that runs from the sandbox: its process, the socket it listens at, and the processes under it (its sessions). */
 export interface SessionHostProcess {

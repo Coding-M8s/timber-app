@@ -87,7 +87,7 @@ a hook was added gets it once rebased onto `main`.
 bun run test                          # every file, in parallel workers
 bun run test tests/terminals.test.ts  # one file, or a few
 bun run test:serial                   # one process, for debugging
-bun run test:desktop                  # the built app, quit and started again (Linux)
+bun run test:desktop                  # the built app: restart, pane menu, and tab drag (Linux)
 bun run test:screens:update           # write the screenshot tests' kept images (Linux)
 bun run test:webkit                   # the browser tests listed for WebKit, in WebKitGTK (Linux, needs webkit2gtk-driver)
 ```

@@ -487,10 +487,13 @@ until issue 926 quitting the app and starting it again was only tried by
 hand, and the bugs on that path (issues 884, 903, 761, and 659) were found
 in the installed app. `bun run test:desktop` (`scripts/test-desktop.ts`)
 builds a development build (`electrobun build --env=dev`, with the pinned
-Timber) and runs `tests/desktop-restart.test.ts` against it under
-`xvfb-run`, or on the display in DISPLAY where xvfb is not installed. Linux
-only so far. The `desktop` CI job runs it on `ubuntu-24.04`, with WebKitGTK,
-the tray library, and xvfb installed by apt, and `check` requires it.
+Timber) and runs `tests/desktop-restart.test.ts` and
+`tests/desktop-panes.test.ts` against it, one after the other, each under an
+`xvfb-run` of its own. Where xvfb is not installed, the first runs on the
+display in DISPLAY and the second is skipped. Linux only so far. The
+`desktop` CI job runs it on `ubuntu-24.04`, with WebKitGTK, the tray
+library, the XTEST library, and xvfb installed by apt, and `check` requires
+it.
 
 - **The sandbox.** `tests/support/desktop-app.ts` starts the build's
   launcher with HOME, XDG_CONFIG_HOME, XDG_CACHE_HOME, XDG_DATA_HOME,
@@ -508,7 +511,8 @@ the tray library, and xvfb installed by apt, and `check` requires it.
 - **The control channel.** `src/bun/test-control.ts` is an HTTP server on a
   Unix socket in the main process: `GET /state` answers what the window
   shows (whether the page loaded, the sidebar's worktree rows, the selected
-  one, and the chips) and every session, with whether the session host keeps
+  one, the chips and the panes with their places, and the open menu's
+  entries) and every session, with whether the session host keeps
   it, and the end of its output;
   `POST /page` runs one of a fixed list of page actions (select the first
   worktree, click Open terminal), never script the caller sends; `POST
@@ -543,6 +547,18 @@ the tray library, and xvfb installed by apt, and `check` requires it.
   output, the same processes still running, and only one shell. `tty` answers, and
   the variable from the first launch is still set. Quitting with `stopKept`
   must then leave no process of the sandbox, host and shell included.
+- **Panes (issue 845).** `tests/desktop-panes.test.ts` checks the pane
+  menu's Copy and Paste and the drag of an asleep tab in the app's own web
+  view. The mouse is the display's: `tests/support/x-pointer.ts` moves and
+  clicks it through the XTEST extension, so WebKitGTK gets the events a real
+  mouse gives, and gives the window under it the keyboard, as there is no
+  window manager. `tests/support/x-clipboard.ts` reads and fills the
+  clipboard from a process of its own. The asleep tab comes from a
+  `sessions.json` written before the launch. Since the file moves the mouse
+  and replaces the clipboard, it runs only with
+  TIMBER_APP_DESKTOP_OWN_DISPLAY set, which `scripts/test-desktop.ts` does
+  only under xvfb-run. In CI the script fails without xvfb-run, so the file
+  never passes as skipped.
 
 ### What a test run leaves behind
 

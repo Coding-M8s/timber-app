@@ -9,7 +9,8 @@ import { join, resolve } from "node:path";
 import { APP_NAME } from "../src/shared/app-info";
 
 const root = resolve(import.meta.dir, "..");
-const TESTS = ["tests/desktop-restart.test.ts"];
+/** Each file gets an X display of its own, one after another, so no file's window covers another's. */
+const TESTS = ["tests/desktop-restart.test.ts", "tests/desktop-panes.test.ts"];
 
 function run(command: string, args: string[], environment: Record<string, string | undefined> = process.env): number {
 	console.log(`$ ${[command, ...args].join(" ")}`);
@@ -49,9 +50,18 @@ if (xvfb === null && !process.env.DISPLAY) {
 	console.error("Neither xvfb-run nor a display (DISPLAY): install xvfb.");
 	process.exit(2);
 }
-const test = ["bun", "run", "test", ...TESTS];
-const environment = { ...process.env, TIMBER_APP_DESKTOP_LAUNCHER: launcher };
-const status = xvfb === null ? run(test[0]!, test.slice(1), environment) : run(xvfb, ["--auto-servernum", "--server-args=-screen 0 1280x800x24", ...test], environment);
+// A test that moves the mouse and copies runs only on a display made for it, never on the person's (tests/desktop-panes.test.ts).
+const environment = { ...process.env, TIMBER_APP_DESKTOP_LAUNCHER: launcher, TIMBER_APP_DESKTOP_OWN_DISPLAY: xvfb === null ? undefined : "1" };
+if (xvfb === null) {
+	console.warn("No xvfb-run: tests/desktop-panes.test.ts is skipped, as it would move your mouse and replace your clipboard.");
+	// In CI a skipped file must not pass as run.
+	if (process.env.CI) process.exit(2);
+}
+const statuses = TESTS.map(file => {
+	const test = ["run", "test", file];
+	return xvfb === null ? run("bun", test, environment) : run(xvfb, ["--auto-servernum", "--server-args=-screen 0 1280x800x24", "bun", ...test], environment);
+});
+const status = statuses.find(each => each !== 0) ?? 0;
 const seconds = (since: number, until: number) => ((until - since) / 1000).toFixed(1);
 console.log(`Desktop tests: build ${seconds(began, built)} s, tests ${seconds(built, performance.now())} s.`);
 process.exit(status);

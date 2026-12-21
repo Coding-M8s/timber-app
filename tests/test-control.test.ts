@@ -50,7 +50,7 @@ function handlers(overrides: Partial<ControlHandlers> = {}) {
 	const value: ControlHandlers = {
 		runInPage: async script => {
 			calls.push(`page ${script === PAGE_STATE_SCRIPT ? "state" : script}`);
-			return script === PAGE_STATE_SCRIPT ? { loaded: true, rows: ["main Primary checkout"], selected: null, chips: [] } : true;
+			return script === PAGE_STATE_SCRIPT ? { loaded: true, rows: ["main Primary checkout"], selected: null, chips: [], panes: [], menu: [] } : true;
 		},
 		sessions: () => [session("one"), session("two", true, true)],
 		read: id => ({ data: `output of ${id}`, seq: 1, cols: 80, rows: 24 }),
@@ -130,7 +130,7 @@ describe("answerControl", () => {
 	test("state: the page as the window answers it, and each session, whether it is kept, with the end of its output", async () => {
 		const response = await answerControl(ask("GET", "/state"), handlers().value);
 		expect(await response.json()).toEqual({
-			page: { loaded: true, rows: ["main Primary checkout"], selected: null, chips: [] },
+			page: { loaded: true, rows: ["main Primary checkout"], selected: null, chips: [], panes: [], menu: [] },
 			sessions: [
 				{ id: "one", name: "Terminal", kind: "terminal", worktree: "/work/repo", path: "/work/repo", running: true, restored: false, kept: false, output: "output of one" },
 				{ id: "two", name: "Terminal", kind: "terminal", worktree: "/work/repo", path: "/work/repo", running: true, restored: true, kept: true, output: "output of two" },
@@ -143,6 +143,7 @@ describe("answerControl", () => {
 		expect(((await (await answerControl(ask("GET", "/state"), failing)).json()) as { page: unknown }).page).toEqual(PAGE_NOT_LOADED);
 		expect(readPageState("Error: x")).toEqual(PAGE_NOT_LOADED);
 		expect(readPageState({ loaded: true })).toEqual(PAGE_NOT_LOADED);
+		expect(readPageState({ loaded: true, rows: [], selected: null, chips: [] })).toEqual(PAGE_NOT_LOADED);
 	});
 
 	test("page: runs only a named action from the fixed list, never text it is sent", async () => {

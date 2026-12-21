@@ -22,6 +22,22 @@ import { messageOf } from "../shared/error-message";
 /** The variable that names the control socket's path. */
 export const TEST_CONTROL_VARIABLE = "TIMBER_APP_TEST_CONTROL";
 
+/** A place in the window, in CSS pixels from the page's top left corner. */
+export interface PageBox {
+	left: number;
+	top: number;
+	width: number;
+	height: number;
+}
+
+/** An entry of the open menu: its words, whether it is off, the note under it that says why, and its place. */
+export interface PageMenuItem {
+	label: string;
+	disabled: boolean;
+	note: string | null;
+	box: PageBox;
+}
+
 /** What the window shows, as `PAGE_STATE_SCRIPT` reads it. `loaded` is false until the sidebar is drawn, or when the window did not answer. */
 export interface PageState {
 	loaded: boolean;
@@ -29,8 +45,12 @@ export interface PageState {
 	rows: string[];
 	/** The label of the selected row, or null. */
 	selected: string | null;
-	/** The chips of the selected worktree: each the session's id (or a sleeping chip's), from its element id, and whether it sleeps. */
-	chips: { id: string; sleeping: boolean }[];
+	/** The chips of the selected worktree: each the session's id (or a sleeping chip's), from its element id, whether it sleeps, the pane whose strip holds it (null when its strip names none), and its place. */
+	chips: { id: string; sleeping: boolean; pane: string | null; box: PageBox }[];
+	/** The Workspace's panes, by their ids, without their tab strips. */
+	panes: { id: string; box: PageBox }[];
+	/** The entries of the open menu, empty when none is open. */
+	menu: PageMenuItem[];
 }
 
 /** A session as the control answers it: what the main process knows, and the end of what it printed. */
@@ -53,7 +73,7 @@ export interface ControlState {
 }
 
 /** The page script's answer when the window cannot be asked. */
-export const PAGE_NOT_LOADED: PageState = { loaded: false, rows: [], selected: null, chips: [] };
+export const PAGE_NOT_LOADED: PageState = { loaded: false, rows: [], selected: null, chips: [], panes: [], menu: [] };
 
 /** How much of each session's output the state carries. */
 const OUTPUT_TAIL = 4000;
@@ -66,11 +86,20 @@ export const PAGE_STATE_SCRIPT = `
 const sidebar = document.querySelector('aside[aria-label="Worktrees"]');
 const rows = sidebar ? [...sidebar.querySelectorAll("button.row[aria-label]")] : [];
 const chips = [...document.querySelectorAll('[aria-label="Tabs in this worktree"] [role="tab"]')];
+const boxOf = element => {
+	const { left, top, width, height } = element.getBoundingClientRect();
+	return { left, top, width, height };
+};
 return {
 	loaded: document.readyState === "complete" && sidebar !== null,
 	rows: rows.map(row => row.getAttribute("aria-label") || ""),
 	selected: rows.find(row => row.getAttribute("aria-current") === "true")?.getAttribute("aria-label") ?? null,
-	chips: chips.map(chip => ({ id: chip.id.replace(/^session-chip-/, ""), sleeping: chip.closest(".sleeping") !== null })),
+	chips: chips.map(chip => ({ id: chip.id.replace(/^session-chip-/, ""), sleeping: chip.closest(".sleeping") !== null, pane: chip.closest("[data-strip]")?.dataset.strip ?? null, box: boxOf(chip) })),
+	panes: [...document.querySelectorAll("[data-pane]")].map(pane => ({ id: pane.dataset.pane, box: boxOf(pane) })),
+	menu: [...document.querySelectorAll(".worktree-menu-entry")].map(entry => {
+		const item = entry.querySelector("button");
+		return { label: item.querySelector(".session-menu-label").textContent, disabled: item.getAttribute("aria-disabled") === "true", note: entry.querySelector(".worktree-menu-note")?.textContent ?? null, box: boxOf(item) };
+	}),
 };`;
 
 /** What the test may do in the window: each a script that clicks what a person would, and answers whether it found it. */
@@ -114,8 +143,8 @@ function json(value: unknown, status = 200): Response {
 export function readPageState(value: unknown): PageState {
 	if (typeof value !== "object" || value === null) return PAGE_NOT_LOADED;
 	const page = value as Partial<PageState>;
-	if (typeof page.loaded !== "boolean" || !Array.isArray(page.rows) || !Array.isArray(page.chips)) return PAGE_NOT_LOADED;
-	return { loaded: page.loaded, rows: page.rows, selected: typeof page.selected === "string" ? page.selected : null, chips: page.chips };
+	if (typeof page.loaded !== "boolean" || ![page.rows, page.chips, page.panes, page.menu].every(Array.isArray)) return PAGE_NOT_LOADED;
+	return { ...(page as PageState), selected: typeof page.selected === "string" ? page.selected : null };
 }
 
 async function pageState(handlers: ControlHandlers): Promise<PageState> {
