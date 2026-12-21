@@ -1,26 +1,40 @@
 import type { AgentSetting } from "./agent";
 import {
-	type DispatchAnswer, type DispatchFailure, type DispatchIssue, type DispatchRequest, type DispatchState, type DispatchedWorker,
-	dispatchAgentRequest, dispatchWorktreeRequest, readDispatchRequest, sameIssue, whyNotDispatched, worktreeOfIssue,
+	type DispatchAnswer, type DispatchFailure, type DispatchIssue, type DispatchRequest, type DispatchState, type DispatchedWorker, type IssueRef,
+	dispatchAgentRequest, dispatchWorktreeRequest, readDispatchRequest, sameIssue, whyNotDispatched, withDispatchedWorker, worktreeOfIssue,
 } from "./dispatch";
+import {
+	type DispatchQueueAnswer, type DispatchQueueChange, type DispatchQueueRequest, type QueuedIssue, type SavedDispatches,
+	QUEUE_LIMIT, readDispatchQueueRequest, waitsForNothing, withQueued,
+} from "./dispatch-queue";
+import { type QueueReadParts, type QueueReading, readQueue, withReadings } from "./dispatch-queue-reads";
 import { messageOf } from "./error-message";
 import type { NewWorktreeRequest, ReportedWorktree, Repository, WorktreeCommandResult } from "./model";
+import type { PullRequestList, PullRequestState } from "./pull-requests";
 import { type SetupWait, setupExitOf, setupWaitReason, waitsForSetup } from "./setup-wait";
 import { type OpenTerminalRequest, type OpenTerminalResult, type TerminalChange, type TerminalSession, WORKTREE_SETUP_SESSION_NAME } from "./terminal";
 import type { Workflow, WorkflowList } from "./workflows";
 import { assigneeRefusal } from "./worktree-commands";
 
 /**
- * What Dispatch does (issue 1091): for each issue in turn it runs `timber
- * new`, keeps the worker, and starts setup and the agent in the background,
- * as Start work does when the issues board stays open. One that fails never
- * stops the rest. The main process and the mock engine run this same code
- * over their own parts, as they do the alerts (./status-notices.ts).
+ * What Dispatch does (issues 1091 and 1092). Every dispatched issue joins
+ * its repository's saved queue. While a place is free, the first one that
+ * waits for nothing starts: `timber new`, then setup and the agent in the
+ * background, as Start work does when the issues board stays open. One that
+ * fails never stops the rest. The main process and the mock engine run this
+ * same code over their own parts, as they do the alerts (./status-notices.ts).
+ *
+ * An issue leaves the saved queue in the same write that saves its worker,
+ * so a quit at any moment starts nothing twice. There is no timer: something
+ * heard (a session's end, pull requests, a fetch, a press) makes it look
+ * again.
  *
  * Every rule stays Timber's: whether an issue may start, its branch, its
  * assignee, and its setup scripts.
  */
-export interface DispatchParts {
+export interface DispatchParts extends QueueReadParts {
+	/** The repositories in the app's list, by path. */
+	repositories(): Promise<readonly string[]>;
 	/** Whether a repository is in the app's list. */
 	includes(repository: string): Promise<boolean>;
 	/** The repository as Timber lists it now, or null when it cannot be read. */
@@ -35,8 +49,19 @@ export interface DispatchParts {
 	open(request: OpenTerminalRequest): Promise<OpenTerminalResult>;
 	/** The sessions there are now. */
 	sessions(): Promise<readonly TerminalSession[]>;
-	/** The dispatched workers, kept over a restart. */
-	saved: { load(repository: string): Promise<DispatchedWorker[]>; add(repository: string, worker: DispatchedWorker): Promise<void> };
+	/** The paths of a repository's worktrees where an agent runs or sleeps, both read at one moment, so one put to sleep or woken is never in neither. */
+	agentsIn(repository: string): Promise<readonly string[]>;
+	/** What Dispatch keeps, over a restart. */
+	saved: {
+		read(repository: string): Promise<SavedDispatches>;
+		change(repository: string, next: (saved: SavedDispatches) => SavedDispatches): Promise<void>;
+	};
+	/** Whether queued issues may start by themselves: Orchestration is on. */
+	enabled(): Promise<boolean>;
+	/** Whether the sessions are known and stay: false while the app starts and quits, when nothing starts and no place is freed. */
+	ready(): boolean;
+	/** Why another running copy of the app has the queue, or null when this one does. */
+	elsewhere(): string | null;
 	/** Where Dispatch stands in a repository changed. */
 	tell(state: DispatchState): void;
 	/** `timber new` ended, so the repository should be read again. */
@@ -44,30 +69,60 @@ export interface DispatchParts {
 }
 
 export interface DispatchRunner {
-	/** Check the request and begin. The work goes on after the answer. */
+	/** Check the request and queue its issues. The work goes on after the answer. */
 	dispatch(request: DispatchRequest): Promise<DispatchAnswer>;
+	/** Change the limit, start or remove a queued issue, or read again what they wait for. */
+	changeQueue(request: DispatchQueueRequest): Promise<DispatchQueueAnswer>;
 	/** Where Dispatch stands, or null for a repository not in the list. */
 	read(repository: string): Promise<DispatchState | null>;
-	/** Hear every change of a session: a setup that ended lets its agent start, and a session that runs after all ends the word that it did not start. */
+	/** Hear every change of a session: a setup that ended lets its agent start, an agent that ended frees its place, and a session that runs after all ends the word that it did not start. */
 	terminalChanged(change: TerminalChange): void;
-	/** The saved workers changed outside a dispatch, as when a worktree was removed: tell where Dispatch stands again. */
+	/** Hear every read of a repository's pull requests. */
+	pullRequestsRead(repository: string, list: PullRequestList): void;
+	/** A fetch of the repository ended. */
+	fetched(repository: string): void;
+	/** Hear every listing that worked: a queued issue that has a worktree by now leaves the queue. */
+	listed(repositories: readonly Repository[]): void;
+	/** The queues may go on, or an agent went to sleep or was let go: look at every repository again. With `reread`, also at what the waiting issues wait for. */
+	resume(reread: boolean): void;
+	/** The saved workers changed outside a dispatch, as when a worktree was removed. */
 	workersChanged(repository: string): void;
-	/** Drop what is remembered of a repository that left the list. An issue whose turn has not come is not started. */
+	/** Drop what is remembered of a repository that left the list. Nothing queued in it is started. */
 	forget(repository: string): void;
 }
 
-/** One issue whose turn has not ended, with its workflow as read when it was dispatched. */
-interface Turn {
-	issue: DispatchIssue;
-	workflow: Workflow | null;
+/** What is remembered of one repository while the app runs. */
+interface Line {
+	failures: DispatchFailure[];
+	/** The issue whose worktree is being made. */
+	current: QueuedIssue | null;
+	/** The issues Start now was pressed on, in turn. */
+	now: IssueRef[];
+	/** Issues that left the queue though the file could not be saved, so none starts again. */
+	dropped: IssueRef[];
+	/** Workers that could not be saved. */
+	unsaved: DispatchedWorker[];
+	/** The state of each worktree's pull request, as last read. */
+	pulls: Map<string, PullRequestState>;
+	/** The worktrees whose agent was seen, so its end is known from one that did not come back after a restart. */
+	seen: Set<string>;
+	/** The worktrees whose agent is about to start, maybe after setup. */
+	pending: Set<string>;
+	/** What the waiting issues wait for should be read again. */
+	due: boolean;
+	working: boolean;
+	again: boolean;
+	/** The repository left the list while an issue's worktree was made. Dispatching in it again, once added back, joins the same line. */
+	gone: boolean;
+	/** The state last told, as text, so only a change is told. */
+	told: string;
 }
 
-interface Batch {
-	turns: Turn[];
-	running: boolean;
-	failures: DispatchFailure[];
-	/** The repository left the list while an issue's turn ran. Dispatching in it again, once added back, joins the same line. */
-	gone: boolean;
+/** Where a repository's queue stands at one moment. */
+interface View extends SavedDispatches {
+	taken: number;
+	/** What would start now, in turn. */
+	next: QueuedIssue[];
 }
 
 /** The failures that are over once a session runs in their worktree: setup was run again, or an agent started after all. */
@@ -78,6 +133,10 @@ function endedBy({ kind, name }: TerminalSession): readonly DispatchFailure["kin
 }
 
 const refused = (message: string): DispatchAnswer => ({ outcome: "refused", message: `${message} Nothing was started.` });
+const unchanged = (message: string): DispatchQueueAnswer => ({ outcome: "refused", message });
+const without = <Ref extends IssueRef>(issues: readonly Ref[], issue: IssueRef) => issues.filter(other => !sameIssue(other, issue));
+const has = (issues: readonly IssueRef[], issue: IssueRef) => issues.some(other => sameIssue(other, issue));
+const refOf = ({ tracker, key }: IssueRef): IssueRef => ({ tracker, key });
 
 /** What `timber new` said went wrong, when it made no worktree. */
 function notCreated({ tracker, key }: DispatchIssue, result: Exclude<WorktreeCommandResult, { outcome: "succeeded" }>): DispatchFailure {
@@ -95,26 +154,62 @@ function notAssigned({ tracker, key }: DispatchIssue, result: Extract<WorktreeCo
 }
 
 export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
-	const batches = new Map<string, Batch>();
+	const lines = new Map<string, Line>();
 	/** Who waits for a setup session to end, by its id. */
 	const waiting = new Map<string, (exit: number | null) => void>();
+	/** The repository of each agent session heard running. */
+	const agents = new Map<string, string>();
 
-	const batchOf = (repository: string): Batch => {
-		const batch = batches.get(repository) ?? { turns: [], running: false, failures: [], gone: false };
-		batches.set(repository, batch);
-		return batch;
+	const lineOf = (repository: string): Line => {
+		const line = lines.get(repository) ?? {
+			failures: [], current: null, now: [], dropped: [], unsaved: [], pulls: new Map(), seen: new Set(), pending: new Set(), due: false, working: false, again: false, gone: false, told: "",
+		};
+		lines.set(repository, line);
+		return line;
 	};
 
+	/** Whether a worker holds a place: it has no pull request, and it was given one that nothing ended yet, or an agent runs or sleeps there. */
+	const holds = (line: Line, live: ReadonlySet<string>, { worktree, place }: DispatchedWorker) =>
+		!line.pulls.has(worktree) && (place !== undefined || live.has(worktree) || line.pending.has(worktree));
+
+	async function look(repository: string): Promise<View> {
+		const saved = await parts.saved.read(repository);
+		const enabled = await parts.enabled();
+		const live = new Set(await parts.agentsIn(repository));
+		// Nothing is awaited from here, so what is counted is of one moment.
+		const line = lineOf(repository);
+		for (const path of live) line.seen.add(path);
+		const { current } = line;
+		const queue = saved.queue.filter(issue => !has(line.dropped, issue));
+		const rest = current === null ? queue : without(queue, current);
+		const now = enabled ? line.now.flatMap(ref => rest.find(issue => sameIssue(issue, ref)) ?? []) : [];
+		const taken = [...saved.workers, ...line.unsaved].filter(worker => holds(line, live, worker)).length + (current === null ? 0 : 1);
+		const free = Math.max(0, saved.limit - taken - now.length);
+		const ready = enabled ? rest.filter(issue => !has(now, issue) && waitsForNothing(issue)).slice(0, free) : [];
+		return { ...saved, queue, taken, next: [...now, ...ready] };
+	}
+
 	async function stateOf(repository: string): Promise<DispatchState> {
-		const workers = await parts.saved.load(repository);
-		const { turns, failures } = batches.get(repository) ?? { turns: [], failures: [] };
-		return structuredClone({ repository, starting: turns.map(({ issue: { tracker, key } }) => ({ tracker, key })), failures, workers });
+		const { workers, queue, limit, taken, next } = await look(repository);
+		const { failures, current, now } = lineOf(repository);
+		return structuredClone({
+			repository, starting: current === null ? [] : [current, ...next].map(refOf), failures, workers,
+			queue: queue.map(issue => ({ ...issue, now: has(now, issue) })), limit, taken,
+		});
 	}
 
 	// One at a time, so a state read earlier is never told after a later one.
 	let telling: Promise<void> = Promise.resolve();
 	const tell = (repository: string) => {
-		telling = telling.then(async () => parts.tell(await stateOf(repository))).catch(() => {
+		telling = telling.then(async () => {
+			if (!await parts.includes(repository)) return;
+			const state = await stateOf(repository);
+			const line = lineOf(repository);
+			const text = JSON.stringify(state);
+			if (text === line.told) return;
+			line.told = text;
+			parts.tell(state);
+		}).catch(() => {
 			// The next change tells the whole state again.
 		});
 		return telling;
@@ -122,9 +217,9 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 
 	function fail(repository: string, failure: DispatchFailure): void {
 		// The repository left the list meanwhile: nothing shows it any more.
-		const batch = batches.get(repository);
-		if (batch === undefined || batch.gone) return;
-		batch.failures = [...batch.failures, failure];
+		const line = lines.get(repository);
+		if (line === undefined || line.gone) return;
+		line.failures = [...line.failures, failure];
 		void tell(repository);
 	}
 
@@ -149,9 +244,9 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		}
 	}
 
-	/** Setup in a session of its own when Timber left it to the app, then the agent beside it, or after it when Timber's settings say `wait_for_setup`. */
-	async function startSessions(repository: string, turn: Turn, worktree: ReportedWorktree, setupSkipped: boolean): Promise<void> {
-		const { tracker, key, workflow } = turn.issue;
+	/** Setup in a session of its own when Timber left it to the app, then the agent beside it, or after it when Timber's settings say `wait_for_setup`. Answers whether the agent started. */
+	async function startSessions(repository: string, issue: DispatchIssue, chosen: Workflow | null, worktree: ReportedWorktree, setupSkipped: boolean): Promise<boolean> {
+		const { tracker, key, workflow } = issue;
 		const problem = (kind: "setup" | "agent" | "held-back", message: string) => fail(repository, { tracker, key, kind, message, worktree: worktree.path });
 		// The pane gives each session its real size once it shows.
 		const request = { repository, worktree: worktree.path, cols: 80, rows: 24 };
@@ -162,95 +257,340 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 			if ("problem" in setup) problem("setup", setup.problem);
 			const read = await rule;
 			const reason = read !== null && waitsForSetup(read, workflow) ? setupWaitReason(await ended) : null;
-			if (reason !== null) return problem("held-back", reason);
+			if (reason !== null) {
+				problem("held-back", reason);
+				return false;
+			}
 		}
-		const agent = await open({ ...request, ...dispatchAgentRequest(turn.issue, turn.workflow) });
+		const agent = await open({ ...request, ...dispatchAgentRequest(issue, chosen) });
 		if ("problem" in agent) problem("agent", agent.problem);
+		return "id" in agent;
 	}
 
-	/** One issue's worktree, and what follows it. */
-	async function run(repository: string, turn: Turn): Promise<void> {
-		const { issue } = turn;
+	/** Start the worker's sessions, and free its place when no agent started. The next issue's worktree is made meanwhile. */
+	async function follow(repository: string, issue: DispatchIssue, chosen: Workflow | null, worktree: ReportedWorktree, setupSkipped: boolean): Promise<void> {
+		const line = lineOf(repository);
+		line.pending.add(worktree.path);
+		const started = await startSessions(repository, issue, chosen, worktree, setupSkipped).catch(() => false);
+		if (started) {
+			line.seen.add(worktree.path);
+			const keep = (list: readonly DispatchedWorker[]) => list.map(worker => worker.worktree === worktree.path && worker.place === "starting" ? { ...worker, place: true as const } : worker);
+			line.unsaved = keep(line.unsaved);
+			// Not saved, the place still ends with the agent.
+			await parts.saved.change(repository, saved => ({ ...saved, workers: keep(saved.workers) })).catch(() => {});
+		}
+		// With none started, the place is freed at the next look, or at the next launch when the app is quitting.
+		line.pending.delete(worktree.path);
+		pump(repository);
+	}
+
+	/** Take an issue out of the queue, in the same write as its worker when it has one. Answers whether it was still in it, and why the change could not be saved, or null. */
+	async function leave(repository: string, issue: IssueRef, worker: DispatchedWorker | null = null): Promise<{ left: boolean; unsaved: string | null }> {
+		const line = lineOf(repository);
+		line.now = without(line.now, issue);
+		let left = !has(line.dropped, issue);
+		try {
+			await parts.saved.change(repository, saved => {
+				left &&= has(saved.queue, issue);
+				return { ...saved, queue: without(saved.queue, issue), workers: worker === null ? saved.workers : withDispatchedWorker(saved.workers, worker) };
+			});
+			return { left, unsaved: null };
+		} catch (error) {
+			line.dropped = [...without(line.dropped, issue), refOf(issue)];
+			if (worker !== null) line.unsaved = withDispatchedWorker(line.unsaved, worker);
+			return { left, unsaved: messageOf(error) };
+		}
+	}
+
+	/** Take an issue out of the queue and say why, unless something else took it out first. */
+	async function leaveWith(repository: string, failure: DispatchFailure): Promise<void> {
+		if ((await leave(repository, failure)).left) fail(repository, failure);
+	}
+
+	/** Why the issue cannot start as it was chosen, from the agents and workflows as they are now, and the workflow. */
+	async function checked(repository: string, issue: DispatchIssue): Promise<{ why: string | null; workflow: Workflow | null }> {
+		const [saved, workflows] = await Promise.all([parts.agents(), issue.workflow === null ? null : parts.workflows(repository)]);
+		const workflow = workflows?.ok ? workflows.workflows.find(({ name }) => name === issue.workflow) ?? null : null;
+		return { why: whyNotDispatched(issue, saved, workflows), workflow };
+	}
+
+	/** Whether the issue whose turn it is may still start: it was not removed, and its place was not taken meanwhile. */
+	async function stillNext(repository: string, issue: QueuedIssue): Promise<boolean> {
+		const { queue, taken, limit } = await look(repository);
+		const line = lineOf(repository);
+		if (!parts.ready() || line.gone || !has(queue, issue)) return false;
+		// Its own turn is counted among those taken.
+		return (has(line.now, issue) || taken <= limit) && await parts.enabled() && parts.ready() && !line.gone;
+	}
+
+	/** One issue's worktree, unless it may not start any more, and what follows it. */
+	async function make(repository: string, issue: QueuedIssue): Promise<void> {
+		const { tracker, key } = issue;
 		const request = dispatchWorktreeRequest(repository, issue);
-		// Another device, Start work, or the command line may have started on it since the person pressed Dispatch.
-		const listed = await parts.find(repository).catch(() => null);
-		if (request === null || (listed !== null && worktreeOfIssue(listed.worktrees, issue) !== undefined)) return;
-		const result = await parts.create(request);
-		if (result.outcome !== "succeeded" && (result.outcome === "cancelled" || !result.created || result.worktree === null)) return fail(repository, notCreated(issue, result));
+		const [listed, { why, workflow }] = await Promise.all([parts.find(repository).catch(() => null), checked(repository, issue)]);
+		// Start work, the command line, or a turn the last quit cut short made one since it was queued.
+		if (listed !== null && worktreeOfIssue(listed.worktrees, issue) !== undefined) {
+			return leaveWith(repository, { tracker, key, kind: "linked" });
+		}
+		if (!await stillNext(repository, issue)) return;
+		if (request === null || why !== null) {
+			return leaveWith(repository, { tracker, key, kind: "not-created", message: why ?? "Timber cannot be given its key." });
+		}
+		const result = await parts.create(request).catch((error: unknown): WorktreeCommandResult => ({
+			outcome: "failed", failure: { command: null, diagnostic: messageOf(error), output: null }, worktree: null, created: false, setupSkipped: false,
+		}));
+		// Read again after every outcome, because even a failure can leave a worktree behind.
+		parts.changed(repository);
+		if (!lineOf(repository).gone) await made(repository, issue, workflow, result);
+	}
+
+	/** What follows an issue's `timber new`: the worker is saved and its sessions start, or the board says what went wrong. */
+	async function made(repository: string, issue: QueuedIssue, workflow: Workflow | null, result: WorktreeCommandResult): Promise<void> {
+		const line = lineOf(repository);
+		const { tracker, key } = issue;
+		if (result.outcome !== "succeeded" && (result.outcome === "cancelled" || !result.created || result.worktree === null)) {
+			// A quit can end `timber new` too: the issue stays queued, for the next launch.
+			return parts.ready() ? leaveWith(repository, notCreated(issue, result)) : undefined;
+		}
 		const worktree = result.worktree!;
 		// Found, not made: it is someone's worktree already, so no agent of Dispatch's starts in it.
-		if (!result.created || batches.get(repository)?.gone !== false) return;
+		if (!result.created) return void await leave(repository, issue);
+		line.pulls.delete(worktree.path);
+		line.seen.delete(worktree.path);
+		const stopped = result.outcome === "failed";
+		const { unsaved } = await leave(repository, issue, { tracker, key, workflow: issue.workflow, agent: issue.agent, worktree: worktree.path, ...(stopped ? {} : { place: "starting" }) });
 		// The worker's tile only loses its workflow then, so its setup and agent still start.
-		await parts.saved.add(repository, { ...issue, worktree: worktree.path }).catch(error => {
-			fail(repository, { tracker: issue.tracker, key: issue.key, kind: "not-saved", message: messageOf(error), worktree: worktree.path });
-		});
-		if (result.outcome === "failed") return fail(repository, { tracker: issue.tracker, key: issue.key, kind: "stopped", message: result.failure.diagnostic, worktree: worktree.path });
+		if (unsaved !== null) fail(repository, { tracker, key, kind: "not-saved", message: unsaved, worktree: worktree.path });
+		if (stopped) return fail(repository, { tracker, key, kind: "stopped", message: result.failure.diagnostic, worktree: worktree.path });
 		const unassigned = notAssigned(issue, result);
 		if (unassigned !== null) fail(repository, unassigned);
-		// Not waited for: the next issue's worktree is made meanwhile.
-		void startSessions(repository, turn, worktree, result.setupSkipped);
+		void follow(repository, issue, workflow, worktree, result.setupSkipped);
 	}
 
-	async function runAll(repository: string, batch: Batch): Promise<void> {
-		batch.running = true;
-		while (batch.turns.length > 0) {
-			const turn = batch.turns[0]!;
-			try {
-				await run(repository, turn);
-			} catch (error) {
-				fail(repository, { tracker: turn.issue.tracker, key: turn.issue.key, kind: "not-created", message: messageOf(error) });
+	/** Free the places of the workers that have a pull request, whose agent was seen in this run and neither runs nor sleeps now, or whose agent never started, as when the app quit during setup. */
+	async function freePlaces(repository: string): Promise<void> {
+		const { workers } = await parts.saved.read(repository);
+		const live = new Set(await parts.agentsIn(repository));
+		const line = lineOf(repository);
+		for (const path of live) line.seen.add(path);
+		// Read before anything else is awaited: quitting ends every session.
+		if (!parts.ready()) return;
+		const ended = ({ worktree, place }: DispatchedWorker) => (place === "starting" || line.seen.has(worktree)) && !live.has(worktree) && !line.pending.has(worktree);
+		const over = [...workers, ...line.unsaved].filter(worker => worker.place !== undefined && (line.pulls.has(worker.worktree) || ended(worker)));
+		if (over.length === 0) return;
+		const freed = new Set(over.map(worker => worker.worktree));
+		const free = (list: readonly DispatchedWorker[]) => list.map(({ place, ...worker }) => place === undefined || freed.has(worker.worktree) ? worker : { ...worker, place });
+		line.unsaved = free(line.unsaved);
+		await parts.saved.change(repository, saved => ({ ...saved, workers: free(saved.workers) }));
+		// One that failed in this run was named then.
+		const named = (worktree: string) => line.seen.has(worktree) || line.pulls.has(worktree) || line.failures.some(failure => "worktree" in failure && failure.worktree === worktree);
+		for (const { place, worktree, tracker, key } of over) {
+			if (place === "starting" && !named(worktree)) fail(repository, { tracker, key, kind: "agent", message: "The app closed before it started.", worktree });
+		}
+	}
+
+	/** Read what the queued issues wait for, keep it, and drop those that were closed. Answers the issues read. */
+	async function readWaits(repository: string): Promise<readonly IssueRef[]> {
+		const { queue } = await parts.saved.read(repository);
+		const readings: QueueReading[] = await readQueue(parts, repository, queue);
+		const { current } = lineOf(repository);
+		let closed: IssueRef[] = readings.filter(reading => reading.closed && (current === null || !sameIssue(reading, current)));
+		const next = (saved: readonly QueuedIssue[]) => withReadings(saved, readings).filter(issue => !has(closed, issue));
+		if (JSON.stringify(next(queue)) !== JSON.stringify(queue)) {
+			await parts.saved.change(repository, saved => {
+				const after = next(saved.queue);
+				// One removed meanwhile left by itself.
+				closed = closed.filter(issue => has(saved.queue, issue));
+				return { ...saved, queue: after };
+			});
+		}
+		const line = lineOf(repository);
+		line.now = line.now.filter(issue => !has(closed, issue));
+		for (const issue of closed) fail(repository, { ...refOf(issue), kind: "closed" });
+		void tell(repository);
+		return readings;
+	}
+
+	/** Start what may start, one worktree after another, until nothing may. */
+	async function work(repository: string, line: Line): Promise<void> {
+		await freePlaces(repository);
+		// An issue is read right before it starts, so one closed since it was queued never does.
+		let read: readonly IssueRef[] = [];
+		while (parts.ready() && !line.gone) {
+			if (line.due && await parts.enabled()) {
+				line.due = false;
+				const { queue } = await look(repository);
+				if (queue.some(issue => !waitsForNothing(issue) || issue.title === null)) read = await readWaits(repository);
 			}
-			batch.turns = batch.turns.slice(1);
-			// Read again after every outcome, because even a failure can leave a worktree behind.
-			parts.changed(repository);
+			const { next: [issue] } = await look(repository);
+			if (issue === undefined || !parts.ready() || line.gone) return;
+			if (!has(read, issue)) {
+				read = await readWaits(repository);
+				continue;
+			}
+			line.current = issue;
+			void tell(repository);
+			try {
+				await make(repository, issue);
+			} finally {
+				line.current = null;
+				read = without(read, issue);
+			}
 			await tell(repository);
 		}
-		batch.running = false;
-		if (batch.gone) batches.delete(repository);
+	}
+
+	/** Look at a repository's queue again. One at a time: a call while it works makes it look once more after. */
+	function pump(repository: string): void {
+		const line = lineOf(repository);
+		line.again = true;
+		if (line.working || line.gone || parts.elsewhere() !== null) return;
+		line.working = true;
+		void (async () => {
+			while (line.again && !line.gone) {
+				line.again = false;
+				// What could not be read or saved is tried again at the next change.
+				await work(repository, line).catch(() => {});
+				await tell(repository);
+			}
+			line.working = false;
+			if (line.gone && lines.get(repository) === line) lines.delete(repository);
+		})();
+	}
+
+	async function pumpAll(reread: boolean): Promise<void> {
+		for (const repository of await parts.repositories()) {
+			if (reread) lineOf(repository).due = true;
+			pump(repository);
+		}
+	}
+
+	/** Make one change to a queue. Answers why not, or null. */
+	async function applyChange(repository: string, change: DispatchQueueChange): Promise<string | null> {
+		const line = lineOf(repository);
+		if (change.kind === "recheck") {
+			line.due = true;
+			return null;
+		}
+		if (change.kind === "limit") {
+			await parts.saved.change(repository, saved => ({ ...saved, limit: change.limit }));
+			return null;
+		}
+		const { issue } = change;
+		if (!has((await look(repository)).queue, issue)) return `${issue.key} is not in the queue any more.`;
+		if (line.current !== null && sameIssue(line.current, issue)) return change.kind === "start" ? null : `The worktree for ${issue.key} is being made already.`;
+		if (change.kind === "start") {
+			if (!has(line.now, issue)) line.now = [...line.now, refOf(issue)];
+			return null;
+		}
+		line.now = without(line.now, issue);
+		await parts.saved.change(repository, saved => ({ ...saved, queue: line.current !== null && sameIssue(line.current, issue) ? saved.queue : without(saved.queue, issue) }));
+		return null;
 	}
 
 	return {
 		async dispatch(asked) {
 			const request = readDispatchRequest(asked);
 			if (request === null) return refused("The request names no issues this app can dispatch.");
-			const { repository, issues } = request;
+			const { repository, issues, limit } = request;
 			if (!await parts.includes(repository)) return refused(`${repository} is not a repository in this app's list.`);
-			const [agents, workflows] = await Promise.all([parts.agents(), issues.some(issue => issue.workflow !== null) ? parts.workflows(repository) : null]);
-			const why = issues.map(issue => whyNotDispatched(issue, agents, workflows)).find(reason => reason !== null);
+			const other = parts.elsewhere();
+			if (other !== null) return refused(other);
+			const [saved, workflows] = await Promise.all([parts.agents(), issues.some(issue => issue.workflow !== null) ? parts.workflows(repository) : null]);
+			const why = issues.map(issue => whyNotDispatched(issue, saved, workflows)).find(reason => reason !== null);
 			if (why !== undefined) return refused(why);
-			const batch = batchOf(repository);
-			batch.gone = false;
-			// One already in line keeps its place, so two devices dispatching the same issue make one worktree.
-			const added = issues.filter(issue => !batch.turns.some(turn => sameIssue(turn.issue, issue)));
-			batch.failures = batch.failures.filter(failure => !added.some(issue => sameIssue(issue, failure)));
-			batch.turns = [...batch.turns, ...added.map(issue => ({ issue, workflow: workflows?.ok ? workflows.workflows.find(({ name }) => name === issue.workflow) ?? null : null }))];
+			if (withQueued((await parts.saved.read(repository)).queue, issues).length > QUEUE_LIMIT) return refused(`A queue holds at most ${QUEUE_LIMIT} issues.`);
+			try {
+				// One already in line keeps its place, so two devices dispatching the same issue make one worktree.
+				await parts.saved.change(repository, kept => ({ ...kept, queue: withQueued(kept.queue, issues), limit: limit ?? kept.limit }));
+			} catch (error) {
+				return refused(`The queue could not be saved (${messageOf(error)}).`);
+			}
+			const line = lineOf(repository);
+			line.gone = false;
+			line.dropped = line.dropped.filter(issue => !has(issues, issue));
+			line.failures = line.failures.filter(failure => !has(issues, failure));
+			line.due = true;
 			void tell(repository);
-			if (!batch.running) void runAll(repository, batch);
+			pump(repository);
 			return { outcome: "started" };
 		},
+		async changeQueue(asked) {
+			const request = readDispatchQueueRequest(asked);
+			if (request === null) return unchanged("The request names no change to a queue this app knows.");
+			const { repository, change } = request;
+			if (!await parts.includes(repository)) return unchanged(`${repository} is not a repository in this app's list.`);
+			const why = parts.elsewhere() ?? await applyChange(repository, change).catch(error => `The queue could not be saved (${messageOf(error)}).`);
+			if (why !== null) return unchanged(why);
+			void tell(repository);
+			pump(repository);
+			return { outcome: "changed" };
+		},
 		read: async repository => await parts.includes(repository) ? stateOf(repository) : null,
-		workersChanged: repository => void tell(repository),
+		workersChanged: repository => pump(repository),
 		terminalChanged({ id, session }) {
 			const exit = session === null ? null : setupExitOf(session);
 			if (exit !== undefined) {
 				waiting.get(id)?.(exit);
 				waiting.delete(id);
 			}
-			if (session?.state.kind !== "running") return;
+			if (session?.state.kind !== "running") {
+				// One taken over from the session host at launch was never heard running: any repository can be its own.
+				const repository = agents.get(id) ?? session?.repository;
+				agents.delete(id);
+				if (repository !== undefined) pump(repository);
+				else void pumpAll(false);
+				return;
+			}
+			if (session.kind === "agent" && !agents.has(id)) {
+				agents.set(id, session.repository);
+				pump(session.repository);
+			}
 			const over = endedBy(session);
-			const batch = batches.get(session.repository);
-			if (batch === undefined) return;
-			const kept = batch.failures.filter(failure => failure.kind === "not-created" || failure.worktree !== session.path || !over.includes(failure.kind));
-			if (kept.length === batch.failures.length) return;
-			batch.failures = kept;
+			const line = lines.get(session.repository);
+			if (line === undefined) return;
+			const kept = line.failures.filter(failure => !("worktree" in failure) || failure.worktree !== session.path || !over.includes(failure.kind));
+			if (kept.length === line.failures.length) return;
+			line.failures = kept;
 			void tell(session.repository);
 		},
+		pullRequestsRead(repository, list) {
+			if (!list.ok) return;
+			const { pulls } = lineOf(repository);
+			let merged = false;
+			for (const entry of list.worktrees) {
+				if (entry.outcome === "none") pulls.delete(entry.path);
+				if (entry.outcome !== "found") continue;
+				merged ||= entry.pullRequest.state === "merged" && pulls.get(entry.path) !== "merged";
+				pulls.set(entry.path, entry.pullRequest.state);
+			}
+			if (merged) lineOf(repository).due = true;
+			pump(repository);
+		},
+		fetched(repository) {
+			lineOf(repository).due = true;
+			pump(repository);
+		},
+		listed(repositories) {
+			for (const { path, worktrees } of repositories) {
+				void (async () => {
+					const { queue } = await look(path);
+					const { current } = lineOf(path);
+					for (const issue of queue) {
+						// The one being made is linked because of its own `timber new`.
+						if ((current !== null && sameIssue(issue, current)) || worktreeOfIssue(worktrees, issue) === undefined) continue;
+						await leaveWith(path, { ...refOf(issue), kind: "linked" });
+					}
+				})().catch(() => {});
+			}
+		},
+		resume: reread => void pumpAll(reread),
 		forget(repository) {
-			const batch = batches.get(repository);
-			if (batch === undefined) return;
-			if (!batch.running) return void batches.delete(repository);
+			const line = lines.get(repository);
+			if (line === undefined) return;
+			if (!line.working) return void lines.delete(repository);
 			// The turn that runs ends first, so two worktrees are never made at once in one repository.
-			Object.assign(batch, { turns: batch.turns.slice(0, 1), failures: [], gone: true });
+			Object.assign(line, { failures: [], now: [], due: false, gone: true });
 		},
 	};
 }

@@ -1,5 +1,6 @@
 import type { SessionStarts } from "./session-starts";
 import type { DispatchAnswer, DispatchRequest, DispatchState } from "./dispatch";
+import type { DispatchQueueAnswer, DispatchQueueRequest } from "./dispatch-queue";
 import type { EngineEventSubscriptions } from "./engine-events";
 import type { AgentLocation } from "./agent-lookup";
 import type { AgentSignIn } from "./agent-sign-in";
@@ -355,23 +356,33 @@ export interface Engine extends EngineEventSubscriptions {
 	 */
 	newWorktree(request: NewWorktreeRequest): Promise<WorktreeCommandResult>;
 	/**
-	 * Dispatch issues (issue 1091): for each in turn, `timber new` for the
+	 * Dispatch issues (issues 1091 and 1092): they join the repository's
+	 * queue, and `limit` becomes its workers at once. While a place is free,
+	 * the first one that waits for nothing starts: `timber new` for the
 	 * issue, linked and assigned, with the workflow chosen, then setup and one
 	 * agent in the background, as Start work starts them. The command is
 	 * `newWorktreeArguments` of `dispatchWorktreeRequest` in ./dispatch.ts, so
 	 * the interface can show it before asking. Answers once the request was
 	 * checked: `onDispatchesChanged` tells how the work goes on, and one issue
 	 * that fails never stops the rest. An issue already in line, or with a
-	 * worktree by its turn, is not started twice. Quitting drops the issues
-	 * whose turn has not come.
+	 * worktree by its turn, is not started twice. The queue is kept over a
+	 * restart. While Orchestration is off, nothing in it starts.
 	 */
 	dispatchIssues(request: DispatchRequest): Promise<DispatchAnswer>;
 	/**
-	 * Where Dispatch stands in a repository from the list: the issues in line,
-	 * what went wrong since the app started, and the dispatched workers, with
-	 * the workflow and agent of each. Null for a repository not in the list.
+	 * Where Dispatch stands in a repository from the list: the queue, the
+	 * limit and the places taken, what went wrong since the app started, and
+	 * the dispatched workers, with the workflow and agent of each. Null for a repository not in the list.
 	 */
 	readDispatches(repository: string): Promise<DispatchState | null>;
+	/**
+	 * Change a repository's queue (issue 1092): set its workers at once, start
+	 * a queued issue now whatever the limit and what it waits for, take one
+	 * out, or read again what the waiting ones wait for. Start now runs the
+	 * same command as `dispatchIssues`. A lower limit stops no worker. Answers
+	 * once the change was made; `onDispatchesChanged` tells what follows.
+	 */
+	changeDispatchQueue(request: DispatchQueueRequest): Promise<DispatchQueueAnswer>;
 	/**
 	 * Open a branch or an existing worktree by running `timber open` in a
 	 * repository from the list, with setup run again when asked. The command is

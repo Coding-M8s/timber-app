@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import Electrobun, { BrowserView, BrowserWindow, Screen, Updater, Utils } from "electrobun/main";
 import type { AgentSetting } from "../shared/agent";
 import { APP_IDENTIFIER, APP_NAME, APP_VERSION } from "../shared/app-info";
-import { type ForcePushMarks, withForcePushes } from "../shared/git-fetch";
+import { type ForcePushMarks, type RepositoryFetch, fetchEnded, withForcePushes } from "../shared/git-fetch";
 import type { RemoveRepositoryResult, Repository } from "../shared/model";
 import type { BotList } from "../shared/bots";
 import { type Preferences, defaultPreferences } from "../shared/preferences";
@@ -112,6 +112,7 @@ import { connectToastHost } from "./windows-toasts";
 import { createWindowReveal } from "./window-reveal";
 import { createWorktreeCommands } from "./worktree-commands";
 import { createDispatchedWorkers } from "./dispatched-workers";
+import type { DispatchRunner } from "../shared/dispatch-runner";
 import { type EngineCoreParts, createEngineCore, windowRequests } from "./engine-core";
 import { createDispatches, createListParts, createSessionParts } from "./engine-parts";
 import { createBackupCommands } from "./backups";
@@ -131,7 +132,7 @@ import { createRepositoryTurns } from "./repository-turns";
 import { createWorkflowReader } from "./workflows";
 import { createIssueTrackerReader } from "./issue-trackers";
 import { createSidebarIcons } from "./sidebar-icons";
-import { arenasWithColors, createSidebarTags } from "./sidebar-tags";
+import { arenasWithColors, createSidebarTags, goodListings } from "./sidebar-tags";
 import { createPortAddresses } from "./port-addresses";
 import { createPhoneFileSaves } from "./phone-file-saves";
 import { createPhoneUploads, phoneUploadsFolder } from "./phone-uploads";
@@ -287,6 +288,8 @@ const events = createEventHub({
  * takes the sessions over and hands them to its window. `terminals` is made further down; no save runs before it is.
  */
 const sessionsFile = sessionsFilePath(settingsFile);
+/** Dispatch, made further down (issue 1092). What is heard before then needs no look: every queue is looked at once the kept sessions are known. */
+let madeDispatches: DispatchRunner | null = null;
 const sessionLayout = createSessionLayout({
 	file: sessionsFile,
 	owner: createSessionsOwner({ file: sessionsFile }),
@@ -303,9 +306,31 @@ const sessionLayout = createSessionLayout({
 	findTyped: (store, options) => typedConversationFinders[store]?.(options) ?? null,
 	list: (store, options) => conversationLists[store]?.(options) ?? null,
 	// Where an agent sleeps is what a phone shows an arena's attempt as asleep by (issue 920).
-	sleepingChanged: worktrees => events.tellPhone("sleepingChanged", { worktrees }),
+	sleepingChanged: worktrees => {
+		events.tellPhone("sleepingChanged", { worktrees });
+		// A sleeping chip that was closed frees its worker's place (issue 1092). Later, as this can be heard while a session is taken over.
+		queueMicrotask(() => madeDispatches?.resume(false));
+	},
 });
 await sessionLayout.load();
+// Only the copy that owns the sessions runs the dispatch queues (issue 1092). One that started as a guest never does, even once the
+// owner quit: it read the settings, and so the queues, before that copy changed them.
+const queuesElsewhere = sessionLayout.elsewhere();
+let quitting = false;
+let hostTaken = false;
+const layoutUntilQuit = {
+	save: () => {
+		// Ending every session at quit frees no place and starts nothing.
+		quitting = true;
+		sessionLayout.save();
+	},
+	resume: () => {
+		quitting = false;
+		sessionLayout.resume();
+		// Places freed meanwhile were not heard.
+		madeDispatches?.resume(false);
+	},
+};
 /*
  * Which Timber runs: the development override, else the choice in Settings, Timber, Executable, which is the one
  * bundled with the app unless changed (see ./timber.ts). Read again on every look, so a saved choice counts at once.
@@ -474,10 +499,17 @@ const chopsWatcher = createChopsWatcher({ onChange: repository => events.tell("c
  */
 const savedForcePushes = createSavedForcePushes(settings);
 const gitRunner = createGitRunner();
+/** The last status told of each repository's fetches, to hear one end. */
+const lastFetches = new Map<string, RepositoryFetch>();
 const fetcher = createFetcher({
 	runGit: gitRunner,
 	onChanged: heard,
-	onStatus: status => events.tell("fetchChanged", status),
+	onStatus: status => {
+		events.tell("fetchChanged", status);
+		const before = lastFetches.get(status.repository);
+		lastFetches.set(status.repository, status);
+		if (fetchEnded(before, status)) madeDispatches?.fetched(status.repository);
+	},
 	marks: await savedForcePushes.load(),
 	saveMarks: marks => void savedForcePushes.save(marks),
 	reviewRemote: async target => {
@@ -545,6 +577,7 @@ function marked(repository: Repository, marks: ForcePushMarks[string] | undefine
 /** Drop the dispatched workers whose worktree is gone, and tell the window, which would else show one on a new worktree at the same path. */
 async function forgetRemovedWorkers(listed: readonly Repository[], mark: number): Promise<void> {
 	for (const path of await dispatchedWorkers.forgetRemoved(listed, mark)) dispatches.workersChanged(path);
+	dispatches.listed(goodListings(listed));
 }
 
 /** Every listed repository with its force-push marks: what the window's `listRepositories` answers, and a phone's too. */
@@ -854,7 +887,7 @@ void preferences.load().then(applyAlertPreferences, () => {
  */
 const shutdown = createShutdown({
 	mayQuit: () => quitGuard.mayQuit(),
-	save: () => sessionLayout.save(),
+	save: layoutUntilQuit.save,
 	killAll: () => terminals.killAll(),
 	stopTextGeneration: () => textGenerator.stopAll(),
 	stopSignIns: () => signIns.stopAll(),
@@ -917,6 +950,12 @@ const typedWatch = createTypedWatch({
 	mark: (id, typed) => terminals.markTyped(id, typed),
 });
 // What a terminal prints is private, like what a command prints: it goes to the window and is never logged.
+/** Quits this window by itself once another took its sessions (see ./quit-guard.ts). */
+const quitAfterTakeover = createTakeoverQuit({
+	delay: 1500,
+	counts: () => ({ inApp: terminals.liveCount() - terminals.keptCount(), unsaved: unsavedFiles }),
+	confirm: () => quitGuard.confirm(),
+});
 /*
  * The file changes and their writes, the terminals, and what reads a worktree's Git, built as the engine contract suites
  * build them (see ./engine-parts.ts). Staging, unstaging, and committing run in the repository's turn, and the window
@@ -932,11 +971,11 @@ const { fileChanges, terminals, commitHistory, trialSections, textSearch: worktr
 		host: hostClient,
 		// Another window took the kept sessions, which run on there: this one shows why, then quits without ending them (see ./terminals.ts),
 		// unless that would lose a session it runs itself or unsaved edits: then the person's own quit asks as usual.
-		onHostTaken: createTakeoverQuit({
-			delay: 1500,
-			counts: () => ({ inApp: terminals.liveCount() - terminals.keptCount(), unsaved: unsavedFiles }),
-			confirm: () => quitGuard.confirm(),
-		}),
+		onHostTaken: () => {
+			// The other window runs those agents from now on, so this one no longer knows which places are free.
+			hostTaken = true;
+			quitAfterTakeover();
+		},
 		// A host that went away, or an agent that was killed, leaves each agent found in its conversation asleep, to come back from its chip (issue 953).
 		asleepInstead: (ids, cause) => sessionSleep.lost(ids, cause),
 		keepSessions: async () => (await preferences.load()).keepSessions,
@@ -986,7 +1025,24 @@ const dispatches = createDispatches({ repositories, preferences, terminals }, {
 	setupWait: repository => readSetupWait(repository),
 	tell: state => events.tell("dispatchesChanged", state),
 	changed: heard,
+	// The kept sessions are known before anything is counted as ended.
+	ready: () => keptSessionsKnown && !quitting && !hostTaken && !queuesElsewhere,
+	elsewhere: () => {
+		if (hostTaken || sessionLayout.elsewhere()) return "Another running copy of the app has the queue. Use that one, or close it and open this one again.";
+		return queuesElsewhere ? "This copy of the app opened while another one had the queue. Quit it and open it again to go on with the queue." : null;
+	},
+	sleeping: () => sessionLayout.sleepingAgents(),
+	listIssues: request => issueLists.list(request),
+	readIssueDetails: request => issueDetails.read(request),
+	searchIssues: request => issueSearch.search(request),
 });
+/** Every read of the pull requests, a phone's too, also tells Dispatch which workers have one (issue 1092). */
+async function readPullRequestsHeard(repository: string) {
+	const list = await pullRequests.read(repository);
+	dispatches.pullRequestsRead(repository, list);
+	return list;
+}
+madeDispatches = dispatches;
 /**
  * What the one built handler set answers from (see ./engine-core.ts): the window's build below, and each phone bridge's
  * build (`by: "phone"`). Parts made further down are reached through a function, asked only once the app runs.
@@ -1035,7 +1091,7 @@ const engineParts: EngineCoreParts = {
 		readIssue: request => issues.read(request),
 		// Read-only, as listIssues: one issue's description, comments, and priority for its details panel (see ./issue-details.ts).
 		readIssueDetails: request => issueDetails.read(request),
-		readPullRequests: repository => pullRequests.read(repository),
+		readPullRequests: repository => readPullRequestsHeard(repository),
 		// Read-only: comments are other people's text, so the answer is never logged (see ./pull-request-comments.ts).
 		readPullRequestComments: request => pullRequestComments.read(request),
 		fetchStatuses: async () => fetcher.statuses(),
@@ -1055,6 +1111,8 @@ const engineParts: EngineCoreParts = {
 		configureFetching(after.fetch);
 		applyZoom(after.zoom);
 		applyAlertPreferences(after);
+		// Turned on again, Orchestration lets the queues go on.
+		if (after.showOrchestration && !before.showOrchestration) dispatches.resume(true);
 	},
 	// Issues 458 and 914: the window's unsaved text is asked again right before Timber or Git runs; the bridge asks the phone and its permission again.
 	unsavedOnDesktop: () => unsavedFiles,
@@ -1128,8 +1186,7 @@ const quitGuard = createQuitGuard({
 	endAll: options => options?.stopKept ? terminals.stopAll() : terminals.closeAll(),
 	quit: () => Utils.quit(),
 	// Which sessions run is saved before they end, so they open again on the next launch.
-	save: () => sessionLayout.save(),
-	resume: () => sessionLayout.resume(),
+	...layoutUntilQuit,
 });
 
 // Runs the uninstaller the installer left beside the app, and nothing else (see ./uninstall.ts).
@@ -1685,13 +1742,19 @@ if (hostClient !== null) {
 		pendingShow = attached.show;
 	}
 	// A host slow to answer has its sessions taken over first; with no host there is nothing to wait for.
-	void hostClient.slow().finally(() => void (keptSessionsKnown = true));
+	void hostClient.slow().finally(() => {
+		keptSessionsKnown = true;
+		dispatches.resume(true);
+	});
 	pushHostSettings();
 	void restarter.launch().then(launch => {
 		hostLaunch = launch;
 		pushHostSettings();
 	});
-} else keptSessionsKnown = true;
+} else {
+	keptSessionsKnown = true;
+	dispatches.resume(true);
+}
 
 /* The saved theme is on the page before it is first drawn (see docs/architecture.md, "Themes"). */
 const startingPreferences = await preferences.load().catch(() => defaultPreferences());

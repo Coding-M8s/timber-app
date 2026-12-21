@@ -1,0 +1,133 @@
+import { type DispatchIssue, type DispatchedWorker, type IssueRef, isWorkerLimit, readDispatchIssue, sameIssue } from "./dispatch";
+import { ISSUE_TRACKERS, issueLinkSelector } from "./issue-trackers";
+import type { Blocker, SuggestedIssue } from "./issue-search";
+import type { IssueTracker } from "./model";
+
+/**
+ * The queue of dispatched issues that wait for a place, or for an issue that
+ * blocks them (issue 1092). Pure: what an issue waits for, which of them may
+ * start, and the queue as the settings file keeps it. The work itself is
+ * ./dispatch-runner.ts.
+ */
+
+/** Workers at once, until the person changes it. */
+export const WORKERS_AT_ONCE = 3;
+
+/**
+ * What the tracker says an issue waits for: the open issues linked as
+ * blocking it (`blockers`), its `blocked` label (`label`), or something the
+ * tracker did not name (`tracker`), when the links could not be read.
+ */
+export type IssueWait =
+	| { on: "blockers"; blockers: Pick<Blocker, "key" | "url">[] }
+	| { on: "label" }
+	| { on: "tracker" };
+
+/** One issue in the queue, with what the tracker last said about it. */
+export interface QueuedIssue extends DispatchIssue {
+	/** Its title and address, or null until the tracker was read. */
+	title: string | null;
+	url: string | null;
+	/** What it waits for, as last read, or null for nothing. */
+	wait: IssueWait | null;
+	/** Why its blockers could not be read the last time, or null when they were. It waits meanwhile. */
+	unread: string | null;
+}
+
+/** What Dispatch keeps for a repository: its workers, its queue, and its limit. */
+export interface SavedDispatches {
+	workers: DispatchedWorker[];
+	queue: QueuedIssue[];
+	limit: number;
+}
+
+/** One change to a repository's queue. `recheck` reads again what the waiting issues wait for. */
+export type DispatchQueueChange =
+	| { kind: "limit"; limit: number }
+	| { kind: "start" | "remove"; issue: IssueRef }
+	| { kind: "recheck" };
+
+export interface DispatchQueueRequest {
+	/** The path of the repository's primary checkout. */
+	repository: string;
+	change: DispatchQueueChange;
+}
+
+/** Whether the queue was changed, or why not. */
+export type DispatchQueueAnswer = { outcome: "changed" } | { outcome: "refused"; message: string };
+
+const isFields = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+
+function readChange(value: unknown): DispatchQueueChange | null {
+	if (!isFields(value)) return null;
+	const { kind, limit, issue } = value;
+	if (kind === "recheck") return { kind };
+	if (kind === "limit") return isWorkerLimit(limit) ? { kind, limit } : null;
+	if ((kind !== "start" && kind !== "remove") || !isFields(issue)) return null;
+	const { tracker, key } = issue;
+	if (typeof key !== "string" || !(ISSUE_TRACKERS as readonly unknown[]).includes(tracker) || issueLinkSelector(tracker as IssueTracker, key) === null) return null;
+	return { kind, issue: { tracker: tracker as IssueTracker, key } };
+}
+
+/** The request as it crossed the bridge, checked, or null. */
+export function readDispatchQueueRequest(value: unknown): DispatchQueueRequest | null {
+	if (!isFields(value) || typeof value.repository !== "string") return null;
+	const change = readChange(value.change);
+	return change === null ? null : { repository: value.repository, change };
+}
+
+export const UNREAD_BLOCKERS = "The tracker did not say what blocks it.";
+
+/** Whether Timber says of any issue of a list whether it is blocked. One older than the field says it of none. */
+export const saysBlocked = (issues: readonly Pick<SuggestedIssue, "blocked">[]) => issues.some(issue => issue.blocked !== null);
+
+/**
+ * What a listed issue waits for, as the issues board's Blocked mark reads
+ * it. When the tracker could not tell, it keeps waiting for what it was
+ * last known to wait for; one never known to wait does so too, except when
+ * `listSays` is false, where nothing says it of any issue.
+ */
+export function issueWait(issue: Pick<SuggestedIssue, "blocked" | "blockedBy">, listSays: boolean, last: IssueWait | null = null): Pick<QueuedIssue, "wait" | "unread"> {
+	if (issue.blocked === null) return { wait: last, unread: listSays || last !== null ? UNREAD_BLOCKERS : null };
+	if (!issue.blocked) return { wait: null, unread: null };
+	if (issue.blockedBy === null) return { wait: { on: "tracker" }, unread: null };
+	const blockers = issue.blockedBy.map(({ key, url }) => ({ key, url }));
+	return { wait: blockers.length === 0 ? { on: "label" } : { on: "blockers", blockers }, unread: null };
+}
+
+/** Whether an issue waits for nothing but a place. */
+export const waitsForNothing = ({ wait, unread }: Pick<QueuedIssue, "wait" | "unread">) => wait === null && unread === null;
+
+/** An issue as it joins the queue, before the tracker was read. */
+export const asQueued = ({ tracker, key, workflow, agent }: DispatchIssue): QueuedIssue => ({ tracker, key, workflow, agent, title: null, url: null, wait: null, unread: null });
+
+/** The most issues kept in one queue. */
+export const QUEUE_LIMIT = 500;
+
+/** The queue with more issues at its end. One already in it keeps its place. */
+export function withQueued(queue: readonly QueuedIssue[], issues: readonly DispatchIssue[]): QueuedIssue[] {
+	return [...queue, ...issues.filter(issue => !queue.some(other => sameIssue(other, issue))).map(asQueued)];
+}
+
+function readWait(value: unknown): IssueWait | null | undefined {
+	if (value === null || value === undefined) return null;
+	if (!isFields(value)) return undefined;
+	if (value.on === "label" || value.on === "tracker") return { on: value.on };
+	if (value.on !== "blockers" || !Array.isArray(value.blockers) || value.blockers.length === 0) return undefined;
+	const blockers = value.blockers.filter((blocker): blocker is { key: string; url: string } => isFields(blocker) && typeof blocker.key === "string" && typeof blocker.url === "string");
+	return blockers.length === value.blockers.length ? { on: "blockers", blockers: blockers.map(({ key, url }) => ({ key, url })) } : undefined;
+}
+
+const textOrNull = (value: unknown) => typeof value === "string" ? value : null;
+
+/** A repository's queue from the settings file. One issue that cannot be read is dropped on its own; one whose wait cannot be read waits until it is read again. */
+export function readDispatchQueue(value: unknown): QueuedIssue[] {
+	if (!Array.isArray(value)) return [];
+	return value.reduce<QueuedIssue[]>((queue, entry) => {
+		const issue = readDispatchIssue(entry);
+		if (issue === null || queue.some(other => sameIssue(other, issue))) return queue;
+		const { title, url, wait, unread } = entry as Record<string, unknown>;
+		const read = readWait(wait);
+		return [...queue, { ...issue, title: textOrNull(title), url: textOrNull(url), wait: read ?? null, unread: read === undefined ? UNREAD_BLOCKERS : textOrNull(unread) }];
+	}, []);
+}

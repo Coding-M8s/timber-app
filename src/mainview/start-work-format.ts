@@ -72,14 +72,14 @@ export function otherAssignee(issue: Pick<SuggestedIssue, "assignedToMe" | "assi
 }
 
 /** How many blockers a card names before "and N more". GitHub allows 50. */
-const BLOCKERS_NAMED = 5;
+export const BLOCKERS_NAMED = 5;
 
 /**
  * A blocker's key as the card names it: `#12`, or `owner/name#12` for a
  * GitHub blocker in another repository than the issue's, which its url
  * tells.
  */
-export function blockerLabel(issue: Pick<SuggestedIssue, "tracker" | "url">, blocker: Blocker): string {
+export function blockerLabel(issue: Pick<SuggestedIssue, "tracker" | "url">, blocker: Pick<Blocker, "key" | "url">): string {
 	const key = displayText(blocker.key, 40);
 	if (issue.tracker !== "github") return key;
 	const own = githubLink(issue.url);

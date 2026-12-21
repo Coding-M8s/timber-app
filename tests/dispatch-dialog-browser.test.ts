@@ -74,4 +74,16 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Dispatch 
 		await pickJira();
 		for (const key of KEYS) expect(await page.evaluate<unknown>(`(() => { const found = ${row(key)}; return found === undefined ? null : [found.querySelector("input").disabled, found.querySelector(".dispatch-note").textContent]; })()`)).toEqual([true, "Has a worktree"]);
 	});
+
+	test("with no place free, more issues wait in Queued: Start now starts one, and only the groups scroll", async () => {
+		await page.evaluate(`${row("TIM-96")}.querySelector("input").click()`);
+		await page.until(`${row("TIM-96")}.querySelector(".dispatch-note").textContent.startsWith("Waits for ")`, "what it waits for");
+		await page.evaluate(`${button("Dispatch 1")}.click()`);
+		const line = `[...document.querySelectorAll(".orchestration-queued")].find(one => one.textContent.includes("TIM-96"))`;
+		await page.until(`${DIALOG} === null && ${line}?.textContent.includes("Waits for ") === true`, "the queued line");
+		expect(await page.evaluate<string>(`${line}.querySelector("code").textContent`)).toContain("jira:TIM-96");
+		expect(await page.evaluate<object>(`({ page: document.documentElement.scrollHeight, limit: document.querySelector(".orchestration-limit").textContent.startsWith("At most"), sideways: document.querySelector(".orchestration-groups").scrollWidth <= document.querySelector(".orchestration-groups").clientWidth })`)).toEqual({ page: 620, limit: true, sideways: true });
+		await page.evaluate(`${line}.querySelector("button").click()`);
+		await page.until(`${line} === undefined && [...document.querySelectorAll(".screen-tile")].some(tile => tile.textContent.includes("TIM-96"))`, "its tile");
+	});
 });

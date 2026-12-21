@@ -216,6 +216,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		// Dispatch has its own tests, in dispatch-dialog.test.tsx.
 		dispatchIssues: async () => ({ outcome: "started" }),
 		readDispatches: async () => null,
+		changeDispatchQueue: async () => ({ outcome: "changed" }),
 		newWorktree: request => new Promise((resolve, reject) => {
 			commands.push({ kind: "new", request, path: request.repository, resolve, reject });
 		}),

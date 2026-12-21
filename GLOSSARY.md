@@ -83,8 +83,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   whose executable was found, else none. `defaultAgent` and
   `whyNoDefaultAgent` in src/shared/agent-lookup.ts.
 - **Dispatch.** Start several issues with one press on the Orchestration
-  board (issue 1091): a worktree for each, made one after another, and one
-  agent in each, with the workflow chosen for it. src/shared/dispatch.ts,
+  board (issue 1091): each joins the queue, and as places are free gets a
+  worktree and one agent, with the workflow chosen for it. src/shared/dispatch.ts,
   src/shared/dispatch-runner.ts. Not Start work, which starts one issue from
   the issues board and can also take over one someone else has.
 - **Engine event.** Something the main process tells the window without
@@ -194,7 +194,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   Orchestration shows it (off at first). Each worker is in one group: Needs
   you, Merged, Pull request open (open or draft), Working, or Idle, the first
   rule that fits deciding (`workerGroup` in src/shared/worker-groups.ts), and
-  drawn in the order Needs you, Pull request open, Working, Idle, Merged. A
+  drawn in the order Needs you, Pull request open, Working, Queued (the queue's
+  issues), Idle, Merged. A
   tile shows the worker's newest agent session live, as an arena's dashboard
   does. src/mainview/components/OrchestrationBoard.tsx. Not the issues board,
   which lists a tracker's issues, linked or not.
@@ -222,6 +223,16 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   repository, not shared with phones; a worktree that leaves the list drops
   its pin. `pinnedWorktrees` in src/shared/layout.ts;
   src/mainview/sidebar-pins.ts.
+- **Place.** One of the workers at once a repository allows (issue 1092). A
+  dispatched worker holds one from when its worktree is made until it has a
+  pull request, its agent's session ended, or its worktree is gone. One that
+  needs you, is done, or sleeps keeps it. src/shared/dispatch-runner.ts. Not
+  where the Orchestration row sits, which Settings also calls its place.
+- **Queue.** The dispatched issues of a repository that have no worktree yet
+  (issue 1092), in the order they were ticked, kept over a restart. Each
+  starts when a place is free and the tracker lists no open issue blocking
+  it. src/shared/dispatch-queue.ts. Not the turns of Git writes in one
+  repository.
 - **Recent files.** The files opened lately on the phone's Files tab, per
   worktree, newest first, 20 a worktree. They are kept on that phone only and
   forgotten with the desktop. They head the search by name when nothing is

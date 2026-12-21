@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
-import { WORKER_GROUP_NAMES, WORKER_GROUP_ORDER, type WorkerGroup, describeWorkerSummary } from "../../shared/worker-groups";
+import { WORKER_GROUP_NAMES, WORKER_GROUP_ORDER, type BoardGroup, type WorkerGroup, describeWorkerSummary } from "../../shared/worker-groups";
 import { describeWaiting } from "../waiting";
 import {
 	NO_WORKERS_TEXT, ORCHESTRATION_LABEL, type WorkerTile,
 	describeWorkerDetail, describeWorkerIssue, needsYouCount, openPullRequestLabel, workersOf,
 } from "../orchestration-format";
+import { LIMIT_CHOICES, LIMIT_LABEL, type QueuedRow, REMOVE_FROM_QUEUE, START_NOW, limitOf, limitWords, queuedRows } from "../dispatch-queue-format";
 import { DISPATCH_LABEL, describeDispatchFailure, describeStarting, standingFailures } from "../dispatch-format";
 import { onScreen, orchestrationShown } from "../on-screen";
 import { useAppState, useStore } from "../store/react";
@@ -67,6 +68,14 @@ export interface OrchestrationBoardViewProps {
 	starting?: string | null;
 	/** What went wrong for each issue Dispatch could not start whole. */
 	failures?: readonly { text: string; dismiss: () => void }[];
+	/** The issues that wait, one line each. */
+	queued?: readonly QueuedRow[];
+	/** Workers at once, and the workflow every dispatched worker runs. */
+	limit: number;
+	limitText: ReturnType<typeof limitWords>;
+	onLimit: (limit: number) => void;
+	onStart: (row: QueuedRow) => void;
+	onRemove: (row: QueuedRow) => void;
 	onDispatch: () => void;
 	onOpen: (worker: WorkerTile) => void;
 	onOpenPullRequest: (url: string) => void;
@@ -115,17 +124,57 @@ function mergedLine(props: OrchestrationBoardViewProps, worker: WorkerTile) {
 	);
 }
 
+/** A queued issue: its key and title, what it waits for, the command it will run, and its two buttons. */
+function queuedLine({ onStart, onRemove }: OrchestrationBoardViewProps, row: QueuedRow) {
+	return (
+		<li key={`${row.line.tracker}:${row.line.key}`} className="orchestration-queued">
+			<span className="orchestration-merged-key">{row.label}</span>
+			<span className="orchestration-queued-text">
+				{row.title !== null && <span className="orchestration-queued-title">{row.title}</span>}
+				<span className="orchestration-queued-note" role="status">{row.note}</span>
+				<code className="orchestration-queued-command">{row.command}</code>
+			</span>
+			<button type="button" className="text-button" aria-label={`${START_NOW} ${row.label}`} disabled={row.starting} onClick={() => onStart(row)}>{START_NOW}</button>
+			<button type="button" className="text-button" aria-label={`${REMOVE_FROM_QUEUE} ${row.label} from the queue`} disabled={row.starting} onClick={() => onRemove(row)}>{REMOVE_FROM_QUEUE}</button>
+		</li>
+	);
+}
+
+/** The header's second line: how many workers run at once, which can be changed there. */
+function limitLine({ limit, limitText: { workflow, before }, onLimit }: OrchestrationBoardViewProps) {
+	return (
+		<p className="orchestration-limit">
+			{workflow !== null && <>Workers run <code>{workflow}</code>, </>}{before}{" "}
+			<select aria-label={LIMIT_LABEL} value={limit} onChange={event => onLimit(Number(event.target.value))}>
+				{LIMIT_CHOICES.map(choice => <option key={choice} value={choice}>{choice}</option>)}
+			</select>
+			{" "}at once
+		</p>
+	);
+}
+
+/** The Queued group, or null with nothing queued. */
+function queuedGroup(props: OrchestrationBoardViewProps) {
+	const { queued = [] } = props;
+	return queued.length === 0 ? null : groupSection("queued", queued.length, <ul className="orchestration-merged-list">{queued.map(row => queuedLine(props, row))}</ul>);
+}
+
 function groupOf(props: OrchestrationBoardViewProps, group: WorkerGroup, workers: readonly WorkerTile[]) {
+	return groupSection(group, workers.length, group === "merged"
+		? <ul className="orchestration-merged-list">{workers.map(worker => mergedLine(props, worker))}</ul>
+		: <ul className="orchestration-tiles">{workers.map(worker => <li key={worker.worktree.id}>{workerTileOf(props, worker)}</li>)}</ul>);
+}
+
+/** One group: its name, its count, and what is in it. */
+function groupSection(group: BoardGroup, count: number, children: ReactNode) {
 	const id = `orchestration-group-${group}`;
 	return (
 		<section key={group} className={`orchestration-group group-${group}`} aria-labelledby={id}>
 			<h3 id={id} className="orchestration-group-title">
 				{WORKER_GROUP_NAMES[group]}
-				<span className="orchestration-group-count">{workers.length}</span>
+				<span className="orchestration-group-count">{count}</span>
 			</h3>
-			{group === "merged"
-				? <ul className="orchestration-merged-list">{workers.map(worker => mergedLine(props, worker))}</ul>
-				: <ul className="orchestration-tiles">{workers.map(worker => <li key={worker.worktree.id}>{workerTileOf(props, worker)}</li>)}</ul>}
+			{children}
 		</section>
 	);
 }
@@ -137,7 +186,7 @@ function groupOf(props: OrchestrationBoardViewProps, group: WorkerGroup, workers
  * holds no state; `OrchestrationBoard` gives it what the store has.
  */
 export function OrchestrationBoardView(props: OrchestrationBoardViewProps) {
-	const { name, workers, starting = null, failures = [] } = props;
+	const { name, workers, starting = null, failures = [], queued = [] } = props;
 	return (
 		<main className="workspace orchestration-board" aria-label={`${ORCHESTRATION_LABEL} of ${name}`}>
 			<header className="orchestration-header">
@@ -146,7 +195,8 @@ export function OrchestrationBoardView(props: OrchestrationBoardViewProps) {
 					<span className="orchestration-repository">{name}</span>
 					<button type="button" className="button primary orchestration-dispatch" onClick={props.onDispatch}>{DISPATCH_LABEL}</button>
 				</div>
-				<p className="orchestration-summary" role="status">{describeWorkerSummary(workers.map(worker => worker.group))}</p>
+				<p className="orchestration-summary" role="status">{describeWorkerSummary([...workers.map(worker => worker.group), ...queued.map(() => "queued" as const)])}</p>
+				{limitLine(props)}
 			</header>
 			<div className="orchestration-groups">
 				{starting !== null && <p className="orchestration-starting" role="status">{starting}</p>}
@@ -156,7 +206,7 @@ export function OrchestrationBoardView(props: OrchestrationBoardViewProps) {
 						<button type="button" className="button quiet" onClick={dismiss}>Dismiss</button>
 					</li>
 				))}</ul>}
-				{workers.length === 0
+				{workers.length + queued.length === 0
 					? (
 						<div className="board-quiet" role="status">
 							<p className="board-quiet-title">{NO_WORKERS_TEXT.title}</p>
@@ -164,6 +214,7 @@ export function OrchestrationBoardView(props: OrchestrationBoardViewProps) {
 						</div>
 					)
 					: WORKER_GROUP_ORDER.flatMap(group => {
+						if (group === "queued") return [queuedGroup(props)];
 						const inGroup = workers.filter(worker => worker.group === group);
 						return inGroup.length === 0 ? [] : [groupOf(props, group, inGroup)];
 					})}
@@ -193,6 +244,12 @@ export function OrchestrationBoard({ repository }: { repository: string }) {
 			workers={workersIn(state, repository)}
 			starting={describeStarting(state.dispatches[repository])}
 			failures={standingFailures(state.dispatches[repository], listed?.worktrees ?? []).map(failure => ({ text: describeDispatchFailure(failure, listed?.worktrees ?? []), dismiss: () => store.dismissDispatchFailure(repository, failure) }))}
+			queued={queuedRows(state.dispatches[repository])}
+			limit={limitOf(state.dispatches[repository])}
+			limitText={limitWords(state.dispatches[repository])}
+			onLimit={limit => void store.changeDispatchQueue(repository, { kind: "limit", limit })}
+			onStart={({ line: { tracker, key } }) => void store.changeDispatchQueue(repository, { kind: "start", issue: { tracker, key } })}
+			onRemove={({ line: { tracker, key } }) => void store.changeDispatchQueue(repository, { kind: "remove", issue: { tracker, key } })}
 			onDispatch={() => store.openDialog({ kind: "dispatch-issues", repository })}
 			onOpen={worker => openWorker(store, worker)}
 			onOpenPullRequest={url => void store.openLink(url)}

@@ -1827,7 +1827,8 @@ The app keeps its own list of repositories, so it is the same after a restart.
   and says why. No Git command runs.
 - **Dispatched workers.** Each saved repository may hold `dispatched`, the
   workers Dispatch made (issue 1091; see Dispatch under the Orchestration
-  board). One that cannot be read is dropped on its own.
+  board), `dispatchQueue`, the issues that wait, and `workersAtOnce`, the
+  limit (issue 1092). One that cannot be read is dropped on its own.
 - **Worktree order.** Each saved repository may hold `worktreeOrder`, the
   paths of its worktrees in the order the person arranged them (issue 418),
   written only once one was moved, so an older file is unchanged and one
@@ -6016,27 +6017,69 @@ so it goes on when the window reloads, and a phone can ask for it later
   the request was checked: `started`, or `refused` with why, and then
   nothing was started. The work can outlast the bridge's time limit, so how it goes
   is told by the `dispatchesChanged` event with the whole `DispatchState`,
-  which `Engine.readDispatches` also answers: the issues in line, what went
-  wrong, and the dispatched workers. Both requests are in `createEngineCore`,
-  for the window only. The contract suite (`suites/dispatches.ts`) checks the
+  which `Engine.readDispatches` also answers: the queue, the limit and the
+  places taken, what went wrong, and the dispatched workers.
+  `Engine.changeDispatchQueue({ repository, change })` sets the limit, starts
+  or removes one queued issue, or reads again what the waiting ones wait
+  for. All three requests are in `createEngineCore`, for the window only. The
+  contract suite (`suites/dispatches.ts`) checks the
   refusals and the empty state; a dispatch that runs needs a tracker's
   issue, so what it does is `tests/dispatch-runner.test.ts`'s.
 - **The runner.** `createDispatchRunner` in `src/shared/dispatch-runner.ts`
   has no Bun or Node import: `createDispatches` in `src/bun/engine-parts.ts`
-  runs it over the app's parts, and the mock engine over its own. Each
-  repository has one line of issues. For each in turn it lists the
-  repository, passes over an issue that has a worktree by now, runs
+  runs it over the app's parts, and the mock engine over its own. Every
+  dispatched issue joins its repository's saved queue. One loop for each
+  repository (`work`) takes the first issue that may start: it reads the
+  tracker, lists the repository, reads the agents and workflows again, runs
   `timber new` (`dispatchWorktreeRequest` in `src/shared/dispatch.ts`, whose
-  command the dialog shows), keeps the worker, and goes on to the next while
+  command the dialog shows), saves the worker, and goes on to the next while
   setup and the agent start in the background, as Start work starts them:
   a Setup session when Timber left setup to the app, and the agent beside it,
   or once it exits with 0 when `wait_for_setup` says so. It hears setup end
-  through `WindowCore.terminalChanged`. An issue already in line is not
+  through `WindowCore.terminalChanged`. An issue already in the queue is not
   added again, so two devices dispatching one issue make one worktree. A
   worktree Timber found rather than made gets no agent.
+- **Places (issue 1092).** A repository's limit, 3 at first, counts
+  dispatched workers and the worktree being made. A worker holds a place
+  until a pull request is found for it, in any state, its agent's session
+  ended, or its worktree is gone. `place` on the saved worker says it was
+  given one that nothing ended yet; a worker whose agent runs or sleeps
+  holds one too, so an agent started again counts again. The mark goes only
+  when an agent this run of the app has seen neither runs nor sleeps any
+  more, or none started. `place` is `starting` until the agent started, so
+  a quit during setup frees the place at the next launch, where the board
+  says that the agent did not start. An agent that ran at quit and cannot
+  come back keeps its place, and no other starts instead of it, until Start now, a
+  higher limit, or removing its worktree. Running and sleeping agents are
+  read at one moment (`agentsIn`).
+- **What makes it look again.** There is no timer. A session that ended, a
+  sleeping chip that was closed, a listing without a worker's worktree, a
+  read of the pull requests, and every press do. The window reads the pull
+  requests after each fetch, so a place is freed when that read shows one.
+  An agent's status never does.
+- **What a queued issue waits for.** `readQueue` in
+  `src/shared/dispatch-queue-reads.ts` reads the tracker's open issues with
+  `listIssues`, and one that is not among them with `readIssueDetails`, which
+  tells a closed one, and `searchIssues`. `issueWait` in
+  `src/shared/dispatch-queue.ts` reads `blocked` and `blockedBy` as the issues
+  board's Blocked mark does; a null `blocked` waits as unread, unless Timber
+  says it of no issue in the list, as one older than the field. It is read
+  when a worker's pull request is merged, after a fetch, when the board
+  opens, after a dispatch, at launch, and right before an issue starts. A
+  failed read keeps what was known and says why. Blockers are only shown,
+  never followed, so issues that block each other just wait.
+- **Which copy, and when.** `ready` in `src/bun/index.ts` is false until the
+  sessions the host kept are known, and from the save at quit on, so
+  sessions that end with the app free no place. Only the copy of the app
+  that owned the saved sessions at launch has the queues; another, or one
+  whose sessions another window took, refuses Dispatch and says why. One
+  that opened beside another copy never takes the queues over, as it read
+  the settings before that copy changed them: it says to open it again.
 - **What goes wrong.** `DispatchFailure`: `not-created` with Timber's reason, or
   whoever else has the issue; the other kinds name the worktree that is there.
-  None stops the rest. They are kept in memory until the issue is
+  `closed` and `linked` say that an issue left the queue because it was closed
+  or has a worktree by now. None stops the rest, and none is tried again by
+  itself. They are kept in memory until the issue is
   dispatched again or what did not start runs after all. Dismiss hides one in
   this window only (`dismissDispatchFailure` in the store), and the window
   leaves out one whose issue has a worktree by now, or whose worktree is
@@ -6050,8 +6093,12 @@ so it goes on when the window reloads, and a phone can ask for it later
   agent starts all the same. A tile uses one only
   while its worktree still links the same issue. While `TIMBER_APP_REPOS`
   names the list, they last as long as the app runs.
-- **Quitting** drops the issues whose turn has not come. Nothing starts them
-  at the next launch.
+- **Quitting** keeps the queue. An issue leaves it in the same write that
+  saves its worker, so one whose `timber new` was cut short is still in it at
+  the next launch: it starts then, or leaves the queue when its worktree is
+  there. A `timber new` that fails while the app quits leaves its issue
+  queued too. The queue goes with the repository's entry. While
+  Orchestration is off, nothing in it starts; turning it on looks at every queue again.
 - **The dialog.** `DispatchDialog.tsx`, with its words, rows, and commands in
   `src/mainview/dispatch-format.ts` (pure). It reads the trackers and the
   `open` list, with no filters, onto the repository's issues board state, and

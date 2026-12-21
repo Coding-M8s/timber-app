@@ -56,6 +56,10 @@
 	color: var(--text-3);
 }
 
+.dispatch-limit select {
+	width: 90px;
+}
+
 .dispatch-list select {
 	width: 100%;
 	min-width: 0;

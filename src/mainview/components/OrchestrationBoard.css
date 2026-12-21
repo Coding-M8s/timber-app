@@ -94,6 +94,20 @@
 	font-size: 12px;
 }
 
+.orchestration-limit {
+	margin: 0;
+	color: var(--text-2);
+	font-size: 12px;
+}
+
+.orchestration-limit select {
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	background: var(--bg-app);
+	color: var(--text);
+	font: inherit;
+}
+
 /* At the header's right end. Issue 1091. */
 .orchestration-dispatch {
 	margin-left: auto;
@@ -198,6 +212,40 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	color: var(--text-2);
+}
+
+/* A queued issue (issue 1092): its text and command wrap, and the buttons stay at the right. */
+.orchestration-queued {
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+	min-width: 0;
+	padding: 6px 10px;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	font-size: 12.5px;
+}
+
+.orchestration-queued-text {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.orchestration-queued-note {
+	color: var(--text-2);
+}
+
+.orchestration-queued-command {
+	color: var(--text-3);
+	font-size: 11.5px;
+}
+
+.orchestration-queued .text-button {
+	flex: none;
 }
 
 .orchestration-merged .text-button {

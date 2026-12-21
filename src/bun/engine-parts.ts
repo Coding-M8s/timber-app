@@ -110,15 +110,24 @@ export function createSessionParts({ repositories }: Pick<ListParts, "repositori
 	};
 }
 
-/** Dispatch over the list, the saved agents, and the sessions of the parts above (see ../shared/dispatch-runner.ts). */
+/** Dispatch over the list, the saved agents, and the sessions of the parts above (see ../shared/dispatch-runner.ts). `sleeping` names the worktrees where an agent sleeps, by `Worktree.id`. */
 export function createDispatches(
 	{ repositories, preferences, terminals }: Pick<ListParts, "repositories" | "preferences"> & Pick<SessionParts, "terminals">,
-	options: Pick<DispatchParts, "saved" | "create" | "workflows" | "setupWait" | "tell" | "changed">,
+	{ sleeping, ...options }: Pick<DispatchParts, "saved" | "create" | "workflows" | "setupWait" | "tell" | "changed" | "ready" | "elsewhere" | "listIssues" | "readIssueDetails" | "searchIssues"> & { sleeping: () => readonly string[] },
 ): DispatchRunner {
 	return createDispatchRunner({
 		...options,
+		repositories: async () => (await repositories.watchTargets()).map(target => target.path),
 		includes: repository => repositories.includes(repository),
 		find: repository => repositories.find(repository),
+		enabled: async () => (await preferences.load()).showOrchestration,
+		async agentsIn(repository) {
+			const listed = (await repositories.findKnown(repository))?.worktrees ?? [];
+			// Both at one moment: a session put to sleep or woken is in one of the two throughout.
+			const asleep = new Set(sleeping());
+			const running = terminals.list().filter(session => session.repository === repository && session.kind === "agent" && session.state.kind === "running").map(session => session.path);
+			return [...running, ...asleep, ...listed.filter(worktree => asleep.has(worktree.id)).map(worktree => worktree.path)];
+		},
 		agents: async () => (await preferences.load()).agents,
 		open: request => terminals.open(request),
 		sessions: async () => terminals.list(),

@@ -9,6 +9,9 @@ import type { ShownStatusKind } from "./session-status";
  */
 export type WorkerGroup = "needs-you" | "merged" | "pull-request" | "working" | "idle";
 
+/** What the board draws in turn: the groups of workers, and the queued issues, which have no worker yet (issue 1092). */
+export type BoardGroup = WorkerGroup | "queued";
+
 /** What decides a worker's group: its newest agent session's status, and its pull request's state. */
 export interface WorkerStanding {
 	/** The shown status of the worker's newest agent session, or null when it has none, as when its agent sleeps or never started. */
@@ -34,38 +37,40 @@ export function workerGroup({ agent, pullRequest }: WorkerStanding): WorkerGroup
 }
 
 /** The order the board draws its groups in, top to bottom. */
-export const WORKER_GROUP_ORDER: readonly WorkerGroup[] = ["needs-you", "pull-request", "working", "idle", "merged"];
+export const WORKER_GROUP_ORDER: readonly BoardGroup[] = ["needs-you", "pull-request", "working", "queued", "idle", "merged"];
 
 /** Each group's name, as its heading on the board says it. */
-export const WORKER_GROUP_NAMES: Readonly<Record<WorkerGroup, string>> = {
+export const WORKER_GROUP_NAMES: Readonly<Record<BoardGroup, string>> = {
 	"needs-you": "Needs you",
 	"pull-request": "Pull request open",
 	"working": "Working",
+	"queued": "Queued",
 	"idle": "Idle",
 	"merged": "Merged",
 };
 
-const SUMMARY_WORDS: Readonly<Record<WorkerGroup, (count: number) => string>> = {
+const SUMMARY_WORDS: Readonly<Record<BoardGroup, (count: number) => string>> = {
 	"needs-you": count => count === 1 ? "1 needs you" : `${count} need you`,
 	"pull-request": count => count === 1 ? "1 pull request open" : `${count} pull requests open`,
 	"working": count => `${count} working`,
+	"queued": count => `${count} queued`,
 	"idle": count => `${count} idle`,
 	"merged": count => `${count} merged`,
 };
 
-/** How many workers are in each group. */
-export function countWorkerGroups(groups: readonly WorkerGroup[]): Record<WorkerGroup, number> {
-	const counts: Record<WorkerGroup, number> = { "needs-you": 0, "merged": 0, "pull-request": 0, "working": 0, "idle": 0 };
+/** How many are in each group. */
+export function countWorkerGroups(groups: readonly BoardGroup[]): Record<BoardGroup, number> {
+	const counts: Record<BoardGroup, number> = { "needs-you": 0, "merged": 0, "pull-request": 0, "working": 0, "queued": 0, "idle": 0 };
 	for (const group of groups) counts[group] += 1;
 	return counts;
 }
 
 /**
  * The board's summary line, in the board's order, leaving out a group with
- * no workers: "1 needs you, 1 pull request open, 2 working, 1 merged".
- * "No workers" when there are none.
+ * none: "1 needs you, 1 pull request open, 2 working, 1 queued, 1 merged".
+ * A queued issue is "queued" in `groups`. "No workers" when there is nothing.
  */
-export function describeWorkerSummary(groups: readonly WorkerGroup[]): string {
+export function describeWorkerSummary(groups: readonly BoardGroup[]): string {
 	const counts = countWorkerGroups(groups);
 	const parts = WORKER_GROUP_ORDER.flatMap(group => counts[group] === 0 ? [] : [SUMMARY_WORDS[group](counts[group])]);
 	return parts.length === 0 ? "No workers" : parts.join(", ");
