@@ -5,6 +5,7 @@
  */
 
 import { createModeTracker } from "./terminal-modes";
+import { sequenceEnd, unfinishedSequence } from "./terminal-sequences";
 import type { AgentId } from "./agent-registry";
 import type { ResumableAgent } from "./agent-resume";
 import type { RestoreTag } from "./saved-sessions";
@@ -574,6 +575,8 @@ const SCROLLBACK_PIECE = 1024;
  * kept in small pieces, and whole pieces are dropped from the front, so a
  * long part, such as the replay of a kept session, loses only its oldest
  * text (issue 1121). A single part longer than the limit keeps its end.
+ * What is kept never starts inside an escape sequence or a character of two
+ * code units: the rest of one a cut falls in is dropped too (issue 1122).
  * Every part appended takes the next `seq`, however many pieces it is kept
  * in. A snapshot starts with the sequences that set the terminal modes the
  * dropped text left on, such as bracketed paste, the mouse, or the
@@ -591,19 +594,45 @@ export function createScrollback(limit: number = SCROLLBACK_LIMIT, from = 0): Sc
 	const dropped = createModeTracker();
 	let length = 0;
 	let seq = from;
+	/** The sequence the dropped text ends inside (see `unfinishedSequence`), or "". */
+	let open = "";
+	const drop = (text: string) => {
+		dropped.read(text);
+		open = unfinishedSequence(open + text);
+	};
+	/** Drops the first `count` code units of the oldest piece, or all of it. */
+	const dropFront = (count: number) => {
+		const piece = pieces[0]!;
+		const gone = piece.slice(0, count);
+		if (gone.length === piece.length) pieces.shift();
+		else pieces[0] = piece.slice(count);
+		length -= gone.length;
+		drop(gone);
+	};
+	/** Drops what would print at the front after a cut: the rest of a sequence, also when it is only printed now, and the second half of a character. */
+	const dropLeftovers = (cut: boolean) => {
+		while (open !== "" && pieces.length > 0) {
+			const end = sequenceEnd(open, pieces[0]!);
+			dropFront(end < 0 ? pieces[0]!.length : end);
+			// An ESC that ends a sequence stays, so the text dropped does not show the end.
+			if (end >= 0) open = "";
+		}
+		if (cut && /^[\udc00-\udfff]/.test(pieces[0] ?? "")) dropFront(1);
+	};
 	return {
 		append(data) {
 			seq += 1;
 			const kept = data.length > limit ? data.slice(data.length - limit) : data;
+			// Dropped text is read in the order printed: for a part longer than the limit, all the older pieces and then its head.
+			if (kept !== data) {
+				while (pieces.length > 0) dropFront(pieces[0]!.length);
+				drop(data.slice(0, data.length - limit));
+			}
 			pieces.push(...partsOf(kept, SCROLLBACK_PIECE));
 			length += kept.length;
-			// Read in the order printed: the older parts first, then the head cut from this one. What is kept of this one fits the limit, so none of it goes here.
-			while (length > limit) {
-				const piece = pieces.shift()!;
-				dropped.read(piece);
-				length -= piece.length;
-			}
-			if (kept !== data) dropped.read(data.slice(0, data.length - limit));
+			const held = length;
+			while (length > limit) dropFront(pieces[0]!.length);
+			dropLeftovers(kept !== data || length < held);
 			return seq;
 		},
 		snapshot: () => ({ data: dropped.restore() + pieces.join(""), seq }),
