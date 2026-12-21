@@ -217,6 +217,13 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		dispatchIssues: async () => ({ outcome: "started" }),
 		readDispatches: async () => null,
 		changeDispatchQueue: async () => ({ outcome: "changed" }),
+		// Speech to text has its own tests, in speech-service.test.ts and speech-section.test.tsx.
+		speechStatus: async () => ({ kind: "off", model: false }),
+		downloadSpeechModel: async () => ({ kind: "off", model: false }),
+		cancelSpeechDownload: async () => ({ kind: "off", model: false }),
+		removeSpeechModel: async () => ({ kind: "off", model: false }),
+		transcribeClip: async () => ({ outcome: "cancelled" }),
+		cancelTranscription: async () => {},
 		newWorktree: request => new Promise((resolve, reject) => {
 			commands.push({ kind: "new", request, path: request.repository, resolve, reject });
 		}),

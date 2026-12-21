@@ -212,9 +212,9 @@ describe("About", () => {
 
 	test("lists the licenses as a card each, with where the full texts are as the group's description", () => {
 		const markup = renderToStaticMarkup(<AboutSectionView rows={aboutRows("0.4.0", null)} />);
-		expect(ABOUT_LICENSES.map(license => license.name)).toEqual(["Fonts", "Themes", "Logo", "Sounds", "Bundled Timber"]);
+		expect(ABOUT_LICENSES.map(license => license.name)).toEqual(["Fonts", "Themes", "Logo", "Sounds", "Bundled Timber", "Speech engine", "Speech model"]);
 		expect(markup).toContain('<ul class="settings-cards" aria-label="Licenses">');
-		expect(markup.match(/<li class="settings-card">/g)?.length).toBe(5);
+		expect(markup.match(/<li class="settings-card">/g)?.length).toBe(7);
 		for (const license of ABOUT_LICENSES) {
 			expect(markup).toContain(`<li class="settings-card"><div class="settings-card-fields"><div class="about-license"><p class="about-license-name">${license.name}</p><p class="about-text">${license.text.replaceAll("'", "&#x27;")}</p></div></div></li>`);
 		}

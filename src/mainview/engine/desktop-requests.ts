@@ -26,6 +26,8 @@ export const REQUEST_TIME_LIMITS = {
 	undoSyncBase: Infinity,
 	// A push and GitHub take as long as they take. Timber stops each GitHub request after ten seconds.
 	createPullRequest: Infinity,
+	// The main process stops a clip after 90 seconds, and answers then.
+	transcribeClip: 120_000,
 	// The main process reads the list first, and stops a stuck preview after 30 seconds.
 	previewDone: 60_000,
 	// Scripts that run before deletion take as long as they take.

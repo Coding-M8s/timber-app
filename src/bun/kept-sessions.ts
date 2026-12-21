@@ -139,9 +139,9 @@ export function spawnHostProcess(
 	child.unref();
 }
 
-/** The `systemd-run` words that run the host in a user scope of its own, before its command (issue 953). */
-export function scopeWords(systemdRun: string): string[] {
-	return [systemdRun, "--user", "--scope", "--collect", "--quiet", "-p", "OOMPolicy=continue", "--description=Timber session host", "--"];
+/** The `systemd-run` words that run a program in a user scope of its own, before its command (issue 953). */
+export function scopeWords(systemdRun: string, description = "Timber session host"): string[] {
+	return [systemdRun, "--user", "--scope", "--collect", "--quiet", "-p", "OOMPolicy=continue", `--description=${description}`, "--"];
 }
 
 /** Whether `systemd-run` could make such a scope with this environment, asked once with a program that does nothing. */

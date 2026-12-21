@@ -14298,6 +14298,75 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   snapshot with `useSyncExternalStore`. Tested without a browser in
   `tests/phone-current-desktop.test.ts`.
 
+## Speech to text
+
+A recorded clip in, words out, on this computer (issue 922). It is off until
+turned on in Settings, Speech. Nothing in the app records yet; the phone's
+microphone (issue 829) is its first user. Why this engine and this model:
+[decision 0004](decisions/0004-microphone-and-speech-to-text.md).
+
+- **The contract.** `Engine.speechStatus()`, `downloadSpeechModel()`,
+  `cancelSpeechDownload()`, and `removeSpeechModel()` answer a `SpeechStatus`
+  (`src/shared/speech.ts`): off, model missing, downloading, ready, or failed
+  with a reason in words. `speechChanged` tells it when it changes, during a
+  download once for each whole percent. `transcribeClip({ id, audio })`
+  answers words, cancelled, or a failure with its reason, and
+  `cancelTranscription(id)` stops it. All are for the window only until a
+  phone needs them.
+- **A clip** is base64 of 16-bit little-endian samples, mono, 16 kHz, with no
+  header, up to 60 seconds. Its length is checked before it is read. One
+  shorter than a tenth of a second answers no words without asking the
+  engine, which ends its process on a clip of a millisecond. One clip runs
+  at a time, and a second is refused, since two would need twice the memory.
+  A clip may take 90 seconds, with the model still to load.
+- **The service** is `createSpeechService` in `src/shared/speech-service.ts`:
+  the switch, the download, the limits, and the statuses, over a model store
+  and an engine it is given. The main process and the mock both run it, so
+  they answer by the same rules. Switching off ends the download and the clip
+  that run, and keeps the model until Remove.
+- **The model** (`src/bun/speech-model.ts`) is four files, 672 MB, from one
+  commit of a Hugging Face repository, with their sizes and SHA-256 checksums
+  in `SPEECH_MODEL`. Each is written as `<name>.<pid>.partial` and gets its
+  name only after both match, so a partial or wrong file is never used. A
+  download that is cancelled or fails keeps the files that were whole, and
+  the next one gets the rest. A download is given up when no data comes for a minute. Parts
+  a killed app left are deleted at the next start, once five minutes old.
+  They are in `speech/` beside `settings.json`, and on Windows in
+  `%LOCALAPPDATA%\timber-app\speech`, as the settings' folder there may be
+  copied between computers.
+- **The engine is a process of its own** (`src/bun/speech-engine.ts`), so the
+  window and the terminals never wait for it, and stopping a clip is ending
+  the process. It is the app's own Bun running `speech-worker.js`, which loads
+  sherpa-onnx's addon. It starts with the first clip, stays for the next ones,
+  and ends after five minutes with none, when the switch goes off, and when
+  Timber quits. If the app itself is killed, it ends after the clip it reads
+  at most. On Linux with systemd it runs in a scope of its own, as the session
+  host does (issue 953), so that running out of memory ends it and not the
+  app with its terminals. Outside Windows it starts with `ulimit -c 0`: a core
+  dump would hold the clip.
+- **What fails.** A clip the engine could not read, or that ended it, fails
+  alone, and the next clip starts the engine again. When the model does not
+  load, the files are read whole again and a damaged one is deleted: the
+  status is then model missing, and otherwise failed until a clip works or
+  Try again is pressed.
+- **Nothing is kept.** The audio and the words are in memory only, and go
+  through pipes. They are never written to a file, logged, or put in a
+  status or an error; the engine's own output and error text are not passed
+  on. The only thing sent anywhere is the request for the model's files.
+- **In the app's bundle.** `electrobun.config.ts` copies `speech-worker.js`
+  and the two packages of `sherpa-onnx-node` for the platform being built
+  (`scripts/speech-engine-copy.ts`) beside the main process. A build with no
+  prebuilt files for its platform works, and says that it has no speech
+  engine; a release build without them fails. The model never ships with
+  the app.
+- **Checked by** `tests/speech-service.test.ts` (the rules),
+  `tests/speech-model.test.ts` (real files, a pretend server),
+  `tests/speech-engine.test.ts` (a real process with a pretend recognizer),
+  and the contract suite `suites/speech.ts` on both engines. No test loads
+  the real model. In the browser build a pretend download runs, and
+  `timberMock.endSpeechDownloads("fails")` or `("holds")` acts out the other
+  ways.
+
 ## First-run setup
 
 A repository that was never set up for Timber works as any other: Timber
@@ -14564,7 +14633,10 @@ None of it should have to change after a first release.
   the logo, which is copyright Coding-M8s with all rights
   reserved and is not covered by the MIT license of the code, and
   `sounds.txt`, the source and license of each recorded sound in `sounds/`,
-  which keep their own licenses (CC0 and the Pixabay Content License). The build
+  which keep their own licenses (CC0 and the Pixabay Content License).
+  `sherpa-onnx.txt` and `onnxruntime-third-party.txt` are the speech engine's
+  and those of the libraries built into it, and `parakeet.txt` credits
+  NVIDIA for the speech model, which the app downloads and does not ship. The build
   copies the folder into the app, to `Resources/app/licenses`.
 
 ## Installing the Linux build
@@ -14713,7 +14785,9 @@ knowing a path and two arguments.
   copy and temporary files, and nothing is saved at the quit that follows. From then on the settings
   holder refuses every save, so nothing writes the file back before the
   app quits: the window's size, for one, is saved on quit. A failed
-  uninstaller leaves the settings alone.
+  uninstaller leaves the settings alone. The downloaded speech model (see
+  [speech to text](#speech-to-text)) goes with the settings; without the box
+  it stays, 672 MB, unless it was removed in Settings, Speech first.
 - **Then the app quits.** Agreeing to uninstall is agreeing to quit: every
   terminal ends without the usual question, and the confirmation says how
   many run. When the settings were to go and could not, the app stays open

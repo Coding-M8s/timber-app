@@ -39,6 +39,8 @@ export interface ShutdownDependencies {
 	killAll: () => void;
 	/** Generating text: its agent is in a process group of its own, so it would outlive the app. */
 	stopTextGeneration: () => void;
+	/** The speech engine's process, and the download of its model (../shared/speech-service.ts). */
+	stopSpeech: () => void;
 	/** The agents' status commands, in process groups of their own too. */
 	stopSignIns: () => void;
 	stopUsage: () => void;
@@ -98,6 +100,7 @@ export function createShutdown(dependencies: ShutdownDependencies): Shutdown {
 			dependencies.save();
 			dependencies.killAll();
 			dependencies.stopTextGeneration();
+			dependencies.stopSpeech();
 			dependencies.stopSignIns();
 			dependencies.stopUsage();
 			dependencies.stopAlerts();

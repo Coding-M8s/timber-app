@@ -48,7 +48,7 @@ const view = (shortcuts: ShortcutSettings, more: { useChops?: boolean; mac?: boo
 describe("Settings, Shortcuts", () => {
 	test("is listed under Workflow, after Chops", () => {
 		expect(SETTINGS_SECTION_LABELS.shortcuts).toBe("Shortcuts");
-		expect(SETTINGS_NAV_GROUPS.find(group => group.label === "Workflow")?.sections).toEqual(["editor", "agents", "orchestration", "multiplexers", "chops", "shortcuts", "phone"]);
+		expect(SETTINGS_NAV_GROUPS.find(group => group.label === "Workflow")?.sections).toEqual(["editor", "agents", "orchestration", "multiplexers", "chops", "shortcuts", "phone", "speech"]);
 	});
 
 	test("lists every app shortcut with its key as set, and Reset only for one that is not its default", () => {

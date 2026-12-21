@@ -164,6 +164,12 @@ export interface Preferences {
 	/** Where the Orchestration row sits: under the Issues row (the default), or beside it on one line. */
 	orchestrationPlace: OrchestrationPlace;
 	/**
+	 * Whether recorded clips may be turned into words on this computer (issue
+	 * 922, ./speech-service.ts). Off by default, and so is a file saved before
+	 * it. Off, no engine runs and nothing is downloaded.
+	 */
+	speechToText: boolean;
+	/**
 	 * The coding agents the "+" menu of a worktree's sessions starts, in menu
 	 * order. Claude Code and Codex until a list is saved; a saved empty list
 	 * stays empty. Each has a name and a command, and may pick its agent and
@@ -504,6 +510,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 	orchestrationPlace: {
 		fallback: () => "below",
 		read: value => ORCHESTRATION_PLACES.includes(value as OrchestrationPlace) ? value as OrchestrationPlace : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	speechToText: {
+		fallback: () => false,
+		read: value => typeof value === "boolean" ? value : undefined,
 		same: (one, other) => one === other,
 		write: value => value,
 	},

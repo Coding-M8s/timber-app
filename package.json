@@ -29,7 +29,7 @@
     "check:fallow:quick": "fallow --skip health,dupes --fail-on-issues",
     "prepare:devkit": "electrobun prepare",
     "hmr": "electrobun prepare && vite --port 5173 --strictPort",
-    "build:host": "bun build src/bun/session-host.ts --target=bun --outfile=dist-host/session-host.js",
+    "build:host": "bun build src/bun/session-host.ts --target=bun --outfile=dist-host/session-host.js && bun build src/bun/speech-worker.ts --target=bun --external=sherpa-onnx-node --outfile=dist-host/speech-worker.js",
     "start": "electrobun prepare && vite build && bun run build:phone && bun run build:host && electrobun dev",
     "dev": "electrobun prepare && vite build && bun run build:phone && bun run build:host && electrobun dev --watch",
     "dev:hmr": "concurrently --kill-others --success first \"bun run hmr\" \"bun run start\"",
@@ -58,6 +58,7 @@
     "node-pty": "1.1.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "sherpa-onnx-node": "2.0.4",
     "style-mod": "4.1.5",
     "tweetnacl": "1.0.3",
     "uqr": "0.1.3"

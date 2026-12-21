@@ -3,6 +3,13 @@ import { fileURLToPath } from "node:url";
 import { APP_DESCRIPTION, APP_IDENTIFIER, APP_NAME, APP_VERSION } from "./src/shared/app-info";
 import { TIMBER_PIN } from "./src/shared/timber-pin";
 import { REQUIRE_BUNDLED_TIMBER_VARIABLE, bundledTimberCopy } from "./scripts/bundled-timber-copy";
+import { speechEngineCopy } from "./scripts/speech-engine-copy";
+
+/** The repository, named outright because Electrobun reads this file from a folder of its own. */
+const root = fileURLToPath(new URL(".", import.meta.url));
+
+/** Set by the release workflow, so a release never goes out without its Timber or its speech engine. */
+const release = process.env[REQUIRE_BUNDLED_TIMBER_VARIABLE] === "1";
 
 /**
  * On Windows, node-pty and the ConPTY it ships run the terminal sessions
@@ -31,10 +38,10 @@ const nodePty: Record<string, string> = process.platform !== "win32" ? {} : Obje
  */
 const timber = bundledTimberCopy(
 	TIMBER_PIN,
-	fileURLToPath(new URL(".", import.meta.url)),
+	root,
 	process.platform,
 	process.arch,
-	process.env[REQUIRE_BUNDLED_TIMBER_VARIABLE] === "1",
+	release,
 );
 
 export default {
@@ -63,6 +70,10 @@ export default {
 			// The session host that keeps sessions running after the app quits, beside the main process's bundle, where
 			// hostScriptPath (src/bun/kept-sessions.ts) looks. `bun run build:host` makes it.
 			"dist-host/session-host.js": "bun/session-host.js",
+			// The program that turns a recorded clip into words, and its engine (see src/bun/speech-worker.ts). The model
+			// is downloaded when the person asks for it, and never comes with the app.
+			"dist-host/speech-worker.js": "bun/speech-worker.js",
+			...speechEngineCopy(root, process.platform, process.arch, release),
 			// The licenses of the bundled fonts, the logo, and the recorded sounds travel with every build.
 			licenses: "licenses",
 			// The recorded sounds that come with the app, beside the main process's bun folder, where

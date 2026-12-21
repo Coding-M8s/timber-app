@@ -189,8 +189,9 @@ code, a fifth of the size, more than twice as fast, English only.
 
 ## Not known
 
-- The addon inside a built Electrobun app. It was only run beside its
-  `node_modules`. Issue 922 should try this first.
+- The addon inside a built Electrobun app was not tried here. Issue 922 tried
+  it on Linux: see
+  [its record](../verification/922-speech-to-text.md).
 - A real microphone, a real person saying developer words, background noise,
   and any language but English.
 - Timber's own window: the test app has the same Electrobun, page address,

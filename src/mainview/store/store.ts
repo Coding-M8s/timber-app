@@ -2,6 +2,7 @@ import { type AgentSkillAction, type AgentSkillResult, agentSkillCommand } from 
 import type { BaseFetchRequest, BaseFetchResult, BaseRead, BaseReadRequest, SyncBaseRequest, SyncBaseResult, UndoSyncBaseRequest, UndoSyncBaseResult } from "../../shared/base-ref";
 import { describeSynced, describeUndone, undoCommands } from "../base-read-format";
 import { createReviewComments } from "./review-comments";
+import { SPEECH_ACTION_FAILED, type SpeechModelAction } from "../speech-format";
 import { CONFLICTS_SEND_TEXT, type PastedWords, RESOLVE_ALREADY_RUNNING, backupNotMade, conflictsWords, describeBackupMade, describeBackupWarning } from "../rebase-format";
 import { type AgentSetting, sameAgentSettings, samePlanLimits } from "../../shared/agent";
 import type { AgentId } from "../../shared/agent-registry";
@@ -34,6 +35,7 @@ import { readableEditorSetting } from "../../shared/editor";
 import type { Engine } from "../../shared/engine";
 import type { BotIssue, BotItem as SharedBotItem, BotList, BotNewResult, BotRecords, BotSettingResult, BotSettings, BotTake, BotWorktree, IssueUpdateResult, ListedBot } from "../../shared/bots";
 import { BOT_NOTICE_LIMIT, describeBotNotice, describeBotNoticeRest } from "../../shared/status-notices";
+import type { SpeechStatus } from "../../shared/speech";
 import { type ShownStatusKind, agentTurnEnded, shownStatus } from "../../shared/session-status";
 import { pushSeen } from "../../shared/push-seen";
 import { BOT_CHECKING, type BotRunner, startBotRunner } from "./bot-runner";
@@ -1588,6 +1590,8 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	 * failure. Never throws.
 	 */
 	restart(): Promise<RestartResult>;
+	/** Start, stop, or delete the speech model's download (issue 922). What follows arrives in `speech`. Never throws. */
+	changeSpeechModel(what: SpeechModelAction): Promise<void>;
 	/** Look for a newer release of the app now. What it finds arrives in `appUpdate`. Never throws. */
 	checkForAppUpdate(): Promise<void>;
 	/**
@@ -1705,6 +1709,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	const attended = told((next: Attention) => engine.attend(next), attentionKey);
 	/** How many update states were heard, so an answer that crossed a newer one on its way is dropped. */
 	let appUpdateChanges = 0;
+	let speechChanges = 0;
 	let attending = false;
 	// What the seen statuses were last kept from, so most updates skip that work.
 	let seenFrom: { terminals: readonly TerminalSession[]; onScreen: string | null } = { terminals: initialState.terminals, onScreen: null };
@@ -5817,6 +5822,18 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		update(next.kind === "downloading" ? { appUpdate: next, appUpdateStep: { kind: "offer" } } : { appUpdate: next });
 	}
 
+	function speechChanged(next: SpeechStatus): void {
+		speechChanges += 1;
+		update({ speech: next });
+	}
+
+	/** Show what the engine answers about speech, unless a change heard meanwhile is newer. */
+	async function askSpeech(ask: () => Promise<SpeechStatus>): Promise<void> {
+		const heardBefore = speechChanges;
+		const speech = await ask();
+		if (speechChanges === heardBefore) update({ speech });
+	}
+
 	/** The fetch status of every repository, except those `heardFetches` heard of while the answer was on its way. */
 	function readFetchStatuses(heardFetches: ReadonlySet<string>): void {
 		engine.fetchStatuses().then(statuses => {
@@ -5834,6 +5851,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	function readAppVersion(): void {
 		engine.appInfo().then(info => update({ appVersion: info.version, rendering: info.rendering }), () => {
 			// About says the version is not known.
+		});
+		void askSpeech(() => engine.speechStatus()).catch(() => {
+			// Settings, Speech shows it as off until something changes.
 		});
 		const heardBefore = appUpdateChanges;
 		engine.appUpdate().then(next => {
@@ -6180,6 +6200,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				// A newer Timber release came out: ask for the status again, so the banner shows.
 				engine.onTimberChanged(() => void findTimber(() => engine.timberStatus())),
 				engine.onAppUpdateChanged(appUpdateChanged),
+				engine.onSpeechChanged(speechChanged),
 				// A Slack message called an issue-mode bot: make its issue and take it (issue 673).
 				engine.onSlackCall(call => void slackItems.called(call)),
 				engine.onFetchChanged(status => {
@@ -6970,6 +6991,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			} catch (error) {
 				// When the restart worked the window is gone before this shows, so a lost answer seen here means the app is still open.
 				return { outcome: "failed", message: `No answer came back from the restart: ${messageOf(error)}. If the app is still open, quit it and start it again.` };
+			}
+		},
+		async changeSpeechModel(what) {
+			try {
+				await askSpeech(() => what === "download" ? engine.downloadSpeechModel() : what === "cancel" ? engine.cancelSpeechDownload() : engine.removeSpeechModel());
+			} catch (error) {
+				showToast(`${SPEECH_ACTION_FAILED[what]}: ${messageOf(error)}`, true);
 			}
 		},
 		async checkForAppUpdate() {

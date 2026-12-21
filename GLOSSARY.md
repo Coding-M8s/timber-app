@@ -27,6 +27,9 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Chop.** A saved, named thing to run in a worktree: a command (shell text)
   or a prompt (text for an agent). Chops are the person's own or come from
   the repository's `.timber/chops.json`. `Chop` in src/shared/chops.ts.
+- **Clip.** A short recording given to speech to text: up to a minute of 16 kHz
+  mono samples. It is in memory only and gone once its words are answered.
+  `transcribeClip` in src/shared/engine.ts.
 - **Commit graph.** The Changes view's list of the worktree's commits, in its
   footer above Review, with their lanes, badges, author, and time; interface
   text calls it "Graph". It can be hidden, as Review can (issue 1110).
@@ -315,6 +318,12 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   keeps held chips until they move to the new worktree or are dropped.
   `holdChips` in src/mainview/store/terminal-sessions.ts.
   src/shared/sleep.ts, src/bun/session-sleep.ts.
+- **Speech model.** The 672 MB of files the speech engine reads clips with. Not
+  part of the app: downloaded when asked for in Settings, Speech.
+  `SPEECH_MODEL` in src/shared/speech.ts, src/bun/speech-model.ts.
+- **Speech to text.** Turning a clip into words on this computer, by the speech
+  engine, a process of its own. Off until turned on in Settings, Speech.
+  src/shared/speech-service.ts, src/bun/speech-engine.ts.
 - **Start from.** The base a new worktree starts from, typed in New branch or
   Start work: a local branch, a remote branch (fetched first), a tag, or a
   commit. Timber is given its exact name (`BaseRead.argument` in

@@ -106,6 +106,10 @@ import { themePreload } from "./theme-preload";
 import { createTimberSettings } from "./timber-settings";
 import { createAgentSkill } from "./agent-skill";
 import { createUninstaller } from "./uninstall";
+import { SPEECH_MODEL } from "../shared/speech";
+import { createSpeechService, followSpeechSwitch } from "../shared/speech-service";
+import { createSpeechEngine } from "./speech-engine";
+import { createSpeechModelStore, speechFolder } from "./speech-model";
 import { createWindowMemory } from "./window-memory";
 import { applyWindowIcon, windowIconFile } from "./window-icon";
 import { connectToastHost } from "./windows-toasts";
@@ -890,6 +894,7 @@ const shutdown = createShutdown({
 	save: layoutUntilQuit.save,
 	killAll: () => terminals.killAll(),
 	stopTextGeneration: () => textGenerator.stopAll(),
+	stopSpeech: () => speech.stop(),
 	stopSignIns: () => signIns.stopAll(),
 	stopUsage: () => usage.stopAll(),
 	stopAlerts: () => {
@@ -1043,6 +1048,17 @@ async function readPullRequestsHeard(repository: string) {
 	return list;
 }
 madeDispatches = dispatches;
+// Turning a recorded clip into words on this computer (issue 922), off until the person turns it on in Settings, Speech.
+// Neither the audio nor the words are ever logged.
+const speechModel = createSpeechModelStore({ folder: speechFolder(settingsFile), model: SPEECH_MODEL });
+// A part of the model that a killed app left is hundreds of megabytes nobody can use.
+void speechModel.sweep().catch(() => undefined);
+const speech = createSpeechService({
+	enabled: async () => (await preferences.load()).speechToText,
+	model: speechModel,
+	engine: createSpeechEngine({ model: speechModel.path }),
+	tell: status => events.tell("speechChanged", status),
+});
 /**
  * What the one built handler set answers from (see ./engine-core.ts): the window's build below, and each phone bridge's
  * build (`by: "phone"`). Parts made further down are reached through a function, asked only once the app runs.
@@ -1056,6 +1072,7 @@ const engineParts: EngineCoreParts = {
 	phone: phoneParts,
 	worktrees,
 	dispatches,
+	speech,
 	createPullRequest: (request, by) => by === "phone" ? createdByPhone(request) : createdByWindow(request),
 	runSyncAction: (request, by) => by === "phone" ? syncedByPhone(request) : syncedByWindow(request),
 	files: worktreeFiles,
@@ -1113,6 +1130,7 @@ const engineParts: EngineCoreParts = {
 		applyAlertPreferences(after);
 		// Turned on again, Orchestration lets the queues go on.
 		if (after.showOrchestration && !before.showOrchestration) dispatches.resume(true);
+		followSpeechSwitch(speech, before, after);
 	},
 	// Issues 458 and 914: the window's unsaved text is asked again right before Timber or Git runs; the bridge asks the phone and its permission again.
 	unsavedOnDesktop: () => unsavedFiles,
@@ -1199,6 +1217,7 @@ const uninstaller = createUninstaller({
 		rmSync(phoneFilePath(settingsFile), { force: true });
 		rmSync(phoneTlsFolder(settingsFile), { recursive: true, force: true });
 		rmSync(phoneUploadsFolder(settingsFile), { recursive: true, force: true });
+		await speech.remove();
 		await settings.discard();
 	},
 	// The person agreed to quit when they agreed to uninstall, so the terminals end without another question.
