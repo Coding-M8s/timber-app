@@ -6,6 +6,12 @@ export const QUIT_GROUP_TEXT = "Whether terminal and agent sessions go on runnin
 export const KEEP_SESSIONS_LABEL = "Keep sessions running when Timber quits";
 export const KEEP_SESSIONS_HINT = "Applies to sessions started after it is turned on. Notifications and sounds still come while Timber is closed. A phone cannot see sessions while Timber is closed.";
 
+/** The Terminal section's group about recordings (issue 900, "Terminal recordings" in docs/architecture.md). */
+export const RECORDINGS_GROUP_TITLE = "Recordings";
+export const RECORDINGS_GROUP_TEXT = "For reporting a terminal that draws wrong: what it printed can be played again.";
+export const RECORD_TERMINALS_LABEL = "Record what terminals print";
+export const RECORD_TERMINALS_HINT = "Kept in memory until you choose Save terminal recording in the command palette. A saved file holds everything the terminal showed, secrets too, and stays on this computer until you delete it.";
+
 /** The line that says how many sessions run in the background, or null when none do. */
 export function describeBackgroundSessions(count: number): string | null {
 	if (count <= 0) return null;

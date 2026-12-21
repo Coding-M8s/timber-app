@@ -72,6 +72,9 @@ export function runPaletteEntry(store: AppStore, entry: PaletteEntry, size: Sess
 			redrawTerminal(action.session);
 			keyboardToTerminal(store, action.worktree);
 			return;
+		case "save-recording":
+			void store.saveTerminalRecording(action.session);
+			return;
 		case "collapse-folders":
 			store.closeAllFolders(action.worktree);
 			keyboardToFileTree();

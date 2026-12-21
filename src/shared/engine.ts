@@ -73,6 +73,7 @@ import type { SleepOutcome, SleepRequest } from "./sleep";
 import type { RetiredHookRequest, RetiredHookResult, RetiredHookView, StatusHookRequest, StatusHookResult, StatusHookView } from "./status-hooks";
 import type { AgentSkillAction, AgentSkillResult, AgentSkillView } from "./agent-skill";
 import type { OpenTerminalRequest, OpenTerminalResult, KeptSessionsPlan, PasteResult, QuitRequest, StopKeptResult, TerminalSession, TerminalReading } from "./terminal";
+import type { SaveRecordingResult } from "./terminal-recording";
 import type { TimberConnectionCheckRequest, TimberConnectionCheckResult, TimberSettingsReadResult, TimberSettingsRequest, TimberSettingsSaveRequest, TimberSettingsSaveResult } from "./timber-config";
 import type { RebaseRequest, RebaseResult } from "./timber-rebase";
 import type { SyncActionRequest, SyncActionResult } from "./sync-actions";
@@ -1834,6 +1835,12 @@ export interface Engine extends EngineEventSubscriptions {
 	 * terminal has now. Null for a session that is gone.
 	 */
 	readTerminal(id: string): Promise<TerminalReading | null>;
+	/**
+	 * Write what a session printed, and the sizes it had, to a file that can
+	 * be played again (issue 900), only while the `recordTerminals` preference
+	 * is on. The file is on this computer, for this user only.
+	 */
+	saveTerminalRecording(id: string): Promise<SaveRecordingResult>;
 	/**
 	 * Say that the window drew a session's parts up to and including `seq`, or
 	 * will not draw them. The machine sends a session only so far ahead of

@@ -430,10 +430,14 @@ export function leftInAlternateScreen(data: string): boolean {
  * that just started gives, has nothing to draw again.
  */
 export function redrawsAfter(draw: { data: string; reset: boolean }, session: Pick<TerminalSession, "kind" | "state" | "endedAgent" | "typed"> | undefined): boolean {
-	if (!draw.reset || draw.data === "") return false;
+	return draw.reset && draw.data !== "" && drawsWholeScreen(leftInAlternateScreen(draw.data), session);
+}
+
+/** Whether a session's program is a full-screen one, as `redrawsAfter` means it: `alternate` says that its terminal is on the alternate screen. */
+export function drawsWholeScreen(alternate: boolean, session: Pick<TerminalSession, "kind" | "state" | "endedAgent" | "typed"> | undefined): boolean {
 	// An ended session has no program to draw again.
 	if (session?.state.kind === "exited") return false;
-	if (leftInAlternateScreen(draw.data)) return true;
+	if (alternate) return true;
 	if (session === undefined) return false;
 	return (session.kind === "agent" && session.endedAgent === undefined) || session.typed !== undefined;
 }

@@ -1,8 +1,9 @@
 import { useEffect, useId, useState } from "react";
 import { DEFAULT_TERMINAL_FONT, TERMINAL_CURSORS, type TerminalAppearance } from "../../../shared/terminal-appearance";
+import type { Preferences } from "../../../shared/preferences";
 import { useAppState, useStore } from "../../store/react";
 import { type KeptSessionsPlan, SESSION_NAMINGS, type SessionNaming } from "../../../shared/terminal";
-import { KEEP_SESSIONS_HINT, KEEP_SESSIONS_LABEL, QUIT_GROUP_TEXT, QUIT_GROUP_TITLE, backgroundCount, describeBackgroundSessions, describeStopResult } from "../../kept-sessions-format";
+import { KEEP_SESSIONS_HINT, KEEP_SESSIONS_LABEL, QUIT_GROUP_TEXT, QUIT_GROUP_TITLE, RECORDINGS_GROUP_TEXT, RECORDINGS_GROUP_TITLE, RECORD_TERMINALS_HINT, RECORD_TERMINALS_LABEL, backgroundCount, describeBackgroundSessions, describeStopResult } from "../../kept-sessions-format";
 import { keptTerminalCount } from "../../terminal-format";
 import {
 	NEW_SESSIONS_TEXT, SESSION_NAMING_HINTS, SESSION_NAMING_LABELS, TERMINAL_APPEARANCE_TEXT, TERMINAL_CURSOR_HINTS, TERMINAL_CURSOR_LABELS, TERMINAL_FONT_HINT,
@@ -38,10 +39,12 @@ export interface TerminalSectionViewProps {
 	onEdit: (change: Partial<TerminalDraft>) => void;
 	onNaming: (naming: SessionNaming) => void;
 	onSave: () => void;
-	/** Whether the choice to keep sessions differs from what is saved. */
+	/** Whether the choice to keep sessions, or to record, differs from what is saved. */
 	keepChanged?: boolean;
 	/** The group "When Timber quits". Left out, the section shows none. */
 	keep?: KeepSessionsView;
+	/** The group "Recordings": whether the app records, as chosen. Left out, the section shows none. */
+	record?: { checked: boolean; onChange: (checked: boolean) => void };
 }
 
 /** Whether there is something to save, and the appearance can be: a changed font or size, naming, or choice to keep sessions. */
@@ -49,8 +52,16 @@ function canSaveSection(model: ReturnType<typeof terminalDraftModel>, namingChan
 	return model.appearance !== null && (model.canSave || namingChanged || keepChanged);
 }
 
+/** The section's two switches, on or off. */
+type TerminalSwitches = Pick<Preferences, "keepSessions" | "recordTerminals">;
+
+/** Whether a switch differs from what is saved. */
+export function switchesDiffer(chosen: TerminalSwitches, saved: TerminalSwitches): boolean {
+	return chosen.keepSessions !== saved.keepSessions || chosen.recordTerminals !== saved.recordTerminals;
+}
+
 /** The Terminal section as drawn from its data, so it can be tested without a window. */
-export function TerminalSectionView({ draft, saved, naming, savedNaming, save, fontInstalled, onEdit, onNaming, onSave, keepChanged = false, keep }: TerminalSectionViewProps) {
+export function TerminalSectionView({ draft, saved, naming, savedNaming, save, fontInstalled, onEdit, onNaming, onSave, keepChanged = false, keep, record }: TerminalSectionViewProps) {
 	const fontId = useId();
 	const fontNoteId = useId();
 	const sizeId = useId();
@@ -103,6 +114,7 @@ export function TerminalSectionView({ draft, saved, naming, savedNaming, save, f
 			</SettingsGroup>
 			<NewSessionsGroup naming={naming} onNaming={onNaming} />
 			{keep && <KeepSessionsGroup keep={keep} />}
+			<RecordingsGroup record={record} />
 		</SettingsSection>
 	);
 }
@@ -148,6 +160,23 @@ function NewSessionsGroup({ naming, onNaming }: { naming: SessionNaming; onNamin
 	);
 }
 
+function RecordingsGroup({ record }: { record: TerminalSectionViewProps["record"] }) {
+	if (record === undefined) return null;
+	return (
+		<SettingsGroup title={RECORDINGS_GROUP_TITLE} description={RECORDINGS_GROUP_TEXT}>
+			<SettingsRows>
+				<label className="check">
+					<input type="checkbox" checked={record.checked} onChange={event => record.onChange(event.target.checked)} />
+					<span className="check-text">
+						{RECORD_TERMINALS_LABEL}
+						<span className="check-hint">{RECORD_TERMINALS_HINT}</span>
+					</span>
+				</label>
+			</SettingsRows>
+		</SettingsGroup>
+	);
+}
+
 function KeepSessionsGroup({ keep }: { keep: KeepSessionsView }) {
 	const background = describeBackgroundSessions(keep.background);
 	return (
@@ -185,9 +214,14 @@ export function TerminalSection() {
 	const naming = editedNaming ?? savedNaming;
 	const { terminals } = useAppState();
 	const store = useStore();
-	const savedKeep = preferences.keepSessions;
-	const [editedKeep, setEditedKeep] = useState<boolean | null>(null);
-	const keepOn = editedKeep ?? savedKeep;
+	const savedSwitches: TerminalSwitches = { keepSessions: preferences.keepSessions, recordTerminals: preferences.recordTerminals };
+	const [editedSwitches, setEditedSwitches] = useState<Partial<TerminalSwitches>>({});
+	const switches = { ...savedSwitches, ...editedSwitches };
+	const switchesChanged = switchesDiffer(switches, savedSwitches);
+	const onSwitch = (edit: Partial<TerminalSwitches>) => {
+		setEditedSwitches({ ...editedSwitches, ...edit });
+		reset();
+	};
 	const [plan, setPlan] = useState<KeptSessionsPlan | null>(null);
 	const [stopped, setStopped] = useState<string | null>(null);
 	const [stopping, setStopping] = useState(false);
@@ -215,10 +249,10 @@ export function TerminalSection() {
 	};
 	const onSave = async () => {
 		const model = terminalDraftModel(draft, saved);
-		if (!canSaveSection(model, naming !== savedNaming, keepOn !== savedKeep)) return;
-		await commit({ terminal: model.appearance!, sessionNames: naming, keepSessions: keepOn }, () => {
+		if (!canSaveSection(model, naming !== savedNaming, switchesChanged)) return;
+		await commit({ terminal: model.appearance!, sessionNames: naming, ...switches }, () => {
 			setEditedNaming(null);
-			setEditedKeep(null);
+			setEditedSwitches({});
 		});
 	};
 
@@ -233,18 +267,19 @@ export function TerminalSection() {
 			onEdit={onEdit}
 			onNaming={onNaming}
 			onSave={() => void onSave()}
-			keepChanged={keepOn !== savedKeep}
+			keepChanged={switchesChanged}
 			keep={{
-				checked: keepOn,
+				checked: switches.keepSessions,
 				unavailable: plan !== null && !plan.available ? plan.reason : null,
 				background: backgroundCount(keptTerminalCount(terminals), plan),
 				stopped,
 				stopping,
-				onChange: next => {
-					setEditedKeep(next);
-					reset();
-				},
+				onChange: keepSessions => onSwitch({ keepSessions }),
 				onStop: () => void stopAll(),
+			}}
+			record={{
+				checked: switches.recordTerminals,
+				onChange: recordTerminals => onSwitch({ recordTerminals }),
 			}}
 		/>
 	);

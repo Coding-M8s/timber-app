@@ -1,3 +1,4 @@
+import { createTerminalRecordings } from "../../src/bun/terminal-recordings";
 import { afterAll, beforeAll, expect } from "bun:test";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -34,7 +35,7 @@ import { MERGING, SCENE, type Scene, makeScene, removeScene, sceneFingerprint } 
 export type ContractEngine = Pick<Engine,
 	| "listRepositories" | "loadRepository" | "listBranches" | "readFileChanges" | "stageFiles" | "unstageFiles"
 	| "resolveConflict" | "finishOperation" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff"
-	| "readTrialSections" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "closeTerminal"
+	| "readTrialSections" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "saveTerminalRecording" | "closeTerminal"
 	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches" | "changeDispatchQueue"
 	| "savePreferences" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription"
 >;
@@ -273,6 +274,8 @@ function bunEngineBy(by: By): EngineFactory {
 			},
 		});
 		const speech = contractSpeech(scene, async () => (await preferences.load()).speechToText);
+		// Off, as the setting is at first: what a recording holds is tests/terminal-recordings.test.ts's.
+		const recordings = createTerminalRecordings({ folder: join(scene.root, "terminal-recordings"), sessions: () => [], read: id => sessionParts.terminals.read(id) });
 		const parts = fakeEngineParts({
 			...sessionParts,
 			repositories,
@@ -283,6 +286,7 @@ function bunEngineBy(by: By): EngineFactory {
 			preferences,
 			speech: speech.service,
 			afterPreferencesSaved: (before, after) => followSpeechSwitch(speech.service, before, after),
+			recordings,
 			botOverviews,
 			// The scene has no tracker, so no issue can be dispatched there: the suites check the refusals and the reads. What a dispatch does is tests/dispatch-runner.test.ts's.
 			dispatches: createDispatches({ repositories, preferences: { ...preferences, load: async () => ({ ...await preferences.load(), agents: CONTRACT_AGENTS }) }, terminals: sessionParts.terminals }, {
@@ -320,7 +324,7 @@ function bunEngineBy(by: By): EngineFactory {
 const noTracker = async () => ({ ok: false as const, unsupported: false as const, message: "The scene has no tracker." });
 
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "dispatchIssues", "readDispatches", "changeDispatchQueue", "savePreferences", "speechStatus", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription"] as const;
+const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "dispatchIssues", "readDispatches", "changeDispatchQueue", "savePreferences", "speechStatus", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;

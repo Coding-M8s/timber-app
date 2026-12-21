@@ -259,6 +259,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   desktop or marked read on a phone, `TerminalSession.seen`, which draws quiet
   everywhere until the state changes. Needs you is never read; a restart of
   the app forgets it.
+- **Recording.** What a terminal session printed and the sizes it had, held in
+  memory while the setting is on, and saved to a file to be played again
+  when a screen was drawn wrong. src/shared/terminal-recording.ts,
+  `recordTerminals` preference. Not the phone's voice recording.
 - **Session, chip.** A session is one process in a pseudo terminal in a
   worktree: a terminal, an agent, Timber, an editor, a multiplexer, or an
   agent's own login that Sign in started (a sign-in session, issue 348). Its

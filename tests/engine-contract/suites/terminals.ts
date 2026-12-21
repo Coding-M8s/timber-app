@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { RECORDING_OFF } from "../../../src/shared/terminal-recording";
 import type { OpenTerminalRequest } from "../../../src/shared/terminal";
 import { until } from "../../support/runtime";
 import { type EngineFactory, onScene } from "../engines";
@@ -135,6 +136,8 @@ export function terminalSuite(engineName: string, factory: EngineFactory, { skip
 		test("reading or renaming a session that does not exist answers null", async () => {
 			expect(await engine().readTerminal("no-such-session")).toBeNull();
 			expect(await engine().renameTerminal("no-such-session", "Name")).toBeNull();
+			// The setting is off at first, so nothing is recorded or written.
+			expect(await engine().saveTerminalRecording("no-such-session")).toEqual({ outcome: "failed", message: RECORDING_OFF });
 		});
 	});
 }

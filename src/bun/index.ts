@@ -91,6 +91,7 @@ import type { HostLaunch } from "../shared/host-protocol";
 import type { WorktreeHandoff } from "../shared/handoff";
 import { claudeConfigFolder, conversationExists, conversationFinders, conversationLists, conversationOfProcess, typedConversationFinders } from "./agent-conversations";
 import { createForegroundWatch, readForeground } from "./foreground";
+import { createTerminalRecordings } from "./terminal-recordings";
 import { createTypedWatch } from "./typed-watch";
 import { createSessionLayout, sessionsFilePath } from "./session-layout";
 import { createSessionsOwner } from "./sessions-owner";
@@ -955,6 +956,8 @@ const typedWatch = createTypedWatch({
 	mark: (id, typed) => terminals.markTyped(id, typed),
 });
 // What a terminal prints is private, like what a command prints: it goes to the window and is never logged.
+// Recorded only while the setting is on, and written to a file only when asked (issue 900). Made before the sessions, which it reads only later.
+const recordings = createTerminalRecordings({ folder: join(dirname(settingsFile), "terminal-recordings"), sessions: () => terminals.list().map(session => session.id), read: id => terminals.read(id) });
 /** Quits this window by itself once another took its sessions (see ./quit-guard.ts). */
 const quitAfterTakeover = createTakeoverQuit({
 	delay: 1500,
@@ -1007,9 +1010,16 @@ const { fileChanges, terminals, commitHistory, trialSections, textSearch: worktr
 		typedAt: tag => sessionLayout.typedAt(tag),
 		onOutput: output => events.tell("terminalOutput", output),
 		// Every part, whether the window keeps up or not: a phone has its own back-pressure (see ./phone-bridge.ts).
-		onPart: part => tellPhoneTerminal("terminal output", bridge => bridge.output(part)),
+		onPart: part => {
+			recordings.output(part);
+			tellPhoneTerminal("terminal output", bridge => bridge.output(part));
+		},
+		onSize: (id, cols, rows) => recordings.size(id, cols, rows),
 		// The window, the saved sessions, and the alerts of the desktop and the phones (see ./engine-core.ts).
-		onChange: change => core.terminalChanged(change),
+		onChange: change => {
+			if (change.session === null) recordings.forget(change.id);
+			core.terminalChanged(change);
+		},
 		// A Terminal chip's shell that printed or was typed into has its foreground checked soon (issue 732).
 		onActive: session => {
 			if (session.kind === "terminal") typedWatch.active(session.id);
@@ -1064,7 +1074,7 @@ const speech = createSpeechService({
  * build (`by: "phone"`). Parts made further down are reached through a function, asked only once the app runs.
  */
 const engineParts: EngineCoreParts = {
-	repositories, preferences, fileChanges, terminals, commitHistory, trialSections, botOverviews, botSwitch, sidebarTags, done, windowPick, sessionLayout, events, alerts, phoneAlerts, phoneBells, watching, worktreeEdits,
+	repositories, preferences, fileChanges, terminals, recordings, commitHistory, trialSections, botOverviews, botSwitch, sidebarTags, done, windowPick, sessionLayout, events, alerts, phoneAlerts, phoneBells, watching, worktreeEdits,
 	shown: { list: () => listMarkedRepositories(), reload: path => loadMarkedRepository(path) },
 	readBranches,
 	baseRefs,
@@ -1131,6 +1141,7 @@ const engineParts: EngineCoreParts = {
 		// Turned on again, Orchestration lets the queues go on.
 		if (after.showOrchestration && !before.showOrchestration) dispatches.resume(true);
 		followSpeechSwitch(speech, before, after);
+		recordings.turn(after.recordTerminals);
 	},
 	// Issues 458 and 914: the window's unsaved text is asked again right before Timber or Git runs; the bridge asks the phone and its permission again.
 	unsavedOnDesktop: () => unsavedFiles,
@@ -1821,6 +1832,7 @@ function applyZoom(zoom: number): void {
 	}
 }
 applyZoom(startingPreferences.zoom);
+recordings.turn(startingPreferences.recordTerminals);
 // Closing the last window quits the app, so it asks the same question first.
 mainWindow.on("will-close", event => {
 	if (!quitGuard.mayQuit()) (event as QuitEvent).response = { allow: false };
