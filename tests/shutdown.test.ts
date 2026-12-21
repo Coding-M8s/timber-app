@@ -7,6 +7,7 @@ const ORDER = [
 	"save",
 	"killAll",
 	"stopTextGeneration",
+	"stopSpeech",
 	"stopSignIns",
 	"stopUsage",
 	"stopAlerts",

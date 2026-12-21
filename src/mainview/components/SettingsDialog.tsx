@@ -22,6 +22,7 @@ import { RenderingSection } from "./settings/RenderingSection";
 import { MachineSection, RepositorySection } from "./settings/TimberSections";
 import { TerminalSection } from "./settings/TerminalSection";
 import { TimberExecutableSection } from "./settings/TimberExecutableSection";
+import { SpeechSection } from "./settings/SpeechSection";
 import { ThemeSection } from "./settings/ThemeSection";
 import { useDialogDismiss } from "./dialog-dismiss";
 import { returnFocusToOpener } from "./OperationDialog";
@@ -48,6 +49,7 @@ const SECTION_VIEWS: Record<SettingsSection, ComponentType> = {
 	chops: ChopsSection,
 	shortcuts: ShortcutsSection,
 	phone: PhoneSection,
+	speech: SpeechSection,
 	notifications: NotificationsSection,
 	fetch: FetchSection,
 	pull: PullSection,

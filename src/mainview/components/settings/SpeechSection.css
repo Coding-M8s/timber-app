@@ -1,0 +1,15 @@
+/* Settings, Speech (issue 922): how far the model's download is. */
+
+.speech-progress {
+	display: block;
+	height: 6px;
+	border-radius: 3px;
+	background: var(--fill-hover);
+	overflow: hidden;
+}
+
+.speech-progress > span {
+	display: block;
+	height: 100%;
+	background: var(--untracked);
+}

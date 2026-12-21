@@ -8,6 +8,7 @@ import type { SidebarState } from "./sidebar-state";
 import type { SlackActivity } from "./slack";
 import type { SlackCall } from "./slack-events";
 import type { SessionsSlept } from "./sleep";
+import type { SpeechStatus } from "./speech";
 import type { TerminalChange, TerminalOutput } from "./terminal";
 import type { WorktreeFolderChange } from "./worktree-folders";
 
@@ -149,6 +150,8 @@ export const ENGINE_EVENTS = {
 	worktreeHandedOff: { audience: "window", open: asIs<WorktreeHandoff>() },
 	/** Where updating the app stands, each time it changes. */
 	appUpdateChanged: { audience: "window", open: asIs<AppUpdateState>() },
+	/** Where turning speech into text stands, each time it changes, a download at each whole percent (issue 922). Never holds audio or words. */
+	speechChanged: { audience: "window", open: asIs<SpeechStatus>() },
 	/** The paired phones, each time one pairs, connects, disconnects, or is removed. */
 	phonesChanged: { audience: "window", open: ({ phones }: { phones: PairedPhone[] }) => phones },
 	/** The phone bridge's status, each time it changes without being asked, for example when the https address comes up. */

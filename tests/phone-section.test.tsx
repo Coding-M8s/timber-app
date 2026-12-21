@@ -21,7 +21,7 @@ describe("Settings, Phone", () => {
 	test("is listed under Workflow after Shortcuts", () => {
 		expect(SETTINGS_SECTIONS).toContain("phone");
 		expect(SETTINGS_SECTION_LABELS.phone).toBe("Phone");
-		expect(SETTINGS_NAV_GROUPS.find(group => group.label === "Workflow")?.sections.slice(-2)).toEqual(["shortcuts", "phone"]);
+		expect(SETTINGS_NAV_GROUPS.find(group => group.label === "Workflow")?.sections.slice(-3)).toEqual(["shortcuts", "phone", "speech"]);
 	});
 
 	test("shows the title, the intro, and an unchecked box by default, with no pairing parts", () => {

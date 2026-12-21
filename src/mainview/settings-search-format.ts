@@ -14,6 +14,7 @@ import { FILE_OPENS_LABELS, FILE_OPENS_TEXT } from "./file-opens-format";
 import { LINE_BLAME_TEXT } from "./line-blame-format";
 import { ORCHESTRATION_SETTINGS_TEXT } from "./orchestration-format";
 import { PHONE_GROUPS } from "./phone-settings-format";
+import { SPEECH_TEXT } from "./speech-format";
 import { COMPOSITING_TEXT } from "./rendering-format";
 import { SETTINGS_GROUP_TITLES, TIMBER_GROUP_TITLES } from "./timber-settings-format";
 
@@ -112,6 +113,12 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 	orchestration: [
 		...inGroup(ORCHESTRATION_SETTINGS_TEXT.group, [ORCHESTRATION_SETTINGS_TEXT.label]),
 		{ label: ORCHESTRATION_SETTINGS_TEXT.place, group: ORCHESTRATION_SETTINGS_TEXT.group, keywords: ["side by side", "beside", "under"] },
+	],
+	speech: [
+		{ label: SPEECH_TEXT.group },
+		{ label: SPEECH_TEXT.label, group: SPEECH_TEXT.group, keywords: ["dictation", "voice", "microphone", "transcribe"] },
+		{ label: SPEECH_TEXT.modelGroup },
+		{ label: SPEECH_TEXT.model, group: SPEECH_TEXT.modelGroup, keywords: ["download"] },
 	],
 	chops: [
 		...inGroup("Behaviour", ["Use chops", "Play each chop's sound"]),

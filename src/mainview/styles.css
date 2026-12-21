@@ -62,6 +62,7 @@
 @import "./components/settings/PlanLimitsColorFields.css" layer(components);
 @import "./components/settings/AboutSection.css" layer(components);
 @import "./components/settings/UninstallPanel.css" layer(components);
+@import "./components/settings/SpeechSection.css" layer(components);
 @import "./components/settings/ReviewsGroup.css" layer(components);
 @import "./components/SetupWizardDialog.css" layer(components);
 @import "./components/settings/AgentDraftRows.css" layer(components);

@@ -789,6 +789,17 @@ change them here first when they change.
   page and the program as if the app had none. Below them the Fixed keys
   group lists the keys that stay as they are: moving between sessions,
   copy and paste in a terminal, and zoom.
+- Settings, Speech, after Phone, turns speech to text on (issue 922). It is
+  off at first and changes nothing else on screen. Its group "Speech to text"
+  has one switch, "Turn speech into text", saved at once, and says that the
+  audio stays on this computer. Its group "Speech model" names the model and
+  its maker, with the size, the license, the languages, and the memory it
+  takes, always in view, so they are read before Download. Under them is one
+  line that says where it stands and the buttons that fit: Download the
+  model; a progress bar and Cancel the download; Try again after a failure,
+  whose reason is in the danger color; and Remove the model, also while the
+  switch is off. The line is announced when the state changes, not at each
+  percent. No button in the app records yet.
 - Settings, Phone, after Shortcuts, is the phone section. Its intro is
   "Watch and control worktrees, sessions, and agents from your phone on the
   same Wi-Fi, or anywhere through Tailscale." Each action takes effect at

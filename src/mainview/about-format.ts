@@ -74,6 +74,14 @@ export const ABOUT_LICENSES: readonly AboutLicense[] = [
 		name: "Bundled Timber",
 		text: "The Timber that comes with the app is copyright Coding-M8s, under the MIT License with the Commons Clause condition. The libraries built into it keep their own licenses, listed in its third-party notices.",
 	},
+	{
+		name: "Speech engine",
+		text: "Speech to text runs on sherpa-onnx, under the Apache License 2.0, with ONNX Runtime, copyright Microsoft, under the MIT License. The libraries built into them keep their own licenses.",
+	},
+	{
+		name: "Speech model",
+		text: "Parakeet TDT 0.6b v3 is by NVIDIA, under CC-BY-4.0, converted to int8 ONNX by the sherpa-onnx project. It does not come with the app: it is downloaded only when you ask for it in Settings, Speech.",
+	},
 ];
 
 /** Under the Licenses heading in About. */

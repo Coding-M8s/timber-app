@@ -56,6 +56,7 @@ import { worktreeLabel } from "../format";
 import { type WorkingAgent, workingOrder } from "../working-agents";
 import { type RepositoryGroups, emptyGroups } from "../../shared/repository-groups";
 import type { PortAddresses } from "../../shared/port-addresses";
+import type { SpeechStatus } from "../../shared/speech";
 import { type IconTarget, type SidebarIcons, emptyIcons } from "../../shared/sidebar-icons";
 import { type HeaderTarget, type SidebarTags, emptySidebarTags } from "../../shared/worktree-tags";
 import type { SyncActionKind, SyncActionResult } from "../../shared/sync-actions";
@@ -671,7 +672,7 @@ export type DialogRequest =
 	| { kind: "new-issue"; repository: string; tracker: IssueTracker };
 
 /** The sections of the Settings dialog, in the order they are listed. */
-export const SETTINGS_SECTIONS = ["layout", "tags", "theme", "terminal", "rendering", "editor", "agents", "orchestration", "multiplexers", "chops", "shortcuts", "phone", "notifications", "fetch", "pull", "about", "executable", "machine", "repository"] as const;
+export const SETTINGS_SECTIONS = ["layout", "tags", "theme", "terminal", "rendering", "editor", "agents", "orchestration", "multiplexers", "chops", "shortcuts", "phone", "speech", "notifications", "fetch", "pull", "about", "executable", "machine", "repository"] as const;
 /**
  * Rebase a worktree. `paused` opens it on a rebase already stopped on
  * conflicts, with its files, worktree name, and note, as the Send dialog and
@@ -924,6 +925,8 @@ export interface AppState {
 	preferencesAtStart: Preferences | null;
 	/** The app's own version, for About. Null until the engine has answered. */
 	appVersion: string | null;
+	/** Where turning speech into text stands, for Settings, Speech (issue 922). Off until the engine has answered. */
+	speech: SpeechStatus;
 	/** Where updating the app from its GitHub releases stands (see src/shared/app-update.ts). */
 	appUpdate: AppUpdateState;
 	/** The downloaded update the person said Later to, so the banner stays away for it in this run. Null when none. */
@@ -1267,6 +1270,7 @@ export const initialState: AppState = {
 	lastChops: {},
 	preferencesAtStart: null,
 	appVersion: null,
+	speech: { kind: "off", model: false },
 	appUpdate: { kind: "idle" },
 	appUpdateLater: null,
 	appUpdateStep: { kind: "offer" },

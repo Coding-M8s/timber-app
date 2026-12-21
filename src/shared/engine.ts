@@ -76,6 +76,7 @@ import type { OpenTerminalRequest, OpenTerminalResult, KeptSessionsPlan, PasteRe
 import type { TimberConnectionCheckRequest, TimberConnectionCheckResult, TimberSettingsReadResult, TimberSettingsRequest, TimberSettingsSaveRequest, TimberSettingsSaveResult } from "./timber-config";
 import type { RebaseRequest, RebaseResult } from "./timber-rebase";
 import type { SyncActionRequest, SyncActionResult } from "./sync-actions";
+import type { SpeechStatus, TranscribeRequest, TranscribeResult } from "./speech";
 import type { SetBaseRequest, SetBaseResult } from "./timber-base";
 import type { CreatePullRequestRequest, CreatePullRequestResult, HeadSubjectRequest } from "./timber-pr";
 import type { DoneApplyRequest, DoneApplyResult, DonePreviewRequest, DonePreviewResult } from "./timber-done";
@@ -1949,6 +1950,28 @@ export interface Engine extends EngineEventSubscriptions {
 	 * never arrive, because the app is gone.
 	 */
 	restart(): Promise<RestartResult>;
+	/** Where turning speech into text on this computer stands (issue 922, see ./speech.ts). Read-only and safe to call again. */
+	speechStatus(): Promise<SpeechStatus>;
+	/**
+	 * Download the speech model, only when the person asked: the switch must be
+	 * on. It answers at once with where it stands; what follows arrives through
+	 * `onSpeechChanged`. One already running is not started twice, and a
+	 * failure is a state, never an error.
+	 */
+	downloadSpeechModel(): Promise<SpeechStatus>;
+	/** Stop the download. A file that came whole stays for the next try; the one that was coming goes. */
+	cancelSpeechDownload(): Promise<SpeechStatus>;
+	/** Delete the speech model from the disk, on or off, and end the download or the clip that runs. */
+	removeSpeechModel(): Promise<SpeechStatus>;
+	/**
+	 * Turn one recorded clip into words, on this computer: the audio is never
+	 * sent anywhere, written to disk, or logged, and neither are the words.
+	 * Only one runs at a time. While the service is off, the model is missing,
+	 * or the engine fails, it fails with a reason a person can read.
+	 */
+	transcribeClip(request: TranscribeRequest): Promise<TranscribeResult>;
+	/** Stop the clip of this id, whose `transcribeClip` then answers `cancelled`. Does nothing for one that is done. */
+	cancelTranscription(id: string): Promise<void>;
 	/** Where updating the app from its GitHub releases stands (see ./app-update.ts). Read-only and safe to call again. */
 	appUpdate(): Promise<AppUpdateState>;
 	/**

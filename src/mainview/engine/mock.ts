@@ -107,6 +107,8 @@ import type { ShownFileNews, ShownFileWatch } from "../../shared/shown-files";
 import { type WorktreeTextSearchRequest, type WorktreeTextSearchResult, searchTexts, textQueryProblem } from "../../shared/worktree-text-search";
 import { type ChopsControls, createMockChops } from "./mock-chops";
 import { type PortControls, createMockPorts } from "./mock-ports";
+import { type SpeechControls, createMockSpeech } from "./mock-speech";
+import { followSpeechSwitch } from "../../shared/speech-service";
 import type { AddHostRepositoryResult } from "../../shared/host-folders";
 import { createMockHostFolders } from "./mock-host-folders";
 import { type PhoneControls, createMockPhone } from "./mock-phone";
@@ -539,7 +541,7 @@ export const sampleTimberStatuses = {
 /** The mock engine, plus the controls a test or the browser build uses to act out changes. */
 /** The controls for terminals are in ./mock-terminals.ts. */
 /** The controls for Timber's settings are in ./mock-timber-config.ts, for workflows in ./mock-workflows.ts, for issue trackers in ./mock-issue-trackers.ts, for pull requests in ./mock-pull-requests.ts, for issues in ./mock-issues.ts, for who can review in ./mock-reviewers.ts, for the issues board in ./mock-issue-lists.ts, for backups in ./mock-backups.ts, for arenas in ./mock-arenas.ts, for bots in ./mock-bots.ts, for Slack in ./mock-slack.ts, and for phones in ./mock-phone.ts. */
-export interface MockEngine extends Engine, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, PullRequestCommentControls, IssueControls, ReviewerControls, ReviewControls, ReviewArtifactControls, IssueListControls, IssueStatusControls, IssueMoveControls, IssueDetailsControls, BackupControls, ArenaControls, BotControls, SlackControls, ThemeFileControls, ChopsControls, PortControls, PhoneControls, SidebarIconControls, RemoteControls, StatusHookControls, AgentSkillControls, MockGenerateControls, MockSignInControls, MockUsageControls, MockLineBlameControls, MockHistoryControls {
+export interface MockEngine extends Engine, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, PullRequestCommentControls, IssueControls, ReviewerControls, ReviewControls, ReviewArtifactControls, IssueListControls, IssueStatusControls, IssueMoveControls, IssueDetailsControls, BackupControls, ArenaControls, BotControls, SlackControls, ThemeFileControls, ChopsControls, PortControls, SpeechControls, PhoneControls, SidebarIconControls, RemoteControls, StatusHookControls, AgentSkillControls, MockGenerateControls, MockSignInControls, MockUsageControls, MockLineBlameControls, MockHistoryControls {
 	/** Replace the data, without telling the interface. */
 	setRepositories(repositories: Repository[]): void;
 	/** Report that a repository changed, as the main process would. */
@@ -1578,6 +1580,7 @@ export function createMockEngine(
 		return chopFiles.list(repositoryPath, preferences.chops, preferences.fileChopSounds);
 	};
 	const portReader = createMockPorts();
+	const speech = createMockSpeech(() => preferences, status => emit("speechChanged", status));
 
 	const look = async () => structuredClone(currentTimber());
 	const read = async <Result>(result: () => Result): Promise<Result> => {
@@ -2211,7 +2214,9 @@ export function createMockEngine(
 			if (!picked.ok) return { outcome: "failed", message: picked.message };
 			repositoryAgents = repositoryAgentsOf(picked.entries);
 			const timberChanged = !sameTimberChoice(preferences.timber, next.timber);
+			const before = preferences;
 			preferences = next;
+			followSpeechSwitch(speech.service, before, next);
 			// As the main process: a tag removed takes its worktrees back to Work.
 			keepOnly(next.tags);
 			checkSidebar();
@@ -2260,6 +2265,13 @@ export function createMockEngine(
 			restartEnding = next;
 		},
 		restartCount: () => restarts,
+		...speech.controls,
+		speechStatus: () => speech.service.status(),
+		downloadSpeechModel: () => speech.service.download(),
+		cancelSpeechDownload: () => speech.service.cancelDownload(),
+		removeSpeechModel: () => speech.service.remove(),
+		transcribeClip: request => speech.service.transcribe(request),
+		cancelTranscription: async id => speech.service.cancel(id),
 		appUpdate: async () => appUpdate,
 		async checkForAppUpdate() {
 			if (appUpdate.kind !== "unavailable" && appUpdate.kind !== "checking" && appUpdate.kind !== "downloading" && appUpdate.kind !== "installing") void lookForAppUpdate();

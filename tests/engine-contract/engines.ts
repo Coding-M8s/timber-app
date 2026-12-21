@@ -10,12 +10,16 @@ import { createBaseRefs } from "../../src/bun/base-refs";
 import { createGitRunner } from "../../src/bun/fetch-git";
 import { createRepositoryTurns } from "../../src/bun/repository-turns";
 import { findTimber } from "../../src/bun/timber";
+import { createSpeechModelStore } from "../../src/bun/speech-model";
 import { createMockEngine } from "../../src/mainview/engine/mock";
+import type { SpeechControls, SpeechDownloadEnding } from "../../src/mainview/engine/mock-speech";
 import { mockHash } from "../../src/mainview/engine/mock-history";
 import type { AgentSetting } from "../../src/shared/agent";
 import type { Engine } from "../../src/shared/engine";
 import type { Repository, Worktree } from "../../src/shared/model";
 import type { MultiplexerSetting } from "../../src/shared/multiplexer";
+import { SPEECH_MODEL } from "../../src/shared/speech";
+import { createSpeechService, followSpeechSwitch } from "../../src/shared/speech-service";
 import type { TerminalChange } from "../../src/shared/terminal";
 import type { WorkflowList } from "../../src/shared/workflows";
 import { fakeEngineParts } from "../support/engine-parts";
@@ -32,12 +36,15 @@ export type ContractEngine = Pick<Engine,
 	| "resolveConflict" | "finishOperation" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff"
 	| "readTrialSections" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "closeTerminal"
 	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches" | "changeDispatchQueue"
+	| "savePreferences" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription"
 >;
 
 export interface RunningEngine {
 	engine: ContractEngine;
 	/** What the main process's engine told the listeners of a terminal change. The mock has none. */
 	heard?: HeardTerminalChanges;
+	/** Decide how the speech model's later downloads end, and what the pretend speech engine hears; null fails. */
+	speech: Pick<SpeechControls, "endSpeechDownloads" | "setSpeech">;
 	/** End what the engine started, such as terminal sessions. */
 	close(): Promise<void>;
 }
@@ -50,6 +57,7 @@ export interface SceneEngine {
 	engine(): ContractEngine;
 	/** What the engine told the listeners of a terminal change, for an engine that says (see `RunningEngine.heard`). */
 	heard(): HeardTerminalChanges | undefined;
+	speech(): RunningEngine["speech"];
 	/** Ask `read`, and check that the repositories are exactly as they were. */
 	readOnly<Answer>(read: () => Promise<Answer>): Promise<Answer>;
 }
@@ -77,6 +85,7 @@ export function onScene(factory: EngineFactory, { merging = false } = {}): Scene
 		scene: () => made(scene),
 		engine: () => made(running).engine,
 		heard: () => made(running).heard,
+		speech: () => made(running).speech,
 		async readOnly(read) {
 			const before = sceneFingerprint(made(scene));
 			const answer = await read();
@@ -169,11 +178,43 @@ export const mockEngine: EngineFactory = async scene => {
 	engine.missingExecutables([CONTRACT_AGENTS[1]!.command]);
 	return {
 		engine,
+		speech: engine,
 		async close() {
 			for (const session of await engine.listTerminals()) await engine.closeTerminal(session.id);
 		},
 	};
 };
+
+/**
+ * The main process's speech service over the real store, with a tiny model
+ * whose download comes from a function here, and a pretend engine: the real
+ * one's process is tests/speech-engine.test.ts's.
+ */
+function contractSpeech(scene: Scene, enabled: () => Promise<boolean>) {
+	const text = "a tiny model";
+	let ending: SpeechDownloadEnding = "whole";
+	let words: Parameters<SpeechControls["setSpeech"]>[0] = null;
+	const never = (signal: AbortSignal) => new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+	const service = createSpeechService({
+		enabled,
+		tell: () => {},
+		model: createSpeechModelStore({
+			folder: join(scene.app, "speech"),
+			model: { ...SPEECH_MODEL, files: [{ name: "tokens.txt", bytes: text.length, sha256: new Bun.CryptoHasher("sha256").update(text).digest("hex") }] },
+			fetcher: async (_url, { signal }) => ending === "holds" ? never(signal) : new Response(ending === "fails" ? "a wrong file" : text),
+		}),
+		engine: {
+			problem: () => null,
+			async transcribe(_audio, signal) {
+				if (words === null) throw new Error("It could not read the clip.");
+				return words === "holds" ? never(signal) : words.text;
+			},
+			stop: async () => {},
+		},
+	});
+	const controls: RunningEngine["speech"] = { endSpeechDownloads: next => void (ending = next), setSpeech: next => void (words = next) };
+	return { service, controls };
+}
 
 /** What the main process's engine told its listeners of a terminal change, for the terminal suite. */
 export interface HeardTerminalChanges {
@@ -231,6 +272,7 @@ function bunEngineBy(by: By): EngineFactory {
 				workflows: async () => CONTRACT_WORKFLOWS,
 			},
 		});
+		const speech = contractSpeech(scene, async () => (await preferences.load()).speechToText);
 		const parts = fakeEngineParts({
 			...sessionParts,
 			repositories,
@@ -239,6 +281,8 @@ function bunEngineBy(by: By): EngineFactory {
 			// The scene has no remote, so nothing here fetches: the suites check only the refusals of Sync base and the fetch; their runs are tests/base-refs.test.ts's.
 			baseRefs: createBaseRefs({ includes: path => repositories.includes(path), runGit: createGitRunner(), turns: createRepositoryTurns(), fetch: async () => null }),
 			preferences,
+			speech: speech.service,
+			afterPreferencesSaved: (before, after) => followSpeechSwitch(speech.service, before, after),
 			botOverviews,
 			// The scene has no tracker, so no issue can be dispatched there: the suites check the refusals and the reads. What a dispatch does is tests/dispatch-runner.test.ts's.
 			dispatches: createDispatches({ repositories, preferences: { ...preferences, load: async () => ({ ...await preferences.load(), agents: CONTRACT_AGENTS }) }, terminals: sessionParts.terminals }, {
@@ -263,7 +307,9 @@ function bunEngineBy(by: By): EngineFactory {
 		return {
 			engine,
 			heard,
+			speech: speech.controls,
 			async close() {
+				speech.service.stop();
 				await sessionParts.terminals.closeAll();
 			},
 		};
@@ -274,7 +320,7 @@ function bunEngineBy(by: By): EngineFactory {
 const noTracker = async () => ({ ok: false as const, unsupported: false as const, message: "The scene has no tracker." });
 
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "dispatchIssues", "readDispatches", "changeDispatchQueue"] as const;
+const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "dispatchIssues", "readDispatches", "changeDispatchQueue", "savePreferences", "speechStatus", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;
