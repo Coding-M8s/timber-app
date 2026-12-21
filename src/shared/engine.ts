@@ -58,6 +58,7 @@ import type { IssueDetailsRequest, IssueDetailsResult } from "./issue-details";
 import type { IssueStatusesRequest, IssueStatusesResult } from "./issue-statuses";
 import type { MoveSupportResult } from "./issue-moves";
 import type { IssueLookup, IssueRequest } from "./issues";
+import type { KeyPlaces } from "./key-places";
 import type { ReviewersLookup, ReviewersRequest } from "./reviewers";
 import type { ReviewDeleteRequest, ReviewDeleteResult, ReviewList, ReviewListRequest } from "./timber-reviews";
 import type { ReviewDecideRequest, ReviewLookup, ReviewRequest, ReviewRoundLookup, ReviewRoundRequest, ReviewShotLookup, ReviewShotRequest } from "./review-artifact";
@@ -676,9 +677,18 @@ export interface Engine extends EngineEventSubscriptions {
 	useUsageReset(request: { name: string; attempt: string }): Promise<UsageResetOutcome>;
 	/** Which agents have an API key saved for their plan limits. Never the keys. */
 	agentUsageKeys(): Promise<AgentUsageKeys>;
+	/** Where the app's keys are: the system keyring, or files beside the settings (issue 1154). Never a key. */
+	keyPlaces(): Promise<KeyPlaces>;
+	/**
+	 * Ask the system keyring again for the keys it did not give, which can
+	 * bring up the system's own prompt to unlock it. What needs the keys (the
+	 * phone bridge, Slack, plan limits) starts once they are there. Answers
+	 * where the keys are after.
+	 */
+	unlockKeys(): Promise<KeyPlaces>;
 	/**
 	 * Save an agent's API key for its plan limits, kept by the main process
-	 * in a file only this user can read, or remove it with null. Its last
+	 * in the system keyring, or a file only this user can read, or remove it with null. Its last
 	 * reading is dropped either way. Answers which agents have a key after,
 	 * with the problem when it was not saved.
 	 */

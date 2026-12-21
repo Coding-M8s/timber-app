@@ -835,6 +835,9 @@ change them here first when they change.
     describes the switch, and how the last action failed, as an alert. The
     buttons that can fail sit further down, so a new failure scrolls this
     into view, while the keyboard stays on the button that was pressed.
+    While locked keys are why the bridge is off, "Unlock keys" sits under the
+    problem, as in About. An agent's key field and Connect Slack show it the
+    same way, and Connect Slack starts again once the keys are there.
   - "Pair a phone" ("Open Timber on the phone and scan this code. A new code
     is made for each phone."), only while the bridge runs: a 168px white QR
     tile with a 10px radius, drawn from the pairing link, beside "Or type
@@ -4249,9 +4252,9 @@ issues with one press (issue 1091).
   "Remove key", which clears Cursor's reading from the readout at once. A
   key with spaces or line breaks is refused with a message, and the saved
   one stays. Its hint says where to make a key (Cursor's dashboard, under
-  Integrations, User API Keys), that it is kept in agent-keys.json beside
-  the app's settings, made readable only by you on Linux and macOS, and
-  sent only to Cursor, and
+  Integrations, User API Keys), that it is kept in your system keyring, or
+  in a file only you can read when there is no usable one (Settings, About
+  says which), and sent only to Cursor, and
   that the app never reads Cursor CLI's own sign-in. Cursor has one key,
   so all its rows share one reading, under the first row's name.
   OpenCode's row and key field are the same, as "OpenCode API key for plan
@@ -4673,9 +4676,19 @@ issues with one press (issue 1091).
   nothing of a hint repeated.
   Settings, About (issue 601) has nothing to save, so it opens with the
   same title and description as the others (`SettingsPage`) and no Save
-  bar. It has four groups, in this order: "Version" (the logo and the
+  bar. It has five groups, in this order: "Version" (the logo and the
   versions of the app and the Timber in use, in a panel), "Updates" (where
   updating stands, Check for updates, and Restart to update, in a panel),
+  "Saved keys" (issue 1154: "The app keeps these in your system keyring, or in
+  files beside its settings when it cannot use one. A program running as you
+  can still ask the keyring for them.", then a row each for "Phone", "Agent
+  keys", and "Slack", saying whether they are in the system keyring, in which
+  file, not given by the keyring, in a file that cannot be read, or none saved,
+  or "Where the keys are could not be read."; read each time the section
+  shows; while the keyring does not give some, "Unlock keys" under the rows,
+  a quiet button that reads "Asking the keyring" while it asks, with "The
+  keyring still did not give the keys. Unlock it in your system's own
+  password app, then try again." in the error color when it changed nothing),
   "Licenses" ("The full texts are in the licenses folder inside the
   installed app, and Timber's beside it in the timber folder.", then a
   card each for the fonts, the themes, the logo, the recorded sounds, and

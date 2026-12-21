@@ -29,6 +29,17 @@
 	color: var(--text-3);
 }
 
+.key-places {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	min-width: 0;
+}
+
+.key-places .field-error {
+	margin: 0;
+}
+
 .about-value {
 	display: flex;
 	flex-direction: column;

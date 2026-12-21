@@ -19,7 +19,7 @@ export const UNINSTALL_NO_UNDO = "This cannot be undone from here. To get the ap
 /** Under the checkbox: what happens to the settings either way. */
 export function describeForgetHint(settingsFolder: string, forget: boolean): string {
 	return forget
-		? `${settingsFolder} is deleted once the app is removed. Another install starts with an empty list.`
+		? `${settingsFolder} is deleted once the app is removed, and the app's keys are deleted from the system keyring. Another install starts with an empty list.`
 		: `${settingsFolder} stays, so another install finds the same repositories.`;
 }
 

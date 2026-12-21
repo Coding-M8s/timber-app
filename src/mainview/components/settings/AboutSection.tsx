@@ -5,15 +5,17 @@ import { useAppState } from "../../store/react";
 import { UNINSTALL_SUMMARY } from "../../uninstall-format";
 import { UninstallPanel } from "./UninstallPanel";
 import { AppUpdatePanel } from "../AppUpdate";
+import { KEY_PLACES_DESCRIPTION, KEY_PLACES_TITLE } from "../../key-places-format";
+import { KeyPlacesPanel } from "./KeyPlacesPanel";
 import { SettingsCard, SettingsGroup, SettingsPage, SettingsRows } from "./SettingsSection";
 
 /**
  * The About section as drawn from its data, so it can be tested without a
- * window: the groups Version, Updates, Licenses, and Uninstall, in that
- * order. `updates` shows under Updates, `uninstall` under Uninstall, and a
- * group with nothing given is left out.
+ * window: the groups Version, Updates, Saved keys, Licenses, and Uninstall,
+ * in that order. `updates` shows under Updates, `keys` under Saved keys,
+ * `uninstall` under Uninstall, and a group with nothing given is left out.
  */
-export function AboutSectionView({ rows, updates, uninstall }: { rows: readonly AboutRow[]; updates?: ReactNode; uninstall?: ReactNode }) {
+export function AboutSectionView({ rows, updates, keys, uninstall }: { rows: readonly AboutRow[]; updates?: ReactNode; keys?: ReactNode; uninstall?: ReactNode }) {
 	return (
 		<SettingsPage title="About" description={ABOUT_DESCRIPTION}>
 			<SettingsGroup title="Version">
@@ -37,6 +39,11 @@ export function AboutSectionView({ rows, updates, uninstall }: { rows: readonly 
 			{updates !== undefined && (
 				<SettingsGroup title="Updates">
 					<SettingsRows>{updates}</SettingsRows>
+				</SettingsGroup>
+			)}
+			{keys !== undefined && (
+				<SettingsGroup title={KEY_PLACES_TITLE} description={KEY_PLACES_DESCRIPTION}>
+					<SettingsRows>{keys}</SettingsRows>
 				</SettingsGroup>
 			)}
 			<SettingsGroup title="Licenses" description={ABOUT_LICENSES_TEXT}>
@@ -63,8 +70,8 @@ export function AboutSectionView({ rows, updates, uninstall }: { rows: readonly 
 	);
 }
 
-/** The app's version, the Timber in use, updating the app, the licenses of what the app bundles, and uninstalling. Nothing here is saved. */
+/** The app's version, the Timber in use, updating the app, where its keys are, the licenses of what the app bundles, and uninstalling. Nothing here is saved. */
 export function AboutSection() {
 	const state = useAppState();
-	return <AboutSectionView rows={aboutRows(state.appVersion, state.timber, state.reviewUnsupported)} updates={<AppUpdatePanel />} uninstall={<UninstallPanel />} />;
+	return <AboutSectionView rows={aboutRows(state.appVersion, state.timber, state.reviewUnsupported)} updates={<AppUpdatePanel />} keys={<KeyPlacesPanel />} uninstall={<UninstallPanel />} />;
 }

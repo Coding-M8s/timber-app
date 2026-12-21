@@ -182,6 +182,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/settings-shortcuts-browser.test.ts": "a test lays the page out narrower than 447 pixels, which MiniBrowser's window does not go below, here 360 pixels",
 	"tests/settings-terminal-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/settings-timber-browser.test.ts": "a test lays the page out narrower than 447 pixels, which MiniBrowser's window does not go below, here 360 pixels; and a click on a row's More button misses it: WebKitGTK's overlay scroll bar of the sidebar takes no width but takes the pointer over the right 14 to 20 pixels of the list, and the button's middle is under it",
+	"tests/settings-unlock-keys-browser.test.ts": "a test lays the page out narrower than 447 pixels, which MiniBrowser's window does not go below, here 360 pixels",
 	"tests/setup-prompt-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/shortcut-keys-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/side-panel-rail-browser.test.ts": "a test lays the page out narrower than 447 pixels, which MiniBrowser's window does not go below, here 427 by 300, a 1280 by 900 window at 300% zoom",

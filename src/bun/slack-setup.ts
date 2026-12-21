@@ -174,7 +174,18 @@ export function createSlackSetup(options: SlackSetupOptions): SlackSetup {
 		if (saved !== null) refuse(couldNot(saved));
 	}
 
+	/**
+	 * Refused while the tokens are in a keyring that does not give them: no app
+	 * is made whose tokens could not be saved, and nothing is said to be
+	 * disconnected while its token is still kept.
+	 */
+	function refuseWhileBlocked(): void {
+		const blocked = tokens.blocked();
+		if (blocked !== null) refuse(blocked);
+	}
+
 	async function start(repository: string, bot: string, config?: SlackConfigTokens): Promise<SlackConnectStartResult> {
+		refuseWhileBlocked();
 		// A file that cannot be read is replaced only by pasting configuration tokens, which start over.
 		const unreadable = tokens.problem();
 		if (unreadable !== null && config === undefined) refuse(`${unreadable} Paste the configuration tokens to start over.`);
@@ -279,6 +290,7 @@ export function createSlackSetup(options: SlackSetupOptions): SlackSetup {
 		if (botToken === null || !isSlackBotToken(botToken)) refuse(SLACK_BOT_TOKEN_WRONG);
 		if (appToken === null || !isSlackAppToken(appToken)) refuse(SLACK_APP_TOKEN_WRONG);
 		if (!await isListed(repository)) refuse(`${repository} is not a repository in the app's list.`);
+		refuseWhileBlocked();
 		const held = tokens.bot(repository, bot);
 		if (held === null) refuse(`No Slack app was made for ${bot} on this machine. Connect Slack first.`);
 		const owner = held!.owner ?? held!.user;
@@ -291,6 +303,7 @@ export function createSlackSetup(options: SlackSetupOptions): SlackSetup {
 	}
 
 	async function disconnect(repository: string, bot: string): Promise<SlackDisconnectResult> {
+		refuseWhileBlocked();
 		const held = tokens.bot(repository, bot);
 		if (held === null) return { outcome: "disconnected" };
 		// Once its tokens are gone, Disconnect forgets the app too, so the next Connect makes a new one (after it was deleted in Slack, or made in the wrong workspace).

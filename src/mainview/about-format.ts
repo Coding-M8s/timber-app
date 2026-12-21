@@ -88,4 +88,4 @@ export const ABOUT_LICENSES: readonly AboutLicense[] = [
 export const ABOUT_LICENSES_TEXT = "The full texts are in the licenses folder inside the installed app, and Timber's beside it in the timber folder.";
 
 /** Under About's title. */
-export const ABOUT_DESCRIPTION = "The app's version, the Timber in use, updates, the licenses of what the app bundles, and uninstalling. Nothing here is saved.";
+export const ABOUT_DESCRIPTION = "The app's version, the Timber in use, updates, where the app keeps its keys, the licenses of what the app bundles, and uninstalling. Nothing here is saved.";

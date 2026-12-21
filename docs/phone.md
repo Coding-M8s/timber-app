@@ -146,6 +146,16 @@ file. The file holds:
   subscription (`push`: the endpoint and the phone's two keys);
 - the revoked devices: id and public key, but no token.
 
+The secret key and the VAPID private key are kept in the system keyring
+(issue 1154), and the file then holds a mark in their place. With no usable
+keyring they stay in the file, and Settings, About, "Saved keys" says which it
+is. While the keyring does not give them, as a locked one does not, the bridge
+is off with the reason and "Unlock keys" in Settings, Phone, and no new key is
+made. The rules
+are in [the keys the app keeps](architecture.md#the-keys-the-app-keeps). The
+phones' tokens and public keys have no keyring entry: unpairing changes only
+the file.
+
 The file is written through a temporary file that is then renamed over it,
 and it is made for this user only (mode 0600). On load, a file with wider
 modes is set back to 0600 on systems that have modes. On Windows the file gets
@@ -153,7 +163,7 @@ no mode and relies on the permissions of the user profile folder it is in; this
 was not verified on Windows. A file that cannot be
 read, or that this version cannot understand, turns the bridge off with the
 reason shown in Settings, Phone. Timber then never writes over it. Uninstall's
-forget settings deletes `phone.json` as well.
+forget settings deletes `phone.json` and its keyring entries as well.
 
 The secret key and the VAPID private key are the things that must stay
 private. Do not copy `phone.json` into a repository, a log, or a ticket.
@@ -3956,7 +3966,8 @@ app has to be running: nothing is pushed while it is closed.
 ### How it is sent
 
 - The desktop makes its own VAPID key pair (P-256) on first need and keeps it
-  in `phone.json`, beside the box key (mode 0600, see [the keys](#the-keys)).
+  beside the box key: the private key in the system keyring, or in
+  `phone.json` without one (see [the keys](#the-keys)).
 - Each push goes straight from the desktop to the phone's push service
   (Apple's, Google's, or Mozilla's). The payload is encrypted to the phone's
   keys with RFC 8291 (aes128gcm). The request carries an RFC 8292 VAPID token

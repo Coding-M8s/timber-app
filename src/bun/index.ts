@@ -38,6 +38,7 @@ import { createChopsWatcher } from "./chops-watcher";
 import { createTextGenerator } from "./generate-text";
 import { createSignInReader } from "./agent-sign-in";
 import { createAgentKeys, agentKeysFilePath } from "./agent-keys";
+import { createKeyPlaces, createKeyUnlock, createSecretKeeper, forgetSecretFiles, systemKeyring } from "./secret-store";
 import { createUsageReader } from "./agent-usage";
 import { foundNames, readSetupWaitWith } from "../shared/setup-wait";
 import { createWorktreeFiles } from "./worktree-files";
@@ -223,8 +224,16 @@ const settingsFile = settingsFilePath();
 console.log(`Settings at ${settingsFile}`);
 // One holder for the file, so the repository list and the layout cannot save over each other.
 const settings = createSettingsHolder(settingsFile);
+// The app's keys go into the system keyring (see ./secret-store.ts).
+const keeper = createSecretKeeper(systemKeyring(process.env));
 // The phone bridge's keys, devices, and offer (see ./phone-pairing.ts).
-const phonePairing = createPhonePairing({ file: phoneFilePath(settingsFile) });
+const phonePairing = createPhonePairing({ file: phoneFilePath(settingsFile), keeper });
+// The Slack tokens (see ./slack-tokens.ts) and the API keys for plan limits (see ./agent-keys.ts). A key never reaches the window.
+const slackTokens = createSlackTokens(slackTokensFilePath(settingsFile), keeper);
+const agentKeys = createAgentKeys(agentKeysFilePath(settingsFile), keeper);
+const keyFiles = { phone: phonePairing.secrets, agents: agentKeys.secrets, slack: slackTokens.secrets };
+// Fetched while the rest is set up. The phone bridge starts once they are here; the window does not wait.
+const keysLoaded = Promise.all(Object.values(keyFiles).map(file => file.load()));
 // The files phones attach (issue 866, see ./phone-uploads.ts). Made once: the start wipes what an earlier run left unsent and sweeps old sent files, and a daily timer sweeps again: only time makes a sent file old, and no event says so.
 const phoneUploads = createPhoneUploads({
 	folder: phoneUploadsFolder(settingsFile),
@@ -423,7 +432,6 @@ const bots = createBotCommands({
 });
 // Slack (see ./slack-setup.ts and ./slack-bots.ts). The tokens stay in this process: never sent to the window, never
 // put in an agent's environment, never logged.
-const slackTokens = createSlackTokens(slackTokensFilePath(settingsFile));
 const slackApi = createSlackApi();
 // Issue mode's items and their threads, kept in the settings file so a queue survives a restart (issue 673).
 const slackItems = createSavedSlackItems(settings);
@@ -1089,6 +1097,7 @@ const speech = createSpeechService({
  */
 const listedFinders = { known: (path: string) => repositories.findKnown(path), fresh: (path: string) => repositories.findRecent(path) };
 const wakes = createWakes(sessionLayout, terminals, listedFinders);
+const keyPlaces = createKeyPlaces(dirname(settingsFile), keyFiles);
 const engineParts: EngineCoreParts = {
 	wakes,
 	repositories, preferences, fileChanges, terminals, recordings, commitHistory, trialSections, botOverviews, botSwitch, sidebarTags, done, windowPick, sessionLayout, events, alerts, phoneAlerts, phoneBells, watching, worktreeEdits,
@@ -1100,6 +1109,8 @@ const engineParts: EngineCoreParts = {
 	worktrees,
 	dispatches,
 	speech,
+	keyPlaces,
+	unlockKeys: createKeyUnlock(Object.values(keyFiles), keyPlaces, () => followLateKeys()),
 	createPullRequest: (request, by) => by === "phone" ? createdByPhone(request) : createdByWindow(request),
 	runSyncAction: (request, by) => by === "phone" ? syncedByPhone(request) : syncedByWindow(request),
 	files: worktreeFiles,
@@ -1196,8 +1207,6 @@ const signIns = createSignInReader({
 	agents: async () => (await preferences.load()).agents,
 	locate: agent => terminals.locateAgent(agent),
 });
-// The API keys pasted in Settings for plan limits read with a key, in a file only this user can read; never sent to the window or logged (see ./agent-keys.ts).
-const agentKeys = createAgentKeys(agentKeysFilePath(settingsFile));
 // Asks the saved agents' own clients for their plan limits, or Cursor and OpenCode Go with the person's key, at most once in 5 minutes each; never reads an agent's credentials (see ./agent-usage.ts).
 const usage = createUsageReader({
 	agents: async () => (await preferences.load()).agents,
@@ -1247,11 +1256,14 @@ const uninstaller = createUninstaller({
 	forgetSettings: async () => {
 		sessionLayout.discard();
 		stopPhoneBridgeNow();
-		rmSync(phoneFilePath(settingsFile), { force: true });
 		rmSync(phoneTlsFolder(settingsFile), { recursive: true, force: true });
 		rmSync(phoneUploadsFolder(settingsFile), { recursive: true, force: true });
 		await speech.remove();
+		// The key files and their keyring entries, before the settings folder, which goes only when nothing else is in it.
+		let keysLeft: unknown = null;
+		await forgetSecretFiles(Object.values(keyFiles)).catch(error => (keysLeft = error));
 		await settings.discard();
+		if (keysLeft !== null) throw keysLeft;
 	},
 	// The person agreed to quit when they agreed to uninstall, so the terminals end without another question.
 	quit: () => void quitGuard.confirm(),
@@ -1748,8 +1760,27 @@ settings.onSaved((before, after) => {
 	worktreeEdits.keepRepositories(paths);
 });
 
-if (phonePairing.problem() !== null) console.warn(`The phone bridge is off: ${phonePairing.problem()}`);
-else if (phonePairing.enabled()) startPhoneBridgeNow();
+// A keyring that is slow, or asks to be unlocked, holds nothing up: the window opens, and what needs the keys follows once it answers.
+if (Object.values(keyFiles).some(file => file.blocked() !== null)) void keysLoaded.then(followLateKeys);
+else startPhoneBridgeIfOn();
+
+/** Start the phone bridge when it is on, or say why it cannot start. */
+function startPhoneBridgeIfOn(): void {
+	if (phonePairing.problem() !== null) console.warn(`The phone bridge is off: ${phonePairing.problem()}`);
+	else if (phonePairing.enabled()) startPhoneBridgeNow();
+}
+
+/** The keyring answered late, or was unlocked from Settings: start what was waiting for the keys, and have the window read them again. */
+function followLateKeys(): void {
+	startPhoneBridgeIfOn();
+	tellPhones();
+	tellPhoneStatus();
+	for (const agent of agentKeys.agents()) usage.keyChanged(agent, true);
+	// The window reads each repository's bots again, which opens their Slack sockets.
+	void repositories.list()
+		.then(listed => listed.forEach(repository => readBotsAgain(repository.path)))
+		.catch(error => console.warn(`The bots were not read again: ${messageOf(error)}`));
+}
 
 /** A notice was clicked while the app was closed: once the window took the saved sessions, show that session. */
 function showKeptSession(): void {

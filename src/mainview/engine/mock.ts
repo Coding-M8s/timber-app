@@ -19,6 +19,7 @@ import { type FinishOperationRequest, type FinishOperationResult, NOT_RESOLVED, 
 import type { DiscardRequest, DiscardResult } from "../../shared/discard-files";
 import { type CommitRequest, type CommitResult, type GitOperation, NOT_COMMITTED } from "../../shared/commit-staged";
 import { INCOMPLETE_REQUEST, NOT_DISCARDED, NOT_WRITTEN, writeRequestReadable } from "../../shared/change-writes";
+import type { KeyPlace, KeyPlaces } from "../../shared/key-places";
 import { type Layout, defaultLayout, forgetGroup, forgetRepository, readLayout } from "../../shared/layout";
 import { type AddRepositoryResult, type BranchSuggestion, type IssueLink, type OpenInEditorRequest, type OpenInEditorResult, type Repository, type ShowInFileManagerRequest, type ShowInFileManagerResult, type RepositoryGroupsResult, type SavedBase, type SyncState, type TimberStatus, type Worktree, type WorktreeCommandResult, worktreeId } from "../../shared/model";
 import { applyOrder, orderWithShown } from "../../shared/repository-order";
@@ -692,6 +693,10 @@ export interface MockEngine extends Engine, TerminalControls, TimberConfigContro
 	 * never installed. Nothing is removed and the mock never quits.
 	 */
 	endUninstalls(ending: UninstallEnding): void;
+	/** Where `keyPlaces` says the app's keys are, for what is given; the rest stays. All in the system keyring at first. */
+	setKeyPlaces(places: Partial<KeyPlaces>): void;
+	/** Whether the keyring stays locked when `unlockKeys` asks it, as when the person dismisses the prompt. It unlocks at first. */
+	keepKeysLocked(locked: boolean): void;
 	/** Every uninstall the mock acted out, oldest first. */
 	uninstallRequests(): UninstallRequest[];
 	/**
@@ -1314,6 +1319,8 @@ export function createMockEngine(
 
 	// "Open in editor", acted out with the same checks as the main process, and nothing started.
 	let editorEnding: EditorEnding = "opens";
+	let keyPlaces: KeyPlaces = { folder: sampleUninstallPlan.settingsFolder, phone: "keyring", agents: "keyring", slack: "keyring" };
+	let keysStayLocked = false;
 	let uninstallEnding: UninstallEnding = "uninstalls";
 	const uninstalls: UninstallRequest[] = [];
 	let restartEnding: RestartEnding = "restarts";
@@ -2247,6 +2254,18 @@ export function createMockEngine(
 		},
 		launchedEditors: () => structuredClone(launches),
 		shownFolders: () => [...shown],
+		keyPlaces: async () => structuredClone(keyPlaces),
+		setKeyPlaces(next) {
+			keyPlaces = { ...keyPlaces, ...next };
+		},
+		async unlockKeys() {
+			const given = (place: KeyPlace): KeyPlace => place === "unreadable" && !keysStayLocked ? "keyring" : place;
+			keyPlaces = { ...keyPlaces, phone: given(keyPlaces.phone), agents: given(keyPlaces.agents), slack: given(keyPlaces.slack) };
+			return structuredClone(keyPlaces);
+		},
+		keepKeysLocked(locked) {
+			keysStayLocked = locked;
+		},
 		uninstallPlan: async () => uninstallEnding === "unavailable" ? { available: false, reason: NOT_INSTALLED } : structuredClone(sampleUninstallPlan),
 		async uninstall(request) {
 			if (uninstallEnding === "unavailable") return { outcome: "unavailable", message: NOT_INSTALLED };

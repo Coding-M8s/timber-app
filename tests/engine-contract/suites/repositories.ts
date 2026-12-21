@@ -29,6 +29,17 @@ export function repositorySuite(engineName: string, factory: EngineFactory): voi
 			})),
 		});
 
+		test("keyPlaces says where each of the app's keys is, and none before any is saved", async () => {
+			const places = await readOnly(() => engine().keyPlaces());
+			expect(places).toMatchObject({ phone: "none", agents: "none", slack: "none" });
+			expect(places.folder).not.toBe("");
+		});
+
+		test("unlockKeys with no key locked changes nothing and answers where the keys are", async () => {
+			const before = await engine().keyPlaces();
+			expect(await readOnly(() => engine().unlockKeys())).toEqual(before);
+		});
+
 		test("listRepositories answers the listed repository with its worktrees in Timber's order and their changes", async () => {
 			const listed = await readOnly(() => engine().listRepositories());
 			expect(listed.map(repositoryPart)).toEqual([expected()]);

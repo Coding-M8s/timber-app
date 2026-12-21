@@ -95,6 +95,8 @@ function sandboxEnvironment(sandbox: Sandbox): Record<string, string> {
 		XDG_DATA_HOME: join(sandbox.root, "data"),
 		XDG_STATE_HOME: join(sandbox.root, "state"),
 		XDG_RUNTIME_DIR: sandbox.runtime,
+		// A socket that is not there, so nothing starts a bus of its own or finds the person's, and their keyring with it.
+		DBUS_SESSION_BUS_ADDRESS: `unix:path=${join(sandbox.runtime, "no-bus")}`,
 		// Also what scripts/test.ts looks for to stop what a killed run left.
 		TMPDIR: join(sandbox.root, "tmp"),
 		SHELL: "/bin/sh",
