@@ -47,8 +47,10 @@ import type { PhoneUploadStore } from "./phone-uploads";
  * the window keeps up, since the window's back-pressure is its own. Each
  * phone has its own: while more than `outputLimit` waits to go out on its
  * socket, its parts are dropped, and once the socket is empty again it gets
- * one fresh snapshot marked `reset`. A phone never acknowledges what it drew
- * and never sets a terminal's size or rows. Turned sideways, it may lend a
+ * one fresh snapshot marked `reset`. After either snapshot a full-screen
+ * program is asked to draw its whole screen again (issue 1123), by one row
+ * fewer for a moment. A phone never acknowledges what it drew and never sets a
+ * terminal's size or rows itself. Turned sideways, it may lend a
  * followed terminal extra columns (`widenTerminal`, issue 862): the terminal is
  * as wide as the widest phone asks, or the window's pane, whichever is more,
  * and the columns go back when the phone gives them up, stops following,
@@ -87,6 +89,8 @@ export interface PhoneTerminalSource {
 	size(id: string): { cols: number; rows: number } | null;
 	/** Set the columns phones lend a session (the most any asks), or with null give them back. Nothing for a session that is gone. */
 	lend(id: string, cols: number | null): void;
+	/** Have the session's program draw its whole screen again when it is a full-screen one: the kept text a phone got may start in the middle of the output. */
+	redraw(id: string): void;
 	/** Why terminals cannot run here, or null where they can. */
 	unsupported: string | null;
 	/** Whether the desktop's terminals count emoji as today's agents do now (`Preferences.terminalGraphemes`). Left out, they do not. */
@@ -554,6 +558,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			subscription.seq = snapshot.seq;
 			const part: TerminalOutput = { id, seq: snapshot.seq, data: snapshot.data, reset: true };
 			if (!sendSealed(socket, { event: "terminalOutput", data: part })) return;
+			terminals?.redraw(id);
 		}
 	}
 
@@ -595,6 +600,8 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		const size = terminals?.size(id) ?? null;
 		if (snapshot === null || size === null) return { outcome: "gone" };
 		subscriptions.set(id, { seq: snapshot.seq, behind: false, catching: false, cols: size.cols, rows: size.rows, lent: null });
+		// After the phone is recorded as following, so all that the program then draws reaches it.
+		terminals?.redraw(id);
 		return { outcome: "subscribed", data: snapshot.data, seq: snapshot.seq, cols: size.cols, rows: size.rows, ...terminals?.graphemes?.() ? { graphemes: true } : {} };
 	}
 

@@ -11,9 +11,11 @@ import { type PhonePairing, createPhonePairing } from "../src/bun/phone-pairing"
 import type { PseudoTerminal, StartPseudoTerminal } from "../src/bun/pseudo-terminal";
 import { type TerminalSessions, createTerminalSessions } from "../src/bun/terminals";
 import type { Repository, Worktree } from "../src/shared/model";
-import type { TerminalOutput } from "../src/shared/terminal";
+import { SCROLLBACK_LIMIT, type TerminalOutput } from "../src/shared/terminal";
 import { SESSION_CLOSED_NOTE } from "../src/phone/phone-format";
 import { RUN_GUARD_MS } from "../src/phone/run-guard";
+import { REDRAW_LIMIT_MILLISECONDS } from "../src/shared/terminal-redraw";
+import { sizesBesideRedraws } from "./support/phone";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { quietTable } from "./support/phone-page";
 
@@ -39,6 +41,8 @@ const windowParts: TerminalOutput[] = [];
 interface StandIn {
 	typed: string[];
 	sizes: { cols: number; rows: number }[];
+	/** What it prints each time its size changes, as a full-screen program draws its whole screen, or nothing. */
+	draws: string;
 	print(text: string): void;
 	end(exitCode: number): void;
 }
@@ -53,6 +57,7 @@ const standInTerminal: StartPseudoTerminal = options => {
 	const standIn: StandIn = {
 		typed: [],
 		sizes: [],
+		draws: "",
 		print: text => options.data(text),
 		end(exitCode) {
 			ended ??= { exitCode, signal: null };
@@ -63,7 +68,10 @@ const standInTerminal: StartPseudoTerminal = options => {
 	const terminal: PseudoTerminal = {
 		pid: 0, ended: () => ended, exited, drained: exited,
 		write: data => void standIn.typed.push(data),
-		resize: (cols, rows) => void standIn.sizes.push({ cols, rows }),
+		resize: (cols, rows) => {
+			standIn.sizes.push({ cols, rows });
+			if (standIn.draws !== "") options.data(standIn.draws);
+		},
 		close: () => standIn.end(0), kill: () => standIn.end(0),
 	};
 	return terminal;
@@ -139,7 +147,7 @@ function startBridge(options: { port?: number; pairing?: PhonePairing; handlers?
 			terminals: { list: () => terminals.list(), read: id => terminals.read(id), write: (id, data) => terminals.write(id, data), open: request => terminals.open(request), close: id => terminals.close(id) },
 		}), ...options.handlers },
 		terminals: {
-			snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(), graphemes: () => graphemes,
+			snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(), redraw: id => terminals.redraw(id), graphemes: () => graphemes,
 			// As the main process wires it: the session's record carries the lent columns, and the phones hear the size.
 			lend: (id, cols) => {
 				terminals.lend(id, cols);
@@ -274,6 +282,26 @@ async function openAgent(link: string, options: OpenOptions = {}, session: strin
 }
 
 describe.skipIf(browserPath === null)("a terminal on the phone", () => {
+	test("an idle agent whose kept text holds only its ticks shows its whole screen (issue 1123)", async () => {
+		const opened = await terminals.open({ repository: repository.path, worktree: repository.worktrees[1]!.path, cols: 100, rows: 30, agent: "Prober" });
+		if (opened.outcome !== "opened") throw new Error(`The agent did not open: ${opened.outcome}`);
+		const { id } = opened.session;
+		const standIn = standIns.at(-1)!;
+		const whole = "\x1b[2J\x1b[Hthe-conversation\x1b[28;1Hstatus line 7";
+		const tick = "\x1b[28;13H7";
+		standIn.print(whole);
+		standIn.print(tick.repeat(Math.ceil(SCROLLBACK_LIMIT / tick.length) + 1));
+		expect(terminals.read(id)!.data).not.toContain("the-conversation");
+		standIn.draws = whole;
+		await openAgent(startBridge().link, {}, id);
+		await showing("the-conversation");
+		await showing("status line 7");
+		for (let round = 0; round < 100 && standIn.sizes.length < 2; round += 1) await Bun.sleep(20);
+		expect(standIn.sizes).toEqual([{ cols: 100, rows: 29 }, { cols: 100, rows: 30 }]);
+		expect(standIn.typed).toEqual([]);
+		await terminals.close(id);
+	});
+
 	test("opens on its scrollback and follows live output, and every key and the field send their bytes, without the pty's size changing", async () => {
 		const { link } = startBridge();
 		await openAgent(link);
@@ -323,8 +351,8 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 		await phone!.tap(".stop");
 		expect((await typedUntil(before + 13)).slice(before + 12)).toEqual(["\x03"]);
 
-		// Nothing the phone did changed the pseudo terminal's size.
-		expect(agent().sizes).toEqual([]);
+		// Nothing the phone did changed the pseudo terminal's size, but for the redraw as it opened.
+		expect(sizesBesideRedraws(agent().sizes, { cols: 100, rows: 30 })).toEqual([]);
 		expect(terminals.size(agentId)).toEqual({ cols: 100, rows: 30 });
 	});
 
@@ -958,7 +986,7 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
 			// Upright from the start: nothing is asked, and the pane scrolls sideways as before.
 			await showing("second-line");
-			expect(standIn.sizes).toEqual([]);
+			expect(sizesBesideRedraws(standIn.sizes, { cols: 60, rows: 30 })).toEqual([]);
 			expect(windowColumns(id)).toBe(60);
 			expect(await phone!.evaluate(`document.querySelector(".terminal-pane").scrollWidth > document.querySelector(".terminal-pane").clientWidth`)).toBe(true);
 
@@ -981,8 +1009,8 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			await phone!.tap(`button[aria-label^="Back to"]`);
 			await onScreen("worktree");
 			await columnsBecome(id, false, "Back gave them back");
-			// What the stand-in was sized to never passed the window's rows.
-			expect(standIn.sizes.every(size => size.rows === 30)).toBe(true);
+			// What the stand-in was sized to never passed the window's rows, and was fewer only for the one redraw as the phone opened it.
+			expect(standIn.sizes.filter(size => size.rows !== 30)).toEqual([{ cols: 60, rows: 29 }]);
 		});
 
 		test("the page going to the background and coming back, and a reconnect, give the columns back and ask again", async () => {
@@ -1507,7 +1535,7 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			expect(await phone!.evaluate(`(() => { const page = document.scrollingElement; return [page.scrollTop, page.scrollLeft, page.scrollHeight <= innerHeight, page.scrollWidth <= innerWidth]; })()`)).toEqual([0, 0, true, true]);
 
 			// Upright, the pseudo terminal was never sized by the phone, whatever the text size.
-			expect(standIn.sizes).toEqual([]);
+			expect(sizesBesideRedraws(standIn.sizes, { cols: 100, rows: 30 })).toEqual([]);
 			expect(terminals.size(id)).toEqual({ cols: 100, rows: 30 });
 		});
 
@@ -1648,6 +1676,8 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			for (let round = 0; round < 300 && terminals.size(id)!.cols <= 60; round += 1) await Bun.sleep(20);
 			expect(terminals.size(id)!.cols).toBeGreaterThan(60);
 			await settle();
+			// The redraw as the phone opened the session is over: the stand-in never draws again, so it takes the longest.
+			await Bun.sleep(REDRAW_LIMIT_MILLISECONDS);
 			const lent = terminals.size(id)!;
 			const sized = standIn.sizes.length;
 			await openRow();

@@ -78,7 +78,7 @@ async function pairedDesktop() {
 		host: "127.0.0.1", port, pageFolder, log: () => {}, pairing,
 		handlers: { ...otherReads, ...phoneHandlers(engine as unknown as PhoneCore) },
 		terminals: {
-			unsupported: null, lend: () => undefined, size: () => ({ cols: 80, rows: 24 }),
+			unsupported: null, lend: () => undefined, redraw: () => undefined, size: () => ({ cols: 80, rows: 24 }),
 			snapshot: id => {
 				followed.push(keyOf(id)!);
 				return { data: `agent of ${keyOf(id)}\r\nis at work`, seq: 1 };

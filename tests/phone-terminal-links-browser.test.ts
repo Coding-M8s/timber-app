@@ -125,7 +125,7 @@ function startBridge() {
 			terminals: { list: () => terminals.list(), read: id => terminals.read(id), write: (id, data) => terminals.write(id, data), open: request => terminals.open(request), close: id => terminals.close(id) },
 		}),
 		terminals: {
-			snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(),
+			redraw: id => terminals.redraw(id), snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(),
 			lend: (id, cols) => {
 				terminals.lend(id, cols);
 				bridge?.resized(id);

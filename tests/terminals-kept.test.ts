@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { AgentSetting } from "../src/shared/agent";
 import type { Repository } from "../src/shared/model";
 import { type OpenTerminalRequest, type TerminalChange, type TerminalOutput, SCROLLBACK_LIMIT } from "../src/shared/terminal";
+import { REDRAW_WAIT_MILLISECONDS } from "../src/shared/terminal-redraw";
 import { type HostSession, type KeptCarry, PROTOCOL_VERSION } from "../src/shared/host-protocol";
 import { parseSavedSessions } from "../src/shared/saved-sessions";
 import { loadToken, readToken } from "../src/bun/host-paths";
@@ -679,6 +680,21 @@ describe.skipIf(!posix)("terminal sessions with the setting on or off", () => {
 		run.lend(id, 120);
 		await run[quit]();
 		expect(resizes.at(-1)).toEqual([id, 90, 30]);
+	});
+
+	test("a quit while a kept agent draws its screen again for a phone gives it its row back, since it runs on (issue 1123)", async () => {
+		const { port, datas, resizes } = fakeHost();
+		const run = start({ host: port, keepSessions: async () => true });
+		const opened = await run.open(request());
+		if (opened.outcome !== "opened") throw new Error("not opened");
+		const { id } = opened.session;
+		datas.get(id)!("\x1b[?1049hfull screen");
+		run.redraw(id);
+		expect(resizes.at(-1)).toEqual([id, 80, 23]);
+		run.killAll();
+		expect(resizes.slice(-2)).toEqual([[id, 80, 23], [id, 80, 24]]);
+		await Bun.sleep(REDRAW_WAIT_MILLISECONDS + 50);
+		expect(resizes.filter(([, , rows]) => rows === 24)).toHaveLength(1);
 	});
 
 	test("a seen mark is the app's own: the host's copy never has it, and a session taken over after a crash has none (issue 815)", async () => {

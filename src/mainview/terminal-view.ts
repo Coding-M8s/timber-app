@@ -8,7 +8,7 @@ import type { AppStore } from "./store/store";
 import { TERMINAL_LINE_HEIGHT, type TerminalAppearance, terminalFontStack } from "../shared/terminal-appearance";
 import { TERMINAL_MINIMUM_CONTRAST, terminalColors, watchTerminalColors } from "./terminal-colors";
 import { terminalAppearance, watchTerminalAppearance } from "./terminal-look";
-import { NEW_LINE_INPUT, clipboardKey, ctrlClipboardKey, drawsWholeScreen, newLineKey, redrawsAfter, sessionChipId, sessionKey } from "./terminal-format";
+import { NEW_LINE_INPUT, clipboardKey, ctrlClipboardKey, newLineKey, sessionChipId, sessionKey } from "./terminal-format";
 import { terminalLinks } from "./terminal-links";
 import { watchWebLinks } from "./terminal-web-links";
 import { type Cell, type TerminalRow, pathsOnRow, placeOf } from "./terminal-paths";
@@ -16,9 +16,10 @@ import { shellFolderOfOsc7 } from "./terminal-path-target";
 import { UNFOCUSED_DRAW_MILLISECONDS, createShownDraws } from "./terminal-feed";
 import { watchProgramCopies } from "./terminal-program-copy";
 import { createDrawWriter } from "./terminal-replies";
-import { createPaneSizes, onRedrawRequest } from "./terminal-redraw";
+import { onRedrawRequest } from "./terminal-redraw";
 import { followTerminalWidths } from "./terminal-widths";
 import { SCROLLBACK_LIMIT } from "../shared/terminal";
+import { createPaneSizes, drawsWholeScreen, redrawsAfter } from "../shared/terminal-redraw";
 import { isMac } from "./platform";
 import { type TerminalFind, type TerminalFindOptions, createTerminalFind } from "./terminal-find";
 import { requestTerminalFind, takesTerminalFindKey } from "./terminal-find-format";
@@ -35,7 +36,7 @@ import { WEBGL_CONTEXT_BUDGET, createWebglLender } from "./webgl-lender";
  * not drawn, and drawn in one go when it shows again; after a long time off
  * screen, its screen is drawn afresh from what the engine kept
  * (`createShownDraws` in ./terminal-feed.ts), and a full-screen program is
- * made to draw its whole screen again (`redrawsAfter` in ./terminal-format.ts).
+ * made to draw its whole screen again (`redrawsAfter` in ../shared/terminal-redraw.ts).
  */
 export interface TerminalView {
 	/** Show it in `container`; `focused` when it is its worktree's focused pane, which draws with WebGL first. */
@@ -412,7 +413,7 @@ function createView(store: AppStore, id: string): TerminalView {
 	const writer = createDrawWriter(terminal);
 	// A program's own copy (OSC 52, issue 1125), only while the setting is on, and never from old text, which would put back what was copied long ago.
 	watchProgramCopies(terminal.parser, () => store.getState().preferences.terminalProgramCopy && !writer.drawingOld(), text => void store.copyText(text));
-	// Changing the size for a moment makes a full-screen program draw its whole screen again (./terminal-redraw.ts).
+	// Changing the size for a moment makes a full-screen program draw its whole screen again (../shared/terminal-redraw.ts).
 	const later = (milliseconds: number, run: () => void) => {
 		const timer = setTimeout(run, milliseconds);
 		return () => clearTimeout(timer);

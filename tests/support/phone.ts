@@ -174,3 +174,8 @@ export const noSyncSources = {
 	readBotOverview: otherReads.readBotOverview,
 	setBotEnabled: async (_repository: string, _name: string, _on: boolean) => ({ ok: false as const, message: "not used" }),
 };
+
+/** The sizes a program was given other than its own and the one row fewer of a redraw, which a phone that opens its session leads to (issue 1123). */
+export function sizesBesideRedraws(sizes: readonly { cols: number; rows: number }[], own: { cols: number; rows: number }): { cols: number; rows: number }[] {
+	return sizes.filter(size => size.cols !== own.cols || (size.rows !== own.rows && size.rows !== own.rows - 1));
+}
