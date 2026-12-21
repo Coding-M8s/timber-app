@@ -789,7 +789,8 @@ change them here first when they change.
   the palette follow the key as set, and a default set aside reaches the
   page and the program as if the app had none. Below them the Fixed keys
   group lists the keys that stay as they are: moving between sessions,
-  copy and paste in a terminal, and zoom.
+  copy and paste in a terminal, and zoom. Ctrl+C and Ctrl+V are listed there
+  only while they copy and paste in a terminal (Settings, Terminal, issue 901).
 - Settings, Speech, after Phone, turns speech to text on (issue 922). It is
   off at first and changes nothing else on screen. Its group "Speech to text"
   has one switch, "Turn speech into text", saved at once, and says that the
@@ -2357,7 +2358,8 @@ issues with one press (issue 1091).
   such as Copilot CLI, Shift+drag selects and copies. On
   macOS xterm forces a selection only with Option and an option the app
   leaves off, so nothing copies there while a program takes the mouse.
-  Ctrl+Shift+C, Ctrl+C in the editor, and Cmd+C on macOS, still copy.
+  Ctrl+Shift+C, Ctrl+C in the editor, and Cmd+C on macOS, still copy, and so
+  does Ctrl+C in a terminal while Settings, Terminal says so (issue 901).
   File tabs have their own setting because there, with copying on,
   selecting a word in Edit and pasting over it pastes the word itself back;
   off, the paste replaces the word with what was copied before. The
@@ -4463,9 +4465,11 @@ issues with one press (issue 1091).
   (the level, then the check), and "Colors" (one row per color group).
   The maker's groups sit in its fields column beside the previews, so a
   section counts as grouped when a group is anywhere in its fields.
-  Settings, Terminal (issue 592) has two groups: "Appearance" (Font, Text
-  size, then Cursor; open terminals change their look as soon as you save)
-  and "New sessions" (Name new sessions after; open sessions keep their
+  Settings, Terminal (issue 592) starts with three groups: "Appearance" (Font, Text
+  size, then Cursor; open terminals change their look as soon as you save),
+  "Copy and paste" (issue 901: a checkbox "Copy and paste with Ctrl+C and
+  Ctrl+V", off at first, whose hint says when the program still gets the keys;
+  disabled on macOS, with the reason), and "New sessions" (Name new sessions after; open sessions keep their
   names), and, after them, "When Timber quits" (issue 171): a checkbox "Keep
   sessions running when Timber quits" with the hint "Applies to sessions
   started after it is turned on. Notifications and sounds still come while

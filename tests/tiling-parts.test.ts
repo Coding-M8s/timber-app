@@ -281,9 +281,11 @@ describe("dragging a tab on a stand-in page", () => {
 	});
 });
 
+/** A key press as a terminal's key handler reads it. */
+const event = (init: object) => ({ type: "keydown", key: "", altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, preventDefault: mock(() => {}), ...init });
+
 describe("the keys of a terminal, that the app keeps for itself", () => {
 	const state = { preferences: { shortcuts: {} } };
-	const event = (init: object) => ({ type: "keydown", key: "", altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, preventDefault: mock(() => {}), ...init });
 	test("Ctrl+PageDown and Ctrl+PageUp step the session, and other keys are not taken", () => {
 		const store = { getState: () => state, stepSession: mock((_id: string, _by: number) => {}) };
 		expect(handleSessionKey(store as never, "a", event({ key: "PageDown", ctrlKey: true }) as never, false)).toBe(true);
@@ -305,7 +307,7 @@ describe("the keys of a terminal, that the app keeps for itself", () => {
 	test("Ctrl+Shift+C copies the selection and Ctrl+Shift+V pastes, other keys are the program's", async () => {
 		const copied: string[] = [];
 		const pasted: string[] = [];
-		const store = { copyText: (t: string) => void copied.push(t), pasteText: () => Promise.resolve("text") };
+		const store = { getState: () => ({ preferences: { terminalCtrlCopyPaste: false } }), copyText: (t: string) => void copied.push(t), pasteText: () => Promise.resolve("text") };
 		const terminal = { hasSelection: () => true, getSelection: () => "sel", paste: (t: string) => void pasted.push(t) };
 		expect(handleClipboardKey(store as never, terminal as never, event({ key: "C", ctrlKey: true, shiftKey: true }) as never, false)).toBe(true);
 		expect(handleClipboardKey(store as never, terminal as never, event({ key: "V", ctrlKey: true, shiftKey: true }) as never, false)).toBe(true);
@@ -315,6 +317,80 @@ describe("the keys of a terminal, that the app keeps for itself", () => {
 		expect(handleClipboardKey(store as never, { ...terminal, hasSelection: () => false } as never, event({ key: "c", ctrlKey: true, shiftKey: true }) as never, false)).toBe(true);
 		expect(copied).toEqual(["sel"]);
 		expect(handleClipboardKey(store as never, terminal as never, event({ key: "a" }) as never, false)).toBe(false);
+	});
+});
+
+describe("Ctrl+C and Ctrl+V in a terminal (issue 901)", () => {
+	const scene = ({ on = true, selected = "", clipboard = null as string | null } = {}) => {
+		const did: string[] = [];
+		const element = new EventTarget();
+		const store = { getState: () => ({ preferences: { terminalCtrlCopyPaste: on } }), copyText: (t: string) => void did.push(`copy ${t}`), pasteText: () => Promise.resolve(clipboard) };
+		const terminal = {
+			element, hasSelection: () => selected !== "", getSelection: () => selected,
+			clearSelection: () => { selected = ""; did.push("clear"); },
+			paste: (t: string) => void did.push(`paste ${t}`), input: (t: string) => void did.push(`input ${JSON.stringify(t)}`),
+		};
+		const press = (key: string, more = {}, mac = false) => handleClipboardKey(store as never, terminal as never, event({ key, ctrlKey: true, ...more }) as never, mac);
+		return { did, press, letGo: (how = "keyup") => element.dispatchEvent(new Event(how)), select: (text: string) => { selected = text; } };
+	};
+
+	test("off, both are the program's, also with a selection", async () => {
+		const { did, press } = scene({ on: false, selected: "sel", clipboard: "clip" });
+		expect([press("c"), press("v")]).toEqual([false, false]);
+		await Bun.sleep(0);
+		expect(did).toEqual([]);
+	});
+
+	test("on, Ctrl+C copies a selection, held down too, and once let go the next one is the program's", () => {
+		const { did, press, letGo } = scene({ selected: "sel" });
+		expect([press("c"), press("c")]).toEqual([true, true]);
+		expect(did).toEqual(["copy sel", "copy sel"]);
+		letGo();
+		expect(press("c")).toBe(false);
+		expect(did.filter(what => what.startsWith("copy"))).toHaveLength(2);
+	});
+
+	test("a program that draws over the selected text while the key is down is stopped by the next Ctrl+C", () => {
+		const { press, letGo, select } = scene({ selected: "12%" });
+		expect(press("c")).toBe(true);
+		select("13%");
+		letGo();
+		expect(press("c")).toBe(false);
+	});
+
+	test("when the keyboard leaves before the key is let go, a later selection is not cleared by it", () => {
+		const { did, press, letGo, select } = scene({ selected: "sel" });
+		expect(press("c")).toBe(true);
+		letGo("focusout");
+		select("later");
+		letGo();
+		expect(did).toEqual(["copy sel", "clear"]);
+		expect(press("c")).toBe(true);
+	});
+
+	test("on, Ctrl+V pastes text, and with none the program gets the key", async () => {
+		const text = scene({ clipboard: "clip" });
+		expect(text.press("v")).toBe(true);
+		const image = scene({ clipboard: null });
+		expect(image.press("v")).toBe(true);
+		await Bun.sleep(0);
+		expect(text.did).toEqual(["paste clip"]);
+		expect(image.did).toEqual(['input "\\u0016"']);
+	});
+
+	test("on or off, Ctrl+Shift+C and Ctrl+Shift+V copy and paste, keep the selection, and send the program nothing", async () => {
+		for (const on of [true, false]) {
+			const { did, press, letGo } = scene({ on, selected: "sel", clipboard: "clip" });
+			expect([press("C", { shiftKey: true }), press("V", { shiftKey: true })]).toEqual([true, true]);
+			await Bun.sleep(0);
+			letGo();
+			expect(did).toEqual(["copy sel", "paste clip"]);
+		}
+	});
+
+	test("on macOS the setting does nothing", () => {
+		const { press } = scene({ selected: "sel" });
+		expect([press("c", {}, true), press("v", {}, true)]).toEqual([false, false]);
 	});
 });
 

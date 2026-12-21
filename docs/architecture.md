@@ -10032,7 +10032,13 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   key does today, and each agent's own. Ctrl+Shift+C and Ctrl+Shift+V on Linux and
   Windows, Cmd+C and Cmd+V on macOS, through the system clipboard in the
   main process (`writeClipboard`, `readClipboard`), so Ctrl+C and Ctrl+V stay
-  the program's. Pasting marks the text as pasted for programs that ask.
+  the program's. While the `terminalCtrlCopyPaste` preference is on (issue 901,
+  Settings, Terminal, off by default, never on macOS), `handleClipboardKey` in
+  `src/mainview/terminal-view.ts` also takes those two, reading the preference
+  at each press: Ctrl+C copies a selection and clears it as the key is let go,
+  so a repeating key never stops the program and the next press does; Ctrl+V
+  pastes, or sends `0x16` when `readClipboard` has no text, as for an image,
+  which agents read themselves. Pasting marks the text as pasted for programs that ask.
   Copy on select (issue 415, `src/mainview/copy-on-select.ts`), while the
   `copyOnSelect` preference is on: a left press on a terminal, in the
   capture phase, decides whether it may copy (no mouse tracking, or a

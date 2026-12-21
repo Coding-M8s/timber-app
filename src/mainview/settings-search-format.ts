@@ -1,4 +1,5 @@
 import { RECORDINGS_GROUP_TITLE, RECORD_TERMINALS_LABEL } from "./kept-sessions-format";
+import { COPY_PASTE_GROUP_TITLE, CTRL_COPY_PASTE_LABEL } from "./terminal-format";
 import { REMEMBER_DIALOGS_TEXT } from "./dialog-memory-format";
 import { CHANGES_SECTIONS, CHANGES_SECTION_ORDER } from "./changes-sections-format";
 import { TRIAL_SECTIONS_LABEL } from "./commit-graph-format";
@@ -93,6 +94,8 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 	],
 	terminal: [
 		...inGroup("Appearance", ["Font", "Text size", "Cursor"]),
+		{ label: COPY_PASTE_GROUP_TITLE },
+		{ label: CTRL_COPY_PASTE_LABEL, group: COPY_PASTE_GROUP_TITLE, keywords: ["clipboard", "keys", "shortcut"] },
 		...inGroup("New sessions", ["Name new sessions after"]),
 		...inGroup("When Timber quits", ["Keep sessions running when Timber quits"]),
 		{ label: RECORDINGS_GROUP_TITLE },

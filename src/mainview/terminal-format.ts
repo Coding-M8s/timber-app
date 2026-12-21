@@ -31,13 +31,29 @@ type Keys = ChordKeys;
 
 /**
  * Copy and paste keys. In a terminal, Ctrl+C and Ctrl+V belong to the
- * program, so on Linux and Windows copying is Ctrl+Shift+C and pasting is
- * Ctrl+Shift+V, as in most terminals. On macOS they are Cmd+C and Cmd+V.
+ * program unless a setting shares them (`ctrlClipboardKey`), so on Linux and
+ * Windows copying is Ctrl+Shift+C and pasting is Ctrl+Shift+V, as in most
+ * terminals. On macOS they are Cmd+C and Cmd+V.
  */
 export function clipboardKey(event: Keys, mac: boolean): "copy" | "paste" | null {
 	if (event.type !== "keydown" || event.altKey) return null;
 	const modified = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && event.shiftKey && !event.metaKey;
 	if (!modified) return null;
+	const key = event.key.toLowerCase();
+	return key === "c" ? "copy" : key === "v" ? "paste" : null;
+}
+
+export const COPY_PASTE_GROUP_TITLE = "Copy and paste";
+export const CTRL_COPY_PASTE_LABEL = "Copy and paste with Ctrl+C and Ctrl+V";
+export const CTRL_COPY_PASTE_HINT = "Ctrl+C copies selected text; with nothing selected it stops the program, as before. Ctrl+V pastes text; with an image on the clipboard the program gets the key. Ctrl+Shift+C and Ctrl+Shift+V work either way.";
+export const CTRL_COPY_PASTE_MAC = "For Linux and Windows. On macOS, Cmd+C and Cmd+V copy and paste.";
+
+/**
+ * Ctrl+C and Ctrl+V as copy and paste keys, while the
+ * `terminalCtrlCopyPaste` preference is on (issue 901). Never on macOS.
+ */
+export function ctrlClipboardKey(event: Keys, mac: boolean, on: boolean): "copy" | "paste" | null {
+	if (!on || mac || event.type !== "keydown" || !event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return null;
 	const key = event.key.toLowerCase();
 	return key === "c" ? "copy" : key === "v" ? "paste" : null;
 }

@@ -80,8 +80,8 @@ export function resetShortcutChange(id: ShortcutId, settings: ShortcutSettings, 
 	return { problem, next: problem === null ? resetShortcut(settings, id) : null };
 }
 
-/** The app's keys that cannot be changed, as Settings lists them in Fixed keys, under the ones that can. */
-export function fixedKeys(mac: boolean): { keys: string; words: string }[] {
+/** The app's keys that cannot be changed, as Settings lists them in Fixed keys, under the ones that can. `ctrlCopyPaste` is whether Ctrl+C and Ctrl+V copy and paste in a terminal too (Settings, Terminal). */
+export function fixedKeys(mac: boolean, ctrlCopyPaste = false): { keys: string; words: string }[] {
 	const others = mac
 		? [
 			{ keys: "Cmd+Shift+[ and Cmd+Shift+]", words: "Go to the previous or next session of the worktree, from a terminal" },
@@ -91,6 +91,7 @@ export function fixedKeys(mac: boolean): { keys: string; words: string }[] {
 		: [
 			{ keys: "Ctrl+PageUp and Ctrl+PageDown", words: "Go to the previous or next session of the worktree, from a terminal" },
 			{ keys: "Ctrl+Shift+C and Ctrl+Shift+V", words: "Copy and paste in a terminal" },
+			...(ctrlCopyPaste ? [{ keys: "Ctrl+C and Ctrl+V", words: "Copy selected text and paste text in a terminal. With nothing selected, or no text to paste, the program gets the key" }] : []),
 			{ keys: "Ctrl+=, Ctrl+-, and Ctrl+0", words: "Zoom in, zoom out, and back to 100%" },
 		];
 	return [...others, ...tilingKeys(mac)];
@@ -171,6 +172,8 @@ export interface ShortcutsSectionViewProps {
 	shortcuts: ShortcutSettings;
 	/** "Use chops" as saved: off, the chop shortcuts are not listed. */
 	useChops: boolean;
+	/** Whether Ctrl+C and Ctrl+V copy and paste in a terminal, as saved in Settings, Terminal. */
+	ctrlCopyPaste?: boolean;
 	canSave: boolean;
 	save: SectionSave;
 	onChange: (next: ShortcutSettings) => void;
@@ -178,7 +181,7 @@ export interface ShortcutsSectionViewProps {
 }
 
 /** Settings, Shortcuts as drawn from its data, so it can be tested without a window. */
-export function ShortcutsSectionView({ mac = false, shortcuts, useChops, canSave, save, onChange, onSave }: ShortcutsSectionViewProps) {
+export function ShortcutsSectionView({ mac = false, shortcuts, useChops, ctrlCopyPaste = false, canSave, save, onChange, onSave }: ShortcutsSectionViewProps) {
 	const context: ShortcutContext = { mac, useChops };
 	const modifier = mac ? "Cmd" : "Ctrl";
 	return (
@@ -200,7 +203,7 @@ export function ShortcutsSectionView({ mac = false, shortcuts, useChops, canSave
 			))}
 			<SettingsGroup title="Fixed keys" description="These follow the ways of terminals and browsers.">
 				<dl className="settings-rows shortcut-fixed-list">
-					{fixedKeys(mac).map(entry => (
+					{fixedKeys(mac, ctrlCopyPaste).map(entry => (
 						<div key={entry.keys} className="shortcut-fixed-row">
 							<dt className="mono">{entry.keys}</dt>
 							<dd>{entry.words}</dd>
@@ -229,6 +232,7 @@ export function ShortcutsSection() {
 			mac={mac}
 			shortcuts={draft}
 			useChops={state.preferences.useChops}
+			ctrlCopyPaste={state.preferences.terminalCtrlCopyPaste}
 			canSave={canSave}
 			save={save}
 			onChange={change}

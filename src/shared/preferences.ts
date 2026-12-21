@@ -131,6 +131,13 @@ export interface Preferences {
 	 */
 	recordTerminals: boolean;
 	/**
+	 * Whether Ctrl+C copies selected text and Ctrl+V pastes text in a
+	 * terminal (issue 901), beside Ctrl+Shift+C and Ctrl+Shift+V. The program
+	 * still gets Ctrl+C with nothing selected, and Ctrl+V with no text on the
+	 * clipboard. Off by default. macOS has Cmd+C and Cmd+V, and ignores it.
+	 */
+	terminalCtrlCopyPaste: boolean;
+	/**
 	 * Whether the Changes view shows the trial sections under its graph
 	 * (issue 836): Branches, Stashes, Remotes, and Repository, tried to learn
 	 * whether each earns a place. Off by default.
@@ -459,6 +466,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		write: value => value,
 	},
 	recordTerminals: {
+		fallback: () => false,
+		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	terminalCtrlCopyPaste: {
 		fallback: () => false,
 		read: value => typeof value === "boolean" ? value : undefined,
 		same: (one, other) => one === other,
