@@ -4853,10 +4853,24 @@ and its order, laid out for little height:
   end) is in the first column. The files show one row (58px) and one line of
   note (17px), and the rest scrolls inside each. While the keyboard is open the
   header hides.
+- With "Type straight into the terminal" on, the keys share one line with the
+  attach button, the microphone, and the keyboard button, and there is no field.
 - Sheets are centered, with at most 560px of content, clear of the notch, and
   up to 12px from the top of the screen.
 - Commit and New worktree stay one scrolling column, and the message box
   keeps its 106px.
+
+Typing straight into the Terminal (issue 949; off until its switch in the phone's
+Settings is on; see [docs/phone.md](phone.md)):
+
+- There is no text box and no Enter button. A tap on the terminal opens the
+  keyboard, and the cursor is a filled block in the terminal.
+- One key row: Ctrl, Clear, the other keys, and Paste scroll sideways, and
+  attach, the microphone, and the keyboard button stay at the right.
+- Over the row, in this order and only while there is something to say: the
+  dictation line, the words heard, what became of a Return, and the attached files.
+- While the keyboard is open the screen is exactly the part it leaves: nothing
+  under the clock, and at most 8px between the keys and the keyboard.
 
 Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
 

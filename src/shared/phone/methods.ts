@@ -585,6 +585,8 @@ export interface PhoneTerminals {
 	/** This phone shows the session (issue 827): the desktop takes its notification back, from every phone. Nothing to wait for. */
 	seeTerminal(id: string): void;
 	onTerminalSize(listener: (size: PhoneTerminalSize) => void): () => void;
+	/** Something typed with `writeTerminal` may not have reached the session: the connection went, or the desktop refused it (issue 949). It is never typed again. */
+	onTypingLost(listener: (id: string) => void): () => void;
 	/** The desktop asks whether this phone shows a session, before it pushes. Answer with `answerShown`. */
 	onShownAsked(listener: (asked: PhoneShownAsked) => void): () => void;
 	/** Say whether this phone shows the session asked about. Nothing to wait for. */

@@ -15,6 +15,7 @@ let root: string;
 let folder: string;
 let clock: number;
 let delivered: { session: string; paths: string[]; text: string }[];
+let entered: boolean[];
 let outcome: PasteResult;
 let warnings: string[];
 const stores: PhoneUploadStore[] = [];
@@ -24,6 +25,7 @@ beforeEach(() => {
 	folder = join(root, "phone-uploads");
 	clock = Date.UTC(2026, 0, 10);
 	delivered = [];
+	entered = [];
 	outcome = { outcome: "pasted" };
 	warnings = [];
 });
@@ -36,8 +38,9 @@ afterEach(() => {
 function make(): PhoneUploadStore {
 	const store = createPhoneUploads({
 		folder,
-		deliver: (session, paths, text) => {
+		deliver: (session, paths, text, enter) => {
 			delivered.push({ session, paths, text });
+			entered.push(enter);
 			return outcome;
 		},
 		now: () => clock,
@@ -176,6 +179,14 @@ describe("what is sent", () => {
 		expect(send(store, [id])).toEqual({ outcome: "pasted" });
 		expect(send(store, [id]).outcome).toBe("refused");
 		expect(delivered.length).toBe(1);
+	});
+
+	test("the Enter goes unless the phone said not to (issue 949)", () => {
+		const store = make();
+		const [first, second] = [upload(store, "a.jpg", bytes(10)), upload(store, "b.jpg", bytes(10))];
+		send(store, [first]);
+		store.send(phone, { session: "s1", text: "", ids: [second], enter: false });
+		expect(entered).toEqual([true, false]);
 	});
 
 	test("an outcome that is not pasted keeps the files for another Enter", () => {

@@ -1,7 +1,7 @@
 import { messageOf } from "../shared/error-message";
 import type { PhoneUploads } from "../shared/phone/uploads";
 import { uploadProblem } from "../shared/phone/uploads";
-import { type Attachment, type SendOutcome, afterFailure, currentNote, isCut, newAttachment, nextToStart, retried, roomFor, sendBlock, sendFiles, uploadFile } from "./attachments";
+import { type Attachment, PICTURE_UNKNOWN, type SendOutcome, afterFailure, currentNote, isCut, newAttachment, nextToStart, retried, roomFor, sendBlock, sendFiles, uploadFile } from "./attachments";
 
 /**
  * The files attached to the Terminal screen's message (issue 866, see docs/phone.md), kept apart from React so every
@@ -39,6 +39,8 @@ export interface AttachmentStore {
 	retry(key: number): void;
 	/** Send the text and the files as one message. Two presses at once send once. */
 	send(session: string, text: string): Promise<SendOutcome>;
+	/** Type the files that are ready into the prompt, with no Enter (issue 949). The others stay and go on. */
+	insert(session: string): Promise<SendOutcome>;
 	/** The screen went: stop every file and drop what the desktop holds of it. */
 	leave(): void;
 }
@@ -136,6 +138,30 @@ export function createAttachmentStore(page: AttachmentPage, firstEngine: PhoneUp
 		return { sent: false, message };
 	}
 
+	/** Send these files, all of them ready, and forget them once the desktop typed them. */
+	async function deliver(session: string, text: string, going: readonly Attachment[], enter: boolean): Promise<SendOutcome> {
+		const block = sendBlock(going);
+		if (block !== null) return say(block);
+		if (sending) return { sent: false, message: "The files are being sent." };
+		sending = true;
+		note = null;
+		changed();
+		const outcome = await sendFiles(engine, session, text, going, enter);
+		sending = false;
+		if (!outcome.sent && outcome.unknown && !enter) {
+			// Typed or not, trying again cannot tell: the row goes, so that it never keeps a Return from being sent.
+			going.forEach(discard);
+			items = items.filter(item => !going.some(each => each.key === item.key));
+			return say(PICTURE_UNKNOWN);
+		}
+		if (!outcome.sent) return say(outcome.message);
+		// The desktop has used the files up: only the page's copies are let go. A file picked meanwhile stays.
+		going.forEach(forget);
+		items = items.filter(item => !going.some(each => each.key === item.key));
+		changed();
+		return outcome;
+	}
+
 	return {
 		view: () => view,
 		onChange(listener) {
@@ -170,23 +196,8 @@ export function createAttachmentStore(page: AttachmentPage, firstEngine: PhoneUp
 			note = null;
 			patch(key, retried);
 		},
-		async send(session, text) {
-			const block = sendBlock(items);
-			if (block !== null) return say(block);
-			if (sending) return { sent: false, message: "The files are being sent." };
-			sending = true;
-			note = null;
-			changed();
-			const going = items;
-			const outcome = await sendFiles(engine, session, text, going);
-			sending = false;
-			if (!outcome.sent) return say(outcome.message);
-			// The desktop has used the files up: only the page's copies are let go. A file picked meanwhile stays.
-			going.forEach(forget);
-			items = items.filter(item => !going.some(each => each.key === item.key));
-			changed();
-			return outcome;
-		},
+		send: (session, text) => deliver(session, text, items, true),
+		insert: session => deliver(session, "", items.filter(item => item.state === "ready"), false),
 		leave() {
 			items.forEach(discard);
 			items = [];

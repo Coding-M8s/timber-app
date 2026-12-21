@@ -1537,6 +1537,35 @@ sleep 5
 					// What the shell was typed: the quoted path, on the one line with the text.
 					expect(printed(shell.session.id)).toContain("echo '/tmp/phone files/a b.jpg' /tmp/plain.jpg");
 				});
+
+				test("without Enter (issue 949) an agent gets each path as a paste of its own and nothing after them until a Return is typed", async () => {
+					startWithAgents({ promptEnterMilliseconds: 20 });
+					const agent = await openedAgent("Attached bare");
+					await seen(agent.id, "paster ready");
+					expect(sessions.sendAttachments(agent.id, ATTACHED_PATHS, "", false)).toEqual({ outcome: "pasted" });
+					// The stand-in says what it got once a Return came: this one is the test's, and the only one.
+					sessions.write(agent.id, "\r");
+					await seen(agent.id, " done");
+					expect(printed(agent.id)).toContain(hexOf(ATTACHED_BARE));
+				});
+
+				test("without Enter an agent that has not asked for bracketed paste gets nothing", async () => {
+					startWithAgents();
+					const claude = await openedAgent("Claude Code");
+					await seen(claude.id, "fake-claude in");
+					expect(sessions.sendAttachments(claude.id, ATTACHED_PATHS, "", false)).toEqual({ outcome: "not-ready", message: PASTE_NOT_READY });
+				});
+
+				test("without Enter a shell gets the quoted path at its cursor, which runs only on a Return", async () => {
+					startWithAgents();
+					const shell = await opened();
+					sessions.write(shell.session.id, "echo got ");
+					expect(sessions.sendAttachments(shell.session.id, ["/tmp/phone files/a b.jpg"], "", false)).toEqual({ outcome: "pasted" });
+					sessions.write(shell.session.id, "end\r");
+					// What was typed shows with its quotes, so the path without them is what ran. A slow shell prints it behind its prompt.
+					const found = await until(() => printed(shell.session.id).includes("got /tmp/phone files/a b.jpg end"));
+					expect(found).toBe(true);
+				});
 			});
 
 			test("an agent still waiting for its own prompt takes no other, since it may be on a first-run screen", async () => {

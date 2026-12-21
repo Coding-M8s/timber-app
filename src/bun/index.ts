@@ -226,7 +226,7 @@ const phonePairing = createPhonePairing({ file: phoneFilePath(settingsFile) });
 // The files phones attach (issue 866, see ./phone-uploads.ts). Made once: the start wipes what an earlier run left unsent and sweeps old sent files, and a daily timer sweeps again: only time makes a sent file old, and no event says so.
 const phoneUploads = createPhoneUploads({
 	folder: phoneUploadsFolder(settingsFile),
-	deliver: (session, paths, text) => terminals.sendAttachments(session, paths, text),
+	deliver: (session, paths, text, enter) => terminals.sendAttachments(session, paths, text, enter),
 	warn: text => console.warn(text),
 });
 /*

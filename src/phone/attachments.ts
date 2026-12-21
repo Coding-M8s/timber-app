@@ -186,23 +186,28 @@ async function sendParts(engine: PhoneUploads, id: string, file: Blob, signal: A
 	if (signal.aborted) throw new UploadCancelled();
 }
 
-export type SendOutcome = { sent: true } | { sent: false; message: string };
+/** `unknown`: no answer came, so the files may have been typed. */
+export type SendOutcome = { sent: true } | { sent: false; message: string; unknown?: true };
+
+export const PICTURE_UNKNOWN = "The connection was lost while a file went into the terminal. Look at the prompt, and attach the file again if it is not there.";
 
 /**
  * Types the files and the text into the session on the desktop. Only "pasted" is sent; any other answer, or an error,
  * is told in the desktop's words and nothing is cleared. After an error that came with no answer the message says the
- * files may have gone, so the person looks before pressing Enter again; this never sends again by itself.
+ * files may have gone, so the person looks before pressing Enter again; this never sends again by itself. Without
+ * `enter` the files are typed and nothing is submitted (issue 949).
  */
-export async function sendFiles(engine: PhoneUploads, session: string, text: string, items: readonly Attachment[]): Promise<SendOutcome> {
+export async function sendFiles(engine: PhoneUploads, session: string, text: string, items: readonly Attachment[], enter = true): Promise<SendOutcome> {
 	const block = sendBlock(items);
 	if (block !== null) return { sent: false, message: block };
 	const ids = items.map(item => item.id);
 	if (ids.some(id => id === null)) return { sent: false, message: BLOCKED_BY_UPLOAD };
 	try {
-		const result = await engine.sendUploads({ session, text, ids: ids as string[] });
+		const result = await engine.sendUploads({ session, text, ids: ids as string[], ...(enter ? {} : { enter: false as const }) });
 		return result.outcome === "pasted" ? { sent: true } : { sent: false, message: result.message };
 	} catch (error) {
 		const message = messageOf(error);
-		return { sent: false, message: message.includes("may still have run") ? `${message} Look at the terminal before pressing Enter again. The files stay here.` : message };
+		if (!message.includes("may still have run")) return { sent: false, message };
+		return { sent: false, message: `${message} Look at the terminal before pressing Enter again. The files stay here.`, unknown: true };
 	}
 }

@@ -64,6 +64,9 @@ describe("the part request", () => {
 describe("the send request", () => {
 	test("takes a session, its text, and the ids", () => {
 		expect(readUploadSendParams({ session: "s1", text: "", ids: ["a", "b"] })).toEqual({ session: "s1", text: "", ids: ["a", "b"] });
+		// Without Enter (issue 949): only false is said, and anything else is refused.
+		expect(readUploadSendParams({ session: "s1", text: "", ids: ["a"], enter: false })).toEqual({ session: "s1", text: "", ids: ["a"], enter: false });
+		for (const enter of [true, 0, null, "false"]) expect(() => readUploadSendParams({ session: "s1", text: "", ids: ["a"], enter })).toThrow("enter");
 	});
 
 	test("refuses no ids, too many, repeats, and other shapes", () => {

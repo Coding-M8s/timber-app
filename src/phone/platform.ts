@@ -48,6 +48,8 @@ export interface PhonePlatform {
 	};
 	/** The Terminal screen's text size, as `src/phone/text-size.ts` writes it, or null when none is kept (issue 811). */
 	textSize: TextSizeStore;
+	/** This phone's "Type straight into the terminal", as `src/phone/direct-typing.ts` writes it, or null when none is kept (issue 949). */
+	directTyping: TextSizeStore;
 	/** The repositories folded in the Workspace list, as `src/phone/folded.ts` writes them, or null when none is kept. */
 	folded: {
 		get(): string | null;
@@ -118,6 +120,8 @@ export interface TerminalDevice {
 	dictation?: BrowserDictation | undefined;
 	clipboard?: BrowserClipboard | undefined;
 	textSize?: TextSizeStore | undefined;
+	/** Whether typing goes straight into the terminal (issue 949). Absent means no. */
+	directTyping?: TextSizeStore | undefined;
 	/** Where the session shown was scrolled to, when not at its last lines (issue 911). Absent means not kept. */
 	spot?: SpotKeeper | undefined;
 }
@@ -193,6 +197,7 @@ const DRAFT_PREFIX = "timber-phone-draft:";
 const PLACES_KEY = "timber-phone-places";
 const DICTATION_KEY = "timber-phone-dictation";
 const TEXT_SIZE_KEY = "timber-phone-terminal-text-size";
+const DIRECT_TYPING_KEY = "timber-phone-direct-typing";
 /** Where the service worker saves a tapped notification's session (push-notice.ts holds the same two). */
 const OPEN_CACHE = "timber-push";
 const OPEN_REQUEST = "./open-session";
@@ -220,6 +225,7 @@ export function browserPlatform(): PhonePlatform {
 		worktreeColors: kept(storage, WORKTREE_COLORS_KEY),
 		orchestration: keptAndCleared(storage, ORCHESTRATION_KEY),
 		textSize: kept(storage, TEXT_SIZE_KEY),
+		directTyping: kept(storage, DIRECT_TYPING_KEY),
 		folded: keptAndCleared(storage, FOLDED_KEY),
 		recentFiles: keptAndCleared(storage, RECENT_FILES_KEY),
 		connectionLog: kept(storage, CONNECTION_LOG_KEY),

@@ -64,8 +64,8 @@ export function savedName(name: string): string {
 export interface PhoneUploadsOptions {
 	/** The folder `phoneUploadsFolder` names. */
 	folder: string;
-	/** Types the paths and the text into a session, then Enter (`TerminalSessions.sendAttachments`). */
-	deliver: (session: string, paths: string[], text: string) => PasteResult;
+	/** Types the paths and the text into a session, then Enter unless `enter` is false (`TerminalSessions.sendAttachments`). */
+	deliver: (session: string, paths: string[], text: string, enter: boolean) => PasteResult;
 	/** The time in milliseconds. */
 	now?: () => number;
 	/** Where a problem with the disk is told, which never stops a phone's call. */
@@ -249,7 +249,7 @@ export function createPhoneUploads(options: PhoneUploadsOptions): PhoneUploadSto
 		ensureFolders();
 		if (!move(batch, pending, sent)) return refusal("Timber could not move the files to send them. Try again.");
 		batch.forEach(stamp);
-		const result = deliver(request.session, batch.map(upload => join(upload.directory, upload.name)), request.text);
+		const result = deliver(request.session, batch.map(upload => join(upload.directory, upload.name)), request.text, request.enter !== false);
 		if (result.outcome === "pasted") uploads.usedUp(batch);
 		// Nothing was typed, so the files wait for another Enter.
 		else move(batch, sent, pending);

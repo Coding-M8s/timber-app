@@ -549,7 +549,15 @@ describe("terminals (issue 450)", () => {
 		const { engine, fake } = await connected();
 		engine.close();
 		methodsAsked.length = 0;
+		// Told, so that the page can say so (issue 949), until it stops listening.
+		const lost: string[] = [];
+		const stop = engine.onTypingLost(id => void lost.push(id));
 		engine.writeTerminal("s1", "y\r");
+		await flush();
+		stop();
+		engine.writeTerminal("s2", "n");
+		await flush();
+		expect(lost).toEqual(["s1"]);
 		await engine.connect();
 		expect(await engine.listTerminals()).toEqual(sessions as never);
 		expect(methodsAsked).toEqual(["listTerminals"]);

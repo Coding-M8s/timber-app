@@ -1,10 +1,11 @@
 import { useRef } from "react";
-import type { BrowserDictation } from "../platform";
+import type { BrowserDictation, TextSizeStore } from "../platform";
 import type { PushView } from "../push-state";
 import { useKeepPlace } from "../use-keep-place";
 import { Chevron, ConnectionStatus, type Status } from "./parts";
 import type { WorktreeColors } from "../worktree-colors";
 import { ColorsRow } from "./ColorsRow";
+import { DirectTypingRow } from "./DirectTypingRow";
 import { DictationRows } from "./DictationRows";
 import { OrchestrationSwitch } from "./OrchestrationSwitch";
 import { PushRow } from "./PushRow";
@@ -13,6 +14,8 @@ export interface SettingsScreenProps {
 	status: Status;
 	/** The "Notify this phone" row, or null where it does not apply (the demo). */
 	push: PushView | null;
+	/** Where this phone keeps "Type straight into the terminal" (issue 949). Absent means no row. */
+	directTyping?: TextSizeStore | undefined;
 	/** The phone's dictation (issue 461): its rows show where it is available. Absent means none. */
 	dictation?: BrowserDictation | undefined;
 	/** This phone's Orchestration switch (issue 1093), the desktop's, and the change of this phone's. */
@@ -25,9 +28,9 @@ export interface SettingsScreenProps {
 }
 
 /**
- * The phone's Settings screen (issue 808): Orchestration (issue 1093), Notify this phone, the only place notifications are turned on, the worktree colors (issue 912), the dictation settings, and Disconnect.
+ * The phone's Settings screen (issue 808): Orchestration (issue 1093), Notify this phone, the only place notifications are turned on, the worktree colors (issue 912), typing straight into the terminal (issue 949), the dictation settings, and Disconnect.
  */
-export function SettingsScreen({ status, push, dictation, orchestration, colors, onChangeColors, onBack, onDisconnect }: SettingsScreenProps) {
+export function SettingsScreen({ status, push, directTyping, dictation, orchestration, colors, onChangeColors, onBack, onDisconnect }: SettingsScreenProps) {
 	const scroller = useRef<HTMLDivElement>(null);
 	useKeepPlace(scroller);
 	return (
@@ -43,6 +46,7 @@ export function SettingsScreen({ status, push, dictation, orchestration, colors,
 				<OrchestrationSwitch on={orchestration.on} desktop={orchestration.desktop} onChange={orchestration.change} />
 				{push !== null && <PushRow row={push.row} busy={push.busy} error={push.error} onToggle={push.onToggle} />}
 				<ColorsRow colors={colors} onChange={onChangeColors} />
+				{directTyping !== undefined && <DirectTypingRow store={directTyping} />}
 				<DictationRows dictation={dictation} />
 				<section className="push-row">
 					<div className="push-line">

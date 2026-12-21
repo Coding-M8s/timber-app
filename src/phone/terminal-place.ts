@@ -54,6 +54,15 @@ export const afterScroll = (pane: PaneSize, bottom: number, below: number): Plac
 /** Where the pane belongs after its size or its content changed: at the last lines when followed, else where the person left it. */
 export const settledTop = (place: Place, bottom: number, clientHeight: number, below: number): number => place.following ? endTop(bottom, clientHeight, below) : place.top;
 
+/** Room kept beside the cursor when the pane is scrolled sideways to it. */
+const BESIDE = 24;
+
+/** The scrollLeft that shows what lies from `start` to `end`, in pixels from the left of the pane's content (issue 949): where it is when that shows already, else as near as it goes. */
+export function leftShowing(pane: { scrollLeft: number; clientWidth: number }, start: number, end: number): number {
+	if (start - BESIDE < pane.scrollLeft) return Math.max(0, start - BESIDE);
+	return Math.max(pane.scrollLeft, end + BESIDE - pane.clientWidth);
+}
+
 /**
  * Whether the pane may be moved now (issue 810): never while text is selected, nor while a finger is down (unless
  * the move is asked for outright), nor before xterm has rows.

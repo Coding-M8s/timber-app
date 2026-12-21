@@ -311,6 +311,15 @@ async function chromeType(send: Send, text: string): Promise<void> {
 	await send("Input.insertText", { text });
 }
 
+/** Press a key and let it go. */
+async function chromeKey(send: Send, key: Key, modifier?: Modifier): Promise<void> {
+	const { code, keyCode, text } = KEYS[key] as { code: string; keyCode: number; text?: string };
+	const modifiers = modifier ? MODIFIERS[modifier] : 0;
+	const typed = modifiers === 0 ? text : undefined;
+	await send("Input.dispatchKeyEvent", { type: typed === undefined ? "rawKeyDown" : "keyDown", key, code, windowsVirtualKeyCode: keyCode, modifiers, ...(typed === undefined ? {} : { text: typed }) });
+	await send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: keyCode, modifiers });
+}
+
 /** What the page looks like now, as PNG bytes. */
 async function chromeScreenshot(send: Send): Promise<Uint8Array> {
 	const { data } = await send<{ data: string }>("Page.captureScreenshot", { format: "png" });
@@ -346,13 +355,7 @@ function chromeDriver(chrome: StartedBrowser): BrowserDriver {
 			await mouse("mouseMoved", at);
 			await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: at.x, y: at.y, deltaX, deltaY, pointerType: "mouse" });
 		},
-		async key(key, modifier) {
-			const { code, keyCode, text } = KEYS[key] as { code: string; keyCode: number; text?: string };
-			const modifiers = modifier ? MODIFIERS[modifier] : 0;
-			const typed = modifiers === 0 ? text : undefined;
-			await send("Input.dispatchKeyEvent", { type: typed === undefined ? "rawKeyDown" : "keyDown", key, code, windowsVirtualKeyCode: keyCode, modifiers, ...(typed === undefined ? {} : { text: typed }) });
-			await send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: keyCode, modifiers });
-		},
+		key: (key, modifier) => chromeKey(send, key, modifier),
 		type: text => chromeType(send, text),
 		screenshot: () => chromeScreenshot(send),
 		resize: async (width, height) => void await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }),
@@ -652,6 +655,10 @@ export interface PhonePage {
 	comeBack(): Promise<void>;
 	/** Type text into whatever has the keyboard. */
 	type(text: string): Promise<void>;
+	/** Press a key and let it go, as a keyboard with keys does, and as an iPhone's does for Backspace and Return. */
+	press(key: Key, modifier?: Modifier): Promise<void>;
+	/** The word an Android keyboard is composing, as it stands now. `type` ends it with its last text. */
+	compose(text: string): Promise<void>;
 	/** What the page looks like now, as PNG bytes. */
 	screenshot(): Promise<Uint8Array>;
 	/** The phone's light or dark setting, as `prefers-color-scheme` reads it, changed while the page is open. */
@@ -877,6 +884,8 @@ export async function openPhonePage(url: string, options: PhoneOptions = {}): Pr
 			await until(`document.visibilityState === "visible"`, "the page was in front again");
 		},
 		type: text => chromeType(send, text),
+		press: (key, modifier) => chromeKey(send, key, modifier),
+		compose: async text => void await send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length }),
 		screenshot: () => chromeScreenshot(send),
 		async colorScheme(scheme) {
 			await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
