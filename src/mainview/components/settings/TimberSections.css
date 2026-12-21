@@ -33,12 +33,6 @@
 	margin-top: 12px;
 }
 
-.settings-section .settings-card-title {
-	margin: 0;
-	font-size: 13px;
-	font-weight: 600;
-}
-
 /* A workflow's name, tags, and what it does beside its buttons; a card Timber refused is edged in the error color. */
 .settings-section .workflow-card-line {
 	display: flex;

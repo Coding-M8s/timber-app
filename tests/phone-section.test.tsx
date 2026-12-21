@@ -36,6 +36,47 @@ describe("Settings, Phone", () => {
 		expect(markup).toContain("No phones paired yet.");
 	});
 
+	const titles = (markup: string) => [...markup.matchAll(/class="settings-group-title">([^<]*)</g)].map(match => match[1]!);
+	/** The markup of one group, from its heading to the next one's. */
+	const groupOf = (markup: string, title: string) => markup.split('<div role="group"').find(part => part.includes(`settings-group-title">${title}<`))!;
+
+	test("opens with the shared header and no Save, and shows its groups in order, Pair a phone while the bridge runs (issue 597)", () => {
+		expect(view()).toContain('<header class="settings-section-head"><h3');
+		expect(view()).not.toContain("<form");
+		expect(view()).not.toContain(">Save<");
+		expect(titles(view())).toEqual(["Connection", "Paired phones", "Phone notifications", "What phones may do"]);
+		expect(titles(view({ status: ON, offer: OFFER }))).toEqual(["Connection", "Pair a phone", "Paired phones", "Phone notifications", "What phones may do"]);
+	});
+
+	test("every setting is the shared switch, and the addresses sit outside the switch's label (issue 597)", () => {
+		const markup = view({ status: SECURE, offer: SECURE_OFFER });
+		const inputs = markup.match(/<input[^>]*>/g)!;
+		expect(inputs).toHaveLength(8);
+		expect(inputs.every(input => input.includes('role="switch"'))).toBe(true);
+		expect(/<label class="check">(?:(?!<\/label>).)*Let phones connect.*?<\/label>/.exec(markup)![0]).not.toContain("7420");
+		expect(groupOf(markup, "Connection")).toContain("https://desk.tail1234.ts.net:7420");
+	});
+
+	test("a switch is described by the addresses, the bridge's problem, or its hint (issue 597)", () => {
+		/** The text of what describes the switch with this label. */
+		const description = (markup: string, label: string) => {
+			const id = new RegExp(`<input[^>]*aria-describedby="([^"]*)"[^>]*>(?=<span class="check-text">${label}</span>)`).exec(markup)?.[1];
+			return id === undefined ? null : new RegExp(`<(\\w+) id="${id}"[^>]*>(.*?)</\\1>`).exec(markup)![2]!.replace(/<[^>]*>/g, "");
+		};
+		expect(description(view(), "Let phones connect")).toBeNull();
+		expect(description(view({ status: ON }), "Let phones connect")).toBe("192.168.1.24:7420");
+		expect(description(view({ status: { ...OFF, enabled: true, problem: "Port 7420 is in use by another program." } }), "Let phones connect")).toBe("Port 7420 is in use by another program.");
+		expect(description(view(), "Let phones resolve merge conflicts")).toStartWith("A paired phone can keep one side of a conflicted file");
+	});
+
+	test("each paired phone is a card, and the buttons use the shared styles (issue 597)", () => {
+		const markup = view({ status: ON, offer: OFFER, phones: [{ id: "a", name: "iPhone", connected: true, lastSeen: NOW, push: true }] });
+		expect(markup).toContain('<ul class="settings-cards" aria-label="Paired phones"><li class="settings-card">');
+		expect(markup).toContain('class="button danger" aria-label="Revoke iPhone"');
+		expect(markup).toContain('class="button quiet" aria-label="Send test to iPhone"');
+		expect(markup.match(/<button[^>]*>/g)!.every(button => /class="button (quiet|danger)"/.test(button))).toBe(true);
+	});
+
 	test("while running shows the address, the QR code, the key, and the buttons", () => {
 		const markup = view({ status: ON, offer: OFFER });
 		expect(markup).toContain("checked");
@@ -43,8 +84,9 @@ describe("Settings, Phone", () => {
 		expect(markup).toContain('aria-label="QR code to pair a phone"');
 		expect(markup).toContain("<path");
 		expect(markup).toContain("Pair a phone");
-		expect(markup).toContain("Open Timber on the phone and scan this code. It holds this desktop&#x27;s key, so the phone only talks to this desktop. A new code is made for each phone.");
+		expect(markup).toContain("Open Timber on the phone and scan this code. A new code is made for each phone.");
 		expect(markup).toContain("This desktop&#x27;s key");
+		expect(markup).toContain("The code holds this key, so the phone only talks to this desktop.");
 		expect(markup).toContain("7K3Q · M9XD · 2RT8");
 		expect(markup).toContain("Copy link");
 		expect(markup).toContain("New code");
@@ -76,7 +118,7 @@ describe("Settings, Phone", () => {
 	test("a Tailscale problem is a plain note, not an alert, and the Wi-Fi pairing stays", () => {
 		const note = "Tailscale is on, but HTTPS certificates are off for this tailnet.";
 		const markup = view({ status: { ...ON, secureProblem: note }, offer: OFFER });
-		expect(markup).toContain(`<p class="phone-copy phone-note">${note}</p>`);
+		expect(markup).toContain(`<span class="field-hint">${note}</span>`);
 		expect(markup).not.toContain('role="alert"');
 		expect(markup).toContain("Copy link");
 	});
@@ -86,8 +128,8 @@ describe("Settings, Phone", () => {
 			{ id: "a", name: "iPhone", connected: true, lastSeen: NOW, push: false, addedFrom: null },
 			{ id: "b", name: "iPhone app", connected: false, lastSeen: null, push: false, addedFrom: "iPhone" },
 		] });
-		expect(markup).toContain("iPhone<span class=\"phone-row-state\"> · connected now</span>");
-		expect(markup).toContain("iPhone app<span class=\"phone-row-state\"> · added from iPhone · last seen never</span>");
+		expect(markup).toContain('<p class="field-hint">Connected now</p>');
+		expect(markup).toContain('<p class="field-hint">Added from iPhone · Last seen never</p>');
 	});
 
 	test("lists phones as connected now or last seen, with Revoke", () => {
@@ -96,9 +138,9 @@ describe("Settings, Phone", () => {
 			{ id: "b", name: "Pixel", connected: false, lastSeen: NOW - 3 * 3_600_000, push: true },
 		] });
 		expect(markup).toContain("iPhone");
-		expect(markup).toContain(" · connected now");
+		expect(markup).toContain("Connected now");
 		expect(markup).toContain("Pixel");
-		expect(markup).toContain(" · last seen 3 hours ago");
+		expect(markup).toContain("Last seen 3 hours ago");
 		expect(markup).toContain('aria-label="Revoke iPhone"');
 		expect(markup).not.toContain("No phones paired yet.");
 	});
@@ -107,6 +149,8 @@ describe("Settings, Phone", () => {
 		const markup = view({ status: { ...OFF, enabled: true, problem: "Port 7420 is in use by another program." }, problem: "Could not revoke the phone: gone" });
 		expect(markup).toContain("Port 7420 is in use by another program.");
 		expect(markup).toContain('role="alert">Could not revoke the phone: gone');
+		expect(groupOf(markup, "Connection").match(/field-error/g)).toHaveLength(2);
+		expect(markup.match(/field-error/g)).toHaveLength(2);
 		expect(markup).not.toContain("Copy link");
 	});
 
@@ -129,7 +173,7 @@ describe("Settings, Phone", () => {
 		expect(enabledOnly.match(/<input[^>]*>/g)!.filter(input => input.includes("disabled"))).toEqual([]);
 	});
 
-	test("two more Notify phones checks sit under the first, off by default, disabled while phones may not connect, with the line once after all three (issue 825)", () => {
+	test("two more Notify phones checks sit under the first, off by default, disabled while phones may not connect, with the line once, above all three (issue 825)", () => {
 		const labels = ["Notify phones when an agent needs you", "Notify phones when an agent finishes", "Notify phones when a terminal rings its bell"];
 		const off = view();
 		const line = "A phone turns notifications on in its own Timber page";
@@ -137,10 +181,10 @@ describe("Settings, Phone", () => {
 			expect(off).toContain(label);
 			if (index > 0) expect(off.indexOf(label)).toBeGreaterThan(off.indexOf(labels[index - 1]!));
 		}
-		expect(off.indexOf(line)).toBeGreaterThan(off.indexOf(labels[2]!));
+		expect(off.indexOf(line)).toBeLessThan(off.indexOf(labels[0]!));
 		expect(off.split(line)).toHaveLength(2);
 		expect(off.match(/<input[^>]*>/g)!.filter(input => input.includes("disabled"))).toHaveLength(7);
-		const checked = (markup: string) => labels.filter(label => markup.includes(`checked=""/><span>${label}</span>`));
+		const checked = (markup: string) => labels.filter(label => markup.includes(`checked=""/><span class="check-text">${label}</span>`));
 		expect(checked(view({ status: { ...ON, notifyDone: true } }))).toEqual([labels[1]!]);
 		expect(checked(view({ status: { ...ON, notifyBell: true } }))).toEqual([labels[2]!]);
 		expect(checked(view({ status: { ...ON, notify: true } }))).toEqual([labels[0]!]);
@@ -149,14 +193,14 @@ describe("Settings, Phone", () => {
 	});
 
 	test("Let phones resolve merge conflicts is off by default, disabled while phones may not connect, and checked once allowed (issue 817)", () => {
-		const box = (markup: string) => /<input[^>]*>(?=<span>Let phones resolve merge conflicts<\/span>)/.exec(markup)![0];
+		const box = (markup: string) => /<input[^>]*>(?=<span class="check-text">Let phones resolve merge conflicts<\/span>)/.exec(markup)![0];
 		expect(box(view())).toContain("disabled");
 		expect(box(view({ status: ON }))).not.toMatch(/disabled|checked/);
 		expect(box(view({ status: { ...ON, permissions: { conflicts: true, edit: false, repositories: false, removal: false } } }))).toContain("checked");
 	});
 
 	test("Let phones edit files is off by default, sits under merge conflicts, needs Let phones connect, and is checked once allowed (issue 823)", () => {
-		const box = (markup: string) => /<input[^>]*>(?=<span>Let phones edit files<\/span>)/.exec(markup)![0];
+		const box = (markup: string) => /<input[^>]*>(?=<span class="check-text">Let phones edit files<\/span>)/.exec(markup)![0];
 		expect(view().indexOf("Let phones edit files")).toBeGreaterThan(view().indexOf("Let phones resolve merge conflicts"));
 		expect(box(view())).toContain("disabled");
 		expect(box(view({ status: ON }))).not.toMatch(/disabled|checked/);
@@ -167,7 +211,7 @@ describe("Settings, Phone", () => {
 
 	test("Allow adding and removing repositories is off by default, sits under editing files, needs Let phones connect, and is checked once allowed (issue 914)", () => {
 		const label = "Allow adding and removing repositories from phones";
-		const box = (markup: string) => new RegExp(`<input[^>]*>(?=<span>${label}</span>)`).exec(markup)![0];
+		const box = (markup: string) => new RegExp(`<input[^>]*>(?=<span class="check-text">${label}</span>)`).exec(markup)![0];
 		expect(view().indexOf(label)).toBeGreaterThan(view().indexOf("Let phones edit files"));
 		expect(box(view())).toContain("disabled");
 		expect(box(view({ status: ON }))).not.toMatch(/disabled|checked/);
@@ -179,7 +223,7 @@ describe("Settings, Phone", () => {
 
 	test("Allow Done and Discard is off by default, comes last, needs Let phones connect, and is checked once allowed (issue 458)", () => {
 		const label = "Allow Done and Discard from phones";
-		const box = (markup: string) => new RegExp(`<input[^>]*>(?=<span>${label}</span>)`).exec(markup)![0];
+		const box = (markup: string) => new RegExp(`<input[^>]*>(?=<span class="check-text">${label}</span>)`).exec(markup)![0];
 		expect(view().indexOf(label)).toBeGreaterThan(view().indexOf("Allow adding and removing repositories from phones"));
 		expect(box(view())).toContain("disabled");
 		expect(box(view({ status: ON }))).not.toMatch(/disabled|checked/);
@@ -192,7 +236,7 @@ describe("Settings, Phone", () => {
 			{ id: "a", name: "iPhone", connected: true, lastSeen: NOW, push: true },
 			{ id: "b", name: "Pixel", connected: false, lastSeen: NOW, push: false },
 		] });
-		expect(markup).toContain(" · connected now · Notifications on");
+		expect(markup).toContain("Connected now · Notifications on");
 		expect(markup.match(/Notifications on/g)).toHaveLength(1);
 		expect(markup).toContain('aria-label="Send test to iPhone"');
 		expect(markup).not.toContain("Send test to Pixel");
@@ -200,7 +244,7 @@ describe("Settings, Phone", () => {
 
 	test("a note after an action is plain, not an alert, and is left out when there is none", () => {
 		const markup = view({ status: ON, note: "Test notification sent to iPhone." });
-		expect(markup).toContain('<p class="phone-copy phone-note" role="status">Test notification sent to iPhone.</p>');
+		expect(markup).toContain('<p class="settings-group-text" role="status">Test notification sent to iPhone.</p>');
 		expect(markup).not.toContain("field-error");
 		expect(view({ status: ON })).not.toContain('role="status"');
 	});

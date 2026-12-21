@@ -215,7 +215,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Setti
 			const shown = {};
 			for (const panel of document.querySelectorAll(".settings-panel")) {
 				const section = panel.id.replace(/^.*-panel-/, "");
-				const all = [...panel.querySelectorAll(".settings-group-title, .phone-subtitle, .field-label, legend, .check-text, label > span")];
+				const all = [...panel.querySelectorAll(".settings-group-title, .field-label, legend, .check-text, label > span")];
 				// A choice's options and the rows of the person's own lists are values, not settings.
 				const settings = all.filter(element => !element.closest('label')?.querySelector('input[type="radio"]') && !element.closest(".settings-card, .settings-cards"));
 				const texts = elements => [...new Set(elements.map(own).filter(text => text !== ""))];

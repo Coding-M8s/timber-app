@@ -10,6 +10,7 @@ import { AGENT_STATUS_LABEL, SETTINGS_NAV_FOOT, SETTINGS_NAV_GROUPS, SETTINGS_SE
 import type { SettingsSection } from "./store/state";
 import { LINE_BLAME_TEXT } from "./line-blame-format";
 import { ORCHESTRATION_SETTINGS_TEXT } from "./orchestration-format";
+import { PHONE_GROUPS } from "./phone-settings-format";
 import { COMPOSITING_TEXT } from "./rendering-format";
 import { SETTINGS_GROUP_TITLES, TIMBER_GROUP_TITLES } from "./timber-settings-format";
 
@@ -114,7 +115,13 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 		...shortcutGroups(true).flatMap(group => inGroup(group.title, group.ids.map(id => SHORTCUT_LABELS[id]))),
 		{ label: "Fixed keys" },
 	],
-	phone: [{ label: "Let phones connect" }, { label: "Notify phones when an agent needs you" }, { label: "Notify phones when an agent finishes" }, { label: "Notify phones when a terminal rings its bell" }, { label: "Let phones resolve merge conflicts" }, { label: "Let phones edit files" }, { label: "Allow adding and removing repositories from phones" }, { label: "Allow Done and Discard from phones" }, { label: "Pair a phone" }, { label: "Paired phones" }],
+	phone: [
+		...inGroup(PHONE_GROUPS.connection, ["Let phones connect"]),
+		{ label: PHONE_GROUPS.pair },
+		{ label: PHONE_GROUPS.paired },
+		...inGroup(PHONE_GROUPS.notifications, ["Notify phones when an agent needs you", "Notify phones when an agent finishes", "Notify phones when a terminal rings its bell"]),
+		...inGroup(PHONE_GROUPS.permissions, ["Let phones resolve merge conflicts", "Let phones edit files", "Allow adding and removing repositories from phones", "Allow Done and Discard from phones"]),
+	],
 	notifications: [
 		{ label: "Status hooks" },
 		...inGroup("Desktop notifications", ["Show desktop notifications"]),

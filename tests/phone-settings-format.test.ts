@@ -21,9 +21,9 @@ describe("describeLastSeen", () => {
 
 describe("describePhoneState", () => {
 	test("says connected now or last seen", () => {
-		expect(describePhoneState({ connected: true, lastSeen: null }, NOW)).toBe("connected now");
-		expect(describePhoneState({ connected: false, lastSeen: NOW - 2 * HOUR }, NOW)).toBe("last seen 2 hours ago");
-		expect(describePhoneState({ connected: false, lastSeen: null }, NOW)).toBe("last seen never");
+		expect(describePhoneState({ connected: true, lastSeen: null }, NOW)).toBe("Connected now");
+		expect(describePhoneState({ connected: false, lastSeen: NOW - 2 * HOUR }, NOW)).toBe("Last seen 2 hours ago");
+		expect(describePhoneState({ connected: false, lastSeen: null }, NOW)).toBe("Last seen never");
 	});
 });
 

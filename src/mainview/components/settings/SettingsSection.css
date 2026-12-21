@@ -145,6 +145,12 @@
 	padding: 14px 16px;
 }
 
+.settings-section .settings-card-title {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+}
+
 .settings-card-status {
 	gap: 8px;
 	padding: 12px 16px 14px;
