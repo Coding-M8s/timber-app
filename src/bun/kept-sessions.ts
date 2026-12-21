@@ -8,7 +8,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
-	type ClientMessage, type HostExit, type HostLaunch, type HostMessage, type HostSession, type KeptCarry, type StartRequest, PROTOCOL_VERSION,
+	type ClientMessage, type HostExit, type HostLaunch, type HostMessage, type HostSession, type HostStatus, type KeptCarry, type StartRequest, PROTOCOL_VERSION,
 	canSend, createFrameReader, encodeProtocolMessage, parseHostMessage,
 } from "../shared/host-protocol";
 import type { WorktreeHandoff } from "../shared/handoff";
@@ -56,8 +56,8 @@ export interface KeptTerminal extends PseudoTerminal {
 	dismiss(): void;
 }
 
-/** Gets the output as text, in order. `resync` says the text replaces everything sent so far, after the app fell behind. */
-export type KeptData = (text: string, resync?: boolean) => void;
+/** Gets the output as text, in order. `resync` says the text replaces everything sent so far, after the app fell behind; `status` is then what the host read of the session, or undefined from a host before version 4. */
+export type KeptData = (text: string, resync?: boolean, status?: HostStatus) => void;
 
 /** What `terminals.ts` uses of the host. */
 export interface HostPort {
@@ -400,7 +400,7 @@ export function createHostClient(dependencies: HostClientDependencies): HostClie
 		const record = held.get(message.id);
 		if (!record) return;
 		const resync = message.type === "replay";
-		if (record.data) record.data(message.data, resync);
+		if (record.data) record.data(message.data, resync, message.type === "replay" ? message.status : undefined);
 		else record.early = resync ? message.data : record.early + message.data;
 	}
 

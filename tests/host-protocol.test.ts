@@ -47,7 +47,7 @@ const hostMessages: HostMessage[] = [
 	{ type: "hello", version: PROTOCOL_VERSION, handoffFolder: "/h", statusFolder: "/s", sessions: [kept, { ...kept, exit: { exitCode: 1, signal: null }, leftovers: [7], cols: 132, rows: 40, carry: { agent: "Claude", resumable: "claude", conversation: "c-1", conversationFolder: "/h/.claude", typed: { program: "claude", row: null, executable: "claude", folder: "/f" }, startedAt: 5 } }], handoffs: [{ repository: "/r", worktree: "/r-w", agent: true }], show: id },
 	{ type: "hello", version: PROTOCOL_VERSION, handoffFolder: null, statusFolder: null, sessions: [], handoffs: [], show: null },
 	{ type: "replay", id, data: "past\r\n", resync: false },
-	{ type: "replay", id, data: "", resync: true },
+	{ type: "replay", id, data: "", resync: true, status: { root: { state: "working", kind: null, progress: 40, app: "codex", title: null, message: null }, children: [{ id: "lint", state: "working", kind: null, progress: null, app: null, title: "Lint", message: null }], native: true } },
 	{ type: "started", id, pid: 9 },
 	{ type: "failed", id, message: "no shell" },
 	{ type: "output", id, data: "\u001b]7501;state=done\u001b\\" },
@@ -207,6 +207,9 @@ describe("what the host says", () => {
 		expect(bad({ type: "task", id, line: "agent=cursor:event=stop" })).toBeNull();
 		expect(bad({ type: "task", id, line: `id=${"a".repeat(300)}:state=working` })).toBeNull();
 		expect(bad({ type: "output", id: "a b" })).toBeNull();
+		// A replay counts without its status: an older host sends none, and one that is no status is left out (issue 897).
+		for (const status of [undefined, "working", { root: null, children: "none", native: true }, { root: null, children: [] }])
+			expect(bad({ type: "replay", id, resync: true, status })).toEqual({ type: "replay", id, data: "", resync: true });
 	});
 });
 

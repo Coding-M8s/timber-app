@@ -31,8 +31,8 @@ import { type SessionTimber, TIMBER_CLI_VARIABLE, searchPathKey, sessionTimberOf
 import { conversationExists, conversationFolder } from "./agent-conversations";
 import { type AdoptedSession, endedKey } from "./session-layout";
 import { withKnownAgents } from "./kept-agents";
-import type { HostPort, KeptSession, KeptTerminal } from "./kept-sessions";
-import type { KeptCarry } from "../shared/host-protocol";
+import type { HostPort, KeptData, KeptSession, KeptTerminal } from "./kept-sessions";
+import type { HostStatus, KeptCarry } from "../shared/host-protocol";
 import { type ExecutableWords, findExecutable, isWindowsBatch, locateAgent } from "./find-executable";
 import { type FindRepository, findListedWorktree } from "./listed-worktree";
 import { rebasePausedIn } from "./read-git";
@@ -2042,27 +2042,43 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	}
 
 	/** Gets the output of a program in the host, held until the session it belongs to is made, then handed to it in order. */
-	function keptSink(owner: () => Live | undefined): { data: (text: string, resync?: boolean) => void; bind: (child: KeptTerminal) => void } {
+	function keptSink(owner: () => Live | undefined): { data: KeptData; bind: (child: KeptTerminal) => void } {
 		let bound: KeptTerminal | null = null;
-		const early: { text: string; resync: boolean }[] = [];
-		const deliver = (child: KeptTerminal, text: string, resync: boolean) => {
+		const early: { text: string; resync: boolean; status: HostStatus | undefined }[] = [];
+		const deliver = (child: KeptTerminal, text: string, resync: boolean, status: HostStatus | undefined) => {
 			const live = owner();
-			if (live && live.process === child) receiveKept(live, text, resync);
+			if (live && live.process === child) receiveKept(live, text, resync, status);
 		};
 		return {
-			data: (text, resync = false) => {
-				if (bound === null) early.push({ text, resync });
-				else deliver(bound, text, resync);
+			data: (text, resync = false, status = undefined) => {
+				if (bound === null) early.push({ text, resync, status });
+				else deliver(bound, text, resync, status);
 			},
 			bind(child) {
 				bound = child;
-				for (const part of early.splice(0)) deliver(child, part.text, part.resync);
+				for (const part of early.splice(0)) deliver(child, part.text, part.resync, part.status);
 			},
 		};
 	}
 
+	/**
+	 * The status of a session the app fell behind on. The host read all of it,
+	 * so its word is taken: the report that an agent works, sent once at the
+	 * start of a turn, can be older than the output kept, and a hook's or a
+	 * task's line is never in it (issue 897). The text is scanned all the same,
+	 * for a sequence cut at its end and for a probe. A host before version 4
+	 * says no status, so it is read again from what is kept.
+	 */
+	function readKeptStatus(live: Live, text: string, status: HostStatus | undefined): void {
+		live.scanner = createStatusScanner();
+		live.records = createStatusRecords(status);
+		live.native = status?.native ?? false;
+		for (const event of live.scanner.scan(text)) if (status === undefined || event.type === "probe") takeEvent(live, event, false);
+		if (status !== undefined) live.statusChanged = true;
+	}
+
 	/** Take in what a program in the host printed. After the app fell behind, the host sends what it kept in one part, which replaces what this session has. */
-	function receiveKept(live: Live, text: string, resync: boolean): void {
+	function receiveKept(live: Live, text: string, resync: boolean, status: HostStatus | undefined): void {
 		if (!resync) {
 			receive(live, text);
 			return;
@@ -2071,13 +2087,9 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		live.flushTimer = null;
 		live.pending = "";
 		live.scrollback = createScrollback(SCROLLBACK_LIMIT, live.scrollback.snapshot().seq);
-		// What came while behind was not read, so the status is read again from all that is kept.
-		live.scanner = createStatusScanner();
-		live.records = createStatusRecords();
-		live.native = false;
 		live.pasteMode.reset();
 		live.pasteMode.scan(text);
-		for (const event of live.scanner.scan(text)) takeEvent(live, event, false);
+		readKeptStatus(live, text, status);
 		const seq = live.scrollback.append(text);
 		live.undrawn = [];
 		live.undrawnSize = 0;

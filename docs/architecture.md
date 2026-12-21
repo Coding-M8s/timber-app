@@ -12830,7 +12830,9 @@ What the agent prints on screen is still never read, parsed, or answered.
 - **Where it is read.** `createStatusScanner` in
   `src/shared/program-status.ts`, a pure state machine fed every part of
   every session's output in `src/bun/terminals.ts`, hidden sessions
-  included, before the part is batched. It reads sequences split across
+  included, before the part is batched. A kept session the app fell behind
+  on takes the status its host read (`readKeptStatus`, issue 897), since an
+  agent says it works only once in a turn. It reads sequences split across
   parts, the 8-bit OSC and ST that xterm.js also reads, and stops an OSC at
   any other escape or at CAN or SUB, as xterm.js does. An OSC of another kind,
   such as a clipboard write, is never kept.

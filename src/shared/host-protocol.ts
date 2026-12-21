@@ -44,7 +44,7 @@ import { isWorkflowName } from "./workflows";
 import type { AgentId } from "./agent-registry";
 
 /** The version this build speaks. */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 /** The oldest host this build attaches to. It rises only on purpose: an old host lives on until it holds no session. */
 export const MIN_HOST_VERSION = 2;
 
@@ -177,7 +177,8 @@ export type HostMessage =
 	| { type: "hello"; version: number; handoffFolder: string | null; statusFolder: string | null; sessions: HostSession[]; handoffs: WorktreeHandoff[]; show: string | null }
 	/** A host this app does not speak to, newer than it or too old: only its version and how many sessions it holds can be told. */
 	| { type: "foreign"; version: number; count: number }
-	| { type: "replay"; id: string; data: string; resync: boolean }
+	/** What the host kept of a session. With `resync`, the app fell behind, and `status` is what the host read of the session meanwhile. `status` since version 4; an older host leaves it out. */
+	| { type: "replay"; id: string; data: string; resync: boolean; status?: HostStatus }
 	| { type: "started"; id: string; pid: number }
 	| { type: "failed"; id: string; message: string }
 	| { type: "output"; id: string; data: string }
@@ -455,8 +456,15 @@ function readExit({ header: h }: Frame): HostMessage | null {
 		: null;
 }
 
+/** A replay. A status that is absent, or not one, is left out: the app then reads what it can from the text. */
+function readReplay({ header: h, body }: Frame): HostMessage | null {
+	if (!isSessionId(h.id)) return null;
+	const status = isHostStatus(h.status) ? { status: h.status } : {};
+	return { type: "replay", id: h.id, data: decoder.decode(body), resync: h.resync === true, ...status };
+}
+
 const hostReaders: Record<string, Reader<HostMessage>> = {
-	replay: frame => isSessionId(frame.header.id) ? { type: "replay", id: frame.header.id, data: decoder.decode(frame.body), resync: frame.header.resync === true } : null,
+	replay: readReplay,
 	output: frame => isSessionId(frame.header.id) ? { type: "output", id: frame.header.id, data: decoder.decode(frame.body) } : null,
 	started: ({ header: h }) => isSessionId(h.id) && isCount(h.pid) ? { type: "started", id: h.id, pid: h.pid } : null,
 	failed: ({ header: h }) => isSessionId(h.id) && isText(h.message) ? { type: "failed", id: h.id, message: h.message } : null,
@@ -478,7 +486,7 @@ export function parseHostMessage(frame: Frame, speaks: number = PROTOCOL_VERSION
 	return readerFor(hostReaders, frame)?.(frame) ?? null;
 }
 
-function isHostStatus(status: unknown): boolean {
+function isHostStatus(status: unknown): status is HostStatus {
 	return isObject(status) && (status.root === null || isObject(status.root)) && Array.isArray(status.children) && status.children.every(isObject) && typeof status.native === "boolean";
 }
 
