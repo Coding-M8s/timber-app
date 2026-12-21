@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 import type { AgentSetting } from "../../shared/agent";
 import type { AgentLocation } from "../../shared/agent-lookup";
 import type { AgentSignIn } from "../../shared/agent-sign-in";
+import type { DispatchState } from "../../shared/dispatch";
 import type { IssueTracker, Repository } from "../../shared/model";
 import {
 	type DispatchRow, type DispatchSources, type RowChoice, type RowChoices, DISPATCH_TEXT, NOTHING_TICKED,
 	describeDispatching, dispatchCommands, dispatchFollowUps, dispatchRows, dispatchSubmitLabel, dispatchTitle, dispatchedIssues, fieldOf, openIssuesHeading, withChoice, workflowPicked,
 } from "../dispatch-format";
+import { LIMIT_CHOICES, LIMIT_HINT, LIMIT_LABEL, QUEUE_RUNS_TEXT, freePlaces, limitOf } from "../dispatch-queue-format";
 import { type BoardBody, boardBodyOf } from "../issue-board-body";
 import { boardTracker, boardTrackerChoices, boardTrackerOption, describeTruncated } from "../issue-board-format";
 import { type IssueBoard, boardKey, emptyBoard } from "../store/issue-board";
@@ -111,11 +113,14 @@ export function DispatchList(props: DispatchListProps) {
 	);
 }
 
-function sourcesOf(state: AppState, repository: Repository, board: IssueBoard, workflows: WorkflowOptions): DispatchSources {
+function sourcesOf(state: AppState, repository: Repository, board: IssueBoard, workflows: WorkflowOptions, limit: number): DispatchSources {
+	const dispatches = state.dispatches[repository.path];
 	return {
 		githubRepository: board.trackers?.ok ? board.trackers.githubRepository : null,
 		worktrees: repository.worktrees,
-		starting: state.dispatches[repository.path]?.starting ?? [],
+		starting: dispatches?.starting ?? [],
+		queue: dispatches?.queue ?? [],
+		free: freePlaces(dispatches, limit),
 		agents: state.preferences.agents,
 		locations: state.agentLocations,
 		repositoryAgent: repositoryPick(state, repository.path),
@@ -139,6 +144,12 @@ function useDispatchReads(repository: string, tracker: IssueTracker | null): Wor
 	return workflows;
 }
 
+/** The limit in the dialog: the repository's until another is picked. `chosen` is what Dispatch then saves; Cancel changes nothing. */
+function useLimit(dispatches: DispatchState | undefined) {
+	const [picked, setLimit] = useState<number | null>(null);
+	return { limit: picked ?? limitOf(dispatches), chosen: picked === null ? {} : { limit: picked }, setLimit };
+}
+
 /** What the dialog holds and does: the tracker picked, each issue's choices, and the run, over what the store has read. */
 function useDispatchForm(repository: Repository) {
 	const store = useStore();
@@ -147,11 +158,12 @@ function useDispatchForm(repository: Repository) {
 	const board = state.issueBoards[path] ?? emptyBoard();
 	const [since] = useState(() => Date.now());
 	const [picked, setPicked] = useState<IssueTracker | null>(board.picked);
+	const { limit, chosen, setLimit } = useLimit(state.dispatches[path]);
 	const [choices, setChoices] = useState<RowChoices>({});
 	const { submission, state: submitted } = useSubmission(() => store.closeDialog());
 	const tracker = boardTracker(board.trackers, picked);
 	const workflows = useDispatchReads(path, tracker);
-	const sources = sourcesOf(state, repository, board, workflows);
+	const sources = sourcesOf(state, repository, board, workflows, limit);
 	const version = state.timber?.known && state.timber.status.state === "ready" ? state.timber.status.version : null;
 	const body = dispatchBody(board, tracker, since, version);
 	const found = body.kind === "issues" && body.good.result.outcome === "found" ? body.good.result : null;
@@ -162,11 +174,11 @@ function useDispatchForm(repository: Repository) {
 		submission.clearFailure();
 	};
 	const run = async (): Promise<SubmissionOutcome> => {
-		const refused = await store.dispatchIssues({ repository: path, issues });
+		const refused = await store.dispatchIssues({ repository: path, issues, ...chosen });
 		return refused === null ? { ok: true, toast: describeDispatching(issues.length) } : { ok: false, failure: { command: null, diagnostic: refused, output: null } };
 	};
 	return {
-		state, board, tracker, workflows, body, rows, issues, submitted, setPicked, change,
+		state, board, tracker, workflows, body, rows, issues, submitted, limit, setLimit, setPicked, change,
 		truncated: found?.truncated ?? false,
 		pickWorkflow: (key: string, workflow: string | null) => change(key, workflowPicked(workflow, sources)),
 		submit: () => void submission.submit(run),
@@ -189,6 +201,19 @@ function trackerField({ board: { trackers }, tracker, setPicked }: DispatchForm)
 				{choices.map(one => <option key={one} value={one}>{boardTrackerOption(trackers, one)}</option>)}
 			</select>
 		</label>
+	);
+}
+
+/** The Workers at once field, under the list. */
+function limitField({ limit, setLimit }: DispatchForm) {
+	return (
+		<div className="field dispatch-limit">
+			<label className="field-label" htmlFor="dispatch-limit">{LIMIT_LABEL}</label>
+			<select id="dispatch-limit" className="field-input" aria-describedby="dispatch-limit-hint" value={limit} onChange={event => setLimit(Number(event.target.value))}>
+				{LIMIT_CHOICES.map(choice => <option key={choice} value={choice}>{choice}</option>)}
+			</select>
+			<span id="dispatch-limit-hint" className="field-hint">{LIMIT_HINT} {QUEUE_RUNS_TEXT}</span>
+		</div>
 	);
 }
 
@@ -242,6 +267,7 @@ export function DispatchDialog({ repository }: { repository: Repository }) {
 			<p className="dialog-note">{DISPATCH_TEXT}</p>
 			{trackerField(form)}
 			{issuesPart(form, () => store.openDialog({ kind: "settings", section: "repository", repository: path, group: "tracking" }))}
+			{rows.length > 0 && limitField(form)}
 			{dispatchFollowUps(rows, form.state.setupWaits[path]).map(({ note, command }) => (
 				<div key={`${note}\n${command}`}>
 					<p className="dialog-note">{note}</p>

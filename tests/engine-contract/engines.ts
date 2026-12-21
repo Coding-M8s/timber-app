@@ -31,7 +31,7 @@ export type ContractEngine = Pick<Engine,
 	| "listRepositories" | "loadRepository" | "listBranches" | "readFileChanges" | "stageFiles" | "unstageFiles"
 	| "resolveConflict" | "finishOperation" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff"
 	| "readTrialSections" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "closeTerminal"
-	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches"
+	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches" | "changeDispatchQueue"
 >;
 
 export interface RunningEngine {
@@ -248,6 +248,12 @@ function bunEngineBy(by: By): EngineFactory {
 				setupWait: async () => null,
 				tell: () => {},
 				changed: () => {},
+				ready: () => true,
+				elsewhere: () => null,
+				sleeping: () => [],
+				listIssues: noTracker,
+				readIssueDetails: noTracker,
+				searchIssues: noTracker,
 			}),
 			sessionLayout: { restored: () => {}, attend: () => {}, changed: () => void (heard.layoutSaves += 1) },
 			phoneAlerts: { changed: change => void heard.phoneAlerts.push(change), review: () => {} },
@@ -264,8 +270,11 @@ function bunEngineBy(by: By): EngineFactory {
 	};
 }
 
+/** The scene has no tracker to read. */
+const noTracker = async () => ({ ok: false as const, unsupported: false as const, message: "The scene has no tracker." });
+
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "dispatchIssues", "readDispatches"] as const;
+const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "dispatchIssues", "readDispatches", "changeDispatchQueue"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;

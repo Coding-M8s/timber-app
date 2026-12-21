@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import { OrchestrationBoardView } from "../src/mainview/components/OrchestrationBoard";
+import { OrchestrationBoardView, type OrchestrationBoardViewProps } from "../src/mainview/components/OrchestrationBoard";
 import { type OrchestrationDraft, OrchestrationSectionView } from "../src/mainview/components/settings/OrchestrationSection";
 import { titleBarNames } from "../src/mainview/components/TitleBar";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
+import { queuedRows } from "../src/mainview/dispatch-queue-format";
 import { describeRowMarkers } from "../src/mainview/format";
 import { boardShown, onScreen, orchestrationShown, sessionShown, worktreeShown } from "../src/mainview/on-screen";
 import { type WorkerSources, type WorkerTile, describeWorkerChanges, describeWorkerDetail, needsYouCount, workersOf } from "../src/mainview/orchestration-format";
@@ -108,7 +109,7 @@ describe("a worker's tile in words", () => {
 		const workers = workersOf(repositoryOf([worktree("/w/a", { issue: linked("1") }), worktree("/w/b", { issue: linked("2") }), worktree("/w/c", { issue: linked("3") }), worktree("/w/d", { issue: linked("4") })]), sources({
 			sessions: [session("s1", "/w/a", { program: "codex" })],
 			// The last one was made for another issue, at a path used again.
-			dispatches: { repository: TIMBER, starting: [], failures: [], workers: [dispatched("/w/a", "1", "implement", null), dispatched("/w/b", "2", "review", "Claude Code"), dispatched("/w/d", "9", "implement", "Codex")] },
+			dispatches: { repository: TIMBER, starting: [], failures: [], workers: [dispatched("/w/a", "1", "implement", null), dispatched("/w/b", "2", "review", "Claude Code"), dispatched("/w/d", "9", "implement", "Codex")], queue: [], limit: 3, taken: 0 },
 		}));
 		expect(workers.map(describeWorkerDetail)).toEqual(["Codex \u00b7 implement workflow \u00b7 a", "Claude Code \u00b7 review workflow \u00b7 b", "c", "d"]);
 	});
@@ -165,7 +166,7 @@ describe("the board's view", () => {
 		worktree: worktree("/w/a"), key: "#1", title: "Fix the thing", session: null, status: null, seen: false, words: "Not started", agent: null, workflow: null, name: "a",
 		note: "No agent runs in this worktree.", changes: ["Clean"], pull: null, group: "idle", ...fields,
 	});
-	const view = (workers: WorkerTile[]) => renderToStaticMarkup(<OrchestrationBoardView name="timber" workers={workers} onDispatch={() => {}} onOpen={() => {}} onOpenPullRequest={() => {}} />);
+	const view = (workers: WorkerTile[], more: Partial<OrchestrationBoardViewProps> = {}) => renderToStaticMarkup(<OrchestrationBoardView name="timber" workers={workers} limit={3} limitText={{ workflow: null, before: "At most" }} onLimit={() => {}} onStart={() => {}} onRemove={() => {}} {...more} onDispatch={() => {}} onOpen={() => {}} onOpenPullRequest={() => {}} />);
 
 	test("with no workers, says so and names Start work on the Issues board", () => {
 		const markup = view([]);
@@ -189,6 +190,25 @@ describe("the board's view", () => {
 		expect(markup).toContain('aria-label="Open n"');
 		expect(markup).toContain(">Open pull request #57</button>");
 		expect(markup).toContain("1 needs you, 1 merged");
+	});
+
+	test("a queued issue is one line between Working and Idle, with its command, Start now, and Remove", () => {
+		const state = {
+			repository: TIMBER, starting: [], queue: [
+				{ tracker: "github" as const, key: "51", workflow: "implement", agent: "Codex", title: "Fix it", url: null, wait: null, unread: null, now: false },
+				{ tracker: "github" as const, key: "52", workflow: null, agent: "Codex", title: "Next", url: null, wait: { on: "label" as const }, unread: null, now: true },
+			],
+		};
+		const markup = view([tile({ worktree: worktree("/w/w"), group: "working" }), tile({ worktree: worktree("/w/i") })], { queued: queuedRows(state), limitText: { workflow: "implement", before: "at most" } });
+		expect([...markup.matchAll(/<h3[^>]*>([^<]*)<span class="orchestration-group-count">(\d+)/g)].map(match => `${match[1]} ${match[2]}`)).toEqual(["Working 1", "Queued 2", "Idle 1"]);
+		expect(markup).toContain("1 working, 2 queued, 1 idle");
+		expect(markup).toContain("Workers run <code>implement</code>, at most ");
+		expect(markup).toContain("Codex, implement, when a place is free");
+		expect(markup).toMatch(/<code[^>]*>timber new[^<]*github:51<\/code>/);
+		expect(markup).toContain('aria-label="Start now #51">');
+		expect(markup).toContain('aria-label="Start now #52" disabled="">');
+		expect(markup).toContain("Starting in a new worktree, though labeled blocked");
+		expect(view([], { queued: queuedRows(state) })).not.toContain("No workers yet");
 	});
 });
 

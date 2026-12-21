@@ -1,7 +1,8 @@
-import { useId } from "react";
+import { useEffect, useId } from "react";
 import { ORCHESTRATION_PLACES, type OrchestrationPlace } from "../../../shared/preferences";
 import { ORCHESTRATION_PLACE_LABELS, ORCHESTRATION_SETTINGS_TEXT } from "../../orchestration-format";
-import { useAppState } from "../../store/react";
+import { describeQueuedCount } from "../../dispatch-queue-format";
+import { useAppState, useStore } from "../../store/react";
 import { type SectionSave, SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from "./SettingsSection";
 
 /** What the section saves: whether the row shows, and where it sits. */
@@ -12,6 +13,8 @@ export interface OrchestrationDraft {
 
 export interface OrchestrationSectionViewProps {
 	draft: OrchestrationDraft;
+	/** How many issues are queued, and what the switch does to them, or null with none. */
+	queued?: string | null;
 	saved: OrchestrationDraft;
 	save: SectionSave;
 	onEdit: (change: Partial<OrchestrationDraft>) => void;
@@ -19,7 +22,7 @@ export interface OrchestrationSectionViewProps {
 }
 
 /** The Orchestration section as drawn from its data, so it can be tested without a window. */
-export function OrchestrationSectionView({ draft, saved, save, onEdit, onSave }: OrchestrationSectionViewProps) {
+export function OrchestrationSectionView({ draft, queued = null, saved, save, onEdit, onSave }: OrchestrationSectionViewProps) {
 	const hintId = useId();
 	const placeHintId = useId();
 	const changed = draft.shown !== saved.shown || draft.place !== saved.place;
@@ -32,7 +35,7 @@ export function OrchestrationSectionView({ draft, saved, save, onEdit, onSave }:
 							<input type="checkbox" role="switch" checked={draft.shown} aria-describedby={hintId} onChange={event => onEdit({ shown: event.target.checked })} />
 							<span className="check-text">{ORCHESTRATION_SETTINGS_TEXT.label}</span>
 						</label>
-						<span id={hintId} className="field-hint">{ORCHESTRATION_SETTINGS_TEXT.hint}</span>
+						<span id={hintId} className="field-hint">{ORCHESTRATION_SETTINGS_TEXT.hint}{queued !== null && ` ${queued}`}</span>
 					</div>
 					<div className="field">
 						<fieldset className="settings-choice" disabled={!draft.shown} aria-describedby={placeHintId}>
@@ -59,12 +62,15 @@ export function OrchestrationSectionView({ draft, saved, save, onEdit, onSave }:
  * repository at once.
  */
 export function OrchestrationSection() {
-	const { preferences } = useAppState();
+	const store = useStore();
+	const { preferences, dispatches } = useAppState();
+	useEffect(() => void store.readEveryDispatch(), [store]);
 	const saved: OrchestrationDraft = { shown: preferences.showOrchestration, place: preferences.orchestrationPlace };
 	const { draft, save, change, commit } = useDraftSection(saved);
 	return (
 		<OrchestrationSectionView
 			draft={draft}
+			queued={describeQueuedCount(Object.values(dispatches))}
 			saved={saved}
 			save={save}
 			onEdit={edit => change(current => ({ ...current, ...edit }))}

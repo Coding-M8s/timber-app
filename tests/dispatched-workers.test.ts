@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createDispatchedWorkers } from "../src/bun/dispatched-workers";
 import { createSettingsHolder } from "../src/bun/settings";
-import type { DispatchedWorker } from "../src/shared/dispatch";
+import { type DispatchedWorker, withDispatchedWorker } from "../src/shared/dispatch";
+import { asQueued } from "../src/shared/dispatch-queue";
 import type { Repository } from "../src/shared/model";
 
 /** The dispatched workers in the settings file (issue 1091), over a real file. */
@@ -16,7 +17,14 @@ const listing = (paths: string[], change: Partial<Repository> = {}) => [{ path: 
 describe("the saved dispatched workers", () => {
 	let folder: string;
 	let file: string;
-	const open = (environment = {}) => createDispatchedWorkers(createSettingsHolder(file), environment);
+	const open = (environment = {}) => {
+		const store = createDispatchedWorkers(createSettingsHolder(file), environment);
+		return {
+			...store,
+			add: (repository: string, added: DispatchedWorker) => store.change(repository, saved => ({ ...saved, workers: withDispatchedWorker(saved.workers, added) })),
+			load: async (repository: string) => (await store.read(repository)).workers,
+		};
+	};
 	beforeEach(() => {
 		folder = mkdtempSync(join(tmpdir(), "timber-dispatched-"));
 		file = join(folder, "settings.json");
@@ -48,6 +56,26 @@ describe("the saved dispatched workers", () => {
 	test("one that cannot be read is dropped on its own", async () => {
 		writeFileSync(file, JSON.stringify({ version: 1, repositories: [{ path: REPOSITORY, commonDir: `${REPOSITORY}/.git`, dispatched: [worker("51"), { ...worker("52"), tracker: "trello" }, "x", { ...worker("53"), worktree: 5 }] }] }));
 		expect(await open().load(REPOSITORY)).toEqual([worker("51")]);
+	});
+
+	test("the queue, in order, and the limit are there after a restart, and nothing is written of them before", async () => {
+		await open().add(REPOSITORY, worker("51", { place: true }));
+		expect(saved()).toEqual({ path: REPOSITORY, commonDir: `${REPOSITORY}/.git`, dispatched: [worker("51", { place: true })] });
+		const issue = (key: string) => asQueued({ tracker: "github", key, workflow: null, agent: "Codex" });
+		const queue = [
+			{ ...issue("9"), title: "Nine", url: "https://github.com/example/timber/issues/9", wait: { on: "blockers" as const, blockers: [{ key: "7", url: "https://github.com/example/timber/issues/7" }] } },
+			{ ...issue("8"), wait: { on: "label" as const }, unread: "GitHub is not reachable." },
+		];
+		await open().change(REPOSITORY, kept => ({ ...kept, queue, limit: 2 }));
+		expect(await open().read(REPOSITORY)).toEqual({ workers: [worker("51", { place: true })], queue, limit: 2 });
+	});
+
+	test("a queued issue, a wait, or a limit that cannot be read is dropped on its own, and that wait still holds", async () => {
+		const issue = { tracker: "github", key: "9", workflow: null, agent: "Codex" };
+		writeFileSync(file, JSON.stringify({ version: 1, repositories: [{ path: REPOSITORY, commonDir: `${REPOSITORY}/.git`, workersAtOnce: 0, dispatchQueue: [{ ...issue, wait: { on: "moon" } }, issue, { ...issue, key: "not a key" }, 5] }] }));
+		const read = await open().read(REPOSITORY);
+		expect(read.limit).toBe(3);
+		expect(read.queue).toMatchObject([{ key: "9", wait: null, unread: expect.any(String) }]);
 	});
 
 	test("while TIMBER_APP_REPOS names the list, they last as long as the app and the file is left alone", async () => {

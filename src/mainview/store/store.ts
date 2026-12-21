@@ -166,6 +166,7 @@ import {
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 import { messageOf, notHeard as notHeardMessage } from "../../shared/error-message";
 import type { DispatchFailure, DispatchRequest, DispatchState } from "../../shared/dispatch";
+import type { DispatchQueueChange } from "../../shared/dispatch-queue";
 import { describeDispatchFailure, sameFailure } from "../dispatch-format";
 import { boardShown, onScreen, orchestrationShown, reviewShown, sessionShown, workspaceShown } from "../on-screen";
 
@@ -389,6 +390,10 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	 * Answers why nothing was started, or null once it began. Never throws.
 	 */
 	dispatchIssues(request: DispatchRequest): Promise<string | null>;
+	/** Change a repository's queue (issue 1092): its limit, or one queued issue started or removed. A toast says why when it was refused. Never throws. */
+	changeDispatchQueue(repository: string, change: DispatchQueueChange): Promise<void>;
+	/** Read where Dispatch stands in every repository, for Settings to say how many issues are queued. Never throws. */
+	readEveryDispatch(): Promise<void>;
 	/** Take a failure of Dispatch off the board, in this window, until it happens again. */
 	dismissDispatchFailure(repository: string, failure: DispatchFailure): void;
 	/** Read which trackers a repository has onto its issues board, for the Dispatch dialog. A failed read keeps the ones read before. Never throws. */
@@ -4838,6 +4843,14 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 	}
 
+	async function changeDispatchQueue(repository: string, change: DispatchQueueChange): Promise<void> {
+		const refusal = await engine.changeDispatchQueue({ repository, change }).then(
+			answer => answer.outcome === "refused" ? answer.message : null,
+			(error: unknown) => `${unheard("the change to the queue", error)}. Look at the board before trying again.`,
+		);
+		if (refusal !== null) showToast(refusal, true);
+	}
+
 	const refreshingTrackers = new Set<string>();
 	async function refreshBoard(repository: string): Promise<void> {
 		if (refreshingTrackers.has(repository)) return;
@@ -6306,8 +6319,12 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (!state.preferences.showOrchestration || !state.repositories.some(candidate => candidate.path === repository)) return;
 			if (state.main?.kind !== "orchestration" || state.main.repository !== repository) update({ main: { kind: "orchestration", repository } });
 			void readDispatches(repository);
+			// What the waiting issues wait for may have changed since. Nobody asked for it, so a failure says nothing.
+			void engine.changeDispatchQueue({ repository, change: { kind: "recheck" } }).catch(() => {});
 		},
 		dispatchIssues,
+		changeDispatchQueue,
+		readEveryDispatch: async () => void await Promise.all(state.repositories.map(({ path }) => readDispatches(path))),
 		dismissDispatchFailure,
 		readBoardTrackers: trackersOnBoard,
 		readOpenIssues: openIssuesOnBoard,

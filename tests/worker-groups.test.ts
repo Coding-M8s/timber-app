@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type WorkerGroup, WORKER_GROUP_ORDER, describeWorkerSummary, workerGroup } from "../src/shared/worker-groups";
+import { type BoardGroup, WORKER_GROUP_ORDER, describeWorkerSummary, workerGroup } from "../src/shared/worker-groups";
 
 describe("the group of a worker on the Orchestration board (issue 1090)", () => {
 	test("a worker whose agent needs you is in Needs you, whatever its pull request says", () => {
@@ -35,14 +35,14 @@ describe("the group of a worker on the Orchestration board (issue 1090)", () => 
 	});
 
 	test("the board draws Needs you first and Merged last", () => {
-		expect(WORKER_GROUP_ORDER).toEqual(["needs-you", "pull-request", "working", "idle", "merged"]);
+		expect(WORKER_GROUP_ORDER).toEqual(["needs-you", "pull-request", "working", "queued", "idle", "merged"]);
 	});
 });
 
 describe("the Orchestration board's summary line", () => {
 	test("counts each group in the board's order and leaves out the empty ones", () => {
-		const groups: WorkerGroup[] = ["merged", "working", "needs-you", "pull-request", "working"];
-		expect(describeWorkerSummary(groups)).toBe("1 needs you, 1 pull request open, 2 working, 1 merged");
+		const groups: BoardGroup[] = ["merged", "queued", "working", "needs-you", "pull-request", "working"];
+		expect(describeWorkerSummary(groups)).toBe("1 needs you, 1 pull request open, 2 working, 1 queued, 1 merged");
 	});
 
 	test("says several in the plural", () => {

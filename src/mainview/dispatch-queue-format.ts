@@ -1,0 +1,105 @@
+import { type DispatchState, type IssueRef, type QueueLine, WORKERS_AT_ONCE_MOST, dispatchWorktreeRequest, sameIssue } from "../shared/dispatch";
+import { type IssueWait, type QueuedIssue, WORKERS_AT_ONCE, waitsForNothing } from "../shared/dispatch-queue";
+import { newWorktreeCommand } from "./base-read-format";
+import { TRACKER_NAMES, issueKeyLabel } from "./issue-format";
+import { BLOCKERS_NAMED, blockerLabel, joinNames } from "./start-work-format";
+
+/**
+ * The queue of dispatched issues (issue 1092) in words: the limit, what an
+ * issue waits for, and each line of the board's Queued group. Pure, so it is
+ * tested without a window.
+ */
+
+export const LIMIT_LABEL = "Workers at once";
+export const LIMIT_HINT = "The rest wait their turn.";
+/** When the queue goes on, under the limit in the dialog. */
+export const QUEUE_RUNS_TEXT = "The queue goes on only while the app is open. After a restart it goes on where it was.";
+export const START_NOW = "Start now";
+export const REMOVE_FROM_QUEUE = "Remove";
+export const STARTS_WITH_PLACE = "Starts when a place is free";
+
+/** The limits that can be chosen. */
+export const LIMIT_CHOICES: readonly number[] = Array.from({ length: WORKERS_AT_ONCE_MOST }, (_, index) => index + 1);
+
+/** A repository's limit, as last read. */
+export const limitOf = (state: Pick<DispatchState, "limit"> | undefined) => state?.limit ?? WORKERS_AT_ONCE;
+
+/** The words around the limit in the board's header: the one workflow every dispatched worker runs is named. */
+export function limitWords(state: Pick<DispatchState, "workers"> | undefined): { workflow: string | null; before: string } {
+	const workflows = new Set((state?.workers ?? []).map(worker => worker.workflow));
+	const [only] = workflows;
+	return workflows.size === 1 && typeof only === "string" ? { workflow: only, before: "at most" } : { workflow: null, before: "At most" };
+}
+
+/** The issues or the reason an issue waits for, or null for nothing: "#51 and #52". */
+function waitNames(issue: IssueRef & { url: string | null }, wait: IssueWait): string | null {
+	if (wait.on !== "blockers") return null;
+	const names = wait.blockers.map(blocker => blockerLabel({ tracker: issue.tracker, url: issue.url ?? "" }, blocker));
+	return joinNames(names.length > BLOCKERS_NAMED ? [...names.slice(0, BLOCKERS_NAMED), `${names.length - BLOCKERS_NAMED} more`] : names);
+}
+
+/** What an issue waits for, in a few words, or null for nothing but a place: "Waits for #51 and #52". */
+export function describeWait(issue: IssueRef & Pick<QueuedIssue, "url" | "wait" | "unread">): string | null {
+	const { wait, unread } = issue;
+	const known = wait === null ? null
+		: wait.on === "blockers" ? `Waits for ${waitNames(issue, wait)}`
+		: wait.on === "label" ? "Labeled blocked"
+		: `Blocked in ${TRACKER_NAMES[issue.tracker]}`;
+	if (unread === null) return known;
+	return `${known === null ? "" : `${known}. `}Keeps waiting, because what blocks it could not be read: ${unread}`;
+}
+
+/** What Start now does not wait for: ", before #51 and #52". */
+function passedOver(issue: QueuedIssue): string {
+	const { wait } = issue;
+	if (wait === null) return "";
+	if (wait.on === "blockers") return `, before ${waitNames(issue, wait)}`;
+	return wait.on === "label" ? ", though labeled blocked" : `, though blocked in ${TRACKER_NAMES[issue.tracker]}`;
+}
+
+/** A queued issue's note: its agent and workflow, and what it waits for. */
+export function describeQueued(line: QueueLine): string {
+	if (line.now) return `Starting in a new worktree${passedOver(line)}`;
+	const chosen = [line.agent ?? "The workflow's agent", ...(line.workflow === null ? [] : [line.workflow])].join(", ");
+	return waitsForNothing(line) ? `${chosen}, when a place is free` : `${chosen}. ${describeWait(line)}`;
+}
+
+/** One line of the Queued group. */
+export interface QueuedRow {
+	line: QueueLine;
+	/** The issue's key as the app writes it: "#41", "TIM-88". */
+	label: string;
+	title: string | null;
+	note: string;
+	/** The `timber new` it runs, by itself or with Start now. */
+	command: string;
+	/** Whether it starts already, so its buttons are off. */
+	starting: boolean;
+}
+
+/** The board's queued lines, in turn. One that starts by itself is in the line over the groups instead. */
+export function queuedRows(state: Pick<DispatchState, "repository" | "queue" | "starting"> | undefined): QueuedRow[] {
+	if (state === undefined) return [];
+	return state.queue.filter(line => line.now || !state.starting.some(issue => sameIssue(issue, line))).map(line => {
+		const request = dispatchWorktreeRequest(state.repository, line);
+		return {
+			line, label: issueKeyLabel(line.tracker, line.key), title: line.title, note: describeQueued(line),
+			command: request === null ? "" : newWorktreeCommand(request, null), starting: line.now,
+		};
+	});
+}
+
+/** How many more issues can start at once with a limit: not those the places taken and the ready ones in the queue use. */
+export function freePlaces(state: Pick<DispatchState, "queue" | "taken" | "starting"> | undefined, limit: number): number {
+	if (state === undefined) return limit;
+	const ahead = state.queue.filter(line => (line.now || waitsForNothing(line)) && !(state.starting[0] !== undefined && sameIssue(state.starting[0], line)));
+	return Math.max(0, limit - state.taken - ahead.length);
+}
+
+/** What Settings says beside the Orchestration switch of the issues that wait, or null when none does. */
+export function describeQueuedCount(states: readonly (Pick<DispatchState, "queue"> | undefined)[]): string | null {
+	const count = states.reduce((sum, state) => sum + (state?.queue.length ?? 0), 0);
+	if (count === 0) return null;
+	const [queued, none] = count === 1 ? ["1 issue is queued.", "it does not start by itself"] : [`${count} issues are queued.`, "none of them starts by itself"];
+	return `${queued} While this is off, ${none}.`;
+}

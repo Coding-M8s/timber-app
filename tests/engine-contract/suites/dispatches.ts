@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { DispatchIssue, DispatchRequest } from "../../../src/shared/dispatch";
+import type { DispatchQueueRequest } from "../../../src/shared/dispatch-queue";
 import { type EngineFactory, onScene } from "../engines";
 
 const issue = (change: Partial<DispatchIssue> = {}): DispatchIssue => ({ tracker: "github", key: "51", workflow: null, agent: "Plain", ...change });
@@ -16,7 +17,7 @@ export function dispatchesSuite(engineName: string, factory: EngineFactory): voi
 
 		test("nothing is in line, failed, or dispatched at first, and a repository not in the list has no answer", async () => {
 			const repository = scene().primary;
-			expect(await readOnly(() => engine().readDispatches(repository))).toEqual({ repository, starting: [], failures: [], workers: [] });
+			expect(await readOnly(() => engine().readDispatches(repository))).toEqual({ repository, starting: [], failures: [], workers: [], queue: [], limit: 3, taken: 0 });
 			expect(await engine().readDispatches("/not/listed")).toBeNull();
 		});
 
@@ -31,6 +32,19 @@ export function dispatchesSuite(engineName: string, factory: EngineFactory): voi
 			expect(await ask([issue({ workflow: "explore", agent: null })])).toEqual({ outcome: "refused", message: "The explore workflow sets no agent, and none was picked for 51. Nothing was started." });
 			expect(await ask([issue({ agent: null })])).toEqual({ outcome: "refused", message: "No agent was picked for 51. Nothing was started." });
 			expect((await engine().readDispatches(repository))?.starting).toEqual([]);
+			expect(await ask([issue()].map(one => ({ ...one, workflow: undefined })))).toEqual(incomplete);
+		});
+
+		test("the limit is kept, and a change to a queue that cannot be made is refused with why", async () => {
+			const repository = scene().primary;
+			const change = (next: unknown, path = repository) => readOnly(() => engine().changeDispatchQueue({ repository: path, change: next } as DispatchQueueRequest));
+			const unknown = { outcome: "refused" as const, message: "The request names no change to a queue this app knows." };
+			for (const next of [null, { kind: "limit", limit: 0 }, { kind: "limit", limit: 1.5 }, { kind: "limit", limit: 21 }, { kind: "start" }, { kind: "remove", issue: { tracker: "github", key: "not a key" } }, { kind: "stop" }]) expect(await change(next)).toEqual(unknown);
+			expect(await change({ kind: "limit", limit: 2 }, "/not/listed")).toEqual({ outcome: "refused", message: "/not/listed is not a repository in this app's list." });
+			for (const kind of ["start", "remove"]) expect(await change({ kind, issue: { tracker: "github", key: "51" } })).toEqual({ outcome: "refused", message: "51 is not in the queue any more." });
+			expect(await change({ kind: "recheck" })).toEqual({ outcome: "changed" });
+			expect(await change({ kind: "limit", limit: 2 })).toEqual({ outcome: "changed" });
+			expect((await engine().readDispatches(repository))?.limit).toBe(2);
 		});
 	});
 }

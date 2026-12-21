@@ -73,7 +73,8 @@ export const ENGINE_EVENTS = {
 	botsChanged: { audience: "both", open: ({ repository }: { repository: string }) => repository },
 	/**
 	 * Where Dispatch stands in a repository changed (issue 1091): an issue's
-	 * worktree was made or failed, or its agent did not start. It carries the
+	 * worktree was made or failed, its agent did not start, or the queue, the
+	 * limit, or the places taken changed (issue 1092). It carries the
 	 * whole new state, as `Engine.readDispatches` answers it.
 	 */
 	dispatchesChanged: { audience: "window", open: asIs<DispatchState>() },

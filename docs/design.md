@@ -2102,7 +2102,8 @@ unless it is an arena's attempt.
   sits: "Under Issues", the default, or "Beside Issues", off while the
   switch is off. Both save with the section's Save. The group says that
   turning it off only hides the row and the board: it stops no agent and
-  removes no worktree. It is off on a new install and after an update, and
+  removes no worktree. With issues queued, the switch's hint says how many,
+  and that none starts by itself while this is off. It is off on a new install and after an update, and
   nothing asks about it at start. The Settings search finds it.
 - **The row.** With the switch on, an "Orchestration" row sits under the
   Issues row of each repository, with a grid of four squares. Beside Issues,
@@ -2118,9 +2119,12 @@ unless it is an arena's attempt.
   once and, while the board shows, shows the selected worktree again.
 - **The board.** A header with "Orchestration", the repository's name, and
   a summary such as "1 needs you, 1 pull request open, 2 working, 1
-  merged", which leaves out a group with no workers. Under it, the groups,
-  each with its name and count, in the order Needs you, Pull request open,
-  Working, Idle, Merged; a group with no workers is not drawn. Only the
+  queued, 1 merged", which leaves out an empty group. Its second line is
+  "At most 3 at once", or "Workers run `implement`, at most 3 at once" when
+  every dispatched worker runs one workflow, and the number is a list to
+  change it in. Under it, the groups, each with its name and count, in the
+  order Needs you, Pull request open, Working, Queued, Idle, Merged; an
+  empty group is not drawn. Only the
   groups scroll, never the window. With no workers, the board says "No
   workers yet" and "A worker is a worktree linked to an issue. Use Dispatch
   to start several, or Start work on an issue on the Issues board to start
@@ -2172,17 +2176,22 @@ issues with one press (issue 1091).
   chooses one. While there is no list, it shows the issues board's words for
   why, and Refresh.
 - **A row** has a tick, the issue's key and title, a note, and its Workflow and
-  Agent. A ticked one says "Starts now". One not ticked says "Left out", and
-  its two fields are dimmed and off. Workflow begins as None, as in Start
+  Agent. A ticked one says "Starts now". Over the
+  free places it says "Starts when a place is free", and a blocked one "Waits
+  for #51 and #52", "Labeled blocked", or that what blocks it could not be
+  read. Issues start in the order they were ticked. One not ticked says "Left
+  out", or what blocks it, and its two fields are dimmed and off. Workflow begins as None, as in Start
   work, and there is no column without workflows. Agent begins as the
   default agent; a workflow that sets its own shows "The workflow's agent",
   and another can be picked in its place, which then gets the workflow's
   prompt. A ticked row with no agent to start says why, in the words used
   elsewhere, and Dispatch is off until one is picked.
 - **What cannot be ticked** says why in its note: "Has a worktree", "Being
-  dispatched", "Assigned to jo-park", or "Blocked by #12" in the issues
-  board's words. Start work on the issues board still offers an issue
+  dispatched", "Queued", or "Assigned to jo-park". Start work on the issues board still offers an issue
   someone else has, and asks first.
+- **Workers at once**, under the list, is 1 to 20, 3 at first, with "The rest
+  wait their turn." and that the queue goes on only while the app is open.
+  Dispatch saves it for the repository; Cancel changes nothing.
 - **The commands.** The footer has the `timber new` line of each ticked issue,
   in the order they run. Under the list, once each, is what starts after
   them: setup, the agents, and a prompt, with the issues each is for.
@@ -2194,6 +2203,14 @@ issues with one press (issue 1091).
   toast does while something else is on screen, and Dispatch offers it
   again. Dismiss beside it takes the line away. One whose worktree is there but whose setup or agent did not start
   says what to do in that worktree.
+- **Queued** (issue 1092) is one line for each issue that waits: its key,
+  its title, a note, the `timber new` it will run, "Start now", and
+  "Remove". The note names its agent and workflow, "Codex, implement, when a
+  place is free", or what it waits for, "Codex, implement. Waits for #51
+  and #52". Start now starts it whatever the limit; meanwhile its line says
+  "Starting in a new worktree, before #51 and #52" and its buttons are off.
+  One that was closed or got a worktree some other way leaves the group, and
+  the board says why over the groups.
 
 ## Workspace
 

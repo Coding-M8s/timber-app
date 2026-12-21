@@ -1,80 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { type DispatchIssue, type DispatchState, type DispatchedWorker, dispatchWorktreeRequest, withDispatchedWorker } from "../src/shared/dispatch";
-import { type DispatchParts, createDispatchRunner } from "../src/shared/dispatch-runner";
-import type { NewWorktreeRequest, Repository, Worktree, WorktreeCommandResult } from "../src/shared/model";
+import { dispatchWorktreeRequest } from "../src/shared/dispatch";
+import type { WorktreeCommandResult } from "../src/shared/model";
 import type { SetupWait } from "../src/shared/setup-wait";
-import { type OpenTerminalRequest, type OpenTerminalResult, type TerminalSession, WORKTREE_SETUP_SESSION_NAME } from "../src/shared/terminal";
-import type { WorkflowList } from "../src/shared/workflows";
+import type { TerminalSession } from "../src/shared/terminal";
+import { REPOSITORY, failed, issue, made, pathOf, setUp, settle } from "./support/dispatch-scene";
 
-/** What Dispatch does (issue 1091), over parts that record what they were asked. No Timber runs, so no tracker is asked. */
-
-const REPOSITORY = "/work/timber";
-const pathOf = (key: string) => `/w/GH-${key}`;
-const issue = (key: string, change: Partial<DispatchIssue> = {}): DispatchIssue => ({ tracker: "github", key, workflow: null, agent: "Codex", ...change });
-const linked = (key: string): Worktree => ({
-	id: pathOf(key), path: pathOf(key), canonicalPath: pathOf(key), branch: `GH-${key}`, head: null, primary: false, detached: false, locked: false, prunable: false, pathExists: true,
-	changes: { kind: "known", modified: [], untracked: [] }, base: null, issue: { kind: "linked", tracker: "github", key, url: `https://github.com/example/timber/issues/${key}` }, sync: null, baseCounts: null,
-});
-const WORKFLOWS: WorkflowList = {
-	ok: true,
-	workflows: [
-		{ name: "implement", description: null, agent: { kind: "command", command: "claude", args: ["/implement"] } },
-		{ name: "explore", description: null, agent: { kind: "not-set" } },
-	],
-};
-const made = (key: string, change: Partial<Extract<WorktreeCommandResult, { outcome: "succeeded" }>> = {}): WorktreeCommandResult => ({
-	outcome: "succeeded", worktree: { id: pathOf(key), path: pathOf(key), branch: `GH-${key}` }, created: true, setupSkipped: false,
-	assignment: { result: "assigned", me: "octo-sam", previous: [], diagnostic: null }, ...change,
-});
-const failed = (diagnostic: string, change: Partial<Extract<WorktreeCommandResult, { outcome: "failed" }>> = {}): WorktreeCommandResult => ({
-	outcome: "failed", failure: { command: null, diagnostic, output: null }, worktree: null, created: false, setupSkipped: false, ...change,
-});
-
-const settle = async () => {
-	for (let round = 0; round < 30; round++) await Bun.sleep(0);
-};
-
-function setUp(options: { results?: Record<string, WorktreeCommandResult | Promise<WorktreeCommandResult>>; wait?: SetupWait; open?: (request: OpenTerminalRequest) => OpenTerminalResult | undefined; worktrees?: Worktree[]; save?: () => void } = {}) {
-	const created: NewWorktreeRequest[] = [];
-	const opened: OpenTerminalRequest[] = [];
-	const told: DispatchState[] = [];
-	const sessions: TerminalSession[] = [];
-	const worktrees = options.worktrees ?? [];
-	let changed = 0;
-	let workers: DispatchedWorker[] = [];
-	const parts: DispatchParts = {
-		includes: async path => path === REPOSITORY,
-		find: async () => ({ path: REPOSITORY, worktrees: [...worktrees] }) as unknown as Repository,
-		agents: async () => [{ name: "Codex", command: "codex" }, { name: "Claude Code", command: "claude" }],
-		workflows: async () => WORKFLOWS,
-		setupWait: async () => options.wait ?? null,
-		async create(request) {
-			created.push(request);
-			const key = request.name.split(":")[1]!;
-			const result = await (options.results?.[key] ?? made(key));
-			if (result.outcome !== "cancelled" && result.created) worktrees.push(linked(key));
-			return result;
-		},
-		async open(request) {
-			opened.push(request);
-			const answer = options.open?.(request);
-			if (answer !== undefined) return answer;
-			const session = { id: `s${opened.length}`, repository: REPOSITORY, path: request.worktree, kind: request.timberWorktreeSetup ? "timber" : "agent", name: request.timberWorktreeSetup ? WORKTREE_SETUP_SESSION_NAME : "Codex", state: { kind: "running" } } as unknown as TerminalSession;
-			sessions.push(session);
-			return { outcome: "opened", session };
-		},
-		sessions: async () => sessions,
-		saved: { load: async () => workers, add: async (_repository, worker) => { options.save?.(); workers = withDispatchedWorker(workers, worker); } },
-		tell: state => void told.push(state),
-		changed: () => void (changed += 1),
-	};
-	const runner = createDispatchRunner(parts);
-	return {
-		runner, created, opened, told, sessions, worktrees, changes: () => changed,
-		dispatch: (...issues: DispatchIssue[]) => runner.dispatch({ repository: REPOSITORY, issues }),
-		state: async () => (await runner.read(REPOSITORY))!,
-	};
-}
+/** What Dispatch does (issue 1091), over parts that record what they were asked, with places for all. The queue is tests/dispatch-queue.test.ts's. */
 
 describe("a dispatch", () => {
 	test("three issues become three linked, assigned worktrees in turn, each with its workflow and agent", async () => {
@@ -91,7 +22,7 @@ describe("a dispatch", () => {
 			{ worktree: pathOf("53"), agent: undefined, workflowAgent: { workflow: "implement", agent: "Codex", override: true, prompt: "/implement" } },
 			{ worktree: pathOf("54"), agent: undefined, workflowAgent: { workflow: "explore", agent: "Codex" } },
 		]);
-		expect(await scene.state()).toEqual({ repository: REPOSITORY, starting: [], failures: [], workers: issues.map(one => ({ ...one, worktree: pathOf(one.key) })) });
+		expect(await scene.state()).toEqual({ repository: REPOSITORY, starting: [], failures: [], workers: issues.map(one => ({ ...one, worktree: pathOf(one.key), place: true })), queue: [], limit: 20, taken: 4 });
 		expect(scene.changes()).toBe(4);
 	});
 
@@ -172,7 +103,7 @@ describe("a dispatch", () => {
 	});
 
 	test("a worker that could not be saved says so, and its agent still starts", async () => {
-		const scene = setUp({ save: () => { throw new Error("disk full"); } });
+		const scene = setUp({ save: next => { if (next.workers.length > 0) throw new Error("disk full"); } });
 		await scene.dispatch(issue("51"));
 		await settle();
 		expect((await scene.state()).failures).toEqual([{ tracker: "github", key: "51", kind: "not-saved", message: "disk full", worktree: pathOf("51") }]);
@@ -184,7 +115,7 @@ describe("a dispatch", () => {
 		const scene = setUp({ results: { 51: first.promise } });
 		await scene.dispatch(issue("51"), issue("52"));
 		await settle();
-		scene.runner.forget(REPOSITORY);
+		scene.remove();
 		await scene.dispatch(issue("53"));
 		await settle();
 		expect(scene.created.map(request => request.name)).toEqual(["github:51"]);
@@ -198,7 +129,7 @@ describe("a dispatch", () => {
 		const scene = setUp({ results: { 51: first.promise } });
 		await scene.dispatch(issue("51"), issue("52"));
 		await settle();
-		scene.runner.forget(REPOSITORY);
+		scene.remove();
 		first.resolve(made("51"));
 		await settle();
 		expect(scene.created.map(request => request.name)).toEqual(["github:51"]);

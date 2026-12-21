@@ -29,7 +29,7 @@ const linkedTo = (key: string) => ({ path: `/w/${key}`, branch: `GH-${key}`, iss
 const AGENTS = [{ name: "Claude Code", command: "claude" }, { name: "Codex", command: "codex" }];
 const found = AGENTS.map(({ name, command }) => ({ name, command, lookup: { state: "found" as const, path: `/bin/${command}` } }));
 const sources = (change: Partial<DispatchSources> = {}): DispatchSources => ({
-	githubRepository: HERE, worktrees: [], starting: [], agents: AGENTS, locations: found, repositoryAgent: null,
+	githubRepository: HERE, worktrees: [], starting: [], queue: [], free: 3, agents: AGENTS, locations: found, repositoryAgent: null,
 	workflows: { ok: true, workflows: [
 		{ name: "implement", description: null, agent: { kind: "command", command: "claude", args: ["/implement"] } },
 		{ name: "explore", description: null, agent: { kind: "not-set" } },
@@ -40,7 +40,7 @@ const sources = (change: Partial<DispatchSources> = {}): DispatchSources => ({
 const tick = (...keys: string[]): RowChoices => keys.reduce<RowChoices>((choices, key) => withChoice(choices, key, { ticked: true }), {});
 
 describe("which issues can be ticked", () => {
-	test("one with a worktree, someone else's, a blocked one, and one in line cannot, and each says why", () => {
+	test("one with a worktree, someone else's, and one in line cannot, and each says why", () => {
 		const blocker = { key: "12", title: "First", url: `https://github.com/${HERE}/issues/12` };
 		expect(whyNotTickable(issue("51"), sources())).toBeNull();
 		expect(whyNotTickable(issue("51", { assignee: "octo-sam", assignedToMe: true }), sources())).toBeNull();
@@ -48,8 +48,9 @@ describe("which issues can be ticked", () => {
 		// Made since the tracker was read.
 		expect(whyNotTickable(issue("51"), sources({ worktrees: [linkedTo("51")] }))).toBe("Has a worktree");
 		expect(whyNotTickable(issue("51", { assignee: "jo-park" }), sources())).toBe("Assigned to jo-park");
-		expect(whyNotTickable(issue("51", { blocked: true, blockedBy: [blocker] }), sources())).toBe("Blocked by #12");
-		expect(whyNotTickable(issue("51", { blocked: true, blockedBy: [] }), sources())).toBe("Labeled blocked");
+		// A blocked one waits in the queue (issue 1092).
+		expect(whyNotTickable(issue("51", { blocked: true, blockedBy: [blocker] }), sources())).toBeNull();
+		expect(whyNotTickable(issue("51"), sources({ queue: [{ tracker: "github", key: "51" }] }))).toBe("Queued");
 		expect(whyNotTickable(issue("51"), sources({ starting: [{ tracker: "github", key: "51" }] }))).toBe("Being dispatched");
 		expect(whyNotTickable(issue("51"), sources({ githubRepository: "someone/else" }))).toContain("another GitHub repository");
 	});
@@ -58,6 +59,24 @@ describe("which issues can be ticked", () => {
 		const rows = dispatchRows([issue("51", { assignee: "jo-park" }), issue("52"), issue("53")], tick("github:51", "github:52"), sources());
 		expect(rows.map(row => [row.label, row.ticked, row.note])).toEqual([["#51", false, "Assigned to jo-park"], ["#52", true, "Starts now"], ["#53", false, "Left out"]]);
 		expect(dispatchedIssues(rows)).toHaveLength(1);
+	});
+});
+
+describe("what a ticked issue says", () => {
+	const blocker = (key: string) => ({ key, title: "", url: `https://github.com/${HERE}/issues/${key}` });
+	const issues = [issue("51"), issue("52"), issue("53"), issue("55", { blocked: true, blockedBy: [blocker("51"), blocker("52")] })];
+
+	test("the first ones ticked take the free places, a blocked one waits and takes none, and they are sent in the order they were ticked", () => {
+		const rows = dispatchRows(issues, tick("github:55", "github:53", "github:51", "github:52"), sources({ free: 2 }));
+		expect(rows.map(row => [row.label, row.note])).toEqual([["#51", "Starts now"], ["#52", "Starts when a place is free"], ["#53", "Starts now"], ["#55", "Waits for #51 and #52"]]);
+		expect(dispatchedIssues(rows).map(one => one.key)).toEqual(["55", "53", "51", "52"]);
+	});
+
+	test("one ticked again goes to the end, and a blocked one left out says what blocks it", () => {
+		const choices = withChoice(withChoice(tick("github:51", "github:52"), "github:51", { ticked: false }), "github:51", { ticked: true });
+		const rows = dispatchRows(issues, choices, sources());
+		expect(dispatchedIssues(rows).map(one => one.key)).toEqual(["52", "51"]);
+		expect(rows[3]!.note).toBe("Blocked by #51, #52");
 	});
 });
 
@@ -151,6 +170,8 @@ describe("the board's words", () => {
 		expect(describeDispatchFailure({ tracker: "github", key: "51", kind: "not-created", message: "Use --reassign", assignees: ["jo", "sam"] }, [])).toBe("#51 was not dispatched: it is assigned to jo and sam in GitHub. Nothing was created or assigned.");
 		expect(describeDispatchFailure(at("agent", "Codex is gone."), worktrees)).toBe("#51: the agent did not start in GH-51: Codex is gone.");
 		expect(describeDispatchFailure(at("stopped", "Disk full."), worktrees)).toContain("Choose Run setup in the worktree's menu");
+		expect(describeDispatchFailure({ tracker: "github", key: "51", kind: "closed" }, [])).toBe("#51 left the queue: it was closed in GitHub. Nothing was started.");
+		expect(describeDispatchFailure({ tracker: "github", key: "51", kind: "linked" }, worktrees)).toBe("#51 left the queue: it has a worktree now. The queue started no agent in it.");
 		expect(describeDispatchFailure(at("held-back", "setup ended with exit code 2"), worktrees)).toContain("wait_for_setup");
 	});
 	test("a failure is over once the issue has a worktree, or its worktree is gone", () => {
@@ -160,7 +181,7 @@ describe("the board's words", () => {
 	});
 	test("say which worktree is being made", () => {
 		expect(describeStarting(undefined)).toBeNull();
-		expect(describeStarting({ starting: [{ tracker: "github", key: "51" }, { tracker: "jira", key: "TIM-91" }] })).toBe("Creating the worktree for #51. Next: TIM-91.");
+		expect(describeStarting({ starting: [{ tracker: "github", key: "51" }, { tracker: "jira", key: "TIM-91" }], queue: [] })).toBe("Creating the worktree for #51. Next: TIM-91.");
 	});
 });
 
@@ -204,11 +225,30 @@ describe("the store, over the mock engine", () => {
 		expect(renderToStaticMarkup(<App store={store} />)).toContain("#42 was not dispatched: ");
 	});
 
+	test("issues over the limit and blocked ones wait on the board, Start now and Remove change the queue, and Settings counts it", async () => {
+		const { store } = await setUp();
+		const agent = store.getState().preferences.agents[0]!.name;
+		const at = (key: string) => ({ tracker: "github" as const, key });
+		const dispatches = () => store.getState().dispatches[TIMBER]!;
+		expect(await store.dispatchIssues({ repository: TIMBER, limit: 1, issues: ["42", "51", "46"].map(key => ({ ...at(key), workflow: null, agent })) })).toBeNull();
+		await settle();
+		expect(dispatches()).toMatchObject({ limit: 1, taken: 1, workers: [{ key: "42" }], queue: [{ key: "51" }, { key: "46", wait: { on: "blockers", blockers: [{ key: "42" }] } }] });
+		expect(renderToStaticMarkup(<App store={store} />)).toContain("Waits for #42");
+		await store.changeDispatchQueue(TIMBER, { kind: "start", issue: at("46") });
+		await store.changeDispatchQueue(TIMBER, { kind: "remove", issue: at("51") });
+		await settle();
+		expect(dispatches()).toMatchObject({ workers: [{ key: "42" }, { key: "46" }], queue: [] });
+		await store.changeDispatchQueue(TIMBER, { kind: "remove", issue: at("51") });
+		expect(store.getState().toasts.at(-1)?.text).toContain("51 is not in the queue any more.");
+		await store.readEveryDispatch();
+		expect(store.getState().dispatches[TIMBER]!.queue).toEqual([]);
+	});
+
 	test("a dismissed failure stays off the board until it happens again", async () => {
 		const { engine, store } = await setUp();
 		const agent = store.getState().preferences.agents[0]!.name;
-		const dispatch = async (key: string) => {
-			await store.dispatchIssues({ repository: TIMBER, issues: [{ tracker: "github", key, workflow: null, agent }] });
+		const dispatch = async (key: string, tracker: "github" | "jira" = "github") => {
+			await store.dispatchIssues({ repository: TIMBER, issues: [{ tracker, key, workflow: null, agent }] });
 			await settle();
 		};
 		const failed = () => store.getState().dispatches[TIMBER]!.failures.map(failure => failure.key);
@@ -217,10 +257,10 @@ describe("the store, over the mock engine", () => {
 		store.dismissDispatchFailure(TIMBER, store.getState().dispatches[TIMBER]!.failures[0]!);
 		expect(failed()).toEqual([]);
 		// What the main process tells next still has it.
-		await dispatch("51");
-		expect(failed()).toEqual(["51"]);
+		await dispatch("TIM-91", "jira");
+		expect(failed()).toEqual(["TIM-91"]);
 		await dispatch("42");
-		expect(failed()).toEqual(["51", "42"]);
+		expect(failed()).toEqual(["TIM-91", "42"]);
 	});
 
 	test("the issues board opened while the dialog still reads the trackers reads its lists all the same", async () => {

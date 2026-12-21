@@ -13,7 +13,8 @@ import { type SlackItemsByRepository, readSlackItems } from "./slack-items";
 import { type SavedWindow, readSavedWindow } from "./window-frame";
 import { type TagColor, isTagColor, readWorktreeTags } from "./worktree-tags";
 import { isArenaName } from "./arenas";
-import { type DispatchedWorker, readDispatchedWorkers } from "./dispatch";
+import { type DispatchedWorker, isWorkerLimit, readDispatchedWorkers } from "./dispatch";
+import { type QueuedIssue, readDispatchQueue } from "./dispatch-queue";
 
 /**
  * What the app remembers between runs. Parsing and formatting are pure; the
@@ -63,6 +64,10 @@ export interface SavedRepository {
 	 * files.
 	 */
 	dispatched?: DispatchedWorker[];
+	/** The issues that wait to be dispatched, in order (issue 1092). Absent while there are none, and in older files. */
+	dispatchQueue?: QueuedIssue[];
+	/** Workers at once. Absent until the person changes it, and in older files. */
+	workersAtOnce?: number;
 }
 
 export interface Settings {
@@ -233,9 +238,9 @@ function readRepositoryLinks(repository: SavedRepository, entry: Record<string, 
 	if (isAgentName(agent)) repository.agent = agent;
 }
 
-/** Set a repository's worktree tags, color, worktree order, and dispatched workers from its entry, each dropped on its own when it cannot be read. */
+/** Set a repository's worktree tags, color, worktree order, and what Dispatch keeps from its entry, each dropped on its own when it cannot be read. */
 function readRepositoryLook(repository: SavedRepository, entry: Record<string, unknown>): void {
-	const { worktreeTags, color, arenaColors, worktreeOrder, dispatched } = entry;
+	const { worktreeTags, color, arenaColors, worktreeOrder, dispatched, dispatchQueue, workersAtOnce } = entry;
 	// Tags and a color that cannot be read cost only themselves.
 	const tags = readWorktreeTags(worktreeTags);
 	if (Object.keys(tags).length > 0) repository.worktreeTags = tags;
@@ -249,6 +254,10 @@ function readRepositoryLook(repository: SavedRepository, entry: Record<string, u
 	// A worker that cannot be read costs only itself.
 	const workers = readDispatchedWorkers(dispatched);
 	if (workers.length > 0) repository.dispatched = workers;
+	// So does a queued issue, and the limit.
+	const queue = readDispatchQueue(dispatchQueue);
+	if (queue.length > 0) repository.dispatchQueue = queue;
+	if (isWorkerLimit(workersAtOnce)) repository.workersAtOnce = workersAtOnce;
 }
 
 /** A saved repository's arena colors, read: each key an arena's name in Timber's form, each value a color. Anything else is dropped on its own. */
@@ -326,8 +335,8 @@ function writeRepository({ path, commonDir, group, agent, ...look }: SavedReposi
 	};
 }
 
-/** A repository's worktree tags, colors, worktree order, and dispatched workers as written, each only once set, so an older file stays as it was. */
-function writeRepositoryLook({ worktreeTags, color, arenaColors, worktreeOrder, dispatched }: Pick<SavedRepository, "worktreeTags" | "color" | "arenaColors" | "worktreeOrder" | "dispatched">) {
+/** A repository's worktree tags, colors, worktree order, and what Dispatch keeps as written, each only once set, so an older file stays as it was. */
+function writeRepositoryLook({ worktreeTags, color, arenaColors, worktreeOrder, dispatched, dispatchQueue, workersAtOnce }: Omit<SavedRepository, "path" | "commonDir" | "group" | "agent">) {
 	return {
 		// Written only once a worktree has a tag other than Work, or the header a color.
 		...(worktreeTags && Object.keys(worktreeTags).length > 0 ? { worktreeTags: readWorktreeTags(worktreeTags) } : {}),
@@ -338,6 +347,8 @@ function writeRepositoryLook({ worktreeTags, color, arenaColors, worktreeOrder, 
 		...(worktreeOrder && worktreeOrder.length > 0 ? { worktreeOrder: readWorktreeOrder(worktreeOrder) } : {}),
 		// Written only once an issue was dispatched.
 		...(dispatched && dispatched.length > 0 ? { dispatched: readDispatchedWorkers(dispatched) } : {}),
+		...(dispatchQueue && dispatchQueue.length > 0 ? { dispatchQueue: readDispatchQueue(dispatchQueue) } : {}),
+		...(isWorkerLimit(workersAtOnce) ? { workersAtOnce } : {}),
 	};
 }
 

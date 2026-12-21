@@ -6,7 +6,7 @@ import { type AgentSkillControls, createMockAgentSkill } from "./mock-agent-skil
 import { type Attention, assumedAttention } from "../../shared/attention";
 import { type AlertSettings, type StatusNotice, createAlertRunner } from "../../shared/status-notices";
 import { type ChooseSoundResult, type SoundChoice, type SoundOutcome, readSoundChoice } from "../../shared/sound-setting";
-import { type DispatchedWorker, withDispatchedWorker } from "../../shared/dispatch";
+import { type SavedDispatches, WORKERS_AT_ONCE } from "../../shared/dispatch-queue";
 import { createDispatchRunner } from "../../shared/dispatch-runner";
 import { foundNames, readSetupWaitWith } from "../../shared/setup-wait";
 import { sessionStartsOf } from "../../shared/session-starts";
@@ -1838,8 +1838,13 @@ export function createMockEngine(
 		return fields && !fieldsSupported() ? { outcome: "failed", reason: "unsupported", message: UNSUPPORTED_FIELDS_MESSAGE, detail: null } : null;
 	}
 
-	// As the main process does, with the same runner (issue 1091): the workers last as long as the mock.
-	const dispatchedWorkers = new Map<string, DispatchedWorker[]>();
+	// As the main process does, with the same runner (issue 1091): the workers and the queue last as long as the mock.
+	const savedDispatches = new Map<string, SavedDispatches>();
+	const dispatchesOf = (repository: string): SavedDispatches => {
+		const saved = savedDispatches.get(repository) ?? { workers: [], queue: [], limit: WORKERS_AT_ONCE };
+		const listed = current.find(candidate => candidate.path === repository)?.worktrees.map(worktree => worktree.path) ?? [];
+		return structuredClone({ ...saved, workers: saved.workers.filter(worker => listed.includes(worker.worktree)) });
+	};
 	const dispatches = createDispatchRunner({
 		includes: async path => current.some(repository => repository.path === path),
 		find: async path => structuredClone(current.find(repository => repository.path === path) ?? null),
@@ -1850,16 +1855,26 @@ export function createMockEngine(
 		open: request => terminals.openTerminal(request),
 		sessions: () => terminals.listTerminals(),
 		saved: {
-			load: async repository => {
-				const listed = current.find(candidate => candidate.path === repository)?.worktrees.map(worktree => worktree.path) ?? [];
-				return (dispatchedWorkers.get(repository) ?? []).filter(worker => listed.includes(worker.worktree));
-			},
-			add: async (repository, worker) => void dispatchedWorkers.set(repository, withDispatchedWorker(dispatchedWorkers.get(repository) ?? [], worker)),
+			read: async repository => dispatchesOf(repository),
+			change: async (repository, next) => void savedDispatches.set(repository, next(dispatchesOf(repository))),
 		},
+		repositories: async () => current.map(repository => repository.path),
+		agentsIn: async repository => (await terminals.listTerminals()).filter(session => session.repository === repository && session.kind === "agent" && session.state.kind === "running").map(session => session.path),
+		enabled: async () => preferences.showOrchestration,
+		ready: () => true,
+		elsewhere: () => null,
+		listIssues: request => engine.listIssues(request),
+		readIssueDetails: request => engine.readIssueDetails(request),
+		searchIssues: request => engine.searchIssues(request),
 		tell: next => emit("dispatchesChanged", next),
 		changed: announce,
 	});
 	subscriptions.onTerminalChanged(change => dispatches.terminalChanged(change));
+	subscriptions.onFetchChanged(status => {
+		if (!status.fetching) dispatches.fetched(status.repository);
+	});
+	// What a listing tells it in the main process: a worktree made or removed any way.
+	subscriptions.onRepositoryChanged(path => dispatches.listed(current.filter(repository => repository.path === path)));
 	const engine: MockEngine = {
 		...subscriptions,
 		// As the main process does, from the latest listing: what the transcripts of the sample would say.
@@ -1931,6 +1946,12 @@ export function createMockEngine(
 		...workflows,
 		...createMockIssueTrackers(request => timberConfig.readTimberSettings(request)),
 		...pullRequests,
+		// As the main process: every read tells Dispatch which workers have a pull request.
+		async readPullRequests(repository) {
+			const list = await pullRequests.readPullRequests(repository);
+			dispatches.pullRequestsRead(repository, list);
+			return list;
+		},
 		...pullRequestComments,
 		...issues,
 		...reviewers,
@@ -1964,6 +1985,8 @@ export function createMockEngine(
 		},
 		async removeRepository(path) {
 			current = current.filter(repository => repository.path !== path);
+			savedDispatches.delete(path);
+			dispatches.forget(path);
 			layout = forgetRepository(layout, path);
 			preferences = { ...preferences, pull: forgetPullRepository(preferences.pull, path), reviewDelete: forgetReviewDeleteRepository(preferences.reviewDelete, path) };
 			forgetIcon({ kind: "repository", path });
@@ -2012,6 +2035,7 @@ export function createMockEngine(
 		placeRepository: (path, group, order) => changeGroups(list => placeIn(list, path, group, order)),
 		dispatchIssues: request => dispatches.dispatch(request),
 		readDispatches: repository => dispatches.read(repository),
+		changeDispatchQueue: request => dispatches.changeQueue(request),
 		newWorktree: request => command(request.repository, repository => actOutNew(repository, request, ending, workflowNames(repository.path))),
 		openWorktree: request => command(request.repository, repository => actOutOpen(repository, request, ending, listedBranches(repository) ?? [], workflowNames(repository.path))),
 		async rebaseWorktree(request) {
@@ -2194,6 +2218,7 @@ export function createMockEngine(
 			alerts.review();
 			// As the main process does: another Timber is looked for at once, and the window told.
 			if (timberChanged) emit("timberChanged");
+			if (change.showOrchestration === true) dispatches.resume(true);
 			return { outcome: "saved", preferences: structuredClone(preferences), ...(change.agents !== undefined || repositoryPicks !== undefined ? { repositoryAgents: structuredClone(repositoryAgents) } : {}) };
 		},
 		failPreferenceSaves(message) {

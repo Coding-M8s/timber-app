@@ -4,12 +4,14 @@ import {
 	type DispatchFailure, type DispatchIssue, type DispatchState, type DispatchedWorker, type IssueRef,
 	dispatchWorktreeRequest, sameIssue, worktreeOfIssue,
 } from "../shared/dispatch";
+import { issueWait, saysBlocked } from "../shared/dispatch-queue";
 import type { SuggestedIssue } from "../shared/issue-search";
 import type { IssueTracker, Worktree } from "../shared/model";
 import { type SetupWait, waitsForSetup } from "../shared/setup-wait";
 import { newWorktreeCommand } from "./base-read-format";
 import { type AgentPlan, plannedAgent, setupCommand, startingAgent } from "./components/worktree-modes/agent-choice";
 import { type WorkflowOptions, chosenWorkflow } from "./components/worktree-modes/workflow-choice";
+import { STARTS_WITH_PLACE, describeWait } from "./dispatch-queue-format";
 import { worktreeLabel } from "./format";
 import { TRACKER_NAMES, issueKeyLabel } from "./issue-format";
 import { agentAfterSetupNote, describeAgentHeldBack } from "./setup-format";
@@ -36,6 +38,8 @@ export const dispatchSubmitLabel = (count: number) => count === 0 ? "Dispatch" :
 /** What the person chose for one issue. `agent` is a saved agent's name, or undefined for the workflow's own or the default agent. */
 export interface RowChoice {
 	ticked: boolean;
+	/** Which tick it was, counted up: the issues start in this order. */
+	turn?: number;
 	workflow: string | null;
 	agent: string | undefined;
 }
@@ -53,8 +57,12 @@ export interface DispatchSources {
 	/** This repository's github.com "owner/name", or null. */
 	githubRepository: string | null;
 	worktrees: readonly Worktree[];
-	/** The issues already in line. */
+	/** The issues whose worktree is being made or comes next. */
 	starting: readonly IssueRef[];
+	/** The issues already in the queue, those in `starting` too. */
+	queue: readonly IssueRef[];
+	/** How many more issues can start at once, with the limit in the dialog. */
+	free: number;
 	agents: readonly AgentSetting[];
 	locations: readonly AgentLocation[] | null;
 	repositoryAgent: RepositoryPick;
@@ -69,6 +77,8 @@ export interface DispatchRow {
 	/** Whether it can be ticked. When not, `note` says why. */
 	open: boolean;
 	ticked: boolean;
+	/** Which tick it was, for the order they start in. */
+	turn: number;
 	note: string;
 	workflow: string | null;
 	plan: AgentPlan;
@@ -77,14 +87,14 @@ export interface DispatchRow {
 }
 
 /** Why an issue cannot be ticked, or null when it can. */
-export function whyNotTickable(issue: SuggestedIssue, sources: Pick<DispatchSources, "githubRepository" | "worktrees" | "starting">): string | null {
-	const choice = startWorkChoice(issue, sources.githubRepository);
+export function whyNotTickable(issue: SuggestedIssue, sources: Pick<DispatchSources, "githubRepository" | "worktrees" | "starting" | "queue">): string | null {
+	// A blocked issue can be ticked: it waits in the queue.
+	const choice = startWorkChoice({ ...issue, blocked: false }, sources.githubRepository);
 	if (choice === null || worktreeOfIssue(sources.worktrees, issue) !== undefined) return HAS_WORKTREE;
 	if (sources.starting.some(other => sameIssue(other, issue))) return "Being dispatched";
+	if (sources.queue.some(other => sameIssue(other, issue))) return "Queued";
 	const other = otherAssignee(issue);
 	if (other !== null) return `Assigned to ${other}`;
-	const block = describeBlock(issue);
-	if (block !== null) return block.mark;
 	return choice.ok ? null : choice.reason;
 }
 
@@ -101,7 +111,9 @@ const planOf = ({ workflow, agent }: Pick<RowChoice, "workflow" | "agent">, sour
 
 /** The dialog's rows, in the tracker's order. */
 export function dispatchRows(issues: readonly SuggestedIssue[], choices: RowChoices, sources: DispatchSources): DispatchRow[] {
-	return issues.map(issue => {
+	const listSays = saysBlocked(issues);
+	const waitOf = (issue: SuggestedIssue) => describeWait({ ...issue, ...issueWait(issue, listSays) });
+	const rows = issues.map((issue): DispatchRow => {
 		const key = rowKey(issue);
 		const choice = choices[key] ?? UNTOUCHED;
 		const closed = whyNotTickable(issue, sources);
@@ -109,12 +121,21 @@ export function dispatchRows(issues: readonly SuggestedIssue[], choices: RowChoi
 		const workflow = chosenWorkflow(sources.workflows, choice.workflow);
 		const plan = planOf({ workflow, agent: choice.agent }, sources);
 		const problem = ticked ? whyNoAgent(plan, sources) : null;
-		return { key, issue, label: issueKeyLabel(issue.tracker, issue.key), open: closed === null, ticked, note: closed ?? (ticked ? STARTS_NOW : LEFT_OUT), workflow, plan, problem };
+		return { key, issue, label: issueKeyLabel(issue.tracker, issue.key), open: closed === null, ticked, turn: choice.turn ?? 0, note: closed ?? describeBlock(issue)?.mark ?? LEFT_OUT, workflow, plan, problem };
 	});
+	// Only the ticked ones that wait for nothing take the free places, in the order they were ticked.
+	const ready = tickedRows(rows).filter(row => waitOf(row.issue) === null);
+	return rows.map(row => row.ticked ? { ...row, note: waitOf(row.issue) ?? (ready.indexOf(row) < sources.free ? STARTS_NOW : STARTS_WITH_PLACE) } : row);
 }
 
-/** The choices with one row changed. */
-export const withChoice = (choices: RowChoices, key: string, change: Partial<RowChoice>): RowChoices => ({ ...choices, [key]: { ...choices[key] ?? UNTOUCHED, ...change } });
+/** The ticked rows, in the order they were ticked. */
+export const tickedRows = (rows: readonly DispatchRow[]) => rows.filter(row => row.ticked).sort((one, other) => one.turn - other.turn);
+
+/** The choices with one row changed. A new tick comes after those before it. */
+export function withChoice(choices: RowChoices, key: string, change: Partial<RowChoice>): RowChoices {
+	const turn = change.ticked === true ? { turn: 1 + Math.max(0, ...Object.values(choices).map(choice => choice.turn ?? 0)) } : {};
+	return { ...choices, [key]: { ...choices[key] ?? UNTOUCHED, ...change, ...turn } };
+}
 
 /** What picking a workflow changes: a workflow that sets the agent starts its own, until another is picked in its place. */
 export function workflowPicked(workflow: string | null, sources: DispatchSources): Partial<RowChoice> {
@@ -123,7 +144,7 @@ export function workflowPicked(workflow: string | null, sources: DispatchSources
 
 /** The ticked rows, as the request names them: only names, what the row shows. */
 export function dispatchedIssues(rows: readonly DispatchRow[]): DispatchIssue[] {
-	return rows.filter(row => row.ticked).map(({ issue: { tracker, key }, workflow, plan }) => ({ tracker, key, workflow, agent: plan.source === "workflow" ? null : plan.agent?.name ?? null }));
+	return tickedRows(rows).map(({ issue: { tracker, key }, workflow, plan }) => ({ tracker, key, workflow, agent: plan.source === "workflow" ? null : plan.agent?.name ?? null }));
 }
 
 /** The commands Dispatch runs, one line per ticked issue in the order they run, from the same request and argument builder the runner uses. */
@@ -142,7 +163,7 @@ export function dispatchFollowUps(rows: readonly DispatchRow[], wait: SetupWait 
 		line.labels.push(label);
 		lines.set(id, line);
 	};
-	const ticked = rows.filter(row => row.ticked);
+	const ticked = tickedRows(rows);
 	for (const { label, workflow } of ticked) {
 		add(`setup ${workflow ?? ""}`, label, setupCommand(null, workflow), issues => `Then, if Timber left setup scripts to run, runs them in a terminal in the worktree of ${issues}:`);
 	}
@@ -160,24 +181,29 @@ export function dispatchFollowUps(rows: readonly DispatchRow[], wait: SetupWait 
 export const describeDispatching = (count: number) => `Dispatching ${count} ${count === 1 ? "issue" : "issues"}`;
 
 /** The board's line while worktrees are made, or null when none is. */
-export function describeStarting(state: Pick<DispatchState, "starting"> | undefined): string | null {
-	const labels = (state?.starting ?? []).map(({ tracker, key }) => issueKeyLabel(tracker, key));
+export function describeStarting(state: Pick<DispatchState, "starting" | "queue"> | undefined): string | null {
+	// One Start now was pressed on says so in its own line of the queue.
+	const pressed = (issue: IssueRef) => state?.queue.some(line => line.now && sameIssue(line, issue)) === true;
+	const labels = (state?.starting ?? []).filter(issue => !pressed(issue)).map(({ tracker, key }) => issueKeyLabel(tracker, key));
 	if (labels.length === 0) return null;
 	const [first, ...rest] = labels;
+	if (state?.starting[0] !== undefined && pressed(state.starting[0])) return `Next: ${labels.join(", ")}.`;
 	return `Creating the worktree for ${first}.${rest.length === 0 ? "" : ` Next: ${rest.join(", ")}.`}`;
 }
 
 /** The failures that still say something: an issue that has a worktree by now, or whose worktree is gone, is past its failure. */
 export function standingFailures(state: Pick<DispatchState, "failures"> | undefined, worktrees: readonly Worktree[]): DispatchFailure[] {
-	return (state?.failures ?? []).filter(failure => failure.kind === "not-created" ? worktreeOfIssue(worktrees, failure) === undefined : worktrees.some(worktree => worktree.path === failure.worktree));
+	return (state?.failures ?? []).filter(failure => failure.kind === "closed" || failure.kind === "linked" ? true : failure.kind === "not-created" ? worktreeOfIssue(worktrees, failure) === undefined : worktrees.some(worktree => worktree.path === failure.worktree));
 }
 
 /** Whether two say the same of the same issue. */
-export const sameFailure = (one: DispatchFailure, other: DispatchFailure) => one.kind === other.kind && one.message === other.message && sameIssue(one, other);
+export const sameFailure = (one: DispatchFailure, other: DispatchFailure) => one.kind === other.kind && ("message" in one ? one.message : null) === ("message" in other ? other.message : null) && sameIssue(one, other);
 
 /** What went wrong for an issue, in a sentence or two, with Timber's reason as it gave it. */
 export function describeDispatchFailure(failure: DispatchFailure, worktrees: readonly Worktree[]): string {
 	const label = issueKeyLabel(failure.tracker, failure.key);
+	if (failure.kind === "closed") return `${label} left the queue: it was closed in ${TRACKER_NAMES[failure.tracker]}. Nothing was started.`;
+	if (failure.kind === "linked") return `${label} left the queue: it has a worktree now. The queue started no agent in it.`;
 	if (failure.kind === "not-created") {
 		// Timber's own words offer --reassign, which Dispatch never passes: Start work asks for that.
 		if (failure.assignees !== undefined) return `${label} was not dispatched: it is assigned to ${joinNames(failure.assignees)} in ${TRACKER_NAMES[failure.tracker]}. Nothing was created or assigned.`;
