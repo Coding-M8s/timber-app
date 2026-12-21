@@ -131,7 +131,7 @@ export interface BrowserPage {
 	clickAt(at: Point, count?: number, modifier?: Modifier): Promise<void>;
 	/** What the page looks like now, as PNG bytes, for looking at a layout by eye. */
 	screenshot(): Promise<Uint8Array>;
-	/** Lay the page out at this window size, as a window resized to it would be. */
+	/** Lay the page out at this window size, as a window resized to it would be, and wait until the app has heard of it. */
 	resize(width: number, height: number): Promise<void>;
 	close(): Promise<void>;
 }
@@ -144,6 +144,18 @@ export interface BrowserPage {
  * a test of the app against a real repository.
  */
 export type TestPageRoutes = Record<string, (body: unknown) => Promise<unknown>>;
+
+/**
+ * Whether the fonts the page declares have loaded, asking for each. Until a font is there the page is laid out with
+ * another one, and its rows and controls move when it comes: a click measured before then lands somewhere else.
+ */
+const FONTS_LOADED = `[...document.fonts].every(face => { face.load().catch(() => {}); return face.status === "loaded"; })`;
+
+/**
+ * Two frames of the page. What a change of its size or a scroll owes the page, the event and then the observers of
+ * the sizes, comes with the next frame, so after two of them the app has answered it.
+ */
+const FRAMES = "new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))";
 
 /** The chosen browser, started with one blank page; `still` holds it still for a screenshot (./still.ts), on Chrome only. */
 async function startDriver(still: boolean): Promise<BrowserDriver> {
@@ -212,7 +224,7 @@ export async function openSidebarPage(page = "sidebar-page.tsx", routes: TestPag
 	});
 
 	async function load(): Promise<void> {
-		await driver.navigate(url, `document.querySelector(".group-header") && window.timberTestStore && window.timberTestStore.getState().loaded`, "the sidebar showed its repositories");
+		await driver.navigate(url, `document.querySelector(".group-header") && window.timberTestStore && window.timberTestStore.getState().loaded && ${FONTS_LOADED}`, "the sidebar showed its repositories, in its own fonts");
 	}
 
 	let pointer: Point = { x: 0, y: 0 };
@@ -223,16 +235,18 @@ export async function openSidebarPage(page = "sidebar-page.tsx", routes: TestPag
 	}
 
 	async function middle(selector: string) {
-		const box = await driver.evaluate<{ x: number; y: number; top: number; bottom: number } | null>(`(() => {
+		// A scroll puts an open menu away, so its event, which comes with the next frame, is handled before anything is opened.
+		const box = await driver.evaluate<{ x: number; y: number; top: number; bottom: number } | null>(`(async () => {
+			const scrolled = document.querySelector(${JSON.stringify(selector)});
+			if (!scrolled) return null;
+			scrolled.scrollIntoView({ block: "nearest" });
+			await ${FRAMES};
 			const element = document.querySelector(${JSON.stringify(selector)});
 			if (!element) return null;
-			element.scrollIntoView({ block: "nearest" });
 			const box = element.getBoundingClientRect();
 			return { x: box.left + Math.min(box.width / 2, 60), y: box.top + box.height / 2, top: box.top, bottom: box.bottom };
 		})()`);
 		if (!box) throw new Error(`Nothing matches ${selector}`);
-		// A scroll puts an open menu away, so let its event be handled before anything is opened.
-		await Bun.sleep(30);
 		return box;
 	}
 
@@ -271,6 +285,8 @@ export async function openSidebarPage(page = "sidebar-page.tsx", routes: TestPag
 		async resize(width, height) {
 			await driver.resize(width, height);
 			await untilTrue(driver, `window.innerWidth === ${width} && window.innerHeight === ${height}`, `the page was laid out at ${width} by ${height}`);
+			// The page has the size before the app hears of it.
+			await driver.evaluate(FRAMES);
 		},
 		async dragTo(from, to, modifier) {
 			await steps([{ move: from }, { down: from, clickCount: 1 }, ...stepsBetween(from, to)], modifier);
@@ -809,6 +825,7 @@ export async function openPhonePage(url: string, options: PhoneOptions = {}): Pr
 			});
 			await send("Emulation.setSafeAreaInsetsOverride", { insets: small ? { top: 0, left: 0, right: 0, bottom: 0 } : notched });
 			await until(`innerWidth === ${width} && innerHeight === ${height}`, `the page was ${width} by ${height}`);
+			await evaluate(FRAMES);
 		},
 		async keyboard(pixels) {
 			await evaluate(`(() => {

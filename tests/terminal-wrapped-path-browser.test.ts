@@ -52,45 +52,57 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a path th
 		await page?.close();
 	});
 
-	/** The terminal's size in cells and where its screen is, as the mock engine was told. */
-	const grid = async () => {
-		const size = await page.evaluate<{ cols: number; rows: number }>(`${ENGINE}.terminalSize(${JSON.stringify(session)})`);
+	type Size = { cols: number; rows: number };
+	const sizeNow = () => page.evaluate<Size>(`${ENGINE}.terminalSize(${JSON.stringify(session)})`);
+
+	/** The middle of a cell on the page, in a terminal of this size. */
+	const cellAt = async (size: Size, column: number, row: number) => {
 		const box = await page.evaluate<{ left: number; top: number; width: number; height: number }>(`(() => {
 			const { left, top, width, height } = document.querySelector(".terminal-screen .xterm-screen").getBoundingClientRect();
 			return { left, top, width, height };
 		})()`);
-		const cell = { width: box.width / size.cols, height: box.height / size.rows };
-		return { size, at: (column: number, row: number) => ({ x: box.left + (column - 0.5) * cell.width, y: box.top + (row + 0.5) * cell.height }) };
+		return { x: box.left + (column - 0.5) * (box.width / size.cols), y: box.top + (row + 0.5) * (box.height / size.rows) };
 	};
 
-	const pointer = () => page.evaluate<boolean>(`document.querySelector(".terminal-screen .xterm-cursor-pointer") !== null`);
+	const type = (text: string) => page.evaluate(`${STORE}.writeTerminal(${JSON.stringify(session)}, ${JSON.stringify(text)})`);
 
-	/** Hover one cell, and wait for the link under it to show, or for long enough that it would have. */
-	const hoverUntil = async (at: { x: number; y: number }, shown: boolean) => {
-		for (const deadline = Date.now() + 5_000; Date.now() < deadline;) {
-			await page.pointAt({ x: at.x + 1, y: at.y });
-			await page.pointAt(at);
-			if ((await pointer()) === shown) return true;
-			await Bun.sleep(50);
-		}
-		return false;
+	/**
+	 * Whether the pointer on a cell marks a link, and which rows are underlined for it. The pointer comes from the
+	 * last row, which is empty: xterm looks for links only when the pointer enters a row, so one that stayed on the
+	 * row would never see text that was drawn after it came.
+	 */
+	const linkAt = async (size: Size, column: number, row: number) => {
+		await page.pointAt(await cellAt(size, column, size.rows - 1));
+		await page.pointAt(await cellAt(size, column, row));
+		const link = await page.evaluate<boolean>(`document.querySelector(".terminal-screen .xterm-cursor-pointer") !== null`);
+		const underlined: number[] = [];
+		for (let each = 0; each < size.rows; each++) if (await page.evaluate<boolean>(underlinedRow(each, size.rows))) underlined.push(each);
+		return { link, underlined };
 	};
 
-	/** A terminal just shown is fitted more than once, and a line typed before the last fit wraps at another width: wait until its size holds. */
-	const settledSize = async () => {
-		let last = "";
-		let since = Date.now();
-		for (const deadline = Date.now() + 5_000; Date.now() < deadline && Date.now() - since < 300;) {
-			const size = JSON.stringify((await grid()).size);
-			if (size !== last) [last, since] = [size, Date.now()];
+	/**
+	 * Clears the screen, types `command`, and answers the terminal's size once the pointer on `cell` finds a link.
+	 * What is printed is broken for the terminal's width at that moment. A terminal that shows is fitted twice: at
+	 * once, by the cells of the elements it starts with, and again after its pane's size rested, by the narrower
+	 * cells WebGL draws. Until then it leaves many columns of the pane empty; after it, less than the scroll bar's
+	 * room and one cell.
+	 */
+	const typed = async (command: string, cell: [column: number, row: number]): Promise<Size> => {
+		await page.until(`(() => {
+			const screen = document.querySelector(".terminal-screen .xterm-screen");
+			const { cols } = ${ENGINE}.terminalSize(${JSON.stringify(session)});
+			if (!screen || cols === 0) return false;
+			const width = screen.getBoundingClientRect().width;
+			return screen.closest(".xterm").getBoundingClientRect().width - width < 14 + width / cols;
+		})()`, "the terminal filled its pane");
+		await type("clear\r");
+		await type(command);
+		const size = await sizeNow();
+		for (let round = 0; round < 200; round++) {
+			if ((await linkAt(size, ...cell)).link) return size;
 			await Bun.sleep(25);
 		}
-	};
-
-	const run = async (command: string) => {
-		await settledSize();
-		await page.evaluate(`${STORE}.writeTerminal(${JSON.stringify(session)}, "clear\\r")`);
-		await page.evaluate(`${STORE}.writeTerminal(${JSON.stringify(session)}, ${JSON.stringify(command)})`);
+		throw new Error(`Never happened: the pointer found a link in what ${JSON.stringify(command)} drew`);
 	};
 
 	const openedPath = () => page.evaluate<string | null>(`(() => {
@@ -101,24 +113,19 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a path th
 	test("the path Claude Code broke itself is one link: each row underlines it all, and a click on any row opens it whole", async () => {
 		// The session's chip, not the file opened from it, so its terminal shows.
 		await page.evaluate(`${STORE}.showTab("workspace"); ${STORE}.showSession(${JSON.stringify(session)})`);
-		await run("screenshot\r");
-		const { size, at } = await grid();
-		const room = size.cols - 2;
-		const pathRows = Math.ceil(MOCK_SCREENSHOT.length / room);
-		expect(pathRows).toBeGreaterThanOrEqual(2);
 		// Row 0 holds the prompt and the command, row 1 the line above the path, and the path starts on row 2, after a two column indent.
 		const first = 2;
+		const size = await typed("screenshot\r", [5, first]);
+		const pathRows = Math.ceil(MOCK_SCREENSHOT.length / (size.cols - 2));
+		expect(pathRows).toBeGreaterThanOrEqual(2);
 		const last = first + pathRows - 1;
-		for (const row of [first, last]) {
-			expect(await hoverUntil(at(5, row), true)).toBe(true);
-			for (let covered = first; covered <= last; covered++) expect(await page.evaluate<boolean>(underlinedRow(covered, size.rows))).toBe(true);
-			expect(await page.evaluate<boolean>(underlinedRow(first - 1, size.rows))).toBe(false);
-		}
+		const all = Array.from({ length: pathRows }, (_, index) => first + index);
+		expect(await linkAt(size, 5, first)).toEqual({ link: true, underlined: all });
 		// The line above the path is no part of it.
-		expect(await hoverUntil(at(5, first - 1), false)).toBe(true);
+		expect(await linkAt(size, 5, first - 1)).toEqual({ link: false, underlined: [] });
 		// A click on the last row opens the whole path: the screenshot shows as a picture.
-		expect(await hoverUntil(at(5, last), true)).toBe(true);
-		await page.clickAt(at(5, last));
+		expect(await linkAt(size, 5, last)).toEqual({ link: true, underlined: all });
+		await page.clickAt(await cellAt(size, 5, last));
 		await page.until(`(() => { const state = ${STORE}.getState(); return state.tab === "workspace" && state.files[state.shownDocs[state.selection?.worktree]] !== undefined; })()`, "the File tab showed");
 		expect(await openedPath()).toBe(MOCK_SCREENSHOT);
 		await page.until(`document.querySelector(".file-image img")?.complete === true && document.querySelector(".file-image img").naturalWidth === 48`, "the picture drew");
@@ -129,14 +136,11 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a path th
 		await page.evaluate(`${STORE}.showTab("workspace"); ${STORE}.showSession(${JSON.stringify(session)})`);
 		await page.until(`document.querySelector(".terminal-screen .xterm") !== null`, "the terminal showed again");
 		// Typed after the prompt, the echo wraps where the row ends, and the terminal marks the next row as wrapped.
-		await run(`ls ${MOCK_SCREENSHOT}`);
-		const { size, at } = await grid();
 		// The start of the wrapped row is the rest of the path; the pointer there marks it all.
-		expect(await hoverUntil(at(2, 1), true)).toBe(true);
-		expect(await page.evaluate<boolean>(underlinedRow(0, size.rows))).toBe(true);
-		expect(await page.evaluate<boolean>(underlinedRow(1, size.rows))).toBe(true);
-		expect(await hoverUntil(at(size.cols - 3, 0), true)).toBe(true);
-		await page.clickAt(at(size.cols - 3, 0));
+		const size = await typed(`ls ${MOCK_SCREENSHOT}`, [2, 1]);
+		expect(await linkAt(size, 2, 1)).toEqual({ link: true, underlined: [0, 1] });
+		expect(await linkAt(size, size.cols - 3, 0)).toEqual({ link: true, underlined: [0, 1] });
+		await page.clickAt(await cellAt(size, size.cols - 3, 0));
 		await page.until(`(() => { const state = ${STORE}.getState(); return state.tab === "workspace" && state.files[state.shownDocs[state.selection?.worktree]] !== undefined; })()`, "the File tab showed");
 		expect(await openedPath()).toBe(MOCK_SCREENSHOT);
 	}, 60_000);

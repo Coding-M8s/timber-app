@@ -158,7 +158,7 @@ function useFileContents(file: OpenFile, top: MutableRefObject<number | null> | 
 	useKeepPlace(pane);
 	const view = fileView(gone ? null : read.result?.result ?? null, read.problem);
 	const restoring = useRef(top?.current ?? null);
-	useKeptTop(pane, top, restoring, view.result !== null);
+	useKeptTop(pane, top, restoring.current, view.result !== null, read.reading);
 	return { view, pane, pull, touch, reading: read.reading, restoring: restoring.current !== null };
 }
 
@@ -187,17 +187,28 @@ function FileBody({ view, path, line, center, pane, touch, reading, pull }: { vi
 	return <FilePreview result={view.result} path={path} line={line} center={center} paneRef={pane} touch={touch} above={above} />;
 }
 
-/** Keeps where the pane is scrolled to in `top`, and puts it back once the contents are drawn, if it was kept before (a kept place of 0 included). */
-function useKeptTop(pane: RefObject<HTMLDivElement | null>, top: MutableRefObject<number | null> | undefined, restoring: MutableRefObject<number | null>, drawn: boolean) {
+/** The place still to be put back after it was put there once: none, unless a read is still going on. */
+const owedAfter = (place: number, reading: boolean): number | null => reading ? place : null;
+
+/**
+ * Keeps where the pane is scrolled to in `top`, and puts it back once the contents are drawn, if it was kept before (a
+ * kept place of 0 included). The file may show while it is read once more, with the strip above it: as the strip goes
+ * the browser moves the place by its height, so the place is put back again then, unless the person scrolled meanwhile.
+ */
+function useKeptTop(pane: RefObject<HTMLDivElement | null>, top: MutableRefObject<number | null> | undefined, restoring: number | null, drawn: boolean, reading: boolean) {
+	/** The place still to be put back, or null once a read has ended or the person scrolled. */
+	const owed = useRef(restoring);
 	useLayoutEffect(() => {
 		const element = pane.current;
-		if (!drawn || element === null || restoring.current === null) return;
-		element.scrollTop = restoring.current;
-	}, [pane, restoring, drawn]);
+		if (!drawn || element === null || owed.current === null) return;
+		element.scrollTop = owed.current;
+		owed.current = owedAfter(owed.current, reading);
+	}, [pane, drawn, reading]);
 	useEffect(() => {
 		const element = pane.current;
 		if (!drawn || element === null || top === undefined) return;
 		const kept = () => {
+			if (element.scrollTop !== owed.current) owed.current = null;
 			top.current = element.scrollTop;
 		};
 		element.addEventListener("scroll", kept, { passive: true });
