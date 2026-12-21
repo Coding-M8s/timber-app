@@ -9774,7 +9774,10 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   size the session's pseudo terminal has now (`TerminalReading`). It keeps a
   long part in pieces of at most 1024 code units, so what is printed after
   the replay of a kept session drops about as much of the oldest text, not
-  the whole replay. What it keeps starts with the sequences
+  the whole replay. What it keeps never starts inside an escape sequence or
+  a character of two code units: the rest of one a cut falls in is dropped
+  too, so nothing of it prints (`src/shared/terminal-sequences.ts`, issue
+  1122). Before that text come the sequences
   that set the terminal modes the dropped text left on, such as bracketed
   paste, the mouse, focus reports, or the alternate screen
   (`createModeTracker` in `src/shared/terminal-modes.ts`), so a terminal

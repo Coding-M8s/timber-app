@@ -9,6 +9,7 @@ import { createDrawWriter, muteReplies } from "../src/mainview/terminal-replies"
 import { createModeTracker } from "../src/shared/terminal-modes";
 import { clipboardKey, ctrlClipboardKey, closeTerminalLabel, describeTerminalState, newLineKey, opensLink, shellName } from "../src/mainview/terminal-format";
 import { leftInAlternateScreen } from "../src/shared/terminal-redraw";
+import { sequenceEnd, unfinishedSequence } from "../src/shared/terminal-sequences";
 
 const keydown = (key: string, modifiers: Partial<Record<"ctrlKey" | "shiftKey" | "metaKey" | "altKey", boolean>> = {}) =>
 	({ type: "keydown", key, ctrlKey: false, shiftKey: false, metaKey: false, altKey: false, ...modifiers });
@@ -514,7 +515,7 @@ describe("terminal modes the dropped text left (issue 604)", () => {
 		expect(modes.restore()).toBe("\x1b[?1003h\x1b[?10");
 	});
 
-	test("the dropped text is read in the order printed, and a sequence cut where the kept text starts is drawn whole", () => {
+	test("the dropped text is read in the order printed, and a mode sequence cut where the kept text starts is still put back", () => {
 		const oversize = createScrollback(10);
 		oversize.append("\x1b[?1049h");
 		oversize.append("\x1b[?1049l01234567890123456789");
@@ -522,7 +523,7 @@ describe("terminal modes the dropped text left (issue 604)", () => {
 		const cut = createScrollback(10);
 		cut.append("abcdefg\x1b[?10");
 		cut.append("49h1234567");
-		expect(cut.snapshot().data).toBe("\x1b[?1049h1234567");
+		expect(cut.snapshot().data).toBe("\x1b[?1047h1234567");
 	});
 
 	test("the modes in the dropped front of a full replay are put back, wherever a sequence lies in it (issue 1121)", () => {
@@ -538,7 +539,7 @@ describe("terminal modes the dropped text left (issue 604)", () => {
 			expect(data).toMatch(/^\x1b\[\?1047h\x1b\[\?2004hb+c{3000}$/);
 			expect(data.length).toBeGreaterThan(SCROLLBACK_LIMIT - 1024);
 		}
-		// The front that is kept starts inside the sequence: what was dropped of it is put back, so it is drawn whole.
+		// The front that is kept starts inside the sequence: the rest of it goes too, and its mode is put back.
 		for (let before = 1017; before < 1024; before += 1) {
 			const scrollback = createScrollback();
 			const front = `${"a".repeat(before)}\x1b[?2004h`;
@@ -560,6 +561,105 @@ describe("terminal modes the dropped text left (issue 604)", () => {
 		expect(terminal.buffer.active.type).toBe("alternate");
 		expect(leftInAlternateScreen(snapshot.data)).toBe(true);
 		terminal.dispose();
+	});
+});
+
+describe("history cut inside a sequence (issue 1122)", () => {
+	// Escape sequences and the text between them, as a program colors and marks a line.
+	const parts = [
+		"\x1b[38;2;15;119;87m", "word", "\x1b[0m", " one ", "\x1b]0;a title\x07", "two ", "\x1b]8;;https://example.com/a\x1b\\", "link", "\x1b]8;;\x1b\\",
+		"\x1bP1$r0m\x1b\\", " three", "\x1b_Ga=q;AAAA\x1b\\", "\x1b(B", " \u{1f600}\u{1f600} ", "\x1b[?2004h", "four", "\x1b[1;32m", "five", "\x1b[m",
+	];
+	const line = parts.join("");
+	/** What a terminal shows of the line after a cut at `cut`: the text from there, without the rest of a sequence or half a character. */
+	const shownFrom = (cut: number) => {
+		let at = 0;
+		return parts.map(part => {
+			const skip = Math.max(0, cut - at);
+			at += part.length;
+			return part.startsWith("\x1b") ? "" : part.slice(skip).replace(/^[\udc00-\udfff]/, "");
+		}).join("");
+	};
+	/** The first row a fresh xterm shows after drawing this, and whether bracketed paste is on. */
+	const draw = async (data: string) => {
+		const terminal = new Terminal({ allowProposedApi: true, cols: 200, rows: 4 });
+		await new Promise<void>(resolve => terminal.write(data, resolve));
+		const drawn = { row: terminal.buffer.active.getLine(0)!.translateToString(true), paste: terminal.modes.bracketedPasteMode };
+		terminal.dispose();
+		return drawn;
+	};
+	/** Each way a cut can fall at `cut` in the line, and what is printed after it. */
+	const ways: Record<string, { after: string; history: (cut: number) => string }> = {
+		"inside a part longer than the limit": {
+			after: "",
+			history: cut => {
+				const scrollback = createScrollback(line.length - cut);
+				scrollback.append(line);
+				return scrollback.snapshot().data;
+			},
+		},
+		"where a dropped piece ends": {
+			after: "x",
+			history: cut => {
+				const scrollback = createScrollback(line.length);
+				for (const part of [line.slice(0, cut), line.slice(cut), "x"]) scrollback.append(part);
+				return scrollback.snapshot().data;
+			},
+		},
+		"in output of one code unit at a time": {
+			after: "",
+			history: cut => {
+				const scrollback = createScrollback(line.length - cut);
+				for (let at = 0; at < line.length; at++) scrollback.append(line[at]!);
+				return scrollback.snapshot().data;
+			},
+		},
+	};
+
+	for (const [way, { after, history }] of Object.entries(ways)) {
+		test(`a cut at every place in a colored line draws no leftovers, and keeps the modes: ${way}`, async () => {
+			for (let cut = 1; cut < line.length; cut++) {
+				const data = history(cut);
+				expect({ cut, wellFormed: data.isWellFormed(), ...await draw(data) }).toEqual({ cut, wellFormed: true, row: `${shownFrom(cut)}${after}`.trimEnd(), paste: true });
+			}
+		});
+	}
+
+	test("an ESC that ends the cut sequence stays, with the sequence it starts", () => {
+		const scrollback = createScrollback(8);
+		scrollback.append("abc\x1b[3");
+		scrollback.append("\x1b[0mtext");
+		expect(scrollback.snapshot().data).toBe("\x1b[0mtext");
+	});
+
+	test("a sequence still open where the kept text runs out goes on being dropped in what is printed next", () => {
+		const scrollback = createScrollback(8);
+		scrollback.append("\x1b]0;a long ti");
+		expect(scrollback.snapshot().data).toBe("");
+		scrollback.append("tle\x07ok");
+		expect(scrollback.snapshot().data).toBe("ok");
+	});
+
+	test("a sequence ends where xterm ends it", () => {
+		const ends: [open: string, text: string, end: number][] = [
+			["\x1b[", "38;2;1;2;3mx", 11],
+			["\x1b[", "38;2", -1],
+			// Control characters inside a CSI or an OSC do not end it, and BEL ends only an OSC.
+			["\x1b[", "\r\n31mx", 5],
+			["\x1b]", "0;a\nb\x07x", 6],
+			["\x1bP", "a\x07b\x1b\\", 3],
+			["\x1b]", "a\x9cx", 2],
+			["\x1bP", "a\x9cx", 2],
+			["\x1b]", "\x18x", 1],
+			["\x1b[", "3\u00e9x", 1],
+			["\x1b", "\u00e9x", 0],
+			// An ESC ends a sequence and is not part of it, so the `\` of a cut ESC \ is.
+			["\x1b[", "\x1b[0m", 0],
+			["\x1b", "\\x", 1],
+			["\x1b(", "Bx", 1],
+		];
+		expect(ends.map(([open, text]) => [open, text, sequenceEnd(open, text)])).toEqual(ends);
+		expect(["plain", "\x1b[0m", "\x1b", "a\x1b[3", "\x1b]0;t", "\x1bP1", "\x1b("].map(unfinishedSequence)).toEqual(["", "", "\x1b", "\x1b[", "\x1b]", "\x1bP", "\x1b("]);
 	});
 });
 
