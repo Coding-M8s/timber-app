@@ -30,7 +30,7 @@ export function HeaderColorDialogView({ name, color, saved, busy, onChange, onSa
 		element?.querySelector<HTMLElement>(".color-picker-square")?.focus();
 		return () => element?.close();
 	}, []);
-	const dismiss = useDialogDismiss(onClose, { busy });
+	const dismiss = useDialogDismiss(onClose, { kind: "header-color", dialog, busy });
 	return (
 		<dialog ref={dialog} className="dialog header-color-dialog" aria-labelledby={titleId} {...dismiss}>
 			<form

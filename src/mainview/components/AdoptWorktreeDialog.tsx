@@ -112,6 +112,7 @@ export function AdoptWorktreeDialogView(props: AdoptWorktreeDialogViewProps) {
 	const failure = failureWords(failed, baseFailureKind);
 	return (
 		<OperationDialog
+			kind="adopt-worktree"
 			title={worktree ? describeAdoptTitle(worktreeLabel(worktree)) : `${path} is no longer in the list`}
 			command={setBaseCommandFor(where, base)}
 			followUps={adoptFollowUps(where, linked.kind === "selector" ? linked.selector : null, setup ? { workflow: chosenWorkflow(workflows, workflow) } : null)}

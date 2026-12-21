@@ -62,6 +62,7 @@ import { type DiffLayout, type IssueView, type Layout, type PickedMilestone, typ
 import type { SidebarFilters } from "../../shared/sidebar-filters";
 import type { BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, ReportedWorktree, SavePreferencesResult, ShowInFileManagerResult, TimberFailure, TimberStatus, Worktree, WorktreeCommandResult } from "../../shared/model";
 import type { Repository } from "../../shared/model";
+import { type DialogFrames, type DialogKind, type Frame, sameFrame, withDialogFrame } from "../../shared/dialog-frames";
 import { type Preferences, defaultPreferences } from "../../shared/preferences";
 import type { ChopArrangements, ChopRename } from "../../shared/chop-order";
 import type { IssueLookup } from "../../shared/issues";
@@ -684,6 +685,18 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	arrangeSidePanel(views: readonly SidePanelView[]): Promise<void>;
 	/** Put the rail's buttons back in the app's own order, saved and shown as `arrangeSidePanel` does. */
 	resetSidePanelOrder(): Promise<void>;
+	/** Whether dialogs open where they were left: "Remember each dialog's size and place" in Settings, Layout (issue 838). */
+	remembersDialogs(): boolean;
+	/** Where a kind of dialog was left and how big, or null for its default, as always while that is off. The latest `keepDialogFrame` counts at once, before its save answers. */
+	dialogFrame(kind: DialogKind): Frame | null;
+	/**
+	 * Remember where a kind of dialog was left, or with null its default
+	 * again, as the `dialogFrames` preference. When the latest save fails,
+	 * what was saved before counts again and a toast says why. Nothing is
+	 * saved while remembering is off, nor while the preferences could not be
+	 * read, so the other kinds' frames in the file are never written over.
+	 */
+	keepDialogFrame(kind: DialogKind, frame: Frame | null): Promise<void>;
 	/** Say that a save about to start renames these chops, so the chops panel keeps their places until the list is read again (`chopRenaming`). */
 	noteChopRenames(renames: readonly ChopRename[]): void;
 	/**
@@ -2843,6 +2856,24 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	const arrangeSidePanel = (views: readonly SidePanelView[]) => saveSidePanelOrder(reorderShownViews(shownSidePanelOrder(state), views));
 	const resetSidePanelOrder = () => saveSidePanelOrder([]);
+
+	/** The dialogs' frames the latest move, resize, or reset asked for, until its save answers. */
+	let dialogFramesAim: DialogFrames | null = null;
+	const dialogFrameSaves = latestRead();
+	const dialogFrames = () => dialogFramesAim ?? state.preferences.dialogFrames;
+	const remembersDialogs = () => state.preferences.rememberDialogs;
+	const dialogFrame = (kind: DialogKind) => (remembersDialogs() ? dialogFrames()[kind] ?? null : null);
+
+	async function keepDialogFrame(kind: DialogKind, frame: Frame | null): Promise<void> {
+		if (state.preferencesAtStart === null || state.preferencesProblem !== null) return;
+		if (!remembersDialogs() || sameFrame(dialogFrame(kind), frame)) return;
+		dialogFramesAim = withDialogFrame(dialogFrames(), kind, frame);
+		const save = dialogFrameSaves.begin();
+		const result = await savePreferences({ dialogFrames: dialogFramesAim });
+		if (!save.latest()) return;
+		dialogFramesAim = null;
+		if (result.outcome === "failed") showToast(`Could not remember the dialog's size and place. ${result.message}`, true);
+	}
 
 	/** The zoom the latest key asked for, until its save answers. */
 	let zoomAim: number | null = null;
@@ -6441,6 +6472,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		saveChopOrder,
 		arrangeSidePanel,
 		resetSidePanelOrder,
+		remembersDialogs,
+		dialogFrame,
+		keepDialogFrame,
 		noteChopRenames(renames) {
 			update({ chopRenaming: renames.length === 0 ? null : { renames, list: state.chops?.list ?? null } });
 		},

@@ -62,6 +62,7 @@ export function DiscardFilesDialog({ request }: { request: DiscardFilesRequest }
 
 	return (
 		<OperationDialog
+			kind="discard-files"
 			title={describeDiscardTitle(files)}
 			command={command}
 			submission={submissionState}

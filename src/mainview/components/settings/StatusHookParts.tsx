@@ -59,7 +59,7 @@ export function StatusHookDialog({ hook, reports, action, running, problem, onCl
 	const dismiss = useDialogDismiss(() => {
 		// Escape and a click outside close this dialog only, never Settings under it, and never while it runs.
 		if (!running) onClose();
-	});
+	}, { kind: "status-hook", dialog });
 	return createPortal(
 		<dialog
 			ref={dialog}

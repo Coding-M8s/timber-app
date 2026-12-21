@@ -1,5 +1,7 @@
 import { type MouseEvent, type PointerEvent, type RefObject, type SyntheticEvent, useEffect, useRef } from "react";
-import { endDrag, moveOnDialog, pressDialog } from "./dialog-window";
+import type { DialogKind } from "../../shared/dialog-frames";
+import { useStoreIfAny } from "../store/react";
+import { endDrag, moveOnDialog, pressDialog, rememberDialog, resetDialog } from "./dialog-window";
 
 /** Where a press or a click landed, as a mouse event says it. */
 interface Landing {
@@ -41,6 +43,30 @@ export function backdropDismisses(state: { pressed: boolean; released: boolean; 
 	return state.pressed && state.released && !state.busy;
 }
 
+/** A dialog that is a window: its kind, by which its size and place are remembered, and its element. */
+interface DialogWindow {
+	kind: DialogKind;
+	dialog: RefObject<HTMLDialogElement | null>;
+}
+
+/** A picker, such as the command palette: it carries the `palette` class, stays where it is, and nothing of it is remembered. */
+interface DialogPicker {
+	picker: true;
+}
+
+/** What `useRememberedFrame` gets for a picker. */
+const PICKER = { kind: null, dialog: { current: null } };
+
+/** Opens the dialog where its kind was left, and remembers where it is left, while Settings says so (issue 838). Nothing for a picker, or without a store. */
+function useRememberedFrame({ kind, dialog }: DialogWindow | { kind: null; dialog: RefObject<null> }): void {
+	const store = useStoreIfAny();
+	useEffect(() => {
+		const element = dialog.current;
+		if (!element || !store || kind === null) return;
+		return rememberDialog(element, { on: store.remembersDialogs, remembered: () => store.dialogFrame(kind), keep: frame => void store.keepDialogFrame(kind, frame) });
+	}, [store, kind, dialog]);
+}
+
 /**
  * How every dialog closes when asked: Escape, and a click on the backdrop
  * by `backdropDismisses`. Both call `dismiss`, the dialog's own answer to
@@ -52,10 +78,14 @@ export function backdropDismisses(state: { pressed: boolean; released: boolean; 
  * The same handlers also let a person move the dialog by its title and
  * resize it by an edge or corner (issue 837, dialog-window.ts), except the
  * pickers, which carry the `palette` class. A press that begins either is
- * never a press on the backdrop, so a drag cannot close the dialog.
+ * never a press on the backdrop, so a drag cannot close the dialog. A
+ * dialog opens where its `kind` was left, and a double-click on its title
+ * puts it back at its default, while "Remember each dialog's size and place"
+ * in Settings is on (issue 838).
  */
-export function useDialogDismiss(dismiss: () => void, options: { busy?: boolean } = {}) {
+export function useDialogDismiss(dismiss: () => void, options: (DialogWindow | DialogPicker) & { busy?: boolean }) {
 	const pressed = useRef(false);
+	useRememberedFrame("kind" in options ? options : PICKER);
 	return {
 		onCancel: (event: SyntheticEvent<HTMLDialogElement>) => {
 			// Never the browser's own close, and never a dialog under this one.
@@ -76,6 +106,7 @@ export function useDialogDismiss(dismiss: () => void, options: { busy?: boolean 
 			const released = onBackdrop(event, event.currentTarget.getBoundingClientRect());
 			if (backdropDismisses({ pressed: started, released, busy: options.busy ?? false })) dismiss();
 		},
+		onDoubleClick: (event: MouseEvent<HTMLDialogElement>) => resetDialog(event.currentTarget),
 	};
 }
 

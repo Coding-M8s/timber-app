@@ -30,6 +30,7 @@ export function ApproveChopView({ chop, path, target = null, defaultName = null,
 	const words = describeChopApproval(chop, path, target, defaultName);
 	return (
 		<OperationDialog
+			kind="approve-chop"
 			title={words.title}
 			command={chop.text}
 			submission={{ running: false, failure: null }}

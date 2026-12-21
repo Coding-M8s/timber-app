@@ -1,10 +1,13 @@
 import { Fragment, type ReactNode, type RefObject, type SubmitEvent, useEffect, useId, useRef, useState } from "react";
+import type { DialogKind } from "../../shared/dialog-frames";
 import { describeElapsed } from "../elapsed-format";
 import type { SubmissionState } from "../store/submission";
 import { useDialogDismiss } from "./dialog-dismiss";
 import { TimberFailureDetails } from "./TimberFailureDetails";
 
 interface OperationDialogProps {
+	/** The kind its size and place are remembered by (`DIALOG_KINDS`), one for each dialog. */
+	kind: DialogKind;
 	title: string;
 	/** Sits beside the title, for example a switch between modes. It is outside the fields, so it disables itself while the command runs. */
 	headerAside?: ReactNode;
@@ -196,7 +199,7 @@ export function OperationDialog(props: OperationDialogProps) {
 	// Escape and a click outside ask to close. The dialog decides, and never while the command runs.
 	const dismiss = useDialogDismiss(() => {
 		if (closable) onClose();
-	}, { busy: running || busy });
+	}, { kind: props.kind, dialog, busy: running || busy });
 
 	const run = () => {
 		if (!running && canSubmit) onSubmit();

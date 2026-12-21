@@ -181,6 +181,7 @@ export function CheckOutDialogView(props: CheckOutDialogViewProps) {
 		: followUps(agent, kept.created ? "always" : "never", kept.created ? "always" : "never", kept.worktree.path, workflow, waits);
 	return (
 		<OperationDialog
+			kind="check-out-pull-request"
 			title={`Check out a pull request of ${keyLabel}`}
 			command={command}
 			submission={submission}

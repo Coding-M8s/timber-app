@@ -237,6 +237,7 @@ export function DoneDialogView(props: DoneDialogViewProps) {
 
 	return (
 		<OperationDialog
+			kind="done-worktree"
 			title={title}
 			command={describeDoneApply(worktree.path)}
 			commandLabel={DONE_COMMAND_LABEL}

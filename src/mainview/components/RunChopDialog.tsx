@@ -268,7 +268,7 @@ export function RunChopDialog() {
 	const dismiss = useDialogDismiss(() => {
 		if (editing !== null) setEditing(null);
 		else store.closeDialog();
-	});
+	}, { picker: true });
 	return (
 		<dialog
 			ref={dialog}

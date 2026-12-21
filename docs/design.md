@@ -3558,13 +3558,35 @@ issues with one press (issue 1091).
     theme maker's two columns follow the section's own width, not the window's,
     so one column shows from a window of about 960 pixels or less at Settings'
     default size.
-  - It opens at its default size, centered, every time. The size and the place
-    are not kept (issue 838 may keep them). When the window changes
-    size, a dialog that was moved or resized is pulled back whole inside it,
-    with its size cut to the window, and back up to the least size once there
-    is room.
+  - It opens at its default size, centered, every time, and nothing is saved.
+    "Remember each dialog's size and place", in Settings, Layout, under
+    Dialogs, is off by default. With it on (issue 838):
+    - A dialog opens where it was left. Each kind of dialog remembers its own
+      size and place, between openings and after a restart, for the whole app
+      and not by repository. New worktree's modes are one kind, and so are
+      Pull, Push, and Publish; New worktree and Start work are two. A kind
+      nobody moved opens at its default. A dialog that was only moved keeps
+      its place, and its size still follows its content. The size and place
+      are saved as the drag ends, with nothing to press; a save that failed
+      says so in a toast.
+    - It is whole inside the window when it opens, also once content that is
+      read later made it taller: a place remembered from a larger window, or
+      with the lower part left hanging below it, is pulled back, and its size
+      cut to the window. That is only shown. What is remembered changes when
+      a person moves or resizes the dialog, so in a larger window it opens
+      where it was left again. Moving it in a small window keeps the size it
+      had before the cut.
+    - A double-click on the title area puts the dialog back at its default
+      size, centered, at once and for the next opening. It does nothing on a
+      button, link, field, or label, and a click followed by a drag is a
+      drag. With the switch off a double-click does nothing.
+    - Turning the switch off keeps what was remembered, for when it is on again.
+  - When the window changes size, an open dialog that was moved or resized is
+    pulled back whole inside it, with its size cut to the window, and back up
+    to the least size once there is room.
   - The command palette, Quick open, Search in files, and Run chop are
-    pickers, not windows: they stay where they are and take no drag.
+    pickers, not windows: they stay where they are, take no drag, and
+    remember nothing.
 - The submit button of a dialog that runs Timber keeps room for "Running",
   so the buttons beside it do not move while the command runs.
 - The setup wizard, New worktree, and Start work keep their footer buttons

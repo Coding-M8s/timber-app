@@ -46,6 +46,7 @@ export function SyncActionDialogView({ action, worktree, path, result, rebaseOff
 	const look = describeSyncDialog({ action, worktree, path, result, rebaseOffered });
 	return (
 		<OperationDialog
+			kind="sync-action"
 			title={look.title}
 			command={look.commands?.command ?? "Nothing to run"}
 			followUps={look.commands?.followUps ?? []}

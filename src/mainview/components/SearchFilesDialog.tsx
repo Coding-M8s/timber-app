@@ -225,7 +225,7 @@ const MatchRow = memo(function MatchRow({ row, index, active, elementId, pointer
 export function SearchFilesDialog({ worktree, start = {} }: { worktree: string; start?: SearchFilesStart }) {
 	const parts = useSearchFiles(worktree, start);
 	const { store, dialog, model, highlighted, id } = parts;
-	const dismiss = useDialogDismiss(() => store.closeDialog());
+	const dismiss = useDialogDismiss(() => store.closeDialog(), { picker: true });
 	return (
 		<dialog
 			ref={dialog}

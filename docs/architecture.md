@@ -2821,17 +2821,40 @@ Every operation reports how it ended in the same way.
   (`Dialogs.css`), and `data-sized` marks a height set by hand. The rules are
   pure, in `dialog-frame.ts`, with tests: `edgeAt`, `movedFrame`,
   `resizedFrame`, `keptInside`, `leastSize`, `tallest`. `readFrame` and
-  `placeFrame` read and write a dialog's frame, so a later ticket that keeps
-  the size and place (issue 838) saves what `readFrame` gives and applies it
-  with `placeFrame`, and Reset is `placeFrame(element, null, view)`. It must
-  do what `show` in dialog-window.ts does besides: add the dialog to `placed`
-  and listen for the window's `resize`, or a changed window does not keep a
-  restored dialog inside. A
+  `placeFrame` read and write a dialog's frame. A
   stylesheet sets the least size with `--least-width` and `--least-height`
-  on the dialog. A window `resize` listener, added with the first drag, keeps
+  on the dialog. A window `resize` listener, added when a dialog is first placed, keeps
   each placed dialog inside the window, and puts one that is closed back where
   its stylesheet has it. A dialog hidden and shown again on the same element
   (a parked one, or `useModalOnShow` with a new key) keeps its frame.
+- **Where a dialog was left.** Each kind of dialog (`DIALOG_KINDS` in
+  `src/shared/dialog-frames.ts`, one for each dialog in the source, which
+  tests/dialog-frames.test.ts checks) has its frame in the preference
+  `dialogFrames` (issue 838), empty by default. It counts only while the
+  preference `rememberDialogs` is on, "Remember each dialog's size and place"
+  in Settings, Layout, off by default: `dialogFrame` in the store then
+  answers null, `keepDialogFrame` saves nothing, and a double-click resets
+  nothing. `useDialogDismiss` takes the
+  `kind` and the dialog's ref, or `picker: true` for a dialog with the
+  `palette` class, so TypeScript refuses a dialog that names neither;
+  `OperationDialog` takes `kind` as a prop. The hook hands dialog-window.ts a
+  `FrameMemory` over the store (`rememberDialog`). A `MutationObserver` on
+  the `open` attribute answers after `showModal()` and before the page is
+  drawn, whichever effect opens the dialog: `restore` measures the dialog's
+  own size, for the least size, places the remembered frame, and runs the
+  same `refit` a changed window does, so it is whole inside. Until the
+  dialog is pressed, a `ResizeObserver` runs `refit` from the remembered
+  frame again whenever its content changes its size. A drag that ends hands
+  `frameToKeep` to `store.keepDialogFrame`: the new place, and the size the
+  dialog has, except along a side the drag left alone while the window is too
+  small for the size it was given, so a size a small window cuts is not
+  saved. A press that moved nothing saves nothing. The store holds the latest
+  frames until their save answers, so quick changes to two kinds both stay and
+  a dialog opened again at once has its frame, and saves none before the
+  preferences were read. A double-click (`resetDialog`) counts when the
+  dialog's last press was a click on its title area (`clickedTitle`): the
+  press took the pointer, so the event may name the dialog itself, and a
+  click followed by a quick drag is a double-click to the browser.
 - **Dialogs.** Every dialog that runs a Timber command is an
   `OperationDialog` (`src/mainview/components`) driven by a submission
   (`src/mainview/store/submission.ts`, through `useSubmission`). The command
@@ -3359,7 +3382,9 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   cannot be left out of one of them.
 - **Kept apart from the layout.** The layout is saved whole and often,
   starting from the defaults when the person changes it before it was read.
-  Preferences change only when a section is saved, so they are not part of it.
+  Preferences change only when a section is saved, a few choices at once as
+  they are made, and `dialogFrames` as a dialog is let go of, so they are not
+  part of it.
 - **Saving.** `savePreferences` sends only the preferences one section
   changes. The main process merges them with what was saved last, in turn
   with every other change to the file, so one section's Save never undoes
@@ -3436,7 +3461,9 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   selected" (`copyOnSelect`, on by default, issue 415), and under it "Copy
   text when it is selected in file tabs" (`copyOnSelectInFiles`, off by
   default, issue 997, disabled while `copyOnSelect` is off; see "Copy,
-  paste, links"). Theme: the colors (see
+  paste, links"), and "Remember each dialog's size and place"
+  (`rememberDialogs`, off by default, issue 838; see "Where a dialog was
+  left" under [reporting outcomes](#reporting-outcomes)). Theme: the colors (see
   [themes](#themes)).
   Editor: the editor that "Open in editor" starts (see
   [opening a worktree in an editor](#opening-a-worktree-in-an-editor)),

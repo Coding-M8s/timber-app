@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { DialogKind } from "../../shared/dialog-frames";
 import { type SetupWait, waitsForSetup } from "../../shared/setup-wait";
 import type { AgentSetting } from "../../shared/agent";
 import type { Repository } from "../../shared/model";
@@ -97,6 +98,8 @@ function WorkflowPromptField({ plan, onPrompt }: { plan: Extract<AgentPlan, { so
 }
 
 interface WorktreeDialogFrameProps {
+	/** The kind its size and place are remembered by (`DIALOG_KINDS`). "new-worktree" unless given. */
+	kind?: DialogKind;
 	repository: Repository;
 	/** The dialog's title. "New worktree in <repository>" unless given. */
 	title?: string;
@@ -140,13 +143,14 @@ interface WorktreeDialogFrameProps {
  * across modes and steps, so the buttons never move.
  */
 export function WorktreeDialogFrame(props: WorktreeDialogFrameProps) {
-	const { repository, modes, selected, submission, agents, agentLocations, agentSignIns = null, onSelect, onPickAgent, onSubmit, onClose } = props;
+	const { kind = "new-worktree", repository, modes, selected, submission, agents, agentLocations, agentSignIns = null, onSelect, onPickAgent, onSubmit, onClose } = props;
 	const mode = modes[selected] ?? modes[0];
 	const focusFields = useFieldsFocus(mode?.label ?? "", mode?.outcome === true);
 	if (!mode) return null;
 	const plan = props.plan(mode.workflow);
 	return (
 		<OperationDialog
+			kind={kind}
 			title={props.title ?? `New worktree in ${repository.name}`}
 			className="steady worktree-dialog"
 			focusFields={focusFields.request}

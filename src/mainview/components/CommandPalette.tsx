@@ -305,7 +305,7 @@ export function CommandPalette() {
 
 	useModalPalette(dialog, input);
 	useRowInView(current, rowId);
-	const dismiss = useDialogDismiss(() => store.closeDialog());
+	const dismiss = useDialogDismiss(() => store.closeDialog(), { picker: true });
 
 	const { widen, choose, onKeyDown, onQuery } = paletteHandlers({ store, input, options, current, query, scoped, setQuery, setActive, setWidened });
 	const parts: PaletteParts = { icons: state.sidebarIcons, id, context, scoped, view, current, query, input, pointer, rowId, widen, choose, setActive, onQuery, onKeyDown };

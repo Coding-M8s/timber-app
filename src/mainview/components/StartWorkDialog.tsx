@@ -163,6 +163,7 @@ export function StartWorkDialog({ request, repository }: { request: Extract<Dial
 	const mode = startWorkMode(model, modelState, repository, request.issue, selector, submission, workflows, { tags: state.preferences.tags, chosen: tag, onPick: controller.pickTag }, base);
 	return (
 		<WorktreeDialogFrame
+			kind="start-work"
 			title={`Start work on ${issueKeyLabel(request.issue.tracker, request.issue.key)} in ${repository.name}`}
 			repository={repository}
 			modes={[mode]}

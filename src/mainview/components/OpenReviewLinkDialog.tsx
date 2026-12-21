@@ -64,7 +64,7 @@ export function OpenReviewLinkView(props: OpenReviewLinkViewProps) {
 	const dialog = useRef<HTMLDialogElement>(null);
 	const titleId = useId();
 	useShownModal(dialog);
-	const dismiss = useDialogDismiss(onClose);
+	const dismiss = useDialogDismiss(onClose, { kind: "open-review-link", dialog });
 	return (
 		<dialog ref={dialog} className="dialog review-link-dialog" aria-labelledby={titleId} {...dismiss}>
 			<form className="dialog-form" onSubmit={event => event.preventDefault()}>

@@ -139,6 +139,7 @@ export function GeneratePullRequestDialog({ request }: { request: GenerateReques
 
 	return (
 		<OperationDialog
+			kind="generate-pull-request"
 			title={look.title}
 			command={command}
 			submission={submissionState}

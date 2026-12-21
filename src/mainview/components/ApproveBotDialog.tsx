@@ -25,6 +25,7 @@ export function ApproveBotView({ bot, text, problem, submission, onApprove, onCl
 	const words = describeBotApproval(bot);
 	return (
 		<OperationDialog
+			kind="approve-bot"
 			title={words.title}
 			command={text ?? ""}
 			commandLabel={bot.path}

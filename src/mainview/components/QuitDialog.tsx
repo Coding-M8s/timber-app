@@ -51,7 +51,7 @@ function QuitQuestion({ live, kept, unsaved, review, onQuit, onStopAndQuit, onSt
 		return () => element?.close();
 	}, []);
 
-	const dismiss = useDialogDismiss(onStay);
+	const dismiss = useDialogDismiss(onStay, { kind: "quit", dialog });
 	return (
 		<dialog
 			ref={dialog}

@@ -83,7 +83,7 @@ export function RebaseConflictsView({ label, path, conflicts, remotes, onOpenTer
 		title.current?.focus();
 		return () => element?.close();
 	}, []);
-	const dismiss = useDialogDismiss(onClose);
+	const dismiss = useDialogDismiss(onClose, { kind: "rebase-conflicts", dialog });
 	const { failure } = conflicts;
 	return (
 		<dialog ref={dialog} className="dialog" aria-labelledby={titleId} {...dismiss}>
