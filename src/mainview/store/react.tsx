@@ -11,9 +11,14 @@ export function StoreProvider({ store, children }: { store: AppStore; children: 
 
 /** The store, for calling its actions. */
 export function useStore(): AppStore {
-	const store = useContext(StoreContext);
+	const store = useStoreIfAny();
 	if (!store) throw new Error("No StoreProvider above this component.");
 	return store;
+}
+
+/** The store, or null for a component drawn with no provider above it, as a dialog's view is on its own in a test. */
+export function useStoreIfAny(): AppStore | null {
+	return useContext(StoreContext);
 }
 
 /** The current state. The component renders again whenever it changes. */

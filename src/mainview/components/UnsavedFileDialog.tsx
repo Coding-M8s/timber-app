@@ -27,7 +27,7 @@ export function UnsavedFileDialog({ file, then }: { file: string; then: UnsavedF
 	}, []);
 
 	// Escape and a click outside keep the file open with its edits.
-	const dismiss = useDialogDismiss(() => void store.answerUnsavedFile("keep"));
+	const dismiss = useDialogDismiss(() => void store.answerUnsavedFile("keep"), { kind: "unsaved-file", dialog });
 	// The file was closed some other way meanwhile: nothing left to ask about.
 	if (!view) return null;
 	const { title, text } = describeUnsavedFileQuestion(view.path, then);

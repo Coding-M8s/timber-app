@@ -44,7 +44,7 @@ export function SendPromptDialog({ request }: { request: SendPromptRequest }) {
 
 	const send = () => sendPrompt(store, request, picked);
 
-	const dismiss = useDialogDismiss(() => store.closeDialog());
+	const dismiss = useDialogDismiss(() => store.closeDialog(), { kind: "send-prompt", dialog });
 	return (
 		<dialog
 			ref={dialog}

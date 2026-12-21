@@ -2,6 +2,7 @@ import { useId } from "react";
 import { AGENT_CHIPS_PLACES, type AgentChipsPlace, PLAN_LIMITS_PLACES, type PlanLimitsPlace, type Preferences, SIDEBAR_SIDES } from "../../../shared/preferences";
 import { reviewTextSizeChoices } from "../../../shared/review-text-size";
 import { zoomChoices, zoomLabel } from "../../../shared/zoom";
+import { REMEMBER_DIALOGS_TEXT } from "../../dialog-memory-format";
 import { FILES_IGNORED_LABEL } from "../../files-panel-format";
 import { TRIAL_SECTIONS_LABEL } from "../../commit-graph-format";
 import { AGENT_STATUS_LABEL, SIDEBAR_SIDE_LABELS } from "../../shell";
@@ -25,7 +26,7 @@ const COPY_ON_SELECT_LABEL = "Copy text when it is selected";
 const COPY_ON_SELECT_IN_FILES_LABEL = "Copy text when it is selected in file tabs";
 
 /** The preferences Layout sets. */
-type LayoutChoice = Pick<Preferences, "sidebarSide" | "agentChipsPlace" | "planLimitsPlace" | "showIgnoredFiles" | "focusAfterStartWork" | "copyOnSelect" | "copyOnSelectInFiles" | "zoom" | "reviewTextSize" | "changesTrialSections">;
+type LayoutChoice = Pick<Preferences, "sidebarSide" | "agentChipsPlace" | "planLimitsPlace" | "showIgnoredFiles" | "focusAfterStartWork" | "copyOnSelect" | "copyOnSelectInFiles" | "zoom" | "reviewTextSize" | "changesTrialSections" | "rememberDialogs">;
 
 /** Whether any choice in the draft differs from what is saved, so there is something to save. */
 function differsFromSaved(draft: Partial<LayoutChoice>, saved: Preferences): boolean {
@@ -75,6 +76,23 @@ function SidePanelSideField({ sidebarSide }: { sidebarSide: SidebarSide }) {
 	);
 }
 
+/** Dialogs: whether each opens where it was left (issue 838). */
+function DialogsGroup({ rememberDialogs, choose }: Pick<LayoutChoice, "rememberDialogs"> & { choose(next: Partial<LayoutChoice>): void }) {
+	return (
+		<SettingsGroup title={REMEMBER_DIALOGS_TEXT.group}>
+			<SettingsRows>
+				<label className="check">
+					<input type="checkbox" checked={rememberDialogs} onChange={event => choose({ rememberDialogs: event.target.checked })} />
+					<span className="check-text">
+						{REMEMBER_DIALOGS_TEXT.label}
+						<span className="check-hint">{REMEMBER_DIALOGS_TEXT.hint}</span>
+					</span>
+				</label>
+			</SettingsRows>
+		</SettingsGroup>
+	);
+}
+
 /**
  * Workspace: copy on select (issue 415), and under it copy on select in file
  * tabs (issue 997), which only counts, and can only be changed, while copy
@@ -109,13 +127,14 @@ function CopyOnSelectGroup({ copyOnSelect, copyOnSelectInFiles, choose }: Pick<L
 
 /**
  * Where the window's parts go, how large they are drawn, what the Files view
- * lists, what Start work shows, and whether selecting copies, in five groups:
+ * lists, what Start work shows, and whether selecting copies, in groups:
  * Window (the side of the sidebar and of the side panel, the order of the
  * side panel's buttons, where the title
  * bar's agent status shows, the zoom, and the Review tab's text size), Plan limits
  * (where they show), Files (ignored files), Issues board (whether Start
  * work shows the new worktree), and Workspace (copy on select, issue 415,
- * and in file tabs, issue 997).
+ * and in file tabs, issue 997), and Dialogs (whether they open where they
+ * were left, issue 838).
  */
 export function LayoutSection() {
 	const saved = useAppState().preferences;
@@ -124,7 +143,7 @@ export function LayoutSection() {
 	const { draft, save, change, commit } = useDraftSection<Partial<LayoutChoice>>({});
 	const {
 		sidebarSide: side, agentChipsPlace: chipsPlace, planLimitsPlace: place, showIgnoredFiles: showIgnored,
-		focusAfterStartWork: focusAfterStart, copyOnSelect, copyOnSelectInFiles, zoom, reviewTextSize, changesTrialSections: trialSections,
+		focusAfterStartWork: focusAfterStart, copyOnSelect, copyOnSelectInFiles, zoom, reviewTextSize, changesTrialSections: trialSections, rememberDialogs,
 	}: LayoutChoice = { ...saved, ...draft };
 	const chipsHintId = useId();
 	const zoomId = useId();
@@ -244,6 +263,7 @@ export function LayoutSection() {
 				</SettingsRows>
 			</SettingsGroup>
 			<CopyOnSelectGroup copyOnSelect={copyOnSelect} copyOnSelectInFiles={copyOnSelectInFiles} choose={choose} />
+			<DialogsGroup rememberDialogs={rememberDialogs} choose={choose} />
 		</SettingsSection>
 	);
 }

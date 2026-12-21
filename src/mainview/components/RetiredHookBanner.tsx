@@ -39,7 +39,7 @@ function RetiredHookDialog({ retired, onClose }: { retired: RetiredHookView; onC
 
 	const dismiss = useDialogDismiss(() => {
 		if (!running) onClose();
-	});
+	}, { kind: "retired-hook", dialog });
 	const confirm = async () => {
 		setRunning(true);
 		const result = await store.removeRetiredHook({ token: retired.token });

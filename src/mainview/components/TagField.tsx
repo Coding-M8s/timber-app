@@ -69,7 +69,7 @@ export function SetTagDialogView({ name, tags, current, onPick, onClose }: SetTa
 		return () => element?.close();
 	}, []);
 	const chosen = tagOf(tags, current);
-	const dismiss = useDialogDismiss(onClose);
+	const dismiss = useDialogDismiss(onClose, { kind: "set-tag", dialog });
 	return (
 		<dialog
 			ref={dialog}

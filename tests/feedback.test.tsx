@@ -255,6 +255,7 @@ describe("TimberFailureDetails", () => {
 describe("OperationDialog", () => {
 	const render = (submission: { running: boolean; failure: TimberFailure | null }, canSubmit = true) => renderToStaticMarkup(
 		<OperationDialog
+			kind="new-worktree"
 			title="New worktree"
 			command={failure.command!}
 			submission={submission}
@@ -308,6 +309,7 @@ describe("OperationDialog", () => {
 	test("the submit button keeps room for every label it can show, so the buttons beside it never move", () => {
 		const markup = renderToStaticMarkup(
 			<OperationDialog
+				kind="new-worktree"
 				title="New worktree" command="timber new" submission={{ running: false, failure: null }} submitLabel="Run setup"
 				reserveLabels={["Create worktree", "Run setup", "Open worktree"]} runningLabel="Creating the worktree" failureTitle="Failed"
 				className="steady worktree-dialog" onSubmit={() => {}} onClose={() => {}}

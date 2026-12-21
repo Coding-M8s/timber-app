@@ -342,7 +342,7 @@ export function SetupWizardDialog({ repository, initialScope = "repository" }: {
 	const dismiss = useDialogDismiss(() => {
 		// Escape and a click outside ask to close, through the store, and never while the save runs.
 		parts.actions.close();
-	});
+	}, { kind: "set-up-timber", dialog: refs.dialog });
 	return (
 		<dialog
 			ref={refs.dialog}

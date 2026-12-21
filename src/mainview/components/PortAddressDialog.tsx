@@ -37,7 +37,7 @@ export function PortAddressDialogView({ name, text, port, saving, problem, onTex
 	const dismiss = useDialogDismiss(() => {
 		// While a save waits, the dialog stays: its answer closes it or says why.
 		if (!saving) onClose();
-	});
+	}, { kind: "port-address", dialog });
 	return (
 		<dialog
 			ref={dialog}

@@ -106,7 +106,7 @@ export function SettingsDialog({ initialSection }: { initialSection: SettingsSec
 		if (savingCount.current === 0) store.closeDialog();
 	};
 	// Escape and a click outside ask to close, through the store, so the store stays the one that says what is open.
-	const dismiss = useDialogDismiss(close, { busy: saving });
+	const dismiss = useDialogDismiss(close, { kind: "settings", dialog, busy: saving });
 
 	const reportSaving = useCallback((started: boolean) => {
 		savingCount.current += started ? 1 : -1;

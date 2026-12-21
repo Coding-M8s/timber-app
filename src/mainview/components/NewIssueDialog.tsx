@@ -115,6 +115,7 @@ export function NewIssueDialog({ request, repository }: { request: Extract<Dialo
 
 	return (
 		<OperationDialog
+			kind="new-issue"
 			title={`New ${TRACKER_NAMES[tracker]} issue in ${repository.name}`}
 			command={command}
 			commandLabel="Timber command"

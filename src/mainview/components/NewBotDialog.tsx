@@ -33,6 +33,7 @@ export function NewBotDialog({ repository }: { repository: string }) {
 
 	return (
 		<OperationDialog
+			kind="new-bot"
 			title={`New bot in ${name}`}
 			command={newBotCommand(template, botName.trim())}
 			commandLabel="Timber command"

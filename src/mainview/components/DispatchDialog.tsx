@@ -226,6 +226,7 @@ export function DispatchDialog({ repository }: { repository: Repository }) {
 	const { path } = repository;
 	return (
 		<OperationDialog
+			kind="dispatch-issues"
 			title={dispatchTitle(repository.name)}
 			className="steady dispatch-dialog"
 			command={issues.length === 0 ? NOTHING_TICKED : dispatchCommands(path, issues).join("\n")}

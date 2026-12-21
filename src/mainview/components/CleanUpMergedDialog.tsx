@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import type { DialogKind } from "../../shared/dialog-frames";
 import type { Repository, Worktree } from "../../shared/model";
 import type { AppStore } from "../store/store";
 import { DEFAULT_DONE_OPTIONS, DONE_PREVIEW_MINUTES, describeDonePreview } from "../../shared/timber-done";
@@ -59,9 +60,10 @@ function SkippedRow({ row, beingRemoved, onOpenDone }: { row: Extract<CleanUpRow
  * preview is still asked for. `cancelLabel` is Cancel unless given, such as
  * Keep under "Delete anyway?".
  */
-export function CleanUpFrame({ title, cancelLabel, ticked, ready, loading, onRemove, onClose, children }: { title: string; cancelLabel?: string; ticked: readonly string[]; ready: number; loading: number; onRemove: () => void; onClose: () => void; children: ReactNode }) {
+export function CleanUpFrame({ kind, title, cancelLabel, ticked, ready, loading, onRemove, onClose, children }: { kind: DialogKind; title: string; cancelLabel?: string; ticked: readonly string[]; ready: number; loading: number; onRemove: () => void; onClose: () => void; children: ReactNode }) {
 	return (
 		<OperationDialog
+			kind={kind}
 			title={title}
 			command={describeCleanUpCommands(ticked, ready)}
 			submission={{ running: false, failure: null }}
@@ -186,7 +188,7 @@ export function CleanUpMergedDialogView(props: CleanUpMergedDialogViewProps) {
 	const loading = session.rows.filter(row => row.kind === "loading").length;
 
 	return (
-		<CleanUpFrame title={describeCleanUpTitle(repository)} ticked={ticked.map(row => row.worktree.path)} ready={ready.length} loading={loading} onRemove={onRemove} onClose={onClose}>
+		<CleanUpFrame kind="clean-up-merged" title={describeCleanUpTitle(repository)} ticked={ticked.map(row => row.worktree.path)} ready={ready.length} loading={loading} onRemove={onRemove} onClose={onClose}>
 			<CleanUpLoading count={loading} />
 			<CleanUpReadyHead count={ready.length} label="Ready worktrees" onTickAll={onTickAll} />
 			<CleanUpReadyList session={session} label="Ready" loading={loading > 0} runningSessions={runningSessions} onTick={onTick} />

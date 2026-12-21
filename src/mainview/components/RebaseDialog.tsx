@@ -89,6 +89,7 @@ export function RebaseDialogView(props: RebaseDialogViewProps) {
 	const failure = rebaseFailureWords(failureKind);
 	return (
 		<OperationDialog
+			kind="rebase-worktree"
 			title={worktree ? `Rebase ${label}` : `${label} is no longer in the list`}
 			command={rebaseResultCommandFor(target, onto)}
 			commandLabel="Timber command"

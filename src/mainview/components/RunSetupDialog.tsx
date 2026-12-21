@@ -26,6 +26,7 @@ export function RunSetupDialogView({ worktree, path, removing = false, submissio
 	const label = worktree ? worktreeLabel(worktree) : path;
 	return (
 		<OperationDialog
+			kind="run-setup"
 			title={worktree ? describeRunSetupTitle(label) : `${label} is no longer in the list`}
 			command={setupCommand(worktree?.path ?? path, null)}
 			submission={submission}

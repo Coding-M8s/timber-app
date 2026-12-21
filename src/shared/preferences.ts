@@ -12,6 +12,7 @@ import { type FileChopSounds, readFileChopSounds, salvageFileChopSounds, sameFil
 import { type PersonalChop, readPersonalChops, salvagePersonalChops, samePersonalChops, writePersonalChops } from "./chops";
 import type { SidePanelView } from "./layout";
 import { readSidePanelOrder, salvageSidePanelOrder, sameSidePanelOrder } from "./side-panel-order";
+import { type DialogFrames, readDialogFrames, salvageDialogFrames, sameDialogFrames, writeDialogFrames } from "./dialog-frames";
 import { type EditorSetting, readEditorSetting, sameEditorSetting, writeEditorSetting } from "./editor";
 import { readCustomThemes, salvageCustomThemes, sameCustomThemes, writeCustomThemes } from "./custom-themes";
 import { type Theme, type ThemeChoice, defaultThemeChoice, readThemeChoice, sameThemeChoice, writeThemeChoice } from "./theme";
@@ -240,6 +241,19 @@ export interface Preferences {
 	agentReviews: AgentReviewSetting;
 	/** How large the interface is drawn, where 1 is the size the window system gives. */
 	zoom: number;
+	/**
+	 * Whether a dialog opens where its kind was left and how big (issue 838).
+	 * Off by default: each opens at its default size, centered. Turning it
+	 * off keeps `dialogFrames` as it is, so turning it on again brings them back.
+	 */
+	rememberDialogs: boolean;
+	/**
+	 * Where each kind of dialog was left and how big (./dialog-frames.ts),
+	 * saved as a move or a resize ends while `rememberDialogs` is on. A kind
+	 * that is not in it opens at its default size, centered, and a
+	 * double-click on a dialog's title takes its kind out again.
+	 */
+	dialogFrames: DialogFrames;
 	/**
 	 * How large the Review tab's text is drawn (issue 663), where 1 is its
 	 * usual size: only the Review tab, on top of `zoom`. A saved value outside
@@ -575,6 +589,19 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		read: readZoom,
 		same: (one, other) => one === other,
 		write: value => value,
+	},
+	rememberDialogs: {
+		fallback: () => false,
+		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	dialogFrames: {
+		fallback: () => ({}),
+		read: readDialogFrames,
+		same: sameDialogFrames,
+		write: writeDialogFrames,
+		salvage: salvageDialogFrames,
 	},
 	reviewTextSize: {
 		fallback: () => DEFAULT_REVIEW_TEXT_SIZE,

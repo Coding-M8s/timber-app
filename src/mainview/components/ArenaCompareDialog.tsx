@@ -74,6 +74,7 @@ export function ArenaCompareView(props: ArenaCompareViewProps) {
 	const action = compareAction(arena, choosing, starting, takesName, pick !== null && pick.keeping.length > 0);
 	return (
 		<OperationDialog
+			kind="arena-compare"
 			title={action.title}
 			command={action.command}
 			submission={submission}

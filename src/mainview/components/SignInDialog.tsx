@@ -21,7 +21,7 @@ export function SignInDialog({ agent, login, place, onRun, onClose }: {
 }) {
 	const words = signInDialogWords(agent, place);
 	return createPortal(
-		<OperationDialog title={words.title} command={login} submission={IDLE} submitLabel="Run" runningLabel="Starting" failureTitle="The login did not start" onSubmit={onRun} onClose={onClose} className="sign-in-dialog">
+		<OperationDialog kind="sign-in" title={words.title} command={login} submission={IDLE} submitLabel="Run" runningLabel="Starting" failureTitle="The login did not start" onSubmit={onRun} onClose={onClose} className="sign-in-dialog">
 			<p className="dialog-note">{words.lead}</p>
 			<p className="field-hint">{words.note}</p>
 		</OperationDialog>,

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { type Edge, edgeAt, type Frame, keptInside, leastSize, movedFrame, type Placed, placeFrame, readFrame, type Rect, resizedFrame, tallest } from "../src/mainview/components/dialog-frame";
+import { clickedTitle, type Edge, edgeAt, frameToKeep, keptInside, leastSize, movedFrame, type Placed, placeFrame, readFrame, type Rect, resizedFrame, tallest } from "../src/mainview/components/dialog-frame";
+import type { Frame } from "../src/shared/dialog-frames";
 
 /**
  * Where a dialog goes when it is moved or resized (issue 837), without a
@@ -153,8 +154,53 @@ describe("a smaller window", () => {
 		expect(keptInside({ left: 0, top: 100, width: null, height: null }, rect(0, 100, 400, 700), { width: 700, height: 500 }, LEAST).top).toBe(48);
 	});
 
+	test("does so with a frame remembered from a larger one: cut to what fits, its least size kept, and whole inside", () => {
+		const remembered: Frame = { left: 1200, top: 640, width: 1100, height: 180 };
+		expect(keptInside(remembered, rect(1200, 640, 1000, 180), VIEW, LEAST)).toEqual({ left: 0, top: 620, width: 1000, height: 180 });
+		expect(keptInside({ ...remembered, width: null, height: null }, rect(1200, 640, 520, 300), VIEW, LEAST)).toEqual({ left: 480, top: 500, width: null, height: null });
+	});
+
 	test("leaves a box that fits where it is", () => {
 		expect(keptInside({ left: 100, top: 20, width: 300, height: 200 }, rect(100, 20, 300, 200), VIEW, LEAST)).toEqual({ left: 100, top: 20, width: 300, height: 200 });
+	});
+});
+
+describe("a press that ended", () => {
+	const at = (left: number, top: number): Frame => ({ left, top, width: null, height: null });
+
+	test("was a click on the title when the dialog is where it was, or a few pixels off", () => {
+		expect(clickedTitle(null, BOX, at(200, 100))).toBe(true);
+		expect(clickedTitle(null, BOX, at(203, 97))).toBe(true);
+	});
+
+	test("was not one after a drag, or on an edge", () => {
+		expect(clickedTitle(null, BOX, at(204, 100))).toBe(false);
+		expect(clickedTitle(null, BOX, at(200, 96))).toBe(false);
+		expect(clickedTitle("n", BOX, at(200, 100))).toBe(false);
+	});
+});
+
+describe("what is remembered of a dialog that was let go of", () => {
+	const left: Frame = { left: 10, top: 20, width: 700, height: 500 };
+	/** What it was given: larger than a window of 700 by 500, and inside `VIEW`. */
+	const given: Frame = { left: 300, top: 200, width: 900, height: 600 };
+	const SMALL = { width: 700, height: 500 };
+
+	test("is where it is and how big, when it was given nothing before, or the window has room for what it was given", () => {
+		expect(frameToKeep(left, null, null, SMALL)).toEqual(left);
+		expect(frameToKeep(left, null, "se", SMALL)).toEqual(left);
+		expect(frameToKeep(left, given, null, VIEW)).toEqual(left);
+	});
+
+	test("after a move is its new place, and the size a window too small for it is cutting", () => {
+		expect(frameToKeep(left, given, null, SMALL)).toEqual({ left: 10, top: 20, width: 900, height: 600 });
+		expect(frameToKeep({ ...left, height: null }, { ...given, height: null }, null, SMALL)).toEqual({ left: 10, top: 20, width: 900, height: null });
+	});
+
+	test("after a resize is the new size along the side that was dragged", () => {
+		expect(frameToKeep(left, given, "e", SMALL)).toEqual({ left: 10, top: 20, width: 700, height: 600 });
+		expect(frameToKeep(left, given, "n", SMALL)).toEqual({ left: 10, top: 20, width: 900, height: 500 });
+		expect(frameToKeep(left, given, "sw", SMALL)).toEqual(left);
 	});
 });
 

@@ -98,6 +98,7 @@ export function RestoreBackupView(props: RestoreBackupViewProps) {
 	const gone = !ran && listed === "gone";
 	return (
 		<OperationDialog
+			kind="restore-backup"
 			title={gone ? "This backup is no longer listed" : `Restore backup of ${describeBackupRow(backup, now).branch}`}
 			command={restoreCommandFor(backup.id, destination.trim())}
 			submission={submission}
@@ -193,6 +194,7 @@ export function DeleteBackupView(props: DeleteBackupViewProps) {
 	const blocked = !ran && listed !== "same";
 	return (
 		<OperationDialog
+			kind="delete-backup"
 			title={blocked ? "This backup changed" : partial ? `Finish deleting the backup of ${branch}` : `Delete backup of ${branch}?`}
 			command={deleteCommandFor(backup)}
 			submission={submission}

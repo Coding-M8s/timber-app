@@ -118,7 +118,7 @@ export function SlackConnectView(props: SlackConnectViewProps) {
 	useShownModal(dialog);
 	const dismiss = useDialogDismiss(() => {
 		if (!running) onClose();
-	}, { busy: running });
+	}, { kind: "slack-connect", dialog, busy: running });
 	useStepFocus(fields, step.step, running);
 	const pair = step.step === "needs-config" ? config : tokens;
 	const label = SUBMIT_LABELS[step.step];

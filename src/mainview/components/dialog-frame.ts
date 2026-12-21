@@ -3,6 +3,7 @@
  * it (issue 837), as plain numbers and rules with no window. A dialog nobody
  * touched has no frame: the stylesheet centers it at its own size.
  */
+import type { Frame } from "../../shared/dialog-frames";
 
 /** A box on the page, as `getBoundingClientRect()` gives it. */
 export interface Rect {
@@ -18,18 +19,6 @@ export interface Rect {
 export interface Size {
 	width: number;
 	height: number;
-}
-
-/**
- * A moved or resized dialog. `width` and `height` are null while the
- * stylesheet still decides them, so a dialog that was only moved goes on
- * growing with its content.
- */
-export interface Frame {
-	left: number;
-	top: number;
-	width: number | null;
-	height: number | null;
 }
 
 /** An edge or a corner to drag, by compass point. */
@@ -180,6 +169,31 @@ export function keptInside(frame: Frame, box: Rect, view: Size, least: Size): Fr
 	};
 }
 
+/** How far a press on the title may move the dialog and still be a click. */
+const CLICK_SLACK = 3;
+
+/** Whether a press that ended was a click on the title area: not on an edge, and the dialog is where it was, or nearly. */
+export function clickedTitle(edge: Edge | null, before: Rect, after: Frame): boolean {
+	return edge === null && Math.abs(after.left - before.left) <= CLICK_SLACK && Math.abs(after.top - before.top) <= CLICK_SLACK;
+}
+
+/** A size to remember: the one it has now, or while the window cuts it and the drag left that side alone, the one it was given. */
+function sizeToKeep(shown: number | null, given: number | null, limit: number, side: Side | null): number | null {
+	return side === null && given !== null && given > limit ? given : shown;
+}
+
+/**
+ * What to remember of a dialog that was let go of at `left` (issue 838).
+ * `given` is the frame it was last given, by its opening or by a drag, or
+ * null: moving a dialog the window is too small for does not make the cut
+ * size its own.
+ */
+export function frameToKeep(left: Frame, given: Frame | null, edge: Edge | null, view: Size): Frame {
+	if (given === null) return left;
+	const sides = edge === null ? { x: null, y: null } : sidesOf(edge);
+	return { ...left, width: sizeToKeep(left.width, given.width, view.width, sides.x), height: sizeToKeep(left.height, given.height, view.height, sides.y) };
+}
+
 /**
  * The tallest a dialog that was only moved may grow with its content: to the
  * window's bottom when its own is inside, so more content scrolls under the
@@ -208,7 +222,7 @@ function inlinePixels(value: string): number | null {
 	return value.endsWith("px") ? Number.parseFloat(value) : null;
 }
 
-/** The frame a dialog has now: where its box is, and the size set on it by hand, if any. Meant for what saves it (issue 838). */
+/** The frame a dialog has now: where its box is, and the size set on it by hand, if any. It is what is remembered of a dialog (issue 838). */
 export function readFrame(element: Pick<HTMLElement, "style" | "getBoundingClientRect">): Frame {
 	const box = element.getBoundingClientRect();
 	return { left: box.left, top: box.top, width: inlinePixels(element.style.width), height: inlinePixels(element.style.height) };

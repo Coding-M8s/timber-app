@@ -48,7 +48,7 @@ export function CleanUpMergedGroupDialogView(props: CleanUpMergedGroupDialogView
 	const loading = sections.reduce((total, section) => total + section.session.rows.filter(row => row.kind === "loading").length, 0);
 
 	return (
-		<CleanUpFrame title={describeCleanUpTitle(group)} ticked={ticked.map(row => row.worktree.path)} ready={ready} loading={loading} onRemove={onRemove} onClose={onClose}>
+		<CleanUpFrame kind="clean-up-merged-group" title={describeCleanUpTitle(group)} ticked={ticked.map(row => row.worktree.path)} ready={ready} loading={loading} onRemove={onRemove} onClose={onClose}>
 			<CleanUpLoading count={loading} />
 			<CleanUpReadyHead count={ready} label="Ready worktrees in every repository" onTickAll={onTickAll} />
 			{sections.map(({ repository, name, session }) => (

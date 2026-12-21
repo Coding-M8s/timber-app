@@ -84,6 +84,7 @@ export function FeedbackDemo() {
 	}
 	return (
 		<OperationDialog
+			kind="feedback-demo"
 			title="New worktree (sample)"
 			command={command}
 			submission={state}

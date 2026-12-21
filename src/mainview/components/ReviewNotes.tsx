@@ -693,7 +693,7 @@ export function SendReviewDialog({ worktree, source = "notes", rebase }: { workt
 
 	const dismiss = useDialogDismiss(() => {
 		if (!sending) store.closeDialog();
-	});
+	}, { kind: "send-review", dialog });
 	return (
 		<dialog
 			ref={dialog}

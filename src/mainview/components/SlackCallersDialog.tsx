@@ -65,7 +65,7 @@ export function SlackCallersDialog({ repository, bot }: { repository: string; bo
 	const close = () => store.closeDialog();
 	const dismiss = useDialogDismiss(() => {
 		if (!running) close();
-	}, { busy: running });
+	}, { kind: "slack-callers", dialog, busy: running });
 	useEffect(() => {
 		// Only the answer for the mount that asked is shown.
 		let asked = true;

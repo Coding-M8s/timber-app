@@ -159,7 +159,7 @@ function fileRow(parts: QuickOpenParts, row: QuickOpenRow, index: number) {
 export function QuickOpenDialog({ worktree, choice }: { worktree: string; choice: TerminalPathChoice | undefined }) {
 	const parts = useQuickOpen(worktree, choice);
 	const { store, dialog, model, at, words, highlighted, id } = parts;
-	const dismiss = useDialogDismiss(() => store.closeDialog());
+	const dismiss = useDialogDismiss(() => store.closeDialog(), { picker: true });
 	return (
 		<dialog
 			ref={dialog}

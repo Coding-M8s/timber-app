@@ -102,7 +102,7 @@ export function SidebarIconDialogView(props: SidebarIconDialogViewProps) {
 	}, []);
 
 	const waiting = busy !== null;
-	const dismiss = useDialogDismiss(onClose, { busy: waiting });
+	const dismiss = useDialogDismiss(onClose, { kind: "sidebar-icon", dialog, busy: waiting });
 	return (
 		<dialog
 			ref={dialog}

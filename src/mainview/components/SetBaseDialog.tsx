@@ -50,6 +50,7 @@ export function SetBaseDialogView(props: SetBaseDialogViewProps) {
 	const refused = failureKind === "refused";
 	return (
 		<OperationDialog
+			kind="set-base"
 			title={worktree ? describeBaseDialogTitle(label, saved) : `${label} is no longer in the list`}
 			command={setBaseCommandFor(worktree?.path ?? path, base)}
 			submission={submission}

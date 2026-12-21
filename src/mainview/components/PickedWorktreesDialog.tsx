@@ -70,7 +70,7 @@ export function PickedDoneView(props: PickedDoneViewProps) {
 	const running = ticked.reduce((total, row) => total + runningSessions(row.worktree), 0);
 	const sessionsTotal = running === 0 ? null : `Remove ends ${running === 1 ? "1 running session" : `${running} running sessions`} in the ticked worktrees, and everything running in ${running === 1 ? "it" : "them"}.`;
 	return (
-		<CleanUpFrame title={heading.title} cancelLabel={heading.cancelLabel} ticked={ticked.map(row => row.worktree.path)} ready={ready.length} loading={loading} onRemove={onRemove} onClose={onClose}>
+		<CleanUpFrame kind="picked-worktrees-done" title={heading.title} cancelLabel={heading.cancelLabel} ticked={ticked.map(row => row.worktree.path)} ready={ready.length} loading={loading} onRemove={onRemove} onClose={onClose}>
 			<CleanUpLoading count={loading} />
 			<NestedChoice count={nested.length} checked={included} onChange={props.onNested} />
 			<CleanUpReadyHead count={ready.length} label="Worktrees to remove" onTickAll={props.onTickAll} />
@@ -165,6 +165,7 @@ export interface PickedSleepViewProps {
 export function PickedSleepView({ action, repository, rows, nested, included, onNested, onConfirm, onClose }: PickedSleepViewProps) {
 	return (
 		<OperationDialog
+			kind="picked-worktrees"
 			title={describeSleepConfirmTitle(action, rows.length, repository)}
 			command={action === "snooze" ? "No Timber command runs: the app puts each session to sleep." : "No Timber command runs: the app starts each sleeping session."}
 			commandLabel="What runs"
