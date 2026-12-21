@@ -651,6 +651,8 @@ export interface PhonePage {
 	pullDown(selector: string, distance: number): Promise<void>;
 	/** One finger, left where each call puts it, so a test can hold it still: down on a point of the page, moved to another, and lifted. */
 	finger: { down(at: { x: number; y: number }): Promise<void>; move(to: { x: number; y: number }): Promise<void>; up(): Promise<void> };
+	/** Two fingers side by side around `at`, put down one after the other, drawn from `from` to `to` pixels apart in steps, and held there: a pinch, as the browser itself hears it. `finger.up` lifts them. */
+	pinch(at: { x: number; y: number }, from: number, to: number): Promise<void>;
 	/** Come back to the page from a tab it opened, which Chrome shows instead: a page behind another draws nothing and takes no touch. */
 	comeBack(): Promise<void>;
 	/** Type text into whatever has the keyboard. */
@@ -878,6 +880,12 @@ export async function openPhonePage(url: string, options: PhoneOptions = {}): Pr
 			async up() {
 				await touch("touchEnd", []);
 			},
+		},
+		async pinch(at, from, to) {
+			const fingers = (apart: number) => [{ x: at.x - apart / 2, y: at.y, id: 1 }, { x: at.x + apart / 2, y: at.y, id: 2 }];
+			await touch("touchStart", fingers(from).slice(0, 1));
+			await touch("touchStart", fingers(from));
+			for (let step = 1; step <= 10; step += 1) await touch("touchMove", fingers(from + (to - from) * step / 10));
 		},
 		async comeBack() {
 			await send("Page.bringToFront");

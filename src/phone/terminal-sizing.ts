@@ -27,9 +27,17 @@ export interface SizingParts {
 	report(px: number): void;
 }
 
+/** Where the pane is scrolled sideways, and how wide the screen it scrolls over is. */
+export interface Anchor {
+	left: number;
+	width: number;
+}
+
 export interface TextSizing {
-	/** Shows `choice`: a size as it is, or the size that fits. */
-	apply(choice: TextSizeChoice): void;
+	/** Shows `choice`: a size as it is, or the size that fits. The sideways place is kept from `from`, now unless given: a pinch counts every step from where it began, so small steps add up. */
+	apply(choice: TextSizeChoice, from?: Anchor): void;
+	/** The sideways place now. */
+	anchor(): Anchor;
 	/** Fits again after the columns or the pane's width changed, while the mode is fit. */
 	refit(): void;
 	/**
@@ -69,16 +77,18 @@ export function createTextSizing(parts: SizingParts): TextSizing {
 		for (let step = 0; step < FIT_NUDGES && overflows() && size() > 1; step += 1) terminal.options.fontSize = stepDown(size());
 	}
 
-	function apply(choice: TextSizeChoice) {
+	const anchor = (): Anchor => ({ left: scroller.scrollLeft, width: screenWidth() });
+
+	function apply(choice: TextSizeChoice, from = anchor()) {
 		// What the browser clamps or moves when the size changes is not the person's scroll.
 		hush();
-		const before = { row: rowHeight(), width: screenWidth(), left: scroller.scrollLeft };
+		const row = rowHeight();
 		if (choice.kind === "size") terminal.options.fontSize = choice.px;
 		else fit();
 		const held = place.get();
 		// A person who scrolled up keeps about the same rows on top; one who follows is put at the last lines by settle.
-		if (!held.following) place.set({ following: false, top: scaledScroll(held.top, before.row, rowHeight()) });
-		const left = scaledScroll(before.left, before.width, screenWidth());
+		if (!held.following) place.set({ following: false, top: scaledScroll(held.top, row, rowHeight()) });
+		const left = scaledScroll(from.left, from.width, screenWidth());
 		if (Math.abs(left - scroller.scrollLeft) >= 1) scroller.scrollLeft = left;
 		settle();
 		report(size());
@@ -91,5 +101,5 @@ export function createTextSizing(parts: SizingParts): TextSizing {
 		return width > 0 && terminal.cols > 0 ? width / terminal.cols : null;
 	}
 
-	return { apply, refit: () => apply({ kind: "fit" }), standardCell, overflows, screenWidth, size };
+	return { apply, anchor, refit: () => apply({ kind: "fit" }), standardCell, overflows, screenWidth, size };
 }

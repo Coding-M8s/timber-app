@@ -11,6 +11,7 @@ import { type TerminalSelection, watchSelecting } from "../terminal-selecting";
 import { type SpotKeeper, spotOf, unkeptSpot } from "../places";
 import { FIRST_PLACE, type Place, afterScroll, lastLinesBottom, lastLinesRow, mayMovePane, settledTop } from "../terminal-place";
 import { createCursorWatch, cursorLook, linkAfter, tapAfter, wakeCursor } from "../terminal-cursor";
+import { NO_PINCH, pinchFor } from "../terminal-pinch";
 import { createTextSizing, type TextSizing } from "../terminal-sizing";
 import { DEFAULT_SIZE, type TextSizeChoice } from "../text-size";
 
@@ -48,12 +49,14 @@ export interface TerminalDrawing {
 	onPaneWidth(listener: () => void): () => void;
 }
 
-/** What a quick, still tap on the terminal does. */
+/** What a quick, still tap on the terminal does, and a pinch. */
 export interface TerminalTaps {
 	/** A web link was tapped, told inside the tap (issue 812). */
 	onLink(link: TappedLink): void;
 	/** A quick, still tap elsewhere, told inside it, when the terminal is typed into directly (issue 949). Absent: a tap does nothing, and no cursor is drawn for a program that shows none. */
 	onTap?: (() => void) | undefined;
+	/** A pinch chose this size, in whole pixels (issue 954). Absent: a pinch is the browser's own zoom. */
+	onPinched?: ((px: number) => void) | undefined;
 }
 
 export interface TerminalViewProps {
@@ -121,6 +124,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 		let made: Terminal | null = null;
 		let observer: ResizeObserver | null = null;
 		let selector: { dispose(): void } | null = null;
+		let pinch = NO_PINCH;
 		let stopFonts = () => {};
 		void (async () => {
 			const [{ Terminal: XTerm }, { createLinkFinder }] = await Promise.all([import("@xterm/xterm"), import("../terminal-tap"), import("@xterm/xterm/css/xterm.css")]);
@@ -166,9 +170,9 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 			// While selecting, the pane stays where it is, and the place the person left is kept for the end.
 			let selecting = false;
 			let kept: Place = FIRST_PLACE;
-			// Never while a finger is down (unless `now`): moving the pane under it would fight it.
+			// Never while a finger is down (unless `now`): moving the pane under it would fight it. A pinch holds the pane itself.
 			const settle = (now = false) => {
-				if (!mayMovePane({ selecting, now, fingerDown: fingers.down(), rows: shown.rows })) return;
+				if (!mayMovePane({ selecting, now, fingerDown: fingers.down() && !pinch.active(), rows: shown.rows })) return;
 				const { bottom, below } = measure();
 				const top = settledTop(place, bottom, scroller.clientHeight, below);
 				if (Math.abs(top - scroller.scrollTop) < 1) return;
@@ -226,7 +230,9 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 				report: px => selected.current.onTextSize(px),
 			});
 			sizing.current = text;
-			const fitting = () => choice.current.kind === "fit";
+			// Not while a pinch draws its own size: a fit would undo it.
+			const fitting = () => choice.current.kind === "fit" && !pinch.active();
+			pinch = pinchFor(selected.current.taps.onPinched, { pane: scroller, viewport: window.visualViewport, sizing: text, choice: () => choice.current, selecting: () => selecting });
 			// A cell's width at 12px, measured at 12px whatever size is shown: xterm rounds what it draws, so a measure at another size differs by a tenth of a percent, enough to move a column and resize the desktop.
 			let standardCell = text.standardCell();
 			let paneWidth = scroller.clientWidth;
@@ -322,6 +328,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 			ready.current(null);
 			observer?.disconnect();
 			selector?.dispose();
+			pinch.dispose();
 			stopFonts();
 			made?.dispose();
 			terminal.current = null;

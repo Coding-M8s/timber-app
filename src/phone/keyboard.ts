@@ -14,9 +14,11 @@ export interface ViewportReading {
 /** Above this the page is pinch zoomed. Chrome and Safari rest a little off 1. */
 const ZOOMED = 1.01;
 
+export const isZoomed = (scale: number): boolean => scale > ZOOMED;
+
 /** The layout's height less the visible part's. While pinch zoomed, `previous`: a zoom shrinks the visible part too and is no keyboard. */
 export function keyboardInset(reading: ViewportReading, previous: number): number {
-	if (reading.scale > ZOOMED) return previous;
+	if (isZoomed(reading.scale)) return previous;
 	return Math.max(0, Math.round(reading.innerHeight - reading.height - reading.offsetTop));
 }
 
@@ -28,6 +30,37 @@ export const keyboardIsOpen = (inset: number): boolean => inset > KEYBOARD_OPEN;
 /** The Terminal screen's `data-keyboard` mark: "open" while the keyboard is open, none otherwise. */
 export const keyboardMark = (inset: number): "open" | undefined => openMark(keyboardIsOpen(inset));
 export const openMark = (open: boolean): "open" | undefined => open ? "open" : undefined;
+
+/** The page a reading is taken of: `window`, or a test's stand-in. */
+export interface PageMeasures {
+	innerWidth: number;
+	innerHeight: number;
+	document: { documentElement: { clientWidth: number; clientHeight: number } };
+}
+
+/**
+ * Reads the page's visible part. While pinch zoomed a reading says nothing of the keyboard, so the last one from before
+ * the zoom stands; but not once the phone was turned (issue 954), also when it is turned back: that keyboard's height belongs to the other way, and
+ * would leave a strip of the screen. So a zoomed page that was turned is read as if it were not zoomed: the visible
+ * part times the zoom, against the page's own size, which a zoom does not change.
+ */
+export function viewportReader(page: PageMeasures, viewport: Pick<VisualViewport, "height" | "offsetTop" | "scale">): () => ViewportReading & { innerWidth: number } {
+	let width: number | null = null;
+	let turned = false;
+	return () => {
+		const { clientWidth, clientHeight } = page.document.documentElement;
+		const { height, offsetTop, scale } = viewport;
+		// Until the page is no longer zoomed: turned back, what was last measured is the other way's.
+		turned = isZoomed(scale) && (turned || (width !== null && width !== clientWidth));
+		if (turned) {
+			const seen = height * scale;
+			// The browser's own bars are no keyboard.
+			return { innerWidth: clientWidth, innerHeight: clientHeight, height: keyboardIsOpen(clientHeight - seen) ? seen : clientHeight, offsetTop: 0, scale: 1 };
+		}
+		if (!isZoomed(scale)) width = clientWidth;
+		return { innerWidth: page.innerWidth, innerHeight: page.innerHeight, height, offsetTop, scale };
+	};
+}
 
 /** Hear every change of the page's visible part, and once at the start. Answers how to stop. */
 export function watchViewport(viewport: VisualViewport, changed: () => void): () => void {
@@ -62,7 +95,7 @@ export const NO_KEYBOARD: VisibleState = { width: 0, tallest: 0, part: null };
  * zoomed nothing changes. Null, the whole screen, when it is closed.
  */
 export function visiblePart({ innerWidth, innerHeight, height, offsetTop, scale }: ViewportReading & { innerWidth: number }, before: VisibleState): VisibleState {
-	if (scale > ZOOMED) return before;
+	if (isZoomed(scale)) return before;
 	const tallest = Math.max(innerHeight, height, before.width === innerWidth ? before.tallest : 0);
 	const part = keyboardIsOpen(tallest - height) ? { top: offsetTop, height } : null;
 	const same = part?.top === before.part?.top && part?.height === before.part?.height;

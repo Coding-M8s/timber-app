@@ -12,6 +12,7 @@ import type { BrowserDictation, TerminalDevice, TextSizeStore } from "../platfor
 import { keyboardIsOpen, openMark, partStyle, showKeyboard } from "../keyboard";
 import { SIDEWAYS_QUERY, wantsToLend } from "../sideways";
 import { createTerminalFeed } from "../terminal-feed";
+import { readPinch } from "../pinch";
 import { DEFAULT_SIZE, type TextSizeChoice, biggerSize, canBigger, canSmaller, readTextSize, serializeTextSize, shownSizeText, smallerSize } from "../text-size";
 import { type Held, INTERRUPT, ROW_KEYS, type RowKey, agentRuns, enterWrites, fieldChange, pressKey } from "../terminal-keys";
 import { type TypedOutput, createTerminalOutput } from "../terminal-output";
@@ -65,7 +66,7 @@ export interface TerminalScreenProps {
 
 export function TerminalScreen({ engine, worktree, session, status, appearance, device, onBack, onBranch, ...more }: TerminalScreenProps) {
 	const [drawing, setDrawing] = useState<TerminalDrawing | null>(null);
-	const size = useTextSize(device?.textSize);
+	const size = useTextSize(device?.textSize, device?.pinch);
 	const live = status !== "not-connected";
 	// Stop also ends listening, so words heard before an interrupt are never sent after it by the quiet time.
 	const stopListening = useRef<() => void>(() => undefined);
@@ -91,7 +92,7 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 	return (
 		<main className="screen terminal-screen" data-screen="terminal" data-session={session.id} data-keyboard={openMark(typing.keyboardOpen)} style={typing.style}>
 			<TerminalTop worktree={worktree} session={session} live={live} notice={notice} takes={takes} size={size} onBack={onBack} stop={stop} onBranch={onBranch} />
-			<TerminalView spot={device?.spot} theme={theme} textSize={size.choice} onTextSize={size.shown} onReady={setDrawing} onSelect={selection.select} taps={{ onLink: links.open, onTap: typing.onTap }} onMissed={selection.onMissed} />
+			<TerminalView spot={device?.spot} theme={theme} textSize={size.choice} onTextSize={size.shown} onReady={setDrawing} onSelect={selection.select} taps={{ onLink: links.open, onTap: typing.onTap, onPinched: size.pinched }} onMissed={selection.onMissed} />
 			<SelectionFoot selection={selection}>
 				<TypingFoot typing={typing} foot={foot} session={session} clipboard={device?.clipboard} />
 			</SelectionFoot>
@@ -248,9 +249,11 @@ function useSeen(engine: PhoneEngine, id: string, live: boolean, seeable: ShownS
 /**
  * The text size (issue 811): the choice, read from the phone once and written when it changes, the size xterm
  * reports it shows (a fit size has decimals and may be under 8), and whether the row of buttons is open. It works
- * with the session ended or the desktop gone: it only changes how the screen draws.
+ * with the session ended or the desktop gone: it only changes how the screen draws. With the phone's switch on, a pinch
+ * chooses a size too (issue 954); it is read once, since the switch is on another screen.
  */
-function useTextSize(store: TextSizeStore | undefined) {
+function useTextSize(store: TextSizeStore | undefined, pinch: TextSizeStore | undefined) {
+	const [pinches] = useState(() => readPinch(pinch?.get() ?? null));
 	const [choice, setChoice] = useState<TextSizeChoice>(() => readTextSize(store?.get() ?? null));
 	const [px, setPx] = useState(choice.kind === "size" ? choice.px : DEFAULT_SIZE);
 	const [open, setOpen] = useState(false);
@@ -266,6 +269,7 @@ function useTextSize(store: TextSizeStore | undefined) {
 		open,
 		fit: choice.kind === "fit",
 		shown: setPx,
+		pinched: pinches ? (size: number) => choose({ kind: "size", px: size }) : undefined,
 		toggle: () => setOpen(was => !was),
 		smaller: () => choose({ kind: "size", px: smallerSize(px) }),
 		bigger: () => choose({ kind: "size", px: biggerSize(px) }),
