@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { ControlSession, ControlState } from "../src/bun/test-control";
 import { processesOf } from "../scripts/test";
-import { type RunningApp, type Sandbox, createRepository, createSandbox, desktopLauncher, isRunning, launchApp, removeSandbox, sessionHosts } from "./support/desktop-app";
+import { type Sandbox, createRepository, createSandbox, desktopLauncher, isRunning, launchApp, openShell, outputOf, removeSandbox, sessionHosts, shellsIn, tty } from "./support/desktop-app";
 
 /*
  * The built app, started, quit, and started again (issue 926), also with its
@@ -17,28 +16,6 @@ afterEach(() => {
 	if (sandbox !== null) removeSandbox(sandbox);
 	sandbox = null;
 });
-
-const shellsIn = (state: ControlState, path: string): ControlSession[] =>
-	state.sessions.filter(session => session.kind === "terminal" && session.path === path && session.running);
-
-const tty = /\/dev\/pts\/\d+/;
-
-/** Open a shell as a person does: wait for the repository's row, select the worktree, then Open terminal. Answers the shell once it answers `tty`. */
-async function openShell(app: RunningApp, repository: string): Promise<ControlSession> {
-	await app.waitFor("the page and the repository's row", state => state.page.loaded && state.page.rows.length > 0, 60_000);
-	expect(await app.page("select-first-worktree")).toBe(true);
-	await app.waitFor("the worktree to be selected", state => state.page.selected !== null);
-	expect(await app.page("open-terminal")).toBe(true);
-	const opened = await app.waitFor("a shell in the repository", state => shellsIn(state, repository).length === 1);
-	const shell = shellsIn(opened, repository)[0]!;
-	// It runs in a real pseudo terminal: tty names one.
-	await app.write(shell.id, "tty\r");
-	await app.waitFor("tty's answer", state => tty.test(shellsIn(state, repository)[0]?.output ?? ""));
-	await app.waitFor("the shell's chip", state => state.page.chips.some(chip => chip.id === shell.id && !chip.sleeping));
-	return shell;
-}
-
-const outputOf = (state: ControlState, id: string): string => state.sessions.find(session => session.id === id)?.output ?? "";
 
 describe.skipIf(desktopLauncher === null)("the desktop app", () => {
 	test("opens a terminal in a real repository, and has it back after a quit and a second launch", async () => {
