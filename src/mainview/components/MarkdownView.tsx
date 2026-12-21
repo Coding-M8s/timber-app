@@ -13,6 +13,8 @@ interface Actions {
 	 * changed from here: then every task's box is disabled.
 	 */
 	onToggleTask?: ((task: number, done: boolean) => void) | undefined;
+	/** Why the tasks cannot be ticked, for the disabled boxes' tooltips. */
+	taskRefusal?: string | null | undefined;
 }
 
 export interface Context extends Actions {
@@ -33,9 +35,9 @@ export interface Context extends Actions {
  * Images are not loaded; their description shows in their place. Without
  * `onOpenFile`, as for an issue's text from a tracker, a path is shown and
  * not followed either. With `onToggleTask`, a task's box can be clicked to
- * tick or untick it.
+ * tick or untick it; without it, `taskRefusal` says why not in the tooltip.
  */
-export function MarkdownView({ text, path, onOpenLink, onOpenFile, onToggleTask }: { text: string; path: string } & Actions) {
+export function MarkdownView({ text, path, onOpenLink, onOpenFile, onToggleTask, taskRefusal }: { text: string; path: string } & Actions) {
 	const root = useRef<HTMLDivElement>(null);
 	const tokens = useMemo(() => markdownTokens(text), [text]);
 	const tasks = useMemo(() => new Map(taskBoxes(tokens).map((box, index) => [box, index])), [tokens]);
@@ -46,7 +48,7 @@ export function MarkdownView({ text, path, onOpenLink, onOpenFile, onToggleTask 
 			target.focus({ preventScroll: true });
 		}
 	};
-	const context: Context = { path, onOpenLink, onOpenFile, onToggleTask, nextHeadingId: headingIds(), scrollTo, tasks };
+	const context: Context = { path, onOpenLink, onOpenFile, onToggleTask, taskRefusal, nextHeadingId: headingIds(), scrollTo, tasks };
 	return <div ref={root} className="markdown-body">{blocks(tokens, context)}</div>;
 }
 
@@ -130,12 +132,13 @@ function otherBlock(token: Token, key: number, context: Context): ReactNode {
 		: <p key={key}>{String(token.raw ?? "")}</p>;
 }
 
-/** A task's box: clicked, it ticks or unticks the task, when the text can be changed from here; disabled otherwise. */
+/** A task's box: clicked, it ticks or unticks the task, when the text can be changed from here; otherwise it is disabled, and its tooltip says why. */
 function checkbox(token: Tokens.Checkbox, key: number, context: Context): ReactNode {
 	const task = context.tasks.get(token);
 	const toggle = context.onToggleTask;
 	if (toggle === undefined || task === undefined) {
-		return <input key={key} type="checkbox" className="markdown-checkbox" checked={token.checked} disabled readOnly aria-label={token.checked ? "Done" : "Not done"} />;
+		const state = token.checked ? "Done" : "Not done";
+		return <input key={key} type="checkbox" className="markdown-checkbox" checked={token.checked} disabled readOnly aria-label={state} title={context.taskRefusal ? `${state}. ${context.taskRefusal}` : state} />;
 	}
 	return (
 		<input

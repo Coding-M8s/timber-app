@@ -8616,7 +8616,10 @@ and `follow` last.
   making a draft first, so the title line does not turn to Save and
   Unsaved for a moment. It refuses while saving, over unsaved edits, for a
   file outside the worktree or not Markdown, and when the task no longer
-  shows as `done` (the file was read again since the box was drawn). When
+  shows as `done` (the file was read again since the box was drawn).
+  `tickRefusal` in `src/mainview/file-view-format.ts` says why no task can
+  be ticked, for the disabled boxes' tooltips, and `canTickTasks` asks it,
+  so the boxes and the store always agree. When
   nothing was written, the ticked text stays as the draft, so the save
   problem's "Save over it" writes it; a draft that held nothing unsaved
   becomes the ticked text too.

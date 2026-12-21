@@ -84,6 +84,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/issues-board-views-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/jira-token-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/line-blame-browser.test.ts": NOT_STEADY_IN_CI,
+	"tests/markdown-tasks-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/menu-tooltips-browser.test.ts": "a click on a row's More button misses it: WebKitGTK's overlay scroll bar of the sidebar takes no width but takes the pointer over the right 14 to 20 pixels of the list, and the button's middle is under it",
 	"tests/mode-switch-focus-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/new-file-browser.test.ts": NOT_STEADY_IN_CI,

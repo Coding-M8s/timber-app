@@ -74,6 +74,19 @@ describe("the details panel in the window", () => {
 		expect(panel).toContain("No comments yet.");
 	});
 
+	test("a task in the description or a comment cannot be ticked, and its tooltip says where to", async () => {
+		const { store, engine } = await boardOn();
+		const read = await engine.readIssueDetails({ repository: TIMBER, tracker: "github", key: "41" });
+		if (!read.ok || read.outcome !== "found") throw new Error("the sample was not found");
+		const comment = { ...read.details.comments[0]!, body: "- [x] commented\n" };
+		engine.setIssueDetails({ ...read, details: { ...read.details, description: "- [ ] described\n", comments: [comment] } });
+		await store.openIssueDetails(TIMBER, target41);
+		const boxes = [...panelOf(render(store))!.matchAll(/<input type="checkbox" class="markdown-checkbox"[^>]*>/g)].map(match => match[0]);
+		expect(boxes).toHaveLength(2);
+		expect(boxes[0]).toContain('disabled="" readOnly="" aria-label="Not done" title="Not done. An issue&#x27;s tasks are ticked in its tracker."');
+		expect(boxes[1]).toContain('disabled="" readOnly="" aria-label="Done" title="Done. An issue&#x27;s tasks are ticked in its tracker."');
+	});
+
 	test("Refresh reads the panel again; a failed read keeps the details and says why", async () => {
 		const { store, engine } = await boardOn();
 		await store.openIssueDetails(TIMBER, target41);

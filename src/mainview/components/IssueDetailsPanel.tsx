@@ -138,7 +138,7 @@ function Description({ details, onOpenLink }: { details: IssueDetails; onOpenLin
 			<h3 className="issue-details-subtitle">{DETAILS_TEXT.description}</h3>
 			{details.description === null
 				? <p className="issue-details-note">{DETAILS_TEXT.noDescription}</p>
-				: <MarkdownView text={details.description} path="" onOpenLink={onOpenLink} />}
+				: <MarkdownView text={details.description} path="" onOpenLink={onOpenLink} taskRefusal={DETAILS_TEXT.tasksReadOnly} />}
 		</section>
 	);
 }
@@ -209,7 +209,7 @@ function CommentItem({ comment, now, onOpenLink }: { comment: IssueComment; now:
 					<span className="issue-comment-author">{author}</span>
 					{time !== null && <time className="issue-comment-time" dateTime={comment.createdAt ?? undefined} title={time.title}>{time.text}</time>}
 				</p>
-				<MarkdownView text={comment.body} path="" onOpenLink={onOpenLink} />
+				<MarkdownView text={comment.body} path="" onOpenLink={onOpenLink} taskRefusal={DETAILS_TEXT.tasksReadOnly} />
 			</div>
 		</li>
 	);
