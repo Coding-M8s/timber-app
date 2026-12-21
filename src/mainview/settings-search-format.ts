@@ -1,5 +1,5 @@
 import { RECORDINGS_GROUP_TITLE, RECORD_TERMINALS_LABEL } from "./kept-sessions-format";
-import { COPY_PASTE_GROUP_TITLE, CTRL_COPY_PASTE_LABEL, PROGRAM_COPY_LABEL } from "./terminal-format";
+import { COPY_PASTE_GROUP_TITLE, CTRL_COPY_PASTE_LABEL, EMOJI_GROUP_TITLE, EMOJI_WIDTH_LABEL, PROGRAM_COPY_LABEL } from "./terminal-format";
 import { TERMINAL_FIND_GROUP_TITLE, TERMINAL_FIND_LABEL } from "./terminal-find-format";
 import { REMEMBER_DIALOGS_TEXT } from "./dialog-memory-format";
 import { CHANGES_SECTIONS, CHANGES_SECTION_ORDER } from "./changes-sections-format";
@@ -100,6 +100,8 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 		{ label: PROGRAM_COPY_LABEL, group: COPY_PASTE_GROUP_TITLE, keywords: ["osc 52", "neovim", "tmux", "ssh"] },
 		{ label: TERMINAL_FIND_GROUP_TITLE },
 		{ label: TERMINAL_FIND_LABEL, group: TERMINAL_FIND_GROUP_TITLE, keywords: ["search", "scrollback", "history"] },
+		{ label: EMOJI_GROUP_TITLE },
+		{ label: EMOJI_WIDTH_LABEL, group: EMOJI_GROUP_TITLE, keywords: ["unicode", "width", "grapheme", "columns"] },
 		...inGroup("New sessions", ["Name new sessions after"]),
 		...inGroup("When Timber quits", ["Keep sessions running when Timber quits"]),
 		{ label: RECORDINGS_GROUP_TITLE },

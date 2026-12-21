@@ -151,6 +151,13 @@ export interface Preferences {
 	 */
 	terminalFind: boolean;
 	/**
+	 * Whether terminals count the cells of emoji as today's agents do (issue
+	 * 1124): two for one with a skin tone, one joined from several, one with
+	 * the emoji variation selector, and one newer than Unicode 11. Phones
+	 * follow it too. Off by default, as zsh and others count the old way.
+	 */
+	terminalGraphemes: boolean;
+	/**
 	 * Whether the Changes view shows the trial sections under its graph
 	 * (issue 836): Branches, Stashes, Remotes, and Repository, tried to learn
 	 * whether each earns a place. Off by default.
@@ -497,6 +504,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		write: value => value,
 	},
 	terminalFind: {
+		fallback: () => false,
+		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	terminalGraphemes: {
 		fallback: () => false,
 		read: value => typeof value === "boolean" ? value : undefined,
 		same: (one, other) => one === other,

@@ -1,4 +1,3 @@
-import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { SCROLLBACK_LIMIT } from "../shared/terminal";
@@ -9,6 +8,7 @@ import { createShownDraws } from "./terminal-feed";
 import { terminalAppearance, watchTerminalAppearance } from "./terminal-look";
 import { createDrawWriter } from "./terminal-replies";
 import { terminalFontReady } from "./terminal-view";
+import { followTerminalWidths } from "./terminal-widths";
 
 /**
  * A read-only copy of one session's screen, for an arena dashboard's tile
@@ -49,8 +49,7 @@ export function createTerminalPreview(store: AppStore, id: string, host: HTMLEle
 		theme: { ...terminalColors() },
 		minimumContrastRatio: TERMINAL_MINIMUM_CONTRAST,
 	});
-	terminal.loadAddon(new Unicode11Addon());
-	terminal.unicode.activeVersion = "11";
+	const stopWidths = followTerminalWidths(store, terminal);
 	let disposed = false;
 	let opened = false;
 	let wanted = false;
@@ -96,6 +95,7 @@ export function createTerminalPreview(store: AppStore, id: string, host: HTMLEle
 			writer.dispose();
 			stopColors();
 			stopAppearance();
+			stopWidths();
 			terminal.dispose();
 		},
 	};

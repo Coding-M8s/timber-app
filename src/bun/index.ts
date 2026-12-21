@@ -278,6 +278,8 @@ const layout = createSavedLayout(settings);
  * before the event hub and the terminal sessions that pass events on to it.
  */
 let phoneBridge: PhoneBridge | null = null;
+/** Whether terminals count emoji as today's agents do, as last saved, for a phone that follows one (issue 1124). */
+let graphemes = false;
 /**
  * The main process's single event hub (issue 1034): each `tell` sends to the
  * window, the paired phones, or both according to `ENGINE_EVENTS`, and each
@@ -1151,6 +1153,7 @@ const engineParts: EngineCoreParts = {
 		if (after.showOrchestration && !before.showOrchestration) dispatches.resume(true);
 		followSpeechSwitch(speech, before, after);
 		recordings.turn(after.recordTerminals);
+		graphemes = after.terminalGraphemes;
 	},
 	// Issues 458 and 914: the window's unsaved text is asked again right before Timber or Git runs; the bridge asks the phone and its permission again.
 	unsavedOnDesktop: () => unsavedFiles,
@@ -1635,7 +1638,7 @@ function startPhoneBridgeNow(): void {
 		handlers: phoneHandlers(createEngineCore(engineParts, { by: "phone" })),
 		// Read once: whether a pseudo terminal can start is fixed for the platform while the app runs.
 		terminals: {
-			snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(),
+			snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(), graphemes: () => graphemes,
 			// A phone turned sideways lends columns: the window hears it through the session's record, every following phone through its size.
 			lend: (id, cols) => {
 				terminals.lend(id, cols);
@@ -1849,6 +1852,7 @@ function applyZoom(zoom: number): void {
 }
 applyZoom(startingPreferences.zoom);
 recordings.turn(startingPreferences.recordTerminals);
+graphemes = startingPreferences.terminalGraphemes;
 // Closing the last window quits the app, so it asks the same question first.
 mainWindow.on("will-close", event => {
 	if (!quitGuard.mayQuit()) (event as QuitEvent).response = { allow: false };

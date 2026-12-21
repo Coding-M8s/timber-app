@@ -3,6 +3,7 @@ import type { PhoneEngine } from "../shared/phone/methods";
 import { lastLines } from "./orchestration";
 import type { FollowSession } from "./screen-pool";
 import { createTerminalFeed } from "./terminal-feed";
+import { countEmoji } from "./terminal-emoji";
 
 /**
  * The last lines of a session's screen as text, for its card on the Orchestration board (issue 1093). It follows the
@@ -41,7 +42,7 @@ export function followLines(engine: LinesEngine): FollowSession {
 		void Promise.all([import("@xterm/xterm"), import("@xterm/addon-unicode11")]).then(([{ Terminal: XTerm }, { Unicode11Addon }]) => {
 			if (gone) return;
 			const terminal = new XTerm({ scrollback: 0, allowProposedApi: true });
-			// As the desktop's terminals: a wide character takes two columns, or the columns after it would shift.
+			// As the desktop's terminals (its setting for emoji comes with the snapshot): a wide character takes two columns, or the columns after it would shift.
 			terminal.loadAddon(new Unicode11Addon());
 			terminal.unicode.activeVersion = "11";
 			stop = followWith(engine, id, terminal, draw, begun);
@@ -74,9 +75,11 @@ function followWith(engine: LinesEngine, id: string, terminal: Terminal, draw: (
 			if (asked.id === id) engine.answerShown(asked.ask, false);
 		}),
 	];
-	engine.subscribeTerminal(id).then(answer => {
+	engine.subscribeTerminal(id).then(async answer => {
 		if (gone || answer.outcome !== "subscribed") return;
 		terminal.resize(answer.cols, answer.rows);
+		if (answer.graphemes) await countEmoji(terminal);
+		if (gone) return;
 		feed.snapshot(answer);
 	}, () => undefined).then(begun);
 	return () => {

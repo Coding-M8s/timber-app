@@ -1,5 +1,4 @@
 import { FitAddon } from "@xterm/addon-fit";
-import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
@@ -18,6 +17,7 @@ import { UNFOCUSED_DRAW_MILLISECONDS, createShownDraws } from "./terminal-feed";
 import { watchProgramCopies } from "./terminal-program-copy";
 import { createDrawWriter } from "./terminal-replies";
 import { createPaneSizes, onRedrawRequest } from "./terminal-redraw";
+import { followTerminalWidths } from "./terminal-widths";
 import { SCROLLBACK_LIMIT } from "../shared/terminal";
 import { isMac } from "./platform";
 import { type TerminalFind, type TerminalFindOptions, createTerminalFind } from "./terminal-find";
@@ -236,7 +236,7 @@ function createView(store: AppStore, id: string): TerminalView {
 		scrollback: 10000,
 		// A glyph from a stand-in font, such as a prompt's icon, is scaled into its cell instead of being cut at the edge.
 		rescaleOverlappingGlyphs: true,
-		// The width table below is a proposed part of xterm's API.
+		// The width table (./terminal-widths.ts) is a proposed part of xterm's API.
 		allowProposedApi: true,
 		// The theme's, and they follow it: xterm redraws at once, keeping the screen and the scrollback.
 		theme: { ...terminalColors() },
@@ -245,9 +245,6 @@ function createView(store: AppStore, id: string): TerminalView {
 	terminals.set(id, terminal);
 	const fitAddon = new FitAddon();
 	terminal.loadAddon(fitAddon);
-	// Emoji and other wide characters take the two cells that today's programs count for them, so a full-screen program's columns line up.
-	terminal.loadAddon(new Unicode11Addon());
-	terminal.unicode.activeVersion = "11";
 	// Links that programs mark (OSC 8) open as plain ones do, never inside the app's own window.
 	watchWebLinks(terminal, {
 		activate: (event, uri) => links.activate(event, uri),
@@ -428,6 +425,12 @@ function createView(store: AppStore, id: string): TerminalView {
 		now: () => performance.now(),
 	});
 	const stopRedrawRequests = onRedrawRequest(id, () => sizes.nudge());
+	// Emoji and other wide characters take the two cells that programs count for them, so a full-screen program's columns line up.
+	// What is printed keeps its cells when the setting changes, so a full-screen program is made to draw its screen again.
+	const stopWidths = followTerminalWidths(store, terminal, () => {
+		terminal.clearTextureAtlas();
+		if (opened && drawsWholeScreen(terminal.buffer.active.type === "alternate", thisSession())) sizes.nudge();
+	});
 	const draws = createShownDraws({
 		watch: draw => store.watchTerminal(id, (part, done) => {
 			// Before it is drawn: a pane that is not focused draws it later.
@@ -519,6 +522,7 @@ function createView(store: AppStore, id: string): TerminalView {
 			stopColors();
 			stopAppearance();
 			stopLent();
+			stopWidths();
 			clearTimeout(retry);
 			webglLender.remove(id);
 			terminal.dispose();

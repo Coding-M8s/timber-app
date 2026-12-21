@@ -80,6 +80,40 @@ key is set in Settings, Shortcuts.
 - Text selected with the mouse while the bar holds a search is unselected when
   the program prints more. Copy on select has copied it by then.
 
+## Emoji
+
+Not a key, but it decides where typed text lands. A program and the terminal
+must agree on how many columns an emoji takes, or what follows it on the line
+is drawn in the wrong place. Settings, Terminal has "Count emoji as agents do",
+off at first (issue 1124). Off, Timber counts as Unicode 11 does, each part of
+a joined emoji by itself. On, a joined emoji takes two columns.
+
+Measured on 2026-12-21 on Linux, by typing `say`, an emoji, and a word, then
+typing again three letters back and at the start of the line, drawn by
+xterm.js 6 with each table:
+
+| Program | Off | On |
+|---|---|---|
+| Claude Code 2.1.353, Codex 0.179.0 | Wrong after an emoji with a skin tone, a joined one, one with the emoji variation selector, and one newer than Unicode 11 | Right |
+| bash 5.2 | Right | Right |
+| zsh 5.9 | Right | Wrong at the start of a line with a skin tone emoji: part of the prompt is drawn over |
+| zsh 5.9 with `combining_chars` | Right | Wrong at the start of a line with an emoji that has a skin tone, is joined, or has the variation selector |
+| tmux 3.4, two panes | The text and the line between panes are in place | The same |
+
+- zsh counts each part of an emoji by itself, as Timber does with the setting
+  off, so with it on zsh loses its place when it moves back over one: to the
+  start of the line, or as it clears it. Only what is drawn is wrong, not the
+  command. Lines that a command prints in zsh are whole either way. Without
+  `combining_chars`, zsh shows the joiners as `<200d>` and `<fe0f>`.
+- On, letters that are written joined, as in Hindi, also take the columns
+  Claude Code counts, often fewer than before. Thai, Chinese, and Latin text is
+  counted as before.
+- tmux 3.4 takes a joined flag apart, whatever the setting says.
+- What was printed before the setting changed keeps its columns. A full-screen
+  program draws its screen again by itself.
+
+Not tried: vim and Zellij, which were not installed, and other agents.
+
 ## Copy
 
 - Text selected with the mouse is copied as the button is released, while

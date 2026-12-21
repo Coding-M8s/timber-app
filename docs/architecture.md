@@ -9773,8 +9773,8 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   the screen afresh. So a program that prints without end cannot bury the
   window, and Ctrl+C still gets through. What a terminal prints is private,
   like what a command prints: it is never logged.
-- **Drawing.** xterm.js 6.0.0 with the fit, web links, WebGL, and Unicode 11
-  addons, pinned exactly, and loaded the first time a terminal shows
+- **Drawing.** xterm.js 6.0.0 with the fit, web links, WebGL, Unicode 11, and
+  Unicode graphemes addons, pinned exactly, and loaded the first time a terminal shows
   (`src/mainview/terminal-view.ts`). The terminal on screen draws with
   WebGL: it is faster than the elements xterm otherwise draws with, and it
   draws lines and blocks itself, so boxes join with no gaps between rows.
@@ -9801,8 +9801,20 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   expanded one stays attached and keeps its context. The first terminal
   waits for its font, at most 1.5 seconds, because xterm measures its cells
   when it opens.
-  Wide characters such as emoji take two cells, as today's programs count
-  them. The font, the text size, and the cursor come from Settings,
+  Wide characters such as emoji take two cells, by the Unicode 11 table
+  (`followTerminalWidths` in `src/mainview/terminal-widths.ts`). While the
+  `terminalGraphemes` preference is on (Settings, Terminal, "Count emoji as
+  agents do", off by default, issue 1124), the graphemes addon's table takes
+  its place: an emoji joined from several, one with a skin tone, and one with
+  the emoji variation selector take two cells together. That table lacks the
+  emoji newer than Unicode 13, so `src/mainview/terminal-graphemes.ts` lists
+  those up to Unicode 17 and has the addon read each as one it knows. It also
+  keeps the cell of the Thai and Lao vowels AM, which the addon drops. A
+  change counts for what is printed from then on, in open terminals too, and a
+  full-screen program is made to draw its screen again. An arena tile's copy
+  of a screen follows the setting as well; the theme maker's sample, whose
+  text is fixed, does not. Which programs count which way is
+  in [Terminal keys](terminal-keys.md#emoji). The font, the text size, and the cursor come from Settings,
   Terminal (see "Terminal appearance" below). Each session's drawn terminal lives
   outside React for as long as the session does; a pane borrows it while it
   shows, so its scrollback and screen survive switching worktrees. A drawn
