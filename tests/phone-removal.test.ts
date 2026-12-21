@@ -21,7 +21,7 @@ import type { EngineCoreParts } from "../src/bun/engine-core";
 import { type PartsOverrides, phoneTable } from "./support/engine-parts";
 import { noTerminals } from "./support/phone";
 import { windows } from "./support/runtime";
-import { REAL_TIMBER_TIMEOUT_MS, fingerprint, git, isolatedEnvironment, listedWorktrees, makeRepository, ready, realTimber } from "./support/timber";
+import { REAL_TIMBER_TIMEOUT_MS, fingerprint, git, gitWith, isolatedEnvironment, listedWorktrees, makeRepository, ready, realTimber } from "./support/timber";
 
 setDefaultTimeout(REAL_TIMBER_TIMEOUT_MS);
 
@@ -137,6 +137,9 @@ function snapshot(folder: string): string {
 	return [...lines, plain("for-each-ref"), plain("rev-parse", "HEAD"), plain("stash", "list"), plain("ls-files", "--stage")].join("\n");
 }
 
+/** When every sample repository's commit was made. */
+const COMMITTED_AT = "2026-01-02T03:04:05Z";
+
 const target = (area: FileChange["area"], path: string): FileChangeTarget => ({ area, path, previousPath: null });
 
 describe.skipIf(windows)("the phone discards as the window does", () => {
@@ -166,7 +169,8 @@ describe.skipIf(windows)("the phone discards as the window does", () => {
 		git(root, "init", "--initial-branch=main", primary);
 		for (const [file, text] of Object.entries({ "keep.txt": "one\n", "edited.txt": "one\n", "other.txt": "other\n" })) writeFileSync(join(primary, file), text);
 		git(primary, "add", "--all");
-		git(primary, "commit", "-m", "Files");
+		// A fixed date: two samples are compared by their commits' hashes, which hold the second each was made in.
+		gitWith({ GIT_AUTHOR_DATE: COMMITTED_AT, GIT_COMMITTER_DATE: COMMITTED_AT }, primary, "commit", "-m", "Files");
 		git(primary, "worktree", "add", "-b", "feat/x", linked);
 		setUp(linked);
 		const listed: Repository = {

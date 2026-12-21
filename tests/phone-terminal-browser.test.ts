@@ -1258,6 +1258,8 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 		const openRow = async () => {
 			await phone!.tap(".text-size-open");
 			await phone!.until(`document.querySelector(${JSON.stringify(ROW)})`, "the row opened");
+			// xterm is loaded after the screen shows, and the row says the chosen size without it.
+			await phone!.until(`document.querySelector(".xterm-rows")`, "xterm drew the terminal");
 		};
 		const tapSize = (which: "smaller" | "bigger" | "fit") => phone!.tap(`[data-text-size=${which}]`);
 		const sizeText = () => phone!.evaluate<string>(`document.querySelector(".text-size-now").textContent`);

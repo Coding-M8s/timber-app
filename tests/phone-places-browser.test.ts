@@ -29,6 +29,8 @@ function desktop() {
 		files: Array.from({ length: 60 }, (_, index) => `file-${String(index).padStart(2, "0")}.txt`),
 		folder: true,
 		fileReads: 0,
+		/** Each read of a file after the first waits for this, when it is set. */
+		laterReads: null as Promise<void> | null,
 		changed: Array.from({ length: 60 }, (_, index) => change(`changed-${String(index).padStart(2, "0")}.txt`)),
 		addSession(id: string, at: string) {
 			state.sessions = [...state.sessions, { id, kind: "terminal", name: `zsh ${id}`, repository: "/work/one", worktree: at, path: `/work/${at}`, command: "", shell: "/usr/bin/zsh", state: { kind: "running" }, status: null, children: [] } as unknown as TerminalSession];
@@ -44,9 +46,13 @@ function desktop() {
 			: state.folder
 				? { outcome: "listed", folder, more: 0, entries: [{ name: "inner.txt", path: "src/inner.txt", kind: "file", ignored: false }] }
 				: { outcome: "missing", folder, message: "Nothing is at src." },
-		readWorktreeFile: async ({ path }) => (state.fileReads += 1, state.files.includes(path))
-			? { outcome: "read", path, content: { kind: "text", text: Array.from({ length: 400 }, (_, line) => `${path} ${line + 1}`).join("\n") } as never }
-			: { outcome: "missing", path, message: `${path} is gone.` },
+		readWorktreeFile: async ({ path }) => {
+			state.fileReads += 1;
+			if (state.fileReads > 1) await state.laterReads;
+			return state.files.includes(path)
+				? { outcome: "read", path, content: { kind: "text", text: Array.from({ length: 400 }, (_, line) => `${path} ${line + 1}`).join("\n") } as never }
+				: { outcome: "missing", path, message: `${path} is gone.` };
+		},
 		readFileChanges: async () => ({ outcome: "read", files: state.changed, more: false, compared: "uncommitted", base: null as never, hasCommit: true, operation: null, detached: false }),
 		readFileDiff: async ({ file }) => {
 			const found = state.changed.find(each => each.path === file.path) ?? null;
@@ -125,6 +131,25 @@ describe.skipIf(browserPath === null)("the phone app opened again", () => {
 		expect(await tabShown()).toBe("Files");
 		await phone!.until(`document.querySelector("[data-tree-path='src/inner.txt']")`, "the folder is still open");
 		await isAt("[data-panel=files] .scroller", 900);
+	});
+
+	test("is on the file where it was, also when the file is read once more under the strip that says so", async () => {
+		const { origin, state } = await openAt("two");
+		await tapTab("files");
+		await press("[data-tree-path='file-05.txt']");
+		await onScreen("file");
+		await scrollTo("[data-file=text]", 3000);
+
+		// The file shows from the first read; the workspace's answer asks for a second, which ends only when told to.
+		const second = Promise.withResolvers<void>();
+		state.fileReads = 0;
+		state.laterReads = second.promise;
+		await phone!.open(`${origin}/`);
+		await onScreen("file");
+		await phone!.until(`document.querySelector("[data-file=text] .pull")?.offsetHeight > 0`, "the file showed, being read again");
+		second.resolve();
+		await phone!.until(`document.querySelector("[data-file=text] .pull")?.offsetHeight === 0`, "the second read ended");
+		await isAt("[data-file=text]", 3000);
 	});
 
 	test("is on the Files list it was on, read again from nothing, with its folder open and where it was scrolled", async () => {
