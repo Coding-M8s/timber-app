@@ -172,7 +172,8 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 		// The socket closes, as when the phone locks, and output goes on meanwhile.
 		stopBridge();
 		await phone!.until(`document.querySelector(".terminal-notice")?.textContent === "Not connected"`, "the screen said it lost the desktop");
-		expect(await phone!.evaluate(`[...document.querySelectorAll(".key, .keyboard-toggle")].every(key => key.disabled)`)).toBe(true);
+		// The keyboard button stays on, since what is typed now is kept (issue 1165, tests/phone-direct-typing-browser.test.ts).
+		expect(await phone!.evaluate(`[...document.querySelectorAll(".key:not(.keyboard-toggle)")].every(key => key.disabled)`)).toBe(true);
 		agent().print("marker-while-away\r\n");
 
 		startBridge({ port: first.port, pairing: first.pairing });

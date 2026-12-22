@@ -20,8 +20,10 @@ export interface SettingsScreenProps {
 	status: Status;
 	/** The "Notify this phone" row, or null where it does not apply (the demo). */
 	push: PushView | null;
-	/** Where it keeps the two switches for the terminal (issue 1161). Absent means no rows. */
+	/** Where it keeps the switches for the terminal (issues 1161, 1163, and 1165). Absent means no rows. */
 	terminals?: TerminalSwitchStores | undefined;
+	/** Throw away what was typed while not connected (issue 1165). */
+	dropKept?: (() => void) | undefined;
 	/** The phone's dictation (issue 461): its rows show where it is available. Absent means none. */
 	dictation?: BrowserDictation | undefined;
 	/** This phone's Orchestration switch (issue 1093), the desktop's, and the change of this phone's. */
@@ -59,12 +61,12 @@ function PlanLimitsRow({ planLimits }: { planLimits: SettingsScreenProps["planLi
 	);
 }
 
-/** The Terminal's rows: the key row (issue 1158) and its switches (issue 1161), where each is kept. */
-function TerminalRows({ keyRow, terminals }: Pick<SettingsScreenProps, "keyRow" | "terminals">) {
+/** The Terminal's rows: the key row (issue 1158) and its switches (issues 1161, 1163, and 1165), where each is kept. */
+function TerminalRows({ keyRow, terminals, dropKept = () => undefined }: Pick<SettingsScreenProps, "keyRow" | "terminals" | "dropKept">) {
 	return (
 		<>
 			{keyRow !== undefined && <KeyRowRow store={keyRow} />}
-			{terminals !== undefined && <TerminalSwitches stores={terminals} />}
+			{terminals !== undefined && <TerminalSwitches stores={terminals} dropKept={dropKept} />}
 		</>
 	);
 }
@@ -82,9 +84,9 @@ function DisconnectRow({ demo, onDisconnect }: { demo: boolean; onDisconnect: ()
 }
 
 /**
- * The phone's Settings screen (issue 808): Orchestration (issue 1093), Notify this phone, the only place notifications are turned on, the worktree colors (issue 912), "Settings on every screen" (issue 1192), "Plan limits on every screen" (issue 1193), the key row (issue 1158), the terminal's width and cursor (issue 1161), the answer buttons (issue 1163), the dictation settings, what to do when the screen does not turn (issue 1159), Report a problem (issue 1188), and Disconnect.
+ * The phone's Settings screen (issue 808): Orchestration (issue 1093), Notify this phone, the only place notifications are turned on, the worktree colors (issue 912), "Settings on every screen" (issue 1192), "Plan limits on every screen" (issue 1193), the key row (issue 1158), the terminal's width and cursor (issue 1161), the answer buttons (issue 1163), keeping what is typed while not connected (issue 1165), the dictation settings, what to do when the screen does not turn (issue 1159), Report a problem (issue 1188), and Disconnect.
  */
-export function SettingsScreen({ status, push, terminals, dictation, orchestration, colors, onChangeColors, everywhere, planLimits, keyRow, turning, reports, onBack, onDisconnect }: SettingsScreenProps) {
+export function SettingsScreen({ status, push, terminals, dropKept, dictation, orchestration, colors, onChangeColors, everywhere, planLimits, keyRow, turning, reports, onBack, onDisconnect }: SettingsScreenProps) {
 	const scroller = useRef<HTMLDivElement>(null);
 	useKeepPlace(scroller);
 	return (
@@ -103,7 +105,7 @@ export function SettingsScreen({ status, push, terminals, dictation, orchestrati
 				<ColorsRow colors={colors} onChange={onChangeColors} />
 				<EverywhereRow everywhere={everywhere} />
 				<PlanLimitsRow planLimits={planLimits} />
-				<TerminalRows keyRow={keyRow} terminals={terminals} />
+				<TerminalRows keyRow={keyRow} terminals={terminals} dropKept={dropKept} />
 				<DictationRows dictation={dictation} />
 				{turning != null && <TurnRow words={turning} />}
 				<ReportRows reports={reports} />

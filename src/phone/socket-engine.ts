@@ -444,6 +444,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		},
 		subscribeTerminal: id => ask("subscribeTerminal", id),
 		unsubscribeTerminal: id => void request("unsubscribeTerminal", id).catch(() => undefined),
+		readHiddenInput: id => ask("readHiddenInput", id),
 		seeTerminal: id => {
 			try {
 				options.onSeen?.(id);

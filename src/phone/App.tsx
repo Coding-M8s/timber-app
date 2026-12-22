@@ -11,6 +11,7 @@ import type { PhonePlatform } from "./platform";
 import type { PushView } from "./push-state";
 import { type Folds, changedFolds, openAround, readFolded, toggleFolded } from "./folded";
 import { useFileDrafts } from "./use-file-drafts";
+import { useKeptTyping } from "./use-kept-typing";
 import { useRecentFiles } from "./use-recent-files";
 import { turnHelp } from "./turn-repair";
 import { type SavedPlaces, createPlaces } from "./places";
@@ -369,11 +370,12 @@ function useKeptForDesktop(platform: PhonePlatform, desktop: CurrentDesktop, dem
 	const { folded, foldsNow, keepFolds } = useFolds(platform, desktop, demoActive);
 	const recentFiles = useRecentFiles(platform, desktop, demoActive);
 	const fileDrafts = useFileDrafts(platform, desktop, demoActive);
+	const keptTyping = useKeptTyping(platform, desktop, demoActive, sessions);
 	const issueBoards = useIssueBoards(desktop);
 	const orchestration = useOrchestrationKept(platform, desktop, demoActive);
 	usePlatformKept(platform, desktop);
 	const resets = useUsageResets(platform, desktop, demoActive);
-	return { resets, keepNotice, setKeepNotice, waitingOrder, setWaitingOrder, notice, setupWaits, places, folded, foldsNow, keepFolds, recentFiles, fileDrafts, issueBoards, orchestration };
+	return { resets, keptTyping, keepNotice, setKeepNotice, waitingOrder, setWaitingOrder, notice, setupWaits, places, folded, foldsNow, keepFolds, recentFiles, fileDrafts, issueBoards, orchestration };
 }
 
 interface CurrentDesktopParts {
@@ -975,6 +977,7 @@ function settingsScreen({ phone, platform, push, colors, everywhere, limitsButto
 			colors={colors.colors}
 			onChangeColors={colors.change}
 			terminals={platform}
+			dropKept={phone.keptTyping.clear}
 			dictation={platform.dictation}
 			keyRow={platform.keyRow}
 			turning={turnHelp(platform.homeScreen)}
@@ -997,7 +1000,7 @@ function worktreeScreen(view: ScreenView, screen: Screen) {
 	const engine = engineOf(phone);
 	if (found === null || engine === null) return null;
 	const { workspace, navigation, setupWaits, reloadTick } = phone;
-	return fromLater(view, ({ WorktreeScreen }) => <WorktreeScreen key={found.key} engine={engine} place={phone.demoActive ? undefined : phone.places.worktree(found.worktree.id)} restored={found.restored} openSession={found.session} initialTab={found.tab} recentFiles={phone.recentFiles} drafts={phone.fileDrafts} pullRequests={workspace.pullRequests[found.repository.path]} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} snoozed={workspace.asleep?.[found.worktree.id]?.snoozed === true} removing={removalOf(removals.rows, found.repository.path, found.worktree.path) !== null} status={statusOf(phone)} appearance={appearance.appearance} device={platform} onBack={() => navigation.back()} leaveFromSession={fromBoard(screen)} onReload={() => void reload(engine, found.repository.path)} onRemoved={() => leaveRemoved(phone, found.worktree.id, () => void reload(engine, found.repository.path))} onSession={session => applySession(phone, session)} onWorkflowStarted={run => setupWaits.run(engine, () => engineOf(phone), run)} onNewWorktree={workflow => navigation.open({ name: "new-worktree", repository: found.repository.path, workflow })} onNewBranch={session => navigation.open({ name: "new-worktree", repository: found.repository.path, base: startBaseOf(found.worktree), session })} onOpenElsewhere={session => navigation.open({ name: "worktree", id: session.worktree, session: session.id })} />);
+	return fromLater(view, ({ WorktreeScreen }) => <WorktreeScreen key={found.key} engine={engine} place={phone.demoActive ? undefined : phone.places.worktree(found.worktree.id)} restored={found.restored} openSession={found.session} initialTab={found.tab} recentFiles={phone.recentFiles} drafts={phone.fileDrafts} pullRequests={workspace.pullRequests[found.repository.path]} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} snoozed={workspace.asleep?.[found.worktree.id]?.snoozed === true} removing={removalOf(removals.rows, found.repository.path, found.worktree.path) !== null} status={statusOf(phone)} appearance={appearance.appearance} device={{ ...platform, typing: phone.keptTyping.typing }} onBack={() => navigation.back()} leaveFromSession={fromBoard(screen)} onReload={() => void reload(engine, found.repository.path)} onRemoved={() => leaveRemoved(phone, found.worktree.id, () => void reload(engine, found.repository.path))} onSession={session => applySession(phone, session)} onWorkflowStarted={run => setupWaits.run(engine, () => engineOf(phone), run)} onNewWorktree={workflow => navigation.open({ name: "new-worktree", repository: found.repository.path, workflow })} onNewBranch={session => navigation.open({ name: "new-worktree", repository: found.repository.path, base: startBaseOf(found.worktree), session })} onOpenElsewhere={session => navigation.open({ name: "worktree", id: session.worktree, session: session.id })} />);
 }
 
 /** Done removed a worktree (issue 458): its screen goes to Workspace, and its repository is read again. */

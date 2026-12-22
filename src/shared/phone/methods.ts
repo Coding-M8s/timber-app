@@ -399,6 +399,8 @@ export const PHONE_METHODS = {
 	answerTerminal: { kind: "engine", writes: true, wait: "answer", params: (params: unknown) => checked(readAnswerTerminalParams, params) },
 	subscribeTerminal: { kind: "socket", writes: false, wait: "answer", params: sessionId },
 	unsubscribeTerminal: { kind: "socket", writes: false, wait: "answer", params: sessionId },
+	// Issue 1165: whether a session the phone follows hides what is typed, as for a password, so the phone keeps nothing of it.
+	readHiddenInput: { kind: "socket", writes: false, wait: "answer", params: sessionId },
 	// Issue 826: whether the phone shows a session, answered when the desktop asks before it pushes.
 	answerShown: { kind: "socket", writes: false, wait: "answer", params: shownAnswer },
 	// Issue 827: the phone shows this session, so its notification goes from the desktop and from every phone.
@@ -687,6 +689,8 @@ export interface PhoneTerminals {
 	subscribeTerminal(id: string): Promise<TerminalSubscription>;
 	/** Stop following a terminal. Nothing to wait for. */
 	unsubscribeTerminal(id: string): void;
+	/** Whether the program in a followed session hides what is typed now, as for a password (issue 1165). False where the desktop cannot tell. */
+	readHiddenInput(id: string): Promise<boolean>;
 	/** This phone shows the session (issue 827): the desktop takes its notification back, from every phone. Nothing to wait for. */
 	seeTerminal(id: string): void;
 	onTerminalSize(listener: (size: PhoneTerminalSize) => void): () => void;
