@@ -6,7 +6,8 @@ import { useAppState, useStore } from "../store/react";
 import { type CleanUpItem, type CleanUpRow, type CleanUpSession, type CleanUpSessionState, type SharedPreviews, createCleanUpSession, previewedRows, readyRows, sharePreviews, tickedRows } from "../store/clean-up-session";
 import { type DialogRequest, isBeingRemoved, runningSessionCount } from "../store/state";
 import type { AppStore } from "../store/store";
-import { CleanUpFoot, CleanUpFrame, CleanUpLoading, CleanUpReadyHead, CleanUpReadyList, CleanUpSkippedList } from "./CleanUpMergedDialog";
+import { CleanUpFoot, CleanUpFrame, CleanUpLoading, CleanUpReadyHead, CleanUpReadyList, CleanUpReviewSwitch, CleanUpSkippedList } from "./CleanUpMergedDialog";
+import { cleanUpReviewOf } from "./done-dialog-parts";
 
 /** One repository's part of the dialog for a group. */
 export interface CleanUpGroupSection {
@@ -24,6 +25,8 @@ export interface CleanUpMergedGroupDialogViewProps {
 	sections: readonly CleanUpGroupSection[];
 	beingRemoved: (repository: string, path: string) => boolean;
 	runningSessions: (repository: string, worktree: Worktree) => number;
+	/** The one switch for every section was turned on or off. */
+	onDeletesReviews: (on: boolean) => void;
 	onRefresh: () => void;
 	onOpenDone: (repository: string, row: CleanUpRow) => void;
 	onTick: (repository: string, path: string, ticked: boolean) => void;
@@ -40,16 +43,17 @@ export interface CleanUpMergedGroupDialogViewProps {
  * about every section at once. It holds no state of its own.
  */
 export function CleanUpMergedGroupDialogView(props: CleanUpMergedGroupDialogViewProps) {
-	const { group, sections, beingRemoved, runningSessions, onRefresh, onOpenDone, onTick, onTickAll, onRemove, onClose } = props;
+	const { group, sections, beingRemoved, runningSessions, onDeletesReviews, onRefresh, onOpenDone, onTick, onTickAll, onRemove, onClose } = props;
 	const ready = sections.reduce((total, section) => total + readyRows(section.session).length, 0);
-	const ticked = sections.flatMap(section => tickedRows(section.session).map(row => ({ repository: section.repository, worktree: row.worktree })));
+	const ticked = sections.flatMap(section => tickedRows(section.session).map(row => ({ repository: section.repository, row })));
 	// Remove leaves an unticked worktree, so its sessions keep running.
-	const sessionsTotal = describeCleanUpSessionsTotal(ticked.reduce((total, row) => total + runningSessions(row.repository, row.worktree), 0));
+	const sessionsTotal = describeCleanUpSessionsTotal(ticked.reduce((total, row) => total + runningSessions(row.repository, row.row.worktree), 0));
 	const loading = sections.reduce((total, section) => total + section.session.rows.filter(row => row.kind === "loading").length, 0);
 
 	return (
-		<CleanUpFrame kind="clean-up-merged-group" title={describeCleanUpTitle(group)} ticked={ticked.map(row => row.worktree.path)} ready={ready} loading={loading} onRemove={onRemove} onClose={onClose}>
+		<CleanUpFrame kind="clean-up-merged-group" title={describeCleanUpTitle(group)} ticked={ticked.map(({ row }) => row.worktree.path)} ready={ready} loading={loading} onRemove={onRemove} onClose={onClose}>
 			<CleanUpLoading count={loading} />
+			<CleanUpReviewSwitch on={groupDeletesReviews(sections.map(section => section.session))} onChange={onDeletesReviews} />
 			<CleanUpReadyHead count={ready} label="Ready worktrees in every repository" onTickAll={onTickAll} />
 			{sections.map(({ repository, name, session }) => (
 				<section key={repository} className="clean-up-repository" aria-label={name}>
@@ -64,9 +68,15 @@ export function CleanUpMergedGroupDialogView(props: CleanUpMergedGroupDialogView
 					<CleanUpSkippedList session={session} label={`Skipped in ${name}`} beingRemoved={path => beingRemoved(repository, path)} onOpenDone={row => onOpenDone(repository, row)} />
 				</section>
 			))}
-			<CleanUpFoot sessionsTotal={sessionsTotal} previewed={sections.flatMap(section => previewedRows(section.session))} loading={loading > 0} onRefresh={onRefresh} />
+			<CleanUpFoot sessionsTotal={sessionsTotal} ticked={ticked.map(({ row }) => row)} previewed={sections.flatMap(section => previewedRows(section.session))} loading={loading > 0} onRefresh={onRefresh} />
 		</CleanUpFrame>
 	);
+}
+
+/** Where the one switch stands: null when no section has a review it could delete. */
+function groupDeletesReviews(sessions: readonly CleanUpSessionState[]): boolean | null {
+	const offered = sessions.filter(session => session.deletesReviews !== null);
+	return offered.length === 0 ? null : offered.some(session => session.deletesReviews);
 }
 
 /** What the dialog for a group knows from its opening on. */
@@ -104,6 +114,8 @@ export function openGroupCleanUp(store: AppStore, group: string): OpenedGroup | 
 			preview: previews.preview,
 			current: path => store.getState().repositories.find(candidate => candidate.path === repository.path)?.worktrees.find(worktree => worktree.path === path) ?? null,
 			beingRemoved: path => isBeingRemoved(store.getState(), repository.path, path),
+			// Each repository has its own "Delete my review on Done" (issue 1183).
+			reviewOf: cleanUpReviewOf(state, repository.path),
 			apply: items => void removals.push({ repository: repository.path, items }),
 		});
 		return { repository: repository.path, session };
@@ -124,6 +136,21 @@ export function sectionsNow(sections: readonly OpenedSection[], dropped: Readonl
 	const kept = sections.filter(section => !dropped.has(section.repository));
 	const there = (section: OpenedSection) => repositories.some(repository => repository.path === section.repository && repository.available);
 	return { live: kept.filter(there), gone: kept.filter(section => !there(section)) };
+}
+
+/**
+ * Turn the one switch on or off for every live section that has it, each of
+ * which asks for its previews again. Its earlier ones still waiting their
+ * turn are not asked for; a section without the switch goes on as it was.
+ */
+export function setGroupDeletesReviews(opened: OpenedGroup, live: readonly OpenedSection[], on: boolean): void {
+	const changing = live.filter(section => {
+		const { deletesReviews } = section.session.getState();
+		return deletesReviews !== null && deletesReviews !== on;
+	});
+	for (const section of changing) opened.previews.drop(section.repository);
+	// In the same turn, so the dropped answers find a newer round and are not used.
+	for (const section of changing) section.session.setDeletesReviews(on);
 }
 
 /**
@@ -196,6 +223,7 @@ export function CleanUpMergedGroupDialog({ request }: { request: Extract<DialogR
 				const found = listed(repository)?.worktrees.find(candidate => candidate.path === worktree.path);
 				return found ? runningSessionCount(state, found.id) : 0;
 			}}
+			onDeletesReviews={on => setGroupDeletesReviews(opened, live, on)}
 			onRefresh={() => {
 				for (const section of live) section.session.refresh();
 			}}

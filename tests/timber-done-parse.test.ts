@@ -285,7 +285,10 @@ describe("readDoneReviewOutcome", () => {
 	test("failed: the remote refused, or a local review ref was left behind", () => {
 		expect(readDoneReviewOutcome(cleanup(remote("failed", null, "declined by hook")))).toEqual({ kind: "failed", ref: "refs/timber/reviews/feat/x", diagnostic: "declined by hook" });
 		expect(readDoneReviewOutcome(cleanup(remote("deleted-requested"), { failed: true, retainedRefs: [{ ref: "refs/timber/reviews/feat/x", diagnostic: "locked" }] })))
-			.toEqual({ kind: "failed", ref: "refs/timber/reviews/feat/x", diagnostic: "locked" });
+			.toEqual({ kind: "failed", ref: "refs/timber/reviews/feat/x", diagnostic: "locked", localOnly: true });
+		// Timber kept the one on the remote as well: both are told.
+		expect(readDoneReviewOutcome(cleanup(remote("kept", "offline", "No network."), { failed: true, retainedRefs: [{ ref: "refs/timber/reviews/feat/x", diagnostic: "locked" }] })))
+			.toEqual({ kind: "failed", ref: "refs/timber/reviews/feat/x", diagnostic: "locked", localOnly: true, kept: { kind: "kept", reason: "offline", diagnostic: "No network." } });
 	});
 });
 

@@ -15,7 +15,16 @@ import { DONE_PREVIEW_MINUTES, type DonePreview, type DoneReviewKeptReason, type
 /** Said in a preview that deletes no review: Timber's cleanup then works on local state only. */
 export const DONE_REMOTE_NOTE = "Nothing on a remote is touched. Remote branches and remote-tracking refs stay as they are.";
 
-/** Clean up merged keeps every branch's review (`--keep-review`): deleting one is decided one review at a time, by its author. */
+/** The label of the one switch of Clean up merged and picked worktrees (issue 1183). */
+export const CLEAN_UP_REVIEW_SWITCH_LABEL = "Delete my reviews for everyone";
+
+/** What that switch does, under its label. */
+export const CLEAN_UP_REVIEW_SWITCH_HINT = "Permanently removes the review of each worktree below that says so, with every reviewer's decisions, for everyone. Off keeps every review.";
+
+/** Said in place of the two notes below once a ticked row deletes a review. */
+export const CLEAN_UP_DELETES_REVIEWS_NOTE = "Nothing else on a remote is touched. Only the reviews of ticked worktrees that say so above are deleted.";
+
+/** Said while no ticked row deletes a review. */
 export const CLEAN_UP_REVIEWS_NOTE = "Each branch's review stays on the remote. Its pull request's author can delete it from Done, or from Settings, Repository, Reviews.";
 
 /** The label of the author's switch (issue 688). */
@@ -37,15 +46,21 @@ export const DONE_REVIEW_STAYS = "The review stays on the remote for its author.
  * review that Timber keeps anyway is said to be kept.
  */
 export function describeRemoteEffect(preview: DonePreview, asked: boolean): string {
+	const effect = describeReviewEffect(preview, asked);
+	const rest = preview.review === null ? DONE_REMOTE_NOTE : "Nothing else on a remote is touched.";
+	return effect === null ? rest : `${effect} ${rest}`;
+}
+
+/** What becomes of the branch's review, from the preview, or null when it is kept and nobody `asked` otherwise. */
+export function describeReviewEffect(preview: DonePreview, asked: boolean): string | null {
 	const { review } = preview;
-	const rest = "Nothing else on a remote is touched.";
 	if (review === null) {
 		const kept = asked && preview.worktree.branch !== null && !preview.options.keepBranch;
-		return kept ? `Timber keeps the branch's review for this repository (its delete_review_after_merge setting, or no review remote). ${DONE_REMOTE_NOTE}` : DONE_REMOTE_NOTE;
+		return kept ? "Timber keeps the branch's review for this repository (its delete_review_after_merge setting, or no review remote)." : null;
 	}
 	const target = `the review ${review.ref} on ${review.remote}, with every reviewer's decisions,`;
-	if (review.when === "always") return `After the branch is deleted, ${target} is deleted for everyone. ${rest}`;
-	return `If your pull request merged this branch's last commit, ${target} is deleted for everyone after the branch is. Otherwise it stays. ${rest}`;
+	if (review.when === "always") return `After the branch is deleted, ${target} is deleted for everyone.`;
+	return `If your pull request merged this branch's last commit, ${target} is deleted for everyone after the branch is. Otherwise it stays.`;
 }
 
 /**
@@ -68,15 +83,18 @@ const KEPT_WORDS: Record<DoneReviewKeptReason, string> = {
 /** The reasons whose fix only Timber's words name: which host, which sign-in, or what the lookup lacked. */
 const TOLD_REASONS: ReadonlySet<DoneReviewKeptReason> = new Set(["offline", "sign-in-needed", "lookup-failed"]);
 
+/** Why a review was kept, with Timber's words where only they name the fix. */
+function describeKept({ reason, diagnostic }: Extract<DoneReviewOutcome, { kind: "kept" }>): string {
+	return TOLD_REASONS.has(reason) && diagnostic !== null ? `${KEPT_WORDS[reason]}. Timber says: ${diagnostic}` : KEPT_WORDS[reason];
+}
+
 /** What became of the branch's review, as the done record says it (issue 688). */
 export function describeReviewOutcome(outcome: DoneReviewOutcome): string {
 	switch (outcome.kind) {
 		case "deleted":
 			return "Review deleted for everyone";
 		case "kept":
-			return TOLD_REASONS.has(outcome.reason) && outcome.diagnostic !== null
-				? `Review kept: ${KEPT_WORDS[outcome.reason]}. Timber says: ${outcome.diagnostic}`
-				: `Review kept: ${KEPT_WORDS[outcome.reason]}`;
+			return `Review kept: ${describeKept(outcome)}`;
 		case "failed":
 			return `Couldn't delete the review: ${outcome.ref}`;
 	}
@@ -85,6 +103,34 @@ export function describeReviewOutcome(outcome: DoneReviewOutcome): string {
 /** A toast with the review's outcome after it, when there is one. */
 export function withReviewOutcome(toast: string, outcome: DoneReviewOutcome | null | undefined): string {
 	return outcome ? `${toast}. ${describeReviewOutcome(outcome)}` : toast;
+}
+
+/** A removed worktree of a run whose review was not cleaned up as asked. */
+export interface ReviewLeft {
+	/** The worktree's name in the list. */
+	label: string;
+	outcome: Extract<DoneReviewOutcome, { kind: "kept" | "failed" }>;
+}
+
+/**
+ * What the toast of a run adds about reviews (issue 1183), or null for none:
+ * each that was to be deleted and was not, with why, and each whose ref in
+ * this repository was left behind.
+ */
+export function describeReviewsLeft(left: readonly ReviewLeft[]): string | null {
+	const list = (items: readonly ReviewLeft[]) => items.map(({ label, outcome }) => {
+		const why = outcome.kind === "kept" ? describeKept(outcome) : outcome.diagnostic;
+		return why === null ? label : `${label} (${why.replace(/\.$/, "")})`;
+	}).join(", ");
+	const localOnly = left.filter(({ outcome }) => outcome.kind === "failed" && outcome.localOnly);
+	const onRemote = left.filter(item => !localOnly.includes(item));
+	const parts = [
+		...(onRemote.length > 0 ? [`${onRemote.length === 1 ? "Review" : "Reviews"} not deleted: ${list(onRemote)}.`] : []),
+		...(localOnly.length > 0 ? [`Local review data left behind: ${list(localOnly)}.`] : []),
+		// Only a failure leaves a record in the sidebar.
+		...(left.some(({ outcome }) => outcome.kind === "failed") ? ["The sidebar shows what Timber said."] : []),
+	];
+	return parts.length === 0 ? null : parts.join(" ");
 }
 
 export const DONE_EXPIRED_NOTE = `This preview expired. Timber accepts a preview for ${DONE_PREVIEW_MINUTES} minutes, so ask for a new one.`;

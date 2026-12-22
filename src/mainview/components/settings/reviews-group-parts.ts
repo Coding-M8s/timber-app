@@ -12,7 +12,7 @@ export const REVIEWS_TEXT = {
 	title: "Reviews",
 	description: "Branch reviews on this repository's review remote. Deleting one removes every reviewer's decisions, for everyone.",
 	settingLabel: "Delete my review on Done",
-	settingHint: "Where the Done dialog's \"Delete the review for everyone\" switch starts when you opened the branch's pull request. You can still flip it there. It never applies to anyone else's review. Kept in the app's settings.",
+	settingHint: "Where the Done dialog's \"Delete the review for everyone\" switch starts when you opened the branch's pull request. You can still flip it there. Clean up merged and Done for picked worktrees follow it too, with one \"Delete my reviews for everyone\" switch. It never applies to anyone else's review. Kept in the app's settings.",
 	merged: "When the PR merged",
 	always: "Always",
 	listHint: "Listing reads the review remote and its pull requests on GitHub or Bitbucket. Nothing is changed by it.",

@@ -1,11 +1,14 @@
 import type { TimberFailure, Worktree } from "../../shared/model";
-import { DEFAULT_DONE_OPTIONS, type DonePreview, type DonePreviewRequest, type DonePreviewResult, previewMatchesOptions } from "../../shared/timber-done";
+import { DEFAULT_DONE_OPTIONS, type DoneOptions, type DonePreview, type DonePreviewRequest, type DonePreviewResult, type DoneReviewOption, previewMatchesOptions } from "../../shared/timber-done";
 import { BEING_REMOVED_ALREADY, CLEAN_UP_LIMIT, CLEAN_UP_PREVIEWS_AT_ONCE, OVER_LIMIT_REASON, describeReadyWarning, lossOf } from "../clean-up-format";
 import { DONE_EXPIRED_NOTE } from "../done-format";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 
-/** Where one candidate of Clean up merged stands in the dialog. */
-export type CleanUpRow = { worktree: Worktree } & (
+/**
+ * Where one candidate of Clean up merged stands in the dialog. `review` is
+ * what its preview was asked to do with the branch's review (issue 1183).
+ */
+export type CleanUpRow = { worktree: Worktree; review: DoneReviewOption } & (
 	/** Timber has been asked for its preview and has not answered yet. */
 	| { kind: "loading" }
 	/**
@@ -29,6 +32,12 @@ export interface CleanUpSessionState {
 	 * again, starts ticked unless it was unticked before.
 	 */
 	unticked: ReadonlySet<string>;
+	/**
+	 * Whether "Delete my reviews for everyone" is on (issue 1183), or null
+	 * when no previewed candidate has a review it could delete, so there is
+	 * no switch.
+	 */
+	deletesReviews: boolean | null;
 }
 
 /** One worktree to remove, with the preview its removal approves. */
@@ -67,6 +76,12 @@ export interface CleanUpSessionDependencies {
 	unticked?: readonly string[];
 	/** Why a candidate past the limit is skipped. `OVER_LIMIT_REASON`, of Clean up merged, by default. */
 	overLimitReason?: string;
+	/**
+	 * What becomes of a worktree's review while the switch is on
+	 * (`cleanUpReviewOf` in ../components/done-dialog-parts.ts). Every review
+	 * is kept without it.
+	 */
+	reviewOf?: (worktree: Worktree) => DoneReviewOption;
 	/** How the session waits for a preview to expire. Tests pass their own clock. */
 	schedule?: Schedule;
 	/** The time in Unix milliseconds. */
@@ -75,7 +90,7 @@ export interface CleanUpSessionDependencies {
 
 /**
  * What an open Clean up merged dialog knows: one preview per candidate, with
- * Timber's default options, sorted into Ready and Skipped. It keeps the Done
+ * Timber's default options and the review option of its row, sorted into Ready and Skipped. It keeps the Done
  * dialog's promises for every row on its own.
  *
  * - An older preview never replaces a newer one: every round of questions
@@ -95,6 +110,12 @@ export interface CleanUpSession {
 	stop(): void;
 	/** Ask for every preview again. */
 	refresh(): void;
+	/**
+	 * Turn "Delete my reviews for everyone" on or off, and ask for every
+	 * preview again, so what is approved is what the switch says. False, with
+	 * nothing asked, when there is no switch or it is there already.
+	 */
+	setDeletesReviews(on: boolean): boolean;
 	/** Tick or untick the Ready row of the worktree at this path. Any other row is left as it is. */
 	tick(path: string, ticked: boolean): void;
 	/**
@@ -175,20 +196,30 @@ export function sharePreviews(preview: (request: DonePreviewRequest) => Promise<
 	};
 }
 
-const skipped = (worktree: Worktree, reason: string, failure: TimberFailure | null = null): CleanUpRow => ({ worktree, kind: "skipped", reason, failure });
+const skipped = (worktree: Worktree, review: DoneReviewOption, reason: string, failure: TimberFailure | null = null): CleanUpRow => ({ worktree, review, kind: "skipped", reason, failure });
+/** The options a row is previewed with: Timber's defaults, and what becomes of its review. */
+export const cleanUpOptions = (review: DoneReviewOption): DoneOptions => ({ ...DEFAULT_DONE_OPTIONS, review });
+const OTHER_OPTIONS_REASON = "The preview that arrived is for other options than were asked for. It was not used.";
+const OTHER_BRANCH_REASON = "It is on another branch than the list says, so whose review would be deleted is not known. Refresh the list and preview again.";
 const GONE_REASON = "It is no longer in the list.";
 
 export function createCleanUpSession(dependencies: CleanUpSessionDependencies): CleanUpSession {
-	const { repository, schedule = scheduleWithTimer, now = Date.now, limit = CLEAN_UP_LIMIT, keepsLoss = false } = dependencies;
+	const { repository, schedule = scheduleWithTimer, now = Date.now, limit = CLEAN_UP_LIMIT, keepsLoss = false, reviewOf = () => "keep" } = dependencies;
 	const previewed = dependencies.candidates.slice(0, limit);
-	const over = dependencies.candidates.slice(limit).map(worktree => skipped(worktree, dependencies.overLimitReason ?? OVER_LIMIT_REASON));
-	let state: CleanUpSessionState = { rows: [...previewed.map((worktree): CleanUpRow => ({ worktree, kind: "loading" })), ...over], unticked: new Set(dependencies.unticked) };
+	const over = dependencies.candidates.slice(limit).map(worktree => skipped(worktree, "keep", dependencies.overLimitReason ?? OVER_LIMIT_REASON));
+	const offersReviews = previewed.some(worktree => reviewOf(worktree) !== "keep");
+	const loadingRow = (worktree: Worktree, on: boolean | null): CleanUpRow => ({ worktree, review: on === true ? reviewOf(worktree) : "keep", kind: "loading" });
+	let state: CleanUpSessionState = {
+		rows: [...previewed.map(worktree => loadingRow(worktree, offersReviews)), ...over],
+		unticked: new Set(dependencies.unticked),
+		deletesReviews: offersReviews ? true : null,
+	};
 	const listeners = new Set<() => void>();
 	let ticket = 0;
 	const timers: (() => void)[] = [];
 
 	function update(rows: readonly CleanUpRow[], unticked: ReadonlySet<string> = state.unticked): void {
-		state = { rows, unticked };
+		state = { ...state, rows, unticked };
 		for (const listener of [...listeners]) listener();
 	}
 
@@ -206,27 +237,29 @@ export function createCleanUpSession(dependencies: CleanUpSessionDependencies): 
 		return null;
 	}
 
-	function classify(snapshot: Worktree, result: DonePreviewResult): CleanUpRow {
+	function classify({ worktree: snapshot, review }: CleanUpRow, result: DonePreviewResult): CleanUpRow {
 		const worktree = dependencies.current(snapshot.path);
-		if (!worktree) return skipped(snapshot, GONE_REASON);
-		if (result.outcome === "failed") return skipped(worktree, "Timber gave no preview.", result.failure);
-		// A preview for other options than the defaults is not one to approve.
-		if (!previewMatchesOptions(result.preview, DEFAULT_DONE_OPTIONS)) return skipped(worktree, "The preview that arrived is for other options than Timber's defaults with the review kept. It was not used.");
-		if (result.preview.expiresAt <= now()) return skipped(worktree, DONE_EXPIRED_NOTE);
+		if (!worktree) return skipped(snapshot, review, GONE_REASON);
+		if (result.outcome === "failed") return skipped(worktree, review, "Timber gave no preview.", result.failure);
+		// A preview for other options than were asked for is not one to approve.
+		if (!previewMatchesOptions(result.preview, cleanUpOptions(review))) return skipped(worktree, review, OTHER_OPTIONS_REASON);
+		// Who opened the pull request was read for the branch the list had, and Timber checks no author when told to delete.
+		if (review !== "keep" && result.preview.worktree.branch !== snapshot.branch) return skipped(worktree, review, OTHER_BRANCH_REASON);
+		if (result.preview.expiresAt <= now()) return skipped(worktree, review, DONE_EXPIRED_NOTE);
 		const reason = blocked(worktree);
-		return reason === null ? readyUnlessLost(worktree, result.id, result.preview) : skipped(worktree, reason);
+		return reason === null ? readyUnlessLost(worktree, review, result.id, result.preview) : skipped(worktree, review, reason);
 	}
 
 	/** Ready with the preview, unless what it would lose skips it: anything lost, or only what cannot be said when the session `keepsLoss`. */
-	function readyUnlessLost(worktree: Worktree, id: string, preview: DonePreview): CleanUpRow {
+	function readyUnlessLost(worktree: Worktree, review: DoneReviewOption, id: string, preview: DonePreview): CleanUpRow {
 		const loss = lossOf(preview, worktree);
-		if (loss !== null && (loss.kind === "unknown" || !keepsLoss)) return skipped(worktree, loss.reason);
-		return { worktree, kind: "ready", id, preview, warning: describeReadyWarning(preview, worktree), loss: loss?.reason ?? null };
+		if (loss !== null && (loss.kind === "unknown" || !keepsLoss)) return skipped(worktree, review, loss.reason);
+		return { worktree, review, kind: "ready", id, preview, warning: describeReadyWarning(preview, worktree), loss: loss?.reason ?? null };
 	}
 
 	function expire(path: string, id: string): void {
 		const row = state.rows.find(candidate => candidate.worktree.path === path);
-		if (row?.kind === "ready" && row.id === id) setRow(path, skipped(row.worktree, DONE_EXPIRED_NOTE));
+		if (row?.kind === "ready" && row.id === id) setRow(path, skipped(row.worktree, row.review, DONE_EXPIRED_NOTE));
 	}
 
 	function ask(): void {
@@ -234,24 +267,26 @@ export function createCleanUpSession(dependencies: CleanUpSessionDependencies): 
 		forgetTimers();
 		update([...previewed.map((snapshot): CleanUpRow => {
 			const worktree = dependencies.current(snapshot.path) ?? snapshot;
+			const row = loadingRow(worktree, state.deletesReviews);
 			const reason = blocked(worktree);
-			return reason === null ? { worktree, kind: "loading" } : skipped(worktree, reason);
+			return reason === null ? row : skipped(worktree, row.review, reason);
 		}), ...over]);
 		// Previews only read, and each is its own process, so a few are asked for at a time.
-		const waiting = state.rows.filter(row => row.kind === "loading").map(row => row.worktree);
+		const waiting = state.rows.filter(row => row.kind === "loading");
 		const next = (): void => {
-			const snapshot = waiting.shift();
-			if (!snapshot || mine !== ticket) return;
-			void dependencies.preview({ repository, path: snapshot.path, options: DEFAULT_DONE_OPTIONS }).then(
+			const asked = waiting.shift();
+			if (!asked || mine !== ticket) return;
+			const { path } = asked.worktree;
+			void dependencies.preview({ repository, path, options: cleanUpOptions(asked.review) }).then(
 				result => result,
 				(error: unknown): DonePreviewResult => ({ outcome: "failed", failure: { command: null, diagnostic: error instanceof Error ? error.message : String(error), output: null } }),
 			).then(result => {
 				if (mine !== ticket) return;
-				const row = classify(snapshot, result);
-				setRow(snapshot.path, row);
+				const row = classify(asked, result);
+				setRow(path, row);
 				if (row.kind === "ready") {
 					const { id } = row;
-					timers.push(schedule(() => expire(snapshot.path, id), row.preview.expiresAt - now()));
+					timers.push(schedule(() => expire(path, id), row.preview.expiresAt - now()));
 				}
 				next();
 			});
@@ -271,6 +306,12 @@ export function createCleanUpSession(dependencies: CleanUpSessionDependencies): 
 			forgetTimers();
 		},
 		refresh: ask,
+		setDeletesReviews(on) {
+			if (state.deletesReviews === null || state.deletesReviews === on) return false;
+			state = { ...state, deletesReviews: on };
+			ask();
+			return true;
+		},
 		tick(path, ticked) {
 			if (!readyRows(state).some(row => row.worktree.path === path) || state.unticked.has(path) !== ticked) return;
 			const unticked = new Set(state.unticked);
@@ -294,11 +335,11 @@ export function createCleanUpSession(dependencies: CleanUpSessionDependencies): 
 			const rows = state.rows.map((row): CleanUpRow => {
 				if (row.kind !== "ready") return row;
 				// The timer may be late, for example after the computer slept, and the list moves on meanwhile.
-				if (row.preview.expiresAt <= now()) return skipped(row.worktree, DONE_EXPIRED_NOTE);
+				if (row.preview.expiresAt <= now()) return skipped(row.worktree, row.review, DONE_EXPIRED_NOTE);
 				const worktree = dependencies.current(row.worktree.path);
-				if (!worktree) return skipped(row.worktree, GONE_REASON);
+				if (!worktree) return skipped(row.worktree, row.review, GONE_REASON);
 				const reason = blocked(worktree);
-				if (reason !== null) return skipped(worktree, reason);
+				if (reason !== null) return skipped(worktree, row.review, reason);
 				if (!state.unticked.has(row.worktree.path)) items.push({ worktree, preview: row.id, shown: row.preview });
 				return row;
 			});

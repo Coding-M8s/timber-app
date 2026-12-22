@@ -8,7 +8,7 @@ import { nestedRowsOf } from "../agent-worktree-rows";
 import { useAppState, useStore } from "../store/react";
 import { type CleanUpSessionState, createCleanUpSession, previewedRows, readyRows, tickedRows } from "../store/clean-up-session";
 import { type AppState, type DialogRequest, chipsOf, isBeingRemoved, isSnoozed, runningSessionCount, sessionsOf } from "../store/state";
-import { CleanUpFoot, CleanUpFrame, CleanUpLoading, CleanUpReadyHead, CleanUpReadyList, CleanUpSkippedList, runningSessionsIn, storeRemovalParts } from "./CleanUpMergedDialog";
+import { CleanUpFoot, CleanUpFrame, CleanUpLoading, CleanUpReadyHead, CleanUpReadyList, CleanUpReviewSwitch, CleanUpSkippedList, runningSessionsIn, storeRemovalParts } from "./CleanUpMergedDialog";
 import { OperationDialog } from "./OperationDialog";
 
 type PickedRequest = Extract<DialogRequest, { kind: "picked-worktrees" }>;
@@ -43,6 +43,7 @@ export interface PickedDoneViewProps {
 	nested: readonly string[];
 	beingRemoved: (path: string) => boolean;
 	runningSessions: (worktree: Worktree) => number;
+	onDeletesReviews: (on: boolean) => void;
 	onRefresh: () => void;
 	onOpenDone: (worktree: Worktree) => void;
 	onTick: (path: string, ticked: boolean) => void;
@@ -73,11 +74,12 @@ export function PickedDoneView(props: PickedDoneViewProps) {
 		<CleanUpFrame kind="picked-worktrees-done" title={heading.title} cancelLabel={heading.cancelLabel} ticked={ticked.map(row => row.worktree.path)} ready={ready.length} loading={loading} onRemove={onRemove} onClose={onClose}>
 			<CleanUpLoading count={loading} />
 			<NestedChoice count={nested.length} checked={included} onChange={props.onNested} />
+			<CleanUpReviewSwitch on={session.deletesReviews} onChange={props.onDeletesReviews} />
 			<CleanUpReadyHead count={ready.length} label="Worktrees to remove" onTickAll={props.onTickAll} />
 			<CleanUpReadyList session={session} label="To remove" loading={loading > 0} runningSessions={runningSessions} onTick={props.onTick} />
 			<CleanUpSkippedList session={session} label="Skipped" beingRemoved={beingRemoved} onOpenDone={row => props.onOpenDone(row.worktree)} />
 			<p className="done-line">Each is removed with Timber's default options. A worktree's own Done dialog has the others, such as keeping its branch.</p>
-			<CleanUpFoot sessionsTotal={sessionsTotal} previewed={previewedRows(session)} loading={loading > 0} onRefresh={props.onRefresh} />
+			<CleanUpFoot sessionsTotal={sessionsTotal} ticked={ticked} previewed={previewedRows(session)} loading={loading > 0} onRefresh={props.onRefresh} />
 		</CleanUpFrame>
 	);
 }
@@ -112,6 +114,7 @@ function PickedDoneDialog({ request, repository }: { request: PickedRequest; rep
 			nested={nestedPaths}
 			beingRemoved={path => isBeingRemoved(state, request.repository, path)}
 			runningSessions={runningSessionsIn(state, repository)}
+			onDeletesReviews={on => session.setDeletesReviews(on)}
 			onRefresh={() => session.refresh()}
 			onOpenDone={worktree => store.openDialog({ kind: "done-worktree", repository: request.repository, worktree: worktree.id })}
 			onTick={(path, ticked) => session.tick(path, ticked)}

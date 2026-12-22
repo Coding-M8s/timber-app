@@ -551,7 +551,7 @@ describe("choosing which Ready worktrees to remove (issue 532)", () => {
 		session.start();
 		await settle();
 		const render = () => renderToStaticMarkup(
-			<CleanUpMergedDialogView repository="storefront" session={session.getState()} beingRemoved={() => false} runningSessions={worktree => runningSessionCount(store.getState(), worktree.id)} onRefresh={() => {}} onOpenDone={() => {}} onTick={() => {}} onTickAll={() => {}} onRemove={() => {}} onClose={() => {}} />,
+			<CleanUpMergedDialogView repository="storefront" session={session.getState()} beingRemoved={() => false} runningSessions={worktree => runningSessionCount(store.getState(), worktree.id)} onDeletesReviews={() => {}} onRefresh={() => {}} onOpenDone={() => {}} onTick={() => {}} onTickAll={() => {}} onRemove={() => {}} onClose={() => {}} />,
 		);
 		const escaped = (path: string) => describeDoneApply(path).replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
@@ -589,7 +589,7 @@ describe("the Clean up merged dialog", () => {
 		session.start();
 		await settle();
 		const markup = renderToStaticMarkup(
-			<CleanUpMergedDialogView repository="storefront" session={session.getState()} beingRemoved={() => false} runningSessions={() => 0} onRefresh={() => {}} onOpenDone={() => {}} onTick={() => {}} onTickAll={() => {}} onRemove={() => {}} onClose={() => {}} />,
+			<CleanUpMergedDialogView repository="storefront" session={session.getState()} beingRemoved={() => false} runningSessions={() => 0} onDeletesReviews={() => {}} onRefresh={() => {}} onOpenDone={() => {}} onTick={() => {}} onTickAll={() => {}} onRemove={() => {}} onClose={() => {}} />,
 		);
 		return { store, session, markup };
 	}
@@ -623,7 +623,7 @@ describe("the Clean up merged dialog", () => {
 		// A session in a skipped worktree is not ended by Remove, so it is not counted.
 		await store.openTerminal({ repository: STOREFRONT, worktree: CART, cols: 80, rows: 24 });
 		const markup = renderToStaticMarkup(
-			<CleanUpMergedDialogView repository="storefront" session={session.getState()} beingRemoved={() => false} runningSessions={worktree => runningSessionCount(store.getState(), worktree.id)} onRefresh={() => {}} onOpenDone={() => {}} onTick={() => {}} onTickAll={() => {}} onRemove={() => {}} onClose={() => {}} />,
+			<CleanUpMergedDialogView repository="storefront" session={session.getState()} beingRemoved={() => false} runningSessions={worktree => runningSessionCount(store.getState(), worktree.id)} onDeletesReviews={() => {}} onRefresh={() => {}} onOpenDone={() => {}} onTick={() => {}} onTickAll={() => {}} onRemove={() => {}} onClose={() => {}} />,
 		);
 		expect(markup).toContain(`<span class="done-warning">${describeReadySessions(2)}</span>`);
 		expect(markup).toContain(`<span class="done-warning">${describeReadySessions(1)}</span>`);
@@ -632,7 +632,7 @@ describe("the Clean up merged dialog", () => {
 		expect(markup).toContain(`<p class="done-warning" role="note">${describeCleanUpSessionsTotal(3)}</p>`);
 		// Without sessions there is neither.
 		const quiet = renderToStaticMarkup(
-			<CleanUpMergedDialogView repository="storefront" session={session.getState()} beingRemoved={() => false} runningSessions={() => 0} onRefresh={() => {}} onOpenDone={() => {}} onTick={() => {}} onTickAll={() => {}} onRemove={() => {}} onClose={() => {}} />,
+			<CleanUpMergedDialogView repository="storefront" session={session.getState()} beingRemoved={() => false} runningSessions={() => 0} onDeletesReviews={() => {}} onRefresh={() => {}} onOpenDone={() => {}} onTick={() => {}} onTickAll={() => {}} onRemove={() => {}} onClose={() => {}} />,
 		);
 		expect(quiet).not.toContain("running in it");
 		expect(quiet).not.toContain("Remove ends");
@@ -641,7 +641,7 @@ describe("the Clean up merged dialog", () => {
 	test("a skipped row being removed cannot open its Done dialog", async () => {
 		const { session } = await opened();
 		const markup = renderToStaticMarkup(
-			<CleanUpMergedDialogView repository="storefront" session={session.getState()} beingRemoved={() => true} runningSessions={() => 0} onRefresh={() => {}} onOpenDone={() => {}} onTick={() => {}} onTickAll={() => {}} onRemove={() => {}} onClose={() => {}} />,
+			<CleanUpMergedDialogView repository="storefront" session={session.getState()} beingRemoved={() => true} runningSessions={() => 0} onDeletesReviews={() => {}} onRefresh={() => {}} onOpenDone={() => {}} onTick={() => {}} onTickAll={() => {}} onRemove={() => {}} onClose={() => {}} />,
 		);
 		expect(markup).toContain('disabled="" title="Timber is removing this worktree."');
 	});

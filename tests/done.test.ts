@@ -605,7 +605,7 @@ describe("with a stand-in for Timber", () => {
 		expect(await apply(ids[HELD_PREVIEWS]!)).toEqual({ outcome: "removed", review: null });
 	});
 
-	test("enough previews are kept for a whole Clean up merged run, with room for Done dialogs beside it", () => {
-		expect(HELD_PREVIEWS).toBeGreaterThanOrEqual(2 * CLEAN_UP_LIMIT);
+	test("enough previews are kept for a Clean up merged run that waits, beside a second one previewed twice, with room for Done dialogs", () => {
+		expect(HELD_PREVIEWS).toBeGreaterThanOrEqual(4 * CLEAN_UP_LIMIT);
 	});
 });

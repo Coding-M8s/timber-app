@@ -1,14 +1,15 @@
-import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useId, useState, useSyncExternalStore } from "react";
 import type { DialogKind } from "../../shared/dialog-frames";
 import type { Repository, Worktree } from "../../shared/model";
 import type { AppStore } from "../store/store";
-import { DEFAULT_DONE_OPTIONS, DONE_PREVIEW_MINUTES, describeDonePreview } from "../../shared/timber-done";
+import { DONE_PREVIEW_MINUTES, describeDonePreview } from "../../shared/timber-done";
 import { describeCleanUpCommands, describeCleanUpSessionsTotal, describeCleanUpSubmit, describeCleanUpTitle, describeReadyEffect, describeReadySessions, mergedCandidates } from "../clean-up-format";
-import { BEING_REMOVED_REASON, CLEAN_UP_REVIEWS_NOTE, DONE_REMOTE_NOTE } from "../done-format";
+import { BEING_REMOVED_REASON, CLEAN_UP_DELETES_REVIEWS_NOTE, CLEAN_UP_REVIEWS_NOTE, CLEAN_UP_REVIEW_SWITCH_HINT, CLEAN_UP_REVIEW_SWITCH_LABEL, DONE_REMOTE_NOTE, describeReviewEffect } from "../done-format";
 import { worktreeLabel } from "../format";
 import { useAppState, useStore } from "../store/react";
-import { type CleanUpItem, type CleanUpRow, type CleanUpSessionState, createCleanUpSession, previewedRows, readyRows, tickedRows } from "../store/clean-up-session";
+import { type CleanUpItem, type CleanUpRow, type CleanUpSessionState, cleanUpOptions, createCleanUpSession, previewedRows, readyRows, tickedRows } from "../store/clean-up-session";
 import { type AppState, type DialogRequest, isBeingRemoved, runningSessionCount } from "../store/state";
+import { cleanUpReviewOf } from "./done-dialog-parts";
 import { OperationDialog } from "./OperationDialog";
 
 export interface CleanUpMergedDialogViewProps {
@@ -19,6 +20,8 @@ export interface CleanUpMergedDialogViewProps {
 	beingRemoved: (path: string) => boolean;
 	/** How many sessions run in the worktree now, which removing it ends. */
 	runningSessions: (worktree: Worktree) => number;
+	/** "Delete my reviews for everyone" was turned on or off. */
+	onDeletesReviews: (on: boolean) => void;
 	onRefresh: () => void;
 	/** Open the single Done dialog for a skipped worktree, in place of this one. */
 	onOpenDone: (row: CleanUpRow) => void;
@@ -93,6 +96,27 @@ export function CleanUpLoading({ count }: { count: number }) {
 	);
 }
 
+/** "Delete my reviews for everyone" (issue 1183), or nothing when `on` is null: no row has a review it could delete. */
+export function CleanUpReviewSwitch({ on, onChange }: { on: boolean | null; onChange: (on: boolean) => void }) {
+	const hint = useId();
+	if (on === null) return null;
+	return (
+		<div className="done-review" role="group" aria-label="Reviews">
+			<label className="done-check">
+				<input type="checkbox" role="switch" checked={on} aria-describedby={hint} onChange={event => onChange(event.target.checked)} />
+				<span>{CLEAN_UP_REVIEW_SWITCH_LABEL}</span>
+			</label>
+			<p id={hint} className="done-hint">{CLEAN_UP_REVIEW_SWITCH_HINT}</p>
+		</div>
+	);
+}
+
+/** What a Ready row says of its branch's review: a warning when it may be deleted, a plain line when Timber keeps it though asked, or nothing. */
+function ReadyReview({ row }: { row: Extract<CleanUpRow, { kind: "ready" }> }) {
+	const effect = describeReviewEffect(row.preview, row.review !== "keep");
+	return effect && <span className={row.preview.review === null ? "clean-up-reason" : "done-warning"}>{effect}</span>;
+}
+
 /** The Ready title with its count, and Select all and Select none while there is a Ready row. `label` names the buttons' group. */
 export function CleanUpReadyHead({ count, label, onTickAll }: { count: number; label: string; onTickAll: (ticked: boolean) => void }) {
 	return (
@@ -125,6 +149,7 @@ export function CleanUpReadyList({ session, label, loading, runningSessions, onT
 						</label>
 						<span className="path">{row.worktree.path}</span>
 						<span className="clean-up-reason">{describeReadyEffect(row.worktree)}</span>
+						<ReadyReview row={row} />
 						{row.loss && <span className="done-warning">{row.loss}</span>}
 						{row.warning && <span className="done-warning">{row.warning}</span>}
 						{sessions && <span className="done-warning">{sessions}</span>}
@@ -151,18 +176,19 @@ export function CleanUpSkippedList({ session, label, beingRemoved, onOpenDone }:
 	);
 }
 
-/** What the dialog says under the rows: what Remove does and ends, how long the previews hold, and every preview command. */
-export function CleanUpFoot({ sessionsTotal, previewed, loading, onRefresh }: { sessionsTotal: string | null; previewed: readonly CleanUpRow[]; loading: boolean; onRefresh: () => void }) {
+/** What the dialog says under the rows: what Remove does and ends, for the `ticked` rows, how long the previews hold, and every preview command. */
+export function CleanUpFoot({ sessionsTotal, ticked, previewed, loading, onRefresh }: { sessionsTotal: string | null; ticked: ReturnType<typeof tickedRows>; previewed: readonly CleanUpRow[]; loading: boolean; onRefresh: () => void }) {
 	return (
 		<>
 			<p className="done-line">Ignored files in each folder are deleted with it, as Done does by default.</p>
-			<p className="done-line">{DONE_REMOTE_NOTE}</p>
-			<p className="done-line">{CLEAN_UP_REVIEWS_NOTE}</p>
+			{ticked.some(row => row.preview.review !== null)
+				? <p className="done-line">{CLEAN_UP_DELETES_REVIEWS_NOTE}</p>
+				: <><p className="done-line">{DONE_REMOTE_NOTE}</p><p className="done-line">{CLEAN_UP_REVIEWS_NOTE}</p></>}
 			<p className="done-line">Remove starts the removals in the background, one at a time, and closes this dialog. Each row in the sidebar shows how its removal ends.</p>
 			{sessionsTotal && <p className="done-warning" role="note">{sessionsTotal}</p>}
 			<p className="done-hint">Timber accepts each preview for {DONE_PREVIEW_MINUTES} minutes from now. A worktree whose turn comes later than that is not removed, and its row says so.</p>
 			<div className="done-preview-foot">
-				<pre className="dialog-command" aria-label="Preview commands">{previewed.map(row => describeDonePreview(row.worktree.path, DEFAULT_DONE_OPTIONS)).join("\n")}</pre>
+				<pre className="dialog-command" aria-label="Preview commands">{previewed.map(row => describeDonePreview(row.worktree.path, cleanUpOptions(row.review))).join("\n")}</pre>
 				{!loading && <button type="button" className="button quiet done-refresh" onClick={onRefresh}>Preview again</button>}
 			</div>
 		</>
@@ -180,7 +206,7 @@ export function CleanUpFoot({ sessionsTotal, previewed, loading, onRefresh }: { 
  * anything.
  */
 export function CleanUpMergedDialogView(props: CleanUpMergedDialogViewProps) {
-	const { repository, session, beingRemoved, runningSessions, onRefresh, onOpenDone, onTick, onTickAll, onRemove, onClose } = props;
+	const { repository, session, beingRemoved, runningSessions, onDeletesReviews, onRefresh, onOpenDone, onTick, onTickAll, onRemove, onClose } = props;
 	const ready = readyRows(session);
 	const ticked = tickedRows(session);
 	// Remove leaves an unticked worktree, so its sessions keep running.
@@ -190,10 +216,11 @@ export function CleanUpMergedDialogView(props: CleanUpMergedDialogViewProps) {
 	return (
 		<CleanUpFrame kind="clean-up-merged" title={describeCleanUpTitle(repository)} ticked={ticked.map(row => row.worktree.path)} ready={ready.length} loading={loading} onRemove={onRemove} onClose={onClose}>
 			<CleanUpLoading count={loading} />
+			<CleanUpReviewSwitch on={session.deletesReviews} onChange={onDeletesReviews} />
 			<CleanUpReadyHead count={ready.length} label="Ready worktrees" onTickAll={onTickAll} />
 			<CleanUpReadyList session={session} label="Ready" loading={loading > 0} runningSessions={runningSessions} onTick={onTick} />
 			<CleanUpSkippedList session={session} label="Skipped" beingRemoved={beingRemoved} onOpenDone={onOpenDone} />
-			<CleanUpFoot sessionsTotal={sessionsTotal} previewed={previewedRows(session)} loading={loading > 0} onRefresh={onRefresh} />
+			<CleanUpFoot sessionsTotal={sessionsTotal} ticked={ticked} previewed={previewedRows(session)} loading={loading > 0} onRefresh={onRefresh} />
 		</CleanUpFrame>
 	);
 }
@@ -201,7 +228,8 @@ export function CleanUpMergedDialogView(props: CleanUpMergedDialogViewProps) {
 /**
  * What a removal session of one repository asks of the store: Timber's
  * previews, the worktree at a path as listed now, whether a removal of it
- * runs, and starting the removals (`cleanUpMerged`). `picked` is for picked
+ * runs, what becomes of each review as things stand now
+ * (`cleanUpReviewOf`), and starting the removals (`cleanUpMerged`). `picked` is for picked
  * worktrees (issue 849), whose toast names each that was not removed.
  */
 export function storeRemovalParts(store: AppStore, repository: string, picked = false) {
@@ -210,6 +238,7 @@ export function storeRemovalParts(store: AppStore, repository: string, picked = 
 		preview: store.previewDone,
 		current: (path: string) => store.getState().repositories.find(candidate => candidate.path === repository)?.worktrees.find(worktree => worktree.path === path) ?? null,
 		beingRemoved: (path: string) => isBeingRemoved(store.getState(), repository, path),
+		reviewOf: cleanUpReviewOf(store.getState(), repository),
 		apply: (items: readonly CleanUpItem[]) => void store.cleanUpMerged({ repository, items, picked }),
 	};
 }
@@ -265,6 +294,7 @@ export function CleanUpMergedDialog({ request }: { request: Extract<DialogReques
 			session={sessionState}
 			beingRemoved={path => isBeingRemoved(state, request.repository, path)}
 			runningSessions={runningSessionsIn(state, repository)}
+			onDeletesReviews={on => session.setDeletesReviews(on)}
 			onRefresh={() => session.refresh()}
 			onOpenDone={row => store.openDialog({ kind: "done-worktree", repository: request.repository, worktree: row.worktree.id })}
 			onTick={(path, ticked) => session.tick(path, ticked)}

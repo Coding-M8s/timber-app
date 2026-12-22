@@ -35,7 +35,7 @@ export interface DoneOptions {
 
 export type DoneReviewOption = "default" | "delete" | "keep";
 
-/** Keeps the review: deleting one is offered only to its pull request's author, one worktree at a time. */
+/** Keeps the review: deleting one is only for its pull request's author, as `doneReviewChoice` says. */
 export const DEFAULT_DONE_OPTIONS: DoneOptions = { keepBranch: false, keepIgnored: false, base: null, review: "keep" };
 
 /**
@@ -302,8 +302,19 @@ export interface DoneApplyRequest {
  */
 export type DoneReviewOutcome =
 	| { kind: "deleted" }
-	| { kind: "kept"; reason: DoneReviewKeptReason; diagnostic: string | null }
-	| { kind: "failed"; ref: string; diagnostic: string | null };
+	| DoneReviewKept
+	/**
+	 * `localOnly`: only the review's ref in this repository was left behind;
+	 * the remote did not refuse. `kept` is then why Timber kept the one on the
+	 * remote, when it did for a reason worth telling.
+	 */
+	| { kind: "failed"; ref: string; diagnostic: string | null; localOnly?: true; kept?: DoneReviewKept };
+
+export interface DoneReviewKept {
+	kind: "kept";
+	reason: DoneReviewKeptReason;
+	diagnostic: string | null;
+}
 
 export type DoneReviewKeptReason = "not-author" | "not-merged" | "different-commit" | "no-pull-request"
 	| "offline" | "sign-in-needed" | "not-github" | "lookup-failed" | "setting";
@@ -334,12 +345,13 @@ export function readDoneReviewOutcome(record: Fields | null | undefined): DoneRe
 	const diagnostic = shownText(remote?.diagnostic);
 	const ref = shownText(remote?.ref) ?? `refs/timber/reviews/${shownText(cleanup.branch) ?? ""}`;
 	if (remote?.outcome === "failed") return { kind: "failed", ref, diagnostic };
+	const told = remote === null ? null : remoteOutcome(remote, diagnostic);
 	// A local review ref left behind fails the record whatever became of the remote one.
 	if (cleanup.failed === true) {
 		const retained = retainedRef(cleanup);
-		return { kind: "failed", ref: retained.ref ?? ref, diagnostic: retained.diagnostic ?? diagnostic };
+		return { kind: "failed", ref: retained.ref ?? ref, diagnostic: retained.diagnostic ?? diagnostic, localOnly: true, ...(told?.kind === "kept" ? { kept: told } : {}) };
 	}
-	return remote === null ? null : remoteOutcome(remote, diagnostic);
+	return told;
 }
 
 /** How one run of `timber __ide-done apply` ended, from its result, with the review's outcome when the record tells one. */
@@ -373,3 +385,12 @@ export type DoneApplyResult =
 		 */
 		ran: boolean;
 	};
+
+/**
+ * Whether the worktree is gone. Timber cleans up the review only after the
+ * worktree and its branch, so a review it could not clean up fails the run
+ * of a worktree that was removed.
+ */
+export function doneRemovedWorktree(result: DoneApplyResult): boolean {
+	return result.outcome === "removed" || result.review?.kind === "failed";
+}

@@ -244,6 +244,7 @@ describe("the dialog for a group", () => {
 			repositoryGroups: { groups: [{ id: "g", name: "G" }], membership: { [first.repository.path]: "g", [second.repository.path]: "g" } },
 			pullRequests: { [first.repository.path]: first.pullRequests, [second.repository.path]: second.pullRequests },
 			removals: [],
+			preferences: defaultPreferences(),
 		};
 		const fake = { getState: () => state, previewDone: () => new Promise<DonePreviewResult>(() => {}) } as unknown as AppStore;
 		const opened = openGroupCleanUp(fake, "g")!;
@@ -279,6 +280,7 @@ describe("the dialog for a group", () => {
 				sections={opened.sections.map(section => ({ repository: section.repository, name: section.repository.split("/").at(-1)!, session: section.session.getState() }))}
 				beingRemoved={() => false}
 				runningSessions={() => 0}
+				onDeletesReviews={() => {}}
 				onRefresh={() => {}}
 				onOpenDone={() => {}}
 				onTick={() => {}}
