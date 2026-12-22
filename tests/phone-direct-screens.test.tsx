@@ -3,13 +3,17 @@ import { createRef } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createDemoEngine } from "../src/phone/demo-engine";
 import { serializeDictationSettings } from "../src/phone/dictation";
-import type { BrowserDictation } from "../src/phone/platform";
+import type { BrowserDictation, TerminalDevice } from "../src/phone/platform";
 import { DirectKeys, Lines } from "../src/phone/screens/DirectKeys";
-import { FitButton, NewestButton, TerminalScreen, switchesOf } from "../src/phone/screens/TerminalScreen";
+import { FitButton, NewestButton, TerminalScreen, keepsTyping, switchesOf } from "../src/phone/screens/TerminalScreen";
 import { DictationLine, MicrophoneButton } from "../src/phone/screens/KeyBar";
 import { TerminalSwitches } from "../src/phone/screens/TerminalSwitches";
-import { TAP_CURSOR } from "../src/phone/terminal-switches";
+import { memoryDrafts } from "../src/phone/file-drafts";
+import { createKeptTyping } from "../src/phone/kept-typing";
+import { KeptLine } from "../src/phone/screens/KeptLine";
+import { KEEP_TYPING, TAP_CURSOR } from "../src/phone/terminal-switches";
 import { FOOT_KEYS } from "../src/phone/terminal-keys";
+import { heardGo } from "../src/phone/use-direct-input";
 import type { Attachments } from "../src/phone/use-attachments";
 import type { TerminalSession } from "../src/shared/terminal";
 import { createDictationLog } from "../src/phone/dictation-log";
@@ -35,10 +39,10 @@ const draw = async (session: Partial<TerminalSession>) => renderToStaticMarkup(
 
 describe("the Terminal screen", () => {
 	const worktree = sampleRepositories[0]!.worktrees[0]!;
-	const screen = async () => {
+	const screen = async (device?: TerminalDevice) => {
 		const engine = await createDemoEngine();
 		return withMatchMedia(() => renderToStaticMarkup(
-			<TerminalScreen engine={engine} worktree={worktree} session={{ id: "s1", kind: "terminal", name: "Terminal", state: { kind: "running" }, status: null } as unknown as TerminalSession} status="connected" appearance="system" onBack={ignore} onBranch={ignore} />,
+			<TerminalScreen engine={engine} worktree={worktree} session={{ id: "s1", kind: "terminal", name: "Terminal", state: { kind: "running" }, status: null } as unknown as TerminalSession} status="connected" appearance="system" device={device} onBack={ignore} onBranch={ignore} />,
 		));
 	};
 
@@ -46,6 +50,16 @@ describe("the Terminal screen", () => {
 		const markup = await screen();
 		expect([markup.includes('id="terminal-field"'), markup.includes("<form"), markup.includes('id="terminal-typing"')]).toEqual([false, false, true]);
 		expect(markup).toContain('style="position:fixed;left:0;right:0;top:0"');
+	});
+
+	test("shows the words kept for its session unless the switch is off, and no Send before the terminal is drawn (issue 1165)", async () => {
+		const typing = createKeptTyping(memoryDrafts());
+		typing.edit("s1", { gone: "", text: "fix it" });
+		const device = (value: string | null) => ({ typing, keepTyping: { get: () => value, set: ignore } });
+		expect(await screen(device("off"))).not.toContain("fix it");
+		const on = await screen(device(null));
+		expect(on).toContain("fix it");
+		expect(on).not.toContain('data-kept="send"');
 	});
 });
 
@@ -85,9 +99,11 @@ test("what was heard and what became of a Return have a line each, and none when
 	expect(renderToStaticMarkup(<DictationLine voice={{ ...voice, line: { text: "Listening", problem: false } }} />)).not.toContain("dictation-problem");
 });
 
-test("the terminal's switches (issues 1161 and 1163) are on at first, and off only when kept so", () => {
+test("the terminal's switches (issues 1161, 1163, and 1165) are on at first, and off only when kept so", () => {
 	const store = (value: string | null) => ({ get: () => value, set: ignore });
-	const drawn = renderToStaticMarkup(<TerminalSwitches stores={{ tapCursor: store(null), answers: store("off") }} />);
+	const drawn = renderToStaticMarkup(<TerminalSwitches stores={{ tapCursor: store(null), answers: store("off"), keepTyping: store(null) }} dropKept={ignore} />);
+	expect(drawn).toContain('data-keep-typing="on"');
+	expect(drawn).toContain(KEEP_TYPING.title);
 	expect(drawn).toContain('data-tap-cursor="on"');
 	expect(drawn).toContain('data-answers="off"');
 	expect(drawn).toContain(TAP_CURSOR.title);
@@ -105,4 +121,35 @@ test("what the session and the switch ask of the terminal: whether an agent runs
 test("the buttons over the terminal (issue 1160) say what a tap does", () => {
 	expect(renderToStaticMarkup(<FitButton fit={ignore} />)).toContain(">Fit to width</button>");
 	expect(renderToStaticMarkup(<NewestButton go={ignore} />)).toContain('aria-label="Go to the newest line"');
+});
+
+describe("what was typed while not connected (issue 1165)", () => {
+	const line = (words: string, send: (() => void) | null, room = true) => {
+		const typing = createKeptTyping(room ? memoryDrafts() : { ...memoryDrafts(), set: () => false });
+		typing.edit("s1", { gone: "", text: words });
+		return renderToStaticMarkup(<KeptLine typing={typing} session="s1" send={send} />);
+	};
+
+	test("shows over the keys with Discard, and with Send only while the terminal can be typed into", () => {
+		expect(line("", ignore)).toBe("");
+		expect(line("fix it", ignore)).toMatch(/Not sent yet<.*fix it.*>Send<.*>Discard</);
+		expect(line("fix it", null)).not.toContain(">Send<");
+		expect(line("fix it", null)).toContain(">Discard<");
+		expect(line("fix it", null, false)).toContain("could not save it");
+	});
+
+	const lost = { ready: false, live: false, running: true, follow: "following", hidden: false, before: "$ " } as const;
+	test("is kept while the connection is lost and while it comes back, and else not", () => {
+		expect(keepsTyping(lost)).toBe(true);
+		expect(keepsTyping({ ...lost, live: true, follow: "waiting" })).toBe(true);
+		for (const change of [{ ready: true, live: true }, { running: false }, { live: true, follow: "failed" }, { live: true, follow: "gone" }] as const) expect(keepsTyping({ ...lost, ...change })).toBe(false);
+	});
+
+	test("is not kept where the program hides what is typed, or may do so", () => {
+		for (const change of [{ hidden: true }, { hidden: null }, { before: "[sudo] password for bob: " }]) expect(keepsTyping({ ...lost, ...change })).toBe(false);
+	});
+});
+
+test("words heard as the terminal stops taking them wait with the switch off, and with it on are kept or dropped (issue 1165)", () => {
+	expect([heardGo("live", false), heardGo("off", false), heardGo("keep", true), heardGo("off", true)]).toEqual(["say", "wait", "say", "drop"]);
 });

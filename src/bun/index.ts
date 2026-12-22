@@ -159,6 +159,7 @@ import { arenasWithColors, createSidebarTags } from "./sidebar-tags";
 import { createPortAddresses } from "./port-addresses";
 import { createPhoneFileSaves } from "./phone-file-saves";
 import { createPhoneAttempts } from "./phone-attempts";
+import { hidesInput } from "./hidden-input";
 import { createPhoneClips } from "./phone-clips";
 import { createPhoneUploads, phoneUploadsFolder } from "./phone-uploads";
 import { createPhoneReports, phoneReportsFolder } from "./phone-reports";
@@ -332,6 +333,7 @@ const phoneSwitch = createPhoneSwitch({
 		// Read once: whether a pseudo terminal can start is fixed for the platform while the app runs.
 		terminals: {
 			snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(), redraw: id => terminals.redraw(id), graphemes: () => graphemes,
+			hidesInput: id => hidesInput(terminals.leaders().find(leader => leader.id === id)?.pid),
 		},
 		log: text => console.log(text),
 		pairing: phonePairing,

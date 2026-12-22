@@ -20,6 +20,7 @@ import { countEmojiIn } from "../terminal-emoji";
 import { isZoomed } from "../keyboard";
 import { NO_PINCH, watchPinch } from "../terminal-pinch";
 import { createScroller, goToLine, goToNewest } from "../terminal-scroll";
+import { textBeforeCursor } from "../hidden-input";
 import { type Swipe, watchSwipe } from "../terminal-swipe";
 import { type ProgramCell, clickAt, watchWheelForm } from "../terminal-wheel";
 import { createTextSizing, type TextSizing } from "../terminal-sizing";
@@ -50,6 +51,8 @@ export interface TerminalDrawing {
 	applicationCursor(): boolean;
 	/** Whether the program asked for bracketed paste (mode 2004), as xterm read it from the output. */
 	bracketedPaste(): boolean;
+	/** The text before the cursor, from the start of its line (issue 1165). */
+	beforeCursor(): string;
 	/** Something was sent to the program, so what shows may be older than that (issue 1161). */
 	sent(): void;
 	/** The rows the program has on its screen now, from the top, and its cursor, or null while output is still being drawn or waits for a selection to end (issue 1163). */
@@ -476,6 +479,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 				countGraphemes: on => countEmojiIn([program, shown], on),
 				applicationCursor: () => program.modes.applicationCursorKeysMode,
 				bracketedPaste: () => program.modes.bracketedPasteMode,
+				beforeCursor: () => textBeforeCursor(program),
 				sent: () => moving.moves.sent(),
 				// The looks are walked cell by cell, so only a reader that asks for them pays for it.
 				screen: () => undrawn > 0 || hold.holding() ? null : { ...screenRows(program), get looks() { return screenLooks(program); } },

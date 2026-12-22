@@ -178,6 +178,7 @@ export function demoTerminals(
 			return { outcome: "subscribed", data: snapshot.data, seq: snapshot.seq, cols: size.cols, rows: size.rows };
 		},
 		unsubscribeTerminal: () => undefined,
+		readHiddenInput: async () => false,
 		seeTerminal: id => engine.see(id),
 		// Only the desktop sizes a terminal, and the demo has none.
 		onTerminalSize: () => () => undefined,

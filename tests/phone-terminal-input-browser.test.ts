@@ -219,10 +219,12 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			expect(await phone!.evaluate(`[scrollX, scrollY]`)).toEqual([0, 0]);
 		});
 
-		test("is off with the keys when the desktop is not connected", async () => {
+		test("is off with the keys when the desktop is not connected and what is typed is not kept", async () => {
 			const first = startBridge();
 			await openAgent(first.link);
 			await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
+			// With the switch of issue 1165 on, the button stays on (tests/phone-direct-typing-browser.test.ts).
+			await phone!.evaluate(`localStorage.setItem("timber-phone-terminal-keep-typing", "off")`);
 			stopBridge();
 			await phone!.until(`document.querySelector(".terminal-notice")?.textContent === "Not connected"`, "the screen said it lost the desktop");
 			expect((await toggle()).disabled).toBe(true);
