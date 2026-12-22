@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useReducer, useState } from "react";
 import { type ReportDecision, type ReviewDocument, type ReviewFinding, type ReviewQuestion, type ReviewerDecisions, describeReviewCommand, ownEntry } from "../../shared/review-artifact";
 import {
 	type FindingPoints, SEVERITY_LABELS, decisionOnLeave, findingByline, findingPlace, findingPoints, initials, myAnswer, myPick, pendingText, personName, pickChoices, pickLabel, pointsLabel, savedPick,
@@ -180,11 +180,13 @@ export function FindingCard({ context, finding }: { context: CardContext; findin
 	const points = findingPoints(context.review, finding.slug);
 	const reasons = useId();
 	const fold = `points ${finding.slug}` as const;
-	const [explained, setExplained] = useState(() => context.place.open.has(fold));
+	// Read from the place each time, as the card outlives its round when the next one still has the finding.
+	const explained = context.place.open.has(fold);
+	const [, redraw] = useReducer((times: number) => times + 1, 0);
 	const explain = () => {
 		if (explained) context.place.open.delete(fold);
 		else context.place.open.add(fold);
-		setExplained(!explained);
+		redraw();
 	};
 	const open = async () => setProblem(await store.openReviewLine(context.worktreeId, finding.path, finding.line, finding.endLine));
 	return (

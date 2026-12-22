@@ -6,7 +6,7 @@ in the test browser.
 ## Commands
 
 - `bun run test tests/review-points-browser.test.ts tests/review-place-browser.test.ts tests/review-panel-browser.test.ts`:
-  25 pass, 0 fail.
+  26 pass, 0 fail.
 - `bun run test tests/review-artifact*.test.ts tests/review-[tsl]*.test.ts* tests/wheel-routing-browser.test.ts tests/focus-return-browser.test.ts tests/copy-on-select-browser.test.ts tests/webkit-tests.test.ts tests/desktop-stylesheets.test.ts`:
   218 pass, 0 fail, across 17 files.
 - `bun run typecheck` and `bun run check:fallow:quick`: no errors, no issues.
@@ -22,6 +22,12 @@ in the test browser.
   panel's top edge. The padding is now the report's own.
 - Tab onto "Back to top" scrolled the report from 400 to 244 pixels, because
   the button is inside the room kept for the bar. It no longer moves.
+- A review of the change found that reasons left open stayed open when a new
+  round with the same finding came in. A new test failed for it first.
+
+`tests/review-place-browser.test.ts` scrolls a title to 90 pixels instead of
+60 before it clicks the finding's `path:line`: at 60 the link is in the room
+kept for the bar, and the test's own click scrolled it out first.
 
 ## What the tests check
 
@@ -33,7 +39,7 @@ in the test browser.
 - `tests/review-points-browser.test.ts`: the total and its reasons by a click
   and by Enter; a deduction's link, clear of the bar at 100% and 150% text;
   the mark on a deduction for no finding; an older review, and each round's
-  own points; when the bar shows, and that it moves and covers nothing; Back
+  own points; a new round with the reasons closed; when the bar shows, and that it moves and covers nothing; Back
   to top; a review with no score; and the text size.
 
 ## Not done

@@ -91,6 +91,13 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the point
 		expect(await page.evaluate(WHY("backoff-unbounded"))).toEqual(reasons);
 	}, 30_000);
 
+	test("a new round starts with the reasons closed, on a finding it still has", async () => {
+		await click(POINTS("backoff-unbounded"));
+		expect(await page.evaluate(`${WHY("backoff-unbounded")}.length`)).toBe(2);
+		await publish({ ...sampleReviewRound(2), score: { value: 80, deductions: [{ points: 20, reason: "Still no limit.", finding: "backoff-unbounded" }] } }, "Needs changes80 / 100");
+		expect(await page.evaluate(`[${POINTS("backoff-unbounded")}.textContent, ${WHY("backoff-unbounded")}.length]`)).toEqual(["-20", 0]);
+	}, 30_000);
+
 	test("a linked deduction leads to its finding, clear of the bar and marked for a moment, at the largest text too", async () => {
 		// Enough under it that the finding can come to the top.
 		await page.resize(1270, 400);
