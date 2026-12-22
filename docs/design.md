@@ -5165,7 +5165,10 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   through the desktop" (issue 829), off at first, with "The microphone button
   records, and the desktop turns it into words. Turn on Speech to text there
   first, in Settings, Speech." under it; a browser with no recognizer shows
-  only this switch until it is on. Last, a row "Disconnect this phone from the desktop" ("Leave
+  only this switch until it is on. On an iPhone or iPad only, a row of help with
+  no switch (issue 1159): "If the screen does not turn" in 14px `text`, and under
+  it in 12px `text2` to turn off Portrait Orientation Lock, with two more
+  sentences in the home-screen app (see [docs/phone.md](phone.md)). Last, a row "Disconnect this phone from the desktop" ("Leave
   the demo" in the demo) with a 36px "Disconnect" button in `text2`, which
   forgets the desktop and goes to Welcome, or leaves the demo. In the
   Workspace header the gear sits against the sun with no gap.

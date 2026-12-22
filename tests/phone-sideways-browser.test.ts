@@ -584,6 +584,57 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		await phone!.keyboard(0);
 		await phone!.until(`document.querySelector("[data-screen=terminal]").dataset.keyboard === undefined`, "the keyboard closed");
 	});
+
+	/** The page as an iPhone's home-screen app has it: loaded again with navigator.standalone true, in the demo. */
+	async function openApp(): Promise<void> {
+		const started = startBridge();
+		phone = await openPhonePage(`http://127.0.0.1:${started.port}/`, { before: `Object.defineProperty(navigator, "standalone", { value: true });` });
+		await phone.turn("upright");
+		await screen("welcome");
+		await tap(".button-second");
+		await screen("workspace");
+	}
+
+	test("in the home-screen app a keyboard's height that iOS keeps after a turn leaves no gap, and the typed text and text size stay (issue 1159)", async () => {
+		await openApp();
+		await phone!.until(`document.querySelector("button[data-worktree]")`, "the sample worktrees showed");
+		await openWorktree(1);
+		await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
+		await tap("[data-session]");
+		await screen("terminal");
+		await phone!.until(`!document.querySelector(".enter").disabled`, "the keys turned on");
+		await tap("#terminal-field");
+		await phone!.type("git status");
+		await phone!.turn("sideways");
+		await phone!.keyboard(200);
+		await phone!.until(`document.querySelector("[data-screen=terminal]").dataset.keyboard === "open"`, "the screen knew the keyboard was open");
+		const size = await phone!.evaluate(`getComputedStyle(document.querySelector(".xterm-rows")).fontSize`);
+		await phone!.evaluate(`document.activeElement.blur()`);
+		await phone!.turn("upright");
+		await phone!.until(`document.querySelector("[data-screen=terminal]").getBoundingClientRect().height === innerHeight`, "the screen was as tall as the page");
+		expect(await phone!.evaluate(`[document.querySelector("#terminal-field").value, getComputedStyle(document.querySelector(".xterm-rows")).fontSize, visualViewport.height < innerHeight]`)).toEqual(["git status", size, true]);
+	});
+
+	test("in the home-screen app a page left short after a turn has its viewport tag written again, and Settings says what to do (issue 1159)", async () => {
+		await openApp();
+		await tap("[data-open=settings]");
+		await screen("settings");
+		expect(await phone!.evaluate(`document.querySelector("[data-note=turning]").textContent`)).toContain("use Timber in Safari");
+		// The page says it is short, as iOS does, until the tag is written.
+		await phone!.evaluate(`(() => {
+			const tag = document.querySelector("meta[name=viewport]");
+			window.tagWas = tag.content;
+			window.tagWrites = [];
+			Object.defineProperty(document.documentElement, "clientHeight", { configurable: true, get: () => innerHeight - 59 });
+			new MutationObserver(() => {
+				window.tagWrites.push(tag.content);
+				delete document.documentElement.clientHeight;
+			}).observe(tag, { attributes: true });
+			window.dispatchEvent(new Event("orientationchange"));
+		})()`);
+		await phone!.until(`window.tagWrites.length === 2`, "the tag was written and put back");
+		expect(await phone!.evaluate(`[tagWrites[0].includes("viewport-fit"), tagWrites[1] === tagWas, document.querySelector("[data-screen]").dataset.screen]`)).toEqual([false, true, "settings"]);
+	});
 });
 
 function startBridgeLink(): string {

@@ -9,6 +9,8 @@ export interface ViewportReading {
 	height: number;
 	offsetTop: number;
 	scale: number;
+	/** The keyboard is known to be closed, whatever was read before (issue 1159). */
+	closed?: boolean;
 }
 
 /** Above this the page is pinch zoomed. Chrome and Safari rest a little off 1. */
@@ -35,21 +37,36 @@ export const openMark = (open: boolean): "open" | undefined => open ? "open" : u
 export interface PageMeasures {
 	innerWidth: number;
 	innerHeight: number;
-	document: { documentElement: { clientWidth: number; clientHeight: number } };
+	document: { documentElement: { clientWidth: number; clientHeight: number }; activeElement?: { matches(selector: string): boolean } | null };
 }
+
+const TEXT_FIELD = "input, textarea, select, [contenteditable]:not([contenteditable=false])";
+
+/** Whether something that takes text has the focus: a phone's keyboard is open for nothing else. */
+export const hasTextFocus = (page: Pick<PageMeasures, "document">): boolean => page.document.activeElement?.matches(TEXT_FIELD) === true;
 
 /**
  * Reads the page's visible part. While pinch zoomed a reading says nothing of the keyboard, so the last one from before
  * the zoom stands; but not once the phone was turned (issue 954), also when it is turned back: that keyboard's height belongs to the other way, and
  * would leave a strip of the screen. So a zoomed page that was turned is read as if it were not zoomed: the visible
  * part times the zoom, against the page's own size, which a zoom does not change.
+ *
+ * After a turn an iPhone's home-screen app (`ownApp`) can keep the visible part of a keyboard that is closed
+ * (webkit.org/b/259902), or say a height below zero (webkit.org/b/336381). Such a height is no reading anywhere, and in
+ * the app the keyboard counts as closed while no text field has the focus: the screen is then the whole page (issue 1159).
  */
-export function viewportReader(page: PageMeasures, viewport: Pick<VisualViewport, "height" | "offsetTop" | "scale">): () => ViewportReading & { innerWidth: number } {
+export function viewportReader(page: PageMeasures, viewport: Pick<VisualViewport, "height" | "offsetTop" | "scale">, ownApp = false): () => ViewportReading & { innerWidth: number } {
 	let width: number | null = null;
 	let turned = false;
 	return () => {
 		const { clientWidth, clientHeight } = page.document.documentElement;
 		const { height, offsetTop, scale } = viewport;
+		if (!(height > 0) || (ownApp && !hasTextFocus(page))) {
+			width = clientWidth;
+			turned = false;
+			const whole = Math.max(page.innerHeight, clientHeight);
+			return { innerWidth: page.innerWidth, innerHeight: whole, height: whole, offsetTop: 0, scale: 1, closed: true };
+		}
 		// Until the page is no longer zoomed: turned back, what was last measured is the other way's.
 		turned = isZoomed(scale) && (turned || (width !== null && width !== clientWidth));
 		if (turned) {
@@ -73,6 +90,32 @@ export function watchViewport(viewport: VisualViewport, changed: () => void): ()
 	};
 }
 
+/** How long after a field is left the page is read again: the focus may only be on its way to another field. */
+const LEFT_FIELD_MS = 100;
+
+/** `watchViewport`, and in an iPhone's home-screen app also each time a text field is entered or left, since there the focus says whether the keyboard is closed. */
+export function watchKeyboard(viewport: VisualViewport, fields: EventTarget, ownApp: boolean, changed: () => void): () => void {
+	const stopViewport = watchViewport(viewport, changed);
+	if (!ownApp) return stopViewport;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const entered = () => {
+		clearTimeout(timer);
+		changed();
+	};
+	const left = () => {
+		clearTimeout(timer);
+		timer = setTimeout(changed, LEFT_FIELD_MS);
+	};
+	fields.addEventListener("focusin", entered);
+	fields.addEventListener("focusout", left);
+	return () => {
+		stopViewport();
+		clearTimeout(timer);
+		fields.removeEventListener("focusin", entered);
+		fields.removeEventListener("focusout", left);
+	};
+}
+
 /** Where the screen goes while the keyboard is open (issue 949), in the page's own pixels. */
 export interface VisiblePart {
 	top: number;
@@ -92,11 +135,11 @@ export const NO_KEYBOARD: VisibleState = { width: 0, tallest: 0, part: null };
  * The visible part of the page exactly, while the keyboard is open: an iPhone may push the page up under the clock
  * (`offsetTop`), and says different heights to `100dvh`, `innerHeight` and the visible part, so a height worked out
  * from two of them leaves a gap. Open means a good deal less shows than the tallest seen at this width. While pinch
- * zoomed nothing changes. Null, the whole screen, when it is closed.
+ * zoomed nothing changes. Null, the whole screen, when it is closed. A keyboard known to be closed starts the tallest anew.
  */
-export function visiblePart({ innerWidth, innerHeight, height, offsetTop, scale }: ViewportReading & { innerWidth: number }, before: VisibleState): VisibleState {
+export function visiblePart({ innerWidth, innerHeight, height, offsetTop, scale, closed = false }: ViewportReading & { innerWidth: number }, before: VisibleState): VisibleState {
 	if (isZoomed(scale)) return before;
-	const tallest = Math.max(innerHeight, height, before.width === innerWidth ? before.tallest : 0);
+	const tallest = Math.max(innerHeight, height, !closed && before.width === innerWidth ? before.tallest : 0);
 	const part = keyboardIsOpen(tallest - height) ? { top: offsetTop, height } : null;
 	const same = part?.top === before.part?.top && part?.height === before.part?.height;
 	return same && before.width === innerWidth && before.tallest === tallest ? before : { width: innerWidth, tallest, part };

@@ -10,6 +10,7 @@ import { DictationRows } from "./DictationRows";
 import { OrchestrationSwitch } from "./OrchestrationSwitch";
 import { PinchRow } from "./PinchRow";
 import { PushRow } from "./PushRow";
+import { TurnRow } from "./TurnRow";
 
 export interface SettingsScreenProps {
 	status: Status;
@@ -26,14 +27,16 @@ export interface SettingsScreenProps {
 	/** How the Workspace list draws tags and header colors (issue 912), and its change. */
 	colors: WorktreeColors;
 	onChangeColors: (colors: WorktreeColors) => void;
+	/** What to do when the screen does not turn (issue 1159). Absent or null means no row: this is no iPhone or iPad. */
+	turning?: { title: string; note: string } | null | undefined;
 	onBack: () => void;
 	onDisconnect: () => void;
 }
 
 /**
- * The phone's Settings screen (issue 808): Orchestration (issue 1093), Notify this phone, the only place notifications are turned on, the worktree colors (issue 912), typing straight into the terminal (issue 949), a pinch for its text size (issue 954), the dictation settings, and Disconnect.
+ * The phone's Settings screen (issue 808): Orchestration (issue 1093), Notify this phone, the only place notifications are turned on, the worktree colors (issue 912), typing straight into the terminal (issue 949), a pinch for its text size (issue 954), the dictation settings, what to do when the screen does not turn (issue 1159), and Disconnect.
  */
-export function SettingsScreen({ status, push, directTyping, pinch, dictation, orchestration, colors, onChangeColors, onBack, onDisconnect }: SettingsScreenProps) {
+export function SettingsScreen({ status, push, directTyping, pinch, dictation, orchestration, colors, onChangeColors, turning, onBack, onDisconnect }: SettingsScreenProps) {
 	const scroller = useRef<HTMLDivElement>(null);
 	useKeepPlace(scroller);
 	return (
@@ -52,6 +55,7 @@ export function SettingsScreen({ status, push, directTyping, pinch, dictation, o
 				{directTyping !== undefined && <DirectTypingRow store={directTyping} />}
 				{pinch !== undefined && <PinchRow store={pinch} />}
 				<DictationRows dictation={dictation} />
+				{turning != null && <TurnRow words={turning} />}
 				<section className="push-row">
 					<div className="push-line">
 						<span className="push-title">{status === "demo" ? "Leave the demo" : "Disconnect this phone from the desktop"}</span>
