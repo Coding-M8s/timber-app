@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { sessionMenuItemLook } from "../src/mainview/components/TerminalPanel";
-import { bufferRow, drawnSize, releasedSelection, showTerminalSize, wholeSize } from "../src/mainview/terminal-view";
+import { bufferRow, drawnSize, releasedSelection, showTerminalSize, usesTerminal, wholeSize } from "../src/mainview/terminal-view";
 
 const line = (text: string, isWrapped = false) => ({
 	length: text.length,
@@ -75,7 +75,22 @@ test("showTerminalSize draws the lent columns when they are more than the pane's
 	// Fewer than the pane has never make it narrower.
 	showTerminalSize(terminal, host, own, 60);
 	expect([resizes.at(-1), classes.get("lent"), pane.scrollLeft]).toEqual([[80, 24], false, 0]);
+	// At a phone's own width (issue 1161), it is exact.
+	showTerminalSize(terminal, host, own, 51, true);
+	expect([resizes.at(-1), classes.get("lent"), classes.get("phone-fits")]).toEqual([[51, 24], false, true]);
 	// Off screen there is no pane to scroll, and the rows are the pane's own.
 	showTerminalSize(terminal, { classList, parentElement: null }, { cols: 80, rows: 30 }, 0);
 	expect(resizes.at(-1)).toEqual([80, 30]);
+});
+
+test("usesTerminal takes a key the program gets, a paste, and a line break for use, not a held key, a shortcut, or a copy (issue 1161)", () => {
+	const key = (name: string, more: Partial<KeyboardEvent> = {}) => ({ type: "keydown", key: name, code: "", ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, ...more }) as KeyboardEvent;
+	expect(usesTerminal(key("a"), false, false, false)).toBe(true);
+	expect(usesTerminal(key("a", { type: "keyup" }), false, false, false)).toBe(false);
+	expect(usesTerminal(key("Shift", { shiftKey: true }), false, false, false)).toBe(false);
+	expect(usesTerminal(key("p", { ctrlKey: true }), true, false, false)).toBe(false);
+	expect(usesTerminal(key("Enter", { shiftKey: true }), true, false, false)).toBe(true);
+	expect(usesTerminal(key("V", { code: "KeyV", ctrlKey: true, shiftKey: true }), true, false, false)).toBe(true);
+	expect(usesTerminal(key("C", { code: "KeyC", ctrlKey: true, shiftKey: true }), true, false, false)).toBe(false);
+	expect(usesTerminal(key("v", { code: "KeyV", ctrlKey: true }), true, false, true)).toBe(true);
 });

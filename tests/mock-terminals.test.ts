@@ -134,6 +134,17 @@ describe("columns a phone lends (issue 862)", () => {
 		expect(await lentOf(mock, id)).toBe(140);
 	});
 
+	test("a phone's own width is exact, narrower too, and the record says so (issue 1161)", async () => {
+		const { mock, id } = await opened();
+		mock.widenTerminal(id, 51, true);
+		mock.resizeTerminal(id, 120, 40);
+		expect(mock.terminalSize(id)).toEqual({ cols: 51, rows: 40 });
+		expect((await mock.listTerminals()).find(session => session.id === id)).toMatchObject({ phoneColumns: 51, phoneFits: true });
+		mock.widenTerminal(id, null);
+		expect(mock.terminalSize(id)).toEqual({ cols: 120, rows: 40 });
+		expect((await mock.listTerminals()).find(session => session.id === id)!.phoneFits).toBeUndefined();
+	});
+
 	test("giving them back, and a session that ended or is gone", async () => {
 		const { mock, id } = await opened();
 		mock.widenTerminal(id, 140);

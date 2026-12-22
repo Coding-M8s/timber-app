@@ -24,20 +24,24 @@ export interface CursorWatch {
 	off(): void;
 	/** Scroll the pane sideways to the cursor's cell, if it is watched and may be moved. */
 	show(): void;
+	/** Whether it is watched. */
+	watched(): boolean;
 }
 
-export function createCursorWatch(parts: { terminal: CursorTerminal; scroller: HTMLElement; screen: () => Element; mayMove: () => boolean; hush: () => void }): CursorWatch {
+export function createCursorWatch(parts: { terminal: CursorTerminal; scroller: HTMLElement; screen: () => Element; mayMove: () => boolean; hush: () => void; rest?: (left: number) => number }): CursorWatch {
 	const { terminal, scroller } = parts;
 	let watching = false;
 	return {
 		on: () => void (watching = true),
 		off: () => void (watching = false),
+		watched: () => watching,
 		show() {
 			if (!watching || !parts.mayMove()) return;
 			const screen = parts.screen().getBoundingClientRect();
 			const cell = screen.width / terminal.cols;
 			const start = screen.left - scroller.getBoundingClientRect().left + scroller.scrollLeft + terminal.buffer.active.cursorX * cell;
-			const left = leftShowing(scroller, start, start + cell);
+			const near = leftShowing(scroller, start, start + cell);
+			const left = near === scroller.scrollLeft ? near : parts.rest?.(near) ?? near;
 			if (Math.abs(left - scroller.scrollLeft) < 1) return;
 			parts.hush();
 			scroller.scrollLeft = left;

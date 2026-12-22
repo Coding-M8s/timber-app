@@ -18,5 +18,5 @@ export function fittingColumns(measure: { paneWidth: number; hostPadding: number
 	return Math.min(MAX_LENT_COLUMNS, Math.max(1, Math.floor((paneWidth - hostPadding) / cellWidth)));
 }
 
-/** What a Terminal screen needs for it to lend columns: turned sideways, and the session followed and taking input. */
-export const wantsToLend = (sideways: boolean, takesInput: boolean): boolean => sideways && takesInput;
+/** What a Terminal screen needs for it to give columns: turned sideways, or with its own width wanted however it is held (`fits`, issue 1161), and the session followed and taking input. */
+export const wantsToLend = (sideways: boolean, takesInput: boolean, fits = false): boolean => (sideways || fits) && takesInput;

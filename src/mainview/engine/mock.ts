@@ -2618,6 +2618,7 @@ export function createMockEngine(
 		readBotOverview: async repository => current.some(each => each.path === repository) ? structuredClone(botOverviews.get(repository) ?? UNREAD_BOTS) : botsNotListed(repository),
 		announceBotsChange: repository => emit("botsChanged", repository),
 		statusSeen: ({ id, kind }) => terminals.see(id, kind),
+		terminalUsed: id => terminals.widenTerminal(id, null),
 		forcePushSeen(next) {
 			seen.push(structuredClone(next));
 			// As the main process does: told only when a mark went, and only the mark of that time.

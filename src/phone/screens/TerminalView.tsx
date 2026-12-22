@@ -9,8 +9,11 @@ import { createHold } from "../terminal-hold";
 import type { TappedLink } from "../terminal-select";
 import { type TerminalSelection, watchSelecting } from "../terminal-selecting";
 import { type SpotKeeper, spotOf, unkeptSpot } from "../places";
-import { FIRST_PLACE, type Place, afterScroll, lastLinesBottom, lastLinesRow, mayMovePane, placeDrawn, settledTop } from "../terminal-place";
+import { FIRST_PLACE, type Place, afterScroll, lastLinesBottom, lastLinesRow, mayMovePane, placeDrawn, settledTop, sideRest, topShowing } from "../terminal-place";
 import { createCursorWatch, CURSOR_LOOK, linkAfter, tapAfter, wakeCursor } from "../terminal-cursor";
+import { type Arrows, tapTo } from "../cursor-move";
+import { steadyColumns } from "../lend-columns";
+import { watchCaret } from "../terminal-tap-move";
 import { countEmoji } from "../terminal-emoji";
 import { isZoomed } from "../keyboard";
 import { NO_PINCH, watchPinch } from "../terminal-pinch";
@@ -50,11 +53,15 @@ export interface TerminalDrawing {
 	 * a cell at 12px whatever size is shown, so the text size never changes the columns the desktop is asked for.
 	 */
 	fittingColumns(): number | null;
+	/** The columns to have the session at this phone's own width (issue 1161): by the size shown, or at 12px while that is one that fits. `asked` is what was asked for last. Null before a cell is drawn. */
+	ownColumns(asked: number | null): number | null;
+	/** Something was sent to the program, so what shows may be older than that (issue 1161). */
+	sent(): void;
 	/** Something was typed at the cursor (issue 949): go to the last lines, and keep the cursor in view as it moves until the person scrolls. */
 	typed(): void;
 	/** Go to the newest line, and follow the output from there (issue 1160). */
 	toNewest(): void;
-	/** Hear when the pane's width changes. Answers how to stop hearing. */
+	/** Hear when the pane's width changes, and at this phone's own width also the text's size. Answers how to stop hearing. */
 	onPaneWidth(listener: () => void): () => void;
 }
 
@@ -62,8 +69,8 @@ export interface TerminalDrawing {
 export interface TerminalTaps {
 	/** A web link was tapped, told inside the tap (issue 812). */
 	onLink(link: TappedLink): void;
-	/** A quick, still tap elsewhere, told inside it (issue 949). */
-	onTap(): void;
+	/** A quick, still tap elsewhere, told inside it (issue 949), with the arrow keys that take the cursor there, or null (issue 1161). */
+	onTap(arrows: Arrows | null): void;
 	/** A pinch chose this size, in whole pixels (issue 954). */
 	onPinched(px: number): void;
 	/** A swipe turns the mouse wheel of a program that takes it (issue 1160): what to write to the session. Absent while it takes no input. */
@@ -87,6 +94,15 @@ export interface TerminalViewProps {
 	onMissed(): void;
 	/** Where the person left the pane when not at the last lines (issue 911): put back once the first output is drawn. */
 	spot?: SpotKeeper | undefined;
+	switches: SwitchedOn;
+}
+
+/** What the phone's own switches ask of the terminal (issue 1161). */
+export interface SwitchedOn {
+	/** The session has this phone's width. */
+	fits: boolean;
+	/** A tap moves the cursor, which is drawn with a ring. Absent means neither. */
+	tapMoves?: { agent: boolean } | undefined;
 }
 
 /** Where the terminal's place is kept, and how it is written now, which the terminal fills in once it is made. */
@@ -117,14 +133,12 @@ function useNewLooks(terminal: RefObject<Terminal | null>, sizing: RefObject<Tex
 	}, [textSize]);
 }
 
-export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, taps, onMissed, spot }: TerminalViewProps) {
+export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, taps, onMissed, spot, switches }: TerminalViewProps) {
 	const pane = useRef<HTMLDivElement>(null);
 	const host = useRef<HTMLDivElement>(null);
 	const terminal = useRef<Terminal | null>(null);
-	const ready = useRef(onReady);
-	ready.current = onReady;
-	const selected = useRef({ onSelect, taps, onMissed, onTextSize });
-	selected.current = { onSelect, taps, onMissed, onTextSize };
+	const selected = useRef({ onReady, onSelect, taps, onMissed, onTextSize, switches });
+	selected.current = { onReady, onSelect, taps, onMissed, onTextSize, switches };
 	const colors = useRef(theme);
 	colors.current = theme;
 	const choice = useRef(textSize);
@@ -133,12 +147,13 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 	const { keeper, keepSpot } = useKeptSpot(spot);
 
 	useEffect(() => {
+		const { fits } = selected.current.switches;
 		let gone = false;
 		let made: Terminal | null = null;
 		let observer: ResizeObserver | null = null;
-		let selector: { dispose(): void } | null = null;
 		let pinch = NO_PINCH;
-		let swiper: { dispose(): void } | null = null;
+		/** What hears fingers and xterm for the pane, each let go as the terminal goes. */
+		const parts: { dispose(): void }[] = [];
 		let moves: ReturnType<typeof createScroller> | null = null;
 		let wheelForm: ReturnType<typeof watchWheelForm> | null = null;
 		let stopFonts = () => {};
@@ -175,6 +190,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 				requestAnimationFrame(() => requestAnimationFrame(() => void (quiet -= 1)));
 			};
 			const rowHeight = () => hostElement.querySelector(".xterm-screen")!.getBoundingClientRect().height / shown.rows;
+			const screenOf = () => hostElement.querySelector(".xterm-screen")!;
 			const padding = (side: "Top" | "Bottom" | "Left" | "Right") => Number.parseFloat(getComputedStyle(hostElement)[`padding${side}`]) || 0;
 			// Where the last lines end, in pixels from the top of the pane's content, and the padding the host keeps under them.
 			const measure = () => {
@@ -192,15 +208,28 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 			// A pinch holds the pane itself, and a swipe moves it, also as it glides.
 			const fingerHolds = () => swipe?.active() === true || (fingers.down() && !pinch.active());
 			// Never while a finger is down (unless `now`): moving the pane under it would fight it.
+			// With taps that move it, the cursor may be high in a long prompt: it is kept in view before the last lines are.
+			const moving = watchCaret({ terminal: shown, host: hostElement, screen: screenOf, now: () => selected.current.switches.tapMoves });
+			parts.push(moving);
+			const rowTop = (row: number) => screenOf().getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop + row * rowHeight();
+			const caretInView = (top: number) => place.following && caret.watched() ? topShowing(top, moving.moves.caret(), rowTop) : top;
+			const resting = sideRest(fits, () => ({ paneWidth: scroller.clientWidth, cell: screenOf().getBoundingClientRect().width / shown.cols, padding: padding("Left") }));
+			/** At the phone's own width the pane never rests a little to the side (issue 1161). */
+			const rest = () => {
+				const left = resting(scroller.scrollLeft);
+				if (Math.abs(left - scroller.scrollLeft) < 1) return;
+				hush();
+				scroller.scrollLeft = left;
+			};
 			const settle = (now = false) => {
 				if (!mayMovePane({ selecting, now, fingerDown: fingerHolds(), rows: shown.rows })) return;
 				const { bottom, below } = measure();
-				const top = settledTop(place, bottom, scroller.clientHeight, below);
+				const top = caretInView(settledTop(place, bottom, scroller.clientHeight, below));
 				if (Math.abs(top - scroller.scrollTop) < 1) return;
 				hush();
 				scroller.scrollTop = top;
 			};
-			const caret = createCursorWatch({ terminal: shown, scroller, screen: () => hostElement.querySelector(".xterm-screen")!, mayMove: () => mayMovePane({ selecting, now: false, fingerDown: fingers.down() || swipe?.active() === true, rows: shown.rows }), hush });
+			const caret = createCursorWatch({ terminal: shown, scroller, screen: () => hostElement.querySelector(".xterm-screen")!, mayMove: () => mayMovePane({ selecting, now: false, fingerDown: fingers.down() || swipe?.active() === true, rows: shown.rows }), hush, rest: left => resting(left, true) });
 			const atNewest = () => shown.buffer.active.viewportY >= shown.buffer.active.baseY;
 			let away = false;
 			/** Tells the screen when the newest line goes out of view or comes back. */
@@ -255,6 +284,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 				if (owed === null && !selecting) keeper.current.set(spotNow());
 			};
 			const drawn = () => {
+				moving.moves.heard();
 				const to = owed;
 				owed = null;
 				if (to !== null) {
@@ -287,7 +317,13 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 				},
 				hush,
 				settle,
-				report: px => selected.current.onTextSize(px),
+				report(px) {
+					selected.current.onTextSize(px);
+					// A pinch draws many sizes, and its last one is applied again as the choice.
+					if (!fits || pinch.active()) return;
+					rest();
+					for (const listener of widthListeners) listener();
+				},
 			});
 			sizing.current = text;
 			// Not while a pinch draws its own size: a fit would undo it.
@@ -351,7 +387,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 				started: selection => selected.current.onSelect(selection),
 				linkAt: point => linkAfter(() => links.at(point), performance.now() - scrolledAt),
 				openLink: link => selected.current.taps.onLink(link),
-				tapAt: () => tapAfter(selected.current.taps.onTap, performance.now() - scrolledAt),
+				tapAt: point => tapAfter(tapTo(selected.current.taps.onTap, () => moving.moves.aim(point)), performance.now() - scrolledAt),
 				ended() {
 					selecting = false;
 					delete hostElement.dataset.selecting;
@@ -366,10 +402,9 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 					if (dropped) selected.current.onMissed();
 				},
 			});
-			selector = selection;
-			swipe = watchSwipe({ pane: scroller, scroller: scrolling, zoomed: () => isZoomed(window.visualViewport?.scale ?? 1), dragging: selection.dragging, ended: follow });
-			swiper = swipe;
-			ready.current({
+			swipe = watchSwipe({ pane: scroller, scroller: scrolling, zoomed: () => isZoomed(window.visualViewport?.scale ?? 1), dragging: selection.dragging, ended: () => { rest(); follow(); } });
+			parts.push(selection, swipe);
+			selected.current.onReady({
 				clear: hold.clear,
 				write: hold.write,
 				resize: hold.resize,
@@ -381,7 +416,14 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 				},
 				applicationCursor: () => shown.modes.applicationCursorKeysMode,
 				bracketedPaste: () => shown.modes.bracketedPasteMode,
+				ownColumns(asked) {
+					const cell = choice.current.kind === "fit" ? standardCell : text.screenWidth() / shown.cols;
+					const measured = fittingColumns({ paneWidth: scroller.clientWidth, hostPadding: padding("Left") + padding("Right"), cellWidth: cell ?? 0 });
+					return measured === null ? null : steadyColumns({ measured, asked, shown: shown.cols, overflows: text.overflows() });
+				},
+				sent: () => moving.moves.sent(),
 				typed() {
+					moving.moves.sent();
 					toNewest();
 					caret.on();
 					settle();
@@ -403,11 +445,10 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 		})();
 		return () => {
 			gone = true;
-			ready.current(null);
+			selected.current.onReady(null);
 			observer?.disconnect();
-			selector?.dispose();
 			pinch.dispose();
-			swiper?.dispose();
+			for (const part of parts) part.dispose();
 			moves?.dispose();
 			wheelForm?.dispose();
 			stopFonts();

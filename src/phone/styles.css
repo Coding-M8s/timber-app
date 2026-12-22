@@ -1620,6 +1620,18 @@ button.status {
 	font-size: 13px;
 }
 
+/* Around the terminal's cursor while a tap moves it (issue 1161). It lets every finger through. */
+.cursor-ring {
+	position: absolute;
+	z-index: 1;
+	top: 0;
+	left: 0;
+	border-radius: 2px;
+	outline: 2px solid var(--focus);
+	outline-offset: 1px;
+	pointer-events: none;
+}
+
 .terminal-newest {
 	bottom: 8px;
 	display: grid;

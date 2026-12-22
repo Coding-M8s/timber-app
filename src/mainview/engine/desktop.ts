@@ -56,6 +56,7 @@ export function createDesktopEngine(): Engine {
 		reportUnsavedFiles: (count, worktrees) => rpc.send.unsavedFiles({ count, worktrees: [...worktrees] }),
 		forcePushSeen: seen => rpc.send.forcePushSeen(seen),
 		statusSeen: seen => rpc.send.statusSeen(seen),
+		terminalUsed: id => rpc.send.terminalUsed({ id }),
 		reviewSeen: seen => rpc.send.reviewSeen(seen),
 		stopWorktreeTextSearch: () => rpc.send.stopWorktreeTextSearch({}),
 		watchWorktreeFolders: folders => rpc.send.watchWorktreeFolders({ folders }),

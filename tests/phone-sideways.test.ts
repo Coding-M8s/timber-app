@@ -13,6 +13,8 @@ describe("the sideways query", () => {
 
 	test("lends only turned sideways and followed", () => {
 		expect([wantsToLend(true, true), wantsToLend(false, true), wantsToLend(true, false)]).toEqual([true, false, false]);
+		// With this phone's own width wanted (issue 1161), upright too.
+		expect([wantsToLend(false, true, true), wantsToLend(false, false, true)]).toEqual([true, false]);
 	});
 });
 

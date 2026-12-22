@@ -112,6 +112,29 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a termina
 		expect(resized.pageScrollsY).toBe(false);
 	});
 
+	test("at a phone's own width it draws narrow in its pane and says why, and a click gives the pane's width back (issue 1161)", async () => {
+		const own = (await measure()).asked;
+		await page.evaluate(`${ENGINE}.widenTerminal(${JSON.stringify(session)}, 40, true)`);
+		await page.until(`document.querySelector(".terminal-host").classList.contains("phone-fits")`, "the terminal drew the phone's width");
+		const narrow = await measure();
+		expect(await page.evaluate(`${ENGINE}.terminalSize(${JSON.stringify(session)})`)).toEqual({ cols: 40, rows: own.rows });
+		expect(narrow.lent).toBe(false);
+		expect(await page.evaluate(`(() => {
+			const note = document.querySelector(".terminal-phone-note");
+			const drawn = document.querySelector(".terminal-screen .xterm-screen").getBoundingClientRect().width;
+			return [note.textContent, getComputedStyle(note).display, drawn < document.querySelector(".terminal-screen").clientWidth / 2];
+		})()`)).toEqual(["Sized for a phone. Click or type to use this width.", "block", true]);
+		// The pane's own size is not told anew, and the page still does not scroll.
+		expect(narrow.asked).toEqual(own);
+		expect([narrow.pageScrollsX, narrow.pageScrollsY]).toEqual([false, false]);
+
+		await page.click(".terminal-screen .xterm-screen");
+		await page.until(`!document.querySelector(".terminal-host").classList.contains("phone-fits")`, "a click gave the pane its width back");
+		expect(await page.evaluate(`${ENGINE}.terminalSize(${JSON.stringify(session)})`)).toEqual(own);
+		await lend(300);
+		await page.until(`document.querySelector(".terminal-host").classList.contains("lent")`, "the terminal drew the lent columns");
+	});
+
 	test("giving the columns back draws the pane's own width again, scrolled to the start", async () => {
 		await lend(null);
 		await page.until(`!document.querySelector(".terminal-host").classList.contains("lent")`, "the terminal gave the lent columns back");

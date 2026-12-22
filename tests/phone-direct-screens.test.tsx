@@ -5,8 +5,10 @@ import { createDemoEngine } from "../src/phone/demo-engine";
 import { serializeDictationSettings } from "../src/phone/dictation";
 import type { BrowserDictation } from "../src/phone/platform";
 import { DirectKeys, Lines } from "../src/phone/screens/DirectKeys";
-import { FitButton, NewestButton, TerminalScreen } from "../src/phone/screens/TerminalScreen";
+import { FitButton, NewestButton, OverButton, TerminalScreen, switchesOf } from "../src/phone/screens/TerminalScreen";
 import { DictationLine, MicrophoneButton } from "../src/phone/screens/KeyBar";
+import { TerminalSwitches } from "../src/phone/screens/TerminalSwitches";
+import { FIT_WIDTH, TAP_CURSOR } from "../src/phone/terminal-switches";
 import { FOOT_KEYS } from "../src/phone/terminal-keys";
 import type { Attachments } from "../src/phone/use-attachments";
 import type { TerminalSession } from "../src/shared/terminal";
@@ -26,8 +28,8 @@ const dictation: BrowserDictation = {
 };
 
 const draw = async (session: Partial<TerminalSession>) => renderToStaticMarkup(
-	<DirectKeys engine={await createDemoEngine()} session={{ id: "s1", kind: "terminal", ...session } as TerminalSession} disabled={false} out={{ soon: ignore, send: ignore, cancel: () => false }} files={files} drawing={null}
-		dictation={dictation} stopListening={{ current: ignore }} stopped={{ current: ignore }} field={createRef()} keyboardOpen={false} clipboard={undefined} focusField={undefined} />,
+	<DirectKeys engine={await createDemoEngine()} session={{ id: "s1", kind: "terminal", ...session } as TerminalSession} disabled={false} out={{ soon: ignore, send: ignore, cancel: () => false, waits: () => false }} files={files} drawing={null}
+		dictation={dictation} stopListening={{ current: ignore }} stopped={{ current: ignore }} moved={{ current: ignore }} field={createRef()} keyboardOpen={false} clipboard={undefined} focusField={undefined} />,
 );
 
 describe("the Terminal screen", () => {
@@ -80,6 +82,32 @@ test("what was heard and what became of a Return have a line each, and none when
 	expect(renderToStaticMarkup(<DictationLine voice={{ ...voice, line: null }} />)).toBe("");
 	expect(renderToStaticMarkup(<DictationLine voice={{ ...voice, line: { text: "Blocked", problem: true } }} />)).toContain("dictation-problem");
 	expect(renderToStaticMarkup(<DictationLine voice={{ ...voice, line: { text: "Listening", problem: false } }} />)).not.toContain("dictation-problem");
+});
+
+test("the terminal's two switches (issue 1161) are off at first, and on only when kept so", () => {
+	const store = (value: string | null) => ({ get: () => value, set: ignore });
+	const drawn = renderToStaticMarkup(<TerminalSwitches stores={{ fitWidth: store(null), tapCursor: store("on") }} />);
+	expect(drawn).toContain('data-fit-width="off"');
+	expect(drawn).toContain('data-tap-cursor="on"');
+	expect(drawn).toContain(FIT_WIDTH.title);
+	expect(drawn).toContain(TAP_CURSOR.title);
+});
+
+test("what the switches ask of the terminal: neither, or both, and whether an agent runs there (issue 1161)", () => {
+	const store = (value: string | null) => ({ get: () => value, set: ignore });
+	const session = { kind: "agent" } as TerminalSession;
+	expect(switchesOf(undefined, session)).toEqual({ fits: false, tapMoves: undefined });
+	expect(switchesOf({ fitWidth: store(null), tapCursor: store("off") }, session)).toEqual({ fits: false, tapMoves: undefined });
+	expect(switchesOf({ fitWidth: store("on"), tapCursor: store("on") }, session)).toEqual({ fits: true, tapMoves: { agent: true } });
+	expect(switchesOf({ tapCursor: store("on") }, { kind: "terminal" } as TerminalSession)).toEqual({ fits: false, tapMoves: { agent: false } });
+});
+
+test("one button is over the terminal's top: to take the width back before the fitted size (issue 1161)", () => {
+	const over = (taken: boolean, pinched: boolean) => renderToStaticMarkup(<OverButton taken={taken} take={ignore} pinched={pinched} fit={ignore} />);
+	expect(over(true, true)).toContain("Use this phone&#x27;s width</button>");
+	expect(over(true, true)).not.toContain("Fit to width");
+	expect(over(false, true)).toContain(">Fit to width</button>");
+	expect(over(false, false)).toBe("");
 });
 
 test("the buttons over the terminal (issue 1160) say what a tap does", () => {

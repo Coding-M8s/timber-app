@@ -4,6 +4,7 @@ import { afterTimeout } from "../shared/speech-service";
 import type { TerminalSession } from "../shared/terminal";
 import { clearBytes } from "./direct-typing";
 import { type DirectInput, type DirectInputParts, createDirectInput } from "./direct-input";
+import type { Arrows } from "./cursor-move";
 import type { BrowserDictation } from "./platform";
 import type { TerminalDrawing } from "./screens/TerminalView";
 import { type Held, agentRuns } from "./terminal-keys";
@@ -24,6 +25,8 @@ export interface DirectInputProps {
 	/** Set to what the screen's Stop does here. */
 	stopped: RefObject<() => void>;
 	field: RefObject<HTMLTextAreaElement | null>;
+	/** Set to what moves the cursor to a tap (issue 1161). */
+	moved: RefObject<(arrows: Arrows) => void>;
 }
 
 export interface DirectInputView {
@@ -105,7 +108,7 @@ export function useDirectInput(props: DirectInputProps): DirectInputView {
 	const [input] = useState(() => createDirectInput({
 		set: value => setField(latest.current.field.current, value),
 		// Through the newest output: a reconnect makes another.
-		out: { soon: bytes => latest.current.out.soon(bytes), send: bytes => latest.current.out.send(bytes), cancel: () => latest.current.out.cancel() },
+		out: { soon: bytes => latest.current.out.soon(bytes), send: bytes => latest.current.out.send(bytes), cancel: () => latest.current.out.cancel(), waits: () => latest.current.out.waits() },
 		program: () => {
 			const { session: now, drawing } = latest.current;
 			return { agent: agentRuns(now), bracketed: drawing?.bracketedPaste() === true, applicationCursor: drawing?.applicationCursor() === true, clear: clearBytes(now) };
@@ -124,6 +127,10 @@ export function useDirectInput(props: DirectInputProps): DirectInputView {
 	taken.current = take;
 	stopListening.current = spoken.endVoice;
 	stopped.current = input.stopped;
+	props.moved.current = arrows => {
+		// Words heard and not typed yet belong where the cursor is.
+		if (!disabled && !spoken.voice.recording && spoken.heard === "") input.move(arrows);
+	};
 	useEffect(() => {
 		if (disabled) input.off();
 	}, [input, disabled]);

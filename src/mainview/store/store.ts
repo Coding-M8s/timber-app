@@ -83,7 +83,7 @@ import { type ZoomStep, stepZoom, zoomLabel } from "../../shared/zoom";
 import type { Theme } from "../../shared/theme";
 import type { ChooseSoundResult, SoundChoice, SoundOutcome } from "../../shared/sound-setting";
 import type { ExportThemeResult, ImportThemeResult } from "../../shared/theme-file";
-import { type KeptSessionsPlan, type OpenTerminalRequest, type OpenTerminalResult, type PasteResult, type PromptDelivery, type StopKeptResult, type TerminalChange, type TerminalSession, REBASE_RESOLVE_SESSION_NAME, pasteProblem } from "../../shared/terminal";
+import { type KeptSessionsPlan, type OpenTerminalRequest, type OpenTerminalResult, type PasteResult, type PromptDelivery, type StopKeptResult, type TerminalChange, type TerminalSession, REBASE_RESOLVE_SESSION_NAME, pasteProblem, phoneWidthWent } from "../../shared/terminal";
 import { type ReviewNote, buildReviewMessage, normalizeNoteText, notedFiles, noteLinesShown, noteProblem } from "../../shared/review";
 import type { ReportDecision } from "../../shared/review-artifact";
 import {
@@ -1556,6 +1556,8 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	/** Pass typed or pasted text on to a session. */
 	writeTerminal(id: string, data: string): void;
 	resizeTerminal(id: string, cols: number, rows: number): void;
+	/** The person used a session in the window: one that a phone has at its own width gets the window's back (issue 1161). Nothing for any other. */
+	useTerminal(id: string): void;
 	/** Put text from a terminal on the clipboard. Never throws. */
 	copyText(text: string): Promise<void>;
 	/** The clipboard's text, for pasting into a terminal. Null when there is none or it cannot be read. */
@@ -5785,12 +5787,16 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		fileTree.repositoryChanged(path);
 	}
 
+	/** Sessions that had a phone's own width (issue 1161), until they are used here. */
+	const hadPhoneWidth = new Set<string>();
+
 	/** A session started, changed, or ended, once the first list of sessions answered. */
 	function terminalChanged(change: TerminalChange): void {
 		const stopped = timberSessionStopped(state.terminals, change);
 		const sessionBefore = state.terminals.find(session => session.id === change.id);
 		const promptBefore = sessionBefore?.prompt;
 		fetchIfTurnEnded(sessionBefore, change.session);
+		if (phoneWidthWent(sessionBefore, change.session)) hadPhoneWidth.add(change.id);
 		// A hook is checked again when a session of its agent starts, so Settings never shows an old answer.
 		const isNew = change.session !== null && !state.terminals.some(session => session.id === change.id);
 		if (isNew && change.session?.program !== undefined && hookedAgent(change.session.program) !== null) void loadStatusHooks();
@@ -6875,6 +6881,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		watchTerminal,
 		writeTerminal: (id, data) => engine.writeTerminal(id, data),
 		resizeTerminal: (id, cols, rows) => engine.resizeTerminal(id, cols, rows),
+		useTerminal(id) {
+			// Once more after a phone's width went: that phone may be away, and must not take it back as it connects.
+			if (hadPhoneWidth.delete(id) || state.terminals.find(session => session.id === id)?.phoneFits) engine.terminalUsed(id);
+		},
 		async saveTerminalRecording(id) {
 			const result = await engine.saveTerminalRecording(id).catch((error: unknown): SaveRecordingResult => ({ outcome: "failed", message: messageOf(error) }));
 			if (result.outcome === "saved") showToast(`Saved the recording to ${result.path}`);

@@ -13,7 +13,7 @@ import { type EnvCommand, readEnvCommand, startsWithEnv } from "../shared/env-co
 import type { TimberStatus, Worktree } from "../shared/model";
 import {
 	type EndedAgent, type OpenTerminalRequest, type OpenTerminalResult, type PasteModeScanner, type PasteResult, type PromptDelivery, type Scrollback, type SessionNaming, type TerminalChange, type TerminalOutput, type TerminalSession,
-	type StopKeptResult, type TerminalReading, type TypedMark, REBASE_RESOLVE_SESSION_NAME, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, SCROLLBACK_LIMIT, clampTerminalSize, cleanSessionName, createScrollback, defaultSessionName, pickShell, sessionNameBase,
+	type StopKeptResult, type TerminalReading, type TypedMark, REBASE_RESOLVE_SESSION_NAME, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, SCROLLBACK_LIMIT, clampTerminalSize, withPhoneColumns, cleanSessionName, createScrollback, defaultSessionName, pickShell, sessionNameBase,
 	pickWindowsShell, agentEndedNote, resolveStartNote, timberEndedNote, PASTE_NOT_READY, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes, sameTypedMark, bracketedPaste, pasteBytes,
 } from "../shared/terminal";
 import { type PaneSizes, createPaneSizes, redrawsAfter } from "../shared/terminal-redraw";
@@ -359,9 +359,10 @@ export interface TerminalSessions {
 	 * A phone turned sideways lends a running session `cols` columns (issue 862), or with null gives them back. The
 	 * pseudo terminal is as wide as the window's pane or the lent columns, whichever is more, and never taller or shorter
 	 * than the window's rows. The record carries `phoneColumns` while they are more than the pane's own. Nothing for a
-	 * session that is not running.
+	 * session that is not running. With `fits` the pseudo terminal has exactly these columns, also where the window's
+	 * pane has more (issue 1161), and the record carries `phoneFits`.
 	 */
-	lend(id: string, cols: number | null): void;
+	lend(id: string, cols: number | null, fits?: boolean): void;
 	/**
 	 * Have a full-screen program draw its whole screen again, for a phone that got the session's kept text (issue 1123):
 	 * that text may start in the middle of the output. The pseudo terminal is one row smaller for a moment, as when the
@@ -519,6 +520,8 @@ interface Live {
 	rows: number;
 	/** The columns phones turned sideways lend the session (issue 862), or null. */
 	lent: number | null;
+	/** The session is exactly as wide as `lent`, for a phone that uses it at its own width (issue 1161). */
+	fits: boolean;
 	/** Makes the program draw its whole screen again for a phone (issue 1123). Null until a phone first needs it. */
 	redraws: PaneSizes | null;
 	/** What the session was launched as: the agent's name in Settings, the workflow's, or the attempt's label. */
@@ -1223,8 +1226,9 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		};
 	}
 
-	/** The pseudo terminal's columns: the window's own, or more while phones lend them. */
+	/** The pseudo terminal's columns: the window's own, or more while phones lend them, or a phone's own while it uses the session at that width. */
 	function ptyCols(live: Live): number {
+		if (live.fits && live.lent !== null) return live.lent;
 		return Math.max(live.cols, live.lent ?? 0);
 	}
 
@@ -1261,22 +1265,21 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 
 	/** A record with no lent columns and no seen mark, for what outlives them: the session host's copy. Both are the app's own. */
 	function withoutAppMarks(session: TerminalSession): TerminalSession {
-		const { phoneColumns: _lent, seen: _seen, ...rest } = session;
+		const { phoneColumns: _lent, phoneFits: _fits, seen: _seen, ...rest } = session;
 		return rest;
 	}
 
-	/** Tell the window and the phones when the lent columns, more than the window's own, differ from the record's. */
+	/** Tell the window and the phones when the lent columns, more than the window's own or a phone's own width, differ from the record's. */
 	function noteLent(live: Live): void {
-		const lent = live.lent !== null && live.lent > live.cols ? live.lent : undefined;
-		if (live.session.phoneColumns === lent) return;
-		const { phoneColumns: _old, ...rest } = live.session;
-		changed(live, lent === undefined ? rest : { ...rest, phoneColumns: lent });
+		const next = withPhoneColumns(live.session, { lent: live.lent, fits: live.fits, own: live.cols });
+		if (next !== live.session) changed(live, next);
 	}
 
 	/** The session's record as it ends: no lent columns, and nothing is lent any more. A shell that takes the place of its agent keeps them instead. */
-	function endedRecord(live: Live): Omit<TerminalSession, "typed" | "phoneColumns"> {
+	function endedRecord(live: Live): Omit<TerminalSession, "typed" | "phoneColumns" | "phoneFits"> {
 		live.lent = null;
-		const { typed: _typedMark, phoneColumns: _lent, ...ending } = live.session;
+		live.fits = false;
+		const { typed: _typedMark, phoneColumns: _lent, phoneFits: _fits, ...ending } = live.session;
 		return ending;
 	}
 
@@ -2094,7 +2097,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	): Live {
 		return {
 			session: made.session, process: made.child, kept: made.kept, scrollback: createScrollback(), pending: "", flushTimer: null, undrawn: [], undrawnSize: 0, held: false, leftovers: null, former: null, ended: made.ended,
-			environment: made.environment, cols: made.cols, rows: made.rows, lent: null, redraws: null, launchName: start.base,
+			environment: made.environment, cols: made.cols, rows: made.rows, lent: null, fits: false, redraws: null, launchName: start.base,
 			scanner: createStatusScanner(), records: createStatusRecords(), pasteMode: createPasteModeScanner(), statusChanged: false, native: false, probedAt: Number.NEGATIVE_INFINITY, chop: null, prompt: null,
 			agent: plan.agent?.name ?? null, resumable: start.resumable, program: start.program, conversation: start.conversation, conversationFolder: start.conversationFolder, startedAt: now(), lastActive: now(), renamed: saved.name !== null, terminalBase: sessionNameBase(plan.naming, "Terminal", plan.worktree.branch, false), restored: saved.restored, typed: saved.typed,
 			attempt: plan.attempt !== null && start.kind === "agent",
@@ -2419,7 +2422,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	 * at an earlier launch, so it is dropped: it would name another chip.
 	 */
 	function adoptedRecord(record: TerminalSession, from: AdoptedSession | null): TerminalSession {
-		const { restored: _earlier, phoneColumns: _lent, seen: _seen, ...rest } = record;
+		const { restored: _earlier, phoneColumns: _lent, phoneFits: _fits, seen: _seen, ...rest } = record;
 		return { ...rest, kept: true, ...(from === null ? {} : { restored: from.restored }), ...(from?.name ? { name: from.name } : {}) };
 	}
 
@@ -2431,7 +2434,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const known = adoptedAgent(item, from);
 		return {
 			session: made.session, process: made.child, kept: true, scrollback, pending: "", flushTimer: null, undrawn: [], undrawnSize: 0, held: false, leftovers: item.leftovers, former: null, ended: made.ended,
-			environment: made.environment, cols, rows, lent: null, redraws: null, launchName: known.agent ?? item.session.name,
+			environment: made.environment, cols, rows, lent: null, fits: false, redraws: null, launchName: known.agent ?? item.session.name,
 			scanner: createStatusScanner(), records: createStatusRecords(item.status), pasteMode: createPasteModeScanner(item.pasteMode), statusChanged: false, native: item.status.native, probedAt: Number.NEGATIVE_INFINITY, chop: null, prompt: null,
 			...known, program: item.session.program ?? null, lastActive: now(),
 			renamed: from?.name != null, restored: from?.restored ?? null,
@@ -2614,11 +2617,12 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			// A wider pane may take over the lent columns, or give them back to a window that is narrower again.
 			noteLent(live);
 		},
-		lend(id, cols) {
+		lend(id, cols, fits = false) {
 			const live = sessions.get(id);
 			if (!live || live.session.state.kind !== "running") return;
 			const before = ptyCols(live);
 			live.lent = cols;
+			live.fits = fits && cols !== null;
 			if (ptyCols(live) !== before) sizeTo(live);
 			noteLent(live);
 		},

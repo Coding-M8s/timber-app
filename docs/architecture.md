@@ -14159,6 +14159,20 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   pane's own size and sends only that, never the width xterm has, and xterm
   takes `phoneColumns` at once, on screen or not, so what is printed at that
   width is drawn at it.
+- **A session at a phone's own width (issue 1161).** `widenTerminal` with `fit`
+  makes the pseudo terminal exactly that wide, narrower than the window's pane
+  too. `lendingOf` in `src/bun/phone-bridge.ts` takes the narrowest of the
+  phones that ask so, before any that only lends. `Live.fits` says it beside
+  `lent`, and the record carries `phoneFits` (`withPhoneColumns` in
+  `src/shared/terminal.ts`), which is left out and dropped wherever
+  `phoneColumns` is. The window sends `terminalUsed` when a key the program
+  gets, a paste, or a click lands in such a terminal (`usesTerminal` in
+  `src/mainview/terminal-view.ts`), never for what xterm writes by itself. The
+  bridge's `takeBack` then ends every phone's fit and tells each with `taken`
+  on its `terminalSize`. A `keep` does nothing after that; only
+  a `take` does. The bridge remembers it for phones that are away too, and the
+  window says `terminalUsed` once more after a phone's width went. See
+  [phone.md](phone.md#issue-1161-a-session-at-the-phones-width-and-a-tap-that-moves-the-cursor).
 - **Writes (issue 454).** `stageFiles`, `unstageFiles`, `commitStaged`, and
   `runSyncAction` are on the list with `writes: true`, and `readPullSetting` is
   a read that answers `Preferences.pull` only. Their `params` are

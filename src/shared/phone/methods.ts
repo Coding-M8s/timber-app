@@ -295,11 +295,29 @@ export const MAX_LENT_COLUMNS = 300;
 
 const lendable = (cols: unknown): cols is number => typeof cols === "number" && Number.isInteger(cols) && cols >= 1 && cols <= MAX_LENT_COLUMNS;
 
-/** The columns a phone turned sideways lends a session it follows, or null to give them back (issue 862). Whole, from 1 to MAX_LENT_COLUMNS. */
-function lentColumns(params: unknown): { ok: true; value: { id: string; cols: number | null } } | { ok: false; reason?: string } {
-	const { id, cols } = (typeof params === "object" && params !== null ? params : {}) as { id?: unknown; cols?: unknown };
+/** The fewest columns a phone may have a session at (issue 1161): with less, agents and shells draw nothing a person can use. */
+export const MIN_FIT_COLUMNS = 20;
+
+/**
+ * How a phone asks for a session's width as its own (issue 1161): to `take` it, as a person does who opens the session,
+ * comes back to it, or asks for it; or to `keep` it at new columns, which does nothing once the desktop has it back.
+ */
+export type PhoneFit = "take" | "keep";
+
+/** Lent columns of one phone, as `widenTerminal` carries them. */
+interface LentColumns {
+	id: string;
+	cols: number | null;
+	fit?: PhoneFit;
+}
+
+/** The columns a phone gives a session it follows, or null to give them back (issues 862 and 1161). Whole, from 1 to MAX_LENT_COLUMNS, and from MIN_FIT_COLUMNS for a fit. */
+function lentColumns(params: unknown): { ok: true; value: LentColumns } | { ok: false; reason?: string } {
+	const { id, cols, fit } = (typeof params === "object" && params !== null ? params : {}) as { id?: unknown; cols?: unknown; fit?: unknown };
 	if (typeof id !== "string" || id === "") return { ok: false };
-	if (cols === null || lendable(cols)) return { ok: true, value: { id, cols } };
+	if (fit !== undefined && fit !== "take" && fit !== "keep") return { ok: false };
+	if (fit !== undefined && lendable(cols) && cols < MIN_FIT_COLUMNS) return { ok: false, reason: `A phone has a session at ${MIN_FIT_COLUMNS} columns or more.` };
+	if (cols === null || lendable(cols)) return { ok: true, value: { id, cols, ...(fit === undefined ? {} : { fit }) } };
 	return { ok: false, reason: `A phone lends from 1 to ${MAX_LENT_COLUMNS} columns.` };
 }
 
@@ -514,11 +532,13 @@ export const methodAsksAgain = (method: PhoneMethod): method is AsksAgain => {
 /** What a method's request carries once its `params` took it. */
 export type PhoneParams<Method extends PhoneMethod> = Extract<ReturnType<typeof PHONE_METHODS[Method]["params"]>, { ok: true }>["value"];
 
-/** A terminal's size, as its pseudo terminal has it. The phone draws at this size. It only ever lends columns (`widenTerminal`), never rows. */
+/** A terminal's size, as its pseudo terminal has it. The phone draws at this size. It only ever gives columns (`widenTerminal`), never rows. */
 export interface PhoneTerminalSize {
 	id: string;
 	cols: number;
 	rows: number;
+	/** The person uses the session on the desktop, which has its own width back (issue 1161): this phone's fit is over until it takes the width again. */
+	taken?: true;
 }
 
 /**
@@ -616,9 +636,11 @@ export interface PhoneTerminals {
 	/**
 	 * Lend a followed session `cols` columns while this phone is sideways, or with null give them back. The pseudo
 	 * terminal is as wide as the window's pane or the widest phone asks, whichever is more. Nothing to wait for: a new
-	 * size comes through `onTerminalSize`.
+	 * size comes through `onTerminalSize`. With `fit` the session is exactly as wide as this phone (issue 1161), or as
+	 * the narrowest of the phones that ask so, until one of them gives it back or the person uses it on the desktop. Answers whether the desktop got it; it never
+	 * rejects.
 	 */
-	widenTerminal(id: string, cols: number | null): void;
+	widenTerminal(id: string, cols: number | null, fit?: PhoneFit): Promise<boolean>;
 	/** This phone shows the session (issue 827): the desktop takes its notification back, from every phone. Nothing to wait for. */
 	seeTerminal(id: string): void;
 	onTerminalSize(listener: (size: PhoneTerminalSize) => void): () => void;
@@ -680,11 +702,16 @@ export interface PhoneHandover {
 	newAppCode(): Promise<AppCode>;
 }
 
+/** The bridge answers this with nothing: the page itself makes of it whether the desktop got it. */
+interface WidenCall {
+	widenTerminal(id: string, cols: number | null, fit?: PhoneFit): void;
+}
+
 /**
  * Every call the bridge answers itself, as the page makes it: the phone's own interfaces, and the calls a save makes
  * in turn. Each socket method must be one of these, or `PhoneSocketResult` does not compile.
  */
-type PhoneSocketCalls = PhoneTerminals & PhonePush & PhoneUploads & PhoneFileSaveCalls & PhoneClipCalls & Pick<PhoneLive, "readPermissions" | "watchWorktree"> & PhoneHandover & Pick<PhoneIssueWrites, "readIssueAttempt">;
+type PhoneSocketCalls = Omit<PhoneTerminals, "widenTerminal"> & WidenCall & PhonePush & PhoneUploads & PhoneFileSaveCalls & PhoneClipCalls & Pick<PhoneLive, "readPermissions" | "watchWorktree"> & PhoneHandover & Pick<PhoneIssueWrites, "readIssueAttempt">;
 
 /** What the bridge answers a socket method with, and what the page reads its answer as (issue 1081). */
 export type PhoneSocketResult<Method extends PhoneSocketMethod> = Awaited<ReturnType<PhoneSocketCalls[Method]>>;

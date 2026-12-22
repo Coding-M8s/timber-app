@@ -37,6 +37,8 @@ export interface WaitingReturn {
 	changed(): void;
 	/** Something else is typed, or the session cannot be typed into: a Return that waits is not sent, and the person is told. */
 	drop(): void;
+	/** Whether a Return waits. */
+	waits(): boolean;
 	/** The screen went. */
 	stop(): void;
 }
@@ -109,6 +111,7 @@ export function createWaitingReturn({ files, mayInsert, insert, reads, send, tel
 		},
 		changed: check,
 		drop,
+		waits: () => waits !== "no",
 		stop() {
 			gone = true;
 			forget();

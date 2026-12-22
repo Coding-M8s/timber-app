@@ -586,7 +586,7 @@ describe("terminals (issue 450)", () => {
 		engine.close();
 		expect(() => engine.answerShown(4, false)).not.toThrow();
 		expect(() => engine.unsubscribeTerminal("s1")).not.toThrow();
-		expect(() => engine.widenTerminal("s1", 140)).not.toThrow();
+		expect(await engine.widenTerminal("s1", 140)).toBe(false);
 		// A failure it did not swallow would be an unhandled rejection by now.
 		await flush();
 	});
@@ -627,6 +627,19 @@ describe("the events of issue 867 and the watchdog", () => {
 		expect(seen).toEqual([{ state: "lost", replaced: false, cause: "silent" }]);
 		await until(() => fake.sockets[0]!.readyState !== 1);
 		expect(fake.sockets[0]!.readyState).not.toBe(1);
+		engine.close();
+	});
+
+	test("a terminal's size says when the desktop has its width back, and only when it is so (issue 1161)", async () => {
+		const { engine, tell } = await liveConnected();
+		const heard: unknown[] = [];
+		engine.onTerminalSize(size => void heard.push(size));
+		const size = { id: "s1", cols: 100, rows: 30 };
+		tell({ event: "terminalSize", data: { ...size, taken: true } });
+		tell({ event: "terminalSize", data: { ...size, taken: "yes" } });
+		tell({ event: "terminalSize", data: { ...size, cols: 0, taken: true } });
+		await heardAfter(engine, tell, { event: "terminalSize", data: size });
+		expect(heard).toEqual([{ ...size, taken: true }, size, size]);
 		engine.close();
 	});
 

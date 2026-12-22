@@ -54,7 +54,7 @@ export interface SelectingOptions {
 	/** A quick, still tap on that link. Called inside the touchend, so the browser lets the page open a tab. */
 	openLink(link: TappedLink): void;
 	/** What a quick, still tap here that is on no link does (issue 949). Asked as the finger goes down, and never while text is selected. */
-	tapAt(): () => void;
+	tapAt(point: Point): () => void;
 	/** Selecting is over, whether it began or not: draw output again. */
 	ended(): void;
 }
@@ -234,7 +234,7 @@ export function watchSelecting(options: SelectingOptions): Selecting {
 	/** What a tap here would do, as the finger goes down: nothing of the page's while text is selected. */
 	function aimedAt(start: Point): Pick<Press, "link" | "tap"> {
 		if (current !== null) return { link: null, tap: null };
-		return { link: options.linkAt(start), tap: options.tapAt() };
+		return { link: options.linkAt(start), tap: options.tapAt(start) };
 	}
 
 	function startPress(target: Node, start: Point, fingers: number): void {

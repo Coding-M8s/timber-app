@@ -1,5 +1,6 @@
 import { type HardwareKey, editWrites, hardwareKey, heldBytes, pasteWrites } from "./direct-typing";
-import { type Held, type RowKey, pressKey } from "./terminal-keys";
+import { type Held, type RowKey, pressKey, rowKeyBytes } from "./terminal-keys";
+import type { Arrows } from "./cursor-move";
 import type { TypedOutput } from "./terminal-output";
 import { type FieldChange, createTypingField } from "./typing-field";
 import { RETURN_NOT_SENT, type WaitingReturnParts, createWaitingReturn } from "./waiting-return";
@@ -43,6 +44,8 @@ export interface DirectInput {
 	/** Dictated words: at the cursor, a space apart from what was typed. */
 	say(words: string): void;
 	clear(): void;
+	/** A tap in the text moves the cursor (issue 1161). Not while a Return is on its way, a word is composed, or Ctrl or Alt is held: the arrows would mean something else. */
+	move(arrows: Arrows): void;
 	/** Send Return, once the files are in. */
 	enter(): void;
 	/** The header's Stop sends an interrupt. */
@@ -169,6 +172,11 @@ export function createDirectInput(parts: DirectInputParts): DirectInput {
 			if (words !== "") field.add(speak(words));
 		},
 		clear: () => other([program().clear]),
+		move(arrows) {
+			if (held !== null || field.composing() || returns.waits() || out.waits()) return;
+			const { applicationCursor } = program();
+			other([arrows.map(([key, times]) => rowKeyBytes(key, applicationCursor)!.repeat(times)).join("")]);
+		},
 		enter() {
 			hold(null);
 			returns.press();
