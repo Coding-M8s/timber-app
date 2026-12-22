@@ -140,6 +140,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/phone-wake-browser.test.ts": PHONE,
 	"tests/phone-workflows-browser.test.ts": PHONE,
 	"tests/picked-worktrees-browser.test.ts": NOT_STEADY_IN_CI,
+	"tests/plan-limits-fit-browser.test.ts": "not run on WebKit yet, as WebKitWebDriver was not installed where it was written (issue 1177)",
 	"tests/plan-limits-resets-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/port-addresses-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/quick-filters-browser.test.ts": NOT_STEADY_IN_CI,

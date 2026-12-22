@@ -96,7 +96,8 @@
  * not fit is cut at the breadcrumb's edge, never drawn under the chips.
  */
 .breadcrumb-fit {
-	flex: 0 1 auto;
+	/* It gives all of its room before the plan limits, which can shrink too, give any of theirs. */
+	flex: 0 1000000 auto;
 	display: grid;
 	grid-auto-flow: column;
 	grid-auto-columns: minmax(0, max-content);

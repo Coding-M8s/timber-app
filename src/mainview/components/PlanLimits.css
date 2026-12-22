@@ -5,11 +5,14 @@
  */
 .limits-anchor {
 	position: relative;
-	flex: none;
+	/* As wide as every account (.limits-sizer), and narrower only when there is no room for them; then the button shows those that fit (issue 1177). */
+	flex: 0 1 auto;
 	min-width: 0;
+	text-align: right;
 }
 
-.limits-button {
+.limits-button,
+.limits-sizer-row {
 	display: inline-flex;
 	align-items: center;
 	gap: 10px;
@@ -24,6 +27,19 @@
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 	overflow: hidden;
+}
+
+/* The copy that is measured (fitted-glances.ts): laid out at its full width, but it takes no height, is never seen, and spills nowhere. */
+.limits-sizer {
+	height: 0;
+	overflow: hidden;
+	visibility: hidden;
+}
+
+.limits-sizer-row {
+	display: flex;
+	width: max-content;
+	max-width: none;
 }
 
 .limits-button:hover,
@@ -41,7 +57,9 @@
 	border-color: var(--line);
 }
 
-.limits-glance {
+.limits-glance,
+.limits-count {
+	flex: none;
 	display: inline-flex;
 	align-items: center;
 	gap: 5px;
@@ -81,7 +99,10 @@
 	border-radius: 8px;
 	background: var(--bg-raised);
 	box-shadow: 0 8px 28px var(--shadow-strong);
+	text-align: left;
 	white-space: normal;
+	/* Its height is limited to the room in the window when it opens (PlanLimits.tsx). Its place makes it the positioned box of what it holds. */
+	overflow-y: auto;
 }
 
 /* At the foot of the sidebar, which scrolls, it is fixed to the window above the button (see PlanLimits.tsx). */
