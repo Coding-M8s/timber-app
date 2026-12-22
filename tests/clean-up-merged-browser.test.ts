@@ -63,6 +63,28 @@ describe.skipIf(browserPath === null || process.platform === "win32")("choosing 
 		await page?.close();
 	});
 
+	test("the review switch starts on, keeps the keyboard, and previews every row again with what it says (issue 1183)", async () => {
+		const SWITCH = `dialog[open] input[role="switch"]`;
+		const PREVIEWS = `document.querySelector('dialog[open] [aria-label="Preview commands"]').textContent`;
+		const ready = () => page.until(`document.querySelectorAll(${JSON.stringify(`${READY} li`)}).length === 3 && !document.querySelector(${JSON.stringify(REMOVE)}).disabled`, "the previews showed three Ready rows");
+		const saying = `[...document.querySelectorAll(${JSON.stringify(`${READY} li`)})].filter(row => row.textContent.includes("is deleted for everyone")).length`;
+		await page.resize(480, 820);
+		await page.evaluate(`${STORE}.openDialog({ kind: "clean-up-merged", repository: ${STOREFRONT} })`);
+		await ready();
+		expect(await page.evaluate<boolean>(`document.querySelector(${JSON.stringify(SWITCH)}).checked`)).toBe(true);
+		expect(await page.evaluate<string>(PREVIEWS)).not.toContain("--keep-review");
+		expect(await page.evaluate<number>(saying)).toBe(3);
+		expect((await page.evaluate<Look>(LOOK)).sideways).toBe(0);
+
+		await page.click(SWITCH);
+		await ready();
+		expect(await page.evaluate<boolean>(`document.querySelector(${JSON.stringify(SWITCH)}).checked`)).toBe(false);
+		expect(await page.evaluate<boolean>(`document.activeElement === document.querySelector(${JSON.stringify(SWITCH)})`)).toBe(true);
+		expect((await page.evaluate<string>(PREVIEWS)).split("--keep-review")).toHaveLength(5);
+		expect(await page.evaluate<number>(saying)).toBe(0);
+		await page.evaluate(`${STORE}.closeDialog()`);
+	}, 60_000);
+
 	test("the boxes, Select all and none, and Remove's count, then removing only the ticked ones", async () => {
 		await page.resize(480, 820);
 		await page.evaluate(`${STORE}.openDialog({ kind: "clean-up-merged", repository: ${STOREFRONT} })`);

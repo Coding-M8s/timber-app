@@ -19,9 +19,10 @@ export const CLEAN_UP_LABEL = "Clean up merged";
 export const CLEAN_UP_TITLE = "Remove the worktrees of this repository whose pull request merged, after a preview of each";
 
 /**
- * How many worktrees one run previews at most. The main process holds 64
- * previews (`HELD_PREVIEWS` in src/bun/done.ts), and Done dialogs opened
- * while a run waits take some of them, so a run never uses more than half.
+ * How many worktrees one run previews at most. The main process holds 128
+ * previews (`HELD_PREVIEWS` in src/bun/done.ts), and dialogs opened while a
+ * run waits take some of them, as does each Preview again and each flip of
+ * the review switch, so a run uses no more than a quarter.
  */
 export const CLEAN_UP_LIMIT = 32;
 

@@ -1010,8 +1010,12 @@ change them here first when they change.
     "main: The primary checkout is never removed." With one row picked, or
     on a row not picked, the row's own menu shows, unchanged.
   - Each opens one confirm listing every worktree. Done's previews each
-    one, as Clean up merged does, with Timber's default options and the
-    review kept, and shows every command Remove runs. A worktree whose
+    one, as Clean up merged does, with Timber's default options, and
+    shows every command Remove runs. Its "Delete my reviews for everyone"
+    switch is Clean up merged's (issue 1183): the review of a pull request
+    the person opened that has not merged is deleted only when "Delete my
+    review on Done" is "Always", and when no other could be, the switch is
+    not shown. A worktree whose
     removal would delete files or commits is listed with that loss, ticked
     like the rest, and the title is then "Delete anyway?" with Keep; one
     whose loss cannot be said, or whose preview failed, is skipped with the
@@ -4191,10 +4195,26 @@ issues with one press (issue 1091).
   pull request lookup add "Timber says:" and Timber's words, which name the
   host and the fix.
 - **Clean up merged:** every linked worktree of one repository whose pull
-  request merged, previewed with Timber's defaults and `--keep-review`, as
-  Ready or Skipped with the reason. It never deletes a review: "Each
-  branch's review stays on the remote. Its pull request's author can delete
-  it from Done, or from Settings, Repository, Reviews." Files or commits that would be lost, except under a deleted
+  request merged, previewed with Timber's defaults, as Ready or Skipped with
+  the reason. Reviews (issue 1183) follow "Delete my review on Done" for each
+  repository, as Done does: above the Ready title, one "Delete my reviews
+  for everyone" switch, with "Permanently removes the review of each
+  worktree below that says so, with every reviewer's decisions, for
+  everyone. Off keeps every review." under it. It starts on, and is not
+  shown when no row has a review it could delete, such as when the person
+  opened none of the pull requests. On, a row whose pull request the person
+  opened is plain `timber done`; every other row, and every row once it is
+  off, is `--keep-review`. Flipping it previews every row again, and the
+  preview commands show each row's flag. A Ready row that may delete its
+  review says so in the error color, in the Done dialog's words: "If your
+  pull request merged this branch's last commit, the review <ref> on
+  <remote>, with every reviewer's decisions, is deleted for everyone after
+  the branch is. Otherwise it stays." While a ticked row does, the foot says
+  "Nothing else on a remote is touched. Only the reviews of ticked
+  worktrees that say so above are deleted."; otherwise "Each branch's review stays on the remote. Its
+  pull request's author can delete it from Done, or from Settings,
+  Repository, Reviews." The toast at the end adds "Review not deleted:
+  <worktree> (<reason>)." for each review that was to go and did not. Files or commits that would be lost, except under a deleted
   upstream, make a row Skipped, with Open Done for its own dialog. Running
   sessions do not: a Ready row with sessions says "A session is running in
   it. Removing it ends the session and everything running in it." (or "2
@@ -4215,7 +4235,7 @@ issues with one press (issue 1091).
   holds a section per repository with candidates, named and in sidebar
   order, each with its own Ready and Skipped rows as above; repositories
   without candidates, or whose folder is missing, are not listed. Select all
-  and Select none, the Ready count, "Remove N worktrees", the sessions total,
+  and Select none, the one review switch, the Ready count, "Remove N worktrees", the sessions total,
   and the `apply` commands cover every section. Removals run one at a time
   across all repositories, with one toast per repository. A repository that
   leaves the list or loses its folder while the dialog is open drops its
@@ -4223,8 +4243,9 @@ issues with one press (issue 1091).
 - **Settings, Repository, Reviews** (issue 688), under Timber's groups:
   "Delete my review on Done", "When the PR merged" (the default) or
   "Always", for this repository, kept in the app's settings and saved as it
-  is chosen. It sets only where the Done dialog's author switch starts, and
-  never applies to anyone but the pull request's author. Below it, "List my
+  is chosen. It sets where the Done dialog's author switch starts, and what
+  the one switch of Clean up merged and picked worktrees deletes, and its
+  hint names all three. It never applies to anyone but the pull request's author. Below it, "List my
   reviews" (then "Read again") runs `timber review list --json`, which
   fetches every review to count its rounds, so nothing is read until asked.
   Only reviews whose pull request the signed-in login opened are listed,

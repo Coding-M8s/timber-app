@@ -110,7 +110,7 @@ describe("Done for picked worktrees", () => {
 		session.start();
 		await until(() => readyRows(session.getState()).length === 2, "both were Ready");
 		const view = (state = session.getState(), nested: string[] = []) => renderToStaticMarkup(
-			<PickedDoneView repository="storefront" session={state} nested={nested} beingRemoved={() => false} runningSessions={() => 0} onRefresh={() => {}} onOpenDone={() => {}} onTick={() => {}} onTickAll={() => {}} onNested={() => {}} onRemove={() => {}} onClose={() => {}} />,
+			<PickedDoneView repository="storefront" session={state} nested={nested} beingRemoved={() => false} runningSessions={() => 0} onDeletesReviews={() => {}} onRefresh={() => {}} onOpenDone={() => {}} onTick={() => {}} onTickAll={() => {}} onNested={() => {}} onRemove={() => {}} onClose={() => {}} />,
 		);
 		const both = view();
 		expect(both).toContain("Delete anyway?");

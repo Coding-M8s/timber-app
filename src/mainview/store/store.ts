@@ -91,7 +91,7 @@ import {
 	REVIEW_COPIED, describeReviewAgentStarted, describeReviewNotPasted, describeReviewSent, noNewReviewAgent, reviewAlreadyWaiting,
 } from "../review-format";
 import type { CredentialChanges, TimberSettingsSaveRequest, TimberSettingsSaveResult } from "../../shared/timber-config";
-import type { DoneApplyRequest, DoneApplyResult, DonePreview, DonePreviewRequest, DonePreviewResult } from "../../shared/timber-done";
+import { type DoneApplyRequest, type DoneApplyResult, type DonePreview, type DonePreviewRequest, type DonePreviewResult, doneRemovedWorktree } from "../../shared/timber-done";
 import type { RebaseRequest, RebaseResult } from "../../shared/timber-rebase";
 import { type SyncActionRequest, type SyncActionResult, syncTargetOf } from "../../shared/sync-actions";
 import { type RepositoryAgentChange, forgetRepositoryAgent } from "../../shared/repository-agents";
@@ -108,7 +108,7 @@ import { type SuggestionListRequest, createIssueSuggestionCache } from "./issue-
 import type { Draw } from "../terminal-feed";
 import { liveTerminalCount } from "../terminal-format";
 import { installStepOf } from "../app-update-format";
-import { BEING_REMOVED_REASON, describeDone, describeRemovalFailed, describeReviewOutcome, withReviewOutcome } from "../done-format";
+import { BEING_REMOVED_REASON, type ReviewLeft, describeDone, describeRemovalFailed, describeReviewOutcome, describeReviewsLeft, withReviewOutcome } from "../done-format";
 import { describeCleanUpEnded } from "../clean-up-format";
 import { describePickedEnded } from "../sidebar-picks";
 import { describeOpenedInEditor } from "../editor-format";
@@ -1284,7 +1284,8 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	 * over. Running sessions do not hold one back: as for Done, they end once
 	 * Timber reports the worktree removed, and a failed removal keeps them.
 	 * A failure stays as that worktree's record, as for Done, and never
-	 * stops the others. One toast says how the run ended. Never throws.
+	 * stops the others. One toast says how the run ended, and names each
+	 * review that was to be deleted and was not. Never throws.
 	 */
 	cleanUpMerged(request: { repository: string; items: readonly { worktree: Worktree; preview: string; shown: DonePreview }[]; picked?: boolean }): Promise<void>;
 	/** Put away a failed removal, once the person has seen it. A running one stays. */
@@ -1653,6 +1654,23 @@ const READ_REVIEWERS_AGAIN_MS = 60_000;
 function failureWithReview(result: Extract<DoneApplyResult, { outcome: "failed" }>): TimberFailure {
 	const { review, failure } = result;
 	return review?.kind === "failed" ? { ...failure, diagnostic: `${describeReviewOutcome(review)}. ${failure.diagnostic}` } : failure;
+}
+
+/** How a run of removals went so far, by the names of the worktrees in the list. */
+interface RemovalTally {
+	removed: number;
+	failed: string[];
+	reviewsLeft: ReviewLeft[];
+}
+
+/** Count how one removal of a run ended. A review Timber kept is news only when its preview, `shown`, said it may be deleted. */
+function countRemoval(tally: RemovalTally, label: string, result: DoneApplyResult, shown: DonePreview): void {
+	if (doneRemovedWorktree(result)) tally.removed++;
+	else tally.failed.push(label);
+	const { review } = result;
+	if (review?.kind === "failed") tally.reviewsLeft.push({ label, outcome: review });
+	const kept = review?.kind === "failed" ? review.kept : review;
+	if (kept?.kind === "kept" && shown.review !== null) tally.reviewsLeft.push({ label, outcome: kept });
 }
 
 /** Words for an action the engine did not answer, in the words of the reads that answer their own failure. */
@@ -5117,7 +5135,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const ending = () => closeTerminalsOf(request.repository, request.path);
 		try {
 			const result = await engine.applyDone(request);
-			if (result.outcome === "removed") ending();
+			if (doneRemovedWorktree(result)) ending();
 			return result;
 		} catch (error) {
 			// The command may have run, or may still be running. Only the list can say what is there now.
@@ -5212,8 +5230,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	async function runCleanUp(repository: string, items: CleanUpItems, picked: boolean): Promise<void> {
 		const queued = new Set(items.map(item => item.worktree.path));
 		const name = state.repositories.find(candidate => candidate.path === repository)?.name ?? repository;
-		let removed = 0;
-		const failed: string[] = [];
+		const tally: RemovalTally = { removed: 0, failed: [], reviewsLeft: [] };
 		try {
 			for (const item of items) {
 				const { path } = item.worktree;
@@ -5228,20 +5245,21 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				const toast = toastOf(worktree, item.shown);
 				const result = await removeWorktree({ repository, worktree, preview: item.preview, toast, announce: false });
 				// Null: a removal of it ran already, which reports for itself.
-				if (result?.outcome === "removed") removed++;
-				else if (result) failed.push(worktreeLabel(worktree));
+				if (result) countRemoval(tally, worktreeLabel(worktree), result, item.shown);
 			}
 		} finally {
 			// Whatever is still queued, for example after the repository left the list, is not waiting for anything.
 			if (queued.size > 0) update({ removals: state.removals.filter(removal => removal.repository !== repository || !queued.has(removal.worktree.path) || removal.status.kind !== "waiting") });
 		}
-		announceRemovals(name, removed, failed, picked);
+		announceRemovals(name, tally, picked);
 	}
 
-	/** The one toast once a run of removals ended, unless it removed nothing and failed nothing. Picked worktrees' names each that failed. */
-	function announceRemovals(repository: string, removed: number, failed: readonly string[], picked: boolean): void {
+	/** The one toast once a run of removals ended, unless it removed nothing and failed nothing. Picked worktrees' names each that failed, and both name each review not deleted. */
+	function announceRemovals(repository: string, { removed, failed, reviewsLeft }: RemovalTally, picked: boolean): void {
 		if (removed + failed.length === 0) return;
-		showToast(picked ? describePickedEnded("done", repository, removed, failed) : describeCleanUpEnded(repository, removed, failed.length), failed.length > 0);
+		const ended = picked ? describePickedEnded("done", repository, removed, failed) : describeCleanUpEnded(repository, removed, failed.length);
+		const reviews = describeReviewsLeft(reviewsLeft);
+		showToast(reviews === null ? ended : `${ended} ${reviews}`, failed.length > 0 || reviews !== null);
 	}
 
 	async function sleepPicked(request: { action: "snooze" | "wake"; repository: string; worktrees: readonly string[] }): Promise<void> {

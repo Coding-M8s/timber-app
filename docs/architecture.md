@@ -1019,14 +1019,14 @@ decides, both when it previews and again when it removes.
 - **The branch's review** (issue 688). Timber 0.5.0 deletes a branch's
   review, with every reviewer's decisions, for everyone, only for the pull
   request's author by default, and with `--delete-review` for anyone.
-  `DoneOptions.review` is `keep` (`--keep-review`, the default, and the only
-  value Clean up merged uses), `delete`, or `default` (no flag). Only
+  `DoneOptions.review` is `keep` (`--keep-review`, the default), `delete`, or `default` (no flag). Only
   `doneReviewOption` in `src/shared/timber-done.ts` gives anything but
   `keep`, and only `doneReviewStart` in
   `src/mainview/components/done-dialog-parts.ts` calls it with a switch: for
   a worktree whose `__app-pr` entry says `viewerIsAuthor: true`, read once
   as the dialog opens, starting as the `reviewDelete` preference says
-  (`src/shared/review-delete-setting.ts`). The main process does not check
+  (`src/shared/review-delete-setting.ts`). Clean up merged and picked
+  worktrees ask the same function, through `cleanUpReviewOf` (below). The main process does not check
   authorship again before a preview: that would cost a pull request read per
   preview, and the options come from the window, which the app trusts as
   it trusts its other requests. The done record's `reviewCleanup` is read
@@ -1068,10 +1068,11 @@ decides, both when it previews and again when it removes.
   identity, and options from Timber's preview to the private approval file.
   File lists can exceed Timber's 1 MiB approval-file limit and are used only
   for the preview. The interface cannot alter the approval, and each name is
-  used up by one call. At most 64 approvals are kept (`HELD_PREVIEWS` in
-  `src/bun/done.ts`), the oldest going first: twice what one run of [Clean
-  up merged](#cleaning-up-merged-worktrees) holds, so Done dialogs opened
-  while it runs do not push its approvals out.
+  used up by one call. At most 128 approvals are kept (`HELD_PREVIEWS` in
+  `src/bun/done.ts`), the oldest going first: four times what one run of
+  [Clean up merged](#cleaning-up-merged-worktrees) holds, so a run that waits
+  its turn keeps its approvals while a second dialog previews as many, and
+  again when its review switch is flipped.
 - **Remove.** `timber __ide-done apply --approval-file <approved preview>
   --result-file <temporary file> -- <same path>` through the helper above,
   with no time limit, because scripts that run before deletion take as long
@@ -1126,17 +1127,38 @@ decides, both when it previews and again when it removes.
   that removing the worktree ends it (`LiveSessionsWarning` in
   `src/mainview/components/DoneDialog.tsx`). Once Timber says the worktree is
   removed, the store closes that terminal (`applyDone` in
-  `src/mainview/store/store.ts`). A failed removal leaves it running.
+  `src/mainview/store/store.ts`). A failed removal leaves it running,
+  unless only the review's cleanup failed (`doneRemovedWorktree` in
+  `src/shared/timber-done.ts`): Timber starts that once the worktree and its
+  branch are gone, so the terminal closes then too.
 
 ### Cleaning up merged worktrees
 
 Clean up merged removes every linked worktree of one repository whose pull
 request merged, with the same preview and approval as Done, one worktree at
 a time. It adds no Engine capability: it is `previewDone` and `applyDone`
-once per worktree. It always passes `--keep-review`
-(`DEFAULT_DONE_OPTIONS`): one confirmation covers many rows, so deleting a
-review is left to Done and Settings, Repository, Reviews.
+once per worktree.
 
+- **Reviews** (issue 1183). `cleanUpReviewOf`
+  (`src/mainview/components/done-dialog-parts.ts`) gives each worktree the
+  review option its own Done dialog would start with (`doneReviewStart`):
+  plain `timber done` for the signed-in login's merged pull request,
+  `--delete-review` for its unmerged one only at "Always" (picked worktrees
+  only, since every other candidate merged), and `--keep-review` for anyone
+  else's, an author not known, or a pull request read for another branch
+  than the worktree has. The pull requests and the setting, each
+  repository's own, are read once as the dialog opens. The session keeps the
+  switch (`deletesReviews`), which starts on, or is null, with no switch,
+  when no previewed candidate has a review it could delete. That includes a
+  worktree the person authored whose pull request has not merged, at "When
+  the PR merged": the switch could delete nothing. `setDeletesReviews` asks
+  for every preview again, and each row keeps the `review` option it was
+  previewed with, so an answer for other options is not used. A row that
+  would delete is also Skipped when its preview names another branch than the
+  list had, since Timber checks no author for `--delete-review`. What a Ready
+  row says of its review is Timber's preview in words
+  (`describeReviewEffect`). At "Always" with no review remote Timber refuses
+  the preview, so the row is Skipped with its words until the switch is off.
 - **Entry.** The repository header's menu (right-click, Shift+F10, or the
   context menu key; `cleanUpMenuItems` in
   `src/mainview/worktree-menu-format.ts`) and one command palette entry per
@@ -1152,7 +1174,7 @@ review is left to Done and Settings, Repository, Reviews.
   branch the worktree has now. The primary checkout never is one. A run
   previews at most 32 (`CLEAN_UP_LIMIT`); the rest are listed as skipped.
 - **Preview.** Opening the dialog asks Timber for every candidate's preview
-  with the default options, so ignored files are discarded, as Done does by
+  with the default options and the row's review option, so ignored files are discarded, as Done does by
   default (`src/mainview/store/clean-up-session.ts`). Previews only read and
   each is its own process with a 30 second limit, so four run at a time
   (`CLEAN_UP_PREVIEWS_AT_ONCE`). Every answer is sorted by `skipReason`:
@@ -1223,7 +1245,13 @@ review is left to Done and Settings, Repository, Reviews.
   toast: removed, or a failure record with Details, including a refusal
   (such as a preview that expired while earlier ones ran, or a worktree that
   changed) and a partial failure. One failure never stops the others. One
-  toast says how many were removed and how many did not finish. The records
+  toast says how many were removed and how many did not finish. It also
+  names each review that was to be deleted and was not, with the reason
+  (`describeReviewsLeft` in `src/mainview/done-format.ts`): one Timber kept
+  though its preview said it may go, or one the remote refused to delete.
+  A worktree whose review could not be cleaned up counts as removed, since it
+  is, and keeps its failure record. A local review ref left behind
+  (`localOnly`) is named as that. The records
   stay after the dialog closed, and the sidebar shows the list as it is.
 - **For a group** (issue 690). A group header's menu has Clean up merged
   first (`groupCleanUpMenuItem` in `src/mainview/worktree-menu-format.ts`,
@@ -1243,7 +1271,9 @@ review is left to Done and Settings, Repository, Reviews.
   share the 32 previews a run may hold (`limit`, handed out in sidebar
   order; the rest are Skipped as over the limit) and the four previews at a
   time (`sharePreviews`, whose `clear` answers the waiting ones when the
-  dialog closes). Remove calls each session's `remove`, then
+  dialog closes). Its one review switch sets every section that has one
+  (`setGroupDeletesReviews`), and drops only those sections' waiting
+  previews. Remove calls each session's `remove`, then
   `cleanUpMerged` once per repository in sidebar order; the store's single
   chain runs them one after the other. A section whose repository leaves
   the list or loses its folder is dropped for good (`sectionsNow`), its
@@ -1282,7 +1312,8 @@ words and rules are pure, in `src/mainview/sidebar-picks.ts`.
   primary checkout is never a candidate. Remove hands the ticked rows to
   `cleanUpMerged` with `picked`, which runs on the same chain as Clean up
   merged, and whose toast names each worktree not removed
-  (`describePickedEnded`).
+  (`describePickedEnded`). Reviews follow the same rule and switch as Clean
+  up merged.
 - **Snooze and Wake** run no Timber command. `sleepPicked` in the store
   snoozes or wakes each worktree in turn; `snoozeWorktree` answers the
   first reason a session was kept awake, and in a run of several keeps it

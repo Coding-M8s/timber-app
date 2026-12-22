@@ -18,10 +18,12 @@ const PREVIEW_TIMEOUT_MS = 30_000;
 /**
  * How many previews are kept for approval at once. The oldest go first. Clean
  * up merged holds one per worktree it removes, up to `CLEAN_UP_LIMIT` in
- * src/mainview/clean-up-format.ts, which is half of this, so Done dialogs
- * opened while it runs do not push its previews out.
+ * src/mainview/clean-up-format.ts, a quarter of this. So a run that waits
+ * its turn keeps its previews while a second dialog asks for as many, and
+ * asks again when its review switch is flipped (issue 1183). Pushed out, a
+ * preview is refused and nothing is removed.
  */
-export const HELD_PREVIEWS = 64;
+export const HELD_PREVIEWS = 128;
 
 export interface DoneDependencies {
 	/** Where Timber is, as of the last look (see ./timber.ts). */
