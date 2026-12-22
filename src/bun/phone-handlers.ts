@@ -1,3 +1,4 @@
+import type { IssueUpdateResult } from "../shared/bots";
 import type { Engine } from "../shared/engine";
 import { dispatchesForPhone } from "../shared/dispatch";
 import type { IssueDetailsRequest } from "../shared/issue-details";
@@ -10,6 +11,7 @@ import type { WorktreeFilesResult } from "../shared/worktree-file-list";
 import type { CommitHistory } from "./commit-history";
 import type { Done } from "./done";
 import { type LaunchFinders, findListedWorktree } from "./listed-worktree";
+import { type PhoneAttempts, createPhoneAttempts } from "./phone-attempts";
 import type { PhoneHandlers } from "./phone-bridge";
 import { dispatchHandlers } from "./phone-dispatch";
 import { createListedIssues } from "./phone-issues";
@@ -153,10 +155,21 @@ function phoneRules(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRulePar
 			return result;
 		},
 		readIssueStatuses: async request => await listedIssue(request) ? shared.readIssueStatuses(request) : { ok: false, unsupported: false, message: NOT_LISTED_ISSUE },
-		// The bridge took only a change of status with its tracker (readIssueMoveParams).
-		updateIssue: async (repository, key, update) => update.tracker != null && await listedIssue({ repository, key, tracker: update.tracker })
-			? shared.updateIssue(repository, key, update)
-			: { outcome: "failed", reason: "failed", message: `${NOT_LISTED_ISSUE} Nothing was changed.`, detail: null },
+		// The bridge took only a change of status, a comment, or an assignee, with its tracker (readIssueUpdateParams).
+		updateIssue: async (repository, key, update, whyGone) => {
+			const refused = (message: string): IssueUpdateResult => ({ outcome: "failed", reason: "refused", message: `${message} Nothing was changed.`, detail: null });
+			if (update.tracker == null || !await listedIssue({ repository, key, tracker: update.tracker })) return refused(NOT_LISTED_ISSUE);
+			// That read can take a while: the phone may be removed by now, or the permission off.
+			const gone = whyGone();
+			return gone === null ? shared.updateIssue(repository, key, update) : refused(gone);
+		},
+		// Issue 1166. The window's own New issue; the bridge took only the parts a phone may send (readIssueCreateParams).
+		createIssue: async (repository, request, whyGone) => {
+			const refused = (message: string) => ({ outcome: "failed", reason: "refused", message: `${message} No issue was made.` }) as const;
+			if (!await parts.repositories.includes(repository)) return refused(notListed(repository));
+			const gone = whyGone();
+			return gone === null ? shared.createIssue(repository, request) : refused(gone);
+		},
 		openWorktree: request => openListedBranch(shared, parts, request),
 		// Issue 818. The phones' own history: a page read stops the one still running for the same worktree.
 		readCommitHistory: request => parts.phone.commitHistory.read(request),
@@ -223,10 +236,18 @@ function argumentsOf(method: PhoneEngineMethod, params: unknown): unknown[] {
 	return params === undefined ? [] : [params];
 }
 
-/** The bridge's handler table (see ./phone-bridge.ts), each method calling the phone's build with its arguments. */
-export function phoneHandlers(core: PhoneCore): PhoneHandlers {
+/** The id a create or a comment carries (issue 1166), which is no argument of its `Engine` call, or undefined. */
+const attemptOf = (method: PhoneEngineMethod, params: unknown): string | undefined =>
+	"attempts" in PHONE_METHODS[method] ? (params as { attempt?: string }).attempt : undefined;
+
+/** The bridge's handler table (see ./phone-bridge.ts), each method calling the phone's build with its arguments. A request with an `attempt` runs once. */
+export function phoneHandlers(core: PhoneCore, attempts: Pick<PhoneAttempts, "run"> = createPhoneAttempts()): PhoneHandlers {
 	return Object.fromEntries(PHONE_ENGINE_METHODS.map(method => {
 		const call = core[method] as (...args: unknown[]) => unknown;
-		return [method, async (params: unknown, whyGone?: WhyNot) => methodAsksAgain(method) ? call(...argumentsOf(method, params), whyGone) : call(...argumentsOf(method, params))];
+		return [method, async (params: unknown, whyGone?: WhyNot) => {
+			const run = async () => methodAsksAgain(method) ? call(...argumentsOf(method, params), whyGone) : call(...argumentsOf(method, params));
+			const attempt = attemptOf(method, params);
+			return attempt === undefined ? run() : attempts.run(attempt, run);
+		}];
 	})) as PhoneHandlers;
 }

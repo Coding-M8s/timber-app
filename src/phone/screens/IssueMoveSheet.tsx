@@ -4,7 +4,7 @@ import type { AllowedStatus } from "../../shared/issue-statuses";
 import { issueKeyLabel } from "../../mainview/issue-format";
 import { MOVE_TO_LABEL, type MoveChoices, type MoveTarget } from "../../mainview/issue-move-format";
 import { ActionRows } from "./ActionRows";
-import { ActionSheet } from "./ActionSheet";
+import { IssueRunSheet } from "./IssueRunSheet";
 
 export interface IssueMoveSheetProps {
 	issue: SuggestedIssue;
@@ -19,27 +19,11 @@ export interface IssueMoveSheetProps {
 /** Move to: the statuses the desktop's menu offers, each off with its reason when it cannot be reached, then the command of the one chosen, and Run. */
 export function IssueMoveSheet({ issue, choices, onMove, onRunning, onClose }: IssueMoveSheetProps) {
 	const [target, setTarget] = useState<MoveTarget | null>(null);
-	const [running, setRunning] = useState(false);
-	const [problem, setProblem] = useState<string | null>(null);
 	if (target !== null) {
-		const run = async () => {
-			setProblem(null);
-			setRunning(true);
-			onRunning(true);
-			try {
-				const failed = await onMove(target.status);
-				if (failed === null) onClose();
-				else setProblem(failed);
-			} finally {
-				onRunning(false);
-				setRunning(false);
-			}
-		};
 		return (
-			<ActionSheet
-				name="issue-move" title={`Move ${issueKeyLabel(issue.tracker, issue.key)} to ${target.status.name}`} notes={[]} command={target.command} blocker={null} running={running}
-				outcome={problem === null ? null : { tone: "failed", title: null, text: problem, files: [], link: null, shell: false }}
-				onRun={() => void run()} onCancel={onClose}
+			<IssueRunSheet
+				name="issue-move" title={`Move ${issueKeyLabel(issue.tracker, issue.key)} to ${target.status.name}`} command={target.command}
+				onRun={() => onMove(target.status)} onRunning={onRunning} onClose={onClose}
 			/>
 		);
 	}

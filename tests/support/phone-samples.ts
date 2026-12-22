@@ -63,6 +63,9 @@ export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
 	searchIssues: { repository: "/work/sample", tracker: "github", text: "login" },
 	readMoveSupport: { repository: "/work/sample", tracker: "jira" },
 	readIssueStatuses: { repository: "/work/sample", tracker: "jira", key: "ENG-1" },
+	createIssue: { repository: "/work/sample", request: { tracker: "github", title: "A bug", body: "", assignee: "me" }, attempt: "attempt-0123456789" },
+	listIssuePeople: { repository: "/work/sample", tracker: "jira" },
+	readIssueAttempt: "attempt-0123456789",
 	updateIssue: { repository: "/work/sample", key: "ENG-1", update: { tracker: "jira", status: "Done", anyDirection: true } },
 	listBranches: "/work/sample",
 	openWorktree: { repository: "/work/sample", selector: "origin/foo" },
@@ -175,11 +178,11 @@ export const PHONE_EVENT_SAMPLES: Record<PhoneEventName, PhoneEventSample> = {
 	pushChanged: { reads: [[{ enabled: false }, { enabled: false }]], heard: [false], bad: [{ enabled: "yes" }, null] },
 	permissionsChanged: {
 		reads: [
-			[{ conflicts: true, edit: false, repositories: true, removal: false, other: true }, { conflicts: true, edit: false, repositories: true, removal: false }],
-			[{ conflicts: false, edit: true, repositories: false, removal: true }, { conflicts: false, edit: true, repositories: false, removal: true }],
+			[{ conflicts: true, edit: false, repositories: true, issues: true, removal: false, other: true }, { conflicts: true, edit: false, repositories: true, issues: true, removal: false }],
+			[{ conflicts: false, edit: true, repositories: false, issues: false, removal: true }, { conflicts: false, edit: true, repositories: false, issues: false, removal: true }],
 		],
-		heard: [{ conflicts: true, edit: false, repositories: true, removal: false }],
-		bad: [{ conflicts: "yes", edit: true, repositories: true, removal: true }, { conflicts: true, edit: true, repositories: true }, { conflicts: true, edit: true, repositories: true, removal: 1 }, {}, null],
+		heard: [{ conflicts: true, edit: false, repositories: true, issues: true, removal: false }],
+		bad: [{ conflicts: "yes", edit: true, repositories: true, issues: false, removal: true }, { conflicts: true, edit: true, repositories: true }, { conflicts: true, edit: true, repositories: true, issues: false, removal: 1 }, {}, null],
 	},
 	worktreeEdited: {
 		reads: [[{ repository: "/r", worktree: "/w", extra: 1 }, { repository: "/r", worktree: "/w" }]],

@@ -5,8 +5,8 @@ import { SETTINGS_NAV_GROUPS, SETTINGS_SECTION_LABELS } from "../src/mainview/sh
 import { SETTINGS_SECTIONS } from "../src/mainview/store/state";
 
 const NOW = Date.UTC(2026, 5, 15, 12, 0, 0);
-const OFF = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, removal: false } };
-const ON = { enabled: true, running: true, address: "192.168.1.24:7420", problem: null, fingerprint: "7K3Q · M9XD · 2RT8", secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, removal: false } };
+const OFF = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, issues: false, removal: false } };
+const ON = { enabled: true, running: true, address: "192.168.1.24:7420", problem: null, fingerprint: "7K3Q · M9XD · 2RT8", secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, issues: false, removal: false } };
 const OFFER = { link: "http://192.168.1.24:7420/#offer", wifiLink: "http://192.168.1.24:7420/#offer", code: "7K3Q-M9XD", expiresAt: NOW + 600_000 };
 const SECURE = { ...ON, secureAddress: "desk.tail1234.ts.net:7420" };
 const SECURE_OFFER = { ...OFFER, link: "https://desk.tail1234.ts.net:7420/#offer" };
@@ -51,7 +51,7 @@ describe("Settings, Phone", () => {
 	test("every setting is the shared switch, and the addresses sit outside the switch's label (issue 597)", () => {
 		const markup = view({ status: SECURE, offer: SECURE_OFFER });
 		const inputs = markup.match(/<input[^>]*>/g)!;
-		expect(inputs).toHaveLength(8);
+		expect(inputs).toHaveLength(9);
 		expect(inputs.every(input => input.includes('role="switch"'))).toBe(true);
 		expect(/<label class="check">(?:(?!<\/label>).)*Let phones connect.*?<\/label>/.exec(markup)![0]).not.toContain("7420");
 		expect(groupOf(markup, "Connection")).toContain("https://desk.tail1234.ts.net:7420");
@@ -183,7 +183,7 @@ describe("Settings, Phone", () => {
 		}
 		expect(off.indexOf(line)).toBeLessThan(off.indexOf(labels[0]!));
 		expect(off.split(line)).toHaveLength(2);
-		expect(off.match(/<input[^>]*>/g)!.filter(input => input.includes("disabled"))).toHaveLength(7);
+		expect(off.match(/<input[^>]*>/g)!.filter(input => input.includes("disabled"))).toHaveLength(8);
 		const checked = (markup: string) => labels.filter(label => markup.includes(`checked=""/><span class="check-text">${label}</span>`));
 		expect(checked(view({ status: { ...ON, notifyDone: true } }))).toEqual([labels[1]!]);
 		expect(checked(view({ status: { ...ON, notifyBell: true } }))).toEqual([labels[2]!]);
@@ -196,7 +196,7 @@ describe("Settings, Phone", () => {
 		const box = (markup: string) => /<input[^>]*>(?=<span class="check-text">Let phones resolve merge conflicts<\/span>)/.exec(markup)![0];
 		expect(box(view())).toContain("disabled");
 		expect(box(view({ status: ON }))).not.toMatch(/disabled|checked/);
-		expect(box(view({ status: { ...ON, permissions: { conflicts: true, edit: false, repositories: false, removal: false } } }))).toContain("checked");
+		expect(box(view({ status: { ...ON, permissions: { conflicts: true, edit: false, repositories: false, issues: false, removal: false } } }))).toContain("checked");
 	});
 
 	test("Let phones edit files is off by default, sits under merge conflicts, needs Let phones connect, and is checked once allowed (issue 823)", () => {
@@ -204,9 +204,19 @@ describe("Settings, Phone", () => {
 		expect(view().indexOf("Let phones edit files")).toBeGreaterThan(view().indexOf("Let phones resolve merge conflicts"));
 		expect(box(view())).toContain("disabled");
 		expect(box(view({ status: ON }))).not.toMatch(/disabled|checked/);
-		expect(box(view({ status: { ...ON, permissions: { conflicts: false, edit: true, repositories: false, removal: false } } }))).toContain("checked");
-		expect(box(view({ status: { ...ON, permissions: { conflicts: true, edit: false, repositories: false, removal: false } } }))).not.toContain("checked");
+		expect(box(view({ status: { ...ON, permissions: { conflicts: false, edit: true, repositories: false, issues: false, removal: false } } }))).toContain("checked");
+		expect(box(view({ status: { ...ON, permissions: { conflicts: true, edit: false, repositories: false, issues: false, removal: false } } }))).not.toContain("checked");
 		expect(view()).toContain("ignored files such as .env included, but not Git&#x27;s own files under .git.");
+	});
+
+	test("Allow making and changing issues is off by default, sits under adding repositories, needs Let phones connect, and is checked once allowed (issue 1166)", () => {
+		const label = "Allow making and changing issues from phones";
+		const box = (markup: string) => new RegExp(`<input[^>]*>(?=<span class="check-text">${label}</span>)`).exec(markup)![0];
+		expect(view().indexOf(label)).toBeGreaterThan(view().indexOf("Allow adding and removing repositories from phones"));
+		expect(box(view())).toContain("disabled");
+		expect(box(view({ status: ON }))).not.toMatch(/disabled|checked/);
+		expect(box(view({ status: { ...ON, permissions: { ...ON.permissions, issues: true } } }))).toContain("checked");
+		expect(box(view({ status: { ...ON, permissions: { conflicts: true, edit: true, repositories: true, issues: false, removal: true } } }))).not.toContain("checked");
 	});
 
 	test("Allow adding and removing repositories is off by default, sits under editing files, needs Let phones connect, and is checked once allowed (issue 914)", () => {
@@ -215,8 +225,8 @@ describe("Settings, Phone", () => {
 		expect(view().indexOf(label)).toBeGreaterThan(view().indexOf("Let phones edit files"));
 		expect(box(view())).toContain("disabled");
 		expect(box(view({ status: ON }))).not.toMatch(/disabled|checked/);
-		expect(box(view({ status: { ...ON, permissions: { conflicts: false, edit: false, repositories: true, removal: false } } }))).toContain("checked");
-		expect(box(view({ status: { ...ON, permissions: { conflicts: true, edit: true, repositories: false, removal: false } } }))).not.toContain("checked");
+		expect(box(view({ status: { ...ON, permissions: { conflicts: false, edit: false, repositories: true, issues: false, removal: false } } }))).toContain("checked");
+		expect(box(view({ status: { ...ON, permissions: { conflicts: true, edit: true, repositories: false, issues: false, removal: false } } }))).not.toContain("checked");
 		expect(view()).toContain("browse the names of folders in your home folder, hidden ones left out");
 		expect(view()).toContain("It can open terminals in a repository it adds, so turn this on only for phones you trust.");
 	});
@@ -227,8 +237,8 @@ describe("Settings, Phone", () => {
 		expect(view().indexOf(label)).toBeGreaterThan(view().indexOf("Allow adding and removing repositories from phones"));
 		expect(box(view())).toContain("disabled");
 		expect(box(view({ status: ON }))).not.toMatch(/disabled|checked/);
-		expect(box(view({ status: { ...ON, permissions: { conflicts: false, edit: false, repositories: false, removal: true } } }))).toContain("checked");
-		expect(box(view({ status: { ...ON, permissions: { conflicts: true, edit: true, repositories: true, removal: false } } }))).not.toContain("checked");
+		expect(box(view({ status: { ...ON, permissions: { conflicts: false, edit: false, repositories: false, issues: false, removal: true } } }))).toContain("checked");
+		expect(box(view({ status: { ...ON, permissions: { conflicts: true, edit: true, repositories: true, issues: false, removal: false } } }))).not.toContain("checked");
 	});
 
 	test("a phone with notifications shows it and Send test, and one without shows neither", () => {

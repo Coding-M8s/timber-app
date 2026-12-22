@@ -3,13 +3,16 @@ import type { Blocker, LinkedPullRequest, SuggestedIssue } from "../../shared/is
 import type { IssueComment, IssueDetails } from "../../shared/issue-details";
 import { LabelChips } from "../../mainview/components/IssueParts";
 import { issueKeyLabel } from "../../mainview/issue-format";
-import { DETAILS_TEXT, describeCommentTime, describeDetailsFailure, describeMoreComments, describeOpenInTracker, detailChips } from "../../mainview/issue-details-format";
+import { DETAILS_TEXT, describeCommentTime, describeDetailsFailure, describeMoreComments, describeOpenInTracker, describeTitleAction, detailChips, detailsHere } from "../../mainview/issue-details-format";
+import { ASSIGN_MENU_LABEL } from "../../mainview/issue-assign-format";
 import { MOVE_TO_LABEL } from "../../mainview/issue-move-format";
 import { OPEN_WORKTREE_LABEL, START_WORK_LABEL, blockerLabel, describeBlock, startWorkChoice } from "../../mainview/start-work-format";
 import type { DetailsPanel } from "../../mainview/store/issue-details";
 import { ISSUES_TEXT } from "../issue-screen-format";
+import type { Writing } from "../use-issue-writes";
 import { useKeepPlace } from "../use-keep-place";
 import { webLink } from "../../shared/terminal";
+import { IssueCommentBox } from "./IssueCommentBox";
 import { Chevron, ConnectionStatus, type Status } from "./parts";
 import { OutArrow } from "../../mainview/components/WorktreeRow";
 
@@ -29,6 +32,9 @@ export interface IssueViewProps {
 	/** Open the issue's worktree, or null when the phone's list does not have it. */
 	onOpenWorktree: ((path: string) => void) | null;
 	onMove: (issue: SuggestedIssue) => void;
+	/** Assign to and the comment box (issue 1166), or null while the desktop does not allow them. */
+	writing: Writing | null;
+	onAssign: (issue: SuggestedIssue) => void;
 }
 
 /**
@@ -63,6 +69,7 @@ export function IssueView(props: IssueViewProps) {
 				{listed !== null && <Links issue={listed} />}
 				<DetailsFailure panel={panel} />
 				{found !== null && <IssueText details={found} />}
+				{found !== null && <IssueCommentBox target={target} writing={props.writing} connected={status !== "not-connected"} />}
 			</div>
 		</main>
 	);
@@ -87,7 +94,7 @@ function Links({ issue }: { issue: SuggestedIssue }) {
 }
 
 /** Open worktree, or Start work with why it is off; then Move to. A closed issue offers no Start work: that needs an agreement the desktop asks for. */
-function IssueActions({ listed, githubRepository, status, onStart, onOpenWorktree, onMove }: IssueViewProps & { listed: SuggestedIssue }) {
+function IssueActions({ listed, githubRepository, status, onStart, onOpenWorktree, onMove, writing, onAssign }: IssueViewProps & { listed: SuggestedIssue }) {
 	const start = startWorkChoice(listed, githubRepository);
 	const { worktree } = listed;
 	const connected = status !== "not-connected";
@@ -101,8 +108,15 @@ function IssueActions({ listed, githubRepository, status, onStart, onOpenWorktre
 				</>
 			)}
 			<button type="button" className="button-second" data-action="move" disabled={!connected} onClick={() => onMove(listed)}>{MOVE_TO_LABEL}</button>
+			{writing !== null && <AssignButton listed={listed} githubRepository={githubRepository} connected={connected} onAssign={onAssign} />}
 		</div>
 	);
+}
+
+/** Assign to, or why this issue takes neither an assignee nor a comment here: on GitHub, Timber takes a number as this repository's. */
+function AssignButton({ listed, githubRepository, connected, onAssign }: { listed: SuggestedIssue; githubRepository: string | null; connected: boolean; onAssign: (issue: SuggestedIssue) => void }) {
+	if (!detailsHere(listed.tracker, listed.url, githubRepository)) return <p className="issue-note" data-blocker="assign">{describeTitleAction(false)}</p>;
+	return <button type="button" className="button-second" data-action="assign" disabled={!connected} onClick={() => onAssign(listed)}>{ASSIGN_MENU_LABEL}</button>;
 }
 
 /** A line that opens in the browser when its address can be a link, and is text when it cannot. */

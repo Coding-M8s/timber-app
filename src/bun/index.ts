@@ -142,6 +142,7 @@ import { createSidebarIcons } from "./sidebar-icons";
 import { arenasWithColors, createSidebarTags, goodListings } from "./sidebar-tags";
 import { createPortAddresses } from "./port-addresses";
 import { createPhoneFileSaves } from "./phone-file-saves";
+import { createPhoneAttempts } from "./phone-attempts";
 import { createPhoneClips } from "./phone-clips";
 import { createPhoneUploads, phoneUploadsFolder } from "./phone-uploads";
 import { type PhoneBridge, bridgeStatus, phoneHost, startPhoneBridge, startedBridge } from "./phone-bridge";
@@ -1126,6 +1127,10 @@ const engineParts: EngineCoreParts = {
 		// Read-only, as listIssues: the statuses an issue can move to, a GitHub Project's Status options (see ./issue-statuses.ts).
 		readIssueStatuses: request => issueStatuses.read(request),
 		updateIssue: (repository, key, update) => bots.updateIssue(repository, key, update),
+		// Read-only, as listIssues: who an issue can be assigned to, for the board's Assign to menu (see ./issue-lists.ts).
+		listIssuePeople: request => issueLists.people(request),
+		// Writes the tracker only; the body goes in a temporary file only this user can read (see ./issue-create.ts).
+		createIssue: (repository, request) => issueCreator.create(repository, request),
 		readIssue: request => issues.read(request),
 		// Read-only, as listIssues: one issue's description, comments, and priority for its details panel (see ./issue-details.ts).
 		readIssueDetails: request => issueDetails.read(request),
@@ -1366,8 +1371,6 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			listBoardFilters: ([request]) => issueLists.boardFilters(request),
 			// Read-only, as listIssues: the saved Jira filters the login can see (see ./issue-lists.ts).
 			listSavedFilters: ([request]) => issueLists.savedFilters(request),
-			// Read-only, as listIssues: who an issue can be assigned to, for the board's Assign to menu (see ./issue-lists.ts).
-			listIssuePeople: ([request]) => issueLists.people(request),
 			listMilestones: ([request]) => issueLists.milestones(request),
 			readBackups: ([repository]) => backups.list(repository),
 			// Restores into a new folder and branch; Timber never changes the backup or its source (see ./backups.ts).
@@ -1391,8 +1394,6 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			// Runs nothing for a bot that is off or not approved here, read inside the repository's turn.
 			takeBot: ([repository, name, key, options]) => bots.take(repository, name, key, options ?? undefined),
 			verifyBot: ([repository, name, worktree]) => bots.verify(repository, name, worktree),
-			// Writes the tracker only; the body goes in a temporary file only this user can read (see ./issue-create.ts).
-			createIssue: ([repository, request]) => issueCreator.create(repository, request),
 			newBot: ([repository, template, name]) => bots.create(repository, template, name),
 			approveBot: ([repository, name, digest, workflowDigest]) => bots.approve(repository, name, digest, workflowDigest),
 			botRecords: ([repository]) => bots.records(repository),
@@ -1626,6 +1627,9 @@ function applySecureCheck({ stop, phoneProblem: stopped, secureProblem: note }: 
 	tellPhoneStatus();
 }
 
+// Kept over a bridge that stops and starts, so an issue a phone made before is not made again.
+const phoneAttempts = createPhoneAttempts();
+
 function startPhoneBridgeNow(): void {
 	phoneProblem = null;
 	if (phoneBridge !== null || phonePairing.problem() !== null) return;
@@ -1635,7 +1639,7 @@ function startPhoneBridgeNow(): void {
 		host,
 		pageFolder: join(import.meta.dir, "..", "views", "phone"),
 		// The phone's build of the one handler set, a new one for each bridge (see ./engine-core.ts and ./phone-handlers.ts).
-		handlers: phoneHandlers(createEngineCore(engineParts, { by: "phone" })),
+		handlers: phoneHandlers(createEngineCore(engineParts, { by: "phone" }), phoneAttempts),
 		// Read once: whether a pseudo terminal can start is fixed for the platform while the app runs.
 		terminals: {
 			snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(), redraw: id => terminals.redraw(id), graphemes: () => graphemes,
@@ -1656,6 +1660,7 @@ function startPhoneBridgeNow(): void {
 		uploads: phoneUploads,
 		fileSaves: phoneFileSaves,
 		clips: createPhoneClips(speech),
+		attempts: phoneAttempts,
 		edits: worktreeEdits,
 		onChange: () => {
 			tellPhones();

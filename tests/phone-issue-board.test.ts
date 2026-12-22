@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { EngineCoreParts } from "../src/bun/engine-core";
 import { createMockEngine } from "../src/mainview/engine/mock";
+import { assigneeMenu } from "../src/mainview/issue-assign-format";
 import { boardView, labelRead, shownIssues } from "../src/mainview/store/issue-board";
 import { moveStatusKey } from "../src/mainview/store/issue-moves";
 import { type BoardEngine, createPhoneIssueBoard } from "../src/phone/issue-board";
+import { writeUnknown } from "../src/phone/socket-engine";
 import type { IssueListResult } from "../src/shared/issue-lists";
 import type { SuggestedIssue } from "../src/shared/issue-search";
 import { READS_BUSY } from "../src/shared/phone/protocol";
@@ -179,7 +181,8 @@ describe("over the desktop's own handlers, which answer only for issues a phone 
 			return {
 				readIssueTrackers: handlers.readIssueTrackers, listIssues: handlers.listIssues, readIssueDetails: handlers.readIssueDetails, readIssueStatuses: handlers.readIssueStatuses,
 				readMoveSupport: (repository, tracker) => handlers.readMoveSupport({ repository, tracker }),
-				updateIssue: (repository, key, update) => handlers.updateIssue({ repository, key, update: update as Parameters<typeof handlers.updateIssue>[0]["update"] }),
+				updateIssue: (repository, key, update) => handlers.updateIssue({ repository, key, update: update as Parameters<typeof handlers.updateIssue>[0]["update"] }, () => null),
+				listIssuePeople: handlers.listIssuePeople,
 			};
 		};
 		const board = await jira(open(engine, desktop()));
@@ -194,6 +197,43 @@ describe("over the desktop's own handlers, which answer only for issues a phone 
 		expect(read().moveStatuses[moveStatusKey("jira", "TIM-88")]).toMatchObject({ ok: true });
 		expect(await board.issues.move(issue, DONE)).toBeNull();
 		expect(engine.issueMoves()).toHaveLength(1);
+	});
+});
+
+describe("assigning an issue (issue 1166)", () => {
+	const SAM = { assignee: "sam", name: "Sam Okafor", current: false, me: false };
+	const choices = (board: Awaited<ReturnType<typeof jira>>, issue: SuggestedIssue) => assigneeMenu(board.issues.getState().board.people.jira, issue.assignee, "jira").choices;
+
+	test("the people are read once asked for, and an assignment, and one taken off, show on the board read again", async () => {
+		const board = await jira();
+		await board.issues.readPeople("jira");
+		expect(board.issues.getState().board.reading).toEqual([]);
+		const other = choices(board, listed(board, "TIM-88")).find(each => !each.current && each.assignee !== "none")!;
+		expect(await board.issues.assign(listed(board, "TIM-88"), other)).toBeNull();
+		expect(listed(board, "TIM-88").assignee).toBe(other.name);
+		expect(board.issues.getState().board.moveNote).toMatchObject({ failed: false, text: expect.stringContaining("Assigned TIM-88") });
+		const nobody = choices(board, listed(board, "TIM-88")).find(each => each.assignee === "none")!;
+		expect(await board.issues.assign(listed(board, "TIM-88"), nobody)).toBeNull();
+		expect(listed(board, "TIM-88").assignee).toBeNull();
+	});
+
+	test("one that fails says why, only a lost answer says it may have been made, and one runs at a time", async () => {
+		const board = await jira();
+		const issue = listed(board, "TIM-88");
+		const failing = (message: string): BoardEngine => ({ ...board.engine, updateIssue: async () => { throw new Error(message); } });
+		board.replace(failing("Assigning is off."));
+		expect(await board.issues.assign(issue, SAM)).toBe("Assigning is off.");
+		board.replace(failing(writeUnknown("Not connected.")));
+		expect(await board.issues.assign(issue, SAM)).toContain("It may have been assigned");
+		expect(board.issues.getState().board.assigning).toEqual([]);
+		const answer = Promise.withResolvers<never>();
+		board.replace({ ...board.engine, updateIssue: () => answer.promise });
+		const first = board.issues.assign(issue, SAM);
+		expect(await board.issues.assign(issue, SAM)).toBe("TIM-88 is being assigned.");
+		answer.reject(new Error("Off."));
+		expect(await first).toBe("Off.");
+		board.replace(null);
+		expect(await board.issues.assign(issue, SAM)).toBe("Not connected to Timber.");
 	});
 });
 

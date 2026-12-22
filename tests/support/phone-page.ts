@@ -211,6 +211,8 @@ export function quietParts(): PartsOverrides {
 			readMoveSupport: asOther("readMoveSupport"),
 			readIssueStatuses: asOther("readIssueStatuses"),
 			updateIssue: asOther("updateIssue"),
+			createIssue: asOther("createIssue"),
+			listIssuePeople: asOther("listIssuePeople"),
 			readIssue: asOther("readIssue"),
 			readIssueDetails: asOther("readIssueDetails"),
 			readPullRequests: asOther("readPullRequests"),

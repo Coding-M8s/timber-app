@@ -4438,6 +4438,12 @@ section[data-repository],
 	color: var(--text-2);
 }
 
+/* New issue (issue 1166) has a line of its own upright, only as wide as its words. */
+.issue-controls .issue-new {
+	flex: none;
+	align-self: flex-start;
+}
+
 .issue-search {
 	display: flex;
 	gap: 8px;
@@ -4613,6 +4619,12 @@ section[data-repository],
 	margin-top: 12px;
 	padding-top: 12px;
 	border-top: 1px solid var(--line);
+}
+
+.issue-comment-box {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
 }
 
 .issue-field {

@@ -2,7 +2,7 @@ import type { DispatchRequest } from "../shared/dispatch";
 import type { DispatchQueueRequest } from "../shared/dispatch-queue";
 import { messageOf } from "../shared/error-message";
 import type { PhoneEngine } from "../shared/phone/methods";
-import { writeUnknown } from "./socket-engine";
+import { isWriteUnknown } from "./socket-engine";
 
 /**
  * Sends a dispatch, or a change to the queue, once (issue 1094). An answer
@@ -25,7 +25,7 @@ async function sent(answer: Promise<{ outcome: string } | { outcome: "refused"; 
 		return "message" in result ? { outcome: "refused", message: result.message } : { outcome: "done" };
 	} catch (error) {
 		const message = messageOf(error);
-		return message.startsWith(writeUnknown("")) ? { outcome: "unknown", message: `${message} ${LOOK_BEFORE_AGAIN}` } : { outcome: "refused", message };
+		return isWriteUnknown(message) ? { outcome: "unknown", message: `${message} ${LOOK_BEFORE_AGAIN}` } : { outcome: "refused", message };
 	}
 }
 

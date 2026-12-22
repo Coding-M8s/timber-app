@@ -13943,9 +13943,19 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   (`src/mainview/issue-board-body.ts`) decide what both boards show.
   `readMoveSupport` and `readIssueStatuses` are reads and `updateIssue` is a
   write, answered by the window's own functions; `readIssueMoveParams` takes a
-  change of status alone, and `createListedIssues` (`src/bun/phone-issues.ts`)
+  move as a change of status alone, and `createListedIssues` (`src/bun/phone-issues.ts`)
   refuses an issue no list answered to a phone held. Rules are in
   [docs/phone.md](phone.md#issue-919-the-issues-board).
+- **Making and changing issues from the phone (issue 1166).** `createIssue`,
+  `listIssuePeople`, and `updateIssue` with a comment or an assignee are the
+  window's own calls, taken in the shapes of `src/shared/phone/issue-params.ts`.
+  `App.tsx` keeps a `src/phone/issue-writes.ts` beside each board: what is typed,
+  and how it went, with no React. An entry of `PHONE_METHODS` marked `attempts`
+  may send an `attempt` after its arguments. `phoneHandlers` takes it off and
+  runs the call through `src/bun/phone-attempts.ts`, which runs an attempt once,
+  and the bridge answers `readIssueAttempt` from the same store. The store
+  outlives a bridge that stops and starts, not the app. Rules are in
+  [docs/phone.md](phone.md#issue-1166-making-commenting-on-and-assigning-issues).
 - **The Orchestration board (issue 1093).** `src/phone/orchestration.ts` is the
   board as text, from `workersOf` and the queue's functions, so its groups are the
   window's. `src/phone/orchestration-reads.ts` holds what one repository's board
@@ -14194,6 +14204,10 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `addRepositoryFolder`, and `removeRepository`.
   Issue 458 adds the fourth, `removal`, carried by `previewDone`, `applyDone`,
   and `discardFiles`.
+  Issue 1166 adds the fifth, `issues`, carried by `createIssue` and
+  `listIssuePeople`. `updateIssue` needs it only for a comment or an assignee, so
+  its entry has `permissionOf`, which names the permission by the params once
+  they were read. `whyGone` asks it again too.
 - **Done and Discard (issue 458).** The handlers are the window's own Done
   (`src/bun/done.ts`) and Discard (`src/bun/file-changes.ts`), wrapped by
   `removalHandlers` (`src/bun/phone-removal.ts`). Each takes a `WhyNot`, asked

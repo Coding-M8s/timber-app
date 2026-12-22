@@ -57,7 +57,7 @@ export async function createDemoEngine(): Promise<PhoneEngine> {
 	const removing: Pick<Engine, "removeRepository"> = {
 		removeRepository: path => removeWithSessions({ removeRepository, listTerminals, closeTerminal }, path),
 	};
-	return Object.assign(engine, removing, bots, demoTerminals({ readTerminal, terminalSize, widenTerminal, see }), demoPush(), demoUploads(), demoFileEditing(engine), await demoDictation(engine), demoLive(engine), { pickArena: demoPick(engine) });
+	return Object.assign(engine, removing, bots, demoTerminals({ readTerminal, terminalSize, widenTerminal, see }), demoPush(), demoUploads(), demoFileEditing(engine), await demoDictation(engine), demoLive(engine), demoAttempts(), { pickArena: demoPick(engine) });
 }
 
 /**
@@ -142,6 +142,9 @@ export function demoTerminals(
 		answerShown: () => undefined,
 	};
 }
+
+/** The demo has no connection to lose, so no answer to an issue or a comment ever is (issue 1166). */
+const demoAttempts = (): Pick<PhoneEngine, "readIssueAttempt"> => ({ readIssueAttempt: async () => ({ state: "unknown" }) });
 
 /** The demo sends no notifications: the desktop's switch reads off, and turning one on says why not. */
 export function demoPush(): PhonePush & PhoneHandover {
@@ -234,7 +237,7 @@ export function demoLive(engine: Pick<Engine, "onDispatchesChanged">): PhoneLive
 		readShowOrchestration: async () => true,
 		onDispatchesTold: engine.onDispatchesChanged,
 		onPushChanged: () => () => undefined,
-		readPermissions: async () => ({ conflicts: true, edit: true, repositories: true, removal: true }),
+		readPermissions: async () => ({ conflicts: true, edit: true, repositories: true, issues: true, removal: true }),
 		onPermissionsChanged: () => () => undefined,
 		watchWorktree: async () => undefined,
 		onWorktreeEdited: () => () => undefined,

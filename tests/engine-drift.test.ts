@@ -100,6 +100,7 @@ const CASES: { [Method in PhoneEngineMethod]: Parameters<Engine[Method]> } = {
 	rebaseWorktree: [request()], createPullRequest: [request()], previewDone: [request()], applyDone: [request()], discardFiles: [request()],
 	readIssueTrackers: [REPOSITORY], listIssues: [request({ tracker: "jira", list: "open" })], searchIssues: [request({ tracker: "jira", text: "x" })],
 	readMoveSupport: [REPOSITORY, "jira"], readIssueStatuses: [request(ISSUE)], updateIssue: [REPOSITORY, ISSUE.key, { tracker: "jira", status: "Done" }],
+	createIssue: [REPOSITORY, { tracker: "jira", title: "A bug", body: "" }], listIssuePeople: [request({ tracker: "jira" })],
 	listBranches: [REPOSITORY], openWorktree: [request({ selector: "feat" })], readPullRequests: [REPOSITORY], fetchStatuses: [],
 	listRepositoryGroups: [], fetchNow: [REPOSITORY], reorderRepositories: [[REPOSITORY]], reorderWorktrees: [REPOSITORY, [WORKTREE]],
 	placeRepository: [REPOSITORY, null, [REPOSITORY]], moveRepositoryGroup: ["g-1", null, null], readPullRequestComments: [request()],

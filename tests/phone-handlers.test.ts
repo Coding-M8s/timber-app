@@ -117,6 +117,8 @@ describe("the phone's handlers", () => {
 			readIssueDetails: async request => (issuesAsked.push(request), { ok: false, unsupported: true, message: "none" }),
 			readMoveSupport: async (repository, tracker) => (movesAsked.push(["support", [repository, tracker]]), { ok: true, support: "any-direction" }),
 			readIssueStatuses: async request => (movesAsked.push(["statuses", request]), { ok: true, outcome: "found", statuses: [] }),
+			createIssue: async (repository, request) => (movesAsked.push(["create", [repository, request]]), { outcome: "unsupported" }),
+			listIssuePeople: async () => ({ ok: false, unsupported: false, message: "none" }),
 			updateIssue: async (repository, key, update) => (movesAsked.push(["update", [repository, key, update]]), { outcome: "failed", reason: "failed", message: "none", detail: null }),
 			fetchStatuses: async () => [{ repository: listed.path, fetching: false, lastFetched: 5, failure: null }],
 			fetchNow: async path => (fetchAsked.push(path), { outcome: "not-listed", message: "none" }),
@@ -348,7 +350,7 @@ describe("the phone's handlers", () => {
 		const asks = { repository: listed.path, tracker: "jira" as const, key: "ENG-7" };
 		const update = { tracker: "jira" as const, status: "Done", anyDirection: true };
 		expect(await handlers.readIssueStatuses(asks)).toMatchObject({ ok: false, unsupported: false, message: NOT_LISTED_ISSUE });
-		expect(await handlers.updateIssue({ repository: listed.path, key: "ENG-7", update })).toMatchObject({ outcome: "failed", message: `${NOT_LISTED_ISSUE} Nothing was changed.` });
+		expect(await handlers.updateIssue({ repository: listed.path, key: "ENG-7", update }, () => null)).toMatchObject({ outcome: "failed", message: `${NOT_LISTED_ISSUE} Nothing was changed.` });
 		expect(movesAsked).toEqual([]);
 		tracked = [suggested("jira", "ENG-7", "https://example.atlassian.net/browse/ENG-7")];
 		await handlers.listIssues({ repository: listed.path, tracker: "jira", list: "sprint" });
@@ -356,7 +358,7 @@ describe("the phone's handlers", () => {
 		await handlers.readIssueDetails(asks);
 		expect(issuesAsked).toEqual([asks]);
 		expect(await handlers.readIssueStatuses(asks)).toMatchObject({ ok: true });
-		await handlers.updateIssue({ repository: listed.path, key: "ENG-7", update });
+		await handlers.updateIssue({ repository: listed.path, key: "ENG-7", update }, () => null);
 		expect(movesAsked).toEqual([["statuses", asks], ["update", [listed.path, "ENG-7", update]]]);
 		// Neither another tracker's issue of that key, nor another repository's.
 		for (const other of [{ ...asks, tracker: "linear" as const }, { ...asks, repository: "/home/someone/secret-project" }, { ...asks, key: "ENG-8" }]) expect(await handlers.readIssueStatuses(other)).toMatchObject({ ok: false });
@@ -368,13 +370,39 @@ describe("the phone's handlers", () => {
 		const update = { tracker: "github" as const, status: "Done", anyDirection: true };
 		tracked = [suggested("github", "12", "https://github.com/other/place/issues/12")];
 		await handlers.listIssues({ repository: listed.path, tracker: "github", list: "sprint" });
-		expect(await handlers.updateIssue({ repository: listed.path, key: "12", update })).toMatchObject({ outcome: "failed" });
+		expect(await handlers.updateIssue({ repository: listed.path, key: "12", update }, () => null)).toMatchObject({ outcome: "failed" });
 		expect(await handlers.readIssueStatuses({ repository: listed.path, tracker: "github", key: "12" })).toMatchObject({ ok: false });
 		expect(movesAsked).toEqual([]);
 		tracked = [suggested("github", "12", "https://github.com/o/r/issues/12")];
 		await handlers.listIssues({ repository: listed.path, tracker: "github", list: "sprint" });
-		await handlers.updateIssue({ repository: listed.path, key: "12", update });
+		await handlers.updateIssue({ repository: listed.path, key: "12", update }, () => null);
 		expect(movesAsked).toHaveLength(1);
+		tracked = [];
+	});
+
+	test("making an issue, and a comment or an assignee, ask whether they may still run after the read before them (issue 1166)", async () => {
+		movesAsked.length = 0;
+		const request = { tracker: "jira" as const, title: "A bug", body: "" };
+		const create = (repository: string, why: string | null, attempt: string) => handlers.createIssue({ repository, request, attempt }, () => why);
+		expect(await create("/home/someone/secret-project", null, "a".repeat(16))).toMatchObject({ outcome: "failed", reason: "refused", message: expect.stringContaining("No issue was made.") });
+		expect(await create(listed.path, "Off now.", "b".repeat(16))).toEqual({ outcome: "failed", reason: "refused", message: "Off now. No issue was made." });
+		expect(movesAsked).toEqual([]);
+		// The same attempt again is the first one's answer; another attempt makes another issue.
+		const made = [create(listed.path, null, "c".repeat(16)), create(listed.path, null, "c".repeat(16))];
+		expect(await Promise.all(made)).toEqual([{ outcome: "unsupported" }, { outcome: "unsupported" }]);
+		expect(movesAsked).toEqual([["create", [listed.path, request]]]);
+		tracked = [suggested("jira", "ENG-7", "https://example.atlassian.net/browse/ENG-7")];
+		await handlers.listIssues({ repository: listed.path, tracker: "jira", list: "sprint" });
+		movesAsked.length = 0;
+		const comment = { repository: listed.path, key: "ENG-7", update: { tracker: "jira" as const, comment: "Hi" }, attempt: "d".repeat(16) };
+		expect(await handlers.updateIssue({ ...comment, attempt: "e".repeat(16) }, () => "Off now.")).toMatchObject({ outcome: "failed", reason: "refused", message: "Off now. Nothing was changed." });
+		expect(movesAsked).toEqual([]);
+		await handlers.updateIssue(comment, () => null);
+		await handlers.updateIssue(comment, () => null);
+		expect(movesAsked).toEqual([["update", [listed.path, "ENG-7", comment.update]]]);
+		// An assignment carries no attempt: the same one again changes nothing more.
+		await handlers.updateIssue({ repository: listed.path, key: "ENG-7", update: { tracker: "jira", assignee: "none" } }, () => null);
+		expect(movesAsked).toHaveLength(2);
 		tracked = [];
 	});
 

@@ -93,6 +93,9 @@ export const NOT_CONNECTED = "Not connected to Timber.";
 /** A request that got no answer in time, told apart from an error the desktop answered. */
 class TimedOut extends Error {}
 
+/** What a request says that got no answer in time. */
+export const NO_ANSWER_IN_TIME = "Timber did not answer in time.";
+
 /** A request sent before the connection was lost, so it got no answer. */
 class Lost extends Error {}
 
@@ -105,6 +108,9 @@ export const WRITE_TIMEOUT_MS = 25 * 60_000;
 
 /** What a write says when it was sent and no answer came: it may have run on the desktop. */
 export const writeUnknown = (cause: string) => `Timber did not say how it ended, so it may still have run on the desktop: ${cause}`;
+
+/** Whether an error's message is that of a write that was sent and got no answer. */
+export const isWriteUnknown = (message: string): boolean => message.startsWith(writeUnknown(""));
 
 /** The table, each entry seen through the shape all share, so the few that set `waitMs` or `args` read as the rest do. */
 const METHODS: Record<PhoneMethod, PhoneMethodEntry> = PHONE_METHODS;
@@ -160,7 +166,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		return new Promise((done, failed) => {
 			const timer = clock.set(() => {
 				waiting.delete(id);
-				failed(new TimedOut("Timber did not answer in time."));
+				failed(new TimedOut(NO_ANSWER_IN_TIME));
 			}, waitMs);
 			waiting.set(id, { done, failed, timer });
 			on.send(sealed.seal({ id, method, params }));
@@ -186,10 +192,14 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 	/** Ask one of the bridge's own calls, read as the result the phone's interfaces declare for it, which the bridge answers with (issue 1081). */
 	const ask = <Method extends PhoneSocketMethod>(method: Method, params?: unknown): Promise<PhoneSocketResult<Method>> => request(method, params) as Promise<PhoneSocketResult<Method>>;
 
-	/** Every Engine request of the table, each sending its arguments as one request: the one argument as it is, or a record of the entry's `args`. */
-	const requests = Object.fromEntries(Object.entries(METHODS).filter(([, entry]) => entry.kind === "engine").map(([method, { args }]) => [
+	/** Every Engine request of the table, each sending its arguments as one request: the one argument as it is, or a record of the entry's `args`, with the `attempt` after them where the entry takes one and one was given. */
+	const requests = Object.fromEntries(Object.entries(METHODS).filter(([, entry]) => entry.kind === "engine").map(([method, { args, attempts }]) => [
 		method,
-		(...given: unknown[]) => request(method as PhoneMethod, args === undefined ? given[0] : Object.fromEntries(args.map((name, at) => [name, given[at]]))),
+		(...given: unknown[]) => {
+			if (args === undefined) return request(method as PhoneMethod, given[0]);
+			const names = attempts === true && given.length > args.length ? [...args, "attempt"] : args;
+			return request(method as PhoneMethod, Object.fromEntries(names.map((name, at) => [name, given[at]])));
+		},
 	])) as Pick<PhoneEngine, Extract<PhoneEngineMethod, EngineRequestName>>;
 
 	function connect(): Promise<Connection> {
@@ -417,6 +427,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		// Typing a message with files is a write, but it only types: it waits a short while, not a Pull's, and says it may have gone when it hears nothing.
 		sendUploads: uploads => ask("sendUploads", uploads),
 		newAppCode: () => ask("newAppCode"),
+		readIssueAttempt: attempt => ask("readIssueAttempt", attempt),
 		// Issue 829: a recording in parts, then its words. One given up, by the person or by a lost answer, is dropped on the desktop too.
 		async dictateClip(clip, signal) {
 			const { id } = await ask("startClip", { size: clip.length });

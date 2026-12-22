@@ -23,6 +23,7 @@ import { useKept } from "./use-kept";
 import { REMOVED_REASON, USED_REASON, afterRemoval, hasHeader, insteadOfRestored, answersWithin, type OpenedScreen, openedAway, openedEffectPlan, openingScreen, settledRead, shownWorktree, socketHeld, codeStepOffer, comeBackStep, connectedScreen, reconnectWish, keptProblem, linkStep, probeOutcome, typedCode, unreachableReason, workspaceProblem } from "./app-parts";
 import type { TerminalSession } from "../shared/terminal";
 import { useBadge } from "./use-badge";
+import { usePermissions } from "./use-permissions";
 import { usePush } from "./use-push";
 import { closeNotice, stopPush } from "./push-sync";
 import { EMPTY, type FetchAnswer, type Workspace, type WorkspaceReads, createWorkspaceReads, withTerminalChange } from "./workspace-reads";
@@ -40,9 +41,10 @@ import { useHomeScreen } from "./use-home-screen";
 import { startBaseOf } from "./action-plan";
 import { createSetupWaits } from "./setup-waits";
 import { type PhoneIssueBoard, createPhoneIssueBoard } from "./issue-board";
+import { type IssueWrites, createIssueWrites } from "./issue-writes";
 import { orchestrationOn, readOrchestrationChoice, writeOrchestrationChoice } from "./orchestration";
 import { type PhoneOrchestration, createPhoneOrchestration } from "./orchestration-reads";
-import { IssuesScreen } from "./screens/IssuesScreen";
+import { IssuesScreen, type IssuesScreenProps } from "./screens/IssuesScreen";
 import { DispatchScreen } from "./screens/DispatchScreen";
 import { OrchestrationScreen } from "./screens/OrchestrationScreen";
 import { withListed } from "./repository-words";
@@ -352,9 +354,15 @@ function useKeepNotice(desktop: CurrentDesktop) {
 	return { keepNotice, setKeepNotice };
 }
 
+/** A repository's issues board, and what is typed for its issues (issue 1166). */
+interface KeptIssues {
+	board: PhoneIssueBoard;
+	writes: IssueWrites;
+}
+
 /** The issues boards opened over the desktop or the demo (issue 919), by repository path. They go with its view, and when a pairing starts, since another desktop may hold another repository at the same path. */
 function useIssueBoards(desktop: CurrentDesktop) {
-	const issueBoards = useRef(new Map<string, PhoneIssueBoard>());
+	const issueBoards = useRef(new Map<string, KeptIssues>());
 	useKept(desktop, { drop: () => issueBoards.current.clear(), pairing: () => issueBoards.current.clear() });
 	return issueBoards;
 }
@@ -969,6 +977,12 @@ function newWorktreeScreen({ phone, platform, reload }: ScreenView, screen: Extr
 	}} />;
 }
 
+/** The issues screen, with making and changing issues only while the desktop allows it (issue 1166). */
+function AllowedIssuesScreen({ engine, writes, ...props }: Omit<IssuesScreenProps, "engine"> & { engine: PhoneEngine | null }) {
+	const permissions = usePermissions(engine, props.status !== "not-connected");
+	return <IssuesScreen {...props} engine={engine} writes={permissions?.issues === true ? writes : null} />;
+}
+
 /**
  * The issues of the repository the screen names, or null when the list no longer has it. Its board is kept until the
  * desktop changes, so Back from New worktree shows the same issue.
@@ -977,11 +991,13 @@ function issuesScreen({ phone }: ScreenView, screen: Extract<Screen, { name: "is
 	const repository = phone.workspace.repositories?.find(each => each.path === screen.repository);
 	if (repository === undefined) return null;
 	const { setScreen } = phone;
+	const { board, writes } = issuesOf(phone, repository.path);
 	return (
-		<IssuesScreen
+		<AllowedIssuesScreen
 			key={repository.path}
 			repository={repository}
-			issues={issueBoardOf(phone, repository.path)}
+			issues={board}
+			writes={writes}
 			engine={engineOf(phone)}
 			status={statusOf(phone)}
 			onBack={() => setScreen({ name: "workspace" })}
@@ -1034,12 +1050,13 @@ function orchestrationBoardOf(phone: PhoneState, repository: string): PhoneOrche
 	return kept;
 }
 
-/** The board of a repository's issues, made the first time it is opened. */
-function issueBoardOf(phone: PhoneState, repository: string): PhoneIssueBoard {
+/** The board of a repository's issues and what is typed for them, made the first time it is opened. */
+function issuesOf(phone: PhoneState, repository: string): KeptIssues {
 	const boards = phone.issueBoards.current;
 	const kept = boards.get(repository);
 	if (kept !== undefined) return kept;
-	const made = createPhoneIssueBoard(repository, () => engineOf(phone));
+	const board = createPhoneIssueBoard(repository, () => engineOf(phone));
+	const made = { board, writes: createIssueWrites(repository, board, () => engineOf(phone)) };
 	boards.set(repository, made);
 	return made;
 }
@@ -1172,7 +1189,7 @@ function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, c
 				phone.setupWaits.seen();
 				setReveal(null);
 				// From here the list shows, also when an issue was left open by Open worktree or Create. Only Back from New worktree returns to it.
-				phone.issueBoards.current.get(path)?.closeIssue();
+				phone.issueBoards.current.get(path)?.board.closeIssue();
 				setScreen({ name: "issues", repository: path });
 			}}
 			onOrchestration={orchestrationOn(phone.orchestration.on, workspace.orchestration) ? path => {

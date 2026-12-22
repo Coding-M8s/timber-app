@@ -135,6 +135,7 @@ const PERMISSION_ROWS: readonly { permission: PhonePermission; label: string; co
 	{ permission: "conflicts", label: "Let phones resolve merge conflicts", copy: "A paired phone can keep one side of a conflicted file, then continue or abort the merge or rebase." },
 	{ permission: "edit", label: "Let phones edit files", copy: "A paired phone can change and save any text file of a listed worktree, ignored files such as .env included, but not Git's own files under .git." },
 	{ permission: "repositories", label: "Allow adding and removing repositories from phones", copy: "A paired phone can browse the names of folders in your home folder, hidden ones left out, add a repository it finds there, and remove one from the list. It can open terminals in a repository it adds, so turn this on only for phones you trust." },
+	{ permission: "issues", label: "Allow making and changing issues from phones", copy: "A paired phone can make an issue, comment on one, and assign one, in the repository's tracker and as you. Each shows its command first. Moving an issue needs no permission." },
 	{ permission: "removal", label: "Allow Done and Discard from phones", copy: "A paired phone can remove a worktree with Done, which deletes its folder, its local branch, and its uncommitted changes and ends its sessions, and throw changed files away with Discard. Each shows its command first." },
 ];
 
@@ -237,7 +238,7 @@ export function PhoneSectionView({ status, offer, phones, now, problem, note = n
 	);
 }
 
-const NO_STATUS: PhoneBridgeStatus = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, removal: false } };
+const NO_STATUS: PhoneBridgeStatus = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, issues: false, removal: false } };
 
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 

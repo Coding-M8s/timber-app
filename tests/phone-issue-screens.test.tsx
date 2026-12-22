@@ -7,6 +7,11 @@ import { moveChoices } from "../src/mainview/issue-move-format";
 import { createAppStore } from "../src/mainview/store/store";
 import { type PhoneIssueBoard, createPhoneIssueBoard } from "../src/phone/issue-board";
 import { choiceIssues, filtersSet, shownColumn } from "../src/phone/issue-screen-format";
+import { type IssueWrites, createIssueWrites } from "../src/phone/issue-writes";
+import { IssueAssignSheet, assignTitle } from "../src/phone/screens/IssueAssignSheet";
+import { NewIssueSheet } from "../src/phone/screens/NewIssueSheet";
+import { assigneeMenu } from "../src/mainview/issue-assign-format";
+import { boardView } from "../src/mainview/store/issue-board";
 import { IssueFilters } from "../src/phone/screens/IssueFilters";
 import { IssueMoveSheet } from "../src/phone/screens/IssueMoveSheet";
 import { IssueRow } from "../src/phone/screens/IssueRow";
@@ -25,8 +30,8 @@ const ignore = () => undefined;
 const settle = async () => {
 	for (let round = 0; round < 8; round++) await Bun.sleep(0);
 };
-const draw = (issues: PhoneIssueBoard, status: "connected" | "not-connected" = "connected") => renderToStaticMarkup(
-	<IssuesScreen repository={repository} issues={issues} engine={{}} status={status} onBack={ignore} onStart={ignore} onOpenWorktree={ignore} />,
+const draw = (issues: PhoneIssueBoard, status: "connected" | "not-connected" = "connected", writes: IssueWrites | null = null) => renderToStaticMarkup(
+	<IssuesScreen repository={repository} issues={issues} writes={writes} engine={{}} status={status} onBack={ignore} onStart={ignore} onOpenWorktree={ignore} />,
 );
 const phoneBoard = (engine = createMockEngine()) => ({ engine, issues: createPhoneIssueBoard(TIMBER, () => engine, 0) });
 /** The phone's tabs: each column's name and count. */
@@ -37,6 +42,78 @@ const columnsOf = (markup: string) => [...markup.matchAll(/<span class="board-co
 const issue = (over: Partial<SuggestedIssue> = {}): SuggestedIssue => ({
 	tracker: "github", key: "12", url: "https://github.com/example/timber/issues/12", title: "An issue", status: { name: "Open", category: "open" }, assignee: null,
 	worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: "none", ...over,
+});
+
+/** The address of an issue the board lists now. */
+function urlOf(issues: PhoneIssueBoard, key: string): string {
+	const result = boardView(issues.getState().board, issues.getState().list).good?.result;
+	return (result?.outcome === "found" ? result.issues.find(each => each.key === key)?.url : undefined) ?? "";
+}
+
+describe("making and changing issues (issue 1166)", () => {
+	const CONTROLS = ["data-action=\"new-issue\"", "data-action=\"assign\"", "id=\"issue-comment\""];
+	const writesOf = ({ engine, issues }: ReturnType<typeof phoneBoard>) => createIssueWrites(TIMBER, issues, () => ({ ...engine, readIssueAttempt: async () => ({ state: "unknown" }) }));
+
+	test("shows nothing of it while the desktop does not allow it, and all three once it does", async () => {
+		const board = phoneBoard();
+		await board.issues.refresh();
+		await board.issues.pickTracker("jira");
+		await board.issues.openIssue({ tracker: "jira", key: "TIM-88", url: urlOf(board.issues, "TIM-88"), title: "x" });
+		const off = draw(board.issues);
+		for (const control of CONTROLS) expect(off).not.toContain(control);
+		const on = draw(board.issues, "connected", writesOf(board));
+		for (const control of CONTROLS) expect(on).toContain(control);
+		// Without the new controls it is the same screen.
+		expect(tabsOf(on)).toEqual(tabsOf(off));
+		expect(on).toContain("timber __app-issue-update --tracker=jira");
+	});
+
+	test("New issue shows its command and where it goes before it runs", async () => {
+		const board = phoneBoard();
+		await board.issues.refresh();
+		await board.issues.pickTracker("jira");
+		await board.issues.pickList("assigned");
+		const { board: state, list } = board.issues.getState();
+		const writes = writesOf(board);
+		const sheet = (title: string) => {
+			writes.typeIssue({ title });
+			return renderToStaticMarkup(<NewIssueSheet repository="timber" tracker="jira" view={boardView(state, list)} draft={writes.getState().issue} writes={writes} connected onClose={ignore} />);
+		};
+		expect(sheet("")).toContain("The issue needs a title.");
+		const markup = sheet("A bug");
+		expect(markup).toContain("New Jira issue in timber");
+		expect(markup).toContain("timber __app-issue-create");
+		expect(markup).toContain("Assigned to you.");
+		expect(markup).not.toContain("The issue needs a title.");
+	});
+
+	test("Assign to lists the people and nobody, with the one who has it off, or why they could not be read", () => {
+		const people = { ok: true, outcome: "found", truncated: false, people: [{ id: "a1", name: "Alex Doe", me: true }, { id: "s1", name: "Sam Okafor", me: false }] } as never;
+		const sheet = (menu: ReturnType<typeof assigneeMenu>) => renderToStaticMarkup(<IssueAssignSheet issue={issue({ tracker: "jira", key: "ENG-1", assignee: "Sam Okafor" })} menu={menu} onAssign={async () => null} onRunning={ignore} onClose={ignore} />);
+		const markup = sheet(assigneeMenu(people, "Sam Okafor", "jira"));
+		for (const name of ["Alex Doe", "Sam Okafor", "Unassigned"]) expect(markup).toContain(name);
+		expect(markup.match(/disabled/g)).toHaveLength(1);
+		expect(sheet(assigneeMenu({ ok: false, unsupported: false, message: "Jira is offline." }, null, "jira"))).toContain("Jira is offline.");
+		const choice = { assignee: "s1", name: "Sam Okafor", current: false, me: false };
+		const jira = { tracker: "jira", key: "ENG-1" } as const;
+		expect(assignTitle(jira, choice)).toBe("Assign ENG-1 to Sam Okafor");
+		expect(assignTitle(jira, { ...choice, me: true })).toBe("Assign ENG-1 to you");
+		expect(assignTitle(jira, { ...choice, assignee: "none" })).toBe("Unassign ENG-1");
+	});
+
+	test("an issue of another GitHub repository says why it takes neither, in the desktop's words", async () => {
+		const board = phoneBoard();
+		await board.issues.refresh();
+		const view = boardView(board.issues.getState().board, board.issues.getState().list).good!.result;
+		if (view.outcome !== "found") throw new Error("no list");
+		const elsewhere = { ...view.issues[0]!, url: "https://github.com/other/place/issues/12", key: "12" };
+		board.engine.setIssueList({ ...view, ok: true, issues: [elsewhere] } as never);
+		await board.issues.refresh();
+		await board.issues.openIssue({ tracker: "github", key: "12", url: elsewhere.url, title: elsewhere.title });
+		const markup = draw(board.issues, "connected", writesOf(board));
+		expect(markup).toContain("data-blocker=\"assign\"");
+		expect(markup).not.toContain("data-action=\"assign\"");
+	});
 });
 
 describe("the phone's columns beside the window's", () => {

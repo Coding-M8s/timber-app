@@ -58,7 +58,7 @@ const listed: FileChangesResult = { outcome: "read", files: [], more: false, com
 /** What the fake desktop answers the methods whose answer a test looks at; any other is answered with a record naming it. */
 const answers: Record<string, unknown> = {
 	listRepositories: repositories, listTerminals: sessions, readFileChanges: listed,
-	readPermissions: { conflicts: false, edit: true, repositories: false, removal: true },
+	readPermissions: { conflicts: false, edit: true, repositories: false, issues: false, removal: true },
 	startFileSave: { id: "f1" }, fileSavePart: null, finishFileSave: { outcome: "saved", path: "a.ts" },
 	startClip: { id: "c1" }, clipPart: null, finishClip: { outcome: "words", text: "run the tests" }, dropClip: null,
 };
@@ -241,16 +241,32 @@ describe("the page's Engine over the secure socket", () => {
 		const fake = fakeDesktop("pair");
 		const engine = engineFor(fake.origin);
 		await engine.connect();
-		expect(await engine.readPermissions()).toEqual({ conflicts: false, edit: true, repositories: false, removal: true });
+		expect(await engine.readPermissions()).toEqual({ conflicts: false, edit: true, repositories: false, issues: false, removal: true });
 		const sent = answers.readPermissions;
 		try {
-			for (const answer of [{ conflicts: true, edit: true, repositories: true }, { conflicts: true, edit: "yes", repositories: false, removal: false }, null]) {
+			for (const answer of [{ conflicts: true, edit: true, repositories: true }, { conflicts: true, edit: "yes", repositories: false, issues: false, removal: false }, null]) {
 				answers.readPermissions = answer;
-				expect(await engine.readPermissions()).toEqual({ conflicts: false, edit: false, repositories: false, removal: false });
+				expect(await engine.readPermissions()).toEqual({ conflicts: false, edit: false, repositories: false, issues: false, removal: false });
 			}
 		} finally {
 			answers.readPermissions = sent;
 		}
+		engine.close();
+	});
+
+	test("a create and a comment send their attempt beside their arguments, and a move sends none (issue 1166)", async () => {
+		const fake = fakeDesktop("pair");
+		const engine = engineFor(fake.origin);
+		await engine.connect();
+		const update = { tracker: "jira", comment: "Hi" } as const;
+		await engine.createIssue("/r", { tracker: "jira", title: "A", body: "" }, "attempt-1");
+		await engine.updateIssue("/r", "ENG-1", update, "attempt-2");
+		await engine.updateIssue("/r", "ENG-1", { tracker: "jira", assignee: "none" });
+		expect(asked.slice(-3)).toEqual([
+			{ repository: "/r", request: { tracker: "jira", title: "A", body: "" }, attempt: "attempt-1" },
+			{ repository: "/r", key: "ENG-1", update, attempt: "attempt-2" },
+			{ repository: "/r", key: "ENG-1", update: { tracker: "jira", assignee: "none" } },
+		]);
 		engine.close();
 	});
 
@@ -804,7 +820,9 @@ describe("what each request sends, and what it gives back (issue 1083)", () => {
 		const spread = SPREAD[method];
 		if (spread !== undefined) return spread(sample as never);
 		const { args } = PHONE_METHODS[method] as { args?: readonly string[] };
-		return args === undefined ? [sample] : args.map(name => (sample as Record<string, unknown>)[name]);
+		if (args === undefined) return [sample];
+		// An attempt goes after the entry's own arguments, when the sample carries one (issue 1166).
+		return ["attempt" in (sample as object) ? [...args, "attempt"] : args].flat().map(name => (sample as Record<string, unknown>)[name]);
 	}
 
 	test("each request sends its sample as it is, which its entry's reader takes, gives back what the desktop answered, and is never sent while not connected", async () => {
