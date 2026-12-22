@@ -1,4 +1,4 @@
-import { asleepNote, sleepMenuItem } from "../sleep-format";
+import { sleepMenuItem } from "../sleep-format";
 import { Fragment, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { type SessionMenuChoice, type SessionMenuItem, describeSessionProblemTitle, menuIndexAfterKey, sessionMenuChoice, sessionMenuItems } from "../agent-format";
 import type { Repository, Worktree } from "../../shared/model";
@@ -15,7 +15,8 @@ import { DROP_SESSION_ATTRIBUTE, watchPathDrops } from "../path-drop";
 import type { AppStore } from "../store/store";
 import { type AppState, type Chip, type DocTab, type SavedChip, chipId, chipsOf, chopsEnabled, docById, docId, docsOf, isBeingRemoved, sessionsOf, shownChip, shownDoc, shownSession, staysAsleep } from "../store/state";
 import { DocChip, DocPane, closeDoc } from "./DocTabs";
-import { SLEEPING_NOTE, describeSleepingChip, sleepingChipBrand, sleepingChipName } from "../sleeping-chip";
+import { SLEEPING_NOTE, asleepNote, describeSleepingChip, sleepingChipName } from "../../shared/sleeping-sessions";
+import { sleepingChipBrand } from "../sleeping-chip";
 import { ALL_CHOPS_HINT, ALL_CHOPS_LABEL, type ChopEntry, chopAction, chopButtonLabel, chopTitle, describeSessionChipMenu, sessionChipMenuChop, sessionChipMenuItems } from "../chop-format";
 import { type TerminalPanelLook, chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, keyboardIsFree, newSessionTitle, refocusesNewSession, savesRename, sessionMenuMoved, sessionMenuPlace, startButtonTitle, type SessionMenuPlace } from "./terminal-panel-parts";
 import { showSidePanel } from "./SidePanel";

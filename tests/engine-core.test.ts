@@ -18,7 +18,7 @@ function listening() {
 	const tell = (what: string) => () => void heard.push(what);
 	const parts = fakeEngineParts({
 		events: { tell: name => void heard.push(`window ${name}`), tellPhone: name => void heard.push(`phones ${name}`) },
-		sessionLayout: { restored: tell("restored"), changed: tell("layout save"), attend: tell("layout attend") },
+		sessionLayout: { changed: tell("layout save"), attend: tell("layout attend") },
 		alerts: { changed: tell("alerts changed"), review: tell("alerts review") },
 		phoneAlerts: { changed: change => void heard.push(`phone alerts changed ${change.session?.status?.message ?? "none"}`), review: tell("phone alerts review") },
 		phoneBells: { changed: tell("bells changed") },
@@ -87,11 +87,11 @@ describe("the window's build of the one handler set (issue 1036)", () => {
 	test("opening a saved session tells the quit save what came of it, also when the open throws", async () => {
 		const restored: unknown[] = [];
 		const parts = fakeEngineParts({
-			sessionLayout: { restored: (tag, outcome) => void restored.push([tag, outcome]), changed: () => {}, attend: () => {} },
-			terminals: { open: async () => { throw new Error("no pty"); } } as never,
+			saved: { restored: (tag, outcome) => void restored.push([tag, outcome]) },
+			terminals: { list: () => [], open: async () => { throw new Error("no pty"); } } as never,
 		});
 		const core = createEngineCore(parts, { by: "window" });
-		await expect(core.openTerminal({ repository: "/r", worktree: "/r", cols: 80, rows: 24, restore: "tag-1" as never })).rejects.toThrow("no pty");
-		expect(restored).toEqual([["tag-1", "failed"]]);
+		await expect(core.openTerminal({ repository: "/r", worktree: "/r", cols: 80, rows: 24, restore: { worktree: "w1", index: 0 } })).rejects.toThrow("no pty");
+		expect(restored).toEqual([[{ worktree: "w1", index: 0 }, "failed"]]);
 	});
 });

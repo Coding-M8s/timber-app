@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type MockEngine, type MockEngineOptions, createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { type MockSessionStorage, memorySessionStorage } from "../src/mainview/engine/mock-session-storage";
-import { sleepingChipName } from "../src/mainview/sleeping-chip";
+import { sleepingChipName } from "../src/shared/sleeping-sessions";
 import { SAVED_SESSIONS_ELSEWHERE, SAVED_SESSIONS_HANDED_OVER, goneSavedWorktrees, restoreJobs } from "../src/mainview/store/restore";
 import { type Chip, chipsOf, runningSessionCount, sessionsOf, shownChip, shownSession } from "../src/mainview/store/state";
 import { QuitDialog } from "../src/mainview/components/QuitDialog";

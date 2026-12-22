@@ -146,7 +146,7 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 		{ label: PHONE_GROUPS.pair },
 		{ label: PHONE_GROUPS.paired },
 		...inGroup(PHONE_GROUPS.notifications, ["Notify phones when an agent needs you", "Notify phones when an agent finishes", "Notify phones when a terminal rings its bell"]),
-		...inGroup(PHONE_GROUPS.permissions, ["Let phones resolve merge conflicts", "Let phones edit files", "Allow adding and removing repositories from phones", "Allow making and changing issues from phones", "Allow Done and Discard from phones"]),
+		...inGroup(PHONE_GROUPS.permissions, ["Let phones resolve merge conflicts", "Let phones edit files", "Allow adding and removing repositories from phones", "Allow making and changing issues from phones", "Allow waking sleeping sessions from phones", "Allow Done and Discard from phones"]),
 	],
 	notifications: [
 		{ label: "Status hooks" },

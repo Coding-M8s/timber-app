@@ -1,6 +1,7 @@
 import type { Engine } from "../shared/engine";
 import type { Repository, Worktree } from "../shared/model";
 import type { MockEngine } from "../mainview/engine/mock";
+import { type MockSessionStorage, memorySessionStorage } from "../mainview/engine/mock-session-storage";
 import type { PhoneEngine, PhoneHandover, PhoneLive, PhonePush, PhoneTerminalSize, PhoneTerminals } from "../shared/phone/methods";
 import { type PhoneFileEditing, saveIfUnchanged } from "../shared/phone/file-saves";
 import type { PhoneClips } from "../shared/phone/clips";
@@ -32,7 +33,8 @@ export const DEMO_CONFLICT_WORKTREE = "/work/api-server-worktrees/feat-rate-limi
 export async function createDemoEngine(): Promise<PhoneEngine> {
 	const [{ browserSampleTags, createMockEngine, sampleRepositories }, { conflictedSample, modifiedSample }] = await Promise.all([import("../mainview/engine/mock"), import("../mainview/engine/mock-file-changes")]);
 	// The browser build's own tags, a colored header, and a colored group (issue 912), so the demo shows the list in color.
-	const engine = createMockEngine(sampleRepositories, undefined, { sidebar: browserSampleTags });
+	const engine = createMockEngine(sampleRepositories, undefined, { sidebar: browserSampleTags, savedSessions: sampleSleeping(sampleRepositories) });
+	engine.missingConversations([GONE_CONVERSATION]);
 	// One worktree is in the middle of a merge with a conflict, for its Changes tab (issue 817).
 	engine.setFileChanges(DEMO_CONFLICT_WORKTREE, [conflictedSample("src/limits.ts"), modifiedSample("src/headers.ts")]);
 	engine.setOperation(DEMO_CONFLICT_WORKTREE, "merge");
@@ -58,6 +60,23 @@ export async function createDemoEngine(): Promise<PhoneEngine> {
 		removeRepository: path => removeWithSessions({ removeRepository, listTerminals, closeTerminal }, path),
 	};
 	return Object.assign(engine, removing, bots, demoTerminals({ readTerminal, terminalSize, widenTerminal, see }), demoPush(), demoUploads(), demoFileEditing(engine), await demoDictation(engine), demoLive(engine), demoAttempts(), { pickArena: demoPick(engine) });
+}
+
+/** A conversation the demo's desktop no longer has. */
+const GONE_CONVERSATION = "7d3b9a10-52c4-4e8f-9b61-0c5f2e8a4d17";
+
+/** What sleeps in timber's second worktree, for its Sessions tab (issue 1164): an agent that goes back to its conversation, one whose conversation is gone, and a shell. */
+function sampleSleeping(repositories: readonly Repository[]): MockSessionStorage {
+	const storage = memorySessionStorage();
+	const worktree = repositories.find(repository => repository.name === "timber")?.worktrees.filter(each => !each.primary)[1];
+	if (worktree === undefined) return storage;
+	const sessions = [
+		{ kind: "agent", agent: "Claude Code", conversation: "3f0c2b7e-8d41-4a65-b0f2-61c9d7e5a823", name: "Port docs", asleep: true },
+		{ kind: "agent", agent: "Codex", conversation: GONE_CONVERSATION },
+		{ kind: "terminal", name: "Logs" },
+	];
+	storage.write(JSON.stringify({ version: 1, worktrees: { [worktree.id]: { shown: 0, sessions } } }));
+	return storage;
 }
 
 /**
@@ -233,11 +252,12 @@ export function demoLive(engine: Pick<Engine, "onDispatchesChanged">): PhoneLive
 		onAgentsChanged: () => () => undefined,
 		onChopOptionsChanged: () => () => undefined,
 		onSleepingChanged: () => () => undefined,
+		onSleepingSessionsChanged: () => () => undefined,
 		onOrchestrationChanged: () => () => undefined,
 		readShowOrchestration: async () => true,
 		onDispatchesTold: engine.onDispatchesChanged,
 		onPushChanged: () => () => undefined,
-		readPermissions: async () => ({ conflicts: true, edit: true, repositories: true, issues: true, removal: true }),
+		readPermissions: async () => ({ conflicts: true, edit: true, repositories: true, issues: true, wake: true, removal: true }),
 		onPermissionsChanged: () => () => undefined,
 		watchWorktree: async () => undefined,
 		onWorktreeEdited: () => () => undefined,

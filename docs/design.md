@@ -863,7 +863,10 @@ change them here first when they change.
     you trust." "Allow making and changing issues from phones" (issue 1166):
     "A paired phone can make an issue, comment on one, and assign one, in the
     repository's tracker and as you. Each shows its command first. Moving an
-    issue needs no permission." "Allow Done and Discard from phones" (issue 458): "A paired
+    issue needs no permission." "Allow waking sleeping sessions from phones"
+    (issue 1164): "A worktree's sleeping sessions show on a paired phone, which
+    can start one again as Start does here, an agent back in its conversation.
+    Each shows its command first." "Allow Done and Discard from phones" (issue 458): "A paired
     phone can remove a worktree with Done, which deletes its folder, its
     local branch, and its uncommitted changes and ends its sessions, and
     throw changed files away with Discard. Each shows its command first."
@@ -5193,6 +5196,11 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   takes the place of the fields, the command, and Run: it lists its files in mono
   and offers "Open a shell" and Close. A pull request's link is underlined `text` and
   opens in a new tab. An agent starts when its row is pressed, with no sheet of its own.
+- **Asleep** (issue 1164): while the desktop allows it, the Sessions tab ends
+  with an "Asleep" heading, as the Sessions heading, and a row for each sleeping
+  session: the agent's icon or a shell's, the name, what starts, and a chevron,
+  as tall as a session's row and never under 44px. A tap opens a bottom sheet,
+  "Start" and the name, with the desktop's words, the command, Start, and Cancel.
 - **Start a session** (issue 950): with sessions open, the Sessions tab starts
   with a "Sessions" group heading and, at its end, a plus of 44px by 44px in
   `text2`, no fill, radius 10, a `line` fill while pressed; off at 40% opacity

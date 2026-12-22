@@ -6,6 +6,7 @@ import type { OpenWorktreeRequest, RemoveRepositoryResult, WorktreeCommandResult
 import { MAX_PHONE_IMAGE_BYTES, MAX_PHONE_LISTED_FILES } from "../shared/phone/files-params";
 import { type AsksAgain, PHONE_METHODS, type PhoneEngineMethod, methodAsksAgain } from "../shared/phone/methods";
 import { type SessionsToEnd, closeSessionsOf, removeWithSessions } from "../shared/phone/remove-with-sessions";
+import type { SessionWakes } from "../shared/session-wakes";
 import type { WorktreeFileRequest, WorktreeFileResult } from "../shared/worktree-files";
 import type { WorktreeFilesResult } from "../shared/worktree-file-list";
 import type { CommitHistory } from "./commit-history";
@@ -45,6 +46,7 @@ export interface PhoneRuleParts {
 	files: Pick<WorktreeFiles, "readImage" | "stamp">;
 	/** How a worktree is found for a stamp, which is asked for every few seconds: the last listing is enough (see ./listed-worktree.ts). */
 	find: LaunchFinders;
+	wakes: Pick<SessionWakes, "wake">;
 	phone: { commitHistory: CommitHistory; textSearch: Pick<WorktreeTextSearch, "search"> };
 	botSwitch: { byPhone(repository: string, name: string, on: boolean, whyGone: WhyNot): ReturnType<Engine["setBotEnabled"]> };
 	windowPick: Pick<WindowPick, "pick">;
@@ -199,6 +201,8 @@ function phoneRules(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRulePar
 		...dispatchHandlers(shared, { repositories: parts.repositories, listed: listedIssues }),
 		// Issue 920. A phone's pick is run by the window's own pick, so the winner's sessions sleep and wake as they do there.
 		pickArena: (request, whyGone) => parts.windowPick.pick(request, whyGone),
+		// Issue 1164. Started as the window starts it; the phone and the permission are asked again right before it runs.
+		wakeSession: (request, whyGone) => parts.wakes.wake(request, whyGone),
 		// Issue 917. The switch turns on only a bot approved on the desktop (./bot-overviews.ts).
 		setBotEnabled: (repository, name, on, whyGone) => parts.botSwitch.byPhone(repository, name, on, whyGone),
 		// Issue 914. The bridge checks the phone and the permission again right before the save.

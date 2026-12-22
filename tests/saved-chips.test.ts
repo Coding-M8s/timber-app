@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { describeSleepingChip, sleepingChipBrand, sleepingChipName } from "../src/mainview/sleeping-chip";
+import { sleepingChipBrand } from "../src/mainview/sleeping-chip";
+import { describeSleepingChip, sleepingChipName } from "../src/shared/sleeping-sessions";
 import { restoreRequest, savedChipsOf, shownChipOf } from "../src/mainview/store/restore";
 import { type AppState, type SavedChip, chipId, chipsOf, initialState, shownChip, shownSession, withoutSession } from "../src/mainview/store/state";
 import type { TerminalSession } from "../src/shared/terminal";

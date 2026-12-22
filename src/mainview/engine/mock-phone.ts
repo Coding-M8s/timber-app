@@ -30,7 +30,7 @@ export function createMockPhone(emit: EmitEngineEvent): Pick<Engine, "phoneBridg
 	let secureAddress: string | null = null;
 	let secureProblem: string | null = null;
 	const notifies: Record<PhoneTrigger, boolean> = { "needs-you": false, "done": false, "bell": false };
-	const permissions: PhonePermissions = { conflicts: false, edit: false, repositories: false, issues: false, removal: false };
+	const permissions: PhonePermissions = { conflicts: false, edit: false, repositories: false, issues: false, wake: false, removal: false };
 
 	const status = (): PhoneBridgeStatus => {
 		const running = enabled && problem === null;

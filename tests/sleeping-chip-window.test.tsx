@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { memorySessionStorage } from "../src/mainview/engine/mock-session-storage";
-import { SLEEPING_NOTE } from "../src/mainview/sleeping-chip";
+import { SLEEPING_NOTE } from "../src/shared/sleeping-sessions";
 import { chipsOf, sessionsOf, shownChip } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import { serializeSavedSessions } from "../src/shared/saved-sessions";

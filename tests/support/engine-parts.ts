@@ -1,5 +1,7 @@
 import { type EngineCoreParts, createEngineCore } from "../../src/bun/engine-core";
 import { type PhoneCore, phoneHandlers } from "../../src/bun/phone-handlers";
+import { createWakes } from "../../src/bun/engine-parts";
+import type { TerminalSessions } from "../../src/bun/terminals";
 import type { PhoneHandlers } from "../../src/bun/phone-bridge";
 
 /**
@@ -17,9 +19,13 @@ const OBJECT_PARTS = [
 type ObjectPart = typeof OBJECT_PARTS[number];
 
 export type PartsOverrides = Partial<Omit<EngineCoreParts, ObjectPart | "phone">> & {
-	[Part in ObjectPart]?: Partial<EngineCoreParts[Part]>;
+	[Part in Exclude<ObjectPart, "terminals">]?: Partial<EngineCoreParts[Part]>;
 } & {
 	phone?: Partial<EngineCoreParts["phone"]>;
+	/** The saved sessions behind the `wakes` a test does not give. None sleep by default. */
+	saved?: Partial<Parameters<typeof createWakes>[0]>;
+	/** The terminals, with what `wakes` asks of them. */
+	terminals?: Partial<TerminalSessions>;
 };
 
 /** A part with the members given, whose every other member throws when called, naming it. */
@@ -44,7 +50,7 @@ const notGivenCall = (name: string) => () => {
 const quiet = () => undefined;
 
 export function fakeEngineParts(overrides: PartsOverrides = {}): EngineCoreParts {
-	const { phone, ...rest } = overrides;
+	const { phone, saved, ...rest } = overrides;
 	const objects = Object.fromEntries(OBJECT_PARTS.map(name => [name, notGiven<object>(name, overrides[name] ?? {})])) as unknown as Pick<EngineCoreParts, ObjectPart>;
 	return {
 		readBranches: notGivenCall("readBranches"),
@@ -58,7 +64,9 @@ export function fakeEngineParts(overrides: PartsOverrides = {}): EngineCoreParts
 		unsavedOnDesktop: notGivenCall("unsavedOnDesktop"),
 		unsavedWorktrees: notGivenCall("unsavedWorktrees"),
 		// What only hears.
-		sessionLayout: { restored: quiet, changed: quiet, attend: quiet },
+		sessionLayout: { changed: quiet, attend: quiet },
+		// The real one, as the app builds it, over the terminals and the finders here (issue 1164).
+		wakes: createWakes({ sleepingIn: () => [], restored: quiet, giveBack: quiet, snooze: quiet, ...saved }, notGiven<TerminalSessions>("terminals", overrides.terminals), objects.find),
 		events: { tell: quiet, tellPhone: quiet },
 		alerts: { changed: quiet, review: quiet },
 		phoneAlerts: { changed: quiet, review: quiet },

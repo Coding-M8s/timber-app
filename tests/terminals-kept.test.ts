@@ -12,6 +12,7 @@ import { loadToken, readToken } from "../src/bun/host-paths";
 import { type HostClient, type HostPort, type KeptData, type KeptSession, type KeptTerminal, type LostReason, ATTACH_MILLISECONDS, LATE_MILLISECONDS, createHostClient, spawnHostProcess, stopHostAt } from "../src/bun/kept-sessions";
 import { startBunTerminal } from "../src/bun/pseudo-terminal";
 import { type SessionHost, createSessionHost } from "../src/bun/session-host-core";
+import { createWakes } from "../src/bun/engine-parts";
 import { createSessionLayout } from "../src/bun/session-layout";
 import { type RunningSession, type TerminalDependencies, type TerminalSessions, createTerminalSessions } from "../src/bun/terminals";
 import type { ProgramStatus } from "../src/shared/program-status";
@@ -550,6 +551,24 @@ describe.skipIf(!posix)("terminal sessions with the setting on or off", () => {
 		await run.closeAll();
 	});
 
+	test("a look at a start never touches the host, and a gate that closes while the host is waited for starts nothing (issue 1164)", async () => {
+		const { port, calls } = fakeHost();
+		let allowed = true;
+		const run = start({ host: port, keepSessions: async () => true });
+		expect(await run.preview(request())).toMatchObject({ ok: true });
+		expect(calls).toEqual([]);
+		port.ensure = async () => {
+			calls.push("ensure");
+			allowed = false;
+		};
+		const opened = await run.open(request(), undefined, undefined, () => allowed ? null : "Off now.");
+		expect(opened).toEqual({ outcome: "failed", message: "Off now." });
+		expect(calls).toContain("ensure");
+		expect(calls.some(call => call.startsWith("start "))).toBe(false);
+		expect(run.list()).toEqual([]);
+		await run.closeAll();
+	});
+
 	test("a host of another version with no session in it also sends a new session to the app, at once", async () => {
 		const { port, foreign, calls } = fakeHost();
 		foreign.other = true;
@@ -809,7 +828,7 @@ describe.skipIf(!posix)("terminal sessions with the setting on or off", () => {
 		expect(calls.filter(call => call.startsWith("start ")).length).toBe(starts);
 	});
 
-	async function lateHostChip(failFirst: boolean) {
+	async function lateHostChip(failFirst: boolean, phone = false) {
 		const KEPT = "6f1c2a3e-1111-4222-8333-444455556666";
 		const CONVERSATION = "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a11";
 		const file = join(root, "sessions.json");
@@ -849,8 +868,14 @@ describe.skipIf(!posix)("terminal sessions with the setting on or off", () => {
 		});
 		const saved = layout.take();
 		expect(saved?.worktrees[tag.worktree]!.sessions).toEqual([expect.objectContaining({ kind: "agent", kept: KEPT, conversation: CONVERSATION })]);
-		const opened = await run.open(request({ agent: "Claude Code", resume: CONVERSATION, restore: tag }));
+		const find = async (path: string) => path === repository ? listed() : null;
+		const wakes = createWakes(layout, run, { known: find, fresh: find });
+		const place = { repository, worktree };
+		const opened = phone
+			? await wakes.wake({ ...place, index: 0, key: (await wakes.list(place))[0]!.key }, () => null)
+			: await wakes.open(request({ agent: "Claude Code", resume: CONVERSATION, restore: tag }));
 		expect(opened.outcome === "opened" && opened.session.id).toBe(KEPT);
+		expect(calls.some(call => call.startsWith("closeAndWait"))).toBe(false);
 		expect(calls.some(call => call.startsWith("start "))).toBe(false);
 		expect(run.list().map(session => session.id)).toEqual([KEPT]);
 		expect(run.running()[0]).toMatchObject({ id: KEPT, conversation: CONVERSATION, restored: tag, kept: KEPT });
@@ -862,6 +887,14 @@ describe.skipIf(!posix)("terminal sessions with the setting on or off", () => {
 
 	test("the same when the host answers only to the connect just before the start", async () => {
 		await lateHostChip(true);
+	});
+
+	test("a phone's wake is answered that session too, and never ends it (issue 1164)", async () => {
+		await lateHostChip(false, true);
+	});
+
+	test("the same for a phone when the host answers only to the connect just before the start (issue 1164)", async () => {
+		await lateHostChip(true, true);
 	});
 });
 

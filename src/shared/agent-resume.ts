@@ -92,10 +92,16 @@ function withoutLeadingPrompt(args: readonly string[], recipe: AgentResume): str
 
 /** The line a terminal shows when a saved conversation is gone. Dim, and ends with a line break. */
 export function conversationMissingNote(agentName: string): string {
-	return `\x1b[2mThe saved conversation was not found, so ${agentName} started fresh.\x1b[0m\r\n`;
+	return `\x1b[2m${conversationMissingText(agentName)}\x1b[0m\r\n`;
 }
+
+/** The words of `conversationMissingNote`, which a phone shows before the agent starts (issue 1164). */
+export const conversationMissingText = (agentName: string) => `The saved conversation was not found, so ${agentName} started fresh.`;
 
 /** The line a terminal shows when an agent typed into it before a restart could not come back in its conversation, so it is a shell. Dim, and ends with a line break. */
 export function typedShellNote(agentName: string): string {
-	return `\x1b[2m${agentName} could not go back to its conversation, so this is a shell.\x1b[0m\r\n`;
+	return `\x1b[2m${typedShellText(agentName)}\x1b[0m\r\n`;
 }
+
+/** The words of `typedShellNote`, which a phone shows before the shell starts (issue 1164). */
+export const typedShellText = (agentName: string) => `${agentName} could not go back to its conversation, so this is a shell.`;

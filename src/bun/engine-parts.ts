@@ -1,10 +1,12 @@
 import { type DispatchParts, type DispatchRunner, createDispatchRunner } from "../shared/dispatch-runner";
 import type { TimberStatus } from "../shared/model";
+import { type SessionWakes, type SessionWakesDependencies, createSessionWakes } from "../shared/session-wakes";
 import { type BotOverviews, createBotOverviews } from "./bot-overviews";
 import { type CommitHistory, createCommitHistory } from "./commit-history";
 import type { ConfiguredBaseReader } from "./configured-base";
 import { type FileChanges, createFileChanges } from "./file-changes";
 import { type GitWrites, createGitWrites } from "./git-writes";
+import { type LaunchFinders, findListedWorktree } from "./listed-worktree";
 import { type SavedPreferences, createSavedPreferences } from "./preferences";
 import { type RecentListings, type RecentListingsOptions, createRecentListings } from "./recent-listings";
 import { type RepositoryList, createRepositoryList } from "./repository-list";
@@ -108,6 +110,21 @@ export function createSessionParts({ repositories }: Pick<ListParts, "repositori
 		textSearch: createWorktreeTextSearch({ findRepository: find }),
 		phone: { commitHistory: createCommitHistory({ findRepository: find }), textSearch: createWorktreeTextSearch({ findRepository: find }) },
 	};
+}
+
+/**
+ * What starts saved sessions again for the window and every phone (see ../shared/session-wakes.ts), over the saved
+ * sessions, the terminals, and the last listing of a repository.
+ */
+export function createWakes(saved: SessionWakesDependencies["saved"], terminals: Pick<TerminalSessions, "list" | "open" | "close" | "preview">, find: LaunchFinders): SessionWakes {
+	return createSessionWakes({
+		saved,
+		terminals: { list: () => terminals.list(), close: id => terminals.close(id) },
+		start: (request, gate) => gate === undefined ? terminals.open(request) : terminals.open(request, undefined, undefined, gate),
+		preview: request => terminals.preview(request),
+		find: ({ repository, worktree }) => findListedWorktree(find, repository, worktree, "Nothing was started."),
+		digest: text => new Bun.CryptoHasher("sha256").update(text).digest("hex"),
+	});
 }
 
 /** Dispatch over the list, the saved agents, and the sessions of the parts above (see ../shared/dispatch-runner.ts). `sleeping` names the worktrees where an agent sleeps, by `Worktree.id`. */

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { RECORDING_OFF } from "../../../src/shared/terminal-recording";
 import type { OpenTerminalRequest } from "../../../src/shared/terminal";
 import { until } from "../../support/runtime";
-import { type EngineFactory, onScene } from "../engines";
+import { ASLEEP, type EngineFactory, onScene } from "../engines";
 import { sessionPart } from "../projections";
 
 /**
@@ -66,6 +66,26 @@ export function terminalSuite(engineName: string, factory: EngineFactory, { skip
 			const opened = await engine().openTerminal(request(scene().unlisted, scene().unlisted));
 			expect(opened.outcome).toBe("not-listed");
 			expect(await ids()).toEqual(before);
+		});
+
+		test("a sleeping session is listed with its command, wakes once as it was shown, and leaves the list (issue 1164)", async () => {
+			const place = { repository: scene().primary, worktree: scene().linked };
+			const [asleep, ...others] = await readOnly(() => engine().listSleepingSessions(place));
+			expect(others).toEqual([]);
+			// Taken before the match below, which Bun may write its matchers into.
+			const wake = { ...place, index: 0, key: asleep!.key };
+			expect(asleep).toMatchObject({ index: 0, name: ASLEEP, agent: null, what: `Terminal in ${place.worktree}`, problem: null, command: expect.any(String), key: expect.stringMatching(/^[0-9a-f]{64}$/) });
+			expect(await engine().wakeSession({ ...place, index: 0, key: "0".repeat(64) })).toMatchObject({ outcome: "failed" });
+			expect(await ids()).toEqual([]);
+			const [first, second] = await Promise.all([engine().wakeSession(wake), engine().wakeSession(wake)]);
+			if (first.outcome !== "opened" || second.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify([first, second])}`);
+			expect(sessionPart(first.session)).toEqual({ kind: "terminal", repository: place.repository, path: place.worktree, name: ASLEEP, state: "running" });
+			expect([second.session.id, await ids()]).toEqual([first.session.id, [first.session.id]]);
+			expect(await engine().listSleepingSessions(place)).toEqual([]);
+			await closeAndWait(first.session.id);
+			expect(await engine().wakeSession(wake)).toMatchObject({ outcome: "failed" });
+			expect(await engine().listSleepingSessions({ repository: scene().unlisted, worktree: scene().unlisted })).toEqual([]);
+			expect(await engine().wakeSession({ ...wake, repository: scene().unlisted, worktree: scene().unlisted })).toMatchObject({ outcome: "not-listed" });
 		});
 
 		test("a typed command opens a shell session named after it, and one of two lines starts nothing (issue 950)", async () => {

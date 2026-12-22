@@ -26,6 +26,7 @@ import { HANDOFF_SETUP_VARIABLE, HANDOFF_VARIABLE, HANDOFF_VARIABLES } from "../
 import { STATUS_VARIABLE, type StatusLine, statusFromLine } from "../shared/status-hooks";
 import { type StatusFileLine, applyTaskLine, isTaskLine } from "../shared/task-lines";
 import { asWin32KeyEvents } from "../shared/win32-input";
+import { NEW_CONVERSATION_ID, type StartGate, type StartPreview } from "../shared/sleeping-sessions";
 import { type RestoreTag, type SavedTyped, isRestoreTag } from "../shared/saved-sessions";
 import type { Workflow, WorkflowList } from "../shared/workflows";
 import { type SessionTimber, TIMBER_CLI_VARIABLE, searchPathKey, sessionTimberOf, withFolderFirst } from "./timber";
@@ -214,9 +215,9 @@ export interface TerminalDependencies {
 	 * (`SessionLayout.typedAt`, see ./session-layout.ts). A request for a
 	 * shell with such a tag starts that agent in its conversation, from its
 	 * row in Settings or by the name it was typed as, and opens a shell when
-	 * it cannot: never a fresh agent. None when left out.
+	 * it cannot: never a fresh agent. With `peek` it is only looked at. None when left out.
 	 */
-	typedAt?: (tag: unknown) => SavedTyped | null;
+	typedAt?: (tag: unknown, peek?: boolean) => SavedTyped | null;
 	/**
 	 * The session host kept sessions run in (issue 171,
 	 * docs/decision-kept-sessions.md). Never touched while `keepSessions`
@@ -272,7 +273,9 @@ export interface TerminalSessions {
 	 * as a session of kind "editor" that goes on as the shell when the editor quits. Only
 	 * "Open in editor" passes it, and the request then names nothing else.
 	 */
-	open(request: OpenTerminalRequest, chop?: ChopInput, editor?: AgentLaunch): Promise<OpenTerminalResult>;
+	open(request: OpenTerminalRequest, chop?: ChopInput, editor?: AgentLaunch, gate?: StartGate): Promise<OpenTerminalResult>;
+	/** What `open` would start for a saved session's request, worked out as `open` does. Starts nothing, takes nothing, and never touches the session host. */
+	preview(request: OpenTerminalRequest): Promise<{ ok: true; start: StartPreview } | OpenRefusal>;
 	/** Whether each saved agent's executable is there to start, looked for as `open` looks for it. Nothing starts. */
 	locateAgents(): Promise<AgentLocation[]>;
 	/** Whether one agent's executable is there to start, looked for as `open` looks for it, on the PATH the app was started with. Nothing starts. */
@@ -1483,8 +1486,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		what: string;
 	}
 
-	/** What a session that may open is made of, once every lookup and wait is done. */
-	interface OpenPlan {
+	/** What decides what a request starts: enough to look at it, as `preview` does. */
+	interface StartPlan {
 		request: OpenTerminalRequest;
 		/** The chop to start with: a review from the request is a prompt chop. */
 		chop: ChopInput | undefined;
@@ -1503,6 +1506,11 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		typedSaved: SavedTyped | null;
 		/** The agent rows in Settings, read only when the typed agent names one. */
 		typedRows: readonly AgentSetting[];
+		worktree: Worktree;
+	}
+
+	/** What a session that may open is made of, once every lookup and wait is done: a plan with what the session itself is given as it starts. */
+	interface OpenPlan extends StartPlan {
 		naming: SessionNaming;
 		/** Whether a terminal or agent session starts in the session host. */
 		keep: boolean;
@@ -1512,7 +1520,6 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		/** The Timber the app runs, as the session learns of it, or null while there is none (see `sessionEnvironment`). */
 		timberOfSession: SessionTimber | null;
 		folder: Awaited<ReturnType<NonNullable<TerminalDependencies["statusFolder"]>>>;
-		worktree: Worktree;
 	}
 
 	/** Ask Timber what the attempt runs, decided as in the mock (`requestedAttemptOf`, `attemptLaunchOf`). Null with a result when nothing may start. */
@@ -1754,7 +1761,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		changed(live, { ...shellSession, name, kind: "terminal", shell, command: describeCommandLine([shell]), state: { kind: "running" }, status: null, children: [], ...mark, ...notSent });
 	}
 
-	async function open(request: OpenTerminalRequest, chop?: ChopInput, editor?: AgentLaunch): Promise<OpenTerminalResult> {
+	async function open(request: OpenTerminalRequest, chop?: ChopInput, editor?: AgentLaunch, gate?: StartGate): Promise<OpenTerminalResult> {
 		if (startTerminal === null) return { outcome: "unsupported", message: TERMINAL_UNSUPPORTED_REASON };
 		// A saved session the host kept was taken over at launch: its chip is that session, so nothing starts again.
 		const taken = keptHolding(request.restore);
@@ -1767,7 +1774,28 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const takenSince = keptHolding(request.restore);
 		if (takenSince !== null) return { outcome: "opened", session: { ...takenSince.session } };
 		// From here to the new session being kept nothing waits, so two sessions that start at once get different names.
-		return startSession(prepared.plan);
+		return startSession(prepared.plan, gate);
+	}
+
+	async function preview(request: OpenTerminalRequest): Promise<{ ok: true; start: StartPreview } | OpenRefusal> {
+		if (startTerminal === null) return { ok: false, result: { outcome: "unsupported", message: TERMINAL_UNSUPPORTED_REASON } };
+		const looked = await lookUp(request, undefined, undefined, tag => typedAt(tag, true));
+		if (!looked.ok) return looked;
+		const listed = await listedPlace(looked.plan);
+		if (!listed.ok) return listed;
+		const plan = { ...looked.plan, worktree: listed.worktree };
+		const planned = plannedStart(plan);
+		return planned.ok ? { ok: true, start: previewOf(plan, planned.start, planned.saved.resume) } : planned;
+	}
+
+	/** A start as `StartGate` and a phone's list see it: with a new conversation's id, which every look makes anew, masked. */
+	function previewOf(plan: StartPlan, start: Extract<Start, { ok: true }>, resume: string | null): StartPreview {
+		const fresh = start.conversation !== null && start.conversation !== (plan.typedSaved?.conversation ?? resume) ? start.conversation : null;
+		const masked = (text: string) => fresh === null ? text : text.replaceAll(fresh, NEW_CONVERSATION_ID);
+		return {
+			command: masked(start.command), program: start.program, loss: start.shellInstead === true ? "shell" : start.missing ? "lost" : null,
+			identity: masked(JSON.stringify([start.argv, start.environment ?? {}, start.unset ?? [], startFolder(plan, start).cwd])),
+		};
 	}
 
 	/**
@@ -1775,7 +1803,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	 * from Timber, the agent from Settings, Timber for a worktree's setup, and
 	 * a workflow's agent.
 	 */
-	async function lookUp(request: OpenTerminalRequest, chop: ChopInput | undefined, editor: AgentLaunch | undefined): Promise<{ ok: true; plan: Omit<OpenPlan, "naming" | "keep" | "reviews" | "handoff" | "timberOfSession" | "folder" | "worktree"> } | OpenRefusal> {
+	async function lookUp(request: OpenTerminalRequest, chop: ChopInput | undefined, editor: AgentLaunch | undefined, typedOf: NonNullable<TerminalDependencies["typedAt"]> = typedAt): Promise<{ ok: true; plan: Omit<StartPlan, "worktree"> } | OpenRefusal> {
 		const checked = checkOpenRequest(request, chop, editor);
 		if (!checked.ok) return checked;
 		// Timber is asked first, since nothing may wait between finding the worktree and keeping the session.
@@ -1794,7 +1822,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		// A shell restored from a Terminal chip an agent was typed into: that agent, in its conversation, from the saved file only, never from the request.
 		const otherStart = startsBesideShell(request, { editor, chop: checked.chop, attempt: attempt.launch, agent: workflow.agent, signIn: signIn.launch });
 		const typedSaved = setup.run === null && multiplexer.multiplexer === null && !otherStart && request.resume === undefined
-			? typedAt(request.restore) : null;
+			? typedOf(request.restore) : null;
 		if (multiplexer.multiplexer !== null && otherStart) return refused("failed", "A multiplexer cannot start together with an agent, a workflow, an arena attempt, an editor, or a chop. Nothing was started.");
 		const typedRows = typedSaved?.row !== undefined ? await agents().catch((): readonly AgentSetting[] => []) : [];
 		return { ok: true, plan: { request, chop: checked.chop, editor, attempt: attempt.launch, agent: workflow.agent, multiplexer: multiplexer.multiplexer, signIn: signIn.launch, run: setup.run, workflowLaunch: workflow.launch, typedSaved, typedRows } };
@@ -1826,8 +1854,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	}
 
 	/** Read the session's naming and folders, and find the worktree in the app's list, the last wait before the session starts. */
-	async function place(plan: Omit<OpenPlan, "naming" | "keep" | "reviews" | "handoff" | "timberOfSession" | "folder" | "worktree">): Promise<{ ok: true; plan: OpenPlan } | OpenRefusal> {
-		const { request, chop, run, attempt, agent } = plan;
+	async function place(plan: Omit<StartPlan, "worktree">): Promise<{ ok: true; plan: OpenPlan } | OpenRefusal> {
+		const { chop, run } = plan;
 		// Naming is a convenience: when it cannot be read, the session is named as it always was.
 		const naming = run === null && chop?.kind !== "command" ? await sessionNaming().catch((): SessionNaming => "plain") : "plain";
 		const keep = await keepsInHost();
@@ -1837,14 +1865,21 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		// The locator keeps its last answer, so this does not ask Timber again.
 		const timberOfSession = await timber().then(sessionTimberOf, () => null);
 		const folder = await statusFolder().catch(() => null);
+		const listed = await listedPlace(plan);
+		if (!listed.ok) return listed;
+		return { ok: true, plan: { ...plan, naming, keep, reviews, handoff, timberOfSession, folder, worktree: listed.worktree } };
+	}
+
+	/** The worktree of a plan in the app's list, or why nothing may start there. */
+	async function listedPlace(plan: Omit<StartPlan, "worktree">): Promise<{ ok: true; worktree: Worktree } | OpenRefusal> {
+		const { request, chop, run, attempt, agent } = plan;
 		const consequence = notStartedWords({
 			attempt: attempt?.name ?? null, agent: (agent ?? plan.multiplexer ?? plan.signIn)?.name ?? null, workflow: request.workflowAgent?.workflow ?? null, editor: plan.editor !== undefined, setup: run?.what ?? null, chop,
 		});
 		// Only a session that runs a Timber command, which may change the repository, waits for Timber to list it again.
 		const finders = run === null && findKnownRepository !== undefined ? { known: findKnownRepository, fresh: findRepository } : findRepository;
 		const listed = await findListedWorktree(finders, request.repository, request.worktree, consequence);
-		if (!listed.ok) return { ok: false, result: { outcome: "not-listed", message: listed.message } };
-		return { ok: true, plan: { ...plan, naming, keep, reviews, handoff, timberOfSession, folder, worktree: listed.worktree } };
+		return listed.ok ? listed : { ok: false, result: { outcome: "not-listed", message: listed.message } };
 	}
 
 	/** The login Sign in asks for, decided as in the mock (`requestedSignInOf`, `signInLaunchOf`), or null when it asks for none. Never falls back to a shell. */
@@ -1934,7 +1969,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	}
 
 	/** What the session launches: an attempt's, a workflow's, or an editor's command, or the agent's from Settings. Null for a shell or a Timber command. */
-	function launchFor(plan: OpenPlan): { ok: true; launch: AgentLaunch | null } | OpenRefusal {
+	function launchFor(plan: StartPlan): { ok: true; launch: AgentLaunch | null } | OpenRefusal {
 		if (plan.agent !== null) return launchOfSetting(plan.agent);
 		if (plan.multiplexer !== null) return launchOfMultiplexer(plan.multiplexer, multiplexerSessionName(plan.request.repository, plan.worktree.branch, plan.request.worktree));
 		if (plan.signIn !== null) return { ok: true, launch: plan.signIn };
@@ -1942,24 +1977,37 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	}
 
 	/** Start the session the plan is for and keep it. A session in the app starts at once; one in the host waits for it, with its name taken meanwhile. */
-	function startSession(plan: OpenPlan): OpenTerminalResult | Promise<OpenTerminalResult> {
+	function startSession(plan: OpenPlan, gate?: StartGate): OpenTerminalResult | Promise<OpenTerminalResult> {
+		const { chop, run } = plan;
+		const planned = plannedStart(plan);
+		if (!planned.ok) return planned.result;
+		const { launch, start, typed, saved } = planned;
+		if (chop?.kind === "prompt" && start.kind !== "agent") return { outcome: "failed", message: "A prompt goes to an agent only. Nothing was started." };
+		// Asked once, right before the program starts, so a start it let through is this one's own: here in the app, where nothing waits from here on, and after the wait for the host in `spawnKept`.
+		const ask = gate === undefined ? () => null : () => gate(previewOf(plan, start, saved.resume));
+		const inHost = plan.keep && (start.kind === "terminal" || start.kind === "agent");
+		const refusal = inHost ? null : ask();
+		if (refusal !== null) return { outcome: "failed", message: refusal };
+		const base = sessionBaseOf({ chop, savedName: saved.name, timberRun: run !== null, launched: launch !== null, fixedName: launch?.fixedName === true, naming: plan.naming, base: start.base, branch: plan.worktree.branch });
+		const name = defaultSessionName(base, namesIn(plan.worktree.id));
+		if (inHost) return spawnKept(plan, start, name, { ...saved, typed }, ask);
+		return spawn(plan, start, name, { ...saved, typed });
+	}
+
+	/** What a plan starts, and what it takes along from before a restart. */
+	function plannedStart(plan: StartPlan): { ok: true; launch: AgentLaunch | null; start: Extract<Start, { ok: true }>; typed: TypedRun | null; saved: ReturnType<typeof savedPartsOf> } | OpenRefusal {
 		const { request, chop, agent, run } = plan;
 		const launched = launchFor(plan);
-		if (!launched.ok) return launched.result;
+		if (!launched.ok) return launched;
 		// Only an agent or a multiplexer from Settings or a shell gets what was saved before a restart, never a Timber command, an arena attempt, or a workflow's own agent.
 		const ownLaunch = run === null && plan.attempt === null && plan.editor === undefined && (agent !== null || plan.workflowLaunch === null) && plan.signIn === null;
 		const saved = savedPartsOf(request, ownLaunch, agent !== null, chop);
 		const { launch, start, typed } = typedOrPlanned(plan, launched.launch, saved.resume);
-		if (!start.ok) return start.result;
-		if (chop?.kind === "prompt" && start.kind !== "agent") return { outcome: "failed", message: "A prompt goes to an agent only. Nothing was started." };
-		const base = sessionBaseOf({ chop, savedName: saved.name, timberRun: run !== null, launched: launch !== null, fixedName: launch?.fixedName === true, naming: plan.naming, base: start.base, branch: plan.worktree.branch });
-		const name = defaultSessionName(base, namesIn(plan.worktree.id));
-		if (plan.keep && (start.kind === "terminal" || start.kind === "agent")) return spawnKept(plan, start, name, { ...saved, typed });
-		return spawn(plan, start, name, { ...saved, typed });
+		return start.ok ? { ok: true, launch, start, typed, saved } : { ok: false, result: start.result };
 	}
 
 	/** What starts: the plan's launch with the saved conversation, or, for a shell restored from a chip an agent was typed into, that agent in its own. */
-	function typedOrPlanned(plan: OpenPlan, planned: AgentLaunch | null, resume: string | null): { launch: AgentLaunch | null; start: Start; typed: TypedRun | null } {
+	function typedOrPlanned(plan: StartPlan, planned: AgentLaunch | null, resume: string | null): { launch: AgentLaunch | null; start: Start; typed: TypedRun | null } {
 		const { typedSaved } = plan;
 		if (typedSaved === null) return { launch: planned, start: startOf(planned, plan.run, resume, plan.agent !== null), typed: null };
 		const typedLaunch = typedLaunchOf(typedSaved, plan.typedRows);
@@ -1994,7 +2042,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	 * Terminal chip, the subfolder it ran in (issue 953) while that is still a
 	 * folder inside the worktree. `gone` names a subfolder that is not.
 	 */
-	function startFolder(plan: OpenPlan, start: Extract<Start, { ok: true }>): { cwd: string; gone: string | null } {
+	function startFolder(plan: StartPlan, start: Extract<Start, { ok: true }>): { cwd: string; gone: string | null } {
 		const subfolder = plan.typedSaved?.cwd;
 		if (subfolder === undefined || start.shellInstead === true) return { cwd: plan.request.worktree, gone: null };
 		const inside = subfolderIn(plan.request.worktree, subfolder);
@@ -2059,7 +2107,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	 * program, so this waits for its process id; the name is taken meanwhile.
 	 * What the program prints before the session is kept waits until it is.
 	 */
-	async function spawnKept(plan: OpenPlan, start: Extract<Start, { ok: true }>, name: string, saved: { name: string | null; restored: RestoreTag | null; typed: TypedRun | null }): Promise<OpenTerminalResult> {
+	async function spawnKept(plan: OpenPlan, start: Extract<Start, { ok: true }>, name: string, saved: { name: string | null; restored: RestoreTag | null; typed: TypedRun | null }, ask: () => string | null): Promise<OpenTerminalResult> {
 		const { request } = plan;
 		const port = host!;
 		const shell = start.argv[0]!;
@@ -2074,6 +2122,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			// This connect can be the one the host answers, its sessions taken over meanwhile: the saved chip may be one of them.
 			const taken = keptHolding(request.restore);
 			if (taken !== null) return { outcome: "opened", session: { ...taken.session } };
+			const refusal = ask();
+			if (refusal !== null) return { outcome: "failed", message: refusal };
 			const { cols, rows } = clampTerminalSize(request.cols, request.rows);
 			const id = crypto.randomUUID();
 			const folders = port.folders();
@@ -2484,6 +2534,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	return {
 		list: () => [...sessions.values()].map(live => ({ ...live.session })),
 		open,
+		preview,
 		async locateAgents() {
 			return (await agents()).map(agent => ({ name: agent.name, command: agent.command, lookup: lookAt(agent) }));
 		},

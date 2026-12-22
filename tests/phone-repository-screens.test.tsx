@@ -75,7 +75,7 @@ describe("paths and words", () => {
 	});
 
 	test("removing is off while the desktop cannot be asked or does not allow it, and not while that is unknown", () => {
-		const allowed = { conflicts: false, edit: false, repositories: true, issues: false, removal: false };
+		const allowed = { conflicts: false, edit: false, repositories: true, issues: false, wake: false, removal: false };
 		expect(removeOff(allowed, true)).toBeNull();
 		expect(removeOff(null, true)).toBeNull();
 		expect(removeOff({ ...allowed, repositories: false }, true)).toBe(PERMISSION_REFUSED.repositories);

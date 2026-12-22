@@ -1,6 +1,5 @@
-import { idleDuration } from "../shared/idle-sleep";
-import { type SavedSession, isSavedAgent } from "../shared/saved-sessions";
 import { SLEEP_REFUSALS } from "../shared/sleep";
+import { comesBack } from "../shared/sleeping-sessions";
 import type { TerminalSession } from "../shared/terminal";
 import type { SnoozeEntry, WorktreeMenuItem } from "./worktree-menu-format";
 
@@ -8,19 +7,6 @@ import type { SnoozeEntry, WorktreeMenuItem } from "./worktree-menu-format";
  * What Sleep and Snooze say (issue 533). Pure, so it can be tested without a
  * window.
  */
-
-/** The note under a sleeping chip's description for a session put to sleep: what Start does, and why it sleeps. */
-export function asleepNote(saved: SavedSession): string {
-	const why = saved.idle === undefined ? "Asleep to free memory." : `Put to sleep after ${idleDuration(saved.idle)} idle.`;
-	// A multiplexer's chip that has not started sleeps on in a snoozed worktree.
-	const back = saved.kind === "multiplexer" ? "Start attaches to its session again." : comesBack(isSavedAgent(saved));
-	return `${why} ${back} What it printed is not kept.`;
-}
-
-/** What Start does for a session put to sleep: an agent goes back to its conversation, a shell starts anew in its folder. */
-function comesBack(agent: boolean): string {
-	return agent ? "Start brings it back in the same conversation." : "Start opens a new shell in its folder.";
-}
 
 /** Why a running session's Sleep is off, or null when it is on. */
 export function sleepOff(session: TerminalSession, refusal: string | undefined): string | null {
