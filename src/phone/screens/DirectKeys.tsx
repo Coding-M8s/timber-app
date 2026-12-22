@@ -2,11 +2,13 @@ import { type ClipboardEvent, type CompositionEvent, type KeyboardEvent, type Re
 import type { BrowserClipboard } from "../clipboard";
 import { hardwareKey, interrupts } from "../direct-typing";
 import { showKeyboard } from "../keyboard";
+import type { TextSizeStore } from "../platform";
 import { FILLER } from "../typing-field";
 import { type FootKey, type RowKey, agentRuns } from "../terminal-keys";
 import { type DirectInputProps, type DirectInputView, useDirectInput } from "../use-direct-input";
+import { ArrangedKeyBar } from "./ArrangedKeyBar";
 import { AttachButton, AttachmentPicker, AttachmentTray } from "./Attachments";
-import { DictationLine, KeyBar, KeyboardButton, KeyButton, MicrophoneButton, TerminalKey, keepFocus } from "./KeyBar";
+import { DictationLine, KeyboardButton, KeyButton, MicrophoneButton, TerminalKey, keepFocus } from "./KeyBar";
 
 /**
  * The Terminal screen's foot (issues 949 and 1157, see docs/phone.md): one key row,
@@ -17,6 +19,8 @@ export interface DirectKeysProps extends DirectInputProps {
 	clipboard: BrowserClipboard | undefined;
 	/** Focus the field once, as soon as it takes typing. */
 	focusField: boolean | undefined;
+	/** Where this phone keeps its key row (issue 1158). */
+	keyRow?: TextSizeStore | undefined;
 }
 
 export function DirectKeys(props: DirectKeysProps) {
@@ -60,6 +64,12 @@ export function DirectKeys(props: DirectKeysProps) {
 		if (keyboardOpen) field.current?.blur();
 		else showKeyboard(field.current, false);
 	};
+	// While the keys are arranged nothing may be typed: the words heard go in first, Ctrl or Alt is let go, and the keyboard goes.
+	const arrange = () => {
+		endVoice();
+		input.release();
+		field.current?.blur();
+	};
 	const others: Record<Exclude<FootKey, RowKey>, ReactNode> = {
 		attach: <AttachButton files={files} disabled={disabled} open={attach} />,
 		voice: <MicrophoneButton voice={voice} disabled={disabled} />,
@@ -74,7 +84,7 @@ export function DirectKeys(props: DirectKeysProps) {
 			<DictationLine voice={voice} />
 			<Lines heard={view.heard} note={view.note} />
 			<AttachmentTray files={files} />
-			<KeyBar draw={key => isOther(key) ? others[key] : <TerminalKey id={key} held={view.held} disabled={disabled} press={press} />} />
+			<ArrangedKeyBar store={props.keyRow} dictates={voice.offered} disabled={disabled} begin={arrange} draw={key => isOther(key) ? others[key] : <TerminalKey id={key} held={view.held} disabled={disabled} press={press} />} />
 			<HiddenField view={view} field={field} disabled={disabled} corrects={agentRuns(props.session)} />
 			<AttachmentPicker files={files} />
 			{pasting && <PasteSheet onPaste={text => {

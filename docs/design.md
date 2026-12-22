@@ -4911,6 +4911,20 @@ Typing into the Terminal (issues 949 and 1157; see [docs/phone.md](phone.md)):
   clock, and at most 8px between the keys and the keyboard, or the home bar's
   padding when it is closed.
 
+Arranging the key row (issue 1158; see [docs/phone.md](phone.md)), only with "Rearrange
+the key row" on in the phone's Settings:
+
+- After a hold on a key the row keeps its place and height, and its keys turn 1.6
+  degrees to either side, four times a second, neighbors the other way. With Reduce Motion they stand still.
+- Each key has a 20px minus in the surface color on a `text` circle, 6px over its top left
+  corner (inside the corner sideways), with 28px to tap. The list in Settings has the
+  44px buttons.
+- A key under the finger is a tenth larger, with a `text` border, over the others.
+- At the right end, in place of the keyboard button, "+" and "Done", as keys are drawn.
+- "+" opens a sheet, "Add a key": a 44px chip for each key that is not in the row, its
+  sign in 12px mono `text2` where the name does not say it, then "Reset to the default
+  row" and "Close" as second buttons.
+
 Changing the Terminal's text size with a pinch (issues 954 and 1160; see
 [docs/phone.md](phone.md)): the text follows the two fingers and settles on a whole
 size when one lifts. The "Aa" row, when open, shows the size as it changes.
@@ -5166,6 +5180,12 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   a worktree or a header in the list to pick its tag or color. This choice
   stays on this phone." It changes the list at once and nothing on the
   desktop or on another phone, and is shown in the demo too.
+  Then "Rearrange the key row" (issue 1158): a switch right of the title, off at first,
+  with "Hold a key under the terminal to move, remove, and add keys, or change them
+  here. The row stays on this phone." under it. While it is on, a second button "Change
+  the keys" opens a list of the row in 14px `text`: a 44px row for each key with Up,
+  Down, and Remove, 44px each, then "Add a key" with the sheet's chips, and "Reset to
+  the default row".
   Only where dictation is available (a secure context, and a speech
   recognizer in the browser or a microphone it can record), the dictation rows (issue 461), in the same
   style, kept on the phone: "Pause before listening stops" with a

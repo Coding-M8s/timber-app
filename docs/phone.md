@@ -2684,6 +2684,8 @@ demo too); Back returns to Workspace. It holds, in order:
   has not answered, the switch cannot be tapped and says "Waiting for the
   desktop to say whether it is on."
 - "Worktree colors" (issue 912): Full color or Left edge only, kept on the phone.
+- "Rearrange the key row" (issue 1158), off at first, and while it is on the Terminal's
+  keys as a list. See [Issue 1158](#issue-1158-arranging-the-key-row).
 - The dictation settings (issue 461), only where dictation is available, with
   "Dictate through the desktop" (issue 829) where the page can record.
 - "If the screen does not turn" (issue 1159), on an iPhone or iPad only: what to do. See
@@ -4841,9 +4843,10 @@ browser does not let the page read the clipboard.
 
 - **One row.** `FOOT_KEYS` in `src/phone/terminal-keys.ts` is the whole row, as one
   list: File, Enter, voice, Ctrl, Clear, Esc, Tab, ^C, the arrows, the other keys,
-  Paste, and the keyboard button. The row scrolls sideways, and the last of the
-  list stays at its right end, so the keyboard can be opened from anywhere in the
-  row. The voice button is not drawn where the page cannot dictate.
+  Paste, and the keyboard button. The row scrolls sideways, and the keyboard button
+  stays at its right end while it is the last key, so the keyboard can be opened from
+  anywhere in the row. A person can arrange the row
+  ([Issue 1158](#issue-1158-arranging-the-key-row)). The voice button is not drawn where the page cannot dictate.
 - **Dictated words wait for Enter.** "Send dictated words after a pause" is gone
   with the box: words at the terminal's cursor have waited for Return since issue
   949. The pause now only ends listening.
@@ -4878,6 +4881,61 @@ an iPhone still has to check, in Safari and in the home-screen app:
 - That with the keyboard closed there is no large empty space over or under the row.
 - That the keyboard's own dictation and the voice button type at the cursor.
 - That File and Enter work from the row.
+
+## Issue 1158: arranging the key row
+
+The Terminal's key row can be arranged on each phone: keys moved, removed, and added,
+File, Enter, voice, and the keyboard button too. It is off at first. "Rearrange the
+key row" on the phone's Settings screen turns it on; while it is off the row is the
+default one and a hold on a key does nothing, also when a row was arranged before.
+
+- **Where it is kept.** On this phone only (`timber-phone-key-row`, through
+  `PhonePlatform.keyRow`), saved at each change, and never sent to the desktop.
+  Disconnect does not forget it, as it does not forget the text size.
+  `src/phone/key-row.ts` reads it: names it does not know and doubles are dropped, and
+  a row with no key left is the default one. The default row is saved as no keys, so a
+  key that a later version adds comes to it. In an arranged row it is in the list of
+  keys to add.
+- **Starting.** A finger that rests 500 ms on a key that is on (`PRESS_MS`). The words
+  heard by dictation are typed first, as for any key, a held Ctrl or Alt is let go, and the phone's keyboard closes,
+  so nothing can be typed while the keys are arranged. Words that the desktop still
+  turns from speech are typed when they come, and an Enter pressed before that waits for
+  a file still goes when the file is in. The keys are then drawn as tiles that
+  jiggle and are no buttons, so a tap on one sends nothing.
+- **Moving.** A finger that rests 150 ms on a tile lifts it (`LIFT_MS`), and a quicker
+  swipe scrolls the row. It is a second press, not the hold that started it. The lifted
+  tile follows the finger, the others make room, and the row scrolls while the finger
+  is within 28px of its ends. Let go, it is saved. A second finger, a page
+  that goes out of sight, or a scroll the browser took over breaks the drag off
+  with nothing moved (`src/phone/key-touch.ts`).
+- **Removing and adding.** Each tile has a minus. The last key left has none, since a
+  row with no key could not be held. The plus opens a sheet with the keys that are not
+  in the row, and "Reset to the default row". An added key goes to the end, or before
+  the keyboard button when that ends the row. The keyboard button stays in place at the
+  right end while it is the last key, and scrolls with the others anywhere else.
+- **Ending.** Done, or a touch anywhere outside the row and its sheet. That touch still
+  does what it does: Back goes back, and a tap on the terminal opens the keyboard. The
+  focus going outside ends it too, as with a real keyboard's Tab, so the field that
+  types into the terminal never has the focus meanwhile.
+- **Without dragging.** On the Settings screen "Change the keys" lists the row from its
+  left end down, each key with Up, Down, and Remove, then the keys to add, and Reset.
+  This is also the way for a screen reader.
+- **Voice** is not drawn, and is not among the keys to add on the Terminal screen, where the page cannot dictate. It
+  keeps its place in the row.
+- **Reduce Motion.** Nothing jiggles, and everything else is the same.
+
+### Not checked on a real phone
+
+Checked in headless Chrome with real touches. No iPhone was used. A person with an
+iPhone still has to check, in Safari and in the home-screen app, with the switch on:
+
+- That a hold starts the jiggle, with no text selected and no menu of the iPhone's.
+- That a tile follows the finger, and the row scrolls at its edges and under a quick swipe.
+- That minus, plus, Done, a tap outside, and Reset work, and no key reaches the terminal.
+- That File, Enter, voice, and the keyboard button can be moved and removed.
+- That the row is still there after the app was closed.
+- That the list in Settings does the same.
+- That with Reduce Motion on nothing jiggles.
 
 ## Issue 1160: a swipe through the history, and a pinch with no switch
 

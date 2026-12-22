@@ -1,4 +1,4 @@
-import { Fragment, type PointerEvent, type ReactNode } from "react";
+import { Fragment, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { FOOT_KEYS, type FootKey, type Held, ROW_KEY_LABELS, ROW_KEY_NAMES, type RowKey } from "../terminal-keys";
 import type { Voice } from "../use-voice";
 import { KeyboardIcon, MicrophoneIcon } from "./parts";
@@ -29,14 +29,15 @@ export function TerminalKey({ id, held, disabled, press }: { id: RowKey; held: H
 	return <KeyButton id={id} label={ROW_KEY_LABELS[id]} name={ROW_KEY_NAMES[id]} pressed={id === "ctrl" || id === "alt" ? held === id : undefined} disabled={disabled} press={() => press(id)} />;
 }
 
-/** The row, as `FOOT_KEYS` lists it: all but the last scroll sideways, and the last stays in place at the right end. */
-export function KeyBar({ draw }: { draw: (key: FootKey) => ReactNode }) {
+/** The row: the keys scroll sideways, and the keyboard button stays in place at the right end while it is the last of them. `bar` is given to the bar where a hold on it is heard (issue 1158). */
+export function KeyBar({ keys = FOOT_KEYS, draw, bar }: { keys?: readonly FootKey[]; draw: (key: FootKey) => ReactNode; bar?: RefObject<HTMLDivElement | null> | undefined }) {
+	const pinned = keys.at(-1) === "keyboard";
 	return (
-		<div className="key-bar">
+		<div className="key-bar" ref={bar} data-arranges={bar === undefined ? undefined : true}>
 			<div className="key-row" role="toolbar" aria-label="Keys">
-				{FOOT_KEYS.slice(0, -1).map(key => <Fragment key={key}>{draw(key)}</Fragment>)}
+				{(pinned ? keys.slice(0, -1) : keys).map(key => <Fragment key={key}>{draw(key)}</Fragment>)}
 			</div>
-			{FOOT_KEYS.slice(-1).map(key => <Fragment key={key}>{draw(key)}</Fragment>)}
+			{pinned && draw("keyboard")}
 		</div>
 	);
 }
