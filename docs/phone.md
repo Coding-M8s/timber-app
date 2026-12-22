@@ -1771,9 +1771,10 @@ pull request with thousands of comments.
 ## Issue 450: watching and typing in terminals
 
 A session row on the Worktree screen can be tapped, and opens the Terminal
-screen: the session's scrollback, then its live output, in xterm.js, and a
-key row and a field for typing. With one of the phone's own settings on there is
-no field (see [Issue 949](#issue-949-typing-straight-into-the-terminal)).
+screen: the session's scrollback, then its live output, in xterm.js, and
+one key row. There is no text box: what is typed goes straight to the
+terminal's own cursor (see [Issue 949](#issue-949-typing-straight-into-the-terminal)
+and [Issue 1157](#issue-1157-one-key-row-and-no-text-box)).
 
 - **The phone's own tap.** The window's output stops once the window is
   1 MiB of draws behind (`held` in `src/bun/terminals.ts`), so a hidden
@@ -1826,24 +1827,22 @@ no field (see [Issue 949](#issue-949-typing-straight-into-the-terminal)).
   [Issue 811](#issue-811-the-terminals-text-size)).
 - **Typing.** xterm on the phone only shows output; its `onData` is never
   wired, so drawing a snapshot again never answers a program's queries a
-  second time. Every byte goes through the field and the key row
-  (`src/phone/terminal-keys.ts`), a data table of 30 keys that type straight
-  into the terminal, not the field. The first eight are as they were: Esc,
-  Tab, ^C, Ctrl, and the four arrows. Then Shift Tab (`ESC [ Z`), Alt, PgUp
+  second time. Every byte goes through a hidden field and the key row
+  (`src/phone/terminal-keys.ts`), a data table of 30 keys that send bytes: Esc,
+  Tab, ^C, Ctrl, and the four arrows; Shift Tab (`ESC [ Z`), Alt, PgUp
   and PgDn, Home and End, the characters `|`, `~`, `/`, and `-`, Enter, Space,
   Backspace (`0x7f`), Del, and ^D, ^Z, ^R, ^A, ^E, ^W, ^U, and ^L. The arrows,
   Home, and End send `ESC O` and a letter once the program asked for
   application cursor keys, as xterm reads it from the output. Ctrl and Alt
   are held for the next key, one at a time: pressing one lets the other go,
-  and pressing the held one lets it go. A letter typed at the end of the field
-  while Ctrl is held sends its code AND `0x1f`; one printable ASCII character
-  typed there while Alt is held sends `ESC` and that character; either stays
-  out of the field, and anything else goes into the field and lets the
+  and pressing the held one lets it go. A letter typed while Ctrl is held sends
+  its code AND `0x1f`; one printable ASCII character typed while Alt is held
+  sends `ESC` and that character; anything else goes as it is and lets the
   modifier go. Alt and one of `|`, `~`, `/`, `-`, Enter, Space, or Backspace
   sends `ESC` and its byte. Any other key lets Ctrl or Alt go and acts as
   usual. Every key is at least 44 by 44 and the row scrolls sideways.
   Stop sends Ctrl-C. A request types at most 8,192
-  characters (`MAX_TYPED_LENGTH`); the field holds 4,096. Typing is never
+  characters (`MAX_TYPED_LENGTH`). Typing is never
   queued: while the page is not connected the keys, the field, and Stop are
   off, and a write asked meanwhile is dropped, never sent after a reconnect.
   A write is answered before any read in flight and never counts toward the
@@ -1852,23 +1851,13 @@ no field (see [Issue 949](#issue-949-typing-straight-into-the-terminal)).
   carriage return that arrive in one write as a paste, so the `\r` did not
   submit: the text stayed in its prompt and a second tap was needed. The
   desktop's own prompt delivery waits a moment before its carriage return
-  for the same reason (`PROMPT_ENTER_MILLISECONDS`, 100 ms). The phone now
-  asks `enterWrites` (`src/phone/terminal-keys.ts`) for the writes. Where the
-  program asked for bracketed paste (mode 2004, which xterm reads from the
-  output, and which a snapshot restores) and an agent runs in the session
-  (an agent that has not ended, or one typed into a shell), longer text goes
-  as one bracketed paste with the `\r` in the same write, and one character
-  (counted in code points) goes as a key, and then the `\r` 100 ms later, as a
-  key too, since an agent's numbered menu ignores a paste and a carriage
-  return would accept the highlighted option. Text that is not safe to paste
-  (`isSafeText`), or only whitespace, goes as it is, so nothing can end a
-  paste early. A shell or an editor keeps the text and `\r` in one write
-  whatever it asked for: vim's normal mode would insert a pasted `:wq`.
-  An empty field sends `\r` alone. The late `\r` is dropped when the screen
+  for the same reason (`PROMPT_ENTER_MILLISECONDS`, 100 ms). On the phone the
+  text went before Enter, as it was typed, and Enter is a write of its own. Pressed
+  within 100 ms of a letter it waits 100 ms where an agent runs in the session (an
+  agent that has not ended, or one typed into a shell). The late `\r` is dropped when the screen
   goes, the session changes, the keys turn off, or Stop or ^C is sent; if
   anything else is sent within the 100 ms, the `\r` goes first so the order
-  holds (`src/phone/terminal-output.ts`). The automatic send after dictation
-  goes through the same submit.
+  holds (`src/phone/terminal-output.ts`).
 - **The keyboard button.** At the right end of the key bar, outside the
   scrolling keys, a 44 by 44 button with a small keyboard outline and a
   chevron above it, up to show the keyboard and down to hide it, so it does
@@ -1879,13 +1868,9 @@ no field (see [Issue 949](#issue-949-typing-straight-into-the-terminal)).
   keyboard was hidden (Android's back button) is blurred first and then
   focused. It is off with the keys.
 - **The gap.** While the keyboard is open the input area keeps no safe-area
-  padding under it (the keyboard covers the home indicator) and the field's
-  row has 6px under it, so the field sits within 8px of the keyboard.
-  Closed, the home bar's padding returns.
-- **Clear.** When the field has text, an x sits inside its right end (40 by
-  44, labelled "Clear"), and the text has padding so words do not run under
-  it. It stops dictation, empties the field, sends nothing, and leaves the
-  focus where it was.
+  padding under it (the keyboard covers the home indicator), so the keys sit
+  within 8px of the keyboard. Closed, the home bar's padding returns, and
+  nothing more. See [Issue 1157](#issue-1157-one-key-row-and-no-text-box).
 - **The ↑ ↓ Done bar is iOS's.** The bar above the iPhone keyboard with up and
   down arrows and Done is iOS's own. We found no way for a web page or a
   home-screen app to remove it; only a native app's web view can. This is
@@ -1901,10 +1886,8 @@ no field (see [Issue 949](#issue-949-typing-straight-into-the-terminal)).
   desktop's reason and the screen shows it, although no session can be open
   there to tap.
 - **xterm is loaded with the screen.** A phone that never opens a terminal
-  never loads it. The field turns off autocapitalize, autocorrect, and spell
-  check, and is 16px so a phone does not zoom into it. Setting the field's
-  value back while Ctrl or Alt is held may misbehave with some Android
-  keyboards' composition; that is not checked on a real phone yet.
+  never loads it. The hidden field turns off autocapitalize and spell check, and
+  is 16px so a phone does not zoom into it.
 
 ### Not checked on a real phone
 
@@ -1912,13 +1895,12 @@ Checked in headless Chrome only, with a stand-in keyboard and a stand-in
 recognizer. A person with an iPhone still has to check, in Safari and in the
 home-screen app:
 
-- The gap: that the field sits just above the keyboard, with nothing between.
+- The gap: that the keys sit just above the keyboard, with nothing between.
 - The keyboard button: that Show opens the keyboard from one tap, Hide closes
   it, and the label follows the keyboard when it is closed another way.
 - The red microphone while recording, and that a second tap stops it, keeps
-  the words, and sends nothing.
-- One Enter: that an agent submits text, one character, and the empty field
-  at the first tap.
+  the words, and sends no Enter.
+- One Enter: that an agent submits text and one character at the first tap.
 
 ## Issue 810: selecting and copying text
 
@@ -2076,7 +2058,7 @@ the screen and what was typed. The looks are in [design](design.md#phone).
   (issue 810) the pane stays still. The last lines end at the cursor's row or
   the last row with text, whichever is lower.
 - **The keyboard.** With it open sideways, the Terminal's header hides, so
-  the last lines and the field stay in sight. Back and Stop are back when the
+  the last lines and the keys stay in sight. Back and Stop are back when the
   keyboard closes; ^C in the key row sends what Stop does.
 - **The place in a list.** Workspace, Settings, a worktree's tabs and views,
   File, Diff, Commit, and New worktree put the row that was at the top back there
@@ -2157,23 +2139,23 @@ screen.
 
 ### The phone keyboard's own dictation
 
-The keyboard's microphone key dictates into the "Send to terminal" field on any
-address, plain http included. The field is an ordinary text field, so the
-words land in it and wait for Enter.
+The keyboard's microphone key dictates into the terminal on any address, plain
+http included. To the page the words are typing like any other, so they show at
+the terminal's cursor and wait for Enter.
 
-- **iPhone.** Tap the field, then tap the microphone key on the keyboard. If
+- **iPhone.** Tap the terminal, then tap the microphone key on the keyboard. If
   there is no microphone key, turn on Settings, General, Keyboard, Enable
   Dictation.
-- **Android with Gboard.** Tap the field, then tap the microphone on the
+- **Android with Gboard.** Tap the terminal, then tap the microphone on the
   keyboard's top row. If it is missing, open Gboard's settings and turn on
   Voice typing.
 
 ### The microphone button
 
-On the Terminal screen a microphone button sits in the input row between the
-field and Enter. What follows is how it works unless the phone is set to
+On the Terminal screen a microphone button sits in the key row after File and
+Enter. While it is busy it stays in sight at the row's edge as the keys scroll. What follows is how it works unless the phone is set to
 dictate through the desktop ([issue 829](#issue-829-dictation-through-the-desktop)).
-It dictates into the field with the phone browser's own Web
+It dictates with the phone browser's own Web
 Speech API (`SpeechRecognition`, or `webkitSpeechRecognition` where the browser
 still names it that way). Nothing new crosses the bridge: no engine method, no
 phone call, no desktop preference. The words are sent like typed text.
@@ -2195,47 +2177,36 @@ phone call, no desktop preference. The words are sent like typed text.
   listen lets Ctrl and Alt go. The button is drawn filled red (the theme's
   error color, its icon in the surface color, at least 3:1 on it in both
   themes), its label is "Recording. Tap to stop" (it is "Dictate" otherwise),
-  and a line over the field says what happens: "Listening.
-  Sends after 2 seconds of quiet. Tap the microphone to stop without sending."
-  or, when the phone is set to keep the words, "Listening. Stops after 2
+  and a line over the keys says what happens: "Listening. Stops after 2
   seconds of quiet, or tap the microphone." The number is the setting.
-- **The words.** On every result the field's text is rebuilt as the text the
-  field held when listening began, then all the transcripts of that
-  recognition, final and interim, in order, never added to as deltas. One space
-  joins them when the field already held text that does not end in a space,
-  and spaces the words begin with are dropped. A
-  control character in the words, a newline included, becomes a space, and the
-  text is cut to the field's 4,096 characters. The words are put in the field
-  directly, never through the typing path, so Ctrl never turns them into a
-  control byte (`src/phone/dictation.ts`).
+- **The words.** They show in a line over the keys while you talk, and are typed
+  at the terminal's cursor once, when listening ends. On every result they are
+  built again from all the transcripts of that recognition, final and interim, in
+  order, never added to as deltas. A control character in the words, a newline
+  included, becomes a space, and Ctrl never turns them into a control byte
+  (`src/phone/dictation.ts`). They wait at the cursor for Enter: no pause sends them.
 - **The quiet time.** A timer starts again at every result. Before the first
   word it waits 8 seconds, or the quiet time when that is longer, since the
-  phone may still be asking for the microphone, and its end then sends
-  nothing: text typed before the tap is never sent by silence alone. When it runs out, listening is aborted, and then, if a word
-  was heard, the phone is set to send, the keys are still on, and the field
-  holds more than spaces, the field's text is sent
-  exactly as Enter sends it (see Enter above), the field clears
-  and Ctrl and Alt let go. If the phone is set to keep, or the field is empty or only
-  spaces, nothing is sent and the words stay in the field. The timer never sends
-  a carriage return alone.
+  phone may still be asking for the microphone. When it runs out, listening
+  ends as with a second tap.
 - **Stopping.** Tapping the microphone again aborts listening, stops the timer,
-  keeps the words, and sends nothing; everything is let go before the abort,
+  and types the words with no Enter; everything is let go before the abort,
   so a recognizer whose `abort()` throws cannot leave the button on. Clear
-  stops listening too. Enter while listening aborts and sends as Enter
-  always does (once: see Enter above). Typing in the field by hand while listening aborts and
-  keeps what was typed. So do Stop and every key of the key row, so words
-  heard before an interrupt are not sent after it. The keys turning off, or leaving the screen, aborts. A
-  result that arrives when the page is not listening is dropped, so a late
-  final result after Enter does not fill the cleared field. Stopping always
+  stops listening too, and drops the words. Enter while listening ends it, types
+  the words, and sends one carriage return. Typing by hand while listening ends it:
+  the words go in, and then the letters. After a Backspace the words go last.
+  A key of the key row ends it too, and goes after the words; Stop and ^C send their
+  interrupt before the words. The keys turning off, or leaving the screen, aborts. A
+  result that arrives when the page is not listening is dropped. Stopping always
   uses `abort()`.
 - **When the recognizer ends by itself.** Browsers end a recognition after a
   while of silence, or early. While the timer still runs, the page starts a new
-  recognition from the field's text, once per end, so a person can go on
+  recognition after the words so far, once per end, so a person can go on
   talking. If that does not start or fails, nothing is said about it: the timer
   runs out and does what it does. A recognition that ended within 300 ms of
   its start is not started again, since it would only end again. The end does
   not restart the timer.
-- **Problems.** A small line over the input row, in the `error` color, and the
+- **Problems.** A small line over the keys, in the `error` color, and the
   button goes back to idle. "The microphone is blocked for Timber in this
   phone's settings." (not allowed), "This phone has no microphone Timber can
   use." (no microphone), "Dictation needs the internet on this phone." (the
@@ -2245,20 +2216,18 @@ phone call, no desktop preference. The words are sent like typed text.
 
 ### The phone's settings
 
-Two settings, kept on the phone and not on the desktop, as the sun button's
-theme is: they are not desktop preferences and are not in the desktop's
-Settings. They are JSON in localStorage under `timber-phone-dictation`, through
+One setting, kept on the phone and not on the desktop, as the sun button's
+theme is: it is not a desktop preference and is not in the desktop's
+Settings. It is JSON in localStorage under `timber-phone-dictation`, through
 the platform (`platform.dictation.settings`).
 
-- `whenQuiet`: "send" (the default) or "keep".
 - `quietSeconds`: 2 by default, from 0.5 to 10, kept to five decimal places (1,
   1.5, 3.775 and 2.12345 are all valid).
 
-A value that cannot be read or is out of range is the default, field by field.
-They show in the phone's Settings screen, under "Notify this phone", and only
-where the button would show. The switch "Send
-dictated words after a pause" says under it "Off: the words stay in the field until Enter." Under it, "Pause
-before sending" (it reads "Pause before listening stops" with the switch off)
+A value that cannot be read or is out of range is the default. A phone may still
+hold `whenQuiet` from the time when a pause could send the words; it is ignored.
+The setting shows in the phone's Settings screen, under "Notify this phone", and
+only where the button would show. "Pause before listening stops"
 has a slider from 0.5 to 10 in steps of a quarter second, which saves at once,
 and a box with "seconds" next to it. The box saves when it loses focus or on
 Enter: a number in range is kept and shown as kept, a number out of range
@@ -2274,12 +2243,11 @@ None of this has been tried on a real phone. Not known yet:
   start it.
 - Whether iPhone honors continuous listening or ends early. The page then
   listens again, and otherwise the quiet time just runs out.
-- Whether clearing the field on Enter during keyboard dictation brings words
-  back on iPhone.
+- Whether Enter during keyboard dictation brings words back on iPhone.
 - The keyboard dictation steps above on either phone, and Gboard's.
 - Whether Chrome on Android, listening continuously, repeats words it already
   gave in later results. The page joins every result, so repeats would show
-  twice in the field and be sent.
+  twice.
 - Whether a recognition started again after an end is refused. The line then
   still says "Listening" until the quiet time runs out, with nothing heard.
 
@@ -2302,12 +2270,12 @@ logged, and gone once the words are answered.
   work over the Tailscale HTTPS address and are not drawn over plain http,
   where browsers block the microphone. They need no recognizer: in a browser
   without one, the switch shows alone and turning it on brings the button.
-- **When the desktop cannot.** A tap says why over the field, such as "Speech
+- **When the desktop cannot.** A tap says why over the keys, such as "Speech
   to text is off on the desktop. Turn it on there in Settings, Speech." The
   microphone is not opened then. The page asks the desktop when the Terminal
   screen opens and at each tap; where the last answer was that it can, the
   microphone opens without waiting.
-- **Recording.** The line over the field and the red button are those of issue
+- **Recording.** The line over the keys and the red button are those of issue
   461. The page records samples with an `AudioWorklet`
   (`src/phone/recorder.ts`), since browsers disagree about recording files.
   No words show while you speak: the engine reads a whole clip.
@@ -2315,21 +2283,17 @@ logged, and gone once the words are answered.
   (`src/phone/quiet.ts`): a voice is three times as loud as the quietest
   moment of the last three seconds, and never below a fixed level. After the
   phone's quiet time without a voice, recording stops and the clip goes to
-  the desktop. The words then land after the text the field holds, and are
-  sent as Enter sends them, or stay, as the phone's setting says. Words that
-  take over 20 seconds to come stay too, and the line says so: the session
-  may ask something else by then. When no
-  voice was heard for 8 seconds (or the quiet time, when longer), the clip is
-  still read in case the voice was low, but its words are never sent by
-  themselves. Recording also stops at 60 seconds, the longest clip, and then
-  the words stay in the field.
-- **Tapping the microphone again** stops recording and sends nothing to the
-  session; the words land in the field. A tap while the desktop works cancels.
-- **Enter while recording** ends it, waits for the words, and sends the field
-  once with them. If no words come because something failed, nothing is sent
+  the desktop. The words are then typed at the terminal's cursor, where they wait
+  for Enter. When no voice was heard for 8 seconds (or the quiet time, when
+  longer), the clip is still read in case the voice was low. Recording also stops
+  at 60 seconds, the longest clip, and the line says so.
+- **Tapping the microphone again** stops recording; the words are
+  typed with no Enter. A tap while the desktop works cancels.
+- **Enter while recording** ends it, waits for the words, and sends them
+  with one carriage return. If no words come because something failed, nothing is sent
   and the line says why.
 - **Typing, a key of the row, Stop, selecting text, putting the page away, and a
-  call that takes the microphone** end recording. The words still land in the field and are not sent, not even
+  call that takes the microphone** end recording. The words are still typed and are not sent, not even
   when Enter was waiting for them. Clear, leaving the screen, and a lost
   connection forget the recording, and the desktop stops working on it.
 - **The bridge.** `speechStatus` is the window's own read. `startClip`,
@@ -2354,7 +2318,7 @@ logged, and gone once the words are answered.
 
 ## Issue 866: photos and files
 
-On the Terminal screen a paperclip button sits at the start of the input row.
+On the Terminal screen a paperclip button sits at the start of the key row.
 It opens a sheet with three choices. Each is its own file input on the page:
 
 - **Take photo.** The rear camera (`capture="environment"`), for one new
@@ -2366,7 +2330,7 @@ On an iPhone, Photo library and Files each open the phone's own picker after
 the sheet, so the choice may be asked for twice. That is expected. It is not
 checked on a real phone yet.
 
-Each file joins a tray over the input row, one row per file. A row shows a
+Each file joins a tray over the keys, one row per file. A row shows a
 thumbnail when the browser can draw the file, else a page icon, then the
 name, then what the file is doing: "Waiting" (or "Waiting for the
 connection" while the phone is not connected), "Preparing…",
@@ -2375,8 +2339,10 @@ the file. Retry starts a failed file again. A message carries at most 10
 files. A pick past that adds the first ones that fit and says how many.
 
 The page sends the files one at a time, in the order they were picked, while
-typing goes on. Nothing is typed into the session until Enter. Opening the sheet
-ends dictation and keeps its words, so a pause never sends them without the file.
+typing goes on. A file that is ready goes into the prompt by itself and leaves the
+tray, with nothing sent until Enter (see
+[Pictures and files](#pictures-and-files)). Opening the sheet
+ends dictation and types its words.
 
 ### Photos and HEIC
 
@@ -2399,8 +2365,8 @@ ends dictation and keeps its words, so a pause never sends them without the file
 ### Sending the files
 
 The page makes four calls: `startUpload` (the name and size), `uploadPart`
-(one part), `dropUpload` (cancel or remove), and `sendUploads` (the text and
-the files to type). They are listed under "What a phone may call".
+(one part), `dropUpload` (cancel or remove), and `sendUploads` (the files
+to type). They are listed under "What a phone may call".
 
 - **Parts of 32 KiB.** A message is at most 64 KiB. A part's bytes are base64
   twice, once in the JSON and once in the sealed frame, so 32 KiB of file
@@ -2411,23 +2377,13 @@ the files to type). They are listed under "What a phone may call".
   "..", or more than 255 characters is refused. Refused files are not sent.
   The tray says why, and only Remove clears them.
 
-Enter:
-
-- **Enter sends the text and the files together**, as one message.
-- **Enter is refused, with the reason in the tray,** while a file is still
-  waiting or uploading ("Wait for the files to upload, or remove them to send
-  now."), or while one has failed or was refused ("A file did not upload. Retry
-  it or remove it to send."). The text and the files stay.
-- **Dictation's automatic send obeys the same rule.** Words dictated while a
-  file blocks the send stay in the field.
-- **Only a sent message clears** its files and the words it carried. Words
-  typed while it went stay in the field.
-- **With no files, Enter is unchanged.** To send a bare Enter while files are
-  attached, remove the files first.
-- **Two presses at once send once.** A second press while a send is going does
-  nothing, and no words are shown for it.
+The page asks for the files with no text and `enter: false`. What Enter does while
+a file is on its way is under [Pictures and files](#pictures-and-files).
 
 ### How the text reaches the session
+
+`sendUploads` can also carry a text and the Enter, as pages from before issue 1157
+asked it to. This page sends neither.
 
 - **An agent** gets each path as a bracketed paste of its own, with a space
   after it. Then the text goes as one bracketed paste when it is not blank,
@@ -2452,10 +2408,8 @@ Enter:
   desktop gives, shows the words and Retry. Retry starts the file again with a
   fresh count of automatic restarts.
 - Files that were waiting start when the connection comes back, one at a time.
-- A send that gets no answer says the message may have been typed: the tray
-  says it "may still have run on the desktop", to look at the terminal before
-  pressing Enter again. The files stay in the tray. The page never sends them
-  again by itself.
+- A file whose answer was lost may be in the prompt already. It leaves the tray,
+  the page says to look, and it is never typed again by itself.
 
 ### Where the files are saved
 
@@ -2716,8 +2670,6 @@ demo too); Back returns to Workspace. It holds, in order:
   has not answered, the switch cannot be tapped and says "Waiting for the
   desktop to say whether it is on."
 - "Worktree colors" (issue 912): Full color or Left edge only, kept on the phone.
-- "Type straight into the terminal" (issue 949), off at first: see
-  [Issue 949](#issue-949-typing-straight-into-the-terminal).
 - "Pinch to change the terminal's text size" (issue 954), off at first: see
   [Issue 954](#issue-954-a-pinch-and-turning-on-a-real-phone).
 - The dictation settings (issue 461), only where dictation is available, with
@@ -2984,7 +2936,7 @@ in them. In their place:
   the tap that opened it starts nothing.
 - **What starts.** A row or Run starts at once, as the desktop's + does. The
   sheet closes, and the new session opens on the Terminal screen with its
-  field focused once it can be typed in. Setup, and a shell from a rebase's
+  hidden field focused once it can be typed in. Setup, and a shell from a rebase's
   conflict, open on the Terminal screen without the focus, since their output is
   read first. While a start runs, Cancel, the backdrop, and the back gesture
   do nothing, so what did not start is still said in the sheet. On an iPhone the keyboard comes up
@@ -4540,12 +4492,11 @@ says why.
 
 ## Issue 949: typing straight into the terminal
 
-With the phone's switch "Type straight into the terminal" on, the Terminal
-screen has no text box and no Enter button. A tap on the terminal opens the
+The Terminal screen has no text box. A tap on the terminal opens the
 phone's keyboard, and what is typed shows at the terminal's own cursor, in a
-plain terminal, in Claude Code and Codex, and in any other program. The switch
-is in the phone's Settings, off at first, and kept on the phone under
-`timber-phone-direct-typing`. While it is off the screen is as described above.
+plain terminal, in Claude Code and Codex, and in any other program. This was a
+switch, off at first, until [issue 1157](#issue-1157-one-key-row-and-no-text-box)
+made it the only way.
 
 ### How a phone's keyboard becomes keys
 
@@ -4575,8 +4526,7 @@ is in the phone's Settings, off at first, and kept on the phone under
 
 ### The key row
 
-Ctrl, Clear, then the other keys, and Paste at the end. Attach, the microphone,
-and the keyboard button stay in place at the right.
+Its order is under [Issue 1157](#issue-1157-one-key-row-and-no-text-box).
 
 - **Clear** empties the prompt. For Claude Code and Codex it sends `^K` and
   forward delete, then `^U` and forward delete, 100 times each, which empties a
@@ -4592,8 +4542,7 @@ and the keyboard button stay in place at the right.
 ### Dictation
 
 The words show over the keys while you talk, and go to the terminal's cursor
-once, when listening ends. Stop sends its interrupt first, so they stay. They wait there for Return, whatever the phone's own
-"Send dictated words after a pause" says. Settings says so under the switch.
+once, when listening ends. Stop sends its interrupt first, so they stay. They wait there for Return.
 
 ### Pictures and files
 
@@ -4611,10 +4560,9 @@ once, when listening ends. Stop sends its interrupt first, so they stay. They wa
 
 ### Why a picture arrived as its own message
 
-With the text box, the attach button did not end dictation. The quiet time then
-ran out behind the phone's picker and sent the words alone, and the next Enter
-sent the picture alone. Attach now ends listening, with the switch on or off,
-and the words stay. With the switch on, a Return pressed after a picture was
+With the text box of before, the attach button did not end dictation. The quiet
+time then ran out behind the phone's picker and sent the words alone, and the next
+Enter sent the picture alone. Attach now ends listening, and the words stay. A Return pressed after a picture was
 chosen but before the phone handed it over waits as well.
 
 ### A lost connection
@@ -4626,10 +4574,9 @@ is not tried again, since it may be in the prompt already.
 
 ### The screen and the keyboard
 
-While the keyboard is open the screen is laid over exactly the part of the page
-that still shows (`visiblePart` in `src/phone/keyboard.ts`). An iPhone pushes the
-page up under the clock as its keyboard opens, and the older rule left a gap
-above the keyboard. The older rule still holds while the switch is off.
+The screen is laid over exactly the part of the page that still shows
+(`visiblePart` in `src/phone/keyboard.ts`): see
+[Issue 1157](#issue-1157-one-key-row-and-no-text-box).
 
 ### Not checked on a real phone
 
@@ -4660,8 +4607,7 @@ and a pinch zooms the page as before.
   they were in view. Two fingers that move the same way do nothing, a third finger changes nothing, and after a
   pinch the pane does not scroll until both fingers have lifted.
 - **It is never a tap or a press.** The second finger ends both, so no keyboard
-  opens, no link opens, and no text is selected, also while typing goes straight
-  into the terminal (issue 949). While text is selected two fingers do nothing.
+  opens, no link opens, and no text is selected. While text is selected two fingers do nothing.
 - **The page's zoom.** On every other screen a pinch zooms the page. When the page
   is zoomed already, two fingers on the terminal are left to the browser, so the
   page can be zoomed back out there.
@@ -4769,6 +4715,54 @@ left as they were, but for the height below zero.
 With the rotation lock off, in Safari and in the home-screen app: that every
 screen turns and turns back, and that the place, the typed text, and the text
 size are kept with the keyboard open and closed.
+
+## Issue 1157: one key row, and no text box
+
+The text box, its x, and the Enter button beside it are gone for every phone,
+also one that had "Type straight into the terminal" off. There is no switch to
+bring them back: the page removes the old choice (`timber-phone-direct-typing`)
+when it opens. The one box left is on the Paste sheet, and only where the
+browser does not let the page read the clipboard.
+
+- **One row.** `FOOT_KEYS` in `src/phone/terminal-keys.ts` is the whole row, as one
+  list: File, Enter, voice, Ctrl, Clear, Esc, Tab, ^C, the arrows, the other keys,
+  Paste, and the keyboard button. The row scrolls sideways, and the last of the
+  list stays at its right end, so the keyboard can be opened from anywhere in the
+  row. The voice button is not drawn where the page cannot dictate.
+- **Dictated words wait for Enter.** "Send dictated words after a pause" is gone
+  with the box: words at the terminal's cursor have waited for Return since issue
+  949. The pause now only ends listening.
+- **Where the screen is.** The Terminal screen is always `position: fixed` over the
+  part of the page that shows, with the keyboard open or closed. An iPhone may push
+  the page up under the clock as its keyboard opens and leave it there after, and a
+  bar of its own may cover the foot with no phone keyboard open; both are followed.
+  Any part less than the tallest seen at this width is followed. A part 60px less
+  than that means the keyboard is open, and only then is the home bar's padding left out.
+- **When it is read.** At every resize and scroll of the visible part, and also when
+  the page comes back from another app or the phone turns, at once and once more half a
+  second later, and half a second after a field gets or loses the focus, since an iPhone
+  may say its new size late or not at all. In an iPhone's home-screen app a page with no
+  text field in focus counts as whole, whatever it says (see
+  [Issue 1159](#issue-1159-an-iphone-that-does-not-turn)). When the keyboard closes, and at each of these readings
+  while it is closed, a page left moved up is scrolled back to its top.
+- **The hidden field** sits near the top of the screen, so an iPhone has less reason
+  to push the page up to show it.
+- **The bar with the arrows and the check mark** over the iPhone's keyboard is iOS's
+  own, and a web page cannot remove it. That waits for a native app (issue 462).
+
+### Not checked on a real phone
+
+Checked in headless Chrome at a phone's size, with a stand-in keyboard. A person with
+an iPhone still has to check, in Safari and in the home-screen app:
+
+- That no text box shows, also on a phone that had the switch off.
+- That typing shows at the cursor in Claude Code, Codex, and a shell.
+- That the row is within 8px of the iPhone's own bar as the keyboard opens and
+  closes, while typing, and after switching to another app and back, with nothing
+  covered and nothing under the clock.
+- That with the keyboard closed there is no large empty space over or under the row.
+- That the keyboard's own dictation and the voice button type at the cursor.
+- That File and Enter work from the row.
 
 ## Not yet
 

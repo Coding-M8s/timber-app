@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { fromB64 } from "../src/shared/phone/secure-channel";
 import { MAX_ATTACHMENTS, MAX_UPLOAD_BYTES, type PhoneUploads, UPLOAD_PART_BYTES } from "../src/shared/phone/uploads";
 import {
-	type Attachment, BLOCKED_BY_FAILURE, BLOCKED_BY_UPLOAD, PARTS_IN_FLIGHT, UploadCancelled, afterFailure, canRetry, currentNote, isCut, newAttachment, nextToStart, percent, retried, roomFor, sendBlock, sendFiles, stateWords, uploadFile, working,
+	type Attachment, PARTS_IN_FLIGHT, PICTURE_UNKNOWN, UploadCancelled, afterFailure, canRetry, isCut, newAttachment, nextToStart, percent, retried, roomFor, sendFiles, stateWords, uploadFile, working,
 } from "../src/phone/attachments";
 import { NOT_CONNECTED } from "../src/phone/socket-engine";
 
@@ -25,16 +25,6 @@ describe("a new tray entry", () => {
 	});
 });
 
-test("a reason Enter did not send goes once it no longer holds, and any other note stays", () => {
-	const uploading = item({ state: "uploading" });
-	expect(currentNote(BLOCKED_BY_UPLOAD, [uploading])).toBe(BLOCKED_BY_UPLOAD);
-	expect(currentNote(BLOCKED_BY_UPLOAD, [item({ state: "ready" })])).toBeNull();
-	expect(currentNote(BLOCKED_BY_UPLOAD, [item({ state: "failed" })])).toBe(BLOCKED_BY_FAILURE);
-	expect(currentNote(BLOCKED_BY_FAILURE, [])).toBeNull();
-	expect(currentNote("The session has ended.", [item({ state: "ready" })])).toBe("The session has ended.");
-	expect(currentNote(null, [uploading])).toBeNull();
-});
-
 describe("what the tray says", () => {
 	test("percent counts what the desktop has, and reaches 100 only when the file is ready", () => {
 		expect(percent(item({ state: "uploading", sent: 250 }))).toBe(25);
@@ -54,15 +44,6 @@ describe("what the tray says", () => {
 		expect(canRetry(item({ state: "refused" }))).toBe(false);
 		expect(working(item({ state: "uploading" }))).toBe(true);
 		expect(working(item({ state: "ready" }))).toBe(false);
-	});
-});
-
-describe("whether Enter may send the files", () => {
-	test("only when every file is ready; a file still coming, or one that failed, says why not", () => {
-		expect(sendBlock([item({ state: "ready" }), item({ key: 2, state: "ready" })])).toBeNull();
-		for (const state of ["waiting", "preparing", "uploading"] as const) expect(sendBlock([item({ state: "ready" }), item({ key: 2, state })])).toBe(BLOCKED_BY_UPLOAD);
-		for (const state of ["failed", "refused"] as const) expect(sendBlock([item({ state })])).toBe(BLOCKED_BY_FAILURE);
-		expect(sendBlock([item({ state: "failed" }), item({ key: 2, state: "uploading" })])).toBe(BLOCKED_BY_UPLOAD);
 	});
 });
 
@@ -118,7 +99,7 @@ function fakeUploads(options: { failPart?: number; delay?: number } = {}) {
 		},
 		dropUpload: async id => void calls.push(`drop ${id}`),
 		sendUploads: async request => {
-			calls.push(`send ${request.session} ${JSON.stringify(request.text)} ${request.ids.join(",")}`);
+			calls.push(`${request.enter === false ? "insert" : "send"} ${request.session} ${JSON.stringify(request.text)} ${request.ids.join(",")}`);
 			return { outcome: "pasted" };
 		},
 	};
@@ -179,26 +160,19 @@ describe("uploading one file", () => {
 	});
 });
 
-describe("sending the files with the text", () => {
+describe("typing the files into the session", () => {
 	const ready = [item({ state: "ready", id: "u1" }), item({ key: 2, state: "ready", id: "u2" })];
 
-	test("sends the session, the text, and the ids in order, and is sent on pasted", async () => {
+	test("asks for the ids in order with no Enter, and is sent on pasted", async () => {
 		const fake = fakeUploads();
-		expect(await sendFiles(fake.uploads, "s1", "look", ready)).toEqual({ sent: true });
-		expect(fake.calls).toEqual(['send s1 "look" u1,u2']);
-	});
-
-	test("sends nothing while a file is coming or failed", async () => {
-		const fake = fakeUploads();
-		expect(await sendFiles(fake.uploads, "s1", "x", [...ready, item({ key: 3, state: "uploading" })])).toEqual({ sent: false, message: BLOCKED_BY_UPLOAD });
-		expect(await sendFiles(fake.uploads, "s1", "x", [item({ state: "failed" })])).toEqual({ sent: false, message: BLOCKED_BY_FAILURE });
-		expect(fake.calls).toEqual([]);
+		expect(await sendFiles(fake.uploads, "s1", ready)).toEqual({ sent: true });
+		expect(fake.calls).toEqual(['insert s1 "" u1,u2']);
 	});
 
 	test("any other outcome keeps everything and shows the desktop's words", async () => {
 		const fake = fakeUploads();
 		fake.uploads.sendUploads = async () => ({ outcome: "not-ready", message: "The agent is still starting." });
-		expect(await sendFiles(fake.uploads, "s1", "x", ready)).toEqual({ sent: false, message: "The agent is still starting." });
+		expect(await sendFiles(fake.uploads, "s1", ready)).toEqual({ sent: false, message: "The agent is still starting." });
 	});
 
 	test("an error with no answer says the files may have gone and to look first; one never sent says only why", async () => {
@@ -206,13 +180,10 @@ describe("sending the files with the text", () => {
 		fake.uploads.sendUploads = async () => {
 			throw new Error("Timber did not say how it ended, so it may still have run on the desktop: Timber did not answer in time.");
 		};
-		const unknown = await sendFiles(fake.uploads, "s1", "x", ready);
-		expect(unknown).toMatchObject({ sent: false });
-		expect((unknown as { message: string }).message).toContain("may still have run");
-		expect((unknown as { message: string }).message).toContain("Look at the terminal before pressing Enter again");
+		expect(await sendFiles(fake.uploads, "s1", ready)).toEqual({ sent: false, message: PICTURE_UNKNOWN, unknown: true });
 		fake.uploads.sendUploads = async () => {
 			throw new Error(NOT_CONNECTED);
 		};
-		expect(await sendFiles(fake.uploads, "s1", "x", ready)).toEqual({ sent: false, message: NOT_CONNECTED });
+		expect(await sendFiles(fake.uploads, "s1", ready)).toEqual({ sent: false, message: NOT_CONNECTED });
 	});
 });

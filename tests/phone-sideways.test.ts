@@ -57,19 +57,19 @@ describe("the keyboard's inset", () => {
 		Object.assign(page, { innerWidth: 422, innerHeight: 195, document: { documentElement: { clientWidth: 844, clientHeight: 390 } } });
 		Object.assign(viewport, { height: 195, offsetTop: 40 });
 		expect(keyboardInset(read(), upright)).toBe(0);
-		expect(visiblePart(read(), { width: 390, tallest: 844, part: { top: 0, height: 544 } }).part).toBeNull();
+		expect(visiblePart(read(), { width: 390, tallest: 844, part: { top: 0, height: 544, open: true } }).part).toEqual({ top: 0, height: null, open: false });
 		// Its bars are no keyboard, and a keyboard that is open is measured.
 		viewport.height = 170;
 		expect(keyboardInset(read(), upright)).toBe(0);
 		viewport.height = 90;
 		expect(keyboardInset(read(), upright)).toBe(210);
 		const sideways = visiblePart(read(), NO_KEYBOARD);
-		expect(sideways.part).toEqual({ top: 0, height: 180 });
+		expect(sideways.part).toEqual({ top: 0, height: 180, open: true });
 		// Turned back, still zoomed: the upright keyboard's height, and none once it closed.
 		Object.assign(page, { innerWidth: 390, innerHeight: 844, document: { documentElement: { clientWidth: 390, clientHeight: 844 } } });
 		viewport.height = 272;
 		expect(keyboardInset(read(), 210)).toBe(300);
-		expect(visiblePart(read(), sideways).part).toEqual({ top: 0, height: 544 });
+		expect(visiblePart(read(), sideways).part).toEqual({ top: 0, height: 544, open: true });
 		viewport.height = 422;
 		expect(keyboardInset(read(), 300)).toBe(0);
 		// Zoomed out and in again, a zoom says nothing of the keyboard once more.

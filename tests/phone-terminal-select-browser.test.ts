@@ -396,8 +396,8 @@ describe.skipIf(browserPath === null)("selecting text in the phone's terminal", 
 		await phone!.finger.up();
 		expect(await copyNow()).toEqual(["bravo-charlie"]);
 		await noSelection();
-		// The hidden field is gone, and the page has no field in focus.
-		expect(await phone!.evaluate(`document.querySelectorAll("textarea").length - document.querySelectorAll(".xterm-helper-textarea").length`)).toBe(0);
+		// The field it copied from is gone, and the page has no field in focus.
+		expect(await phone!.evaluate(`document.querySelectorAll("textarea").length - document.querySelectorAll(".xterm-helper-textarea, #terminal-typing").length`)).toBe(0);
 	});
 
 	test("a clipboard that refuses the write falls back to the copy command", async () => {

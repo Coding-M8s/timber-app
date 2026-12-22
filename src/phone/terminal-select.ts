@@ -130,7 +130,7 @@ const isQuickTap = (press: PressFacts, now: number, selecting: boolean, cancelab
 export const linkOfLift = (press: PressFacts & { link: TappedLink | null }, now: number, selecting: boolean, event: { type: string; cancelable: boolean }): TappedLink | null =>
 	event.type === "touchend" && isQuickTap(press, now, selecting, event.cancelable) ? press.link : null;
 
-/** What such a touch does where it went down on no link: null for nothing, as while the terminal has a field of its own. */
+/** What such a touch does where it went down on no link: null for nothing. */
 export const tapOfLift = (press: PressFacts & { link: TappedLink | null; tap: (() => void) | null }, now: number, selecting: boolean, event: { type: string; cancelable: boolean }): (() => void) | null =>
 	press.link === null && event.type === "touchend" && isQuickTap(press, now, selecting, event.cancelable) ? press.tap : null;
 

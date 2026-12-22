@@ -5,7 +5,7 @@ import { NOT_CONNECTED } from "./socket-engine";
 
 /**
  * Files attached to a message on the Terminal screen (issue 866, see docs/phone.md): what each file in the tray is
- * doing, the words for it, whether Enter may send, and how one file crosses to the desktop in parts. Pure, apart from
+ * doing, the words for it, and how one file crosses to the desktop in parts. Pure, apart from
  * reading the file's bytes and the calls on the engine it is given, so every rule is tested without a page.
  */
 
@@ -40,7 +40,6 @@ export const AUTOMATIC_RESTARTS = 1;
 /** Parts of one file on their way at once. Typing waits behind at most this many, about 58 KB each. */
 export const PARTS_IN_FLIGHT = 2;
 
-export const BLOCKED_BY_UPLOAD = "Wait for the files to upload, or remove them to send now.";
 export const BLOCKED_BY_FAILURE = "A file did not upload. Retry it or remove it to send.";
 export const CHANGED_WHILE_SENDING = "The file changed while it was being sent. Remove it and attach it again.";
 
@@ -87,19 +86,6 @@ export const canRetry = (item: Attachment): boolean => item.state === "failed";
 
 /** Whether the file is on its way, so Remove has something to cancel. */
 export const working = (item: Attachment): boolean => item.state === "preparing" || item.state === "uploading";
-
-/** Why Enter may not send the files yet, in words, or null when every file is ready. */
-export function sendBlock(items: readonly Attachment[]): string | null {
-	if (items.some(item => item.state === "waiting" || working(item))) return BLOCKED_BY_UPLOAD;
-	if (items.some(item => item.state === "failed" || item.state === "refused")) return BLOCKED_BY_FAILURE;
-	return null;
-}
-
-/** What to show under the tray: a reason Enter did not send goes away once it no longer holds; anything else stays until it is replaced. */
-export function currentNote(note: string | null, items: readonly Attachment[]): string | null {
-	const isBlock = note === BLOCKED_BY_UPLOAD || note === BLOCKED_BY_FAILURE;
-	return isBlock ? sendBlock(items) : note;
-}
 
 /** The file to begin now: the first one waiting, while connected and no other is on its way. One file at a time. */
 export function nextToStart(items: readonly Attachment[], live: boolean): Attachment | null {
@@ -192,22 +178,16 @@ export type SendOutcome = { sent: true } | { sent: false; message: string; unkno
 export const PICTURE_UNKNOWN = "The connection was lost while a file went into the terminal. Look at the prompt, and attach the file again if it is not there.";
 
 /**
- * Types the files and the text into the session on the desktop. Only "pasted" is sent; any other answer, or an error,
- * is told in the desktop's words and nothing is cleared. After an error that came with no answer the message says the
- * files may have gone, so the person looks before pressing Enter again; this never sends again by itself. Without
- * `enter` the files are typed and nothing is submitted (issue 949).
+ * Types files that are ready into the session on the desktop, with nothing submitted (issue 949). Only "pasted" is sent; any other
+ * answer, or an error, is told in the desktop's words. After an error that came with no answer the files may have gone, so the
+ * person is told to look; this never sends again by itself.
  */
-export async function sendFiles(engine: PhoneUploads, session: string, text: string, items: readonly Attachment[], enter = true): Promise<SendOutcome> {
-	const block = sendBlock(items);
-	if (block !== null) return { sent: false, message: block };
-	const ids = items.map(item => item.id);
-	if (ids.some(id => id === null)) return { sent: false, message: BLOCKED_BY_UPLOAD };
+export async function sendFiles(engine: PhoneUploads, session: string, items: readonly Attachment[]): Promise<SendOutcome> {
 	try {
-		const result = await engine.sendUploads({ session, text, ids: ids as string[], ...(enter ? {} : { enter: false as const }) });
+		const result = await engine.sendUploads({ session, text: "", ids: items.flatMap(item => item.id ?? []), enter: false });
 		return result.outcome === "pasted" ? { sent: true } : { sent: false, message: result.message };
 	} catch (error) {
 		const message = messageOf(error);
-		if (!message.includes("may still have run")) return { sent: false, message };
-		return { sent: false, message: `${message} Look at the terminal before pressing Enter again. The files stay here.`, unknown: true };
+		return message.includes("may still have run") ? { sent: false, message: PICTURE_UNKNOWN, unknown: true } : { sent: false, message };
 	}
 }

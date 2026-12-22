@@ -11,7 +11,7 @@ import type { Attachments } from "../src/phone/use-attachments";
 
 const ignore = () => {};
 const item = (change: Partial<Attachment> = {}): Attachment => ({ ...newAttachment(1, { name: "shot.png", size: 1000 }, null), ...change });
-const files = (change: Partial<Attachments> = {}): Attachments => ({ items: [], note: null, choosing: false, sending: false, live: true, add: ignore, remove: ignore, retry: ignore, send: async () => ({ sent: true }), insert: async () => ({ sent: true }), choose: ignore, picking: false, pick: ignore, now: () => ({ items: [], note: null, sending: false, live: true, picking: false }), ...change });
+const files = (change: Partial<Attachments> = {}): Attachments => ({ items: [], note: null, choosing: false, sending: false, live: true, add: ignore, remove: ignore, retry: ignore, insert: async () => ({ sent: true }), choose: ignore, picking: false, pick: ignore, now: () => ({ items: [], note: null, sending: false, live: true, picking: false }), ...change });
 
 describe("the attach button", () => {
 	test("has a name, and is off with the keys or while a message goes", () => {

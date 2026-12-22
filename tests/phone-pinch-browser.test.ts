@@ -83,7 +83,6 @@ afterEach(async () => {
 });
 
 const ON = `localStorage.setItem("timber-phone-pinch-text-size", "on");`;
-const DIRECT = `localStorage.setItem("timber-phone-direct-typing", "on");`;
 
 const onScreen = (name: string) => phone!.until(`document.querySelector("[data-screen=${name}]")`, `the ${name} screen showed`);
 
@@ -223,8 +222,8 @@ describe.skipIf(browserPath === null)("two fingers on the phone (issue 954)", ()
 		expect(await fontSize()).toBeGreaterThan(8);
 	});
 
-	test("while typing goes straight into the terminal, a pinch opens no keyboard and a tap still does", async () => {
-		await openWorkspace(ON + DIRECT);
+	test("a pinch on the terminal opens no keyboard and a tap does", async () => {
+		await openWorkspace(ON);
 		await openTerminal();
 		await phone!.until(`document.querySelector(".stop:not(:disabled)")`, "the keys turned on");
 		await pinch(100, 180);

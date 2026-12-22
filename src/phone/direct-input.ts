@@ -5,7 +5,7 @@ import { type FieldChange, createTypingField } from "./typing-field";
 import { RETURN_NOT_SENT, type WaitingReturnParts, createWaitingReturn } from "./waiting-return";
 
 /**
- * Everything the Terminal screen sends while the terminal is typed into directly (issue 949): the hidden field, the
+ * Everything the Terminal screen sends (issue 949): the hidden field, the
  * key row, pastes, dictated words, files, and the one way a Return goes. Plain, so it is tested without a page; React
  * is in ./use-direct-input.ts.
  */
@@ -23,6 +23,8 @@ export interface DirectInputParts extends Pick<WaitingReturnParts, "files" | "in
 	program(): { agent: boolean; bracketed: boolean; applicationCursor: boolean; clear: string };
 	/** The keyboard's Return: dictation may have words still to come, and calls `enter` after them. */
 	returned(): void;
+	/** Letters are typed while dictation listens: end it, and take the words heard so far, which go in before them. */
+	heard(): string;
 	/** Something was typed: the cursor belongs in view. */
 	typed(): void;
 	held(held: Held): void;
@@ -74,8 +76,13 @@ export function createDirectInput(parts: DirectInputParts): DirectInput {
 			const bytes = returning ? null : heldBytes(edit, held);
 			if (!returning) hold(null);
 			if (bytes !== null) return other([bytes]);
+			// Backspaces are for what stands at the cursor now, so with any the words wait until after the change.
+			const words = returning || edit.gone !== "" ? "" : parts.heard();
+			if (words !== "") speak(words);
 			write(editWrites(edit, program()));
 			letterAt = parts.now();
+			// The words lie between what was typed before and this.
+			if (words !== "") field.keepLast(edit.text);
 			before = lastLetter(field.typed());
 		},
 		enter: () => press("enter"),
@@ -128,6 +135,15 @@ export function createDirectInput(parts: DirectInputParts): DirectInput {
 		return parts.insert();
 	}
 
+	/** Type dictated words, a space apart from what is there. Answers what went. */
+	function speak(words: string): string {
+		const text = before === "" ? words : ` ${words}`;
+		write(editWrites({ gone: "", text }, program()));
+		letterAt = parts.now();
+		before = lastLetter(words);
+		return text;
+	}
+
 	function press(key: RowKey): void {
 		// Alt and Return is a key of its own, a line break to an agent. Ctrl means nothing for Return.
 		if (key === "enter" && held !== "alt") return parts.returned();
@@ -150,12 +166,7 @@ export function createDirectInput(parts: DirectInputParts): DirectInput {
 		press,
 		paste: text => other(pasteWrites(text, program().bracketed)),
 		say(words) {
-			if (words === "") return;
-			const text = before === "" ? words : ` ${words}`;
-			write(editWrites({ gone: "", text }, program()));
-			letterAt = parts.now();
-			before = lastLetter(words);
-			field.add(text);
+			if (words !== "") field.add(speak(words));
 		},
 		clear: () => other([program().clear]),
 		enter() {

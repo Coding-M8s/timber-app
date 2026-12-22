@@ -161,7 +161,7 @@ test.skipIf(browserPath === null)("a typed command starts in a new terminal name
 	await page.tap("[data-action=run-command]");
 	await screen("terminal");
 	expect(await text(".terminal-name")).toBe("npm run dev");
-	await page.until(`document.activeElement?.id === "terminal-field"`, "the terminal's field took the focus");
+	await page.until(`document.activeElement?.id === "terminal-typing"`, "the terminal's field took the focus");
 	// The pretend shell had the command typed into it.
 	await page.until(`(document.querySelector(".xterm-rows")?.textContent ?? "").includes("npm run dev")`, "the command was typed into the shell");
 });
@@ -178,7 +178,7 @@ test.skipIf(browserPath === null)("a multiplexer's row starts it at once and ope
 	await startFrom(page, `multiplexer:${multiplexer}`);
 	await screen("terminal");
 	expect(await text(".terminal-name")).toBe(multiplexer!);
-	await page.until(`document.activeElement?.id === "terminal-field"`, "the terminal's field took the focus");
+	await page.until(`document.activeElement?.id === "terminal-typing"`, "the terminal's field took the focus");
 });
 
 test.skipIf(browserPath === null)("with no session open the plus is large in the middle of the tab", async () => {
@@ -551,8 +551,8 @@ test.skipIf(browserPath === null)("Run setup shows its command and starts setup 
 	await tapRun(page);
 	await screen("terminal");
 	// Setup's output is read first: its field does not take the focus (issue 950).
-	await page.until(`!document.querySelector("#terminal-field").disabled`, "the terminal took input");
-	expect(await phone!.evaluate(`document.activeElement?.id`)).not.toBe("terminal-field");
+	await page.until(`!document.querySelector("#terminal-typing").disabled`, "the terminal took input");
+	expect(await phone!.evaluate(`document.activeElement?.id`)).not.toBe("terminal-typing");
 	await page.tap("button[aria-label^='Back to']");
 	await screen("worktree");
 	expect(await phone!.evaluate(`document.querySelector("[data-sheet]")`)).toBeNull();
@@ -747,13 +747,13 @@ test.skipIf(browserPath === null)("opening the Branch sheet on the Terminal scre
 	const page = await openSessions(BRANCH);
 	await startFrom(page, "shell");
 	await screen("terminal");
-	await page.until(`!document.querySelector("#terminal-field").disabled`, "the terminal took input");
-	await page.tap("#terminal-field");
-	expect(await phone!.evaluate(`document.activeElement.id`)).toBe("terminal-field");
+	await page.until(`!document.querySelector("#terminal-typing").disabled`, "the terminal took input");
+	await page.tap(".keyboard-toggle");
+	expect(await phone!.evaluate(`document.activeElement.id`)).toBe("terminal-typing");
 	// A click from the page, which does not move the focus by itself.
 	await phone!.evaluate(`document.querySelector("[data-screen=terminal] .branch-button").click()`);
 	await sheetOpen("branch");
-	expect(await phone!.evaluate(`document.activeElement.id`)).not.toBe("terminal-field");
+	expect(await phone!.evaluate(`document.activeElement.id`)).not.toBe("terminal-typing");
 });
 
 /** The ids of the session rows on the Sessions tab, in order. */

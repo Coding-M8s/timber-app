@@ -27,7 +27,7 @@ export function useAttachments({ engine, live }: { engine: PhoneUploads; live: b
 	const view = useSyncExternalStore(store.onChange, store.view, store.view);
 	useEffect(() => store.connect(engine, live), [store, engine, live]);
 	useEffect(() => () => store.leave(), [store]);
-	return { ...view, choosing, choose, picking, pick, add: store.add, remove: store.remove, retry: store.retry, send: store.send, insert: store.insert, now: () => ({ ...store.view(), picking: pickingNow.current }) };
+	return { ...view, choosing, choose, picking, pick, add: store.add, remove: store.remove, retry: store.retry, insert: store.insert, now: () => ({ ...store.view(), picking: pickingNow.current }) };
 }
 
 export type Attachments = ReturnType<typeof useAttachments>;

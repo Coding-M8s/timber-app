@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type AttachmentPage, createAttachmentStore } from "../src/phone/attachment-store";
-import { BLOCKED_BY_FAILURE, BLOCKED_BY_UPLOAD, PICTURE_UNKNOWN } from "../src/phone/attachments";
+import { PICTURE_UNKNOWN } from "../src/phone/attachments";
 import { NOT_CONNECTED } from "../src/phone/socket-engine";
 import { type PhoneUploads, UPLOAD_PART_BYTES } from "../src/shared/phone/uploads";
 import type { PasteResult } from "../src/shared/terminal";
@@ -60,7 +60,7 @@ function browser() {
 const states = (store: ReturnType<typeof createAttachmentStore>) => store.view().items.map(item => `${item.name} ${item.state}`);
 
 describe("the files of a message", () => {
-	test("go one at a time, wait for the connection, and one Enter sends them in order", async () => {
+	test("go one at a time, wait for the connection, and go into the prompt in order", async () => {
 		const { engine, calls } = desktop();
 		const { page, held } = browser();
 		const store = createAttachmentStore(page, engine, false);
@@ -77,48 +77,26 @@ describe("the files of a message", () => {
 		expect(calls).toEqual(["start a.png", "part d1 0", "start b.jpg", "part d2 0"]);
 		expect(store.view().items.map(item => [item.preview, item.size])).toEqual([["blob:1", 10], ["blob:2", 7]]);
 
-		expect(await store.send("s", "look")).toEqual({ sent: true });
-		expect(calls.at(-1)).toBe("send s look d1,d2");
+		expect(await store.insert("s")).toEqual({ sent: true });
+		expect(calls.at(-1)).toBe("insert s  d1,d2");
 		expect(store.view()).toEqual({ items: [], note: null, sending: false, live: true });
 		expect(held.size).toBe(0);
 	});
 
-	test("Enter waits for an upload and a failure is kept, and its reason goes when it no longer holds", async () => {
-		const { engine, calls, state } = desktop();
-		let go = () => {};
-		state.hold = new Promise(done => { go = done; });
-		const store = createAttachmentStore(browser().page, engine, true);
-		store.add([file("a.txt")]);
-		await settled();
-		expect(await store.send("s", "x")).toEqual({ sent: false, message: BLOCKED_BY_UPLOAD });
-		expect(store.view().note).toBe(BLOCKED_BY_UPLOAD);
-		go();
-		await settled();
-		expect(store.view().note).toBeNull();
-		store.add([file("c.bad")]);
-		await settled();
-		expect(store.view().items[1]).toMatchObject({ state: "failed", problem: "cannot open" });
-		expect(await store.send("s", "x")).toEqual({ sent: false, message: BLOCKED_BY_FAILURE });
-		expect(calls.some(call => call.startsWith("send"))).toBe(false);
-		store.remove(2);
-		expect(store.view().note).toBeNull();
-		expect(await store.send("s", "x")).toEqual({ sent: true });
-	});
-
-	test("two presses send once, and a file picked meanwhile stays", async () => {
+	test("two asks at once type a file once, and one picked meanwhile stays", async () => {
 		const { engine, calls, state } = desktop();
 		const store = createAttachmentStore(browser().page, engine, true);
 		store.add([file("a.txt")]);
 		await settled();
 		let answer: (result: PasteResult) => void = () => {};
 		state.answer = new Promise(done => { answer = done; });
-		const first = store.send("s", "x");
+		const first = store.insert("s");
 		expect(store.view().sending).toBe(true);
-		expect(await store.send("s", "x")).toMatchObject({ sent: false });
+		expect(await store.insert("s")).toMatchObject({ sent: false });
 		store.add([file("late.txt")]);
 		answer({ outcome: "pasted" });
 		expect(await first).toEqual({ sent: true });
-		expect(calls.filter(call => call.startsWith("send"))).toHaveLength(1);
+		expect(calls.filter(call => call.startsWith("insert"))).toHaveLength(1);
 		expect(store.view().items.map(item => item.name)).toEqual(["late.txt"]);
 	});
 
@@ -128,7 +106,7 @@ describe("the files of a message", () => {
 		const store = createAttachmentStore(browser().page, engine, true);
 		store.add([file("a.txt")]);
 		await settled();
-		expect(await store.send("s", "")).toEqual({ sent: false, message: "Still starting." });
+		expect(await store.insert("s")).toEqual({ sent: false, message: "Still starting." });
 		expect(store.view()).toMatchObject({ note: "Still starting.", sending: false });
 		expect(states(store)).toEqual(["a.txt ready"]);
 	});

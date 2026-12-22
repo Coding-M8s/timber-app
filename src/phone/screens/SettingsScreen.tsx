@@ -5,7 +5,6 @@ import { useKeepPlace } from "../use-keep-place";
 import { Chevron, ConnectionStatus, type Status } from "./parts";
 import type { WorktreeColors } from "../worktree-colors";
 import { ColorsRow } from "./ColorsRow";
-import { DirectTypingRow } from "./DirectTypingRow";
 import { DictationRows } from "./DictationRows";
 import { OrchestrationSwitch } from "./OrchestrationSwitch";
 import { PinchRow } from "./PinchRow";
@@ -16,8 +15,6 @@ export interface SettingsScreenProps {
 	status: Status;
 	/** The "Notify this phone" row, or null where it does not apply (the demo). */
 	push: PushView | null;
-	/** Where this phone keeps "Type straight into the terminal" (issue 949). Absent means no row. */
-	directTyping?: TextSizeStore | undefined;
 	/** Where it keeps "Pinch to change the terminal's text size" (issue 954). Absent means no row. */
 	pinch?: TextSizeStore | undefined;
 	/** The phone's dictation (issue 461): its rows show where it is available. Absent means none. */
@@ -34,9 +31,9 @@ export interface SettingsScreenProps {
 }
 
 /**
- * The phone's Settings screen (issue 808): Orchestration (issue 1093), Notify this phone, the only place notifications are turned on, the worktree colors (issue 912), typing straight into the terminal (issue 949), a pinch for its text size (issue 954), the dictation settings, what to do when the screen does not turn (issue 1159), and Disconnect.
+ * The phone's Settings screen (issue 808): Orchestration (issue 1093), Notify this phone, the only place notifications are turned on, the worktree colors (issue 912), a pinch for its text size (issue 954), the dictation settings, what to do when the screen does not turn (issue 1159), and Disconnect.
  */
-export function SettingsScreen({ status, push, directTyping, pinch, dictation, orchestration, colors, onChangeColors, turning, onBack, onDisconnect }: SettingsScreenProps) {
+export function SettingsScreen({ status, push, pinch, dictation, orchestration, colors, onChangeColors, turning, onBack, onDisconnect }: SettingsScreenProps) {
 	const scroller = useRef<HTMLDivElement>(null);
 	useKeepPlace(scroller);
 	return (
@@ -52,7 +49,6 @@ export function SettingsScreen({ status, push, directTyping, pinch, dictation, o
 				<OrchestrationSwitch on={orchestration.on} desktop={orchestration.desktop} onChange={orchestration.change} />
 				{push !== null && <PushRow row={push.row} busy={push.busy} error={push.error} onToggle={push.onToggle} />}
 				<ColorsRow colors={colors} onChange={onChangeColors} />
-				{directTyping !== undefined && <DirectTypingRow store={directTyping} />}
 				{pinch !== undefined && <PinchRow store={pinch} />}
 				<DictationRows dictation={dictation} />
 				{turning != null && <TurnRow words={turning} />}

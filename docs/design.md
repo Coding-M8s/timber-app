@@ -4883,30 +4883,27 @@ and its order, laid out for little height:
   every button shows without scrolling. Where the screen is at most 350px
   high, why Welcome shows (issue 860) takes the place of its lead text.
 - Settings keeps its rows one under another, as upright, and scrolls.
-- The Terminal's keys (44px high), attach button, field (at least 180px),
-  microphone, and Enter share one line, with the dictation line and then the
-  attached files above it. The key bar (the keys and the keyboard button at its
-  end) is in the first column. The files show one row (58px) and one line of
+- The Terminal's one key row (44px high) runs the whole width, with the dictation
+  line and then the attached files above it. The files show one row (58px) and one line of
   note (17px), and the rest scrolls inside each. While the keyboard is open the
   header hides.
-- With "Type straight into the terminal" on, the keys share one line with the
-  attach button, the microphone, and the keyboard button, and there is no field.
 - Sheets are centered, with at most 560px of content, clear of the notch, and
   up to 12px from the top of the screen.
 - Commit and New worktree stay one scrolling column, and the message box
   keeps its 106px.
 
-Typing straight into the Terminal (issue 949; off until its switch in the phone's
-Settings is on; see [docs/phone.md](phone.md)):
+Typing into the Terminal (issues 949 and 1157; see [docs/phone.md](phone.md)):
 
-- There is no text box and no Enter button. A tap on the terminal opens the
+- There is no text box. A tap on the terminal opens the
   keyboard, and the cursor is a filled block in the terminal.
-- One key row: Ctrl, Clear, the other keys, and Paste scroll sideways, and
-  attach, the microphone, and the keyboard button stay at the right.
+- One key row: attach, Enter, the microphone, Ctrl, Clear, the other keys, and Paste
+  scroll sideways, and the keyboard button stays at the right. While the microphone
+  is busy it stays at the edge of the row, over the keys.
 - Over the row, in this order and only while there is something to say: the
   dictation line, the words heard, what became of a Return, and the attached files.
-- While the keyboard is open the screen is exactly the part it leaves: nothing
-  under the clock, and at most 8px between the keys and the keyboard.
+- The screen is always exactly the part of the page that shows: nothing under the
+  clock, and at most 8px between the keys and the keyboard, or the home bar's
+  padding when it is closed.
 
 Changing the Terminal's text size with a pinch (issue 954; off until its switch in
 the phone's Settings is on; see [docs/phone.md](phone.md)): the text follows the
@@ -4922,7 +4919,7 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   last cell. A handle whose row is out of view is hidden. While text is
   selected the terminal keeps 52px under its last row, so the handle under
   the last row can be reached.
-- A bar lies over the key row and field, opaque on `--surface` with a 1px
+- A bar lies over the key row, opaque on `--surface` with a 1px
   `line` above, the same height as what it covers, so the terminal above never
   changes size: "Output waits while you select" in 13px `text2`, then Cancel
   (the outlined button) and Copy (the filled one), both 44px high and at
@@ -5157,9 +5154,7 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   desktop or on another phone, and is shown in the demo too.
   Only where dictation is available (a secure context, and a speech
   recognizer in the browser or a microphone it can record), the dictation rows (issue 461), in the same
-  style, kept on the phone: a switch, "Send dictated words after a pause",
-  with "Off: the words stay in the field until Enter." under it; and "Pause
-  before sending" ("Pause before listening stops" with the switch off) with a
+  style, kept on the phone: "Pause before listening stops" with a
   slider from 0.5 to 10 seconds and an 88px box in 16px type with "seconds" beside it, each
   at least 44px high. Under them, where the page can record, a switch "Dictate
   through the desktop" (issue 829), off at first, with "The microphone button
@@ -5635,30 +5630,25 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   key row that scrolls sideways, and pinned at its right end, outside the
   scroller, the keyboard button, 44 by 44, radius 8, on `bgRaised` with a 1px
   `line` border, a 22px outline of a keyboard in `text` with a chevron above
-  it, up while the keyboard is hidden and down while it is open. The row holds
-  30 keys (Esc, Tab, ^C, Ctrl, the four arrows, Shift Tab, Alt, PgUp, PgDn,
-  Home, End, `|`, `~`, `/`, `-`, Enter, Space, Backspace, Del, and eight
-  control keys), each 44px high and at least 44px wide, radius 8, on
-  `bgRaised` with a 1px `line` border, in 12px mono; Ctrl or Alt while held is
-  drawn filled in `text` with its label in the surface color. Then the field,
-  labelled "Send to terminal" for screen readers, with the placeholder "Type,
-  then Enter", 44px high, radius 10, on `bgRaised`, in 16px mono, and the
-  filled Enter button. With text in it, the field has an x ("Clear") inside its
-  right end, 40 by 44, in `text2`, and the text has 40px of padding on that
-  side. Where dictation is available (issue 461), a microphone button sits
-  between them: 44 by 44, radius 10, on `bgRaised` with a 1px `line` border and
-  a 20px line microphone in `text`; while recording it is filled with `error`
-  and the icon is drawn in the surface color (3:1 or more on it in both
-  themes). A 12px line over the input row says what listening does (`text2`)
+  it, up while the keyboard is hidden and down while it is open. The row starts
+  with the attach button, Enter, and, where dictation is available (issue 461), the
+  microphone. Then come Ctrl, Clear, the other keys (Esc, Tab, ^C, the four arrows,
+  Shift Tab, Alt, PgUp, PgDn, Home, End, `|`, `~`, `/`, `-`, Space, Backspace, Del,
+  and eight control keys), and Paste, each 44px high and at least 44px wide, radius
+  8, on `bgRaised` with a 1px `line` border, in 12px mono; Ctrl or Alt while held is
+  drawn filled in `text` with its label in the surface color. The microphone is
+  44 by 44 with a 20px line microphone in `text`; while recording it is filled with
+  `error` and the icon is drawn in the surface color (3:1 or more on it in both
+  themes). A 12px line over the row says what listening does (`text2`)
   or what went wrong (`error`). Through the desktop (issue 829) the
   button looks the same and is red from the tap until recording ends; while the
   desktop turns the recording into words it is back to `bgRaised`, and the
   line says so. Where it is not available it is not drawn at
   all. Attached
   files (issue 866) add four parts. The attach button sits at the start of the
-  input row, before the field: 44 by 44, radius 10, on `bgRaised` with a 1px
+  key row: 44 by 44, radius 8, on `bgRaised` with a 1px
   `line` border and a 20px paperclip in `text`. It is at 60% opacity while the
-  keys are off or a send is going. Above the input row, under the dictation
+  keys are off or a send is going. Above the row, under the dictation
   line, the tray lists the files in rows 6px apart, inset 12px at the sides.
   Its list is at most 28dvh high and scrolls inside itself. Each row is at
   least 52px high, with 4px padding and 8px at the left, on `bgRaised` with a
@@ -5679,11 +5669,10 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   with radius 12, filled in `text` with the label in `surface`. Cancel is a
   48px button with a 1px `line` border and a `text` label at the regular
   weight. A tap on the backdrop cancels.
-  The screen ends above the phone's keyboard, so the field stays in sight;
-  while the keyboard is open the input area keeps no padding for the home bar
-  and the field's row has 6px under it, so the field is within 8px of the
-  keyboard. While not connected, after the session ended, or while it is not
-  followed yet, the keys, the keyboard button, the field, Clear, Enter, and
+  The screen ends above the phone's keyboard, so the keys stay in sight;
+  while the keyboard is open the input area keeps no padding for the home bar,
+  so the keys are within 8px of the keyboard. While not connected, after the session ended, or while it is not
+  followed yet, the keys, the keyboard button, and
   Stop are off and drawn at 60% opacity. A tap on
   a web link opens a new tab (issue 812). For an address on the desktop itself,
   such as `http://localhost:5173`, a sheet like the Commit screen's, "This

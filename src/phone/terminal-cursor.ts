@@ -1,7 +1,7 @@
 import { leftShowing } from "./terminal-place";
 import { GLIDE_MS, type TappedLink } from "./terminal-select";
 
-/** A terminal that is typed into directly (issue 949): its cursor, drawn and kept in view sideways as it moves, and what a tap on it means. */
+/** The cursor of the phone's terminal (issue 949), drawn and kept in view sideways as it moves, and what a tap on it means. */
 
 /** What of an xterm this needs. */
 interface CursorTerminal {
@@ -10,11 +10,11 @@ interface CursorTerminal {
 }
 
 /** xterm's setting for a cursor drawn without the keyboard, which the page's own field has. */
-export const cursorLook = (direct: boolean): { cursorInactiveStyle?: "block" } => direct ? { cursorInactiveStyle: "block" } : {};
+export const CURSOR_LOOK = { cursorInactiveStyle: "block" } as const;
 
 /** xterm draws no cursor until it had the keyboard once, which here it never has, or a program left its other screen, which this says. */
-export function wakeCursor(terminal: { write(data: string): void }, direct: boolean): void {
-	if (direct) terminal.write("\x1b[?1047l");
+export function wakeCursor(terminal: { write(data: string): void }): void {
+	terminal.write("\x1b[?1047l");
 }
 
 export interface CursorWatch {
@@ -49,7 +49,4 @@ export function createCursorWatch(parts: { terminal: CursorTerminal; scroller: H
 export const linkAfter = (find: () => TappedLink | null, sinceScroll: number): TappedLink | null => sinceScroll < GLIDE_MS ? null : find();
 
 /** What a quick tap does this long after the last scroll: a tap that stops a glide is part of the scroll, so it is taken and does nothing. */
-export function tapAfter(onTap: (() => void) | undefined, sinceScroll: number): (() => void) | null {
-	if (onTap === undefined) return null;
-	return sinceScroll >= GLIDE_MS ? onTap : () => {};
-}
+export const tapAfter = (onTap: () => void, sinceScroll: number): (() => void) => sinceScroll >= GLIDE_MS ? onTap : () => {};

@@ -13,6 +13,7 @@ import { type TerminalSessions, createTerminalSessions } from "../src/bun/termin
 import type { Repository, Worktree } from "../src/shared/model";
 import { SCROLLBACK_LIMIT, type TerminalOutput } from "../src/shared/terminal";
 import { SESSION_CLOSED_NOTE } from "../src/phone/phone-format";
+import { FOOT_KEYS } from "../src/phone/terminal-keys";
 import { RUN_GUARD_MS } from "../src/phone/run-guard";
 import { REDRAW_LIMIT_MILLISECONDS } from "../src/shared/terminal-redraw";
 import { sizesBesideRedraws } from "./support/phone";
@@ -24,7 +25,7 @@ import { quietTable } from "./support/phone-page";
  * own terminal sessions with a stand-in pseudo terminal that records what is typed and the sizes it is given, and
  * prints what the test says. The window never acknowledges a draw (`undrawnLimit` 1), so only the phone's own tap
  * carries output, as with a hidden window. The page pairs from an offer link, opens a worktree, taps a session, and
- * types through the key row and the field in headless Chrome at a phone's size.
+ * types through the key row and the hidden field in headless Chrome at a phone's size.
  */
 
 setDefaultTimeout(60_000);
@@ -167,6 +168,11 @@ const onScreen = (name: string) => phone!.until(`document.querySelector("[data-s
 const shownText = () => phone!.evaluate<string>(`document.querySelector(".xterm-rows")?.textContent ?? ""`);
 const showing = (text: string) => phone!.until(`(document.querySelector(".xterm-rows")?.textContent ?? "").includes(${JSON.stringify(text)})`, `the terminal showed ${text}`);
 const agent = () => standIns[0]!;
+/** Give the hidden field the keyboard, by the row's button. */
+const showKeyboard = async () => {
+	await phone!.tap(".keyboard-toggle");
+	expect(await phone!.evaluate(`document.activeElement?.id`)).toBe("terminal-typing");
+};
 /** Waits until the stand-in was typed `count` writes in all, and answers them. */
 async function typedUntil(count: number): Promise<string[]> {
 	for (let round = 0; round < 200 && agent().typed.length < count; round += 1) await Bun.sleep(10);
@@ -246,7 +252,7 @@ const textSizeScript = (saved: string | undefined) => saved === undefined
 	: `if (localStorage.getItem("timber-phone-terminal-text-size") === null) localStorage.setItem("timber-phone-terminal-text-size", ${JSON.stringify(saved)});`;
 
 /** The quiet time the tests use: long enough that words fired one after another never wait it out. */
-const QUIET = { whenQuiet: "send", quietSeconds: 1 } as const;
+const QUIET = { quietSeconds: 1 } as const;
 
 /** Pair from the link and wait for the Workspace screen, with the stand-in recognizer in. */
 async function pairToWorkspace(link: string, options: OpenOptions = {}): Promise<void> {
@@ -302,7 +308,7 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 		await terminals.close(id);
 	});
 
-	test("opens on its scrollback and follows live output, and every key and the field send their bytes, without the pty's size changing", async () => {
+	test("opens on its scrollback and follows live output, and every key and the keyboard send their bytes, without the pty's size changing", async () => {
 		const { link } = startBridge();
 		await openAgent(link);
 
@@ -331,21 +337,18 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 		await phone!.tap(`[data-key="left"]`);
 		expect((await typedUntil(before + 9)).slice(before + 7)).toEqual(["\x1bOA", "\x1bOD"]);
 
-		// Ctrl stays held until the next key: Ctrl and a letter typed in the field sends its control byte.
+		// Ctrl stays held until the next key: Ctrl and a letter typed sends its control byte.
 		await phone!.tap(`[data-key="ctrl"]`);
 		expect(await phone!.evaluate(`document.querySelector('[data-key="ctrl"]').getAttribute("aria-pressed")`)).toBe("true");
-		await phone!.tap("#terminal-field");
+		await showKeyboard();
 		await phone!.type("d");
 		expect((await typedUntil(before + 10)).slice(before + 9)).toEqual(["\x04"]);
-		expect(await phone!.evaluate(`[document.querySelector("#terminal-field").value, document.querySelector('[data-key="ctrl"]').getAttribute("aria-pressed")]`)).toEqual(["", "false"]);
+		expect(await phone!.evaluate(`document.querySelector('[data-key="ctrl"]').getAttribute("aria-pressed")`)).toBe("false");
 
-		// The field: Enter sends the text and a carriage return and clears it; an empty Enter sends the carriage return.
-		expect(await phone!.evaluate(`[document.querySelector("label[for=terminal-field]").textContent, document.querySelector("#terminal-field").placeholder]`)).toEqual(["Send to terminal", "Type, then Enter"]);
+		// Text goes as it is typed, and Enter sends a carriage return.
 		await phone!.type("ls -la");
-		await phone!.tap(".enter");
-		await phone!.tap(".enter");
-		expect((await typedUntil(before + 12)).slice(before + 10)).toEqual(["ls -la\r", "\r"]);
-		expect(await phone!.evaluate(`document.querySelector("#terminal-field").value`)).toBe("");
+		await phone!.tap("[data-key=enter]");
+		expect((await typedUntil(before + 12)).slice(before + 10)).toEqual(["ls -la", "\r"]);
 
 		// Stop sends Ctrl-C.
 		await phone!.tap(".stop");
@@ -447,7 +450,6 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 		bridge!.stop();
 		bridge = null;
 		await phone!.until(`document.querySelector(".terminal-notice")?.textContent === "Not connected"`, "the screen said it lost the desktop");
-		expect(await phone!.evaluate(`document.querySelector(".enter").disabled`)).toBe(true);
 		expect(await phone!.evaluate(`[...document.querySelectorAll(".key, .keyboard-toggle")].every(key => key.disabled)`)).toBe(true);
 		agent().print("marker-while-away\r\n");
 
@@ -494,7 +496,7 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 		standIns.at(-1)!.end(3);
 		await phone!.until(`document.querySelector(".terminal-notice")?.textContent === "The session ended. Exited with code 3."`, "the screen said the session ended");
 		expect(await phone!.evaluate(`document.querySelectorAll(".mic").length`)).toBe(1);
-		expect(await phone!.evaluate(`[...document.querySelectorAll(".key, .mic, .stop, .enter, #terminal-field")].every(control => control.disabled)`)).toBe(true);
+		expect(await phone!.evaluate(`[...document.querySelectorAll(".key, .mic, .stop, #terminal-typing")].every(control => control.disabled)`)).toBe(true);
 
 		await terminals.close(shell.session.id);
 		await onScreen("worktree");
@@ -664,12 +666,13 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 	describe("the key row (issue 809)", () => {
 		const pressed = (key: string) => phone!.evaluate<string | null>(`document.querySelector('[data-key="${key}"]').getAttribute("aria-pressed")`);
 
-		test("holds thirty keys, each at least 44 by 44, which scroll sideways in a row beside the keyboard button", async () => {
+		test("holds File, Enter, voice and every key, each at least 44 by 44, which scroll sideways in a row beside the keyboard button", async () => {
 			await openAgent(startBridge().link);
 			await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
-			const boxes = await phone!.evaluate<{ key: string | null; width: number; height: number; name: string | null }[]>(`[...document.querySelectorAll(".key-row .key")].map(key => { const box = key.getBoundingClientRect(); return { key: key.dataset.key, width: box.width, height: box.height, name: key.getAttribute("aria-label") }; })`);
-			expect(boxes).toHaveLength(30);
-			expect(boxes.slice(0, 8).map(box => box.key)).toEqual(["esc", "tab", "ctrl-c", "ctrl", "up", "down", "left", "right"]);
+			const boxes = await phone!.evaluate<{ key: string | null; width: number; height: number; name: string | null }[]>(`[...document.querySelectorAll(".key-row button")].map(key => { const box = key.getBoundingClientRect(); return { key: key.dataset.key ?? key.className, width: box.width, height: box.height, name: key.getAttribute("aria-label") }; })`);
+			expect(boxes.map(box => box.key)).toEqual(FOOT_KEYS.slice(0, -1).map(key => key === "voice" ? "mic" : key));
+			// The three that were beside the text box show without scrolling (issue 1157).
+			expect(await phone!.evaluate(`[...document.querySelectorAll(".attach, [data-key=enter], .mic")].every(key => key.getBoundingClientRect().right <= document.querySelector(".key-row").getBoundingClientRect().right)`)).toBe(true);
 			for (const box of boxes) {
 				expect([box.key, box.width >= 44, box.height >= 44, (box.name?.length ?? 0) > 0]).toEqual([box.key, true, true, true]);
 			}
@@ -702,23 +705,22 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			};
 			await tapKeys(["shift-tab", "page-up", "page-down", "home", "end", "pipe", "tilde", "slash", "hyphen", "enter", "space", "backspace", "delete", "ctrl-d", "ctrl-z", "ctrl-r", "ctrl-a", "ctrl-e", "ctrl-w", "ctrl-u", "ctrl-l"]);
 			expect((await typedUntil(before + 21)).slice(before)).toEqual(["\x1b[Z", "\x1b[5~", "\x1b[6~", "\x1b[H", "\x1b[F", "|", "~", "/", "-", "\r", " ", "\x7f", "\x1b[3~", "\x04", "\x1a", "\x12", "\x01", "\x05", "\x17", "\x15", "\x0c"]);
-			expect(await phone!.evaluate(`document.querySelector("#terminal-field").value`)).toBe("");
 
-			// Alt held, then one character typed at the end of the field: ESC and the character, kept out of the field.
+			// Alt held, then one character typed: ESC and the character.
 			await tapKeys(["alt"]);
 			expect(await pressed("alt")).toBe("true");
-			await phone!.tap("#terminal-field");
+			await showKeyboard();
 			await phone!.type("f");
 			expect((await typedUntil(before + 22)).slice(before + 21)).toEqual(["\x1bf"]);
-			expect(await phone!.evaluate(`[document.querySelector("#terminal-field").value, document.querySelector('[data-key="alt"]').getAttribute("aria-pressed")]`)).toEqual(["", "false"]);
-			// A character the key does not allow goes into the field, and Alt lets go.
+			expect(await pressed("alt")).toBe("false");
+			// A character the key does not allow goes as it is, and Alt lets go.
 			await tapKeys(["alt"]);
 			await phone!.type("é");
-			expect(await phone!.evaluate(`[document.querySelector("#terminal-field").value, document.querySelector('[data-key="alt"]').getAttribute("aria-pressed")]`)).toEqual(["é", "false"]);
-			await phone!.tap(".clear");
+			expect((await typedUntil(before + 23)).slice(before + 22)).toEqual(["é"]);
+			expect(await pressed("alt")).toBe("false");
 			// Alt and a row key: ESC and its byte. Ctrl lets Alt go and the reverse; a held one lets go when pressed again.
 			await tapKeys(["alt", "pipe"]);
-			expect((await typedUntil(before + 23)).slice(before + 22)).toEqual(["\x1b|"]);
+			expect((await typedUntil(before + 24)).slice(before + 23)).toEqual(["\x1b|"]);
 			await tapKeys(["alt", "ctrl"]);
 			expect([await pressed("alt"), await pressed("ctrl")]).toEqual(["false", "true"]);
 			await tapKeys(["alt"]);
@@ -728,12 +730,11 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			// Any other key lets Alt go and acts as usual.
 			await tapKeys(["alt", "up"]);
 			expect(await pressed("alt")).toBe("false");
-			expect((await typedUntil(before + 24)).slice(before + 23)).toEqual(["\x1b[A"]);
-			// Starting to listen lets Alt go, and so does Enter.
-			await tapKeys(["alt"]);
-			await phone!.tap(".enter");
+			expect((await typedUntil(before + 25)).slice(before + 24)).toEqual(["\x1b[A"]);
+			// Alt and Enter is a line break to an agent, and lets Alt go.
+			await tapKeys(["alt", "enter"]);
 			expect(await pressed("alt")).toBe("false");
-			expect((await typedUntil(before + 25)).slice(before + 24)).toEqual(["\r"]);
+			expect((await typedUntil(before + 26)).slice(before + 25)).toEqual(["\x1b\r"]);
 		});
 	});
 
@@ -754,51 +755,30 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			await showing("bracketed-on");
 		};
 		const typeAndEnter = async (text: string) => {
-			await phone!.tap("#terminal-field");
+			await phone!.evaluate(`document.querySelector("#terminal-typing").focus()`);
 			await phone!.type(text);
-			await phone!.tap(".enter");
+			await phone!.tap("[data-key=enter]");
 		};
 
-		test("long text is one write, a bracketed paste with the carriage return after it", async () => {
+		test("long text is one bracketed paste, and the carriage return is a write after it", async () => {
 			await ready();
 			const before = agent().typed.length;
 			await typeAndEnter("fix the bug");
-			expect(await sentSince(before, 1)).toEqual({ writes: ["\x1b[200~fix the bug\x1b[201~\r"], extra: 0 });
+			expect(await sentSince(before, 2)).toEqual({ writes: ["\x1b[200~fix the bug\x1b[201~", "\r"], extra: 0 });
 		});
 
-		test("one character is a key and then, 100 ms later, the carriage return", async () => {
+		test("one character is a key, and then the carriage return", async () => {
 			await ready();
 			const before = agent().typed.length;
 			await typeAndEnter("1");
 			expect(await sentSince(before, 2)).toEqual({ writes: ["1", "\r"], extra: 0 });
 		});
 
-		test("an empty field is the carriage return alone", async () => {
+		test("with nothing typed it is the carriage return alone", async () => {
 			await ready();
 			const before = agent().typed.length;
-			await phone!.tap(".enter");
+			await phone!.tap("[data-key=enter]");
 			expect(await sentSince(before, 1)).toEqual({ writes: ["\r"], extra: 0 });
-		});
-
-		test("a key tapped within the 100 ms goes after the carriage return, and Stop drops it", async () => {
-			await ready();
-			const before = agent().typed.length;
-			await typeAndEnter("2");
-			await phone!.evaluate(`document.querySelector('[data-key="tab"]').click()`);
-			expect(await sentSince(before, 3)).toEqual({ writes: ["2", "\r", "\t"], extra: 0 });
-			const stopped = agent().typed.length;
-			await typeAndEnter("3");
-			await phone!.evaluate(`document.querySelector(".stop").click()`);
-			expect(await sentSince(stopped, 2)).toEqual({ writes: ["3", "\x03"], extra: 0 });
-		});
-
-		test("the automatic send after dictation gives the same bytes as Enter", async () => {
-			await ready();
-			const before = agent().typed.length;
-			await phone!.tap(".mic");
-			await phone!.until(`document.querySelector(".mic").getAttribute("aria-pressed") === "true"`, "listening");
-			await phone!.evaluate(`window.fire("result", [["hello world", true]])`);
-			expect(await sentSince(before, 1)).toEqual({ writes: ["\x1b[200~hello world\x1b[201~\r"], extra: 0 });
 		});
 
 		test("is the same after a reconnect, which draws the mode again from the snapshot", async () => {
@@ -815,10 +795,10 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on again");
 			const before = agent().typed.length;
 			await typeAndEnter("after the reconnect");
-			expect(await sentSince(before, 1)).toEqual({ writes: ["\x1b[200~after the reconnect\x1b[201~\r"], extra: 0 });
+			expect(await sentSince(before, 2)).toEqual({ writes: ["\x1b[200~after the reconnect\x1b[201~", "\r"], extra: 0 });
 		});
 
-		test("a shell with bracketed paste on still gets the text and the carriage return in one write", async () => {
+		test("a shell with bracketed paste on gets what is typed as it is typed, not as a paste", async () => {
 			const shell = await terminals.open({ repository: repository.path, worktree: repository.worktrees[1]!.path, cols: 80, rows: 24 });
 			if (shell.outcome !== "opened") throw new Error("no shell");
 			const standIn = standIns.at(-1)!;
@@ -828,16 +808,16 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			await showing("shell-bracketed");
 			await typeAndEnter("ls -la");
 			await typeAndEnter("y");
-			for (let round = 0; round < 200 && standIn.typed.length < 2; round += 1) await Bun.sleep(10);
+			for (let round = 0; round < 200 && standIn.typed.length < 4; round += 1) await Bun.sleep(10);
 			await Bun.sleep(250);
-			expect(standIn.typed).toEqual(["ls -la\r", "y\r"]);
+			expect(standIn.typed).toEqual(["ls -la", "\r", "y", "\r"]);
 		});
 	});
 
 	describe("the keyboard button, the gap, and Clear (issue 865)", () => {
-		const bottoms = () => phone!.evaluate<{ gap: number; padding: string; inputPadding: string; open: string | undefined }>(`(() => {
-			const field = document.querySelector("#terminal-field").getBoundingClientRect();
-			return { gap: visualViewport.height - field.bottom, padding: getComputedStyle(document.querySelector(".terminal-input")).paddingBottom, inputPadding: getComputedStyle(document.querySelector(".input-row")).paddingBottom, open: document.querySelector("[data-screen=terminal]").dataset.keyboard };
+		const bottoms = () => phone!.evaluate<{ gap: number; padding: string; open: string | undefined }>(`(() => {
+			const key = document.querySelector(".key").getBoundingClientRect();
+			return { gap: visualViewport.height - key.bottom, padding: getComputedStyle(document.querySelector(".terminal-input")).paddingBottom, open: document.querySelector("[data-screen=terminal]").dataset.keyboard };
 		})()`);
 		const keyboardOpen = async (pixels: number) => {
 			await phone!.keyboard(pixels);
@@ -845,7 +825,7 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 		};
 		const toggle = () => phone!.evaluate<{ label: string | null; disabled: boolean; width: number; height: number; svg: string }>(`(() => { const button = document.querySelector(".keyboard-toggle"), box = button.getBoundingClientRect(); return { label: button.getAttribute("aria-label"), disabled: button.disabled, width: box.width, height: box.height, svg: button.querySelector("svg path:last-child").getAttribute("d") }; })()`);
 
-		test("with the keyboard open the field sits within 8px of the visible bottom, and the home bar's padding returns when it closes", async () => {
+		test("with the keyboard open the keys sit within 8px of the visible bottom, and the home bar's padding returns when it closes", async () => {
 			await openAgent(startBridge().link);
 			await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
 			await phone!.turn("upright");
@@ -853,12 +833,12 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			await keyboardOpen(300);
 			const open = await bottoms();
 			expect(open.padding).toBe("0px");
-			expect(open.inputPadding).toBe("6px");
 			expect(open.gap).toBeGreaterThanOrEqual(0);
 			expect(open.gap).toBeLessThanOrEqual(8);
 			await keyboardOpen(0);
 			const closed = await bottoms();
-			expect([closed.padding, closed.inputPadding]).toEqual(["34px", "12px"]);
+			expect(closed.padding).toBe("34px");
+			expect(closed.gap - 34).toBeLessThanOrEqual(8);
 		});
 
 		test("the keyboard button shows or hides the keyboard from the keyboard's state, never from focus, and the page does not scroll", async () => {
@@ -869,7 +849,7 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			expect(closed).toMatchObject({ label: "Show keyboard", disabled: false });
 			expect(closed.width).toBeGreaterThanOrEqual(44);
 			expect(closed.height).toBeGreaterThanOrEqual(44);
-			const focused = () => phone!.evaluate<boolean>(`document.activeElement === document.querySelector("#terminal-field")`);
+			const focused = () => phone!.evaluate<boolean>(`document.activeElement === document.querySelector("#terminal-typing")`);
 			// Show: focus inside the tap.
 			await phone!.tap(".keyboard-toggle");
 			expect(await focused()).toBe(true);
@@ -883,9 +863,9 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			expect(await focused()).toBe(false);
 			await keyboardOpen(0);
 			// Focus kept with the keyboard hidden (Android's back button): the button still says Show, and a tap makes the field take focus again.
-			await phone!.evaluate(`document.querySelector("#terminal-field").focus()`);
+			await phone!.evaluate(`document.querySelector("#terminal-typing").focus()`);
 			expect((await toggle()).label).toBe("Show keyboard");
-			await phone!.evaluate(`window.focusEvents = 0; document.querySelector("#terminal-field").addEventListener("focus", () => window.focusEvents += 1)`);
+			await phone!.evaluate(`window.focusEvents = 0; document.querySelector("#terminal-typing").addEventListener("focus", () => window.focusEvents += 1)`);
 			await phone!.tap(".keyboard-toggle");
 			expect(await phone!.evaluate(`window.focusEvents`)).toBe(1);
 			expect(await focused()).toBe(true);
@@ -903,45 +883,19 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			expect(await phone!.evaluate(`[...document.querySelectorAll(".key")].every(key => key.disabled)`)).toBe(true);
 		});
 
-		test("Clear is in the field's right end only with text, sends nothing, and leaves the focus where it was", async () => {
-			await openAgent(startBridge().link);
-			await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
-			expect(await phone!.evaluate(`document.querySelectorAll(".clear").length`)).toBe(0);
-			const before = agent().typed.length;
-			await phone!.tap("#terminal-field");
-			await phone!.type("some words");
-			const clear = await phone!.evaluate<{ label: string | null; type: string; width: number; height: number; insideField: boolean; padding: string }>(`(() => {
-				const button = document.querySelector(".clear"), box = button.getBoundingClientRect(), field = document.querySelector("#terminal-field").getBoundingClientRect();
-				return { label: button.getAttribute("aria-label"), type: button.type, width: box.width, height: box.height, insideField: box.right <= field.right + 0.5 && box.left >= field.left && box.left > field.left + field.width / 2, padding: getComputedStyle(document.querySelector("#terminal-field")).paddingRight };
-			})()`);
-			expect(clear).toMatchObject({ label: "Clear", type: "button", insideField: true });
-			expect(clear.width).toBeGreaterThanOrEqual(36);
-			expect(clear.height).toBeGreaterThanOrEqual(44);
-			expect(Number.parseFloat(clear.padding)).toBeGreaterThanOrEqual(clear.width);
-			await phone!.tap(".clear");
-			expect(await phone!.evaluate(`[document.querySelector("#terminal-field").value, document.querySelectorAll(".clear").length, document.activeElement === document.querySelector("#terminal-field")]`)).toEqual(["", 0, true]);
-			await Bun.sleep(200);
-			expect(agent().typed.length).toBe(before);
-			// Without the focus on the field, Clear does not take it.
-			await phone!.type("more");
-			await phone!.evaluate(`document.querySelector("#terminal-field").blur()`);
-			await phone!.tap(".clear");
-			expect(await phone!.evaluate(`document.activeElement === document.querySelector("#terminal-field")`)).toBe(false);
-		});
-
-		test("Clear while listening stops listening and sends nothing", async () => {
-			await openAgent(startBridge().link);
+		test("Clear while listening stops listening and drops the words", async () => {
+			await openAgent(startBridge().link, { settings: { quietSeconds: 10 } });
 			await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
 			const before = agent().typed.length;
 			await phone!.tap(".mic");
 			await phone!.until(`document.querySelector(".mic").getAttribute("aria-pressed") === "true"`, "listening");
 			await phone!.evaluate(`window.fire("result", [["say this", false]])`);
-			await phone!.until(`document.querySelector("#terminal-field").value === "say this"`, "the field held the words");
-			await phone!.tap(".clear");
+			await phone!.until(`document.querySelector(".direct-heard")?.textContent === "say this"`, "the words showed");
+			await phone!.tap("[data-key=clear]");
 			await phone!.until(`document.querySelector(".mic").getAttribute("aria-pressed") === "false"`, "listening stopped");
-			expect(await phone!.evaluate(`document.querySelector("#terminal-field").value`)).toBe("");
 			await Bun.sleep(1400);
-			expect(agent().typed.length).toBe(before);
+			// Only Clear's own bytes, which empty the prompt.
+			expect(agent().typed.slice(before)).toEqual(["\x05\x15"]);
 		});
 
 		test("the microphone is filled with the error color while recording, and its label says so", async () => {
@@ -1039,12 +993,18 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 	});
 
 	describe("dictation", () => {
-		const field = () => phone!.evaluate<string>(`document.querySelector("#terminal-field").value`);
 		const mic = () => phone!.evaluate<[string | null, string | null, string]>(`(() => { const mic = document.querySelector(".mic"); return [mic.getAttribute("aria-label"), mic.getAttribute("aria-pressed"), mic.className]; })()`);
-		const line = () => phone!.evaluate<string[]>(`[...document.querySelectorAll(".terminal-input [role=status]")].map(each => each.textContent)`);
+		const line = () => phone!.evaluate<string[]>(`[...document.querySelectorAll(".terminal-input .dictation-line:not(.direct-heard)")].map(each => each.textContent)`);
 		const fire = (kind: "result" | "error" | "end", detail?: unknown) => phone!.evaluate(`window.fire(${JSON.stringify(kind)}, ${JSON.stringify(detail ?? null)})`);
 		const calls = () => phone!.evaluate<string[][]>(`window.recognizers.map(each => each.calls)`);
-		const fieldIs = (text: string) => phone!.until(`document.querySelector("#terminal-field").value === ${JSON.stringify(text)}`, `the field held ${text}`);
+		const heard = (text: string) => phone!.until(`document.querySelector(".direct-heard")?.textContent === ${JSON.stringify(text)}`, `the line over the keys showed ${text}`);
+		const idle = () => phone!.until(`document.querySelector(".mic").getAttribute("aria-pressed") === "false"`, "the microphone went idle");
+		/** Waits for these writes since `before`, and that nothing follows them, not even after the quiet time. */
+		const onlyTyped = async (before: number, writes: string[]) => {
+			await typedUntil(before + writes.length);
+			await Bun.sleep(1500);
+			expect(agent().typed.slice(before)).toEqual(writes);
+		};
 		/** Opens the session, waits for the keys, and taps the microphone. */
 		async function listen(options: OpenOptions = {}): Promise<number> {
 			await openAgent(startBridge().link, options);
@@ -1055,73 +1015,58 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			return before;
 		}
 
-		test("fills the field as words are heard, and sends them once, with Enter's bytes, after the quiet time", async () => {
+		test("shows the words as they are heard, and types them once at the cursor after the quiet time, where they wait for Enter", async () => {
 			const before = await listen();
 			expect(await mic()).toEqual(["Recording. Tap to stop", "true", "mic"]);
-			expect(await line()).toEqual(["Listening. Sends after 1 second of quiet. Tap the microphone to stop without sending."]);
+			expect(await line()).toEqual(["Listening. Stops after 1 second of quiet, or tap the microphone."]);
 			expect(await calls()).toEqual([["start"]]);
-			expect(agent().typed.length).toBe(before);
 
 			await fire("result", [["hello wor", false]]);
-			await fieldIs("hello wor");
 			await fire("result", [["hello world", true]]);
-			await fieldIs("hello world");
 			await fire("result", [["hello world", true], [" again", false]]);
-			await fieldIs("hello world again");
-			expect((await typedUntil(before + 1)).slice(before)).toEqual(["hello world again\r"]);
-			await Bun.sleep(1500);
-			expect(agent().typed.length).toBe(before + 1);
-			expect(await field()).toBe("");
-			expect((await mic())[0]).toBe("Dictate");
-			expect((await mic())[1]).toBe("false");
-			expect(await line()).toEqual([]);
+			await onlyTyped(before, ["hello world again"]);
+			expect((await mic()).slice(0, 2)).toEqual(["Dictate", "false"]);
+			expect(await phone!.evaluate(`document.querySelectorAll(".terminal-input [role=status]").length`)).toBe(0);
 			expect((await calls())[0]).toEqual(["start", "abort"]);
+			await phone!.tap("[data-key=enter]");
+			expect((await typedUntil(before + 2)).slice(before + 1)).toEqual(["\r"]);
 		});
 
-		test("with the setting on keep, the words stay in the field after the quiet time until Enter sends them", async () => {
-			const before = await listen({ settings: { whenQuiet: "keep", quietSeconds: 1 } });
-			expect(await line()).toEqual(["Listening. Stops after 1 second of quiet, or tap the microphone."]);
-			await fire("result", [["keep these", true]]);
-			await fieldIs("keep these");
-			await phone!.until(`document.querySelector(".mic").getAttribute("aria-pressed") === "false"`, "listening stopped after the quiet time");
-			await Bun.sleep(300);
-			expect(agent().typed.length).toBe(before);
-			expect(await field()).toBe("keep these");
-			await phone!.tap(".enter");
-			expect((await typedUntil(before + 1)).slice(before)).toEqual(["keep these\r"]);
-		});
-
-		test("tapping the microphone again stops listening and sends nothing, with the words kept", async () => {
-			const before = await listen();
+		test("tapping the microphone again stops listening, and the words go to the cursor with no Enter", async () => {
+			const before = await listen({ settings: { quietSeconds: 10 } });
 			await fire("result", [["not yet", false]]);
-			await fieldIs("not yet");
 			await phone!.tap(".mic");
-			expect((await mic())[0]).toBe("Dictate");
-			await Bun.sleep(1500);
-			expect(agent().typed.length).toBe(before);
-			expect(await field()).toBe("not yet");
+			await idle();
+			await onlyTyped(before, ["not yet"]);
 			expect((await calls())[0]).toEqual(["start", "abort"]);
+		});
+
+		test("while it listens the microphone stays in sight as the keys scroll, and a tap on it there stops it (issue 1157)", async () => {
+			const before = await listen({ settings: { quietSeconds: 10 } });
+			await fire("result", [["in sight", false]]);
+			await phone!.evaluate(`document.querySelector(".key-row").scrollLeft = 10000`);
+			const inSight = () => phone!.evaluate<boolean>(`(() => { const mic = document.querySelector(".mic").getBoundingClientRect(), row = document.querySelector(".key-row").getBoundingClientRect(); return mic.left >= row.left && mic.right <= row.right && document.elementFromPoint(mic.left + 22, mic.top + 22).closest(".mic") !== null; })()`);
+			expect(await inSight()).toBe(true);
+			await phone!.evaluate(`(() => { const mic = document.querySelector(".mic").getBoundingClientRect(); document.elementFromPoint(mic.left + 22, mic.top + 22).closest("button").click(); })()`);
+			await idle();
+			expect((await typedUntil(before + 1)).slice(before)).toEqual(["in sight"]);
+			expect(await inSight()).toBe(false);
 		});
 
 		describe("the second tap (issue 865)", () => {
-			const idle = () => phone!.until(`document.querySelector(".mic").getAttribute("aria-pressed") === "false"`, "the microphone went idle");
-
 			test("an abort that throws still leaves the button idle and the words kept", async () => {
-				const before = await listen();
+				const before = await listen({ settings: { quietSeconds: 10 } });
 				await fire("result", [["keep me", false]]);
-				await fieldIs("keep me");
 				await phone!.evaluate(`window.abortThrows = true`);
 				await phone!.tap(".mic");
 				await idle();
 				expect((await mic())[0]).toBe("Dictate");
 				expect(await line()).toEqual([]);
-				await Bun.sleep(1500);
-				expect(await field()).toBe("keep me");
-				expect(agent().typed.length).toBe(before);
+				await onlyTyped(before, ["keep me"]);
 			});
 
 			test("an end that arrives late, after the abort, does not start listening again", async () => {
-				await listen();
+				await listen({ settings: { quietSeconds: 10 } });
 				await fire("result", [["words", false]]);
 				await phone!.tap(".mic");
 				await idle();
@@ -1133,7 +1078,7 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			});
 
 			test("a start that throws while the previous recognition is ending leaves the button honest", async () => {
-				await listen();
+				const before = await listen({ settings: { quietSeconds: 10 } });
 				await fire("result", [["one", false]]);
 				await Bun.sleep(350);
 				await phone!.evaluate(`window.startThrows = true`);
@@ -1143,7 +1088,7 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 				expect((await mic())[1]).toBe("true");
 				await phone!.tap(".mic");
 				await idle();
-				expect(await field()).toBe("one");
+				expect((await typedUntil(before + 1)).slice(before)).toEqual(["one"]);
 				// Starting again while the browser still refuses is told, and the button is idle.
 				await phone!.tap(".mic");
 				await phone!.until(`document.querySelector(".terminal-input [role=status]")?.textContent?.length > 0`, "the problem was told");
@@ -1158,34 +1103,28 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 				await Bun.sleep(300);
 				expect((await mic())[1]).toBe("false");
 				expect(await calls()).toEqual([["start", "abort"]]);
-				await Bun.sleep(1500);
-				expect(agent().typed.length).toBe(before);
+				await onlyTyped(before, []);
 			});
 		});
 
-		test("Enter while listening sends once, and a result that arrives after it does not fill the field again", async () => {
+		test("Enter while listening sends the words once, and a result that arrives after it is dropped", async () => {
 			const before = await listen();
 			await fire("result", [["run it", true]]);
-			await fieldIs("run it");
-			await phone!.tap(".enter");
-			expect((await typedUntil(before + 1)).slice(before)).toEqual(["run it\r"]);
+			await phone!.tap("[data-key=enter]");
+			await typedUntil(before + 2);
 			expect((await mic())[0]).toBe("Dictate");
 			await fire("result", [["run it", true], [" late", true]]);
-			await Bun.sleep(1500);
-			expect(await field()).toBe("");
-			expect(agent().typed.length).toBe(before + 1);
+			await onlyTyped(before, ["run it", "\r"]);
 		});
 
-		test("typing by hand while listening stops it and keeps what was typed", async () => {
-			const before = await listen();
+		test("typing by hand while listening stops it, and the letters go after the words", async () => {
+			const before = await listen({ settings: { quietSeconds: 10 } });
 			await fire("result", [["say", false]]);
-			await fieldIs("say");
-			await phone!.tap("#terminal-field");
+			await heard("say");
+			await showKeyboard();
 			await phone!.type("!");
-			await phone!.until(`document.querySelector(".mic").getAttribute("aria-pressed") === "false"`, "listening stopped");
-			await Bun.sleep(1500);
-			expect(await field()).toBe("say!");
-			expect(agent().typed.length).toBe(before);
+			await idle();
+			await onlyTyped(before, ["say", "!"]);
 		});
 
 		test("starting to listen lets Ctrl go, and the words are never sent as a control byte", async () => {
@@ -1198,73 +1137,59 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			await phone!.until(`document.querySelector(".mic").getAttribute("aria-pressed") === "true"`, "listening");
 			expect(await phone!.evaluate(`document.querySelector('[data-key="ctrl"]').getAttribute("aria-pressed")`)).toBe("false");
 			await fire("result", [["d", false]]);
-			await fieldIs("d");
 			await phone!.tap(".mic");
-			expect(agent().typed.length).toBe(before);
+			expect((await typedUntil(before + 1)).slice(before)).toEqual(["d"]);
 		});
 
 		test("an error says what to do and goes back to idle, and starting again clears it", async () => {
 			await listen();
 			await fire("error", "not-allowed");
-			await phone!.until(`document.querySelector(".mic").getAttribute("aria-pressed") === "false"`, "the microphone went idle");
+			await idle();
 			expect(await line()).toEqual(["The microphone is blocked for Timber in this phone's settings."]);
 			expect(await phone!.evaluate(`getComputedStyle(document.querySelector(".terminal-input [role=status]")).color`)).not.toBe(await phone!.evaluate(`getComputedStyle(document.querySelector(".terminal-name")).color`));
 			await phone!.tap(".mic");
 			await phone!.until(`document.querySelector(".mic").getAttribute("aria-pressed") === "true"`, "listening again");
-			expect(await line()).toEqual(["Listening. Sends after 1 second of quiet. Tap the microphone to stop without sending."]);
+			expect(await line()).toEqual(["Listening. Stops after 1 second of quiet, or tap the microphone."]);
 			await fire("error", "no-speech");
 			expect((await mic())[1]).toBe("true");
 		});
 
-		test("when the recognizer ends by itself it is started again from the field's text, and the quiet time still runs out", async () => {
-			const before = await listen({ settings: { whenQuiet: "send", quietSeconds: 1 } });
+		test("when the recognizer ends by itself it is started again after the words so far, and the quiet time still runs out", async () => {
+			const before = await listen();
 			await fire("result", [["one", true]]);
-			await fieldIs("one");
 			// Not at once: a recognition that ends as soon as it began is not begun again.
 			await Bun.sleep(350);
 			await fire("end");
 			await phone!.until(`window.recognizers.length === 2`, "a second recognition started");
 			expect(await calls()).toEqual([["start"], ["start"]]);
 			await fire("result", [["two", false]]);
-			await fieldIs("one two");
-			expect((await typedUntil(before + 1)).slice(before)).toEqual(["one two\r"]);
+			await onlyTyped(before, ["one two"]);
 		});
 
-		test("a recognizer that ends as soon as it began is not started again, and silence with text typed before the tap sends nothing", async () => {
-			await openAgent(startBridge().link);
-			await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
-			await phone!.tap("#terminal-field");
-			await phone!.type("half");
-			const before = agent().typed.length;
-			await phone!.tap(".mic");
-			await phone!.until(`document.querySelector(".mic").getAttribute("aria-pressed") === "true"`, "the microphone showed listening");
+		test("a recognizer that ends as soon as it began is not started again, and silence types nothing", async () => {
+			const before = await listen();
 			await fire("end");
 			// Past the quiet time of 1 second, it still waits for a first word.
 			await Bun.sleep(1500);
 			expect((await mic())[1]).toBe("true");
-			// The wait for a first word is 8 seconds: then listening ends, and what was typed by hand stays unsent.
+			// The wait for a first word is 8 seconds: then listening ends.
 			await Bun.sleep(7000);
 			expect((await mic())[1]).toBe("false");
 			expect(await calls()).toEqual([["start", "abort"]]);
 			expect(agent().typed.length).toBe(before);
-			expect(await field()).toBe("half");
 		});
 
-		test("a key of the row and Stop end listening, so the words heard are not sent after them", async () => {
-			const before = await listen();
+		test("a key of the row ends listening and goes after the words, and Stop interrupts before them", async () => {
+			const before = await listen({ settings: { quietSeconds: 10 } });
 			await fire("result", [["rm everything", true]]);
-			await fieldIs("rm everything");
 			await phone!.tap(`[data-key="esc"]`);
-			expect((await mic())[1]).toBe("false");
+			await idle();
 			await phone!.tap(".mic");
 			await fire("result", [["again", true]]);
-			await fieldIs("rm everything again");
+			await heard("again");
 			await phone!.tap(".stop");
-			expect((await mic())[1]).toBe("false");
-			// Longer than the quiet time: only the two keys were typed.
-			await Bun.sleep(1400);
-			expect((await typedUntil(before + 2)).slice(before)).toEqual(["\x1b", "\x03"]);
-			expect(await field()).toBe("rm everything again");
+			await idle();
+			await onlyTyped(before, ["rm everything", "\x1b", "\x03", "again"]);
 		});
 
 		test("over plain http there is no microphone and no dictation settings, though the browser has a recognizer", async () => {
@@ -1289,30 +1214,26 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			await onScreen("terminal");
 			await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
 			expect(await phone!.evaluate(`document.querySelectorAll(".mic").length`)).toBe(0);
-			expect(await phone!.evaluate(`[...document.querySelectorAll(".input-row button")].map(button => button.className)`)).toEqual(["attach", "enter"]);
+			expect(await phone!.evaluate(`[...document.querySelectorAll(".key-row button")].slice(0, 3).map(button => button.dataset.key ?? button.className)`)).toEqual(["attach", "enter", "ctrl"]);
 		});
 
-		test("the Settings rows save the phone's choices: the switch, the slider, and the box", async () => {
+		test("the Settings rows save the phone's choice of pause, by the slider and the box", async () => {
 			await pairToWorkspace(startBridge().link, { settings: null });
 			await openSettings();
-			const saved = () => phone!.evaluate<{ whenQuiet: string; quietSeconds: number }>(`JSON.parse(localStorage.getItem("timber-phone-dictation"))`);
+			const saved = () => phone!.evaluate<{ quietSeconds: number }>(`JSON.parse(localStorage.getItem("timber-phone-dictation"))`);
 			const box = () => phone!.evaluate<string>(`document.querySelector("#dictation-seconds").value`);
 			await phone!.until(`document.querySelector("[data-dictation=settings]")`, "the dictation rows showed");
 			expect(await phone!.evaluate(`localStorage.getItem("timber-phone-dictation")`)).toBeNull();
-			expect(await phone!.evaluate(`[document.querySelector("#dictation-send-title").textContent, document.querySelector(".dictation-rows .push-note").textContent, document.querySelector("label[for=dictation-slider]").textContent, document.querySelector(".dictation-unit").textContent, document.querySelector(".dictation-rows .switch").getAttribute("aria-checked")]`))
-				.toEqual(["Send dictated words after a pause", "Off: the words stay in the field until Enter.", "Pause before sending", "seconds", "true"]);
+			expect(await phone!.evaluate(`[document.querySelector("#dictation-send-title"), document.querySelector("label[for=dictation-slider]").textContent, document.querySelector(".dictation-unit").textContent]`))
+				.toEqual([null, "Pause before listening stops", "seconds"]);
 			expect(await box()).toBe("2");
-
-			await phone!.tap(".dictation-rows .switch");
-			expect(await saved()).toEqual({ whenQuiet: "keep", quietSeconds: 2 });
-			expect(await phone!.evaluate(`document.querySelector("label[for=dictation-slider]").textContent`)).toBe("Pause before listening stops");
 
 			await phone!.evaluate(`(() => {
 				const slider = document.querySelector("#dictation-slider");
 				Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(slider, "5");
 				slider.dispatchEvent(new Event("input", { bubbles: true }));
 			})()`);
-			expect(await saved()).toEqual({ whenQuiet: "keep", quietSeconds: 5 });
+			expect(await saved()).toEqual({ quietSeconds: 5 });
 			expect(await box()).toBe("5");
 
 			const enterBox = async (text: string) => {
@@ -1341,7 +1262,6 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 
 	describe("dictation through the desktop (issue 829)", () => {
 		const THROUGH: DictationSettings = { ...QUIET, throughDesktop: true };
-		const field = () => phone!.evaluate<string>(`document.querySelector("#terminal-field").value`);
 		const mic = () => phone!.evaluate<[string | null, string | null]>(`(() => { const mic = document.querySelector(".mic"); return [mic.getAttribute("aria-label"), mic.getAttribute("aria-pressed")]; })()`);
 		const lineIs = (text: string) => phone!.until(`document.querySelector(".dictation-line")?.textContent === ${JSON.stringify(text)}`, `the line said ${text}`);
 		const hear = (seconds: number, level: number) => phone!.evaluate(`window.hear(${seconds}, ${level})`);
@@ -1382,42 +1302,42 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			await phone!.until(`window.microphone.node !== undefined && window.microphone.live === 1`, "the microphone opened");
 			await hear(0.5, 0.001);
 			await hear(1, 0.1);
-			await lineIs("Listening. Sends after 1 second of quiet. Tap the microphone to stop without sending.");
+			await lineIs("Listening. Stops after 1 second of quiet, or tap the microphone.");
 			expect(await mic()).toEqual(["Recording. Tap to stop", "true"]);
 		}
 
-		test("records, sends the clip to the desktop after the quiet time, and the words are sent once, with Enter's bytes", async () => {
+		test("records, sends the clip to the desktop after the quiet time, and the words are typed once and wait for Enter", async () => {
 			const { link, clips } = desktop();
 			const before = await open(link);
 			await speak();
 			await hear(1.1, 0.001);
-			expect((await typedUntil(before + 1)).slice(before)).toEqual(["run the tests\r"]);
+			expect((await typedUntil(before + 1)).slice(before)).toEqual(["run the tests"]);
 			expect(clips).toEqual([2.6 * 32_000]);
 			await phone!.until(`document.querySelector(".mic").getAttribute("aria-label") === "Dictate"`, "the microphone went idle");
-			expect([await field(), await live(), await phone!.evaluate(`window.recognizers.length`)]).toEqual(["", 0, 0]);
+			expect([await live(), await phone!.evaluate(`window.recognizers.length`), agent().typed.length]).toEqual([0, 0, before + 1]);
+			await phone!.tap("[data-key=enter]");
+			expect((await typedUntil(before + 2)).slice(before + 1)).toEqual(["\r"]);
 		});
 
-		test("set to keep, or stopped by a second tap, the words stay in the field until Enter sends them", async () => {
+		test("stopped by a second tap, the words come too", async () => {
 			const { link } = desktop();
 			const before = await open(link);
 			await speak();
 			await phone!.tap(".mic");
-			await phone!.until(`document.querySelector("#terminal-field").value === "run the tests"`, "the words came");
-			expect([await live(), agent().typed.length]).toEqual([0, before]);
-			await phone!.tap(".enter");
-			expect((await typedUntil(before + 1)).slice(before)).toEqual(["run the tests\r"]);
+			expect((await typedUntil(before + 1)).slice(before)).toEqual(["run the tests"]);
+			expect(await live()).toBe(0);
 		});
 
 		test("while the desktop works the button is not red and says so, and Enter waits for the words", async () => {
 			const { link, go } = desktop({ kind: "ready" }, true);
 			const before = await open(link);
 			await speak();
-			await phone!.tap(".enter");
+			await phone!.tap("[data-key=enter]");
 			await lineIs("The desktop is turning what you said into words. Tap the microphone to cancel.");
 			expect(await mic()).toEqual(["Turning speech into words. Tap to cancel", "false"]);
 			expect(agent().typed.length).toBe(before);
 			go();
-			expect((await typedUntil(before + 1)).slice(before)).toEqual(["run the tests\r"]);
+			expect((await typedUntil(before + 2)).slice(before)).toEqual(["run the tests", "\r"]);
 		});
 
 		test("a tap while the desktop works, or leaving the screen, stops the work there", async () => {
@@ -1436,13 +1356,13 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			expect(await live()).toBe(0);
 		});
 
-		test("a page put away lets the microphone go, and what was said stays in the field", async () => {
+		test("a page put away lets the microphone go, and what was said is typed with no Enter", async () => {
 			const { link } = desktop();
 			const before = await open(link);
 			await speak();
 			await phone!.evaluate(`Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange"))`);
-			await phone!.until(`document.querySelector("#terminal-field").value === "run the tests"`, "the words came");
-			expect([await live(), agent().typed.length]).toEqual([0, before]);
+			expect((await typedUntil(before + 1)).slice(before)).toEqual(["run the tests"]);
+			expect(await live()).toBe(0);
 		});
 
 		test("with the desktop's speech to text off, a tap says why and never opens the microphone; a blocked microphone says so", async () => {
@@ -1466,9 +1386,9 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			await phone!.until(`document.querySelector("${desktopSwitch}")?.getAttribute("aria-checked") === "false"`, "the switch showed, off");
 			await phone!.tap(desktopSwitch);
 			const saved = () => phone!.evaluate<unknown>(`JSON.parse(localStorage.getItem("timber-phone-dictation"))`);
-			expect(await saved()).toEqual({ whenQuiet: "send", quietSeconds: 2, throughDesktop: true });
+			expect(await saved()).toEqual({ quietSeconds: 2, throughDesktop: true });
 			await phone!.tap(desktopSwitch);
-			expect(await saved()).toEqual({ whenQuiet: "send", quietSeconds: 2 });
+			expect(await saved()).toEqual({ quietSeconds: 2 });
 			expect(await phone!.evaluate(`document.documentElement.scrollWidth <= innerWidth`)).toBe(true);
 		});
 	});
@@ -1590,11 +1510,11 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			const { link } = startBridge();
 			await openAgent(link, {}, id);
 			await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
-			await phone!.tap("#terminal-field");
+			await showKeyboard();
 			await openRow();
 			await tapSize("bigger");
 			await shows("13px");
-			expect(await phone!.evaluate(`document.activeElement?.id`)).toBe("terminal-field");
+			expect(await phone!.evaluate(`document.activeElement?.id`)).toBe("terminal-typing");
 			standIn.end(3);
 			await phone!.until(`document.querySelector(".terminal-notice")?.textContent === "The session ended. Exited with code 3."`, "the screen said the session ended");
 			await tapSize("smaller");

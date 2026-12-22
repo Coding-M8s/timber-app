@@ -14,7 +14,7 @@ import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { quietTable } from "./support/phone-page";
 
 /*
- * Issue 949 end to end: the phone page as it ships, with "Type straight into the terminal" on, over the real bridge
+ * Issue 949 end to end: the phone page as it ships, over the real bridge
  * and terminal sessions with a stand-in pseudo terminal that records what is typed and shows it. Chrome's own input
  * method and key events stand in for a phone's keyboard. What a real one does is not tried here.
  */
@@ -133,11 +133,10 @@ const STAND_INS = `
 	window.webkitSpeechRecognition = window.SpeechRecognition = class { constructor() { window.recognizer = this; } start() {} abort() {} };
 	window.say = words => window.recognizer.onresult({ results: [Object.assign([{ transcript: words }], { isFinal: true })] });
 	Object.defineProperty(navigator, "clipboard", { value: { readText: async () => { if (window.clipboardText === undefined) throw new Error("no"); return window.clipboardText; } } });`;
-const ON = `localStorage.setItem("timber-phone-direct-typing", "on");`;
 
 const onScreen = (name: string) => phone!.until(`document.querySelector("[data-screen=${name}]")`, `the ${name} screen showed`);
 
-async function openSession(link: string, session: string, before = ON): Promise<void> {
+async function openSession(link: string, session: string, before = ""): Promise<void> {
 	phone = await openPhonePage(link, { before: STAND_INS + before });
 	await onScreen("confirm");
 	await phone.tap(".button-main");
@@ -191,7 +190,6 @@ const pick = (name: string) => phone!.evaluate(`(() => {
 describe.skipIf(browserPath === null)("typing straight into the terminal (issue 949)", () => {
 	test("a tap opens the keyboard and letters go to the terminal as they are typed; a link, a scroll and a long press do not open it", async () => {
 		await openSession(startBridge().link, agentId);
-		expect(await phone!.evaluate(`[document.querySelector("#terminal-field"), document.querySelector(".enter")]`)).toEqual([null, null]);
 		// The cursor shows before anything is typed.
 		await phone!.until(`document.querySelector(".xterm-cursor")`, "the cursor was drawn");
 
@@ -357,36 +355,53 @@ describe.skipIf(browserPath === null)("typing straight into the terminal (issue 
 		expect((await measured()).bottom).toBe(844);
 	});
 
-	test("the switch is off at first, the field and Enter are as before without it, and it is kept on this phone", async () => {
-		await openSession(startBridge().link, agentId, "");
-		expect(await phone!.evaluate(`[document.querySelector("#terminal-field") !== null, document.querySelector(".enter") !== null, document.querySelector("#terminal-typing"), document.querySelector("[data-key=clear]")]`)).toEqual([true, true, null, null]);
+	test("after another app was in front, a page the iPhone left pushed up is followed, and the whole screen is used again (issue 1157)", async () => {
+		await openSession(startBridge().link, agentId);
+		await phone!.turn("upright");
+		const placed = () => phone!.evaluate<[number, number]>(`(() => { const box = document.querySelector("[data-screen=terminal]").getBoundingClientRect(); return [box.top, box.bottom]; })()`);
+		await phone!.evaluate(`Object.defineProperty(VisualViewport.prototype, "offsetTop", { configurable: true, get: () => window.pushed ?? 0 }); window.pushed = 55; true`);
+		await phone!.keyboard(336);
+		await phone!.until(`document.querySelector("[data-screen=terminal]").dataset.keyboard === "open"`, "the screen knew the keyboard");
+		// The keyboard is gone and the page is still pushed up, with no event of the visible part to say so.
+		await phone!.keyboard(0);
+		await phone!.until(`document.querySelector("[data-screen=terminal]").dataset.keyboard === undefined`, "the keyboard closed");
+		expect((await placed())[0]).toBe(55);
+		await phone!.evaluate(`window.pushed = 0; document.dispatchEvent(new Event("visibilitychange"))`);
+		await phone!.until(`document.querySelector("[data-screen=terminal]").getBoundingClientRect().top === 0`, "the screen went back to the top");
+		expect(await placed()).toEqual([0, 844]);
+	});
+
+	test("a phone that had the switch off has no box to type in either, and Settings has no switch (issue 1157)", async () => {
+		await openSession(startBridge().link, agentId, `localStorage.setItem("timber-phone-direct-typing", "off");`);
+		// Every field on the screen: the hidden one, and xterm's own, which takes nothing.
+		expect(await phone!.evaluate(`[...document.querySelectorAll("[data-screen=terminal] :is(input:not([type=file]), textarea)")].map(field => field.id || field.className).sort()`)).toEqual(["terminal-typing", "xterm-helper-textarea"]);
 		await tapAt(await placeOf(null));
-		expect(await hasKeyboard()).toBe(false);
+		expect(await hasKeyboard()).toBe(true);
+		await phone!.type("y");
+		await wrote(0, "y");
 		await phone!.tap(".back");
 		await onScreen("worktree");
 		await phone!.tap(".back");
 		await onScreen("workspace");
 		await phone!.tap("[data-open=settings]");
 		await onScreen("settings");
-		expect(await phone!.evaluate(`document.querySelector("[data-direct-typing]").dataset.directTyping`)).toBe("off");
-		await phone!.tap("[data-direct-typing] [role=switch]");
-		await phone!.until(`document.querySelector("[data-direct-typing]").dataset.directTyping === "on"`, "the switch turned on");
-		expect(await phone!.evaluate(`localStorage.getItem("timber-phone-direct-typing")`)).toBe("on");
+		expect(await phone!.evaluate(`document.body.textContent.includes("Type straight into the terminal")`)).toBe(false);
 	});
 
-	test("with the field, opening the attach sheet ends listening, so a pause behind the picker never sends the words without the picture", async () => {
+	test("opening the attach sheet ends listening, so the words are typed before the picture and one Return sends both", async () => {
 		await openSession(startBridge().link, agentId, `localStorage.setItem("timber-phone-dictation", JSON.stringify({ whenQuiet: "send", quietSeconds: 0.5 }));`);
 		await phone!.tap(".mic");
 		await phone!.evaluate(`window.say("what is this")`);
 		await phone!.tap(".attach");
 		await phone!.until(`document.querySelector(".mic").getAttribute("aria-pressed") === "false"`, "listening ended");
-		expect(await phone!.evaluate(`document.querySelector("#terminal-field").value`)).toBe("what is this");
+		await wrote(0, "\x1b[200~what is this\x1b[201~");
 		await pick("shot.png");
 		await phone!.tap("[data-sheet=attach] [data-action=cancel]");
-		await phone!.until(`document.querySelector('[data-attachment][data-state="ready"]')`, "the picture was ready");
-		await phone!.tap(".enter");
+		await phone!.until(`document.querySelectorAll("[data-attachment]").length === 0`, "the picture went in");
+		await phone!.tap("[data-key=enter]");
 		for (let round = 0; round < 300 && !typed[0]!.includes("\r"); round += 1) await Bun.sleep(20);
-		expect(typed[0]!.slice(1)).toEqual(["\x1b[200~what is this\x1b[201~", "\r"]);
-		expect(typed[0]![0]).toContain("shot.png");
+		expect(typed[0]!.filter(each => each === "\r")).toHaveLength(1);
+		expect(typed[0]!.at(-1)).toBe("\r");
+		expect(typed[0]!.slice(1).join("")).toContain("shot.png");
 	});
 });

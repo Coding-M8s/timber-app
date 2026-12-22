@@ -1,19 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type DictationSettings, FIRST_WORD_SECONDS, dictatedText, dictationProblem, quietOutcome, readDictationSettings } from "./dictation";
+import { type DictationSettings, FIRST_WORD_SECONDS, dictatedText, dictationProblem, readDictationSettings } from "./dictation";
 import type { BrowserDictation } from "./platform";
 
-/** What the hook needs of the Terminal screen's field. */
+/** What the hook needs of the Terminal screen: the words heard so far, and where they go. */
 export interface DictationField {
 	/** Absent where there is no microphone: the page is not a secure context, or has no recognizer. */
 	dictation: BrowserDictation | undefined;
-	/** The keys and the field are off: stop listening. */
+	/** The keys are off: stop listening. */
 	disabled: boolean;
-	/** The field's text now. */
+	/** The words now. */
 	text(): string;
-	/** Put words in the field. Never through the typing path, which sends a control byte while Ctrl is held. */
+	/** Keep these words. Never through the typing path, which sends a control byte while Ctrl is held. */
 	put(text: string): void;
-	/** Send the field as Enter does, then clear it and let Ctrl go. */
-	submit(): void;
 	/** Listening began: let Ctrl go. */
 	started(): void;
 }
@@ -25,11 +23,9 @@ const FIRST_WORD_MS = FIRST_WORD_SECONDS * 1000;
 const RESTART_AFTER_MS = 300;
 
 /**
- * Listening for the Terminal screen's microphone button (issue 461, see docs/phone.md). The field's text while
- * listening is the text it held at the start and every transcript heard, put in again at each result. A quiet timer
- * runs again from each result; when it runs out the words are sent as Enter sends them, or kept, as the phone's
- * setting says. Until a first word is heard the wait is longer, and its end never sends: text typed before the tap
- * goes nowhere by silence alone. Everything that stops listening aborts the recognizer, and a result that comes after
+ * Listening for the Terminal screen's microphone button (issue 461, see docs/phone.md). The words are those there at
+ * the start and every transcript heard, put in again at each result. A quiet timer runs again from each result, and
+ * listening ends when it runs out, with the words kept. Until a first word is heard the wait is longer. Everything that stops listening aborts the recognizer, and a result that comes after
  * it is dropped.
  */
 export function useDictation(field: DictationField) {
@@ -65,15 +61,10 @@ export function useDictation(field: DictationField) {
 		const held = settings.current;
 		if (held === null) return;
 		if (timer.current !== null) clearTimeout(timer.current);
-		timer.current = setTimeout(() => {
-			const { disabled } = latest.current;
-			const sends = heard.current && !disabled && quietOutcome(held, latest.current.text()) === "send";
-			halt();
-			if (sends) latest.current.submit();
-		}, heard.current ? held.quietSeconds * 1000 : Math.max(held.quietSeconds * 1000, FIRST_WORD_MS));
+		timer.current = setTimeout(halt, heard.current ? held.quietSeconds * 1000 : Math.max(held.quietSeconds * 1000, FIRST_WORD_MS));
 	}, [halt]);
 
-	/** One recognition, from the field's text now. The first shows what goes wrong; one begun again after an end does not. */
+	/** One recognition, from the words now. The first shows what goes wrong; one begun again after an end does not. */
 	const listen = useCallback((first: boolean) => {
 		const { dictation } = latest.current;
 		if (dictation === undefined) return;
@@ -117,7 +108,7 @@ export function useDictation(field: DictationField) {
 		}
 	}, [arm, halt]);
 
-	/** The microphone button: start, or stop with the words kept and nothing sent. */
+	/** The microphone button: start, or stop with the words kept. */
 	const toggle = useCallback(() => {
 		if (settings.current !== null) return halt();
 		const { dictation, disabled } = latest.current;

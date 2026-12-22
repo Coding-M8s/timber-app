@@ -292,18 +292,16 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		expect((await phone!.evaluate<string[]>(PROBLEMS)).length).toBe(3);
 	});
 
-	test("what was typed in the terminal's field, the commit message and the new worktree's name, and the screen itself, survive a turn and back", async () => {
+	test("the Terminal screen, the commit message and the new worktree's name, and the screen itself, survive a turn and back", async () => {
 		await openDemo();
 		await openWorktree(1);
 		await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
 		await tap("[data-session]");
 		await screen("terminal");
-		await phone!.until(`!document.querySelector(".enter").disabled`, "the keys turned on");
-		await tap("#terminal-field");
-		await phone!.type("git status");
+		await phone!.until(`document.querySelector("[data-key=enter]:not(:disabled)")`, "the keys turned on");
 		for (const way of ["upright", "sideways"] as const) {
 			await phone!.turn(way);
-			expect(await phone!.evaluate(`[document.querySelector("[data-screen]").dataset.screen, document.querySelector("#terminal-field").value]`)).toEqual(["terminal", "git status"]);
+			expect(await phone!.evaluate(`document.querySelector("[data-screen]").dataset.screen`)).toBe("terminal");
 		}
 		await tap("button[aria-label^=Back]");
 		await screen("worktree");
@@ -523,19 +521,19 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 	});
 
 	for (const small of [false, true]) {
-		test(`the key bar, with the keyboard button pinned at its end, and the field fit the terminal's bottom row ${small ? "on the smallest phone (568 by 320)" : "(844 by 390)"}`, async () => {
+		test(`the key bar, with the keyboard button pinned at its end, fits the terminal's bottom row ${small ? "on the smallest phone (568 by 320)" : "(844 by 390)"}`, async () => {
 			await openDemo(small);
 			await openWorktree(1);
 			await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
 			await tap("[data-session]");
 			await screen("terminal");
-			await phone!.until(`!document.querySelector(".enter").disabled`, "the keys turned on");
-			const boxes = () => phone!.evaluate<{ barRight: number; toggleLeft: number; toggleRight: number; toggleWidth: number; toggleHeight: number; rowRight: number; rowWidth: number; fieldLeft: number; fieldWidth: number; inputRight: number; pageWidth: number; innerWidth: number; inputOverflow: number }>(`(() => {
+			await phone!.until(`document.querySelector("[data-key=enter]:not(:disabled)")`, "the keys turned on");
+			const boxes = () => phone!.evaluate<{ barLeft: number; barRight: number; toggleLeft: number; toggleRight: number; toggleWidth: number; toggleHeight: number; rowRight: number; rowWidth: number; inputRight: number; pageWidth: number; innerWidth: number; inputOverflow: number }>(`(() => {
 				const box = selector => document.querySelector(selector).getBoundingClientRect();
-				const bar = box(".key-bar"), toggle = box(".keyboard-toggle"), field = box("#terminal-field"), input = box(".terminal-input");
+				const bar = box(".key-bar"), toggle = box(".keyboard-toggle"), input = box(".terminal-input");
 				return {
-					barRight: bar.right, toggleLeft: toggle.left, toggleRight: toggle.right, toggleWidth: toggle.width, toggleHeight: toggle.height,
-					rowRight: box(".key-row").right, rowWidth: box(".key-row").width, fieldLeft: field.left, fieldWidth: field.width, inputRight: input.right,
+					barLeft: bar.left, barRight: bar.right, toggleLeft: toggle.left, toggleRight: toggle.right, toggleWidth: toggle.width, toggleHeight: toggle.height,
+					rowRight: box(".key-row").right, rowWidth: box(".key-row").width, inputRight: input.right,
 					pageWidth: document.documentElement.scrollWidth, innerWidth, inputOverflow: document.querySelector(".terminal-input").scrollWidth - document.querySelector(".terminal-input").clientWidth,
 				};
 			})()`);
@@ -543,16 +541,13 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 				await phone!.keyboard(keyboard);
 				await phone!.until(`(document.querySelector("[data-screen=terminal]").dataset.keyboard === "open") === ${keyboard > 0}`, "the keyboard state showed");
 				const now = await boxes();
-				// The key bar is the first column: it ends before the field, with the button inside it and the keys left of the button.
-				expect(now.barRight).toBeLessThanOrEqual(now.fieldLeft);
+				// The button is inside the bar, and the keys left of it.
 				expect(now.toggleRight).toBeLessThanOrEqual(now.barRight + 0.5);
 				expect(now.rowRight).toBeLessThanOrEqual(now.toggleLeft + 0.5);
 				expect(now.toggleWidth).toBeGreaterThanOrEqual(44);
 				expect(now.toggleHeight).toBeGreaterThanOrEqual(44);
-				// The keys get the room the field does not need: three of them and more show even on the smallest phone.
-				expect(now.rowWidth).toBeGreaterThanOrEqual(132);
-				// The field keeps 180px, and nothing overflows the page or the input area.
-				expect(now.fieldWidth).toBeGreaterThanOrEqual(180);
+				// The keys have all the rest of the width, and nothing overflows the page or the input area.
+				expect(now.rowWidth).toBeGreaterThanOrEqual(now.toggleLeft - now.barLeft - 12);
 				expect(now.pageWidth).toBeLessThanOrEqual(now.innerWidth);
 				expect(now.inputOverflow).toBeLessThanOrEqual(0);
 				expect(now.inputRight).toBeLessThanOrEqual(now.innerWidth);
@@ -560,7 +555,7 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		});
 	}
 
-	test("with the keyboard up sideways the header is hidden, and the field and the last lines are in the visible part", async () => {
+	test("with the keyboard up sideways the header is hidden, and the keys and the last lines are in the visible part", async () => {
 		await openDemo();
 		await openWorktree(1);
 		await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
@@ -574,7 +569,7 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		expect(await phone!.evaluate(`getComputedStyle(document.querySelector(".terminal-header")).display`)).toBe("none");
 		// The row hides with the header, so the last lines keep the room.
 		expect(await phone!.evaluate(`getComputedStyle(document.querySelector("#text-size-row")).display`)).toBe("none");
-		await phone!.until(`document.querySelector("#terminal-field").getBoundingClientRect().bottom <= visualViewport.height`, "the field was in the visible part");
+		await phone!.until(`document.querySelector(".key-bar").getBoundingClientRect().bottom <= visualViewport.height`, "the keys were in the visible part");
 		await phone!.until(`(() => {
 			const pane = document.querySelector(".terminal-pane").getBoundingClientRect();
 			const rows = [...document.querySelectorAll(".xterm-rows > div")].filter(row => row.textContent.trim() !== "");
@@ -602,9 +597,10 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
 		await tap("[data-session]");
 		await screen("terminal");
-		await phone!.until(`!document.querySelector(".enter").disabled`, "the keys turned on");
-		await tap("#terminal-field");
+		await phone!.until(`document.querySelector("[data-key=enter]:not(:disabled)")`, "the keys turned on");
+		await tap(".keyboard-toggle");
 		await phone!.type("git status");
+		await phone!.until(`document.querySelector(".xterm-rows").textContent.includes("git status")`, "the terminal showed what was typed");
 		await phone!.turn("sideways");
 		await phone!.keyboard(200);
 		await phone!.until(`document.querySelector("[data-screen=terminal]").dataset.keyboard === "open"`, "the screen knew the keyboard was open");
@@ -612,7 +608,25 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		await phone!.evaluate(`document.activeElement.blur()`);
 		await phone!.turn("upright");
 		await phone!.until(`document.querySelector("[data-screen=terminal]").getBoundingClientRect().height === innerHeight`, "the screen was as tall as the page");
-		expect(await phone!.evaluate(`[document.querySelector("#terminal-field").value, getComputedStyle(document.querySelector(".xterm-rows")).fontSize, visualViewport.height < innerHeight]`)).toEqual(["git status", size, true]);
+		expect(await phone!.evaluate(`[document.querySelector(".xterm-rows").textContent.includes("git status"), getComputedStyle(document.querySelector(".xterm-rows")).fontSize, visualViewport.height < innerHeight]`)).toEqual([true, size, true]);
+	});
+
+	test("in the home-screen app a page iOS moves up after the keyboard closed is put back when the app is come back to (issue 1157)", async () => {
+		await openApp();
+		await phone!.until(`document.querySelector("button[data-worktree]")`, "the sample worktrees showed");
+		await openWorktree(1);
+		await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
+		await tap("[data-session]");
+		await screen("terminal");
+		// What the browser says of its visible part, as an iPhone does; scrolling the page to its top is what puts it back.
+		await phone!.evaluate(`(() => {
+			window.pushed = 55;
+			Object.defineProperty(VisualViewport.prototype, "offsetTop", { configurable: true, get: () => window.pushed });
+			window.scrollTo = (x, y) => { window.pushed = y; };
+			document.dispatchEvent(new Event("visibilitychange"));
+		})()`);
+		await phone!.until(`window.pushed === 0`, "the page was scrolled back to its top");
+		expect(await phone!.evaluate(`document.querySelector("[data-screen=terminal]").getBoundingClientRect().top`)).toBe(0);
 	});
 
 	test("in the home-screen app a page left short after a turn has its viewport tag written again, and Settings says what to do (issue 1159)", async () => {

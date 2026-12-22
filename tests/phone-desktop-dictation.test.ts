@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { SpeechStatus, TranscribeResult } from "../src/shared/speech";
 import {
-	type DesktopDictationState, LATE_WORDS, LIMIT_REACHED, NOTHING_HEARD, type RecordingListener, WORDS_LOST, createDesktopDictation,
+	type DesktopDictationState, LIMIT_REACHED, NOTHING_HEARD, type RecordingListener, WORDS_LOST, createDesktopDictation,
 } from "../src/phone/desktop-dictation";
 import type { DictationSettings } from "../src/phone/dictation";
 import { browserVoice, desktopVoice } from "../src/phone/use-voice";
@@ -13,7 +13,7 @@ const settled = async () => {
 };
 
 /** The Terminal screen's field, a microphone, and a desktop, all pretend. */
-function scene(settings: DictationSettings = { whenQuiet: "send", quietSeconds: 1 }) {
+function scene(settings: DictationSettings = { quietSeconds: 1 }) {
 	const states: DesktopDictationState[] = [];
 	const sent: string[] = [];
 	const clips: { size: number; signal: AbortSignal; answer(result: TranscribeResult): void; fail(error: Error): void }[] = [];
@@ -71,11 +71,11 @@ function scene(settings: DictationSettings = { whenQuiet: "send", quietSeconds: 
 }
 
 describe("dictation through the desktop (issue 829)", () => {
-	test("records, and after the quiet time puts the words in the field and sends them once", async () => {
+	test("records, and after the quiet time adds the words to those there and sends nothing", async () => {
 		const at = scene();
 		at.field.text = "please";
 		await at.listen();
-		expect(at.now()).toEqual({ step: "listening", settings: { whenQuiet: "send", quietSeconds: 1 } });
+		expect(at.now()).toEqual({ step: "listening", settings: { quietSeconds: 1 } });
 		at.hear(1.1, 0.001);
 		expect(at.now()).toEqual({ step: "working" });
 		expect(at.mic().stopped).toBe(1);
@@ -83,17 +83,9 @@ describe("dictation through the desktop (issue 829)", () => {
 		// What the microphone still says is dropped.
 		at.hear(1, 0.1);
 		await at.words("run the tests");
-		expect(at.sent).toEqual(["please run the tests"]);
+		expect([at.field.text, at.sent]).toEqual(["please run the tests", []]);
 		expect(at.now()).toEqual({ step: "idle", problem: null });
 		expect(at.clips).toHaveLength(1);
-	});
-
-	test("set to keep, the words stay in the field after the quiet time", async () => {
-		const at = scene({ whenQuiet: "keep", quietSeconds: 1 });
-		await at.listen();
-		at.hear(1.1, 0.001);
-		await at.words("keep these");
-		expect([at.field.text, at.sent]).toEqual(["keep these", []]);
 	});
 
 	test("a second tap stops recording and sends nothing, with the words in the field; a third, while the desktop works, gives them up", async () => {
@@ -113,8 +105,8 @@ describe("dictation through the desktop (issue 829)", () => {
 		expect([at.field.text, at.sent]).toEqual(["only shown", []]);
 	});
 
-	test("Enter waits for the words and then sends the field once, whatever the phone's setting", async () => {
-		const at = scene({ whenQuiet: "keep", quietSeconds: 1 });
+	test("Enter waits for the words and then sends them once", async () => {
+		const at = scene();
 		expect(at.dictation.enter()).toBe(false);
 		await at.listen();
 		expect(at.dictation.enter()).toBe(true);
@@ -122,7 +114,7 @@ describe("dictation through the desktop (issue 829)", () => {
 		await at.words("go");
 		expect(at.sent).toEqual(["go"]);
 
-		// Nobody spoke: the field is sent as it is.
+		// Nobody spoke: what is there is sent as it is.
 		at.field.text = "yes";
 		await at.listen();
 		at.dictation.enter();
@@ -143,14 +135,8 @@ describe("dictation through the desktop (issue 829)", () => {
 		}
 	});
 
-	test("words that take long to come after a pause are kept and not sent, but an Enter's still are", async () => {
+	test("an Enter while the desktop works after a pause still sends the words", async () => {
 		const at = scene();
-		await at.listen();
-		at.hear(1.1, 0.001);
-		at.runOut();
-		await at.words("yes");
-		expect([at.field.text, at.sent, at.now()]).toEqual(["yes", [], { step: "idle", problem: LATE_WORDS }]);
-		at.field.text = "";
 		await at.listen();
 		at.hear(1.1, 0.001);
 		at.dictation.enter();
@@ -299,12 +285,12 @@ describe("dictation through the desktop (issue 829)", () => {
 });
 
 test("the button and its line say what happens, red only while the microphone is on", () => {
-	const settings: DictationSettings = { whenQuiet: "send", quietSeconds: 2 };
-	const listening = { label: "Recording. Tap to stop", recording: true, line: { text: "Listening. Sends after 2 seconds of quiet. Tap the microphone to stop without sending.", problem: false } };
+	const settings: DictationSettings = { quietSeconds: 2 };
+	const listening = { label: "Recording. Tap to stop", recording: true, busy: true, line: { text: "Listening. Stops after 2 seconds of quiet, or tap the microphone.", problem: false } };
 	expect(browserVoice(settings, null)).toEqual(listening);
-	expect(browserVoice(null, null)).toEqual({ label: "Dictate", recording: false, line: null });
+	expect(browserVoice(null, null)).toEqual({ label: "Dictate", recording: false, busy: false, line: null });
 	expect(desktopVoice({ step: "listening", settings })).toEqual(listening);
-	expect(desktopVoice({ step: "idle", problem: "Why." })).toEqual({ label: "Dictate", recording: false, line: { text: "Why.", problem: true } });
-	expect(desktopVoice({ step: "starting" })).toMatchObject({ label: "Starting the microphone. Tap to stop", recording: true });
-	expect(desktopVoice({ step: "working" })).toMatchObject({ label: "Turning speech into words. Tap to cancel", recording: false });
+	expect(desktopVoice({ step: "idle", problem: "Why." })).toEqual({ label: "Dictate", recording: false, busy: false, line: { text: "Why.", problem: true } });
+	expect(desktopVoice({ step: "starting" })).toMatchObject({ label: "Starting the microphone. Tap to stop", recording: true, busy: true });
+	expect(desktopVoice({ step: "working" })).toMatchObject({ label: "Turning speech into words. Tap to cancel", recording: false, busy: true });
 });

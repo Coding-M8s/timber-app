@@ -32,9 +32,10 @@ const FIELDS = {
 	commit: ["commit-message"],
 	pullRequest: ["pr-title", "pr-body"],
 	startCommand: ["start-command"],
-	terminal: ["terminal-field", "xterm-helper-textarea"],
-	// Typed into directly (issue 949): the field nobody sees, and the box to paste into where the page may not read the clipboard.
-	directTyping: ["terminal-typing", "paste-box"],
+	// The field nobody sees (issue 949), and xterm's own.
+	terminal: ["terminal-typing", "xterm-helper-textarea"],
+	// The box to paste into where the page may not read the clipboard.
+	pasteByHand: ["paste-box"],
 	copyByHand: ["copy-box"],
 	settings: ["dictation-seconds"],
 	// The issues board's search, and its Filters sheet's Tracker (the sample repository has two) and Label (issue 919).
@@ -216,7 +217,7 @@ test.skipIf(browserPath === null)("the Rebase sheet's Onto, the desktop's own fi
 	await expectFields(["field-input"]);
 });
 
-test.skipIf(browserPath === null)("the Terminal screen's field, xterm's own hidden textarea, and the box to copy by hand are 16px", async () => {
+test.skipIf(browserPath === null)("the Terminal screen's hidden field, xterm's own, and the box to copy by hand are 16px", async () => {
 	const page = await openWorktree("feat/github-issue-lookup", 1);
 	await page.tap("[data-start-session]");
 	await page.until(`document.querySelector("[data-sheet=start] [data-field=command]")`, "the start sheet opened");
@@ -240,17 +241,8 @@ test.skipIf(browserPath === null)("the Terminal screen's field, xterm's own hidd
 	await expectFields(FIELDS.copyByHand);
 });
 
-test.skipIf(browserPath === null)("the hidden field typed into directly, and the box to paste into, are 16px (issue 949)", async () => {
-	const page = await openWorkspace();
-	await page.tap("[data-open=settings]");
-	await screen("settings");
-	await page.tap("[data-direct-typing] [role=switch]");
-	await page.until(`document.querySelector("[data-direct-typing=on]")`, "the switch turned on");
-	await page.tap(".back");
-	await screen("workspace");
-	await page.tap(`button[data-path="${timber.worktrees.find(worktree => worktree.branch === "feat/github-issue-lookup")!.path}"]`);
-	await screen("worktree");
-	await page.tap(".tab:nth-child(1)");
+test.skipIf(browserPath === null)("the box to paste into by hand is 16px (issue 949)", async () => {
+	const page = await openWorktree("feat/github-issue-lookup", 1);
 	await page.tap("[data-start-session]");
 	await page.until(`document.querySelector("[data-sheet=start] [data-field=command]")`, "the start sheet opened");
 	await Bun.sleep(RUN_GUARD_MS + 100);
@@ -260,7 +252,7 @@ test.skipIf(browserPath === null)("the hidden field typed into directly, and the
 	// This browser does not let the page read the clipboard, so Paste shows the box.
 	await page.tap("[data-key=paste]");
 	await page.until(`document.querySelector("#paste-box")`, "the box to paste into showed");
-	await expectFields(FIELDS.directTyping);
+	await expectFields(FIELDS.pasteByHand);
 });
 
 test.skipIf(browserPath === null)("Settings' dictation box is 16px", async () => {

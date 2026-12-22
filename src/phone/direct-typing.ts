@@ -8,18 +8,6 @@ import { type Held, type RowKey, agentRuns, ctrlBytes, fieldChange } from "./ter
  * what turns the text it has into the text the field now shows: Backspaces, and then what is new.
  */
 
-/** The switch on the phone's Settings screen. It is this phone's own. */
-export const DIRECT_TYPING_TEXT = {
-	title: "Type straight into the terminal",
-	note: "Tap a terminal to type at its own cursor. The text box and its Enter button go away. This choice stays on this phone.",
-	dictation: "Dictated words wait at the terminal's cursor until you press Return, whatever this is set to, while you type straight into the terminal.",
-} as const;
-
-/** Off until the person turns it on: only the kept "on" counts. */
-export const readDirectTyping = (value: string | null): boolean => value === "on";
-/** The choice as it is kept. */
-export const writeDirectTyping = (on: boolean): string => on ? "on" : "off";
-
 /** A change of what is typed: the text that goes from its end, and then what comes. */
 export interface Edit {
 	gone: string;

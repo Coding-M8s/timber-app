@@ -3,13 +3,10 @@ import { INTERRUPT } from "./terminal-keys";
 
 /**
  * What the Terminal screen writes to the session (issue 865): everything the phone types goes through one of these,
- * so the carriage return that follows an agent's pasted text can go out a moment later (see `enterWrites`) without
- * ever being passed by something typed after it.
+ * so the carriage return that follows an agent's text can go out a moment later without ever being passed by something typed after it.
  */
 export interface TypedOutput {
-	/** Send what Enter sends: the first write at once, a second after the pause. Any pending one goes out first. */
-	submit(writes: readonly string[]): void;
-	/** Send bytes after the pause, as `submit` sends its second write: a Return right after a letter, which an agent would read as one paste with it. */
+	/** Send bytes after the pause: a Return right after a letter, which an agent would read as one paste with it. Any pending ones go out first. */
 	soon(bytes: string): void;
 	/** Send bytes now. A pending late write goes out first so the order holds; Ctrl-C drops it instead, as Stop does. */
 	send(bytes: string): void;
@@ -32,19 +29,12 @@ export function createTerminalOutput(write: (bytes: string) => void, pause: numb
 		cancel();
 		if (late !== null) write(late);
 	};
-	const soon = (bytes: string) => {
-		flush();
-		pending = bytes;
-		timer = setTimeout(flush, pause);
-	};
 	return {
-		submit([first, late]) {
+		soon(bytes) {
 			flush();
-			if (first === undefined) return;
-			write(first);
-			if (late !== undefined) soon(late);
+			pending = bytes;
+			timer = setTimeout(flush, pause);
 		},
-		soon,
 		send(bytes) {
 			if (bytes === INTERRUPT) cancel();
 			else flush();

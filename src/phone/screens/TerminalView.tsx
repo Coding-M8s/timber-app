@@ -10,7 +10,7 @@ import type { TappedLink } from "../terminal-select";
 import { type TerminalSelection, watchSelecting } from "../terminal-selecting";
 import { type SpotKeeper, spotOf, unkeptSpot } from "../places";
 import { FIRST_PLACE, type Place, afterScroll, lastLinesBottom, lastLinesRow, mayMovePane, settledTop } from "../terminal-place";
-import { createCursorWatch, cursorLook, linkAfter, tapAfter, wakeCursor } from "../terminal-cursor";
+import { createCursorWatch, CURSOR_LOOK, linkAfter, tapAfter, wakeCursor } from "../terminal-cursor";
 import { countEmoji } from "../terminal-emoji";
 import { NO_PINCH, pinchFor } from "../terminal-pinch";
 import { createTextSizing, type TextSizing } from "../terminal-sizing";
@@ -25,8 +25,7 @@ import { DEFAULT_SIZE, type TextSizeChoice } from "../text-size";
  * text size (issue 811, see terminal-sizing.ts).
  * Nothing typed into xterm is sent: `onData` is never wired, so a snapshot
  * drawn again never answers a program's queries a second time, and every
- * byte goes through the screen's field and key row, also when the terminal is
- * typed into directly (issue 949): then the field is one nobody sees. xterm is loaded with the
+ * byte goes through the screen's hidden field and key row (issue 949). xterm is loaded with the
  * screen, so a phone that never opens a terminal never loads it.
  */
 
@@ -56,8 +55,8 @@ export interface TerminalDrawing {
 export interface TerminalTaps {
 	/** A web link was tapped, told inside the tap (issue 812). */
 	onLink(link: TappedLink): void;
-	/** A quick, still tap elsewhere, told inside it, when the terminal is typed into directly (issue 949). Absent: a tap does nothing, and no cursor is drawn for a program that shows none. */
-	onTap?: (() => void) | undefined;
+	/** A quick, still tap elsewhere, told inside it (issue 949). */
+	onTap(): void;
 	/** A pinch chose this size, in whole pixels (issue 954). Absent: a pinch is the browser's own zoom. */
 	onPinched?: ((px: number) => void) | undefined;
 }
@@ -140,7 +139,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 				// The width table for emoji is a proposed part of xterm's API.
 				allowProposedApi: true,
 				cursorBlink: false,
-				...cursorLook(selected.current.taps.onTap !== undefined),
+				...CURSOR_LOOK,
 				scrollback: 10000,
 				theme: phoneTerminalColors(colors.current),
 				// As on the desktop: a program's color fainter than AA is drawn a shade lighter or darker.
@@ -149,7 +148,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 			made.open(host.current);
 			terminal.current = made;
 			const shown = made;
-			wakeCursor(made, selected.current.taps.onTap !== undefined);
+			wakeCursor(made);
 			const scroller = pane.current;
 			const hostElement = host.current;
 			if (scroller === null) return;
