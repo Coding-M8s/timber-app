@@ -6,13 +6,32 @@
 	min-height: 100%;
 }
 
-.settings-section > :not(.settings-section-head):not(.settings-section-foot) {
+:is(.settings-section, .settings-section-form) > :not(.settings-section-head):not(.settings-section-form):not(.settings-section-foot) {
 	margin-inline: 32px;
 	max-width: 680px;
 }
 
 .settings-section > :nth-child(2) {
 	margin-top: 8px;
+}
+
+/*
+ * The settings a section's own Save covers, when groups that save on their
+ * own follow them: the Save bar sticks only within this form, so it comes to
+ * rest under the last setting it saves.
+ */
+.settings-section-form {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+.settings-section-form > .settings-section-foot {
+	border-bottom: 1px solid var(--line);
+}
+
+.settings-section-form + .dialog-fields {
+	margin-top: 12px;
 }
 
 .settings-section > :last-child:not(.settings-section-foot) {
@@ -39,7 +58,7 @@
 	color: var(--text-2);
 }
 
-.settings-section > .settings-section-foot {
+:is(.settings-section, .settings-section-form) > .settings-section-foot {
 	position: sticky;
 	bottom: 0;
 	margin-top: auto;
@@ -52,7 +71,7 @@
  * A section's settings sit in one panel, a row each. Errors keep their own
  * look inside it, set in from the panel's edges.
  */
-.settings-section > .dialog-fields:not(:has(.settings-group)),
+:is(.settings-section, .settings-section-form) > .dialog-fields:not(:has(.settings-group)),
 .settings-rows {
 	display: flex;
 	flex-direction: column;
@@ -61,23 +80,23 @@
 	border-radius: 10px;
 }
 
-.settings-section > .dialog-fields:not(:has(.settings-group)) > :not(.sidebar-error),
+:is(.settings-section, .settings-section-form) > .dialog-fields:not(:has(.settings-group)) > :not(.sidebar-error),
 .settings-rows > :not(.sidebar-error) {
 	padding: 14px 16px;
 }
 
 /* `.settings-section` lifts the hairline above a row's own `border: 0`, such as a fieldset's (.settings-choice, .theme-grid, .theme-colors). */
-.settings-section > .dialog-fields:not(:has(.settings-group)) > * + *,
+:is(.settings-section, .settings-section-form) > .dialog-fields:not(:has(.settings-group)) > * + *,
 .settings-section .settings-rows > * + * {
 	border-top: 1px solid var(--line);
 }
 
-.settings-section > .dialog-fields:not(:has(.settings-group)) > .sidebar-error,
+:is(.settings-section, .settings-section-form) > .dialog-fields:not(:has(.settings-group)) > .sidebar-error,
 .settings-rows > .sidebar-error {
 	margin: 12px 16px;
 }
 
-.settings-section > .dialog-fields > :empty,
+:is(.settings-section, .settings-section-form) > .dialog-fields > :empty,
 .settings-rows > :empty {
 	display: none;
 }
@@ -88,7 +107,7 @@
  * stacks the groups apart, each a heading, a short description, then
  * its rows in a panel of their own or its list as cards.
  */
-.settings-section > .dialog-fields:has(.settings-group) {
+:is(.settings-section, .settings-section-form) > .dialog-fields:has(.settings-group) {
 	gap: 28px;
 }
 
@@ -168,18 +187,18 @@
 }
 
 /* A fieldset's legend sits in its top edge, so the row's top space goes on the legend instead. */
-.settings-section > .dialog-fields > fieldset,
+:is(.settings-section, .settings-section-form) > .dialog-fields > fieldset,
 .settings-section .settings-rows > fieldset {
 	padding-top: 0;
 }
 
-.settings-section > .dialog-fields > fieldset > legend,
+:is(.settings-section, .settings-section-form) > .dialog-fields > fieldset > legend,
 .settings-section .settings-rows > fieldset > legend {
 	padding: 14px 0 0;
 }
 
-.settings-section > .dialog-fields > .sidebar-error + *,
-.settings-section > .dialog-fields > * + .sidebar-error,
+:is(.settings-section, .settings-section-form) > .dialog-fields > .sidebar-error + *,
+:is(.settings-section, .settings-section-form) > .dialog-fields > * + .sidebar-error,
 .settings-rows > .sidebar-error + *,
 .settings-rows > * + .sidebar-error {
 	border-top: 0;
@@ -230,6 +249,16 @@
 	overflow-wrap: anywhere;
 }
 
+/* What the Save beside it saves: it wraps, so Save and "Saved" stay on its line. */
+.settings-section-covers {
+	flex: 1 1 0;
+	min-width: 0;
+	margin: 0;
+	font-size: 12px;
+	line-height: 1.45;
+	color: var(--text-2);
+}
+
 .settings-section-status {
 	margin: 0;
 	font-size: 12px;
@@ -237,7 +266,7 @@
 }
 
 @media (max-width: 720px) {
-	.settings-section > :not(.settings-section-head):not(.settings-section-foot) {
+	:is(.settings-section, .settings-section-form) > :not(.settings-section-head):not(.settings-section-form):not(.settings-section-foot) {
 		margin-inline: 16px;
 	}
 

@@ -3525,15 +3525,18 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   (`shell.ts`), and each is one entry in `SECTION_VIEWS`. Focus starts on the
   section that shows. Every section stays mounted and only the chosen one
   shows, so what was typed in one is still there after looking at another.
-  Each section is a `SettingsSection` with a Save of its own, as the design
-  asks. Save is marked unavailable, not disabled, until something differs
-  from what is saved, so focus stays on it after a save. What is applied
-  changes when the save worked, without a restart. While a section saves,
-  Close, Escape, and the other sections do nothing, so its answer is never
-  lost. A failure stays in the section with the reason and what was chosen,
-  ready to save again. Saved preferences that could not be read on start are
-  reported at the top of the dialog. Nothing in the dialog runs Timber, so it
-  has no command footer.
+  Each section is a `SettingsSection` with a Save of its own, as the
+  design asks. Groups that save on their own beside it, as in Agents, go
+  in its `after`, which is drawn outside its form, since some are forms
+  themselves; `covers` says what the section's Save saves. Save is marked
+  unavailable, not disabled, until something differs from what is saved,
+  so focus stays on it after a save. What is applied changes when the save
+  worked, without a restart. While a section saves, Close, Escape, and the
+  other sections do nothing, so its answer is never lost. A failure stays
+  in the section with the reason and what was chosen, ready to save again.
+  Saved preferences that could not be read on start are reported at the
+  top of the dialog. Nothing in the dialog runs Timber, so it has no
+  command footer.
 - **The search.** The field at the top of the list (issue 660) searches
   `SETTINGS_SEARCH_ITEMS` in `src/mainview/settings-search-format.ts`: what
   each section shows, a setting's label or a group's heading, each with the
@@ -3606,7 +3609,8 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   775, `agentReviews`): "Agents write reviews as Timber reviews", on by
   default, and "Publish agent reviews without asking", off by default and
   disabled while the first is off, each saved as soon as it changes
-  (`AgentReviewsGroup.tsx`). They are app-wide, so they sit here rather
+  (`AgentReviewsGroup.tsx`), under the agents' Save with the other groups
+  that save on their own. They are app-wide, so they sit here rather
   than in Repository's Reviews group; new sessions get them as variables
   (see "How agents review" under Timber in sessions and the agent skill),
   and a saved value that cannot be read whole takes the defaults.

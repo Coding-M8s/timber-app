@@ -1,4 +1,4 @@
-import { type ReactNode, type SubmitEvent, useContext, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, type RefObject, type SubmitEvent, useContext, useEffect, useId, useRef, useState } from "react";
 import type { RepositoryAgentChange } from "../../../shared/repository-agents";
 import { type Preferences, restartNeededFor } from "../../../shared/preferences";
 import { useStore } from "../../store/react";
@@ -109,6 +109,10 @@ interface SettingsSectionProps {
 	 * here, so none is offered after a save that would otherwise offer one.
 	 */
 	offerRestart?: boolean;
+	/** What this Save saves, said beside it, for a section with settings its Save does not cover. */
+	covers?: string | undefined;
+	/** Groups that each save on their own, drawn under the form and its Save, outside the form, so they can be forms themselves. */
+	after?: ReactNode;
 	children: ReactNode;
 }
 
@@ -119,12 +123,19 @@ interface SettingsSectionProps {
  * stacks them apart instead of setting them in one panel (docs/design.md,
  * "Settings layout").
  */
-export function SettingsGroup({ title, description, className, children }: { title: string; description?: string; className?: string; children: ReactNode }) {
+export function SettingsGroup({ title, description, className, titleRef, children }: {
+	title: string;
+	description?: string;
+	className?: string;
+	/** Lets the heading take the focus. */
+	titleRef?: (element: HTMLHeadingElement | null) => void;
+	children: ReactNode;
+}) {
 	const titleId = useId();
 	const textId = useId();
 	return (
 		<div role="group" className={className === undefined ? "settings-group" : `settings-group ${className}`} aria-labelledby={titleId} aria-describedby={description === undefined ? undefined : textId}>
-			<SettingsGroupHead titleId={titleId} title={title} textId={textId} description={description} />
+			<SettingsGroupHead titleId={titleId} title={title} textId={textId} description={description} titleRef={titleRef} />
 			{children}
 		</div>
 	);
@@ -210,48 +221,84 @@ export function SettingsPage({ title, description, related, children }: { title:
 	);
 }
 
-/** One section of the Settings dialog: its fields, and a Save of its own, as the design asks. */
-export function SettingsSection({ title, description, related, save, canSave, onSave, secondary, offerRestart = true, children }: SettingsSectionProps) {
-	const titleId = useId();
+/**
+ * The fields are disabled while a section saves, which takes focus away from
+ * the one in use. When the save ends and focus was lost that way, give it to
+ * Save, which stays focusable. The groups under the form stay in use while
+ * it saves, so focus there was not lost.
+ */
+function useFocusAfterSave(saving: boolean) {
 	const form = useRef<HTMLFormElement>(null);
 	const saveButton = useRef<HTMLButtonElement>(null);
-	const saving = save.state === "saving";
-	const blocked = saving || !canSave;
-
-	// The fields are disabled while saving, which takes focus away from the one in use.
-	// When the save ends and focus was lost that way, give it to Save, which stays focusable.
 	const wasSaving = useRef(false);
 	useEffect(() => {
 		const ended = wasSaving.current && !saving;
 		wasSaving.current = saving;
-		const element = form.current;
-		if (ended && element && !element.contains(document.activeElement)) saveButton.current?.focus();
+		const section = form.current?.closest(".settings-section");
+		if (ended && section && !section.contains(document.activeElement)) saveButton.current?.focus();
 	}, [saving]);
+	return { form, saveButton };
+}
+
+/** Why a section's save failed, above its Save. */
+function SaveFailure({ save }: { save: SectionSave }) {
+	if (save.state !== "failed") return null;
+	return (
+		<div className="sidebar-error" role="alert">
+			<p className="sidebar-error-title">Could not save</p>
+			<p className="sidebar-error-text">{save.message}</p>
+			<p className="sidebar-error-text">Nothing changed. What you chose is still here to save again.</p>
+		</div>
+	);
+}
+
+/** The bar along the bottom of a section's form: what its Save covers, when said, how the last save went, and Save. */
+function SectionFoot({ save, blocked, covers, secondary, saveButton }: Pick<SettingsSectionProps, "save" | "covers" | "secondary"> & { blocked: boolean; saveButton: RefObject<HTMLButtonElement | null> }) {
+	const coversId = useId();
+	return (
+		<div className="settings-section-foot">
+			{covers !== undefined && <p id={coversId} className="settings-section-covers">{covers}</p>}
+			<p className="settings-section-status" role="status">{save.state === "saved" ? "Saved" : ""}</p>
+			{secondary}
+			{/* Marked, not disabled, so a keyboard user who just saved keeps focus here. */}
+			<button ref={saveButton} type="submit" className="button primary" data-reserve="Saving" aria-disabled={blocked} aria-describedby={covers === undefined ? undefined : coversId}>
+				{save.state === "saving" ? "Saving" : "Save"}
+			</button>
+		</div>
+	);
+}
+
+/**
+ * One section of the Settings dialog: its fields, and a Save of its own, as
+ * the design asks. With `after`, the Save stays with the form it saves, and
+ * the groups that save on their own follow it in the same layout.
+ */
+export function SettingsSection({ title, description, related, save, canSave, onSave, secondary, offerRestart = true, covers, after, children }: SettingsSectionProps) {
+	const titleId = useId();
+	const saving = save.state === "saving";
+	const blocked = saving || !canSave;
+	const { form, saveButton } = useFocusAfterSave(saving);
 
 	const submit = (event: SubmitEvent<HTMLFormElement>) => {
 		event.preventDefault();
 		if (!blocked) onSave();
 	};
-	return (
-		<form ref={form} className="settings-section" aria-labelledby={titleId} aria-busy={saving} onSubmit={submit}>
-			<SettingsSectionHead titleId={titleId} title={title} description={description} related={related} />
+	const formProps = { ref: form, "aria-labelledby": titleId, "aria-busy": saving, onSubmit: submit };
+	const head = <SettingsSectionHead titleId={titleId} title={title} description={description} related={related} />;
+	const fields = (
+		<>
 			<fieldset className="dialog-fields" disabled={saving}>{children}</fieldset>
-			{save.state === "failed" && (
-				<div className="sidebar-error" role="alert">
-					<p className="sidebar-error-title">Could not save</p>
-					<p className="sidebar-error-text">{save.message}</p>
-					<p className="sidebar-error-text">Nothing changed. What you chose is still here to save again.</p>
-				</div>
-			)}
-			<div className="settings-section-foot">
-				<p className="settings-section-status" role="status">{save.state === "saved" ? "Saved" : ""}</p>
-				{secondary}
-				{/* Marked, not disabled, so a keyboard user who just saved keeps focus here. */}
-				<button ref={saveButton} type="submit" className="button primary" data-reserve="Saving" aria-disabled={blocked}>
-					{saving ? "Saving" : "Save"}
-				</button>
-			</div>
+			<SaveFailure save={save} />
+			<SectionFoot save={save} blocked={blocked} covers={covers} secondary={secondary} saveButton={saveButton} />
 			{save.state === "saved" && save.restart && offerRestart && <RestartPrompt />}
-		</form>
+		</>
+	);
+	if (after === undefined) return <form className="settings-section" {...formProps}>{head}{fields}</form>;
+	return (
+		<section className="settings-section" aria-labelledby={titleId}>
+			{head}
+			<form className="settings-section-form" {...formProps}>{fields}</form>
+			<div className="dialog-fields">{after}</div>
+		</section>
 	);
 }

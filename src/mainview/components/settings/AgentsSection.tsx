@@ -1,5 +1,5 @@
 import { IDLE_SLEEP_CHOICES, type IdleSleepMinutes, idleSleepLabel, readIdleSleep } from "../../../shared/idle-sleep";
-import { type RefObject, useContext, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useContext, useEffect, useId, useRef, useState } from "react";
 import { type AgentSetting, configFolderProblem } from "../../../shared/agent";
 import type { AgentLocation } from "../../../shared/agent-lookup";
 import type { AgentSignIn } from "../../../shared/agent-sign-in";
@@ -62,6 +62,8 @@ export interface AgentsSectionViewProps {
 	 * what Run in the dialog does. No Sign in is offered when left out.
 	 */
 	signIn?: { place: SignInPlace | null; onRun: (agent: string, login: string, place: SignInPlace) => void };
+	/** More groups that each save on their own, last in the section. */
+	ownGroups?: ReactNode;
 }
 
 /** The status of a row, only while it is as saved: a row being edited says nothing until it is saved and read again. */
@@ -84,7 +86,7 @@ interface HookDialogState {
 
 /** The Agents section as drawn from its data, so it can be tested without a window. */
 export function AgentsSectionView(props: AgentsSectionViewProps) {
-	const { drafts, saved, locations, signIns = null, save, onAdd, onEdit, onRemove, onSave, blocked = null, generateWith, idleSleep, repositoryDefaults, hooks, onHook, onCopy, usageKeys, agentSkill, multiplexerNames, signIn } = props;
+	const { drafts, saved, locations, signIns = null, save, onAdd, onEdit, onRemove, onSave, blocked = null, generateWith, idleSleep, repositoryDefaults, hooks, onHook, onCopy, usageKeys, agentSkill, multiplexerNames, signIn, ownGroups } = props;
 	const { dialog, setDialog, dialogView, closeDialog, confirmHook } = useHookDialog(hooks, onHook);
 	// The agent whose Sign in dialog shows, and the login it shows.
 	const [signingIn, setSigningIn] = useState<{ agent: string; login: string } | null>(null);
@@ -111,15 +113,22 @@ export function AgentsSectionView(props: AgentsSectionViewProps) {
 			save={save}
 			canSave={blocked === null && agentsSavable(model, choicesChanged)}
 			onSave={onSave}
+			covers="Saves the settings above, from Your agents to Per repository."
+			after={
+				<>
+					{usageKeys && planLimitsGroup(usageKeys, model)}
+					{agentSkill && <AgentSkillGroup view={agentSkill.view} onRun={agentSkill.onRun} />}
+					{ownGroups}
+					{/* Outside the agents' form: what is submitted in a dialog would reach that form's Save too. */}
+					{dialog !== null && dialogView?.hook && hookDialog({ dialog, hook: dialogView.hook, reports: dialogView.reports, closeDialog, confirmHook, onCopy, setDialog })}
+					{signInDialog(signingIn, signIn, () => setSigningIn(null))}
+				</>
+			}
 		>
 			{yourAgentsGroup({ drafts, model, rows, presets, add, addAnotherId, hintId })}
 			{idleSleep && <SettingsGroup title="Sessions" description="What happens to agent sessions left alone."><SettingsRows>{idleSleepField(idleSleep, idPrefix)}</SettingsRows></SettingsGroup>}
 			{generateWith && <SettingsGroup title="Writing text" description="The agent that writes commit messages and pull requests."><SettingsRows>{generateWithField(generateWith, drafts, model, idPrefix)}</SettingsRows></SettingsGroup>}
 			{(repositoryDefaults !== undefined || blocked !== null) && perRepositoryGroup(repositoryDefaults, blocked, drafts, model, firstFoundLabel(saved, locations))}
-			{usageKeys && planLimitsGroup(usageKeys, model)}
-			{agentSkill && <AgentSkillGroup view={agentSkill.view} onRun={agentSkill.onRun} />}
-			{dialog !== null && dialogView?.hook && hookDialog({ dialog, hook: dialogView.hook, reports: dialogView.reports, closeDialog, confirmHook, onCopy, setDialog })}
-			{signInDialog(signingIn, signIn, () => setSigningIn(null))}
 		</SettingsSection>
 	);
 }
@@ -654,7 +663,6 @@ export function AgentsSection() {
 	};
 
 	return (
-		<>
 		<AgentsSectionView
 			drafts={drafts}
 			saved={saved}
@@ -676,11 +684,14 @@ export function AgentsSection() {
 			agentSkill={{ view: agentSkill, onRun: action => store.changeAgentSkill(action) }}
 			multiplexerNames={multiplexerNames}
 			signIn={{ place: settingsSignInPlace(app), onRun: (agent, login, place) => void store.signInAgent({ agent, shown: login, repository: place.repository, worktree: place.worktree }, "settings") }}
+			ownGroups={
+				<>
+					{/* How agents in sessions review (issue 775): app-wide switches, saved at once. */}
+					<AgentReviewsGroup />
+					{/* Timber's handoff for timber rebase --resolve (issue 779): read and saved through Timber with its own Save. */}
+					<RebaseConflictsGroups />
+				</>
+			}
 		/>
-		{/* How agents in sessions review (issue 775): app-wide switches, saved at once, so outside the agents' form. */}
-		<AgentReviewsGroup />
-		{/* Timber's handoff for timber rebase --resolve (issue 779): read and saved through Timber with its own Save, so outside the agents' form. */}
-		<RebaseConflictsGroups />
-		</>
 	);
 }

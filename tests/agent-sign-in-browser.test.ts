@@ -70,6 +70,23 @@ describe.skipIf(browserPath === null || process.platform === "win32")("whether e
 		await page.until(`${ENGINE}.signInRequests() === ${asked + 1}`, "it asked again once the login ended");
 	});
 
+	test("Run in the Sign in dialog does not save what Settings, Agents has unsaved (issue 1182)", async () => {
+		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "agents" })`);
+		await page.until(`document.querySelector("button[aria-label='Sign in to Codex']") !== null`, "Codex offers Sign in");
+		const saved = await page.evaluate<number>(`${STORE}.getState().preferences.idleSleep`);
+		await page.evaluate(`(() => {
+			const select = [...document.querySelectorAll(".settings-section-form select")].find(select => select.labels[0]?.textContent === "Put idle agents to sleep");
+			Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(select, [...select.options].find(option => option.value !== select.value).value);
+			select.dispatchEvent(new Event("change", { bubbles: true }));
+		})()`);
+		await page.until(`document.querySelector(".settings-section-form button[type=submit]").getAttribute("aria-disabled") === "false"`, "Save was offered");
+		await page.evaluate(`document.querySelector("button[aria-label='Sign in to Codex']").click()`);
+		await page.until(`document.querySelector("dialog[open].sign-in-dialog") !== null`, "the Sign in dialog shows");
+		await page.click("dialog[open].sign-in-dialog button[type=submit]");
+		await page.until(`${STORE}.getState().terminals.some(session => session.kind === "sign-in")`, "the login session started");
+		expect(await page.evaluate<number>(`${STORE}.getState().preferences.idleSleep`)).toBe(saved);
+	});
+
 	test("Sign in from the New worktree dialog puts it aside with what was typed, and shows it again once the login ends (issue 348)", async () => {
 		await page.evaluate(`${STORE}.openDialog({ kind: "new-worktree", repository: ${STORE}.getState().repositories[0].path })`);
 		await page.until(OPTION, "Codex is marked");
