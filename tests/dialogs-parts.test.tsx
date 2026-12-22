@@ -3,7 +3,7 @@ import type { ElementType, ReactElement } from "react";
 import { ApproveBotDialog } from "../src/mainview/components/ApproveBotDialog";
 import { ApproveChopDialog } from "../src/mainview/components/ApproveChopDialog";
 import { ArenaCompareDialog } from "../src/mainview/components/ArenaCompareDialog";
-import { DeleteBackupDialog, RestoreBackupDialog } from "../src/mainview/components/BackupDialogs";
+import { DeleteBackupDialog, RemoveLeftoverDialog, RestoreBackupDialog } from "../src/mainview/components/BackupDialogs";
 import { CheckOutPullRequestDialog } from "../src/mainview/components/CheckOutPullRequestDialog";
 import { CleanUpMergedDialog } from "../src/mainview/components/CleanUpMergedDialog";
 import { CommandPalette } from "../src/mainview/components/CommandPalette";
@@ -82,6 +82,7 @@ describe("the dialog for a request", () => {
 			[{ kind: "new-worktree", repository: R, workflow: "review" }, NewWorktreeDialog, `${R}\nnew\nworkflow review`],
 			[{ kind: "restore-backup", repository: R, backup: { id: "b1" } }, RestoreBackupDialog, `${R}\nb1`],
 			[{ kind: "delete-backup", repository: R, backup: { id: "b1" } }, DeleteBackupDialog, `${R}\nb1`],
+			[{ kind: "remove-leftover", repository: R, name: ".incomplete-x", reason: "r" }, RemoveLeftoverDialog, `${R}\n.incomplete-x`],
 			[{ kind: "arena-compare", repository: R, arena: "a" }, ArenaCompareDialog, `${R}\na`],
 			[{ kind: "new-bot", repository: R }, NewBotDialog, R],
 			[{ kind: "check-out-pull-request", repository: R, issue: { url: "u" } }, CheckOutPullRequestDialog, `${R}\nu`],

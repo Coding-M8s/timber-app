@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { findTimber } from "../../src/bun/timber";
@@ -303,11 +303,19 @@ const backupFixture = (name: string) => readFileSync(join(import.meta.dir, "..",
  * - `delete.deleted`: `feat`'s backup with its own digest (exit code 0).
  * - `unknownCommand`: standard error of `timber backup list --json` from the
  *   released 0.1.2, which has no list (exit code 1, nothing on standard output).
+ *
+ * The two `leftover` records are from Timber's main branch at 7e97699 (which
+ * still calls itself 0.5.6), the first that can remove the leftover of an
+ * interrupted backup. The lists above are from before it, so none of their
+ * entries say `removable`.
+ * - `list.leftover`: a leftover made by hand and quiet for two days, which is
+ *   removable, and a stray folder, which is not (exit code 0).
+ * - `delete.leftover`: that leftover removed with `__app-backup delete --name` (exit code 0).
  */
 export const recordedBackup = {
-	list: { usable: backupFixture("list-usable.json"), mixed: backupFixture("list-mixed.json"), failed: backupFixture("list-failed.json") },
+	list: { usable: backupFixture("list-usable.json"), mixed: backupFixture("list-mixed.json"), failed: backupFixture("list-failed.json"), leftover: backupFixture("list-leftover.json") },
 	restore: { restored: backupFixture("restore-restored.json"), refused: backupFixture("restore-refused.json") },
-	delete: { protected: backupFixture("delete-protected.json"), changed: backupFixture("delete-changed.json"), deleted: backupFixture("delete-deleted.json") },
+	delete: { protected: backupFixture("delete-protected.json"), changed: backupFixture("delete-changed.json"), deleted: backupFixture("delete-deleted.json"), leftover: backupFixture("delete-leftover.json") },
 	unknownCommand: backupFixture("unknown-command-0.1.2.stderr"),
 };
 
@@ -438,6 +446,55 @@ export const REAL_TIMBER_TIMEOUT_MS = windows ? 60_000 : 30_000;
 /** The Timber installed on this machine, or null. Tests that need the real one are skipped without it. */
 const found = await findTimber();
 export const realTimber: string | null = found.state === "ready" ? found.path : null;
+
+/** The name `makeLeftover` gives its leftover. */
+export const LEFTOVER = ".incomplete-20260101T000000Z-0000000a";
+
+/** Make `folder` and what is missing above it inside `repository`'s Git directory, each private, as Timber requires of backup storage. */
+function privateStorage(repository: string, ...names: string[]): string {
+	let folder = join(repository, ".git");
+	for (const name of ["timber", "backups", ...names]) {
+		folder = join(folder, name);
+		mkdirSync(folder, { recursive: true, mode: 0o700 });
+		chmodSync(folder, 0o700);
+	}
+	return folder;
+}
+
+/**
+ * A leftover of an interrupted backup, made by hand in a repository's backup
+ * storage: one file, quiet for two days, with no record, owner, or ref. A
+ * Timber that can remove leftovers counts it removable. Answers its folder,
+ * named `LEFTOVER`.
+ */
+export function makeLeftover(repository: string): string {
+	const folder = privateStorage(repository, LEFTOVER);
+	const blob = join(folder, "000000");
+	writeFileSync(blob, "copied\n", { mode: 0o600 });
+	const quiet = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+	utimesSync(blob, quiet, quiet);
+	return folder;
+}
+
+/**
+ * Whether a Timber can remove the leftover of an interrupted backup: its list
+ * says for every entry that is not usable whether it is removable. Asked by
+ * that field, not by the version, which Timber's main branch shares with a
+ * release that has no such field.
+ */
+export function removesLeftovers(timber: string | null): boolean {
+	if (timber === null) return false;
+	const probe = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-probe-")));
+	try {
+		git(probe, "init", "-q");
+		privateStorage(probe, "stray");
+		const listed = Bun.spawnSync([timber, "backup", "list", "--json"], { cwd: probe, stdin: "ignore", stdout: "pipe", stderr: "pipe", env: isolatedEnvironment(probe), timeout: 10_000 });
+		const entry = listed.stdout.toString().startsWith("{") ? JSON.parse(listed.stdout.toString()).notUsable?.[0] : undefined;
+		return entry !== undefined && "removable" in entry;
+	} finally {
+		rmSync(probe, { recursive: true, force: true });
+	}
+}
 
 /**
  * Run Git in a real temporary repository, with a fixed identity and no user

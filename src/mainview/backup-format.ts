@@ -1,5 +1,5 @@
 import {
-	type Backup, type BackupList, type RemainingDeletion, type RemainingState, BACKUP_LIST_COMMAND, backupDeleteArguments, backupRestoreArguments,
+	type Backup, type BackupDeleteTarget, type BackupList, type RemainingDeletion, type RemainingState, BACKUP_LIST_COMMAND, backupDeleteArguments, backupRestoreArguments,
 } from "../shared/backups";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../shared/timber-result";
 import { describeAgo } from "./fetch-format";
@@ -15,8 +15,13 @@ export const BACKUPS_TITLE = "Backups";
 /** Timber asks every app that shows backups to say this. */
 export const BACKUPS_IGNORED_NOTE = "Backups can hold copies of ignored files, such as .env, even after their worktree is gone.";
 
-/** Where an unfinished deletion or an entry that is not usable is dealt with: in a terminal, as Timber asks there. */
+/** Where an unfinished deletion is finished: in a terminal, as Timber asks there. */
 export const BACKUPS_MANAGE_NOTE = "Finish or review these with timber backup list and timber backup done in a terminal.";
+
+/** The tooltip of an entry that is not usable and that Timber can remove. */
+export const LEFTOVER_NOTE = "Left by an interrupted backup. It cannot be restored.";
+/** The tooltip of an entry that is not usable and that Timber does not remove: damaged, too new a leftover, or an older Timber. `timber backup done` never offers it. */
+export const UNUSABLE_NOTE = "Timber offers no way to remove this now. If it stays, inspect it by hand.";
 
 export const RESTORE_NOTE = "Timber restores the backup into a new folder on a new branch. The worktree it came from and the backup stay as they are. No setup script, editor, or agent runs.";
 export const RESTORE_CHANGES_NOTE = "Changes come back unstaged or untracked, and ignored files such as .env come back too.";
@@ -28,6 +33,11 @@ export const DELETE_NOTE = "Timber deletes this backup only, and only if it is s
 /** The toast after a restore worked. */
 export const describeRestored = (branch: string) => `Backup restored on ${branch}`;
 export const BACKUP_DELETED = "Backup deleted";
+
+export const REMOVE_LEFTOVER_TITLE = "Remove the leftover of an interrupted backup?";
+export const REMOVE_LEFTOVER_NOTE = "It cannot be restored, and it can hold copies of ignored files, such as .env. Timber removes it only while it is still a leftover that no backup is being made into.";
+/** The toast after a leftover was removed. */
+export const LEFTOVER_REMOVED = "Leftover removed";
 
 /** Text from Timber or the disk, safe to show whole: control characters become a replacement mark, and nothing is cut. Paths and commands must stay whole. */
 export function cleanText(value: string): string {
@@ -88,18 +98,22 @@ export function restoreCommandFor(id: string, destination: string): string {
 	return describeTimberCommand(backupRestoreArguments({ id, destination }, RESULT_FILE_PLACEHOLDER));
 }
 
-/** The delete command for a dialog, worded from the same arguments the main process runs. */
-export function deleteCommandFor(backup: Pick<Backup, "id" | "recordSha256">): string {
-	return describeTimberCommand(backupDeleteArguments(backup, RESULT_FILE_PLACEHOLDER));
+/** The delete command for a dialog, of a backup or a leftover, worded from the same arguments the main process runs. */
+export function deleteCommandFor(target: BackupDeleteTarget): string {
+	return describeTimberCommand(backupDeleteArguments(target, RESULT_FILE_PLACEHOLDER));
 }
 
 const STATE_WORDS: Record<RemainingState, string> = { present: "is still there", removed: "is gone", unknown: "could not be checked" };
 
 /** What a deletion that did not finish left, in sentences. */
 export function describeRemainingDeletion(remaining: RemainingDeletion): string[] {
+	return [`The backup can no longer be restored.`, ...describeWhatRemains(remaining)];
+}
+
+/** The folder and the private ref a deletion or a removal that did not finish left, or found gone. */
+export function describeWhatRemains(remaining: RemainingDeletion): string[] {
 	const files = remaining.files === null ? "" : ` with ${remaining.files} ${remaining.files === 1 ? "file" : "files"} in it`;
 	return [
-		`The backup can no longer be restored.`,
 		`Its folder ${cleanText(remaining.directory)} ${STATE_WORDS[remaining.directoryState]}${remaining.directoryState === "present" ? files : ""}.`,
 		`Its private ref ${cleanText(remaining.ref)} ${STATE_WORDS[remaining.refState]}.`,
 	];

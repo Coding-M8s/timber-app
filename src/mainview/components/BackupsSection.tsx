@@ -1,6 +1,6 @@
 import { useId } from "react";
-import { type BackupList, hasBackups } from "../../shared/backups";
-import { BACKUPS_IGNORED_NOTE, BACKUPS_MANAGE_NOTE, BACKUPS_TITLE, cleanText, describeBackupRow } from "../backup-format";
+import { type BackupList, type UnusableBackup, hasBackups } from "../../shared/backups";
+import { BACKUPS_IGNORED_NOTE, BACKUPS_MANAGE_NOTE, BACKUPS_TITLE, LEFTOVER_NOTE, UNUSABLE_NOTE, cleanText, describeBackupRow } from "../backup-format";
 import { useStore } from "../store/react";
 
 interface BackupsSectionProps {
@@ -16,7 +16,9 @@ interface BackupsSectionProps {
  * them. Nothing shows while there are none, while they were not read, or
  * when the Timber found has no backup list. Usable backups offer Restore,
  * and Delete unless Timber protects them. Unfinished deletions and entries
- * that are not usable are shown with Timber's reason and offer nothing here.
+ * that are not usable are shown with Timber's reason. Of those, only one
+ * Timber marks removable, the leftover of an interrupted backup, offers
+ * anything: Remove.
  */
 export function BackupsSection({ repository, list, now }: BackupsSectionProps) {
 	const store = useStore();
@@ -69,17 +71,36 @@ export function BackupsSection({ repository, list, now }: BackupsSectionProps) {
 						</span>
 					</li>
 				))}
-				{list.notUsable.map(entry => (
-					<li key={`unusable-${entry.name}`} className="backup quiet" title={BACKUPS_MANAGE_NOTE}>
-						<span className="backup-text">
-							<span className="backup-branch">{cleanText(entry.name)}</span>
-							<span className="backup-flag">not usable</span>
-							<span className="backup-reason">{cleanText(entry.reason)}</span>
-						</span>
-					</li>
-				))}
+				{list.notUsable.map(entry => <UnusableRow key={`unusable-${entry.name}`} repository={repository} entry={entry} />)}
 			</ul>
 			<p className="backups-note">{BACKUPS_IGNORED_NOTE}</p>
 		</section>
+	);
+}
+
+/** An entry that is not usable, with Timber's reason, and Remove when Timber marks it removable. */
+function UnusableRow({ repository, entry }: { repository: string; entry: UnusableBackup }) {
+	const store = useStore();
+	const name = cleanText(entry.name);
+	return (
+		<li className="backup quiet" title={entry.removable ? LEFTOVER_NOTE : UNUSABLE_NOTE}>
+			<span className="backup-text">
+				<span className="backup-branch">{name}</span>
+				<span className="backup-flag">not usable</span>
+				<span className="backup-reason">{cleanText(entry.reason)}</span>
+			</span>
+			{entry.removable && (
+				<span className="backup-actions">
+					<button
+						type="button"
+						className="text-button danger"
+						aria-label={`Remove leftover ${name}`}
+						onClick={() => store.openDialog({ kind: "remove-leftover", repository, name: entry.name, reason: entry.reason })}
+					>
+						Remove
+					</button>
+				</span>
+			)}
+		</li>
 	);
 }

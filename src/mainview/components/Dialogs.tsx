@@ -15,7 +15,7 @@ import { CommandPalette } from "./CommandPalette";
 import { RunChopDialog } from "./RunChopDialog";
 import { QuickOpenDialog } from "./QuickOpenDialog";
 import { SearchFilesDialog } from "./SearchFilesDialog";
-import { DeleteBackupDialog, RestoreBackupDialog } from "./BackupDialogs";
+import { DeleteBackupDialog, RemoveLeftoverDialog, RestoreBackupDialog } from "./BackupDialogs";
 import { DiscardFilesDialog } from "./DiscardFilesDialog";
 import { DoneDialog } from "./DoneDialog";
 import { GeneratePullRequestDialog } from "./GeneratePullRequestDialog";
@@ -40,7 +40,7 @@ import { SyncActionDialog } from "./SyncActionDialog";
 import { UnsavedFileDialog } from "./UnsavedFileDialog";
 
 /** A dialog that runs in a repository's folder, so the repository has to be listed and there. */
-const REPOSITORY_DIALOG_KINDS = ["new-worktree", "restore-backup", "delete-backup", "arena-compare", "new-bot", "slack-connect", "slack-callers", "check-out-pull-request", "start-work", "dispatch-issues", "new-issue", "set-up-timber"] as const satisfies readonly DialogRequest["kind"][];
+const REPOSITORY_DIALOG_KINDS = ["new-worktree", "restore-backup", "delete-backup", "remove-leftover", "arena-compare", "new-bot", "slack-connect", "slack-callers", "check-out-pull-request", "start-work", "dispatch-issues", "new-issue", "set-up-timber"] as const satisfies readonly DialogRequest["kind"][];
 
 type RepositoryDialogRequest = Extract<DialogRequest, { kind: (typeof REPOSITORY_DIALOG_KINDS)[number] }>;
 
@@ -69,6 +69,9 @@ export function repositoryDialog(dialog: RepositoryDialogRequest, repository: Re
 			const key = `${dialog.repository}\n${dialog.backup.id}`;
 			return dialog.kind === "restore-backup" ? <RestoreBackupDialog key={key} request={dialog} /> : <DeleteBackupDialog key={key} request={dialog} />;
 		}
+		case "remove-leftover":
+			// Timber runs in the repository's folder, so the repository has to be listed and there. A key per entry, so another one starts from nothing.
+			return <RemoveLeftoverDialog key={`${dialog.repository}\n${dialog.name}`} request={dialog} />;
 		case "arena-compare":
 			// Timber runs in the repository's folder, so the repository has to be listed and there. A key per arena, so another starts from nothing.
 			return <ArenaCompareDialog key={`${repository.path}\n${dialog.arena}`} request={dialog} />;

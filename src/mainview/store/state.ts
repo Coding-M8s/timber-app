@@ -541,6 +541,7 @@ export type DialogRequest =
 	 */
 	| { kind: "restore-backup"; repository: string; backup: Backup }
 	| { kind: "delete-backup"; repository: string; backup: Backup }
+	| { kind: "remove-leftover"; repository: string; name: string; reason: string }
 	/**
 	 * The app's settings, open at one section, or at the first when none is
 	 * named. The Repository section can be opened at one repository, named by

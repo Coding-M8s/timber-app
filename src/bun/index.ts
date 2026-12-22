@@ -1104,6 +1104,7 @@ const engineParts: EngineCoreParts = {
 	shown: { list: () => listMarkedRepositories(), reload: path => loadMarkedRepository(path) },
 	readBranches,
 	baseRefs,
+	backups,
 	textSearch: worktreeTextSearch,
 	phone: phoneParts,
 	worktrees,
@@ -1389,13 +1390,10 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			// Read-only, as listIssues: the saved Jira filters the login can see (see ./issue-lists.ts).
 			listSavedFilters: ([request]) => issueLists.savedFilters(request),
 			listMilestones: ([request]) => issueLists.milestones(request),
-			readBackups: ([repository]) => backups.list(repository),
 			// Restores into a new folder and branch; Timber never changes the backup or its source (see ./backups.ts).
 			restoreBackup: ([request]) => backups.restore(request),
 			// Backs up a listed worktree's paused rebase before the app sends its conflicts to an agent (see ./backups.ts).
 			backupPausedRebase: ([request]) => backups.create(request),
-			// Deletes one backup, only as the person confirmed it: Timber checks its digest first.
-			deleteBackup: ([request]) => backups.remove(request),
 			// Read-only: the start of Claude Code's transcripts, never written (see ./agent-worktrees.ts).
 			agentWorktreeParents: ([repository]) => agentWorktreeParents(repository),
 			// Only names and tools leave the main process, never a preset's command (see ./arenas.ts).

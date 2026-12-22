@@ -56,6 +56,8 @@ export interface UnfinishedDeletion {
 export interface UnusableBackup {
 	name: string;
 	reason: string;
+	/** Whether Timber offers to remove it: the leftover of an interrupted backup. False from a Timber that cannot. */
+	removable: boolean;
 }
 
 /**
@@ -71,6 +73,11 @@ export type BackupList =
 /** Whether a list has anything to show. Only then does the sidebar show the section. */
 export function hasBackups(list: BackupList | undefined): boolean {
 	return list?.state === "listed" && (list.backups.length > 0 || list.unfinished.length > 0 || list.notUsable.length > 0);
+}
+
+/** Whether a list marks the entry with this name as one Timber can remove. */
+export function isRemovable(list: Extract<BackupList, { state: "listed" }>, name: string): boolean {
+	return list.notUsable.some(entry => entry.name === name && entry.removable);
 }
 
 /** The usable backup with this ID in a list, or null. */
@@ -121,7 +128,10 @@ function readUnfinished(value: unknown): UnfinishedDeletion | null {
 
 function readUnusable(value: unknown): UnusableBackup | null {
 	if (!isFields(value) || typeof value.name !== "string" || typeof value.reason !== "string") return null;
-	return { name: value.name, reason: value.reason };
+	// An added field of version 1: a Timber that cannot remove leftovers leaves it out.
+	const { removable = false } = value;
+	if (typeof removable !== "boolean") return null;
+	return { name: value.name, reason: value.reason, removable };
 }
 
 function readAll<Item>(value: unknown, read: (item: unknown) => Item | null): Item[] | null {
@@ -203,13 +213,27 @@ export interface BackupCreateRequest {
 	worktree: string;
 }
 
-/** Delete one backup the person confirmed. */
-export interface BackupDeleteRequest {
-	repository: string;
+/** A usable backup, or an unfinished deletion, as the person saw it. */
+export interface ConfirmedBackup {
 	id: string;
 	/** `recordSha256` of the backup as the person saw it. Timber refuses when the backup changed since. */
 	recordSha256: string;
 }
+
+/**
+ * The leftover of an interrupted backup: the name of an entry that is not
+ * usable and that Timber marks removable, such as `.incomplete-<id>`. It
+ * holds nothing to restore, so its name is its identity.
+ */
+export interface LeftoverName {
+	name: string;
+}
+
+/** What one delete is of: a backup or a leftover, never both. */
+export type BackupDeleteTarget = ConfirmedBackup | LeftoverName;
+
+/** Delete one backup, or remove one leftover, that the person confirmed. */
+export type BackupDeleteRequest = { repository: string } & BackupDeleteTarget;
 
 /**
  * Everything after `timber` for a restore: options first, then `--`, then
@@ -228,9 +252,15 @@ export function backupPausedRebaseArguments(worktree: string, resultFile: string
 	return ["backup", "create", "--paused-rebase", "--result-file", resultFile, "--", worktree];
 }
 
-/** Everything after `timber` for deleting one backup. Every value follows its own option. */
-export function backupDeleteArguments(request: Pick<BackupDeleteRequest, "id" | "recordSha256">, resultFile: string): string[] {
-	return ["__app-backup", "delete", "--id", request.id, "--record-sha256", request.recordSha256, "--result-file", resultFile];
+/** Everything after `timber` for deleting one backup, or removing one leftover. Every value follows its own option. */
+export function backupDeleteArguments(target: BackupDeleteTarget, resultFile: string): string[] {
+	const what = "name" in target ? ["--name", target.name] : ["--id", target.id, "--record-sha256", target.recordSha256];
+	return ["__app-backup", "delete", ...what, "--result-file", resultFile];
+}
+
+/** The ID Timber's record of a delete is about: a leftover's is what follows `.incomplete-` in its name. */
+export function deletedBackupId(target: BackupDeleteTarget): string {
+	return "name" in target ? target.name.replace(/^\.incomplete-/, "") : target.id;
 }
 
 /**
@@ -332,12 +362,12 @@ export interface RemainingDeletion {
 	refState: RemainingState;
 }
 
-/** How deleting one backup ended, as Timber's record says. */
+/** How deleting one backup, or removing one leftover, ended, as Timber's record says. */
 export type BackupDeleteResult =
 	| { outcome: "deleted" }
-	/** Timber kept the backup and changed nothing. */
+	/** Timber kept it and changed nothing. */
 	| { outcome: "refused"; failure: TimberFailure }
-	/** Deletion started and did not finish. The backup can no longer be restored. Running the same delete again finishes it. */
+	/** Deletion started and did not finish. A backup can no longer be restored. Running the same delete again finishes it, where Timber's checks allow. */
 	| { outcome: "partial"; remaining: RemainingDeletion; cleanup: string[]; failure: TimberFailure }
 	| { outcome: "failed"; ran: boolean; failure: TimberFailure };
 

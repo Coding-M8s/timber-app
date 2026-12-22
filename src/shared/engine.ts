@@ -1033,7 +1033,8 @@ export interface Engine extends EngineEventSubscriptions {
 	 * Timber's recovery backups of a repository in the list, named by the path
 	 * of its primary checkout, read by `timber backup list --json`
 	 * (./backups.ts): the usable ones with whether each is protected, the
-	 * unfinished deletions, and what is not usable, each with Timber's reason.
+	 * unfinished deletions, and what is not usable, each with Timber's reason
+	 * and whether Timber offers to remove it.
 	 * `unsupported` when the Timber found has no such list. A record that
 	 * cannot be read is a failure with a message, never an empty list.
 	 * Branches and paths are the person's own text: show them as text only.
@@ -1065,7 +1066,9 @@ export interface Engine extends EngineEventSubscriptions {
 	 * Delete one backup with `timber __app-backup delete`, approving the
 	 * backup as the person saw it by its record's digest from `readBackups`.
 	 * Timber refuses, and deletes nothing, when the backup changed since, or
-	 * is protected. The command is `backupDeleteArguments` in ./backups.ts.
+	 * is protected. By `name` instead, it removes the leftover of an
+	 * interrupted backup, an entry `readBackups` marks removable, which Timber
+	 * checks again. The command is `backupDeleteArguments` in ./backups.ts.
 	 * Runs once and is never retried here. Read the backups again after every
 	 * outcome.
 	 */

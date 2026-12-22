@@ -1543,8 +1543,10 @@ change them here first when they change.
 - Timber's backups are listed below a repository's worktrees, under
   "Backups", with their branch, how long ago they were made, and their
   size. Each has Restore, and Delete unless Timber protects it, which says
-  "protected" and why. Unfinished deletions and entries that are not usable
-  show Timber's reason and offer nothing. The section says backups can hold
+  "protected" and why. Unfinished deletions say how to finish them in a
+  terminal. Entries that are not usable show Timber's reason; the leftover of
+  an interrupted backup that Timber marks removable has Remove, and the
+  others offer nothing. The section says backups can hold
   copies of ignored files such as `.env`. There is no section without
   backups, with a Timber that cannot list them, or while the filter has
   text. Backups that could not be read are a quiet grey word beside the
@@ -4144,6 +4146,11 @@ issues with one press (issue 1091).
 - **Delete backup:** "Delete backup of <branch>?" with Keep as the default.
   When the backup changed since it was chosen, only Close. A partial
   deletion shows what is left and "Delete again".
+- **Remove leftover:** "Remove the leftover of an interrupted backup?" with
+  Keep as the default: the entry's name, Timber's reason, that it cannot be
+  restored and can hold copies of ignored files, and the exact command. When
+  Timber no longer offers to remove it, only Close. A partial removal shows
+  what is left and "Remove again", or only Close when nothing is.
 - **Done:** one name for the action. "Done" is the entry that opens the
   dialog, in the command palette and both menus ("Done…" in the More menu,
   whose entries that open a dialog all end so), and "Remove" is its verb

@@ -152,6 +152,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   on, and for each worktree its last tab, session, file, and diff and where
   each was scrolled to (a **spot**). Kept on that phone only. `WorktreePlace`
   and `Spot` in src/phone/places.ts.
+- **Leftover.** What a forced stop left of a backup that was still being
+  made: an `.incomplete-<id>` folder in Timber's backup storage, listed under
+  Backups as not usable. It cannot be restored and can hold copies of ignored
+  files. Timber says which ones it can remove, and the app's Remove asks
+  Timber to. `LeftoverName` in src/shared/backups.ts.
 - **Lent columns.** The extra columns a phone turned sideways gives a
   session it shows, taken back when it turns upright or goes away. They only
   make the terminal wider, never narrower. `widenTerminal` in

@@ -1,5 +1,6 @@
 import { createMockEngine } from "../../src/mainview/engine/mock";
 import { mockEngine } from "./engines";
+import { backupsSuite } from "./suites/backups";
 import { changesSuite } from "./suites/changes";
 import { conflictsSuite } from "./suites/conflicts";
 import { dispatchesSuite } from "./suites/dispatches";
@@ -12,6 +13,7 @@ import { terminalSuite } from "./suites/terminals";
 // The engine contract suites over the mock engine. ./bun.test.ts runs the same suites over the main process's engine,
 // and ./desktop.test.ts the events suite over the desktop engine's side of the events.
 repositorySuite("mock engine", mockEngine);
+backupsSuite("mock engine", mockEngine, { removesLeftovers: true });
 changesSuite("mock engine", mockEngine);
 conflictsSuite("mock engine", mockEngine);
 dispatchesSuite("mock engine", mockEngine);
