@@ -4613,17 +4613,16 @@ its Bitbucket pull requests.
   the release after 0.5.5; 0.5.5 and older refuse a round that has it, and
   answer a read with `review: null` and a `problem`, which the tab shows.
   `linksDeductions` and `findingPoints` in `review-artifact-format.ts`
-  decide what the cards say. The score bar (`ScoreBar` in `ReviewPanel`) is
-  a sticky element with no height and no `data-place`, so it neither moves
-  the report nor is taken for the part at the top. An
+  decide what the cards say. The score bar (`ScoreBar` in `ReviewPanel`)
+  lies over the tab in `.report-frame`, outside `.report-tab`, which
+  scrolls, so it moves nothing and the keyboard on its button does not
+  scroll the report, which WebKit did with a sticky bar inside. An
   `IntersectionObserver` on the verdict box shows it, and
-  `scroll-padding-top` on the tab keeps its room. The space above the
-  report is `.report-body`'s, as a sticky element stops below its scroller's
-  own top padding.
+  `scroll-padding-top` on the tab keeps its room.
   The tab's text size (issue 663) is the `reviewTextSize` preference
   (`src/shared/review-text-size.ts`: 0.8 to 1.5, to two decimals, and 1
   for a saved value outside that or not a number). `ReportTab` in
-  `ReviewPanel` sets it as `--review-text-size` on the tab's root, and
+  `ReviewPanel` sets it as `--review-text-size` on the tab's frame, and
   the stylesheet multiplies the root's 13px by it, with every text inside
   in em, and the tab's buttons and empty text by it too. Page zoom is the
   main process's (`setPageZoom`) and scales CSS pixels, so the two

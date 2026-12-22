@@ -5,6 +5,16 @@
  * Every size inside is in em from the one root size here, which the Review text size
  * setting (issue 663) scales through --review-text-size; the window's zoom applies on top.
  */
+.report-frame {
+	position: relative;
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	min-height: 0;
+	font-size: calc(13px * var(--review-text-size, 1));
+	line-height: 1.45;
+}
+
 .report-tab {
 	/* The box of its visually hidden labels and choices, so they scroll with it (docs/decision-window-never-scrolls.md). */
 	position: relative;
@@ -13,36 +23,26 @@
 	overflow-y: auto;
 	/* The tab holds the person's place itself (use-review-place.ts): two at it would move the report twice. */
 	overflow-anchor: none;
-	padding: 0 1.5em;
+	padding: 1.25em 1.5em 0;
 	/* What the keyboard or a scroll brings into view stays clear of the sticky footer. */
 	scroll-padding-bottom: 4em;
-	font-size: calc(13px * var(--review-text-size, 1));
-	line-height: 1.45;
-}
-
-/* The space at the top is the report's, not the tab's: a sticky bar in a tab with a top padding stops below that padding, not at the edge. */
-.report-body {
-	padding-top: 1.25em;
 }
 
 /* And clear of the score bar, which a review with a score has. */
-.report-tab:has(.report-score-bar) {
+.report-score-bar + .report-tab {
 	scroll-padding-top: 3.25em;
 }
 
-/* The score bar takes no height, and its row lies over the report: showing it moves nothing, so the place held stays (issue 1175). */
+/*
+ * The score bar lies over the tab, outside what scrolls: showing it moves
+ * nothing, so the place held stays (issue 1175), and the keyboard on its
+ * button never scrolls the report. The wheel over it reaches the report.
+ */
 .report-score-bar {
-	position: sticky;
+	position: absolute;
 	z-index: 1;
 	top: 0;
-	height: 0;
-}
-
-.report-score-bar-row {
-	position: absolute;
-	top: 0;
-	right: -1.5em;
-	left: -1.5em;
+	left: 0;
 	display: flex;
 	align-items: center;
 	gap: 0.75em;
@@ -51,18 +51,18 @@
 	border-bottom: 1px solid var(--line);
 	background: var(--bg-pane);
 	white-space: nowrap;
+	pointer-events: none;
 	/* Out of the Tab order too while the score box is in view. */
 	visibility: hidden;
 }
 
-.report-score-bar.shown .report-score-bar-row {
+.report-score-bar.shown {
 	visibility: visible;
 }
 
 .report-score-bar .report-inline-button {
 	margin-left: auto;
-	/* The room kept for the bar is not kept from the bar's own button: the keyboard on it would scroll the report. */
-	scroll-margin-top: -3.25em;
+	pointer-events: auto;
 }
 
 /* The app's buttons and empty text, drawn at the tab's size too: at 100% as elsewhere. */
