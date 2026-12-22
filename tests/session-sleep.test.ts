@@ -10,6 +10,7 @@ import type { IdleCandidate } from "../src/shared/idle-sleep";
 import type { ProgramStatus, StatusState } from "../src/shared/program-status";
 import { SAVED_SESSIONS_PER_WORKTREE, type SavedSessions, buildSavedSessions, createSavedCarry, parseSavedSessions, serializeSavedSessions } from "../src/shared/saved-sessions";
 import { SLEEP_REFUSALS, type SessionsSlept, lostMessage } from "../src/shared/sleep";
+import type { ForegroundProcess } from "../src/shared/typed-agent";
 
 const CLAUDE = "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a11";
 const claudeSaved = { kind: "agent", agent: "Claude Code", conversation: CLAUDE } as const;
@@ -277,6 +278,33 @@ describe("the idle timer", () => {
 		await run.sleep.tick();
 		expect(run.asked).toEqual([["a"], ["a"]]);
 		expect(run.told).toEqual([]);
+	});
+
+	test("puts a typed agent woken from its chip to sleep, and leaves one whose conversation is not found until it is active again (issue 1195)", async () => {
+		const LOST = "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a12";
+		const typed = { program: "claude", row: null, executable: "claude" } as const;
+		live = [session("woken", "w", { kind: "agent", pid: 1, typed, conversation: CLAUDE }), session("lost", "w", { kind: "agent", pid: 2, typed, conversation: LOST })];
+		let reads = 0;
+		const process = (pid: number, conversation: string): ForegroundProcess => ({ pid, parent: 0, argv: ["claude", "--resume", conversation], realPath: null, cwd: "/r/w", environment: { HOME: "/home/a" }, startedAt: 10_000, startTicks: "5" });
+		const activity = [idle("woken"), idle("lost")];
+		const told: SessionsSlept[] = [];
+		const closed: string[] = [];
+		const sleep = createSessionSleep({
+			layout: layout({
+				foreground: () => (reads += 1, new Map([[1, [process(1, CLAUDE)]], [2, [process(2, LOST)]]])),
+				exists: (_store, id) => id === CLAUDE, environment: { HOME: "/home/a" }, home: "/home/a",
+			}),
+			terminals: { close: async id => void closed.push(id), activity: () => activity.filter(({ id }) => !closed.includes(id)) },
+			tell: slept => told.push(slept), idleMinutes: async () => 30, attention: () => attention, now: () => 31 * 60_000,
+		});
+		expect(await sleep.tick()).toEqual(["woken"]);
+		expect(closed).toEqual(["woken"]);
+		expect(told.flatMap(({ slept }) => slept.map(({ saved }) => saved))).toEqual([{ kind: "terminal", typed: { program: "claude", executable: "claude", conversation: CLAUDE }, asleep: true, idle: 30 }]);
+		expect(await sleep.tick()).toEqual([]);
+		expect(reads).toBe(1);
+		activity[1] = idle("lost", { lastActive: 1 });
+		expect(await sleep.tick()).toEqual([]);
+		expect(reads).toBe(2);
 	});
 });
 

@@ -3,10 +3,11 @@ import { accessSync, constants, realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { ArenaLaunch } from "../shared/arenas";
 import { homedir } from "node:os";
-import { type AgentSetting, agentCommand, conversationsOf, expandConfigFolder, findAgent, rowAgent } from "../shared/agent";
+import { type AgentSetting, agentCommand, conversationsOf, expandConfigFolder } from "../shared/agent";
 import type { AgentLocation, AgentLookup } from "../shared/agent-lookup";
 import { type AgentId, type ConversationStore, agentByExecutable, agentById } from "../shared/agent-registry";
 import { type ResumableAgent, agentProgram, agentStartArguments, conversationMissingNote, resumableAgent, typedShellNote } from "../shared/agent-resume";
+import { typedRowOf } from "../shared/typed-agent";
 import { describeCommandLine } from "../shared/command-line";
 import { type MultiplexerSetting, findMultiplexer, multiplexerCommand, multiplexerSessionName } from "../shared/multiplexer";
 import { type EnvCommand, readEnvCommand, startsWithEnv } from "../shared/env-command";
@@ -2050,9 +2051,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	 * not the app's, as a wrapper script such as `claude-personal` sets it.
 	 */
 	function typedLaunchOf(typedSaved: SavedTyped, rows: readonly AgentSetting[]): { launch: AgentLaunch; typed: TypedRun } {
-		const row = typedSaved.row === undefined ? null : findAgent(rows, typedSaved.row);
-		const command = row === null ? null : agentCommand(row);
-		if (row !== null && command?.ok && command.arguments.length === 0 && rowAgent(row, command.executable)?.id === typedSaved.program && resumableAgent(command.executable, command.arguments, null, row.agent) === typedSaved.program) {
+		const row = typedRowOf(typedSaved, rows);
+		if (row !== null) {
 			const setting = launchOfSetting(row);
 			if (setting.ok) return { launch: setting.launch, typed: { program: typedSaved.program, row: row.name, executable: typedSaved.executable } };
 		}

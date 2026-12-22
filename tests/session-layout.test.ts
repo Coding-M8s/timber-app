@@ -985,7 +985,7 @@ describe.skipIf(process.platform === "win32")("agents typed into a terminal, sav
 
 		describe("that was started again by the app", () => {
 			const carried = { program: "claude", row: "Claude work", executable: "claude-work" } as const;
-			const again = () => [shell("1", 100, { kind: "terminal", typed: carried })];
+			const again = () => [shell("1", 100, { kind: "agent", typed: carried })];
 
 			test("it is read by its own process, and saved the same", async () => {
 				live = again();
@@ -1019,6 +1019,62 @@ describe.skipIf(process.platform === "win32")("agents typed into a terminal, sav
 				live = again();
 				typedLayout({ 100: [program(100, ["claude"], { environment: { HOME, CLAUDE_CONFIG_DIR: "/cfg/work" } })] }, { agents: () => [work], byProcess: () => null }).save();
 				expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal" }]);
+			});
+
+			describe("can sleep again (issue 1195)", () => {
+				const tag = { worktree: "w1", index: 0 };
+				const typedClaude = { program: "claude", row: null, executable: "claude" } as const;
+				/** The agent as the app started it from the saved chip at `tag`. */
+				const woken = (id: string, pid: number) => session(id, "w1", { kind: "agent", pid, typed: typedClaude, conversation: CLAUDE, conversationFolder: `${HOME}/.claude`, restored: tag });
+				const resumed = (pid: number) => program(pid, ["claude", "--resume", CLAUDE]);
+				const asleep = { ...typed("claude", CLAUDE), asleep: true as const };
+
+				test("after each wake, in the same conversation and the same place", async () => {
+					const next = typedLayout({ 100: [program(101, ["claude"])], 200: [resumed(200)], 300: [resumed(300)] }, { byProcess: () => CLAUDE });
+					await next.load();
+					live = [shell("a", 100)];
+					expect(next.sleep(["a"])).toEqual([{ id: "a", outcome: "asleep", tag, saved: asleep }]);
+					for (const [id, pid] of [["b", 200], ["c", 300]] as const) {
+						expect(next.typedAt(tag)).toEqual(asleep.typed);
+						live = [woken(id, pid)];
+						next.restored(tag, "opened");
+						expect(next.sleepable([id])).toEqual({ [id]: null });
+						expect(next.sleep([id])).toEqual([{ id, outcome: "asleep", tag, saved: asleep }]);
+					}
+					live = [];
+					next.save();
+					expect((await saved())?.w1!.sessions).toEqual([asleep]);
+				});
+
+				test("one that came back after a restart sleeps, wakes, and sleeps", async () => {
+					live = [shell("a", 100)];
+					typedLayout({ 100: [program(101, ["claude"])] }, { byProcess: () => CLAUDE }).save();
+					const next = typedLayout({ 200: [resumed(200)], 300: [resumed(300)] }, { byProcess: () => CLAUDE });
+					await next.load();
+					for (const [id, pid] of [["b", 200], ["c", 300]] as const) {
+						expect(next.typedAt(tag)?.conversation).toBe(CLAUDE);
+						live = [woken(id, pid)];
+						next.restored(tag, "opened");
+						expect(next.sleep([id])).toEqual([{ id, outcome: "asleep", tag, saved: asleep }]);
+					}
+				});
+
+				test("its worktree snoozes with a shell beside it", () => {
+					live = [woken("b", 200), shell("s", 201)];
+					expect(typedLayout({ 200: [resumed(200)] }, { byProcess: () => CLAUDE }).sleep(["b", "s"], { snooze: "w1" }).map(outcome => outcome.outcome)).toEqual(["asleep", "asleep"]);
+				});
+
+				test("one whose conversation is not found is refused with the reason, and keeps its worktree awake", () => {
+					live = [woken("b", 200), shell("s", 201)];
+					const next = typedLayout({ 200: [resumed(200)] }, { byProcess: () => CLAUDE, exists: () => false });
+					const kept = { id: "b", outcome: "kept" as const, reason: SLEEP_REFUSALS.conversation };
+					expect(next.sleepable(["b"])).toEqual({ b: SLEEP_REFUSALS.conversation });
+					expect(next.sleep(["b"])).toEqual([kept]);
+					expect(next.sleep(["b"], { idle: 30 })).toEqual([kept]);
+					expect(next.sleep(["b", "s"], { snooze: "w1" })).toEqual([kept, { id: "s", outcome: "kept", reason: SLEEP_REFUSALS.others }]);
+					// Its process cannot be read: the same.
+					expect(typedLayout({}).sleepable(["b"])).toEqual({ b: SLEEP_REFUSALS.conversation });
+				});
 			});
 		});
 	});

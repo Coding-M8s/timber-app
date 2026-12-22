@@ -111,6 +111,13 @@ describe("agents whose programs died are kept asleep (issue 953)", () => {
 		expect(lost.slept.map(item => item.saved)).toEqual([{ kind: "terminal", typed: { program: "claude", executable: "claude", conversation: CLAUDE, cwd: "packages/app" }, asleep: true }]);
 	});
 
+	test("a typed agent the app started again is kept asleep, and counted as unknown when its conversation is not found (issue 1195)", async () => {
+		live = [session("W", "w1", { kind: "agent", pid: 200, conversation: CLAUDE, typed: { program: "claude", row: null, executable: "claude" } })];
+		const processes = { 200: [program(200, ["claude", "--resume", CLAUDE])] };
+		expect((await running(processes)).lost(["W"])).toEqual({ slept: [{ id: "W", tag: { worktree: "w1", index: 0 }, saved: { kind: "terminal", typed: { program: "claude", executable: "claude", conversation: CLAUDE }, asleep: true } }], unknown: [] });
+		expect((await running(processes, { exists: () => false })).lost(["W"])).toEqual({ slept: [], unknown: ["W"] });
+	});
+
 	test("an agent with no conversation known is listed as unknown and not kept", async () => {
 		live = [codex("C", "w1")];
 		const sessions = await running();

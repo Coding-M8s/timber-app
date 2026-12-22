@@ -531,8 +531,8 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			const agent = typed.get(session.id);
 			if (agent !== undefined) {
 				const id = typedIds.get(session.id);
-				// Found nowhere, or found twice: a shell, or for an agent from Timber's own command, an agent with no name, which is never saved.
-				if (id === undefined || [...typedIds.values()].filter(other => other === id).length > 1) return { ...session, kind: session.kind === "agent" ? "agent" as const : "terminal" as const, agent: null, typed: null, conversation: null };
+				// Found nowhere, or found twice: a shell, also for a saved typed agent the app started again, or for an agent from Timber's own command, an agent with no name, which is never saved.
+				if (id === undefined || [...typedIds.values()].filter(other => other === id).length > 1) return { ...session, kind: session.kind === "agent" && session.typed === null ? "agent" as const : "terminal" as const, agent: null, typed: null, conversation: null };
 				return { ...session, kind: "terminal" as const, agent: null, typed: { program: agent.program, row: agent.row, executable: agent.executable, ...ownFolder(agent), ...(agent.cwd === "" ? {} : { cwd: agent.cwd }) }, conversation: id };
 			}
 			return found.has(session.id) ? { ...session, conversation: found.get(session.id)! } : session;
@@ -781,17 +781,11 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 	function sleepRefusal(before: RunningSession, after: RunningSession, fronted: boolean): string | null {
 		// Only its client would end, which frees nothing.
 		if (before.kind === "multiplexer") return SLEEP_REFUSALS.multiplexer;
-		// A typed agent that comes back in its conversation is whole, and so is an arena attempt's or a workflow's own agent read as one.
-		const typedWhole = after.typed != null && after.conversation !== null;
-		if (before.kind === "agent") return ownCommandWhole(before, typedWhole) ? null : agentSleepRefusal(before, after);
-		if (typedWhole) return null;
+		// A typed agent found in its conversation is whole: in a Terminal chip, started again by the app from a saved one (issue 1195), or an arena attempt's or a workflow's own agent the reading takes as typed (`readsAsTyped`).
+		if (after.typed !== null && after.conversation !== null) return null;
+		if (before.kind === "agent") return agentSleepRefusal(before, after);
 		// Anything else in front of the shell would be lost.
 		return fronted || before.typed !== null ? SLEEP_REFUSALS.program : null;
-	}
-
-	/** Whether an agent from Timber's own command, an arena attempt's or a workflow's, was read as typed and found in its conversation. */
-	function ownCommandWhole(before: RunningSession, typedWhole: boolean): boolean {
-		return typedWhole && (before.attempt || before.workflow !== null);
 	}
 
 	/** Why an agent the app started, as it runs and as it would be saved, could not come back whole, or null. A workflow's own agent's reason names the workflow. */
