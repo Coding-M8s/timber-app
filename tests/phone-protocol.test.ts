@@ -31,6 +31,7 @@ describe("the allowlist", () => {
 		expect(Object.keys(PHONE_METHODS).sort()).toEqual([
 			"addRepositoryFolder",
 			"answerShown",
+			"answerTerminal",
 			"applyDone",
 			"changeDispatchQueue",
 			"clipPart",
@@ -138,6 +139,7 @@ describe("the allowlist", () => {
 		const writes = Object.entries(PHONE_METHODS).filter(([, method]) => method.writes).map(([name]) => name).sort();
 		expect(writes).toEqual([
 			"addRepositoryFolder",
+			"answerTerminal",
 			"applyDone",
 			"changeDispatchQueue",
 			"clipPart",

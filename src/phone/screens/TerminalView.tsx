@@ -6,6 +6,7 @@ import { phoneTerminalColors } from "../appearance";
 import { watchFingers } from "../fingers";
 import { fittingColumns } from "../sideways";
 import { createHold } from "../terminal-hold";
+import { type TerminalScreenRows, screenRows } from "../agent-question";
 import type { TappedLink } from "../terminal-select";
 import { type TerminalSelection, watchSelecting } from "../terminal-selecting";
 import { type SpotKeeper, spotOf, unkeptSpot } from "../places";
@@ -57,6 +58,10 @@ export interface TerminalDrawing {
 	ownColumns(asked: number | null): number | null;
 	/** Something was sent to the program, so what shows may be older than that (issue 1161). */
 	sent(): void;
+	/** The rows the program has on its screen now, from the top, and its cursor, or null while output is still being drawn or waits for a selection to end (issue 1163). */
+	screen(): TerminalScreenRows | null;
+	/** Hear each time output was drawn. Answers how to stop hearing. */
+	onDrawn(listener: () => void): () => void;
 	/** Something was typed at the cursor (issue 949): go to the last lines, and keep the cursor in view as it moves until the person scrolls. */
 	typed(): void;
 	/** Go to the newest line, and follow the output from there (issue 1160). */
@@ -182,6 +187,9 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 			const hostElement = host.current;
 			if (scroller === null) return;
 			const widthListeners = new Set<() => void>();
+			const drawnListeners = new Set<() => void>();
+			// What xterm was given and has not drawn yet: it reads what is written a moment later.
+			let undrawn = 0;
 			let place: Place = FIRST_PLACE;
 			// Scroll events our own sets, and the browser's clamp after a size change, send arrive a frame later: not the person's.
 			let quiet = 0;
@@ -363,7 +371,14 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 					if (spotNow()?.line !== undefined) owed ??= spotNow();
 					shown.write("\x1bc");
 				},
-				write: data => shown.write(data, drawn),
+				write(data) {
+					undrawn += 1;
+					shown.write(data, () => {
+						undrawn -= 1;
+						drawn();
+						for (const listener of [...drawnListeners]) listener();
+					});
+				},
 				resize(cols, rows) {
 					shown.resize(cols, rows);
 					if (fitting()) text.refit();
@@ -422,6 +437,11 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 					return measured === null ? null : steadyColumns({ measured, asked, shown: shown.cols, overflows: text.overflows() });
 				},
 				sent: () => moving.moves.sent(),
+				screen: () => undrawn > 0 || hold.holding() ? null : screenRows(shown),
+				onDrawn(listener) {
+					drawnListeners.add(listener);
+					return () => void drawnListeners.delete(listener);
+				},
 				typed() {
 					moving.moves.sent();
 					toNewest();

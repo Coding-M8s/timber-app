@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { RECORDING_OFF } from "../../../src/shared/terminal-recording";
 import type { OpenTerminalRequest } from "../../../src/shared/terminal";
+import { ANSWER_GONE, NOT_ASKING } from "../../../src/shared/terminal-answer";
 import { until } from "../../support/runtime";
 import { ASLEEP, type EngineFactory, onScene } from "../engines";
 import { sessionPart } from "../projections";
@@ -45,6 +46,16 @@ export function terminalSuite(engineName: string, factory: EngineFactory, { skip
 			// The main process hangs up and kills later; the mock forgets at once.
 			expect(await until(async () => (await ids()).length === 0)).toBe(true);
 			expect(await engine().readTerminal(id)).toBeNull();
+		});
+
+		test("an answer to a session that asks nothing, or is not there, goes nowhere (issue 1163)", async () => {
+			const opened = await engine().openTerminal(request(scene().linked));
+			if (opened.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(opened)}`);
+			const { id } = opened.session;
+			const answer = { seq: (await engine().readTerminal(id))!.seq, question: "q", key: "1" };
+			expect(await engine().answerTerminal({ id, ...answer })).toEqual({ outcome: "refused", message: NOT_ASKING });
+			expect(await engine().answerTerminal({ id: "no-such-session", ...answer })).toEqual({ outcome: "gone", message: ANSWER_GONE });
+			await closeAndWait(id);
 		});
 
 		// The main process's glue, in the core since issue 1036: one change goes to the window, the saved sessions, and the alerts of both sides.

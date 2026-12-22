@@ -28,6 +28,7 @@ import { usePush } from "./use-push";
 import { closeNotice, stopPush } from "./push-sync";
 import { EMPTY, type FetchAnswer, type Workspace, type WorkspaceReads, createWorkspaceReads, withTerminalChange } from "./workspace-reads";
 import { createDemoEngine } from "./demo-engine";
+import { readSwitch } from "./terminal-switches";
 import { createReconnector } from "./reconnect";
 import { ConfirmScreen } from "./screens/ConfirmScreen";
 import { ConnectionLogScreen } from "./screens/ConnectionLogScreen";
@@ -331,7 +332,7 @@ function useCurrentDesktop({ platform, build, log, cameBack, setScreen, setWorks
 				build,
 				onSeen: session => void closeNotice(platform.push, session),
 			}),
-			createDemoEngine,
+			createDemoEngine: () => createDemoEngine(() => readSwitch(platform.answers.get())),
 			reads: () => reads!,
 			terminalChanged: change => setWorkspace(before => ({ ...before, sessions: withTerminalChange(before.sessions, change) })),
 			log,

@@ -30,7 +30,7 @@ export const DEMO_CONFLICT_WORKTREE = "/work/api-server-worktrees/feat-rate-limi
  * from the mock engine's own read, output, and sizes. What the desktop's window
  * writes for a phone, its bots (issue 917), is in ./demo-bots.ts.
  */
-export async function createDemoEngine(): Promise<PhoneEngine> {
+export async function createDemoEngine(answers: () => boolean = () => false): Promise<PhoneEngine> {
 	const [{ browserSampleTags, createMockEngine, sampleRepositories }, { conflictedSample, modifiedSample }] = await Promise.all([import("../mainview/engine/mock"), import("../mainview/engine/mock-file-changes")]);
 	// The browser build's own tags, a colored header, and a colored group (issue 912), so the demo shows the list in color.
 	const engine = createMockEngine(sampleRepositories, undefined, { sidebar: browserSampleTags, savedSessions: sampleSleeping(sampleRepositories) });
@@ -46,7 +46,7 @@ export async function createDemoEngine(): Promise<PhoneEngine> {
 	const shell = await engine.openTerminal(where(worktree.path));
 	if (agent.outcome !== "opened" || shell.outcome !== "opened") throw new Error("The demo could not open its sample sessions.");
 	await engine.renameTerminal(shell.session.id, "zsh");
-	await startSampleAgents(engine, agent.session.id, sampleRepositories, timber, worktree.path);
+	const asking = await startSampleAgents(engine, agent.session.id, sampleRepositories, timber, worktree.path);
 	// An empty group beside the sample's own (issue 913): a repository can be moved into it, and the two groups past each other.
 	await engine.createRepositoryGroup("Tools");
 	await addSampleArena(engine, timber);
@@ -59,7 +59,7 @@ export async function createDemoEngine(): Promise<PhoneEngine> {
 	const removing: Pick<Engine, "removeRepository"> = {
 		removeRepository: path => removeWithSessions({ removeRepository, listTerminals, closeTerminal }, path),
 	};
-	return Object.assign(engine, removing, bots, demoTerminals({ readTerminal, terminalSize, widenTerminal, see }), demoPush(), demoUploads(), demoFileEditing(engine), await demoDictation(engine), demoLive(engine), demoAttempts(), { pickArena: demoPick(engine) });
+	return Object.assign(engine, removing, bots, demoTerminals({ readTerminal: demoQuestion({ readTerminal, printInto: engine.printInto }, asking, answers), terminalSize, widenTerminal, see }), demoPush(), demoUploads(), demoFileEditing(engine), await demoDictation(engine), demoLive(engine), demoAttempts(), { pickArena: demoPick(engine) });
 }
 
 /** A conversation the demo's desktop no longer has. */
@@ -82,11 +82,12 @@ function sampleSleeping(repositories: readonly Repository[]): MockSessionStorage
 /**
  * The demo's agents (issue 815), so the summary at the top of Workspace shows all three counts: the Claude Code agent
  * working, another that needs you in a second worktree of timber, and one that is done in api-server's own folder. Each
- * is in a listed worktree. A sample that cannot start is left out, as the mock's own samples are.
+ * is in a listed worktree. A sample that cannot start is left out, as the mock's own samples are. Answers the one that needs you.
  */
 async function startSampleAgents(
 	engine: Pick<MockEngine, "openTerminal" | "agentStatus">, working: string, repositories: readonly Repository[], timber: Repository, shown: string,
-): Promise<void> {
+): Promise<string | null> {
+	let asking: string | null = null;
 	engine.agentStatus(working, `state=working:msg=${btoa("Reading the issue")}`);
 	const other = timber.worktrees.find(each => !each.primary && each.path !== shown) ?? timber.worktrees[0];
 	const api = repositories.find(repository => repository.name === "api-server")?.worktrees[0];
@@ -98,8 +99,30 @@ async function startSampleAgents(
 		if (sample.worktree === undefined) continue;
 		const owner = sample.worktree === api ? repositories.find(repository => repository.name === "api-server")!.path : timber.path;
 		const opened = await engine.openTerminal({ repository: owner, worktree: sample.worktree.path, cols: 80, rows: 24, agent: sample.agent, name: sample.name });
-		if (opened.outcome === "opened") engine.agentStatus(opened.session.id, sample.report);
+		if (opened.outcome !== "opened") continue;
+		engine.agentStatus(opened.session.id, sample.report);
+		if (sample.report.startsWith("state=blocked")) asking = opened.session.id;
 	}
+	return asking;
+}
+
+/** The question Codex CLI 0.179.0 draws before it runs a command, as recorded, for the demo's session that needs you. */
+const SAMPLE_QUESTION = [
+	"  Would you like to run the following command?", "", "  Environment: local", "", "  Reason: Do you want to run the tests outside the sandbox?", "",
+	"  $ bun run test", "", "", "\x1b[36m› 1. Yes, proceed (y)\x1b[0m", "  2. Yes, and don't ask again for commands that start with `bun run test` (p)",
+	"  3. No, and tell Codex what to do differently (esc)", "", "\x1b[2m  Press enter to confirm or esc to cancel\x1b[0m",
+].join("\r\n");
+
+/** The sample session `asking` shows its question once it is opened with the phone's Answer buttons on (issue 1163). With them off the demo is as it was. */
+function demoQuestion(engine: Pick<MockEngine, "readTerminal" | "printInto">, asking: string | null, answers: () => boolean): Engine["readTerminal"] {
+	let drawn = false;
+	return id => {
+		if (id === asking && !drawn && answers()) {
+			drawn = true;
+			engine.printInto(id, `\x1b[2J\x1b[H${SAMPLE_QUESTION}`);
+		}
+		return engine.readTerminal(id);
+	};
 }
 
 /**

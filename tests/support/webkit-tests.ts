@@ -95,6 +95,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/outside-file-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/path-drop-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/phone-actions-browser.test.ts": PHONE,
+	"tests/phone-answer-browser.test.ts": PHONE,
 	"tests/phone-arena-browser.test.ts": PHONE,
 	"tests/phone-attachments-browser.test.ts": PHONE,
 	"tests/phone-badge-browser.test.ts": PHONE,

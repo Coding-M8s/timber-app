@@ -108,7 +108,7 @@ export function useDirectInput(props: DirectInputProps): DirectInputView {
 	const [input] = useState(() => createDirectInput({
 		set: value => setField(latest.current.field.current, value),
 		// Through the newest output: a reconnect makes another.
-		out: { soon: bytes => latest.current.out.soon(bytes), send: bytes => latest.current.out.send(bytes), cancel: () => latest.current.out.cancel(), waits: () => latest.current.out.waits() },
+		out: { soon: bytes => latest.current.out.soon(bytes), send: bytes => latest.current.out.send(bytes), flush: () => latest.current.out.flush(), cancel: () => latest.current.out.cancel(), waits: () => latest.current.out.waits() },
 		program: () => {
 			const { session: now, drawing } = latest.current;
 			return { agent: agentRuns(now), bracketed: drawing?.bracketedPaste() === true, applicationCursor: drawing?.applicationCursor() === true, clear: clearBytes(now) };

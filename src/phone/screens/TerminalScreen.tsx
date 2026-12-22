@@ -21,6 +21,7 @@ import { useTerminalSelection } from "../use-terminal-selection";
 import { useVisiblePart } from "../use-visible-part";
 import { useLendColumns } from "../use-lend-columns";
 import { useMedia } from "../use-media";
+import { AnswerButtons } from "./AnswerButtons";
 import { DirectKeys } from "./DirectKeys";
 import { keepFocus } from "./KeyBar";
 import { BranchButton, Chevron, type Status } from "./parts";
@@ -69,7 +70,7 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 	const stopListening = useRef<() => void>(() => undefined);
 	const selection = useTerminalSelection(device?.clipboard, stopListening);
 	const links = useTerminalLinks();
-	const follow = useFollow(engine, session.id, live, drawing, selection.missed, seeableKind(session));
+	const { follow, seq } = useFollow(engine, session.id, live, drawing, selection.missed, seeableKind(session));
 	const takes = terminalTakesInput(session, follow, live);
 	const notice = terminalNotice(session, follow);
 	const theme = appearanceTheme(appearance, useMedia("(prefers-color-scheme: dark)"));
@@ -95,6 +96,14 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 				taps={{ onLink: links.open, onTap: typing.onTap, onWheel: wheelOf(engine, session.id, takes) }}
 			/>
 			<SelectionFoot selection={selection}>
+				<AnswerButtons
+					store={device?.answers} engine={engine} session={session} takes={takes} drawing={drawing} seq={seq}
+					before={() => {
+						stopListening.current();
+						out.flush();
+						drawing?.sent();
+					}}
+				/>
 				<DirectKeys
 					engine={engine} session={session} disabled={!takes} out={out} files={files} drawing={drawing} dictation={device?.dictation} clipboard={device?.clipboard} keyRow={device?.keyRow}
 					stopListening={stopListening} stopped={typing.stopped} moved={typing.moved} field={typing.field} keyboardOpen={typing.keyboardOpen} focusField={more.focusField}
@@ -210,7 +219,7 @@ function TerminalNotices({ live, notice }: { live: boolean; notice: string | nul
  * makes a new engine): every part goes through one feed, so the screen shows one clean copy, never a part twice.
  * A session on screen is also a seen one (`useSeen`).
  */
-function useFollow(engine: PhoneEngine, id: string, live: boolean, drawing: TerminalDrawing | null, refresh: number, seeable: ShownStatusKind | null): FollowState {
+function useFollow(engine: PhoneEngine, id: string, live: boolean, drawing: TerminalDrawing | null, refresh: number, seeable: ShownStatusKind | null): { follow: FollowState; seq: () => number | null } {
 	const [follow, setFollow] = useState<FollowState>({ kind: "waiting" });
 	useSeen(engine, id, live, seeable);
 	const feed = useMemo(() => drawing === null ? null : createTerminalFeed(drawing), [drawing]);
@@ -245,7 +254,7 @@ function useFollow(engine: PhoneEngine, id: string, live: boolean, drawing: Term
 			engine.unsubscribeTerminal(id);
 		};
 	}, [engine, id, live, feed, drawing, refresh]);
-	return follow;
+	return { follow, seq: () => feed?.seq() ?? null };
 }
 
 /** The state a session shows when it is one that can be seen (Done, Error, or crashed), or null. */

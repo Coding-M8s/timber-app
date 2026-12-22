@@ -74,6 +74,7 @@ import type { SleepingSession, SleepingSessionsRequest, WakeSessionRequest } fro
 import type { RetiredHookRequest, RetiredHookResult, RetiredHookView, StatusHookRequest, StatusHookResult, StatusHookView } from "./status-hooks";
 import type { AgentSkillAction, AgentSkillResult, AgentSkillView } from "./agent-skill";
 import type { OpenTerminalRequest, OpenTerminalResult, KeptSessionsPlan, PasteResult, QuitRequest, StopKeptResult, TerminalSession, TerminalReading } from "./terminal";
+import type { AnswerTerminalRequest, AnswerTerminalResult } from "./terminal-answer";
 import type { SaveRecordingResult } from "./terminal-recording";
 import type { TimberConnectionCheckRequest, TimberConnectionCheckResult, TimberSettingsReadResult, TimberSettingsRequest, TimberSettingsSaveRequest, TimberSettingsSaveResult } from "./timber-config";
 import type { RebaseRequest, RebaseResult } from "./timber-rebase";
@@ -1875,6 +1876,12 @@ export interface Engine extends EngineEventSubscriptions {
 	 * this. Nothing comes back.
 	 */
 	drawnTerminal(id: string, seq: number): void;
+	/**
+	 * Answer the question an agent waits on with the one key that picks a choice, once (issue 1163). The key goes in
+	 * only while the session is as it was seen (`whyNoAnswer` in ./terminal-answer.ts). The window types into its
+	 * terminal instead; this is for a phone, whose buttons may be behind.
+	 */
+	answerTerminal(request: AnswerTerminalRequest): Promise<AnswerTerminalResult>;
 	/** Pass what was typed or pasted on to a running session. Nothing comes back. */
 	writeTerminal(id: string, data: string): void;
 	/**

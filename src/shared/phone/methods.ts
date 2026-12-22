@@ -7,6 +7,7 @@ import { readChangesParams, readDiffParams, readIssueDetailsParams, readWorktree
 import { readCommitFileDiffParams, readCommitFilesParams, readCommitHistoryParams } from "./history-params";
 import { readFileListParams, readFileParams, readFolderParams, readTextSearchParams } from "./files-params";
 import { readHeadSubjectParams, readHeaderColorParams, readIssueListParams, readIssueSearchParams, readMoveSupportParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
+import { readAnswerTerminalParams } from "./answer-params";
 import { readInspectArenaParams, readPickArenaParams } from "./arena-params";
 import { readChopsParams, readRunChopParams } from "./chop-params";
 import { readMoveGroupParams, readPlaceRepositoryParams, readRepositoryOrderParams, readWorktreeOrderParams } from "./order-params";
@@ -377,6 +378,8 @@ export const PHONE_METHODS = {
 	// Issue 450: a session's scrollback, typing into it, and following its output.
 	readTerminal: { kind: "engine", writes: false, wait: "answer", params: sessionId },
 	writeTerminal: { kind: "engine", writes: true, wait: "answer", params: typed },
+	// Issue 1163: the one digit that answers the question an agent waits on, as the phone showed it (./answer-params.ts).
+	answerTerminal: { kind: "engine", writes: true, wait: "answer", params: (params: unknown) => checked(readAnswerTerminalParams, params) },
 	subscribeTerminal: { kind: "socket", writes: false, wait: "answer", params: sessionId },
 	unsubscribeTerminal: { kind: "socket", writes: false, wait: "answer", params: sessionId },
 	// Issue 862: a phone turned sideways lends a session it follows the columns that fit it, never fewer than the window's.

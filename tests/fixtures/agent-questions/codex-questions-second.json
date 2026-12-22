@@ -1,0 +1,42 @@
+{
+	"recorded": "Codex CLI 0.179.0 on Linux on 2026-12-22",
+	"agent": "codex",
+	"kind": "question",
+	"cols": 80,
+	"cursor": [
+		68,
+		27
+	],
+	"screen": [
+		" ",
+		"  >_ OpenAI Codex (v0.179.0)",
+		"     /home/sam/code/shop-worktrees/feat-buttons-blue",
+		" ",
+		"                                                                                ",
+		"› TESTTWO                                                                       ",
+		"                                                                                ",
+		" ",
+		" ",
+		" ",
+		" ",
+		" ",
+		" ",
+		" ",
+		" ",
+		" ",
+		" ",
+		" ",
+		" ",
+		" ",
+		"  Question 2/2 (1 unanswered)",
+		"  Which size?",
+		" ",
+		"  › 1. Small              32px                                                ",
+		"    2. Large              48px",
+		"    3. None of the above  Optionally, add details in notes (tab)",
+		" ",
+		"  tab to add notes | enter to submit all | ←/→ to navigate questions",
+		"  esc to interrupt",
+		" "
+	]
+}

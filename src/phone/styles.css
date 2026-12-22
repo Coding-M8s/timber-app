@@ -1717,6 +1717,67 @@ button.status {
 	padding-bottom: var(--safe-bottom);
 }
 
+/* The choices of the question an agent waits on (issue 1163), over the key row. A long list scrolls by itself, so the terminal keeps its last lines. */
+.answers {
+	position: relative;
+	display: grid;
+	flex: none;
+	gap: 8px;
+	max-height: 40dvh;
+	padding: 8px 12px;
+	overflow-y: auto;
+	border-top: 1px solid var(--line);
+	background: var(--surface);
+}
+
+.answer {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-height: 44px;
+	padding: 8px 12px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--bg-raised);
+	color: var(--text);
+	font-size: 14px;
+	text-align: left;
+}
+
+.answer:disabled {
+	color: var(--text-2);
+}
+
+.answer-key {
+	color: var(--text-2);
+	font-family: var(--mono);
+}
+
+.answer-words {
+	display: grid;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.answer-detail {
+	color: var(--text-2);
+	font-size: 12px;
+}
+
+.answer-note {
+	margin: 0;
+	padding: 8px 12px;
+	border-top: 1px solid var(--line);
+	background: var(--surface);
+	color: var(--text-2);
+	font-size: 13px;
+}
+
+/* With the keyboard up there is room for two choices. */
+.terminal-screen[data-keyboard="open"] .answers {
+	max-height: 112px;
+}
+
 /* The keys scroll sideways in .key-row; the keyboard button is pinned at the bar's right end, outside the scroller, while it is the last key (issue 1158). */
 .key-bar {
 	display: flex;
@@ -5170,6 +5231,13 @@ select.sheet-input {
 
 	.selection-bar {
 		padding: 6px calc(var(--safe-right) + 8px) max(var(--safe-bottom), 6px) calc(var(--safe-left) + 8px);
+	}
+
+	/* Two choices beside each other, and the rest by scrolling. */
+	.answers {
+		grid-template-columns: 1fr 1fr;
+		max-height: 38dvh;
+		padding: 6px calc(var(--safe-right) + 8px) 6px calc(var(--safe-left) + 8px);
 	}
 
 	/* The keys on one line, what dictation says and the attached files on lines above it. */

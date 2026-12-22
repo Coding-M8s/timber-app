@@ -1,4 +1,5 @@
 import { RECORDING_GONE, RECORDING_OFF } from "../../shared/terminal-recording";
+import { ANSWER_GONE, NOTHING_TYPED, type TypedState, whyNoAnswer } from "../../shared/terminal-answer";
 import { type AgentReviewSetting, agentReviewVariables, defaultAgentReviewSetting } from "../../shared/agent-review-setting";
 import { SLEEP_REFUSALS, type SessionsSlept, type SleepOutcome, readsAsTyped, workflowSleepRefusal } from "../../shared/sleep";
 import { agentWrappedPath, currentFolderReport, terminalSample, testFailures } from "../terminal-sample";
@@ -40,7 +41,7 @@ import { createPaneReports } from "../../shared/pane-reports";
 
 /** The part of the engine about terminals, and how they are acted out. */
 export type TerminalCapabilities = Pick<Engine,
-	| "listTerminals" | "openTerminal" | "renameTerminal" | "readTerminal" | "saveTerminalRecording" | "drawnTerminal" | "writeTerminal" | "pasteTerminal" | "resizeTerminal" | "closeTerminal"
+	| "listTerminals" | "openTerminal" | "renameTerminal" | "readTerminal" | "saveTerminalRecording" | "drawnTerminal" | "writeTerminal" | "answerTerminal" | "pasteTerminal" | "resizeTerminal" | "closeTerminal"
 	| "onQuitRequested" | "confirmQuit" | "keptSessionsPlan" | "stopKeptSessions" | "writeClipboard" | "readClipboard" | "openLink" | "takeSavedSessions"
 	| "forgetSavedSessions" | "dropSavedSession" | "locateAgents" | "sleepable" | "sleepSessions" | "setSnoozed" | "reportPanes" | "moveSavedSessions"
 	| "listSleepingAgents" | "listSleepingSessions" | "wakeSession" | "onPickAsked" | "savedSessionsElsewhere"
@@ -226,6 +227,9 @@ interface Acted {
 	scrollback: Scrollback;
 	line: string;
 	typed: string;
+	/** What was typed last, and the question answered last, as the main process keeps them (issue 1163). */
+	typedLast: TypedState;
+	answered: string | null;
 	/** The size the window last asked for. */
 	size: { cols: number; rows: number };
 	/** The columns a phone lends, or null. */
@@ -687,7 +691,7 @@ export function actedOf(
 ): Acted {
 	const { chop, launch, attempt } = parts;
 	return {
-		session: restored === null ? session : { ...session, restored }, scrollback: createScrollback(), line: "", typed: "", size: { cols: request.cols, rows: request.rows }, lent: null, fits: false, drawn: 0,
+		session: restored === null ? session : { ...session, restored }, scrollback: createScrollback(), line: "", typed: "", typedLast: NOTHING_TYPED, answered: null, size: { cols: request.cols, rows: request.rows }, lent: null, fits: false, drawn: 0,
 		scanner: createStatusScanner(), records: createStatusRecords(), answers: [], pasteMode: createPasteModeScanner(), pasted: [], prompts: [],
 		agent: parts.agent?.name ?? null, launchName: attempt ? attempt.label : launch ? launch.name : request.timberWorktreeSetup ? WORKTREE_SETUP_SESSION_NAME : "", resumable: started.resumable, conversation: started.conversation,
 		renamed: parts.savedName !== null, terminalBase, restored,
@@ -857,6 +861,8 @@ export function createMockTerminals(
 			acted.session = withRecordChange(null, { ...acted.session, ...recordsForWindow(acted.records) }, Date.now());
 			announce({ id: acted.session.id, session: acted.session });
 		}
+		acted.typedLast = { ...acted.typedLast, heard: true };
+		if (acted.records.root()?.state !== "blocked") acted.answered = null;
 		const seq = acted.scrollback.append(data);
 		const part = { id: acted.session.id, seq, data };
 		later(() => {
@@ -1350,7 +1356,24 @@ export function createMockTerminals(
 		},
 		writeTerminal(id, data) {
 			const acted = sessions.get(id);
-			if (acted && acted.session.state.kind === "running") type(acted, data);
+			if (!acted || acted.session.state.kind !== "running") return;
+			acted.typedLast = { at: Date.now(), heard: false };
+			type(acted, data);
+		},
+		async answerTerminal(request) {
+			const acted = sessions.get(request.id);
+			if (!acted) return { outcome: "gone", message: ANSWER_GONE };
+			const refused = whyNoAnswer({
+				running: acted.session.state.kind === "running", blocked: acted.records.root()?.state === "blocked", expectsText: acted.waiting !== null,
+				seq: acted.scrollback.snapshot().seq, typed: acted.typedLast, answered: acted.answered, now: Date.now(),
+			}, request);
+			if (refused !== null) return refused;
+			acted.answered = request.question;
+			acted.typed += request.key;
+			acted.typedLast = { at: Date.now(), heard: false };
+			// The pretend agent goes on, as a real one does.
+			print(acted, `\x1b[2J\x1b[H${osc7501(`state=working:msg=${base64("Going on")}`)}Answered with ${request.key}.\r\n`);
+			return { outcome: "sent" };
 		},
 		async pasteTerminal(id, text) {
 			const acted = sessions.get(id);

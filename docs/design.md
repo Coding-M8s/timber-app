@@ -4925,6 +4925,14 @@ the key row" on in the phone's Settings:
   sign in 12px mono `text2` where the name does not say it, then "Reset to the default
   row" and "Close" as second buttons.
 
+The answers of an agent's question (issue 1163; see [docs/phone.md](phone.md)), only with
+"Answer buttons" on in the phone's Settings: one button under the other between the
+terminal and the key row, on `surface` under a 1px line. Each is at least 44px high, on
+`bgRaised` with a 1px `line` border and 8px corners: the digit in mono `text2`, then the
+whole choice in 14px `text`, wrapped, and what the agent says about it in 12px `text2`. The
+list takes at most 40% of the height, or 112px with the keyboard up, and scrolls. Sideways
+there are two beside each other. Why an answer was not sent is a line of 13px `text2` over them.
+
 Changing the Terminal's text size with a pinch (issues 954 and 1160; see
 [docs/phone.md](phone.md)): the text follows the two fingers and settles on a whole
 size when one lifts. The "Aa" row, when open, shows the size as it changes.
@@ -5189,6 +5197,9 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   Then two switches, off at first and always shown (issue 1161), in the style of
   "Notify this phone": "Fit terminals to this phone" and "Tap to move the
   cursor", each with its note under it, kept on the phone.
+  Then "Answer buttons" (issue 1163): a switch right of the title, off at first, with
+  "When Claude Code or Codex asks a question, show its choices as buttons under the
+  terminal. The phone reads them from the terminal, and one tap types that answer." under it.
   Only where dictation is available (a secure context, and a speech
   recognizer in the browser or a microphone it can record), the dictation rows (issue 461), in the same
   style, kept on the phone: "Pause before listening stops" with a

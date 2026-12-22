@@ -30,6 +30,7 @@ export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
 	readCommitFiles: { ...place, commit },
 	readCommitFileDiff: { ...place, commit, file: { kind: "renamed", path: "a.txt", previousPath: "b.txt" } },
 	readTerminal: "s1",
+	answerTerminal: { id: "s1", seq: 4, question: "q", key: "1" },
 	writeTerminal: { id: "s1", data: "ls\r" },
 	subscribeTerminal: "s1",
 	unsubscribeTerminal: "s1",

@@ -10,6 +10,8 @@ export interface TypedOutput {
 	soon(bytes: string): void;
 	/** Send bytes now. A pending late write goes out first so the order holds; Ctrl-C drops it instead, as Stop does. */
 	send(bytes: string): void;
+	/** Send a pending late write now, before something that must come after it. */
+	flush(): void;
 	/** Drop a pending late write: the screen went, the session changed, or the input turned off. Answers whether there was one. */
 	cancel(): boolean;
 	/** Whether a late write still waits. */
@@ -42,6 +44,7 @@ export function createTerminalOutput(write: (bytes: string) => void, pause: numb
 			else flush();
 			write(bytes);
 		},
+		flush,
 		cancel,
 		waits: () => pending !== null,
 	};

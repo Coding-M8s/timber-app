@@ -12,7 +12,7 @@ import { DEFAULT_TAGS, emptySidebarTags } from "../../src/shared/worktree-tags";
  * read again, Changes reads that fail, no terminal to read, typing that goes nowhere, and Commit, Pull, and Push
  * that are never used.
  */
-export const otherReads: Pick<PhoneHandlers, "listSleepingSessions" | "wakeSession" | "createIssue" | "listIssuePeople" | "previewDone" | "applyDone" | "discardFiles" | "listHostFolders" | "addRepositoryFolder" | "removeRepository" | "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff" | "readTerminal" | "writeTerminal" | "readPullSetting" | "readShowIgnoredFiles" | "readShowOrchestration" | "readDispatches" | "dispatchIssues" | "changeDispatchQueue" | "readFileStamp" | "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile" | "searchWorktreeText" | "listChops" | "readChopOptions" | "runChop" | "readBotOverview" | "setBotEnabled" | "stageFiles" | "unstageFiles" | "commitStaged" | "resolveConflict" | "finishOperation" | "runSyncAction" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listWorkflows" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "setHeaderColor" | "setHeaderColor" | "openTerminal" | "closeTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "readMoveSupport" | "readIssueStatuses" | "updateIssue" | "listBranches" | "openWorktree" | "reorderRepositories" | "reorderWorktrees" | "placeRepository" | "moveRepositoryGroup" | "listArenas" | "inspectArena" | "listSleepingAgents" | "pickArena" | "speechStatus"> = {
+export const otherReads: Pick<PhoneHandlers, "answerTerminal" | "listSleepingSessions" | "wakeSession" | "createIssue" | "listIssuePeople" | "previewDone" | "applyDone" | "discardFiles" | "listHostFolders" | "addRepositoryFolder" | "removeRepository" | "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff" | "readTerminal" | "writeTerminal" | "readPullSetting" | "readShowIgnoredFiles" | "readShowOrchestration" | "readDispatches" | "dispatchIssues" | "changeDispatchQueue" | "readFileStamp" | "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile" | "searchWorktreeText" | "listChops" | "readChopOptions" | "runChop" | "readBotOverview" | "setBotEnabled" | "stageFiles" | "unstageFiles" | "commitStaged" | "resolveConflict" | "finishOperation" | "runSyncAction" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listWorkflows" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "setHeaderColor" | "setHeaderColor" | "openTerminal" | "closeTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "readMoveSupport" | "readIssueStatuses" | "updateIssue" | "listBranches" | "openWorktree" | "reorderRepositories" | "reorderWorktrees" | "placeRepository" | "moveRepositoryGroup" | "listArenas" | "inspectArena" | "listSleepingAgents" | "pickArena" | "speechStatus"> = {
 	speechStatus: async () => ({ kind: "off", model: false }),
 	listSidebarTags: async () => emptySidebarTags(),
 	listTags: async () => [...DEFAULT_TAGS],
@@ -85,6 +85,7 @@ export const otherReads: Pick<PhoneHandlers, "listSleepingSessions" | "wakeSessi
 	listArenas: async () => ({ state: "failed", message: "not used" }),
 	inspectArena: async () => ({ state: "failed", message: "not used" }),
 	listSleepingAgents: async () => [],
+	answerTerminal: async () => ({ outcome: "sent" }),
 	listSleepingSessions: async () => [],
 	wakeSession: async () => ({ outcome: "failed", message: "not used" }),
 	pickArena: async () => ({ outcome: "failed", ran: false, pick: null, failure: { command: null, diagnostic: "not used", output: null } }),
@@ -109,7 +110,8 @@ export const noFileChanges: Pick<FileChanges, "read" | "diff" | "readChangedFile
 };
 
 /** A stand-in for the terminal sessions, for a test that never opens a terminal: none to read, and typing goes nowhere. */
-export const noTerminals: Pick<TerminalSessions, "read" | "write" | "open" | "close"> = {
+export const noTerminals: Pick<TerminalSessions, "read" | "write" | "answer" | "open" | "close"> = {
+	answer: () => ({ outcome: "gone", message: "not used" }),
 	read: () => null,
 	close: async () => undefined,
 	write: () => undefined,

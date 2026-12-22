@@ -1,0 +1,42 @@
+{
+	"recorded": "Codex CLI 0.179.0 on Linux on 2026-12-22",
+	"agent": "codex",
+	"kind": "question",
+	"cols": 80,
+	"cursor": [
+		62,
+		28
+	],
+	"screen": [
+		" ",
+		"  >_ OpenAI Codex (v0.179.0)",
+		"     /home/sam/code/shop-worktrees/feat-buttons-blue",
+		" ",
+		"                                                                                ",
+		"› TESTONE                                                                       ",
+		"                                                                                ",
+		" ",
+		" ",
+		" ",
+		" ",
+		" ",
+		" ",
+		" ",
+		" ",
+		" ",
+		" ",
+		" ",
+		" ",
+		" ",
+		" ",
+		"  Question 1/1 (1 unanswered)",
+		"  Which color should the button be?",
+		" ",
+		"  › 1. Blue               Matches the links                                   ",
+		"    2. Green              Matches the logo",
+		"    3. None of the above  Optionally, add details in notes (tab)",
+		" ",
+		"  tab to add notes | enter to submit answer | esc to interrupt",
+		" "
+	]
+}

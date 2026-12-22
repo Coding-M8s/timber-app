@@ -1,4 +1,4 @@
-/** The phone's two switches for its terminal (issue 1161), each its own and off at first. What they do is in docs/phone.md. */
+/** The phone's switches for its terminal (issues 1161 and 1163), each its own and off at first. What they do is in docs/phone.md. */
 
 export const FIT_WIDTH = {
 	title: "Fit terminals to this phone",
@@ -8,6 +8,11 @@ export const FIT_WIDTH = {
 export const TAP_CURSOR = {
 	title: "Tap to move the cursor",
 	note: "A tap in what you are typing moves the cursor there: in a shell, Claude Code, and Codex. The cursor gets a ring around it. This choice stays on this phone.",
+} as const;
+
+export const ANSWERS = {
+	title: "Answer buttons",
+	note: "When Claude Code or Codex asks a question, show its choices as buttons under the terminal. The phone reads them from the terminal, and one tap types that answer.",
 } as const;
 
 /** Off until the person turns it on: only the kept "on" counts. */
