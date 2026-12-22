@@ -2,6 +2,7 @@ import type { Engine } from "../../shared/engine";
 import { messageOf } from "../../shared/error-message";
 import { type ReportDecision, type ReviewLookup, type ReviewRecord, decisionProblem, ownEntry } from "../../shared/review-artifact";
 import { sameDecision } from "../review-artifact-format";
+import { type ReviewPlace, reviewPlaceIn } from "../review-place";
 import { latestReads } from "./latest-read";
 import type { AppState, PendingDecision, ReviewTab } from "./state";
 
@@ -89,6 +90,13 @@ export interface ReviewTabs {
 	leaveText(worktreeId?: string): void;
 	/** The worktrees whose fields hold typed text not saved yet. */
 	heldIn(): string[];
+	/**
+	 * Where the person left off in a round of the worktree's review (issue
+	 * 1175), for the panel to keep up to date: at the top for a round, or a
+	 * branch, other than the one last shown. Not in the state, so a scroll
+	 * draws nothing again.
+	 */
+	place(worktreeId: string, branch: string, round: number): ReviewPlace;
 }
 
 /** How long a review synced with success counts as fresh, so opening its tab again does not fetch it. */
@@ -128,6 +136,9 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 	 * a read the selection started may take the place of reveal's own.
 	 */
 	const revealing = new Set<string>();
+
+	/** Where the person left off in each worktree's review, while the app runs. */
+	const places = new Map<string, ReviewPlace>();
 
 	/** The fields holding typed text, by worktree, each with what saves it. */
 	const held = new Map<string, Set<() => void>>();
@@ -340,6 +351,11 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 		holdText,
 		leaveText,
 		heldIn: () => [...held.keys()],
+		place(worktreeId, branch, round) {
+			const place = reviewPlaceIn(places.get(worktreeId), branch, round);
+			places.set(worktreeId, place);
+			return place;
+		},
 		async look(repository, worktreeId, path, branch, background) {
 			if (state().reviewUnsupported) return;
 			if (branch === null) {

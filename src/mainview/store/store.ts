@@ -136,6 +136,7 @@ import { CHANGES_SECTIONS, type ChangesSection } from "../changes-sections-forma
 import { type CommitGraphStore, createCommitGraph } from "./commit-graph";
 import { createReviewLinks } from "./review-links";
 import type { ReviewLinkPlace, ReviewLinkResolution } from "../review-link-format";
+import type { ReviewPlace } from "../review-place";
 import { createFileTree } from "./file-tree";
 import { createFileViewer } from "./file-viewer";
 import { type NewArenaOutcome, createArenaSessions } from "./arena-sessions";
@@ -1122,6 +1123,8 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	 * before another round shows or the app quits. Answers the release, for once the text is saved or dropped.
 	 */
 	holdReviewText(worktreeId: string, leave: () => void): () => void;
+	/** Where the person left off in a round of the worktree's review (issue 1175), kept while the app runs. The Review tab updates it in place. */
+	reviewPlace(worktreeId: string, branch: string, round: number): ReviewPlace;
 	/** Show a round of the review: the latest, or an older one read from the ref, read-only. Never throws. */
 	showReviewRound(worktreeId: string, round: number): Promise<void>;
 	/** A shot of the round shown, as a data URL, or why not. Never throws. */
@@ -6781,6 +6784,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		decideReview: (worktreeId, decision) => reviewTabs.decide(worktreeId, decision),
 		retryReviewDecision: (worktreeId, slug) => reviewTabs.retry(worktreeId, slug),
 		holdReviewText: (worktreeId, leave) => reviewTabs.holdText(worktreeId, leave),
+		reviewPlace: (worktreeId, branch, round) => reviewTabs.place(worktreeId, branch, round),
 		showReviewRound: (worktreeId, round) => reviewTabs.showRound(worktreeId, round),
 		readReviewShot: (worktreeId, name) => reviewTabs.readShot(worktreeId, name),
 		openReviewLine,

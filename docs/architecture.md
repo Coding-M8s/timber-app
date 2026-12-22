@@ -4591,6 +4591,22 @@ its Bitbucket pull requests.
   quits by itself once nothing is left and no session would end.
   The `ReviewPanel` is keyed by worktree, so a card never carries text
   from one worktree's review to another's.
+  Where the person left off (issue 1175) is a `ReviewPlace` per worktree
+  (`src/mainview/review-place.ts`), kept by `createReviewTabs` outside
+  `AppState`, so a scroll draws nothing again, and named by the branch and
+  the round shown: another one starts at the top with its sections closed.
+  It holds the open sections and the first part in view, by its
+  `data-place` key and its offset from the top edge
+  (`src/shared/keep-place.ts`, which the phone's lists use too). A part the
+  edge cut through is put back at the same share of its height once the
+  text wrapped again. `useReviewPlace`
+  (`src/mainview/components/use-review-place.ts`) puts it back before
+  paint after each render, and from a `ResizeObserver` on the panel and
+  the report, as when a picture arrives. Only the person's scrolls change
+  what is held: a panel the browser moved up to its new end is not one.
+  The browser's own scroll anchoring is off in the tab. A new part of the
+  report that can be at the top of the view needs a `data-place` that is
+  the only one with its key.
   The tab's text size (issue 663) is the `reviewTextSize` preference
   (`src/shared/review-text-size.ts`: 0.8 to 1.5, to two decimals, and 1
   for a saved value outside that or not a number). `ReportTab` in

@@ -33,7 +33,7 @@ function OthersPicks({ finding, others }: { finding: ReviewFinding; others: read
 				const pick = pickLabel(finding, ownEntry(person.picks, finding.slug)!);
 				const note = ownEntry(person.notes, finding.slug) ?? null;
 				return (
-					<li key={person.login} className="report-chip-entry">
+					<li key={person.login} className="report-chip-entry" data-place={`${finding.slug} pick ${person.login}`}>
 						<span className="report-chip" title={`${personName(person)}: ${pick}`}>
 							<span className="report-initials" aria-hidden="true">{initials(person)}</span>
 							<span className="visually-hidden">{personName(person)}: </span>
@@ -126,7 +126,7 @@ function DecisionRow({ context, finding }: { context: CardContext; finding: Revi
 		if (pick !== saved.pick) store.decideReview(context.worktreeId, { kind: "finding", slug: finding.slug, pick, note: null });
 	};
 	return (
-		<div className="report-decision" {...note.group}>
+		<div className="report-decision" data-place={`${finding.slug} decision`} {...note.group}>
 			<div className="report-choices" role="radiogroup" aria-label={`Your decision on ${finding.label}`}>
 				<span className="report-field-label" aria-hidden="true">Decision</span>
 				{pickChoices(finding).map(choice => {
@@ -155,7 +155,7 @@ function DecisionRow({ context, finding }: { context: CardContext; finding: Revi
 /** On an older round: the person's own pick, as text. */
 function ReadOnlyPick({ context, finding }: { context: CardContext; finding: ReviewFinding }) {
 	const { pick, note } = myPick(finding.slug, context.mine, context.pending);
-	return <p className="report-read-only">Your decision: {pick === null ? "none" : pickLabel(finding, pick)}{note ? ` (${note})` : ""}</p>;
+	return <p className="report-read-only" data-place={`${finding.slug} decision`}>Your decision: {pick === null ? "none" : pickLabel(finding, pick)}{note ? ` (${note})` : ""}</p>;
 }
 
 /** One finding as a raised card, with a stripe colored by severity: where it is, the problem, the fix, the person's decision, and everyone else's. */
@@ -166,15 +166,15 @@ export function FindingCard({ context, finding }: { context: CardContext; findin
 	const open = async () => setProblem(await store.openReviewLine(context.worktreeId, finding.path, finding.line, finding.endLine));
 	return (
 		<article className={`report-finding severity-${finding.severity}`} aria-label={`${SEVERITY_LABELS[finding.severity]}: ${finding.label}`}>
-			<header className="report-finding-head">
+			<header className="report-finding-head" data-place={`${finding.slug} head`}>
 				<span className={`report-pill severity-${finding.severity}`}>{SEVERITY_LABELS[finding.severity]}</span>
 				<button type="button" className="report-place" title={`Open ${place} in the diff against the base`} onClick={() => void open()}>{place}</button>
 				<span className="report-byline">{findingByline(finding, context.review)}</span>
 			</header>
 			{problem !== null && <p className="report-problem" role="alert">{problem}</p>}
-			<h4 className="report-finding-title">{finding.label}</h4>
-			<p className="report-text">{finding.problem}</p>
-			{finding.fix !== null && <p className="report-text report-fix"><span className="report-fix-label">Fix: </span>{finding.fix}</p>}
+			<h4 className="report-finding-title" data-place={`${finding.slug} title`}>{finding.label}</h4>
+			<p className="report-text" data-place={`${finding.slug} problem`}>{finding.problem}</p>
+			{finding.fix !== null && <p className="report-text report-fix" data-place={`${finding.slug} fix`}><span className="report-fix-label">Fix: </span>{finding.fix}</p>}
 			{context.readOnly ? <ReadOnlyPick context={context} finding={finding} /> : <DecisionRow context={context} finding={finding} />}
 			<OthersPicks finding={finding} others={context.others} />
 		</article>
@@ -199,12 +199,12 @@ export function QuestionCard({ context, question }: { context: CardContext; ques
 	const answered = context.others.filter(person => ownEntry(person.answers, question.slug) !== undefined);
 	return (
 		<article className="report-question">
-			{question.path !== null && <p className="report-byline">{findingPlace({ path: question.path, line: question.line, endLine: null })}</p>}
-			<p className="report-text">{question.text}</p>
+			{question.path !== null && <p className="report-byline" data-place={`${question.slug} place`}>{findingPlace({ path: question.path, line: question.line, endLine: null })}</p>}
+			<p className="report-text" data-place={`${question.slug} text`}>{question.text}</p>
 			{answered.length > 0 && (
 				<ul className="report-answers" aria-label="Everyone else's answers">
 					{answered.map(person => (
-						<li key={person.login}>
+						<li key={person.login} data-place={`${question.slug} answer ${person.login}`}>
 							<span className="report-initials" title={personName(person)} aria-hidden="true">{initials(person)}</span>
 							<span className="visually-hidden">{personName(person)}: </span>
 							<span className="report-text">{ownEntry(person.answers, question.slug)}</span>
@@ -213,9 +213,9 @@ export function QuestionCard({ context, question }: { context: CardContext; ques
 				</ul>
 			)}
 			{context.readOnly ? (
-				<p className="report-read-only">Your answer: {answer ?? "none"}</p>
+				<p className="report-read-only" data-place={`${question.slug} own`}>Your answer: {answer ?? "none"}</p>
 			) : (
-				<div className="report-note-field" {...typed.group}>
+				<div className="report-note-field" data-place={`${question.slug} own`} {...typed.group}>
 					<label htmlFor={id} className="report-field-label">Your answer</label>
 					<textarea id={id} className="field report-textarea" rows={2} value={typed.text} onChange={event => typed.edit(event.target.value)} />
 					<div className="report-note-actions">
