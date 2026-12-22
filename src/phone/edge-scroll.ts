@@ -1,4 +1,5 @@
 import type { Terminal } from "@xterm/xterm";
+import { goToLine } from "./terminal-scroll";
 import { type Point, pushDirection } from "./terminal-select";
 
 /**
@@ -30,12 +31,12 @@ export function createEdgeScroll(options: { pane: HTMLElement; terminal: Termina
 
 	function up(step: number): void {
 		if (pane.scrollTop > 0) pane.scrollTop = Math.max(0, pane.scrollTop - step);
-		else terminal.scrollLines(-1);
+		else goToLine(terminal, Math.max(0, terminal.buffer.active.viewportY - 1));
 	}
 
 	function down(step: number): void {
 		const buffer = terminal.buffer.active;
-		if (buffer.viewportY < buffer.baseY) terminal.scrollLines(1);
+		if (buffer.viewportY < buffer.baseY) goToLine(terminal, buffer.viewportY + 1);
 		else pane.scrollTop += step;
 	}
 

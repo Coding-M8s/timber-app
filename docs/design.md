@@ -4908,10 +4908,18 @@ Typing into the Terminal (issues 949 and 1157; see [docs/phone.md](phone.md)):
   clock, and at most 8px between the keys and the keyboard, or the home bar's
   padding when it is closed.
 
-Changing the Terminal's text size with a pinch (issue 954; off until its switch in
-the phone's Settings is on; see [docs/phone.md](phone.md)): the text follows the
-two fingers and settles on a whole size when one lifts. Nothing is drawn over the
-terminal for it, and the "Aa" row, when open, shows the size as it changes.
+Changing the Terminal's text size with a pinch (issues 954 and 1160; see
+[docs/phone.md](phone.md)): the text follows the two fingers and settles on a whole
+size when one lifts. The "Aa" row, when open, shows the size as it changes.
+
+Two buttons lie over the terminal (issue 1160), 44px high, 12px from the right edge
+and clear of the notch, on `bgRaised` with a 1px `line` border and fully round ends.
+They move nothing under them, and both go while text is selected:
+
+- "Fit to width" in 13px, 8px under the terminal's top, from a pinch until it is
+  tapped or a size is chosen with "Aa".
+- A 44px circle with a 20px arrow down in `text`, "Go to the newest line", 8px over the
+  terminal's bottom, while the newest line is out of view.
 
 Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
 
@@ -5630,14 +5638,15 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   border, Fit to width while held drawn filled like Ctrl held. Smaller is off at
   8 and Bigger at 24, from 8 to 24 in steps of 1, 12 by default; Fit to width
   picks the biggest size at which every column shows, and may go under 8. The
-  choice is kept on the phone for every terminal. Pinch stays the phone's own
-  zoom. A notice line under the
+  choice is kept on the phone for every terminal. A pinch on the terminal
+  changes it too. A notice line under the
   header, 13px `text2` on the surface, says "Not connected", how the session
   ended ("The session ended. Exited with code 3."), or the desktop's reason
   where terminals cannot run. The terminal is xterm.js drawn in the page, in
   Geist Mono on `bgPane` (12px unless the text size says otherwise), in the theme's terminal colors with the
   desktop's minimum contrast, at the pseudo terminal's own columns and rows,
-  so the pane scrolls both ways; it opens on the scrollback and follows live
+  so the pane scrolls both ways, and a swipe up goes on into the scrollback (issue
+  1160); it opens on the newest line and follows live
   output while scrolled to the end. Under it, on the surface, the key bar: a
   key row that scrolls sideways, and pinned at its right end, outside the
   scroller, the keyboard button, 44 by 44, radius 8, on `bgRaised` with a 1px

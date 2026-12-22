@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import type { BrowserDictation, TextSizeStore } from "../platform";
+import type { BrowserDictation } from "../platform";
 import type { PushView } from "../push-state";
 import { useKeepPlace } from "../use-keep-place";
 import { Chevron, ConnectionStatus, type Status } from "./parts";
@@ -7,7 +7,6 @@ import type { WorktreeColors } from "../worktree-colors";
 import { ColorsRow } from "./ColorsRow";
 import { DictationRows } from "./DictationRows";
 import { OrchestrationSwitch } from "./OrchestrationSwitch";
-import { PinchRow } from "./PinchRow";
 import { PushRow } from "./PushRow";
 import { TurnRow } from "./TurnRow";
 
@@ -15,8 +14,6 @@ export interface SettingsScreenProps {
 	status: Status;
 	/** The "Notify this phone" row, or null where it does not apply (the demo). */
 	push: PushView | null;
-	/** Where it keeps "Pinch to change the terminal's text size" (issue 954). Absent means no row. */
-	pinch?: TextSizeStore | undefined;
 	/** The phone's dictation (issue 461): its rows show where it is available. Absent means none. */
 	dictation?: BrowserDictation | undefined;
 	/** This phone's Orchestration switch (issue 1093), the desktop's, and the change of this phone's. */
@@ -31,9 +28,9 @@ export interface SettingsScreenProps {
 }
 
 /**
- * The phone's Settings screen (issue 808): Orchestration (issue 1093), Notify this phone, the only place notifications are turned on, the worktree colors (issue 912), a pinch for its text size (issue 954), the dictation settings, what to do when the screen does not turn (issue 1159), and Disconnect.
+ * The phone's Settings screen (issue 808): Orchestration (issue 1093), Notify this phone, the only place notifications are turned on, the worktree colors (issue 912), the dictation settings, what to do when the screen does not turn (issue 1159), and Disconnect.
  */
-export function SettingsScreen({ status, push, pinch, dictation, orchestration, colors, onChangeColors, turning, onBack, onDisconnect }: SettingsScreenProps) {
+export function SettingsScreen({ status, push, dictation, orchestration, colors, onChangeColors, turning, onBack, onDisconnect }: SettingsScreenProps) {
 	const scroller = useRef<HTMLDivElement>(null);
 	useKeepPlace(scroller);
 	return (
@@ -49,7 +46,6 @@ export function SettingsScreen({ status, push, pinch, dictation, orchestration, 
 				<OrchestrationSwitch on={orchestration.on} desktop={orchestration.desktop} onChange={orchestration.change} />
 				{push !== null && <PushRow row={push.row} busy={push.busy} error={push.error} onToggle={push.onToggle} />}
 				<ColorsRow colors={colors} onChange={onChangeColors} />
-				{pinch !== undefined && <PinchRow store={pinch} />}
 				<DictationRows dictation={dictation} />
 				{turning != null && <TurnRow words={turning} />}
 				<section className="push-row">

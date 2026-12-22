@@ -316,7 +316,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("search in
 			await page.until(`[...document.querySelectorAll(".change-file")].some(button => button.title === ${JSON.stringify(PATH)})`, "the file was listed");
 			await page.evaluate(`[...document.querySelectorAll(".change-file")].find(button => button.title === ${JSON.stringify(PATH)}).click()`);
 			await page.until(`document.querySelectorAll('[data-hunk="0-1"] > .diff-line').length >= 3`, "the diff showed");
-			// A selection made as the diff first shows is dropped once: select until it stays.
+			// The language's colors load after the diff shows and draw its text again, which drops a selection made before.
+			await page.until(`document.querySelectorAll('[data-hunk="0-1"] .diff-text span[class]').length > 0`, "the diff was colored");
+			// Select until it stays.
 			const stays = `(() => { ${selectText(`document.querySelector('[data-hunk="0-1"]')`, "retries = 5")}; return new Promise(resolve => setTimeout(() => resolve(getSelection().toString() === "retries = 5"), 200)); })()`;
 			let stayed = false;
 			for (const deadline = Date.now() + 5_000; !stayed && Date.now() < deadline;) stayed = await page.evaluate<boolean>(stays);

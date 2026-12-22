@@ -60,6 +60,8 @@ export interface SelectingOptions {
 }
 
 export interface Selecting {
+	/** Whether the finger that is down drags a selection: a press that was long enough, or a handle. */
+	dragging(): boolean;
 	dispose(): void;
 }
 
@@ -336,6 +338,7 @@ export function watchSelecting(options: SelectingOptions): Selecting {
 	pane.addEventListener("contextmenu", menu, true);
 
 	return {
+		dragging: () => drag !== null || recognizedPress() !== null,
 		dispose() {
 			gone = true;
 			turn += 1;

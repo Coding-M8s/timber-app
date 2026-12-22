@@ -3,11 +3,9 @@ import { createRef } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createDemoEngine } from "../src/phone/demo-engine";
 import { serializeDictationSettings } from "../src/phone/dictation";
-import { PINCH_TEXT } from "../src/phone/pinch";
-import type { BrowserDictation, TextSizeStore } from "../src/phone/platform";
+import type { BrowserDictation } from "../src/phone/platform";
 import { DirectKeys, Lines } from "../src/phone/screens/DirectKeys";
-import { PinchRow } from "../src/phone/screens/PinchRow";
-import { TerminalScreen } from "../src/phone/screens/TerminalScreen";
+import { FitButton, NewestButton, TerminalScreen } from "../src/phone/screens/TerminalScreen";
 import { DictationLine, MicrophoneButton } from "../src/phone/screens/KeyBar";
 import { FOOT_KEYS } from "../src/phone/terminal-keys";
 import type { Attachments } from "../src/phone/use-attachments";
@@ -18,7 +16,6 @@ import { withMatchMedia } from "./support/match-media";
 /* Issue 949: typing straight into the terminal as it first draws, in Bun, so what the browser test runs in Chrome is measured too. */
 
 const ignore = () => {};
-const store = (value: string | null): TextSizeStore => ({ get: () => value, set: ignore });
 const files: Attachments = {
 	items: [], note: null, choosing: false, sending: false, live: true, picking: false, add: ignore, remove: ignore, retry: ignore, choose: ignore, pick: ignore,
 	insert: async () => ({ sent: true }), now: () => ({ items: [], note: null, sending: false, live: true, picking: false }),
@@ -85,10 +82,7 @@ test("what was heard and what became of a Return have a line each, and none when
 	expect(renderToStaticMarkup(<DictationLine voice={{ ...voice, line: { text: "Listening", problem: false } }} />)).not.toContain("dictation-problem");
 });
 
-test("the pinch switch (issue 954) is a row of its own, off at first", () => {
-	const off = renderToStaticMarkup(<PinchRow store={store(null)} />);
-	expect(off).toContain('data-pinch="off"');
-	expect(off).toContain('aria-checked="false"');
-	expect(off).toContain(PINCH_TEXT.note);
-	expect(renderToStaticMarkup(<PinchRow store={store("on")} />)).toContain('aria-checked="true"');
+test("the buttons over the terminal (issue 1160) say what a tap does", () => {
+	expect(renderToStaticMarkup(<FitButton fit={ignore} />)).toContain(">Fit to width</button>");
+	expect(renderToStaticMarkup(<NewestButton go={ignore} />)).toContain('aria-label="Go to the newest line"');
 });

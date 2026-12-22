@@ -1,12 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { apart, pinchSize, pinchedSize, readPinch, writePinch } from "../src/phone/pinch";
-import { NO_PINCH, type Pinch, pinchFor } from "../src/phone/terminal-pinch";
+import { apart, pinchSize, pinchedSize } from "../src/phone/pinch";
+import { type Pinch, watchPinch } from "../src/phone/terminal-pinch";
 import type { TextSizeChoice } from "../src/phone/text-size";
-
-test("the switch is off until it was turned on", () => {
-	expect([null, "", "off", "true"].map(readPinch)).toEqual([false, false, false, false]);
-	expect([readPinch(writePinch(true)), readPinch(writePinch(false))]).toEqual([true, false]);
-});
 
 describe("the size of a pinch", () => {
 	test("follows the fingers in tenths, from 8 to 24, and from a fit size under 8 no smaller than that", () => {
@@ -43,7 +38,8 @@ describe("two fingers on the terminal", () => {
 		const kept: number[] = [];
 		const wasActive: boolean[] = [];
 		let pinch: Pinch | null = null;
-		pinch = pinchFor(px => void kept.push(px), {
+		pinch = watchPinch({
+			chosen: px => void kept.push(px),
 			pane: pane as unknown as HTMLElement, viewport: viewport as unknown as VisualViewport, choice: () => choice, selecting: () => selecting,
 			sizing: {
 				size: () => size,
@@ -151,20 +147,12 @@ describe("two fingers on the terminal", () => {
 		expect(frames.length).toBe(0);
 	});
 
-	test("is nobody's without the switch: nothing listens and the pane is untouched", () => {
-		const pane = {} as HTMLElement;
-		const none = pinchFor(undefined, { pane, viewport: null, choice: () => ({ kind: "fit" }), selecting: () => false, sizing: { size: () => 12, anchor: () => ANCHOR, apply: () => {} } });
-		expect(none).toBe(NO_PINCH);
-		expect(none.active()).toBe(false);
-		none.dispose();
-	});
-
 	test("is left to the browser while the page is zoomed, and taken again once it is not", () => {
 		const { pane, viewport, send, pinch } = setUp({ scale: 2 });
 		expect([pane.style.touchAction, send("touchstart", [0, 100]), send("gesturestart", [])]).toEqual(["", false, false]);
 		viewport.scale = 1;
 		viewport.dispatchEvent(new Event("resize"));
-		expect([pane.style.touchAction, send("gesturestart", []), send("touchstart", [0, 100])]).toEqual(["pan-x pan-y", true, true]);
+		expect([pane.style.touchAction, send("gesturestart", []), send("touchstart", [0, 100])]).toEqual(["none", true, true]);
 		pinch.dispose();
 		expect([pane.style.touchAction, send("touchstart", [0, 100]), send("gesturestart", [])]).toEqual(["", false, false]);
 	});

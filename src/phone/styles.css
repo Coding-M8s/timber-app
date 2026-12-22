@@ -1594,6 +1594,39 @@ button.status {
 	padding-bottom: 52px;
 }
 
+/* No height of its own, over the terminal's edge it stands at: a button in it covers the text and never moves it (issue 1160). */
+.terminal-over {
+	position: relative;
+	z-index: 1;
+	flex: none;
+	height: 0;
+}
+
+.terminal-fit,
+.terminal-newest {
+	position: absolute;
+	right: calc(var(--safe-right) + 12px);
+	min-width: 44px;
+	height: 44px;
+	border: 1px solid var(--line);
+	border-radius: 22px;
+	background: var(--bg-raised);
+	color: var(--text);
+}
+
+.terminal-fit {
+	top: 8px;
+	padding: 0 16px;
+	font-size: 13px;
+}
+
+.terminal-newest {
+	bottom: 8px;
+	display: grid;
+	place-items: center;
+	padding: 0;
+}
+
 /* Under the keys, so a bar over them leaves the terminal's size alone. */
 .terminal-foot {
 	position: relative;

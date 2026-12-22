@@ -14106,7 +14106,10 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `terminal-select.ts`; `terminal-hold.ts` keeps output waiting while it
   lasts, `use-terminal-selection.ts` and `SelectionBar.tsx` are the bar,
   Copy, and the "Copy by hand" box, and `clipboard.ts` is
-  `PhonePlatform.clipboard`. xterm is
+  `PhonePlatform.clipboard`. One finger's swipe and its glide (issue 1160) are
+  `terminal-swipe.ts` over `terminal-scroll.ts`, which moves the pane and
+  xterm's history as one, or turns the wheel of a program that asked for it
+  (`terminal-wheel.ts`); two fingers are `terminal-pinch.ts`. xterm is
   imported when the screen opens (`TerminalView`), never wires `onData`,
   and takes its colors from `phoneTerminalColors` in
   `src/phone/appearance.ts`. The demo answers the bridge's own calls with

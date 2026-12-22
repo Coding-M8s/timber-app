@@ -4,13 +4,13 @@ import type { Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import { type ShownStatusKind, canBeSeen, shownStatus } from "../../shared/session-status";
 import type { TerminalSession } from "../../shared/terminal";
+import type { Theme } from "../../shared/theme";
 import { type PhoneAppearance, appearanceTheme } from "../appearance";
 import { type FollowState, terminalNotice, terminalSubtitle, terminalTakesInput, worktreeName } from "../phone-format";
 import type { TerminalDevice, TextSizeStore } from "../platform";
 import { openMark, partStyle, showKeyboard } from "../keyboard";
 import { SIDEWAYS_QUERY, wantsToLend } from "../sideways";
 import { createTerminalFeed, drawSubscribed } from "../terminal-feed";
-import { readPinch } from "../pinch";
 import { DEFAULT_SIZE, type TextSizeChoice, biggerSize, canBigger, canSmaller, readTextSize, serializeTextSize, shownSizeText, smallerSize } from "../text-size";
 import { INTERRUPT } from "../terminal-keys";
 import { type TypedOutput, createTerminalOutput } from "../terminal-output";
@@ -24,7 +24,7 @@ import { keepFocus } from "./KeyBar";
 import { BranchButton, Chevron, type Status } from "./parts";
 import { LinkSheet, useTerminalLinks } from "./LinkSheet";
 import { SelectionFoot } from "./SelectionBar";
-import { type TerminalDrawing, TerminalView } from "./TerminalView";
+import { type TerminalDrawing, type TerminalTaps, TerminalView } from "./TerminalView";
 
 /**
  * One session on the phone (issue 450, see docs/phone.md): its scrollback
@@ -61,7 +61,7 @@ export interface TerminalScreenProps {
 
 export function TerminalScreen({ engine, worktree, session, status, appearance, device, onBack, onBranch, ...more }: TerminalScreenProps) {
 	const [drawing, setDrawing] = useState<TerminalDrawing | null>(null);
-	const size = useTextSize(device?.textSize, device?.pinch);
+	const size = useTextSize(device?.textSize);
 	const live = status !== "not-connected";
 	// Stop also ends listening, so words heard before an interrupt are never sent after it by the quiet time.
 	const stopListening = useRef<() => void>(() => undefined);
@@ -86,7 +86,10 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 	return (
 		<main className="screen terminal-screen" data-screen="terminal" data-session={session.id} data-keyboard={openMark(typing.keyboardOpen)} style={typing.style}>
 			<TerminalTop worktree={worktree} session={session} live={live} notice={notice} takes={takes} size={size} onBack={onBack} stop={stop} onBranch={onBranch} />
-			<TerminalView spot={device?.spot} theme={theme} textSize={size.choice} onTextSize={size.shown} onReady={setDrawing} onSelect={selection.select} taps={{ onLink: links.open, onTap: typing.onTap, onPinched: size.pinched }} onMissed={selection.onMissed} />
+			<ShownTerminal
+				spot={device?.spot} theme={theme} size={size} drawing={drawing} onReady={setDrawing} selection={selection}
+				taps={{ onLink: links.open, onTap: typing.onTap, onWheel: wheelOf(engine, session.id, takes) }}
+			/>
 			<SelectionFoot selection={selection}>
 				<DirectKeys
 					engine={engine} session={session} disabled={!takes} out={out} files={files} drawing={drawing} dictation={device?.dictation} clipboard={device?.clipboard}
@@ -95,6 +98,34 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 			</SelectionFoot>
 			<LinkSheet links={links} />
 		</main>
+	);
+}
+
+/** What a swipe over a program that takes the mouse wheel writes with (issue 1160). Not the screen's output, which would send a Return that waits too early: a turn of the wheel is nothing typed. */
+const wheelOf = (engine: PhoneEngine, id: string, takes: boolean) => takes ? (bytes: string) => engine.writeTerminal(id, bytes) : undefined;
+
+interface ShownTerminalProps {
+	spot: TerminalDevice["spot"];
+	theme: Theme;
+	size: ReturnType<typeof useTextSize>;
+	drawing: TerminalDrawing | null;
+	onReady: (drawing: TerminalDrawing | null) => void;
+	selection: ReturnType<typeof useTerminalSelection>;
+	taps: Pick<TerminalTaps, "onLink" | "onTap" | "onWheel">;
+}
+
+/** The terminal, and over it the buttons back to the fitted size and to the newest line (issue 1160), which go while text is selected. */
+function ShownTerminal({ spot, theme, size, drawing, onReady, selection, taps }: ShownTerminalProps) {
+	const [away, setAway] = useState(false);
+	return (
+		<>
+			{size.pinchedHere && !selection.selecting && <FitButton fit={size.useFit} />}
+			<TerminalView
+				spot={spot} theme={theme} textSize={size.choice} onTextSize={size.shown} onReady={onReady} onSelect={selection.select}
+				taps={{ ...taps, onPinched: size.pinched, onAway: setAway }} onMissed={selection.onMissed}
+			/>
+			{away && !selection.selecting && <NewestButton go={() => drawing?.toNewest()} />}
+		</>
 	);
 }
 
@@ -229,16 +260,17 @@ function useSeen(engine: PhoneEngine, id: string, live: boolean, seeable: ShownS
 /**
  * The text size (issue 811): the choice, read from the phone once and written when it changes, the size xterm
  * reports it shows (a fit size has decimals and may be under 8), and whether the row of buttons is open. It works
- * with the session ended or the desktop gone: it only changes how the screen draws. With the phone's switch on, a pinch
- * chooses a size too (issue 954); it is read once, since the switch is on another screen.
+ * with the session ended or the desktop gone: it only changes how the screen draws. A pinch chooses a size too (issue
+ * 954), and until another is chosen here a button over the terminal goes back to the fitted one (issue 1160).
  */
-function useTextSize(store: TextSizeStore | undefined, pinch: TextSizeStore | undefined) {
-	const [pinches] = useState(() => readPinch(pinch?.get() ?? null));
+function useTextSize(store: TextSizeStore | undefined) {
 	const [choice, setChoice] = useState<TextSizeChoice>(() => readTextSize(store?.get() ?? null));
 	const [px, setPx] = useState(choice.kind === "size" ? choice.px : DEFAULT_SIZE);
 	const [open, setOpen] = useState(false);
-	const choose = (next: TextSizeChoice) => {
+	const [pinchedHere, setPinchedHere] = useState(false);
+	const choose = (next: TextSizeChoice, byPinch = false) => {
 		setChoice(next);
+		setPinchedHere(byPinch);
 		// At once, not when xterm reports it: a second quick tap counts from this size. A fit size is only known from xterm.
 		if (next.kind === "size") setPx(next.px);
 		store?.set(serializeTextSize(next));
@@ -249,7 +281,8 @@ function useTextSize(store: TextSizeStore | undefined, pinch: TextSizeStore | un
 		open,
 		fit: choice.kind === "fit",
 		shown: setPx,
-		pinched: pinches ? (size: number) => choose({ kind: "size", px: size }) : undefined,
+		pinchedHere,
+		pinched: (size: number) => choose({ kind: "size", px: size }, true),
 		toggle: () => setOpen(was => !was),
 		smaller: () => choose({ kind: "size", px: smallerSize(px) }),
 		bigger: () => choose({ kind: "size", px: biggerSize(px) }),
@@ -257,6 +290,26 @@ function useTextSize(store: TextSizeStore | undefined, pinch: TextSizeStore | un
 			if (choice.kind !== "fit") choose({ kind: "fit" });
 		},
 	};
+}
+
+/** Over the terminal's top right after a pinch: one tap back to the size that fits (issue 1160). */
+export function FitButton({ fit }: { fit: () => void }) {
+	return (
+		<div className="terminal-over">
+			<button type="button" className="terminal-fit" onPointerDown={keepFocus} onClick={fit}>Fit to width</button>
+		</div>
+	);
+}
+
+/** Over the terminal's bottom right while the person reads back: one tap to the newest line (issue 1160). */
+export function NewestButton({ go }: { go: () => void }) {
+	return (
+		<div className="terminal-over">
+			<button type="button" className="terminal-newest" aria-label="Go to the newest line" onPointerDown={keepFocus} onClick={go}>
+				<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
+			</button>
+		</div>
+	);
 }
 
 /** The row under the header: smaller, the size now, bigger, and Fit to width, each 44px or more, none taking focus from the field. */

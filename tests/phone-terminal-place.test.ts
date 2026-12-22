@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { AT_END, FIRST_PLACE, afterScroll, atLastLines, endTop, lastLinesBottom, lastLinesRow, mayMovePane, scaledScroll, settledTop } from "../src/phone/terminal-place";
+import { AT_END, FIRST_PLACE, afterScroll, atLastLines, endTop, lastLinesBottom, lastLinesRow, mayMovePane, placeDrawn, scaledScroll, settledTop } from "../src/phone/terminal-place";
 
 describe("the last lines of the Terminal screen", () => {
 	test("end at the lower of the cursor's row and the last row with text", () => {
@@ -25,6 +25,14 @@ describe("the last lines of the Terminal screen", () => {
 		expect(atLastLines({ scrollTop: 226 - AT_END - 1, clientHeight: 150 }, bottom, 8)).toBe(false);
 		expect(atLastLines({ scrollTop: 400, clientHeight: 150 }, bottom, 8)).toBe(true);
 		expect(afterScroll({ scrollTop: 100, clientHeight: 150 }, bottom, 8)).toEqual({ following: false, top: 100 });
+	});
+
+	test("are not followed from up in the history, also when a program gives the history back (issue 1160)", () => {
+		expect(afterScroll({ scrollTop: 400, clientHeight: 150 }, 368, 8, false)).toEqual({ following: false, top: 400 });
+		expect(placeDrawn(FIRST_PLACE, false, 7)).toEqual({ following: false, top: 7 });
+		expect(placeDrawn(FIRST_PLACE, true, 7)).toBe(FIRST_PLACE);
+		const up = { following: false, top: 90 };
+		expect(placeDrawn(up, false, 7)).toBe(up);
 	});
 
 	test("after a size change or output go to the end when followed and back to the old place when not", () => {

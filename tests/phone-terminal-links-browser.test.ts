@@ -284,6 +284,8 @@ describe.skipIf(browserPath === null)("tapping links in the phone's terminal", (
 		await phone!.finger.down(at);
 		await phone!.finger.move({ x: at.x + 30, y: at.y });
 		await phone!.finger.move(at);
+		// It rests before it lifts, or the pane would glide on (issue 1160).
+		await Bun.sleep(200);
 		await phone!.finger.up();
 		await opened();
 		// The gestures scrolled the pane: back to its left edge, and past the moment in which a tap only stops a glide.

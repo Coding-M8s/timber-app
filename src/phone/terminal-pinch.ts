@@ -4,10 +4,10 @@ import type { Anchor, TextSizing } from "./terminal-sizing";
 import type { TextSizeChoice } from "./text-size";
 
 /**
- * Hears two fingers on the phone's terminal and draws its text bigger or smaller under them (issue 954). Only there
- * with the phone's switch on: without it nothing listens, and a pinch is the browser's. The browser's own zoom is kept
- * off the terminal, except while the page is zoomed already, as from another screen: then two fingers are left to the
- * browser, so the page can be zoomed back out. One finger scrolls, selects and taps as before.
+ * Hears two fingers on the phone's terminal and draws its text bigger or smaller under them (issue 954), always since
+ * issue 1160. The browser's own zoom and scroll are kept off the terminal, except while the page is zoomed already, as
+ * from another screen: then the fingers are left to the browser, so the page can be moved and zoomed back out. One
+ * finger scrolls (./terminal-swipe.ts), selects and taps (./terminal-selecting.ts).
  */
 
 export interface PinchOptions {
@@ -41,12 +41,9 @@ interface Held {
 	shown: number;
 }
 
-/** The pinch of a terminal whose sizes go to `chosen`, or none at all without one, as with the switch off. */
-export const pinchFor = (chosen: PinchOptions["chosen"] | undefined, options: Omit<PinchOptions, "chosen">): Pinch => chosen === undefined ? NO_PINCH : watchPinch({ ...options, chosen });
-
 const BLOCKING = { passive: false } as const;
 
-function watchPinch({ pane, viewport, sizing, choice, selecting, chosen }: PinchOptions): Pinch {
+export function watchPinch({ pane, viewport, sizing, choice, selecting, chosen }: PinchOptions): Pinch {
 	let held: Held | null = null;
 	// From the second finger until the last one lifts: a finger that stays does not scroll the pane.
 	let taken = false;
@@ -160,9 +157,9 @@ function watchPinch({ pane, viewport, sizing, choice, selecting, chosen }: Pinch
 		if (px !== null) chosen(px);
 	}
 
-	/** Two fingers are the page's while it is zoomed, else ours; one finger scrolls either way. */
+	/** The fingers are the browser's while the page is zoomed, else ours. */
 	const share = () => {
-		pane.style.touchAction = zoomed() ? "" : "pan-x pan-y";
+		pane.style.touchAction = zoomed() ? "" : "none";
 	};
 	// Safari's own event for two fingers, beside the touches.
 	const gesture = (event: Event) => {

@@ -49,8 +49,6 @@ export interface PhonePlatform {
 	};
 	/** The Terminal screen's text size, as `src/phone/text-size.ts` writes it, or null when none is kept (issue 811). */
 	textSize: TextSizeStore;
-	/** This phone's "Pinch to change the terminal's text size", as `src/phone/pinch.ts` writes it, or null when none is kept (issue 954). */
-	pinch: TextSizeStore;
 	/** The repositories folded in the Workspace list, as `src/phone/folded.ts` writes them, or null when none is kept. */
 	folded: {
 		get(): string | null;
@@ -121,8 +119,6 @@ export interface TerminalDevice {
 	dictation?: BrowserDictation | undefined;
 	clipboard?: BrowserClipboard | undefined;
 	textSize?: TextSizeStore | undefined;
-	/** Whether a pinch changes the text size (issue 954). Absent means no. */
-	pinch?: TextSizeStore | undefined;
 	/** Where the session shown was scrolled to, when not at its last lines (issue 911). Absent means not kept. */
 	spot?: SpotKeeper | undefined;
 }
@@ -189,6 +185,8 @@ const SECRET_KEY = "timber-phone-desktop";
 const OLD_SECRET_KEY = "timber-phone-token";
 /** Until issue 1157 the page kept a switch for typing straight into the terminal here. It is removed on load. */
 const OLD_DIRECT_TYPING_KEY = "timber-phone-direct-typing";
+/** Until issue 1160 the page kept a switch for the pinch on the terminal here. It is removed on load. */
+const OLD_PINCH_KEY = "timber-phone-pinch-text-size";
 const APPEARANCE_KEY = "timber-phone-appearance";
 const WORKTREE_COLORS_KEY = "timber-phone-worktree-colors";
 const ORCHESTRATION_KEY = "timber-phone-orchestration";
@@ -200,7 +198,6 @@ const DRAFT_PREFIX = "timber-phone-draft:";
 const PLACES_KEY = "timber-phone-places";
 const DICTATION_KEY = "timber-phone-dictation";
 const TEXT_SIZE_KEY = "timber-phone-terminal-text-size";
-const PINCH_KEY = "timber-phone-pinch-text-size";
 /** Where the service worker saves a tapped notification's session (push-notice.ts holds the same two). */
 const OPEN_CACHE = "timber-push";
 const OPEN_REQUEST = "./open-session";
@@ -217,6 +214,7 @@ export function browserPlatform(): PhonePlatform {
 	try {
 		storage()?.removeItem(OLD_SECRET_KEY);
 		storage()?.removeItem(OLD_DIRECT_TYPING_KEY);
+		storage()?.removeItem(OLD_PINCH_KEY);
 	} catch {
 		// Nothing was kept.
 	}
@@ -229,7 +227,6 @@ export function browserPlatform(): PhonePlatform {
 		worktreeColors: kept(storage, WORKTREE_COLORS_KEY),
 		orchestration: keptAndCleared(storage, ORCHESTRATION_KEY),
 		textSize: kept(storage, TEXT_SIZE_KEY),
-		pinch: kept(storage, PINCH_KEY),
 		folded: keptAndCleared(storage, FOLDED_KEY),
 		recentFiles: keptAndCleared(storage, RECENT_FILES_KEY),
 		connectionLog: kept(storage, CONNECTION_LOG_KEY),
