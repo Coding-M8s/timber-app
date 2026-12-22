@@ -1033,12 +1033,17 @@ function FileGroup({ description, children }: { description?: string; children: 
 
 /** The File group when Timber could not read the file: why, and one Read again. No other group shows. */
 function readFailure(failure: TimberFailure, reading: boolean, readAgain: () => Promise<void>) {
+	return <FileGroup><ReadFailureRows failure={failure} reading={reading} readAgain={readAgain} /></FileGroup>;
+}
+
+/** The rows of a group Timber could not read the file for: why, and Read again. */
+export function ReadFailureRows({ failure, reading, readAgain }: { failure: TimberFailure; reading: boolean; readAgain: () => Promise<void> }) {
 	return (
-		<FileGroup>
+		<>
 			<TimberFailureDetails title="Could not read these settings" failure={failure} />
 			<p className="dialog-note">Nothing can be changed here until Timber can read them. A file Timber cannot read is fixed in an editor.</p>
 			<div className="button-row"><button type="button" className="button quiet" data-reserve="Read again" disabled={reading} onClick={() => void readAgain()}>{reading ? "Reading" : "Read again"}</button></div>
-		</FileGroup>
+		</>
 	);
 }
 

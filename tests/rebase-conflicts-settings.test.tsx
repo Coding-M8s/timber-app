@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { HandoffForm, HandoffSelect, REBASE_CONFLICTS_TEXT } from "../src/mainview/components/settings/RebaseConflictsGroup";
+import { HandoffForm, HandoffMessage, HandoffSelect, RebaseConflictsGroups, REBASE_CONFLICTS_TEXT } from "../src/mainview/components/settings/RebaseConflictsGroup";
 import { StoreProvider } from "../src/mainview/store/react";
 import { createMockEngine, sampleMergedRepository, sampleRepositories, sampleTimberStatuses } from "../src/mainview/engine/mock";
 import { createAppStore } from "../src/mainview/store/store";
@@ -114,5 +114,20 @@ describe("the Rebase conflicts group, drawn", () => {
 		expect(markup).toContain("agent.resolve_handoff is invalid");
 		const off = renderToStaticMarkup(<HandoffSelect field={{ ...field, off: "Why not." }} value="" messages={[]} onChange={() => {}} />);
 		expect(off).toContain("Why not.");
+	});
+
+	test("a message in place of the choice keeps the group's heading and line, in a panel (issue 1182)", () => {
+		const markup = renderToStaticMarkup(<HandoffMessage scope="repository" name="storefront" title="Rebase conflicts in this repository"><p>Reading</p></HandoffMessage>);
+		expect(markup).toStartWith('<div role="group" class="settings-group"');
+		expect(markup).toContain(">Rebase conflicts in this repository</h4>");
+		expect(markup).toContain("storefront. For a repository with its own coding assistant");
+		expect(markup).toContain('<div class="settings-rows"><p>Reading</p></div>');
+	});
+
+	test("while Timber reads, and with no repository, each group says so in a panel (issue 1182)", () => {
+		const store = createAppStore(createMockEngine([], sampleTimberStatuses.ready), () => () => {});
+		const markup = renderToStaticMarkup(<StoreProvider store={store}><RebaseConflictsGroups /></StoreProvider>);
+		expect(markup).toContain('<div class="settings-rows"><p class="dialog-note" role="status">Reading</p></div>');
+		expect(markup).toContain(`<div class="settings-rows"><p class="dialog-note">${REBASE_CONFLICTS_TEXT.noRepository}</p></div>`);
 	});
 });

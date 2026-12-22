@@ -1,8 +1,9 @@
-import { useId, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { REPOSITORY_CONFIG_FILE, type TimberConfigScope, type TimberSettingsSnapshot, invalidFieldsAt } from "../../../shared/timber-config";
 import { type GroupOutcome, IDLE_OUTCOME, type HandoffField, groupMessages, handoffFieldOf, handoffMismatch, outcomeOfSave, withResolveHandoff } from "../../timber-settings-format";
 import { useAppState, useStore } from "../../store/react";
-import { TimberGroupForm, useTimberRead } from "./TimberSections";
+import { SettingsGroup, SettingsRows } from "./SettingsSection";
+import { ReadFailureRows, TimberGroupForm, useTimberRead } from "./TimberSections";
 
 /** What the Rebase conflicts group says it sets, once for both scopes. */
 export const REBASE_CONFLICTS_TEXT = {
@@ -38,7 +39,7 @@ export function RebaseConflictsGroups() {
 		<>
 			<HandoffScope scope="machine" repository={null} name={null} title="Rebase conflicts" focus={focus === "rebase-conflicts"} />
 			{repository === null
-				? <p className="dialog-note">{REBASE_CONFLICTS_TEXT.noRepository}</p>
+				? <HandoffMessage name={null} scope="repository" title={REBASE_CONFLICTS_TEXT.repositoryTitle}><p className="dialog-note">{REBASE_CONFLICTS_TEXT.noRepository}</p></HandoffMessage>
 				: <HandoffScope key={repository} scope="repository" repository={repository} name={name ?? repository} title={REBASE_CONFLICTS_TEXT.repositoryTitle} focus={focus === "rebase-conflicts-repository"} />}
 		</>
 	);
@@ -57,9 +58,26 @@ export interface HandoffScopeProps {
 function HandoffScope({ scope, repository, name, title, focus }: HandoffScopeProps) {
 	const request = scope === "repository" && repository === null ? null : { scope, repository };
 	const [{ result, reading }, readAgain] = useTimberRead(request, `${scope}\n${repository ?? ""}`);
-	if (result === null) return <p className="dialog-note" role="status">{reading ? `Reading ${title}` : ""}</p>;
-	if (result.outcome !== "read") return <p className="dialog-note" role="alert">{`${title}: Timber's settings could not be read. ${result.failure.diagnostic}`}</p>;
+	const titleRef = useFocusOnce(focus);
+	if (result === null) return <HandoffMessage scope={scope} name={name} title={title}><p className="dialog-note" role="status">Reading</p></HandoffMessage>;
+	if (result.outcome !== "read") {
+		return <HandoffMessage scope={scope} name={name} title={title} titleRef={titleRef}><ReadFailureRows failure={result.failure} reading={reading} readAgain={readAgain} /></HandoffMessage>;
+	}
 	return <HandoffForm scope={scope} repository={repository} name={name} title={title} focus={focus} settings={result.settings} readAgain={readAgain} />;
+}
+
+/** The group's line under its title, which starts with the repository's name when there is one. */
+function handoffDescription(scope: TimberConfigScope, name: string | null): string {
+	return name === null ? REBASE_CONFLICTS_TEXT[scope] : `${name}. ${REBASE_CONFLICTS_TEXT[scope]}`;
+}
+
+/** A scope's group while it has no choice to draw: being read, not read, or with no repository to read. */
+export function HandoffMessage({ scope, name, title, titleRef, children }: Pick<HandoffScopeProps, "scope" | "name" | "title"> & { titleRef?: (element: HTMLHeadingElement | null) => void; children: ReactNode }) {
+	return (
+		<SettingsGroup title={title} description={handoffDescription(scope, name)} {...(titleRef === undefined ? {} : { titleRef })}>
+			<SettingsRows>{children}</SettingsRows>
+		</SettingsGroup>
+	);
 }
 
 export interface HandoffFormProps extends HandoffScopeProps {
@@ -107,13 +125,15 @@ export function HandoffForm({ scope, repository, name, title, focus, settings, r
 			}}
 			titleRef={titleRef}
 			{...(messages.rest === null ? {} : { rest: messages.rest })}
-			description={name === null ? REBASE_CONFLICTS_TEXT.machine : `${name}. ${REBASE_CONFLICTS_TEXT.repository}`}
+			description={handoffDescription(scope, name)}
 		>
-			<HandoffSelect field={field} value={value} messages={messages.field} mismatch={mismatch} onChange={next => {
-				setChoice(next);
-				if (outcome.state !== "saving") setOutcome(IDLE_OUTCOME);
-			}} />
-			{trackedParts(scope, settings.tracked, changed, editTracked, setEditTracked)}
+			<SettingsRows>
+				<HandoffSelect field={field} value={value} messages={messages.field} mismatch={mismatch} onChange={next => {
+					setChoice(next);
+					if (outcome.state !== "saving") setOutcome(IDLE_OUTCOME);
+				}} />
+				{trackedParts(scope, settings.tracked, changed, editTracked, setEditTracked)}
+			</SettingsRows>
 		</TimberGroupForm>
 	);
 }

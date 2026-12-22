@@ -4124,8 +4124,10 @@ issues with one press (issue 1091).
   when it has no `[agent]` of its own, saying it takes the machine's and
   which handoff that is. A `.timber.toml` that Git tracks needs the
   say-so before Save, and the group says older Timber releases refuse the
-  key there. The Rebase dialog's link opens Settings at this group, with
-  the focus on the scope in effect.
+  key there. While Timber reads, when it cannot (with Read again), and with
+  no repository, the group keeps its heading and says so in its panel. The
+  Rebase dialog's link opens Settings at this group, with the focus on the
+  scope in effect, also when its read failed.
 - **Set base:** a Base field filled with the saved base, with the
   repository's branches as suggestions, and the exact `timber base --set`
   command under it. It says that only Timber's record of the base changes,
@@ -4495,7 +4497,12 @@ issues with one press (issue 1091).
     explains how something is read goes behind a disclosure.
   - The order on screen is the keyboard order: no group or field is moved
     by CSS.
-  Settings, Agents has six groups, in this order: "Your agents" ("The
+  - In a section where some groups save on their own (issue 1182), the
+    groups its Save covers come first. The Save bar stays in view while they
+    scroll and rests under the last of them, with what it saves in words.
+    The groups that save on their own follow it, outside its form
+    (`SettingsSection`'s `after`).
+  Settings, Agents has nine groups, in this order: "Your agents" ("The
   executable first, then its words, as you would type them. Nothing is
   added to it.", then "How the command is read" folded, the Add buttons,
   and a card per agent, with Name, Command, and Remove, then Agent and
@@ -4503,8 +4510,14 @@ issues with one press (issue 1091).
   Sign-in, its status hook, Show plan limits, and, in the first card of an
   agent read with a key, such as Cursor or OpenCode, that agent's API key); "Sessions" (Put idle agents to sleep); "Writing text"
   (Generate text with); "Per repository"; "Plan limits" (only a key
-  saved for an agent no row runs); and "Agent skill" (issue 687). "Too many
-  agents" shows under the cards. A group with nothing to show is left out.
+  saved for an agent no row runs); "Agent skill" (issue 687); "Agent
+  reviews" (issue 775: "Agents write reviews as Timber reviews" and
+  "Publish agent reviews without asking", switches saved as they are
+  clicked); "Rebase conflicts"; and "Rebase conflicts in this repository"
+  (issue 779, each with its own Save). "Too many agents" shows under the
+  cards. A group with nothing to show is left out. The section's Save
+  covers the first four and says so: "Saves the settings above, from Your
+  agents to Per repository." The others save on their own, under it.
   "Agent skill" says "A short skill that tells coding agents to make and
   open worktrees with Timber, so the app sees them. Timber writes it to
   each agent's skills folder in your home folder, and to the Config folder
