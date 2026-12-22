@@ -20,7 +20,7 @@ const POINTS = (slug: string) => `${CARD(slug)}.querySelector(".report-points-bu
 const WHY = (slug: string) => `[...${CARD(slug)}.querySelectorAll(".report-why li")].map(item => [...item.children].map(part => part.textContent))`;
 const FOLD = `[...document.querySelectorAll(".report-details")].find(fold => fold.querySelector("summary").textContent === "How the score was reached")`;
 const LINK = (reason: string) => `[...${FOLD}.querySelectorAll("button")].find(button => button.textContent === ${JSON.stringify(reason)})`;
-const ROW = `document.querySelector(".report-score-bar-row")`;
+const ROW = `document.querySelector(".report-score-bar")`;
 const SHOWN = `getComputedStyle(${ROW}).visibility === "visible"`;
 /** What each card says about points: its button's or its words' text, or null for nothing. */
 const ON_CARDS = `[...document.querySelectorAll(".report-finding")].map(card => card.querySelector(".report-points-button, .report-no-points")?.textContent ?? null)`;
@@ -158,10 +158,15 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the point
 		expect(await page.evaluate(`${ROW}.textContent`)).toBe("Needs changes78 / 100Back to top");
 		expect(await page.evaluate(`(() => { const row = ${ROW}.getBoundingClientRect(), panel = ${PANEL}.getBoundingClientRect(); return [Math.round(row.top - panel.top), Math.round(row.left - panel.left), Math.round(row.width - ${PANEL}.clientWidth)]; })()`)).toEqual([0, 0, 0]);
 		expect(await page.evaluate<number>(`${PANEL}.scrollHeight`)).toBe(height);
-		// Drawn over the report, not under it.
-		expect(await page.evaluate(`(() => { const row = ${ROW}.getBoundingClientRect(); return ${ROW}.contains(document.elementFromPoint(row.left + row.width / 2, row.top + row.height / 2)); })()`)).toBe(true);
+		// Drawn over the report, not under it, and the wheel over it still scrolls the report.
+		const MIDDLE = (part: string) => `(() => { const box = ${part}.getBoundingClientRect(); return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) }; })()`;
+		const button = await page.evaluate<{ x: number; y: number }>(MIDDLE(`${ROW}.querySelector("button")`));
+		expect(await page.evaluate(`document.elementFromPoint(${button.x}, ${button.y}).textContent`)).toBe("Back to top");
+		const before = await page.evaluate<number>(`${PANEL}.scrollTop`);
+		await page.wheelAt(await page.evaluate(MIDDLE(ROW)), 100);
+		await page.until(`${PANEL}.scrollTop > ${before} + 50`, "the wheel over the bar scrolled the report");
 
-		await click(`${ROW}.querySelector("button")`);
+		await page.clickAt(button);
 		await page.until(`!(${SHOWN})`, "the bar went");
 		expect(await page.evaluate(`[${PANEL}.scrollTop, document.activeElement === document.querySelector(".report-verdict")]`)).toEqual([0, true]);
 	}, 30_000);

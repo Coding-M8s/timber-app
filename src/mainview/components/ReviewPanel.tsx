@@ -85,14 +85,15 @@ function VerdictBox({ parts: { review, verdict } }: { parts: PanelParts }) {
 	);
 }
 
-/** The verdict and the score in a thin bar at the top of the tab, while their box is scrolled away (issue 1176). It lies over the report and takes no height in it, so showing it moves nothing. */
+/** The verdict and the score in a thin bar over the top of the tab, while their box is scrolled away (issue 1176). It is outside what scrolls, so neither showing it nor the keyboard on its button moves the report. */
 function ScoreBar({ review, verdict }: { review: ReviewDocument; verdict: RefObject<HTMLDivElement | null> }) {
-	const [away, setAway] = useState(false);
+	/** While shown, how wide the tab's scroll bar is, which stays uncovered; null while hidden. */
+	const [beside, setBeside] = useState<number | null>(null);
 	useEffect(() => {
 		const box = verdict.current;
-		const panel = box?.closest(".report-tab");
+		const panel = box?.closest<HTMLElement>(".report-tab");
 		if (!box || !panel) return;
-		const seen = new IntersectionObserver(entries => setAway(!entries.at(-1)!.isIntersecting), { root: panel });
+		const seen = new IntersectionObserver(entries => setBeside(entries.at(-1)!.isIntersecting ? null : panel.offsetWidth - panel.clientWidth), { root: panel });
 		seen.observe(box);
 		return () => seen.disconnect();
 	}, [verdict]);
@@ -102,12 +103,10 @@ function ScoreBar({ review, verdict }: { review: ReviewDocument; verdict: RefObj
 		verdict.current?.focus({ preventScroll: true });
 	};
 	return (
-		<div className={away ? "report-score-bar shown" : "report-score-bar"}>
-			<div className="report-score-bar-row" role="group" aria-label="Score">
-				<span className={`report-verdict-label verdict-${review.verdict.state}`}>{VERDICT_LABELS[review.verdict.state]}</span>
-				<span className="report-mono">{review.score?.value} / 100</span>
-				<button type="button" className="report-inline-button" onClick={toTop}>Back to top</button>
-			</div>
+		<div className={beside === null ? "report-score-bar" : "report-score-bar shown"} style={{ right: beside ?? 0 }} role="group" aria-label="Score">
+			<span className={`report-verdict-label verdict-${review.verdict.state}`}>{VERDICT_LABELS[review.verdict.state]}</span>
+			<span className="report-mono">{review.score?.value} / 100</span>
+			<button type="button" className="report-inline-button" onClick={toTop}>Back to top</button>
 		</div>
 	);
 }
@@ -358,13 +357,18 @@ function panelParts(store: AppStore, state: AppState, repository: Repository, wo
  * which the Review text size setting scales (issue 663).
  */
 
-/** The tab's root, its text drawn at the Review text size the person chose, at the place they left off (none without a review). */
-function ReportTab({ place, children }: { place: ReviewPlace | null; children: ReactNode }) {
+/** The tab's root, its text drawn at the Review text size the person chose, at the place they left off (none without a review). `bar` lies over its top. */
+function ReportTab({ place, bar, children }: { place: ReviewPlace | null; bar?: ReactNode; children: ReactNode }) {
 	const size = useAppState().preferences.reviewTextSize;
 	const panel = useRef<HTMLDivElement>(null);
 	const body = useRef<HTMLDivElement>(null);
 	useReviewPlace(panel, body, place);
-	return <div ref={panel} className="report-tab" style={{ "--review-text-size": String(size) } as CSSProperties}><div ref={body} className="report-body">{children}</div></div>;
+	return (
+		<div className="report-frame" style={{ "--review-text-size": String(size) } as CSSProperties}>
+			{bar}
+			<div ref={panel} className="report-tab"><div ref={body}>{children}</div></div>
+		</div>
+	);
 }
 
 /** No review to show: none on the ref, or why it cannot be read. */
@@ -402,8 +406,7 @@ export function ReviewPanel({ repository, worktree }: { repository: Repository; 
 	const { review, tab: shown } = parts;
 	if (shown.round !== null && shown.round.state !== "read") return <RoundNotRead parts={parts} round={shown.round} />;
 	return (
-		<ReportTab place={parts.place}>
-			{review.score !== null && <ScoreBar review={review} verdict={verdict} />}
+		<ReportTab place={parts.place} bar={review.score !== null && <ScoreBar review={review} verdict={verdict} />}>
 			<Lead parts={parts} />
 			<ScoreDetails key={`score ${parts.place.round}`} review={review} place={parts.place} />
 			<section className="report-section" aria-label="Findings">

@@ -164,13 +164,13 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Revie
 	}, 30_000);
 
 	test("the Review text size setting scales every text of the tab at once, and nothing else (issue 663)", async () => {
-		// Each element that holds text, by where it is: its computed font size, and each button's height.
+		// Each element that holds text, by where it is: its computed font size, and each button's height. The score bar is the tab's too, beside what scrolls.
 		const SIZES = `(() => {
 			const holdsText = element => [...element.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim() !== "");
 			const inTab = [], outside = [];
 			for (const element of document.body.querySelectorAll("*")) {
 				if (!holdsText(element) || element.getClientRects().length === 0) continue;
-				(element.closest(".report-tab") ? inTab : outside).push(parseFloat(getComputedStyle(element).fontSize));
+				(element.closest(".report-frame") ? inTab : outside).push(parseFloat(getComputedStyle(element).fontSize));
 			}
 			const buttons = [...${PANEL}.querySelectorAll(".button")].map(button => button.getBoundingClientRect().height);
 			return { root: getComputedStyle(${PANEL}).fontSize, inTab, outside, buttons };

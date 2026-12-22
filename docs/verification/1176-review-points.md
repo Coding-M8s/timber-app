@@ -11,23 +11,29 @@ in the test browser.
   218 pass, 0 fail, across 17 files.
 - `bun run typecheck` and `bun run check:fallow:quick`: no errors, no issues.
 - `bunx --no-install fallow audit --base origin/main`: exit 0, no introduced
-  issues in 19 changed files.
+  issues in 20 changed files.
+- On WebKitGTK, in that container: `bun run test:webkit tests/review-points-browser.test.ts tests/review-place-browser.test.ts tests/review-tab-browser.test.ts tests/review-saves-browser.test.ts tests/review-panel-browser.test.ts tests/wheel-routing-browser.test.ts`:
+  59 pass, 0 fail.
 - `bun run test tests/screens-desktop-browser.test.ts`: the Rebase screen
   fails here. It fails the same way, by 2139 pixels, on an unchanged copy of
   `origin/main` with this machine's Chromium. The other screens pass.
 
 ## What the browser tests found
 
-- A sticky bar in a panel with a top padding stopped 16 pixels below the
-  panel's top edge. The padding is now the report's own.
-- Tab onto "Back to top" scrolled the report from 400 to 244 pixels, because
-  the button is inside the room kept for the bar. It no longer moves.
+- The first version drew the bar inside what scrolls. CI's webkit job then
+  failed three tests that pass on Chromium, and a container with CI's
+  packages (Ubuntu 24.04, WebKitGTK, WebKitWebDriver) failed the same three:
+  Tab onto "Back to top" scrolled the report, and the keyboard could leave
+  the top edge of a finding's choice under the bar. The bar now lies over the
+  panel, outside what scrolls, and a choice's radio button is as tall as the
+  choice, so all of it comes into view.
 - A review of the change found that reasons left open stayed open when a new
   round with the same finding came in. A new test failed for it first.
 
 `tests/review-place-browser.test.ts` scrolls a title to 90 pixels instead of
 60 before it clicks the finding's `path:line`: at 60 the link is in the room
-kept for the bar, and the test's own click scrolled it out first.
+kept for the bar, and the test's own click scrolled it out first. The text
+size test in `tests/review-tab-browser.test.ts` counts the bar as the tab's.
 
 ## What the tests check
 
@@ -51,5 +57,4 @@ kept for the bar, and the test's own click scrolled it out first.
 
 ## Not tried
 
-- WebKitGTK (WebKitWebDriver is not installed here; the new test file is in
-  the list CI's webkit job runs), Windows, macOS, and the full suite.
+- The desktop build, Windows, macOS, and the full suite.

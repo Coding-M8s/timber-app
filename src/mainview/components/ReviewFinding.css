@@ -120,6 +120,7 @@
 }
 
 .report-choice {
+	position: relative;
 	display: inline-flex;
 	align-items: center;
 	padding: 0.2em 0.75em;
@@ -130,9 +131,11 @@
 
 .report-choice input {
 	position: absolute;
+	top: 0;
 	opacity: 0;
 	width: 1px;
-	height: 1px;
+	/* As tall as its choice, so the keyboard on it brings all of the choice into view. */
+	height: 100%;
 }
 
 .report-choice:has(input:focus-visible) {
