@@ -2817,6 +2817,15 @@ issues with one press (issue 1091).
     column, and a table wider than its pane (a narrow pane, or a long word
     in Result) scrolls sideways in its own box.
   - An older round is read from the ref, read-only, and says so.
+  - Coming back (issue 1175): another tab, a file, a diff, or another
+    worktree and back shows the review where the person left off, with the
+    sections they had open (the score, evidence, dismissed checks) open
+    again. Each worktree keeps its own place while the app runs, not across
+    a restart. The place is the part of the report at the top of the view,
+    so it holds when the panel's width or the review text size changes, and
+    a sync or a saved decision that changes the report above does not move
+    it. A new round, or another round picked, starts at the top with the
+    sections closed, also when the new round comes while the tab shows.
   - The footer counts the findings to act on from the person's decisions,
     on the latest round whichever round shows; a decision Timber did not
     save is not counted or sent. Copy puts the message on the clipboard,

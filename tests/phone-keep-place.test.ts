@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { remember, restoreBy } from "../src/phone/keep-place";
+import { remember, restoreBy } from "../src/shared/keep-place";
 
 describe("the place kept in a list", () => {
 	const row = { id: "row" };

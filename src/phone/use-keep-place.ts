@@ -1,6 +1,6 @@
 import { type RefObject, useEffect, useRef } from "react";
 import { watchFingers } from "./fingers";
-import { type Remembered, remember, restoreBy } from "./keep-place";
+import { type Remembered, remember, restoreBy } from "../shared/keep-place";
 
 /** A row this tall or less is what the place is kept by; a taller block is looked into, for the first row inside it. */
 const ROW_HEIGHT = 120;
@@ -27,7 +27,7 @@ function firstInView(list: HTMLElement): { row: Element; top: number } | null {
 }
 
 /**
- * Keeps the place in a list through a turn (issue 862, see keep-place.ts): after each scroll of the person's own the
+ * Keeps the place in a list through a turn (issue 862, see src/shared/keep-place.ts): after each scroll of the person's own the
  * row at the top of the view is remembered, and when the list's WIDTH changes it is put back at the same offset. Not
  * on a change of height only, which the keyboard makes. The browser's own clamp after a size change and our own
  * scrolling send scroll events a frame later; they are not the person's, so they never replace what is remembered

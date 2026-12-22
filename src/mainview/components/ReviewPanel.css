@@ -11,6 +11,8 @@
 	flex: 1 1 auto;
 	min-height: 0;
 	overflow-y: auto;
+	/* The tab holds the person's place itself (use-review-place.ts): two at it would move the report twice. */
+	overflow-anchor: none;
 	padding: 1.25em 1.5em 0;
 	/* What the keyboard or a scroll brings into view stays clear of the sticky footer. */
 	scroll-padding-bottom: 4em;
