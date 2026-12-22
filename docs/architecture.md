@@ -12945,7 +12945,12 @@ app's probe (see [verification](verification.md)).
 sequence the program addresses to the terminal, like a title (OSC 0) or a
 bell, not text on screen; xterm.js draws nothing for it. The app reads only
 that sequence, OSC 133 `A` (a new shell prompt), and the full reset (RIS).
-What the agent prints on screen is still never read, parsed, or answered.
+What the agent prints on screen is still never read, parsed, or answered here.
+A phone is the one exception, on its own screen only (issue 1163): with its "Answer
+buttons" switch on, it reads the choices of a question that Claude Code or Codex waits on
+from the terminal it draws. The main process still reads no text. It compares output
+numbers before it types the answer (`answerTerminal`, `src/shared/terminal-answer.ts`).
+See [docs/phone.md](phone.md#issue-1163-answering-an-agents-question).
 
 - **Probe.** A program writes `ESC ] 7501 ; ? ESC \`. The main process
   answers on the session's input, only while it runs, with

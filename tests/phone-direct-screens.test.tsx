@@ -28,7 +28,7 @@ const dictation: BrowserDictation = {
 };
 
 const draw = async (session: Partial<TerminalSession>) => renderToStaticMarkup(
-	<DirectKeys engine={await createDemoEngine()} session={{ id: "s1", kind: "terminal", ...session } as TerminalSession} disabled={false} out={{ soon: ignore, send: ignore, cancel: () => false, waits: () => false }} files={files} drawing={null}
+	<DirectKeys engine={await createDemoEngine()} session={{ id: "s1", kind: "terminal", ...session } as TerminalSession} disabled={false} out={{ soon: ignore, send: ignore, flush: ignore, cancel: () => false, waits: () => false }} files={files} drawing={null}
 		dictation={dictation} stopListening={{ current: ignore }} stopped={{ current: ignore }} moved={{ current: ignore }} field={createRef()} keyboardOpen={false} clipboard={undefined} focusField={undefined} />,
 );
 
@@ -84,11 +84,12 @@ test("what was heard and what became of a Return have a line each, and none when
 	expect(renderToStaticMarkup(<DictationLine voice={{ ...voice, line: { text: "Listening", problem: false } }} />)).not.toContain("dictation-problem");
 });
 
-test("the terminal's two switches (issue 1161) are off at first, and on only when kept so", () => {
+test("the terminal's switches (issues 1161 and 1163) are off at first, and on only when kept so", () => {
 	const store = (value: string | null) => ({ get: () => value, set: ignore });
-	const drawn = renderToStaticMarkup(<TerminalSwitches stores={{ fitWidth: store(null), tapCursor: store("on") }} />);
+	const drawn = renderToStaticMarkup(<TerminalSwitches stores={{ fitWidth: store(null), tapCursor: store("on"), answers: store(null) }} />);
 	expect(drawn).toContain('data-fit-width="off"');
 	expect(drawn).toContain('data-tap-cursor="on"');
+	expect(drawn).toContain('data-answers="off"');
 	expect(drawn).toContain(FIT_WIDTH.title);
 	expect(drawn).toContain(TAP_CURSOR.title);
 });

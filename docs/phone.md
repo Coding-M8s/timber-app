@@ -437,6 +437,9 @@ worktree, and the write `wakeSession`, those two with the session's `index` and
 `key` as listed, taken only in the shapes of `src/shared/phone/wake-params.ts`.
 Both need the `wake` permission (see
 [Issue 1164](#issue-1164-waking-a-sleeping-session)).
+Issue 1163 adds the write `answerTerminal`: one digit for a session, taken only in the
+shape of `src/shared/phone/answer-params.ts`. It needs no permission, as typing does not
+(see [Issue 1163](#issue-1163-answering-an-agents-question)).
 Issue 826 adds `answerShown`, which a phone sends with the counter of a
 `shownAsked` event and whether it shows that session. It takes a whole
 number from 0 up and a boolean, and nothing else. The bridge answers it for
@@ -2688,6 +2691,8 @@ demo too); Back returns to Workspace. It holds, in order:
 - "Worktree colors" (issue 912): Full color or Left edge only, kept on the phone.
 - "Rearrange the key row" (issue 1158), off at first, and while it is on the Terminal's
   keys as a list. See [Issue 1158](#issue-1158-arranging-the-key-row).
+- "Answer buttons" (issue 1163), off at first, kept on the phone. See
+  [Issue 1163](#issue-1163-answering-an-agents-question).
 - The dictation settings (issue 461), only where dictation is available, with
   "Dictate through the desktop" (issue 829) where the page can record.
 - "If the screen does not turn" (issue 1159), on an iPhone or iPad only: what to do. See
@@ -5077,6 +5082,68 @@ the home-screen app, with both switches on:
 - That the desktop has its width back after a click there, after Back, and after the phone is locked or loses its network.
 - That a tap in what was typed moves the cursor there in all three, and opens the keyboard.
 - That the ring is easy to see and stays in view while typing a long prompt.
+
+## Issue 1163: answering an agent's question
+
+With "Answer buttons" on in the phone's Settings, the choices of the question an agent
+waits on show as buttons between the terminal and the key row, and a tap types that
+choice's digit. The switch is off at first and stays on the phone, also after Disconnect,
+as the key row does. With it off nothing is read and nothing shows. The desktop has no
+switch for it: a paired phone may type into a session already.
+
+**Where the choices come from.** Claude Code 2.1.355 and Codex CLI 0.179.0 were run on
+2026-12-22 and what they print was recorded (`tests/fixtures/agent-questions`). Both
+report `blocked` with the kind `permission` or `question` over OSC 7501. Neither sends the
+choices there, so the phone reads them from the screen it draws
+(`src/phone/agent-question.ts`), only while the agent says that it waits, and only in
+these forms:
+
+| Agent | Question | Read from | A digit |
+| --- | --- | --- | --- |
+| Claude Code | Permission, plan | The rule over the dialog, the numbered choices, "esc to cancel" | Answers at once |
+| Claude Code | One answer of several, and "Submit answers" | The same, with "enter to select" | Answers at once |
+| Codex | "Would you like to ..." | That line, the choices, "Press enter to confirm or esc to cancel" | Answers at once |
+| Codex | "Question 1/2" | That line, the choices, "tab to add notes" and "enter to submit" | Answers at once |
+
+No buttons show for any other agent, and none for these: a question with several answers
+(a digit only ticks one), Claude Code's "Do you trust this folder" (it has no digits), a
+dialog cut off by a short terminal, and any state where the digit would be text in a field:
+notes in Codex, or in Claude Code a cursor that is not on the mark in front of a choice.
+"Type something else" and "Tell Claude what to change" open such a field, so they get no
+button. A new version of an agent that draws its question otherwise shows no buttons until
+its form is added here.
+
+**One tap, one digit.** The phone sends `answerTerminal` with the session, the digit, the
+number of the last output part on its screen, and a short hash of the question. The
+desktop types the digit only when all of this holds (`whyNoAnswer` in
+`src/shared/terminal-answer.ts`):
+
+- The program runs and says that it waits, and the app has no prompt or chop of its own to type there.
+- Nothing was printed after the part the phone saw.
+- The last thing typed in the window or on a phone is a second old, or three when nothing
+  was printed after it. Focus reports, mouse moves, and the wheel, which a swipe turns, do
+  not count.
+- This question was not answered already.
+
+An agent that waits still prints, a blinking dot or the window's title, so the phone may be
+a part behind. It then reads its screen again, and asks again for up to 4 seconds, only
+while the same question shows. When it does not hear back it says so and never asks again.
+A question that just showed takes no tap for half a second, so a second tap never answers
+the next one. The buttons go when the agent goes on, whoever answered, and while the phone
+is not connected.
+
+What is left: an agent that changes its question by itself, at the moment the digit is on
+its way to it, gets the digit for the new one. Typing has the same gap. And two dialogs
+that are the same to the letter, with no report between them, count as one question: the
+second gets no buttons.
+
+In the demo, the "Tests" session in timber's fix/macos-portability asks one while the
+switch is on.
+
+### Not checked on a real phone
+
+- Turn on "Answer buttons" in the phone's Settings, open a session whose agent asks, and
+  tap an answer: it is answered once, and the buttons go. Upright and sideways.
 
 ## Not yet
 

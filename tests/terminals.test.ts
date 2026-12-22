@@ -402,6 +402,41 @@ describe.skipIf(!posix)("terminal sessions in a real temporary repository", () =
 			expect(changes.at(-1)!.session!.workingSince).toBe(9000);
 		});
 
+		test("a phone's answer goes in once, only while the question it saw is the last thing printed (issue 1163)", async () => {
+			let clock = 1000;
+			start({ now: () => clock });
+			const { session } = await opened();
+			const { id } = session;
+			const answer = (change: Partial<{ seq: number; question: string; key: string }> = {}) => sessions.answer({ id, seq: sessions.read(id)!.seq, question: "first", key: "2", ...change }).outcome;
+			expect(sessions.answer({ id: "no-such-session", seq: 0, question: "first", key: "2" }).outcome).toBe("gone");
+			expect(answer()).toBe("refused");
+			const script = join(root, "asks.sh");
+			// Each key it gets is told in the output, and it waits for the next one without a word.
+			writeFileSync(script, "stty raw -echo\nprintf '\\033]7501;state=blocked:kind=permission\\007ready1:'\nfor turn in 2 3; do\nkey=$(head -c 1)\nprintf \"got-$key:ready$turn:\"\ndone\ncat > /dev/null\n");
+			sessions.write(id, `sh ${script}\r`);
+			expect(await until(() => printed(id).includes("ready1:") && statusOf(id)?.state === "blocked")).toBe(true);
+			// The line that started it was typed this very moment.
+			expect(answer()).toBe("typed");
+			clock += 1000;
+			expect(answer({ seq: sessions.read(id)!.seq - 1 })).toBe("moved");
+			expect(answer()).toBe("sent");
+			expect(await until(() => printed(id).includes("got-2:ready2:"))).toBe(true);
+			clock += 1000;
+			expect(answer()).toBe("refused");
+			expect(answer({ question: "second", key: "3" })).toBe("sent");
+			expect(await until(() => printed(id).includes("got-3:ready3:"))).toBe(true);
+			// A swipe on the phone turns the wheel, which answers nothing.
+			sessions.write(id, "\x1b[<65;10;4M");
+			clock += 1000;
+			// A click that printed nothing yet: what it does may be on its way, for a while.
+			sessions.write(id, "\x1b[<0;10;4M");
+			clock += 2999;
+			expect(answer({ question: "third" })).toBe("typed");
+			clock += 1;
+			expect(answer({ question: "third" })).toBe("sent");
+			expect(printed(id).match(/got-/g)).toHaveLength(2);
+		});
+
 		test("seeing a session marks its Done once, a new state clears it, and an unknown id or a state that cannot be seen is ignored (issue 815)", async () => {
 			start();
 			const { session } = await opened();

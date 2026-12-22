@@ -1,0 +1,42 @@
+{
+	"recorded": "Claude Code 2.1.355, tui default on Linux on 2026-12-22",
+	"agent": "claude",
+	"kind": "permission",
+	"cols": 80,
+	"cursor": [
+		1,
+		19
+	],
+	"screen": [
+		" ▐▛███▛█   Claude Code v2.1.355",
+		"▝▜██████▀  Opus 5.6 · API Usage Billing",
+		" ▝▝   ▝▝   /home/sam/code/shop-worktrees/feat-buttons-blue",
+		"",
+		"",
+		"❯ TESTBASH                                                                      ",
+		"",
+		"● Bash(touch /tmp/orders-export-file && curl http://127.0.0.1:9/x)",
+		"  ⎿  Waiting…",
+		"",
+		"────────────────────────────────────────────────────────────────────────────────",
+		" Bash command",
+		" Try a command",
+		"",
+		"╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+		" touch /tmp/orders-export-file && curl http://127.0.0.1:9/x",
+		"╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+		"",
+		" Do you want to proceed?",
+		" ❯ 1. Yes",
+		"   2. Yes, and don't ask again for touch /tmp/orders-export-file and curl",
+		"      http://127.0.0.1:9/x commands in",
+		"      /home/sam/code/shop-worktrees/feat-buttons-blue",
+		"   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+		"   4. No",
+		"",
+		" tab to amend · esc to cancel",
+		"",
+		"",
+		""
+	]
+}

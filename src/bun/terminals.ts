@@ -16,6 +16,7 @@ import {
 	type StopKeptResult, type TerminalReading, type TypedMark, REBASE_RESOLVE_SESSION_NAME, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, SCROLLBACK_LIMIT, clampTerminalSize, withPhoneColumns, cleanSessionName, createScrollback, defaultSessionName, pickShell, sessionNameBase,
 	pickWindowsShell, agentEndedNote, resolveStartNote, timberEndedNote, PASTE_NOT_READY, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes, sameTypedMark, bracketedPaste, pasteBytes,
 } from "../shared/terminal";
+import { ANSWER_GONE, type AnswerTerminalRequest, type AnswerTerminalResult, NOTHING_TYPED, type TypedState, onlyReports, whyNoAnswer } from "../shared/terminal-answer";
 import { type PaneSizes, createPaneSizes, redrawsAfter } from "../shared/terminal-redraw";
 import { shellQuote } from "../shared/shell-quote";
 import { type ShownStatusKind, recordsForWindow, withRecordChange, withSeen } from "../shared/session-status";
@@ -320,6 +321,8 @@ export interface TerminalSessions {
 	unsupported(): string | null;
 	/** Pass typed text on to a running session. Anything else is ignored. */
 	write(id: string, data: string): void;
+	/** Answer the question a session's agent waits on with one key, unless `whyNoAnswer` (../shared/terminal-answer.ts) says why not. */
+	answer(request: AnswerTerminalRequest): AnswerTerminalResult;
 	/**
 	 * Paste text into a running session, with no Enter (`pasteBytes` in
 	 * ../shared/terminal.ts): one bracketed paste when its program asked for
@@ -554,6 +557,10 @@ interface Live {
 	startedAt: number;
 	/** When it last printed something or was typed into, for putting idle agents to sleep (issue 533). */
 	lastActive: number;
+	/** What was typed into it last, by the window, a phone, or the app (issue 1163). */
+	typedLast: TypedState;
+	/** The question a phone answered, until the agent says it goes on. */
+	answered: string | null;
 	/** Whether the name is one the person gave, not a default. */
 	renamed: boolean;
 	/** What a terminal of this worktree is called before it is numbered, for the name a chip takes once its agent ended and a shell went on. */
@@ -980,7 +987,10 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	 * itself is not changed.
 	 */
 	function take(live: Live, text: string): void {
-		if (text !== "") touch(live);
+		if (text !== "") {
+			touch(live);
+			live.typedLast = { ...live.typedLast, heard: true };
+		}
 		if (live.redraws?.holding()) live.redraws.heard(text);
 		live.pasteMode.scan(text);
 		if (live.prompt !== null) live.prompt.lastOutput = Date.now();
@@ -1017,6 +1027,20 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		if (event.type === "report" && event.report !== null) live.native = true;
 		else if (event.type === "prompt" || event.type === "reset") live.native = false;
 		if (live.records.apply(event)) live.statusChanged = true;
+		forgetAnswered(live);
+	}
+
+	/** Whether the session's program says that it waits for the person. */
+	const asks = (live: Live) => live.records.root()?.state === "blocked";
+	/** An agent that goes on may ask the same question again later. */
+	function forgetAnswered(live: Live): void {
+		if (!asks(live)) live.answered = null;
+	}
+
+	/** Write what a person or the app types. An answer to a question waits until what came of it is drawn. */
+	function typeInto(live: Live, bytes: string): void {
+		live.typedLast = { at: now(), heard: false };
+		live.process.write(bytes);
 	}
 
 	/** Answer a probe on the session's input, at most once a while. */
@@ -1044,13 +1068,13 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const bytes = promptBytes(text, live.pasteMode.on());
 		if (bytes === null) return { outcome: "not-ready", message: PASTE_NOT_READY };
 		touch(live);
-		live.process.write(bytes.paste);
+		typeInto(live, bytes.paste);
 		if (enter) {
 			// The Enter belongs to the program that got the paste, not to a shell that took the session over.
 			const target = live.process;
 			setTimeout(() => {
 				const still = sessions.get(live.session.id) === live && live.session.state.kind === "running" && live.process === target;
-				if (still) live.process.write(bytes.enter);
+				if (still) typeInto(live, bytes.enter);
 				onEntered?.(still);
 			}, promptEnterMilliseconds);
 		}
@@ -1084,7 +1108,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const writes = pastes.map(paste => pasteBytes(paste, asked));
 		if ((runsAgent && !asked) || writes.includes(null)) return { outcome: "not-ready", message: PASTE_NOT_READY };
 		touch(live);
-		for (const bytes of writes) if (bytes !== null) live.process.write(bytes);
+		for (const bytes of writes) if (bytes !== null) typeInto(live, bytes);
 		return { outcome: "pasted" };
 	}
 
@@ -1099,11 +1123,11 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		}
 		if (!live.pasteMode.on()) return { outcome: "not-ready", message: PASTE_NOT_READY };
 		touch(live);
-		for (const paste of typed.pastes) live.process.write(bracketedPaste(paste));
+		for (const paste of typed.pastes) typeInto(live, bracketedPaste(paste));
 		// The Enter belongs to the program that got the pastes, not to a shell that took the session over.
 		const target = live.process;
 		setTimeout(() => {
-			if (sessions.get(live.session.id) === live && live.session.state.kind === "running" && live.process === target) live.process.write("\r");
+			if (sessions.get(live.session.id) === live && live.session.state.kind === "running" && live.process === target) typeInto(live, "\r");
 		}, promptEnterMilliseconds);
 		return { outcome: "pasted" };
 	}
@@ -1175,7 +1199,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		live.chop = null;
 		const bytes = chopRunBytes(chop.text, live.pasteMode.on());
 		if (bytes !== null) {
-			live.process.write(bytes);
+			typeInto(live, bytes);
 			return;
 		}
 		live.pending += `\r\n\x1b[2m${CHOP_NOT_TYPED}\x1b[0m\r\n`;
@@ -2099,7 +2123,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			session: made.session, process: made.child, kept: made.kept, scrollback: createScrollback(), pending: "", flushTimer: null, undrawn: [], undrawnSize: 0, held: false, leftovers: null, former: null, ended: made.ended,
 			environment: made.environment, cols: made.cols, rows: made.rows, lent: null, fits: false, redraws: null, launchName: start.base,
 			scanner: createStatusScanner(), records: createStatusRecords(), pasteMode: createPasteModeScanner(), statusChanged: false, native: false, probedAt: Number.NEGATIVE_INFINITY, chop: null, prompt: null,
-			agent: plan.agent?.name ?? null, resumable: start.resumable, program: start.program, conversation: start.conversation, conversationFolder: start.conversationFolder, startedAt: now(), lastActive: now(), renamed: saved.name !== null, terminalBase: sessionNameBase(plan.naming, "Terminal", plan.worktree.branch, false), restored: saved.restored, typed: saved.typed,
+			agent: plan.agent?.name ?? null, resumable: start.resumable, program: start.program, conversation: start.conversation, conversationFolder: start.conversationFolder, startedAt: now(), lastActive: now(), typedLast: NOTHING_TYPED, answered: null, renamed: saved.name !== null, terminalBase: sessionNameBase(plan.naming, "Terminal", plan.worktree.branch, false), restored: saved.restored, typed: saved.typed,
 			attempt: plan.attempt !== null && start.kind === "agent",
 			workflow: workflowOfLaunch(plan, start),
 		};
@@ -2436,7 +2460,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			session: made.session, process: made.child, kept: true, scrollback, pending: "", flushTimer: null, undrawn: [], undrawnSize: 0, held: false, leftovers: item.leftovers, former: null, ended: made.ended,
 			environment: made.environment, cols, rows, lent: null, fits: false, redraws: null, launchName: known.agent ?? item.session.name,
 			scanner: createStatusScanner(), records: createStatusRecords(item.status), pasteMode: createPasteModeScanner(item.pasteMode), statusChanged: false, native: item.status.native, probedAt: Number.NEGATIVE_INFINITY, chop: null, prompt: null,
-			...known, program: item.session.program ?? null, lastActive: now(),
+			...known, program: item.session.program ?? null, lastActive: now(), typedLast: NOTHING_TYPED, answered: null,
 			renamed: from?.name != null, restored: from?.restored ?? null,
 		};
 	}
@@ -2590,7 +2614,23 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			const live = sessions.get(id);
 			if (!live || live.session.state.kind !== "running" || typeof data !== "string" || data === "") return;
 			touch(live);
-			live.process.write(data);
+			if (onlyReports(data)) live.process.write(data);
+			else typeInto(live, data);
+		},
+		answer(request) {
+			const live = sessions.get(request.id);
+			if (!live) return { outcome: "gone", message: ANSWER_GONE };
+			// What it printed and did not tell yet is newer than anything a phone saw.
+			flush(live);
+			const refused = whyNoAnswer({
+				running: live.session.state.kind === "running", blocked: asks(live), expectsText: live.prompt !== null || live.chop !== null,
+				seq: live.scrollback.snapshot().seq, typed: live.typedLast, answered: live.answered, now: now(),
+			}, request);
+			if (refused !== null) return refused;
+			touch(live);
+			live.answered = request.question;
+			typeInto(live, request.key);
+			return { outcome: "sent" };
 		},
 		paste(id, text) {
 			const taking = takingText(id);

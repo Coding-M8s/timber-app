@@ -83,7 +83,7 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	baseRefs: BaseRefs;
 	preferences: Pick<SavedPreferences, "load" | "save">;
 	fileChanges: Pick<FileChanges, "read" | "diff" | "readChangedFile" | "stage" | "unstage" | "commit" | "resolveConflict" | "finishOperation" | "discard">;
-	terminals: Pick<TerminalSessions, "list" | "read" | "write" | "rename" | "close" | "sessionStarts" | "locateAgents">;
+	terminals: Pick<TerminalSessions, "list" | "read" | "write" | "answer" | "rename" | "close" | "sessionStarts" | "locateAgents">;
 	/** The window's own instances; the phones' are in `phone` (see ./engine-parts.ts). */
 	commitHistory: CommitHistory;
 	textSearch: Pick<WorktreeTextSearch, "search">;
@@ -185,6 +185,7 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 		wakeSession: request => parts.wakes.wake(request, () => null),
 		readTerminal: async id => terminals.read(id),
 		writeTerminal: (id, data) => terminals.write(id, data),
+		answerTerminal: async request => terminals.answer(request),
 		saveTerminalRecording: async id => parts.recordings.save(id),
 		renameTerminal: async (id, name) => terminals.rename(id, name),
 		closeTerminal: id => terminals.close(id),

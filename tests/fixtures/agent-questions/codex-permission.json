@@ -1,0 +1,42 @@
+{
+	"recorded": "Codex CLI 0.179.0 on Linux on 2026-12-22",
+	"agent": "codex",
+	"kind": "permission",
+	"cols": 80,
+	"cursor": [
+		1,
+		28
+	],
+	"screen": [
+		" ",
+		"  >_ OpenAI Codex (v0.179.0)",
+		"     /home/sam/code/shop-worktrees/feat-buttons-blue",
+		" ",
+		"                                                                                ",
+		"› TESTBASH                                                                      ",
+		"                                                                                ",
+		" ",
+		"    ▸ Running touch /tmp/order-export-file                                      ",
+		" ",
+		" ",
+		" ",
+		" ",
+		" ",
+		" ",
+		" ",
+		"  Would you like to run the following command?",
+		" ",
+		"  Environment: local",
+		" ",
+		"  Reason: Do you want to make a file outside the folder?",
+		" ",
+		"  $ touch /tmp/order-export-file",
+		" ",
+		" ",
+		"› 1. Yes, proceed (y)                                                           ",
+		"  2. Yes, and don't ask again for commands that start with `touch` (p)",
+		"  3. No, and tell Codex what to do differently (esc)",
+		" ",
+		"  Press enter to confirm or esc to cancel                                       "
+	]
+}

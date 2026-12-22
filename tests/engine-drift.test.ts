@@ -93,7 +93,7 @@ const CASES: { [Method in PhoneEngineMethod]: Parameters<Engine[Method]> } = {
 	listRepositories: [], listTerminals: [], listSidebarTags: [], listTags: [], loadRepository: [REPOSITORY],
 	readFileChanges: [request()], readFileDiff: [request()], readChangedFile: [request()],
 	readCommitHistory: [request()], readCommitFiles: [request()], readCommitFileDiff: [request()],
-	readTerminal: ["s1"], writeTerminal: ["s1", "ls\r"], readPullSetting: [],
+	readTerminal: ["s1"], writeTerminal: ["s1", "ls\r"], answerTerminal: [request({ id: "s1", seq: 1, question: "q", key: "1" })], readPullSetting: [],
 	stageFiles: [request()], unstageFiles: [request()], commitStaged: [request()], runSyncAction: [request()],
 	resolveConflict: [request()], finishOperation: [request()], listStartableAgents: [], listSessionStarts: [],
 	readSetupWait: [REPOSITORY], readHeadSubject: [request()], newWorktree: [request()], setWorktreeTag: [request({ tag: "work" })],

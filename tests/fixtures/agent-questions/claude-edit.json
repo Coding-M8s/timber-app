@@ -1,0 +1,42 @@
+{
+	"recorded": "Claude Code 2.1.355 on Linux on 2026-12-22",
+	"agent": "claude",
+	"kind": "permission",
+	"cols": 80,
+	"cursor": [
+		1,
+		24
+	],
+	"screen": [
+		"",
+		" ▐▛███▛█   Claude Code v2.1.355",
+		"▝▜██████▀  Opus 5.6 · API Usage Billing",
+		" ▝▝   ▝▝   /home/sam/code/shop-worktrees/feat-buttons-blue",
+		"",
+		"",
+		"❯ TESTEDIT                                                                      ",
+		"",
+		"● Write(b.txt)",
+		"",
+		"",
+		"",
+		"",
+		"",
+		"",
+		"────────────────────────────────────────────────────────────────────────────────",
+		" Create file",
+		" b.txt",
+		"",
+		"╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+		"  1 hello",
+		"╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+		"",
+		" Do you want to create b.txt?",
+		" ❯ 1. Yes",
+		"   2. Yes, and switch to accept edits (auto-approve file edits and common file ",
+		"      commands) for this session (shift+tab)",
+		"   3. No",
+		"",
+		" tab to amend · esc to cancel"
+	]
+}

@@ -323,7 +323,7 @@ describe("choosing the address and the handlers", () => {
 
 	test("the Changes reads and the terminal reads write nothing; typing, staging, committing, Pull and Push, the Actions, and a bot's switch write, and resizing is not allowed", () => {
 		for (const name of ["readCommitHistory", "readCommitFiles", "readCommitFileDiff"] as const) expect(PHONE_METHODS[name]).toMatchObject({ kind: "engine", writes: false });
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["addRepositoryFolder", "applyDone", "changeDispatchQueue", "clipPart", "closeTerminal", "commitStaged", "createIssue", "createPullRequest", "discardFiles", "dispatchIssues", "dropClip", "dropUpload", "fetchNow", "fileSavePart", "finishClip", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "pickArena", "placeRepository", "previewDone", "rebaseWorktree", "removeRepository", "reorderRepositories", "reorderWorktrees", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendUploads", "setBotEnabled", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startClip", "startFileSave", "startUpload", "unstageFiles", "updateIssue", "uploadPart", "wakeSession", "widenTerminal", "writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["addRepositoryFolder", "answerTerminal", "applyDone", "changeDispatchQueue", "clipPart", "closeTerminal", "commitStaged", "createIssue", "createPullRequest", "discardFiles", "dispatchIssues", "dropClip", "dropUpload", "fetchNow", "fileSavePart", "finishClip", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "pickArena", "placeRepository", "previewDone", "rebaseWorktree", "removeRepository", "reorderRepositories", "reorderWorktrees", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendUploads", "setBotEnabled", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startClip", "startFileSave", "startUpload", "unstageFiles", "updateIssue", "uploadPart", "wakeSession", "widenTerminal", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -2267,6 +2267,23 @@ describe("terminals on a phone (issue 450)", () => {
 			client.socket.send(client.channel!.seal({ id: 102, method: "writeTerminal", params: { id: "s1", data: "\r" } }));
 			expect(await client.ask("writeTerminal", { id: "s1", data: "\x03" })).toEqual({ id: 1, result: null });
 			expect(typed).toEqual([{ id: "s1", data: "y" }, { id: "s1", data: "\r" }, { id: "s1", data: "\x03" }]);
+		});
+
+		test("an answer reaches the session as one digit, anything else is refused without calling the handler, and so is a phone that was removed (issue 1163)", async () => {
+			const answered: unknown[] = [];
+			const started = start({ handlers: { ...handlers, answerTerminal: async params => (answered.push(params), { outcome: "sent" }) } });
+			const held = scan(started);
+			const client = await connect(started.socketUrl, held);
+			const answer = { id: "s1", seq: 7, question: "q", key: "2" };
+			expect(await client.ask("answerTerminal", answer)).toMatchObject({ result: { outcome: "sent" } });
+			const { key: _key, ...keyless } = answer;
+			for (const wrong of [
+				{ ...answer, key: "0" }, { ...answer, key: "12" }, { ...answer, key: "\r" }, { ...answer, key: "y" }, { ...answer, key: 2 }, { ...answer, seq: -1 }, { ...answer, seq: 1.5 }, { ...answer, seq: "7" },
+				{ ...answer, id: "" }, { ...answer, question: "" }, { ...answer, question: "q".repeat(201) }, { ...answer, data: "rm" }, keyless, null, "s1",
+			]) expect(await client.ask("answerTerminal", wrong)).toMatchObject({ error: expect.any(String) });
+			started.pairing.revoke(held.deviceId);
+			expect(await client.ask("answerTerminal", answer)).toMatchObject({ error: "This phone is not connected. Connect again." });
+			expect(answered).toEqual([answer]);
 		});
 
 		test("typing that is empty, too long, or not text is refused without calling the handler", async () => {

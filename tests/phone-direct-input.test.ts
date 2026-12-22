@@ -21,6 +21,7 @@ function made({ agent = true, applicationCursor = false } = {}) {
 		out: {
 			soon: bytes => void sent.push(`soon:${bytes}`),
 			send: bytes => void sent.push(bytes),
+			flush: () => undefined,
 			cancel: () => state.late !== null,
 			waits: () => state.late !== null,
 		},

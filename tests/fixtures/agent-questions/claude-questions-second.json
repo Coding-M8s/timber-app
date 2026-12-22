@@ -1,0 +1,42 @@
+{
+	"recorded": "Claude Code 2.1.355 on Linux on 2026-12-22",
+	"agent": "claude",
+	"kind": "question",
+	"cols": 80,
+	"cursor": [
+		2,
+		23
+	],
+	"screen": [
+		"",
+		" ▐▛███▛█   Claude Code v2.1.355",
+		"▝▜██████▀  Opus 5.6 · API Usage Billing",
+		" ▝▝   ▝▝   /home/sam/code/shop-worktrees/feat-buttons-blue",
+		"",
+		"",
+		"❯ TESTTWO                                                                       ",
+		"",
+		"",
+		"",
+		"",
+		"",
+		"",
+		"",
+		"",
+		"",
+		"",
+		"",
+		"",
+		"────────────────────────────────────────────────────────────────────────────────",
+		"  Ask  Color ✔   Size   Submit",
+		"",
+		"  Which size?",
+		"  ❯ 1. Small",
+		"       32px",
+		"    2. Large",
+		"       48px",
+		"    3. Type something else",
+		"",
+		"  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel"
+	]
+}
