@@ -6,7 +6,7 @@ import nacl from "tweetnacl";
 import type { Engine } from "../shared/engine";
 import { messageOf } from "../shared/error-message";
 import {
-	MAX_SUBSCRIPTIONS, PHONE_METHODS, type AsksAgain, type PhoneBroadcast, type PhoneEngineMethod, type PhoneEvents, type PhoneMethod, type PhoneParams, type PhoneSocketMethod, type PhoneSocketResult,
+	MAX_SUBSCRIPTIONS, PHONE_METHODS, type AsksAgain, type PhoneBroadcast, type PhoneEngineMethod, type PhoneEvents, type PhoneMethod, type PhoneMethodEntry, type PhoneParams, type PhoneSocketMethod, type PhoneSocketResult,
 	type TerminalSubscription, isPhoneMethod, methodAsksAgain,
 } from "../shared/phone/methods";
 import type { TerminalOutput, TerminalSnapshot } from "../shared/terminal";
@@ -17,7 +17,7 @@ import {
 import {
 	type Channel, type HelloFrame, createChannel, makeRefusal, makeWelcome, openHello, readHelloFrame,
 } from "../shared/phone/secure-channel";
-import { PERMISSION_REFUSED, type PhoneBridgeStatus, type PhoneOffer } from "../shared/phone/settings";
+import { PERMISSION_REFUSED, type PhoneBridgeStatus, type PhoneOffer, type PhonePermission } from "../shared/phone/settings";
 import { type Clock, realClock } from "../shared/clock";
 import { FILE_ICONS_PATH } from "../shared/file-icons-path";
 import type { PhoneSaveResult } from "../shared/phone/file-saves";
@@ -25,6 +25,7 @@ import { type PushState, type PushSubscriptionData } from "../shared/phone/push"
 import type { WatchedWorktree } from "../shared/phone/watch-params";
 import { type PhoneDevice, type PhonePairing, phonesNotified, sameSubscription } from "./phone-pairing";
 import type { PhoneFileSaves } from "./phone-file-saves";
+import type { PhoneAttempts } from "./phone-attempts";
 import type { PhoneClipStore } from "./phone-clips";
 import type { PhoneUploadStore } from "./phone-uploads";
 
@@ -159,6 +160,8 @@ export interface PhoneBridgeOptions {
 	fileSaves?: PhoneFileSaves;
 	/** The clips phones record for the desktop to turn into words (issue 829). Without it, every clip call answers that dictation is not available. */
 	clips?: PhoneClipStore;
+	/** The issues and comments phones asked for (issue 1166), to say how one went. Without it, every one is unknown. */
+	attempts?: Pick<PhoneAttempts, "read">;
 	/** Tests change the limit, and act out a phone's socket with this much waiting, by device id. */
 	outputLimit?: number;
 	bufferedAmount?: (deviceId: string) => number;
@@ -440,7 +443,7 @@ export function cacheControlOf(pathname: string, extension: string): string | nu
 }
 
 /** The bridge's own calls that wait for nothing, so each answers before anything the socket is sent later. */
-type AtOnce = Exclude<PhoneSocketMethod, "watchWorktree" | "finishFileSave" | "finishClip">;
+type AtOnce = Exclude<PhoneSocketMethod, "watchWorktree" | "finishFileSave" | "finishClip" | "readIssueAttempt">;
 
 /**
  * The bridge's answer to each of its own calls (issue 1081): given the socket and the params its entry's reader took,
@@ -734,6 +737,11 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			uploadsFor(socket).drop(socket.data.deviceId, id);
 		},
 		sendUploads: (socket, send) => uploadsFor(socket).send(socket.data.deviceId, send),
+		// Another phone cannot name an attempt: its id is random and only the page that made it has it.
+		readIssueAttempt: async (socket, attempt) => {
+			if (!stillConnected(socket)) throw new Error(NOT_CONNECTED_AGAIN);
+			return options.attempts?.read(attempt) ?? { state: "unknown" };
+		},
 		// Async, so it answers after the watch is asked for even on a bridge without `edits`, as before.
 		watchWorktree: async (socket, place) => {
 			socket.data.watching = place;
@@ -742,13 +750,13 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	};
 
 	/**
-	 * Answers one of the bridge's own calls: the three that wait once their promise settles, every other at once. Chosen
+	 * Answers one of the bridge's own calls: the four that wait once their promise settles, every other at once. Chosen
 	 * by method, not by what the entry gives, since a void entry made async would still compile.
 	 */
 	function answerSocket(socket: Socket, method: PhoneSocketMethod, params: unknown, reply: (message: PhoneAnswer) => void, request: number): Promise<void> | void {
 		// The params were taken by this method's own reader in `admitted`, which TypeScript cannot pair with the method.
 		const answerOf = socketAnswers[method] as (socket: Socket, params: unknown) => unknown;
-		if (method === "watchWorktree" || method === "finishFileSave" || method === "finishClip") return settle(reply, request, () => answerOf(socket, params));
+		if (method === "watchWorktree" || method === "finishFileSave" || method === "finishClip" || method === "readIssueAttempt") return settle(reply, request, () => answerOf(socket, params));
 		try {
 			reply({ id: request, result: answerOf(socket, params) ?? null });
 		} catch (error) {
@@ -884,14 +892,17 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	}
 
 	/** Why a method's `permission` refuses the request now, or null when it is allowed or needs none. */
-	const permissionRefusal = (entry: (typeof PHONE_METHODS)[PhoneMethod]): string | null =>
-		"permission" in entry && !pairing.permissions()[entry.permission] ? PERMISSION_REFUSED[entry.permission] : null;
+	const permissionRefusal = (entry: PhoneMethodEntry): string | null => refusedNow(entry.permission ?? null);
+	const refusedNow = (permission: PhonePermission | null): string | null =>
+		permission !== null && !pairing.permissions()[permission] ? PERMISSION_REFUSED[permission] : null;
+	/** Why what a request carries is refused now (`permissionOf`), or null. Its params were taken by the entry's reader. */
+	const paramsRefusal = (entry: PhoneMethodEntry, params: unknown): string | null => refusedNow(entry.permissionOf?.(params) ?? null);
 
 	/** Why a waiting write may not go on right before it changes anything: the phone is gone first, then its entry's permission. One that asks for "paired" goes on after its phone only disconnected. */
-	const whyGone = (socket: Socket, method: AsksAgain): string | null => {
+	const whyGone = (socket: Socket, method: AsksAgain, params: unknown): string | null => {
 		const entry = PHONE_METHODS[method];
 		const here = entry.asksAgain === "paired" ? pairing.device(socket.data.deviceId) !== null : stillConnected(socket);
-		return stopped || !here ? NOT_CONNECTED_AGAIN : permissionRefusal(entry);
+		return stopped || !here ? NOT_CONNECTED_AGAIN : permissionRefusal(entry) ?? paramsRefusal(entry, params);
 	};
 
 	/** A request the bridge may answer, with its params taken, or why it may not. */
@@ -904,6 +915,8 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		if (refused !== null) return { error: refused };
 		const params = entry.params(request.params);
 		if (!params.ok) return { error: refusal(params, method) };
+		const notAllowed = paramsRefusal(entry, params.value);
+		if (notAllowed !== null) return { error: notAllowed };
 		// No write needs a check of its own here: a request is read only from a frame the paired socket's channel
 		// opened, so one in clear closes the socket before it is ever a request (see `message` below).
 		return { method, params: params.value };
@@ -928,7 +941,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		if (entry.kind === "socket") return answerSocket(socket, method as PhoneSocketMethod, params, reply, request.id);
 		// A request queued behind a removal reaches no handler, read or write (issue 813).
 		if (!stillConnected(socket)) return reply({ id: request.id, error: NOT_CONNECTED_AGAIN });
-		if (methodAsksAgain(method)) return settle(reply, request.id, () => (handlers[method] as (params: unknown, whyGone: () => string | null) => Promise<unknown>)(params, () => whyGone(socket, method)));
+		if (methodAsksAgain(method)) return settle(reply, request.id, () => (handlers[method] as (params: unknown, whyGone: () => string | null) => Promise<unknown>)(params, () => whyGone(socket, method, params)));
 		// A write (typed input, a commit, a pull) is never held up by reads, and never counted with them.
 		if (entry.writes) return settle(reply, request.id, () => call(method as PhoneEngineMethod, params));
 		if (reads >= MAX_READS_IN_FLIGHT) return reply({ id: request.id, error: READS_BUSY });

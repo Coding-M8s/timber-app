@@ -58,7 +58,7 @@ export type WindowCore = Pick<Engine, CoreRequest | "writeTerminal"> & {
 /** The requests the core passes to a part as they are: the window's and a phone's are the same call. */
 const PLAIN_REQUESTS = [
 	"listTags", "readPullSetting", "readShowIgnoredFiles", "listStartableAgents", "readSetupWait", "listWorkflows",
-	"readIssueTrackers", "listIssues", "searchIssues", "readMoveSupport", "readIssueStatuses", "updateIssue",
+	"readIssueTrackers", "listIssues", "searchIssues", "readMoveSupport", "readIssueStatuses", "updateIssue", "listIssuePeople", "createIssue",
 	"readIssue", "readIssueDetails", "readPullRequests", "readPullRequestComments", "fetchStatuses", "fetchNow",
 	"listHostFolders", "listSleepingAgents", "listChops", "runChop",
 ] as const satisfies readonly CoreRequest[];

@@ -427,6 +427,11 @@ never calls the handler, so turning it off stops a phone that is connected
 Issue 919 adds the reads `readMoveSupport` and `readIssueStatuses`, and the write
 `updateIssue`, which a phone may send only as a change of status (see
 [Issue 919](#issue-919-the-issues-board)).
+Issue 1166 adds the read `listIssuePeople` and the write `createIssue`, lets
+`updateIssue` carry a comment or an assignee too, and adds `readIssueAttempt`,
+which says how a create or a comment went whose answer was lost. All but the
+last need the `issues` permission (see
+[Issue 1166](#issue-1166-making-commenting-on-and-assigning-issues)).
 Issue 826 adds `answerShown`, which a phone sends with the counter of a
 `shownAsked` event and whether it shows that session. It takes a whole
 number from 0 up and a boolean, and nothing else. The bridge answers it for
@@ -592,6 +597,7 @@ The phone keeps one live connection and does not wait for a refresh. This table 
 | Conflict choices, Continue, and Abort on the Changes tab | `permissionsChanged` | Shown or hidden at once, with no read. |
 | Edit on the File screen, and Save in the editor (issue 823) | `permissionsChanged` | Allowed or stopped at once, with no read. |
 | Add repository's folders, and Remove repository in a repository's sheet (issue 914) | `permissionsChanged` | Offered or refused at once. A folder that does not show yet is read once allowed. |
+| New issue, Assign to, and the comment box of the issues board (issue 1166) | `permissionsChanged` | Shown or hidden at once, with no read. |
 | An open file, on the File screen and in the editor (issue 823) | None: its stamp is asked for | Read again when its stamp changes, looked at every 2.5 seconds while it shows. |
 | Open diff | The same as the Changes list | Read again quietly. |
 | Commit screen: its files and their ticks | The same as the Changes list | Files update; the message and the ticks stay. |
@@ -4323,15 +4329,18 @@ The desktop's issues board of a repository, one column at a time.
 - **Move to** offers the statuses of the desktop's menu, each off with its
   reason when it cannot be reached, then shows the command before Run. After a
   move, whether it worked or not, the board is read again.
-- **Left out**, since the phone cannot do them yet: new issue, comments,
-  assigning, labels, priority, sprint, milestone, Check out PR, and the List
-  view.
+- **New issue, comments, and Assign to** came with
+  [Issue 1166](#issue-1166-making-commenting-on-and-assigning-issues), and show
+  only while the desktop allows them.
+- **Left out**, since the phone cannot do them yet: labels, priority, sprint,
+  milestone, Check out PR, and the List view.
 - **What a phone may send.** `listIssues` as under Issue 821.
   `readMoveSupport` is exactly a repository and a tracker; `readIssueStatuses` a
-  repository, a tracker, and a key of that tracker's shape. `updateIssue` is
-  exactly the repository, the key, and `{ tracker, status, anyDirection }`: a
-  comment, a label, an assignee, a field, and any other key are refused
-  (`readIssueMoveParams` in `src/shared/phone/action-params.ts`). It is a write,
+  repository, a tracker, and a key of that tracker's shape. A move is
+  `updateIssue` with exactly the repository, the key, and `{ tracker, status,
+  anyDirection }`: a label, a field, and any other key are refused
+  (`readIssueMoveParams` in `src/shared/phone/action-params.ts`; a comment and
+  an assignee are requests of their own since issue 1166). It is a write,
   so one that was sent and not answered says it may still have run.
 - **What the desktop checks.** Its tracker login reaches far more issues than a
   phone needs. So `src/bun/phone-issues.ts` remembers the issues `listIssues`
@@ -4358,6 +4367,65 @@ The board is checked in headless Chrome, upright at 390 by 844 and sideways at
 844 by 390 and 568 by 320, with a column of 500 issues. How smooth that list
 scrolls, the back gesture over an open sheet, and Safari's own pickers for the
 label and the tracker have not been tried on a real phone.
+
+## Issue 1166: making, commenting on, and assigning issues
+
+Three more things to do on the [issues board](#issue-919-the-issues-board), with
+the desktop's own requests and words.
+
+- **The switch.** "Allow making and changing issues from phones" in Settings,
+  Phone, on the desktop, under "What phones may do". It is off at first. While
+  it is off the board is as it was: no New issue, no Assign to, no comment box,
+  and the bridge refuses the calls whatever a page sends. Move to needs no
+  permission, as before.
+- **New issue**, a button under the search, opens a sheet with a title and a
+  description for the board's tracker. As on the desktop, a new issue follows
+  the board's toggles: with "Assigned to me" on it is assigned to you, and with
+  "Current sprint" on it goes in the sprint, unless Timber cannot set that
+  sprint. The sheet says each in a line. After Create issue the board is read
+  again and shows the column that holds the new issue, with "Created #101 in
+  GitHub." over the list. When the list shown does not hold it, that line says so.
+- **A comment** is written under the open issue's comments. Once it is posted,
+  the issue is read again and shows it.
+- **Assign to** offers the desktop menu's people and Unassigned. The one who has
+  it is off. Assigning replaces everyone assigned with that one person, as on
+  the desktop.
+- **Each shows its command** before it runs, the desktop's own text. When the
+  tracker or Timber refuses, the reason is shown in the desktop's words. An issue
+  of another GitHub repository says why it takes neither.
+- **What was typed is kept** when the sheet closes, a request fails, the
+  connection drops, or the switch goes off, for each issue on its own. It is kept
+  in the page's memory only (`src/phone/issue-writes.ts`), so a page that is
+  loaded again, or a phone that disconnects from the desktop, starts empty.
+- **Nothing is made twice.** Each press of Create issue or Comment carries an
+  `attempt`, a random id. The desktop runs an attempt once
+  (`src/bun/phone-attempts.ts`). When the answer is lost, the page never sends
+  the write again: it says that it waits, and once there is a connection it asks
+  `readIssueAttempt` how that attempt went. A desktop that does not know it never
+  got it, was started again since, or has run many others, and the page then says
+  to look in the tracker first. The desktop keeps the last 200 attempts, in memory.
+  An assignment has no attempt, since the same one again changes nothing more.
+- **What a phone may send** (`src/shared/phone/issue-params.ts`).
+  `createIssue` is exactly the repository, `{ tracker, title, body }` with
+  `assignee: "me"` and `sprint: "current"` or not, and the attempt: a label, a
+  priority, a milestone, and any other key are refused. A comment is
+  `updateIssue` with exactly `{ tracker, comment }` and an attempt, and an
+  assignment with exactly `{ tracker, assignee }`. `listIssuePeople` is exactly a
+  repository and a tracker. A title or a person is at most 1,000 characters and a
+  description or a comment at most 16,000. A text that does not fit in one
+  message is stopped on the page, with the reason.
+- **What the desktop checks.** A comment and an assignment go only to an issue
+  `listIssues` answered to a phone, as a move does, and a new issue only to a
+  repository in the app's list. After those reads the desktop asks again whether
+  the phone was removed or the switch turned off. A phone that only lost its
+  connection does not stop a write that waits.
+- **The demo** allows all three, on the mock engine.
+
+### Not checked on a real phone
+
+Checked in headless Chrome, upright at 390 by 844 and sideways at 844 by 390 and
+568 by 320. Not tried on a real iPhone: the keyboard over the comment box and the
+New issue sheet, and a connection that drops in the middle of a create.
 
 ## Issue 1093: the Orchestration row and board
 

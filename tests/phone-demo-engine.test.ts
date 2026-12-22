@@ -209,7 +209,7 @@ test("the demo's uploads run on the desktop's ledger: a whole file is sent once 
 
 test("the demo allows editing, and its save is written to its pretend disk and read back (issues 823 and 1080)", async () => {
 	const engine = await createDemoEngine();
-	expect(await engine.readPermissions()).toEqual({ conflicts: true, edit: true, repositories: true, removal: true });
+	expect(await engine.readPermissions()).toEqual({ conflicts: true, edit: true, repositories: true, issues: true, removal: true });
 	const timber = sampleRepositories.find(repository => repository.name === "timber")!;
 	const place = { repository: timber.path, worktree: timber.worktrees.find(each => !each.primary)!.path, path: "src/long.ts" };
 	const before = await engine.readWorktreeFile(place);

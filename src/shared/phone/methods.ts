@@ -6,10 +6,11 @@ import type { TerminalOutput } from "../terminal";
 import { readChangesParams, readDiffParams, readIssueDetailsParams, readWorktreeRequestParams } from "./changes-params";
 import { readCommitFileDiffParams, readCommitFilesParams, readCommitHistoryParams } from "./history-params";
 import { readFileListParams, readFileParams, readFolderParams, readTextSearchParams } from "./files-params";
-import { readHeadSubjectParams, readHeaderColorParams, readIssueListParams, readIssueMoveParams, readIssueSearchParams, readMoveSupportParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
+import { readHeadSubjectParams, readHeaderColorParams, readIssueListParams, readIssueSearchParams, readMoveSupportParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
 import { readInspectArenaParams, readPickArenaParams } from "./arena-params";
 import { readChopsParams, readRunChopParams } from "./chop-params";
 import { readMoveGroupParams, readPlaceRepositoryParams, readRepositoryOrderParams, readWorktreeOrderParams } from "./order-params";
+import { ISSUE_CREATE_WAIT_MS, type PhoneIssueWrites, issueUpdatePermission, readIssueAttemptParams, readIssueCreateParams, readIssuePeopleParams, readIssueUpdateParams } from "./issue-params";
 import type { AppCode } from "./offer";
 import { readAddFolderParams, readHostFoldersParams, readRemovePathParams } from "./repository-params";
 import { readBotSwitchParams } from "./bot-params";
@@ -47,6 +48,8 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * anything whether the phone is still connected and the entry's `permission`
  * is still on. With "paired" it asks only that the phone was not removed, for
  * a write that goes on when its phone is locked or loses its connection.
+ * `permissionOf` is the permission a request needs by what it carries, read
+ * after its params, for a method whose requests do not all need one.
  *
  * Issue 1035: `wait` says how long the page waits for the answer (`PhoneWait`),
  * and `waitMs`, where set, a wait of its own in place of its class's, keeping
@@ -185,10 +188,20 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * Issue 919 (the issues board): listIssues takes the board's four lists, and
  * with the open issues one label. readMoveSupport and readIssueStatuses are
  * the window's own reads for the board's columns and its Move to menu.
- * updateIssue is the window's own write, taken only as a change of status
- * (readIssueMoveParams): never a comment, a label, an assignee, or a field.
+ * updateIssue is the window's own write, taken as a change of status, and
+ * since issue 1166 as a comment or an assignee: never a label or a field.
  * readIssueStatuses and updateIssue answer only for an issue that listIssues
  * answered (src/bun/phone-issues.ts).
+ *
+ * Issue 1166 (making, commenting on, and assigning issues): createIssue and
+ * listIssuePeople are the window's own calls, and updateIssue takes a comment
+ * or an assignee, only in the shapes of ./issue-params.ts. All need the
+ * `issues` permission; a move still needs none. A new issue takes a title and
+ * a description, and of the other parts only that the person has it and that
+ * it goes in the current sprint. A create and a comment each carry an
+ * `attempt`, which the page adds past the Engine's own arguments (`attempts`),
+ * and the desktop runs an attempt once. readIssueAttempt, which the bridge
+ * answers, says how one went after its answer was lost. It changes nothing.
  *
  * Issue 913 (moving in the Workspace list): reorderRepositories,
  * reorderWorktrees, placeRepository, and moveRepositoryGroup are the window's
@@ -295,6 +308,10 @@ interface PhoneMethodBase {
 	waitMs?: number;
 	args?: readonly string[];
 	permission?: PhonePermission;
+	/** The permission a request needs by its params, once they were read. */
+	permissionOf?: (params: unknown) => PhonePermission | null;
+	/** The page may send an `attempt` after the arguments, which the desktop runs once. */
+	attempts?: true;
 	params: (params: unknown) => { ok: true; value: unknown } | { ok: false; reason?: string };
 }
 
@@ -382,7 +399,12 @@ export const PHONE_METHODS = {
 	// Issue 919: the issues board's columns, where its issues can move, and moving one.
 	readMoveSupport: { kind: "engine", writes: false, wait: "read", args: ["repository", "tracker"], params: (params: unknown) => checked(readMoveSupportParams, params) },
 	readIssueStatuses: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readIssueDetailsParams, params) },
-	updateIssue: { kind: "engine", writes: true, wait: "write", args: ["repository", "key", "update"], params: (params: unknown) => checked(readIssueMoveParams, params) },
+	// Issue 1166: also a comment and an assignee, which need the `issues` permission. A write that waited stops when its phone was removed.
+	updateIssue: { kind: "engine", writes: true, wait: "write", args: ["repository", "key", "update"], attempts: true, asksAgain: "paired", permissionOf: issueUpdatePermission, params: (params: unknown) => checked(readIssueUpdateParams, params) },
+	// Issue 1166: making an issue, who one can be assigned to, and how a create or a comment went whose answer was lost.
+	createIssue: { kind: "engine", writes: true, wait: "write", waitMs: ISSUE_CREATE_WAIT_MS, permission: "issues", args: ["repository", "request"], attempts: true, asksAgain: "paired", params: (params: unknown) => checked(readIssueCreateParams, params) },
+	listIssuePeople: { kind: "engine", writes: false, wait: "read", permission: "issues", params: (params: unknown) => checked(readIssuePeopleParams, params) },
+	readIssueAttempt: { kind: "socket", writes: false, wait: "read", waitMs: ISSUE_CREATE_WAIT_MS, params: (params: unknown) => checked(readIssueAttemptParams, params) },
 	listBranches: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readRepositoryParam, params) },
 	openWorktree: { kind: "engine", writes: true, wait: "write", params: (params: unknown) => checked(readOpenWorktreeParams, params) },
 	// Issue 464: the pull requests, the fetch status, and the groups of the repositories, and Fetch now.
@@ -647,13 +669,13 @@ export interface PhoneHandover {
  * Every call the bridge answers itself, as the page makes it: the phone's own interfaces, and the calls a save makes
  * in turn. Each socket method must be one of these, or `PhoneSocketResult` does not compile.
  */
-type PhoneSocketCalls = PhoneTerminals & PhonePush & PhoneUploads & PhoneFileSaveCalls & PhoneClipCalls & Pick<PhoneLive, "readPermissions" | "watchWorktree"> & PhoneHandover;
+type PhoneSocketCalls = PhoneTerminals & PhonePush & PhoneUploads & PhoneFileSaveCalls & PhoneClipCalls & Pick<PhoneLive, "readPermissions" | "watchWorktree"> & PhoneHandover & Pick<PhoneIssueWrites, "readIssueAttempt">;
 
 /** What the bridge answers a socket method with, and what the page reads its answer as (issue 1081). */
 export type PhoneSocketResult<Method extends PhoneSocketMethod> = Awaited<ReturnType<PhoneSocketCalls[Method]>>;
 
 /** What the phone page may call of the desktop. Its screens take this, never the socket. */
-export type PhoneEngine = Pick<Engine, PhoneEngineMethod | PhoneEngineListener> & PhoneTerminals & PhonePush & PhoneUploads & PhoneFileEditing & PhoneClips & PhoneLive & PhoneHandover;
+export type PhoneEngine = Pick<Engine, PhoneEngineMethod | PhoneEngineListener> & PhoneTerminals & PhonePush & PhoneUploads & PhoneFileEditing & PhoneClips & PhoneLive & PhoneHandover & PhoneIssueWrites;
 
 /** Whether `name` is on the allowlist. Only its own keys count, never what every object has. */
 export function isPhoneMethod(name: string): name is PhoneMethod {

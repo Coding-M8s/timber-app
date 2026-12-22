@@ -12,7 +12,7 @@ import { DEFAULT_TAGS, emptySidebarTags } from "../../src/shared/worktree-tags";
  * read again, Changes reads that fail, no terminal to read, typing that goes nowhere, and Commit, Pull, and Push
  * that are never used.
  */
-export const otherReads: Pick<PhoneHandlers, "previewDone" | "applyDone" | "discardFiles" | "listHostFolders" | "addRepositoryFolder" | "removeRepository" | "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff" | "readTerminal" | "writeTerminal" | "readPullSetting" | "readShowIgnoredFiles" | "readShowOrchestration" | "readDispatches" | "dispatchIssues" | "changeDispatchQueue" | "readFileStamp" | "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile" | "searchWorktreeText" | "listChops" | "readChopOptions" | "runChop" | "readBotOverview" | "setBotEnabled" | "stageFiles" | "unstageFiles" | "commitStaged" | "resolveConflict" | "finishOperation" | "runSyncAction" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listWorkflows" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "setHeaderColor" | "setHeaderColor" | "openTerminal" | "closeTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "readMoveSupport" | "readIssueStatuses" | "updateIssue" | "listBranches" | "openWorktree" | "reorderRepositories" | "reorderWorktrees" | "placeRepository" | "moveRepositoryGroup" | "listArenas" | "inspectArena" | "listSleepingAgents" | "pickArena" | "speechStatus"> = {
+export const otherReads: Pick<PhoneHandlers, "createIssue" | "listIssuePeople" | "previewDone" | "applyDone" | "discardFiles" | "listHostFolders" | "addRepositoryFolder" | "removeRepository" | "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff" | "readTerminal" | "writeTerminal" | "readPullSetting" | "readShowIgnoredFiles" | "readShowOrchestration" | "readDispatches" | "dispatchIssues" | "changeDispatchQueue" | "readFileStamp" | "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile" | "searchWorktreeText" | "listChops" | "readChopOptions" | "runChop" | "readBotOverview" | "setBotEnabled" | "stageFiles" | "unstageFiles" | "commitStaged" | "resolveConflict" | "finishOperation" | "runSyncAction" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listWorkflows" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "setHeaderColor" | "setHeaderColor" | "openTerminal" | "closeTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "readMoveSupport" | "readIssueStatuses" | "updateIssue" | "listBranches" | "openWorktree" | "reorderRepositories" | "reorderWorktrees" | "placeRepository" | "moveRepositoryGroup" | "listArenas" | "inspectArena" | "listSleepingAgents" | "pickArena" | "speechStatus"> = {
 	speechStatus: async () => ({ kind: "off", model: false }),
 	listSidebarTags: async () => emptySidebarTags(),
 	listTags: async () => [...DEFAULT_TAGS],
@@ -67,6 +67,8 @@ export const otherReads: Pick<PhoneHandlers, "previewDone" | "applyDone" | "disc
 	searchIssues: async () => ({ ok: false, unsupported: false, message: "not used" }),
 	readMoveSupport: async () => ({ ok: false, message: "not used" }),
 	readIssueStatuses: async () => ({ ok: false, unsupported: false, message: "not used" }),
+	createIssue: async () => ({ outcome: "failed", reason: "failed", message: "not used" }),
+	listIssuePeople: async () => ({ ok: false, unsupported: false, message: "not used" }),
 	updateIssue: async () => ({ outcome: "failed", reason: "failed", message: "not used", detail: null }),
 	listBranches: async () => null,
 	openWorktree: async () => ({ outcome: "cancelled" }),
@@ -139,7 +141,9 @@ export const noSyncSources = {
 	searchIssues: otherReads.searchIssues,
 	readMoveSupport: async (repository: string, tracker: IssueTracker) => otherReads.readMoveSupport({ repository, tracker }),
 	readIssueStatuses: otherReads.readIssueStatuses,
-	updateIssue: async (repository: string, key: string, update: unknown) => otherReads.updateIssue({ repository, key, update: update as never }),
+	updateIssue: async (repository: string, key: string, update: unknown) => otherReads.updateIssue({ repository, key, update: update as never }, () => null),
+	createIssue: async (repository: string, request: unknown) => otherReads.createIssue({ repository, request: request as never, attempt: "" }, () => null),
+	listIssuePeople: otherReads.listIssuePeople,
 	readBranches: async (_path: string): Promise<null> => null,
 	worktrees: {
 		create: async (request: unknown) => otherReads.newWorktree(request as never),

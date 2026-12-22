@@ -2,19 +2,22 @@ import { messageOf } from "../shared/error-message";
 import type { IssueUpdateResult } from "../shared/bots";
 import { type IssueList, type IssueListRequest, type IssueListResult } from "../shared/issue-lists";
 import { moveUpdate, readMove } from "../shared/issue-moves";
+import type { IssuePeopleResult } from "../shared/issue-people";
 import type { SuggestedIssue } from "../shared/issue-search";
 import type { AllowedStatus } from "../shared/issue-statuses";
 import type { IssueTracker } from "../shared/model";
 import type { PhoneEngine } from "../shared/phone/methods";
 import { READS_BUSY } from "../shared/phone/protocol";
 import { type QuickFilters, noQuickFilters } from "../shared/quick-filters";
+import { type AssigneeChoice, describeAssigned } from "../mainview/issue-assign-format";
 import { issueKeyLabel } from "../mainview/issue-format";
 import { describeMoved } from "../mainview/issue-move-format";
 import { projectIssueKey } from "../mainview/issue-view-format";
 import { listedIssues } from "../mainview/issue-board-body";
-import { type IssueBoard, STATUSES_KEY, boardKey, boardView, emptyBoard, labelRead, listsToRead, withRead, withReading, withStatuses } from "../mainview/store/issue-board";
+import { type IssueBoard, STATUSES_KEY, assignKey, boardKey, boardView, emptyBoard, labelRead, listsToRead, peopleKey, withAssigning, withPeople, withRead, withReading, withStatuses } from "../mainview/store/issue-board";
 import { type DetailsTarget, openedPanel, withDetails } from "../mainview/store/issue-details";
 import { MOVE_SUPPORT_KEY, moveStatusKey, movesOn, needsOwnStatuses, withMoveEnded, withMoveStarted, withMovesForgotten, withStatusesRead, withStatusesSeen } from "../mainview/store/issue-moves";
+import { isWriteUnknown } from "./socket-engine";
 
 /**
  * The issues board of one repository on the phone (issue 919): what was read
@@ -39,13 +42,15 @@ export interface PhoneBoard {
 	column: string | null;
 }
 
-export type BoardEngine = Pick<PhoneEngine, "readIssueTrackers" | "listIssues" | "readIssueStatuses" | "readMoveSupport" | "readIssueDetails" | "updateIssue">;
+export type BoardEngine = Pick<PhoneEngine, "readIssueTrackers" | "listIssues" | "readIssueStatuses" | "readMoveSupport" | "readIssueDetails" | "updateIssue" | "listIssuePeople">;
 
 export interface PhoneIssueBoard {
 	getState: () => PhoneBoard;
 	subscribe: (listener: () => void) => () => void;
 	/** Read the board again. While one read of it runs, the same one is answered. */
 	refresh: () => Promise<void>;
+	/** Read the board again after a change of its own: a read that runs already may be from before it, so it ends first. */
+	readAgain: () => Promise<void>;
 	pickList: (list: IssueList) => Promise<void>;
 	pickTracker: (tracker: IssueTracker) => Promise<void>;
 	setQuick: (quick: QuickFilters) => Promise<void>;
@@ -58,6 +63,10 @@ export interface PhoneIssueBoard {
 	endMove: () => void;
 	/** Move an issue, then read the board again. Answers why it did not move, or null. */
 	move: (issue: SuggestedIssue, target: AllowedStatus) => Promise<string | null>;
+	/** Read who the tracker's issues can be assigned to (issue 1166), before they are offered. */
+	readPeople: (tracker: IssueTracker) => Promise<void>;
+	/** Assign an issue, then read the board again. Answers why it was not assigned, or null. */
+	assign: (issue: SuggestedIssue, choice: AssigneeChoice) => Promise<string | null>;
 }
 
 /** The engine changed while a read ran: its answer is of another connection, and what asked for it stops. */
@@ -247,6 +256,38 @@ export function createPhoneIssueBoard(repository: string, engine: () => BoardEng
 		change(board => ({ ...board, details: withDetails(board.details, number, result) }));
 	}
 
+	async function readAgain(): Promise<void> {
+		await refreshing;
+		await refresh();
+	}
+
+	/** People that were read stay when a later read fails (`withPeople`), so each opening may ask again. */
+	async function readPeople(tracker: IssueTracker): Promise<void> {
+		if (state.board.reading.includes(peopleKey(tracker))) return;
+		change(board => withReading(board, peopleKey(tracker)));
+		const result = await ask<IssuePeopleResult>(from => from.listIssuePeople({ repository, tracker }), message => ({ ok: false, unsupported: false, message }));
+		change(board => withPeople(board, tracker, result));
+	}
+
+	async function assign(issue: SuggestedIssue, choice: AssigneeChoice): Promise<string | null> {
+		const { tracker, key } = issue;
+		const at = assignKey(tracker, key);
+		const asked = engine();
+		if (asked === null) return "Not connected to Timber.";
+		if (state.board.assigning.includes(at)) return `${issueKeyLabel(tracker, key)} is being assigned.`;
+		change(board => withAssigning({ ...board, moveNote: null }, at, true));
+		// Only a write that was sent and got no answer may have been made: every other error comes before it.
+		const result = await asked.updateIssue(repository, key, { tracker, assignee: choice.assignee })
+			.catch((error: unknown): IssueUpdateResult => ({ outcome: "failed", reason: isWriteUnknown(messageOf(error)) ? "stopped" : "refused", message: messageOf(error), detail: null }));
+		change(board => withAssigning(board, at, false));
+		const said = describeAssigned(result, tracker, key, choice);
+		// Read again whatever happened, so the row and the issue show who has it now.
+		await readAgain();
+		if (said.problem) return said.text;
+		change(board => ({ ...board, moveNote: { text: said.text, failed: false } }));
+		return null;
+	}
+
 	/** Why an issue cannot be moved now, or null. */
 	function cannotMove(issue: SuggestedIssue): string | null {
 		const { moveSupport, moving } = state.board;
@@ -266,9 +307,8 @@ export function createPhoneIssueBoard(repository: string, engine: () => BoardEng
 		// A Timber swapped for an older one since the read: which moves it makes is read again.
 		if (result.outcome === "failed" && result.reason === "unsupported") change(board => ({ ...board, moveSupport: undefined }));
 		if (!outcome.moved) change(board => withMoveEnded(board, issue.url, { text: outcome.message, failed: true }));
-		// Read again whatever happened: a move with no answer may have landed. A read that runs already may hold the issue as it was, so it ends first.
-		await refreshing;
-		await refresh();
+		// Read again whatever happened: a move with no answer may have landed.
+		await readAgain();
 		if (!outcome.moved) return outcome.message;
 		change(board => withMoveEnded(board, issue.url, { text: describeMoved(issue, target.name), failed: false }));
 		return null;
@@ -281,6 +321,7 @@ export function createPhoneIssueBoard(repository: string, engine: () => BoardEng
 			return () => void listeners.delete(listener);
 		},
 		refresh,
+		readAgain,
 		async pickList(list) {
 			const shown = viewOf(state).list;
 			set({ list, column: null });
@@ -310,5 +351,7 @@ export function createPhoneIssueBoard(repository: string, engine: () => BoardEng
 			offered = null;
 		},
 		move,
+		readPeople: tracker => whileConnected(() => readPeople(tracker)),
+		assign,
 	};
 }

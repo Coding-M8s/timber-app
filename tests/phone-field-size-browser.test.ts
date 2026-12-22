@@ -41,6 +41,9 @@ const FIELDS = {
 	// The issues board's search, and its Filters sheet's Tracker (the sample repository has two) and Label (issue 919).
 	issues: ["issue-search"],
 	issueFilters: ["issue-tracker", "issue-label"],
+	// Making an issue, and commenting on one (issue 1166).
+	newIssue: ["new-issue-title", "new-issue-body"],
+	issueComment: ["issue-comment"],
 	// Find and Go to line share the one field of the editor's bar, open one at a time (issue 823).
 	// CodeMirror's text, by the accessible name the editor gives it, and its bar's one field.
 	editor: ["Text of README.md", "edit-field"],
@@ -177,6 +180,21 @@ test.skipIf(browserPath === null)("the issues board's search and its Filters' fi
 	await page.tap("[data-action=filters]");
 	await page.until(`document.querySelector("#issue-tracker") && document.querySelector("#issue-label")`, "the Filters sheet showed its fields");
 	await expectFields(FIELDS.issueFilters);
+});
+
+test.skipIf(browserPath === null)("New issue's fields and an issue's comment box are 16px (issue 1166)", async () => {
+	const page = await openWorkspace();
+	await page.tap(`[data-issues="${timber.path}"]`);
+	await screen("issues");
+	await page.until(`document.querySelector("[data-action=new-issue]")`, "New issue showed");
+	await page.tap("[data-action=new-issue]");
+	await page.until(`document.querySelector("[data-sheet=new-issue]")`, "the New issue sheet opened");
+	await expectFields(FIELDS.newIssue);
+	await page.tap("[data-action=cancel]");
+	await page.until(`!document.querySelector("[data-sheet]")`, "the sheet closed");
+	await page.tap("[data-issue]");
+	await page.until(`document.querySelector("#issue-comment")`, "the comment box showed");
+	await expectFields(FIELDS.issueComment);
 });
 
 test.skipIf(browserPath === null)("the Files tab's search is 16px", async () => {

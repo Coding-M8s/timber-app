@@ -98,7 +98,7 @@ export function readNewWorktreeParams(params: unknown): NewWorktreeRequest {
 }
 
 /** The tracker a phone names: one the app knows. */
-function trackerOf(record: Record<string, unknown>): IssueTracker {
+export function trackerOf(record: Record<string, unknown>): IssueTracker {
 	const { tracker } = record;
 	if (typeof tracker !== "string" || !(ISSUE_TRACKERS as readonly string[]).includes(tracker)) throw new Error("The request needs tracker as github, jira, or linear.");
 	return tracker as IssueTracker;

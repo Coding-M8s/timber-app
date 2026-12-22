@@ -115,6 +115,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/phone-files-search-browser.test.ts": PHONE,
 	"tests/phone-history-browser.test.ts": PHONE,
 	"tests/phone-home-screen-browser.test.ts": PHONE,
+	"tests/phone-issue-writes-browser.test.ts": PHONE,
 	"tests/phone-issues-browser.test.ts": PHONE,
 	"tests/phone-keep-browser.test.ts": PHONE,
 	"tests/phone-live-browser.test.ts": PHONE,

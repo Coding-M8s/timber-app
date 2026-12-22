@@ -860,7 +860,10 @@ change them here first when they change.
     browse the names of folders in your home folder, hidden ones left out,
     add a repository it finds there, and remove one from the list. It can
     open terminals in a repository it adds, so turn this on only for phones
-    you trust." "Allow Done and Discard from phones" (issue 458): "A paired
+    you trust." "Allow making and changing issues from phones" (issue 1166):
+    "A paired phone can make an issue, comment on one, and assign one, in the
+    repository's tracker and as you. Each shows its command first. Moving an
+    issue needs no permission." "Allow Done and Discard from phones" (issue 458): "A paired
     phone can remove a worktree with Done, which deletes its folder, its
     local branch, and its uncommitted changes and ends its sessions, and
     throw changed files away with Discard. Each shows its command first."
@@ -5297,7 +5300,12 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   sideways. The panel below scrolls: the toggles "Current sprint" and "Assigned
   to me" as 44px chips, then a 16px search field and a "Filters" chip that says
   how many are set ("Filters (2)"), all on one line sideways; then the board's
-  lines in 13px `text2`, a failed read's in `error`. An issue is a row on the
+  lines in 13px `text2`, a failed read's in `error`. While the desktop allows
+  it (issue 1166), a "New issue" chip is on a line of its own under the search,
+  and at the end of the one line sideways. It opens a bottom sheet titled "New
+  GitHub issue in timber" with Title, Description, a line for each part it takes
+  from the toggles, the command, and "Create issue"; what was made is the first
+  line over the list. An issue is a row on the
   surface with a `line` divider: its key in mono at 12px with its status (only
   where the columns do not say it), "Blocked" in `error`, and "Worktree"; its
   title in 15px; up to three labels as dots and names, then "+n"; and its
@@ -5348,7 +5356,11 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   then "Description" and "Comments" in plain text. Why Start work is off is
   under it in 13px `text2`. "Move to" opens a bottom sheet with a row per status,
   off with its reason in `text2`; a choice shows the command and Run, as the
-  other action sheets do. How a move went is under the title.
+  other action sheets do. How a move went is under the title. While the desktop
+  allows it (issue 1166), "Assign to" is a second button after "Move to" and
+  opens the same kind of sheet with the people and "Unassigned", the one who has
+  it off. Under the comments are a comment box, its command in 13px `text2`, how
+  the last one went (a failure in `error`), and "Comment" as a main button.
 - **Worktree**: opens on the tab, session, file, or diff last shown in that
   worktree, where it was scrolled to (issue 911), with no word or mark that
   says so; a worktree new to the phone opens on Sessions. A back chevron, the worktree's name, and "repository · ↑n"
