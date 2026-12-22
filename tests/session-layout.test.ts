@@ -1038,6 +1038,38 @@ describe.skipIf(process.platform === "win32")("agents typed into a terminal, sav
 			expect(next.typedAt({ worktree: "w1", index: 0 })).toBeNull();
 		});
 
+		test("a look does not use it up, and a start that was called off or failed hands it out again (issue 1164)", async () => {
+			const next = await previous();
+			const tag = { worktree: "w1", index: 0 };
+			expect(next.typedAt(tag, true)).toEqual(entry);
+			expect(next.typedAt(tag)).toEqual(entry);
+			expect(next.typedAt(tag, true)).toBeNull();
+			next.giveBack(tag);
+			expect(next.typedAt(tag)).toEqual(entry);
+			next.restored(tag, "failed");
+			expect(next.typedAt(tag)).toEqual(entry);
+			next.restored(tag, "opened");
+			expect(next.typedAt(tag)).toBeNull();
+		});
+
+		test("the sleeping sessions of a worktree are those not started again, and each change of them is told once (issue 1164)", async () => {
+			writeFileSync(file, JSON.stringify({ version: 1, worktrees: { w1: { shown: 0, sessions: [{ kind: "terminal", typed: entry }, { kind: "terminal", name: "Notes" }] } } }));
+			let told = 0;
+			const next = layout({ sleepingSessionsChanged: () => void (told += 1) });
+			await next.load();
+			expect(next.sleepingIn("w1")).toEqual([{ index: 0, session: { kind: "terminal", typed: entry }, snoozed: false }, { index: 1, session: { kind: "terminal", name: "Notes" }, snoozed: false }]);
+			expect(next.sleepingIn("w2")).toEqual([]);
+			const start = told;
+			next.restored({ worktree: "w1", index: 0 }, "opened");
+			expect([told - start, next.sleepingIn("w1").map(({ index }) => index)]).toEqual([1, [1]]);
+			next.snooze("w1", true);
+			expect([told - start, next.sleepingIn("w1")[0]!.snoozed]).toEqual([2, true]);
+			next.snooze("w1", true);
+			expect(told - start).toBe(2);
+			next.drop({ worktree: "w1", index: 1 });
+			expect([told - start, next.sleepingIn("w1")]).toEqual([3, []]);
+		});
+
 		test("a plain terminal, an agent, and a tag that is no saved session give nothing", async () => {
 			const next = await previous();
 			expect(next.typedAt({ worktree: "w1", index: 1 })).toBeNull();

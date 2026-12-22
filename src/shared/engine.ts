@@ -70,6 +70,7 @@ import type { ChooseSoundResult, SoundChoice, SoundOutcome } from "./sound-setti
 import type { ExportThemeResult, ImportThemeResult } from "./theme-file";
 import type { RestoreTag, SavedSessions } from "./saved-sessions";
 import type { SleepOutcome, SleepRequest } from "./sleep";
+import type { SleepingSession, SleepingSessionsRequest, WakeSessionRequest } from "./sleeping-sessions";
 import type { RetiredHookRequest, RetiredHookResult, RetiredHookView, StatusHookRequest, StatusHookResult, StatusHookView } from "./status-hooks";
 import type { AgentSkillAction, AgentSkillResult, AgentSkillView } from "./agent-skill";
 import type { OpenTerminalRequest, OpenTerminalResult, KeptSessionsPlan, PasteResult, QuitRequest, StopKeptResult, TerminalSession, TerminalReading } from "./terminal";
@@ -1767,6 +1768,18 @@ export interface Engine extends EngineEventSubscriptions {
 	 * asleep as the dashboard does. Read-only.
 	 */
 	listSleepingAgents(): Promise<string[]>;
+	/**
+	 * The sessions that sleep in a listed worktree, each with the desktop's
+	 * words and the command line that would run (issue 1164). The window
+	 * knows its own sleeping chips; this is for a phone. Read-only.
+	 */
+	listSleepingSessions(request: SleepingSessionsRequest): Promise<SleepingSession[]>;
+	/**
+	 * Start a sleeping session as `listSleepingSessions` showed it, with the
+	 * request its chip's Start sends. Refused, with nothing started, once it
+	 * or its command is another. One that runs already is answered as it is.
+	 */
+	wakeSession(request: WakeSessionRequest): Promise<OpenTerminalResult>;
 	/** Snooze a worktree, or wake it, for the save at quit. Starts and closes nothing. */
 	setSnoozed(worktree: string, snoozed: boolean): Promise<void>;
 	/**

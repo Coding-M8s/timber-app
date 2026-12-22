@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { type MockEngine, createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { type MockSessionStorage, memorySessionStorage } from "../src/mainview/engine/mock-session-storage";
-import { BUSY_NOTE, asleepNote, sleepMenuItem, snoozeEntry } from "../src/mainview/sleep-format";
-import { sleepingChipName } from "../src/mainview/sleeping-chip";
+import { BUSY_NOTE, sleepMenuItem, snoozeEntry } from "../src/mainview/sleep-format";
+import { asleepNote, sleepingChipName } from "../src/shared/sleeping-sessions";
 import { describeAttemptSession, offersAttemptAgent } from "../src/mainview/arena-format";
 import { type SavedChip, chipsOf, isSnoozed, sessionsOf, shownChip, sleepsAnAgent, withSleptSessions } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";

@@ -1,3 +1,5 @@
+import { memorySessionStorage } from "../../src/mainview/engine/mock-session-storage";
+import { isRestoreTag } from "../../src/shared/saved-sessions";
 import { createTerminalRecordings } from "../../src/bun/terminal-recordings";
 import { afterAll, beforeAll, expect } from "bun:test";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
@@ -36,10 +38,13 @@ import { MERGING, SCENE, type Scene, makeScene, removeScene, sceneFingerprint } 
 export type ContractEngine = Pick<Engine,
 	| "listRepositories" | "loadRepository" | "listBranches" | "readFileChanges" | "stageFiles" | "unstageFiles"
 	| "resolveConflict" | "finishOperation" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff"
-	| "readTrialSections" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "saveTerminalRecording" | "closeTerminal"
+	| "readTrialSections" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "saveTerminalRecording" | "closeTerminal" | "listSleepingSessions" | "wakeSession"
 	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "changeDispatchQueue"
 	| "savePreferences" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription"
 >;
+
+/** The name of the shell that sleeps in the linked worktree. */
+export const ASLEEP = "Asleep";
 
 export interface RunningEngine {
 	engine: ContractEngine;
@@ -158,7 +163,9 @@ export const mockEngine: EngineFactory = async scene => {
 	};
 	const worktreeBranches = new Set<string>(SCENE.worktrees.map(worktree => worktree.branch));
 	const spare = SCENE.branches.filter(branch => !worktreeBranches.has(branch)).map(selector => ({ selector, kind: "local" as const }));
-	const engine = createMockEngine([repository], undefined, { spareBranches: { [scene.primary]: spare } });
+	const savedSessions = memorySessionStorage();
+	savedSessions.write(JSON.stringify({ version: 1, worktrees: { [`contract:${scene.linked}`]: { shown: 0, sessions: [{ kind: "terminal", name: ASLEEP }] } } }));
+	const engine = createMockEngine([repository], undefined, { spareBranches: { [scene.primary]: spare }, savedSessions });
 	if (scene.merging) {
 		const conflict = { ours: true, theirs: true, submodule: false };
 		engine.setFileChanges(scene.linked, [{ change: { area: "conflicted", kind: "conflicted", path: MERGING.conflicted, previousPath: null, added: null, removed: null, version: "", conflict }, patch: "" }]);
@@ -279,8 +286,18 @@ function bunEngineBy(by: By): EngineFactory {
 		const speech = contractSpeech(scene, async () => (await preferences.load()).speechToText);
 		// Off, as the setting is at first: what a recording holds is tests/terminal-recordings.test.ts's.
 		const recordings = createTerminalRecordings({ folder: join(scene.root, "terminal-recordings"), sessions: () => [], read: id => sessionParts.terminals.read(id) });
+		/** The worktrees whose sleeping session was started. */
+		const woken = new Set<string>();
 		const parts = fakeEngineParts({
 			...sessionParts,
+			// One shell sleeps in each worktree. What the saved sessions keep is tests/session-layout.test.ts's.
+			saved: {
+				sleepingIn: worktree => woken.has(worktree) ? [] : [{ index: 0, session: { kind: "terminal", name: ASLEEP }, snoozed: false }],
+				restored: (tag, outcome) => {
+					if (isRestoreTag(tag) && outcome === "opened") woken.add(tag.worktree);
+				},
+			},
+			find: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
 			repositories,
 			shown: { list: () => repositories.list(), reload: path => repositories.reload(path) },
 			readBranches,
@@ -306,7 +323,7 @@ function bunEngineBy(by: By): EngineFactory {
 				readIssueDetails: noTracker,
 				searchIssues: noTracker,
 			}),
-			sessionLayout: { restored: () => {}, attend: () => {}, changed: () => void (heard.layoutSaves += 1) },
+			sessionLayout: { attend: () => {}, changed: () => void (heard.layoutSaves += 1) },
 			phoneAlerts: { changed: change => void heard.phoneAlerts.push(change), review: () => {} },
 		});
 		window = createEngineCore(parts, { by: "window" });
@@ -325,7 +342,7 @@ function bunEngineBy(by: By): EngineFactory {
 
 /** A phone's requests, asked as by one that stays paired, with the window's own for what a phone may not ask. */
 const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
-	({ ...pick(window, WINDOW_ONLY), ...phone, dispatchIssues: request => phone.dispatchIssues(request, () => null) });
+	({ ...pick(window, WINDOW_ONLY), ...phone, dispatchIssues: request => phone.dispatchIssues(request, () => null), wakeSession: request => phone.wakeSession(request, () => null) });
 
 /** The scene has no tracker to read. */
 const noTracker = async () => ({ ok: false as const, unsupported: false as const, message: "The scene has no tracker." });

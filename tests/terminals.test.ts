@@ -2804,6 +2804,31 @@ sleep 5
 				expect(sessions.running()[0]).toMatchObject({ kind: "agent", agent: null, resumable: null, program: null, conversation: OLD, restored: tag(), typed: { program: "claude", row: null, executable: "claude" }, pid: expect.any(Number) });
 			});
 
+			test("a look at it shows the command and starts and takes nothing, and the gate is asked the same right before it runs (issue 1164)", async () => {
+				const bin = resumeBin();
+				const looks: unknown[] = [];
+				start({
+					environment: { PATH: `${bin}:${process.env.PATH}`, HOME: root, SHELL: "/bin/sh", PS1: "$ ", LANG: "C.UTF-8" },
+					agents: async () => [{ name: "Claude Code", command: "claude --model opus" }],
+					conversations: { exists: (_store, id) => id === OLD, newId: () => NEW },
+					typedAt: (_tag, peek) => (looks.push(peek), { program: "claude", executable: "claude", conversation: OLD }),
+				});
+				const request = { repository, worktree, cols: 80, rows: 24, restore: tag() };
+				const looked = await sessions.preview(request);
+				if (!looked.ok) throw new Error(JSON.stringify(looked));
+				expect(looked.start).toMatchObject({ command: describeCommandLine([join(bin, "claude"), "--resume", OLD]), program: "claude", loss: null });
+				expect([looks, sessions.list()]).toEqual([[true], []]);
+				const asked: unknown[] = [];
+				expect(await sessions.open(request, undefined, undefined, shown => (asked.push(shown), "Not now."))).toEqual({ outcome: "failed", message: "Not now." });
+				expect(asked).toEqual([looked.start]);
+				expect(sessions.list()).toEqual([]);
+				// An agent from Settings whose conversation is gone: a new one's id is masked, so two looks are the same.
+				const lost = await sessions.preview({ repository, worktree, cols: 80, rows: 24, agent: "Claude Code", resume: "22222222-2222-4222-8222-222222222222" });
+				expect(lost).toMatchObject({ ok: true, start: { loss: "lost", command: `${describeCommandLine([join(bin, "claude"), "--session-id"])} <new id> --model opus` } });
+				expect(JSON.stringify(lost)).not.toContain(NEW);
+				expect(await sessions.preview({ ...request, worktree: "/nowhere" })).toMatchObject({ ok: false, result: { outcome: "not-listed" } });
+			});
+
 			test("an agent the app runs itself that is killed sleeps instead of going on as a shell (issue 953)", async () => {
 				const asked: Array<[string[], string]> = [];
 				start({

@@ -13956,6 +13956,17 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   and the bridge answers `readIssueAttempt` from the same store. The store
   outlives a bridge that stops and starts, not the app. Rules are in
   [docs/phone.md](phone.md#issue-1166-making-commenting-on-and-assigning-issues).
+- **Waking a sleeping session (issue 1164).** `src/shared/session-wakes.ts` starts
+  saved sessions for the window (`openTerminal` with a restore tag) and the phones
+  (`wakeSession`), one instance for the app (`createWakes` in
+  `src/bun/engine-parts.ts`), so one never starts twice. `terminals.preview` works
+  out a start as `open` does and starts nothing, not even the session host; `open`
+  takes a `gate`, asked once with the same answer right before the program starts,
+  after any wait for the host, so a session answered without it ran before. A start called off by its gate tells the saved
+  sessions nothing. `sleeping` and `duringPick` hold wakes while an arena's
+  pick may move a folder. The words are in `src/shared/sleeping-sessions.ts`, read
+  by the window's chips too. Rules are in
+  [docs/phone.md](phone.md#issue-1164-waking-a-sleeping-session).
 - **The Orchestration board (issue 1093).** `src/phone/orchestration.ts` is the
   board as text, from `workersOf` and the queue's functions, so its groups are the
   window's. `src/phone/orchestration-reads.ts` holds what one repository's board
@@ -14211,6 +14222,8 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `listIssuePeople`. `updateIssue` needs it only for a comment or an assignee, so
   its entry has `permissionOf`, which names the permission by the params once
   they were read. `whyGone` asks it again too.
+  Issue 1164 adds the sixth, `wake`, carried by `listSleepingSessions` and
+  `wakeSession`.
 - **Done and Discard (issue 458).** The handlers are the window's own Done
   (`src/bun/done.ts`) and Discard (`src/bun/file-changes.ts`), wrapped by
   `removalHandlers` (`src/bun/phone-removal.ts`). Each takes a `WhyNot`, asked

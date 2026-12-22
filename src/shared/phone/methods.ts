@@ -22,6 +22,7 @@ import { FINISH_CLIP_WAIT_MS, type PhoneClipCalls, type PhoneClips, readClipPart
 import { type PhoneUploads, readUploadPartParams, readUploadSendParams, readUploadStartParams } from "./uploads";
 import { type WatchedWorktree, readWatchWorktreeParams } from "./watch-params";
 import type { PhonePermission, PhonePermissions } from "./settings";
+import { readSleepingSessionsParams, readWakeSessionParams } from "./wake-params";
 import { readCommitParams, readFinishParams, readIndexWriteParams, readResolveParams, readSyncParams } from "./write-params";
 
 /**
@@ -224,6 +225,13 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * window's other arena calls (newArena, the presets, tools, and models) are
  * not here, and openTerminal takes no attempt from a phone.
  *
+ * Issue 1164 (waking a sleeping session): listSleepingSessions and
+ * wakeSession, taken only in the shapes of ./wake-params.ts, each with the
+ * `wake` permission. A phone names a sleeping session by its place and by the
+ * key it was listed with, and the main process builds the request the
+ * window's Start sends (../session-wakes.ts). openTerminal still refuses
+ * `resume` and `restore` from a phone.
+ *
  * Issue 829: speechStatus is the window's own read. startClip, clipPart,
  * finishClip, and dropClip carry one recording to the desktop's speech to text
  * and its words back (./clips.ts). They write nothing on the desktop's disk;
@@ -385,6 +393,9 @@ export const PHONE_METHODS = {
 	// Issue 813: close a session, as the window's x does. An id that is gone closes nothing.
 	// A close takes about 2 seconds, so it waits 15, not a Pull's; no answer says it may have run.
 	closeTerminal: { kind: "engine", writes: true, wait: "write", waitMs: 15_000, params: sessionId },
+	// Issue 1164. The list shows command lines, so it needs the permission as the wake does.
+	listSleepingSessions: { kind: "engine", writes: false, wait: "read", permission: "wake", params: (params: unknown) => checked(readSleepingSessionsParams, params) },
+	wakeSession: { kind: "engine", writes: true, wait: "write", waitMs: 60_000, permission: "wake", asksAgain: true, params: (params: unknown) => checked(readWakeSessionParams, params) },
 	rebaseWorktree: { kind: "engine", writes: true, wait: "write", params: (params: unknown) => checked(readRebaseParams, params) },
 	createPullRequest: { kind: "engine", writes: true, wait: "write", params: (params: unknown) => checked(readPullRequestParams, params) },
 	// Issue 458: Done (a preview, then the removal it described) and Discard.
@@ -539,6 +550,8 @@ interface PhoneOwnBroadcasts {
 	chopOptionsChanged: Record<string, never>;
 	/** The worktrees where an agent sleeps changed (issue 920): what `listSleepingAgents` answers now. To every paired phone. */
 	sleepingChanged: { worktrees: string[] };
+	/** The sleeping sessions of some worktree changed (issue 1164): what `listSleepingSessions` answers. To every paired phone. */
+	sleepingSessionsChanged: Record<string, never>;
 	/** Orchestration was turned on or off in Settings (issue 1093): what `readShowOrchestration` answers now. To every paired phone. */
 	orchestrationChanged: { shown: boolean };
 	/** Where Dispatch stands in a repository changed (issue 1093): the window's `dispatchesChanged` without its failures, as `readDispatches` answers a phone. To every paired phone. */
@@ -572,7 +585,7 @@ type PhoneEngineEvents = { [Name in PhoneEngineEventName]: EngineEventWire<Name>
  * (`terminalChanged`, `repositoryChanged`, `fetchChanged`, `sidebarChanged`,
  * `pullRequestsChanged`, `botsChanged`, `chopsChanged`), the phone-only
  * broadcasts (`noticeCleared`, `agentsChanged`, `chopOptionsChanged`,
- * `sleepingChanged`, `orchestrationChanged`, `dispatchesTold`, `pushChanged`, `permissionsChanged`), and the per-socket
+ * `sleepingChanged`, `sleepingSessionsChanged`, `orchestrationChanged`, `dispatchesTold`, `pushChanged`, `permissionsChanged`), and the per-socket
  * events (`terminalOutput`, `terminalSize`, `shownAsked`, `worktreeEdited`).
  */
 export type PhoneEvents = PhoneEngineEvents & PhoneOwnBroadcasts & PhoneDirectEvents;
@@ -640,6 +653,8 @@ export interface PhoneLive {
 	onChopOptionsChanged(listener: () => void): () => void;
 	/** The worktrees where an agent sleeps changed (issue 920), by `Worktree.id`: what `listSleepingAgents` answers now. */
 	onSleepingChanged(listener: (worktrees: string[]) => void): () => void;
+	/** The sleeping sessions of some worktree changed (issue 1164): read `listSleepingSessions` again where a screen shows them. */
+	onSleepingSessionsChanged(listener: () => void): () => void;
 	/** Orchestration was turned on or off at the desktop (issue 1093): what `readShowOrchestration` answers now. */
 	onOrchestrationChanged(listener: (shown: boolean) => void): () => void;
 	/** Where Dispatch stands in a repository changed (issue 1093): what `readDispatches` answers now. */

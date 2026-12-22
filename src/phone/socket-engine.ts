@@ -411,6 +411,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		onAgentsChanged: listener => listen("agentsChanged", () => listener()),
 		onChopsChanged: listener => listen("chopsChanged", ({ repository }) => listener(repository)),
 		onChopOptionsChanged: listener => listen("chopOptionsChanged", () => listener()),
+		onSleepingSessionsChanged: listener => listen("sleepingSessionsChanged", () => listener()),
 		onSleepingChanged: listener => listen("sleepingChanged", ({ worktrees }) => listener(worktrees)),
 		onOrchestrationChanged: listener => listen("orchestrationChanged", ({ shown }) => listener(shown)),
 		onDispatchesTold: listener => listen("dispatchesTold", listener),
@@ -521,6 +522,7 @@ export const EVENT_READERS: { [Name in PhoneEventName]-?: (data: unknown) => Pho
 	botsChanged: data => readRepositoryNamed(data),
 	agentsChanged: data => readNothing(data),
 	chopOptionsChanged: data => readNothing(data),
+	sleepingSessionsChanged: data => readNothing(data),
 	sleepingChanged: data => {
 		const worktrees = (data as { worktrees?: unknown } | null)?.worktrees;
 		return Array.isArray(worktrees) && worktrees.every(each => typeof each === "string") ? { worktrees } : null;

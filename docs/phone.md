@@ -432,6 +432,11 @@ Issue 1166 adds the read `listIssuePeople` and the write `createIssue`, lets
 which says how a create or a comment went whose answer was lost. All but the
 last need the `issues` permission (see
 [Issue 1166](#issue-1166-making-commenting-on-and-assigning-issues)).
+Issue 1164 adds the read `listSleepingSessions`, exactly a repository and a
+worktree, and the write `wakeSession`, those two with the session's `index` and
+`key` as listed, taken only in the shapes of `src/shared/phone/wake-params.ts`.
+Both need the `wake` permission (see
+[Issue 1164](#issue-1164-waking-a-sleeping-session)).
 Issue 826 adds `answerShown`, which a phone sends with the counter of a
 `shownAsked` event and whether it shows that session. It takes a whole
 number from 0 up and a boolean, and nothing else. The bridge answers it for
@@ -598,6 +603,7 @@ The phone keeps one live connection and does not wait for a refresh. This table 
 | Edit on the File screen, and Save in the editor (issue 823) | `permissionsChanged` | Allowed or stopped at once, with no read. |
 | Add repository's folders, and Remove repository in a repository's sheet (issue 914) | `permissionsChanged` | Offered or refused at once. A folder that does not show yet is read once allowed. |
 | New issue, Assign to, and the comment box of the issues board (issue 1166) | `permissionsChanged` | Shown or hidden at once, with no read. |
+| The sleeping sessions of a worktree's Sessions tab (issue 1164) | `permissionsChanged`, `terminalChanged`, `sleepingSessionsChanged`, `agentsChanged` | Shown or hidden with the permission. One that a session heard now runs from goes at once; the last two read the list again quietly. |
 | An open file, on the File screen and in the editor (issue 823) | None: its stamp is asked for | Read again when its stamp changes, looked at every 2.5 seconds while it shows. |
 | Open diff | The same as the Changes list | Read again quietly. |
 | Commit screen: its files and their ticks | The same as the Changes list | Files update; the message and the ticks stay. |
@@ -982,7 +988,8 @@ No command text is written in `src/phone/`. The pure plan is
   command the phone showed, or with `shown: null` and the saved `agent` to
   start for one that sets none; issue 918). Every other key of the desktop's
   `OpenTerminalRequest`, among them `arenaAttempt`, `resume`, `restore`, and
-  `review`, is refused, and so is more than one of `agent`, `multiplexer`,
+  `review`, is refused (a sleeping session wakes by `wakeSession`, which names none of them; see
+  "Issue 1164"), and so is more than one of `agent`, `multiplexer`,
   `command`, `timberWorktreeSetup`, and `workflowAgent`, and `override` and
   `prompt` in `workflowAgent`. `rebaseWorktree` is onto the base named, or
   Timber's choice (`onto: null`). `createPullRequest` has no reviewers, a title of at most
@@ -991,6 +998,8 @@ No command text is written in `src/phone/`. The pure plan is
 - **What the phone learns.** `listStartableAgents` answers the names of the
   saved agents whose executable was found, and nothing else: the phone never
   gets `loadPreferences` or `locateAgents`, which carry commands.
+  `listSleepingSessions` (issue 1164) carries the command line of each sleeping
+  session, and only while its permission is on.
   `readSetupWait` answers only the `wait_for_setup` rule of the repository's
   Timber settings, never a setting's value.
 - **New worktree.** The header names the repository, and the form does not
@@ -4423,6 +4432,49 @@ the desktop's own requests and words.
 Checked in headless Chrome, upright at 390 by 844 and sideways at 844 by 390 and
 568 by 320. Not tried on a real iPhone: the keyboard over the comment box and the
 New issue sheet, and a connection that drops in the middle of a create.
+
+## Issue 1164: waking a sleeping session
+
+A session that sleeps on the desktop, put to sleep there or left from before a
+restart, can be started again from the phone, by the desktop's own way of doing it.
+
+- **The switch.** "Allow waking sleeping sessions from phones" in Settings,
+  Phone, on the desktop, off at first. While it is off the Sessions tab is as it
+  was, the page asks nothing about sleeping sessions, and the bridge refuses both
+  calls.
+- **The list.** Under the running sessions, "Asleep" lists what the desktop shows
+  as sleeping chips in that worktree: agents, terminals, and multiplexers. A row
+  has the agent's icon, the session's name, and what starts, in the chip's words;
+  the agent is named there too when it was typed into a terminal.
+- **Start.** A tap opens a sheet with what Start does and the command line that
+  runs. Nothing runs before Start. The session then opens on the phone. An agent
+  that cannot go back to its conversation says so in the sheet, in the words the
+  desktop prints when it starts; one that cannot start at all says why, and Start
+  is off. A new conversation's id is made only at the start, so it shows as
+  `<new id>`.
+- **What a phone sends.** The repository, the worktree, the session's `index`,
+  and the `key` it was listed with. Never a command, an agent, a conversation, or
+  a restore tag. `openTerminal` still refuses `resume` and `restore`.
+- **What runs is what was shown.** The key is a hash of the saved session, the
+  words that run, the changes to the environment, and the folder. The desktop
+  works out the start anew and compares it right before the program starts, with
+  nothing waited for in between. Any change starts nothing and says to look again.
+  The phone and the permission are asked at the same moment.
+- **Once.** The window's Start and every phone go through one
+  `createSessionWakes` (`src/shared/session-wakes.ts`). A second request joins the
+  start under way, or is answered the session that already runs. A start refused
+  to one phone is refused to that phone only. A chip closed on the desktop while
+  it starts leaves no session.
+- **While an arena's pick runs** in the repository no phone wakes a session
+  there, since the pick may move the folder.
+- **What the phone learns.** The command line, which can hold words from Settings
+  such as `env NAME=value`. A running session's record has always carried its
+  command; this shows it before the start, so it needs the permission.
+- **An answer that did not come.** The sheet says that the session may run. Start
+  again is safe: it is answered the same session.
+- **Sideways and the demo.** The rows are at least 44px, upright and sideways.
+  In the demo, the second worktree of timber has an agent, one whose conversation
+  is gone, and a shell asleep.
 
 ## Issue 1093: the Orchestration row and board
 

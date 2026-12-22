@@ -281,21 +281,21 @@ describe("notifications in the phone file (issue 460)", () => {
 
 	test("no permission is given by default, one is kept once set, and a file from before it or a malformed one gives none (issue 817)", () => {
 		const first = open();
-		expect(first.permissions()).toEqual({ conflicts: false, edit: false, repositories: false, issues: false, removal: false });
+		expect(first.permissions()).toEqual({ conflicts: false, edit: false, repositories: false, issues: false, wake: false, removal: false });
 		expect(setPermissionFor(first, "conflicts", true)).toBe(true);
-		expect(open().permissions()).toEqual({ conflicts: true, edit: false, repositories: false, issues: false, removal: false });
+		expect(open().permissions()).toEqual({ conflicts: true, edit: false, repositories: false, issues: false, wake: false, removal: false });
 		// Editing files is its own permission, also off until chosen (issue 823).
 		expect(setPermissionFor(first, "edit", true)).toBe(true);
-		expect(open().permissions()).toEqual({ conflicts: true, edit: true, repositories: false, issues: false, removal: false });
+		expect(open().permissions()).toEqual({ conflicts: true, edit: true, repositories: false, issues: false, wake: false, removal: false });
 		expect(setPermissionFor(first, "conflicts", false)).toBe(true);
-		expect(open().permissions()).toEqual({ conflicts: false, edit: true, repositories: false, issues: false, removal: false });
+		expect(open().permissions()).toEqual({ conflicts: false, edit: true, repositories: false, issues: false, wake: false, removal: false });
 		const stored = JSON.parse(readFileSync(file, "utf8"));
 		write({ ...stored, permissions: undefined });
-		expect([open().problem(), open().permissions()]).toEqual([null, { conflicts: false, edit: false, repositories: false, issues: false, removal: false }]);
+		expect([open().problem(), open().permissions()]).toEqual([null, { conflicts: false, edit: false, repositories: false, issues: false, wake: false, removal: false }]);
 		for (const bad of [{ conflicts: "yes" }, { edit: 1 }, [], "all", null]) {
 			write({ ...stored, permissions: bad });
 			expect(open().problem()).not.toBeNull();
-			expect(open().permissions()).toEqual({ conflicts: false, edit: false, repositories: false, issues: false, removal: false });
+			expect(open().permissions()).toEqual({ conflicts: false, edit: false, repositories: false, issues: false, wake: false, removal: false });
 			expect(setPermissionFor(open(), "conflicts", true)).toBe(false);
 		}
 		expect(() => setPermissionFor(first, "toString" as never, true)).toThrow("not something phones can be allowed");
@@ -305,10 +305,10 @@ describe("notifications in the phone file (issue 460)", () => {
 	test("adding and removing repositories is a permission of its own, and reads off in a file from before it (issue 914)", () => {
 		const first = open();
 		expect(setPermissionFor(first, "repositories", true)).toBe(true);
-		expect(open().permissions()).toEqual({ conflicts: false, edit: false, repositories: true, issues: false, removal: false });
+		expect(open().permissions()).toEqual({ conflicts: false, edit: false, repositories: true, issues: false, wake: false, removal: false });
 		const stored = JSON.parse(readFileSync(file, "utf8"));
 		write({ ...stored, permissions: { conflicts: true, edit: true } });
-		expect([open().problem(), open().permissions()]).toEqual([null, { conflicts: true, edit: true, repositories: false, issues: false, removal: false }]);
+		expect([open().problem(), open().permissions()]).toEqual([null, { conflicts: true, edit: true, repositories: false, issues: false, wake: false, removal: false }]);
 		write({ ...stored, permissions: { repositories: "yes" } });
 		expect(open().problem()).not.toBeNull();
 		expect(open().permissions().repositories).toBe(false);
@@ -317,10 +317,10 @@ describe("notifications in the phone file (issue 460)", () => {
 	test("Done and Discard are a permission of their own, and read off in a file from before it (issue 458)", () => {
 		const first = open();
 		expect(setPermissionFor(first, "removal", true)).toBe(true);
-		expect(open().permissions()).toEqual({ conflicts: false, edit: false, repositories: false, issues: false, removal: true });
+		expect(open().permissions()).toEqual({ conflicts: false, edit: false, repositories: false, issues: false, wake: false, removal: true });
 		const stored = JSON.parse(readFileSync(file, "utf8"));
 		write({ ...stored, permissions: { conflicts: true, edit: true, repositories: true } });
-		expect([open().problem(), open().permissions()]).toEqual([null, { conflicts: true, edit: true, repositories: true, issues: false, removal: false }]);
+		expect([open().problem(), open().permissions()]).toEqual([null, { conflicts: true, edit: true, repositories: true, issues: false, wake: false, removal: false }]);
 		write({ ...stored, permissions: { removal: "yes" } });
 		expect(open().problem()).not.toBeNull();
 		expect(open().permissions().removal).toBe(false);
@@ -333,13 +333,13 @@ describe("notifications in the phone file (issue 460)", () => {
 		rmSync(folder, { recursive: true, force: true });
 		expect(() => store.setPermission("repositories", true)).toThrow();
 		expect(() => store.setPermission("conflicts", false)).toThrow();
-		expect(store.permissions()).toEqual({ conflicts: false, edit: false, repositories: false, issues: false, removal: false });
+		expect(store.permissions()).toEqual({ conflicts: false, edit: false, repositories: false, issues: false, wake: false, removal: false });
 		// Asked again it is not taken as done, so it throws again, and reaches the file once that can be written.
 		expect(() => store.setPermission("conflicts", false)).toThrow();
 		mkdirSync(folder, { recursive: true });
 		store.setPermission("conflicts", false);
 		expect(existsSync(file)).toBe(true);
-		expect(open().permissions()).toEqual({ conflicts: false, edit: false, repositories: false, issues: false, removal: false });
+		expect(open().permissions()).toEqual({ conflicts: false, edit: false, repositories: false, issues: false, wake: false, removal: false });
 	});
 
 	test("setNotifyFor sets one trigger's switch and no other, and an unknown trigger throws and changes nothing (issue 825)", () => {

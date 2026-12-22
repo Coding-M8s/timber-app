@@ -5,6 +5,7 @@ import type { BunHandlers } from "../shared/rpc";
 import type { BranchSuggestion, Repository, SavePreferencesResult } from "../shared/model";
 import type { PhoneEngineMethod } from "../shared/phone/methods";
 import type { Preferences } from "../shared/preferences";
+import type { SessionWakes } from "../shared/session-wakes";
 import type { TerminalChange } from "../shared/terminal";
 import type { ArenaCommands } from "./arenas";
 import type { BaseRefs } from "./base-refs";
@@ -82,7 +83,7 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	baseRefs: BaseRefs;
 	preferences: Pick<SavedPreferences, "load" | "save">;
 	fileChanges: Pick<FileChanges, "read" | "diff" | "readChangedFile" | "stage" | "unstage" | "commit" | "resolveConflict" | "finishOperation" | "discard">;
-	terminals: Pick<TerminalSessions, "list" | "open" | "read" | "write" | "rename" | "close" | "sessionStarts" | "locateAgents">;
+	terminals: Pick<TerminalSessions, "list" | "read" | "write" | "rename" | "close" | "sessionStarts" | "locateAgents">;
 	/** The window's own instances; the phones' are in `phone` (see ./engine-parts.ts). */
 	commitHistory: CommitHistory;
 	textSearch: Pick<WorktreeTextSearch, "search">;
@@ -118,7 +119,9 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	/** The plain reads and writes of other parts, as the window calls them. */
 	reads: Pick<Engine, PlainRequest>;
 	/** What hears the window's attention and the terminal changes. */
-	sessionLayout: Pick<SessionLayout, "restored" | "changed" | "attend">;
+	sessionLayout: Pick<SessionLayout, "changed" | "attend">;
+	/** Starts sessions, and saved ones once, for the window and the phones alike (issue 1164). One for the whole app. */
+	wakes: Pick<SessionWakes, "open" | "list" | "wake" | "duringPick">;
 	events: Pick<EventHub, "tell" | "tellPhone">;
 	alerts: { changed(change: TerminalChange): void; review(): void };
 	phoneAlerts: { changed(change: TerminalChange): void; review(): void };
@@ -176,17 +179,10 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 		readCommitFileDiff: request => parts.commitHistory.fileDiff(request),
 		readTrialSections: request => parts.trialSections.read(request),
 		listTerminals: async () => terminals.list(),
-		async openTerminal(request) {
-			// What came of opening a saved session again tells the quit save whether to keep the saved one.
-			try {
-				const result = await terminals.open(request);
-				parts.sessionLayout.restored(request.restore, result.outcome);
-				return result;
-			} catch (error) {
-				parts.sessionLayout.restored(request.restore, "failed");
-				throw error;
-			}
-		},
+		// A saved session opened again, by whoever asks, starts once, and the quit save hears what came of it (see ../shared/session-wakes.ts).
+		openTerminal: request => parts.wakes.open(request),
+		listSleepingSessions: request => parts.wakes.list(request),
+		wakeSession: request => parts.wakes.wake(request, () => null),
 		readTerminal: async id => terminals.read(id),
 		writeTerminal: (id, data) => terminals.write(id, data),
 		saveTerminalRecording: async id => parts.recordings.save(id),
@@ -223,7 +219,7 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 		searchWorktreeText: request => parts.textSearch.search(request),
 		listArenas: repository => parts.listArenas(repository),
 		inspectArena: request => parts.arenas.inspect(request),
-		pickArena: request => parts.arenas.pick(request, parts.windowPick.whyNot(request)),
+		pickArena: request => parts.wakes.duringPick(request.repository, () => parts.arenas.pick(request, parts.windowPick.whyNot(request))),
 		shareBotOverview: (repository, overview) => parts.botOverviews.share(repository, overview),
 		readBotOverview: repository => parts.botOverviews.read(repository),
 		setBotEnabled: (repository, name, on) => parts.botSwitch.byWindow(repository, name, on),

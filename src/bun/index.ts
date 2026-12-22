@@ -121,7 +121,7 @@ import { createDispatchedWorkers } from "./dispatched-workers";
 import { dispatchesForPhone } from "../shared/dispatch";
 import type { DispatchRunner } from "../shared/dispatch-runner";
 import { type EngineCoreParts, createEngineCore, windowRequests } from "./engine-core";
-import { createDispatches, createListParts, createSessionParts } from "./engine-parts";
+import { createDispatches, createListParts, createSessionParts, createWakes } from "./engine-parts";
 import { createBackupCommands } from "./backups";
 import { createArenaCommands } from "./arenas";
 import { createAgentWorktreeParents, createAgentWorktreeReader } from "./agent-worktrees";
@@ -322,6 +322,8 @@ const sessionLayout = createSessionLayout({
 		// A sleeping chip that was closed frees its worker's place (issue 1092). Later, as this can be heard while a session is taken over.
 		queueMicrotask(() => madeDispatches?.resume(false));
 	},
+	// A phone lists the sleeping sessions of a worktree (issue 1164).
+	sleepingSessionsChanged: () => events.tellPhone("sleepingSessionsChanged", {}),
 });
 await sessionLayout.load();
 // Only the copy that owns the sessions runs the dispatch queues (issue 1092). One that started as a guest never does, even once the
@@ -1013,7 +1015,7 @@ const { fileChanges, terminals, commitHistory, trialSections, textSearch: worktr
 			newId: () => crypto.randomUUID(),
 		},
 		// A Terminal chip an agent was typed into comes back as that agent, from the saved file only (see ./session-layout.ts).
-		typedAt: tag => sessionLayout.typedAt(tag),
+		typedAt: (tag, peek) => sessionLayout.typedAt(tag, peek),
 		onOutput: output => events.tell("terminalOutput", output),
 		// Every part, whether the window keeps up or not: a phone has its own back-pressure (see ./phone-bridge.ts).
 		onPart: part => {
@@ -1085,7 +1087,10 @@ const speech = createSpeechService({
  * What the one built handler set answers from (see ./engine-core.ts): the window's build below, and each phone bridge's
  * build (`by: "phone"`). Parts made further down are reached through a function, asked only once the app runs.
  */
+const listedFinders = { known: (path: string) => repositories.findKnown(path), fresh: (path: string) => repositories.findRecent(path) };
+const wakes = createWakes(sessionLayout, terminals, listedFinders);
 const engineParts: EngineCoreParts = {
+	wakes,
 	repositories, preferences, fileChanges, terminals, recordings, commitHistory, trialSections, botOverviews, botSwitch, sidebarTags, done, windowPick, sessionLayout, events, alerts, phoneAlerts, phoneBells, watching, worktreeEdits,
 	shown: { list: () => listMarkedRepositories(), reload: path => loadMarkedRepository(path) },
 	readBranches,
@@ -1098,7 +1103,7 @@ const engineParts: EngineCoreParts = {
 	createPullRequest: (request, by) => by === "phone" ? createdByPhone(request) : createdByWindow(request),
 	runSyncAction: (request, by) => by === "phone" ? syncedByPhone(request) : syncedByWindow(request),
 	files: worktreeFiles,
-	find: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
+	find: listedFinders,
 	folders: worktreeFolders,
 	fileList: worktreeFileList,
 	// Arenas whose header can take a color are remembered, and the colors of those gone are dropped (see ./sidebar-tags.ts).
@@ -1459,7 +1464,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			// Read-only: whether each session could come back whole if it slept now (see ./session-layout.ts).
 			sleepable: async ([sessions]) => sessionSleep.sleepable(sessions),
 			// Ends only sessions that can come back in their conversations, after telling the window (see ./session-sleep.ts).
-			sleepSessions: ([request]) => sessionSleep.sleep(request),
+			// An arena's pick puts its winner's sessions to sleep before it moves their folder (issue 1164).
+			sleepSessions: ([request]) => wakes.sleeping(request, () => sessionSleep.sleep(request)),
 			// After an arena's winner took its name (issue 530): its sleeping chips go to the worktree at its new folder.
 			moveSavedSessions: async ([from, to]) => sessionLayout.move(from, to),
 			// The window's pane layout of a worktree, kept with its saved sessions (issue 840).

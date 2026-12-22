@@ -2,6 +2,7 @@ import type { Repository } from "../../shared/model";
 import type { SavedPanes, SavedTab } from "../../shared/saved-panes";
 import type { SavedSession, SavedSessions } from "../../shared/saved-sessions";
 import type { SavedChip } from "./state";
+import { savedRequest } from "../../shared/sleeping-sessions";
 import type { OpenTerminalRequest } from "../../shared/terminal";
 
 /**
@@ -101,16 +102,7 @@ export function shownChipOf(job: RestoreJob, chips: readonly SavedChip[]): strin
 	return chips.find(chip => chip.worktree === job.worktreeId && chip.index === job.shown)?.id ?? null;
 }
 
-/** The request that starts a sleeping chip's saved session again, at the size every new session starts with until its pane fits it. */
+/** The request that starts a sleeping chip's saved session again (see `savedRequest` in ../../shared/sleeping-sessions.ts). */
 export function restoreRequest(chip: SavedChip): OpenTerminalRequest {
-	const { saved } = chip;
-	const request: OpenTerminalRequest = { repository: chip.repository, worktree: chip.path, cols: 80, rows: 24, restore: { worktree: chip.worktree, index: chip.index } };
-	if (saved.kind === "agent") {
-		request.agent = saved.agent;
-		if (saved.conversation !== undefined) request.resume = saved.conversation;
-	}
-	// By its name only: the main process takes its command from Settings.
-	if (saved.kind === "multiplexer") request.multiplexer = saved.multiplexer;
-	if (saved.name !== undefined) request.name = saved.name;
-	return request;
+	return savedRequest({ repository: chip.repository, path: chip.path }, { worktree: chip.worktree, index: chip.index }, chip.saved);
 }

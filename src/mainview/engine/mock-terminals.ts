@@ -32,6 +32,9 @@ import type { WorkflowList } from "../../shared/workflows";
 import {
 	type ChopInput, type OpenRefusal, attemptLaunchOf, checkOpenRequest, noPausedRebase, notStartedWords, overridesWorkflow, requestedAgentName, requestedAttemptOf, requestedResolveOf, requestedSetupOf, requestedSignInOf, resolveCommandOf, savedAgentCalled, setupCommandOf, signInLaunchOf, workflowAgentOf,
 } from "../../shared/open-request";
+import { createSessionWakes } from "../../shared/session-wakes";
+import { NEW_CONVERSATION_ID, type StartGate, type StartPreview } from "../../shared/sleeping-sessions";
+import { mockHash } from "./mock-history";
 import { type MockSessionStorage, memorySessionStorage } from "./mock-session-storage";
 import { createPaneReports } from "../../shared/pane-reports";
 
@@ -40,7 +43,7 @@ export type TerminalCapabilities = Pick<Engine,
 	| "listTerminals" | "openTerminal" | "renameTerminal" | "readTerminal" | "saveTerminalRecording" | "drawnTerminal" | "writeTerminal" | "pasteTerminal" | "resizeTerminal" | "closeTerminal"
 	| "onQuitRequested" | "confirmQuit" | "keptSessionsPlan" | "stopKeptSessions" | "writeClipboard" | "readClipboard" | "openLink" | "takeSavedSessions"
 	| "forgetSavedSessions" | "dropSavedSession" | "locateAgents" | "sleepable" | "sleepSessions" | "setSnoozed" | "reportPanes" | "moveSavedSessions"
-	| "listSleepingAgents" | "onPickAsked" | "savedSessionsElsewhere"
+	| "listSleepingAgents" | "listSleepingSessions" | "wakeSession" | "onPickAsked" | "savedSessionsElsewhere"
 >;
 
 
@@ -697,6 +700,14 @@ export function actedOf(
 /** Where the mock says a saved recording is. Nothing is written. */
 const MOCK_RECORDING_PATH = "/home/dev/.config/timber-app/terminal-recordings/2026-01-05T09-00-00-000Z.cast";
 
+/** What the pretend start is, as the main process shows it before it runs. A new conversation's id is masked, since every look makes another. */
+function previewOf({ parts, started, resume }: { parts: MockSessionParts; started: { resumable: ResumableAgent | null; conversation: string | null }; resume: string | null }): StartPreview {
+	const line = describeCommandLine([parts.shell, ...parts.args]);
+	const fresh = started.conversation !== null && started.conversation !== resume ? started.conversation : null;
+	const command = fresh === null ? line : line.replaceAll(fresh, NEW_CONVERSATION_ID);
+	return { command, program: started.resumable, loss: resume !== null && fresh !== null ? "lost" : null, identity: command };
+}
+
 export function createMockTerminals(
 	findWorktree: (repository: string, path: string) => Worktree | null,
 	agents: () => readonly AgentSetting[] = () => [],
@@ -1030,41 +1041,64 @@ export function createMockTerminals(
 		return (opened.kind === "terminal" || opened.kind === "agent") && options.keepSessions?.() === true ? { ...opened, kept: true } : opened;
 	}
 
-	/** Start a session as the main process would. With `chop`, a pretend shell named after the chop, with the chop's text typed in. */
-	async function open(request: OpenTerminalRequest, chop?: ChopInput, editor?: MockEditorLaunch): Promise<OpenTerminalResult> {
-		if (failing) return structuredClone(failing);
+	/** What a request would start, or why it cannot. Starts nothing. Waits only for a workflow's agent, so any other session is there as soon as it was asked for. */
+	function look(request: OpenTerminalRequest, chop?: ChopInput, editor?: MockEditorLaunch) {
+		const refuse = (result: OpenTerminalResult): OpenRefusal => ({ ok: false, result });
+		if (failing) return refuse(structuredClone(failing));
 		const checked = checkOpenRequest(request, chop, editor);
-		if (!checked.ok) return checked.result;
+		if (!checked.ok) return checked;
 		chop = checked.chop;
 		const arena = attemptOf(request, arenaLaunch);
-		if (!arena.ok) return arena.result;
+		if (!arena.ok) return refuse(arena.result);
 		const picked = agentOf(request, agents);
-		if (!picked.ok) return picked.result;
+		if (!picked.ok) return refuse(picked.result);
 		const setupRead = multiplexerSetupOf(request, picked.agent, multiplexers, timber, chop, options.rebasePaused);
-		if (!setupRead.ok) return setupRead.result;
+		if (!setupRead.ok) return refuse(setupRead.result);
 		// The agent to start: from Settings, or what the workflow sets now, never what the window saw. Timber is asked only for a workflow's agent.
 		const { workflowAgent } = request;
-		const chosen = workflowAgent === undefined ? { ok: true as const, launch: null, agent: picked.agent } : await workflowLaunchOf({ ...request, workflowAgent }, agents, workflows);
-		if (!chosen.ok) return chosen.result;
-		const { attempt } = arena;
-		const { setup } = setupRead;
+		const chosen = workflowAgent === undefined ? { ok: true as const, launch: null, agent: picked.agent } : workflowLaunchOf({ ...request, workflowAgent }, agents, workflows);
+		const picks = { chop, editor, attempt: arena.attempt, setup: setupRead.setup, multiplexer: setupRead.multiplexer };
+		return chosen instanceof Promise ? chosen.then(found => lookChosen(request, found, picks)) : lookChosen(request, chosen, picks);
+	}
+
+	/** The rest of `look`, once the agent to start is known. */
+	function lookChosen(request: OpenTerminalRequest, chosen: Awaited<ReturnType<typeof workflowLaunchOf>>, { chop, editor, attempt, setup, multiplexer }: Pick<MockSessionParts, "chop" | "editor" | "attempt" | "setup"> & { multiplexer: MultiplexerSetting | null }) {
+		const refuse = (result: OpenTerminalResult): OpenRefusal => ({ ok: false, result });
+		if (!chosen.ok) return refuse(chosen.result);
 		const { agent } = chosen;
-		const { multiplexer } = setupRead;
 		const signIn = signInOf(request, chop, editor, agents, missing);
-		if (!signIn.ok) return signIn.result;
+		if (!signIn.ok) return refuse(signIn.result);
 		const starter = agent ?? multiplexer;
 		const worktree = findWorktree(request.repository, request.worktree);
-		if (!worktree) return { outcome: "not-listed", message: `Timber lists no worktree at ${request.worktree} in ${request.repository}. ${notStartedOf(request, { chop, editor, attempt, agent: starter, setup })} Refresh the list.` };
+		if (!worktree) return refuse({ outcome: "not-listed", message: `Timber lists no worktree at ${request.worktree} in ${request.repository}. ${notStartedOf(request, { chop, editor, attempt, agent: starter, setup })} Refresh the list.` });
 		const { resume, savedName, restored } = restoredNamesOf(request, chop, agent, setup, attempt);
 		const launched = multiplexer ? multiplexerLaunchOf(multiplexer, multiplexerSessionName(request.repository, worktree.branch, request.worktree))
 			: signIn.launch !== null ? { ok: true as const, launch: signIn.launch } : launchOf(editor, agent, chosen.launch);
-		if (!launched.ok) return launched.result;
+		if (!launched.ok) return refuse(launched.result);
 		const { launch } = launched;
 		const shelled = launchedShell(launch, editor, starter, missing);
-		if (!shelled.ok) return shelled.result;
+		if (!shelled.ok) return refuse(shelled.result);
 		const { started, shell, args } = startedOf({ agent, launch, editor, multiplexer, setup, attempt, signIn: signIn.launch !== null }, shelled, resume, goneConversations);
-		const taken = [...sessions.values()].filter(acted => acted.session.worktree === worktree.id).map(acted => acted.session.name);
 		const parts: MockSessionParts = { chop, editor, launch, attempt, agent, multiplexer, signIn: signIn.launch !== null, setup, savedName, shell, args };
+		return { ok: true as const, worktree, parts, started, resume, restored };
+	}
+
+	/** What a request would start, as the main process's `preview` answers it. */
+	async function preview(request: OpenTerminalRequest): Promise<{ ok: true; start: StartPreview } | OpenRefusal> {
+		const looked = await look(request);
+		return looked.ok ? { ok: true, start: previewOf(looked) } : looked;
+	}
+
+	/** Start a session as the main process would. With `chop`, a pretend shell named after the chop, with the chop's text typed in. `gate` is asked right before. */
+	async function open(request: OpenTerminalRequest, chop?: ChopInput, editor?: MockEditorLaunch, gate?: StartGate): Promise<OpenTerminalResult> {
+		const looking = look(request, chop, editor);
+		const looked = looking instanceof Promise ? await looking : looking;
+		if (!looked.ok) return looked.result;
+		const refusal = gate?.(previewOf(looked)) ?? null;
+		if (refusal !== null) return { outcome: "failed", message: refusal };
+		const { worktree, parts, started, resume, restored } = looked;
+		const { agent } = parts;
+		const taken = [...sessions.values()].filter(acted => acted.session.worktree === worktree.id).map(acted => acted.session.name);
 		const opened = sessionOf(`mock-terminal-${++lastId}`, request, worktree, parts, taken, sessionNaming);
 		const session = keptIfWanted(opened);
 		const acted = actedOf(session, request, parts, started, restored, sessionNameBase(sessionNaming(), "Terminal", worktree.branch, false), agentReviews());
@@ -1073,6 +1107,35 @@ export function createMockTerminals(
 		greet(acted, request, parts, resumeNoteOf(agent, resume, started.conversation));
 		return { outcome: "opened", session: structuredClone(acted.session) };
 	}
+
+	async function closeTerminal(id: string): Promise<void> {
+		if (!sessions.delete(id)) return;
+		announce({ id, session: null });
+	}
+
+	// Saved sessions start through the main process's own rules, so one never starts twice here either (issue 1164).
+	const wakes = createSessionWakes({
+		saved: {
+			sleepingIn: worktree => (carry.pending().get(worktree) ?? []).map(entry => ({ ...entry, snoozed: carry.snoozed().has(worktree) })),
+			// What came of opening a saved session tells the save whether to keep the saved one.
+			restored(tag, outcome) {
+				if (!isRestoreTag(tag)) return;
+				if (outcome === "opened" || outcome === "not-configured") carry.settle(tag);
+				else carry.miss(tag);
+			},
+			giveBack: () => {},
+			snooze: (worktree, snoozed) => carry.snooze(worktree, snoozed),
+		},
+		terminals: { list: () => [...sessions.values()].map(acted => acted.session), close: closeTerminal },
+		start: (request, gate) => open(request, undefined, undefined, gate),
+		preview,
+		find: async ({ repository, worktree }) => {
+			const found = findWorktree(repository, worktree);
+			return found === null ? { ok: false, message: `Timber lists no worktree at ${worktree} in ${repository}. Nothing was started. Refresh the list.` } : { ok: true, worktree: found };
+		},
+		// As long as the main process's own, which the phone bridge takes only whole.
+		digest: text => (mockHash(text) + mockHash(`${text}#`)).slice(0, 64),
+	});
 
 	/** What a new session prints first, and the chop it starts with, as the main process starts them. */
 	function greet(acted: Acted, request: OpenTerminalRequest, parts: MockSessionParts, note: string): void {
@@ -1174,6 +1237,8 @@ export function createMockTerminals(
 			tellAsleep(outcomes, { snoozed: all ? request.snooze ?? null : null });
 			return outcomes;
 		},
+		listSleepingSessions: request => wakes.list(request),
+		wakeSession: request => wakes.wake(request, () => null),
 		async setSnoozed(worktree, snoozed) {
 			carry.snooze(worktree, snoozed);
 		},
@@ -1230,19 +1295,7 @@ export function createMockTerminals(
 				mostOpening = Math.max(mostOpening, opening);
 				try {
 					if (options.terminalMilliseconds) await new Promise(resolve => setTimeout(resolve, options.terminalMilliseconds));
-					// As the main process does: what came of opening a saved session tells the save whether to keep the saved one.
-					let result: OpenTerminalResult;
-					try {
-						result = await open(request);
-					} catch (error) {
-						if (isRestoreTag(request.restore)) carry.miss(request.restore);
-						throw error;
-					}
-					if (isRestoreTag(request.restore)) {
-						if (result.outcome === "opened" || result.outcome === "not-configured") carry.settle(request.restore);
-						else carry.miss(request.restore);
-					}
-					return result;
+					return await wakes.open(request);
 				} finally {
 					opening -= 1;
 				}
@@ -1314,10 +1367,7 @@ export function createMockTerminals(
 			acted.size = { cols, rows };
 			noteLent(acted);
 		},
-		async closeTerminal(id) {
-			if (!sessions.delete(id)) return;
-			announce({ id, session: null });
-		},
+		closeTerminal,
 		// The worktrees with a saved agent not started again yet, as the main process answers (issue 920).
 		async listSleepingAgents() {
 			return [...carry.pending()].flatMap(([worktree, entries]) => entries.some(({ session }) => isSavedAgent(session)) ? [worktree] : []).sort();

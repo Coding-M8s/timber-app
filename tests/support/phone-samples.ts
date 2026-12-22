@@ -101,6 +101,8 @@ export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
 	listArenas: "/work/sample",
 	inspectArena: { repository: "/work/sample", arena: "demo" },
 	listSleepingAgents: undefined,
+	listSleepingSessions: place,
+	wakeSession: { ...place, index: 0, key: "0".repeat(64) },
 	pickArena: { repository: "/work/sample", arena: "demo", winner: "codex-1", takeName: true },
 	readBotOverview: "/work/sample",
 	setBotEnabled: { repository: "/work/sample", name: "bug-fixer", on: true },
@@ -169,6 +171,7 @@ export const PHONE_EVENT_SAMPLES: Record<PhoneEventName, PhoneEventSample> = {
 	agentsChanged: { reads: [[{}, {}], [{ any: 1 }, {}]], heard: [], bad: ["x", null, []] },
 	chopOptionsChanged: { reads: [[{}, {}]], heard: [], bad: ["x", null, []] },
 	sleepingChanged: { reads: [[{ worktrees: ["/w"] }, { worktrees: ["/w"] }]], heard: [["/w"]], bad: [{ worktrees: [1] }, { worktrees: "/w" }, null] },
+	sleepingSessionsChanged: { reads: [[{}, {}]], heard: [], bad: ["x", null, []] },
 	orchestrationChanged: { reads: [[{ shown: true }, { shown: true }], [{ shown: false }, { shown: false }]], heard: [true], bad: [{ shown: "yes" }, {}, null] },
 	dispatchesTold: {
 		reads: [[dispatched, dispatched]],
@@ -178,11 +181,11 @@ export const PHONE_EVENT_SAMPLES: Record<PhoneEventName, PhoneEventSample> = {
 	pushChanged: { reads: [[{ enabled: false }, { enabled: false }]], heard: [false], bad: [{ enabled: "yes" }, null] },
 	permissionsChanged: {
 		reads: [
-			[{ conflicts: true, edit: false, repositories: true, issues: true, removal: false, other: true }, { conflicts: true, edit: false, repositories: true, issues: true, removal: false }],
-			[{ conflicts: false, edit: true, repositories: false, issues: false, removal: true }, { conflicts: false, edit: true, repositories: false, issues: false, removal: true }],
+			[{ conflicts: true, edit: false, repositories: true, issues: true, wake: false, removal: false, other: true }, { conflicts: true, edit: false, repositories: true, issues: true, wake: false, removal: false }],
+			[{ conflicts: false, edit: true, repositories: false, issues: false, wake: false, removal: true }, { conflicts: false, edit: true, repositories: false, issues: false, wake: false, removal: true }],
 		],
-		heard: [{ conflicts: true, edit: false, repositories: true, issues: true, removal: false }],
-		bad: [{ conflicts: "yes", edit: true, repositories: true, issues: false, removal: true }, { conflicts: true, edit: true, repositories: true }, { conflicts: true, edit: true, repositories: true, issues: false, removal: 1 }, {}, null],
+		heard: [{ conflicts: true, edit: false, repositories: true, issues: true, wake: false, removal: false }],
+		bad: [{ conflicts: "yes", edit: true, repositories: true, issues: false, wake: false, removal: true }, { conflicts: true, edit: true, repositories: true }, { conflicts: true, edit: true, repositories: true, issues: false, wake: false, removal: 1 }, {}, null],
 	},
 	worktreeEdited: {
 		reads: [[{ repository: "/r", worktree: "/w", extra: 1 }, { repository: "/r", worktree: "/w" }]],

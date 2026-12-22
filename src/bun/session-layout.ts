@@ -12,6 +12,7 @@ import { type RestoreTag, type SavedCarry, type SavedSession, type SavedSessions
 import { type OwnCommandReading as Reading, SLEEP_REFUSALS, type SleepOutcome, type SleptSession, readsAsTyped, workflowSleepRefusal } from "../shared/sleep";
 import type { OpenTerminalResult } from "../shared/terminal";
 import { startsAsTyped } from "../shared/agent-resume";
+import type { SavedEntry } from "../shared/session-wakes";
 import { type ForegroundProcess, typedAgent } from "../shared/typed-agent";
 import { type ConversationProcess, type ConversationSearch, conversationFolder } from "./agent-conversations";
 import { type StartWindow, type Started, matchByStart } from "./conversation-matching";
@@ -175,6 +176,8 @@ export interface SessionLayoutDependencies {
 	handedOver?: () => void;
 	/** Told, with the whole set (`SessionLayout.sleepingAgents`), whenever the worktrees where an agent sleeps change (issue 920). */
 	sleepingChanged?: (worktrees: string[]) => void;
+	/** Told whenever `SessionLayout.sleepingIn` answers something else for some worktree (issue 1164). */
+	sleepingSessionsChanged?: () => void;
 }
 
 /** The variables a typed agent's environment is read for: where each agent of the registry keeps its conversations. */
@@ -198,9 +201,14 @@ export interface SessionLayout {
 	/**
 	 * The agent typed into the saved Terminal chip at `tag`, to start in its
 	 * conversation, once: null the second time, for anything but a saved
-	 * terminal with a typed agent, and for a tag that cannot be read.
+	 * terminal with a typed agent, and for a tag that cannot be read. With
+	 * `peek` it is only looked at, and can still be started.
 	 */
-	typedAt(tag: unknown): SavedTyped | null;
+	typedAt(tag: unknown, peek?: boolean): SavedTyped | null;
+	/** The start `typedAt` handed an agent out for was called off: the agent sleeps on, to be handed out again. */
+	giveBack(tag: RestoreTag): void;
+	/** The saved sessions of a worktree not started again yet, in order (issue 1164). Read-only. */
+	sleepingIn(worktree: string): SavedEntry[];
 	/**
 	 * A session the session host kept (issue 171) takes the place of a saved
 	 * one, once: the one saved with its id (`SavedSession.kept`), else, for an
@@ -1009,10 +1017,20 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 	function tellSleeping(): void {
 		const now = sleepingNow();
 		const text = JSON.stringify(now);
-		if (text === toldSleeping) return;
-		toldSleeping = text;
-		dependencies.sleepingChanged?.(now);
+		const sessions = sleepingText();
+		const others = sessions !== toldSessions;
+		toldSessions = sessions;
+		if (text !== toldSleeping) {
+			toldSleeping = text;
+			dependencies.sleepingChanged?.(now);
+		}
+		if (others) dependencies.sleepingSessionsChanged?.();
 	}
+
+	/** Every sleeping session, as one text, as `sleepingIn` answers them. */
+	const sleepingText = () => JSON.stringify([[...carry.pending()], [...carry.snoozed()].sort()]);
+	/** The sleeping sessions last told. */
+	let toldSessions = sleepingText();
 
 	/**
 	 * The copy that owned the file ended: this one owns it now. What that copy
@@ -1087,6 +1105,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			panes.seed(loaded);
 			// Nobody listens before the first look, which reads the whole set.
 			toldSleeping = JSON.stringify(sleepingNow());
+			toldSessions = sleepingText();
 			started = true;
 		},
 		changed,
@@ -1096,14 +1115,21 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			loaded = null;
 			return taken;
 		},
-		typedAt(tag) {
+		typedAt(tag, peek = false) {
 			if (!isRestoreTag(tag) || carry.previous === null || !Object.hasOwn(carry.previous.worktrees, tag.worktree)) return null;
 			const key = `${tag.index}\0${tag.worktree}`;
 			if (typedTaken.has(key)) return null;
 			const session = carry.previous.worktrees[tag.worktree]!.sessions[tag.index];
 			if (session?.kind !== "terminal" || session.typed === undefined) return null;
-			typedTaken.add(key);
+			if (!peek) typedTaken.add(key);
 			return session.typed;
+		},
+		giveBack(tag) {
+			typedTaken.delete(`${tag.index}\0${tag.worktree}`);
+		},
+		sleepingIn(worktree) {
+			const snoozed = carry.snoozed().has(worktree);
+			return (carry.pending().get(worktree) ?? []).map(entry => ({ ...entry, snoozed }));
 		},
 		adopted({ id, worktree, kind, conversation }) {
 			const entries = carry.pending().get(worktree) ?? [];
@@ -1122,6 +1148,8 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			// Its agent or multiplexer left Settings: it cannot come back. Any other failure may pass by the next launch.
 			if (outcome === "opened" || outcome === "not-configured") carry.settle(tag);
 			else carry.miss(tag);
+			// A start that failed leaves the agent to the next one, which would open a plain shell in its place.
+			if (outcome !== "opened") typedTaken.delete(`${tag.index}\0${tag.worktree}`);
 			changed();
 		},
 		forget(worktrees) {

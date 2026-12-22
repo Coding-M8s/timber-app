@@ -48,6 +48,7 @@ import { TerminalScreen } from "./TerminalScreen";
 import { PullLine, PullRequestPanel } from "./PullRequestPanel";
 import { WorkflowsPanel } from "./WorkflowsPanel";
 import { ViewsSheet } from "./ViewsSheet";
+import { SleepingSessions } from "./SleepingSessions";
 import { BranchButton, Chevron, ClearIcon, ConnectionStatus, Marks, SessionIcon, type Status } from "./parts";
 
 export interface WorktreeScreenProps {
@@ -250,7 +251,7 @@ function tabPanels(view: {
 	};
 	const discard = { engine, place, drafts, allowed: conflicts.permissions?.removal ?? null, onDiscarded: discarded };
 	return {
-		sessions: <SessionsPanel engine={engine} repository={repository} worktree={worktree} sessions={sessionsIn(sessions, worktree)} closedNote={closedNote} connected={connected} onOpen={open} onSession={started} onReload={onReload} place={kept} />,
+		sessions: <SessionsPanel engine={engine} repository={repository} worktree={worktree} sessions={sessionsIn(sessions, worktree)} closedNote={closedNote} connected={connected} onOpen={open} onSession={started} onReload={onReload} place={kept} wakes={conflicts.permissions?.wake === true} />,
 		changes: <ChangesPanel key={changes.compare.shown} read={changes.read} onRefresh={changes.load} onOpen={changes.setOpened} onCommit={commit.start} onHistory={changes.history.open} note={commit.note} spot={changes.spot} compare={changes.compare} conflicts={conflictActions} discard={discard} />,
 		files: <FilesPanel files={files} icons={icons} />,
 		chops: <ChopsPanel engine={engine} repository={repository} worktree={worktree} sessions={sessions} chops={chops} onSession={opened} />,
@@ -525,7 +526,7 @@ function useSessionsList(place: PlaceKeeper) {
 	return list;
 }
 
-function SessionsPanel({ engine, repository, worktree, sessions, closedNote, connected, onOpen, onSession, onReload, place }: { engine: PhoneEngine; repository: Repository; worktree: Worktree; place: PlaceKeeper; sessions: readonly TerminalSession[]; closedNote: boolean; connected: boolean; onOpen: (id: string) => void; onSession: (session: TerminalSession, fresh: boolean) => void; onReload: () => void }) {
+function SessionsPanel({ engine, repository, worktree, sessions, closedNote, connected, onOpen, onSession, onReload, place, wakes }: { engine: PhoneEngine; repository: Repository; worktree: Worktree; place: PlaceKeeper; wakes: boolean; sessions: readonly TerminalSession[]; closedNote: boolean; connected: boolean; onOpen: (id: string) => void; onSession: (session: TerminalSession, fresh: boolean) => void; onReload: () => void }) {
 	const list = useSessionsList(place);
 	const closing = useCloseSession(engine, sessions);
 	const { asking } = closing;
@@ -551,6 +552,7 @@ function SessionsPanel({ engine, repository, worktree, sessions, closedNote, con
 						{sessions.map(session => <SessionRow key={session.id} session={session} connected={connected} closing={closing.closing.includes(session.id)} onOpen={() => onOpen(session.id)} onRead={() => void engine.seeTerminal(session.id)} onClose={() => closing.press(session)} />)}
 					</>
 				)}
+			<SleepingSessions allowed={wakes} engine={engine} repository={repository.path} worktree={worktree} sessions={sessions} connected={connected} onSession={session => onSession(session, false)} />
 			<StartSheets engine={engine} repository={repository} worktree={worktree} sheet={start} onSession={onSession} onReload={onReload} />
 			{asking !== null && <CloseSheet session={asking} running={closing.closing.includes(asking.id)} problem={closing.sheetProblem} onClose={closing.confirm} onCancel={closing.cancel} />}
 		</div>

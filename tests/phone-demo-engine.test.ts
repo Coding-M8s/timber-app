@@ -209,7 +209,7 @@ test("the demo's uploads run on the desktop's ledger: a whole file is sent once 
 
 test("the demo allows editing, and its save is written to its pretend disk and read back (issues 823 and 1080)", async () => {
 	const engine = await createDemoEngine();
-	expect(await engine.readPermissions()).toEqual({ conflicts: true, edit: true, repositories: true, issues: true, removal: true });
+	expect(await engine.readPermissions()).toEqual({ conflicts: true, edit: true, repositories: true, issues: true, wake: true, removal: true });
 	const timber = sampleRepositories.find(repository => repository.name === "timber")!;
 	const place = { repository: timber.path, worktree: timber.worktrees.find(each => !each.primary)!.path, path: "src/long.ts" };
 	const before = await engine.readWorktreeFile(place);
@@ -334,7 +334,8 @@ test("the demo has a sample arena of three attempts: one agent working, one done
 	const sessions = await engine.listTerminals();
 	const stateIn = (path: string) => sessions.find(session => session.path === path)?.status?.state ?? null;
 	expect(arena.attempts.map(attempt => stateIn(attempt.path))).toEqual(["working", "done", null]);
-	expect(await engine.listSleepingAgents()).toEqual([]);
+	// None of the arena's attempts sleeps; the demo's sleeping agents are in another worktree (issue 1164).
+	expect((await engine.listSleepingAgents()).filter(id => arena.attempts.some(attempt => id.endsWith(attempt.path)))).toEqual([]);
 });
 
 test("the sample arena's attempts changed different files since the base: some both changed, some only one", async () => {
@@ -427,4 +428,16 @@ test("the demo dispatches and starts a queued issue as a desktop does, and remov
 	await settle(now => now.workers.some(worker => worker.key === "42") && now.queue.every(line => line.key !== "TIM-95"));
 	expect((await state()).queue).toEqual([]);
 	expect((await state()).workers.map(worker => worker.key)).toEqual(["41", "TIM-96", "42"]);
+});
+
+test("one worktree of the demo has sleeping sessions: an agent in its conversation, one whose conversation is gone, and a shell, and one wakes (issue 1164)", async () => {
+	const engine = await createDemoEngine();
+	const worktree = sampleRepositories.find(({ path }) => path === REPOSITORY)!.worktrees.filter(each => !each.primary)[1]!;
+	const place = { repository: REPOSITORY, worktree: worktree.path };
+	const asleep = await engine.listSleepingSessions(place);
+	expect(asleep.map(({ name, what }) => [name, what])).toEqual([
+		["Port docs", "Claude Code, back in its conversation"], ["Codex", "Codex, in a new conversation"], ["Logs", `Terminal in ${worktree.path}`],
+	]);
+	expect(await engine.wakeSession({ ...place, index: 0, key: asleep[0]!.key })).toMatchObject({ outcome: "opened", session: { name: "Port docs" } });
+	expect((await engine.listSleepingSessions(place)).map(({ name }) => name)).toEqual(["Codex", "Logs"]);
 });

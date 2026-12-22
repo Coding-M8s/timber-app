@@ -230,7 +230,7 @@ export function quietParts(): PartsOverrides {
 /** The parts a test gives `quietTable`: `repositories`, `terminals`, `sidebarTags`, `reads`, and `phone` member by member, every other part whole. */
 export type QuietOverrides = Omit<PartsOverrides, "repositories" | "terminals" | "sidebarTags"> & {
 	repositories?: Partial<EngineCoreParts["repositories"]>;
-	terminals?: Partial<EngineCoreParts["terminals"]>;
+	terminals?: PartsOverrides["terminals"];
 	sidebarTags?: Partial<EngineCoreParts["sidebarTags"]>;
 };
 

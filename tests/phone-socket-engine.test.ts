@@ -58,7 +58,7 @@ const listed: FileChangesResult = { outcome: "read", files: [], more: false, com
 /** What the fake desktop answers the methods whose answer a test looks at; any other is answered with a record naming it. */
 const answers: Record<string, unknown> = {
 	listRepositories: repositories, listTerminals: sessions, readFileChanges: listed,
-	readPermissions: { conflicts: false, edit: true, repositories: false, issues: false, removal: true },
+	readPermissions: { conflicts: false, edit: true, repositories: false, issues: false, wake: false, removal: true },
 	startFileSave: { id: "f1" }, fileSavePart: null, finishFileSave: { outcome: "saved", path: "a.ts" },
 	startClip: { id: "c1" }, clipPart: null, finishClip: { outcome: "words", text: "run the tests" }, dropClip: null,
 };
@@ -241,12 +241,12 @@ describe("the page's Engine over the secure socket", () => {
 		const fake = fakeDesktop("pair");
 		const engine = engineFor(fake.origin);
 		await engine.connect();
-		expect(await engine.readPermissions()).toEqual({ conflicts: false, edit: true, repositories: false, issues: false, removal: true });
+		expect(await engine.readPermissions()).toEqual({ conflicts: false, edit: true, repositories: false, issues: false, wake: false, removal: true });
 		const sent = answers.readPermissions;
 		try {
-			for (const answer of [{ conflicts: true, edit: true, repositories: true }, { conflicts: true, edit: "yes", repositories: false, issues: false, removal: false }, null]) {
+			for (const answer of [{ conflicts: true, edit: true, repositories: true }, { conflicts: true, edit: "yes", repositories: false, issues: false, wake: false, removal: false }, null]) {
 				answers.readPermissions = answer;
-				expect(await engine.readPermissions()).toEqual({ conflicts: false, edit: false, repositories: false, issues: false, removal: false });
+				expect(await engine.readPermissions()).toEqual({ conflicts: false, edit: false, repositories: false, issues: false, wake: false, removal: false });
 			}
 		} finally {
 			answers.readPermissions = sent;
