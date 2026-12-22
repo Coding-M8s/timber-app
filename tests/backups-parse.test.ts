@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-	backupDeleteArguments, backupOf, backupPausedRebaseArguments, backupRestoreArguments, readBackupCreateResult, defaultRestoreFolder, hasBackups, isAbsoluteFolder, readBackupDeleteResult, readBackupList, readBackupRestoreResult,
+	backupDeleteArguments, backupOf, backupPausedRebaseArguments, backupRestoreArguments, readBackupCreateResult, defaultRestoreFolder, deletedBackupId, hasBackups, isAbsoluteFolder, isRemovable, readBackupDeleteResult, readBackupList, readBackupRestoreResult,
 } from "../src/shared/backups";
 import { RESULT_FILE_PLACEHOLDER, type ResultCommand, type TimberRun, describeTimberCommand, readTimberResult } from "../src/shared/timber-result";
 import { recordedBackup } from "./support/timber";
@@ -35,9 +35,21 @@ describe("readBackupList", () => {
 		const list = readBackupList(recordedBackup.list.mixed, "", 0);
 		if (list.state !== "listed") throw new Error(list.state);
 		expect(list.backups.find(backup => backup.branch === "fix/zażółć")!.protection).toEqual({ protected: true, reason: "its source worktree has a rebase in progress" });
-		expect(list.notUsable).toEqual([{ name: "stray", reason: "unrecognized entry in backup storage" }]);
+		// Recorded before Timber could remove leftovers: an entry that does not say is not removable.
+		expect(list.notUsable).toEqual([{ name: "stray", reason: "unrecognized entry in backup storage", removable: false }]);
 		expect(list.unfinished).toHaveLength(1);
 		expect(list.unfinished[0]!.directory).toStartWith("/work/sample/.git/timber/backups/.deleting-");
+	});
+
+	test("says which entries Timber can remove, and refuses a value that is not true or false", () => {
+		const list = readBackupList(recordedBackup.list.leftover, "", 0);
+		if (list.state !== "listed") throw new Error(list.state);
+		expect(list.notUsable.map(({ name, removable }) => [name, removable])).toEqual([[".incomplete-20260101T000000Z-0000000a", true], ["stray", false]]);
+		expect(isRemovable(list, ".incomplete-20260101T000000Z-0000000a")).toBe(true);
+		expect(isRemovable(list, "stray")).toBe(false);
+		expect(isRemovable(list, "nope")).toBe(false);
+		const broken = edit(recordedBackup.list.leftover, record => { record.notUsable[0].removable = "yes"; });
+		expect(readBackupList(broken, "", 0).state).toBe("failed");
 	});
 
 	test("a failed record is a failure with Timber's diagnostic, never an empty list", () => {
@@ -111,6 +123,12 @@ describe("backup command arguments", () => {
 	test("delete names one ID and its digest", () => {
 		const digest = "a".repeat(64);
 		expect(backupDeleteArguments({ id: "-x", recordSha256: digest }, "/tmp/r.json")).toEqual(["__app-backup", "delete", "--id", "-x", "--record-sha256", digest, "--result-file", "/tmp/r.json"]);
+		expect(deletedBackupId({ id: "-x", recordSha256: digest })).toBe("-x");
+	});
+
+	test("removing a leftover names it alone, with no digest, and its record is about the ID in the name", () => {
+		expect(backupDeleteArguments({ name: ".incomplete-20260101T000000Z-0000000a" }, "/tmp/r.json")).toEqual(["__app-backup", "delete", "--name", ".incomplete-20260101T000000Z-0000000a", "--result-file", "/tmp/r.json"]);
+		expect(deletedBackupId({ name: ".incomplete-20260101T000000Z-0000000a" })).toBe("20260101T000000Z-0000000a");
 	});
 
 	test("the default folder sits beside the primary checkout", () => {
@@ -195,6 +213,11 @@ describe("readBackupDeleteResult", () => {
 			expect(result.outcome).toBe("refused");
 			if (result.outcome === "refused") expect(result.failure.diagnostic).toEndWith("Nothing was deleted.");
 		}
+	});
+
+	test("a removed leftover is deleted", () => {
+		const id = deletedBackupId({ name: ".incomplete-20260101T000000Z-0000000a" });
+		expect(readBackupDeleteResult(runOf("backup-delete", recordedBackup.delete.leftover, 0), id)).toEqual({ outcome: "deleted" });
 	});
 
 	test("partial reports the observed state and the manual commands", () => {

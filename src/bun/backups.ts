@@ -1,7 +1,7 @@
 import { isAbsolute } from "node:path";
 import {
-	BACKUP_LIST_ARGUMENTS, BACKUP_LIST_COMMAND, type BackupCreateRequest, type BackupCreateResult, type BackupDeleteRequest, type BackupDeleteResult, type BackupList,
-	type BackupRestoreRequest, type BackupRestoreResult, backupDeleteArguments, backupPausedRebaseArguments, backupRestoreArguments, isAbsoluteFolder,
+	BACKUP_LIST_ARGUMENTS, BACKUP_LIST_COMMAND, type BackupCreateRequest, type BackupCreateResult, type BackupDeleteRequest, type BackupDeleteResult, type BackupDeleteTarget, type BackupList,
+	type BackupRestoreRequest, type BackupRestoreResult, backupDeleteArguments, backupPausedRebaseArguments, backupRestoreArguments, deletedBackupId, isAbsoluteFolder,
 	readBackupCreateResult, readBackupDeleteResult, readBackupList, readBackupRestoreResult,
 } from "../shared/backups";
 import type { TimberStatus } from "../shared/model";
@@ -37,8 +37,9 @@ export interface BackupCommandsOptions {
 
 /**
  * Timber's recovery backups of a repository in the app's list: listing them,
- * restoring one into a new worktree, and deleting one. Timber owns every rule
- * about which backup may be restored or deleted, and checks again right
+ * restoring one into a new worktree, deleting one, and removing the leftover
+ * of an interrupted one. Timber owns every rule about which of these may be
+ * restored or deleted, and checks again right
  * before it acts: nothing here does. Each call runs Timber once and never
  * again by itself.
  */
@@ -49,7 +50,7 @@ export interface BackupCommands {
 	restore(request: BackupRestoreRequest): Promise<BackupRestoreResult>;
 	/** `timber backup create --paused-rebase --result-file`, in the repository's turn, for a worktree Timber lists there. */
 	create(request: BackupCreateRequest): Promise<BackupCreateResult>;
-	/** `timber __app-backup delete`, in the repository's turn. */
+	/** `timber __app-backup delete`, of a backup or a leftover, in the repository's turn. */
 	remove(request: BackupDeleteRequest): Promise<BackupDeleteResult>;
 }
 
@@ -79,6 +80,13 @@ function notRun(diagnostic: string): { outcome: "failed"; ran: false; failure: {
 }
 
 const isFilled = (value: unknown): value is string => typeof value === "string" && value !== "";
+
+/** What a delete request is of, or null unless it names exactly one: a backup by ID and digest, or a leftover by name. Only text becomes an argument. */
+function deleteTarget(request: { id?: unknown; recordSha256?: unknown; name?: unknown }): BackupDeleteTarget | null {
+	const { id, recordSha256, name } = request;
+	if (name !== undefined) return id === undefined && recordSha256 === undefined && isFilled(name) ? { name } : null;
+	return isFilled(id) && isFilled(recordSha256) ? { id, recordSha256 } : null;
+}
 
 /**
  * What a restore or delete printed is passed back inside the result and never
@@ -144,13 +152,15 @@ export function createBackupCommands(options: BackupCommandsOptions): BackupComm
 		},
 
 		async remove(request) {
-			const { repository, id, recordSha256 } = (request ?? {}) as Partial<BackupDeleteRequest>;
-			if (!isFilled(repository) || !isFilled(id) || !isFilled(recordSha256)) return notRun("The request for timber __app-backup delete is not complete.");
+			const asked = (request ?? {}) as { repository?: unknown; id?: unknown; recordSha256?: unknown; name?: unknown };
+			const { repository } = asked;
+			const target = deleteTarget(asked);
+			if (!isFilled(repository) || target === null) return notRun("The request for timber __app-backup delete is not complete.");
 			return inTurn(repository, "timber __app-backup delete", async executable => readBackupDeleteResult(await runTimberWithResultFile({
 				...where(executable, repository),
 				command: "backup-delete",
-				arguments: resultFile => backupDeleteArguments({ id, recordSha256 }, resultFile),
-			}), id));
+				arguments: resultFile => backupDeleteArguments(target, resultFile),
+			}), deletedBackupId(target)));
 		},
 	};
 }

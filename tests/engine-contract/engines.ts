@@ -5,6 +5,7 @@ import { afterAll, beforeAll, expect } from "bun:test";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { agentKeysFilePath, createAgentKeys } from "../../src/bun/agent-keys";
+import { createBackupCommands } from "../../src/bun/backups";
 import { createPhonePairing, phoneFilePath } from "../../src/bun/phone-pairing";
 import { createKeyPlaces, createKeyUnlock, createSecretKeeper } from "../../src/bun/secret-store";
 import { createSlackTokens, slackTokensFilePath } from "../../src/bun/slack-tokens";
@@ -31,7 +32,7 @@ import { createSpeechService, followSpeechSwitch } from "../../src/shared/speech
 import type { TerminalChange } from "../../src/shared/terminal";
 import type { WorkflowList } from "../../src/shared/workflows";
 import { fakeEngineParts } from "../support/engine-parts";
-import { isolatedEnvironment } from "../support/timber";
+import { LEFTOVER, isolatedEnvironment } from "../support/timber";
 import { MERGING, SCENE, type Scene, makeScene, removeScene, sceneFingerprint } from "./scene";
 
 /**
@@ -45,6 +46,7 @@ export type ContractEngine = Pick<Engine,
 	| "readTrialSections" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "saveTerminalRecording" | "closeTerminal" | "answerTerminal" | "listSleepingSessions" | "wakeSession"
 	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "changeDispatchQueue"
 	| "savePreferences" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys"
+	| "readBackups" | "deleteBackup"
 >;
 
 /** The name of the shell that sleeps in the linked worktree. */
@@ -187,6 +189,8 @@ export const mockEngine: EngineFactory = async scene => {
 	const saved = await engine.savePreferences({ agents: CONTRACT_AGENTS, multiplexers: CONTRACT_MULTIPLEXERS, showOrchestration: true });
 	if (saved.outcome !== "saved") throw new Error(`The mock's agents were not saved: ${JSON.stringify(saved)}`);
 	engine.setWorkflows(scene.primary, CONTRACT_WORKFLOWS);
+	// One leftover of an interrupted backup, as the backups suite makes on disk.
+	engine.setBackups(scene.primary, { state: "listed", backups: [], unfinished: [], notUsable: [{ name: LEFTOVER, reason: "incomplete creation left by an interrupted backup; not a usable backup", removable: true }], totalBytes: 0 });
 	// No keys are saved yet, as in the main process's engine's scene.
 	engine.setKeyPlaces({ phone: "none", agents: "none", slack: "none" });
 	// The mock finds every full path; the one that is not on disk is acted out as missing.
@@ -290,6 +294,10 @@ function bunEngineBy(by: By): EngineFactory {
 			},
 		});
 		const speech = contractSpeech(scene, async () => (await preferences.load()).speechToText);
+		// Where a delete's result file is made.
+		const temporaryRoot = join(scene.app, "temporary");
+		mkdirSync(temporaryRoot);
+		const backups = createBackupCommands({ timber: async () => timber, isListed: path => repositories.includes(path), environment, temporaryRoot });
 		// Off, as the setting is at first: what a recording holds is tests/terminal-recordings.test.ts's.
 		const recordings = createTerminalRecordings({ folder: join(scene.root, "terminal-recordings"), sessions: () => [], read: id => sessionParts.terminals.read(id) });
 		/** The worktrees whose sleeping session was started. */
@@ -315,6 +323,7 @@ function bunEngineBy(by: By): EngineFactory {
 			keyPlaces,
 			unlockKeys: createKeyUnlock(Object.values(keys), keyPlaces, () => {}),
 			repositories,
+			backups,
 			shown: { list: () => repositories.list(), reload: path => repositories.reload(path) },
 			readBranches,
 			// The scene has no remote, so nothing here fetches: the suites check only the refusals of Sync base and the fetch; their runs are tests/base-refs.test.ts's.
@@ -364,7 +373,7 @@ const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
 const noTracker = async () => ({ ok: false as const, unsupported: false as const, message: "The scene has no tracker." });
 
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys"] as const;
+const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;

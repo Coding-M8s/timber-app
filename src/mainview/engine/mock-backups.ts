@@ -1,6 +1,6 @@
 import {
-	type Backup, type BackupCreateRequest, type BackupCreateResult, type BackupDeleteResult, type BackupList, type BackupRestoreResult, backupDeleteArguments, backupPausedRebaseArguments, backupRestoreArguments,
-	isAbsoluteFolder, readBackupCreateResult, readBackupDeleteResult, readBackupRestoreResult,
+	type Backup, type BackupCreateRequest, type BackupCreateResult, type BackupDeleteResult, type BackupList, type BackupRestoreResult, type ConfirmedBackup, backupDeleteArguments, backupPausedRebaseArguments, backupRestoreArguments,
+	deletedBackupId, isAbsoluteFolder, isRemovable, readBackupCreateResult, readBackupDeleteResult, readBackupRestoreResult,
 } from "../../shared/backups";
 import type { Engine } from "../../shared/engine";
 import type { Repository, TimberStatus } from "../../shared/model";
@@ -89,7 +89,10 @@ export const sampleBackups: Readonly<Record<string, BackupList>> = {
 			backup("20261118T171230Z-c4d8e901", null, "2026-11-18T17:12:30.003Z", "/work/timber-worktrees/old-experiment", { bytes: 9_216, entries: 12 }),
 		],
 		unfinished: [{ id: "20261110T080000Z-0b1c2d3e", directory: "/work/timber/.git/timber/backups/.deleting-20261110T080000Z-0b1c2d3e" }],
-		notUsable: [{ name: "20261101T120000Z-deadbeef", reason: "its private ref is missing" }],
+		notUsable: [
+			{ name: ".incomplete-20261102T093000Z-5e6f7a8b", reason: "incomplete creation left by an interrupted backup; not a usable backup", removable: true },
+			{ name: "20261101T120000Z-deadbeef", reason: "its private ref is missing", removable: false },
+		],
 		totalBytes: 48_213_504 + 3_145_728 + 9_216,
 	},
 	"/work/billing": { state: "unsupported" },
@@ -192,6 +195,62 @@ export function createMockBackups(options: MockBackupOptions): BackupCapabilitie
 		return readBackupCreateResult({ command, result: readTimberResult("backup-create", text, diagnostic === null ? 0 : 1), output: { text: printed, truncated: false } }, worktree);
 	}
 
+	/** What Timber's record of a delete says, its diagnostic, and whether what was asked for was there. */
+	interface Deletion {
+		fields: { result: string; id: string; remaining: object | null; cleanup: string[] };
+		diagnostic: string | null;
+		found: boolean;
+	}
+
+	/** Timber's delete of a usable backup the person confirmed, as `ending` chooses. */
+	function backupDeleted(repository: string, list: BackupList, { id, recordSha256 }: ConfirmedBackup): Deletion {
+		const found = list.state === "listed" ? list.backups.find(candidate => candidate.id === id) : undefined;
+		const fields: Deletion["fields"] = { result: "refused", id, remaining: null, cleanup: [] };
+		let diagnostic: string | null = null;
+		if (!found) diagnostic = `Kept backup ${id}: it is not a usable backup in this repository. Nothing was deleted.`;
+		else if (found.protection.protected) diagnostic = `Kept backup ${id}: it is protected: ${found.protection.reason}. Nothing was deleted.`;
+		else if (found.recordSha256 !== recordSha256) diagnostic = `Kept backup ${id}: its record differs from the one that was confirmed; review it again. Nothing was deleted.`;
+		else if (ending === "refused") diagnostic = `Kept backup ${id}: its contents changed while it was checked. Nothing was deleted.`;
+		else if (list.state === "listed") {
+			list.backups = list.backups.filter(candidate => candidate !== found);
+			list.totalBytes -= found.bytes;
+			if (ending === "partial") {
+				const directory = `${repository}/.git/timber/backups/.deleting-${id}`;
+				list.unfinished.push({ id, directory });
+				diagnostic = `Could not finish deleting backup ${id}: permission denied. It is no longer restorable.`;
+				Object.assign(fields, {
+					result: "partial",
+					remaining: { directory, directoryState: "present", files: 3, ref: `refs/timber/backups/${id}`, refState: "removed" },
+					cleanup: [`rm -r '${directory}'`],
+				});
+			} else fields.result = "deleted";
+		}
+		return { fields, diagnostic, found: found !== undefined };
+	}
+
+	/** Timber's removal of a leftover, as `ending` chooses. One that stopped part of the way stays listed: its owner and record are removed last. */
+	function leftoverRemoved(repository: string, list: BackupList, name: string): Deletion {
+		const id = deletedBackupId({ name });
+		const fields: Deletion["fields"] = { result: "refused", id, remaining: null, cleanup: [] };
+		const found = list.state === "listed" && isRemovable(list, name);
+		let diagnostic: string | null = null;
+		if (!found) diagnostic = `Kept backup ${id}: no interrupted backup with that name exists in this repository. Nothing was deleted.`;
+		else if (ending === "refused") diagnostic = `Kept backup ${id}: it is not removable: incomplete creation of a backup that is still being made. Nothing was deleted.`;
+		else if (ending === "partial") {
+			const directory = `${repository}/.git/timber/backups/${name}`;
+			diagnostic = `Interrupted backup ${id} was only partly removed; ${directory} remains.`;
+			Object.assign(fields, {
+				result: "partial",
+				remaining: { directory, directoryState: "present", files: 1, ref: `refs/timber/backups/${id}`, refState: "removed" },
+				cleanup: [`rm -r -- '${directory}'`],
+			});
+		} else if (list.state === "listed") {
+			list.notUsable = list.notUsable.filter(entry => entry.name !== name);
+			fields.result = "deleted";
+		}
+		return { fields, diagnostic, found };
+	}
+
 	return {
 		addRebaseBackup,
 
@@ -235,35 +294,15 @@ export function createMockBackups(options: MockBackupOptions): BackupCapabilitie
 		backupPausedRebase,
 
 		async deleteBackup(request): Promise<BackupDeleteResult> {
-			const { repository, id, recordSha256 } = request;
+			const { repository } = request;
 			const problem = ready(repository);
 			if (problem) return notRun(problem);
 			await wait();
-			const command = describeTimberCommand(backupDeleteArguments({ id, recordSha256 }, RESULT_FILE_PLACEHOLDER));
+			const command = describeTimberCommand(backupDeleteArguments(request, RESULT_FILE_PLACEHOLDER));
 			const list = listOf(repository);
-			const found = list.state === "listed" ? list.backups.find(candidate => candidate.id === id) : undefined;
-			const fields = { result: "refused", id, remaining: null as object | null, cleanup: [] as string[] };
-			let diagnostic: string | null = null;
-			if (!found) diagnostic = `Kept backup ${id}: it is not a usable backup in this repository. Nothing was deleted.`;
-			else if (found.protection.protected) diagnostic = `Kept backup ${id}: it is protected: ${found.protection.reason}. Nothing was deleted.`;
-			else if (found.recordSha256 !== recordSha256) diagnostic = `Kept backup ${id}: its record differs from the one that was confirmed; review it again. Nothing was deleted.`;
-			else if (ending === "refused") diagnostic = `Kept backup ${id}: its contents changed while it was checked. Nothing was deleted.`;
-			else if (list.state === "listed") {
-				list.backups = list.backups.filter(candidate => candidate !== found);
-				list.totalBytes -= found.bytes;
-				if (ending === "partial") {
-					const directory = `${repository}/.git/timber/backups/.deleting-${id}`;
-					list.unfinished.push({ id, directory });
-					diagnostic = `Could not finish deleting backup ${id}: permission denied. It is no longer restorable.`;
-					Object.assign(fields, {
-						result: "partial",
-						remaining: { directory, directoryState: "present", files: 3, ref: `refs/timber/backups/${id}`, refState: "removed" },
-						cleanup: [`rm -r '${directory}'`],
-					});
-				} else Object.assign(fields, { result: "deleted" });
-			}
+			const { fields, diagnostic, found } = "name" in request ? leftoverRemoved(repository, list, request.name) : backupDeleted(repository, list, request);
 			const text = ending === "no-result" && found ? null : record("backup-delete", repository, diagnostic, fields);
-			return readBackupDeleteResult({ command, result: readTimberResult("backup-delete", text, diagnostic === null ? 0 : 1), output: { text: "", truncated: false } }, id);
+			return readBackupDeleteResult({ command, result: readTimberResult("backup-delete", text, diagnostic === null ? 0 : 1), output: { text: "", truncated: false } }, deletedBackupId(request));
 		},
 
 		setBackups(repository, list) {

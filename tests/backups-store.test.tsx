@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import { BACKUP_DELETED, cleanText, deleteCommandFor, describeBackupsProblem, describeCreated, describeRestored, formatBytes, restoreCommandFor } from "../src/mainview/backup-format";
-import { DeleteBackupView, type DeleteBackupViewProps, RestoreBackupView, type RestoreBackupViewProps, deleteOutcome, restoreOutcome, stillListed } from "../src/mainview/components/BackupDialogs";
+import { BACKUP_DELETED, LEFTOVER_NOTE, LEFTOVER_REMOVED, UNUSABLE_NOTE, cleanText, deleteCommandFor, describeBackupsProblem, describeCreated, describeRestored, formatBytes, restoreCommandFor } from "../src/mainview/backup-format";
+import { DeleteBackupView, type DeleteBackupViewProps, RemoveLeftoverView, type RemoveLeftoverViewProps, RestoreBackupView, type RestoreBackupViewProps, deleteOutcome, restoreOutcome, stillListed } from "../src/mainview/components/BackupDialogs";
 import { sampleBackups } from "../src/mainview/engine/mock-backups";
 import { createMockEngine, sampleRepositories, sampleStatesRepository, sampleTimberStatuses } from "../src/mainview/engine/mock";
 import { BACKUP_READ_SPACING_MS, createAppStore } from "../src/mainview/store/store";
@@ -19,6 +19,7 @@ const API = "/work/api-server";
 const BILLING = "/work/billing";
 const timberBackups = sampleBackups[TIMBER] as Extract<BackupList, { state: "listed" }>;
 const [usable, protectedBackup, detached] = timberBackups.backups as [Backup, Backup, Backup];
+const LEFTOVER_ENTRY = timberBackups.notUsable.find(entry => entry.removable)!;
 
 async function startedStore(engine = createMockEngine([...sampleRepositories, sampleStatesRepository])) {
 	const clock = manualClock();
@@ -54,10 +55,30 @@ describe("the backups section", () => {
 		expect(markup).toContain('<span class="backup-flag">protected</span><span class="backup-reason">its source worktree has a rebase in progress</span>');
 		expect(markup).toContain('<span class="backup-flag">deletion unfinished</span>');
 		expect(markup).toContain('<span class="backup-flag">not usable</span><span class="backup-reason">its private ref is missing</span>');
+		expect(markup).toContain('<span class="backup-flag">not usable</span><span class="backup-reason">incomplete creation left by an interrupted backup; not a usable backup</span>');
 		expect(markup).toContain("Backups can hold copies of ignored files, such as .env, even after their worktree is gone.");
 	});
 
-	test("a protected backup offers Restore only, and other entries offer nothing", async () => {
+	test("only an entry Timber marks removable offers Remove, and no entry that is not usable points to timber backup done", async () => {
+		const { store } = await startedStore();
+		const markup = render(store);
+		expect(markup).toContain(`aria-label="Remove leftover ${LEFTOVER_ENTRY.name}">Remove</button>`);
+		expect(markup.split('aria-label="Remove leftover ').length).toBe(2);
+		expect(markup).toContain(`<li class="backup quiet" title="${LEFTOVER_NOTE}">`);
+		expect(markup).toContain(`<li class="backup quiet" title="${UNUSABLE_NOTE}">`);
+		expect(`${LEFTOVER_NOTE} ${UNUSABLE_NOTE}`).not.toContain("backup done");
+	});
+
+	test("with a Timber that cannot remove leftovers there is no Remove", async () => {
+		const engine = createMockEngine();
+		engine.setBackups(TIMBER, { ...timberBackups, notUsable: timberBackups.notUsable.map(entry => ({ ...entry, removable: false })) });
+		const { store } = await startedStore(engine);
+		const markup = render(store);
+		expect(markup).toContain(LEFTOVER_ENTRY.name);
+		expect(markup).not.toContain("Remove leftover");
+	});
+
+	test("a protected backup offers Restore only, and other entries offer neither", async () => {
 		const { store } = await startedStore();
 		const markup = render(store);
 		const actions = (label: string) => markup.split("aria-label=").filter(part => part.startsWith(`"${label}`)).length;
@@ -211,7 +232,48 @@ describe("restoring and deleting through the store", () => {
 	});
 });
 
+describe("removing a leftover through the store", () => {
+	const name = LEFTOVER_ENTRY.name;
+	const listedOf = (store: ReturnType<typeof createAppStore>) => {
+		const list = store.getState().backups[TIMBER];
+		if (list?.state !== "listed") throw new Error("not listed");
+		return list;
+	};
+
+	test("takes only that entry away, and the section goes away with the last one", async () => {
+		const engine = createMockEngine();
+		engine.setBackups(TIMBER, { state: "listed", backups: [], unfinished: [], notUsable: [LEFTOVER_ENTRY], totalBytes: 0 });
+		const { store } = await startedStore(engine);
+		expect(groupOf(render(store), "timber")).toContain('class="backups"');
+		expect(await store.deleteBackup({ repository: TIMBER, name })).toEqual({ outcome: "deleted" });
+		expect(listedOf(store).notUsable).toEqual([]);
+		expect(groupOf(render(store), "timber")).not.toContain('class="backups"');
+	});
+
+	test("an entry that is not removable is kept, and one Timber refuses stays", async () => {
+		const { store, engine } = await startedStore();
+		expect((await store.deleteBackup({ repository: TIMBER, name: "20261101T120000Z-deadbeef" })).outcome).toBe("refused");
+		engine.endBackupCommands("refused");
+		expect((await store.deleteBackup({ repository: TIMBER, name })).outcome).toBe("refused");
+		expect(listedOf(store).notUsable.map(entry => entry.name)).toContain(name);
+	});
+
+	test("one that stopped part of the way says what is left and stays listed", async () => {
+		const { store, engine } = await startedStore();
+		engine.endBackupCommands("partial");
+		expect(await store.deleteBackup({ repository: TIMBER, name })).toMatchObject({ outcome: "partial", remaining: { directoryState: "present", refState: "removed" } });
+		expect(listedOf(store).notUsable.map(entry => entry.name)).toContain(name);
+		expect(listedOf(store).unfinished).toHaveLength(1);
+	});
+});
+
 const idle: SubmissionState = { running: false, failure: null };
+
+function removeLeftover(change: Partial<RemoveLeftoverViewProps> = {}): string {
+	return renderToStaticMarkup(
+		<RemoveLeftoverView name={LEFTOVER_ENTRY.name} reason={LEFTOVER_ENTRY.reason} removable partial={null} ran={false} submission={idle} onSubmit={() => {}} onClose={() => {}} {...change} />,
+	);
+}
 
 function restore(change: Partial<RestoreBackupViewProps> = {}): string {
 	return renderToStaticMarkup(
@@ -294,6 +356,58 @@ describe("the Delete dialog", () => {
 		expect(markup).toContain("Its folder /work/timber/.git/timber/backups/.deleting-x is still there with 3 files in it.");
 		expect(markup).toContain("Its private ref refs/timber/backups/x is gone.");
 		expect(markup).toContain(`<pre class="dialog-command">rm -r ${escaped("'/work/timber/.git/timber/backups/.deleting-x'")}</pre>`);
+	});
+});
+
+describe("the Remove dialog of a leftover", () => {
+	const remaining: RemainingDeletion = { directory: "/work/timber/.git/timber/backups/.incomplete-x", directoryState: "present", files: 1, ref: "refs/timber/backups/x", refState: "removed" };
+	const failure = { command: "timber __app-backup delete", diagnostic: "Only partly removed.", output: null };
+
+	test("is destructive: it shows the entry and the exact command, and Keep has the focus", () => {
+		const markup = removeLeftover();
+		expect(markup).toContain(">Remove the leftover of an interrupted backup?</h2>");
+		expect(markup).toContain(`<dd class="mono">${LEFTOVER_ENTRY.name}</dd>`);
+		expect(markup).toContain("It cannot be restored, and it can hold copies of ignored files, such as .env.");
+		expect(markup).toContain(`<pre class="dialog-command" aria-label="Command that will run">${escaped(deleteCommandFor({ name: LEFTOVER_ENTRY.name }))}</pre>`);
+		expect(deleteCommandFor({ name: LEFTOVER_ENTRY.name })).toBe(`timber __app-backup delete --name ${LEFTOVER_ENTRY.name} --result-file <temporary file>`);
+		expect(markup).toContain('<button type="button" class="button quiet" autofocus="">Keep</button>');
+		expect(markup).toContain('<button type="button" class="button danger" data-reserve="Remove\nRunning">Remove</button>');
+	});
+
+	test("an entry that is no longer removable offers only Close", () => {
+		const markup = removeLeftover({ removable: false });
+		expect(markup).toContain(">This entry changed</h2>");
+		expect(markup).toContain("Nothing was run.");
+		expect(markup).toContain(">Close</button>");
+		expect(markup).toContain('data-reserve="Remove\nRunning" disabled="">Remove</button>');
+	});
+
+	test("after a partial removal it says what is left and offers Remove again, without promising it", () => {
+		const markup = removeLeftover({ removable: false, ran: true, partial: { remaining, cleanup: ["rm -r -- '/x'"] }, submission: { running: false, failure } });
+		expect(markup).toContain(">The removal stopped part of the way</p>");
+		expect(markup).toContain(">Remove again</button>");
+		expect(markup).not.toContain('disabled="">Remove again');
+		expect(markup).toContain("Its folder /work/timber/.git/timber/backups/.incomplete-x is still there with 1 file in it.");
+		expect(markup).toContain("Timber may refuse for now.");
+		expect(markup).not.toContain("can no longer be restored");
+		expect(markup).toContain(`<pre class="dialog-command">rm -r -- ${escaped("'/x'")}</pre>`);
+	});
+
+	test("when nothing is left it offers only Close", () => {
+		const markup = removeLeftover({ ran: true, partial: { remaining: { ...remaining, directoryState: "removed", files: null }, cleanup: [] }, submission: { running: false, failure } });
+		expect(markup).toContain("Nothing is left to remove.");
+		expect(markup).toContain(">Close</button>");
+		expect(markup).toContain('disabled="">Remove again</button>');
+	});
+
+	test("a refusal after it ran is shown as Timber's", () => {
+		const markup = removeLeftover({ removable: false, ran: true, submission: { running: false, failure: { ...failure, diagnostic: "Kept backup x: it is not removable." } } });
+		expect(markup).toContain(">Could not remove the leftover</p>");
+		expect(markup).not.toContain("Nothing was run");
+	});
+
+	test("a removal that worked closes with its own toast", () => {
+		expect(deleteOutcome({ outcome: "deleted" }, () => {}, LEFTOVER_REMOVED)).toEqual({ ok: true, toast: "Leftover removed" });
 	});
 });
 

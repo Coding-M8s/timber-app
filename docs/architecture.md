@@ -305,9 +305,12 @@ its own scene, since some cases write.
   index writes (`readFileChanges`, `stageFiles`, `unstageFiles`), a merge
   conflict resolved, continued, and aborted (`resolveConflict`,
   `finishOperation`), on a scene whose linked worktree is in a merge that
-  stopped, and a shell
+  stopped, a shell
   session's records (`openTerminal`, `listTerminals`, `readTerminal`,
-  `renameTerminal`, `closeTerminal`).
+  `renameTerminal`, `closeTerminal`), and recovery backups (`readBackups`,
+  `deleteBackup`) on a scene with the leftover of an interrupted backup. The
+  cases that remove it are skipped for a Timber that cannot (see
+  [open decisions](#open-decisions)).
 - **Where they run.** In CI, on whichever shard gets each file. The main
   process's side needs the installed Timber, which the Windows job does not
   have, so it is skipped wherever Timber is not found; off Windows a test
@@ -6284,9 +6287,11 @@ under `refs/timber/backups/`, and a copy of its files, ignored ones such as
 `.env` included, in the repository's Git directory. People make one with
 `timber backup create` in a terminal; Timber does not make them during a
 rebase yet. The sidebar lists them under each repository's worktrees, and
-restores or deletes one through Timber. Which backups are usable, which are
-protected, and whether one may be restored or deleted are Timber's rules,
-checked again by Timber right before it acts. The app repeats none of them.
+through Timber restores or deletes one, and removes the leftover of an
+interrupted one. Which backups are usable, which are protected, which
+leftovers can be removed, and whether one may be restored or deleted are
+Timber's rules, checked again by Timber right before it acts. The app repeats
+none of them, and never deletes a file of backup storage itself.
 
 - **Asking.** `readBackups` on the `Engine`, answered by
   `src/bun/backups.ts`. For a repository in the app's list only, and only
@@ -6300,7 +6305,9 @@ checked again by Timber right before it acts. The app repeats none of them.
   commit, creation time as recorded, size, entry count, the worktree it came
   from, the digest of its record, and whether Timber protects it, with the
   reason), the unfinished deletions, and the entries that are not usable,
-  each with Timber's reason. Values are kept exactly: IDs and digests become
+  each with Timber's reason and whether Timber marks it `removable` (false
+  when the record does not say, as from a Timber that cannot remove
+  leftovers). Values are kept exactly: IDs, digests, and names become
   arguments, and paths are shown whole. `expiry` and fields the app does not
   use are ignored. A failed record, another schema version, or anything that
   cannot be read is a failure with a message, never an empty list.
@@ -6334,9 +6341,12 @@ checked again by Timber right before it acts. The app repeats none of them.
   repository's rows. Each usable backup shows its branch, how long ago it
   was made, and its size, with the rest in its tooltip, and Restore and
   Delete. A protected one shows "protected" and Timber's reason, and has no
-  Delete. Unfinished deletions and entries that are not usable show
-  Timber's reason and point to `timber backup list` and `timber backup
-  done` in a terminal; the app offers nothing for them. The section says
+  Delete. Unfinished deletions show what finishes them, `timber backup list`
+  and `timber backup done` in a terminal; the app offers nothing for them.
+  Entries that are not usable show Timber's reason. One that Timber marks
+  removable, the leftover of an interrupted backup, offers Remove. The others
+  offer nothing, and their tooltip says so without naming a command, since
+  `timber backup done` never offers them. The section says
   that backups can hold copies of ignored files, as Timber asks. There is no
   section when a repository has no backups, when they were not read yet,
   when its Timber has no list, or while the worktree filter has text. A
@@ -6376,15 +6386,26 @@ checked again by Timber right before it acts. The app repeats none of them.
   what is left, Timber's manual commands as text, and "Delete again", which
   runs the same command, as Timber's contract asks, and finishes it with
   Timber's checks. The backups are read again after every outcome.
+- **Remove a leftover.** The Remove dialog, destructive like Delete, shows
+  the entry's name, Timber's reason, that it cannot be restored and can hold
+  copies of ignored files, and `timber __app-backup delete --name <name>
+  --result-file <path>`. It is the same request, `deleteBackup`, with `name`
+  in place of `id` and `recordSha256`, and the same record, whose ID is the
+  one in the name. Timber checks again that no backup is being made into the
+  leftover and that it holds only what creation writes, and removes it with
+  its private ref. The dialog offers only Close when the list read meanwhile
+  no longer marks the entry removable, before it ran anything. A removal that
+  stopped part of the way shows what is left, Timber's manual commands, and
+  "Remove again", which runs the same checks and may be refused for a time.
 - **Not here yet.** Comparing a worktree against a backup in the Changes
   tab, and making a backup from the app.
 
 In `bun run dev:web`, timber has a usable backup, a protected one, one of a
-detached HEAD, an unfinished deletion, and an entry that is not usable;
-api-server has none; and billing acts out a Timber without the list.
-`timberMock.setBackups(path, list)` changes one (`null` for the sample),
-and `timberMock.endBackupCommands("refused")`, `("partial")`, or
-`("no-result")` chooses how a restore or delete ends.
+detached HEAD, an unfinished deletion, a removable leftover, and a damaged
+entry that is not usable; api-server has none; and billing acts out a Timber
+without the list. `timberMock.setBackups(path, list)` changes one (`null` for
+the sample), and `timberMock.endBackupCommands("refused")`, `("partial")`, or
+`("no-result")` chooses how a restore, delete, or removal ends.
 
 ## Arenas
 
@@ -15501,6 +15522,14 @@ Electrobun's updater (`src/bun/app-updates.ts`, issue 32).
   section never shows (see [recovery backups](#recovery-backups)). When a
   Timber release has them, check for its version instead of reading the
   "unknown command" text.
+- **The Timber that removing a leftover needs.** `removable` in `backup list
+  --json` and `__app-backup delete --name` are on Timber's main branch only
+  (Timber's issue 350, PR 351), after 0.5.6. With 0.5.6 or earlier, the
+  bundled Timber included, no entry is marked removable, so there is no
+  Remove. CI's Timber skips the contract cases and the test in
+  `tests/backups.test.ts` that remove a real one; run them with a Timber
+  built from main and named in `TIMBER_APP_TIMBER_PATH`. Nothing else
+  depends on it: raise `timber-pin.json` with the next Timber release.
 - **The Timber that the Workflows group needs.** Saving named workflows
   through `__app-config apply` (Timber's issue 251, PR 252, commit 41e543c)
   is on Timber's main branch only, which still calls itself 0.2.0. The

@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { type Backup, type BackupDeleteResult, type BackupList, type BackupRestoreResult, type RemainingDeletion, backupOf, defaultRestoreFolder, isAbsoluteFolder } from "../../shared/backups";
+import { type Backup, type BackupDeleteResult, type BackupList, type BackupRestoreResult, type RemainingDeletion, backupOf, defaultRestoreFolder, isAbsoluteFolder, isRemovable } from "../../shared/backups";
 import {
-	BACKUP_DELETED, DELETE_NOTE, RESTORE_CHANGES_NOTE, RESTORE_FOLDER_HINT, RESTORE_FOLDER_NOT_ABSOLUTE, RESTORE_NOTE, cleanText, deleteCommandFor, describeBackupRow,
-	describeRemainingDeletion, describeRemainingRestore, describeRestored, restoreCommandFor,
+	BACKUP_DELETED, DELETE_NOTE, LEFTOVER_REMOVED, REMOVE_LEFTOVER_NOTE, REMOVE_LEFTOVER_TITLE, RESTORE_CHANGES_NOTE, RESTORE_FOLDER_HINT, RESTORE_FOLDER_NOT_ABSOLUTE, RESTORE_NOTE, cleanText,
+	deleteCommandFor, describeBackupRow, describeRemainingDeletion, describeRemainingRestore, describeRestored, describeWhatRemains, restoreCommandFor,
 } from "../backup-format";
 import { useAppState, useStore, useSubmission } from "../store/react";
 import type { SubmissionOutcome, SubmissionState } from "../store/submission";
@@ -62,11 +62,11 @@ export function restoreOutcome(result: BackupRestoreResult, onPartial: (partial:
 	}
 }
 
-/** What a delete came to, for the dialog: a toast once it worked, else Timber's failure. A delete that stopped part of the way also hands `onPartial` what it left. */
-export function deleteOutcome(result: BackupDeleteResult, onPartial: (partial: NonNullable<DeleteBackupViewProps["partial"]>) => void): SubmissionOutcome {
+/** What a delete came to, for the dialog: the toast once it worked, else Timber's failure. A delete that stopped part of the way also hands `onPartial` what it left. */
+export function deleteOutcome(result: BackupDeleteResult, onPartial: (partial: NonNullable<DeleteBackupViewProps["partial"]>) => void, toast: string = BACKUP_DELETED): SubmissionOutcome {
 	switch (result.outcome) {
 		case "deleted":
-			return { ok: true, toast: BACKUP_DELETED };
+			return { ok: true, toast };
 		case "partial":
 			onPartial({ remaining: result.remaining, cleanup: result.cleanup });
 			return { ok: false, failure: result.failure };
@@ -245,6 +245,94 @@ export function DeleteBackupDialog({ request }: { request: { repository: string;
 			ran={ran}
 			submission={submissionState}
 			now={Date.now()}
+			onSubmit={run}
+			onClose={() => store.closeDialog()}
+		/>
+	);
+}
+
+export interface RemoveLeftoverViewProps {
+	/** The entry's name, such as `.incomplete-<id>`, as Timber listed it. */
+	name: string;
+	/** Timber's reason why it is not usable. */
+	reason: string;
+	/** Whether the list still marks it removable. Unknown, as when the list could not be read, counts as yes: Timber checks again anyway. */
+	removable: boolean;
+	/** What a removal that stopped part of the way left, or null. */
+	partial: DeleteBackupViewProps["partial"];
+	/** Whether this dialog ran the command already. Then the list no longer decides: its failure is what to show. */
+	ran: boolean;
+	submission: SubmissionState;
+	onSubmit: () => void;
+	onClose: () => void;
+}
+
+/** What is left after a removal that stopped part of the way, and what comes next. */
+function leftoverRemainsLines(remaining: RemainingDeletion, gone: boolean): string[] {
+	return [...describeWhatRemains(remaining), gone ? "Nothing is left to remove." : "Remove again has Timber check it again, and Timber may refuse for now."];
+}
+
+/** What the Remove dialog of a leftover shows for a given state. It holds no state of its own. */
+export function RemoveLeftoverView(props: RemoveLeftoverViewProps) {
+	const { name, reason, removable, partial, ran, submission, onSubmit, onClose } = props;
+	const blocked = !ran && !removable;
+	const gone = partial?.remaining.directoryState === "removed" && partial.remaining.refState === "removed";
+	return (
+		<OperationDialog
+			kind="remove-leftover"
+			title={blocked ? "This entry changed" : REMOVE_LEFTOVER_TITLE}
+			command={deleteCommandFor({ name })}
+			submission={submission}
+			submitLabel={partial ? "Remove again" : "Remove"}
+			runningLabel="Removing the leftover"
+			failureTitle={partial ? "The removal stopped part of the way" : "Could not remove the leftover"}
+			failureNote={partial ? <CleanupCommands lines={leftoverRemainsLines(partial.remaining, gone)} cleanup={partial.cleanup} /> : undefined}
+			canSubmit={!blocked && !gone}
+			destructive
+			cancelLabel={blocked || partial ? "Close" : "Keep"}
+			onSubmit={onSubmit}
+			onClose={onClose}
+		>
+			{blocked ? (
+				<p className="dialog-note">Timber no longer offers to remove this entry, or no longer lists it. Nothing was run.</p>
+			) : (
+				<>
+					<dl className="backup-facts">
+						<dt>Name</dt>
+						<dd className="mono">{cleanText(name)}</dd>
+						<dt>Timber says</dt>
+						<dd>{cleanText(reason)}</dd>
+					</dl>
+					<p className="dialog-note">{REMOVE_LEFTOVER_NOTE}</p>
+				</>
+			)}
+		</OperationDialog>
+	);
+}
+
+/** The Remove dialog of the leftover of one interrupted backup, as the person chose it in the sidebar. */
+export function RemoveLeftoverDialog({ request }: { request: { repository: string; name: string; reason: string } }) {
+	const store = useStore();
+	const state = useAppState();
+	const { repository, name, reason } = request;
+	const list = state.backups[repository];
+	const [partial, setPartial] = useState<RemoveLeftoverViewProps["partial"]>(null);
+	const [ran, setRan] = useState(false);
+	const { submission, state: submissionState } = useSubmission(() => store.closeDialog());
+	const run = () => {
+		// A refusal after a partial removal is shown as it is, not under what was left before.
+		setPartial(null);
+		setRan(true);
+		void submission.submit(async (): Promise<SubmissionOutcome> => deleteOutcome(await store.deleteBackup({ repository, name }), setPartial, LEFTOVER_REMOVED));
+	};
+	return (
+		<RemoveLeftoverView
+			name={name}
+			reason={reason}
+			removable={list?.state !== "listed" || isRemovable(list, name)}
+			partial={partial}
+			ran={ran}
+			submission={submissionState}
 			onSubmit={run}
 			onClose={() => store.closeDialog()}
 		/>

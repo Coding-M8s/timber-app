@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createBackupCommands, readBackups } from "../src/bun/backups";
 import { createRepositoryTurns } from "../src/bun/repository-turns";
 import { windows } from "./support/runtime";
-import { REAL_TIMBER_TIMEOUT_MS, fingerprint, git, isolatedEnvironment, makeRepository, readyAt, realTimber, recordedBackup, standInResultTimber, standInTimber } from "./support/timber";
+import { LEFTOVER, REAL_TIMBER_TIMEOUT_MS, fingerprint, git, isolatedEnvironment, makeLeftover, makeRepository, readyAt, realTimber, recordedBackup, removesLeftovers, standInResultTimber, standInTimber } from "./support/timber";
 
 setDefaultTimeout(REAL_TIMBER_TIMEOUT_MS);
 
@@ -94,6 +94,32 @@ describe.skipIf(windows)("BackupCommands, with stand-ins", () => {
 		expect(await commands.remove({ repository: folder, id, recordSha256: digest })).toEqual({ outcome: "deleted" });
 		const notes = timber.notes();
 		expect(notes.arguments).toEqual(["__app-backup", "delete", "--id", id, "--record-sha256", digest, "--result-file", notes.resultFile!]);
+	});
+
+	test("removing a leftover passes its name alone, and reads the record about its ID", async () => {
+		const timber = standInResultTimber(root, "delete-leftover", { result: recordedBackup.delete.leftover });
+		const commands = createBackupCommands({ timber: async () => ready(timber.path), isListed: listed });
+		const name = `.incomplete-${JSON.parse(recordedBackup.delete.leftover).backupDelete.id as string}`;
+		expect(await commands.remove({ repository: folder, name })).toEqual({ outcome: "deleted" });
+		const notes = timber.notes();
+		expect(notes.arguments).toEqual(["__app-backup", "delete", "--name", name, "--result-file", notes.resultFile!]);
+		expect(notes.cwd).toBe(folder);
+	});
+
+	test("a delete that names both a backup and a leftover, or neither whole, runs nothing", async () => {
+		const timber = standInResultTimber(root, "delete-both", { result: recordedBackup.delete.leftover });
+		const commands = createBackupCommands({ timber: async () => ready(timber.path), isListed: listed });
+		const digest = "c".repeat(64);
+		const requests = [
+			{ repository: folder, name: ".incomplete-x", id: "x" },
+			{ repository: folder, name: ".incomplete-x", recordSha256: digest },
+			{ repository: folder, name: "" },
+			{ repository: folder, id: "x" },
+			{ repository: folder },
+			{ name: ".incomplete-x" },
+		];
+		for (const request of requests) expect(await commands.remove(request as never)).toMatchObject({ outcome: "failed", ran: false });
+		expect(existsSync(join(root, "delete-both", "notes.json"))).toBe(false);
 	});
 
 	test("a delete that leaves no result is unknown, never deleted", async () => {
@@ -194,6 +220,30 @@ describe.skipIf(realTimber === null || hasBackupList(realTimber))("with an insta
 		const repository = join(root, "old timber repo");
 		git(root, "init", "-q", "-b", "main", repository);
 		expect(await readBackups(realTimber!, repository)).toEqual({ state: "unsupported" });
+	});
+});
+
+// The pinned Timber release cannot remove a leftover yet, so this runs with a Timber that can (see docs/architecture.md).
+describe.skipIf(!removesLeftovers(realTimber))("with an installed Timber that removes leftovers, on a real repository", () => {
+	test("the leftover is listed removable, and removing it removes only that folder", async () => {
+		const work = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-leftover-")));
+		try {
+			const primary = makeRepository(work, "my sample");
+			const leftover = makeLeftover(primary);
+			const temporaryRoot = join(work, "temporary");
+			mkdirSync(temporaryRoot);
+			const commands = createBackupCommands({ timber: async () => ready(realTimber!), isListed: async path => path === primary, environment: isolatedEnvironment(work), temporaryRoot });
+			const before = fingerprint(primary);
+			const list = await commands.list(primary);
+			expect(list).toMatchObject({ state: "listed", notUsable: [{ name: LEFTOVER, removable: true }] });
+			expect(fingerprint(primary)).toBe(before);
+			expect(await commands.remove({ repository: primary, name: LEFTOVER })).toEqual({ outcome: "deleted" });
+			expect(existsSync(leftover)).toBe(false);
+			expect(await commands.list(primary)).toMatchObject({ state: "listed", notUsable: [] });
+			expect(readFileSync(join(primary, "tracked.txt"), "utf8")).toBe("one\n");
+		} finally {
+			rmSync(work, { recursive: true, force: true });
+		}
 	});
 });
 
