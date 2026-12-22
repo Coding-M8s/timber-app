@@ -104,7 +104,7 @@ export function KeyboardIcon({ open }: { open: boolean }) {
 	);
 }
 
-/** The x that clears the Terminal's field. */
+/** The x that takes a note away. */
 export function ClearIcon() {
 	return (
 		<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">

@@ -1,7 +1,7 @@
 import { type Edit, editOf } from "./direct-typing";
 
 /**
- * The hidden field a phone's keyboard types into while the terminal is typed into directly (issue 949): what it
+ * The hidden field a phone's keyboard types into on the Terminal screen (issue 949): what it
  * holds, what of it the terminal has, and what each change of it sends. Plain, so it is tested without a page.
  *
  * The field starts with spaces nobody typed, since a keyboard sends no Backspace from an empty field. `base` is the
@@ -41,6 +41,8 @@ export interface TypingField {
 	startOver(): void;
 	/** The words the terminal was given another way, so that they can be corrected as if typed. */
 	add(text: string): void;
+	/** Something else went to the terminal just before `text`, the last that was typed: only `text` is edited from here on, also while it is composed. */
+	keepLast(text: string): void;
 	composing(): boolean;
 }
 
@@ -116,6 +118,9 @@ export function createTypingField({ set, edit, enter }: TypingFieldParts): Typin
 		add(text) {
 			if (composing) return startOver();
 			fill(typed() + text);
+		},
+		keepLast(text) {
+			base = Math.max(base, value.length - text.length);
 		},
 		composing: () => composing,
 	};

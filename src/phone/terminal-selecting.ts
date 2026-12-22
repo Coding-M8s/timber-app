@@ -53,8 +53,8 @@ export interface SelectingOptions {
 	linkAt(point: Point): TappedLink | null;
 	/** A quick, still tap on that link. Called inside the touchend, so the browser lets the page open a tab. */
 	openLink(link: TappedLink): void;
-	/** What a quick, still tap here that is on no link does (issue 949), or null to leave the tap to the page. Asked as the finger goes down, and never while text is selected. */
-	tapAt(): (() => void) | null;
+	/** What a quick, still tap here that is on no link does (issue 949). Asked as the finger goes down, and never while text is selected. */
+	tapAt(): () => void;
 	/** Selecting is over, whether it began or not: draw output again. */
 	ended(): void;
 }

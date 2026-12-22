@@ -116,37 +116,68 @@ export function watchKeyboard(viewport: VisualViewport, fields: EventTarget, own
 	};
 }
 
-/** Where the screen goes while the keyboard is open (issue 949), in the page's own pixels. */
+/** Where the Terminal screen goes (issues 949 and 1157), in the page's own pixels. */
 export interface VisiblePart {
 	top: number;
-	height: number;
+	/** Null for the whole screen, `100dvh`. */
+	height: number | null;
+	/** The keyboard is open: nothing is kept clear of the home bar, which it covers. */
+	open: boolean;
 }
 
 /** What is remembered between readings: the tallest the page was at this width, and where the screen goes. */
 export interface VisibleState {
 	width: number;
 	tallest: number;
-	part: VisiblePart | null;
+	part: VisiblePart;
 }
 
-export const NO_KEYBOARD: VisibleState = { width: 0, tallest: 0, part: null };
+export const NO_KEYBOARD: VisibleState = { width: 0, tallest: 0, part: { top: 0, height: null, open: false } };
 
 /**
- * The visible part of the page exactly, while the keyboard is open: an iPhone may push the page up under the clock
- * (`offsetTop`), and says different heights to `100dvh`, `innerHeight` and the visible part, so a height worked out
- * from two of them leaves a gap. Open means a good deal less shows than the tallest seen at this width. While pinch
- * zoomed nothing changes. Null, the whole screen, when it is closed. A keyboard known to be closed starts the tallest anew.
+ * The visible part of the page exactly, with the keyboard open or closed: an iPhone may push the page up under the
+ * clock (`offsetTop`), and may leave it there once the keyboard is gone. It also says different heights to `100dvh`,
+ * `innerHeight` and the visible part, so a height worked out from two of them leaves a gap. Any part less than the
+ * tallest seen at this width is followed, such as the bar an iPhone shows with a real keyboard; a good deal less means
+ * that the phone's keyboard is open. While pinch zoomed nothing changes. A keyboard known to be
+ * closed starts the tallest anew.
  */
 export function visiblePart({ innerWidth, innerHeight, height, offsetTop, scale, closed = false }: ViewportReading & { innerWidth: number }, before: VisibleState): VisibleState {
 	if (isZoomed(scale)) return before;
 	const tallest = Math.max(innerHeight, height, !closed && before.width === innerWidth ? before.tallest : 0);
-	const part = keyboardIsOpen(tallest - height) ? { top: offsetTop, height } : null;
-	const same = part?.top === before.part?.top && part?.height === before.part?.height;
+	const part = { top: Math.max(0, offsetTop), height: height < tallest ? height : null, open: keyboardIsOpen(tallest - height) };
+	const same = part.top === before.part.top && part.height === before.part.height && part.open === before.part.open;
 	return same && before.width === innerWidth && before.tallest === tallest ? before : { width: innerWidth, tallest, part };
 }
 
-/** The terminal screen's place while it is typed into directly: exactly that part, or its own whole height. */
-export const partStyle = (part: VisiblePart | null) => part === null ? undefined : { position: "fixed", left: 0, right: 0, top: part.top, height: part.height } as const;
+/** The Terminal screen's place: always fixed, so that a page an iPhone left pushed up or scrolled does not move it. */
+export const partStyle = ({ top, height }: VisiblePart) => ({ position: "fixed", left: 0, right: 0, top, ...(height === null ? {} : { height }) }) as const;
+
+/** Whether an iPhone left the page moved up, though nothing needs it to be: what the visible part says of it may be stale (issue 1159), so it is put back and not only followed. A pinch zoom moves the page too. */
+export const leftMoved = (page: { scrollY: number }, { offsetTop, scale }: Pick<VisualViewport, "offsetTop" | "scale">, { open }: VisiblePart): boolean =>
+	!open && !isZoomed(scale) && (page.scrollY > 0 || offsetTop > 0);
+
+/** After a change of the page, how long until it is read again: an iPhone may say its new size late, or not at all after another app was in front. */
+export const READ_AGAIN_MS = 500;
+
+/** Hear what may change the visible part without its own events: the page comes back to the front or the phone turns, read at once and once more later, or a field gets or loses the focus, read later, once the keyboard has moved. */
+export function watchPage(page: Pick<EventTarget, "addEventListener" | "removeEventListener"> & { document: Pick<EventTarget, "addEventListener" | "removeEventListener"> }, changed: () => void, after: (milliseconds: number, run: () => void) => () => void): () => void {
+	let callOff = () => {};
+	const later = () => {
+		callOff();
+		callOff = after(READ_AGAIN_MS, changed);
+	};
+	const now = () => {
+		later();
+		changed();
+	};
+	const events = [[page, now, ["resize", "orientationchange", "pageshow"]], [page.document, now, ["visibilitychange"]], [page.document, later, ["focusin", "focusout"]]] as const;
+	for (const [target, heard, names] of events) for (const name of names) target.addEventListener(name, heard);
+	return () => {
+		callOff();
+		for (const [target, heard, names] of events) for (const name of names) target.removeEventListener(name, heard);
+	};
+}
 
 /** Open the phone's keyboard on a field, inside the tap that asks for it, as an iPhone needs. A field that kept the focus after Android's back button is blurred first, or the keyboard would stay closed. */
 export function showKeyboard(field: { blur(): void; focus(options: FocusOptions): void } | null, open: boolean): void {

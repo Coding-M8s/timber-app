@@ -1,11 +1,10 @@
 /**
- * What the phone's Terminal screen sends for each key of its key row and for
- * its field (issue 450, see docs/phone.md). Kept pure so the bytes are
+ * What the phone's Terminal screen sends for each key of its key row
+ * (issue 450, see docs/phone.md), and what the row holds (issue 1157). Kept pure so the bytes are
  * tested without a page. xterm on the phone only shows output: every byte a
  * phone types goes through here.
  */
-import { isSafeText } from "../shared/safe-text";
-import { type TerminalSession, bracketedPaste } from "../shared/terminal";
+import type { TerminalSession } from "../shared/terminal";
 
 /** What a key of the row is: what it says, what a screen reader says, and the bytes it sends (null for Ctrl and Alt, which only hold). */
 interface KeyDefinition {
@@ -20,7 +19,7 @@ const cursorKey = (final: string) => (applicationCursor: boolean) => `\x1b${appl
 /** A key that sends a control byte, as Ctrl and a letter does: its label is the caret and the letter. */
 const control = (letter: string): KeyDefinition => ({ label: `^${letter.toUpperCase()}`, name: `Control ${letter.toUpperCase()}`, bytes: ctrlBytes(letter) });
 
-/** Every key of the row, in the order they show: the first eight are the original row (issue 450), the rest came with issue 809. */
+/** Every key that sends bytes, and Ctrl and Alt: the first eight are the original row (issue 450), the rest came with issue 809. The order they show in is `FOOT_KEYS`. */
 const KEY_TABLE = {
 	esc: { label: "Esc", name: "Escape", bytes: "\x1b" },
 	tab: { label: "Tab", name: "Tab", bytes: "\t" },
@@ -40,7 +39,7 @@ const KEY_TABLE = {
 	tilde: { label: "~", name: "Tilde", bytes: "~" },
 	slash: { label: "/", name: "Slash", bytes: "/" },
 	hyphen: { label: "-", name: "Hyphen", bytes: "-" },
-	enter: { label: "↵", name: "Enter key", bytes: "\r" },
+	enter: { label: "Enter", name: "Enter key", bytes: "\r" },
 	space: { label: "Space", name: "Space", bytes: " " },
 	backspace: { label: "⌫", name: "Backspace", bytes: "\x7f" },
 	delete: { label: "Del", name: "Delete", bytes: "\x1b[3~" },
@@ -56,8 +55,15 @@ const KEY_TABLE = {
 
 export type RowKey = keyof typeof KEY_TABLE;
 
-/** The keys of the key row, in the order they show. Ctrl and Alt are toggles and send nothing by themselves. */
-export const ROW_KEYS = Object.keys(KEY_TABLE) as RowKey[];
+/** What the one row under the terminal holds: the keys above, and what is no key of a terminal. */
+export type FootKey = RowKey | "attach" | "voice" | "clear" | "paste" | "keyboard";
+
+/** The row, in the order it shows (issue 1157). The last one stays in place at the right end; the others scroll sideways. */
+export const FOOT_KEYS: readonly FootKey[] = [
+	"attach", "enter", "voice", "ctrl", "clear", "esc", "tab", "ctrl-c", "up", "down", "left", "right", "shift-tab", "alt",
+	"page-up", "page-down", "home", "end", "pipe", "tilde", "slash", "hyphen", "space", "backspace", "delete",
+	"ctrl-d", "ctrl-z", "ctrl-r", "ctrl-a", "ctrl-e", "ctrl-w", "ctrl-u", "ctrl-l", "paste", "keyboard",
+];
 
 const entries = Object.entries(KEY_TABLE) as [RowKey, KeyDefinition][];
 
@@ -97,22 +103,6 @@ export function pressKey(key: RowKey, held: Held, applicationCursor: boolean): {
 export function ctrlBytes(character: string): string | null {
 	if (!/^[a-zA-Z]$/.test(character)) return null;
 	return String.fromCharCode(character.charCodeAt(0) & 0x1f);
-}
-
-/**
- * The writes that send the field's text and Enter. Text and a carriage return in one write are read by an agent as a
- * paste, so the carriage return does not submit. With `pastes` (the program asked for bracketed paste and an agent
- * runs), one character goes as a key, then the carriage return, since an agent's numbered menu ignores a paste and a
- * carriage return would accept the highlighted option; longer text goes as one bracketed paste with its carriage
- * return in the same write. Text that is not safe to paste, or only whitespace, goes as it is. Without `pastes`
- * (a shell, an editor) the text and the carriage return are one write, as typed; an empty field is the carriage return.
- */
-export function enterWrites(text: string, pastes: boolean): string[] {
-	if (text === "") return ["\r"];
-	if (!pastes) return [`${text}\r`];
-	if ([...text].length === 1) return [text, "\r"];
-	if (!isSafeText(text) || text.trim() === "") return [`${text}\r`];
-	return [`${bracketedPaste(text)}\r`];
 }
 
 /**

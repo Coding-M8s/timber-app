@@ -15,36 +15,40 @@ export interface Voice {
 	/** The button is drawn red: the microphone is on. */
 	recording: boolean;
 	line: { text: string; problem: boolean } | null;
+	/** It listens, or turns speech into words: the button ends it, so it has to stay in sight. */
+	busy: boolean;
 	/** The button. */
 	toggle(): void;
 	/** End listening and keep the words. */
 	stop(): void;
-	/** Enter: ends listening, and answers whether the field is sent later, once the words came. */
+	/** Enter: ends listening, and answers whether it is sent later, once the words came. */
 	enter(): boolean;
-	/** The field is emptied: end listening, with no words to come. */
+	/** What is typed is emptied: end listening, with no words to come. */
 	clear(): void;
 }
 
 const problemLine = (problem: string | null) => problem === null ? null : { text: problem, problem: true };
 
 /** How this browser's own dictation (issue 461) shows. */
-export function browserVoice(listening: DictationSettings | null, problem: string | null): Pick<Voice, "label" | "recording" | "line"> {
-	if (listening === null) return { label: "Dictate", recording: false, line: problemLine(problem) };
-	return { label: "Recording. Tap to stop", recording: true, line: { text: listeningLine(listening), problem: false } };
+export function browserVoice(listening: DictationSettings | null, problem: string | null): Pick<Voice, "label" | "recording" | "line" | "busy"> {
+	if (listening === null) return { label: "Dictate", recording: false, busy: false, line: problemLine(problem) };
+	return { label: "Recording. Tap to stop", recording: true, busy: true, line: { text: listeningLine(listening), problem: false } };
 }
 
 /** How dictation through the desktop (issue 829) shows. */
-export function desktopVoice(state: DesktopDictationState): Pick<Voice, "label" | "recording" | "line"> {
+export function desktopVoice(state: DesktopDictationState): Pick<Voice, "label" | "recording" | "line" | "busy"> {
 	switch (state.step) {
 		case "idle": return browserVoice(null, state.problem);
 		case "listening": return browserVoice(state.settings, null);
-		case "starting": return { label: "Starting the microphone. Tap to stop", recording: true, line: { text: "Starting the microphone.", problem: false } };
-		case "working": return { label: "Turning speech into words. Tap to cancel", recording: false, line: { text: "The desktop is turning what you said into words. Tap the microphone to cancel.", problem: false } };
+		case "starting": return { label: "Starting the microphone. Tap to stop", recording: true, busy: true, line: { text: "Starting the microphone.", problem: false } };
+		case "working": return { label: "Turning speech into words. Tap to cancel", recording: false, busy: true, line: { text: "The desktop is turning what you said into words. Tap the microphone to cancel.", problem: false } };
 	}
 }
 
-/** What the hook needs of the Terminal screen's field, and the desktop. */
+/** What the hook needs of the Terminal screen, and the desktop. */
 export interface VoiceField extends DictationField {
+	/** Type the words and send them, for an Enter that waited for them. */
+	submit(): void;
 	engine: PhoneClips & { speechStatus(): Promise<SpeechStatus> };
 }
 

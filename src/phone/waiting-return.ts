@@ -2,7 +2,7 @@ import type { AttachmentView } from "./attachment-store";
 import { BLOCKED_BY_FAILURE } from "./attachments";
 
 /**
- * Pictures and Return while the terminal is typed into directly (issue 949): each file goes into the prompt as soon
+ * Pictures and Return on the Terminal screen (issue 949): each file goes into the prompt as soon
  * as it is on the desktop, and a Return pressed before that waits, so one Return sends the words and the pictures as
  * one message. Plain, so it is tested without a page.
  */

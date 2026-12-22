@@ -222,13 +222,13 @@ describe.skipIf(browserPath === null)("tapping links in the phone's terminal", (
 		await openTerminal();
 		await showing("plain?a=1");
 		const sent = typed.length;
-		await phone!.evaluate(`document.querySelector("#terminal-field").focus()`);
+		await phone!.evaluate(`document.querySelector("#terminal-typing").focus()`);
 		const at = await charAt("plain?a=1", 2);
 		await tapAt(at);
 		await opened("plain?a=1");
 		await tapAt(at);
 		await opened("plain?a=1");
-		expect(await phone!.evaluate(`document.activeElement.id`)).toBe("terminal-field");
+		expect(await phone!.evaluate(`document.activeElement.id`)).toBe("terminal-typing");
 		await tapAt(await charAt("words only", 2));
 		await opened();
 		await onScreen("terminal");
@@ -242,7 +242,7 @@ describe.skipIf(browserPath === null)("tapping links in the phone's terminal", (
 		await showing("the-report");
 		await tapAt(await charAt("/end", 2));
 		await opened(long);
-		await phone!.evaluate(`document.querySelector("#terminal-field").focus()`);
+		await phone!.evaluate(`document.querySelector("#terminal-typing").focus()`);
 		await tapAt(await charAt("the-report", 3));
 		await phone!.until(`document.querySelector("[data-sheet=link] [data-address=own]")?.textContent === ${JSON.stringify(address("marked"))}`, "the sheet showed the address");
 		// The keyboard goes, or it would lie over the buttons.

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-	DEFAULT_DICTATION, FIELD_LIMIT, dictatedText, dictationAvailable, dictationProblem, listeningLine, quietOutcome, quietSecondsFrom, readDictationSettings,
+	DEFAULT_DICTATION, FIELD_LIMIT, dictatedText, dictationAvailable, dictationProblem, listeningLine, quietSecondsFrom, readDictationSettings,
 	serializeDictationSettings, transcriptsOf,
 } from "../src/phone/dictation";
 
@@ -59,21 +59,21 @@ describe("dictation on the phone", () => {
 		["nothing kept", null, DEFAULT_DICTATION],
 		["garbage JSON", "{nope", DEFAULT_DICTATION],
 		["JSON that is no object", "7", DEFAULT_DICTATION],
-		["wrong types", JSON.stringify({ whenQuiet: 1, quietSeconds: "2" }), DEFAULT_DICTATION],
-		["an unknown choice", JSON.stringify({ whenQuiet: "later", quietSeconds: 3 }), { whenQuiet: "send", quietSeconds: 3 }],
-		["too short a time", JSON.stringify({ whenQuiet: "keep", quietSeconds: 0.1 }), { whenQuiet: "keep", quietSeconds: 2 }],
-		["too long a time", JSON.stringify({ whenQuiet: "keep", quietSeconds: 11 }), { whenQuiet: "keep", quietSeconds: 2 }],
-		["not a number", JSON.stringify({ whenQuiet: "keep", quietSeconds: null }), { whenQuiet: "keep", quietSeconds: 2 }],
-		["valid", JSON.stringify({ whenQuiet: "keep", quietSeconds: 3.775 }), { whenQuiet: "keep", quietSeconds: 3.775 }],
-		["five decimal places", JSON.stringify({ whenQuiet: "send", quietSeconds: 1.23456 }), { whenQuiet: "send", quietSeconds: 1.23456 }],
-		["more than five decimal places", JSON.stringify({ whenQuiet: "send", quietSeconds: 1.2345678 }), { whenQuiet: "send", quietSeconds: 1.23457 }],
-		["the bounds", JSON.stringify({ whenQuiet: "send", quietSeconds: 0.5 }), { whenQuiet: "send", quietSeconds: 0.5 }],
+		["wrong types", JSON.stringify({ quietSeconds: "2" }), DEFAULT_DICTATION],
+		["what an older page kept beside it (issue 1157)", JSON.stringify({ whenQuiet: "send", quietSeconds: 3, throughDesktop: true }), { quietSeconds: 3, throughDesktop: true }],
+		["too short a time", JSON.stringify({ quietSeconds: 0.1 }), { quietSeconds: 2 }],
+		["too long a time", JSON.stringify({ quietSeconds: 11 }), { quietSeconds: 2 }],
+		["not a number", JSON.stringify({ quietSeconds: null }), { quietSeconds: 2 }],
+		["valid", JSON.stringify({ quietSeconds: 3.775 }), { quietSeconds: 3.775 }],
+		["five decimal places", JSON.stringify({ quietSeconds: 1.23456 }), { quietSeconds: 1.23456 }],
+		["more than five decimal places", JSON.stringify({ quietSeconds: 1.2345678 }), { quietSeconds: 1.23457 }],
+		["the bounds", JSON.stringify({ quietSeconds: 0.5 }), { quietSeconds: 0.5 }],
 	] as const)("settings read from %s", (_name, raw, expected) => {
 		expect(readDictationSettings(raw)).toEqual(expected);
 	});
 
 	test("settings are written as JSON that reads back the same", () => {
-		const settings = { whenQuiet: "keep", quietSeconds: 7.5 } as const;
+		const settings = { quietSeconds: 7.5 } as const;
 		expect(readDictationSettings(serializeDictationSettings(settings))).toEqual(settings);
 	});
 
@@ -83,22 +83,10 @@ describe("dictation on the phone", () => {
 		expect(quietSecondsFrom(typed, 4)).toBe(expected);
 	});
 
-	test("the quiet time sends only when the setting says send and the field holds more than spaces", () => {
-		const send = { whenQuiet: "send", quietSeconds: 2 } as const;
-		const keep = { whenQuiet: "keep", quietSeconds: 2 } as const;
-		expect(quietOutcome(send, "ls")).toBe("send");
-		expect(quietOutcome(send, "")).toBe("keep");
-		expect(quietOutcome(send, "  \n ")).toBe("keep");
-		expect(quietOutcome(keep, "ls")).toBe("keep");
-	});
-
 	test.each([
-		[{ whenQuiet: "send", quietSeconds: 2 }, "Listening. Sends after 2 seconds of quiet. Tap the microphone to stop without sending."],
-		[{ whenQuiet: "send", quietSeconds: 1 }, "Listening. Sends after 1 second of quiet. Tap the microphone to stop without sending."],
-		[{ whenQuiet: "send", quietSeconds: 1.5 }, "Listening. Sends after 1.5 seconds of quiet. Tap the microphone to stop without sending."],
-		[{ whenQuiet: "keep", quietSeconds: 2 }, "Listening. Stops after 2 seconds of quiet, or tap the microphone."],
-		[{ whenQuiet: "keep", quietSeconds: 1 }, "Listening. Stops after 1 second of quiet, or tap the microphone."],
-		[{ whenQuiet: "keep", quietSeconds: 3.775 }, "Listening. Stops after 3.775 seconds of quiet, or tap the microphone."],
+		[{ quietSeconds: 2 }, "Listening. Stops after 2 seconds of quiet, or tap the microphone."],
+		[{ quietSeconds: 1 }, "Listening. Stops after 1 second of quiet, or tap the microphone."],
+		[{ quietSeconds: 3.775 }, "Listening. Stops after 3.775 seconds of quiet, or tap the microphone."],
 	] as const)("the line while listening for %p", (settings, line) => {
 		expect(listeningLine(settings)).toBe(line);
 	});

@@ -3,8 +3,8 @@ import { type Attachment, canRetry, stateWords } from "../attachments";
 import type { Attachments } from "../use-attachments";
 
 /**
- * The Terminal screen's attachments (issue 866, see docs/phone.md): the button at the start of the input row, the
- * sheet it opens with the three ways to add a file, the file inputs behind them, and the tray over the input row that
+ * The Terminal screen's attachments (issue 866, see docs/phone.md): the button in the key row, the
+ * sheet it opens with the three ways to add a file, the file inputs behind them, and the tray over the key row that
  * shows each file with its progress, Remove, and Retry. The logic is in `attachments.ts` and `use-attachments.ts`;
  * these only draw it.
  */
@@ -45,7 +45,7 @@ function CloseIcon() {
 	);
 }
 
-/** The button at the start of the input row, which opens the sheet by `open`: one line of JSX in the row, so the row's other buttons change nothing around it. */
+/** The key row's button that opens the sheet, by `open`. */
 export function AttachButton({ files, disabled, open }: { files: Attachments; disabled: boolean; open: () => void }) {
 	return (
 		<button type="button" className="attach" data-action="attach" aria-label="Attach files or a photo" disabled={disabled || files.sending} onPointerDown={event => event.preventDefault()} onClick={open}>
@@ -100,7 +100,7 @@ export function AttachmentPicker({ files }: { files: Attachments }) {
 	);
 }
 
-/** The files over the input row, and what the last send or pick said. Scrolls inside itself when there are many. */
+/** The files over the key row, and what the last send or pick said. Scrolls inside itself when there are many. */
 export function AttachmentTray({ files }: { files: Attachments }) {
 	if (files.items.length === 0 && files.note === null) return null;
 	return (

@@ -144,12 +144,12 @@ describe("the keyboard in the home-screen app", () => {
 		const viewport = { height: 500, offsetTop: 0, scale: 1 };
 		const read = viewportReader(page, viewport, true);
 		expect(keyboardInset(read(), 0)).toBe(344);
-		const open = visiblePart(read(), { width: 390, tallest: 926, part: null });
-		expect(open.part).toEqual({ top: 0, height: 500 });
+		const open = visiblePart(read(), { width: 390, tallest: 926, part: NO_KEYBOARD.part });
+		expect(open.part).toEqual({ top: 0, height: 500, open: true });
 		page.document.activeElement = null;
 		expect(keyboardInset(read(), 344)).toBe(0);
 		// 926 was seen in the middle of a turn: it would still say "open".
-		expect(visiblePart(read(), open)).toEqual({ width: 390, tallest: 844, part: null });
+		expect(visiblePart(read(), open)).toEqual({ width: 390, tallest: 844, part: NO_KEYBOARD.part });
 		// Also zoomed, as iOS says after some turns with no pinch.
 		viewport.scale = 1.159;
 		expect(keyboardInset(read(), 344)).toBe(0);
@@ -163,7 +163,7 @@ describe("the keyboard in the home-screen app", () => {
 		for (const scale of [1, 1.159]) for (const ownApp of [true, false]) {
 			const reading = viewportReader(pageOf(field), { height: -33554432, offsetTop: 0, scale }, ownApp)();
 			expect(keyboardInset(reading, 300)).toBe(0);
-			expect(visiblePart(reading, NO_KEYBOARD).part).toBeNull();
+			expect(visiblePart(reading, NO_KEYBOARD).part).toEqual(NO_KEYBOARD.part);
 		}
 	});
 

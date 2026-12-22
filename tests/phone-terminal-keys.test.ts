@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { INTERRUPT, ROW_KEYS, ROW_KEY_LABELS, ROW_KEY_NAMES, type RowKey, agentRuns, ctrlBytes, enterWrites, fieldChange, pressKey, rowKeyBytes } from "../src/phone/terminal-keys";
+import { FOOT_KEYS, INTERRUPT, ROW_KEY_LABELS, ROW_KEY_NAMES, type RowKey, agentRuns, ctrlBytes, fieldChange, pressKey, rowKeyBytes } from "../src/phone/terminal-keys";
+
+/** Every key that sends bytes, and Ctrl and Alt. */
+const KEYS = Object.keys(ROW_KEY_LABELS) as RowKey[];
 
 describe("the key row", () => {
 	test("Esc, Tab, and ^C send their bytes", () => {
@@ -30,16 +33,17 @@ describe("the key row", () => {
 	});
 
 	test("every key has a label and a name", () => {
-		for (const key of ROW_KEYS) {
+		for (const key of KEYS) {
 			expect(ROW_KEY_LABELS[key]).toBeTruthy();
 			expect(ROW_KEY_NAMES[key]).toBeTruthy();
 		}
 	});
 
-	test("the first eight keys are the original row, in order, and there are thirty", () => {
-		expect(ROW_KEYS.slice(0, 8)).toEqual(["esc", "tab", "ctrl-c", "ctrl", "up", "down", "left", "right"]);
-		expect(ROW_KEYS).toHaveLength(30);
-		expect(new Set(ROW_KEYS).size).toBe(30);
+	test("the one row holds File, Enter, and voice first, then every other key once, and the keyboard button last (issue 1157)", () => {
+		expect(FOOT_KEYS.slice(0, 12)).toEqual(["attach", "enter", "voice", "ctrl", "clear", "esc", "tab", "ctrl-c", "up", "down", "left", "right"]);
+		expect(FOOT_KEYS.at(-1)).toBe("keyboard");
+		expect(KEYS).toHaveLength(30);
+		expect(([...FOOT_KEYS] as string[]).sort()).toEqual([...KEYS, "attach", "voice", "clear", "paste", "keyboard"].sort());
 	});
 
 	test("Alt, Ctrl and the keys of issue 809 send their bytes, and have a name", () => {
@@ -48,7 +52,7 @@ describe("the key row", () => {
 			["page-up", "\x1b[5~", "PgUp", "Page up"], ["page-down", "\x1b[6~", "PgDn", "Page down"],
 			["home", "\x1b[H", "Home", "Home"], ["end", "\x1b[F", "End", "End"],
 			["pipe", "|", "|", "Vertical bar"], ["tilde", "~", "~", "Tilde"], ["slash", "/", "/", "Slash"], ["hyphen", "-", "-", "Hyphen"],
-			["enter", "\r", "↵", "Enter key"], ["space", " ", "Space", "Space"], ["backspace", "\x7f", "⌫", "Backspace"], ["delete", "\x1b[3~", "Del", "Delete"],
+			["enter", "\r", "Enter", "Enter key"], ["space", " ", "Space", "Space"], ["backspace", "\x7f", "⌫", "Backspace"], ["delete", "\x1b[3~", "Del", "Delete"],
 			["ctrl-d", "\x04", "^D", "Control D"], ["ctrl-z", "\x1a", "^Z", "Control Z"], ["ctrl-r", "\x12", "^R", "Control R"], ["ctrl-a", "\x01", "^A", "Control A"],
 			["ctrl-e", "\x05", "^E", "Control E"], ["ctrl-w", "\x17", "^W", "Control W"], ["ctrl-u", "\x15", "^U", "Control U"], ["ctrl-l", "\x0c", "^L", "Control L"],
 		];
@@ -104,35 +108,6 @@ describe("Ctrl and a letter", () => {
 		expect(ctrlBytes(" ")).toBeNull();
 		expect(ctrlBytes("ab")).toBeNull();
 		expect(ctrlBytes("é")).toBeNull();
-	});
-});
-
-describe("Enter", () => {
-	test("an empty field sends the carriage return alone, whatever the program asked", () => {
-		expect(enterWrites("", false)).toEqual(["\r"]);
-		expect(enterWrites("", true)).toEqual(["\r"]);
-	});
-
-	test("without bracketed paste (a shell, an editor) the text and the carriage return are one write", () => {
-		expect(enterWrites("ls -la", false)).toEqual(["ls -la\r"]);
-		expect(enterWrites("y", false)).toEqual(["y\r"]);
-	});
-
-	test("one character, counted in code points, goes as a key and then the carriage return", () => {
-		expect(enterWrites("1", true)).toEqual(["1", "\r"]);
-		expect(enterWrites("😀", true)).toEqual(["😀", "\r"]);
-		expect(enterWrites(" ", true)).toEqual([" ", "\r"]);
-	});
-
-	test("longer text goes as one bracketed paste with the carriage return in the same write", () => {
-		expect(enterWrites("fix the bug", true)).toEqual(["\x1b[200~fix the bug\x1b[201~\r"]);
-		expect(enterWrites("ab", true)).toEqual(["\x1b[200~ab\x1b[201~\r"]);
-	});
-
-	test("text that is not safe to paste, or only whitespace, goes as it is", () => {
-		expect(enterWrites("a\x1b[201~b", true)).toEqual(["a\x1b[201~b\r"]);
-		expect(enterWrites("a\u202eb", true)).toEqual(["a\u202eb\r"]);
-		expect(enterWrites("   ", true)).toEqual(["   \r"]);
 	});
 });
 

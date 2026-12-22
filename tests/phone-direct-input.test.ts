@@ -13,13 +13,12 @@ const settled = async () => {
 };
 
 function made({ agent = true, applicationCursor = false } = {}) {
-	const state = { items: [] as Attachment[], picking: false, sending: false, takes: true, note: null as string | null, held: null as string | null, value: FILLER, now: 1000, late: null as string | null };
+	const state = { items: [] as Attachment[], picking: false, sending: false, takes: true, note: null as string | null, held: null as string | null, heard: "", value: FILLER, now: 1000, late: null as string | null };
 	const sent: string[] = [];
 	let timers: { at: number; run: () => void }[] = [];
 	const input = createDirectInput({
 		set: value => void (state.value = value),
 		out: {
-			submit: writes => void sent.push(...writes),
 			soon: bytes => void sent.push(`soon:${bytes}`),
 			send: bytes => void sent.push(bytes),
 			cancel: () => state.late !== null,
@@ -35,6 +34,11 @@ function made({ agent = true, applicationCursor = false } = {}) {
 			return state.takes;
 		},
 		returned: () => input.enter(),
+		heard() {
+			const { heard } = state;
+			state.heard = "";
+			return heard;
+		},
 		typed: () => undefined,
 		held: held => void (state.held = held),
 		tell: note => void (state.note = note),
@@ -139,6 +143,35 @@ describe("keys", () => {
 		type("\n", "insertLineBreak");
 		expect(sent).toEqual(["\x1b[200~fix the\x1b[201~", "\x1b[200~ tests\x1b[201~", "soon:\r"]);
 	});
+});
+
+test("letters typed while dictation listens go in after the words heard, and later Backspaces delete only the letters (issue 1157)", () => {
+	const { sent, input, type, state } = made({ agent: false });
+	type("a");
+	state.heard = "b c";
+	type("x");
+	expect(sent).toEqual(["a", " b c", "x"]);
+	for (const left of [`${FILLER}a`, FILLER]) {
+		state.value = left;
+		input.changed({ value: left, kind: "deleteContentBackward", composing: false });
+	}
+	type("y");
+	expect(sent.slice(3)).toEqual(["\x7f", "\x7f", "y"]);
+	expect(state.heard).toBe("");
+	// A correction deletes what stands at the cursor, so the words do not go in before it.
+	const other = made({ agent: false });
+	other.type("teh");
+	other.state.heard = "words";
+	other.input.changed({ value: `${FILLER}the `, kind: "insertReplacementText", composing: false });
+	expect([other.sent, other.state.heard]).toEqual([["teh", "\x7f\x7f", "he "], "words"]);
+});
+
+test.each([[["\u314e", "\ud558", "\ud55c"]], [["\u00b4", "\u00e9"]]])("a letter composed while dictation listens is still changed after the words went in: %p (issue 1157)", steps => {
+	const { sent, input, state } = made({ agent: false });
+	state.heard = "say";
+	for (const step of steps) input.changed({ value: FILLER + step, kind: "insertCompositionText", composing: true });
+	input.changed({ value: FILLER + steps.at(-1)!, kind: "", composing: false });
+	expect(sent).toEqual(["say", steps[0]!, ...steps.slice(1).flatMap(step => ["\x7f", step])]);
 });
 
 describe("files and Return", () => {

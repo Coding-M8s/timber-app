@@ -1,15 +1,15 @@
-import { type ClipboardEvent, type CompositionEvent, type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
+import { type ClipboardEvent, type CompositionEvent, type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import type { BrowserClipboard } from "../clipboard";
 import { hardwareKey, interrupts } from "../direct-typing";
 import { showKeyboard } from "../keyboard";
 import { FILLER } from "../typing-field";
-import { ROW_KEYS, type RowKey, agentRuns } from "../terminal-keys";
+import { type FootKey, type RowKey, agentRuns } from "../terminal-keys";
 import { type DirectInputProps, type DirectInputView, useDirectInput } from "../use-direct-input";
 import { AttachButton, AttachmentPicker, AttachmentTray } from "./Attachments";
-import { type BarKey, DictationLine, KeyBar, MicrophoneButton, keepFocus, rowKey } from "./KeyBar";
+import { DictationLine, KeyBar, KeyboardButton, KeyButton, MicrophoneButton, TerminalKey, keepFocus } from "./KeyBar";
 
 /**
- * The Terminal screen's foot while the terminal is typed into directly (issue 949, see docs/phone.md): one key row,
+ * The Terminal screen's foot (issues 949 and 1157, see docs/phone.md): one key row,
  * and over it what dictation, a file, or a Return that waits has to say. The keyboard types into a field nobody sees.
  */
 export interface DirectKeysProps extends DirectInputProps {
@@ -17,16 +17,6 @@ export interface DirectKeysProps extends DirectInputProps {
 	clipboard: BrowserClipboard | undefined;
 	/** Focus the field once, as soon as it takes typing. */
 	focusField: boolean | undefined;
-}
-
-/** The row's keys in this mode: Ctrl, then Clear and Paste, which only it has, then the others. */
-function directKeys({ held }: DirectInputView, clear: () => void, paste: () => void, press: (key: RowKey) => void): BarKey[] {
-	return [
-		rowKey("ctrl", held, press),
-		{ id: "clear", label: "Clear", name: "Clear what is typed", press: clear },
-		...ROW_KEYS.filter(key => key !== "ctrl").map(key => rowKey(key, held, press)),
-		{ id: "paste", label: "Paste", name: "Paste", press: paste },
-	];
 }
 
 export function DirectKeys(props: DirectKeysProps) {
@@ -52,28 +42,39 @@ export function DirectKeys(props: DirectKeysProps) {
 	};
 	const paste = () => {
 		endVoice();
+		// The keyboard goes, or it would lie over the sheet.
+		const byHand = () => {
+			field.current?.blur();
+			setPasting(true);
+		};
 		const read = clipboard?.read?.() ?? null;
-		if (read === null) return setPasting(true);
-		read.then(text => input.paste(text), () => setPasting(true));
+		if (read === null) return byHand();
+		read.then(text => input.paste(text), byHand);
 	};
 	const attach = () => {
 		endVoice();
+		field.current?.blur();
 		files.choose(true);
 	};
 	const toggleKeyboard = () => {
 		if (keyboardOpen) field.current?.blur();
 		else showKeyboard(field.current, false);
 	};
+	const others: Record<Exclude<FootKey, RowKey>, ReactNode> = {
+		attach: <AttachButton files={files} disabled={disabled} open={attach} />,
+		voice: <MicrophoneButton voice={voice} disabled={disabled} />,
+		clear: <KeyButton id="clear" label="Clear" name="Clear what is typed" disabled={disabled} press={clear} />,
+		paste: <KeyButton id="paste" label="Paste" name="Paste" disabled={disabled} press={paste} />,
+		keyboard: <KeyboardButton open={keyboardOpen} disabled={disabled} toggle={toggleKeyboard} />,
+	};
+	const isOther = (key: FootKey): key is keyof typeof others => key in others;
 
 	return (
-		<div className="terminal-input direct-input">
+		<div className="terminal-input">
 			<DictationLine voice={voice} />
 			<Lines heard={view.heard} note={view.note} />
 			<AttachmentTray files={files} />
-			<KeyBar keys={directKeys(view, clear, paste, press)} disabled={disabled} keyboardOpen={keyboardOpen} toggleKeyboard={toggleKeyboard}>
-				<AttachButton files={files} disabled={disabled} open={attach} />
-				<MicrophoneButton voice={voice} disabled={disabled} />
-			</KeyBar>
+			<KeyBar draw={key => isOther(key) ? others[key] : <TerminalKey id={key} held={view.held} disabled={disabled} press={press} />} />
 			<HiddenField view={view} field={field} disabled={disabled} corrects={agentRuns(props.session)} />
 			<AttachmentPicker files={files} />
 			{pasting && <PasteSheet onPaste={text => {
@@ -85,7 +86,7 @@ export function DirectKeys(props: DirectKeysProps) {
 }
 
 /** Focuses the field once, when it is `wanted` and first not `disabled`, and never again while the screen shows. */
-export function useFocusOnce(field: RefObject<HTMLElement | null>, wanted: boolean | undefined, disabled: boolean): void {
+function useFocusOnce(field: RefObject<HTMLElement | null>, wanted: boolean | undefined, disabled: boolean): void {
 	const done = useRef(false);
 	useEffect(() => {
 		if (wanted !== true || disabled || done.current) return;
@@ -125,32 +126,30 @@ function HiddenField({ view: { input, endVoice }, field, disabled, corrects }: {
 		for (const step of interrupts(event) ? [type, endVoice] : [endVoice, type]) step();
 	};
 	return (
-		<>
-			<label className="visually-hidden" htmlFor="terminal-typing">Type into the terminal</label>
-			<textarea
-				id="terminal-typing"
-				ref={field}
-				className="direct-field"
-				defaultValue={FILLER}
-				disabled={disabled}
-				rows={1}
-				autoCapitalize="off"
-				autoCorrect={corrects ? "on" : "off"}
-				autoComplete="off"
-				spellCheck={false}
-				enterKeyHint="enter"
-				onFocus={input.focused}
-				onKeyDown={keyDown}
-				onPaste={pasted}
-				onCompositionEnd={composed}
-				onInput={event => {
-					const { inputType, isComposing } = event.nativeEvent as InputEvent;
-					input.changed({ value: event.currentTarget.value, composing: isComposing, kind: inputType });
-					// After the change was read: the words heard until now are put in the field too.
-					endVoice();
-				}}
-			/>
-		</>
+		<textarea
+			id="terminal-typing"
+			aria-label="Type into the terminal"
+			ref={field}
+			className="direct-field"
+			defaultValue={FILLER}
+			disabled={disabled}
+			rows={1}
+			autoCapitalize="off"
+			autoCorrect={corrects ? "on" : "off"}
+			autoComplete="off"
+			spellCheck={false}
+			enterKeyHint="enter"
+			onFocus={input.focused}
+			onKeyDown={keyDown}
+			onPaste={pasted}
+			onCompositionEnd={composed}
+			onInput={event => {
+				const { inputType, isComposing } = event.nativeEvent as InputEvent;
+				input.changed({ value: event.currentTarget.value, composing: isComposing, kind: inputType });
+				// Letters took the words heard until now before them. After Backspaces they go in here.
+				endVoice();
+			}}
+		/>
 	);
 }
 

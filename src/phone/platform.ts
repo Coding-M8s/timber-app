@@ -49,8 +49,6 @@ export interface PhonePlatform {
 	};
 	/** The Terminal screen's text size, as `src/phone/text-size.ts` writes it, or null when none is kept (issue 811). */
 	textSize: TextSizeStore;
-	/** This phone's "Type straight into the terminal", as `src/phone/direct-typing.ts` writes it, or null when none is kept (issue 949). */
-	directTyping: TextSizeStore;
 	/** This phone's "Pinch to change the terminal's text size", as `src/phone/pinch.ts` writes it, or null when none is kept (issue 954). */
 	pinch: TextSizeStore;
 	/** The repositories folded in the Workspace list, as `src/phone/folded.ts` writes them, or null when none is kept. */
@@ -123,8 +121,6 @@ export interface TerminalDevice {
 	dictation?: BrowserDictation | undefined;
 	clipboard?: BrowserClipboard | undefined;
 	textSize?: TextSizeStore | undefined;
-	/** Whether typing goes straight into the terminal (issue 949). Absent means no. */
-	directTyping?: TextSizeStore | undefined;
 	/** Whether a pinch changes the text size (issue 954). Absent means no. */
 	pinch?: TextSizeStore | undefined;
 	/** Where the session shown was scrolled to, when not at its last lines (issue 911). Absent means not kept. */
@@ -191,6 +187,8 @@ const PLAIN_MANIFEST = "./manifest.webmanifest";
 const SECRET_KEY = "timber-phone-desktop";
 /** Before secure pairing the page kept the pairing token here. It is removed on load. */
 const OLD_SECRET_KEY = "timber-phone-token";
+/** Until issue 1157 the page kept a switch for typing straight into the terminal here. It is removed on load. */
+const OLD_DIRECT_TYPING_KEY = "timber-phone-direct-typing";
 const APPEARANCE_KEY = "timber-phone-appearance";
 const WORKTREE_COLORS_KEY = "timber-phone-worktree-colors";
 const ORCHESTRATION_KEY = "timber-phone-orchestration";
@@ -202,7 +200,6 @@ const DRAFT_PREFIX = "timber-phone-draft:";
 const PLACES_KEY = "timber-phone-places";
 const DICTATION_KEY = "timber-phone-dictation";
 const TEXT_SIZE_KEY = "timber-phone-terminal-text-size";
-const DIRECT_TYPING_KEY = "timber-phone-direct-typing";
 const PINCH_KEY = "timber-phone-pinch-text-size";
 /** Where the service worker saves a tapped notification's session (push-notice.ts holds the same two). */
 const OPEN_CACHE = "timber-push";
@@ -219,6 +216,7 @@ export function browserPlatform(): PhonePlatform {
 	};
 	try {
 		storage()?.removeItem(OLD_SECRET_KEY);
+		storage()?.removeItem(OLD_DIRECT_TYPING_KEY);
 	} catch {
 		// Nothing was kept.
 	}
@@ -231,7 +229,6 @@ export function browserPlatform(): PhonePlatform {
 		worktreeColors: kept(storage, WORKTREE_COLORS_KEY),
 		orchestration: keptAndCleared(storage, ORCHESTRATION_KEY),
 		textSize: kept(storage, TEXT_SIZE_KEY),
-		directTyping: kept(storage, DIRECT_TYPING_KEY),
 		pinch: kept(storage, PINCH_KEY),
 		folded: keptAndCleared(storage, FOLDED_KEY),
 		recentFiles: keptAndCleared(storage, RECENT_FILES_KEY),

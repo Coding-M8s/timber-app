@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { clearBytes, editOf, editWrites, hardwareKey, heldBytes, interrupts, pasteWrites, readDirectTyping, writeDirectTyping } from "../src/phone/direct-typing";
+import { clearBytes, editOf, editWrites, hardwareKey, heldBytes, interrupts, pasteWrites } from "../src/phone/direct-typing";
 import { FILLER, createTypingField } from "../src/phone/typing-field";
-import { NO_KEYBOARD, partStyle, showKeyboard, visiblePart, watchViewport } from "../src/phone/keyboard";
+import { NO_KEYBOARD, READ_AGAIN_MS, leftMoved, partStyle, showKeyboard, visiblePart, watchPage, watchViewport } from "../src/phone/keyboard";
 import { spotOf } from "../src/phone/places";
 import { leftShowing } from "../src/phone/terminal-place";
-import { createCursorWatch, cursorLook, linkAfter, tapAfter, wakeCursor } from "../src/phone/terminal-cursor";
+import { CURSOR_LOOK, createCursorWatch, linkAfter, tapAfter, wakeCursor } from "../src/phone/terminal-cursor";
 import { tapOfLift } from "../src/phone/terminal-select";
 
 /* Issue 949: what a phone's keyboard does to a hidden field, as what a terminal is sent. */
@@ -12,12 +12,6 @@ import { tapOfLift } from "../src/phone/terminal-select";
 const shell = { agent: false, bracketed: true };
 const agent = { agent: true, bracketed: true };
 const family = "\u{1f469}\u200d\u{1f469}\u200d\u{1f467}";
-
-test("the switch is off until it is turned on, whatever else is kept", () => {
-	expect([null, "", "off", "true"].map(readDirectTyping)).toEqual([false, false, false, false]);
-	expect(readDirectTyping(writeDirectTyping(true))).toBe(true);
-	expect(readDirectTyping(writeDirectTyping(false))).toBe(false);
-});
 
 describe("an edit", () => {
 	test("takes away what no longer matches and types what is new", () => {
@@ -284,22 +278,33 @@ describe("the hidden field", () => {
 
 describe("the part the keyboard leaves", () => {
 	const at = { innerWidth: 390, innerHeight: 844, height: 844, offsetTop: 0, scale: 1 };
+	const whole = { top: 0, height: null, open: false };
 
-	test("is the visible part itself while the keyboard is open, pushed up or not, and none when it is closed", () => {
+	test("is the visible part itself while the keyboard is open, pushed up or not, and the whole screen when it is closed", () => {
 		const closed = visiblePart(at, NO_KEYBOARD);
-		expect(closed.part).toBeNull();
+		expect(closed.part).toEqual(whole);
+		expect(visiblePart(at, closed)).toBe(closed);
 		const open = visiblePart({ ...at, height: 500, offsetTop: 55 }, closed);
-		expect(open.part).toEqual({ top: 55, height: 500 });
+		expect(open.part).toEqual({ top: 55, height: 500, open: true });
 		expect(visiblePart({ ...at, height: 500, offsetTop: 55 }, open)).toBe(open);
-		expect(visiblePart(at, open).part).toBeNull();
+		expect(visiblePart(at, open).part).toEqual(whole);
 	});
 
 	test("is also found where the page itself shrinks, and is left alone while pinch zoomed", () => {
 		const closed = visiblePart(at, NO_KEYBOARD);
-		expect(visiblePart({ ...at, innerHeight: 500, height: 500 }, closed).part).toEqual({ top: 0, height: 500 });
+		expect(visiblePart({ ...at, innerHeight: 500, height: 500 }, closed).part).toEqual({ top: 0, height: 500, open: true });
 		expect(visiblePart({ ...at, height: 300, scale: 2 }, closed)).toBe(closed);
 		// Turned, the height of the other way counts no more.
-		expect(visiblePart({ ...at, innerWidth: 844, innerHeight: 390, height: 390 }, closed).part).toBeNull();
+		expect(visiblePart({ ...at, innerWidth: 844, innerHeight: 390, height: 390 }, closed).part).toEqual(whole);
+	});
+
+	test("is followed with the keyboard closed too: a page left pushed up, and a bar that covers its foot (issue 1157)", () => {
+		const open = visiblePart({ ...at, height: 500, offsetTop: 55 }, visiblePart(at, NO_KEYBOARD));
+		expect(visiblePart({ ...at, offsetTop: 55 }, open).part).toEqual({ top: 55, height: null, open: false });
+		// A real keyboard leaves only the iPhone's bar.
+		expect(visiblePart({ ...at, height: 789 }, open).part).toEqual({ top: 0, height: 789, open: false });
+		// A page pulled past its top is no place to go.
+		expect(visiblePart({ ...at, offsetTop: -20 }, open).part).toEqual(whole);
 	});
 });
 
@@ -324,11 +329,11 @@ test("only a quick, still lift on no link and with nothing selected is a tap", (
 });
 
 describe("the terminal's cursor", () => {
-	test("is drawn without xterm having the keyboard, only when typed into directly", () => {
+	test("is drawn without xterm having the keyboard", () => {
 		const written: string[] = [];
-		for (const direct of [false, true]) wakeCursor({ write: data => void written.push(data) }, direct);
+		wakeCursor({ write: data => void written.push(data) });
 		expect(written).toEqual(["\x1b[?1047l"]);
-		expect([cursorLook(false), cursorLook(true)]).toEqual([{}, { cursorInactiveStyle: "block" }]);
+		expect(CURSOR_LOOK).toEqual({ cursorInactiveStyle: "block" });
 	});
 
 	test("is kept in view sideways from the first letter until the person scrolls, and never against a finger", () => {
@@ -360,17 +365,15 @@ describe("the terminal's cursor", () => {
 		const tap = () => {};
 		const link = { address: "a", shown: "a" };
 		expect([linkAfter(() => link, 0), linkAfter(() => link, 5000)]).toEqual([null, link]);
-		expect(tapAfter(undefined, 5000)).toBeNull();
 		expect(tapAfter(tap, 5000)).toBe(tap);
 		const taken = tapAfter(tap, 0);
 		expect(taken).not.toBe(tap);
-		expect(taken).not.toBeNull();
 	});
 });
 
 test("the screen is laid over exactly the part the keyboard leaves", () => {
-	expect(partStyle(null)).toBeUndefined();
-	expect(partStyle({ top: 55, height: 500 })).toEqual({ position: "fixed", left: 0, right: 0, top: 55, height: 500 });
+	expect(partStyle({ top: 0, height: null, open: false })).toEqual({ position: "fixed", left: 0, right: 0, top: 0 });
+	expect(partStyle({ top: 55, height: 500, open: true })).toEqual({ position: "fixed", left: 0, right: 0, top: 55, height: 500 });
 });
 
 test("a terminal's place is its scrollback line, how far down the pane is, or its last lines", () => {
@@ -384,6 +387,33 @@ test("a closed keyboard opens again on a field that kept the focus, and an open 
 	showKeyboard(field, false);
 	showKeyboard(null, false);
 	expect(did).toEqual(["focus", "blur", "focus"]);
+});
+
+test("a page is put back at its top only with the keyboard closed and no pinch zoom (issue 1157)", () => {
+	const { part } = NO_KEYBOARD;
+	const at = (offsetTop: number, scrollY: number, scale = 1, open = false) => leftMoved({ scrollY }, { offsetTop, scale }, { ...part, open });
+	expect([at(55, 0), at(0, 55), at(0, 0), at(55, 55, 2), at(55, 55, 1, true)]).toEqual([true, true, false, false, false]);
+});
+
+test("the page is read at once and once more later when it comes back or turns, and later when a field gets or loses the focus (issue 1157)", () => {
+	const page = Object.assign(new EventTarget(), { document: new EventTarget() });
+	let read = 0;
+	const later = new Set<() => void>();
+	const stop = watchPage(page, () => void (read += 1), (milliseconds, run) => {
+		expect(milliseconds).toBe(READ_AGAIN_MS);
+		later.add(run);
+		return () => void later.delete(run);
+	});
+	expect(read).toBe(0);
+	for (const name of ["resize", "orientationchange", "pageshow"]) page.dispatchEvent(new Event(name));
+	for (const name of ["visibilitychange", "focusin", "focusout"]) page.document.dispatchEvent(new Event(name));
+	expect([read, later.size]).toEqual([4, 1]);
+	for (const run of later) run();
+	expect(read).toBe(5);
+	stop();
+	page.dispatchEvent(new Event("pageshow"));
+	page.document.dispatchEvent(new Event("focusin"));
+	expect([read, later.size]).toEqual([5, 0]);
 });
 
 test("the visible part is watched until told to stop", () => {

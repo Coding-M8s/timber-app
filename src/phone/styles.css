@@ -1552,10 +1552,8 @@ button.status {
 .stop:disabled,
 .key:disabled,
 .keyboard-toggle:disabled,
-.clear:disabled,
 .mic:disabled,
-.attach:disabled,
-.enter:disabled {
+.attach:disabled {
 	cursor: default;
 	opacity: 0.6;
 }
@@ -1726,34 +1724,22 @@ button.status {
 	color: var(--surface);
 }
 
-.input-row {
-	display: flex;
-	gap: 8px;
-	padding: 0 12px 12px;
-}
-
-/* The keyboard is up: it covers the home indicator, so nothing is kept clear of it, and the field sits 6px above it. */
+/* The keyboard is up: it covers the home indicator, so nothing is kept clear of it, and the keys sit 8px above it. */
 .terminal-screen[data-keyboard="open"] .terminal-input {
 	padding-bottom: 0;
 }
 
-.terminal-screen[data-keyboard="open"] .input-row {
-	padding-bottom: 6px;
-}
-
-/* Typed into directly (issue 949): one key row, and at its right end attach, the microphone, and the keyboard button. */
-.direct-input {
-	position: relative;
-}
-
-.direct-input .attach,
-.direct-input .mic {
-	border-radius: 8px;
+/* It listens, or turns speech into words: it stays in sight as the keys scroll, since a tap on it ends that. */
+.mic[data-busy] {
+	position: sticky;
+	left: 12px;
+	right: 0;
+	z-index: 1;
 }
 
 /* A line over the keys keeps clear of the border above it. */
-.direct-input > .dictation-line:first-child,
-.direct-input > .attach-area:first-child {
+.terminal-input > .dictation-line:first-child,
+.terminal-input > .attach-area:first-child {
 	padding-top: 8px;
 }
 
@@ -1764,11 +1750,11 @@ button.status {
 	color: var(--text);
 }
 
-/* What the phone's keyboard types into: in the page, so it may have the keyboard, and never seen. 16px, so an iPhone does not zoom. */
+/* What the phone's keyboard types into: in the page, so it may have the keyboard, and never seen. 16px, so an iPhone does not zoom. Near the top, so an iPhone need not push the page up to keep it above the keyboard. */
 .direct-field {
-	position: absolute;
-	bottom: 0;
-	left: 0;
+	position: fixed;
+	top: calc(var(--safe-top) + 48px);
+	left: var(--safe-left);
 	width: 1px;
 	height: 1px;
 	padding: 0;
@@ -1782,49 +1768,6 @@ button.status {
 	pointer-events: none;
 }
 
-/* The field, with the x that clears it inside its right end. */
-.input-field {
-	position: relative;
-	display: flex;
-	flex: 1 1 auto;
-	min-width: 0;
-}
-
-.input-row input {
-	flex: 1 1 auto;
-	min-width: 0;
-	height: 44px;
-	padding: 0 12px;
-	border-radius: 10px;
-	border: 1px solid var(--line);
-	background: var(--bg-raised);
-	font-family: var(--mono);
-}
-
-.input-row input::placeholder {
-	color: var(--text-3);
-}
-
-/* Words never run under the x. */
-.input-row input:not(:placeholder-shown) {
-	padding-right: 40px;
-}
-
-.clear {
-	position: absolute;
-	top: 0;
-	right: 0;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	width: 40px;
-	height: 44px;
-	padding: 0;
-	border: none;
-	background: transparent;
-	color: var(--text-2);
-}
-
 /* The microphone and the attach button: a key's look at 44px, the microphone red while recording. Their own classes, not .key. */
 .mic,
 .attach {
@@ -1835,7 +1778,7 @@ button.status {
 	width: 44px;
 	height: 44px;
 	padding: 0;
-	border-radius: 10px;
+	border-radius: 8px;
 	border: 1px solid var(--line);
 	background: var(--bg-raised);
 	color: var(--text);
@@ -1848,7 +1791,7 @@ button.status {
 	color: var(--surface);
 }
 
-/* What dictation is doing, or what went wrong, over the field. */
+/* What dictation is doing, or what went wrong, over the keys. */
 .dictation-line {
 	margin: 0;
 	padding: 0 12px 8px;
@@ -1861,7 +1804,7 @@ button.status {
 	color: var(--error);
 }
 
-/* Files attached to the message (issue 866): over the input row, scrolling inside itself so the page never does. */
+/* Files attached to the message (issue 866): over the key row, scrolling inside itself so the page never does. */
 .attach-area {
 	padding: 0 12px 8px;
 }
@@ -1963,18 +1906,6 @@ button.status {
 	overflow-wrap: anywhere;
 	max-height: 20dvh;
 	overflow-y: auto;
-}
-
-.enter {
-	flex: none;
-	height: 44px;
-	padding: 0 16px;
-	border-radius: 10px;
-	border: none;
-	background: var(--text);
-	font-size: 15px;
-	font-weight: 600;
-	color: var(--surface);
 }
 
 .visually-hidden {
@@ -5023,26 +4954,17 @@ select.sheet-input {
 		padding: 6px calc(var(--safe-right) + 8px) max(var(--safe-bottom), 6px) calc(var(--safe-left) + 8px);
 	}
 
-	/* The keys and the field on one line, what dictation says and the attached files on lines above it. The keys give way, the field keeps 180px. */
+	/* The keys on one line, what dictation says and the attached files on lines above it. */
 	.terminal-input {
-		display: grid;
-		grid-template-columns: minmax(0, auto) minmax(max-content, 1fr);
-		column-gap: 8px;
 		padding: 6px calc(var(--safe-right) + 8px) max(var(--safe-bottom), 6px) calc(var(--safe-left) + 8px);
 	}
 
 	.dictation-line {
-		grid-area: 1 / 1 / 2 / -1;
-		width: 0;
-		min-width: 100%;
 		padding: 0 4px 6px;
 	}
 
 	/* Attached files on a line of their own (issue 866): one file and one line of note in sight, the rest by scrolling, so the terminal keeps room with the keyboard up. */
 	.attach-area {
-		grid-area: 2 / 1 / 3 / -1;
-		width: 0;
-		min-width: 100%;
 		padding: 0 0 6px;
 	}
 
@@ -5055,8 +4977,6 @@ select.sheet-input {
 	}
 
 	.key-bar {
-		grid-area: 3 / 1;
-		min-width: 0;
 		gap: 6px;
 	}
 
@@ -5065,42 +4985,11 @@ select.sheet-input {
 		padding: 0;
 	}
 
-	/* No field beside the keys: the lines and the keys one under another. */
-	.direct-input {
-		display: block;
-	}
-
-	.direct-input .dictation-line,
-	.direct-input .attach-area {
-		width: auto;
-	}
-
 	.keyboard-toggle {
 		margin-right: 0;
 	}
 
-	.input-row {
-		grid-area: 3 / 2;
-		gap: 6px;
-		padding: 0;
-	}
-
-	.terminal-screen[data-keyboard="open"] .input-row {
-		padding-bottom: 0;
-	}
-
-	.input-field {
-		flex-basis: 180px;
-		width: 180px;
-		min-width: 180px;
-	}
-
-	.input-row input {
-		width: 100%;
-		min-width: 0;
-	}
-
-	/* While the keyboard is up, the last lines and the field stay. The keyboard covers the home indicator, so nothing is kept clear of it. */
+	/* While the keyboard is up, the last lines and the keys stay. The keyboard covers the home indicator, so nothing is kept clear of it. */
 	.terminal-screen[data-keyboard="open"] .terminal-header,
 	.terminal-screen[data-keyboard="open"] .text-size-row {
 		display: none;

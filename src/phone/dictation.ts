@@ -6,7 +6,7 @@
  * sun button's theme, and are not desktop preferences.
  */
 
-/** The field's own limit, which the words are cut to. */
+/** The most words one listening keeps, in characters. */
 export const FIELD_LIMIT = 4096;
 
 /** The quiet time's bounds, in seconds. */
@@ -31,11 +31,11 @@ function controlToSpace(character: string): string {
 }
 
 /**
- * The field's text for the words heard so far: the text the field held when listening began, then every transcript
+ * The words heard so far: those there when a recognition began, then every transcript
  * of that recognition in order. Rebuilt on each result, never added to, so a result sent again changes nothing.
- * One space joins them when the text before is not empty and does not end in a space, and spaces the words begin
+ * One space joins them when what was there is not empty and does not end in a space, and spaces the words begin
  * with are dropped. A control character, a newline included, becomes a space, so the words never send a key. Cut to
- * the field's limit.
+ * `FIELD_LIMIT`.
  */
 export function dictatedText(base: string, transcripts: readonly string[]): string {
 	const words = Array.from(transcripts.join(""), controlToSpace).join("").trimStart();
@@ -62,12 +62,8 @@ export function dictationProblem(code: string): string | null {
 	}
 }
 
-/** What the phone does when the quiet time runs out: send the field as Enter does, or keep the words in it. */
-export type WhenQuiet = "send" | "keep";
-
 export interface DictationSettings {
-	whenQuiet: WhenQuiet;
-	/** From 0.5 to 10, to five decimal places. */
+	/** The pause that ends listening. From 0.5 to 10, to five decimal places. */
 	quietSeconds: number;
 	/** The desktop turns speech into words, not this browser (issue 829). Absent, as at first: this browser does. */
 	throughDesktop?: true;
@@ -82,12 +78,12 @@ export function dictationEngine(settings: DictationSettings, can: { browser: boo
 	return can.browser ? "browser" : null;
 }
 
-export const DEFAULT_DICTATION: DictationSettings = { whenQuiet: "send", quietSeconds: 2 };
+export const DEFAULT_DICTATION: DictationSettings = { quietSeconds: 2 };
 
 /** Five decimal places: more than anyone times a pause to, and short enough to read back in the box. */
 const fiveDecimals = (seconds: number): number => Math.round(seconds * 100000) / 100000;
 
-/** The saved settings, field by field: a value that cannot be read, or is out of range, is the default. */
+/** The saved settings, field by field: a value that cannot be read, or is out of range, is the default. What an older page kept beside them is left out. */
 export function readDictationSettings(raw: string | null): DictationSettings {
 	let saved: unknown = null;
 	try {
@@ -95,10 +91,9 @@ export function readDictationSettings(raw: string | null): DictationSettings {
 	} catch {
 		saved = null;
 	}
-	const { whenQuiet, quietSeconds, throughDesktop } = (typeof saved === "object" && saved !== null ? saved : {}) as Record<string, unknown>;
+	const { quietSeconds, throughDesktop } = (typeof saved === "object" && saved !== null ? saved : {}) as Record<string, unknown>;
 	const inRange = typeof quietSeconds === "number" && quietSeconds >= QUIET_MIN && quietSeconds <= QUIET_MAX;
 	return {
-		whenQuiet: whenQuiet === "send" || whenQuiet === "keep" ? whenQuiet : DEFAULT_DICTATION.whenQuiet,
 		quietSeconds: inRange ? fiveDecimals(quietSeconds) : DEFAULT_DICTATION.quietSeconds,
 		...(throughDesktop === true ? { throughDesktop } : {}),
 	};
@@ -117,14 +112,8 @@ export function quietSecondsFrom(text: string, saved: number): number {
 	return fiveDecimals(Math.min(QUIET_MAX, Math.max(QUIET_MIN, number)));
 }
 
-/** What the quiet time's end does: send only when the setting says so and the field holds more than spaces. */
-export const quietOutcome = (settings: DictationSettings, text: string): WhenQuiet =>
-	settings.whenQuiet === "send" && text.trim() !== "" ? "send" : "keep";
-
 const secondsWords = (seconds: number): string => `${seconds} ${seconds === 1 ? "second" : "seconds"}`;
 
-/** The line over the field while listening. */
-export const listeningLine = ({ whenQuiet, quietSeconds }: DictationSettings): string =>
-	whenQuiet === "send"
-		? `Listening. Sends after ${secondsWords(quietSeconds)} of quiet. Tap the microphone to stop without sending.`
-		: `Listening. Stops after ${secondsWords(quietSeconds)} of quiet, or tap the microphone.`;
+/** The line over the keys while listening. */
+export const listeningLine = ({ quietSeconds }: DictationSettings): string =>
+	`Listening. Stops after ${secondsWords(quietSeconds)} of quiet, or tap the microphone.`;
