@@ -3,6 +3,7 @@ import { b64url, fromB64url } from "../shared/phone/secure-channel";
 import type { PushSubscriptionData } from "../shared/phone/push";
 import { type BrowserClipboard, browserClipboard } from "./clipboard";
 import type { DraftStorage } from "./file-drafts";
+import type { KeptTyping } from "./kept-typing";
 import type { Recording, RecordingListener } from "./desktop-dictation";
 import { dictationAvailable, transcriptsOf } from "./dictation";
 import { canRecord, startRecording } from "./recorder";
@@ -56,6 +57,9 @@ export interface PhonePlatform {
 	tapCursor: TextSizeStore;
 	/** Whether an agent's question shows its choices as buttons, as `src/phone/answer-buttons.ts` writes it, or null when none is kept (issue 1163). */
 	answers: TextSizeStore;
+	/** "Keep what you type while not connected" (issue 1165), written as the switches above, and the words kept, as `src/phone/kept-typing.ts` writes them. */
+	keepTyping: TextSizeStore;
+	keptTyping: DraftStorage;
 	/** The repositories folded in the Workspace list, as `src/phone/folded.ts` writes them, or null when none is kept. */
 	folded: {
 		get(): string | null;
@@ -133,6 +137,9 @@ export interface TerminalDevice {
 	tapCursor?: TextSizeStore | undefined;
 	/** Whether an agent's question shows its choices as buttons (issue 1163). Absent means never. */
 	answers?: TextSizeStore | undefined;
+	/** Whether what is typed while not connected is kept, and where (issue 1165). Without both, nothing is. */
+	keepTyping?: TextSizeStore | undefined;
+	typing?: KeptTyping | undefined;
 	/** Where the session shown was scrolled to, when not at its last lines (issue 911). Absent means not kept. */
 	spot?: SpotKeeper | undefined;
 }
@@ -216,6 +223,9 @@ const KEY_ROW_KEY = "timber-phone-key-row";
 const FIT_WIDTH_KEY = "timber-phone-terminal-fit-width";
 const TAP_CURSOR_KEY = "timber-phone-terminal-tap-cursor";
 const ANSWERS_KEY = "timber-phone-answer-buttons";
+const KEEP_TYPING_KEY = "timber-phone-terminal-keep-typing";
+/** The words kept for a session are under this and its id. */
+const KEPT_TYPING_PREFIX = "timber-phone-kept-typing:";
 /** Where the service worker saves a tapped notification's session (push-notice.ts holds the same two). */
 const OPEN_CACHE = "timber-push";
 const OPEN_REQUEST = "./open-session";
@@ -249,10 +259,12 @@ export function browserPlatform(): PhonePlatform {
 		fitWidth: kept(storage, FIT_WIDTH_KEY),
 		tapCursor: kept(storage, TAP_CURSOR_KEY),
 		answers: kept(storage, ANSWERS_KEY),
+		keepTyping: kept(storage, KEEP_TYPING_KEY),
+		keptTyping: browserDrafts(storage, KEPT_TYPING_PREFIX),
 		folded: keptAndCleared(storage, FOLDED_KEY),
 		recentFiles: keptAndCleared(storage, RECENT_FILES_KEY),
 		connectionLog: kept(storage, CONNECTION_LOG_KEY),
-		drafts: browserDrafts(storage),
+		drafts: browserDrafts(storage, DRAFT_PREFIX),
 		places: keptAndCleared(storage, PLACES_KEY),
 		dictation: browserDictation(storage),
 		clipboard: browserClipboard(),
@@ -269,10 +281,10 @@ export function browserPlatform(): PhonePlatform {
 }
 
 /**
- * The drafts in localStorage, which keeps a value before the call returns, so the last keys typed are kept as the page
+ * The drafts, or the words kept (issue 1165), in localStorage under `prefix`, which keeps a value before the call returns, so the last keys typed are kept as the page
  * goes away. It can be missing, refuse, or be full, and then `set` says so.
  */
-function browserDrafts(storage: () => Storage | null): DraftStorage {
+function browserDrafts(storage: () => Storage | null, prefix: string): DraftStorage {
 	const attempt = <T,>(act: (held: Storage) => T, otherwise: T): T => {
 		try {
 			const held = storage();
@@ -282,13 +294,13 @@ function browserDrafts(storage: () => Storage | null): DraftStorage {
 		}
 	};
 	return {
-		get: name => attempt(held => held.getItem(DRAFT_PREFIX + name), null),
+		get: name => attempt(held => held.getItem(prefix + name), null),
 		set: (name, value) => attempt(held => {
-			held.setItem(DRAFT_PREFIX + name, value);
+			held.setItem(prefix + name, value);
 			return true;
 		}, false),
-		remove: name => attempt(held => held.removeItem(DRAFT_PREFIX + name), undefined),
-		names: () => attempt(held => Object.keys(held).filter(key => key.startsWith(DRAFT_PREFIX)).map(key => key.slice(DRAFT_PREFIX.length)), []),
+		remove: name => attempt(held => held.removeItem(prefix + name), undefined),
+		names: () => attempt(held => Object.keys(held).filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length)), []),
 	};
 }
 

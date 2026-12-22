@@ -16,8 +16,10 @@ export interface SettingsScreenProps {
 	status: Status;
 	/** The "Notify this phone" row, or null where it does not apply (the demo). */
 	push: PushView | null;
-	/** Where it keeps the two switches for the terminal (issue 1161). Absent means no rows. */
+	/** Where it keeps the switches for the terminal (issues 1161, 1163, and 1165). Absent means no rows. */
 	terminals?: TerminalSwitchStores | undefined;
+	/** Throw away what was typed while not connected (issue 1165). */
+	dropKept?: (() => void) | undefined;
 	/** The phone's dictation (issue 461): its rows show where it is available. Absent means none. */
 	dictation?: BrowserDictation | undefined;
 	/** This phone's Orchestration switch (issue 1093), the desktop's, and the change of this phone's. */
@@ -34,9 +36,9 @@ export interface SettingsScreenProps {
 }
 
 /**
- * The phone's Settings screen (issue 808): Orchestration (issue 1093), Notify this phone, the only place notifications are turned on, the worktree colors (issue 912), the key row (issue 1158), the terminal's width and cursor (issue 1161), the answer buttons (issue 1163), the dictation settings, what to do when the screen does not turn (issue 1159), and Disconnect.
+ * The phone's Settings screen (issue 808): Orchestration (issue 1093), Notify this phone, the only place notifications are turned on, the worktree colors (issue 912), the key row (issue 1158), the terminal's width and cursor (issue 1161), the answer buttons (issue 1163), keeping what is typed while not connected (issue 1165), the dictation settings, what to do when the screen does not turn (issue 1159), and Disconnect.
  */
-export function SettingsScreen({ status, push, terminals, dictation, orchestration, colors, onChangeColors, keyRow, turning, onBack, onDisconnect }: SettingsScreenProps) {
+export function SettingsScreen({ status, push, terminals, dropKept = () => undefined, dictation, orchestration, colors, onChangeColors, keyRow, turning, onBack, onDisconnect }: SettingsScreenProps) {
 	const scroller = useRef<HTMLDivElement>(null);
 	useKeepPlace(scroller);
 	return (
@@ -53,7 +55,7 @@ export function SettingsScreen({ status, push, terminals, dictation, orchestrati
 				{push !== null && <PushRow row={push.row} busy={push.busy} error={push.error} onToggle={push.onToggle} />}
 				<ColorsRow colors={colors} onChange={onChangeColors} />
 				{keyRow !== undefined && <KeyRowRow store={keyRow} />}
-				{terminals !== undefined && <TerminalSwitches stores={terminals} />}
+				{terminals !== undefined && <TerminalSwitches stores={terminals} dropKept={dropKept} />}
 				<DictationRows dictation={dictation} />
 				{turning != null && <TurnRow words={turning} />}
 				<section className="push-row">

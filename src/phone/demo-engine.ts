@@ -166,6 +166,7 @@ export function demoTerminals(
 			return { outcome: "subscribed", data: snapshot.data, seq: snapshot.seq, cols: size.cols, rows: size.rows };
 		},
 		unsubscribeTerminal: () => undefined,
+		readHiddenInput: async () => false,
 		seeTerminal: id => engine.see(id),
 		async widenTerminal(id, cols, fit) {
 			const before = engine.terminalSize(id);

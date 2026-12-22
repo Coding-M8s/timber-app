@@ -59,7 +59,7 @@ export function editWrites({ gone, text }: Edit, { agent, bracketed }: Target): 
 const MOST_AT_ONCE = 8000;
 
 /** `text` in pieces the desktop takes, never cut inside a character's two halves. */
-function pieces(text: string): string[] {
+export function pieces(text: string): string[] {
 	const cut: string[] = [];
 	for (let rest = text; rest !== "";) {
 		const half = rest.length > MOST_AT_ONCE && /[\ud800-\udbff]/.test(rest[MOST_AT_ONCE - 1]!) ? 1 : 0;

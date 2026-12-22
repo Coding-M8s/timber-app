@@ -16,12 +16,14 @@ import { INTERRUPT, agentRuns } from "../terminal-keys";
 import { readSwitch } from "../terminal-switches";
 import type { Arrows } from "../cursor-move";
 import { type TypedOutput, createTerminalOutput } from "../terminal-output";
+import { asksForSecret, useHiddenInput } from "../hidden-input";
 import { useAttachments } from "../use-attachments";
 import { useTerminalSelection } from "../use-terminal-selection";
 import { useVisiblePart } from "../use-visible-part";
 import { useLendColumns } from "../use-lend-columns";
 import { useMedia } from "../use-media";
 import { AnswerButtons } from "./AnswerButtons";
+import type { DirectInputProps } from "../use-direct-input";
 import { DirectKeys } from "./DirectKeys";
 import { keepFocus } from "./KeyBar";
 import { BranchButton, Chevron, type Status } from "./parts";
@@ -70,8 +72,7 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 	const stopListening = useRef<() => void>(() => undefined);
 	const selection = useTerminalSelection(device?.clipboard, stopListening);
 	const links = useTerminalLinks();
-	const { follow, seq } = useFollow(engine, session.id, live, drawing, selection.missed, seeableKind(session));
-	const takes = terminalTakesInput(session, follow, live);
+	const { follow, seq, takes, disabled, keep } = useSessionInput({ engine, session, device, live, drawing, refresh: selection.missed });
 	const notice = terminalNotice(session, follow);
 	const theme = appearanceTheme(appearance, useMedia("(prefers-color-scheme: dark)"));
 	const switches = switchesOf(device, session);
@@ -105,7 +106,7 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 					}}
 				/>
 				<DirectKeys
-					engine={engine} session={session} disabled={!takes} out={out} files={files} drawing={drawing} dictation={device?.dictation} clipboard={device?.clipboard} keyRow={device?.keyRow}
+					engine={engine} session={session} disabled={disabled} keep={keep} out={out} files={files} drawing={drawing} dictation={device?.dictation} clipboard={device?.clipboard} keyRow={device?.keyRow}
 					stopListening={stopListening} stopped={typing.stopped} moved={typing.moved} field={typing.field} keyboardOpen={typing.keyboardOpen} focusField={more.focusField}
 				/>
 			</SelectionFoot>
@@ -214,13 +215,58 @@ function TerminalNotices({ live, notice }: { live: boolean; notice: string | nul
 	);
 }
 
+interface Followed {
+	follow: FollowState;
+	/** The engine whose copy the screen last drew, or null before the first. A reconnect makes another. */
+	by: PhoneEngine | null;
+	/** The number of the last output part on the screen, or null when there is none. */
+	seq: () => number | null;
+}
+
+interface SessionInputParts {
+	engine: PhoneEngine;
+	session: TerminalSession;
+	device: Pick<TerminalDevice, "keepTyping" | "typing"> | undefined;
+	live: boolean;
+	drawing: TerminalDrawing | null;
+	refresh: number;
+}
+
+interface SessionInput extends Pick<DirectInputProps, "disabled" | "keep">, Pick<Followed, "follow" | "seq"> {
+	/** Whether the session can be typed into. */
+	takes: boolean;
+}
+
+/**
+ * Follows the session, and says whether the keys are off and what of the typing is kept meanwhile (issue 1165). With the switch on, the terminal is
+ * typed into only once it is drawn again after a reconnect. Nothing is kept before the screen drew the session once,
+ * since only then it is known that no password is asked for.
+ */
+function useSessionInput({ engine, session, device, live, drawing, refresh }: SessionInputParts): SessionInput {
+	const { follow, by, seq } = useFollow(engine, session.id, live, drawing, refresh, seeableKind(session));
+	const takes = terminalTakesInput(session, follow, live);
+	const typing = readSwitch(device?.keepTyping?.get()) ? device?.typing : undefined;
+	const ready = takes && by === engine;
+	const hidden = useHiddenInput(engine, session.id, typing !== undefined && ready);
+	if (typing === undefined) return { follow, seq, takes, disabled: !takes, keep: undefined };
+	const keeping = keepsTyping({ ready, live, running: session.state.kind === "running", follow: follow.kind, hidden: hidden.current, before: drawing?.beforeCursor() ?? "" });
+	return { follow, seq, takes, disabled: !ready, keep: { typing, keeping } };
+}
+
+/** Whether what is typed now is kept: the session runs, the connection is lost or just coming back, and the program hides nothing (`hidden` is null while that is not known). */
+export function keepsTyping({ ready, live, running, follow, hidden, before }: { ready: boolean; live: boolean; running: boolean; follow: FollowState["kind"]; hidden: boolean | null; before: string }): boolean {
+	const comingBack = follow === "waiting" || follow === "following";
+	return !ready && running && (!live || comingBack) && hidden === false && !asksForSecret(before);
+}
+
 /**
  * Follows the session while the page can, and again whenever the engine or the connection changes (each reconnect
  * makes a new engine): every part goes through one feed, so the screen shows one clean copy, never a part twice.
  * A session on screen is also a seen one (`useSeen`).
  */
-function useFollow(engine: PhoneEngine, id: string, live: boolean, drawing: TerminalDrawing | null, refresh: number, seeable: ShownStatusKind | null): { follow: FollowState; seq: () => number | null } {
+function useFollow(engine: PhoneEngine, id: string, live: boolean, drawing: TerminalDrawing | null, refresh: number, seeable: ShownStatusKind | null): Followed {
 	const [follow, setFollow] = useState<FollowState>({ kind: "waiting" });
+	const [by, setBy] = useState<PhoneEngine | null>(null);
 	useSeen(engine, id, live, seeable);
 	const feed = useMemo(() => drawing === null ? null : createTerminalFeed(drawing), [drawing]);
 	useEffect(() => {
@@ -241,7 +287,10 @@ function useFollow(engine: PhoneEngine, id: string, live: boolean, drawing: Term
 		engine.subscribeTerminal(id).then(answer => {
 			if (gone) return;
 			if (answer.outcome === "subscribed") {
-				void drawSubscribed({ drawing, feed, answer, gone: () => gone, drawn: () => setFollow({ kind: "following" }) });
+				void drawSubscribed({ drawing, feed, answer, gone: () => gone, drawn: () => {
+					setFollow({ kind: "following" });
+					setBy(engine);
+				} });
 			} else setFollow(answer.outcome === "gone" ? { kind: "gone" } : { kind: "unsupported", message: answer.message });
 		}, (error: unknown) => {
 			if (!gone) setFollow({ kind: "failed", message: messageOf(error) });
@@ -254,7 +303,7 @@ function useFollow(engine: PhoneEngine, id: string, live: boolean, drawing: Term
 			engine.unsubscribeTerminal(id);
 		};
 	}, [engine, id, live, feed, drawing, refresh]);
-	return { follow, seq: () => feed?.seq() ?? null };
+	return { follow, by, seq: () => feed?.seq() ?? null };
 }
 
 /** The state a session shows when it is one that can be seen (Done, Error, or crashed), or null. */

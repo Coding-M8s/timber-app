@@ -7,6 +7,7 @@ import { FILLER } from "../typing-field";
 import { type FootKey, type RowKey, agentRuns } from "../terminal-keys";
 import { type DirectInputProps, type DirectInputView, useDirectInput } from "../use-direct-input";
 import { ArrangedKeyBar } from "./ArrangedKeyBar";
+import { KeptLine } from "./KeptLine";
 import { AttachButton, AttachmentPicker, AttachmentTray } from "./Attachments";
 import { DictationLine, KeyboardButton, KeyButton, MicrophoneButton, TerminalKey, keepFocus } from "./KeyBar";
 
@@ -28,6 +29,8 @@ export function DirectKeys(props: DirectKeysProps) {
 	const view = useDirectInput(props);
 	const { input, voice, endVoice } = view;
 	const [pasting, setPasting] = useState(false);
+	// The keyboard stays up while what is typed is kept (issue 1165).
+	const noTyping = disabled && props.keep?.keeping !== true;
 	useFocusOnce(field, props.focusField, disabled);
 
 	const press = (key: RowKey) => {
@@ -75,17 +78,21 @@ export function DirectKeys(props: DirectKeysProps) {
 		voice: <MicrophoneButton voice={voice} disabled={disabled} />,
 		clear: <KeyButton id="clear" label="Clear" name="Clear what is typed" disabled={disabled} press={clear} />,
 		paste: <KeyButton id="paste" label="Paste" name="Paste" disabled={disabled} press={paste} />,
-		keyboard: <KeyboardButton open={keyboardOpen} disabled={disabled} toggle={toggleKeyboard} />,
+		keyboard: <KeyboardButton open={keyboardOpen} disabled={noTyping} toggle={toggleKeyboard} />,
 	};
 	const isOther = (key: FootKey): key is keyof typeof others => key in others;
 
 	return (
 		<div className="terminal-input">
+			{props.keep !== undefined && <KeptLine typing={props.keep.typing} session={props.session.id} send={disabled ? null : words => {
+				endVoice();
+				input.sendKept(words);
+			}} />}
 			<DictationLine voice={voice} />
 			<Lines heard={view.heard} note={view.note} />
 			<AttachmentTray files={files} />
 			<ArrangedKeyBar store={props.keyRow} dictates={voice.offered} disabled={disabled} begin={arrange} draw={key => isOther(key) ? others[key] : <TerminalKey id={key} held={view.held} disabled={disabled} press={press} />} />
-			<HiddenField view={view} field={field} disabled={disabled} corrects={agentRuns(props.session)} />
+			<HiddenField view={view} field={field} disabled={noTyping} corrects={agentRuns(props.session)} />
 			<AttachmentPicker files={files} />
 			{pasting && <PasteSheet onPaste={text => {
 				setPasting(false);

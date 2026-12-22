@@ -3,11 +3,12 @@ import type { PhoneEngine } from "../shared/phone/methods";
 import { afterTimeout } from "../shared/speech-service";
 import type { TerminalSession } from "../shared/terminal";
 import { clearBytes } from "./direct-typing";
-import { type DirectInput, type DirectInputParts, createDirectInput } from "./direct-input";
+import { type DirectInput, type DirectInputParts, type TypingMode, createDirectInput } from "./direct-input";
 import type { Arrows } from "./cursor-move";
 import type { BrowserDictation } from "./platform";
 import type { TerminalDrawing } from "./screens/TerminalView";
 import { type Held, agentRuns } from "./terminal-keys";
+import type { KeptTyping } from "./kept-typing";
 import type { TypedOutput } from "./terminal-output";
 import type { Attachments } from "./use-attachments";
 import { type Voice, useVoice } from "./use-voice";
@@ -27,6 +28,8 @@ export interface DirectInputProps {
 	field: RefObject<HTMLTextAreaElement | null>;
 	/** Set to what moves the cursor to a tap (issue 1161). */
 	moved: RefObject<(arrows: Arrows) => void>;
+	/** Where what is typed while not connected is kept, and whether it is now (issue 1165). Absent while the switch is off. */
+	keep?: { typing: KeptTyping; keeping: boolean } | undefined;
 }
 
 export interface DirectInputView {
@@ -47,6 +50,12 @@ function setField(field: HTMLTextAreaElement | null, value: string): void {
 	field.setSelectionRange(value.length, value.length);
 }
 
+/** Where what is typed goes now. */
+const modeOf = ({ disabled, keep }: Pick<DirectInputProps, "disabled" | "keep">): TypingMode => !disabled ? "live" : keep?.keeping === true ? "keep" : "off";
+
+/** What becomes of words heard: said to the terminal or to what is kept, or, while neither takes them, waiting for the terminal. With the switch of issue 1165 on nothing is typed by itself later, so they are dropped. */
+export const heardGo = (mode: TypingMode, switchedOn: boolean): "say" | "wait" | "drop" => mode !== "off" ? "say" : switchedOn ? "drop" : "wait";
+
 /** Dictated words are shown over the keys while they are heard, and typed once when listening ends, so nothing typed is ever taken back. There they wait for a Return (issue 949). */
 function useSpokenWords(input: DirectInput, returned: RefObject<() => void>, props: DirectInputProps): Pick<DirectInputView, "voice" | "heard" | "endVoice"> & { take(): string } {
 	const [heard, setHeard] = useState("");
@@ -56,10 +65,11 @@ function useSpokenWords(input: DirectInput, returned: RefObject<() => void>, pro
 		setHeard(text);
 	};
 	const flush = () => {
-		if (props.disabled || words.current === "") return;
 		const said = words.current;
+		const go = heardGo(modeOf(props), props.keep !== undefined);
+		if (said === "" || go === "wait") return;
 		put("");
-		input.say(said);
+		if (go === "say") input.say(said);
 	};
 	const voice = useVoice({
 		engine: props.engine, dictation: props.dictation, disabled: props.disabled, text: () => words.current, put,
@@ -120,9 +130,14 @@ export function useDirectInput(props: DirectInputProps): DirectInputView {
 		typed: () => latest.current.drawing?.typed(),
 		held: setHeld,
 		tell: setNote,
+		kept: () => latest.current.keep?.typing.read(latest.current.session.id) ?? "",
+		keep: edit => latest.current.keep?.typing.edit(latest.current.session.id, edit),
 		after: afterTimeout,
 		now: () => performance.now(),
 	} satisfies DirectInputParts));
+	const mode = modeOf(props);
+	// Before the words heard, which go where the mode says.
+	useEffect(() => input.turn(mode), [input, mode]);
 	const { take, ...spoken } = useSpokenWords(input, returned, props);
 	taken.current = take;
 	stopListening.current = spoken.endVoice;
@@ -131,9 +146,6 @@ export function useDirectInput(props: DirectInputProps): DirectInputView {
 		// Words heard and not typed yet belong where the cursor is.
 		if (!disabled && !spoken.voice.recording && spoken.heard === "") input.move(arrows);
 	};
-	useEffect(() => {
-		if (disabled) input.off();
-	}, [input, disabled]);
 	useEffect(() => {
 		if (!disabled) input.filesChanged();
 	}, [input, disabled, files.items, files.sending, files.picking]);

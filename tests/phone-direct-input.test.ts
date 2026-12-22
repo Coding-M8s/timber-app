@@ -4,6 +4,7 @@ import { TYPING_LOST, createDirectInput } from "../src/phone/direct-input";
 import type { RowKey } from "../src/phone/terminal-keys";
 import { PICTURE_SETTLES_MS, RETURN_NOT_SENT, RETURN_WAITS } from "../src/phone/waiting-return";
 import { FILLER } from "../src/phone/typing-field";
+import { editedText } from "../src/phone/kept-typing";
 
 /* Issue 949: everything the Terminal screen sends while the terminal is typed into directly, with a stand-in clock, files and output. */
 
@@ -13,7 +14,7 @@ const settled = async () => {
 };
 
 function made({ agent = true, applicationCursor = false } = {}) {
-	const state = { items: [] as Attachment[], picking: false, sending: false, takes: true, note: null as string | null, held: null as string | null, heard: "", value: FILLER, now: 1000, late: null as string | null };
+	const state = { items: [] as Attachment[], picking: false, sending: false, takes: true, note: null as string | null, held: null as string | null, heard: "", kept: "", value: FILLER, now: 1000, late: null as string | null };
 	const sent: string[] = [];
 	let timers: { at: number; run: () => void }[] = [];
 	const input = createDirectInput({
@@ -44,6 +45,8 @@ function made({ agent = true, applicationCursor = false } = {}) {
 		typed: () => undefined,
 		held: held => void (state.held = held),
 		tell: note => void (state.note = note),
+		kept: () => state.kept,
+		keep: edit => void (state.kept = editedText(state.kept, edit)),
 		after(milliseconds, run) {
 			const timer = { at: state.now + milliseconds, run };
 			timers.push(timer);
@@ -105,6 +108,135 @@ describe("a tap that moves the cursor (issue 1161)", () => {
 		waiting.input.move([["left", 2]]);
 		expect(waiting.sent).toEqual([]);
 		expect(waiting.state.note).toBe(RETURN_WAITS);
+	});
+});
+
+describe("while not connected, with the switch on (issue 1165)", () => {
+	const offline = (more = {}) => {
+		const phone = made(more);
+		phone.type("sent");
+		phone.input.turn("keep");
+		phone.sent.length = 0;
+		return phone;
+	};
+
+	test("letters, a correction, and Backspace change what is kept, and nothing goes to the terminal", () => {
+		const { state, sent, type, input } = offline();
+		type("hello wrold");
+		state.value = state.value.replace("wrold", "world");
+		input.changed({ value: state.value, kind: "insertReplacementText", composing: false });
+		expect(state.kept).toBe("hello world");
+		state.value = state.value.slice(0, -1);
+		input.changed({ value: state.value, kind: "deleteContentBackward", composing: false });
+		expect(state.kept).toBe("hello worl");
+		expect(sent).toEqual([]);
+	});
+
+	test("Backspace goes on into words kept before, and does nothing when none are left", () => {
+		const { state, input } = offline();
+		state.kept = "ab";
+		for (let round = 0; round < 3; round += 1) {
+			state.value = state.value.slice(0, -1);
+			input.changed({ value: state.value, kind: "deleteContentBackward", composing: false });
+		}
+		expect(state.kept).toBe("");
+	});
+
+	test("Enter, the keys, a real keyboard's keys, Clear, and a tap that moves the cursor are neither kept nor sent", () => {
+		const { state, sent, type, input } = offline();
+		type("one");
+		type("\n", "insertLineBreak");
+		for (const key of ["enter", "ctrl", "esc", "up", "ctrl-c", "tab"] satisfies RowKey[]) input.press(key);
+		input.keyDown({ key: "c", ctrlKey: true, shiftKey: false, altKey: false, metaKey: false, isComposing: false });
+		input.clear();
+		input.move([["left", 1]]);
+		input.enter();
+		expect([state.kept, sent, state.held]).toEqual(["one", [], null]);
+	});
+
+	test("pasted and dictated words are kept a space apart, with no line break", () => {
+		const { state, sent, type, input } = offline();
+		type("one");
+		input.paste("two\r\nthree");
+		input.say("four");
+		type("!");
+		expect([state.kept, sent]).toEqual(["one two three four!", []]);
+	});
+
+	test("connected again, letters go to the terminal, and a Backspace never counts what was kept", () => {
+		const { state, sent, type, input } = offline();
+		type("kept");
+		input.turn("live");
+		expect([sent, state.value]).toEqual([[], FILLER]);
+		type("x");
+		expect([sent, state.kept]).toEqual([["x"], "kept"]);
+	});
+
+	test("a word being composed as the connection comes back is kept whole, and the next one is typed", () => {
+		const { state, sent, type, input } = offline();
+		type("hel", "insertCompositionText", true);
+		input.turn("live");
+		type("lo", "insertCompositionText", true);
+		input.changed({ value: state.value, kind: "", composing: false });
+		expect([state.kept, sent]).toEqual(["hello", []]);
+		type("x");
+		expect([state.kept, sent]).toEqual(["hello", ["x"]]);
+	});
+
+	test("a word being composed as the connection is lost keeps only its rest", () => {
+		const phone = made();
+		phone.type("hel", "insertCompositionText", true);
+		phone.input.turn("keep");
+		phone.type("lo", "insertCompositionText", true);
+		phone.input.changed({ value: phone.state.value, kind: "", composing: false });
+		expect(phone.state.kept).toBe("lo");
+	});
+
+	test("the kept words are typed as one paste for an agent, without Enter", () => {
+		const { sent, input } = offline();
+		input.turn("live");
+		input.sendKept("fix the test");
+		// A space apart from the "sent" of before, unless they begin with one.
+		expect(sent).toEqual(["\x1b[200~ fix the test\x1b[201~"]);
+		input.sendKept(" and that");
+		expect(sent[1]).toEqual("\x1b[200~ and that\x1b[201~");
+	});
+
+	test("long kept words go to a shell in writes the desktop takes, and long typed text goes as it always did", () => {
+		const { sent, input, state } = made({ agent: false });
+		input.sendKept("k".repeat(9000));
+		expect(sent.map(each => each.length)).toEqual([8000, 1000]);
+		state.value = FILLER;
+		const typed = made({ agent: false });
+		typed.type("t".repeat(9000));
+		expect(typed.sent.map(each => each.length)).toEqual([9000]);
+	});
+
+	test("a file that is ready does not go in while not connected", async () => {
+		const phone = made();
+		phone.type("hel", "insertCompositionText", true);
+		await phone.files(file("ready"));
+		phone.input.turn("keep");
+		phone.sent.length = 0;
+		phone.type("lo", "insertCompositionText", true);
+		phone.input.changed({ value: phone.state.value, kind: "", composing: false });
+		await settled();
+		expect([phone.state.kept, phone.sent]).toEqual(["lo", []]);
+		phone.input.turn("live");
+		phone.input.filesChanged();
+		await settled();
+		expect(phone.sent).toContain("insert:1");
+	});
+
+	test("a composed word that is cut as nothing may be kept any more is not kept, and what is typed later goes to the terminal", () => {
+		const { state, sent, type, input } = offline();
+		type("hel", "insertCompositionText", true);
+		input.turn("off");
+		type("lo", "insertCompositionText", true);
+		expect(state.kept).toBe("hel");
+		input.turn("live");
+		type("x");
+		expect([state.kept, sent.join("")]).toEqual(["hel", "x"]);
 	});
 });
 
@@ -266,7 +398,7 @@ describe("files and Return", () => {
 	});
 
 	test("typing, Clear, Stop, or a session that takes nothing drops a Return that waits, and says so", async () => {
-		const drops: ((made_: ReturnType<typeof made>) => void)[] = [({ type }) => type("x"), ({ input }) => input.clear(), ({ input }) => input.stopped(), ({ input }) => input.off()];
+		const drops: ((made_: ReturnType<typeof made>) => void)[] = [({ type }) => type("x"), ({ input }) => input.clear(), ({ input }) => input.stopped(), ({ input }) => input.turn("off")];
 		for (const drop of drops) {
 			const each = made();
 			await each.files(file("uploading"));
@@ -334,7 +466,7 @@ test("a lost key and a late Return that was dropped are told, and the next key c
 	type("a");
 	expect(state.note).toBeNull();
 	state.late = "\r";
-	input.off();
+	input.turn("off");
 	expect(state.note).toBe(RETURN_NOT_SENT);
 	input.focused();
 	expect(state.value).toBe(FILLER);

@@ -1,7 +1,8 @@
-import { type HardwareKey, editWrites, hardwareKey, heldBytes, pasteWrites } from "./direct-typing";
+import { type HardwareKey, editWrites, hardwareKey, heldBytes, pasteWrites, pieces } from "./direct-typing";
 import { type Held, type RowKey, pressKey, rowKeyBytes } from "./terminal-keys";
 import type { Arrows } from "./cursor-move";
 import type { TypedOutput } from "./terminal-output";
+import type { Edit } from "./direct-typing";
 import { type FieldChange, createTypingField } from "./typing-field";
 import { RETURN_NOT_SENT, type WaitingReturnParts, createWaitingReturn } from "./waiting-return";
 
@@ -31,7 +32,13 @@ export interface DirectInputParts extends Pick<WaitingReturnParts, "files" | "in
 	held(held: Held): void;
 	/** A line for the person, or null. */
 	tell(note: string | null): void;
+	/** While not connected (issue 1165): what is kept for the session, and a change of it. */
+	kept(): string;
+	keep(edit: Edit): void;
 }
+
+/** Where what is typed goes: to the terminal, to what is kept while not connected (issue 1165), or nowhere. */
+export type TypingMode = "live" | "keep" | "off";
 
 export interface DirectInput {
 	/** The hidden field changed. */
@@ -43,6 +50,8 @@ export interface DirectInput {
 	paste(text: string): void;
 	/** Dictated words: at the cursor, a space apart from what was typed. */
 	say(words: string): void;
+	/** Type the words that were kept while not connected. However long, each write is one the desktop takes. */
+	sendKept(words: string): void;
 	clear(): void;
 	/** A tap in the text moves the cursor (issue 1161). Not while a Return is on its way, a word is composed, or Ctrl or Alt is held: the arrows would mean something else. */
 	move(arrows: Arrows): void;
@@ -53,8 +62,8 @@ export interface DirectInput {
 	filesChanged(): void;
 	/** Dictation began: let Ctrl or Alt go. */
 	release(): void;
-	/** The session cannot be typed into now. */
-	off(): void;
+	/** Where what is typed goes from here on. */
+	turn(mode: TypingMode): void;
 	/** Something typed got no answer. */
 	lost(): void;
 	/** The field has the keyboard again. */
@@ -69,12 +78,16 @@ export function createDirectInput(parts: DirectInputParts): DirectInput {
 	const { out, program, tell } = parts;
 	let held: Held = null;
 	let letterAt = Number.NEGATIVE_INFINITY;
+	let mode: TypingMode = "live";
+	/** The field's text goes to what is kept. It outlasts `keep` until the word being composed ends, which would else be cut in two. */
+	let keeps = false;
 	/** The character before the terminal's cursor, as far as it is known: words and files go in a space apart from it. */
 	let before = "";
 
 	const field = createTypingField({
 		set: parts.set,
 		edit(edit, returning) {
+			if (keeps) return keepEdit(edit);
 			// Ctrl or Alt is for the Return, not for the correction it accepts.
 			const bytes = returning ? null : heldBytes(edit, held);
 			if (!returning) hold(null);
@@ -88,7 +101,8 @@ export function createDirectInput(parts: DirectInputParts): DirectInput {
 			if (words !== "") field.keepLast(edit.text);
 			before = lastLetter(field.typed());
 		},
-		enter: () => press("enter"),
+		// Return is never kept.
+		enter: () => void (keeps || press("enter")),
 	});
 
 	const returns = createWaitingReturn({
@@ -138,16 +152,57 @@ export function createDirectInput(parts: DirectInputParts): DirectInput {
 		return parts.insert();
 	}
 
-	/** Type dictated words, a space apart from what is there. Answers what went. */
-	function speak(words: string): string {
-		const text = before === "" ? words : ` ${words}`;
-		write(editWrites({ gone: "", text }, program()));
+	/** Type words the field did not type, a space apart from what is there. Answers what went. */
+	function speak(words: string, cut = (write: string) => [write]): string {
+		const text = before === "" || /^\s/.test(words) ? words : ` ${words}`;
+		write(editWrites({ gone: "", text }, program()).flatMap(cut));
 		letterAt = parts.now();
 		before = lastLetter(words);
 		return text;
 	}
 
+	/** The rest of a composed word that was cut as nothing may be kept any more is dropped. */
+	function keepEdit(edit: Edit): void {
+		if (mode !== "off") parts.keep(edit);
+	}
+
+	/** Keep words that did not come through the field, a space apart from what is kept. */
+	function keepWords(words: string): void {
+		parts.keep({ gone: "", text: /(^|\s)$/.test(parts.kept()) ? words : ` ${words}` });
+		field.startOver();
+	}
+
+	/** The session cannot be typed into now. */
+	function off(): void {
+		hold(null);
+		returns.drop();
+		if (out.cancel()) tell(RETURN_NOT_SENT);
+		field.startOver();
+	}
+
+	function turn(next: TypingMode): void {
+		if (next === mode) return;
+		const before = mode;
+		mode = next;
+		if (before === "live") off();
+		if (next === "keep") keeps = true;
+		else if (before === "keep") stopKeeping();
+		else if (keeps) {
+			// The composition was cut, and its end never came: it takes nothing of what is typed now.
+			keeps = false;
+			field.startOver();
+		}
+	}
+
+	/** What is typed from here on is not kept, and what was kept is not edited by the field any more. */
+	function stopKeeping(): void {
+		if (field.composing()) return;
+		keeps = false;
+		field.startOver();
+	}
+
 	function press(key: RowKey): void {
+		if (mode === "keep") return;
 		// Alt and Return is a key of its own, a line break to an agent. Ctrl means nothing for Return.
 		if (key === "enter" && held !== "alt") return parts.returned();
 		const pressed = pressKey(key, held, program().applicationCursor);
@@ -158,26 +213,39 @@ export function createDirectInput(parts: DirectInputParts): DirectInput {
 	return {
 		changed(change) {
 			field.changed(change);
-			returns.changed();
+			if (keeps && mode !== "keep") stopKeeping();
+			// Nothing goes to the terminal now, so no file does either.
+			if (mode !== "keep") returns.changed();
 		},
 		keyDown(event) {
 			const real = hardwareKey(event);
-			if (real === null) return;
+			if (real === null || mode === "keep") return;
 			if ("key" in real) press(real.key);
 			else other([real.bytes]);
 		},
 		press,
-		paste: text => other(pasteWrites(text, program().bracketed)),
-		say(words) {
-			if (words !== "") field.add(speak(words));
+		paste(text) {
+			if (mode === "keep") keepWords(text);
+			else other(pasteWrites(text, program().bracketed));
 		},
-		clear: () => other([program().clear]),
+		say(words) {
+			if (words === "") return;
+			if (mode === "keep") keepWords(words);
+			else field.add(speak(words));
+		},
+		sendKept(words) {
+			field.add(speak(words, pieces));
+		},
+		clear() {
+			if (mode !== "keep") other([program().clear]);
+		},
 		move(arrows) {
-			if (held !== null || field.composing() || returns.waits() || out.waits()) return;
+			if (mode === "keep" || held !== null || field.composing() || returns.waits() || out.waits()) return;
 			const { applicationCursor } = program();
 			other([arrows.map(([key, times]) => rowKeyBytes(key, applicationCursor)!.repeat(times)).join("")]);
 		},
 		enter() {
+			if (mode === "keep") return;
 			hold(null);
 			returns.press();
 		},
@@ -188,12 +256,7 @@ export function createDirectInput(parts: DirectInputParts): DirectInput {
 		},
 		filesChanged: returns.changed,
 		release: () => hold(null),
-		off() {
-			hold(null);
-			returns.drop();
-			if (out.cancel()) tell(RETURN_NOT_SENT);
-			field.startOver();
-		},
+		turn,
 		lost: () => tell(TYPING_LOST),
 		focused: field.startOver,
 		leave: returns.stop,

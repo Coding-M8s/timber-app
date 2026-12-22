@@ -19,6 +19,7 @@ import { countEmoji } from "../terminal-emoji";
 import { isZoomed } from "../keyboard";
 import { NO_PINCH, watchPinch } from "../terminal-pinch";
 import { createScroller, goToLine, goToNewest } from "../terminal-scroll";
+import { textBeforeCursor } from "../hidden-input";
 import { type Swipe, watchSwipe } from "../terminal-swipe";
 import { watchWheelForm } from "../terminal-wheel";
 import { createTextSizing, type TextSizing } from "../terminal-sizing";
@@ -49,6 +50,8 @@ export interface TerminalDrawing {
 	applicationCursor(): boolean;
 	/** Whether the program asked for bracketed paste (mode 2004), as xterm read it from the output. */
 	bracketedPaste(): boolean;
+	/** The text before the cursor on its row (issue 1165). */
+	beforeCursor(): string;
 	/**
 	 * The columns that fit the pane's width now, or null before xterm has drawn a cell (issue 862). Worked out from
 	 * a cell at 12px whatever size is shown, so the text size never changes the columns the desktop is asked for.
@@ -431,6 +434,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 				},
 				applicationCursor: () => shown.modes.applicationCursorKeysMode,
 				bracketedPaste: () => shown.modes.bracketedPasteMode,
+				beforeCursor: () => textBeforeCursor(shown),
 				ownColumns(asked) {
 					const cell = choice.current.kind === "fit" ? standardCell : text.screenWidth() / shown.cols;
 					const measured = fittingColumns({ paneWidth: scroller.clientWidth, hostPadding: padding("Left") + padding("Right"), cellWidth: cell ?? 0 });

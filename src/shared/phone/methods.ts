@@ -384,6 +384,8 @@ export const PHONE_METHODS = {
 	unsubscribeTerminal: { kind: "socket", writes: false, wait: "answer", params: sessionId },
 	// Issue 862: a phone turned sideways lends a session it follows the columns that fit it, never fewer than the window's.
 	widenTerminal: { kind: "socket", writes: true, wait: "answer", params: lentColumns },
+	// Issue 1165: whether a session the phone follows hides what is typed, as for a password, so the phone keeps nothing of it.
+	readHiddenInput: { kind: "socket", writes: false, wait: "answer", params: sessionId },
 	// Issue 826: whether the phone shows a session, answered when the desktop asks before it pushes.
 	answerShown: { kind: "socket", writes: false, wait: "answer", params: shownAnswer },
 	// Issue 827: the phone shows this session, so its notification goes from the desktop and from every phone.
@@ -644,6 +646,8 @@ export interface PhoneTerminals {
 	 * rejects.
 	 */
 	widenTerminal(id: string, cols: number | null, fit?: PhoneFit): Promise<boolean>;
+	/** Whether the program in a followed session hides what is typed now, as for a password (issue 1165). False where the desktop cannot tell. */
+	readHiddenInput(id: string): Promise<boolean>;
 	/** This phone shows the session (issue 827): the desktop takes its notification back, from every phone. Nothing to wait for. */
 	seeTerminal(id: string): void;
 	onTerminalSize(listener: (size: PhoneTerminalSize) => void): () => void;

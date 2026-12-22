@@ -25,7 +25,7 @@ import { UPLOAD_PART_BYTES } from "../src/shared/phone/uploads";
 import { codeToken, readCode, readOffer, readPublicOffer } from "../src/shared/phone/offer";
 import { ManualClock } from "./support/manual-clock";
 import { noFileChanges, noTerminals, otherReads } from "./support/phone";
-import { MAX_MESSAGE_BYTES, MAX_READS_IN_FLIGHT, PHONE_CLOSE } from "../src/shared/phone/protocol";
+import { MAX_MESSAGE_BYTES, MAX_READS_IN_FLIGHT, PHONE_CLOSE, READS_BUSY } from "../src/shared/phone/protocol";
 import { type Channel, type SessionKeys, b64, b64url, createChannel, makeHello, openWelcome } from "../src/shared/phone/secure-channel";
 
 /*
@@ -1569,6 +1569,49 @@ describe("terminals on a phone (issue 450)", () => {
 		}
 		return got;
 	}
+
+	test("a phone hears whether a session it follows hides what is typed, and only of that one, while it is paired (issue 1165)", async () => {
+		const terminals = terminalSource(() => started.bridge);
+		const asked: string[] = [];
+		const slow = Promise.withResolvers<boolean>();
+		const started = start({
+			terminals: {
+				...terminals.source,
+				async hidesInput(id) {
+					asked.push(id);
+					return true;
+				},
+			},
+		});
+		terminals.open("s1", "Password: ");
+		const held = scan(started);
+		const client = await connect(started.socketUrl, held);
+		expect(await client.ask("readHiddenInput", "s1")).toMatchObject({ error: "This phone is not following that terminal." });
+		await client.ask("subscribeTerminal", "s1");
+		for (const bad of ["", 7, null, { id: "s1" }]) expect(await client.ask("readHiddenInput", bad)).toMatchObject({ error: "readHiddenInput was asked with what it does not take." });
+		expect(asked).toEqual([]);
+		expect(await client.ask("readHiddenInput", "s1")).toMatchObject({ result: true });
+		started.pairing.revoke(held.deviceId);
+		expect(await client.ask("readHiddenInput", "s1")).toMatchObject({ error: "This phone is not connected. Connect again." });
+		expect(asked).toEqual(["s1"]);
+		// Each starts a process on the desktop, so only so many run at once.
+		const manyTerminals = terminalSource(() => many.bridge);
+		const many = start({ terminals: { ...manyTerminals.source, hidesInput: () => slow.promise } });
+		manyTerminals.open("s1", "x");
+		const busy = await connect(many.socketUrl, scan(many));
+		await busy.ask("subscribeTerminal", "s1");
+		const running = Array.from({ length: MAX_READS_IN_FLIGHT }, () => busy.ask("readHiddenInput", "s1"));
+		expect(await busy.ask("readHiddenInput", "s1")).toMatchObject({ error: READS_BUSY });
+		slow.resolve(true);
+		for (const answer of await Promise.all(running)) expect(answer).toMatchObject({ result: true });
+		expect(await busy.ask("readHiddenInput", "s1")).toMatchObject({ result: true });
+		// A desktop that cannot tell says no.
+		const plain = withTerminals();
+		plain.terminals.open("s1", "x");
+		const other = await connect(plain.started.socketUrl, scan(plain.started));
+		await other.ask("subscribeTerminal", "s1");
+		expect(await other.ask("readHiddenInput", "s1")).toMatchObject({ result: false });
+	});
 
 	test("subscribing says that emoji are counted as agents do, while the desktop's setting is on (issue 1124)", async () => {
 		const terminals = terminalSource(() => started.bridge);
