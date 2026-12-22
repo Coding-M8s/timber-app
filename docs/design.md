@@ -5186,6 +5186,9 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   the keys" opens a list of the row in 14px `text`: a 44px row for each key with Up,
   Down, and Remove, 44px each, then "Add a key" with the sheet's chips, and "Reset to
   the default row".
+  Then two switches, off at first and always shown (issue 1161), in the style of
+  "Notify this phone": "Fit terminals to this phone" and "Tap to move the
+  cursor", each with its note under it, kept on the phone.
   Only where dictation is available (a secure context, and a speech
   recognizer in the browser or a microphone it can record), the dictation rows (issue 461), in the same
   style, kept on the phone: "Pause before listening stops" with a
@@ -5667,7 +5670,10 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   8 and Bigger at 24, from 8 to 24 in steps of 1, 12 by default; Fit to width
   picks the biggest size at which every column shows, and may go under 8. The
   choice is kept on the phone for every terminal. A pinch on the terminal
-  changes it too. A notice line under the
+  changes it too. While the person uses the session on the desktop and this phone
+  is to have it at its own width (issue 1161), a button "Use this phone's width", drawn as "Fit to
+  width" is after a pinch and in its place, stands over the terminal's top right. With "Tap to move the
+  cursor" on, a 2px ring in `focus`, 1px off and with a 2px radius, goes around the cursor's cell. A notice line under the
   header, 13px `text2` on the surface, says "Not connected", how the session
   ended ("The session ended. Exited with code 3."), or the desktop's reason
   where terminals cannot run. The terminal is xterm.js drawn in the page, in

@@ -69,6 +69,31 @@ export function leftShowing(pane: { scrollLeft: number; clientWidth: number }, s
 	return Math.max(pane.scrollLeft, end + BESIDE - pane.clientWidth);
 }
 
+/** What of a pane says where it may rest sideways: its width, a cell's, and the padding before the first. */
+export interface Sideways {
+	paneWidth: number;
+	cell: number;
+	padding: number;
+}
+
+/**
+ * Where the pane rests sideways (issue 1161): at the left edge, or at least a quarter of its width in and at the start
+ * of a column, never a little to the side with the first letters cut. `past` goes on to the next column in place of back.
+ */
+export function restSideways(left: number, { paneWidth, cell, padding }: Sideways, past = false): number {
+	if (left <= 0 || !(cell > 0)) return 0;
+	const least = paneWidth / 4;
+	if (!past && left < least) return 0;
+	const columns = (Math.max(left, least) - padding) / cell;
+	return padding + Math.max(0, past ? Math.ceil(columns) : Math.floor(columns)) * cell;
+}
+
+/** `top`, or less where that would leave the cursor's row over the pane's upper edge (issue 1161): a long prompt can be taller than what the keyboard leaves. */
+export const topShowing = (top: number, caret: { row: number } | null, rowTop: (row: number) => number): number => caret === null ? top : Math.min(top, Math.max(0, rowTop(caret.row)));
+
+/** Where the pane rests sideways: as `restSideways` says at the phone's own width, else wherever it is. */
+export const sideRest = (fits: boolean, now: () => Sideways) => (left: number, past = false): number => fits ? restSideways(left, now(), past) : left;
+
 /**
  * Whether the pane may be moved now (issue 810): never while text is selected, nor while a finger is down (unless
  * the move is asked for outright), nor before xterm has rows.

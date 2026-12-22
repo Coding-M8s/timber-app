@@ -16,7 +16,7 @@ type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 
  */
 type KeptByHand =
 	| keyof EngineEventSubscriptions | "onQuitRequested" | "onPickAsked"
-	| "attend" | "windowReady" | "forcePushSeen" | "statusSeen" | "reviewSeen" | "stopWorktreeTextSearch" | "watchWorktreeFolders" | "watchShownFiles"
+	| "attend" | "windowReady" | "forcePushSeen" | "statusSeen" | "terminalUsed" | "reviewSeen" | "stopWorktreeTextSearch" | "watchWorktreeFolders" | "watchShownFiles"
 	| "reportUnsavedFiles" | "drawnTerminal" | "writeTerminal" | "resizeTerminal";
 
 // Checked by `bun run typecheck` and `bun run typecheck:desktop`: each is `true` only while the bridge holds every `Engine` request.

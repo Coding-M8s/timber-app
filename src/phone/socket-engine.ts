@@ -378,7 +378,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		},
 		subscribeTerminal: id => ask("subscribeTerminal", id),
 		unsubscribeTerminal: id => void request("unsubscribeTerminal", id).catch(() => undefined),
-		widenTerminal: (id, cols) => void request("widenTerminal", { id, cols }).catch(() => undefined),
+		widenTerminal: (id, cols, fit) => request("widenTerminal", { id, cols, ...(fit === undefined ? {} : { fit }) }).then(() => true, () => false),
 		seeTerminal: id => {
 			try {
 				options.onSeen?.(id);
@@ -479,9 +479,9 @@ function readTerminalOutput(data: unknown): PhoneEvents["terminalOutput"] | null
 
 /** A terminal's size as the desktop sends it: an id and whole columns and rows. Anything else is null. */
 function readTerminalSize(data: unknown): PhoneEvents["terminalSize"] | null {
-	const size = data as { id?: unknown; cols?: unknown; rows?: unknown } | null;
+	const size = data as { id?: unknown; cols?: unknown; rows?: unknown; taken?: unknown } | null;
 	if (typeof size?.id !== "string" || !isCount(size.cols) || !isCount(size.rows) || size.cols === 0 || size.rows === 0) return null;
-	return { id: size.id, cols: size.cols, rows: size.rows };
+	return { id: size.id, cols: size.cols, rows: size.rows, ...(size.taken === true ? { taken: true as const } : {}) };
 }
 
 /** The desktop asking whether this phone shows a session: a counter and the session's id. Anything else is null. */

@@ -51,11 +51,16 @@ import type { PhoneUploadStore } from "./phone-uploads";
  * one fresh snapshot marked `reset`. After either snapshot a full-screen
  * program is asked to draw its whole screen again (issue 1123), by one row
  * fewer for a moment. A phone never acknowledges what it drew and never sets a
- * terminal's size or rows itself. Turned sideways, it may lend a
+ * terminal's rows. Turned sideways, it may lend a
  * followed terminal extra columns (`widenTerminal`, issue 862): the terminal is
  * as wide as the widest phone asks, or the window's pane, whichever is more,
  * and the columns go back when the phone gives them up, stops following,
- * disconnects, is removed, or goes quiet (`PHONE_IDLE_SECONDS`).
+ * disconnects, is removed, or goes quiet (`PHONE_IDLE_SECONDS`). With the
+ * switch for it on, a phone has the session at its own width instead (issue
+ * 1161): the narrowest of such phones decides, wider or narrower than the
+ * window, so two of them never pull it to and fro. Once the person uses the
+ * session on the desktop (`takeBack`) every phone's fit is over, and only a
+ * person's act on a phone takes the width again, never a new measure.
  *
  * A phone may attach files (issue 866): its calls are answered here, at once,
  * from the store (./phone-uploads.ts), and only while this socket is the one
@@ -88,8 +93,8 @@ export interface PhoneTerminalSource {
 	snapshot(id: string): TerminalSnapshot | null;
 	/** The pseudo terminal's size now. Null for a session that is gone. */
 	size(id: string): { cols: number; rows: number } | null;
-	/** Set the columns phones lend a session (the most any asks), or with null give them back. Nothing for a session that is gone. */
-	lend(id: string, cols: number | null): void;
+	/** Set the columns phones lend a session (the most any asks), or with null give them back. With `fits` it has exactly these. Nothing for a session that is gone. */
+	lend(id: string, cols: number | null, fits?: boolean): void;
 	/** Have the session's program draw its whole screen again when it is a full-screen one: the kept text a phone got may start in the middle of the output. */
 	redraw(id: string): void;
 	/** Why terminals cannot run here, or null where they can. */
@@ -213,6 +218,8 @@ export interface PhoneBridge {
 	output(part: TerminalOutput): void;
 	/** A session's pseudo terminal may have a new size: told to every phone that follows it, when it changed. */
 	resized(id: string): void;
+	/** The person uses a session on the desktop: every phone that had it at its own width gives it back, and is told (issue 1161). */
+	takeBack(id: string): void;
 	/**
 	 * Whether this phone shows the session now: it follows that terminal and its page, asked just now, says it is
 	 * visible. False at once for a phone that is not connected or does not follow it, and false when it does not
@@ -397,6 +404,24 @@ interface Subscription {
 	rows: number;
 	/** The columns this phone lends the terminal while it is sideways, or null. */
 	lent: number | null;
+	/** `lent` is this phone's own width, for the terminal to have exactly (issue 1161). */
+	fits: boolean;
+	/** The desktop has its width back: this phone's fit counts again only once a person there takes it. `untold` while the phone, which was away then, does not know. */
+	taken: boolean | "untold";
+}
+
+/** What the phones give a terminal together: columns, and whether it has exactly those. */
+export interface Lending {
+	cols: number;
+	fits: boolean;
+}
+
+/** The narrowest of the phones that have the terminal at their own width, so its lines fit on each; without one, the most any lends. Null when none does. */
+export function lendingOf(phones: readonly Pick<Subscription, "lent" | "fits">[]): Lending | null {
+	const given = phones.flatMap(({ lent, fits }) => lent === null ? [] : [{ cols: lent, fits }]);
+	const own = given.filter(each => each.fits);
+	if (own.length > 0) return { cols: Math.min(...own.map(each => each.cols)), fits: true };
+	return given.length === 0 ? null : { cols: Math.max(...given.map(each => each.cols)), fits: false };
 }
 
 /** A question to one phone, whether it shows a session, waiting for its answer. */
@@ -469,7 +494,9 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	const waiting = new Set<Socket>();
 	let stopped = false;
 	/** What each terminal was last lent, so `lend` is called only when the most any phone asks changes. */
-	const lending = new Map<string, number>();
+	const lending = new Map<string, Lending>();
+	/** The phones that had each terminal at their own width, by device id, and whether the person used it on the desktop since. It outlives a socket, so a phone that connects again does not take the width by itself. */
+	const fitted = new Map<string, Map<string, boolean>>();
 	/** Reads in flight, by method and params, so the same read asked again while it runs shares it. A write is never in here. */
 	const inFlight = new Map<string, Promise<unknown>>();
 	/**
@@ -508,24 +535,20 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	};
 	const waitingOut = (socket: Socket): number => options.bufferedAmount?.(socket.data.deviceId) ?? socket.getBufferedAmount();
 
-	/** The most columns any connected phone lends a terminal, or null when none does. */
-	function widest(id: string): number | null {
-		let most: number | null = null;
-		for (const socket of connected.values()) {
-			const lent = socket.data.subscriptions.get(id)?.lent ?? null;
-			if (lent !== null && (most === null || lent > most)) most = lent;
-		}
-		return most;
+	/** What the connected phones give a terminal together, or null for nothing. */
+	function wantedColumns(id: string): Lending | null {
+		return lendingOf([...connected.values()].flatMap(socket => socket.data.subscriptions.get(id) ?? []));
 	}
 
 	/** Tell the terminals' source what is lent now, for each of `ids`, when that differs from what it was last told. */
 	function settleLending(ids: Iterable<string>): void {
 		for (const id of ids) {
-			const wanted = widest(id);
-			if ((lending.get(id) ?? null) === wanted) continue;
+			const wanted = wantedColumns(id);
+			const told = lending.get(id);
+			if (told?.cols === wanted?.cols && told?.fits === wanted?.fits) continue;
 			if (wanted === null) lending.delete(id);
 			else lending.set(id, wanted);
-			terminals?.lend(id, wanted);
+			terminals?.lend(id, wanted?.cols ?? null, wanted?.fits ?? false);
 		}
 	}
 
@@ -601,8 +624,11 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		if (subscriptions.size >= MAX_SUBSCRIPTIONS) throw new Error(`A phone follows at most ${MAX_SUBSCRIPTIONS} terminals at once.`);
 		const snapshot = terminals?.snapshot(id) ?? null;
 		const size = terminals?.size(id) ?? null;
-		if (snapshot === null || size === null) return { outcome: "gone" };
-		subscriptions.set(id, { seq: snapshot.seq, behind: false, catching: false, cols: size.cols, rows: size.rows, lent: null });
+		if (snapshot === null || size === null) {
+			fitted.delete(id);
+			return { outcome: "gone" };
+		}
+		subscriptions.set(id, { seq: snapshot.seq, behind: false, catching: false, cols: size.cols, rows: size.rows, lent: null, fits: false, taken: fitted.get(id)?.get(socket.data.deviceId) === true && "untold" });
 		// After the phone is recorded as following, so all that the program then draws reaches it.
 		terminals?.redraw(id);
 		return { outcome: "subscribed", data: snapshot.data, seq: snapshot.seq, cols: size.cols, rows: size.rows, ...terminals?.graphemes?.() ? { graphemes: true } : {} };
@@ -651,11 +677,25 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		return true;
 	}
 
-	/** Set the columns this phone lends a terminal it follows, or with null take them back. */
-	function widen(socket: Socket, { id, cols }: PhoneParams<"widenTerminal">): void {
+	/** Tell a phone that the desktop has a session's width back, also where the two widths are the same and no size follows. */
+	function tellTaken(socket: Socket, id: string, subscription: Subscription): void {
+		subscription.taken = true;
+		sendSealed(socket, { event: "terminalSize", data: { id, cols: subscription.cols, rows: subscription.rows, taken: true } });
+	}
+
+	/** Set the columns this phone lends a terminal it follows, or its own width there, or with null take them back. */
+	function widen(socket: Socket, { id, cols, fit }: PhoneParams<"widenTerminal">): void {
 		const subscription = socket.data.subscriptions.get(id);
 		if (!subscription) throw new Error("This phone is not following that terminal.");
+		// A new measure that was on its way as the person used the desktop.
+		if (fit === "keep" && subscription.taken !== false) {
+			if (subscription.taken === "untold") tellTaken(socket, id, subscription);
+			return;
+		}
+		subscription.taken = false;
 		subscription.lent = cols;
+		subscription.fits = fit !== undefined && cols !== null;
+		if (subscription.fits) fitted.set(id, (fitted.get(id) ?? new Map<string, boolean>()).set(socket.data.deviceId, false));
 		settleLending([id]);
 	}
 
@@ -1090,6 +1130,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			forgetReads();
 			if (event === "terminalChanged" && (data as PhoneEvents["terminalChanged"]).session === null) {
 				const { id } = data as PhoneEvents["terminalChanged"];
+				fitted.delete(id);
 				for (const socket of connected.values()) endSubscriptions(socket, [id]);
 			}
 			for (const socket of connected.values()) sendSealed(socket, { event, data });
@@ -1114,10 +1155,23 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 				sendSealed(socket, { event: "terminalSize", data: { id, cols: size.cols, rows: size.rows } });
 			}
 		},
+		takeBack(id) {
+			// Also the phones that are away now.
+			const phones = fitted.get(id);
+			for (const device of phones?.keys() ?? []) phones!.set(device, true);
+			for (const socket of connected.values()) {
+				const subscription = socket.data.subscriptions.get(id);
+				if (subscription?.fits !== true) continue;
+				Object.assign(subscription, { lent: null, fits: false });
+				tellTaken(socket, id, subscription);
+			}
+			settleLending([id]);
+		},
 		shows,
 		revoke(id) {
 			const socket = connected.get(id);
 			if (!pairing.revoke(id)) return false;
+			for (const phones of fitted.values()) phones.delete(id);
 			options.uploads?.forget(id);
 			if (socket) {
 				endSubscriptions(socket);

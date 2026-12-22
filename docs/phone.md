@@ -2058,7 +2058,9 @@ the screen and what was typed. The looks are in [design](design.md#phone).
   desktop's pane already has more columns, nothing is lent, and the phone
   shows more of them and still scrolls sideways. Rows stay the window's. The
   request takes 1 to 300 columns (`MAX_LENT_COLUMNS`), and only for a
-  terminal that phone follows.
+  terminal that phone follows. With "Fit terminals to this phone" on, a session has the phone's
+  own width instead, upright too (see
+  [Issue 1161](#issue-1161-a-session-at-the-phones-width-and-a-tap-that-moves-the-cursor)).
 - **Giving them back.** The columns go back when the phone is turned upright,
   leaves the screen, goes to the background, or disconnects, when the session
   ends, and when the phone is removed. A phone that vanishes without a word is
@@ -4992,6 +4994,89 @@ home-screen app:
 - That a pinch changes the text smoothly, and the page is never left zoomed or shifted.
 - That neither opens the keyboard nor selects text, and both work with the keyboard open.
 - That the two buttons do what they say, and that the size is still there after the app was closed.
+
+## Issue 1161: a session at the phone's width, and a tap that moves the cursor
+
+Two switches on the phone's Settings screen, each off at first and kept on that phone
+(`src/phone/terminal-switches.ts`). With both off the Terminal screen is as it was.
+
+### Fit terminals to this phone
+
+A session has one width, which the phone and the desktop share. With the switch on, the
+session takes the phone's width while it is open there, so the program wraps its lines
+to fit, and nothing scrolls sideways.
+
+- **The columns** are those that fit at the text size shown, 20 at least
+  (`MIN_FIT_COLUMNS`). With "Fit to width" they are those that fit at 12px, or the columns
+  and the size would chase each other. A new text size, or a turn, asks again, and
+  the desktop's width never comes in between. Rows stay the window's.
+- **On the wire** it is `widenTerminal` with `fit`: `take` for a person's act, `keep` for a
+  new measure. The session is then exactly that wide, where lent columns only ever
+  widen it. The record carries `phoneFits` beside `phoneColumns`.
+- **The desktop gets its width back** when a person types, pastes, or clicks in the
+  terminal there, when the phone leaves the session or goes to the background, and when it
+  loses its connection (a phone that vanishes without a word is let go after about a
+  minute). What xterm answers a program by itself is no use of the session, so the
+  window says when it is used (`Engine.terminalUsed`). While a phone has the width, the
+  window draws the terminal that narrow, with "Sized for a phone. Click or type to use
+  this width." in the pane's corner.
+- **It never jumps back and forth.** Once the desktop has its width back, a phone takes it
+  again only by a person's act: a tap on "Use this phone's width" over the terminal, coming
+  back to the page, or opening the session again. Typing on the phone, a turn, and a
+  reconnect do not, also when the desktop was used while the phone was away: the bridge
+  remembers it for each phone (`fitted`), and answers a `keep` with `taken`. Of two phones the narrower decides (`lendingOf` in
+  `src/bun/phone-bridge.ts`), so both show every column, and the width changes only as one
+  comes or goes.
+- **Never half shifted.** While the desktop has the width, lines are wider than the phone
+  again. The pane then rests at its left edge, or at least a quarter of its width in and at
+  the start of a column (`restSideways` in `src/phone/terminal-place.ts`).
+- **What was printed before** keeps the line breaks the program gave it. A program that
+  draws its prompt again at the new width may leave a copy of the old one in the history,
+  as when a window is made narrower.
+
+### Tap to move the cursor
+
+With the switch on, a tap in the text being typed moves the program's cursor there, and
+opens the keyboard as every tap does. The page sends the arrow keys that a person would press
+(`src/phone/cursor-move.ts`), worked out from what the program drew. Wherever that is not
+certain, nothing is sent.
+
+- **Claude Code and Codex** draw their prompt between two rules, with a mark before the
+  first row. The way goes to the row's first column, up or down, and along the row. A
+  menu has no such prompt, so a tap there sends nothing. While the word at the cursor starts
+  with `/`, `@`, `$`, or `#`, a list may be open, and no key goes up or down. Nothing goes left of the
+  text: Left on an empty prompt opens another screen of both. Nothing at all is sent while the
+  prompt holds a picture or a long pasted text (`[Image #1]`), which one key steps over, or across a word that starts
+  with `/` or `$`, which Codex may keep as one piece.
+- **A shell**, or another program with a line editor, gets Left and Right within its line,
+  over the rows the terminal wrapped. It must have bracketed paste on, which a shell turns
+  off while a command runs: `cat` would print an arrow key as text. macOS's own bash 3.2
+  never turns it on, so nothing is sent there. Nothing is sent on the alternate screen or
+  while the cursor is hidden. While any text stands below the line nothing is sent either: it
+  may be the list that Tab opens, where an arrow picks another completion. A tap across two
+  blanks side by side sends nothing, since they may be one tab character.
+- **Other agents** get nothing, since their prompts were not looked at.
+- **Suggestions are not taken.** Right at the end of the typed text takes the grey
+  suggestion that shells and agents show there. So text behind the cursor counts only
+  when the cursor was seen past it, in the same colors. Text that stood behind the cursor
+  before the screen was opened is not known, and a tap in it goes to the cursor's place at most.
+- **Not too early.** Nothing is sent while what was typed last does not show yet, a Return
+  waits, a word is composed, Ctrl or Alt is held, or dictation has words to type.
+- **Easy to see.** The cursor has a 2px ring in the focus color around it. Claude Code hides the
+  terminal's cursor and draws its own at the same place, which gets the ring too.
+- **In view while typing.** In a prompt taller than what the keyboard leaves, the cursor's row
+  stays in the pane, not only the last lines.
+
+### Not checked on a real phone
+
+Checked in headless Chrome with real touches, and the arrow keys by hand against Claude Code
+2.1.355, Codex 0.179.0, bash, and zsh on Linux. No iPhone was used. A person with one still has to check, in Safari and in
+the home-screen app, with both switches on:
+
+- That lines wrap to the phone in Claude Code, Codex, and a shell, with nothing to scroll sideways, upright and sideways.
+- That the desktop has its width back after a click there, after Back, and after the phone is locked or loses its network.
+- That a tap in what was typed moves the cursor there in all three, and opens the keyboard.
+- That the ring is easy to see and stays in view while typing a long prompt.
 
 ## Not yet
 

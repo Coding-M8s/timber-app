@@ -1495,7 +1495,7 @@ describe("terminals on a phone (issue 450)", () => {
 	function terminalSource(bridge: () => PhoneBridge) {
 		const kept = new Map<string, { data: string; seq: number; pending: string; cols: number; rows: number }>();
 		/** Every call of `lend`, in order. */
-		const lends: Array<[string, number | null]> = [];
+		const lends: Array<[id: string, cols: number | null, fits?: "fits"]> = [];
 		/** Every session asked to draw its whole screen again, in order. */
 		const redraws: string[] = [];
 		/** What a program prints as it is asked to, or null for none. */
@@ -1541,7 +1541,7 @@ describe("terminals on a phone (issue 450)", () => {
 					const session = kept.get(id);
 					return session ? { cols: session.cols, rows: session.rows } : null;
 				},
-				lend: (id: string, cols: number | null) => void lends.push([id, cols]),
+				lend: (id: string, cols: number | null, fits?: boolean) => void lends.push(fits ? [id, cols, "fits"] : [id, cols]),
 				redraw(id: string) {
 					redraws.push(id);
 					if (program.draws !== null) append(id, program.draws);
@@ -1845,6 +1845,97 @@ describe("terminals on a phone (issue 450)", () => {
 		expect(await events(client, 1)).toEqual([{ event: "terminalChanged", data: { id: "s1", session: null } as never }]);
 		// The part that came after the close is not followed: nothing more was sent before the next answer.
 		expect(await eventsSoFar(client)).toEqual([]);
+	});
+
+	describe("a phone that has a session at its own width (issue 1161)", () => {
+		const has = (client: Client, cols: number | null, how: "take" | "keep" = "take") => client.ask("widenTerminal", { id: "s1", cols, ...(cols === null ? {} : { fit: how }) });
+		const following = async (started: ReturnType<typeof withTerminals>["started"], held = scan(started)) => {
+			const client = await connect(started.socketUrl, held);
+			await client.ask("subscribeTerminal", "s1");
+			return client;
+		};
+
+		test("the narrowest of two phones decides, over one that only lends, and each going is one change", async () => {
+			const { started, terminals } = withTerminals();
+			terminals.open("s1", "x");
+			const [one, two, lender] = [await following(started), await following(started), await following(started)];
+			await lender.ask("widenTerminal", { id: "s1", cols: 140 });
+			await has(one, 51);
+			await has(two, 60);
+			await has(two, 58, "keep");
+			expect(terminals.lends).toEqual([["s1", 140], ["s1", 51, "fits"]]);
+			await has(one, null);
+			await two.ask("unsubscribeTerminal", "s1");
+			expect(terminals.lends.slice(2)).toEqual([["s1", 58, "fits"], ["s1", 140]]);
+		});
+
+		test("used on the desktop, every phone is told and none has the width by a new measure, only by taking it", async () => {
+			const { started, terminals } = withTerminals();
+			terminals.open("s1", "x");
+			const [one, two] = [await following(started), await following(started)];
+			await has(one, 51);
+			await has(two, 60);
+			started.bridge.takeBack("s1");
+			const told = { event: "terminalSize", data: expect.objectContaining({ id: "s1", taken: true }) };
+			expect(await events(one, 1)).toEqual([told] as never);
+			expect(await events(two, 1)).toEqual([told] as never);
+			await has(one, 48, "keep");
+			expect(terminals.lends).toEqual([["s1", 51, "fits"], ["s1", null]]);
+			await has(one, 48);
+			await has(one, 40, "keep");
+			expect(terminals.lends.slice(2)).toEqual([["s1", 48, "fits"], ["s1", 40, "fits"]]);
+		});
+
+		test("the desktop takes nothing back from a phone that only lends, and a closed socket gives the width back", async () => {
+			const { started, terminals } = withTerminals();
+			terminals.open("s1", "x");
+			const client = await following(started);
+			await client.ask("widenTerminal", { id: "s1", cols: 140 });
+			started.bridge.takeBack("s1");
+			started.bridge.takeBack("gone");
+			expect(await eventsSoFar(client)).toEqual([]);
+			await has(client, 51);
+			client.socket.close();
+			expect(await until(() => terminals.lends.length === 3)).toBe(true);
+			expect(terminals.lends.at(-1)).toEqual(["s1", null]);
+		});
+
+		test("a phone that was away as the desktop was used does not take the width as it connects again, and is told so", async () => {
+			const { started, terminals } = withTerminals();
+			terminals.open("s1", "x");
+			// One offer is open at a time.
+			const held = scan(started);
+			const first = await following(started, held);
+			const other = scan(started);
+			const away = await following(started, other);
+			await has(first, 51);
+			await has(away, 60);
+			first.socket.close();
+			away.socket.close();
+			expect(await until(() => terminals.lends.at(-1)?.[1] === null)).toBe(true);
+			// Not used here meanwhile: it goes on as it was.
+			const back = await following(started, held);
+			await has(back, 51, "keep");
+			expect(terminals.lends.at(-1)).toEqual(["s1", 51, "fits"]);
+			started.bridge.takeBack("s1");
+			const later = await following(started, other);
+			const lends = terminals.lends.length;
+			await has(later, 60, "keep");
+			await has(later, 58, "keep");
+			expect(eventsIn(later)).toEqual([{ event: "terminalSize", data: expect.objectContaining({ id: "s1", taken: true }) }] as never);
+			expect(terminals.lends).toHaveLength(lends);
+			await has(later, 60);
+			expect(terminals.lends.at(-1)).toEqual(["s1", 60, "fits"]);
+		});
+
+		test("too few columns to use, and a fit nobody knows, are refused", async () => {
+			const { started, terminals } = withTerminals();
+			terminals.open("s1", "x");
+			const client = await following(started);
+			expect(await has(client, 19)).toMatchObject({ error: "A phone has a session at 20 columns or more." });
+			expect(await client.ask("widenTerminal", { id: "s1", cols: 40, fit: "always" })).toMatchObject({ error: expect.any(String) });
+			expect(terminals.lends).toEqual([]);
+		});
 	});
 
 	describe("columns a phone lends (issue 862)", () => {

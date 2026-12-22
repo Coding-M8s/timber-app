@@ -155,6 +155,16 @@ test("the demo's phone lends columns: the size listeners hear each change once, 
 	expect(heard).toHaveLength(2);
 });
 
+test("the demo's session has the phone's own width, narrower than the window's (issue 1161)", async () => {
+	const engine = await createDemoEngine();
+	const [agent] = await engine.listTerminals();
+	engine.widenTerminal(agent!.id, 51, "take");
+	expect(await engine.subscribeTerminal(agent!.id)).toMatchObject({ cols: 51, rows: 24 });
+	engine.widenTerminal("gone", 51, "take");
+	engine.widenTerminal(agent!.id, null);
+	expect(await engine.subscribeTerminal(agent!.id)).toMatchObject({ cols: 80, rows: 24 });
+});
+
 test("the demo answers the file browser's calls with a tree, an ignored entry, a text file to color, and a picture (issue 822)", async () => {
 	const engine = await createDemoEngine();
 	const repository = (await engine.listRepositories()).find(each => each.name === "timber")!;

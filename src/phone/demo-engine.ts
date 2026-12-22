@@ -129,7 +129,7 @@ async function addSampleQueue(engine: Pick<MockEngine, "setDispatches" | "savePr
 export function demoTerminals(
 	engine: Pick<Engine, "readTerminal"> & {
 		terminalSize(id: string): { cols: number; rows: number } | null;
-		widenTerminal(id: string, cols: number | null): void;
+		widenTerminal(id: string, cols: number | null, fits?: boolean): void;
 		/** The mock's `see`: a session seen on a phone is read on every other screen too (issue 815). */
 		see(id: string): void;
 	},
@@ -144,12 +144,13 @@ export function demoTerminals(
 		},
 		unsubscribeTerminal: () => undefined,
 		seeTerminal: id => engine.see(id),
-		widenTerminal(id, cols) {
+		async widenTerminal(id, cols, fit) {
 			const before = engine.terminalSize(id);
-			engine.widenTerminal(id, cols);
+			engine.widenTerminal(id, cols, fit !== undefined);
 			const after = engine.terminalSize(id);
-			if (after === null || (before !== null && before.cols === after.cols && before.rows === after.rows)) return;
+			if (after === null || (before !== null && before.cols === after.cols && before.rows === after.rows)) return true;
 			for (const listener of [...listeners]) listener({ id, ...after });
+			return true;
 		},
 		onTerminalSize(listener) {
 			listeners.add(listener);

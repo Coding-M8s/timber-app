@@ -53,6 +53,8 @@ export type AppRPC = {
 			forcePushSeen: ForcePushSeen;
 			/** The person saw a session in a state that can be seen (see `Engine.statusSeen`). */
 			statusSeen: { id: string; kind: ShownStatusKind };
+			/** The person used a session that a phone has at its own width (see `Engine.terminalUsed`). */
+			terminalUsed: { id: string };
 			/** The person saw a round of a branch's review (see `Engine.reviewSeen`). */
 			reviewSeen: ReviewSeen;
 			/** The interface has drawn itself, so the window can show (see `Engine.windowReady`). */

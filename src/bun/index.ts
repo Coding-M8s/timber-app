@@ -1547,6 +1547,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 				if (fetcher.acknowledge(repository, branch, at)) refreshPolicy.changed(repository);
 			},
 			statusSeen: ({ id, kind }) => terminals.see(id, kind),
+			terminalUsed: ({ id }) => tellPhoneTerminal("a terminal's use on the desktop", bridge => bridge.takeBack(id)),
 			reviewSeen: ({ repository, branch, round }) => {
 				if (reviewsSeen.see(repository, branch, round)) refreshPolicy.changed(repository);
 			},
@@ -1649,9 +1650,9 @@ function startPhoneBridgeNow(): void {
 		// Read once: whether a pseudo terminal can start is fixed for the platform while the app runs.
 		terminals: {
 			snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(), redraw: id => terminals.redraw(id), graphemes: () => graphemes,
-			// A phone turned sideways lends columns: the window hears it through the session's record, every following phone through its size.
-			lend: (id, cols) => {
-				terminals.lend(id, cols);
+			// A phone lends columns, or has the session at its own width: the window hears it through the session's record, every following phone through its size.
+			lend: (id, cols, fits) => {
+				terminals.lend(id, cols, fits);
 				tellPhoneTerminal("a terminal's size", bridge => bridge.resized(id));
 			},
 		},

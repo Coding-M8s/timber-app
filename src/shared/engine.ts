@@ -557,6 +557,14 @@ export interface Engine extends EngineEventSubscriptions {
 	 */
 	statusSeen(seen: { id: string; kind: ShownStatusKind }): void;
 	/**
+	 * Say that the person typed, pasted, or clicked in a session that a phone
+	 * has at its own width (`TerminalSession.phoneFits`, issue 1161), so it
+	 * gets the window's width back. What xterm writes by itself, as an answer to
+	 * a program's question, is no use of it. Nothing comes back; the session is
+	 * announced changed when the width went back.
+	 */
+	terminalUsed(id: string): void;
+	/**
 	 * Say that the person saw a round of a branch's review in its Review tab
 	 * (issue 731), so the row's mark for it goes and stays gone after a
 	 * restart. A round seen already is never lowered. Nothing comes back; the

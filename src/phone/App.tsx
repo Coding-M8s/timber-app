@@ -857,6 +857,7 @@ function settingsScreen({ phone, platform, push, colors }: ScreenView) {
 			orchestration={{ on: phone.orchestration.on, desktop: phone.workspace.orchestration, change: phone.orchestration.change }}
 			colors={colors.colors}
 			onChangeColors={colors.change}
+			terminals={platform}
 			dictation={platform.dictation}
 			keyRow={platform.keyRow}
 			turning={turnHelp(platform.homeScreen)}

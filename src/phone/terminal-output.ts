@@ -12,6 +12,8 @@ export interface TypedOutput {
 	send(bytes: string): void;
 	/** Drop a pending late write: the screen went, the session changed, or the input turned off. Answers whether there was one. */
 	cancel(): boolean;
+	/** Whether a late write still waits. */
+	waits(): boolean;
 }
 
 export function createTerminalOutput(write: (bytes: string) => void, pause: number = PROMPT_ENTER_MILLISECONDS): TypedOutput {
@@ -41,5 +43,6 @@ export function createTerminalOutput(write: (bytes: string) => void, pause: numb
 			write(bytes);
 		},
 		cancel,
+		waits: () => pending !== null,
 	};
 }

@@ -120,6 +120,13 @@ export interface TerminalSession {
 	 */
 	phoneColumns?: number;
 	/**
+	 * A phone uses the session at its own width (issue 1161): it is exactly
+	 * `phoneColumns` wide, also where the window's pane has more, until the
+	 * person uses it in the window (`Engine.terminalUsed`) or the phone leaves
+	 * it. Left out otherwise.
+	 */
+	phoneFits?: true;
+	/**
 	 * When the session's status last became Working (`alertStatus`), in
 	 * milliseconds since the epoch, by the main process's clock, so the window
 	 * can order working agents and say how long each has worked, even after it
@@ -492,6 +499,21 @@ export function cleanSessionName(name: unknown): string | null {
 	if (typeof name !== "string") return null;
 	const clean = Array.from(name.replace(/\p{Cf}+/gu, "").replace(/[\s\u0000-\u001f\u007f-\u009f]+/gu, " ").trim()).slice(0, SESSION_NAME_LIMIT).join("").trim();
 	return clean === "" ? null : clean;
+}
+
+/** Whether a session that goes on was at a phone's own width, and is no more. */
+export const phoneWidthWent = (before: TerminalSession | undefined, now: TerminalSession | null): boolean => before?.phoneFits === true && now !== null && now.phoneFits !== true;
+
+/**
+ * A session's record with the columns phones give it (issues 862 and 1161): `lent` while they are more than the
+ * window's `own`, and with `fits` whatever they are. The same record when nothing changed.
+ */
+export function withPhoneColumns(session: TerminalSession, { lent, fits, own }: { lent: number | null; fits: boolean; own: number }): TerminalSession {
+	const columns = lent !== null && (fits || lent > own) ? lent : undefined;
+	const fitting = fits && columns !== undefined;
+	if (session.phoneColumns === columns && (session.phoneFits === true) === fitting) return session;
+	const { phoneColumns: _columns, phoneFits: _fits, ...rest } = session;
+	return { ...rest, ...(columns === undefined ? {} : { phoneColumns: columns }), ...(fitting ? { phoneFits: true as const } : {}) };
 }
 
 /** The size to use for a requested one: whole numbers within limits, and 80 by 24 for anything unreadable. */

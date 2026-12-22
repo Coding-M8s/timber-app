@@ -22,6 +22,7 @@ function made({ agent = true, applicationCursor = false } = {}) {
 			soon: bytes => void sent.push(`soon:${bytes}`),
 			send: bytes => void sent.push(bytes),
 			cancel: () => state.late !== null,
+			waits: () => state.late !== null,
 		},
 		program: () => ({ agent, bracketed: true, applicationCursor, clear: "<clear>" }),
 		files: () => ({ items: state.items, sending: state.sending, picking: state.picking }),
@@ -68,6 +69,43 @@ function made({ agent = true, applicationCursor = false } = {}) {
 		},
 	};
 }
+
+describe("a tap that moves the cursor (issue 1161)", () => {
+	test("sends its arrows as one write, in the form the program asked for, and what is typed after is new", () => {
+		const { sent, input, type, state } = made();
+		type("word");
+		sent.length = 0;
+		input.move([["left", 2], ["up", 1], ["right", 1]]);
+		expect(sent).toEqual(["\x1b[D\x1b[D\x1b[A\x1b[C"]);
+		expect(state.value).toBe(FILLER);
+		const application = made({ applicationCursor: true });
+		application.input.move([["left", 2]]);
+		expect(application.sent).toEqual(["\x1bOD\x1bOD"]);
+	});
+
+	test("sends nothing while Ctrl or Alt is held, a word is composed, or a Return is on its way", async () => {
+		const held = made();
+		held.input.press("alt");
+		held.input.move([["left", 2]]);
+		expect(held.sent).toEqual([]);
+		expect(held.state.held).toBe("alt");
+		const composing = made();
+		composing.type("wo", "insertCompositionText", true);
+		composing.sent.length = 0;
+		composing.input.move([["left", 2]]);
+		expect(composing.sent).toEqual([]);
+		const late = made();
+		late.state.late = "\r";
+		late.input.move([["left", 2]]);
+		expect(late.sent).toEqual([]);
+		const waiting = made();
+		await waiting.files(file("uploading"));
+		waiting.input.press("enter");
+		waiting.input.move([["left", 2]]);
+		expect(waiting.sent).toEqual([]);
+		expect(waiting.state.note).toBe(RETURN_WAITS);
+	});
+});
 
 describe("keys", () => {
 	test("a letter goes as itself, and Return as Enter, a moment later when it comes on the heels of a letter to an agent", () => {

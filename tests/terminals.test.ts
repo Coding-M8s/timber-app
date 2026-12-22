@@ -707,6 +707,24 @@ while :; do sleep 0.02; done
 			await run(session.id, "stty size", "40 140");
 		});
 
+		test("a phone's own width is exact, narrower too, whatever the window does, and the record says so (issue 1161)", async () => {
+			start();
+			const { session } = await opened(worktree, { cols: 100, rows: 30 });
+			const record = () => sessions.list().find(each => each.id === session.id)!;
+			sessions.lend(session.id, 51, true);
+			await run(session.id, "stty size", "30 51");
+			expect(record()).toMatchObject({ phoneColumns: 51, phoneFits: true });
+			sessions.resize(session.id, 120, 40);
+			expect(sessions.size(session.id)).toEqual({ cols: 51, rows: 40 });
+			// As wide as the window's by chance, it is still the phone's.
+			sessions.lend(session.id, 120, true);
+			expect(record()).toMatchObject({ phoneColumns: 120, phoneFits: true });
+			sessions.lend(session.id, null);
+			expect(sessions.size(session.id)).toEqual({ cols: 120, rows: 40 });
+			expect(record().phoneFits).toBeUndefined();
+			expect(record().phoneColumns).toBeUndefined();
+		});
+
 		test("giving them back returns the window's width, and the window and phones are told only when something changed", async () => {
 			start();
 			const { session } = await opened(worktree, { cols: 100, rows: 30 });
