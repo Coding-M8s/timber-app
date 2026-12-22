@@ -155,6 +155,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/review-helpers-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/review-link-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/reviewers-field-browser.test.ts": NOT_STEADY_IN_CI,
+	"tests/reviews-group-browser.test.ts": "a test lays the page out narrower than 447 pixels, which MiniBrowser's window does not go below, here 360 pixels",
 	"tests/row-activity-marks-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/run-chop-browser.test.ts": "after Tab showed one kind and Enter ran the chop, the search never went back to Commands; not looked into",
 	"tests/saved-filters-browser.test.ts": NOT_STEADY_IN_CI,

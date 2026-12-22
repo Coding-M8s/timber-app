@@ -4233,7 +4233,19 @@ issues with one press (issue 1091).
   that it deletes every reviewer's decisions for everyone and cannot be
   undone, and `timber review delete --branch <branch> --yes --json`, with
   Cancel and "Delete for everyone". The list is read again after every
-  outcome, and a refusal or failure shows Timber's words. With no authored
+  outcome, and a refusal or failure shows Timber's words.
+  Each review also has a box, none ticked at first, with Select all and
+  Select none above the list, and "Delete 3 reviews…" for the ticked count,
+  off at none (issue 1184). That asks once for all of them: every branch
+  with its command, and the same warning. They are deleted one after
+  another, "Deleting review 2 of 3" says how far it is, and the ticks and
+  delete buttons are off meanwhile. One that fails does not stop the rest:
+  at the end a line counts them, with each problem's branch and reason
+  below it, and the list is read again once. Closing Settings does not stop
+  the run. A toast says how it ended, and opening Settings again shows where
+  it stands or how it ended, until "Read again" or the next deletion. One
+  that was refused or failed, or whose answer the app did not get, is
+  called "not confirmed deleted", since the review may be gone. With no authored
   reviews, or authors that could not be read, the list says why, in words
   that name GitHub or Bitbucket, never GitHub alone (issue 727), followed by
   Timber's own, and offers nothing to delete. "Only a review's PR author

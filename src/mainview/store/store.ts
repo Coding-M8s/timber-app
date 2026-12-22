@@ -44,6 +44,7 @@ import { BOT_CHECKING, type BotRunner, startBotRunner } from "./bot-runner";
 import { botWorktreeCounts, createBotLifecycle } from "./bot-lifecycle";
 import { createBotOverviewShares } from "./bot-overviews";
 import { createSlackItems } from "./slack-items";
+import { createReviewRuns } from "./review-runs";
 import { type BotItem, type BotsView, withBotItem, withBotList, withBotLog, withBotRecords, withSkippedKey, withSlackStates, withoutBotItem, withoutSkippedKey } from "./bots-state";
 import type { SlackAddCallersResult, SlackConfigTokens, SlackConnectFinishResult, SlackConnectStartResult, SlackMembersResult, SlackState } from "../../shared/slack";
 import { describeSlackActivity, slackBotsOf } from "../slack-format";
@@ -1362,6 +1363,17 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	listReviews(repository: string): Promise<ReviewList>;
 	/** Delete one branch's review for everyone, once (`timber review delete`). Never throws, and never retried. */
 	deleteReview(request: ReviewDeleteRequest): Promise<ReviewDeleteResult>;
+	/**
+	 * Delete several branches' reviews in one repository for everyone, one
+	 * after another, each once (issue 1184). `reviewRuns` keeps how far it is
+	 * and how each ended. One that is not deleted never stops the rest, and
+	 * one toast says how the run ended. It stops early only when the
+	 * repository leaves the list. Nothing is started while a run of the same
+	 * repository is under way. Never throws.
+	 */
+	deleteReviews(request: { repository: string; branches: readonly string[] }): Promise<void>;
+	/** Put away how a repository's last run of deletions ended. One under way stays. */
+	dismissReviewRun(repository: string): void;
 	/**
 	 * Create an arena, once. The repository and its arenas are read again
 	 * after every outcome. When every attempt is ready, the first attempt is
@@ -4312,6 +4324,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			sidebarIcons: withIcon(state.sidebarIcons, { kind: "repository", path }, null),
 			portAddresses: withPortAddress(state.portAddresses, path, null),
 		});
+		reviewRuns.forget(path);
 	}
 
 	function removeRepository(path: string): Promise<void> {
@@ -5542,6 +5555,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			return { ok: false, message: notHeard("how the deletion ended", error, ". What it did is unknown: list the reviews again to see.") };
 		}
 	}
+
+	/** Deleting several reviews in one go (see ./review-runs.ts). */
+	const reviewRuns = createReviewRuns({ state: () => state, update, deleteReview, showToast });
 
 	/** Keep whether a repository's agent starts by itself, as last read, or forget it when the read failed, so the footer says both ways. */
 	function keepAgentStarts(repositoryPath: string, starts: boolean | undefined): void {
@@ -6869,6 +6885,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		deleteBackup,
 		listReviews,
 		deleteReview,
+		deleteReviews: reviewRuns.start,
+		dismissReviewRun: reviewRuns.dismiss,
 		openTerminalIn,
 		copyWorktreePath,
 		showInFileManager,

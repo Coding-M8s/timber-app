@@ -1,4 +1,6 @@
 import type { RemoteReview, ReviewAuthorshipFailure, ReviewDeleteResult, ReviewList } from "../../../shared/timber-reviews";
+import { displayText } from "../../../shared/timber-record";
+import type { ReviewRunEnd } from "../../review-run";
 
 /**
  * The words and choices of Settings, Repository, Reviews (issue 688). Pure.
@@ -24,6 +26,10 @@ export const REVIEWS_TEXT = {
 	open: "Delete for everyone…",
 	cancel: "Cancel",
 	deleting: "Deleting the review.",
+	selectAll: "Select all",
+	selectNone: "Select none",
+	selectLabel: "Select reviews to delete",
+	confirmTicked: "Delete all of these for everyone",
 } as const;
 
 /** How to sign in for a pull request lookup on either host, as Timber's own diagnostics name it. */
@@ -60,6 +66,27 @@ export function describeReviewLine(review: RemoteReview): string {
 /** What the confirmation says before a deletion. */
 export function describeDeleteQuestion(review: RemoteReview, remote: string): string {
 	return `Delete the review of ${review.branch} on ${remote}? This deletes every reviewer's decisions for everyone, and cannot be undone.`;
+}
+
+/** The listed reviews that are ticked, by the name Timber gave each branch, in the order of the list. */
+export function tickedReviews(list: ReviewList | null, ticked: ReadonlySet<string>): RemoteReview[] {
+	return list?.ok ? authoredReviews(list).filter(review => ticked.has(review.name)) : [];
+}
+
+/** The button that asks about every ticked review. */
+export function describeDeleteTicked(count: number): string {
+	if (count === 0) return "Delete reviews…";
+	return `Delete ${count} ${count === 1 ? "review" : "reviews"}…`;
+}
+
+/** What the confirmation says before every ticked review is deleted. */
+export function describeTickedQuestion(count: number, remote: string): string {
+	return `Delete ${count === 1 ? "this review" : `these ${count} reviews`} on ${remote}? This deletes every reviewer's decisions for everyone, and cannot be undone.`;
+}
+
+/** One line of a run's problems, which always names its branch: not all of Timber's words do. */
+export function describeRunProblem({ branch, result }: ReviewRunEnd): string {
+	return `${displayText(branch)}: ${describeDeleteOutcome(result).text}`;
 }
 
 /** How a deletion ended, in words, and whether that is a problem to show as one. */

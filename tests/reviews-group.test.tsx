@@ -2,12 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ReviewsGroupView, type ReviewsGroupViewProps } from "../src/mainview/components/settings/ReviewsGroup";
 import { REVIEWS_TEXT, authoredReviews, describeDeleteOutcome, describeNoAuthoredReviews } from "../src/mainview/components/settings/reviews-group-parts";
+import { type ReviewRun, describeRunToast } from "../src/mainview/review-run";
 import { createMockEngine, sampleRepositories, sampleStatesRepository } from "../src/mainview/engine/mock";
+import { createReviewRuns } from "../src/mainview/store/review-runs";
 import { createAppStore } from "../src/mainview/store/store";
 import {
 	REVIEW_DELETE_LIMIT, defaultReviewDeleteSetting, forgetReviewDeleteRepository, readReviewDeleteSetting, reviewDeleteChoice, withReviewDeleteChoice,
 } from "../src/shared/review-delete-setting";
-import type { RemoteReview, ReviewList } from "../src/shared/timber-reviews";
+import type { RemoteReview, ReviewDeleteResult, ReviewList } from "../src/shared/timber-reviews";
 import { AgentReviewsGroupView } from "../src/mainview/components/settings/AgentReviewsGroup";
 import { AGENT_REVIEWS_TEXT } from "../src/mainview/components/settings/agent-reviews-text";
 import { type AgentReviewSetting, agentReviewVariables, defaultAgentReviewSetting, readAgentReviewSetting } from "../src/shared/agent-review-setting";
@@ -29,8 +31,9 @@ const read = (reviews: RemoteReview[], authorship: Extract<ReviewList, { ok: tru
 function render(change: Partial<ReviewsGroupViewProps> = {}): string {
 	return renderToStaticMarkup(
 		<ReviewsGroupView
-			choice="merged" save={{ state: "idle" }} list={{ state: "idle" }} deletion={null}
+			choice="merged" save={{ state: "idle" }} list={{ state: "idle" }} deletion={null} ticked={new Set()} run={null}
 			onChoice={() => {}} onList={() => {}} onAsk={() => {}} onCancel={() => {}} onDelete={() => {}}
+			onTick={() => {}} onTickAll={() => {}} onAskTicked={() => {}} onDeleteTicked={() => {}}
 			{...change}
 		/>,
 	);
@@ -170,6 +173,83 @@ describe("the list of reviews", () => {
 	});
 });
 
+describe("several reviews together (issue 1184)", () => {
+	const three = read([review("feat/a", true), review("feat/b", true), review("feat/c", true), review("feat/theirs", false)]);
+	const shown = { state: "read", list: three } as const;
+	const answered = (branch: string, outcome: "deleted" | "absent" | "refused" | "failed" | "cancelled", diagnostic: string | null = null): ReviewDeleteResult =>
+		({ ok: true, outcome, branch, remote: "origin", ref: `refs/timber/reviews/${branch}`, reason: outcome === "refused" ? "offline" : null, diagnostic });
+	/** Each button's label, and whether it is off. */
+	const buttons = (markup: string) => [...markup.matchAll(/<button([^>]*)>([^<]*)<\/button>/g)].map(match => ({ label: match[2]!, off: match[1]!.includes("disabled") }));
+	const button = (markup: string, label: string) => buttons(markup).find(candidate => candidate.label === label);
+	const boxes = (markup: string) => markup.match(/<input type="checkbox"[^>]*>/g) ?? [];
+
+	test("each of your reviews has a box, none ticked at first, and the button is off until one is", () => {
+		const markup = render({ list: shown });
+		expect(boxes(markup)).toHaveLength(3);
+		expect(boxes(markup).some(box => box.includes("checked") || box.includes("disabled"))).toBe(false);
+		expect(button(markup, "Delete reviews…")).toEqual({ label: "Delete reviews…", off: true });
+		expect(button(render({ list: shown, ticked: new Set(["feat/a", "feat/c"]) }), "Delete 2 reviews…")?.off).toBe(false);
+		expect(button(render({ list: shown, ticked: new Set(["feat/a"]) }), "Delete 1 review…")?.off).toBe(false);
+		expect(render({ list: { state: "read", list: read([]) } })).not.toContain(REVIEWS_TEXT.selectAll);
+	});
+
+	test("the question names every ticked branch with its command, and no other", () => {
+		const markup = render({ list: shown, ticked: new Set(["feat/a", "feat/c", "feat/theirs"]), deletion: { state: "confirming-ticked" } });
+		expect(markup).toContain("Delete these 2 reviews on origin? This deletes every reviewer&#x27;s decisions for everyone, and cannot be undone.");
+		expect(markup.match(/timber review delete --branch [^<]*/g)).toEqual(["timber review delete --branch feat/a --yes --json", "timber review delete --branch feat/c --yes --json"]);
+		expect(button(markup, REVIEWS_TEXT.confirmTicked)?.off).toBe(false);
+		expect(boxes(markup).every(box => box.includes("disabled"))).toBe(true);
+	});
+
+	test("while it runs, its progress shows and every tick and delete button is off, also with no list read", () => {
+		const run: ReviewRun = { running: true, branches: ["feat/a", "feat/b", "feat/c"], ended: [{ branch: "feat/a", result: answered("feat/a", "deleted") }] };
+		const markup = render({ list: shown, ticked: new Set(["feat/a", "feat/b", "feat/c"]), run });
+		expect(markup).toContain("Deleting review 2 of 3: feat/b");
+		expect(boxes(markup).every(box => box.includes("disabled"))).toBe(true);
+		expect(buttons(markup).every(candidate => candidate.off)).toBe(true);
+		const reopened = render({ run });
+		expect(reopened).toContain("Deleting review 2 of 3: feat/b");
+		expect(button(reopened, REVIEWS_TEXT.list)?.off).toBe(true);
+	});
+
+	test("ticks wait while the list is read and while one review is deleted", () => {
+		for (const change of [{ list: { state: "loading", last: three } }, { list: shown, deletion: { branch: "feat/a", state: "running" } }] as const) {
+			const markup = render({ ...change, ticked: new Set(["feat/b"]) });
+			expect(boxes(markup).every(box => box.includes("disabled"))).toBe(true);
+			expect(button(markup, "Delete 1 review…")?.off).toBe(true);
+		}
+	});
+
+	test("once it ended, each problem shows its branch and reason, also with no review left", () => {
+		const run: ReviewRun = {
+			running: false, branches: ["feat/a", "feat/b", "feat/c", "feat/d"], ended: [
+				{ branch: "feat/a", result: answered("feat/a", "refused", "Offline.") },
+				{ branch: "feat/b", result: { ok: false, message: "Timber was not found on PATH." } },
+				{ branch: "feat/c", result: answered("feat/c", "absent") },
+				{ branch: "feat/d", result: answered("feat/d", "deleted", "A local ref was left.") },
+			],
+		};
+		const markup = render({ list: { state: "read", list: read([]) }, run });
+		expect(markup).toContain("Deleted 1 of 4 reviews. 1 was already gone. 2 were not confirmed deleted.");
+		expect(markup).toContain("<li>feat/a: Timber did not delete the review of feat/a: Offline.</li>");
+		expect(markup).toContain("<li>feat/b: Timber was not found on PATH.</li>");
+		expect(markup).toContain("A local ref was left.");
+		expect(markup).not.toContain("<li>feat/c");
+	});
+
+	test("the toast counts what was deleted, names at most three that were not, and says what was not tried", () => {
+		const branches = ["a", "b", "c", "d", "e"];
+		const failed = (branch: string) => ({ branch, result: answered(branch, "failed") });
+		expect(describeRunToast({ running: false, branches: ["a", "b"], ended: ["a", "b"].map(branch => ({ branch, result: answered(branch, "deleted") })) }, "timber", true)).toEqual({ text: "Deleted 2 reviews in timber for everyone.", problem: false });
+		expect(describeRunToast({ running: false, branches, ended: branches.map(failed) }, "timber", true)).toEqual({
+			text: "Deleted 0 of 5 reviews in timber. Not confirmed deleted: a, b, c and 2 more. Settings, Repository, Reviews has the details.", problem: true,
+		});
+		expect(describeRunToast({ running: false, branches: ["a", "b"], ended: [{ branch: "a", result: answered("a", "deleted") }] }, "timber", false)).toEqual({
+			text: "Deleted 1 of 2 reviews in timber. 1 was not tried, because the repository left the list.", problem: true,
+		});
+	});
+});
+
 describe("the reviews, acted out by the mock as Timber would", () => {
 	async function started() {
 		// The browser build's repositories: billing's pull requests are on Bitbucket.
@@ -190,6 +270,99 @@ describe("the reviews, acted out by the mock as Timber would", () => {
 		expect(engine.deletedReviews()).toEqual(["fix/merged-login"]);
 		const after = await store.listReviews(TIMBER);
 		expect(after.ok && after.reviews.map(entry => entry.name)).not.toContain("fix/merged-login");
+	});
+
+	/** Holds each deletion until it is let go, and counts how many run at once. */
+	function held(engine: Awaited<ReturnType<typeof started>>["engine"]) {
+		const ask = engine.deleteReview.bind(engine);
+		const waiting: (() => void)[] = [];
+		const asked: string[] = [];
+		engine.deleteReview = async request => {
+			asked.push(request.branch);
+			await new Promise<void>(resolve => waiting.push(resolve));
+			return ask(request);
+		};
+		return { asked, waiting, next: () => until(() => waiting.length > 0).then(() => waiting.shift()!()) };
+	}
+	const mineOf = (branches: readonly string[]) => branches.map((branch, index) => ({ branch, rounds: 1, pullRequest: { number: index + 1, state: "merged" as const, author: "you" }, viewerIsAuthor: true }));
+
+	test("a run with a refused and a failed deletion goes on, deletes only the branches given, and one toast says how it ended (issue 1184)", async () => {
+		const { engine, store } = await started();
+		engine.setRemoteReviews(TIMBER, mineOf(["feat/a", "feat/b", "feat/c", "feat/kept"]));
+		engine.setReviewDeleteEnding("feat/a", "offline");
+		engine.setReviewDeleteEnding("feat/b", "failed");
+		await store.deleteReviews({ repository: TIMBER, branches: ["feat/a", "feat/b", "feat/c", "feat/c"] });
+		expect(engine.deletedReviews()).toEqual(["feat/c"]);
+		const run = store.getState().reviewRuns[TIMBER]!;
+		expect(run.running).toBe(false);
+		expect(run.ended.map(end => [end.branch, end.result.ok && end.result.outcome, end.result.ok && end.result.diagnostic])).toEqual([
+			["feat/a", "refused", "GitHub could not be reached; check connectivity and try again."],
+			["feat/b", "failed", "The remote refused to delete refs/timber/reviews/feat/b."],
+			["feat/c", "deleted", null],
+		]);
+		expect(store.getState().toasts.map(toast => [toast.text, toast.problem])).toEqual([["Deleted 1 of 3 reviews in timber. Not confirmed deleted: feat/a, feat/b. Settings, Repository, Reviews has the details.", true]]);
+		store.dismissReviewRun(TIMBER);
+		expect(store.getState().reviewRuns).toEqual({});
+	});
+
+	test("deletions run one at a time, a second run meanwhile is ignored, and no answer is not called a failure to delete", async () => {
+		const { engine, store } = await started();
+		const { asked, waiting, next } = held(engine);
+		const run = store.deleteReviews({ repository: TIMBER, branches: ["fix/merged-login", "feat/github-issue-lookup"] });
+		await store.deleteReviews({ repository: TIMBER, branches: ["feat/alice-search"] });
+		store.dismissReviewRun(TIMBER);
+		expect(store.getState().reviewRuns[TIMBER]).toMatchObject({ running: true, ended: [] });
+		expect([asked, waiting.length]).toEqual([["fix/merged-login"], 1]);
+		await next();
+		await until(() => asked.length === 2);
+		expect(store.getState().reviewRuns[TIMBER]!.ended).toHaveLength(1);
+		await next();
+		await run;
+		expect(engine.deletedReviews()).toEqual(["fix/merged-login", "feat/github-issue-lookup"]);
+
+		engine.deleteReview = () => Promise.reject(new Error("no answer"));
+		await store.deleteReviews({ repository: TIMBER, branches: ["feat/alice-search"] });
+		expect(store.getState().toasts.at(-1)!.text).toContain("Not confirmed deleted: feat/alice-search.");
+		await store.deleteReviews({ repository: TIMBER, branches: [] });
+		expect(store.getState().toasts).toHaveLength(2);
+	});
+
+	test("a repository removed during a run stops it after the deletion under way, and its late answer brings nothing back", async () => {
+		const { engine, store } = await started();
+		const { asked, next } = held(engine);
+		const run = store.deleteReviews({ repository: TIMBER, branches: ["fix/merged-login", "feat/github-issue-lookup"] });
+		await store.removeRepository(TIMBER);
+		expect(store.getState().reviewRuns).toEqual({});
+		await next();
+		await run;
+		expect(asked).toEqual(["fix/merged-login"]);
+		expect(store.getState().reviewRuns).toEqual({});
+		expect(store.getState().toasts.at(-1)!.text).toContain("1 was not tried, because the repository left the list.");
+	});
+
+	test("a late answer of a run whose repository was removed and added again leaves the newer run alone", async () => {
+		const { store } = await started();
+		let state = { repositories: store.getState().repositories, reviewRuns: store.getState().reviewRuns };
+		const waiting: ((result: ReviewDeleteResult) => void)[] = [];
+		const toasts: string[] = [];
+		const runs = createReviewRuns({
+			state: () => state,
+			update: change => { state = { ...state, ...change }; },
+			deleteReview: () => new Promise(resolve => waiting.push(resolve)),
+			showToast: text => { toasts.push(text); },
+		});
+		const older = runs.start({ repository: TIMBER, branches: ["feat/a"] });
+		runs.forget(TIMBER);
+		const newer = runs.start({ repository: TIMBER, branches: ["feat/b"] });
+		const newerRun = state.reviewRuns[TIMBER];
+		waiting[0]!({ ok: false, message: "Offline." });
+		await older;
+		expect(state.reviewRuns[TIMBER]).toBe(newerRun);
+		// The older run's details are gone, so its toast does not point at them.
+		expect(toasts).toEqual(["Deleted 0 of 1 review in timber. Not confirmed deleted: feat/a."]);
+		waiting[1]!({ ok: false, message: "Offline." });
+		await newer;
+		expect(state.reviewRuns[TIMBER]).toMatchObject({ running: false, branches: ["feat/b"] });
 	});
 
 	test("unread authorship, an unreadable remote, and a remote that refuses", async () => {

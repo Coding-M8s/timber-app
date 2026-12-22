@@ -66,6 +66,7 @@ import { confirmsPull } from "../../shared/pull-confirm-setting";
 import type { SyncOptions } from "../sync-action-format";
 import type { SetupWait } from "../../shared/setup-wait";
 import type { WorkflowList } from "../../shared/workflows";
+import type { ReviewRun } from "../review-run";
 
 /** Null until the first look for Timber has answered. */
 export type TimberState =
@@ -803,6 +804,12 @@ export interface AppState {
 	 */
 	removals: readonly Removal[];
 	/**
+	 * The run that deletes several reviews (issue 1184), by primary checkout:
+	 * the one under way, or how the last one ended until it is put away. Kept
+	 * in the window only.
+	 */
+	reviewRuns: Readonly<Record<string, ReviewRun>>;
+	/**
 	 * The sidebar width, the collapsed repository groups, and the dismissed
 	 * setup prompts. The engine remembers them between runs; this is what is
 	 * on screen now.
@@ -1247,6 +1254,7 @@ export const initialState: AppState = {
 	sidebarTags: emptySidebarTags(),
 	toasts: [],
 	removals: [],
+	reviewRuns: {},
 	layout: defaultLayout(),
 	layoutProblem: null,
 	preferences: defaultPreferences(),
