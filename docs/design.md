@@ -131,6 +131,17 @@ change them here first when they change.
   in the title bar (the default) or at the foot of the sidebar, right of the
   Settings gear, with no border until hovered or open; there the popover
   opens upward, toward the workspace on either side.
+  When the accounts do not all fit (issue 1177), the button shows those that
+  do, whole and in their order, then a count of the rest, such as "+2", or
+  only the count, such as "+4", when not even one fits. When a counted
+  account is at 80% or more, the count is bold with the warning triangle,
+  and its number takes the color of the most used account it counts. What
+  fits is worked out again as the room or a reading changes, so the sidebar
+  never scrolls sideways for the readout. In the title bar the repository
+  and branch give up their room first, so accounts are counted only once
+  that is gone. The button's accessible name always lists every account,
+  and a click anywhere on it opens them all. The popover is never taller
+  than the room in the window, and scrolls inside itself.
   A click opens "Plan limits": one section per account, the row's name and
   mark, when it was read ("Read 2 min ago", or "Reading..." while asked,
   the last numbers kept), and a row per main window with its label (5-hour,

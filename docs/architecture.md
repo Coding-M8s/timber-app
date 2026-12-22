@@ -12276,7 +12276,11 @@ one can be read.
   `src/mainview/agent-usage-format.ts`): see docs/design.md, "Plan limits".
   `Preferences.planLimitsPlace` puts it in the title bar or at the foot of
   the sidebar. The sidebar scrolls, so there the popover is fixed to the
-  window above the button. The mock engine (`src/mainview/engine/mock-usage.ts`)
+  window above the button. How many accounts the button shows is measured
+  by `src/mainview/components/fitted-glances.ts` on a copy of the button
+  with every account (`.limits-sizer`), which is laid out but never seen:
+  the copy also gives the readout its width, so what the button shows never
+  changes the room it is measured against. The mock engine (`src/mainview/engine/mock-usage.ts`)
   answers sample readings for the rows that would be asked, Cursor's too:
   it starts with a Cursor key saved, has no Cursor row by default, and
   reads `no-key` once the key is removed. OpenCode starts without a key, so

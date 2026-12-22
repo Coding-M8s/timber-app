@@ -6,7 +6,8 @@ import { contrastRatio, formatColor, over, parseColor } from "../src/shared/colo
 import { findTheme } from "../src/shared/theme";
 import { glanceDescription, glanceNames, readAgo, readingStatus, resetOutcomeText, resetQuestion, resetText, resetsText, glanceWindow, staleHint, staleText, warns } from "../src/mainview/agent-usage-format";
 import { agentDraftsOf, agentsDraftModel, agentSignInLine, editAgentDraft } from "../src/mainview/agent-format";
-import { PlanLimitsPanel, shownUsage, sidebarPopoverPlace } from "../src/mainview/components/PlanLimits";
+import { PlanLimitsPanel, shownUsage, sidebarPopoverPlace, titleBarPopoverPlace } from "../src/mainview/components/PlanLimits";
+import { glancesThatFit } from "../src/mainview/components/fitted-glances";
 import { AgentsSectionView } from "../src/mainview/components/settings/AgentsSection";
 import { createMockEngine } from "../src/mainview/engine/mock";
 import { createAppStore } from "../src/mainview/store/store";
@@ -219,8 +220,38 @@ describe("when the readout shows", () => {
 	});
 
 	test("at the foot of the sidebar the popover is fixed above the button, toward the workspace", () => {
-		expect(sidebarPopoverPlace({ top: 760, left: 130, right: 260 }, { width: 1300, height: 800 }, false)).toEqual({ position: "fixed", bottom: 46, left: 130 });
-		expect(sidebarPopoverPlace({ top: 760, left: 1040, right: 1170 }, { width: 1300, height: 800 }, true)).toEqual({ position: "fixed", bottom: 46, right: 130 });
+		expect(sidebarPopoverPlace({ top: 760, left: 130, right: 260 }, { width: 1300, height: 800 }, false)).toEqual({ position: "fixed", bottom: 46, maxHeight: 742, left: 130 });
+		expect(sidebarPopoverPlace({ top: 760, left: 1040, right: 1170 }, { width: 1300, height: 800 }, true)).toEqual({ position: "fixed", bottom: 46, maxHeight: 742, right: 130 });
+		// In a window too narrow for it from there, it moves back inside.
+		expect(sidebarPopoverPlace({ top: 360, left: 400, right: 590 }, { width: 600, height: 400 }, false)).toEqual({ position: "fixed", bottom: 46, maxHeight: 342, left: 208 });
+	});
+
+	test("under the title bar the popover is no taller than the room below the button", () => {
+		expect(titleBarPopoverPlace({ bottom: 34 }, { height: 800 })).toEqual({ maxHeight: 748 });
+	});
+});
+
+describe("which accounts the button shows whole (issue 1177)", () => {
+	// Four accounts of 50 with gaps of 10 and edges of 10 on each side; the count takes 45 with them, 60 with the warning.
+	const four = { whole: 250, ends: [50, 110, 170, 230], count: { plain: 45, warning: 60 }, warned: [false, false, false, false] };
+
+	test("all when they fit, to the pixel; else those that fit beside the count", () => {
+		expect(glancesThatFit({ ...four, room: 250 })).toBe(4);
+		expect(glancesThatFit({ ...four, room: 249 })).toBe(3);
+		expect(glancesThatFit({ ...four, room: 215 })).toBe(3);
+		expect(glancesThatFit({ ...four, room: 214 })).toBe(2);
+		expect(glancesThatFit({ ...four, room: 95 })).toBe(1);
+		expect(glancesThatFit({ ...four, room: 94 })).toBe(0);
+		expect(glancesThatFit({ ...four, room: 0 })).toBe(0);
+	});
+
+	test("the warning takes its room only when a counted account is nearly used up", () => {
+		expect(glancesThatFit({ ...four, room: 220, warned: [true, false, false, false] })).toBe(3);
+		expect(glancesThatFit({ ...four, room: 220, warned: [false, false, false, true] })).toBe(2);
+	});
+
+	test("a lone account no wider than its count is shown, whatever the room", () => {
+		expect(glancesThatFit({ room: 10, whole: 44, ends: [24], count: { plain: 45, warning: 60 }, warned: [false] })).toBe(1);
 	});
 });
 
