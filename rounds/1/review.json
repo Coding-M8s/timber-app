@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "verdict": {
+    "state": "blocked",
+    "text": "SAMPLE DATA for trying issue 1176, not a real review. This round is like an older review: its deductions name no finding, so the cards show no points."
+  },
+  "score": {
+    "value": 54,
+    "deductions": [
+      {
+        "points": 30,
+        "reason": "Sample: the score bar flickers."
+      },
+      {
+        "points": 16,
+        "reason": "Sample: the mark goes too soon."
+      }
+    ]
+  },
+  "target": {
+    "branch": "GH-1176-review-tab-show-the-points-each-finding-took-off-the-score",
+    "commit": "c5d4bf6a5f50b720e3a7b065d4d018421bc7f219",
+    "base": "origin/main",
+    "mergeBase": "e83b3fb714110bb1eb98408d45894986f7c16f76",
+    "diff": {
+      "files": 20,
+      "additions": 584,
+      "deletions": 40
+    },
+    "pullRequest": {
+      "number": 1180,
+      "url": "https://github.com/Coding-M8s/timber-app/pull/1180"
+    }
+  },
+  "reviewers": [
+    {
+      "agent": "sample"
+    }
+  ],
+  "ranBy": "sample data",
+  "findings": [
+    {
+      "slug": "sample-bar-flicker",
+      "label": "The score bar could flicker at the edge",
+      "severity": "blocking",
+      "path": "src/mainview/components/ReviewPanel.tsx",
+      "line": 89,
+      "problem": "Sample finding, not a real one. The bar shows the moment the score box leaves the view. This pretends that a slow scroll over that edge makes it flash.",
+      "fix": "Wait a few pixels before showing it.",
+      "confidence": 0.9
+    },
+    {
+      "slug": "sample-mark-time",
+      "label": "The mark may go too soon",
+      "severity": "issue",
+      "path": "src/mainview/components/ReviewPanel.tsx",
+      "line": 194,
+      "problem": "Sample finding, not a real one. A finding is outlined for 1.5 seconds after a click on its deduction. This pretends that is too short to notice.",
+      "fix": "Keep it for 3 seconds.",
+      "confidence": 0.6
+    }
+  ]
+}
