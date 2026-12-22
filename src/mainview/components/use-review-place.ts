@@ -19,12 +19,18 @@ function keeper(box: HTMLElement, place: ReviewPlace) {
 		known = box.scrollTop;
 		place.held = holdPart(known, [...box.querySelectorAll<HTMLElement>("[data-place]")].filter(drawn).map(partOf), edge(), wrap());
 	};
-	const put = () => {
+	/** The held part as it is drawn now, or null for the top, or when it is gone. */
+	const heldNow = (): ReportPart | null => {
 		const { part } = place.held;
-		const element = part.kind === "row" ? box.querySelector<HTMLElement>(`[data-place="${CSS.escape(part.row)}"]`) : null;
+		if (part.kind === "top") return null;
+		const element = box.querySelector<HTMLElement>(`[data-place="${CSS.escape(part.row)}"]`);
+		return element !== null && drawn(element) ? partOf(element) : null;
+	};
+	const put = () => {
+		const now = heldNow();
 		// What was held is gone, as a decision taken back or a section closed is: hold what is there instead.
-		if (part.kind === "row" && (element === null || !drawn(element))) return note();
-		const by = shiftOfPart(place.held, box.scrollTop, element === null ? null : partOf(element), edge(), wrap());
+		if (now === null && place.held.part.kind === "row") return note();
+		const by = shiftOfPart(place.held, box.scrollTop, now, edge(), wrap());
 		if (by !== null) box.scrollTop += by;
 		known = box.scrollTop;
 	};
