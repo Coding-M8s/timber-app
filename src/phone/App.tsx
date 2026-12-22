@@ -11,6 +11,7 @@ import type { PushView } from "./push-state";
 import { type Folds, changedFolds, openAround, readFolded, toggleFolded } from "./folded";
 import { useFileDrafts } from "./use-file-drafts";
 import { useRecentFiles } from "./use-recent-files";
+import { turnHelp } from "./turn-repair";
 import { type SavedPlaces, createPlaces } from "./places";
 import { phoneName } from "./phone-format";
 import { engineKeys, newSavedDesktop, parseSavedDesktop, serializeSavedDesktop, type SavedDesktop } from "./saved-desktop";
@@ -851,6 +852,7 @@ function settingsScreen({ phone, platform, push, colors }: ScreenView) {
 			directTyping={platform.directTyping}
 			pinch={platform.pinch}
 			dictation={platform.dictation}
+			turning={turnHelp(platform.homeScreen)}
 			onBack={() => phone.setScreen({ name: "workspace" })}
 			onDisconnect={() => {
 				phone.setReveal(null);

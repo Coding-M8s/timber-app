@@ -1,3 +1,4 @@
+import { isApple, isOwnApp, isStandalone } from "./own-app";
 import { b64url, fromB64url } from "../shared/phone/secure-channel";
 import type { PushSubscriptionData } from "../shared/phone/push";
 import { type BrowserClipboard, browserClipboard } from "./clipboard";
@@ -320,7 +321,7 @@ function browserHomeScreen(storage: () => Storage | null): BrowserHomeScreen {
 	};
 	return {
 		apple: isApple,
-		ownApp: () => isApple() && isStandalone(),
+		ownApp: isOwnApp,
 		separateApp: () => !inDemo() && isApple() && !isStandalone(),
 		linked,
 		linkPlain: () => link(PLAIN_MANIFEST),
@@ -388,15 +389,6 @@ function browserDictation(storage: () => Storage | null): BrowserDictation {
 
 /** The dev server's demo has no desktop to notify, so it never registers the worker. */
 const inDemo = () => typeof __PHONE_DEMO__ !== "undefined" && __PHONE_DEMO__;
-
-/** Whether this is an iPhone or iPad, where notifications need the home-screen app. */
-function isApple(): boolean {
-	return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-}
-
-function isStandalone(): boolean {
-	return (navigator as { standalone?: boolean }).standalone === true || matchMedia("(display-mode: standalone)").matches;
-}
 
 /** Whether notifications can work here: the phone's facts, decided in push-state.ts. */
 function pushAvailability(): PushAvailability {

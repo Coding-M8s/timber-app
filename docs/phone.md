@@ -2092,9 +2092,9 @@ keyboard. A person with an iPhone still has to check:
 
 - That nothing is under the notch or the home bar, in Safari and in the
   home-screen app.
-- That the home-screen app turns at all with the rotation lock off. It has
-  been seen not to, and the cause is not known (see
-  [Issue 954](#issue-954-a-pinch-and-turning-on-a-real-phone)).
+- That the page turns at all with the rotation lock off, in Safari and in the
+  home-screen app. It has been seen not to, and the cause is not confirmed (see
+  [Issue 1159](#issue-1159-an-iphone-that-does-not-turn)).
 - The keyboard open sideways, with Safari's own bars on the screen.
 - That turning keeps a pinch zoom.
 
@@ -2722,6 +2722,8 @@ demo too); Back returns to Workspace. It holds, in order:
   [Issue 954](#issue-954-a-pinch-and-turning-on-a-real-phone).
 - The dictation settings (issue 461), only where dictation is available, with
   "Dictate through the desktop" (issue 829) where the page can record.
+- "If the screen does not turn" (issue 1159), on an iPhone or iPad only: what to do. See
+  [Issue 1159](#issue-1159-an-iphone-that-does-not-turn).
 - "Disconnect this phone from the desktop" ("Leave the demo" in the demo),
   with Disconnect, which forgets the desktop and goes to Welcome, or leaves
   the demo.
@@ -4695,8 +4697,78 @@ home-screen app:
   nothing under the notch, no gap, and the place, the typed text, and the text
   size kept, with the keyboard open and closed.
 
-If the iPhone's home-screen app does not turn while Safari does, use the page in
-Safari, and note it on issue 954: the app does not say so yet.
+What Timber says of a screen that does not turn, and what it repairs after a turn, is in
+[Issue 1159](#issue-1159-an-iphone-that-does-not-turn).
+
+## Issue 1159: an iPhone that does not turn
+
+Reported: turned sideways, a real iPhone kept the screen upright. No iPhone was
+used for this work, so no cause is confirmed. What the code and the published
+sources say (read on 2026-12-22):
+
+- **Timber does not hold the page upright.** The manifest sets no
+  `orientation`, and nothing calls `screen.orientation.lock`.
+- **A manifest without `orientation` is not the cause.** The test page of
+  [WebKit bug 322083](https://bugs.webkit.org/show_bug.cgi?id=322083) is a
+  home-screen app whose manifest has none either, and that bug is about what
+  happens after it turned. So none was added. WebKit reads the member, but Apple does
+  not publish what iOS does with it.
+- **First to rule out: Portrait Orientation Lock.** It keeps Safari and the app
+  upright alike ([Apple](https://support.apple.com/118226)). A page cannot read
+  it, so Timber cannot tell when it is on.
+- **In the home-screen app only, iOS itself can be at fault.** An app can freeze
+  after the phone was turned in another app, until it is closed
+  ([211062](https://bugs.webkit.org/show_bug.cgi?id=211062)).
+
+### What the phone says
+
+On an iPhone or iPad the phone's Settings has the row "If the screen does not
+turn", above Disconnect. It says to turn off the rotation lock. In the
+home-screen app it also says to close the app and open it again, or to use Timber
+in Safari; to do the same, with the phone upright, when a turn leaves an empty
+strip; and to leave the app and come back when the keyboard covers the text (`TURN_HELP` in `src/phone/turn-repair.ts`). It is help and
+has no switch. Other phones do not have the row.
+
+### What is repaired after a turn
+
+These are open WebKit bugs of home-screen apps. A Safari tab and other phones are
+left as they were, but for the height below zero.
+
+- **A page left shorter than its window**, with an empty band and taps that land
+  beside what they touch (322083, reported from one iPhone Duo). The page is looked at every half
+  second for 4 seconds after it opens, after a turn, when the app comes back, and after a
+  text field is left. Two equal looks that find it short write the viewport tag
+  without `viewport-fit` and put it back after 50ms, which made iOS lay the page
+  out again for the reporter; at most twice each time. It never happens with a finger down, in a
+  text field, or while pinch zoomed (`watchTurns`).
+- **The height of a keyboard that is closed**, kept after a turn
+  ([259902](https://bugs.webkit.org/show_bug.cgi?id=259902),
+  [218983](https://bugs.webkit.org/show_bug.cgi?id=218983)). While no text field
+  has the focus the keyboard counts as closed, so the Terminal and the file
+  editor fill the page (`viewportReader` in `src/phone/keyboard.ts`).
+- **A height below zero** for a few seconds after turning back
+  ([336381](https://bugs.webkit.org/show_bug.cgi?id=336381)) would have made the
+  Terminal 0px high. It now counts as no keyboard.
+
+### What a page cannot repair
+
+- After a turn and back, iOS may not tell the app of its keyboard at all, so the
+  field can be covered (336381). Leaving the app and coming back helps; the
+  Settings row says so.
+- The page and its window can both end 82px short after a turn, on an iPhone Duo,
+  until the app is closed and opened again
+  ([336399](https://bugs.webkit.org/show_bug.cgi?id=336399)). Nothing the page
+  reads differs from a smaller screen.
+- An app opened, or come back to, while the phone is already sideways can be 59px
+  too short with no sign of it
+  ([336512](https://bugs.webkit.org/show_bug.cgi?id=336512)), and may not be
+  told of the keyboard ([336511](https://bugs.webkit.org/show_bug.cgi?id=336511)).
+
+### Not tried on an iPhone yet
+
+With the rotation lock off, in Safari and in the home-screen app: that every
+screen turns and turns back, and that the place, the typed text, and the text
+size are kept with the keyboard open and closed.
 
 ## Not yet
 
