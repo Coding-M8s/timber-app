@@ -1,5 +1,6 @@
 import { type AgentDefinition, type AgentId, agentByExecutable, executableName } from "./agent-registry";
-import { type AgentSetting, agentCommand, rowAgent } from "./agent";
+import { type AgentSetting, agentCommand, findAgent, rowAgent } from "./agent";
+import { resumableAgent } from "./agent-resume";
 
 /**
  * Which agent a person typed into a Terminal chip, from the programs in the
@@ -159,4 +160,18 @@ export function typedAgent(processes: readonly ForegroundProcess[], rows: readon
 		row = folder === null ? undefined : [...match.rows, ...sameAgent].find(candidate => bare(candidate) && folderOf.row(candidate, program) === folder);
 	}
 	return { program, row: row?.name ?? null, executable: match.executable, process };
+}
+
+/**
+ * The row in Settings a saved typed agent starts from again, or null to
+ * start it by the name it was typed as: the row it was saved with, while
+ * that row still runs the agent with nothing after its executable, so
+ * nothing the person never typed is added. The main process and the mock
+ * engine both decide by it.
+ */
+export function typedRowOf(saved: { program: AgentId; row?: string }, rows: readonly AgentSetting[]): AgentSetting | null {
+	const row = saved.row === undefined ? null : findAgent(rows, saved.row);
+	const command = row === null ? null : agentCommand(row);
+	if (row === null || !command?.ok || command.arguments.length > 0 || rowAgent(row, command.executable)?.id !== saved.program) return null;
+	return resumableAgent(command.executable, command.arguments, null, row.agent) === saved.program ? row : null;
 }

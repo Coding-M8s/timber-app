@@ -10842,7 +10842,11 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     when its conversation is known, or when the app gave it an id its
     agent never wrote, so it had none yet; a shell sleeps unless a program
     runs in front of it that is not a typed agent with a known
-    conversation. Otherwise the reason is said (`SLEEP_REFUSALS` in
+    conversation. A typed agent the app started again, after a sleep or a
+    restart, is an agent session with no row in Settings (`typed` in
+    `RunningSession`); it sleeps by the same rule, when it is found in its
+    conversation, so it can sleep, wake, and sleep again (issue 1195).
+    Otherwise the reason is said (`SLEEP_REFUSALS` in
     `src/shared/sleep.ts`), and the chip menu's Sleep, the session
     controls' Sleep, and the worktree menu's Snooze are off with it. A
     Timber command, an editor, or a multiplexer session never sleeps, so a
@@ -11024,7 +11028,9 @@ a terminal that cannot start (`null` to undo). The open sessions are saved
 to the browser's localStorage (`timber-app.mock.sessions`) as quitting saves
 them, when the page goes away and on `timberMock.saveSessionsNow()`, so a
 reload opens them again; `timberMock.missingConversations([id])` acts out a
-conversation that is gone.
+conversation that is gone. An agent typed into a pretend shell, such as
+`claude`, gets a conversation, and sleeps, is saved, and comes back in it as
+in the main process (issue 1195).
 
 ### The terminal sessions module
 

@@ -155,8 +155,8 @@ describe("a workflow's own agent in the mock (issue 640)", () => {
 		if (restored.kind === "sleeping") await next.store.startSavedChip(restored.chip.id);
 		await until(() => sessionsOf(next.store.getState(), featureId).length === 1);
 		const woken = sessionsOf(next.store.getState(), featureId)[0]!;
-		// The pretend engine starts a typed chip as its shell; the main process starts the agent in its conversation (tests/terminals.test.ts).
-		expect(woken.name).toBe("loop-review");
+		expect(woken).toMatchObject({ name: "loop-review", kind: "agent", program: "claude" });
+		expect(next.engine.conversationOf(woken.id)).toBe(conversation!);
 	});
 
 	test("a running one is saved at quit as its agent typed into a Terminal chip, with its chip's name and conversation", async () => {
@@ -186,6 +186,47 @@ describe("a workflow's own agent in the mock (issue 640)", () => {
 		const reason = "It runs the loop-review workflow's own command, and Timber could not find that agent's conversation.";
 		expect(await engine.sleepable([agent.id])).toEqual({ [agent.id]: reason });
 		expect(await engine.sleepSessions({ sessions: [agent.id], snooze: featureId })).toEqual([{ id: agent.id, outcome: "kept", reason }]);
+	});
+});
+
+describe("an agent typed into a Terminal chip (issue 1195)", () => {
+	const only = (store: Store) => sessionsOf(store.getState(), featureId)[0]!;
+	/** Wake FEATURE from its snooze, and answer the session that started. */
+	async function wake(store: Store) {
+		await store.wakeWorktree(featureId);
+		await until(() => sessionsOf(store.getState(), featureId).length === 1);
+		return only(store);
+	}
+
+	test("its worktree snoozes again after each Wake, also after a restart, in the same conversation", async () => {
+		const storage = memorySessionStorage();
+		const first = run(storage);
+		await settle();
+		first.store.select(featureId);
+		await open(first.store, FEATURE);
+		await settle();
+		first.engine.writeTerminal(only(first.store).id, "claude\r");
+		await settle();
+		const conversation = first.engine.conversationOf(only(first.store).id);
+		expect(conversation).toBeString();
+		for (let turn = 0; turn < 2; turn += 1) {
+			await first.store.snoozeWorktree(featureId);
+			await settle();
+			expect(isSnoozed(first.store.getState(), featureId)).toBe(true);
+			const woken = await wake(first.store);
+			expect(woken).toMatchObject({ kind: "agent", program: "claude" });
+			expect(first.engine.conversationOf(woken.id)).toBe(conversation);
+		}
+		await quit(first.engine, first.store);
+		const next = run(storage);
+		await until(() => chipsOf(next.store.getState(), featureId).length === 1);
+		for (let turn = 0; turn < 2; turn += 1) {
+			const back = await wake(next.store);
+			expect(next.engine.conversationOf(back.id)).toBe(conversation);
+			await next.store.snoozeWorktree(featureId);
+			await settle();
+			expect(isSnoozed(next.store.getState(), featureId)).toBe(true);
+		}
 	});
 });
 
@@ -359,5 +400,22 @@ describe("a session host that went away (issue 953)", () => {
 		await until(() => sessionsOf(store.getState(), featureId).some(session => session.state.kind === "running"));
 		const woken = sessionsOf(store.getState(), featureId).find(session => session.state.kind === "running")!;
 		expect(engine.conversationOf(woken.id)).toBe(conversation);
+	});
+
+	test("an agent typed into a Terminal chip sleeps too, and one not found ends as a shell does, not counted (issue 1195)", async () => {
+		const { engine, store } = run(memorySessionStorage());
+		await settle();
+		store.select(featureId);
+		await store.savePreferences({ keepSessions: true });
+		await open(store, FEATURE);
+		await open(store, FEATURE);
+		await settle();
+		const [found, lost] = sessionsOf(store.getState(), featureId);
+		for (const session of [found!, lost!]) engine.writeTerminal(session.id, "claude\r");
+		engine.missingConversations([engine.conversationOf(lost!.id)!]);
+		engine.loseSessionHost();
+		await settle();
+		expect(chipsOf(store.getState(), featureId).map(chip => chip.kind)).toEqual(["sleeping", "session"]);
+		expect(store.getState().toasts.map(toast => toast.text)).toContain("The session host stopped, so its sessions ended. 1 conversation can be resumed from its sleeping chip.");
 	});
 });

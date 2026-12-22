@@ -7,6 +7,7 @@ import { sampleRepositories } from "../src/mainview/engine/mock";
 import { createEngineEventHub } from "../src/shared/engine-events";
 import type { AgentSetting } from "../src/shared/agent";
 import type { ArenaLaunch } from "../src/shared/arenas";
+import { SLEEP_REFUSALS } from "../src/shared/sleep";
 import type { OpenTerminalRequest, OpenTerminalResult } from "../src/shared/terminal";
 import type { WorkflowList } from "../src/shared/workflows";
 
@@ -88,6 +89,110 @@ describe("a workflow's own agent in the mock knows its conversation from the sta
 			if (opened.outcome !== "opened") throw new Error(JSON.stringify(opened));
 			expect(opened.session.command).toBe(`/usr/local/bin/${command} ${args.join(" ")}`);
 		}
+	});
+});
+
+describe("an agent typed into a Terminal chip in the mock sleeps again after each wake (issue 1195)", () => {
+	const row: AgentSetting = { name: "Claude work", command: "claude-work", agent: "claude" };
+	const terminals = (rows: () => readonly AgentSetting[] = () => [], more: Parameters<typeof createMockTerminals>[6] = {}) =>
+		createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), rows, undefined, undefined, undefined, undefined, more);
+	type Mock = ReturnType<typeof terminals>;
+	const tag = { worktree: worktree.id, index: 0 };
+	const place = { repository: base.repository, worktree: worktree.path };
+
+	async function open(mock: Mock, extra: Partial<OpenTerminalRequest> = {}) {
+		const opened = await mock.openTerminal(asked(extra));
+		if (opened.outcome !== "opened") throw new Error(JSON.stringify(opened));
+		return opened.session;
+	}
+	/** A Terminal chip with `line` typed into it. */
+	async function typing(mock: Mock, line = "claude") {
+		const session = await open(mock);
+		mock.writeTerminal(session.id, `${line}\r`);
+		return session.id;
+	}
+	const printed = async (mock: Mock, id: string) => (await mock.readTerminal(id))!.data;
+
+	test("in the same conversation each time, started with nothing but it", async () => {
+		const mock = terminals();
+		let id = await typing(mock);
+		const conversation = mock.conversationOf(id)!;
+		for (let wake = 0; wake < 3; wake += 1) {
+			expect(await mock.sleepable([id])).toEqual({ [id]: null });
+			expect(await mock.sleepSessions({ sessions: [id] })).toEqual([{ id, outcome: "asleep", tag, saved: { kind: "terminal", typed: { program: "claude", executable: "claude", conversation }, asleep: true } }]);
+			expect(await mock.listSleepingSessions(place)).toMatchObject([{ program: "claude", command: `/usr/local/bin/claude --resume ${conversation}`, problem: null }]);
+			const woken = await open(mock, { restore: tag });
+			expect(woken).toMatchObject({ kind: "agent", name: "Claude Code", program: "claude", command: `/usr/local/bin/claude --resume ${conversation}`, restored: tag });
+			id = woken.id;
+			expect(mock.conversationOf(id)).toBe(conversation);
+		}
+	});
+
+	test("a woken one that ends goes on as a shell, which sleeps as one", async () => {
+		const mock = terminals();
+		await mock.sleepSessions({ sessions: [await typing(mock)] });
+		const woken = await open(mock, { restore: tag });
+		const conversation = mock.conversationOf(woken.id);
+		mock.endTerminal(woken.id, 0);
+		expect(mock.sessionById(woken.id)).toMatchObject({ kind: "terminal", endedAgent: { name: "Claude Code", agent: null, program: "claude", resumable: "claude", conversation } });
+		expect(await mock.sleepSessions({ sessions: [woken.id] })).toMatchObject([{ outcome: "asleep", saved: { kind: "terminal", asleep: true } }]);
+		expect(mock.conversationOf(woken.id)).toBeNull();
+	});
+
+	test("one whose conversation is gone is refused with the main process's reason, and is saved at quit as a shell", async () => {
+		let text: string | null = null;
+		const mock = terminals(() => [], { savedSessions: { read: () => text, write: next => void (text = next) } });
+		const typed = await typing(mock);
+		const gone = mock.conversationOf(typed)!;
+		mock.missingConversations([gone]);
+		expect(await mock.sleepable([typed])).toEqual({ [typed]: SLEEP_REFUSALS.program });
+		mock.missingConversations([]);
+		await mock.sleepSessions({ sessions: [typed] });
+		const { id } = await open(mock, { restore: tag });
+		mock.missingConversations([gone]);
+		expect(await mock.sleepable([id])).toEqual({ [id]: SLEEP_REFUSALS.conversation });
+		expect(await mock.sleepSessions({ sessions: [id], snooze: worktree.id })).toEqual([{ id, outcome: "kept", reason: SLEEP_REFUSALS.conversation }]);
+		mock.saveSessionsNow();
+		expect(JSON.parse(text!).worktrees[worktree.id].sessions).toEqual([{ kind: "terminal" }]);
+	});
+
+	test("one that left its agent is a shell, and an agent with no way back is a program that would be lost", async () => {
+		const mock = terminals();
+		const left = await typing(mock);
+		mock.writeTerminal(left, "exit\r");
+		expect(await mock.sleepSessions({ sessions: [left] })).toMatchObject([{ outcome: "asleep", saved: { kind: "terminal", asleep: true } }]);
+		expect(await mock.listSleepingAgents()).toEqual([]);
+		const amp = await typing(mock, "amp");
+		expect(await mock.sleepable([amp])).toEqual({ [amp]: SLEEP_REFUSALS.program });
+	});
+
+	test("a conversation or an executable that is gone opens a shell in its place, and says so", async () => {
+		for (const lose of [(mock: Mock, conversation: string) => mock.missingConversations([conversation]), (mock: Mock) => mock.missingExecutables(["claude"])]) {
+			const mock = terminals();
+			const id = await typing(mock);
+			const conversation = mock.conversationOf(id)!;
+			await mock.sleepSessions({ sessions: [id] });
+			lose(mock, conversation);
+			expect(await mock.listSleepingSessions(place)).toMatchObject([{ note: "Claude Code could not go back to its conversation, so this is a shell.", command: "/bin/mock-shell", problem: null }]);
+			const shell = await open(mock, { restore: tag });
+			expect(shell).toMatchObject({ kind: "terminal", shell: "/bin/mock-shell" });
+			expect(await printed(mock, shell.id)).toContain("Claude Code could not go back to its conversation, so this is a shell.");
+			expect(mock.conversationOf(shell.id)).toBeNull();
+		}
+	});
+
+	test("one typed by its row's executable comes back from the row while the row runs it alone, else by the name it was typed as", async () => {
+		let rows = [row];
+		const mock = terminals(() => rows);
+		const id = await typing(mock, "claude-work");
+		expect(await mock.sleepSessions({ sessions: [id] })).toMatchObject([{ saved: { typed: { program: "claude", row: "Claude work", executable: "claude-work" } } }]);
+		const fromRow = await open(mock, { restore: tag });
+		expect(fromRow).toMatchObject({ name: "Claude work", kind: "agent", program: "claude" });
+		await mock.sleepSessions({ sessions: [fromRow.id] });
+		rows = [{ ...row, command: "claude-work --model opus" }];
+		const byName = await open(mock, { restore: tag });
+		expect(byName.name).toBe("Claude Code");
+		expect(byName.command).not.toContain("--model");
 	});
 });
 

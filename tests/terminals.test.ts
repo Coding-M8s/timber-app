@@ -3014,22 +3014,43 @@ sleep 5
 				expect(handed).toEqual([]);
 			});
 
-			test.skipIf(!linux)("typed into a real shell, the agent is found from the foreground and saved with its conversation", async () => {
+			/** A folder with a pretend Claude Code that writes what the real one writes for its running process, and prints its arguments. */
+			function realClaudeBin(): string {
 				const bin = join(root, "typed bin");
 				mkdirSync(bin, { recursive: true });
 				// What Claude Code writes for a running interactive process: its pid, its start in clock ticks, its folder, and its conversation.
 				writeFileSync(join(bin, "claude"), `#!/bin/sh
+arguments=$*
 stat=$(cat /proc/$$/stat)
 rest=\${stat##*) }
 set -- $rest
 mkdir -p "$HOME/.claude/sessions" "$HOME/.claude/projects/-work"
 printf '{"pid":%s,"kind":"interactive","procStart":"%s","cwd":"%s","sessionId":"${OLD}"}' "$$" "\${20}" "$(pwd -P)" > "$HOME/.claude/sessions/$$.json"
 echo "{}" > "$HOME/.claude/projects/-work/${OLD}.jsonl"
-echo started
+echo "started ARGS:$arguments"
 sleep 30
 `);
 				chmodSync(join(bin, "claude"), 0o755);
 				rmSync(join(root, ".claude"), { recursive: true, force: true });
+				return bin;
+			}
+
+			/** The session layout as the app makes it: the real foreground, and the real files the agent wrote. */
+			const realLayout = (file: string) => createSessionLayout({
+				file,
+				running: () => sessions.running(),
+				find: () => null,
+				foreground: (leaders, self, variables) => readForeground(leaders, variables, self),
+				agents: () => [],
+				byProcess: (store, process, folder) => conversationOfProcess[store]?.(process, folder) ?? null,
+				exists: (store, id, folder) => conversationExists[store](id, folder),
+				environment: { HOME: root },
+				home: root,
+				heldBack: { timers: { set: () => 0, clear: () => undefined } },
+			});
+
+			test.skipIf(!linux)("typed into a real shell, the agent is found from the foreground and saved with its conversation", async () => {
+				const bin = realClaudeBin();
 				start({
 					environment: { PATH: `${bin}:${process.env.PATH}`, HOME: root, SHELL: "/bin/sh", PS1: "$ ", LANG: "C.UTF-8" },
 					agents: async () => [],
@@ -3043,20 +3064,34 @@ sleep 30
 				expect(typedAgent(read(), [])).toMatchObject({ program: "claude", row: null, executable: "claude" });
 				// The whole save: the real foreground, and the real file the agent wrote.
 				const savedFile = sessionsFilePath(join(root, "typed-settings.json"));
-				createSessionLayout({
-					file: savedFile,
-					running: () => sessions.running(),
-					find: () => null,
-					foreground: (leaders, self, variables) => readForeground(leaders, variables, self),
-					agents: () => [],
-					byProcess: (store, process, folder) => conversationOfProcess[store]?.(process, folder) ?? null,
-					exists: (store, id, folder) => conversationExists[store](id, folder),
-					environment: { HOME: root },
-					home: root,
-				}).save();
+				realLayout(savedFile).save();
 				const read2 = parseSavedSessions(readFileSync(savedFile, "utf8"));
 				if (!read2.ok) throw new Error("not read");
 				expect(Object.values(read2.saved.worktrees)[0]!.sessions).toEqual([{ kind: "terminal", typed: { program: "claude", executable: "claude", conversation: OLD } }]);
+			});
+
+			test.skipIf(!linux)("typed into a real shell, it sleeps, wakes, and sleeps again, in its own conversation each time (issue 1195)", async () => {
+				const bin = realClaudeBin();
+				const layout = realLayout(sessionsFilePath(join(root, "sleep again", "settings.json")));
+				await layout.load();
+				start({
+					environment: { PATH: `${bin}:${process.env.PATH}`, HOME: root, SHELL: "/bin/sh", PS1: "$ ", LANG: "C.UTF-8" },
+					agents: async () => [],
+					typedAt: (given, peek) => layout.typedAt(given, peek),
+				});
+				let { session } = await opened();
+				sessions.write(session.id, "claude\r");
+				await shows(session.id, "started ARGS:\r\n");
+				for (let wake = 0; wake < 3; wake += 1) {
+					expect(await until(() => layout.sleepable([session.id])[session.id] === null)).toBe(true);
+					// A shell with nothing in front sleeps too: only the saved agent tells that this one was found.
+					expect(layout.sleep([session.id])).toEqual([{ id: session.id, outcome: "asleep", tag: tag(), saved: { kind: "terminal", typed: { program: "claude", executable: "claude", conversation: OLD }, asleep: true } }]);
+					await sessions.close(session.id);
+					session = await openWith({ restore: tag() });
+					layout.restored(tag(), "opened");
+					expect(session).toMatchObject({ kind: "agent", program: "claude" });
+					await shows(session.id, `started ARGS:--resume ${OLD}\r\n`);
+				}
 			});
 		});
 
