@@ -5,17 +5,6 @@ import { MAX_SIZE, MIN_SIZE } from "./text-size";
  * are tested without a page. The part that hears the fingers is ./terminal-pinch.ts.
  */
 
-/** The switch on the phone's Settings screen. It is this phone's own. */
-export const PINCH_TEXT = {
-	title: "Pinch to change the terminal's text size",
-	note: "Two fingers on a terminal make its text bigger or smaller. On the other screens a pinch still zooms the page. This choice stays on this phone.",
-} as const;
-
-/** Off until the person turns it on: only the kept "on" counts. */
-export const readPinch = (value: string | null): boolean => value === "on";
-/** The choice as it is kept. */
-export const writePinch = (on: boolean): string => on ? "on" : "off";
-
 /** How far, in pixels, two fingers come apart or together before they are a pinch and not two resting fingers. */
 export const PINCH_SLOP = 8;
 

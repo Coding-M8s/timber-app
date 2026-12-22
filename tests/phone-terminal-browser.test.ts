@@ -1418,7 +1418,7 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 		const saved = () => phone!.evaluate<string | null>(`localStorage.getItem("timber-phone-terminal-text-size")`);
 		const settle = () => phone!.evaluate(`new Promise(done => setTimeout(done, 500))`);
 
-		test("Aa opens a row that makes the text bigger and smaller by 1px, remembers it, and leaves pinch to the phone", async () => {
+		test("Aa opens a row that makes the text bigger and smaller by 1px, remembers it, and limits no zoom of the page", async () => {
 			const { id, standIn } = await openOwn(100);
 			const { link } = startBridge();
 			await openAgent(link, {}, id);
@@ -1449,8 +1449,8 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			expect(await rowHeight()).toBeLessThan(twelve);
 			expect(await saved()).toBe("11");
 
-			// Two fingers are the phone's own: the pane lets the browser pinch, and the page has no zoom limit.
-			expect(await phone!.evaluate(`getComputedStyle(document.querySelector(".terminal-pane")).touchAction`)).toBe("auto");
+			// The fingers on the terminal are the page's (issue 1160), and the other screens still zoom.
+			expect(await phone!.evaluate(`getComputedStyle(document.querySelector(".terminal-pane")).touchAction`)).toBe("none");
 			expect(await phone!.evaluate(`document.querySelector("meta[name=viewport]").content`)).not.toMatch(/maximum-scale|minimum-scale|user-scalable/);
 			expect(await phone!.evaluate(`(() => { const page = document.scrollingElement; return [page.scrollTop, page.scrollLeft, page.scrollHeight <= innerHeight, page.scrollWidth <= innerWidth]; })()`)).toEqual([0, 0, true, true]);
 

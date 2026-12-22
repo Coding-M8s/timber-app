@@ -1931,8 +1931,8 @@ Copy puts the selected text on the phone's clipboard. The looks are in
   side on its own), so a press on the first row and a drag along it scroll
   nothing. Up, the pane scrolls first and then xterm's scrollback; down, the
   scrollback first and then the pane; sideways, the pane. So a selection can reach the scrollback
-  above the screen, which a swipe cannot (xterm 6 has no touch handling, and
-  scrolling the history by swipe is not part of this issue). A tap on the
+  above the screen, as a swipe does since issue 1160. A selection made up in the
+  history goes back to the same place there when it ends. A tap on the
   terminal away from the handles ends the selection; a new long press starts
   a new one.
 - **xterm's own selection.** The text is selected with xterm's `select`,
@@ -2112,12 +2112,11 @@ draws. Sideways with the keyboard open the row hides, as the header does.
   button's theme and the dictation settings. It is a phone choice, not a
   desktop preference. What cannot be read, or is out of range, is 12px
   (`src/phone/text-size.ts`).
-- **Pinch is not ours, unless the phone's switch says so.** Two fingers stay the
-  phone's own page zoom, without limits, on the terminal too: the page adds no
-  `touch-action`, no `preventDefault` for two fingers, and no `maximum-scale` or
-  `user-scalable`. The buttons are the way to change xterm's own size. With "Pinch
-  to change the terminal's text size" on, a pinch on the terminal does it too (see
-  [Issue 954](#issue-954-a-pinch-and-turning-on-a-real-phone)).
+- **A pinch does it too** on the terminal (see
+  [Issue 954](#issue-954-a-pinch-and-turning-on-a-real-phone)), with no switch
+  since [Issue 1160](#issue-1160-a-swipe-through-the-history-and-a-pinch-with-no-switch).
+  Everywhere else two fingers stay the phone's own page zoom, without limits: the
+  page has no `maximum-scale` or `user-scalable`.
 - **The text size never resizes the desktop's terminal.** Sideways, the
   columns lent (`widenTerminal`) are worked out from the width of a cell at
   12px whatever size is shown. Measured at the live size, a smaller text would
@@ -2676,8 +2675,6 @@ demo too); Back returns to Workspace. It holds, in order:
   has not answered, the switch cannot be tapped and says "Waiting for the
   desktop to say whether it is on."
 - "Worktree colors" (issue 912): Full color or Left edge only, kept on the phone.
-- "Pinch to change the terminal's text size" (issue 954), off at first: see
-  [Issue 954](#issue-954-a-pinch-and-turning-on-a-real-phone).
 - The dictation settings (issue 461), only where dictation is available, with
   "Dictate through the desktop" (issue 829) where the page can record.
 - "If the screen does not turn" (issue 1159), on an iPhone or iPad only: what to do. See
@@ -4658,11 +4655,9 @@ the gap above the keyboard is gone in Safari and in the home-screen app.
 
 ### A pinch on the terminal
 
-With the phone's switch "Pinch to change the terminal's text size" on, two
-fingers on the Terminal screen make its text bigger or smaller. The switch is in
-the phone's Settings, off at first, and kept on the phone under
-`timber-phone-pinch-text-size`. While it is off nothing listens for two fingers,
-and a pinch zooms the page as before.
+Two fingers on the Terminal screen make its text bigger or smaller. Until
+[Issue 1160](#issue-1160-a-swipe-through-the-history-and-a-pinch-with-no-switch)
+this was behind a switch in the phone's Settings; what the phone kept of it is removed.
 
 - **While the fingers move** the text is drawn once a frame, in tenths of a
   pixel, from 8 to 24. When one lifts it goes to the nearest whole size, which
@@ -4703,8 +4698,8 @@ reproduced on a phone, so their causes there are not known. A person with an
 iPhone and an Android phone still has to check, in the browser and in the
 home-screen app:
 
-- With the switch on, that a pinch changes the text smoothly, with no page zoom,
-  keyboard, or selection, and that a scroll that becomes a pinch behaves.
+- That a pinch changes the text smoothly, with no page zoom,
+  keyboard, or selection, and that a swipe that becomes a pinch behaves.
 - That "Aa" and Fit to width work, and that a pinch zooms the other screens and
   back out.
 - That every screen turns and turns back with the rotation lock off, with
@@ -4831,6 +4826,62 @@ an iPhone still has to check, in Safari and in the home-screen app:
 - That with the keyboard closed there is no large empty space over or under the row.
 - That the keyboard's own dictation and the voice button type at the cursor.
 - That File and Enter work from the row.
+
+## Issue 1160: a swipe through the history, and a pinch with no switch
+
+A swipe on the Terminal screen used to slide xterm's screen about in its pane, and
+never reached what the session printed before: xterm 6 has no touch handling. Now
+the page hears the finger itself. There is no setting: the issue decided that both
+gestures work for everyone.
+
+- **The browser scrolls and zooms nothing on the terminal.** The pane has
+  `touch-action: none`, and the listeners for moves are not passive. While the page
+  is zoomed already, as from another screen, the fingers are left to the browser there,
+  so the page can be moved and zoomed back out.
+- **One finger, one way.** Past the 10px of a tap a swipe is up and down or sideways,
+  whichever it began as, until the finger lifts (`src/phone/swipe.ts`,
+  `src/phone/terminal-swipe.ts`). Sideways it moves the pane, for lines wider than the
+  phone. A second finger ends it, and so does a selection's drag.
+- **The history and the pane are one page.** Up, the pane goes to the top of xterm's
+  screen and then the history follows; down, the same the other way
+  (`src/phone/terminal-scroll.ts`). In the history the pane holds the part of a row
+  that is scrolled past, so the text follows the finger by pixels. Where the whole
+  screen fits in the pane there is no room for that, and it goes a row at a time.
+  xterm draws a new line one frame later, so the pane waits for it (`onRender`).
+- **The glide.** It goes on at the finger's speed over its last 100 ms and slows by
+  about two thirds every 400 ms. A touch stops it, and that touch is no tap. A finger
+  that rested before it lifted leaves none.
+- **A program that scrolls by itself** gets the mouse wheel where the finger is, one
+  turn for three rows, when it asked for it (mouse tracking 1000, 1002, or 1003), in the
+  form it asked for (`src/phone/terminal-wheel.ts`). The rows of its screen that the
+  pane hides come into view first. A program on the alternate screen that did not ask
+  is told nothing: xterm's own arrow keys for such a program are not sent. Nothing is sent while
+  the session takes no input. It goes to the session directly, not through the typed
+  output, which would send a waiting Return too early.
+- **Reading back.** New output leaves the view where it is. A round button with an
+  arrow at the bottom right, "Go to the newest line", shows while the newest line is
+  out of view; a tap goes there and follows again. Typing does too. A program that was
+  scrolled itself, or is on the alternate screen, has no such button: only it knows
+  where its newest line is. While text is selected its wheel is not turned, since output waits.
+- **Back to the fitted size.** After a pinch a "Fit to width" button shows at the top
+  right until it is tapped or a size is chosen with "Aa". When the terminal is opened
+  again later, Fit to width is in the "Aa" row.
+- **A pinch or a selection in the history keeps the place.** xterm keeps its place in
+  pixels and does not count them again for a new text size, so every jump to a line
+  goes through `goToLine`, which asks again until the line shows.
+
+### Not checked on a real phone
+
+Checked in headless Chrome with real touches. No iPhone was used, and it was not tried in
+Claude Code or Codex. A person with an iPhone still has to check, in Safari and in the
+home-screen app:
+
+- That a swipe goes back through the history and forward to the newest line, smoothly and
+  with a glide, in Claude Code, Codex, and a shell, and never slides the view about.
+- That a swipe in a full-screen agent scrolls the agent, and in `less` with no mouse types nothing.
+- That a pinch changes the text smoothly, and the page is never left zoomed or shifted.
+- That neither opens the keyboard nor selects text, and both work with the keyboard open.
+- That the two buttons do what they say, and that the size is still there after the app was closed.
 
 ## Not yet
 

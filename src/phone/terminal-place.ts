@@ -48,8 +48,14 @@ export const endTop = (bottom: number, clientHeight: number, below: number): num
 /** Whether the pane is at the last lines or past them. `below` is the padding the host keeps under the screen. */
 export const atLastLines = (pane: PaneSize, bottom: number, below: number): boolean => bottom + below - (pane.scrollTop + pane.clientHeight) < AT_END;
 
-/** The place after a scroll the person made. */
-export const afterScroll = (pane: PaneSize, bottom: number, below: number): Place => ({ following: atLastLines(pane, bottom, below), top: pane.scrollTop });
+/** The place after a scroll the person made. Up in the history (`newest` is false) they follow nothing, wherever the pane is (issue 1160). */
+export const afterScroll = (pane: PaneSize, bottom: number, below: number, newest = true): Place => ({ following: newest && atLastLines(pane, bottom, below), top: pane.scrollTop });
+
+/**
+ * The place once output is drawn (issue 1160). A program that left the alternate screen gives back the history where it
+ * was, whatever was scrolled meanwhile: up in the history (`newest` is false) nothing is followed.
+ */
+export const placeDrawn = (place: Place, newest: boolean, top: number): Place => place.following && !newest ? { following: false, top } : place;
 
 /** Where the pane belongs after its size or its content changed: at the last lines when followed, else where the person left it. */
 export const settledTop = (place: Place, bottom: number, clientHeight: number, below: number): number => place.following ? endTop(bottom, clientHeight, below) : place.top;

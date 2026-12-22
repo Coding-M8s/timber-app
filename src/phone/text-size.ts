@@ -1,8 +1,8 @@
 /**
  * The Terminal screen's text size (issue 811), as plain decisions so they are tested without a window. The phone
  * keeps one choice for every terminal: a size in whole pixels from 8 to 24, or "fit", which picks the biggest size
- * at which every column shows with nothing to scroll sideways, and may go below 8. A pinch, with the
- * phone's switch for it on, makes such a whole size too (issue 954, see ./pinch.ts).
+ * at which every column shows with nothing to scroll sideways, and may go below 8. A pinch
+ * makes such a whole size too (issue 954, see ./pinch.ts).
  */
 
 export const MIN_SIZE = 8;

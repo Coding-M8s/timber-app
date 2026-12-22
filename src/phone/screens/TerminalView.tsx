@@ -9,10 +9,14 @@ import { createHold } from "../terminal-hold";
 import type { TappedLink } from "../terminal-select";
 import { type TerminalSelection, watchSelecting } from "../terminal-selecting";
 import { type SpotKeeper, spotOf, unkeptSpot } from "../places";
-import { FIRST_PLACE, type Place, afterScroll, lastLinesBottom, lastLinesRow, mayMovePane, settledTop } from "../terminal-place";
+import { FIRST_PLACE, type Place, afterScroll, lastLinesBottom, lastLinesRow, mayMovePane, placeDrawn, settledTop } from "../terminal-place";
 import { createCursorWatch, CURSOR_LOOK, linkAfter, tapAfter, wakeCursor } from "../terminal-cursor";
 import { countEmoji } from "../terminal-emoji";
-import { NO_PINCH, pinchFor } from "../terminal-pinch";
+import { isZoomed } from "../keyboard";
+import { NO_PINCH, watchPinch } from "../terminal-pinch";
+import { createScroller, goToLine, goToNewest } from "../terminal-scroll";
+import { type Swipe, watchSwipe } from "../terminal-swipe";
+import { watchWheelForm } from "../terminal-wheel";
 import { createTextSizing, type TextSizing } from "../terminal-sizing";
 import { DEFAULT_SIZE, type TextSizeChoice } from "../text-size";
 
@@ -22,10 +26,11 @@ import { DEFAULT_SIZE, type TextSizeChoice } from "../text-size";
  * sideways may lend it columns, issue 862), so its pane scrolls both ways, and
  * it keeps the last lines in view while the person has not scrolled away from
  * them (see terminal-place.ts), through output, a turn, the keyboard, and a new
- * text size (issue 811, see terminal-sizing.ts).
+ * text size (issue 811, see terminal-sizing.ts). A finger scrolls the pane and xterm's history as one (issue 1160, see
+ * terminal-swipe.ts).
  * Nothing typed into xterm is sent: `onData` is never wired, so a snapshot
  * drawn again never answers a program's queries a second time, and every
- * byte goes through the screen's hidden field and key row (issue 949). xterm is loaded with the
+ * byte typed goes through the screen's hidden field and key row (issue 949); only a swipe's turns of a program's wheel go beside them (issue 1160). xterm is loaded with the
  * screen, so a phone that never opens a terminal never loads it.
  */
 
@@ -47,6 +52,8 @@ export interface TerminalDrawing {
 	fittingColumns(): number | null;
 	/** Something was typed at the cursor (issue 949): go to the last lines, and keep the cursor in view as it moves until the person scrolls. */
 	typed(): void;
+	/** Go to the newest line, and follow the output from there (issue 1160). */
+	toNewest(): void;
 	/** Hear when the pane's width changes. Answers how to stop hearing. */
 	onPaneWidth(listener: () => void): () => void;
 }
@@ -57,8 +64,12 @@ export interface TerminalTaps {
 	onLink(link: TappedLink): void;
 	/** A quick, still tap elsewhere, told inside it (issue 949). */
 	onTap(): void;
-	/** A pinch chose this size, in whole pixels (issue 954). Absent: a pinch is the browser's own zoom. */
-	onPinched?: ((px: number) => void) | undefined;
+	/** A pinch chose this size, in whole pixels (issue 954). */
+	onPinched(px: number): void;
+	/** A swipe turns the mouse wheel of a program that takes it (issue 1160): what to write to the session. Absent while it takes no input. */
+	onWheel?: ((bytes: string) => void) | undefined;
+	/** The newest line went out of view as the person scrolled, or came back (issue 1160). */
+	onAway(away: boolean): void;
 }
 
 export interface TerminalViewProps {
@@ -127,6 +138,9 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 		let observer: ResizeObserver | null = null;
 		let selector: { dispose(): void } | null = null;
 		let pinch = NO_PINCH;
+		let swiper: { dispose(): void } | null = null;
+		let moves: ReturnType<typeof createScroller> | null = null;
+		let wheelForm: ReturnType<typeof watchWheelForm> | null = null;
 		let stopFonts = () => {};
 		void (async () => {
 			const [{ Terminal: XTerm }, { createLinkFinder }] = await Promise.all([import("@xterm/xterm"), import("../terminal-tap"), import("@xterm/xterm/css/xterm.css")]);
@@ -174,26 +188,66 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 			// While selecting, the pane stays where it is, and the place the person left is kept for the end.
 			let selecting = false;
 			let kept: Place = FIRST_PLACE;
-			// Never while a finger is down (unless `now`): moving the pane under it would fight it. A pinch holds the pane itself.
+			let swipe: Swipe | null = null;
+			// A pinch holds the pane itself, and a swipe moves it, also as it glides.
+			const fingerHolds = () => swipe?.active() === true || (fingers.down() && !pinch.active());
+			// Never while a finger is down (unless `now`): moving the pane under it would fight it.
 			const settle = (now = false) => {
-				if (!mayMovePane({ selecting, now, fingerDown: fingers.down() && !pinch.active(), rows: shown.rows })) return;
+				if (!mayMovePane({ selecting, now, fingerDown: fingerHolds(), rows: shown.rows })) return;
 				const { bottom, below } = measure();
 				const top = settledTop(place, bottom, scroller.clientHeight, below);
 				if (Math.abs(top - scroller.scrollTop) < 1) return;
 				hush();
 				scroller.scrollTop = top;
 			};
-			const caret = createCursorWatch({ terminal: shown, scroller, screen: () => hostElement.querySelector(".xterm-screen")!, mayMove: () => mayMovePane({ selecting, now: false, fingerDown: fingers.down(), rows: shown.rows }), hush });
-			// When the person last scrolled the pane, or it glided on from that.
+			const caret = createCursorWatch({ terminal: shown, scroller, screen: () => hostElement.querySelector(".xterm-screen")!, mayMove: () => mayMovePane({ selecting, now: false, fingerDown: fingers.down() || swipe?.active() === true, rows: shown.rows }), hush });
+			const atNewest = () => shown.buffer.active.viewportY >= shown.buffer.active.baseY;
+			let away = false;
+			/** Tells the screen when the newest line goes out of view or comes back. */
+			const tellAway = () => {
+				// On the alternate screen there is no history, and only the program knows where its newest line is.
+				const now = !place.following && shown.buffer.active.type === "normal";
+				if (away === now) return;
+				away = now;
+				selected.current.taps.onAway(away);
+			};
+			// When the person last scrolled, or it glided on from that.
 			let scrolledAt = Number.NEGATIVE_INFINITY;
-			scroller.addEventListener("scroll", () => {
-				if (quiet > 0 || selecting) return;
+			const scrolled = () => {
 				scrolledAt = performance.now();
+				if (selecting) return;
 				caret.off();
 				const { bottom, below } = measure();
-				place = afterScroll(scroller, bottom, below);
+				place = afterScroll(scroller, bottom, below, atNewest());
 				keepSpot.current();
+				tellAway();
+			};
+			scroller.addEventListener("scroll", () => {
+				if (quiet === 0 && !selecting) scrolled();
 			});
+			wheelForm = watchWheelForm(shown.parser);
+			moves = createScroller({
+				terminal: shown,
+				pane: scroller,
+				screen: () => hostElement.querySelector(".xterm-screen")!.getBoundingClientRect(),
+				form: wheelForm.form,
+				// Output waits while text is selected, so a program would scroll unseen.
+				tell: () => selecting ? undefined : selected.current.taps.onWheel,
+				hush,
+				moved(what) {
+					if (what === "view") scrolled();
+					else scrolledAt = performance.now();
+				},
+			});
+			const scrolling = moves;
+			/** The newest line, from here on. */
+			const toNewest = () => {
+				swipe?.stop();
+				scrolling.forget();
+				goToNewest(shown);
+				place = FIRST_PLACE;
+				tellAway();
+			};
 			const spotNow = () => spotOf(place.following, shown.buffer.active, scroller.scrollTop);
 			/** A place to put back once the next output is drawn: the remembered one, or the one a redraw is about to lose. */
 			let owed = keeper.current.get();
@@ -204,16 +258,18 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 				const to = owed;
 				owed = null;
 				if (to !== null) {
-					if (to.line !== undefined) shown.scrollToLine(to.line);
+					if (to.line !== undefined) goToLine(shown, Math.min(to.line, shown.buffer.active.baseY));
 					place = { following: false, top: to.top };
 					settle();
 				}
+				place = placeDrawn(place, atNewest(), scroller.scrollTop);
 				follow();
 				caret.show();
+				tellAway();
 			};
 			// New output moves only a pane that follows: one scrolled up may still be gliding, and a set would stop it.
 			const follow = () => {
-				if (place.following) settle();
+				if (place.following && atNewest()) settle();
 			};
 			const fingers = watchFingers(scroller, follow);
 			const text = createTextSizing({
@@ -236,7 +292,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 			sizing.current = text;
 			// Not while a pinch draws its own size: a fit would undo it.
 			const fitting = () => choice.current.kind === "fit" && !pinch.active();
-			pinch = pinchFor(selected.current.taps.onPinched, { pane: scroller, viewport: window.visualViewport, sizing: text, choice: () => choice.current, selecting: () => selecting });
+			pinch = watchPinch({ pane: scroller, viewport: window.visualViewport, sizing: text, choice: () => choice.current, selecting: () => selecting, chosen: px => selected.current.taps.onPinched(px) });
 			// A cell's width at 12px, measured at 12px whatever size is shown: xterm rounds what it draws, so a measure at another size differs by a tenth of a percent, enough to move a column and resize the desktop.
 			let standardCell = text.standardCell();
 			let paneWidth = scroller.clientWidth;
@@ -279,7 +335,9 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 				},
 			});
 			const links = createLinkFinder(shown, scroller, hostElement);
-			selector = watchSelecting({
+			// The line of the history the person was at as the selection began, to go back to. Output waits meanwhile, so it stays the same line.
+			let keptLine: number | null = null;
+			const selection = watchSelecting({
 				terminal: shown,
 				pane: scroller,
 				host: hostElement,
@@ -287,6 +345,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 					selecting = true;
 					hostElement.dataset.selecting = "true";
 					kept = place;
+					keptLine = atNewest() ? null : shown.buffer.active.viewportY;
 					hold.hold();
 				},
 				started: selection => selected.current.onSelect(selection),
@@ -297,13 +356,19 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 					selecting = false;
 					delete hostElement.dataset.selecting;
 					place = kept;
-					shown.scrollToBottom();
+					swipe?.stop();
+					scrolling.forget();
+					if (keptLine === null) goToNewest(shown);
+					else goToLine(shown, keptLine);
 					const dropped = hold.release();
 					settle(true);
 					selected.current.onSelect(null);
 					if (dropped) selected.current.onMissed();
 				},
 			});
+			selector = selection;
+			swipe = watchSwipe({ pane: scroller, scroller: scrolling, zoomed: () => isZoomed(window.visualViewport?.scale ?? 1), dragging: selection.dragging, ended: follow });
+			swiper = swipe;
 			ready.current({
 				clear: hold.clear,
 				write: hold.write,
@@ -317,11 +382,14 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 				applicationCursor: () => shown.modes.applicationCursorKeysMode,
 				bracketedPaste: () => shown.modes.bracketedPasteMode,
 				typed() {
+					toNewest();
 					caret.on();
-					place = FIRST_PLACE;
-					shown.scrollToBottom();
 					settle();
 					caret.show();
+				},
+				toNewest() {
+					toNewest();
+					settle();
 				},
 				fittingColumns() {
 					// Null while the 12px cell was not measurable.
@@ -339,6 +407,9 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 			observer?.disconnect();
 			selector?.dispose();
 			pinch.dispose();
+			swiper?.dispose();
+			moves?.dispose();
+			wheelForm?.dispose();
 			stopFonts();
 			made?.dispose();
 			terminal.current = null;
