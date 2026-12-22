@@ -29,6 +29,17 @@ score was reached"), and parts in a closed section are no longer held:
 - `bun run typecheck`, `bun run check:fallow:quick`, and the audit: no errors,
   no issues, and exit 0 with none introduced.
 
+CI's Fallow job, with measured coverage, then refused `put` in
+`use-review-place.ts` (CRAP 56), whose lines run only in the browser. Its
+lookup is now a function of its own, with the same behavior. With the
+coverage files of that CI run, turned into `coverage/` here:
+
+- `bunx --no-install fallow audit --base origin/main --coverage coverage/coverage-final.json`
+  and `bun run check:fallow --coverage coverage/coverage-final.json`: both
+  exit 1 before, and exit 0 after.
+
+The user also tried the change by hand and said that it works.
+
 ## What the tests check
 
 - `tests/review-place.test.ts`: the place as plain decisions: which part is
