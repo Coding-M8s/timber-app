@@ -102,12 +102,13 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the place
 	}, 30_000);
 
 	test("a finding's path:line and back shows the same finding", async () => {
-		await scrollTo("No test for a slow remote", 60);
+		// Its path:line, above the title, clear of the room for the score bar: a click scrolls it out of that first.
+		await scrollTo("No test for a slow remote", 90);
 		await page.evaluate(`${CARD("No test for a slow remote")}.querySelector(".report-place").setAttribute("data-test", "place")`);
 		await page.click(`[data-test="place"]`);
 		await page.until(`document.querySelector(".changes-diff") != null`, "the diff showed");
 		await showReview();
-		expect(await titleAt("No test for a slow remote")).toBeCloseTo(60, 0);
+		expect(await titleAt("No test for a slow remote")).toBeCloseTo(90, 0);
 	}, 30_000);
 
 	test("each worktree keeps its own place", async () => {

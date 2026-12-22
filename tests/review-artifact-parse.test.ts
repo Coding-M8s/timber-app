@@ -7,7 +7,7 @@ import {
 
 /**
  * Reading `timber __app-review` records (issue 662). The fixtures are
- * Timber's own (docs/review in the Timber repository, main branch 69587f2),
+ * Timber's own (docs/review in the Timber repository, main branch 6e10044),
  * plus records printed by that Timber in a temporary repository with paths
  * replaced: a read with no review, and a sync whose remote is gone.
  */
@@ -122,6 +122,14 @@ describe("reading a review document", () => {
 		expect(readReviewDocument({ ...sample, findings: [sample.findings[0], sample.findings[0]] })).toBeNull();
 		expect(readReviewDocument({ ...sample, questions: [{ ...sample.questions[0], slug: sample.findings[0]!.slug }] })).toBeNull();
 		expect(readReviewDocument({ ...sample, target: { ...sample.target, pullRequest: { number: 42, url: "http://github.com/acme/app/pull/42" } } })).toBeNull();
+	});
+
+	test("a deduction names its finding, or none, and only a finding of the same review (issue 1176)", () => {
+		expect(readReviewDocument(document())?.score?.deductions.map(deduction => [deduction.points, deduction.finding])).toEqual([[15, "push-moves-ref"], [7, "missing-push-test"]]);
+		const naming = (...findings: unknown[]) => readReviewDocument({ ...document(), score: { value: 90, deductions: findings.map(finding => ({ points: 5, reason: "Why.", finding })) } });
+		expect(naming("long-name", "long-name", undefined)?.score?.deductions.map(deduction => deduction.finding)).toEqual(["long-name", "long-name", null]);
+		// A question's slug, one of no finding, and one that is not a slug: Timber refuses to publish them.
+		for (const finding of ["offline-mode", "gone", "Not A Slug", 3]) expect(naming(finding)).toBeNull();
 	});
 });
 

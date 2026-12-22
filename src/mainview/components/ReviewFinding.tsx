@@ -1,8 +1,9 @@
 import { useId, useState } from "react";
 import { type ReportDecision, type ReviewDocument, type ReviewFinding, type ReviewQuestion, type ReviewerDecisions, describeReviewCommand, ownEntry } from "../../shared/review-artifact";
 import {
-	SEVERITY_LABELS, decisionOnLeave, findingByline, findingPlace, initials, myAnswer, myPick, pendingText, personName, pickChoices, pickLabel, savedPick,
+	type FindingPoints, SEVERITY_LABELS, decisionOnLeave, findingByline, findingPlace, findingPoints, initials, myAnswer, myPick, pendingText, personName, pickChoices, pickLabel, pointsLabel, savedPick,
 } from "../review-artifact-format";
+import type { ReviewPlace } from "../review-place";
 import { useStore } from "../store/react";
 import type { PendingDecision } from "../store/state";
 import { type TypedText, useTypedText } from "./review-typed-text";
@@ -18,6 +19,8 @@ export interface CardContext {
 	pending: Readonly<Record<string, PendingDecision>>;
 	/** An older round: decisions show, and nothing can be decided. */
 	readOnly: boolean;
+	/** Where the person left off in this round, with the findings whose points they had open. */
+	place: ReviewPlace;
 }
 
 /** The command a decision runs, as it is shown before it runs. */
@@ -158,19 +161,45 @@ function ReadOnlyPick({ context, finding }: { context: CardContext; finding: Rev
 	return <p className="report-read-only" data-place={`${finding.slug} decision`}>Your decision: {pick === null ? "none" : pickLabel(finding, pick)}{note ? ` (${note})` : ""}</p>;
 }
 
+/** What the finding took off the score, next to its severity: a button that shows why, or that it took none. */
+function PointsButton({ points, open, reasons, onToggle }: { points: FindingPoints; open: boolean; reasons: string; onToggle: () => void }) {
+	if (points.total === 0) return <span className="report-no-points">no points off</span>;
+	return (
+		<button type="button" className="report-points-button" aria-expanded={open} aria-controls={open ? reasons : undefined} aria-label={pointsLabel(points.total)}
+			title={points.deductions.map(deduction => `-${deduction.points} ${deduction.reason}`).join("\n")} onClick={onToggle}>
+			-{points.total}
+		</button>
+	);
+}
+
 /** One finding as a raised card, with a stripe colored by severity: where it is, the problem, the fix, the person's decision, and everyone else's. */
 export function FindingCard({ context, finding }: { context: CardContext; finding: ReviewFinding }) {
 	const store = useStore();
 	const [problem, setProblem] = useState<string | null>(null);
 	const place = findingPlace(finding);
+	const points = findingPoints(context.review, finding.slug);
+	const reasons = useId();
+	const fold = `points ${finding.slug}` as const;
+	const [explained, setExplained] = useState(() => context.place.open.has(fold));
+	const explain = () => {
+		if (explained) context.place.open.delete(fold);
+		else context.place.open.add(fold);
+		setExplained(!explained);
+	};
 	const open = async () => setProblem(await store.openReviewLine(context.worktreeId, finding.path, finding.line, finding.endLine));
 	return (
-		<article className={`report-finding severity-${finding.severity}`} aria-label={`${SEVERITY_LABELS[finding.severity]}: ${finding.label}`}>
+		<article className={`report-finding severity-${finding.severity}`} aria-label={`${SEVERITY_LABELS[finding.severity]}: ${finding.label}`} data-finding={finding.slug} tabIndex={-1}>
 			<header className="report-finding-head" data-place={`${finding.slug} head`}>
 				<span className={`report-pill severity-${finding.severity}`}>{SEVERITY_LABELS[finding.severity]}</span>
+				{points !== null && <PointsButton points={points} open={explained} reasons={reasons} onToggle={explain} />}
 				<button type="button" className="report-place" title={`Open ${place} in the diff against the base`} onClick={() => void open()}>{place}</button>
 				<span className="report-byline">{findingByline(finding, context.review)}</span>
 			</header>
+			{explained && points !== null && points.total > 0 && (
+				<ul id={reasons} className="report-deductions report-why" aria-label="Points off the score" data-place={`${finding.slug} points`}>
+					{points.deductions.map((deduction, index) => <li key={index}><span className="report-points">-{deduction.points}</span><span className="report-text">{deduction.reason}</span></li>)}
+				</ul>
+			)}
 			{problem !== null && <p className="report-problem" role="alert">{problem}</p>}
 			<h4 className="report-finding-title" data-place={`${finding.slug} title`}>{finding.label}</h4>
 			<p className="report-text" data-place={`${finding.slug} problem`}>{finding.problem}</p>

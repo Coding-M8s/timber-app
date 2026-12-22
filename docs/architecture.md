@@ -4697,6 +4697,19 @@ its Bitbucket pull requests.
   The browser's own scroll anchoring is off in the tab. A new part of the
   report that can be at the top of the view needs a `data-place` that is
   the only one with its key.
+  A deduction's `finding` (issue 1176) is the slug of the finding it is
+  for, or null. `readReviewDocument` refuses a slug that is not a finding of
+  the same document, as Timber's publish does. Timber writes the field from
+  the release after 0.5.5; 0.5.5 and older refuse a round that has it, and
+  answer a read with `review: null` and a `problem`, which the tab shows.
+  `linksDeductions` and `findingPoints` in `review-artifact-format.ts`
+  decide what the cards say. The score bar (`ScoreBar` in `ReviewPanel`) is
+  a sticky element with no height and no `data-place`, so it neither moves
+  the report nor is taken for the part at the top. An
+  `IntersectionObserver` on the verdict box shows it, and
+  `scroll-padding-top` on the tab keeps its room. The space above the
+  report is `.report-body`'s, as a sticky element stops below its scroller's
+  own top padding.
   The tab's text size (issue 663) is the `reviewTextSize` preference
   (`src/shared/review-text-size.ts`: 0.8 to 1.5, to two decimals, and 1
   for a saved value outside that or not a number). `ReportTab` in
