@@ -1,11 +1,12 @@
 import { useRef } from "react";
-import type { BrowserDictation } from "../platform";
+import type { BrowserDictation, TextSizeStore } from "../platform";
 import type { PushView } from "../push-state";
 import { useKeepPlace } from "../use-keep-place";
 import { Chevron, ConnectionStatus, type Status } from "./parts";
 import type { WorktreeColors } from "../worktree-colors";
 import { ColorsRow } from "./ColorsRow";
 import { DictationRows } from "./DictationRows";
+import { KeyRowRow } from "./KeyRowRow";
 import { OrchestrationSwitch } from "./OrchestrationSwitch";
 import { PushRow } from "./PushRow";
 import { TurnRow } from "./TurnRow";
@@ -21,6 +22,8 @@ export interface SettingsScreenProps {
 	/** How the Workspace list draws tags and header colors (issue 912), and its change. */
 	colors: WorktreeColors;
 	onChangeColors: (colors: WorktreeColors) => void;
+	/** Where this phone keeps its key row (issue 1158). Absent means no row for it. */
+	keyRow?: TextSizeStore | undefined;
 	/** What to do when the screen does not turn (issue 1159). Absent or null means no row: this is no iPhone or iPad. */
 	turning?: { title: string; note: string } | null | undefined;
 	onBack: () => void;
@@ -28,9 +31,9 @@ export interface SettingsScreenProps {
 }
 
 /**
- * The phone's Settings screen (issue 808): Orchestration (issue 1093), Notify this phone, the only place notifications are turned on, the worktree colors (issue 912), the dictation settings, what to do when the screen does not turn (issue 1159), and Disconnect.
+ * The phone's Settings screen (issue 808): Orchestration (issue 1093), Notify this phone, the only place notifications are turned on, the worktree colors (issue 912), the key row (issue 1158), the dictation settings, what to do when the screen does not turn (issue 1159), and Disconnect.
  */
-export function SettingsScreen({ status, push, dictation, orchestration, colors, onChangeColors, turning, onBack, onDisconnect }: SettingsScreenProps) {
+export function SettingsScreen({ status, push, dictation, orchestration, colors, onChangeColors, keyRow, turning, onBack, onDisconnect }: SettingsScreenProps) {
 	const scroller = useRef<HTMLDivElement>(null);
 	useKeepPlace(scroller);
 	return (
@@ -46,6 +49,7 @@ export function SettingsScreen({ status, push, dictation, orchestration, colors,
 				<OrchestrationSwitch on={orchestration.on} desktop={orchestration.desktop} onChange={orchestration.change} />
 				{push !== null && <PushRow row={push.row} busy={push.busy} error={push.error} onToggle={push.onToggle} />}
 				<ColorsRow colors={colors} onChange={onChangeColors} />
+				{keyRow !== undefined && <KeyRowRow store={keyRow} />}
 				<DictationRows dictation={dictation} />
 				{turning != null && <TurnRow words={turning} />}
 				<section className="push-row">

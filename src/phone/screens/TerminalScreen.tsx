@@ -92,7 +92,7 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 			/>
 			<SelectionFoot selection={selection}>
 				<DirectKeys
-					engine={engine} session={session} disabled={!takes} out={out} files={files} drawing={drawing} dictation={device?.dictation} clipboard={device?.clipboard}
+					engine={engine} session={session} disabled={!takes} out={out} files={files} drawing={drawing} dictation={device?.dictation} clipboard={device?.clipboard} keyRow={device?.keyRow}
 					stopListening={stopListening} stopped={typing.stopped} field={typing.field} keyboardOpen={typing.keyboardOpen} focusField={more.focusField}
 				/>
 			</SelectionFoot>

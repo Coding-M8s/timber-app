@@ -858,6 +858,7 @@ function settingsScreen({ phone, platform, push, colors }: ScreenView) {
 			colors={colors.colors}
 			onChangeColors={colors.change}
 			dictation={platform.dictation}
+			keyRow={platform.keyRow}
 			turning={turnHelp(platform.homeScreen)}
 			onBack={() => phone.setScreen({ name: "workspace" })}
 			onDisconnect={() => {

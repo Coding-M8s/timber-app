@@ -56,7 +56,7 @@ export interface PressTouch {
 const pointOf = (event: PointerEvent) => ({ x: event.clientX, y: event.clientY });
 
 /** The click that the release of a hold makes goes nowhere, until the next press starts or a moment after the release. Answers what stops waiting for it. */
-function swallowClick(): () => void {
+export function swallowClick(): () => void {
 	let late: number | null = null;
 	const swallow = (event: Event) => {
 		// A click from the keyboard has no press under it.

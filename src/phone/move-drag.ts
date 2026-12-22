@@ -19,10 +19,10 @@ export const EDGE_SPEED = 900;
 /** The longest time, in milliseconds, one frame counts for: a stalled page does not leap. */
 const LONGEST_FRAME = 64;
 
-/** How fast the list scrolls for a finger at `y` in a list from `top` to `bottom`: pixels per second, negative upward, zero away from both edges. Faster nearer the edge. */
-export function edgeSpeed(y: number, top: number, bottom: number): number {
-	const above = (top + EDGE_ZONE - y) / EDGE_ZONE;
-	const below = (y - (bottom - EDGE_ZONE)) / EDGE_ZONE;
+/** How fast the list scrolls for a finger at `y` in a list from `top` to `bottom`: pixels per second, negative upward, zero away from both edges. Faster nearer the edge. The Terminal's key row (issue 1158) asks the same sideways, with a smaller `zone`. */
+export function edgeSpeed(y: number, top: number, bottom: number, zone = EDGE_ZONE): number {
+	const above = (top + zone - y) / zone;
+	const below = (y - (bottom - zone)) / zone;
 	if (above > 0) return -EDGE_SPEED * Math.min(above, 1);
 	if (below > 0) return EDGE_SPEED * Math.min(below, 1);
 	return 0;
