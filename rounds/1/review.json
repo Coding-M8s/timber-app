@@ -19,13 +19,13 @@
   },
   "target": {
     "branch": "GH-1176-review-tab-show-the-points-each-finding-took-off-the-score",
-    "commit": "c5d4bf6a5f50b720e3a7b065d4d018421bc7f219",
+    "commit": "3b7a2cf85db43d048fa588d88e397ddaa440d025",
     "base": "origin/main",
     "mergeBase": "e83b3fb714110bb1eb98408d45894986f7c16f76",
     "diff": {
-      "files": 20,
-      "additions": 584,
-      "deletions": 40
+      "files": 21,
+      "additions": 623,
+      "deletions": 49
     },
     "pullRequest": {
       "number": 1180,
@@ -54,7 +54,7 @@
       "label": "The mark may go too soon",
       "severity": "issue",
       "path": "src/mainview/components/ReviewPanel.tsx",
-      "line": 194,
+      "line": 193,
       "problem": "Sample finding, not a real one. A finding is outlined for 1.5 seconds after a click on its deduction. This pretends that is too short to notice.",
       "fix": "Keep it for 3 seconds.",
       "confidence": 0.6
