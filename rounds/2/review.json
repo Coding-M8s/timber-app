@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "verdict": {
+    "state": "changes",
+    "text": "SAMPLE DATA for trying issue 1176, not a real review. Its deductions name their findings."
+  },
+  "score": {
+    "value": 71,
+    "deductions": [
+      {
+        "points": 12,
+        "reason": "Sample: the bar flickers on a slow scroll.",
+        "finding": "sample-bar-flicker"
+      },
+      {
+        "points": 3,
+        "reason": "Sample: no test scrolls slowly over the edge.",
+        "finding": "sample-bar-flicker"
+      },
+      {
+        "points": 7,
+        "reason": "Sample: the mark goes before it is noticed.",
+        "finding": "sample-mark-time"
+      },
+      {
+        "points": 4,
+        "reason": "Sample: a total can pass 100.",
+        "finding": "sample-total-cap"
+      },
+      {
+        "points": 3,
+        "reason": "Sample: a requirement is only partly met."
+      }
+    ]
+  },
+  "target": {
+    "branch": "GH-1176-review-tab-show-the-points-each-finding-took-off-the-score",
+    "commit": "c5d4bf6a5f50b720e3a7b065d4d018421bc7f219",
+    "base": "origin/main",
+    "mergeBase": "e83b3fb714110bb1eb98408d45894986f7c16f76",
+    "diff": {
+      "files": 20,
+      "additions": 584,
+      "deletions": 40
+    },
+    "pullRequest": {
+      "number": 1180,
+      "url": "https://github.com/Coding-M8s/timber-app/pull/1180"
+    }
+  },
+  "reviewers": [
+    {
+      "agent": "sample"
+    }
+  ],
+  "ranBy": "sample data",
+  "findings": [
+    {
+      "slug": "sample-bar-flicker",
+      "label": "The score bar could flicker at the edge",
+      "severity": "blocking",
+      "path": "src/mainview/components/ReviewPanel.tsx",
+      "line": 89,
+      "problem": "Sample finding, not a real one. The bar shows the moment the score box leaves the view. This pretends that a slow scroll over that edge makes it flash.",
+      "fix": "Wait a few pixels before showing it.",
+      "confidence": 0.9
+    },
+    {
+      "slug": "sample-mark-time",
+      "label": "The mark may go too soon",
+      "severity": "issue",
+      "path": "src/mainview/components/ReviewPanel.tsx",
+      "line": 194,
+      "problem": "Sample finding, not a real one. A finding is outlined for 1.5 seconds after a click on its deduction. This pretends that is too short to notice.",
+      "fix": "Keep it for 3 seconds.",
+      "confidence": 0.6
+    },
+    {
+      "slug": "sample-total-cap",
+      "label": "A total over 100 is not capped",
+      "severity": "issue",
+      "path": "src/mainview/review-artifact-format.ts",
+      "line": 44,
+      "problem": "Sample finding, not a real one. This pretends that several deductions could add up to more than the score had."
+    },
+    {
+      "slug": "sample-class-name",
+      "label": "A long class name",
+      "severity": "nit",
+      "path": "src/mainview/components/ReviewPanel.css",
+      "line": 41,
+      "problem": "Sample finding, not a real one. This pretends that report-score-bar-row is too long.",
+      "fix": "Shorten it."
+    },
+    {
+      "slug": "sample-icon",
+      "label": "An arrow could fit on the points",
+      "severity": "thought",
+      "path": "src/mainview/components/ReviewFinding.tsx",
+      "line": 165,
+      "problem": "Sample finding, not a real one. This pretends to wonder whether an arrow would show better that the points open."
+    }
+  ],
+  "questions": [
+    {
+      "slug": "sample-question",
+      "text": "Sample question: should the bar name the round too?"
+    }
+  ],
+  "requirements": [
+    {
+      "text": "Sample requirement: show the points on each finding.",
+      "state": "met"
+    },
+    {
+      "text": "Sample requirement: raise the bundled Timber.",
+      "state": "partial"
+    }
+  ],
+  "verification": [
+    {
+      "step": "Sample step",
+      "result": "Nothing was run for this sample",
+      "state": "skipped"
+    }
+  ],
+  "followUps": [
+    "Sample follow-up: delete this sample review."
+  ]
+}
