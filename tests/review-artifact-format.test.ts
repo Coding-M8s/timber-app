@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-	actSummary, agoText, buildDecisionsMessage, decisionOnLeave, describeUnsavedReview, findingPlace, findingsToAct, noReviewText, initials, pickChoices, pickLabel, safeLink, savedPick, splitDecisions, syncLook, unsavedReview, unsavedReviewCount, unsavedWorktrees,
+	actSummary, agoText, buildDecisionsMessage, decisionOnLeave, describeUnsavedReview, findingPlace, findingPoints, findingsToAct, linksDeductions, noReviewText, initials, pickChoices, pickLabel, pointsLabel, safeLink, savedPick, splitDecisions, syncLook, unsavedReview, unsavedReviewCount, unsavedWorktrees,
 } from "../src/mainview/review-artifact-format";
 import { describeQuitQuestion } from "../src/mainview/file-view-format";
 import { type ReviewRecord, readReviewRecord } from "../src/shared/review-artifact";
@@ -44,6 +44,29 @@ describe("a finding's decision row", () => {
 		expect(splitDecisions(decisions, "BOB").mine?.login).toBe("bob");
 		expect(splitDecisions(decisions, "BOB").others.map(person => person.login)).toEqual(["alice"]);
 		expect(splitDecisions(decisions, null)).toEqual({ mine: null, others: decisions });
+	});
+});
+
+describe("the points a finding took off the score (issue 1176)", () => {
+	const scored = (...deductions: [points: number, finding: string | null][]) => ({ score: { value: 70, deductions: deductions.map(([points, finding]) => ({ points, reason: `Why ${points}.`, finding })) } });
+
+	test("are the total of the deductions that name it, in the review's order, and zero when none does", () => {
+		const review = scored([12, "one"], [5, null], [3, "one"], [4, "constructor"]);
+		expect(findingPoints(review, "one")).toMatchObject({ total: 15, deductions: [{ points: 12 }, { points: 3 }] });
+		expect(findingPoints(review, "constructor")?.total).toBe(4);
+		expect(findingPoints(review, "two")).toEqual({ total: 0, deductions: [] });
+	});
+
+	test("are not guessed for a review that links none, or has no score", () => {
+		for (const review of [scored([12, null]), scored(), { score: null }]) {
+			expect(linksDeductions(review)).toBe(false);
+			expect(findingPoints(review, "one")).toBeNull();
+		}
+	});
+
+	test("are named for a screen reader", () => {
+		expect(pointsLabel(1)).toBe("1 point off the score. Show why");
+		expect(pointsLabel(15)).toBe("15 points off the score. Show why");
 	});
 });
 

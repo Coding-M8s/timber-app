@@ -8,8 +8,8 @@ import { type Remembered, remember, restoreBy } from "../shared/keep-place";
  * components/use-review-place.ts measures and scrolls.
  */
 
-/** The sections that fold out. */
-export type ReviewFold = "score" | "evidence" | "dismissed";
+/** The sections that fold out, and the reasons for a finding's points, by its slug (issue 1176). */
+export type ReviewFold = "score" | "evidence" | "dismissed" | `points ${string}`;
 
 /** A part of the report as it is drawn: its name, and where it is on the screen. */
 export interface ReportPart {

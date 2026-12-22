@@ -257,6 +257,9 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   the Review section of the Changes view and sent to an agent as one message.
   Hiding that section keeps them. `ReviewNote` in src/shared/review.ts. Not
   review comments.
+- **Deduction.** Points a Timber review took off its score, with the reason
+  and, from the Timber after 0.5.5, the finding it is for. `ReviewDeduction`
+  in src/shared/review-artifact.ts.
 - **Review round.** One round of a Timber review of a branch, kept on
   `refs/timber/reviews/<branch>`. A round not seen yet shows a `review 3` chip
   on the worktree's row. src/shared/review-rounds.ts.

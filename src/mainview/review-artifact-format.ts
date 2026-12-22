@@ -1,6 +1,6 @@
 import { cleanLine } from "../shared/safe-text";
 import type {
-	FindingSeverity, RequirementState, ReportDecision, ReviewDocument, ReviewFinding, ReviewRecord, ReviewerDecisions, VerdictState, VerificationState,
+	FindingSeverity, RequirementState, ReportDecision, ReviewDeduction, ReviewDocument, ReviewFinding, ReviewRecord, ReviewerDecisions, VerdictState, VerificationState,
 } from "../shared/review-artifact";
 import { ownEntry } from "../shared/review-artifact";
 import { hasUnsavedEdits } from "./file-view-format";
@@ -30,6 +30,25 @@ export const SEVERITY_LABELS: Record<FindingSeverity, string> = {
 
 export const REQUIREMENT_LABELS: Record<RequirementState, string> = { met: "Met", partial: "Partly met", unmet: "Not met", unknown: "Not known" };
 export const VERIFICATION_LABELS: Record<VerificationState, string> = { passed: "Passed", failed: "Failed", skipped: "Skipped" };
+
+/** Whether the review says which finding a deduction is for. One written before Timber had the field never does, and no points are guessed for it. */
+export const linksDeductions = (review: Pick<ReviewDocument, "score">): boolean => review.score?.deductions.some(deduction => deduction.finding !== null) ?? false;
+
+/** What a finding took off the score: the total, and each deduction in the review's order. */
+export interface FindingPoints {
+	total: number;
+	deductions: ReviewDeduction[];
+}
+
+/** The points of one finding, zero when no deduction names it; null when the review does not link its deductions. */
+export function findingPoints(review: Pick<ReviewDocument, "score">, slug: string): FindingPoints | null {
+	if (!linksDeductions(review)) return null;
+	const deductions = review.score!.deductions.filter(deduction => deduction.finding === slug);
+	return { total: deductions.reduce((sum, deduction) => sum + deduction.points, 0), deductions };
+}
+
+/** The points button's name for a screen reader; whether it is open is the button's own state. */
+export const pointsLabel = (total: number): string => `${total} ${total === 1 ? "point" : "points"} off the score. Show why`;
 
 /** What a finding's decision row offers, in order: Fix when there is one to take, Leave, each alternative, then Other with a note. */
 export interface PickChoice {

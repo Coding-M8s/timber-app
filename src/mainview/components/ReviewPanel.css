@@ -13,11 +13,56 @@
 	overflow-y: auto;
 	/* The tab holds the person's place itself (use-review-place.ts): two at it would move the report twice. */
 	overflow-anchor: none;
-	padding: 1.25em 1.5em 0;
+	padding: 0 1.5em;
 	/* What the keyboard or a scroll brings into view stays clear of the sticky footer. */
 	scroll-padding-bottom: 4em;
 	font-size: calc(13px * var(--review-text-size, 1));
 	line-height: 1.45;
+}
+
+/* The space at the top is the report's, not the tab's: a sticky bar in a tab with a top padding stops below that padding, not at the edge. */
+.report-body {
+	padding-top: 1.25em;
+}
+
+/* And clear of the score bar, which a review with a score has. */
+.report-tab:has(.report-score-bar) {
+	scroll-padding-top: 3.25em;
+}
+
+/* The score bar takes no height, and its row lies over the report: showing it moves nothing, so the place held stays (issue 1175). */
+.report-score-bar {
+	position: sticky;
+	z-index: 1;
+	top: 0;
+	height: 0;
+}
+
+.report-score-bar-row {
+	position: absolute;
+	top: 0;
+	right: -1.5em;
+	left: -1.5em;
+	display: flex;
+	align-items: center;
+	gap: 0.75em;
+	height: 2.6em;
+	padding: 0 1.5em;
+	border-bottom: 1px solid var(--line);
+	background: var(--bg-pane);
+	white-space: nowrap;
+	/* Out of the Tab order too while the score box is in view. */
+	visibility: hidden;
+}
+
+.report-score-bar.shown .report-score-bar-row {
+	visibility: visible;
+}
+
+.report-score-bar .report-inline-button {
+	margin-left: auto;
+	/* The room kept for the bar is not kept from the bar's own button: the keyboard on it would scroll the report. */
+	scroll-margin-top: -3.25em;
 }
 
 /* The app's buttons and empty text, drawn at the tab's size too: at 100% as elsewhere. */
@@ -105,16 +150,20 @@
 	font-size: 1.15em;
 }
 
-.report-verdict.verdict-ready {
+.report-verdict.verdict-ready,
+.report-verdict-label.verdict-ready {
 	color: var(--untracked);
 }
 
 .report-verdict.verdict-caveats,
-.report-verdict.verdict-changes {
+.report-verdict.verdict-changes,
+.report-verdict-label.verdict-caveats,
+.report-verdict-label.verdict-changes {
 	color: var(--modified);
 }
 
-.report-verdict.verdict-blocked {
+.report-verdict.verdict-blocked,
+.report-verdict-label.verdict-blocked {
 	color: var(--error);
 }
 
@@ -213,6 +262,27 @@
 .report-list {
 	margin: 0.4em 0 0;
 	padding-left: 1.25em;
+}
+
+.report-deductions {
+	padding: 0;
+	list-style: none;
+}
+
+.report-deductions > li {
+	display: grid;
+	grid-template-columns: 3em minmax(0, 1fr);
+	padding: 0.15em 0;
+}
+
+.report-deductions .report-inline-button {
+	justify-self: start;
+	text-align: left;
+}
+
+.report-no-points {
+	color: var(--text-3);
+	font-size: 0.85em;
 }
 
 .report-points {

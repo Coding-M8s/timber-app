@@ -2753,7 +2753,15 @@ issues with one press (issue 1091).
     rounds, the verdict's sentence, and a box with the verdict in a word
     and the score; then branch, commit, against, the diff's size, the
     pull request (an https link only), and who reviewed. "How the score
-    was reached" folds out the deductions.
+    was reached" folds out the deductions. In a review that says which
+    finding a deduction is for (issue 1176), such a deduction is a link: it
+    scrolls to its finding, puts the keyboard on it, and outlines it for 1.5
+    seconds. One for no finding ends with "(not from a finding)".
+  - The score bar (issue 1176): once the box with the score is scrolled out
+    of view, a thin bar at the top of the tab keeps the verdict and the
+    score, with Back to top. It lies over the report, so showing it moves
+    nothing, and what the keyboard or a link scrolls to stops below it. A
+    review without a score has no bar.
   - The sync bar says whether the remote has every decision made here: in
     step, with when it was fetched; not pushed yet, with Push decisions;
     or that the remote was not reached, with Timber's reason and Retry.
@@ -2776,8 +2784,13 @@ issues with one press (issue 1091).
     says is not pushed.
   - Findings: one raised card each, with a stripe by severity (red for
     blocking, amber for an issue, grey for a nit or a thought), the
-    severity, `path:line`, the confidence and the agents, the title, the
-    problem, and the fix. The person's own decision is a row of choices:
+    severity, the points it took off, `path:line`, the confidence and the
+    agents, the title, the problem, and the fix. The points (issue 1176) are
+    the total of the deductions that name the finding, such as `-15`; a
+    click, or Enter or Space, shows and hides each one's points and reason
+    on the card. A finding with none says "no points off". A review whose
+    deductions name no finding, as every one from Timber 0.5.5 and older,
+    shows nothing about points on its cards: none are guessed. The person's own decision is a row of choices:
     Fix when there is a fix, Leave, each alternative, and Other, which
     asks what to do instead. Each choice names its
     exact `timber __app-review decide --finding=<slug> --pick=<pick> --
@@ -2819,7 +2832,8 @@ issues with one press (issue 1091).
   - An older round is read from the ref, read-only, and says so.
   - Coming back (issue 1175): another tab, a file, a diff, or another
     worktree and back shows the review where the person left off, with the
-    sections they had open (the score, evidence, dismissed checks) open
+    sections they had open (the score, evidence, dismissed checks, the
+    reasons for a finding's points) open
     again. Each worktree keeps its own place while the app runs, not across
     a restart. The place is the part of the report at the top of the view,
     so it holds when the panel's width or the review text size changes, and

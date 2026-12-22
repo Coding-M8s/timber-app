@@ -55,10 +55,18 @@ export interface ReviewQuestion {
 	text: string;
 }
 
+/** Points taken off the score, and why. */
+export interface ReviewDeduction {
+	points: number;
+	reason: string;
+	/** The slug of the finding it is for; null when it is for something else, or when the review was written before Timber had the field (after 0.5.5). */
+	finding: string | null;
+}
+
 /** A review document, version 1, as the app shows it. Optional lists are empty when absent. */
 export interface ReviewDocument {
 	verdict: { state: VerdictState; text: string };
-	score: { value: number; deductions: { points: number; reason: string }[] } | null;
+	score: { value: number; deductions: ReviewDeduction[] } | null;
 	target: {
 		branch: string;
 		commit: string;
@@ -252,7 +260,8 @@ function readScore(value: unknown): ReviewDocument["score"] | undefined {
 		if (!isFields(entry)) return null;
 		const points = count(entry.points, 1);
 		const reason = block(entry.reason);
-		return points === null || reason === null ? null : { points, reason };
+		const finding = optional(entry.finding, slug => typeof slug === "string" && SLUG.test(slug) ? slug : null);
+		return points === null || reason === null || finding === undefined ? null : { points, reason, finding };
 	}, 100);
 	return score === null || score > 100 || deductions === null ? undefined : { value: score, deductions };
 }
@@ -329,6 +338,9 @@ export function readReviewDocument(value: unknown): ReviewDocument | null {
 	// As Timber checks: a slug names one finding or question, so a decision means one thing.
 	const slugs = [...findings, ...lists.questions].map(entry => entry.slug);
 	if (new Set(slugs).size !== slugs.length) return null;
+	// As Timber checks too: a deduction names a finding of this document, never a question or an earlier round's finding.
+	const named = new Set(findings.map(finding => finding.slug));
+	if (score?.deductions.some(deduction => deduction.finding !== null && !named.has(deduction.finding))) return null;
 	return { verdict: { state: value.verdict.state, text: verdictText }, score, target, reviewers, ranBy, findings, ...lists };
 }
 

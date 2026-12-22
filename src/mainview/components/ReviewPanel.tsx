@@ -1,9 +1,9 @@
-import { type CSSProperties, type ReactNode, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, type RefObject, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { Repository, Worktree } from "../../shared/model";
-import { type ReviewDocument, type ReviewRecord, describeReviewCommand } from "../../shared/review-artifact";
+import { type ReviewDeduction, type ReviewDocument, type ReviewRecord, describeReviewCommand } from "../../shared/review-artifact";
 import { COPY_LINK_LABEL } from "../review-link-format";
 import {
-	REQUIREMENT_LABELS, VERDICT_LABELS, VERIFICATION_LABELS, actSummary, buildDecisionsMessage, diffSize, findingsToAct, reviewHeading, reviewersText,
+	REQUIREMENT_LABELS, VERDICT_LABELS, VERIFICATION_LABELS, actSummary, buildDecisionsMessage, diffSize, findingsToAct, linksDeductions, reviewHeading, reviewersText,
 	noReviewText, roundLabel, safeLink, splitDecisions, syncLook,
 } from "../review-artifact-format";
 import type { ReviewFold, ReviewPlace } from "../review-place";
@@ -26,6 +26,8 @@ interface PanelParts {
 	loginKnown: boolean;
 	/** Where the person left off in this round, and which sections they had open. */
 	place: ReviewPlace;
+	/** The verdict's box: while it is scrolled away, the score bar shows. */
+	verdict: RefObject<HTMLDivElement | null>;
 }
 
 /** A section that folds out, open when it was open the last time this round showed (issue 1175). Keyed by the round where it is drawn. */
@@ -74,11 +76,38 @@ function RoundPicker({ parts }: { parts: PanelParts }) {
 }
 
 /** The verdict and the score, in one box colored by the verdict. */
-function VerdictBox({ review }: { review: ReviewDocument }) {
+function VerdictBox({ parts: { review, verdict } }: { parts: PanelParts }) {
 	return (
-		<div className={`report-verdict verdict-${review.verdict.state}`} role="group" aria-label="Verdict">
+		<div ref={verdict} tabIndex={-1} className={`report-verdict verdict-${review.verdict.state}`} role="group" aria-label="Verdict">
 			<span className="report-verdict-label">{VERDICT_LABELS[review.verdict.state]}</span>
 			{review.score !== null && <span className="report-score">{review.score.value} / 100</span>}
+		</div>
+	);
+}
+
+/** The verdict and the score in a thin bar at the top of the tab, while their box is scrolled away (issue 1176). It lies over the report and takes no height in it, so showing it moves nothing. */
+function ScoreBar({ review, verdict }: { review: ReviewDocument; verdict: RefObject<HTMLDivElement | null> }) {
+	const [away, setAway] = useState(false);
+	useEffect(() => {
+		const box = verdict.current;
+		const panel = box?.closest(".report-tab");
+		if (!box || !panel) return;
+		const seen = new IntersectionObserver(entries => setAway(!entries.at(-1)!.isIntersecting), { root: panel });
+		seen.observe(box);
+		return () => seen.disconnect();
+	}, [verdict]);
+	const toTop = () => {
+		verdict.current?.closest(".report-tab")?.scrollTo({ top: 0 });
+		// The button goes with the bar, so the keyboard goes on from the box the bar stood for.
+		verdict.current?.focus({ preventScroll: true });
+	};
+	return (
+		<div className={away ? "report-score-bar shown" : "report-score-bar"}>
+			<div className="report-score-bar-row" role="group" aria-label="Score">
+				<span className={`report-verdict-label verdict-${review.verdict.state}`}>{VERDICT_LABELS[review.verdict.state]}</span>
+				<span className="report-mono">{review.score?.value} / 100</span>
+				<button type="button" className="report-inline-button" onClick={toTop}>Back to top</button>
+			</div>
 		</div>
 	);
 }
@@ -146,7 +175,7 @@ function Lead({ parts }: { parts: PanelParts }) {
 				<p className="report-verdict-text" data-place="verdict">{review.verdict.text}</p>
 				<TargetDetails parts={parts} />
 			</div>
-			<VerdictBox review={review} />
+			<VerdictBox parts={parts} />
 			<SyncBar parts={parts} />
 			{tab.round !== null && <p className="report-older" role="status" data-place="older">Round {tab.round.round} of {record.round}: older rounds are read-only. Decide on the latest round.</p>}
 			{record.warnings.length > 0 && (
@@ -158,12 +187,33 @@ function Lead({ parts }: { parts: PanelParts }) {
 	);
 }
 
+/** How long a finding stays marked after a click on its deduction. */
+const MARK_MS = 1500;
+
+/** Scroll a finding of the panel `from` is in to the top, clear of the score bar (`scroll-padding-top`), with the keyboard on it, and mark it briefly. */
+function showFinding(from: HTMLElement, slug: string): void {
+	const card = from.closest(".report-tab")?.querySelector<HTMLElement>(`[data-finding="${CSS.escape(slug)}"]`);
+	if (!card) return;
+	card.scrollIntoView({ block: "start" });
+	card.focus({ preventScroll: true });
+	const mark = { outline: "2px solid var(--focus)", outlineOffset: "2px" };
+	card.animate([mark, mark], MARK_MS);
+}
+
+/** Why the points were taken off: a link to the finding when it is for one, and marked when it is for none in a review that links the others. */
+function DeductionReason({ deduction, linked }: { deduction: ReviewDeduction; linked: boolean }) {
+	const { finding, reason } = deduction;
+	if (finding !== null) return <button type="button" className="report-inline-button report-text" title="Show the finding" onClick={event => showFinding(event.currentTarget, finding)}>{reason}</button>;
+	return <span className="report-text">{reason}{linked && <span className="report-no-points"> (not from a finding)</span>}</span>;
+}
+
 function ScoreDetails({ review, place }: { review: ReviewDocument; place: ReviewPlace }) {
 	if (review.score === null || review.score.deductions.length === 0) return null;
+	const linked = linksDeductions(review);
 	return (
 		<Fold place={place} name="score" summary="How the score was reached">
 			<ul className="report-deductions">
-				{review.score.deductions.map((deduction, index) => <li key={index} data-place={`deduction ${index}`}><span className="report-points">-{deduction.points}</span> <span className="report-text">{deduction.reason}</span></li>)}
+				{review.score.deductions.map((deduction, index) => <li key={index} data-place={`deduction ${index}`}><span className="report-points">-{deduction.points}</span><DeductionReason deduction={deduction} linked={linked} /></li>)}
 			</ul>
 		</Fold>
 	);
@@ -286,17 +336,17 @@ const placeShown = (store: AppStore, worktreeId: string, tab: ReviewTab, latest:
 	store.reviewPlace(worktreeId, tab.branch, tab.round?.round ?? latest ?? 1);
 
 /** The parts every piece of the tab reads, or null when there is no review to show. */
-function panelParts(store: AppStore, state: AppState, repository: Repository, worktree: Worktree): PanelParts | null {
+function panelParts(store: AppStore, state: AppState, repository: Repository, worktree: Worktree, verdict: RefObject<HTMLDivElement | null>): PanelParts | null {
 	const tab = state.reviewTabs[worktree.id];
 	const record = tab?.record;
 	if (!tab || !record?.review) return null;
 	const review = tab.round?.state === "read" ? tab.round.review : record.review;
 	const login = record.me?.login ?? state.layout.reviewLogins[repository.path] ?? null;
 	const { mine, others } = splitDecisions(record.decisions, login);
+	const place = placeShown(store, worktree.id, tab, record.round);
 	return {
-		state, repository, worktree, tab, record, review, loginKnown: login !== null,
-		place: placeShown(store, worktree.id, tab, record.round),
-		context: { worktreeId: worktree.id, path: worktree.path, review, mine, others, pending: tab.pending, readOnly: tab.round !== null },
+		state, repository, worktree, tab, record, review, loginKnown: login !== null, place, verdict,
+		context: { worktreeId: worktree.id, path: worktree.path, review, mine, others, pending: tab.pending, readOnly: tab.round !== null, place },
 	};
 }
 
@@ -314,7 +364,7 @@ function ReportTab({ place, children }: { place: ReviewPlace | null; children: R
 	const panel = useRef<HTMLDivElement>(null);
 	const body = useRef<HTMLDivElement>(null);
 	useReviewPlace(panel, body, place);
-	return <div ref={panel} className="report-tab" style={{ "--review-text-size": String(size) } as CSSProperties}><div ref={body}>{children}</div></div>;
+	return <div ref={panel} className="report-tab" style={{ "--review-text-size": String(size) } as CSSProperties}><div ref={body} className="report-body">{children}</div></div>;
 }
 
 /** No review to show: none on the ref, or why it cannot be read. */
@@ -346,12 +396,14 @@ function RoundNotRead({ parts, round }: { parts: PanelParts; round: Exclude<Olde
 export function ReviewPanel({ repository, worktree }: { repository: Repository; worktree: Worktree }) {
 	const store = useStore();
 	const state = useAppState();
-	const parts = panelParts(store, state, repository, worktree);
+	const verdict = useRef<HTMLDivElement>(null);
+	const parts = panelParts(store, state, repository, worktree, verdict);
 	if (parts === null) return <NoReview tab={state.reviewTabs[worktree.id]} />;
 	const { review, tab: shown } = parts;
 	if (shown.round !== null && shown.round.state !== "read") return <RoundNotRead parts={parts} round={shown.round} />;
 	return (
 		<ReportTab place={parts.place}>
+			{review.score !== null && <ScoreBar review={review} verdict={verdict} />}
 			<Lead parts={parts} />
 			<ScoreDetails key={`score ${parts.place.round}`} review={review} place={parts.place} />
 			<section className="report-section" aria-label="Findings">

@@ -53,7 +53,7 @@ const TARGET = {
 	pullRequest: { number: 128, url: "https://github.com/coding-m8s/timber/pull/128" },
 };
 
-/** The first round: one blocking finding and two smaller ones. */
+/** The first round, whose deductions name no finding, as in a review from before Timber had the field; the second links them, with one that is for no finding. */
 export function sampleReviewRound(round: 1 | 2): Record<string, unknown> {
 	const first = {
 		version: 1,
@@ -71,7 +71,12 @@ export function sampleReviewRound(round: 1 | 2): Record<string, unknown> {
 	return {
 		...first,
 		verdict: { state: "changes", text: "One blocking finding: the backoff grows without a limit. The rest are optional." },
-		score: { value: 78, deductions: [{ points: 15, reason: "Backoff grows without a limit." }, { points: 7, reason: "No test covers a slow remote." }] },
+		score: { value: 78, deductions: [
+			{ points: 12, reason: "Backoff grows without a limit.", finding: "backoff-unbounded" },
+			{ points: 3, reason: "A person cannot stop a retry that waits.", finding: "backoff-unbounded" },
+			{ points: 4, reason: "No test covers a slow remote.", finding: "slow-remote-test" },
+			{ points: 3, reason: "Retrying a slow remote is only partly done." },
+		] },
 		reviewers: [{ agent: "claude", model: "claude-opus-5-5" }, { agent: "codex" }],
 		findings: [
 			{
