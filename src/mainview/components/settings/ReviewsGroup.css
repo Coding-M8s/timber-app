@@ -1,8 +1,15 @@
 /* Settings, Repository, Reviews (issue 688). */
+.review-card-pick {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+}
+
 .review-card-text {
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
+	min-width: 0;
 	overflow-wrap: anywhere;
 }
 
@@ -18,4 +25,41 @@
 	flex-wrap: wrap;
 	align-items: baseline;
 	gap: 8px;
+}
+
+/* Ticking several reviews to delete together (issue 1184). */
+.review-tick-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.review-tick-all {
+	display: flex;
+	gap: 8px;
+}
+
+.review-confirm-list,
+.review-run-problems ul {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.review-confirm-list > li,
+.review-run-problems {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	overflow-wrap: anywhere;
+}
+
+.review-confirm > p,
+.review-run-problems > p {
+	margin: 0;
 }

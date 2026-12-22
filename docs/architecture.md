@@ -5021,7 +5021,20 @@ after two minutes, nothing printed logged, and never retried:
   record whatever the exit code, which must agree with the outcome (0 for
   deleted, absent, cancelled; 1 for refused, failed, or a local review ref
   left behind). One stopped at the time limit says the deletion may have
-  landed. The list is read again after every outcome.
+  landed. The list is read again after a single deletion, whatever came of
+  it, and once after a run of several.
+
+Deleting several ticked reviews (issue 1184) needs no capability of its own,
+since Timber's command takes one branch: the store's `deleteReviews`
+(`src/mainview/store/review-runs.ts`) asks `deleteReview` for one branch
+after another. The run is in `AppState.reviewRuns`, by primary checkout, not
+in the Settings component, so closing Settings does not stop it. One run at a
+time per repository; a run stops early only when its repository leaves the
+list, after the deletion under way, and a late answer never brings its
+record back. The words are in `src/mainview/review-run.ts`. An answer that is
+`ok: false` counts as not confirmed, not as kept, since it may be a time
+limit after the review was deleted. The Reviews group reads the list again
+when a run it saw running ends, and only if a list was read before.
 
 The mock (`src/mainview/engine/mock-reviews.ts`) prints what Timber would
 and reads it with the same parsers, with controls for unread authorship, an
