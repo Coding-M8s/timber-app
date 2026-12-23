@@ -44,7 +44,7 @@ import { isWorkflowName } from "./workflows";
 import type { AgentId } from "./agent-registry";
 
 /** The version this build speaks. */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 /** The oldest host this build attaches to. It rises only on purpose: an old host lives on until it holds no session. */
 export const MIN_HOST_VERSION = 2;
 
@@ -94,6 +94,8 @@ export interface KeptCarry {
 	workflow?: string | null;
 	/** What a terminal of its worktree is called before it is numbered, for the name its chip takes once an agent ended and a shell went on. Absent reads as "Terminal". */
 	terminalBase?: string;
+	/** Whether the person named the session, so its name is kept (issue 1151). Absent: an older app did not say, so the saved file decides. Since version 5. */
+	renamed?: boolean;
 }
 
 /** One session in the host's hello. */
@@ -355,6 +357,7 @@ function readCarry(value: unknown): KeptCarry | null {
 	if (value.attempt !== undefined && typeof value.attempt !== "boolean") delete carry.attempt;
 	if (value.workflow !== undefined && !isTextOrNull(value.workflow)) delete carry.workflow;
 	if (value.terminalBase !== undefined && !isText(value.terminalBase)) delete carry.terminalBase;
+	if (value.renamed !== undefined && typeof value.renamed !== "boolean") delete carry.renamed;
 	return carry;
 }
 

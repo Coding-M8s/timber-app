@@ -475,13 +475,13 @@ export function notStartedOf(
 /**
  * As the main process reads them: a conversation only as a UUID and for an
  * agent from Settings, a name only cleaned, and neither for a Timber command,
- * an arena attempt, or a workflow's own agent.
+ * an arena attempt, a workflow's own agent, an editor, or a login (`other`).
  */
 export function restoredNamesOf(
-	request: OpenTerminalRequest, chop: ChopInput | undefined, agent: AgentSetting | null, setup: string[] | null, attempt: MockAttempt | null,
+	request: OpenTerminalRequest, chop: ChopInput | undefined, agent: AgentSetting | null, setup: string[] | null, attempt: MockAttempt | null, other = false,
 ): { resume: string | null; savedName: string | null; restored: RestoreTag | null } {
 	const resume = agent !== null && isConversationId(request.resume) ? request.resume : null;
-	const ownNamed = setup === null && attempt === null && (agent !== null || request.workflowAgent === undefined);
+	const ownNamed = !other && setup === null && attempt === null && (agent !== null || request.workflowAgent === undefined);
 	const savedName = chop === undefined && ownNamed ? cleanSessionName(request.name) : null;
 	const restored = ownNamed && isRestoreTag(request.restore) ? { worktree: request.restore.worktree, index: request.restore.index } : null;
 	return { resume, savedName, restored };
@@ -677,7 +677,7 @@ export function sessionKindOf(parts: Pick<MockSessionParts, "editor" | "launch" 
 	return parts.setup ? "timber" : "terminal";
 }
 
-/** The name a new session is given before it is made unique: the chop's, the attempt's, setup's, the saved one, or as the preferences name it. */
+/** The name a new session is given before it is made unique: the chop's, the attempt's, setup's, or as the preferences name it. */
 export function sessionBaseNameOf(request: OpenTerminalRequest, parts: MockSessionParts, branch: string | null, naming: () => SessionNaming): string {
 	const { chop, attempt, launch } = parts;
 	if (chop?.kind === "command") return chop.name;
@@ -686,10 +686,10 @@ export function sessionBaseNameOf(request: OpenTerminalRequest, parts: MockSessi
 	if (request.timberRebaseResolve) return REBASE_RESOLVE_SESSION_NAME;
 	// A login is named as it is, not by the naming setting, as the main process names it.
 	if (parts.signIn && launch) return launch.name;
-	return parts.savedName ?? sessionNameBase(naming(), launch ? launch.name : "Terminal", branch, launch !== null);
+	return sessionNameBase(naming(), launch ? launch.name : "Terminal", branch, launch !== null);
 }
 
-/** A new running session in `worktree`, named apart from the names `taken` there. */
+/** A new running session in `worktree`, named apart from the names `taken` there, or as it was named before. */
 export function sessionOf(id: string, request: OpenTerminalRequest, worktree: Worktree, parts: MockSessionParts, taken: string[], naming: () => SessionNaming): TerminalSession {
 	const { chop, shell, args } = parts;
 	// No file is followed in the browser: the pretend executable's own name gives its agent, and through `env`, the program it runs, which also names the chip's shell.
@@ -701,7 +701,7 @@ export function sessionOf(id: string, request: OpenTerminalRequest, worktree: Wo
 	return {
 		id,
 		kind: sessionKindOf(parts),
-		name: defaultSessionName(sessionBaseNameOf(request, parts, worktree.branch, naming), taken),
+		name: parts.savedName ?? defaultSessionName(sessionBaseNameOf(request, parts, worktree.branch, naming), taken),
 		repository: request.repository,
 		worktree: worktree.id,
 		path: worktree.path,
@@ -1157,7 +1157,7 @@ export function createMockTerminals(
 		const starter = agent ?? multiplexer;
 		const worktree = findWorktree(request.repository, request.worktree);
 		if (!worktree) return refuse({ outcome: "not-listed", message: `Timber lists no worktree at ${request.worktree} in ${request.repository}. ${notStartedOf(request, { chop, editor, attempt, agent: starter, setup })} Refresh the list.` });
-		const { resume, savedName, restored } = restoredNamesOf(request, chop, agent, setup, attempt);
+		const { resume, savedName, restored } = restoredNamesOf(request, chop, agent, setup, attempt, editor !== undefined || signIn.launch !== null);
 		const launched = multiplexer ? multiplexerLaunchOf(multiplexer, multiplexerSessionName(request.repository, worktree.branch, request.worktree))
 			: signIn.launch !== null ? { ok: true as const, launch: signIn.launch } : launchOf(editor, agent, chosen.launch);
 		if (!launched.ok) return refuse(launched.result);

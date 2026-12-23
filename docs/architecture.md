@@ -9971,7 +9971,12 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   window. A name is cleaned up first (`cleanSessionName` in
   `src/shared/terminal.ts`): control characters and runs of white space
   become one space, it is trimmed and cut to 40 characters, and a name with
-  nothing left is refused. Names may repeat.
+  nothing left is refused. Names may repeat, so a name kept from before a
+  restart or a sleep comes back as it was, never numbered. A kept session's
+  host is told whether the person named it (`KeptCarry.renamed`, issue
+  1151), and the app that takes it back keeps that name even when
+  `sessions.json` lacks it or has an older one. A carry from before that says
+  nothing, and the name is then read from the file, as before.
 - **Setup sessions.** A `timber` session named "Setup" runs a worktree's
   setup scripts with `timber open --setup --no-editor --no-agent -- <path>`
   (`timberWorktreeSetup`), started after the New worktree dialog opened the
@@ -10547,7 +10552,8 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     `src/shared/saved-sessions.ts`). Per worktree, by its id
     (`Worktree.id`, which holds the common Git directory and the folder):
     the kinds of its running sessions in chip order, a name only when the
-    person renamed the chip, an agent's name in Settings and the id of its
+    person renamed the chip or it is a workflow's or an arena attempt's, an
+    agent's name in Settings and the id of its
     own conversation when one is known, a multiplexer's name in Settings
     (issue 1115), for a Terminal chip an agent was typed into, that agent (see *An agent typed into a Terminal chip*
     below), and the index of the chip that showed. Then the id of the
@@ -11199,10 +11205,10 @@ running when the app quits. The reasons and the options not chosen are in
   window took the sessions and quits without ending them, but only when that loses no in-app session and no unsaved file; otherwise it stays open with the note and its own quit asks (a host that dies is
   told apart: see *When the host dies* below). Each session also carries what
   the app knows beside its record (`KeptCarry`: agent, conversation, folder,
-  typed agent, start time) and its size, so the app that takes it over keeps
-  agents across the next quit save and can match them by conversation after a
-  crash. Every connect, not only the launch attach, hands the sessions it
-  finds to be taken over and shown.
+  typed agent, start time, whether the person named it) and its size, so the
+  app that takes it over keeps agents across the next quit save and can match
+  them by conversation after a crash. Every connect, not only the launch
+  attach, hands the sessions it finds to be taken over and shown.
 - **The client.** `src/bun/kept-sessions.ts` (`createHostClient`) attaches or
   starts a host, and gives `terminals.ts` a `KeptTerminal` that looks like a
   `PseudoTerminal`, so the scanner, paste mode, chop typing, and flow control
@@ -11280,7 +11286,8 @@ running when the app quits. The reasons and the options not chosen are in
   goes away, `hostLost` in `src/bun/terminals.ts` asks `asleepInstead`
   first, while the sessions are still listed: `SessionSleep.lost`
   (`src/bun/session-sleep.ts`) has `SessionLayout.lost` keep each agent
-  that last save found whole as asleep, exactly as Sleep keeps one, and
+  that last save found whole as asleep, exactly as Sleep keeps one, under
+  the name it has now, so a rename since that save counts, and
   tells the window through `sessionsSlept` with `lost` set (`SessionsLost`
   in `src/shared/sleep.ts`). Those sessions are forgotten as a session put
   to sleep is, so each chip turns into its sleeping chip in place, without

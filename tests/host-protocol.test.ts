@@ -32,7 +32,7 @@ const clientMessages: ClientMessage[] = [
 	{ type: "meta", id, session: record({ name: "Renamed" }) },
 	{ type: "meta", id, session: record(), carry: { agent: null, resumable: null, conversation: null, conversationFolder: null, typed: null, startedAt: 1 } },
 	{ type: "meta", id, session: record(), carry: null },
-	{ type: "meta", id, session: record({ kind: "agent" }), carry: { agent: null, resumable: null, conversation: null, conversationFolder: null, typed: null, startedAt: 2, attempt: true, workflow: "review", terminalBase: "feature-login" } },
+	{ type: "meta", id, session: record({ kind: "agent" }), carry: { agent: null, resumable: null, conversation: null, conversationFolder: null, typed: null, startedAt: 2, attempt: true, workflow: "review", terminalBase: "feature-login", renamed: false } },
 	{ type: "write", id, data: "ls\ré\u{1f333}" },
 	{ type: "resize", id, cols: 100, rows: 30 },
 	{ type: "close", id },
@@ -44,7 +44,7 @@ const status = { root: null, children: [], native: false };
 const kept = { id, pid: 42, session: record(), status, pasteMode: true, exit: null, leftovers: null, bytes: 5, carry: null, cols: 80, rows: 24 };
 /** Every message the host sends at `PROTOCOL_VERSION`, a hello with a carried agent session among them. */
 const hostMessages: HostMessage[] = [
-	{ type: "hello", version: PROTOCOL_VERSION, handoffFolder: "/h", statusFolder: "/s", sessions: [kept, { ...kept, exit: { exitCode: 1, signal: null }, leftovers: [7], cols: 132, rows: 40, carry: { agent: "Claude", resumable: "claude", conversation: "c-1", conversationFolder: "/h/.claude", typed: { program: "claude", row: null, executable: "claude", folder: "/f" }, startedAt: 5 } }], handoffs: [{ repository: "/r", worktree: "/r-w", agent: true }], show: id },
+	{ type: "hello", version: PROTOCOL_VERSION, handoffFolder: "/h", statusFolder: "/s", sessions: [kept, { ...kept, exit: { exitCode: 1, signal: null }, leftovers: [7], cols: 132, rows: 40, carry: { agent: "Claude", resumable: "claude", conversation: "c-1", conversationFolder: "/h/.claude", typed: { program: "claude", row: null, executable: "claude", folder: "/f" }, startedAt: 5, renamed: true } }], handoffs: [{ repository: "/r", worktree: "/r-w", agent: true }], show: id },
 	{ type: "hello", version: PROTOCOL_VERSION, handoffFolder: null, statusFolder: null, sessions: [], handoffs: [], show: null },
 	{ type: "replay", id, data: "past\r\n", resync: false },
 	{ type: "replay", id, data: "", resync: true, status: { root: { state: "working", kind: null, progress: 40, app: "codex", title: null, message: null }, children: [{ id: "lint", state: "working", kind: null, progress: null, app: null, title: "Lint", message: null }], native: true } },
@@ -299,6 +299,17 @@ describe("versions", () => {
 		for (const name of ["path", "cwd", "shell", "executable", "handoffFolder", "statusFolder", "cacheFolder", "conversationFolder", "repository", "worktree"]) {
 			for (const path of valuesOf(headers, name)) expect(path === null || typeof path === "string").toBe(true);
 		}
+	});
+
+	test("a carry says whether the person named the session since version 5, says nothing before, and drops what is not a boolean (issue 1151)", () => {
+		const carries = (version: number) => readFixture(version).client.map(frame => parseClientMessage(frameOf(frame))).flatMap(message => message?.type === "meta" && message.carry ? [message.carry] : []);
+		for (let version = MIN_HOST_VERSION; version < 5; version += 1) expect(carries(version).filter(carry => carry.renamed !== undefined)).toEqual([]);
+		const meta = (renamed: unknown) => parseClientMessage({ header: { type: "meta", id, session: record(), carry: { startedAt: 1, renamed } }, body: new Uint8Array() });
+		const read = (renamed: unknown) => {
+			const message = meta(renamed);
+			return message?.type === "meta" ? message.carry?.renamed : null;
+		};
+		expect([true, false, "yes", 1].map(read)).toEqual([true, false, undefined, undefined]);
 	});
 
 	test("a host hello newer than the app speaks, or older than the oldest it attaches to, reads as foreign", () => {

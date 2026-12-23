@@ -48,6 +48,19 @@ export function terminalSuite(engineName: string, factory: EngineFactory, { skip
 			expect(await engine().readTerminal(id)).toBeNull();
 		});
 
+		test("a name from before a restart comes back as it was, though another session has it (issue 1151)", async () => {
+			const names: string[] = [];
+			const opened: string[] = [];
+			for (let time = 0; time < 2; time += 1) {
+				const result = await engine().openTerminal({ ...request(scene().linked), name: "Review" });
+				if (result.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(result)}`);
+				names.push(result.session.name);
+				opened.push(result.session.id);
+			}
+			expect(names).toEqual(["Review", "Review"]);
+			for (const id of opened) await closeAndWait(id);
+		});
+
 		test("an answer to a session that asks nothing, or is not there, goes nowhere (issue 1163)", async () => {
 			const opened = await engine().openTerminal(request(scene().linked));
 			if (opened.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(opened)}`);

@@ -99,6 +99,13 @@ describe("agents whose programs died are kept asleep (issue 953)", () => {
 		expect(onDisk()?.worktrees.w1!.sessions).toEqual([{ kind: "agent", agent: "Claude Code", conversation: CLAUDE, asleep: true }]);
 	});
 
+	test("it sleeps under a name the person gave it after that save (issue 1151)", async () => {
+		live = [claude("A", "w1")];
+		const sessions = await running();
+		live = [claude("A", "w1", { name: "Review" })];
+		expect(sessions.lost(["A"]).slept.map(item => item.saved.name)).toEqual(["Review"]);
+	});
+
 	test("it is read from the last save, not from the processes, which are gone by then", async () => {
 		live = [session("T", "w1", { pid: 100 })];
 		let alive = true;
