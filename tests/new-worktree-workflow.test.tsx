@@ -16,6 +16,7 @@ import type { NewWorktreeRequest, OpenWorktreeRequest } from "../src/shared/mode
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../src/shared/timber-result";
 import type { TerminalSession } from "../src/shared/terminal";
 import { newWorktreeArguments } from "../src/shared/worktree-commands";
+import { typedBase } from "../src/shared/rebase-command";
 
 const settle = () => Bun.sleep(0);
 const TIMBER = "/work/timber";
@@ -154,7 +155,7 @@ describe("the command in the footer", () => {
 		expect(mode().command).toBe("timber new --workflow review --no-setup --result-file <temporary file> --no-editor --no-agent -- feat/login");
 		expect(render()).toContain('<option value="review" selected="">');
 		expect(render()).toContain("Runs the setup scripts of review after the ordinary ones.");
-		model.edit({ base: "develop" });
+		model.edit({ base: typedBase("develop") });
 		expect(mode().command).toBe("timber new --base develop --workflow review --no-setup --result-file <temporary file> --no-editor --no-agent -- feat/login");
 		model.edit({ workflow: null });
 		expect(mode().command).toBe("timber new --base develop --no-setup --result-file <temporary file> --no-editor --no-agent -- feat/login");

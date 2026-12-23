@@ -20,6 +20,7 @@ import { RESULT_FILE_PLACEHOLDER, describeTimberCommand, readTimberResult } from
 import { newWorktreeArguments, readAssignment, unknownStartWorkOption, worktreeCommandResult, assigneeRefusal } from "../src/shared/worktree-commands";
 import { takeTerminalFocus, wantTerminalFocus } from "../src/mainview/terminal-focus";
 import { recordedResult } from "./support/timber";
+import { NO_BASE, typedBase } from "../src/shared/rebase-command";
 
 const TIMBER = "/work/timber";
 const HERE = "example/timber";
@@ -214,7 +215,7 @@ describe("what Start work asks first", () => {
 			expect(describeReassign(question, card.tracker, card.key)).toBeNull();
 			expect(describeQuestion(question, card.tracker, card.key)).toEqual([]);
 			expect(startWorkSubmitLabel(question)).toBe("Start work");
-			expect(startWorkRequest(TIMBER, "x:1", { branch: "", base: "" }, question, null).assign).toBe("assign");
+			expect(startWorkRequest(TIMBER, "x:1", { branch: "", base: NO_BASE }, question, null).assign).toBe("assign");
 		}
 	});
 
@@ -223,27 +224,29 @@ describe("what Start work asks first", () => {
 		expect(question.closed).toBe("Canceled");
 		expect(describeQuestion(question, "linear", "API-21")).toEqual(["API-21 is Canceled in Linear. Start work anyway creates its worktree (-c) and does not reopen it."]);
 		expect(startWorkSubmitLabel(question)).toBe("Start work anyway");
-		expect(startWorkRequest(TIMBER, "linear:API-21", { branch: "", base: "" }, question, null)).toMatchObject({ allowClosed: true, assign: "assign" });
+		expect(startWorkRequest(TIMBER, "linear:API-21", { branch: "", base: NO_BASE }, question, null)).toMatchObject({ allowClosed: true, assign: "assign" });
 	});
 
 	test("someone else's issue asks, unticked: no assign option leaves them the issue, and ticking passes --reassign", () => {
 		const card = jira({ assignee: "Sam Okafor", assignedToMe: false });
 		const question = initialQuestion(card);
 		expect(question).toEqual({ closed: null, others: ["Sam Okafor"], reassign: false });
-		expect(startWorkRequest(TIMBER, "jira:TIM-91", { branch: "", base: "" }, question, null)).toEqual({ repository: TIMBER, name: "jira:TIM-91", base: null });
+		expect(startWorkRequest(TIMBER, "jira:TIM-91", { branch: "", base: NO_BASE }, question, null)).toEqual({ repository: TIMBER, name: "jira:TIM-91", base: null });
 		expect(describeReassign(question, "jira", "TIM-91")).toEqual({ label: "Assign to me, replacing Sam Okafor", hint: "Sam Okafor keeps TIM-91, and the worktree is created without assigning it." });
 		expect(describeAssignment(undefined, "jira", "TIM-91", question)).toEqual({ text: "Sam Okafor keeps TIM-91.", problem: false });
 		const ticked = { ...question, reassign: true };
-		expect(startWorkRequest(TIMBER, "jira:TIM-91", { branch: "", base: "" }, ticked, null).assign).toBe("reassign");
+		expect(startWorkRequest(TIMBER, "jira:TIM-91", { branch: "", base: NO_BASE }, ticked, null).assign).toBe("reassign");
 		expect(describeReassign(ticked, "jira", "TIM-91")?.hint).toBe("TIM-91 becomes yours in Jira (--reassign).");
 		expect(startWorkSubmitLabel(ticked)).toBe("Start work");
 	});
 
 	test("the request keeps the issue's selector whatever the branch, base, and workflow", () => {
 		const question = initialQuestion(jira());
-		expect(startWorkRequest(TIMBER, "jira:TIM-91", { branch: " TIM-91-proxy ", base: " develop " }, question, "review"))
+		expect(startWorkRequest(TIMBER, "jira:TIM-91", { branch: " TIM-91-proxy ", base: typedBase(" develop ") }, question, "review"))
 			.toEqual({ repository: TIMBER, name: "jira:TIM-91", base: "develop", workflow: "review", branch: "TIM-91-proxy", assign: "assign" });
-		expect(startWorkRequest(TIMBER, "jira:TIM-91", { branch: "  ", base: "" }, question, null)).toEqual({ repository: TIMBER, name: "jira:TIM-91", base: null, assign: "assign" });
+		expect(startWorkRequest(TIMBER, "jira:TIM-91", { branch: "  ", base: NO_BASE }, question, null)).toEqual({ repository: TIMBER, name: "jira:TIM-91", base: null, assign: "assign" });
+		// A local branch picked from Start from's list shows by its name and is given by its full ref (issue 1203).
+		expect(startWorkRequest(TIMBER, "jira:TIM-91", { branch: "", base: { text: "main", local: "refs/heads/main" } }, question, null).base).toBe("refs/heads/main");
 	});
 });
 
@@ -362,7 +365,7 @@ describe("Start work in the mock app", () => {
 
 	test("Jira, with an edited branch, base, and workflow-free run: the link stays and the Pull request tab names the issue", async () => {
 		const dialog = await startWork(engine => boardIssue(engine, "jira", "TIM-91"));
-		dialog.model.edit({ branch: "TIM-91-proxy-login", base: "origin/develop" });
+		dialog.model.edit({ branch: "TIM-91-proxy-login", base: typedBase("origin/develop") });
 		expect(dialog.render()).toContain(escaped("timber new --base origin/develop --branch TIM-91-proxy-login --assign --no-setup"));
 		expect(await dialog.submit()).toBe(true);
 		const worktree = selectedWorktree(dialog.store.getState())?.worktree!;

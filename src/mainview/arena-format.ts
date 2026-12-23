@@ -8,6 +8,7 @@ import { AGENTS, type AgentId } from "../shared/agent-registry";
 import type { TimberFailure, Worktree } from "../shared/model";
 import type { TerminalSession } from "../shared/terminal";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../shared/timber-result";
+import { type BaseEntry, baseArgument } from "../shared/rebase-command";
 
 /**
  * Words and rules for arenas in the interface. Pure, so they can be tested
@@ -201,12 +202,9 @@ export function groupOf(draft: ArenaGroupDraft): ArenaGroup {
 	return { kind: "tool", tool, model: typed(draft.model), effort: typed(draft.effort), runs };
 }
 
-/** The base as typed: null when left empty, for Timber's default. */
-export const baseOf = (text: string): string | null => text.trim() === "" ? null : text.trim();
-
 /** The exact command New arena runs, as the dialog shows it. The task never appears in it. */
-export function newArenaCommandFor(name: string, groups: readonly ArenaGroupDraft[], base: string): string {
-	return describeTimberCommand(arenaNewArguments({ name: name.trim(), groups: groups.map(groupOf), base: baseOf(base) }, TASK_FILE_PLACEHOLDER, RESULT_FILE_PLACEHOLDER));
+export function newArenaCommandFor(name: string, groups: readonly ArenaGroupDraft[], base: BaseEntry): string {
+	return describeTimberCommand(arenaNewArguments({ name: name.trim(), groups: groups.map(groupOf), base: baseArgument(base) }, TASK_FILE_PLACEHOLDER, RESULT_FILE_PLACEHOLDER));
 }
 
 /** The exact command Keep runs, as the Compare dialog shows it before it runs: with `--take-name` when this Timber has it. */

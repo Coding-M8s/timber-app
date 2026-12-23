@@ -9,7 +9,7 @@ import type { AppStore } from "../store/store";
  * (`BaseSuggestion`). Undefined while they are read, null
  * when they could not be read. Read when the dialog opens, and again
  * whenever the repository was read again (`repository` changes then). Shared
- * by Rebase, Set base, and Set up with Timber.
+ * by Rebase, Set base, Set up with Timber, and Start from.
  */
 export function useBaseSuggestions(store: Pick<AppStore, "listBranches">, repositoryPath: string, repository: Repository | undefined): BaseSuggestion[] | null | undefined {
 	const [bases, setBases] = useState<BaseSuggestion[] | null | undefined>(undefined);

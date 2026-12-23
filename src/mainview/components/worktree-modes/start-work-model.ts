@@ -2,6 +2,7 @@ import { assigneeRefusal } from "../../../shared/worktree-commands";
 import type { SuggestedIssue } from "../../../shared/issue-search";
 import type { ReportedWorktree } from "../../../shared/model";
 import type { BaseRead } from "../../../shared/base-ref";
+import { NO_BASE } from "../../../shared/rebase-command";
 import { newWorktreeCommand, newWorktreeFrom } from "../../base-read-format";
 import { START_ANYWAY_LABEL, START_WORK_LABEL, type StartWorkFields, type StartWorkQuestion, describeAssigneeRefusal, describeAssignment, initialQuestion, startWorkRequest, startWorkSubmitLabel } from "../../start-work-format";
 import type { AppStore } from "../../store/store";
@@ -85,7 +86,7 @@ export interface StartWorkModel {
  */
 export function createStartWorkModel(store: Pick<AppStore, "newWorktree" | "fetchBaseBranch">, repository: string, issue: SuggestedIssue, selector: string, stay: () => boolean = () => false): StartWorkModel {
 	const listeners = new Set<() => void>();
-	let state: StartWorkState = { fields: { branch: "", base: "", workflow: null }, question: initialQuestion(issue), step: { kind: "form" } };
+	let state: StartWorkState = { fields: { branch: "", base: NO_BASE, workflow: null }, question: initialQuestion(issue), step: { kind: "form" } };
 
 	function update(change: Partial<StartWorkState>): void {
 		state = { ...state, ...change };

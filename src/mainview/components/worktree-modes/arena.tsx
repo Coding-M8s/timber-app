@@ -16,6 +16,7 @@ import { type Suggestions, NameField } from "./name-field";
 import { useNameSuggestions } from "./name-suggestions";
 import type { TrackerOptions } from "./tracker-choice";
 import type { WorktreeDialogMode } from "./mode";
+import { StartFromBranches } from "./start-from-field";
 
 /** The line under a group that says how its tool takes a model, or that it ends after its task (`groupNote`); nothing when there is none. */
 function GroupNote({ text }: { text: string | null }) {
@@ -149,11 +150,9 @@ export function arenaMode(
 				{toolsProblem && <p className="field-hint error">{toolsUnreadNote(toolsProblem)}</p>}
 				{presetsProblem && <p className="field-hint error">{`The saved presets could not be read: ${presetsProblem}`}</p>}
 			</fieldset>
-			<label className="field">
-				<span className="field-label">Start from</span>
-				<input className="field-input" name="base" value={base} autoComplete="off" spellCheck={false} onChange={event => form.setBase(event.target.value)} />
+			<StartFromBranches repository={repository} entry={base} disabled={running} onEntry={form.setBase}>
 				<span className="field-hint">Optional. A branch or ref every attempt starts from. Left empty, Timber chooses as for a new worktree.</span>
-			</label>
+			</StartFromBranches>
 			{problem !== null && <p className="field-hint">{problem}</p>}
 			{taken && <p className="field-hint error">{`Timber already kept an arena called ${reserved?.name}. Choose another name.`}</p>}
 		</>

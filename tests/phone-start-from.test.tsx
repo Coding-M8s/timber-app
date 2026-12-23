@@ -11,6 +11,7 @@ import { BranchPicker } from "../src/phone/screens/BranchPicker";
 import { REMOTE_BRANCH_NOTE, START_MODES, branchNote, branchRows } from "../src/phone/start-from";
 import { phoneWorktreeRequest } from "../src/phone/action-plan";
 import { type Picks, createLabel, newWorktreeInput, sentName, targetCommand, targetOf } from "../src/phone/start-target";
+import { NO_BASE, typedBase } from "../src/shared/rebase-command";
 
 const repository = sampleRepositories[0]!.path;
 const ignore = () => {};
@@ -63,7 +64,7 @@ describe("what Create sends, and the command it shows", () => {
 		for (const [tracker, key] of [["github", "42"], ["jira", "ENG-42"], ["linear", "ENG-7"]] as const) {
 			const name = pickedName({ tracker, key });
 			expect(targetOf(picks({ name }))).toEqual({ name });
-			const fields: NewBranchFields = { name, base: "", workflow: null, tracker: null };
+			const fields: NewBranchFields = { name, base: NO_BASE, workflow: null, tracker: null };
 			expect(targetCommand(repository, picks({ name }))).toBe(shownCommand(repository, { fields, step: { kind: "form" } }));
 		}
 		expect(targetCommand(repository, picks({ name: "github:42" }))).toContain("github:42");
@@ -71,7 +72,7 @@ describe("what Create sends, and the command it shows", () => {
 
 	test("Default passes the name unchanged, and a chosen tracker prefixes an issue-shaped name, as the desktop's footer does", () => {
 		for (const [tracker, name] of [[null, "42"], ["github", "42"], ["github", " 42 "], ["jira", "eng-42"], ["linear", "ENG-7"], ["jira", "fix login"], ["github", "github:42"]] as const) {
-			const fields: NewBranchFields = { name, base: "", workflow: null, tracker };
+			const fields: NewBranchFields = { name, base: NO_BASE, workflow: null, tracker };
 			const desktop = shownCommand(repository, { fields, step: { kind: "form" } }, null, tracker);
 			expect(targetCommand(repository, picks({ name, tracker }))).toBe(desktop);
 			// The command shown is the command sent.
@@ -87,7 +88,7 @@ describe("what Create sends, and the command it shows", () => {
 		const choices = { tag: "work", start: { kind: "none" } as const, setup: false };
 		for (const base of ["", "  ", "refs/heads/feat", " origin/main "]) {
 			const picked = picks({ name: "fix it", base });
-			const fields: NewBranchFields = { name: "fix it", base, workflow: null, tracker: null };
+			const fields: NewBranchFields = { name: "fix it", base: typedBase(base), workflow: null, tracker: null };
 			expect(targetCommand(repository, picked)).toBe(shownCommand(repository, { fields, step: { kind: "form" } }));
 			const input = newWorktreeInput(repository, targetOf(picked), choices);
 			expect(phoneWorktreeRequest(repository, input.name, input.workflow, input.base)).toEqual(newWorktreeRequest(repository, fields));

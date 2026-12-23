@@ -2,8 +2,8 @@ import { baseName } from "./base-name";
 import type { BranchSuggestion, SavedBase } from "./model";
 
 /**
- * What the base fields of Rebase, Set base, and Set up with Timber offer,
- * hold, and pass as the base. Pure. The command itself is built by
+ * What the base fields of Rebase, Set base, Set up with Timber, and Start
+ * from offer, hold, and pass as the base. Pure. The command itself is built by
  * `rebaseResultArguments` in ./timber-rebase.ts and its kin.
  */
 
@@ -28,8 +28,10 @@ export interface BaseSuggestion extends BranchSuggestion {
 /**
  * What a base field holds: the text it shows, and `local`, the full ref of
  * the local branch that was picked or filled in, or null when the text is
- * what Timber gets. Any edit to the text drops `local`, so a typed `main`
- * means the remote branch, as Timber reads it.
+ * what Timber gets. Any edit to the text drops `local`, so what a typed
+ * `main` means is up to whoever reads it: the remote branch for Rebase and
+ * Set base, as Timber reads it there, and the local one for Start from
+ * (`readBaseText` in ./base-ref.ts, and Timber's arena).
  */
 export interface BaseEntry {
 	text: string;

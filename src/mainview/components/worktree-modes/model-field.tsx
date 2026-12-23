@@ -2,6 +2,7 @@ import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import type { ArenaModel } from "../../../shared/arenas";
 import { type ArenaModelSuggestions, modelKeyAction, modelListView, modelNote } from "../../arena-models-format";
 import { stepActive } from "../BranchField";
+import { useListFocus } from "../list-focus";
 
 interface ModelFieldProps {
 	value: string;
@@ -14,25 +15,6 @@ interface ModelFieldProps {
 	/** A preset or a manual attempt takes no model: nothing is offered. */
 	disabled: boolean;
 	placeholder: string;
-}
-
-/**
- * Whether a mouse button or finger is down anywhere, kept while `listening`.
- * A press outside the Model field blurs it before the press ends.
- */
-function usePressed(listening: boolean): { readonly current: boolean } {
-	const pressed = useRef(false);
-	useEffect(() => {
-		if (!listening) return;
-		const down = () => void (pressed.current = true);
-		const up = () => void (pressed.current = false);
-		const events = [["pointerdown", down], ["pointerup", up], ["pointercancel", up]] as const;
-		for (const [name, listener] of events) window.addEventListener(name, listener, true);
-		return () => {
-			for (const [name, listener] of events) window.removeEventListener(name, listener, true);
-		};
-	}, [listening]);
-	return pressed;
 }
 
 /**
@@ -49,13 +31,15 @@ export function ModelField({ value, onChange, suggestions, toolName, disabled, p
 	const inputId = useId();
 	const listId = useId();
 	const list = useRef<HTMLUListElement>(null);
-	const [focused, setFocused] = useState(false);
 	// Closed by Escape or a pick, until the text changes or an arrow key opens it again.
 	const [closed, setClosed] = useState(false);
 	const [marked, setMarked] = useState(-1);
+	const { focused, onFocus, onBlur } = useListFocus(disabled, () => {
+		setMarked(-1);
+		setClosed(false);
+	});
 	const view = modelListView({ suggestions, toolName, value, focused, closed, disabled, marked });
 	const { matches, shown, note, open, active } = view;
-	const pressed = usePressed(open);
 
 	// The list opens under the group's fields, inside the dialog's scrolling body: show all of it.
 	useEffect(() => {
@@ -71,17 +55,6 @@ export function ModelField({ value, onChange, suggestions, toolName, disabled, p
 		onChange(model.value);
 		setMarked(-1);
 		setClosed(true);
-	};
-
-	const onBlur = () => {
-		const close = () => {
-			setFocused(false);
-			setMarked(-1);
-			setClosed(false);
-		};
-		if (!pressed.current) return close();
-		// The list is in the flow: closing it now would move what is below before the press ends, and lose the click there.
-		window.addEventListener("pointerup", () => setTimeout(close), { once: true, capture: true });
 	};
 
 	const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -115,7 +88,7 @@ export function ModelField({ value, onChange, suggestions, toolName, disabled, p
 					value={value}
 					disabled={disabled}
 					placeholder={placeholder}
-					onFocus={() => setFocused(true)}
+					onFocus={onFocus}
 					// A press on the list keeps the keyboard here (see its onMouseDown), so this is Tab or a press elsewhere.
 					onBlur={onBlur}
 					onChange={event => {

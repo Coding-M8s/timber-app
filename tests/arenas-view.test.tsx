@@ -8,7 +8,7 @@ import {
 import { ArenaCompareView, type ArenaCompareViewProps, type CompareRow } from "../src/mainview/components/ArenaCompareDialog";
 import { WorktreeDialogFrame, openingMode } from "../src/mainview/components/NewWorktreeDialog";
 import { arenaMode } from "../src/mainview/components/worktree-modes/arena";
-import { type ArenaFormState, createArenaForm } from "../src/mainview/components/worktree-modes/arena-form";
+import { type ArenaFormState, arenaRequest, createArenaForm } from "../src/mainview/components/worktree-modes/arena-form";
 import { createWorktreeDialogController } from "../src/mainview/components/worktree-modes/dialog-controller";
 import type { WorktreeDialogMode } from "../src/mainview/components/worktree-modes/mode";
 import { createSubmission } from "../src/mainview/store/submission";
@@ -21,6 +21,7 @@ import type { TimberStatus, Worktree } from "../src/shared/model";
 import type { TerminalSession } from "../src/shared/terminal";
 import { manualClock } from "./support/clock";
 import { describeElapsed } from "../src/mainview/elapsed-format";
+import { NO_BASE, typedBase } from "../src/shared/rebase-command";
 
 const escapeHtml = (text: string) => text.replaceAll("&", "&amp;").replaceAll("'", "&#x27;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
@@ -104,7 +105,7 @@ describe("arena words and rules", () => {
 
 	test("the command New arena shows names the task file, never the task", () => {
 		const groups: ArenaGroupDraft[] = [{ choice: "tool:claude", model: "opus", effort: "high", runs: "2" }, { choice: "tool:manual", model: "ignored", effort: "", runs: "1" }];
-		expect(newArenaCommandFor(" demo ", groups, " main ")).toBe(
+		expect(newArenaCommandFor(" demo ", groups, typedBase(" main "))).toBe(
 			"timber arena new --tool=claude --model=opus --effort=high --runs=2 --tool=manual --runs=1 --base=main --prompt-file <task file> --no-editor --no-agent --result-file <temporary file> -- demo",
 		);
 		expect(groupOf({ ...firstGroupDraft(OLDER), runs: "x" }).runs).toBeNaN();
@@ -214,7 +215,7 @@ describe("the Arena mode of the New worktree dialog", () => {
 	type Change = Partial<ArenaFormState> & { submission?: SubmissionState; unavailable?: string | null; selected?: number; agentStarts?: boolean };
 	const frame = (change: Change = {}) => {
 		const { submission = { running: false, failure: null }, unavailable = null, selected = 2, agentStarts, ...fields } = change;
-		const state: ArenaFormState = { name: "demo", task: TASK, groups: [firstGroupDraft(OLDER)], base: "", tools: OLDER, toolsProblem: null, presets: [{ name: "stub", tool: "wrapper" }], presetsProblem: null, models: {}, reserved: null, trackers: undefined, ...fields };
+		const state: ArenaFormState = { name: "demo", task: TASK, groups: [firstGroupDraft(OLDER)], base: NO_BASE, tools: OLDER, toolsProblem: null, presets: [{ name: "stub", tool: "wrapper" }], presetsProblem: null, models: {}, reserved: null, trackers: undefined, ...fields };
 		const modes = [fake("New branch"), fake("Existing branch"), arenaMode(form, state, TIMBER, unavailable, { agentStarts })];
 		const agents = [{ name: "Codex", command: "codex", args: [] }];
 		return renderToStaticMarkup(
@@ -225,6 +226,16 @@ describe("the Arena mode of the New worktree dialog", () => {
 			/>,
 		);
 	};
+
+	test("a branch picked from Start from's list reaches Timber: a local one by its full ref, a remote one by its name (issue 1203)", () => {
+		const local = { text: "main", local: "refs/heads/main" };
+		const state = { name: "demo", task: TASK, groups: [firstGroupDraft(OLDER)], base: local };
+		expect(arenaRequest(TIMBER, state).base).toBe("refs/heads/main");
+		expect(newArenaCommandFor("demo", state.groups, local)).toContain(" --base=refs/heads/main ");
+		expect(arenaRequest(TIMBER, { ...state, base: typedBase("origin/main") }).base).toBe("origin/main");
+		expect(frame({ base: local })).toContain('title="Given to Timber as refs/heads/main">local</span>');
+		expect(frame({ base: local })).toContain("--base=refs/heads/main");
+	});
 
 	test("is the third mode on the switch, beside New branch and Existing branch", () => {
 		const markup = frame();
@@ -300,7 +311,7 @@ describe("the Arena mode of the New worktree dialog", () => {
 			expect(markup).toMatch(/<input [^>]*role="combobox"[^>]*placeholder="Tool default" value="some-model"\/>/);
 			expect(markup).toContain('<input class="field-input" disabled="" placeholder="Not for this tool" spellCheck="false" value=""/>');
 			expect(arenaMode({ setName() {}, setTask() {}, setGroups() {}, setBase() {}, pickIssue() {}, run: async () => ({ outcome: { ok: true as const, toast: "" }, created: null, setup: null }) },
-				{ name: "demo", task: TASK, groups: [{ choice: `tool:${tool}`, model: "some-model", effort: "", runs: "2" }], base: "", tools: EVERY, toolsProblem: null, presets: [], presetsProblem: null, models: {}, reserved: null, trackers: undefined }, TIMBER).command)
+				{ name: "demo", task: TASK, groups: [{ choice: `tool:${tool}`, model: "some-model", effort: "", runs: "2" }], base: NO_BASE, tools: EVERY, toolsProblem: null, presets: [], presetsProblem: null, models: {}, reserved: null, trackers: undefined }, TIMBER).command)
 				.toContain(`--tool=${tool} --model=some-model --runs=2`);
 		}
 		// A preset shows its tool's mark when that is an agent of the registry, and a wrapper preset none.
@@ -328,7 +339,7 @@ describe("the Arena mode of the New worktree dialog", () => {
 		expect(frame({ tools: EVERY, presets, groups: [{ choice: "preset:agy", model: "", effort: "", runs: "2" }] })).toContain('<p class="field-hint arena-group-note">Each Antigravity CLI attempt runs on your own Antigravity plan, through its own sign-in.</p>');
 		const run = async () => ({ outcome: { ok: true as const, toast: "" }, created: null, setup: null });
 		const mode = (groups: ArenaGroupDraft[]) => arenaMode({ setName() {}, setTask() {}, setGroups() {}, setBase() {}, pickIssue() {}, run },
-			{ name: "demo", task: TASK, groups, base: "", tools: EVERY, toolsProblem: null, presets: [], presetsProblem: null, models: {}, reserved: null, trackers: undefined }, TIMBER);
+			{ name: "demo", task: TASK, groups, base: NO_BASE, tools: EVERY, toolsProblem: null, presets: [], presetsProblem: null, models: {}, reserved: null, trackers: undefined }, TIMBER);
 		expect(mode([draft]).command).toContain("--tool=antigravity --model=gemini-pro-orchestrator --effort=high --runs=2");
 		// The form has no field for other agy flags: whatever is typed as a model stays one word of --model, never a flag of its own.
 		const typed = mode([{ ...draft, model: "x --settings=y", effort: "" }]).command;

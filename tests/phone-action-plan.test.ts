@@ -30,7 +30,7 @@ const failure = { command: "timber x", diagnostic: "Timber said no.", output: { 
 describe("the commands come from the desktop's builders", () => {
 	test("timber new equals the desktop's shown command for the same name, and follows the name", () => {
 		for (const name of ["fix login", "  padded name  ", ""]) {
-			const fields: NewBranchFields = { name, base: "", workflow: null, tracker: null };
+			const fields: NewBranchFields = { name, base: NO_BASE, workflow: null, tracker: null };
 			expect(newWorktreeCommand(repository.path, name)).toBe(shownCommand(repository.path, { fields, step: { kind: "form" } }));
 		}
 		expect(phoneWorktreeRequest(repository.path, "  a b ")).toEqual({ repository: repository.path, name: "a b", base: null });
