@@ -44,7 +44,7 @@ const status = { root: null, children: [], native: false };
 const kept = { id, pid: 42, session: record(), status, pasteMode: true, exit: null, leftovers: null, bytes: 5, carry: null, cols: 80, rows: 24 };
 /** Every message the host sends at `PROTOCOL_VERSION`, a hello with a carried agent session among them. */
 const hostMessages: HostMessage[] = [
-	{ type: "hello", version: PROTOCOL_VERSION, handoffFolder: "/h", statusFolder: "/s", sessions: [kept, { ...kept, exit: { exitCode: 1, signal: null }, leftovers: [7], cols: 132, rows: 40, carry: { agent: "Claude", resumable: "claude", conversation: "c-1", conversationFolder: "/h/.claude", typed: { program: "claude", row: null, executable: "claude", folder: "/f" }, startedAt: 5, renamed: true } }], handoffs: [{ repository: "/r", worktree: "/r-w", agent: true }], show: id },
+	{ type: "hello", version: PROTOCOL_VERSION, handoffFolder: "/h", statusFolder: "/s", sessions: [kept, { ...kept, exit: { exitCode: 1, signal: null }, leftovers: [7], cols: 132, rows: 40, carry: { agent: "Claude", resumable: "claude", conversation: "c-1", conversationFolder: "/h/.claude", typed: { program: "claude", row: null, executable: "claude", folder: "/f" }, startedAt: 5, renamed: true }, seen: "crashed" }], handoffs: [{ repository: "/r", worktree: "/r-w", agent: true }], show: id },
 	{ type: "hello", version: PROTOCOL_VERSION, handoffFolder: null, statusFolder: null, sessions: [], handoffs: [], show: null },
 	{ type: "replay", id, data: "past\r\n", resync: false },
 	{ type: "replay", id, data: "", resync: true, status: { root: { state: "working", kind: null, progress: 40, app: "codex", title: null, message: null }, children: [{ id: "lint", state: "working", kind: null, progress: null, app: null, title: "Lint", message: null }], native: true } },
@@ -192,6 +192,16 @@ describe("what the host says", () => {
 		const older = parseHostMessage(frame({ ...hello, sessions: [{ ...kept, carry: { agent: null, resumable: null, conversation: null, conversationFolder: null, typed: null, startedAt: 1 } }] }));
 		const carry = (older as Extract<HostMessage, { type: "hello" }>).sessions[0]!.carry!;
 		expect([carry.attempt, carry.workflow, carry.terminalBase]).toEqual([undefined, undefined, undefined]);
+	});
+
+	test("a seen mark that is not one of the states that can be seen is left out, and so is none (issue 1206)", () => {
+		const read = (seen: unknown) => {
+			const header = { type: "hello", version: PROTOCOL_VERSION, handoffFolder: null, statusFolder: null, sessions: [{ ...kept, seen }], handoffs: [], show: null };
+			const hello = parseHostMessage({ header, body: new Uint8Array() });
+			return (hello as Extract<HostMessage, { type: "hello" }>).sessions[0]!;
+		};
+		for (const seen of ["done", "error", "crashed"] as const) expect(read(seen).seen).toBe(seen);
+		for (const seen of ["working", "needs-you", 3, null]) expect("seen" in read(seen)).toBe(false);
 	});
 
 	test("a message with a field of the wrong kind is null", () => {

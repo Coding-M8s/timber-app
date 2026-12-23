@@ -425,6 +425,10 @@ host's `task` message, which passes on a task line from a session's status
 file; a version 2 host drops those lines. Version 4 (issue 897) added the
 optional `status` of a `replay` that catches the app up. Version 5 (issue
 1151) added `renamed` to `KeptCarry`: whether the person named the session.
+Version 6 (issue 1206) added `seen` to a session of the host's hello: the
+state the person saw it in, which the host drops once the session leaves it.
+The app trusts only this field, since a version 5 host gives back whatever
+`seen` the record it was sent had.
 Uninstalling stops the host first, through the sessions' own
 stop path (`src/bun/uninstall.ts`, `terminals.stopKept`).
 

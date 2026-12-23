@@ -138,8 +138,8 @@ export interface TerminalSession {
 	 * The state the person saw this session in, on the desktop or on a phone
 	 * (issue 815): Done, Error, or crashed, the states that can be seen. Set
 	 * by the main process, and left out once the session leaves that state.
-	 * The session host never keeps it, so it is forgotten when the app
-	 * restarts.
+	 * The session host keeps it for a kept session, and drops it too, so it
+	 * holds after a restart of the app (issue 1206, `HostSession.seen`).
 	 */
 	seen?: "done" | "error" | "crashed";
 	/**

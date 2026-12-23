@@ -10260,10 +10260,17 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   read on a phone (the bridge's `seeTerminal`) is seen in the window, which
   adopts `session.seen` in `withSeenStatuses`, and one seen on screen is told
   to the main process with the engine message `statusSeen` (once, never echoed
-  back), so the phones draw it quiet. A reload of the window no longer loses
-  it; a restart of the app still does, since the session host's copy never
-  has `seen` (`PROTOCOL_VERSION` stays). A read Done also leaves the finished
-  order (`withFinishedOrder`).
+  back), so the phones draw it quiet. A reload of the window does not lose
+  it, and neither does a restart of the app for a kept session: the record
+  the host is told carries `seen`, and the host drops it by the same rule at
+  each status change it reads, app or no app (`forgetStaleSeen` in
+  `src/bun/session-host-core.ts`), so a turn that came and went meanwhile is
+  unseen. The app takes over only the host's word, `HostSession.seen`
+  (protocol version 6); a host from an older build never sends it, so its
+  statuses are unseen until it ends. The app also drops the mark at the
+  report that leaves the state (`forgetSeen` in `terminals.ts`), since
+  output the host held while the app was starting is told as one change. A
+  read Done also leaves the finished order (`withFinishedOrder`).
 - **The sidebar.** A worktree's row shows a mark for each agent session, and
   for each other running session whose program reported a status (see
   [agent status](#agent-status)), then the other running sessions in blue
@@ -11205,9 +11212,10 @@ running when the app quits. The reasons and the options not chosen are in
   window took the sessions and quits without ending them, but only when that loses no in-app session and no unsaved file; otherwise it stays open with the note and its own quit asks (a host that dies is
   told apart: see *When the host dies* below). Each session also carries what
   the app knows beside its record (`KeptCarry`: agent, conversation, folder,
-  typed agent, start time, whether the person named it) and its size, so the
-  app that takes it over keeps agents across the next quit save and can match
-  them by conversation after a crash. Every connect, not only the launch
+  typed agent, start time, whether the person named it), its size, and the
+  state it was seen in while that holds, so the app that takes it over keeps
+  agents across the next quit save, can match them by conversation after a
+  crash, and draws what was read quiet. Every connect, not only the launch
   attach, hands the sessions it finds to be taken over and shown.
 - **The client.** `src/bun/kept-sessions.ts` (`createHostClient`) attaches or
   starts a host, and gives `terminals.ts` a `KeptTerminal` that looks like a

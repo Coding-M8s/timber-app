@@ -275,8 +275,9 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   review round, which is kept with the settings. Also the state a finished
   session was read in (issue 815): a Done, Error, or crash the person saw on the
   desktop or marked read on a phone, `TerminalSession.seen`, which draws quiet
-  everywhere until the state changes. Needs you is never read; a restart of
-  the app forgets it.
+  everywhere until the state changes. Needs you is never read. A session kept
+  running while the app is closed stays read after a restart, unless its state
+  changed meanwhile.
 - **Recording.** What a terminal session printed and the sizes it had, held in
   memory while the setting is on, and saved to a file to be played again
   when a screen was drawn wrong. src/shared/terminal-recording.ts,

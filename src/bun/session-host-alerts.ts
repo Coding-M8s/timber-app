@@ -5,7 +5,7 @@
  * hand the app the state of each session; it acts (a notice, a sound) only
  * while no app is attached. No part of this loads Electrobun.
  */
-import { PROBE_ANSWER, type StatusRecords, type StatusScanner, createStatusRecords, createStatusScanner } from "../shared/program-status";
+import { PROBE_ANSWER, type StatusEvent, type StatusRecords, type StatusScanner, createStatusRecords, createStatusScanner } from "../shared/program-status";
 import { recordsForWindow } from "../shared/session-status";
 import { statusFromLine } from "../shared/status-hooks";
 import { type StatusFileLine, applyTaskLine, isTaskLine } from "../shared/task-lines";
@@ -24,6 +24,13 @@ export interface SessionTrackerOptions {
 	write(text: string): void;
 	/** Whether the program runs. A probe is answered only then. */
 	running(): boolean;
+	/**
+	 * A report, prompt, or reset changed a status record. Called at each one,
+	 * so a state passed through within one part of the output is seen too. Not
+	 * for a task line, which touches only child records, nor at the program's
+	 * end, which the host sees itself.
+	 */
+	changed?(): void;
 	now?: () => number;
 }
 
@@ -61,6 +68,13 @@ export function createSessionTracker(options: SessionTrackerOptions): SessionTra
 	let native = false;
 	let probedAt = Number.NEGATIVE_INFINITY;
 
+	/** Take an event into the records. True when one changed. */
+	function apply(event: StatusEvent): boolean {
+		const changed = records.apply(event);
+		if (changed) options.changed?.();
+		return changed;
+	}
+
 	function answerProbe(): void {
 		const at = now();
 		if (options.running() && at - probedAt >= PROBE_INTERVAL_MILLISECONDS) {
@@ -81,7 +95,7 @@ export function createSessionTracker(options: SessionTrackerOptions): SessionTra
 				// A report from the stream says the program reports natively; a new prompt or a reset ends that, as it ends the records.
 				if (event.type === "report" && event.report !== null) native = true;
 				else if (event.type === "prompt" || event.type === "reset") native = false;
-				if (records.apply(event)) changed = true;
+				if (apply(event)) changed = true;
 			}
 			return changed;
 		},
@@ -93,7 +107,7 @@ export function createSessionTracker(options: SessionTrackerOptions): SessionTra
 			if (program !== null && program !== line.agent) return false;
 			const report = statusFromLine(line);
 			if (report === null) return false;
-			return records.apply({ type: "report", report: { id: null, ...report } });
+			return apply({ type: "report", report: { id: null, ...report } });
 		},
 		exited() {
 			const changed = records.exited();
@@ -102,7 +116,7 @@ export function createSessionTracker(options: SessionTrackerOptions): SessionTra
 			return changed;
 		},
 		frontChanged() {
-			records.apply({ type: "prompt" });
+			apply({ type: "prompt" });
 			native = false;
 		},
 		reset() {
