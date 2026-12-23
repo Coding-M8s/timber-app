@@ -194,6 +194,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/sidebar-reveal-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/sidebar-row-width-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/stage-files-browser.test.ts": NOT_STEADY_IN_CI,
+	"tests/start-from-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/start-work-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/sync-action-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/tab-names-browser.test.ts": NOT_STEADY_IN_CI,

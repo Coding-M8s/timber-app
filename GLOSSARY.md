@@ -346,10 +346,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Speech to text.** Turning a clip into words on this computer, by the speech
   engine, a process of its own. Off until turned on in Settings, Speech.
   src/shared/speech-service.ts, src/bun/speech-engine.ts.
-- **Start from.** The base a new worktree starts from, typed in New branch or
-  Start work: a local branch, a remote branch (fetched first), a tag, or a
-  commit. Timber is given its exact name (`BaseRead.argument` in
-  src/shared/base-ref.ts).
+- **Start from.** The base a new worktree starts from, typed or picked from
+  the listed branches in New branch or Start work: a local branch, a remote
+  branch (fetched first), a tag, or a commit. Timber is given its exact name
+  (`BaseRead.argument` in src/shared/base-ref.ts). Arena (Beta) has the same
+  field for every attempt's base; Timber reads that one itself.
 - **Sync base.** Bring a local Start from base up to its upstream from the
   field, with Git: a fast-forward, or, for a base with commits of its own,
   a base backup first and then a move, which Undo puts back. Not Pull, which

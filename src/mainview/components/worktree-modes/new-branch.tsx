@@ -11,7 +11,8 @@ import { TrackerField, chosenTracker } from "./tracker-choice";
 import { WorkflowField, type WorkflowOptions, chosenWorkflow } from "./workflow-choice";
 import { type TagChoice, TagField } from "../TagField";
 import { blocksCreate } from "../../base-read-format";
-import { type BaseField, NO_BASE_READ, StartFromField, useBaseRead } from "./start-from-field";
+import { type BaseReading, NO_BASE_READ, StartFromField, useBaseRead } from "./start-from-field";
+import { baseArgument } from "../../../shared/rebase-command";
 
 
 /**
@@ -32,7 +33,7 @@ export function newBranchMode(
 	workflows: WorkflowOptions = undefined,
 	suggestions: Suggestions | null = null,
 	tag: TagChoice | null = null,
-	base: BaseField = NO_BASE_READ,
+	base: BaseReading = NO_BASE_READ,
 ): WorktreeDialogMode {
 	const { fields, step } = state;
 	const edit = (change: Partial<NewBranchState["fields"]>) => {
@@ -69,10 +70,10 @@ export function newBranchMode(
 					<TrackerField options={state.trackers} chosen={tracker} disabled={submission.getState().running} onPick={pick => edit({ tracker: pick })} />
 					<StartFromField
 						repository={repository.path}
-						value={fields.base}
+						entry={fields.base}
 						read={base.read}
 						disabled={submission.getState().running}
-						onChange={text => edit({ base: text })}
+						onEntry={entry => edit({ base: entry })}
 						onSynced={base.reread}
 					/>
 					<WorkflowField options={workflows} chosen={workflow} disabled={submission.getState().running} onPick={pick => edit({ workflow: pick })} />
@@ -122,6 +123,6 @@ export function useNewBranchMode(repository: Repository, submission: Submission,
 		void model.readTrackers();
 	}, [model]);
 	const suggestions = useNameSuggestions(store, repository.path, model, state.fields.name, suggestingTracker(active, state));
-	const base = useBaseRead(store, repository.path, state.fields.base);
+	const base = useBaseRead(store, repository.path, baseArgument(state.fields.base) ?? "");
 	return newBranchMode(model, state, repository, submission, workflows, suggestions, tag, base);
 }

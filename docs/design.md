@@ -3894,7 +3894,21 @@ issues with one press (issue 1091).
   a typed base is left out and the toast says so.
   "New branch" and Start work share a Start from field (issue 847), empty
   for Timber's configured base, with the hint "Optional. A branch, remote
-  branch, tag, or commit to start from instead." Once typing pauses, the
+  branch, tag, or commit to start from instead." While it has the keyboard,
+  and only then (issue 1203), the repository's local and remote branches are
+  listed under it, as under Rebase's Onto: each by its name and "local" or
+  "remote", narrowed as the person types. Arrow keys mark one and Enter or a
+  click takes it, without submitting; Escape closes the dialog; Tab goes past
+  the list. A picked local branch shows as `main` with the "local" marker and
+  is given by its full ref; any edit drops the marker, and a typed `main`
+  still reads as the local branch here. Any other text is taken as typed, and
+  the list then says "No listed branch matches." When the branches cannot be
+  listed it says so, and the field takes typed text as before. The hint, the
+  inline error, and Sync base are under the list, and are scrolled into view
+  with it. A click below the open list lands where it was aimed: the list
+  closes once the press ends. Arena (Beta)'s Start from lists the branches
+  the same way, with its own hint and no read of what was typed; Timber reads
+  it, and fetches a picked remote branch itself. Once typing pauses, the
   app reads what the text names, from Git, without changing anything, and
   the hint says it: "Local branch main, checked out in <path>; 2 commits
   behind origin/main as of the last fetch.", "Branch release of origin. It

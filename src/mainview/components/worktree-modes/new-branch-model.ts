@@ -1,6 +1,7 @@
 import { issueSelector } from "../../../shared/issue-trackers";
 import type { IssueTracker, NewWorktreeRequest, ReportedWorktree, WorktreeCommandResult } from "../../../shared/model";
 import type { BaseRead } from "../../../shared/base-ref";
+import { type BaseEntry, NO_BASE, baseArgument } from "../../../shared/rebase-command";
 import { newWorktreeCommand, newWorktreeFrom } from "../../base-read-format";
 import { folderName } from "../../format";
 import type { AppStore } from "../../store/store";
@@ -22,8 +23,8 @@ import { workflowPart } from "./workflow-choice";
 /** What the person typed, as typed. */
 export interface NewBranchFields {
 	name: string;
-	/** "Start from". Empty for Timber's configured base. */
-	base: string;
+	/** "Start from": its text, and a picked local branch's full ref. Empty for Timber's configured base. */
+	base: BaseEntry;
 	/** The Workflow field as picked, or null for None. What it passes depends on the list (see ./workflow-choice.tsx). */
 	workflow: string | null;
 	/** The Tracker field as picked, or null for Default. What it passes depends on the trackers set up (see ./tracker-choice.tsx). */
@@ -51,15 +52,14 @@ export interface NewBranchState {
 }
 
 /**
- * The request the fields make: the name and the base without the spaces
- * around them. An empty base means none. `workflow` is the one the command
+ * The request the fields make: the name without the spaces around it, and the
+ * base as `baseArgument` gives it, where an empty one means none. `workflow` is the one the command
  * passes, or null for none. `tracker` is the one the name is read with, or
  * null for Timber's default: a name with the shape of its issue gets its
  * prefix, such as `jira:ENG-42`, and any other name passes unchanged.
  */
 export function newWorktreeRequest(repository: string, fields: Pick<NewBranchFields, "name" | "base">, workflow: string | null = null, tracker: IssueTracker | null = null): NewWorktreeRequest {
-	const base = fields.base.trim();
-	return { repository, name: issueSelector(tracker, fields.name.trim()), base: base === "" ? null : base, ...workflowPart(workflow) };
+	return { repository, name: issueSelector(tracker, fields.name.trim()), base: baseArgument(fields.base), ...workflowPart(workflow) };
 }
 
 /** False while there is no name. Timber judges everything else about it. */
@@ -153,7 +153,7 @@ type Actions = Pick<AppStore, "newWorktree" | "readIssueTrackers" | "fetchBaseBr
 export function createNewBranchModel(store: Actions, repository: string, workflow: string | null = null): NewBranchModel {
 	const listeners = new Set<() => void>();
 	// The trackers read ahead for the repository, so the issue suggestions can show at once; `readTrackers` reads them again.
-	let state: NewBranchState = { fields: { name: "", base: "", workflow, tracker: null }, step: { kind: "form" }, trackers: store.keptIssueTrackers?.(repository) };
+	let state: NewBranchState = { fields: { name: "", base: NO_BASE, workflow, tracker: null }, step: { kind: "form" }, trackers: store.keptIssueTrackers?.(repository) };
 	let latestRead = 0;
 
 	function update(change: Partial<NewBranchState>): void {

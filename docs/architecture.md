@@ -2924,6 +2924,16 @@ an exact name.
   no such branch. Each of the three waits without a time limit
   (`REQUEST_TIME_LIMITS`). The mock acts all four out
   (`src/mainview/engine/mock-base-refs.ts`), with one tag, `v1.0.0`.
+- **The list (issue 1203).** `StartFromBranches`, in the same file as
+  `StartFromField`, is the field of New branch, Start work, and Arena (Beta):
+  a `BaseField` over `useBaseSuggestions`, with `BranchField`'s
+  `listOnFocus`. The mode holds a `BaseEntry`, and `baseArgument` of it is
+  what is read and what Timber is given, so a picked local branch is read as
+  `refs/heads/<name>`. The list is in the dialog's flow, so `useListFocus`
+  (`src/mainview/components/list-focus.ts`, the Model field's too) keeps it
+  until a press elsewhere ends, or the click would be lost. Arena adds no
+  fetch: `timber arena new` takes a full local ref and fetches a remote
+  base itself.
 - **The window.** `useBaseRead` and `StartFromField`
   (`src/mainview/components/worktree-modes/start-from-field.tsx`) read the
   text once typing pauses, latest read only. `src/mainview/base-read-format.ts`
@@ -6532,8 +6542,9 @@ run from `src/bun/arenas.ts`.
   body never cuts it off, and it scrolls into view as it opens. A press
   outside the field blurs it before the press ends, so a list that closed
   on blur would move what is below before the release and lose that click:
-  while the list shows, `usePressed` notes whether a pointer is down, and a
-  blur during a press closes the list only after the pointer is released.
+  `useListFocus` (`components/list-focus.ts`) notes whether a pointer is
+  down while the field has the keyboard, and a blur during a press closes
+  the list only after the pointer is released.
   The mock
   lists sample models for Codex, Claude Code, and Cursor CLI, none for the
   other tools, and `none` for a Timber without tools.
@@ -15020,8 +15031,8 @@ checkout both list as unassigned and a `timber new` one as assigned
   no setup, then, when ticked, `store.startSessionsIn` with `setup: true`,
   the picked workflow, and no agent. No new engine capability: both Timber
   commands already had one. The base field's suggestions come from
-  `useBaseSuggestions` (`base-suggestions.ts`), shared with Rebase and Set
-  base.
+  `useBaseSuggestions` (`base-suggestions.ts`), shared with Rebase, Set
+  base, and Start from.
 
 ### A worktree's folder in its menus (issue 336)
 

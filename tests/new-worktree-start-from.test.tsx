@@ -12,6 +12,7 @@ import { createSubmission } from "../src/mainview/store/submission";
 import { Toasts } from "../src/mainview/components/Toasts";
 import type { BaseRead } from "../src/shared/base-ref";
 import type { NewWorktreeRequest } from "../src/shared/model";
+import { type BaseEntry, baseArgument, pickedBase, rebaseBases, typedBase } from "../src/shared/rebase-command";
 
 const TIMBER = "/work/timber";
 const settle = () => Bun.sleep(0);
@@ -32,24 +33,30 @@ async function opened() {
 	const model = createNewBranchModel(store, TIMBER);
 	let read: BaseRead | null = null;
 	let pending = false;
-	const type = async (base: string) => {
-		model.edit({ name: "fix-login", base });
+	const type = async (base: string | BaseEntry) => {
+		const entry = typeof base === "string" ? typedBase(base) : base;
+		model.edit({ name: "fix-login", base: entry });
 		pending = true;
-		read = await store.readBase({ repository: TIMBER, base });
+		read = await store.readBase({ repository: TIMBER, base: baseArgument(entry)! });
 		pending = false;
 	};
+	/** What a pick of a listed branch puts in the field. */
+	const picked = async (selector: string) => {
+		const bases = rebaseBases((await store.listBranches(TIMBER))!, repository.remotes);
+		return pickedBase(bases.find(base => base.selector === selector)!);
+	};
 	const typeOnly = (base: string) => {
-		model.edit({ name: "fix-login", base });
+		model.edit({ name: "fix-login", base: typedBase(base) });
 		read = null;
 		pending = true;
 	};
 	const mode = () => newBranchMode(model, model.getState(), repository, submission, undefined, null, null, { read, pending, reread: () => {} });
 	const controller = createWorktreeDialogController(store, TIMBER, submission);
-	return { store, calls, type, typeOnly, mode, submit: () => controller.submit(mode()), read: () => read };
+	return { store, calls, type, typeOnly, picked, mode, submit: () => controller.submit(mode()), read: () => read };
 }
 
-const field = (store: ReturnType<typeof createAppStore>, value: string, read: BaseRead | null) => renderToStaticMarkup(
-	<StoreProvider store={store}><StartFromField repository={TIMBER} value={value} read={read} disabled={false} onChange={() => {}} onSynced={() => {}} /></StoreProvider>,
+const field = (store: ReturnType<typeof createAppStore>, value: string | BaseEntry, read: BaseRead | null) => renderToStaticMarkup(
+	<StoreProvider store={store}><StartFromField repository={TIMBER} entry={typeof value === "string" ? typedBase(value) : value} read={read} disabled={false} onEntry={() => {}} onSynced={() => {}} /></StoreProvider>,
 );
 
 describe("Start from takes any ref", () => {
@@ -96,8 +103,40 @@ describe("Start from takes any ref", () => {
 		const { type, mode } = await opened();
 		await type("main");
 		expect(mode().command).toContain("--base refs/heads/main ");
-		const unread = newBranchMode(createNewBranchModel(createAppStore(createMockEngine()), TIMBER), { fields: { name: "x", base: "odd", workflow: null, tracker: null }, step: { kind: "form" }, trackers: undefined }, { path: TIMBER } as never, createSubmission(() => {}));
+		const unread = newBranchMode(createNewBranchModel(createAppStore(createMockEngine()), TIMBER), { fields: { name: "x", base: typedBase("odd"), workflow: null, tracker: null }, step: { kind: "form" }, trackers: undefined }, { path: TIMBER } as never, createSubmission(() => {}));
 		expect(unread.command).toContain("--base odd ");
+	});
+});
+
+describe("a branch picked from Start from's list (issue 1203)", () => {
+	test("a local one shows by its name, Timber gets its full ref, and the hint and Sync base are as for typed text", async () => {
+		const { store, type, picked, mode, submit, calls, read } = await opened();
+		const main = await picked("refs/heads/main");
+		expect(main).toEqual({ text: "main", local: "refs/heads/main" });
+		await type(main);
+		expect(mode().command).toContain("--base refs/heads/main ");
+		const markup = field(store, main, read());
+		expect(markup).toContain('value="main"');
+		expect(markup).toContain('title="Given to Timber as refs/heads/main">local</span>');
+		expect(markup).toContain("Local branch main");
+		expect(markup).toContain(">Sync base</button>");
+		await submit();
+		expect(calls).toEqual(["new refs/heads/main"]);
+	});
+
+	test("a remote one is fetched first", async () => {
+		const { type, picked, mode, submit, calls } = await opened();
+		await type(await picked("origin/release/0.2"));
+		expect(mode().command).toStartWith("git fetch --no-tags origin +refs/heads/release/0.2:refs/remotes/origin/release/0.2\n");
+		await submit();
+		expect(calls).toEqual(["fetch origin/release/0.2", "new refs/remotes/origin/release/0.2"]);
+	});
+
+	test("a name no list has, such as a short commit hash, is still read", async () => {
+		const { type, mode } = await opened();
+		await type(MOCK_TAG.commit.slice(0, 7));
+		expect(mode().canSubmit).toBe(true);
+		expect(mode().command).toContain(`--base ${MOCK_TAG.commit} `);
 	});
 });
 

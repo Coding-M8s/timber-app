@@ -1,10 +1,11 @@
 import { type ArenaCreation, type ArenaPreset, type NewArenaRequest, type OfferedArenaTool, offeredArenaTools } from "../../../shared/arenas";
-import { type ArenaGroupDraft, baseOf, describeArenaCreated, firstGroupDraft, fitGroups, groupOf, modelTool } from "../../arena-format";
+import { type ArenaGroupDraft, describeArenaCreated, firstGroupDraft, fitGroups, groupOf, modelTool } from "../../arena-format";
 import type { ArenaModelSuggestions } from "../../arena-models-format";
 import type { AppStore } from "../../store/store";
 import type { Submission } from "../../store/submission";
 import type { ModeRun } from "./agent-choice";
 import type { SuggestedIssue } from "../../../shared/issue-search";
+import { type BaseEntry, NO_BASE, baseArgument } from "../../../shared/rebase-command";
 import type { TrackerOptions } from "./tracker-choice";
 
 export interface ArenaFormState {
@@ -13,8 +14,8 @@ export interface ArenaFormState {
 	/** The task. It goes to Timber in a private file only, never on the command line. */
 	task: string;
 	groups: readonly ArenaGroupDraft[];
-	/** The ref every attempt starts from, as typed. Empty for Timber's default. */
-	base: string;
+	/** "Start from", the ref every attempt starts from: its text, and a picked local branch's full ref. Empty for Timber's default. */
+	base: BaseEntry;
 	/**
 	 * The tools offered: the registry's agents the Timber found runs natively.
 	 * Until they are read, and when they cannot be, those every Timber with
@@ -69,7 +70,7 @@ export interface ArenaForm {
 	setName(name: string): void;
 	setTask(task: string): void;
 	setGroups(groups: readonly ArenaGroupDraft[]): void;
-	setBase(base: string): void;
+	setBase(base: BaseEntry): void;
 	/**
 	 * Take a picked issue: `name` (see `issueArenaName`) becomes the name, and
 	 * the issue's title and link the task, unless the person wrote the task:
@@ -97,7 +98,7 @@ export interface ArenaForm {
 
 /** The request the fields make. The dialog words its command from the same fields, and `run` sends this. */
 export function arenaRequest(repository: string, state: Pick<ArenaFormState, "name" | "task" | "groups" | "base">): NewArenaRequest {
-	return { repository, name: state.name.trim(), task: state.task, groups: state.groups.map(groupOf), base: baseOf(state.base) };
+	return { repository, name: state.name.trim(), task: state.task, groups: state.groups.map(groupOf), base: baseArgument(state.base) };
 }
 
 /** `repository` is the path of the primary checkout. */
@@ -107,7 +108,7 @@ export function createArenaForm(
 	submission: Pick<Submission, "clearFailure">,
 ): ArenaForm {
 	const tools = offeredArenaTools({ state: "older" });
-	let state: ArenaFormState = { name: "", task: "", groups: [firstGroupDraft(tools)], base: "", tools, toolsProblem: null, presets: [], presetsProblem: null, models: {}, reserved: null, trackers: store.keptIssueTrackers?.(repository) };
+	let state: ArenaFormState = { name: "", task: "", groups: [firstGroupDraft(tools)], base: NO_BASE, tools, toolsProblem: null, presets: [], presetsProblem: null, models: {}, reserved: null, trackers: store.keptIssueTrackers?.(repository) };
 	const listeners = new Set<() => void>();
 	let choicesAsked = false;
 	let trackersAsked = false;

@@ -15,7 +15,8 @@ import { reportedLabel } from "./worktree-modes/new-branch-model";
 import { type StartWorkModel, type StartWorkState, createStartWorkModel, describeStartWorkStep, startWorkCommand } from "./worktree-modes/start-work-model";
 import { WorkflowField, type WorkflowOptions, chosenWorkflow } from "./worktree-modes/workflow-choice";
 import { blocksCreate } from "../base-read-format";
-import { type BaseField, NO_BASE_READ, StartFromField, useBaseRead } from "./worktree-modes/start-from-field";
+import { type BaseReading, NO_BASE_READ, StartFromField, useBaseRead } from "./worktree-modes/start-from-field";
+import { baseArgument } from "../../shared/rebase-command";
 
 /**
  * The Start work dialog's one mode drawn from its model
@@ -31,7 +32,7 @@ export function startWorkMode(
 	submission: Pick<Submission, "clearFailure" | "getState">,
 	workflows: WorkflowOptions = undefined,
 	tag: TagChoice | null = null,
-	base: BaseField = NO_BASE_READ,
+	base: BaseReading = NO_BASE_READ,
 ): WorktreeDialogMode {
 	const { fields, step, question } = state;
 	const running = submission.getState().running;
@@ -103,7 +104,7 @@ export function startWorkMode(
 						<span className="field-hint">Optional. Timber names the branch from the issue's title. A name typed here must start with {prefix}, and the worktree stays linked to {label}.</span>
 					</label>
 					{tag && <TagField tags={tag.tags} chosen={tag.chosen} disabled={running} onPick={tag.onPick} />}
-					<StartFromField repository={repository.path} value={fields.base} read={base.read} disabled={running} onChange={text => edit({ base: text })} onSynced={base.reread} />
+					<StartFromField repository={repository.path} entry={fields.base} read={base.read} disabled={running} onEntry={entry => edit({ base: entry })} onSynced={base.reread} />
 					<WorkflowField options={workflows} chosen={workflow} disabled={running} onPick={pick => edit({ workflow: pick })} />
 				</>
 			)
@@ -143,7 +144,7 @@ export function StartWorkDialog({ request, repository }: { request: Extract<Dial
 	const [model] = useState(() => createStartWorkModel(store, repository.path, request.issue, selector ?? "", () => !store.getState().preferences.focusAfterStartWork));
 	const { workflows, tag } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
 	const modelState = useSyncExternalStore(model.subscribe, model.getState, model.getState);
-	const base = useBaseRead(store, repository.path, modelState.fields.base);
+	const base = useBaseRead(store, repository.path, baseArgument(modelState.fields.base) ?? "");
 	useEffect(() => {
 		if (selector === null) store.closeDialog();
 		else {

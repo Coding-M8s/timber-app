@@ -1,4 +1,4 @@
-/* The "Start from" field of a new worktree: the text, what it names, and Sync base under it. */
+/* The "Start from" field of a new worktree: the text, its branches while it has the keyboard, what it names, and Sync base. */
 .start-from {
 	display: flex;
 	flex-direction: column;

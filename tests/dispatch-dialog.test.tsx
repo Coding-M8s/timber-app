@@ -14,6 +14,7 @@ import { type DispatchFailure, type DispatchIssue, dispatchWorktreeRequest } fro
 import type { SuggestedIssue } from "../src/shared/issue-search";
 import type { Worktree } from "../src/shared/model";
 import { newWorktreeArguments } from "../src/shared/worktree-commands";
+import { NO_BASE } from "../src/shared/rebase-command";
 
 /** Dispatch in the window (issue 1091): the dialog's rows and commands, the board's words, and the store over the mock engine. */
 
@@ -120,7 +121,7 @@ describe("the commands", () => {
 			"timber new --assign --no-setup --result-file <temporary file> --no-editor --no-agent -- linear:API-21",
 		]);
 		for (const one of issues) {
-			const start = startWorkRequest(TIMBER, `${one.tracker}:${one.key}`, { branch: "", base: "" }, { closed: null, others: null, reassign: false }, one.workflow);
+			const start = startWorkRequest(TIMBER, `${one.tracker}:${one.key}`, { branch: "", base: NO_BASE }, { closed: null, others: null, reassign: false }, one.workflow);
 			expect(newWorktreeArguments(dispatchWorktreeRequest(TIMBER, one)!, "/r")).toEqual(newWorktreeArguments(start, "/r"));
 		}
 	});

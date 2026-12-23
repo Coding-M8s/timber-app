@@ -1,6 +1,7 @@
 import type { Blocker, SuggestedIssue } from "../shared/issue-search";
 import { issueLinkSelector } from "../shared/issue-trackers";
 import type { Assignment, IssueTracker, NewWorktreeRequest } from "../shared/model";
+import { type BaseEntry, baseArgument } from "../shared/rebase-command";
 import { displayText } from "../shared/timber-record";
 import { githubLink, sameRepository } from "./check-out-format";
 import { TRACKER_NAMES, issueKeyLabel } from "./issue-format";
@@ -172,8 +173,8 @@ export function describeAssigneeRefusal(names: readonly string[], tracker: Issue
 export interface StartWorkFields {
 	/** Empty for the branch Timber generates. */
 	branch: string;
-	/** "Start from". Empty for Timber's configured base. */
-	base: string;
+	/** "Start from": its text, and a picked local branch's full ref. Empty for Timber's configured base. */
+	base: BaseEntry;
 	/** The Workflow field as picked, or null for None. */
 	workflow: string | null;
 }
@@ -186,12 +187,11 @@ export interface StartWorkFields {
  */
 export function startWorkRequest(repository: string, selector: string, fields: Omit<StartWorkFields, "workflow">, question: StartWorkQuestion, workflow: string | null): NewWorktreeRequest {
 	const branch = fields.branch.trim();
-	const base = fields.base.trim();
 	const assign = assignOption(question);
 	return {
 		repository,
 		name: selector,
-		base: base === "" ? null : base,
+		base: baseArgument(fields.base),
 		...(workflow === null ? {} : { workflow }),
 		...(branch === "" ? {} : { branch }),
 		...(question.closed === null ? {} : { allowClosed: true as const }),
