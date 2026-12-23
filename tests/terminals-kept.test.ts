@@ -7,7 +7,8 @@ import type { Repository } from "../src/shared/model";
 import { type OpenTerminalRequest, type TerminalChange, type TerminalOutput, SCROLLBACK_LIMIT } from "../src/shared/terminal";
 import { REDRAW_WAIT_MILLISECONDS } from "../src/shared/terminal-redraw";
 import { type HostSession, type KeptCarry, PROTOCOL_VERSION } from "../src/shared/host-protocol";
-import { parseSavedSessions } from "../src/shared/saved-sessions";
+import { type RestoreTag, type SavedSession, parseSavedSessions } from "../src/shared/saved-sessions";
+import { savedRequest } from "../src/shared/sleeping-sessions";
 import { loadToken, readToken } from "../src/bun/host-paths";
 import { type HostClient, type HostPort, type KeptData, type KeptSession, type KeptTerminal, type LostReason, ATTACH_MILLISECONDS, LATE_MILLISECONDS, createHostClient, spawnHostProcess, stopHostAt } from "../src/bun/kept-sessions";
 import { startBunTerminal } from "../src/bun/pseudo-terminal";
@@ -670,6 +671,74 @@ describe.skipIf(!posix)("terminal sessions with the setting on or off", () => {
 		expect(carries.at(-1)).toMatchObject({ attempt: false, workflow: null, terminalBase: "Terminal" });
 	});
 
+	/** A kept shell renamed "Mine", as the host would hold it for the next app: the last record and carry it was sent. */
+	async function renamedAndHeld(): Promise<KeptSession> {
+		const { port, records, carries } = fakeHost();
+		const first = start({ host: port, keepSessions: async () => true });
+		const opened = await first.open(request());
+		if (opened.outcome !== "opened") throw new Error("not opened");
+		first.rename(opened.session.id, "Mine");
+		return {
+			id: opened.session.id, pid: 7, status: { root: null, children: [], native: false }, pasteMode: false, exit: null, leftovers: null, bytes: 0, replay: "",
+			session: records.at(-1)!.session as unknown as KeptSession["session"], carry: carries.at(-1)!, cols: 80, rows: 24,
+		};
+	}
+
+	const fromFile = (name: string | null) => () => ({ restored: { worktree: `id:${worktree}`, index: 0 }, agent: null, conversation: null, name });
+
+	test("a renamed session taken back keeps its name as the person's when the saved file lacks it (issue 1151)", async () => {
+		const held = await renamedAndHeld();
+		for (const match of [fromFile(null), () => null]) {
+			const next = start({ host: fakeHost().port });
+			next.adopt([held], match);
+			expect(next.running()[0]).toMatchObject({ name: "Mine" });
+		}
+	});
+
+	test("the host's name for a renamed session is taken over a name the saved file was not written with yet (issue 1151)", async () => {
+		const next = start({ host: fakeHost().port });
+		next.adopt([await renamedAndHeld()], fromFile("Older"));
+		expect(next.running()[0]).toMatchObject({ name: "Mine" });
+	});
+
+	test("a carry from an older app does not say who named a session, so it is read from the saved file as before (issue 1151)", async () => {
+		const held = await renamedAndHeld();
+		const { renamed: _unsaid, ...carry } = held.carry!;
+		const named = start({ host: fakeHost().port });
+		named.adopt([{ ...held, carry }], fromFile("Older"));
+		expect(named.running()[0]).toMatchObject({ name: "Older" });
+		const unnamed = start({ host: fakeHost().port });
+		unnamed.adopt([{ ...held, carry }], fromFile(null));
+		expect(unnamed.list()[0]!.name).toBe("Mine");
+		expect(unnamed.running()[0]).toMatchObject({ name: null });
+	});
+
+	test("a kept session nobody renamed is still named automatically, though the file holds its workflow's or attempt's chip name (issue 1151)", async () => {
+		const held = await renamedAndHeld();
+		for (const [chip, extra, saved] of [["review", { workflow: "review" }, "review"], ["codex-1", { attempt: true }, "codex-1"], ["Claude Code", {}, null]] as const) {
+			const { port, terminals } = fakeHost();
+			const next = start({ host: port });
+			next.adopt([{ ...held, session: { ...held.session, kind: "agent", name: chip }, carry: { ...held.carry!, ...extra, terminalBase: "feat", renamed: false } }], fromFile(saved));
+			expect(next.list()[0]!.name).toBe(chip);
+			// Its agent ends and a shell goes on in the same chip, which takes a terminal's numbered name.
+			terminals.get(held.id)!.end(0);
+			expect(await until(() => next.list()[0]!.kind === "terminal")).toBe(true);
+			expect(next.list()[0]!.name).toBe("feat");
+			expect(next.running()[0]).toMatchObject({ name: null });
+			next.killAll();
+		}
+	});
+
+	test("renaming a session to the name it has still tells the host it is the person's (issue 1151)", async () => {
+		const { port, carries } = fakeHost();
+		const run = start({ host: port, keepSessions: async () => true });
+		const opened = await run.open(request());
+		if (opened.outcome !== "opened") throw new Error("not opened");
+		expect(carries.at(-1)!.renamed).toBe(false);
+		run.rename(opened.session.id, opened.session.name);
+		expect(carries.at(-1)!.renamed).toBe(true);
+	});
+
 	test("columns a phone lends reach the host as a width, never in the record it keeps (issue 862)", async () => {
 		const { port, records, resizes } = fakeHost();
 		const run = start({ host: port, keepSessions: async () => true });
@@ -1149,6 +1218,99 @@ describe.skipIf(!linux)("kept sessions through a real session host", () => {
 		test("an update, a newer app over the same host, brings them back the same way", async () => {
 			await expectSameSessions({ protocolVersion: PROTOCOL_VERSION + 1 });
 		}, 30_000);
+
+		/** One run of the app, as index.ts and the window make it: it takes over what the host holds, then opens each saved chip. */
+		async function launch(bin: string, keep: boolean) {
+			const port = client();
+			let conversations = 0;
+			const sessions = run(port, {
+				...withAgents(bin), keepSessions: async () => keep,
+				conversations: { exists: () => true, newId: () => `cccccccc-0000-4000-8000-${String(Date.now() % 1e6).padStart(6, "0")}${String(conversations += 1).padStart(6, "0")}` },
+			});
+			const layout = layoutOf(() => sessions);
+			await layout.load();
+			const attached = await port.attach();
+			if (attached) sessions.adopt(attached.sessions, session => layout.adopted(session));
+			await port.slow();
+			const chips = layout.take()?.worktrees[WORKTREE]?.sessions ?? [];
+			for (const [index, chip] of chips.entries()) await wake(sessions, layout, { worktree: WORKTREE, index }, chip);
+			return { sessions, layout, port };
+		}
+
+		type App = Awaited<ReturnType<typeof launch>>;
+
+		async function wake(sessions: TerminalSessions, layout: ReturnType<typeof layoutOf>, tag: RestoreTag, chip: SavedSession): Promise<void> {
+			const result = await sessions.open(savedRequest({ repository: worktree, path: worktree }, tag, chip));
+			layout.restored(tag, result.outcome);
+			expect(result.outcome).toBe("opened");
+		}
+
+		/** As the app quits: saved first, then its own sessions end and the kept ones run on. */
+		async function quit({ sessions, layout, port }: App): Promise<void> {
+			layout.save();
+			await sessions.closeAll();
+			port.detach();
+		}
+
+		/** The computer restarts after the app quit: the host and what it held are gone. */
+		async function restartComputer(): Promise<void> {
+			await host?.stopAll();
+			host = null;
+		}
+
+		const namesOf = ({ sessions }: App) => [...sessions.running()].sort((one, other) => one.restored!.index - other.restored!.index)
+			.map(running => sessions.list().find(session => session.id === running.id)!.name);
+		const savedNames = () => {
+			const read = parseSavedSessions(readFileSync(sessionsFile(), "utf8"));
+			return read.ok ? read.saved.worktrees[WORKTREE]!.sessions.map(chip => chip.name ?? null) : null;
+		};
+
+		/** The renamed chips under the person's names, the others under an automatic one, numbered as free names are. */
+		const CHIPS = ["Logs", expect.stringMatching(/^Terminal( \d)?$/), "Review", "Review", expect.stringMatching(/^Claude Code( \d)?$/)];
+		const CHOSEN = ["Logs", null, "Review", "Review", null];
+
+		/** Two shells and three chips of one agent, two of those renamed alike, and one shell and one agent left as named. */
+		async function renamedChips(bin: string, keep: boolean): Promise<App> {
+			const app = await launch(bin, keep);
+			const ids: string[] = [];
+			for (const extra of [{}, {}, { agent: "Claude Code" }, { agent: "Claude Code" }, { agent: "Claude Code" }]) ids.push((await opened(app.sessions, extra)).id);
+			app.sessions.rename(ids[0]!, "Logs");
+			app.sessions.rename(ids[2]!, "Review");
+			app.sessions.rename(ids[3]!, "Review");
+			expect(app.sessions.list().map(session => session.name)).toEqual(CHIPS);
+			return app;
+		}
+
+		for (const keep of [true, false]) {
+			test(`renamed chips keep their names through restarts of the app and of the computer, with sessions ${keep ? "kept" : "not kept"} (issue 1151)`, async () => {
+				const bin = standIns();
+				let app = await renamedChips(bin, keep);
+				await quit(app);
+				expect(savedNames()).toEqual(CHOSEN);
+				// The file has no name for a session that still runs: the host's word puts it back.
+				if (keep) writeFileSync(sessionsFile(), readFileSync(sessionsFile(), "utf8").replaceAll(/"name":"(Logs|Review)",/g, ""));
+				if (keep) expect(savedNames()).toEqual([null, null, null, null, null]);
+				for (const restart of ["app", "app", "computer"]) {
+					if (restart === "computer") await restartComputer();
+					app = await launch(bin, keep);
+					expect(namesOf(app)).toEqual(CHIPS);
+					await quit(app);
+					expect(savedNames()).toEqual(CHOSEN);
+				}
+			}, 60_000);
+
+			test(`renamed chips keep their names when put to sleep and woken, with sessions ${keep ? "kept" : "not kept"} (issue 1151)`, async () => {
+				const app = await renamedChips(standIns(), keep);
+				for (const session of app.sessions.list()) if (session.kind === "agent") expect(await shows(app.sessions, session.id, "ARGS:")).toBe(true);
+				const outcomes = app.layout.sleep(app.sessions.list().map(session => session.id));
+				expect(outcomes.map(outcome => outcome.outcome)).toEqual(CHIPS.map(() => "asleep"));
+				for (const { id } of outcomes) await app.sessions.close(id);
+				const slept = outcomes.flatMap(outcome => outcome.outcome === "asleep" ? [outcome] : []);
+				expect(slept.map(outcome => outcome.saved.name ?? null)).toEqual(CHOSEN);
+				for (const { tag, saved } of slept) await wake(app.sessions, app.layout, tag, saved);
+				expect(namesOf(app)).toEqual(CHIPS);
+			}, 30_000);
+		}
 	});
 
 	test("thirty kept sessions with full buffers are all taken over, timed against the attach limit and the late window", async () => {

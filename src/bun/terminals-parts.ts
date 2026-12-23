@@ -37,9 +37,8 @@ export function savedPartsOf(request: OpenTerminalRequest, own: boolean, agentFo
  * everywhere. A chop's session is named after the chop, whatever the naming in
  * Settings, as Setup is.
  */
-export function sessionBaseOf(options: { chop: ChopInput | undefined; savedName: string | null; timberRun: boolean; launched: boolean; fixedName: boolean; naming: SessionNaming; base: string; branch: string | null }): string {
+export function sessionBaseOf(options: { chop: ChopInput | undefined; timberRun: boolean; launched: boolean; fixedName: boolean; naming: SessionNaming; base: string; branch: string | null }): string {
 	if (options.chop?.kind === "command") return options.chop.name;
-	if (options.savedName !== null) return options.savedName;
 	if (options.timberRun || options.fixedName) return options.base;
 	return sessionNameBase(options.naming, options.base, options.branch, options.launched);
 }

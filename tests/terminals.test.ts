@@ -2529,8 +2529,8 @@ sleep 5
 			expect(sessions.running().map(session => session.name)).toEqual(["dev server", null]);
 			sessions.rename(plain.id, "x");
 			expect(sessions.running().map(session => session.name)).toEqual(["dev server", "x"]);
-			// A name that is taken in the worktree is numbered as a default is.
-			expect((await openWith({ name: "dev server" })).name).toBe("dev server 2");
+			// A saved name comes back as it was, though another session has it: names may repeat (issue 1151).
+			expect((await openWith({ name: "dev server" })).name).toBe("dev server");
 			// Nothing to clean is no name.
 			expect((await openWith({ name: " \n " })).name).toBe("Terminal");
 			const setup = await openWith({ timberWorktreeSetup: {}, name: "mine" });

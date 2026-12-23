@@ -379,6 +379,8 @@ describe("restoredNamesOf", () => {
 		expect(restoredNamesOf(request, undefined, null, null, { label: "a1", argv: [] })).toEqual({ resume: null, savedName: null, restored: null });
 		expect(restoredNamesOf(asked({ name: "Mine", restore, workflowAgent: { workflow: "w" } }), undefined, null, null, null)).toEqual({ resume: null, savedName: null, restored: null });
 		expect(restoredNamesOf(request, command, null, null, null)).toEqual({ resume: null, savedName: null, restored: restore });
+		// Nor for an editor or a login, as the main process has it.
+		expect(restoredNamesOf(request, undefined, null, null, null, true)).toEqual({ resume: null, savedName: null, restored: null });
 	});
 });
 
@@ -486,7 +488,6 @@ describe("sessionKindOf and sessionBaseNameOf", () => {
 		expect(sessionBaseNameOf(base, parts({ chop: command }), "main", counted)).toBe("Build");
 		expect(sessionBaseNameOf(base, parts({ attempt: { label: "a1", argv: [] } }), "main", counted)).toBe("a1");
 		expect(sessionBaseNameOf(asked({ timberWorktreeSetup: {} }), parts(), "main", counted)).toBe("Setup");
-		expect(sessionBaseNameOf(base, parts({ savedName: "Mine" }), "main", counted)).toBe("Mine");
 		expect(asks).toBe(0);
 		expect(sessionBaseNameOf(base, parts({ launch: launch() }), "main", plain)).toBe("Claude");
 		expect(sessionBaseNameOf(base, parts(), "main", plain)).toBe("Terminal");
@@ -505,6 +506,8 @@ describe("sessionOf", () => {
 
 	test("a shell has no program; a prompt chop is pending", () => {
 		expect("program" in sessionOf("t", base, worktree, parts(), [], () => "plain")).toBe(false);
+		// A name saved from before is not numbered, though it is taken.
+		expect(sessionOf("t", base, worktree, parts({ savedName: "Mine" }), ["Mine"], () => "plain").name).toBe("Mine");
 		expect(sessionOf("t", base, worktree, parts({ chop: promptChop, launch: launch() }), [], () => "plain").prompt).toEqual({ state: "pending" });
 		expect(sessionOf("t", base, worktree, parts({ chop: { ...promptChop, review: true }, launch: launch() }), [], () => "plain").prompt).toEqual({ state: "pending", what: "review" });
 	});

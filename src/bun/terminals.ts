@@ -1247,7 +1247,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		return {
 			agent: live.agent, resumable: live.resumable, conversation: live.conversation, conversationFolder: live.conversationFolder,
 			typed: typed === null ? null : { program: typed.program, row: typed.row, executable: typed.executable, ...(typed.folder === undefined ? {} : { folder: typed.folder }) },
-			startedAt: live.startedAt, attempt: live.attempt, workflow: live.workflow, terminalBase: live.terminalBase,
+			startedAt: live.startedAt, attempt: live.attempt, workflow: live.workflow, terminalBase: live.terminalBase, renamed: live.renamed,
 		};
 	}
 
@@ -2016,8 +2016,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const inHost = plan.keep && (start.kind === "terminal" || start.kind === "agent");
 		const refusal = inHost ? null : ask();
 		if (refusal !== null) return { outcome: "failed", message: refusal };
-		const base = sessionBaseOf({ chop, savedName: saved.name, timberRun: run !== null, launched: launch !== null, fixedName: launch?.fixedName === true, naming: plan.naming, base: start.base, branch: plan.worktree.branch });
-		const name = defaultSessionName(base, namesIn(plan.worktree.id));
+		// A name saved from before comes back as it was, never numbered: names may repeat.
+		const name = saved.name ?? defaultSessionName(sessionBaseOf({ chop, timberRun: run !== null, launched: launch !== null, fixedName: launch?.fixedName === true, naming: plan.naming, base: start.base, branch: plan.worktree.branch }), namesIn(plan.worktree.id));
 		if (inHost) return spawnKept(plan, start, name, { ...saved, typed }, ask);
 		return spawn(plan, start, name, { ...saved, typed });
 	}
@@ -2441,13 +2441,17 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 
 	/**
 	 * The window's record of an adopted session: the host's, kept, and the
-	 * saved session's place and name when it had them. With no saved session
-	 * matched (after a crash), the place the host kept is from a file read
-	 * at an earlier launch, so it is dropped: it would name another chip.
+	 * saved session's place. With no saved session matched (after a crash),
+	 * the place the host kept is from a file read at an earlier launch, so it
+	 * is dropped: it would name another chip. The host hears a rename at once
+	 * and the file seconds later, so its name is the one when its carry says
+	 * whether the person named the session. A carry that does not say is from
+	 * an older app, and the file's name goes first.
 	 */
-	function adoptedRecord(record: TerminalSession, from: AdoptedSession | null): TerminalSession {
+	function adoptedRecord({ session: record, carry }: KeptSession, from: AdoptedSession | null): TerminalSession {
 		const { restored: _earlier, phoneColumns: _lent, phoneFits: _fits, seen: _seen, ...rest } = record;
-		return { ...rest, kept: true, ...(from === null ? {} : { restored: from.restored }), ...(from?.name ? { name: from.name } : {}) };
+		const name = typeof carry?.renamed === "boolean" ? null : from?.name;
+		return { ...rest, kept: true, ...(from === null ? {} : { restored: from.restored }), ...(name ? { name } : {}) };
 	}
 
 	/** The record of a session the host held, as far as the app knows it: what the host carried, and what the saved session it takes the place of knew. */
@@ -2461,7 +2465,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			environment: made.environment, cols, rows, lent: null, fits: false, redraws: null, launchName: known.agent ?? item.session.name,
 			scanner: createStatusScanner(), records: createStatusRecords(item.status), pasteMode: createPasteModeScanner(item.pasteMode), statusChanged: false, native: item.status.native, probedAt: Number.NEGATIVE_INFINITY, chop: null, prompt: null,
 			...known, program: item.session.program ?? null, lastActive: now(), typedLast: NOTHING_TYPED, answered: null,
-			renamed: from?.name != null, restored: from?.restored ?? null,
+			// The host's word first: a name the file holds may be a workflow's or an arena attempt's, which nobody typed.
+			renamed: item.carry?.renamed ?? from?.name != null, restored: from?.restored ?? null,
 		};
 	}
 
@@ -2476,7 +2481,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		let live: Live | undefined;
 		const sink = keptSink(() => live);
 		const child = port.adopt(item, sink.data);
-		live = adoptedLive(item, from, { session: adoptedRecord(record, from), child, ended: watch(child, () => live), environment: sessionEnvironment(environment, folders.handoff, statusFile) });
+		live = adoptedLive(item, from, { session: adoptedRecord(item, from), child, ended: watch(child, () => live), environment: sessionEnvironment(environment, folders.handoff, statusFile) });
 		sessions.set(record.id, live);
 		changed(live, live.session);
 		sink.bind(child);
@@ -2584,8 +2589,11 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			const live = sessions.get(id);
 			const clean = cleanSessionName(name);
 			if (!live || clean === null) return null;
-			live.renamed = true;
-			if (clean !== live.session.name) changed(live, { ...live.session, name: clean });
+			// The same name, newly the person's, is a change too: the host and the saved sessions hear it.
+			if (!live.renamed || clean !== live.session.name) {
+				live.renamed = true;
+				changed(live, { ...live.session, name: clean });
+			}
 			return { ...live.session };
 		},
 		read(id) {

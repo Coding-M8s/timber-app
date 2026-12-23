@@ -189,7 +189,7 @@ export interface AdoptedSession {
 	/** The agent's name in Settings, for an agent. */
 	agent: string | null;
 	conversation: string | null;
-	/** Only when the person renamed the chip. */
+	/** The name the file holds: the person's, or a workflow's or an arena attempt's chip name. */
 	name: string | null;
 }
 
@@ -962,7 +962,10 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		// A shell, or one with a program in front that is no agent found in its conversation, has nothing to come back to: it ends with its note.
 		const whole = read.refusal === null && !isShell(read.session);
 		if (!whole) return read.agent ? "unknown" : null;
-		const outcome = sleepOne(read, undefined);
+		// A rename since that save counts (issue 1151). An attempt's label is only in what the save read.
+		const name = running().find(session => session.id === id)?.name ?? null;
+		const named = name === null || read.session === null ? read : { ...read, session: { ...read.session, name } };
+		const outcome = sleepOne(named, undefined);
 		return outcome.outcome === "asleep" ? { id, tag: outcome.tag, saved: outcome.saved } : "unknown";
 	}
 

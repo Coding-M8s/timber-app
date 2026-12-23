@@ -33,10 +33,9 @@ describe("savedPartsOf", () => {
 });
 
 describe("sessionBaseOf", () => {
-	const base = { chop: undefined, savedName: null, timberRun: false, launched: true, fixedName: false, naming: "branch" as const, base: "Claude", branch: "feat-x" };
-	test("a command chop's name, then a saved name, then the naming in Settings", () => {
-		expect(sessionBaseOf({ ...base, chop: { kind: "command", name: "Build", text: "make" }, savedName: "Mine" })).toBe("Build");
-		expect(sessionBaseOf({ ...base, savedName: "Mine" })).toBe("Mine");
+	const base = { chop: undefined, timberRun: false, launched: true, fixedName: false, naming: "branch" as const, base: "Claude", branch: "feat-x" };
+	test("a command chop's name, then the naming in Settings", () => {
+		expect(sessionBaseOf({ ...base, chop: { kind: "command", name: "Build", text: "make" } })).toBe("Build");
 		expect(sessionBaseOf(base)).toBe("Claude: feat-x");
 		expect(sessionBaseOf({ ...base, launched: false, base: "Terminal" })).toBe("feat-x");
 	});

@@ -345,11 +345,11 @@ chip that shows still come from `sessions.json`.
 Beside the record, the host keeps what the app tells it of each session
 that the host does not read (`KeptCarry`): the agent's name in Settings, the
 agent, the conversation and its folder, a typed agent, the start time, an
-arena attempt, a workflow's own agent, and the name a terminal of the
-worktree takes before it is numbered. The app that takes the session over
-starts from it. A session taken over with no saved session to match (after
-a crash) drops the restore tag the host kept, as it names a place in a file
-read at an earlier launch.
+arena attempt, a workflow's own agent, the name a terminal of the
+worktree takes before it is numbered, and whether the person named the
+session. The app that takes the session over starts from it. A session taken
+over with no saved session to match (after a crash) drops the restore tag the
+host kept, as it names a place in a file read at an earlier launch.
 
 ### The setting
 
@@ -423,7 +423,8 @@ Nothing has shipped yet, so version 1 was dropped and `MIN_HOST_VERSION`
 is 2; this path has run in tests only. Version 3 (issue 1088) added the
 host's `task` message, which passes on a task line from a session's status
 file; a version 2 host drops those lines. Version 4 (issue 897) added the
-optional `status` of a `replay` that catches the app up.
+optional `status` of a `replay` that catches the app up. Version 5 (issue
+1151) added `renamed` to `KeptCarry`: whether the person named the session.
 Uninstalling stops the host first, through the sessions' own
 stop path (`src/bun/uninstall.ts`, `terminals.stopKept`).
 
