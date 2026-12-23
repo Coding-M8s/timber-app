@@ -1039,9 +1039,17 @@ decides, both when it previews and again when it removes.
   when the remote refused the deletion, which Timber reports after the
   worktree and branch are gone.
 - **Which worktrees.** Both commands act only on a repository in the app's
-  list (`RepositoryList.find`) and on a path that `timber ls --json` lists
-  for it at that moment. That registered path, verbatim, goes after `--`.
-  Neither runs while Timber is not ready.
+  list and on a path that `timber ls --json` lists for it. That registered
+  path, verbatim, goes after `--`. Neither runs while Timber is not ready.
+  - The removal reads the repository again first (`RepositoryList.find`).
+  - A preview changes nothing, so the app's last listing is enough for it
+    (`previewFinders` in `src/bun/done.ts`, issue 1200), on the terms of
+    [opening a session](#watching-for-changes). Without a usable listing,
+    previews asked for at once share one read (`findRecent`). A worktree
+    that listing does not name is read again before it is refused.
+  - A worktree removed outside the app a moment ago, before the watcher
+    heard it, may still reach Timber's preview. Timber then refuses it in
+    its own words.
 - **What is shown.** The exact folder and branch, every modified and
   untracked file, the count of ignored paths and how far removal reaches for them,
   whether the local branch is deleted or kept, that nothing on a remote is
@@ -2398,7 +2406,8 @@ repository through the path described [above](#shared-state-and-live-updates).
   folder is gone. Setup, which runs `timber worktree setup`, and every
   command that changes a repository still read it first, as do the Changes
   view and chops after their own 10 seconds. With `TIMBER_APP_REPOS` every
-  launch reads.
+  launch reads. A Done preview checks the kept listing the same way, but not
+  the folder (see [Removing a worktree](#removing-a-worktree)).
 - **Folders that come and go.** `worktrees` exists only while there are
   linked worktrees, and its watch stops working when it is removed. Its
   appearing or going in the common directory starts the watch again. A

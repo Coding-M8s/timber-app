@@ -97,16 +97,17 @@ export interface RepositoryList {
 	find(path: string): Promise<Repository | null>;
 	/**
 	 * As `find`, but may answer with the listing the sidebar just read, when no
-	 * change of the repository was heard since. Only for views that read and
-	 * change nothing, such as the Changes view and chops.
+	 * change of the repository was heard since. Only for what reads and
+	 * changes nothing, such as the Changes view, chops, and a Done preview.
 	 */
 	findRecent(path: string): Promise<Repository | null>;
 	/**
 	 * The last listing of the repository in the list whose primary checkout is
 	 * `path`, when no change of it was heard since and its watch is working
 	 * (see `RecentListings.known`). Null when there is none, or no such
-	 * repository: nothing is read, and the caller asks `find`. Only for
-	 * opening a session or the external editor (see `findListedWorktree`).
+	 * repository: nothing is read, and the caller asks `find` or `findRecent`. Only for
+	 * opening a session or the external editor, and for what reads and changes
+	 * nothing, such as a Done preview (see `findListedWorktree`).
 	 */
 	findKnown(path: string): Promise<Repository | null>;
 	/**

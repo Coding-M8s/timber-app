@@ -40,10 +40,13 @@ function isFolder(path: string): boolean {
  *
  * With `LaunchFinders`, the last listing is enough when it lists the worktree.
  * Anything else, such as a worktree made in the app a moment ago and not heard
- * yet, is decided by reading the repository again, so a refusal is the same as
- * with `fresh` alone, and so is every message. A worktree removed since the
- * listing is refused all the same: the watcher's report of its removal forgets
- * that listing, and until it comes, its folder is missing.
+ * yet, is decided by `fresh`, so a refusal is the same as with `fresh` alone,
+ * and so is every message. A worktree removed since the listing is refused all
+ * the same: the watcher's report of its removal forgets that listing, and until
+ * it comes, its folder is missing. With `listedOnly`, though, the folder is
+ * not looked at, so until that report comes such a worktree is still found.
+ * Only a Done preview asks that way: it changes nothing, and Timber refuses the
+ * path.
  */
 export async function findListedWorktree(
 	findRepository: FindRepository | LaunchFinders,

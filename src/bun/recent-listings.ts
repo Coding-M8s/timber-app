@@ -36,13 +36,14 @@ export interface RecentListingsOptions {
  * - `recent` answers with the last listing when no change of that repository
  *   was heard since it began and it is not older than `reuseMilliseconds`,
  *   joins one that is running, and reads again otherwise.
- * - `known` is for opening a session or the external editor. It answers with
- *   the last listing, or joins one that is running, on the same terms as
- *   `recent` but with the much longer `launchReuseMilliseconds`, and only
- *   while the watch that was hearing the repository when the listing began
- *   still is, so a change that nothing could hear is never missed. Otherwise
- *   it is null and reads nothing: the launch then reads as `find` does. It
- *   does not change what `recent` means for the Changes view and chops.
+ * - `known` is for opening a session or the external editor, and for a Done
+ *   preview. It answers with the last listing, or joins one that is running,
+ *   on the same terms as `recent` but with the much longer
+ *   `launchReuseMilliseconds`, and only while the watch that was hearing the
+ *   repository when the listing began still is, so a change that nothing could
+ *   hear is never missed. Otherwise it is null and reads nothing, and the
+ *   caller reads as `reload` or `recent` does. It does not change what
+ *   `recent` means for the Changes view and chops.
  * - `forget` is called for every change the watcher or a fetch hears, before
  *   the window is told, so the reload that follows is never answered from
  *   before the change.
