@@ -4,11 +4,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type Done, HELD_PREVIEWS, createDone } from "../src/bun/done";
 import { CLEAN_UP_LIMIT } from "../src/mainview/clean-up-format";
+import { createRecentListings, REUSE_MILLISECONDS } from "../src/bun/recent-listings";
 import { createRepositoryList } from "../src/bun/repository-list";
 import { createRepositoryReader } from "../src/bun/repository-reader";
 import { runTimberWithResultFile } from "../src/bun/timber-run";
 import { quoteWord } from "../src/shared/command-line";
 import type { Repository, TimberStatus } from "../src/shared/model";
+import { serializeSettings } from "../src/shared/settings";
 import { DEFAULT_DONE_OPTIONS, type DoneOptions, doneApplyArguments } from "../src/shared/timber-done";
 
 /** The options the recorded Timber 0.1.1 previews are for: no review flag, which 0.1.1 did not have. */
@@ -74,7 +76,7 @@ describe.skipIf(realTimber === null)("with the installed Timber, on real reposit
 			warn: () => {},
 		});
 		expect((await list.addFolder(primary)).outcome).toBe("added");
-		done = createDone({ timber, findRepository: path => list.find(path), environment, temporaryRoot: scratch, now: () => clock ?? Date.now() });
+		done = createDone({ timber, findRepository: path => list.find(path), previewFinders: { known: path => list.findKnown(path), fresh: path => list.findRecent(path) }, environment, temporaryRoot: scratch, now: () => clock ?? Date.now() });
 	});
 
 	afterEach(() => {
@@ -415,9 +417,12 @@ describe("with a stand-in for Timber", () => {
 		})),
 	});
 
+	/** Finders that all answer with what `found` gives, as a list with no kept listing does. */
+	const answering = (found: () => Repository | null) => ({ findRepository: async () => found(), previewFinders: { known: async () => null, fresh: async () => found() } });
+
 	function standIn(run: StandInRun, found: Repository | null = listed([worktree]), status?: TimberStatus) {
 		const timber = standInResultTimber(root, `stand-in-${++count}`, run);
-		const done = createDone({ timber: async () => status ?? ready(timber.path), findRepository: async () => found, temporaryRoot: scratch, now: recordedNow });
+		const done = createDone({ timber: async () => status ?? ready(timber.path), ...answering(() => found), temporaryRoot: scratch, now: recordedNow });
 		const request = { repository, path: worktree };
 		return {
 			timber,
@@ -520,7 +525,7 @@ describe("with a stand-in for Timber", () => {
 	test("a listed worktree whose folder is gone is still asked about: Timber removes one too", async () => {
 		const gone = join(root, "sample-worktrees", "feat-gone");
 		const timber = standInResultTimber(root, `stand-in-${++count}`, { result: null, stdout: here(recordedDone.previews.dirty) });
-		const done = createDone({ timber: async () => ready(timber.path), findRepository: async () => listed([gone]), temporaryRoot: scratch, now: recordedNow });
+		const done = createDone({ timber: async () => ready(timber.path), ...answering(() => listed([gone])), temporaryRoot: scratch, now: recordedNow });
 		await done.preview({ repository, path: gone, options: RECORDED_OPTIONS });
 		expect(existsSync(gone)).toBe(false);
 		expect(timber.notes().arguments.at(-1)).toBe(gone);
@@ -537,7 +542,7 @@ describe("with a stand-in for Timber", () => {
 	test("the list is asked again before the removal, and a worktree that left it is not removed", async () => {
 		let found: Repository | null = listed([worktree]);
 		const timber = standInResultTimber(root, `stand-in-${++count}`, { result: here(recordedDone.results.removed), stdout: here(recordedDone.previews.dirty) });
-		const done = createDone({ timber: async () => ready(timber.path), findRepository: async () => found, temporaryRoot: scratch, now: recordedNow });
+		const done = createDone({ timber: async () => ready(timber.path), ...answering(() => found), temporaryRoot: scratch, now: recordedNow });
 		const result = await done.preview({ repository, path: worktree, options: RECORDED_OPTIONS });
 		if (result.outcome !== "previewed") throw new Error(result.failure.diagnostic);
 		found = listed([]);
@@ -565,7 +570,7 @@ describe("with a stand-in for Timber", () => {
 		const previewing = standInResultTimber(root, `stand-in-${++count}`, { result: null, stdout: here(recordedDone.previews.dirty) });
 		const removing = standInResultTimber(root, `stand-in-${++count}`, { result: partial, stderr: `error: ${diagnostic}\n`, exitCode: 1 });
 		let executable = previewing.path;
-		const done = createDone({ timber: async () => ready(executable), findRepository: async () => listed([worktree]), temporaryRoot: scratch, now: recordedNow });
+		const done = createDone({ timber: async () => ready(executable), ...answering(() => listed([worktree])), temporaryRoot: scratch, now: recordedNow });
 		const result = await done.preview({ repository, path: worktree, options: RECORDED_OPTIONS });
 		if (result.outcome !== "previewed") throw new Error(result.failure.diagnostic);
 
@@ -607,5 +612,112 @@ describe("with a stand-in for Timber", () => {
 
 	test("enough previews are kept for a Clean up merged run that waits, beside a second one previewed twice, with room for Done dialogs", () => {
 		expect(HELD_PREVIEWS).toBeGreaterThanOrEqual(4 * CLEAN_UP_LIMIT);
+	});
+
+	describe("through the app's list and its kept listings", () => {
+		/** Done as src/bun/index.ts wires it, over a reader whose every reload stands for one `timber ls`. */
+		function wired({ watch = 1 as number | null } = {}) {
+			let clock = 0;
+			let reloads = 0;
+			let answer = listed([worktree]);
+			const listings = createRecentListings({
+				find: async () => ({ outcome: "not-a-repository" }),
+				reload: async () => {
+					reloads += 1;
+					// Read as it begins, as `timber ls` would, and answered later, so asks made at once overlap.
+					const read = answer;
+					await Bun.sleep(20);
+					return read;
+				},
+			}, { now: () => clock, watching: () => watch });
+			const settingsFile = join(mkdtempSync(join(root, "config-")), "settings.json");
+			writeFileSync(settingsFile, serializeSettings({ repositories: [{ path: repository, commonDir: join(repository, ".git") }] }));
+			const list = createRepositoryList({ settingsFile, pickFolder: async () => null, reader: listings, environment: {}, warn: () => {} });
+			const timber = standInResultTimber(root, `stand-in-${++count}`, { result: here(recordedDone.results.removed), stdout: here(recordedDone.previews.dirty) });
+			const done = createDone({
+				timber: async () => ready(timber.path),
+				findRepository: path => list.find(path),
+				previewFinders: { known: path => list.findKnown(path), fresh: path => list.findRecent(path) },
+				temporaryRoot: scratch,
+				now: recordedNow,
+			});
+			return {
+				list, listings,
+				reloads: () => reloads,
+				ran: () => existsSync(join(dirname(timber.path), "notes.json")),
+				advance: (milliseconds: number) => void (clock += milliseconds),
+				answer: (next: Repository) => void (answer = next),
+				preview: () => done.preview({ repository, path: worktree, options: RECORDED_OPTIONS }),
+				apply: (id: string) => done.apply({ repository, path: worktree, preview: id }),
+			};
+		}
+
+		test("a preview of a worktree in the last listing reads nothing, also long after that listing", async () => {
+			const { list, reloads, advance, preview } = wired();
+			await list.reload(repository);
+			expect((await preview()).outcome).toBe("previewed");
+			advance(REUSE_MILLISECONDS * 6);
+			expect((await preview()).outcome).toBe("previewed");
+			expect(reloads()).toBe(1);
+		});
+
+		test("previews asked for at once share one read with no listing yet, after a change was heard, and with no working watch", async () => {
+			const atOnce = async (preview: () => Promise<{ outcome: string }>) => (await Promise.all([1, 2, 3, 4].map(preview))).map(result => result.outcome);
+			const all = ["previewed", "previewed", "previewed", "previewed"];
+			const { listings, reloads, preview } = wired();
+			expect(await atOnce(preview)).toEqual(all);
+			expect(reloads()).toBe(1);
+			listings.forget(repository);
+			expect(await atOnce(preview)).toEqual(all);
+			expect(reloads()).toBe(2);
+
+			const unwatched = wired({ watch: null });
+			expect(await atOnce(unwatched.preview)).toEqual(all);
+			expect(unwatched.reloads()).toBe(1);
+		});
+
+		test("a worktree missing from a listing just read is read again: previewed when it is there now, refused when it is not", async () => {
+			const { list, reloads, ran, answer, preview } = wired();
+			answer(listed([]));
+			await list.reload(repository);
+			expect(await preview()).toEqual({
+				outcome: "failed",
+				failure: { command: null, diagnostic: `Timber lists no worktree at ${worktree} in ${repository}. Nothing was run. Refresh the list.`, output: null },
+			});
+			expect(reloads()).toBeGreaterThan(1);
+			expect(ran()).toBe(false);
+
+			// Made a moment ago, and not heard by the watcher yet.
+			const before = reloads();
+			answer(listed([worktree]));
+			expect((await preview()).outcome).toBe("previewed");
+			expect(reloads()).toBeGreaterThan(before);
+		});
+
+		test("a repository Timber could not list is read once for the refusal", async () => {
+			const { reloads, ran, answer, preview } = wired();
+			answer({ ...listed([]), failure: "Not a Git repository" });
+			const result = await preview();
+			expect(result.outcome === "failed" && result.failure.diagnostic).toContain("Timber could not list the worktrees");
+			expect(reloads()).toBe(1);
+			expect(ran()).toBe(false);
+		});
+
+		test("the removal reads the repository again although its listing is known, and refuses a worktree that left", async () => {
+			const { list, reloads, answer, preview, apply } = wired();
+			await list.reload(repository);
+			const idOf = async () => {
+				const result = await preview();
+				if (result.outcome !== "previewed") throw new Error(result.failure.diagnostic);
+				return result.id;
+			};
+			const [first, second] = [await idOf(), await idOf()];
+			expect(reloads()).toBe(1);
+			expect(await apply(first)).toEqual({ outcome: "removed", review: null });
+			expect(reloads()).toBe(2);
+			answer(listed([]));
+			expect(await apply(second)).toMatchObject({ outcome: "failed", ran: false });
+			expect(reloads()).toBe(3);
+		});
 	});
 });

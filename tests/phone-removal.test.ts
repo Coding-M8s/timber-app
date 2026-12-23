@@ -317,7 +317,7 @@ describe.skipIf(windows || realTimber === null)("the phone's Done removes what i
 			warn: () => {},
 		});
 		expect((await list.addFolder(primary)).outcome).toBe("added");
-		done = createDone({ timber, findRepository: path => (held.onLookUp(), list.find(path)), environment, temporaryRoot: scratch });
+		done = createDone({ timber, findRepository: path => (held.onLookUp(), list.find(path)), previewFinders: { known: path => list.findKnown(path), fresh: path => list.findRecent(path) }, environment, temporaryRoot: scratch });
 		handlers = phoneTable({
 			...removalParts,
 			terminals: terminalsOver(() => sessions, async id => void closed.push(id)),

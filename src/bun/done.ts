@@ -9,7 +9,7 @@ import { APPROVAL_FILE_PLACEHOLDER } from "../shared/timber-result";
 import { describeTimberStatus } from "./timber";
 import { runTimberWithResultFile } from "./timber-run";
 import { messageOf } from "../shared/error-message";
-import { type FindRepository, findListedWorktree } from "./listed-worktree";
+import { type FindRepository, type LaunchFinders, findListedWorktree } from "./listed-worktree";
 import type { WhyNot } from "./repository-list";
 
 /** A preview only reads the repository, so anything this slow is stuck. */
@@ -28,8 +28,10 @@ export const HELD_PREVIEWS = 128;
 export interface DoneDependencies {
 	/** Where Timber is, as of the last look (see ./timber.ts). */
 	timber: () => Promise<TimberStatus>;
-	/** The repository in the app's list, read again (see ./listed-worktree.ts). */
+	/** The repository in the app's list, read again (see ./listed-worktree.ts). Asked before every removal. */
 	findRepository: FindRepository;
+	/** The repository for a preview: its last listing, or a read that previews share (`findKnown` and `findRecent` of `RepositoryList`). */
+	previewFinders: LaunchFinders;
 	environment?: Record<string, string | undefined>;
 	/** Where the private folder for the approval and result files is made. The system's temporary folder by default. */
 	temporaryRoot?: string;
@@ -59,11 +61,33 @@ interface HeldPreview {
 }
 
 /**
+ * How a preview finds the worktree at `worktreePath`. The shared read may
+ * answer with a listing up to ten seconds old, from before the worktree was
+ * made, so one that does not name it is read again before it is refused. A
+ * path that is really gone can cost two reads, only on the way to a refusal.
+ * An answer that is no listing is final: those are never kept, so it was
+ * just read.
+ */
+function findersForPreview({ known, fresh }: LaunchFinders, findRepository: FindRepository, worktreePath: string): LaunchFinders {
+	return {
+		known,
+		fresh: async path => {
+			const repository = await fresh(path);
+			const readable = repository !== null && repository.available && repository.failure === null;
+			return readable && !repository.worktrees.some(worktree => worktree.path === worktreePath) ? findRepository(path) : repository;
+		},
+	};
+}
+
+/**
  * The Done dialog's two commands.
  *
  * - Both act only on a repository in the app's list and on a worktree path
- *   that Timber lists for it at that moment. That registered path, verbatim,
- *   is what goes after `--`.
+ *   that Timber lists for it. That registered path, verbatim, is what goes
+ *   after `--`. The removal reads the listing again. A preview changes
+ *   nothing, so the app's last listing is enough for it: reading a
+ *   repository again takes longer than Timber's preview, and Clean up merged
+ *   asks for up to 32 of them.
  * - Timber's safety rules are not repeated here. Whether a worktree may be
  *   removed, and what is lost, is Timber's answer: the preview says it, and
  *   the removal is refused by Timber when anything changed since.
@@ -74,7 +98,7 @@ interface HeldPreview {
  * - Nothing is ever retried, and nothing that a command printed is logged.
  */
 export function createDone(dependencies: DoneDependencies): Done {
-	const { timber, findRepository, environment = process.env, temporaryRoot, now = Date.now } = dependencies;
+	const { timber, findRepository, previewFinders, environment = process.env, temporaryRoot, now = Date.now } = dependencies;
 	const held = new Map<string, HeldPreview>();
 
 	function hold(preview: HeldPreview): string {
@@ -87,10 +111,10 @@ export function createDone(dependencies: DoneDependencies): Done {
 	}
 
 	/** The Timber to run for this worktree, or why nothing may be run. */
-	async function locate(repositoryPath: string, worktreePath: string): Promise<{ executable: string } | { refused: string }> {
+	async function locate(finders: FindRepository | LaunchFinders, repositoryPath: string, worktreePath: string): Promise<{ executable: string } | { refused: string }> {
 		const status = await timber();
 		if (status.state !== "ready") return { refused: `${describeTimberStatus(status)}. Nothing was run.` };
-		const found = await findListedWorktree(findRepository, repositoryPath, worktreePath, "Nothing was run.", { listedOnly: true });
+		const found = await findListedWorktree(finders, repositoryPath, worktreePath, "Nothing was run.", { listedOnly: true });
 		return found.ok ? { executable: status.path } : { refused: found.message };
 	}
 
@@ -99,7 +123,7 @@ export function createDone(dependencies: DoneDependencies): Done {
 		const shown = describeDonePreview(path, options);
 		const failed = (failure: TimberFailure): DonePreviewResult => ({ outcome: "failed", failure });
 
-		const located = await locate(repository, path);
+		const located = await locate(findersForPreview(previewFinders, findRepository, path), repository, path);
 		if ("refused" in located) return failed({ command: null, diagnostic: located.refused, output: null });
 
 		// Standard output is the preview. Standard error is Timber's diagnostic when it refuses.
@@ -165,7 +189,7 @@ export function createDone(dependencies: DoneDependencies): Done {
 		// Timber checks this too. Stopping here spares a run that it would refuse.
 		if (approved.expiresAt <= now()) return refused("The preview expired. Nothing was run. Ask for a new preview.");
 
-		const located = await locate(request.repository, request.path);
+		const located = await locate(findRepository, request.repository, request.path);
 		if ("refused" in located) return refused(located.refused);
 
 		const run = await runTimberWithResultFile({

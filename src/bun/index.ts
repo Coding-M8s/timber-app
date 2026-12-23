@@ -670,7 +670,9 @@ async function removeListedRepository(path: string, whyNot?: WhyNot): Promise<Re
 	return result;
 }
 
-const done = createDone({ timber: () => timber.current(), findRepository: path => repositories.find(path) });
+/** The last listing of a repository when it is enough, and otherwise a read that whoever asks meanwhile shares. */
+const listedFinders = { known: (path: string) => repositories.findKnown(path), fresh: (path: string) => repositories.findRecent(path) };
+const done = createDone({ timber: () => timber.current(), findRepository: path => repositories.find(path), previewFinders: listedFinders });
 const worktreeFiles = createWorktreeFiles({ findRepository: path => repositories.findRecent(path) });
 // The folders the file explorer shows, each watched alone, never what is below (see ./worktree-folders.ts).
 const worktreeFolders = createWorktreeFolders({
@@ -1095,7 +1097,6 @@ const speech = createSpeechService({
  * What the one built handler set answers from (see ./engine-core.ts): the window's build below, and each phone bridge's
  * build (`by: "phone"`). Parts made further down are reached through a function, asked only once the app runs.
  */
-const listedFinders = { known: (path: string) => repositories.findKnown(path), fresh: (path: string) => repositories.findRecent(path) };
 const wakes = createWakes(sessionLayout, terminals, listedFinders);
 const keyPlaces = createKeyPlaces(dirname(settingsFile), keyFiles);
 const engineParts: EngineCoreParts = {
