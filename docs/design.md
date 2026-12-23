@@ -1497,7 +1497,10 @@ change them here first when they change.
   Seen is also set by reading the session on a phone (Mark read, Mark all read,
   or its Terminal screen, issue 815), and a session seen here is read on every
   phone: the main process keeps the mark, so a window reload does not lose it.
-  Seen lasts until the app restarts.
+  A session kept running while Timber is closed (the "Keep sessions running
+  when Timber quits" setting) is still seen when Timber opens again, unless
+  the agent left that state meanwhile. When that cannot be known, as with
+  sessions held since an older version of Timber, it shows as unseen.
 - A collapsed repository header sums up its agents' unseen states, such as
   "1 needs you, 2 working", Needs you first, so "1 done" drops out once
   seen; an agent with a task that needs you counts as needing you, seen or

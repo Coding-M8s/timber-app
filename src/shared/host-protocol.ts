@@ -42,9 +42,10 @@ import type { TerminalSession } from "./terminal";
 import type { WorktreeHandoff } from "./handoff";
 import { isWorkflowName } from "./workflows";
 import type { AgentId } from "./agent-registry";
+import { type ShownStatusKind, canBeSeen } from "./session-status";
 
 /** The version this build speaks. */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 /** The oldest host this build attaches to. It rises only on purpose: an old host lives on until it holds no session. */
 export const MIN_HOST_VERSION = 2;
 
@@ -115,6 +116,13 @@ export interface HostSession {
 	/** The size the program was last given. */
 	cols: number;
 	rows: number;
+	/**
+	 * The state the person saw the session in (`TerminalSession.seen`), while it
+	 * still holds: the host drops it when the session leaves that state (issue
+	 * 1206). The app reads this and never the record's copy, which a host before
+	 * version 6 gives back as it was sent. Since version 6.
+	 */
+	seen?: TerminalSession["seen"];
 }
 
 export interface StartRequest {
@@ -497,11 +505,18 @@ function isHostExit(value: unknown): value is Fields {
 	return isObject(value) && isCode(value.exitCode) && isSignal(value.signal);
 }
 
-/** A session in the host's hello, with its record and carry read as `readSessionRecord` and `readCarry` read them: a carry that cannot be read is none. Null without what the app needs to take it over. */
+/** The hello's `seen`, when it is a state that can be seen. */
+function readSeen(value: unknown): Pick<HostSession, "seen"> {
+	const kind = value as ShownStatusKind;
+	return canBeSeen(kind) ? { seen: kind } : {};
+}
+
+/** A session in the host's hello, with its record and carry read as `readSessionRecord` and `readCarry` read them: a carry that cannot be read is none, as is a seen state that cannot be seen. Null without what the app needs to take it over. */
 function readHostSession(value: unknown): HostSession | null {
 	if (!isObject(value) || !isSessionId(value.id) || typeof value.pasteMode !== "boolean") return null;
 	const session = readSessionRecord(value.session);
 	if (session === null || ![value.pid, value.bytes, value.cols, value.rows].every(isCount)) return null;
 	if (!orNull(isCounts)(value.leftovers) || !orNull(isHostExit)(value.exit) || !isHostStatus(value.status)) return null;
-	return { ...value, session, carry: readCarry(value.carry) } as unknown as HostSession;
+	const { seen, ...rest } = value;
+	return { ...rest, session, carry: readCarry(value.carry), ...readSeen(seen) } as unknown as HostSession;
 }

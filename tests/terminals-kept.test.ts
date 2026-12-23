@@ -6,9 +6,12 @@ import type { AgentSetting } from "../src/shared/agent";
 import type { Repository } from "../src/shared/model";
 import { type OpenTerminalRequest, type TerminalChange, type TerminalOutput, SCROLLBACK_LIMIT } from "../src/shared/terminal";
 import { REDRAW_WAIT_MILLISECONDS } from "../src/shared/terminal-redraw";
-import { type HostSession, type KeptCarry, PROTOCOL_VERSION } from "../src/shared/host-protocol";
+import { type HostSession, type KeptCarry, PROTOCOL_VERSION, createFrameReader, encodeProtocolMessage, parseHostMessage } from "../src/shared/host-protocol";
 import { type RestoreTag, type SavedSession, parseSavedSessions } from "../src/shared/saved-sessions";
 import { savedRequest } from "../src/shared/sleeping-sessions";
+import { shownStatus } from "../src/shared/session-status";
+import { seenIn, unseenStatuses, withSeenStatuses } from "../src/mainview/seen-status";
+import { withFinishedOrder } from "../src/mainview/waiting";
 import { loadToken, readToken } from "../src/bun/host-paths";
 import { type HostClient, type HostPort, type KeptData, type KeptSession, type KeptTerminal, type LostReason, ATTACH_MILLISECONDS, LATE_MILLISECONDS, createHostClient, spawnHostProcess, stopHostAt } from "../src/bun/kept-sessions";
 import { startBunTerminal } from "../src/bun/pseudo-terminal";
@@ -785,30 +788,87 @@ describe.skipIf(!posix)("terminal sessions with the setting on or off", () => {
 		expect(resizes.filter(([, , rows]) => rows === 24)).toHaveLength(1);
 	});
 
-	test("a seen mark is the app's own: the host's copy never has it, and a session taken over after a crash has none (issue 815)", async () => {
+	const DONE = "\x1b]7501;state=done\x07";
+	const WORKING = "\x1b]7501;state=working\x07";
+
+	/** A shell at Done as the host would hold it for the next app, its record carrying the seen mark an app sent. `seen` is the host's own word that the mark holds. */
+	function heldDone(seen?: HostSession["seen"]): KeptSession {
+		const id = "11111111-2222-4333-8444-999999999999";
+		const status: ProgramStatus = { state: "done", kind: null, progress: null, app: null, title: null, message: null };
+		return {
+			id, pid: 7, status: { root: status, children: [], native: true }, pasteMode: false, exit: null, leftovers: null, bytes: 0, replay: "",
+			session: { id, kind: "terminal", name: "Terminal", repository, worktree: `id:${worktree}`, path: worktree, shell: "/bin/sh", command: "sh", state: { kind: "running" }, status, children: [], kept: true, seen: "done" },
+			cols: 80, rows: 24,
+			carry: { agent: null, resumable: null, conversation: null, conversationFolder: null, typed: null, startedAt: 5 },
+			...(seen === undefined ? {} : { seen }),
+		};
+	}
+
+	test("a seen mark goes to the host with the record, and one the host vouches for is taken over (issue 1206)", async () => {
 		const { port, datas, records } = fakeHost();
 		const run = start({ host: port, keepSessions: async () => true });
 		const opened = await run.open(request());
 		if (opened.outcome !== "opened") throw new Error("not opened");
 		const { id } = opened.session;
-		datas.get(id)!("\x1b]7501;state=done\x07");
+		datas.get(id)!(DONE);
 		expect(await until(() => run.list()[0]!.status?.state === "done")).toBe(true);
 		run.see(id);
-		expect(run.list()[0]!.seen).toBe("done");
-		expect(records.length).toBeGreaterThan(0);
-		expect(records.every(record => !("seen" in record.session))).toBe(true);
+		expect(records.at(-1)!.session.seen).toBe("done");
 		const taken = fakeHost();
-		const second = start({ host: taken.port });
-		const held: KeptSession = {
-			id, pid: 7, status: { root: null, children: [], native: false }, pasteMode: false, exit: null, leftovers: null, bytes: 0, replay: "",
-			session: { id, kind: "terminal", name: "Terminal", repository, worktree: `id:${worktree}`, path: worktree, shell: "/bin/sh", command: "sh", state: { kind: "running" }, status: null, children: [], kept: true, seen: "done" },
-			cols: 80, rows: 24,
-			carry: { agent: null, resumable: null, conversation: null, conversationFolder: null, typed: null, startedAt: 5 },
-		} satisfies HostSession & { replay: string };
-		const [adopted] = second.adopt([held], () => null);
+		const next = start({ host: taken.port });
+		const [adopted] = next.adopt([heldDone("done")], () => null);
+		expect(adopted!.seen).toBe("done");
+		expect(next.list()[0]!.seen).toBe("done");
+		// Told back, so the host keeps it for the app after this one.
+		expect(taken.records.at(-1)!.session.seen).toBe("done");
+	});
+
+	test("an older host gives back the mark it was sent and never drops it, so its statuses are unseen (issue 1206)", () => {
+		const { port, records } = fakeHost();
+		const run = start({ host: port });
+		const [adopted] = run.adopt([heldDone()], () => null);
+		expect(adopted!.status?.state).toBe("done");
 		expect(adopted!.seen).toBeUndefined();
-		expect(second.list()[0]!.seen).toBeUndefined();
-		expect(taken.records.every(record => !("seen" in record.session))).toBe(true);
+		expect("seen" in records.at(-1)!.session).toBe(false);
+	});
+
+	test("a vouched mark for another state than the session shows is dropped (issue 1206)", () => {
+		const { port, records } = fakeHost();
+		const run = start({ host: port });
+		const [adopted] = run.adopt([heldDone("error")], () => null);
+		expect(adopted!.seen).toBeUndefined();
+		expect("seen" in records.at(-1)!.session).toBe(false);
+	});
+
+	test.each(["before the session is bound", "once it is bound"] as const)("a turn that came and went in one part, %s, leaves the session unseen (issue 1206)", async when => {
+		const { port, datas, records } = fakeHost();
+		if (when === "before the session is bound") {
+			const adopt = port.adopt;
+			port.adopt = (session, data) => {
+				const child = adopt(session, data);
+				data(WORKING + DONE);
+				return child;
+			};
+		}
+		const run = start({ host: port });
+		run.adopt([heldDone("done")], () => null);
+		if (when === "once it is bound") datas.get(heldDone().id)!(WORKING + DONE);
+		expect(await until(() => !("seen" in records.at(-1)!.session))).toBe(true);
+		expect(run.list()[0]).toMatchObject({ status: { state: "done" } });
+		expect(run.list()[0]!.seen).toBeUndefined();
+	});
+
+	test("a turn that came and went in status hook lines leaves the session unseen (issue 1206)", async () => {
+		const { port, records } = fakeHost();
+		const run = start({ host: port });
+		const held = heldDone("done");
+		run.adopt([{ ...held, status: { ...held.status, native: false } }], () => null);
+		const { id } = held;
+		run.hookLine(id, { agent: "cursor", event: "beforeSubmitPrompt" });
+		run.hookLine(id, { agent: "cursor", event: "stop" });
+		expect(await until(() => run.list()[0]!.status?.app === "cursor")).toBe(true);
+		expect(run.list()[0]!.seen).toBeUndefined();
+		expect("seen" in records.at(-1)!.session).toBe(false);
 	});
 
 	test("a session taken over after a crash drops lent columns its record carried, and the window's first fit repairs the width", async () => {
@@ -1311,6 +1371,97 @@ describe.skipIf(!linux)("kept sessions through a real session host", () => {
 				expect(namesOf(app)).toEqual(CHIPS);
 			}, 30_000);
 		}
+
+		/** The line that makes a session's shell report a status, as typed into it. The typed text echoes with no escape byte, so only what runs is read. */
+		const report = (state: string, more = "") => `printf '\\033]7501;state=${state}${more}\\007'\n`;
+		const recordOf = (app: App, id: string) => app.sessions.list().find(session => session.id === id)!;
+		const shownAs = (app: App, ids: string[]) => ids.map(id => shownStatus(recordOf(app, id)).kind);
+
+		/** What the host says of its sessions to a visitor, which attaches nothing: no app is its client meanwhile. */
+		async function visit(): Promise<HostSession[]> {
+			const reader = createFrameReader();
+			let sessions: HostSession[] | null = null;
+			const peer = await Bun.connect({
+				unix: socket(),
+				socket: {
+					data(_socket, bytes) {
+						for (const frame of reader.push(bytes)) {
+							const message = parseHostMessage(frame);
+							if (message?.type === "hello") sessions = message.sessions;
+						}
+					},
+				},
+			});
+			peer.write(encodeProtocolMessage({ type: "hello", version: PROTOCOL_VERSION, token: readToken(tokenFile())! }));
+			await until(() => sessions !== null);
+			peer.end();
+			return sessions ?? [];
+		}
+
+		test("what was seen stays seen through quits, and what was not stays unseen (issue 1206)", async () => {
+			const bin = standIns();
+			let app = await launch(bin, true);
+			const done = (await opened(app.sessions, { agent: "Claude Code" })).id;
+			const failed = (await opened(app.sessions)).id;
+			const crashed = (await opened(app.sessions, { agent: "Claude Code" })).id;
+			const unread = (await opened(app.sessions)).id;
+			const blocked = (await opened(app.sessions)).id;
+			const ids = [done, failed, crashed, unread, blocked];
+			for (const id of [done, crashed]) expect(await shows(app.sessions, id, "ARGS:")).toBe(true);
+			app.sessions.write(done, report("done"));
+			app.sessions.write(failed, report("error"));
+			// The agent ends with a failure, and a shell goes on in its chip, shown as crashed.
+			app.sessions.write(crashed, "exit 3\n");
+			app.sessions.write(unread, report("done"));
+			app.sessions.write(blocked, report("blocked"));
+			const statuses = ["done", "error", "crashed", "done", "needs-you"] as const;
+			expect(await until(() => shownAs(app, ids).join() === statuses.join())).toBe(true);
+			// Nothing is awaited between the last of these and the quit.
+			for (const id of [done, failed, crashed, blocked]) app.sessions.see(id);
+			await quit(app);
+			for (let restart = 0; restart < 2; restart += 1) {
+				app = await launch(bin, true);
+				expect(shownAs(app, ids)).toEqual([...statuses]);
+				expect(ids.map(id => recordOf(app, id).seen)).toEqual(["done", "error", "crashed", undefined, undefined]);
+				const list = app.sessions.list();
+				// The window's finished order and repository summary, and what a phone draws quiet.
+				expect(withFinishedOrder([], { before: [], now: list, shownBefore: null, shownNow: null })).toEqual([unread]);
+				expect(unseenStatuses(list, withSeenStatuses({}, list, null)).map(status => status.kind).sort()).toEqual(["done", "needs-you"]);
+				expect(seenIn(list)).toEqual({ [done]: "done", [failed]: "error", [crashed]: "crashed" });
+				await quit(app);
+			}
+		}, 60_000);
+
+		test("what was seen stays seen when the app was killed, with nothing saved (issue 1206)", async () => {
+			const bin = standIns();
+			let app = await launch(bin, true);
+			const id = (await opened(app.sessions)).id;
+			app.sessions.write(id, report("done"));
+			expect(await until(() => shownAs(app, [id])[0] === "done")).toBe(true);
+			app.sessions.see(id);
+			// Killed: no save and nothing closed, only the connection goes.
+			app.port.detach();
+			app = await launch(bin, true);
+			expect(recordOf(app, id).seen).toBe("done");
+		}, 30_000);
+
+		test("an agent that went from Done to Working to Done while the app was closed is unseen (issue 1206)", async () => {
+			const bin = standIns();
+			let app = await launch(bin, true);
+			const id = (await opened(app.sessions)).id;
+			const go = join(folder, "go");
+			app.sessions.write(id, report("done"));
+			expect(await until(() => shownAs(app, [id])[0] === "done")).toBe(true);
+			app.sessions.see(id);
+			// The next turn waits for a file, so it runs only once the app is gone. Its Done says "again".
+			app.sessions.write(id, `while [ ! -e ${go} ]; do sleep 0.02; done; ${report("working").trim()}; ${report("done", ":msg=YWdhaW4=")}`);
+			await quit(app);
+			writeFileSync(go, "");
+			expect(await until(async () => (await visit())[0]?.status.root?.message === "again")).toBe(true);
+			app = await launch(bin, true);
+			expect(shownAs(app, [id])).toEqual(["done"]);
+			expect(recordOf(app, id).seen).toBeUndefined();
+		}, 30_000);
 	});
 
 	test("thirty kept sessions with full buffers are all taken over, timed against the attach limit and the late window", async () => {

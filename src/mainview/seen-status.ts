@@ -13,8 +13,8 @@ import type { TerminalSession } from "../shared/terminal";
  * new report in the same state, such as Done with a new message, stays seen.
  * The main process keeps the mark too (`TerminalSession.seen`, issue 815), so
  * a status seen on a phone is seen here, and the other way round, and the
- * window forgets nothing when it reloads. It does not survive a restart of
- * the app.
+ * window forgets nothing when it reloads. The session host keeps it too, so
+ * a kept session is still seen after a restart of the app (issue 1206).
  */
 
 /** The session id and the state it was seen in. */

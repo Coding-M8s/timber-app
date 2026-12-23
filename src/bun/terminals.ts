@@ -20,7 +20,7 @@ import {
 import { ANSWER_GONE, type AnswerTerminalRequest, type AnswerTerminalResult, NOTHING_TYPED, type TypedState, onlyReports, whyNoAnswer } from "../shared/terminal-answer";
 import { type PaneSizes, createPaneSizes, redrawsAfter } from "../shared/terminal-redraw";
 import { shellQuote } from "../shared/shell-quote";
-import { type ShownStatusKind, recordsForWindow, withRecordChange, withSeen } from "../shared/session-status";
+import { type ShownStatusKind, recordsForWindow, shownStatus, withRecordChange, withSeen } from "../shared/session-status";
 import { PROMPT_BUSY_MILLISECONDS, PROMPT_ENTER_MILLISECONDS, PROMPT_QUIET_MILLISECONDS, PROMPT_STILL_STARTING, PROMPT_WAIT_MILLISECONDS, type DeliveredText, isReadyForPrompt, promptEndedMessage, promptNotReadyMessage, waitsForReport } from "../shared/agent-prompt";
 import { PROBE_ANSWER, type StatusEvent, type StatusRecords, type StatusScanner, createStatusRecords, createStatusScanner } from "../shared/program-status";
 import { type AgentReviewSetting, AGENT_REVIEWS_VARIABLE, REVIEW_PUBLISH_VARIABLE, agentReviewVariables, defaultAgentReviewSetting } from "../shared/agent-review-setting";
@@ -1027,8 +1027,23 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		// A report from the stream says the program reports natively; a new prompt or a reset ends that, as it ends the records.
 		if (event.type === "report" && event.report !== null) live.native = true;
 		else if (event.type === "prompt" || event.type === "reset") live.native = false;
-		if (live.records.apply(event)) live.statusChanged = true;
+		if (live.records.apply(event)) {
+			live.statusChanged = true;
+			forgetSeen(live);
+		}
 		forgetAnswered(live);
+	}
+
+	/**
+	 * A seen mark goes with the report that leaves its state. A turn can come
+	 * and go within one flush, as in output the host held while the app was
+	 * starting, and the change then told would show the state it was seen in.
+	 */
+	function forgetSeen(live: Live): void {
+		if (live.session.seen === undefined) return;
+		if (shownStatus({ ...live.session, ...recordsForWindow(live.records) }).kind === live.session.seen) return;
+		const { seen: _gone, ...rest } = live.session;
+		live.session = rest;
 	}
 
 	/** Whether the session's program says that it waits for the person. */
@@ -1288,9 +1303,9 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		return holding;
 	}
 
-	/** A record with no lent columns and no seen mark, for what outlives them: the session host's copy. Both are the app's own. */
-	function withoutAppMarks(session: TerminalSession): TerminalSession {
-		const { phoneColumns: _lent, phoneFits: _fits, seen: _seen, ...rest } = session;
+	/** A record with no lent columns, for what outlives them: the session host's copy. */
+	function withoutLentColumns(session: TerminalSession): TerminalSession {
+		const { phoneColumns: _lent, phoneFits: _fits, ...rest } = session;
 		return rest;
 	}
 
@@ -1312,8 +1327,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		// When it became Working is stamped here, the one place a session changes, so the window can tell how long it has worked. A seen mark does not outlive the state it was seen in.
 		if (session) live.session = withRecordChange(live.session, session, now());
 		// The host keeps what the app knows of the session, for the notices it shows while the app is away.
-		// The lent width and the seen mark are the app's own: the host keeps the session at the window's width, and a crash must not bring a lent width or a read mark back.
-		if (session && live.kept) keptOf(live).meta({ ...withoutAppMarks(live.session) }, carryOf(live));
+		// The lent width is the app's own: the host keeps the session at the window's width, and a crash must not bring a lent width back. The seen mark goes with the record, for the host to keep while the app is away (issue 1206).
+		if (session && live.kept) keptOf(live).meta({ ...withoutLentColumns(live.session) }, carryOf(live));
 		onChange({ id: live.session.id, session: session ? { ...live.session } : null });
 	}
 
@@ -2377,6 +2392,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const live = sessions.get(id);
 		if (!live || live.session.state.kind !== "running") return;
 		if (isTaskLine(line) ? applyTaskLine(live.records, line.task) : hookReport(live, line)) {
+			forgetSeen(live);
 			live.statusChanged = true;
 			live.flushTimer ??= setTimeout(() => flush(live), flushMilliseconds);
 		}
@@ -2441,17 +2457,19 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 
 	/**
 	 * The window's record of an adopted session: the host's, kept, and the
-	 * saved session's place. With no saved session matched (after a crash),
+	 * saved session's place. Seen is only what the host vouches for (`seen`
+	 * beside the record): a host before version 6 gives back the record's mark
+	 * without ever having dropped it. With no saved session matched (after a crash),
 	 * the place the host kept is from a file read at an earlier launch, so it
 	 * is dropped: it would name another chip. The host hears a rename at once
 	 * and the file seconds later, so its name is the one when its carry says
 	 * whether the person named the session. A carry that does not say is from
 	 * an older app, and the file's name goes first.
 	 */
-	function adoptedRecord({ session: record, carry }: KeptSession, from: AdoptedSession | null): TerminalSession {
-		const { restored: _earlier, phoneColumns: _lent, phoneFits: _fits, seen: _seen, ...rest } = record;
+	function adoptedRecord({ session: record, carry, seen }: KeptSession, from: AdoptedSession | null): TerminalSession {
+		const { restored: _earlier, phoneColumns: _lent, phoneFits: _fits, seen: _unvouched, ...rest } = record;
 		const name = typeof carry?.renamed === "boolean" ? null : from?.name;
-		return { ...rest, kept: true, ...(from === null ? {} : { restored: from.restored }), ...(name ? { name } : {}) };
+		return { ...rest, kept: true, ...(from === null ? {} : { restored: from.restored }), ...(name ? { name } : {}), ...(seen ? { seen } : {}) };
 	}
 
 	/** The record of a session the host held, as far as the app knows it: what the host carried, and what the saved session it takes the place of knew. */

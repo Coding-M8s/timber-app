@@ -1695,9 +1695,12 @@ Needs you never is, since the agent still waits.
   is not sent back. The mark also takes the session out of the finished order
   (`withFinishedOrder`) unless it is the one on screen. Seen now survives a
   window reload, since the main process holds it.
-- **Never in the session host.** The host's copy of a session (`withoutAppMarks`)
-  and an adopted record carry no `seen`, as no lent columns, so
-  `PROTOCOL_VERSION` is not bumped. A mark is forgotten when the app restarts.
+- **Kept by the session host (issue 1206).** The record the host is told
+  carries `seen`, and the host drops it once the session leaves that state,
+  also while no app is there. An app that starts again takes over the host's
+  word (`HostSession.seen`), so a kept session stays read on the desktop and
+  on every phone. A host from an older build sends none, so its sessions are
+  unread until seen again.
 - **The phone's rows.** `seenIn(sessions)` in `src/mainview/seen-status.ts`
   builds the seen statuses from the sessions, and is the `seen` input of
   `describeWorktreeRow` and of the folded header's `unseenStatuses`, so a read
@@ -1739,7 +1742,8 @@ Known gaps:
   summary, the banner, and the icon's badge. The desktop's `statusSeen` carries
   the state, so it never marks a different one, but a session that worked and
   was done again before the message arrived is marked too.
-- Read is forgotten when the app restarts, as the session host never gets it.
+- With "Keep sessions running when Timber quits" off, no session outlives the
+  app, so nothing read is carried over.
 - No real phone was tried; the screens ran in headless Chrome and the demo only.
 
 ## Issue 819: the pull request tab

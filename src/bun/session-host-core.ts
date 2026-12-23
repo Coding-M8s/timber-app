@@ -19,6 +19,7 @@ import type { WorktreeHandoff } from "../shared/handoff";
 import { type Scrollback, type TerminalSession, SCROLLBACK_LIMIT, createScrollback, partsOf, sameTypedMark } from "../shared/terminal";
 import { messageOf } from "../shared/error-message";
 import { isTaskLine } from "../shared/task-lines";
+import { withoutStaleSeen } from "../shared/session-status";
 import { type HandoffFolder, openHandoffFolder } from "./handoffs";
 import { membersOf, sessionMembers, signalEach, signalGroup } from "./process-session";
 import type { PseudoTerminal, StartPseudoTerminal } from "./pseudo-terminal";
@@ -230,7 +231,19 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 		return {
 			id: entry.id, pid: entry.process.pid, session: shown(entry), status: entry.tracker.status(), pasteMode: entry.tracker.pasteMode(),
 			exit: entry.exit, leftovers: entry.leftovers, bytes: snapshot.data.length, carry: entry.carry, cols: entry.cols, rows: entry.rows,
+			...(entry.session.seen === undefined ? {} : { seen: entry.session.seen }),
 		};
+	}
+
+	/**
+	 * A seen mark the app sent lasts while the session stays in the state it was
+	 * seen in, also with no app there to see it leave (issue 1206). The next
+	 * app cannot tell that from the state it finds.
+	 */
+	function forgetStaleSeen(entry: Entry): void {
+		if (entry.session.seen === undefined || withoutStaleSeen(shown(entry)).seen !== undefined) return;
+		const { seen: _gone, ...rest } = entry.session;
+		entry.session = rest;
 	}
 
 	/** Tell the alerts, which act only while no app is attached, that a session changed. */
@@ -277,6 +290,7 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 			current.leftovers = sessionMembers(child.pid) ?? [];
 			current.exit = child.ended() ?? { exitCode: null, signal: null };
 			current.tracker.exited();
+			forgetStaleSeen(current);
 			send(client, { type: "exit", id: current.id, exitCode: current.exit.exitCode, signal: current.exit.signal, leftovers: current.leftovers });
 			changedWhileAway(current);
 		});
@@ -303,6 +317,7 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 		entry.former = former;
 		entry.ended = started.ended;
 		entry.tracker.reset();
+		forgetStaleSeen(entry);
 	}
 
 	function create(request: StartRequest, started: { child: PseudoTerminal; ended: Promise<void> }, old: Entry | undefined, former: Entry["former"]): Entry {
@@ -310,7 +325,10 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 		const created: Entry = {
 			id: request.id, process: started.child, session: request.session, ring: old?.ring ?? createScrollback(SCROLLBACK_LIMIT), cols: request.cols, rows: request.rows, carry: null,
 			exit: null, leftovers: null, former, closing: false, ended: started.ended, statusFile: request.statusFile,
-			tracker: createSessionTracker({ write: text => started.child.write(text), running: () => created.exit === null && created.process.ended() === null, ...(dependencies.now ? { now: dependencies.now } : {}) }),
+			tracker: createSessionTracker({
+				write: text => started.child.write(text), running: () => created.exit === null && created.process.ended() === null, changed: () => forgetStaleSeen(created),
+				...(dependencies.now ? { now: dependencies.now } : {}),
+			}),
 		};
 		entries.set(request.id, created);
 		return created;
@@ -436,6 +454,8 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 		if (!sameTypedMark(entry.session.typed, message.session.typed)) entry.tracker.frontChanged();
 		entry.session = message.session;
 		if (message.carry !== undefined) entry.carry = message.carry;
+		// The app may tell a mark for a state the host has already read past.
+		forgetStaleSeen(entry);
 	}
 
 	function writeEntry(entry: Entry | undefined, data: string): void {

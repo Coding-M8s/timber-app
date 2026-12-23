@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type ClientMessage, type HostMessage, PROTOCOL_VERSION, createFrameReader, encodeFrame, encodeProtocolMessage, parseHostMessage } from "../src/shared/host-protocol";
+import { type ClientMessage, type HostMessage, type HostSession, PROTOCOL_VERSION, createFrameReader, encodeFrame, encodeProtocolMessage, parseHostMessage } from "../src/shared/host-protocol";
 import type { TerminalSession } from "../src/shared/terminal";
 import { loadToken } from "../src/bun/host-paths";
 import { startBunTerminal } from "../src/bun/pseudo-terminal";
@@ -503,6 +503,104 @@ describe.skipIf(!linux)("the session host", () => {
 		// A line of another agent's hook is not this session's.
 		appendFileSync(join(hello.statusFolder!, two), "agent=gemini:event=BeforeAgent\n");
 		expect(await until(() => next.messages.some(message => message.type === "hook" && message.line.agent === "gemini"))).toBe(true);
+	});
+
+	/** What `printf` in a session's shell writes to report a state. */
+	const reports = (state: string, more = "") => `printf '\\033]7501;state=${state}${more}\\033\\\\'`;
+	/** Wait in a session's shell until the test writes this file. */
+	const awaits = (file: string) => `while [ ! -e ${file} ]; do sleep 0.02; done`;
+
+	/** What the host says of a session to a visitor, which attaches nothing. */
+	async function visit(id: string): Promise<HostSession> {
+		const peer = await connect(socketPath);
+		peer.send({ type: "hello", version: PROTOCOL_VERSION, token });
+		expect(await until(() => peer.has("hello"))).toBe(true);
+		peer.end();
+		return (peer.messages.find(message => message.type === "hello") as Extract<HostMessage, { type: "hello" }>).sessions.find(each => each.id === id)!;
+	}
+
+	/** Tell the host of a session's mark, and answer once it read that. */
+	async function marked(peer: Peer, id: string, seen: NonNullable<TerminalSession["seen"]>): Promise<HostSession> {
+		peer.send({ type: "meta", id, session: session(id, { seen }) });
+		// Sent after it, so once this is answered the mark was read.
+		const after = `after-${crypto.randomUUID()}`;
+		peer.send(startOf(after, "sleep 30"));
+		await started(peer, after);
+		return visit(id);
+	}
+
+	test.each(["done", "error"] as const)("a %s seen by the app is told as seen to the apps after it, until the state changes (issue 1206)", async state => {
+		const peer = await client();
+		peer.send(startOf(one, `${reports(state)}; echo said; sleep 30`));
+		await started(peer, one);
+		expect(await until(() => peer.text(one).includes("said"))).toBe(true);
+		expect((await marked(peer, one, state)).seen).toBe(state);
+		peer.end();
+		await until(() => peer.closed());
+		const next = await client();
+		expect((next.messages.find(message => message.type === "hello") as Extract<HostMessage, { type: "hello" }>).sessions.find(each => each.id === one)!.seen).toBe(state);
+	});
+
+	test("a mark for a state the session does not show is not kept (issue 1206)", async () => {
+		const peer = await client();
+		peer.send(startOf(one, `${reports("working")}; echo said; sleep 30`));
+		await started(peer, one);
+		peer.send(startOf(two, `${reports("blocked")}; echo said; sleep 30`));
+		await started(peer, two);
+		expect(await until(() => peer.text(one).includes("said") && peer.text(two).includes("said"))).toBe(true);
+		expect((await marked(peer, one, "done")).seen).toBeUndefined();
+		expect((await marked(peer, two, "done")).seen).toBeUndefined();
+	});
+
+	test("a turn that came and went while no app was there drops the mark, though both came in one part (issue 1206)", async () => {
+		const peer = await client();
+		const go = join(root, "go");
+		// One printf, so the Working between the two Dones reaches the host in the same read.
+		const turn = "printf '\\033]7501;state=working\\033\\\\\\033]7501;state=done:msg=YWdhaW4=\\033\\\\'";
+		peer.send(startOf(one, `${reports("done")}; echo said; ${awaits(go)}; ${turn}; sleep 30`));
+		await started(peer, one);
+		expect(await until(() => peer.text(one).includes("said"))).toBe(true);
+		expect((await marked(peer, one, "done")).seen).toBe("done");
+		peer.end();
+		await until(() => peer.closed());
+		writeFileSync(go, "");
+		expect(await until(async () => (await visit(one)).status.root?.message === "again")).toBe(true);
+		expect((await visit(one)).seen).toBeUndefined();
+	});
+
+	test("a turn told by status hook lines while no app was there drops the mark (issue 1206)", async () => {
+		const peer = await client();
+		const folder = (peer.messages.find(message => message.type === "hello") as Extract<HostMessage, { type: "hello" }>).statusFolder!;
+		peer.send(startOf(one, "sleep 30", { statusFile: true }));
+		await started(peer, one);
+		const file = join(folder, one);
+		appendFileSync(file, "agent=cursor:event=stop\n");
+		expect(await until(async () => (await visit(one)).status.root?.state === "done")).toBe(true);
+		expect((await marked(peer, one, "done")).seen).toBe("done");
+		peer.end();
+		await until(() => peer.closed());
+		appendFileSync(file, "agent=cursor:event=beforeSubmitPrompt\nagent=cursor:event=stop\nagent=cursor:event=sessionStart\nagent=cursor:event=stop\n");
+		expect(await until(async () => {
+			const told = await visit(one);
+			return told.seen === undefined && told.status.root?.state === "done";
+		})).toBe(true);
+	});
+
+	test("an exit drops the mark of what ran, and a crash seen stays seen until a shell takes over (issue 1206)", async () => {
+		const peer = await client();
+		const go = join(root, "go");
+		peer.send(startOf(one, `${reports("done")}; echo said; ${awaits(go)}; exit 3`));
+		await started(peer, one);
+		expect(await until(() => peer.text(one).includes("said"))).toBe(true);
+		expect((await marked(peer, one, "done")).seen).toBe("done");
+		writeFileSync(go, "");
+		expect(await until(() => peer.has("exit", one))).toBe(true);
+		expect((await visit(one)).seen).toBeUndefined();
+		expect((await marked(peer, one, "crashed")).seen).toBe("crashed");
+		// The app's record for the shell may still carry the mark; the shell itself shows no crash.
+		peer.send(startOf(one, "sleep 30", { replaces: one, session: session(one, { seen: "crashed" }) }));
+		expect(await until(async () => (await visit(one)).exit === null)).toBe(true);
+		expect((await visit(one)).seen).toBeUndefined();
 	});
 
 	test("keeps the handoffs that came while no app was there, for the next one", async () => {
