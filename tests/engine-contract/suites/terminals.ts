@@ -145,6 +145,20 @@ export function terminalSuite(engineName: string, factory: EngineFactory, { skip
 			await closeAndWait(opened.session.id);
 		});
 
+		test("a prompt replaces the one among a workflow's own arguments, an empty one takes it out, and an option is refused (issue 1202)", async () => {
+			const replaced = await engine().openTerminal({ ...request(scene().linked), workflowAgent: { workflow: "implement", prompt: "do it differently" } });
+			if (replaced.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(replaced)}`);
+			expect(replaced.session.command).toMatch(/\/claude --session-id [0-9a-f-]{36} 'do it differently'$/);
+			await closeAndWait(replaced.session.id);
+			const emptied = await engine().openTerminal({ ...request(scene().linked), workflowAgent: { workflow: "implement", prompt: "" } });
+			if (emptied.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(emptied)}`);
+			expect(emptied.session.command).toMatch(/\/claude --session-id [0-9a-f-]{36}$/);
+			await closeAndWait(emptied.session.id);
+			const before = await ids();
+			expect(await engine().openTerminal({ ...request(scene().linked), workflowAgent: { workflow: "implement", prompt: "--evil" } })).toMatchObject({ outcome: "failed" });
+			expect(await ids()).toEqual(before);
+		});
+
 		// What a handoff that names a workflow asks for, with the default agent as its fallback (issue 1106).
 		test("a workflow with a fallback agent starts the workflow's own agent when it sets one, else the fallback (issue 1106)", async () => {
 			const own = await engine().openTerminal({ ...request(scene().linked), workflowAgent: { workflow: "implement", agent: "Plain" } });

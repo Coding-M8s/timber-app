@@ -2,7 +2,8 @@ import { type AgentSetting, agentCommand, describeAgentCommand, findAgent } from
 import { type AgentLocation, type AgentLookup, type MissingPick, type RepositoryPick, agentFound, agentMark, agentsLocated, defaultAgent, describeMissingPick, isFullPath, lookupOf, whyNoDefaultAgent } from "../../../shared/agent-lookup";
 import { type AgentSignIn, isSignedOut, signInOf, signInOffer } from "../../../shared/agent-sign-in";
 import { describeCommandLine } from "../../../shared/command-line";
-import { workflowPromptOf } from "../../../shared/workflows";
+import { replacementPromptProblem } from "../../../shared/open-request";
+import { withWorkflowPrompt, workflowPromptOf } from "../../../shared/workflows";
 import type { ReportedWorktree } from "../../../shared/model";
 import { WORKTREE_PLACEHOLDER, describeTimberCommand } from "../../../shared/timber-result";
 import { worktreeSetupArguments } from "../../../shared/worktree-commands";
@@ -22,7 +23,8 @@ import type { WorkflowOptions } from "./workflow-choice";
  * command the main process takes from the saved Settings, or, when the
  * picked workflow sets an agent, that workflow's agent, whose command the
  * main process reads again from Timber, unless the person picked another
- * agent in its place (issue 769). Never a command from the dialog.
+ * agent in its place (issue 769). Never a command from the dialog: at most
+ * the workflow's prompt as the person edited it (issue 1202).
  */
 
 /**
@@ -50,8 +52,11 @@ export function chosenAgent(agents: readonly AgentSetting[], pick: AgentPick, lo
 	return defaultAgent(agents, locations, repositoryAgent);
 }
 
-/** What a workflow sets for the agent, when it sets anything: a command, as one line for showing, or none (`agent = false`). */
-export type WorkflowDecision = { kind: "command"; command: string } | { kind: "none" };
+/**
+ * What a workflow sets for the agent, when it sets anything: a command, as one
+ * line for showing and as Timber reports it apart, or none (`agent = false`).
+ */
+export type WorkflowDecision = { kind: "command"; command: string; executable: string; args: readonly string[] } | { kind: "none" };
 
 /**
  * Where the agent comes from, for the Agent field and the footer: the pick,
@@ -63,11 +68,12 @@ export type WorkflowDecision = { kind: "command"; command: string } | { kind: "n
  * `unread` is true when the list cannot say yet whether the workflow sets an
  * agent. `multiplexer` is true when the agent picked is a multiplexer, which
  * starts on its own, never as a workflow's agent; a pick leaves it out
- * otherwise.
+ * otherwise. `prompt` is the Prompt field's text: the workflow's prompt, or
+ * the person's edit of it, and "" for none.
  */
 export type AgentPlan =
 	| { source: "pick"; agent: AgentSetting | null; workflow: string | null; unread: boolean; multiplexer?: boolean }
-	| ({ source: "workflow"; workflow: string } & WorkflowDecision)
+	| ({ source: "workflow"; workflow: string; prompt: string } & WorkflowDecision)
 	| { source: "override"; workflow: string; decided: WorkflowDecision; agent: AgentSetting | null; multiplexer: boolean; prompt: string };
 
 /**
@@ -94,10 +100,12 @@ export function plannedAgent(agents: readonly AgentSetting[], locations: readonl
 	const found = workflows?.ok ? workflows.workflows.find(candidate => candidate.name === workflow) : undefined;
 	if (found === undefined) return { source: "pick", agent, workflow, unread: true, ...multiplexer };
 	if (found.agent.kind === "not-set") return { source: "pick", agent, workflow, unread: false, ...multiplexer };
-	const decided: WorkflowDecision = found.agent.kind === "command" ? { kind: "command", command: describeCommandLine([found.agent.command, ...found.agent.args]) } : { kind: "none" };
+	const decided: WorkflowDecision = found.agent.kind === "command"
+		? { kind: "command", command: describeCommandLine([found.agent.command, ...found.agent.args]), executable: found.agent.command, args: found.agent.args }
+		: { kind: "none" };
 	const picked = overridingAgent(agents, multiplexers, override, decided);
-	if (picked === undefined) return { source: "workflow", workflow, ...decided };
-	const prompt = found.agent.kind === "command" ? workflowPromptOf(found.agent.args) : "";
+	const prompt = decided.kind === "command" ? workflowPromptOf(decided.args) : "";
+	if (picked === undefined) return { source: "workflow", workflow, prompt, ...decided };
 	return { source: "override", workflow, decided, agent: picked, multiplexer: isMultiplexer(agents, multiplexers, picked), prompt };
 }
 
@@ -106,14 +114,50 @@ export function sendsWorkflowPrompt(plan: AgentPlan): plan is Extract<AgentPlan,
 	return plan.source === "override" && plan.agent !== null && !plan.multiplexer && plan.prompt.trim() !== "";
 }
 
-/** Whether a plan offers the Prompt field: an override with a saved agent, not a multiplexer, of a workflow that sets a command. */
-export function offersWorkflowPrompt(plan: AgentPlan): plan is Extract<AgentPlan, { source: "override" }> {
-	return plan.source === "override" && plan.agent !== null && !plan.multiplexer && plan.decided.kind === "command";
+/** The prompt in the workflow's own command, when that command is the agent the plan starts, or "". */
+function ownPrompt(plan: AgentPlan): string {
+	if (plan.source !== "workflow" || plan.kind !== "command") return "";
+	const prompt = workflowPromptOf(plan.args);
+	return prompt.trim() === "" ? "" : prompt;
 }
 
-/** The plan with the prompt as the person edited it, when it is an override; left out, the one read from the workflow stays. */
+/**
+ * Whether a plan offers the Prompt field: the workflow's own agent with a
+ * prompt in its command, or an override with a saved agent, not a
+ * multiplexer, of a workflow that sets a command.
+ */
+export function offersWorkflowPrompt(plan: AgentPlan): plan is Extract<AgentPlan, { source: "workflow" | "override" }> {
+	if (plan.source === "override") return plan.agent !== null && !plan.multiplexer && plan.decided.kind === "command";
+	return ownPrompt(plan) !== "";
+}
+
+/**
+ * The plan with the prompt as the person edited it; left out, the one read
+ * from the workflow stays. The workflow's own agent takes an edit only when
+ * its command has a prompt to replace: one typed for an agent picked in its
+ * place has nowhere to go there.
+ */
 export function withEditedPrompt(plan: AgentPlan, edited: string | undefined): AgentPlan {
-	return plan.source === "override" && edited !== undefined ? { ...plan, prompt: edited } : plan;
+	if (edited === undefined || plan.source === "pick") return plan;
+	return plan.source === "override" || ownPrompt(plan) !== "" ? { ...plan, prompt: edited } : plan;
+}
+
+/** What the request sends in place of the workflow's own prompt, "" to take it out, or undefined while it is unedited. */
+export function replacedPrompt(plan: AgentPlan): string | undefined {
+	const read = ownPrompt(plan);
+	if (read === "" || plan.source !== "workflow" || plan.prompt === read) return undefined;
+	return plan.prompt.trim() === "" ? "" : plan.prompt;
+}
+
+/**
+ * Whether a run must wait for the prompt to be corrected: the agent it starts
+ * is the workflow's own, with a prompt that cannot take the old one's place,
+ * and the run can start it.
+ */
+export function promptBlocksRun(agent: Pick<StartingAgent, "session"> | null, start: AgentStart): boolean {
+	const session = agent?.session;
+	if (start === "never" || session?.kind !== "workflow" || session.override === true || session.prompt === undefined) return false;
+	return replacementPromptProblem(session.prompt) !== null;
 }
 
 /** Whether `agent` is one of the multiplexers and not a saved agent. */
@@ -234,6 +278,16 @@ export interface StartingAgent {
 	prompt?: string;
 }
 
+/** The workflow's own agent, with its command as it will run: the edited prompt in place of the workflow's. Null when the workflow starts none. */
+function workflowsOwnAgent(plan: Extract<AgentPlan, { source: "workflow" }>): StartingAgent | null {
+	if (plan.kind !== "command") return null;
+	const label = `the ${plan.workflow} workflow's agent`;
+	const prompt = replacedPrompt(plan);
+	if (prompt === undefined) return { label, command: plan.command, session: { kind: "workflow", workflow: plan.workflow } };
+	const command = describeCommandLine([plan.executable, ...withWorkflowPrompt(plan.args, prompt) ?? plan.args]);
+	return { label, command, session: { kind: "workflow", workflow: plan.workflow, prompt } };
+}
+
 /**
  * The agent a plan starts, or null when it starts none. A multiplexer
  * always starts as a saved one: a workflow's agent request cannot name it.
@@ -241,10 +295,7 @@ export interface StartingAgent {
  * without reading the workflow's agent.
  */
 export function startingAgent(plan: AgentPlan): StartingAgent | null {
-	if (plan.source === "workflow") {
-		if (plan.kind !== "command") return null;
-		return { label: `the ${plan.workflow} workflow's agent`, command: plan.command, session: { kind: "workflow", workflow: plan.workflow } };
-	}
+	if (plan.source === "workflow") return workflowsOwnAgent(plan);
 	const { agent, workflow } = plan;
 	if (agent === null) return null;
 	const command = describeAgentCommand(agent) ?? agent.command;

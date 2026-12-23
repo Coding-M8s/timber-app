@@ -1408,9 +1408,12 @@ switch between modes sits beside the title. Switching puts a failure away,
 keeps what was typed in each mode, and is not possible while a command runs.
 Each mode lists every label its submit button can show (`submitLabels`), and
 the frame reserves room for all of them across modes, so the button keeps one
-width; the frame also keeps one height (`.dialog.steady` in
-`components/OperationDialog.css`), so the footer buttons never move between
-modes and steps.
+width. The dialog is as tall as what it shows, up to the window's height
+less a margin (issue 1202): it keeps the layout of `.dialog.steady` in
+`components/OperationDialog.css`, where only the fields scroll, and
+`components/NewWorktreeDialog.css` takes the fixed height off it. So its
+footer buttons move up and down with the mode, the workflow, a run, and a
+failure. A height a person dragged it to is set inline and stays.
 
 "New branch" is the first mode, with a name and an optional start point.
 
@@ -1547,14 +1550,18 @@ workflow's `post_create` scripts after the ordinary ones.
   another (issue 769). Timber still runs with `--no-agent`, and the app
   starts the agent itself, as below. A workflow that sets a command
   (`agent = { command, args }`) defaults the field to an option named after
-  it, "The <name> workflow's agent", which starts that command in place of
+  it and its executable's name, "The <name> workflow's agent (<command>)",
+  which starts that command in place of
   the app's agents; one that turns the agent off (`agent = false`) defaults
   it to None; one that leaves the agent unset leaves the pick as it was.
   While a workflow decides, the field still lists every saved agent, the
   multiplexers, and None, and a pick there is that workflow's override,
-  with the workflow's prompt in a Prompt field for a saved agent:
   kept per workflow name in the dialog controller (`overrides`), so another
-  workflow shows its own default, and the shared pick is untouched. The
+  workflow shows its own default, and the shared pick is untouched.
+  A Prompt field shows the workflow's prompt (`workflowPromptOf`) for its
+  own agent, when the command has one, and for a saved agent picked in its
+  place; the edit is kept per workflow name (`prompts`) and `plannedAgent`
+  plus `withEditedPrompt` put it in the plan (issue 1202). The
   workflow's setup scripts run whatever starts. A workflow the dialog cannot look up,
   such as a kept one the list has lost, leaves the field to the pick; the
   field and the footer say that the workflow's agent starts instead if it
@@ -1660,7 +1667,7 @@ with `--no-agent`. The app starts the picked agent itself
   selects the worktree, shows the Workspace tab, and calls `openTerminal`
   with the agent's name, so the main process takes the command from the
   saved Settings, never from the dialog, or, with a workflow picked, with
-  `workflowAgent: { workflow, agent?, override? }`. `agent` is the picked
+  `workflowAgent: { workflow, agent?, override?, prompt? }`. `agent` is the picked
   agent's name, sent when the dialog left the field to the pick, or with
   `override: true` when the person picked it in place of what the workflow
   decides (`overridesWorkflow` in `src/shared/open-request.ts`): then the
@@ -1673,9 +1680,19 @@ with `--no-agent`. The app starts the picked agent itself
   refused beside another chop or a review, or as text `pasteProblem`
   refuses. A multiplexer is never named there: it starts as a
   plain `multiplexer` request, the workflow's setup still beside it.
-  Otherwise the main process reads the workflow again from Timber, through the same read
+  `prompt` without `override` is the edited prompt of the workflow's own
+  agent (issue 1202), sent only when it differs from the one the dialog
+  read, and never with `agent`. `checkOpenRequest` refuses one that starts
+  with "-" or that `pasteProblem` refuses (`replacementPromptProblem`,
+  which the dialog also shows), and `workflowAgentOf` puts it in place of
+  the prompt among the arguments Timber reports then
+  (`withWorkflowPrompt`), an empty one taking it out, or starts nothing
+  when it is not empty and they hold none. It is one argument of the
+  command: no request names a command or an argument besides it.
+  Without `override`, the main process reads the workflow again from Timber, through the same read
   as `listWorkflows`, and starts what it reports now: a command starts as
-  Timber reports it, even if it changed or was unset when picked; a
+  Timber reports it, with the edited prompt, if any, in place of its own,
+  even if it changed or was unset when picked; a
   workflow that turns the agent off starts nothing. Otherwise the picked
   agent named with it starts, as the field showed, even when the workflow
   is gone or cannot be read. The workflow's own agent, the field's default,
@@ -1690,7 +1707,8 @@ with `--no-agent`. The app starts the picked agent itself
   their own for each session that follows ("Command that will start next"),
   never joined to the Timber command: setup first, with `<worktree>` for
   the path until Timber has made it, then the agent (`followUps`). A
-  workflow's agent shows its command as Timber reports it; the session
+  workflow's agent shows its command as Timber reports it, with the edited
+  prompt, if any, in place of its own; the session
   shows the executable as found on the PATH, as for any agent. Setup says
   "if Timber left setup scripts to run", and Existing branch says "if this
   creates a worktree", because only Timber knows.
@@ -2997,7 +3015,8 @@ Every operation reports how it ended in the same way.
   submission does nothing. The submit button keeps room for "Running" and
   any `reserveLabels` (in `data-reserve`), and a `className` of "steady"
   with a class that sets `--steady-height` keeps the dialog one height with
-  only its fields scrolling, and a failure or progress pinned under them. When it worked, the dialog closes and the toast
+  only its fields scrolling, and a failure or progress pinned under them
+  (the worktree dialog takes the layout but not the height). When it worked, the dialog closes and the toast
   shows. Done and Clean up merged are the exceptions: their removals are the
   store's (`removeWorktree`, `cleanUpMerged`), and Remove closes the dialog
   as they start. A Done failure is shown when its dialog is opened again

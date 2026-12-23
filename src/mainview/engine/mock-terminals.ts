@@ -442,7 +442,7 @@ export function setupOf(
  * Settings to start, which is `agent` unless the pick is used.
  */
 export async function workflowLaunchOf(
-	request: OpenTerminalRequest & { workflowAgent: { workflow: string; agent?: string; override?: true; shown?: string | null } },
+	request: OpenTerminalRequest & { workflowAgent: NonNullable<OpenTerminalRequest["workflowAgent"]> },
 	agents: () => readonly AgentSetting[],
 	workflows: (repository: string) => Promise<WorkflowList>,
 ): Promise<{ ok: true; launch: MockLaunch | null; agent: AgentSetting | null } | OpenRefusal> {

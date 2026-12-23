@@ -2002,8 +2002,9 @@ logins. The app never reads a tracker login and never signs in.
   none. Either way New worktree's Agent field shows, defaulting to the
   workflow's choice, and any saved agent, multiplexer, or None can be
   picked in its place, which then starts instead while the workflow's setup
-  still runs, and gets the workflow's prompt in the same Prompt field
-  (issue 769); the footer names the command that starts. The Pull
+  still runs (issue 769). The same Prompt field shows the workflow's prompt,
+  for its own agent or one picked in its place (issue 1202); the footer
+  names the command that starts. The Pull
   request tab shows after those start. A read failure or a repository with
   no workflows shows what Existing branch shows. A failed run keeps the
   pick; when Timber created the worktree before it stopped, the next run
@@ -3669,8 +3670,9 @@ issues with one press (issue 1091).
     hang below the window, and the point it is moved by stays 20 pixels or
     more above the window's bottom, so it can always be taken there again.
     While it hangs, its top edge only goes up. A dialog never grows past the window's size.
-  - It has a least size: 448 by 272 pixels, 493 high for a dialog that keeps
-    one height (the wizard, New worktree, Start work, Dispatch), and 689 wide
+  - It has a least size: 448 by 272 pixels, 493 high for a dialog whose
+    fields scroll on their own (the wizard, New worktree, Start work,
+    Dispatch), and 689 wide
     for Settings, each cut to the size the dialog opened at and to the
     window. The smallest app window, 480 by 320, always has room for the
     least size. A dialog is not shrunk to nothing.
@@ -3713,13 +3715,20 @@ issues with one press (issue 1091).
     remember nothing.
 - The submit button of a dialog that runs Timber keeps room for "Running",
   so the buttons beside it do not move while the command runs.
-- The setup wizard, New worktree, and Start work keep their footer buttons
-  in place across steps, modes, a run, and a failure. They keep one height,
-  as Settings does: only the fields between the header and the footer scroll
-  when taller, and a failure or progress shows under them, always in view.
-  The submit button is as wide as the widest label it can show. In a window
+- The setup wizard keeps its footer buttons in place across steps, a run,
+  and a failure. It keeps one height, as Settings does, and Dispatch does
+  too: only the fields between the header and the footer scroll when taller,
+  and a failure or progress shows under them, always in view. In a window
   too short for that, the whole dialog scrolls under a footer that stays at
   the bottom.
+- New worktree and Start work are as tall as what they show, up to the
+  window's height less a margin (issue 1202), so a picked workflow's fields
+  show without a scroll bar where the window has room. Their buttons move up
+  or down when the mode or the workflow changes, and when a run's progress
+  or a failure shows. Past that height only the fields scroll, as above,
+  with the failure or progress under them. A size a person dragged the
+  dialog to is kept. The submit button is as wide as the widest label it
+  can show, so the buttons beside it never move sideways.
 - While the command runs, the dialog shows progress, its controls are
   disabled, and it cannot be submitted again. It cannot be closed either.
   Done and Clean up merged are the exceptions: their removals go on in the
@@ -3971,26 +3980,39 @@ issues with one press (issue 1091).
   that can start, the repository's default missing, or before the app has
   looked, None is picked and the hint says why, naming the missing one. A
   workflow that sets an agent, or turns it off, sets the default instead:
-  the Agent field starts on "The <name> workflow's agent", or on "None (set
+  the Agent field starts on "The <name> workflow's agent (<command>)",
+  naming the command it runs and none of its arguments, such as "The
+  implement workflow's agent (claude-personal)", or on "None (set
   by the workflow)", and says so. Any saved agent, a multiplexer, or None
   can still be picked in its place (issue 769); the hint then says which
   starts and that the workflow's setup scripts still run, and the footer
   and the session's name follow the agent that starts. The workflow is
-  the prompt, the agent the command: with a saved agent picked in place of
-  a workflow that sets a command, a Prompt field under Agent shows the
+  the prompt, the agent the command. A Prompt field under Agent shows the
   workflow's prompt, read from its agent's arguments (the last one, unless
   it is an option or an option's value, such as `plan` in
-  `--permission-mode plan`). It can be edited; the footer shows it, and it
-  is sent to the picked agent with Enter once that one is ready, as a
-  prompt chop is. Left empty, nothing is sent. A multiplexer or None gets
-  no prompt. Each workflow keeps
-  its own pick while the dialog is open, and a workflow the list cannot
+  `--permission-mode plan`), and it can be edited (issues 769 and 1202).
+  - With the workflow's own agent selected, the field shows only when the
+    command has a prompt. An edit takes that argument's place for this run
+    only, and `.timber.toml` is not changed; left empty, the agent starts
+    without it. The footer shows the command as it will run. A prompt that
+    starts with "-", which the agent would read as an option, says so under
+    the field and keeps the submit button off while that agent would start.
+    Unedited, the agent starts as Timber reports it then. An edit whose
+    command has no prompt any more by then starts nothing, and says so.
+  - With a saved agent picked in place of a workflow that sets a command,
+    the footer shows the prompt, and it is sent to that agent with Enter
+    once it is ready, as a prompt chop is. Left empty, nothing is sent. A
+    multiplexer or None gets no prompt.
+
+  Each workflow keeps
+  its own pick and its own edited prompt while the dialog is open, and a
+  workflow the list cannot
   look up yet leaves the field to the shared pick, as before, and a pick
   made then is kept as that workflow's own once the list says it decides.
   The dialog is
-  900px tall and 600px wide at most, so Existing branch with such a
-  workflow shows its fields and footer unscrolled where the window has
-  room; a shorter window caps it and its fields scroll. The footer shows each command
+  600px wide and as tall as what it shows, up to the window's height less a
+  margin, so a workflow's fields show without a scroll bar where the window
+  has room; past that its fields scroll. The footer shows each command
   that follows under Timber's. The Name hint names
   the issue forms Timber links, `github:123`, `jira:ENG-1`, and
   `linear:ENG-1`; the app passes the name as typed, only trimming spaces

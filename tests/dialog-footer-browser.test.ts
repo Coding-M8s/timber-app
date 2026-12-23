@@ -2,10 +2,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
 
 /**
- * The footer buttons of the setup wizard and the New worktree dialog stay in
- * place (issue 333): stepping through the wizard, switching the dialog's
- * modes, running, and a failure never move Cancel, Back, or the submit
- * button, and a failure or progress shows in view, at the default window
+ * The footer buttons of the setup wizard stay in place (issue 333): stepping
+ * through it, saving, and a failure never move Cancel, Back, or Next. The New
+ * worktree dialog takes the height of what it shows (issue 1202), so its
+ * buttons may move up and down, but never sideways, and never change size,
+ * when its modes are switched, while it runs, and after a failure. In both a
+ * failure or progress shows in view, at the default window
  * size, a shorter one, and the smallest the app keeps
  * (src/shared/window-frame.ts), in Timber Light and Timber Dark. Layout needs
  * a real browser, so this is skipped where none is installed.
@@ -36,15 +38,19 @@ const inView = (selector: string) => `(() => {
 	return box.height > 0 && box.top >= dialog.getBoundingClientRect().top && box.bottom <= dialog.querySelector(".dialog-foot").getBoundingClientRect().top + 0.5;
 })()`;
 
-/** Expects every look at the buttons to find them at the same place and size as the first, within a tenth of a pixel. */
-function expectSteady(looks: { where: string; buttons: Box[] }[]) {
+const PLACE_AND_SIZE = ["left", "top", "width", "height"] as const;
+/** What stays in a dialog that takes its content's height, which moves its buttons up and down. */
+const COLUMN_AND_SIZE = ["left", "width", "height"] as const;
+
+/** Expects every look at the buttons to find them as the first did in each of `sides`, within a tenth of a pixel. */
+function expectSteady(looks: { where: string; buttons: Box[] }[], sides: readonly (typeof PLACE_AND_SIZE)[number][] = PLACE_AND_SIZE) {
 	const [first, ...rest] = looks;
 	expect(first!.buttons.length).toBeGreaterThan(1);
 	for (const look of rest) {
 		expect({ where: look.where, count: look.buttons.length }).toEqual({ where: look.where, count: first!.buttons.length });
 		look.buttons.forEach((button, index) => {
 			const before = first!.buttons[index]!;
-			for (const side of ["left", "top", "width", "height"] as const) {
+			for (const side of sides) {
 				const moved = Math.abs(button[side] - before[side]);
 				expect({ where: look.where, button: button.label, side, moved: moved < 0.1 ? 0 : moved }).toEqual({ where: look.where, button: button.label, side, moved: 0 });
 			}
@@ -120,7 +126,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("dialog fo
 					expectSteady(looks);
 				});
 
-				test("switching the New worktree dialog's modes, running, and a failure never move its buttons", async () => {
+				test("switching the New worktree dialog's modes, running, and a failure never move its buttons sideways or resize them", async () => {
 					await page.evaluate(`${STORE}.openDialog({ kind: "new-worktree", repository: ${JSON.stringify(REPOSITORY)}, mode: "new" })`);
 					await page.until(`document.querySelector("dialog[open] input[name=name]") === document.activeElement`, "the dialog opened on New branch");
 					const looks = [await look("New branch")];
@@ -146,7 +152,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("dialog fo
 					// In a shorter window the rest of a failure scrolls under its start, but what failed and why are in view.
 					if (checksView) expect(await page.evaluate<boolean>(inView(".failure-title"))).toBe(true);
 					if (checksView) expect(await page.evaluate<boolean>(inView(".failure-diagnostic"))).toBe(true);
-					expectSteady(looks);
+					expectSteady(looks, COLUMN_AND_SIZE);
 				});
 			});
 		}

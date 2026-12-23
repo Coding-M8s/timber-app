@@ -12,7 +12,10 @@ import { ModeSwitch, type PickedBy } from "./worktree-modes/ModeSwitch";
 import { useArenaMode } from "./worktree-modes/arena";
 import type { AgentLocation, RepositoryPick } from "../../shared/agent-lookup";
 import type { AgentSignIn } from "../../shared/agent-sign-in";
-import { type AgentPick, type AgentPlan, type WorkflowDecision, agentOptionLabel, agentPickHint, followUps, offersWorkflowPrompt, signInChoice, startingAgent, workflowAgentHint } from "./worktree-modes/agent-choice";
+import { type AgentPick, type AgentPlan, type WorkflowDecision, agentOptionLabel, agentPickHint, followUps, offersWorkflowPrompt, promptBlocksRun, replacedPrompt, signInChoice, startingAgent, workflowAgentHint } from "./worktree-modes/agent-choice";
+import { executableName } from "../../shared/agent-registry";
+import { replacementPromptProblem } from "../../shared/open-request";
+import { displayText } from "../../shared/timber-record";
 import { primaryPlace } from "../sign-in-format";
 import { SignInDialog } from "./SignInDialog";
 import { WORKFLOW_AGENT_OPTION, createWorktreeDialogController, pickOfOption } from "./worktree-modes/dialog-controller";
@@ -35,7 +38,7 @@ interface AgentFieldProps {
 	repositoryAgent: RepositoryPick;
 	/** A name, null for None, or undefined for the workflow's own agent. */
 	onPick: (pick: AgentPick) => void;
-	/** Edit the workflow's prompt sent to an agent picked in its place. No Prompt field when left out. */
+	/** Edit the workflow's prompt. No Prompt field when left out. */
 	onPrompt?: ((text: string) => void) | undefined;
 	/** Open the Sign in dialog for the chosen agent when it says it is signed out (issue 348). No Sign in when left out. */
 	onSignIn?: ((asked: { agent: string; login: string }) => void) | undefined;
@@ -45,8 +48,8 @@ interface AgentFieldProps {
  * The Agent field, shared by every mode: each saved agent, marked when its
  * executable was not found or cannot start, or it is signed out, then the
  * multiplexers, then None. When the picked workflow decides the agent, it
- * is the default: its own agent, an option named after the workflow, or
- * None for a workflow that turns the agent off. Any other can still be
+ * is the default: its own agent, an option named after the workflow and the
+ * command it runs, or None for a workflow that turns the agent off. Any other can still be
  * picked in its place (issue 769), and the hint says which starts.
  */
 export function AgentField({ agents, multiplexers = [], locations, signIns, plan, repositoryAgent, onPick, onPrompt, onSignIn }: AgentFieldProps) {
@@ -57,7 +60,7 @@ export function AgentField({ agents, multiplexers = [], locations, signIns, plan
 			<label className="field">
 				<span className="field-label">{multiplexers.length > 0 ? "Agent or multiplexer" : "Agent"}</span>
 				<select className="field-input" name="agent" value={value} onChange={event => onPick(pickOfOption(event.target.value))}>
-					{decided?.kind === "command" && <option value={WORKFLOW_AGENT_OPTION}>{`The ${plan.workflow} workflow's agent`}</option>}
+					{decided?.kind === "command" && <option value={WORKFLOW_AGENT_OPTION}>{`The ${plan.workflow} workflow's agent (${displayText(executableName(decided.executable))})`}</option>}
 					{agents.map(agent => <option key={agent.name} value={agent.name}>{agentOptionLabel(agent, locations, signIns)}</option>)}
 					{multiplexers.map(multiplexer => <option key={multiplexer.name} value={multiplexer.name}>{`${multiplexer.name} (multiplexer)`}</option>)}
 					<option value="">{decided?.kind === "none" ? "None (set by the workflow)" : "None"}</option>
@@ -81,18 +84,24 @@ function agentFieldValue(plan: AgentPlan): { value: string; decided: WorkflowDec
 }
 
 /**
- * The workflow's prompt, sent to the agent picked in place of the
- * workflow's own once it is ready, with Enter (issue 769). It starts on the
- * prompt read from the workflow's arguments and can be edited; left empty,
- * nothing is sent.
+ * The workflow's prompt. It starts on the prompt read from the workflow's
+ * arguments and can be edited. With the workflow's own agent, the edit takes
+ * the old prompt's place in its command, and left empty the agent starts
+ * without it (issue 1202). With an agent picked in its place, it is sent to
+ * that one once it is ready, with Enter, and left empty nothing is sent
+ * (issue 769).
  */
-function WorkflowPromptField({ plan, onPrompt }: { plan: Extract<AgentPlan, { source: "override" }>; onPrompt: (text: string) => void }) {
-	const to = plan.agent?.name ?? "the agent";
+function WorkflowPromptField({ plan, onPrompt }: { plan: Extract<AgentPlan, { source: "workflow" | "override" }>; onPrompt: (text: string) => void }) {
+	const edited = replacedPrompt(plan);
+	const problem = edited === undefined ? null : replacementPromptProblem(edited);
+	const hint = plan.source === "workflow"
+		? "An edit replaces it for this run only; empty starts the agent without it."
+		: `Sent to ${plan.agent?.name ?? "the agent"} with Enter once it is ready; empty sends nothing.`;
 	return (
 		<label className="field">
 			<span className="field-label">Prompt</span>
-			<textarea className="field-input workflow-prompt" name="workflow-prompt" rows={3} value={plan.prompt} onChange={event => onPrompt(event.target.value)} />
-			<span className="field-hint">{`The ${plan.workflow} workflow's prompt, read from its agent's arguments. Sent to ${to} with Enter once it is ready; empty sends nothing.`}</span>
+			<textarea className="field-input workflow-prompt" name="workflow-prompt" rows={3} value={plan.prompt} aria-invalid={problem !== null} onChange={event => onPrompt(event.target.value)} />
+			<span className={problem === null ? "field-hint" : "field-hint error"}>{problem ?? `The ${plan.workflow} workflow's prompt, read from its agent's arguments. ${hint}`}</span>
 		</label>
 	);
 }
@@ -124,7 +133,7 @@ interface WorktreeDialogFrameProps {
 	onSelect: (index: number) => void;
 	/** Pick an agent for a run with the given workflow (see `WorktreeDialogController.pickAgent`). */
 	onPickAgent: (pick: AgentPick, workflow: string | null) => void;
-	/** Edit the prompt sent to an agent picked in place of the workflow's (see `WorktreeDialogController.editPrompt`). */
+	/** Edit the workflow's prompt (see `WorktreeDialogController.editPrompt`). */
 	onEditPrompt?: (text: string, workflow: string) => void;
 	/** Open the Sign in dialog for the chosen agent (issue 348). No Sign in when left out. */
 	onSignIn?: (asked: { agent: string; login: string }) => void;
@@ -139,8 +148,9 @@ interface WorktreeDialogFrameProps {
  * The worktree dialog as a drawing of its modes: one `OperationDialog` for
  * whichever mode is selected, with the Agent field under the mode's own
  * fields, unless the mode starts its own agents. The switch shows only when
- * there is a choice. It keeps one height, and its submit button one width,
- * across modes and steps, so the buttons never move.
+ * there is a choice. It takes the height of what it shows, up to the
+ * window's, where its fields scroll (issue 1202); its submit button keeps one
+ * width across modes and steps.
  */
 export function WorktreeDialogFrame(props: WorktreeDialogFrameProps) {
 	const { kind = "new-worktree", repository, modes, selected, submission, agents, agentLocations, agentSignIns = null, onSelect, onPickAgent, onSubmit, onClose } = props;
@@ -148,6 +158,7 @@ export function WorktreeDialogFrame(props: WorktreeDialogFrameProps) {
 	const focusFields = useFieldsFocus(mode?.label ?? "", mode?.outcome === true);
 	if (!mode) return null;
 	const plan = props.plan(mode.workflow);
+	const agent = startingAgent(plan);
 	return (
 		<OperationDialog
 			kind={kind}
@@ -168,7 +179,7 @@ export function WorktreeDialogFrame(props: WorktreeDialogFrameProps) {
 				/>
 			)}
 			command={mode.command}
-			followUps={mode.ownFollowUps ?? followUps(startingAgent(plan), mode.agentStart, mode.setupStart, mode.worktree, mode.workflow, props.setupWait ? waitsForSetup(props.setupWait, mode.workflow) : null)}
+			followUps={mode.ownFollowUps ?? followUps(agent, mode.agentStart, mode.setupStart, mode.worktree, mode.workflow, props.setupWait ? waitsForSetup(props.setupWait, mode.workflow) : null)}
 			failureNote={mode.failureNote}
 			submission={submission}
 			submitLabel={mode.submitLabel}
@@ -176,7 +187,7 @@ export function WorktreeDialogFrame(props: WorktreeDialogFrameProps) {
 			runningLabel={mode.runningLabel}
 			showElapsed={mode.elapsed === true}
 			failureTitle={mode.failureTitle}
-			canSubmit={mode.canSubmit}
+			canSubmit={mode.canSubmit && (mode.ownFollowUps !== undefined || !promptBlocksRun(agent, mode.agentStart))}
 			onSubmit={() => onSubmit(mode)}
 			onClose={onClose}
 			parked={props.parked === true}

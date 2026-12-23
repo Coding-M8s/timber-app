@@ -20,13 +20,41 @@
 }
 
 /*
- * New worktree and Start work: one height for every mode and step, tall and wide enough that Existing branch with a
- * workflow that sets an agent, its Agent field, and the footer's setup and agent lines all show unscrolled where the
- * window has room. A shorter window still caps it (`.dialog.steady`).
+ * New worktree and Start work take the height of what they show, up to the window's (`.dialog`'s max-height), so a
+ * picked workflow's fields show without a scroll bar where the window has room (issue 1202). They keep the layout of
+ * `.dialog.steady`: past that height only the fields scroll, between the header and the footer.
  */
 .worktree-dialog {
-	--steady-height: 900px;
 	width: min(600px, calc(100% - 32px));
+}
+
+/* Not `auto`, which would stretch a modal dialog to the window. A size a person dragged it to still wins, set inline. */
+.dialog.steady.worktree-dialog {
+	height: fit-content;
+}
+
+/* Shorter windows scroll the whole dialog (OperationDialog.css). */
+@media (min-height: 541px) {
+	.dialog.steady.worktree-dialog[open] {
+		display: flex;
+		flex-direction: column;
+	}
+
+	.dialog.steady.worktree-dialog > .dialog-form {
+		flex: 1 1 auto;
+		height: auto;
+		min-height: 0;
+	}
+
+	/* The fields give way long before a failure or progress does, as they give way first where the height is fixed. */
+	.dialog.steady.worktree-dialog .dialog-body {
+		flex: 1 1000 auto;
+	}
+
+	/* `.dialog-status`'s 45% is of a height the form does not have here, so it is said against the window instead. */
+	.dialog.steady.worktree-dialog:not([data-sized]) .dialog-status {
+		max-height: calc((100vh - 48px) * 0.45);
+	}
 }
 
 /* The workflow's prompt in the New worktree dialog: a few lines, as the arena's task is. */

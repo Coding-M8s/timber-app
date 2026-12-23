@@ -83,7 +83,7 @@ function agentRequest(agent: SessionAgent, preferences: Pick<AppState["preferenc
 	// A saved name that is a multiplexer, and no agent, starts a multiplexer (names differ across both lists).
 	if (agent.kind === "saved" && !preferences.agents.some(saved => saved.name === agent.name) && preferences.multiplexers.some(saved => saved.name === agent.name)) return { multiplexer: agent.name };
 	if (agent.kind === "saved") return { agent: agent.name };
-	return { workflowAgent: { workflow: agent.workflow, ...(agent.agent === undefined ? {} : { agent: agent.agent }), ...(agent.override === true ? { override: true as const } : {}), ...(agent.override === true && agent.prompt !== undefined ? { prompt: agent.prompt } : {}) } };
+	return { workflowAgent: { workflow: agent.workflow, ...(agent.agent === undefined ? {} : { agent: agent.agent }), ...(agent.override === true ? { override: true as const } : {}), ...(agent.prompt === undefined ? {} : { prompt: agent.prompt }) } };
 }
 
 /**

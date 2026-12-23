@@ -15,7 +15,7 @@ import { type ArenaLaunch, isArenaName, isAttemptLabel } from "./arenas";
 import { describeCommandLine } from "./command-line";
 import type { TimberStatus } from "./model";
 import { type OpenTerminalRequest, type OpenTerminalResult, cleanSessionName, pasteProblem, sessionKindName, typedCommandProblem } from "./terminal";
-import { type WorkflowAgent, type WorkflowList, isWorkflowName } from "./workflows";
+import { type WorkflowAgent, type WorkflowList, isWorkflowName, withWorkflowPrompt } from "./workflows";
 import { worktreeSetupArguments } from "./worktree-commands";
 import { RESOLVE_NOTE_LIMIT, rebaseResolveArguments, resolveNoteOf } from "./timber-rebase";
 
@@ -50,11 +50,34 @@ export function reviewChopOf<Chop>(request: OpenTerminalRequest, chop: Chop | un
 const shownReadable = (shown: unknown, override: unknown): boolean => shown === undefined || (override === undefined && (shown === null || typeof shown === "string"));
 
 /**
- * Only names are read from a request for a workflow's agent, the workflow's
- * and the pick's: the command comes from Timber. An override is only ever
- * `true`, and only with a picked agent's name. A prompt goes only with an
- * override, and is text that is not blank. What was shown goes only without
- * one, since an override does not read the workflow.
+ * A prompt goes with an override, as text that is not blank, sent to the
+ * picked agent. Without one it replaces the prompt among the workflow's own
+ * arguments (issue 1202), so it is any text, empty to take the prompt out,
+ * and no picked agent is named beside it.
+ */
+function promptReadable(prompt: unknown, override: unknown, agent: unknown): boolean {
+	if (prompt === undefined) return true;
+	if (typeof prompt !== "string") return false;
+	return override === true ? prompt.trim() !== "" : agent === undefined;
+}
+
+/**
+ * Why a prompt cannot take the place of the one among a workflow's agent
+ * arguments (issue 1202), or null when it can. It becomes one argument of the
+ * command, so it must not read as an option. A blank one takes the prompt
+ * out, so it has no problem.
+ */
+export function replacementPromptProblem(prompt: string): string | null {
+	if (prompt.trim() === "") return null;
+	if (prompt.startsWith("-")) return "The prompt cannot start with \"-\", which the agent would read as an option.";
+	return pasteProblem(prompt);
+}
+
+/**
+ * Only names and a prompt are read from a request for a workflow's agent: the
+ * command comes from Timber. An override is only ever `true`, and only with a
+ * picked agent's name. What was shown goes only without one, since an
+ * override does not read the workflow.
  */
 export function workflowRequestReadable(request: OpenTerminalRequest): boolean {
 	const workflowAgent = request.workflowAgent;
@@ -64,7 +87,7 @@ export function workflowRequestReadable(request: OpenTerminalRequest): boolean {
 	return isWorkflowName(workflowAgent.workflow)
 		&& (workflowAgent.agent === undefined || typeof workflowAgent.agent === "string")
 		&& (override === undefined || (override === true && typeof workflowAgent.agent === "string" && workflowAgent.agent !== ""))
-		&& (workflowAgent.prompt === undefined || (override === true && typeof workflowAgent.prompt === "string" && workflowAgent.prompt.trim() !== ""))
+		&& promptReadable(workflowAgent.prompt, override, workflowAgent.agent)
 		&& shownReadable(workflowAgent.shown, override)
 		&& request.agent === undefined && !startsTimber(request) && request.arenaAttempt === undefined;
 }
@@ -129,6 +152,8 @@ export function checkOpenRequest(request: OpenTerminalRequest, chop: ChopInput |
 	const typed = typedCommandChopOf(request, reviewed.chop, editor);
 	if (!typed.ok) return typed;
 	if (!workflowRequestReadable(request)) return failed("The request for a workflow's agent cannot be read. Nothing was started.");
+	const replacement = replacementPromptRefusal(request);
+	if (replacement !== null) return replacement;
 	const signIn = requestedSignInOf(request, typed.chop, editor);
 	if (!signIn.ok) return signIn;
 	return workflowPromptChopOf(request, typed.chop);
@@ -199,6 +224,14 @@ export function typedCommandChopOf(request: OpenTerminalRequest, chop: ChopInput
 	return { ok: true, chop: { kind: "command", name: cleanSessionName(text) ?? sessionKindName("terminal"), text } };
 }
 
+/** Why the prompt that replaces a workflow's own cannot be given to its agent, checked before Timber is asked, or null. */
+function replacementPromptRefusal(request: OpenTerminalRequest): OpenRefusal | null {
+	const workflowAgent = request.workflowAgent;
+	if (workflowAgent?.prompt === undefined || workflowAgent.override === true) return null;
+	const problem = replacementPromptProblem(workflowAgent.prompt);
+	return problem === null ? null : failed(`The workflow's prompt cannot be used: ${problem} Nothing was started.`);
+}
+
 /**
  * The workflow's prompt an override asks to send to the picked agent
  * (issue 769), as the prompt chop to start with: sent with Enter once the
@@ -206,7 +239,7 @@ export function typedCommandChopOf(request: OpenTerminalRequest, chop: ChopInput
  * sends none keeps `chop` as it was.
  */
 export function workflowPromptChopOf(request: OpenTerminalRequest, chop: ChopInput | undefined): { ok: true; chop: ChopInput | undefined } | OpenRefusal {
-	const prompt = request.workflowAgent?.prompt;
+	const prompt = request.workflowAgent?.override === true ? request.workflowAgent.prompt : undefined;
 	if (prompt === undefined) return { ok: true, chop };
 	if (chop !== undefined) return failed("The workflow's prompt goes to a new agent on its own, never with a chop or a review. Nothing was started.");
 	const problem = pasteProblem(prompt);
@@ -340,6 +373,21 @@ export function overridesWorkflow(workflowAgent: { agent?: string; override?: tr
 const stillShown = (agent: WorkflowAgent, shown: string | null): boolean => shown === (agent.kind === "command" ? describeCommandLine([agent.command, ...agent.args]) : null);
 
 /**
+ * The command a workflow sets, with `prompt`, when the request has one, in
+ * place of the prompt among its arguments (issue 1202). A blank one takes it
+ * out. Refused when it is not blank and the arguments hold no prompt now, as
+ * there is nothing to say where it goes.
+ */
+function commandWithPrompt(name: string, agent: Extract<WorkflowAgent, { kind: "command" }>, prompt: string | undefined): { ok: true; command: Extract<WorkflowAgent, { kind: "command" }>; picked: null } | OpenRefusal {
+	if (prompt === undefined) return { ok: true, command: agent, picked: null };
+	const text = prompt.trim() === "" ? "" : prompt;
+	const args = withWorkflowPrompt(agent.args, text);
+	if (args !== null) return { ok: true, command: { ...agent, args }, picked: null };
+	if (text !== "") return failed(`The ${name} workflow's agent command has no prompt to replace now. Nothing was started.`);
+	return { ok: true, command: agent, picked: null };
+}
+
+/**
  * What a workflow's agent request starts, from Timber's list now, never from
  * what the window saw: the command the workflow sets, else the agent the
  * person picked (`picked`), which the caller finds in Settings, or why
@@ -349,7 +397,7 @@ const stillShown = (agent: WorkflowAgent, shown: string | null): boolean => show
  * something else, or when the list cannot say.
  */
 export function workflowAgentOf(
-	request: { repository: string; workflowAgent: { workflow: string; agent?: string; override?: true; shown?: string | null } },
+	request: { repository: string; workflowAgent: NonNullable<OpenTerminalRequest["workflowAgent"]> },
 	list: WorkflowList | null,
 ): { ok: true; command: Extract<WorkflowAgent, { kind: "command" }>; picked: null } | { ok: true; command: null; picked: string } | OpenRefusal {
 	if (overridesWorkflow(request.workflowAgent)) return { ok: true, command: null, picked: request.workflowAgent.agent };
@@ -359,7 +407,7 @@ export function workflowAgentOf(
 	const workflow = list.ok ? list.workflows.find(candidate => candidate.name === name) : undefined;
 	if (workflow?.agent.kind === "none") return notConfigured(`The ${name} workflow now starts no agent (agent = false). Nothing was started.`);
 	if (request.workflowAgent.shown !== undefined && workflow !== undefined && !stillShown(workflow.agent, request.workflowAgent.shown)) return notConfigured(`The agent of the ${name} workflow changed after it was shown. Nothing was started.`);
-	if (workflow?.agent.kind === "command") return { ok: true, command: workflow.agent, picked: null };
+	if (workflow?.agent.kind === "command") return commandWithPrompt(name, workflow.agent, request.workflowAgent.prompt);
 	// Timber does not say the workflow sets an agent: the one the person picked starts, as the dialog showed it.
 	const unknown = workflow === undefined && request.workflowAgent.shown !== undefined;
 	if (request.workflowAgent.agent !== undefined && !unknown) return { ok: true, command: null, picked: request.workflowAgent.agent };

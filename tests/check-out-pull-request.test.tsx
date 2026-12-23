@@ -5,7 +5,7 @@ import {
 	CHECK_OUT_LABEL, type CheckOutAgents, FORK_REFUSAL, allRefused, describeUnlisted, ISSUE_ELSEWHERE_REFUSAL, checkOutChoice, checkOutPlan, checkOutRequest, describeCheckedOut, describePullRequest, firstOption,
 } from "../src/mainview/check-out-format";
 import { CheckOutDialogView, type CheckOutDialogViewProps, type KeptCheckOut, checkOutAgent, checkOutWorkflow, keptWithPlan, runCheckOut } from "../src/mainview/components/CheckOutPullRequestDialog";
-import { startingAgent } from "../src/mainview/components/worktree-modes/agent-choice";
+import { startingAgent, withEditedPrompt } from "../src/mainview/components/worktree-modes/agent-choice";
 import { WORKFLOW_AGENT_OPTION } from "../src/mainview/components/worktree-modes/dialog-controller";
 import type { AgentSetting } from "../src/shared/agent";
 import type { KeptWorktree } from "../src/mainview/components/worktree-modes/existing-branch-form";
@@ -313,8 +313,20 @@ describe("Check out PR with a workflow (issue 539)", () => {
 		expect(markup).toContain(escaped("timber open --setup --workflow review --no-editor --no-agent -- <worktree>"));
 		expect(markup).toContain(escaped("And starts the review workflow's agent in it, if this creates a worktree, beside setup, or once setup succeeds if Timber's agent settings say wait_for_setup:"));
 		expect(markup).toContain(">claude --permission-mode plan</pre>");
-		expect(markup).toContain(`<select class="field-input" name="agent"><option value="${WORKFLOW_AGENT_OPTION}" selected="">The review workflow&#x27;s agent</option><option value="">None</option></select>`);
+		expect(markup).toContain(`<select class="field-input" name="agent"><option value="${WORKFLOW_AGENT_OPTION}" selected="">The review workflow&#x27;s agent (claude)</option><option value="">None</option></select>`);
 		expect(markup).toContain(escaped("Set by the review workflow: it starts in place of the app's agents"));
+	});
+
+	test("the workflow's own agent shows its prompt to edit, and the footer shows the command it then runs (issue 1202)", () => {
+		const prompting = { ok: true as const, workflows: sampleWorkflows.map(workflow => workflow.name === "review" ? { ...workflow, agent: { kind: "command" as const, command: "claude", args: ["/loop-review"] } } : workflow) };
+		const shown = (prompt?: string, change: Partial<CheckOutDialogViewProps> = {}) => view({ workflows: prompting, workflowPick: "review", onEditPrompt: () => {}, ...(prompt === undefined ? {} : { prompts: { review: prompt } }), ...change });
+		expect(shown()).toContain('name="workflow-prompt" rows="3" aria-invalid="false">/loop-review</textarea>');
+		expect(shown("Look at #48 only")).toContain(">claude &#x27;Look at #48 only&#x27;</pre>");
+		const button = (markup: string) => /<button type="submit"[^>]*>/.exec(markup)![0];
+		expect(button(shown("-p"))).toContain("disabled");
+		// A kept worktree this dialog did not create starts no agent, so nothing waits for the prompt.
+		const kept: KeptCheckOut = { worktree: { id: "w", path: "/work/timber-worktrees/kept", branch: BRANCH }, created: false, workflow: "review", agent: startingAgent(withEditedPrompt(checkOutPlan(prompting, "review"), "-p")) };
+		expect(button(shown("-p", { kept }))).not.toContain("disabled");
 	});
 
 	describe("another agent picked in place of the workflow's (issue 769)", () => {
@@ -333,7 +345,7 @@ describe("Check out PR with a workflow (issue 539)", () => {
 		test("the workflow's prompt shows for the picked agent, edited as the person left it, and the footer sends it", () => {
 			const prompting = { ok: true as const, workflows: sampleWorkflows.map(workflow => workflow.name === "review" ? { ...workflow, agent: { kind: "command" as const, command: "claude", args: ["/loop-review"] } } : workflow) };
 			const markup = view({ workflows: prompting, workflowPick: "review", saved, overrides: { review: "Claude Code" }, prompts: { review: "/loop-review --fast" }, onEditPrompt: () => {} });
-			expect(markup).toContain('name="workflow-prompt" rows="3">/loop-review --fast</textarea>');
+			expect(markup).toContain('name="workflow-prompt" rows="3" aria-invalid="false">/loop-review --fast</textarea>');
 			expect(markup).toContain(escaped("Then sends the review workflow's prompt to Claude Code once it is ready, with Enter:"));
 			expect(markup).toContain(">/loop-review --fast</pre>");
 		});

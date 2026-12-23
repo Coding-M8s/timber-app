@@ -17,7 +17,7 @@ export interface WorktreeDialogMode {
 	/**
 	 * Every label the submit button can show in this mode, at any step, such
 	 * as "Create worktree" and "Run setup". The button is as wide as the
-	 * widest of them in every mode, so the buttons beside it never move.
+	 * widest of them in every mode, so the buttons beside it never move sideways.
 	 */
 	submitLabels: readonly string[];
 	runningLabel: string;
