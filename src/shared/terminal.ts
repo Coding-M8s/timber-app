@@ -265,10 +265,14 @@ export interface OpenTerminalRequest {
 	 * that the workflow sets an agent or turns it off, as the person saw in
 	 * the dialog. With `override: true`, which needs `agent`, the person
 	 * picked that agent in place of the workflow's (issue 769): it starts,
-	 * and the workflow's agent is not read at all. With `prompt` too, only
-	 * with `override`, that text is sent to the picked agent once it is
-	 * ready, with Enter, as a prompt chop is: the workflow's prompt as the
-	 * person saw and edited it in the dialog. With `shown`, which a phone
+	 * and the workflow's agent is not read at all. `prompt` is the
+	 * workflow's prompt as the person saw and edited it in the dialog. With
+	 * `override`, it is sent to the picked agent once it is ready, with
+	 * Enter, as a prompt chop is. Without one, which needs no `agent`, it
+	 * takes the place of the prompt among the workflow's arguments as Timber
+	 * reports them then (`withWorkflowPrompt`), empty taking it out; one
+	 * that would read as an option, or has no prompt to replace, starts
+	 * nothing (issue 1202). It is one argument, never a command. With `shown`, which a phone
 	 * always sends and an override never does (issue 918), the agent starts
 	 * only while the workflow still sets what the person saw before they
 	 * pressed Run: its command as `describeCommandLine` writes it, or null

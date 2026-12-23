@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ArenaLaunch } from "../src/shared/arenas";
 import {
 	attemptLaunchOf, checkOpenRequest, chopRequestProblem, noPausedRebase, notStartedWords, requestedAgentName, requestedAttemptOf, requestedResolveOf, requestedSetupOf, resolveCommandOf, reviewChopOf, savedAgentCalled, setupCommandOf, typedCommandChopOf,
-	overridesWorkflow, workflowAgentOf, workflowPromptChopOf, workflowRequestReadable,
+	overridesWorkflow, replacementPromptProblem, workflowAgentOf, workflowPromptChopOf, workflowRequestReadable,
 } from "../src/shared/open-request";
 import type { TimberStatus } from "../src/shared/model";
 import type { WorkflowAgent, WorkflowList } from "../src/shared/workflows";
@@ -149,6 +149,45 @@ describe("workflowPromptChopOf (issue 769)", () => {
 		expect(checkOpenRequest({ ...override("Review"), review: "notes" }, undefined, undefined)).toMatchObject({ ok: false });
 		const bad = workflowPromptChopOf(override("x".repeat(PASTE_TEXT_LIMIT + 1)), undefined);
 		expect(bad.ok || bad.result.outcome === "opened" ? null : bad.result.message).toStartWith("The workflow's prompt cannot be sent:");
+	});
+});
+
+describe("a prompt in place of the workflow's own (issue 1202)", () => {
+	const asked = (prompt: unknown, more: Record<string, unknown> = {}) => request({ workflowAgent: { workflow: "review", prompt, ...more } as never });
+	const review = (...args: string[]): WorkflowList => ({ ok: true, workflows: [{ name: "review", description: null, agent: { kind: "command", command: "claude", args } }] });
+	const argsOf = (prompt: string | undefined, list: WorkflowList) => {
+		const chosen = workflowAgentOf({ repository: "/repo", workflowAgent: { workflow: "review", ...(prompt === undefined ? {} : { prompt }) } }, list);
+		if (!chosen.ok || chosen.command === null) return chosen.ok || chosen.result.outcome === "opened" ? null : chosen.result.message;
+		return chosen.command.args;
+	};
+
+	test("any text is read without an override, but never beside a picked agent or as anything but text", () => {
+		expect(workflowRequestReadable(asked("/review"))).toBe(true);
+		expect(workflowRequestReadable(asked(""))).toBe(true);
+		expect(workflowRequestReadable(asked(["--yolo"]))).toBe(false);
+		expect(workflowRequestReadable(asked("/review", { agent: "Claude" }))).toBe(false);
+	});
+
+	test("text that would read as an option, or cannot be passed, is refused before Timber is asked, and it is never a chop", () => {
+		expect(replacementPromptProblem("Fix - this\nand that")).toBeNull();
+		expect(replacementPromptProblem("  ")).toBeNull();
+		for (const prompt of ["-p", "a\rb", "a\u0000b", "x".repeat(PASTE_TEXT_LIMIT + 1)]) {
+			const checked = checkOpenRequest(asked(prompt), undefined, undefined);
+			expect(checked.ok || checked.result.outcome === "opened" ? null : checked.result.message).toStartWith("The workflow's prompt cannot be used:");
+		}
+		expect(checkOpenRequest(asked("/review"), undefined, undefined)).toEqual({ ok: true, chop: undefined });
+	});
+
+	test("it takes the old prompt's place among the arguments Timber reports now, and empty takes that out", () => {
+		expect(argsOf(undefined, review("--model=opus", "/loop-review"))).toEqual(["--model=opus", "/loop-review"]);
+		expect(argsOf("Fix it", review("--model=opus", "/loop-review"))).toEqual(["--model=opus", "Fix it"]);
+		expect(argsOf("", review("--model=opus", "/loop-review"))).toEqual(["--model=opus"]);
+		expect(argsOf(" \n ", review("/loop-review"))).toEqual([]);
+	});
+
+	test("with no prompt among the arguments now, text starts nothing and empty changes nothing", () => {
+		expect(argsOf("Fix it", review("--permission-mode", "plan"))).toBe("The review workflow's agent command has no prompt to replace now. Nothing was started.");
+		expect(argsOf("", review("--permission-mode", "plan"))).toEqual(["--permission-mode", "plan"]);
 	});
 });
 

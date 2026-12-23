@@ -179,12 +179,13 @@ describe("the agent a workflow sets", () => {
 
 	test("a workflow with a command decides, and the pick does not count", () => {
 		expect(plannedAgent(DEFAULT_AGENTS, FOUND, "Codex", WORKFLOWS, "review", null)).toEqual({
-			source: "workflow", workflow: "review", kind: "command", command: "claude --permission-mode plan --note 'two words'",
+			source: "workflow", workflow: "review", prompt: "", kind: "command", command: "claude --permission-mode plan --note 'two words'",
+			executable: "claude", args: ["--permission-mode", "plan", "--note", "two words"],
 		});
 	});
 
 	test("a workflow that turns the agent off decides too: no agent", () => {
-		expect(plannedAgent(DEFAULT_AGENTS, FOUND, "Codex", WORKFLOWS, "triage", null)).toEqual({ source: "workflow", workflow: "triage", kind: "none" });
+		expect(plannedAgent(DEFAULT_AGENTS, FOUND, "Codex", WORKFLOWS, "triage", null)).toEqual({ source: "workflow", workflow: "triage", prompt: "", kind: "none" });
 	});
 
 	test("no workflow, or one that sets no agent, leaves it to the pick", () => {
@@ -206,10 +207,10 @@ describe("the agent a workflow sets", () => {
 			label: "Codex", command: "codex --model 'big one'", session: { kind: "saved", name: "Codex" },
 		});
 		expect(startingAgent({ source: "pick", agent: null, workflow: null, unread: false })).toBeNull();
-		expect(startingAgent({ source: "workflow", workflow: "review", kind: "command", command: "claude --permission-mode plan" })).toEqual({
+		expect(startingAgent({ source: "workflow", workflow: "review", prompt: "", kind: "command", command: "claude --permission-mode plan", executable: "claude", args: ["--permission-mode", "plan"] })).toEqual({
 			label: "the review workflow's agent", command: "claude --permission-mode plan", session: { kind: "workflow", workflow: "review" },
 		});
-		expect(startingAgent({ source: "workflow", workflow: "triage", kind: "none" })).toBeNull();
+		expect(startingAgent({ source: "workflow", workflow: "triage", prompt: "", kind: "none" })).toBeNull();
 		// A pick made with a workflow names the workflow too, so the main process starts the workflow's agent if Timber reports one by then.
 		expect(startingAgent({ source: "pick", agent: { name: "Codex", command: "codex" }, workflow: "explore", unread: false })).toEqual({
 			label: "Codex", command: "codex", session: { kind: "workflow", workflow: "explore", agent: "Codex" },
@@ -225,12 +226,12 @@ describe("the agent a workflow sets", () => {
 		const TMUX = { name: "tmux", command: "tmux new -A -s {session}" };
 
 		test("a saved agent or a multiplexer overrides a command or None; None overrides a command only", () => {
-			const decided = { kind: "command" as const, command: "claude --permission-mode plan --note 'two words'" };
+			const decided = { kind: "command" as const, command: "claude --permission-mode plan --note 'two words'", executable: "claude", args: ["--permission-mode", "plan", "--note", "two words"] };
 			expect(plannedAgent(DEFAULT_AGENTS, FOUND, "Codex", WORKFLOWS, "review", null, [], "Claude Code")).toEqual({ source: "override", workflow: "review", decided, agent: DEFAULT_AGENTS[0]!, multiplexer: false, prompt: "" });
 			expect(plannedAgent(DEFAULT_AGENTS, FOUND, "Codex", WORKFLOWS, "review", null, [TMUX], "tmux")).toEqual({ source: "override", workflow: "review", decided, agent: TMUX, multiplexer: true, prompt: "" });
 			expect(plannedAgent(DEFAULT_AGENTS, FOUND, "Codex", WORKFLOWS, "review", null, [], null)).toEqual({ source: "override", workflow: "review", decided, agent: null, multiplexer: false, prompt: "" });
 			expect(plannedAgent(DEFAULT_AGENTS, FOUND, "Codex", WORKFLOWS, "triage", null, [], "Codex")).toEqual({ source: "override", workflow: "triage", decided: { kind: "none" }, agent: DEFAULT_AGENTS[1]!, multiplexer: false, prompt: "" });
-			expect(plannedAgent(DEFAULT_AGENTS, FOUND, "Codex", WORKFLOWS, "triage", null, [], null)).toEqual({ source: "workflow", workflow: "triage", kind: "none" });
+			expect(plannedAgent(DEFAULT_AGENTS, FOUND, "Codex", WORKFLOWS, "triage", null, [], null)).toEqual({ source: "workflow", workflow: "triage", prompt: "", kind: "none" });
 		});
 
 		test("no override, or a name no longer saved, keeps the workflow's choice; a workflow that sets none, or is unread, ignores it", () => {
@@ -241,7 +242,7 @@ describe("the agent a workflow sets", () => {
 		});
 
 		test("an override starts the picked agent, named as an override; a multiplexer starts as a saved one; None starts nothing", () => {
-			const decided = { kind: "command" as const, command: "claude" };
+			const decided = { kind: "command" as const, command: "claude", executable: "claude", args: [] };
 			expect(startingAgent({ source: "override", workflow: "review", decided, agent: { name: "Codex", command: "codex" }, multiplexer: false, prompt: "" })).toEqual({
 				label: "Codex", command: "codex", session: { kind: "workflow", workflow: "review", agent: "Codex", override: true },
 			});
@@ -277,7 +278,7 @@ describe("the agent a workflow sets", () => {
 		});
 
 		test("the hint says which starts, and that the workflow's setup scripts still run", () => {
-			const decided = { kind: "command" as const, command: "claude" };
+			const decided = { kind: "command" as const, command: "claude", executable: "claude", args: [] };
 			expect(workflowAgentHint({ source: "override", workflow: "review", decided, agent: DEFAULT_AGENTS[1]!, multiplexer: false, prompt: "" }, FOUND))
 				.toBe("Starts in place of the review workflow's agent, once this dialog has created the worktree. The review workflow's setup scripts still run.");
 			expect(workflowAgentHint({ source: "override", workflow: "review", decided, agent: null, multiplexer: false, prompt: "" }, FOUND))
@@ -285,7 +286,7 @@ describe("the agent a workflow sets", () => {
 			const missing = workflowAgentHint({ source: "override", workflow: "review", decided, agent: DEFAULT_AGENTS[0]!, multiplexer: false, prompt: "" }, locations({ "Claude Code": "not-found" }));
 			expect(missing).toStartWith("Claude Code was not found on the PATH");
 			expect(missing).toEndWith("The review workflow's setup scripts still run.");
-			expect(workflowAgentHint({ source: "workflow", workflow: "triage", kind: "none" }, FOUND))
+			expect(workflowAgentHint({ source: "workflow", workflow: "triage", prompt: "", kind: "none" }, FOUND))
 				.toBe("The triage workflow turns the agent off, so none starts. Pick an agent to start one anyway. The triage workflow's setup scripts still run.");
 		});
 	});
@@ -312,7 +313,7 @@ describe("the agent a workflow sets", () => {
 
 	test("the toast names what did not start, starting with a capital", async () => {
 		const worktree = { id: "id", path: "/work/timber-worktrees/feat-login", branch: "feat/login" };
-		const agent = startingAgent({ source: "workflow", workflow: "review", kind: "command", command: "claude" });
+		const agent = startingAgent({ source: "workflow", workflow: "review", prompt: "", kind: "command", command: "claude", executable: "claude", args: [] });
 		const run = async () => ({ outcome: { ok: true as const, toast: "Created worktree feat/login" }, created: worktree, setup: null });
 		expect(await runAndStart({ startSessionsIn: () => false }, TIMBER, run, agent)).toEqual({
 			ok: true,

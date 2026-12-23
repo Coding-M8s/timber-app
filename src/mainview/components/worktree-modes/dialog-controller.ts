@@ -30,8 +30,9 @@ export interface WorktreeDialogChoices {
 	overrides: Readonly<Record<string, string | null>>;
 	/**
 	 * The workflow's prompt as the person edited it in the Prompt field, by
-	 * workflow name (issue 769). A workflow with no entry sends the prompt
-	 * read from its arguments (`workflowPromptOf`).
+	 * workflow name (issues 769 and 1202), whichever agent the field then
+	 * picks. A workflow with no entry keeps the prompt read from its
+	 * arguments (`workflowPromptOf`).
 	 */
 	prompts: Readonly<Record<string, string>>;
 	/** The repository's workflows for the modes' Workflow fields: undefined until read. */
@@ -52,7 +53,7 @@ export interface WorktreeDialogController {
 	 * is that workflow's override; otherwise it is the pick every mode shares.
 	 */
 	pickAgent(pick: AgentPick, workflow?: string | null): void;
-	/** Edit the prompt sent to an agent picked in place of `workflow`'s own. */
+	/** Edit `workflow`'s prompt (see `withEditedPrompt`). */
 	editPrompt(text: string, workflow: string): void;
 	/** Pick the tag the worktree gets, by id. Kept when another mode shows. */
 	pickTag(tag: string): void;

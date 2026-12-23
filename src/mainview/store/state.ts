@@ -417,7 +417,9 @@ export interface TerminalProblem {
  * Timber reports then that the workflow sets an agent or turns it off.
  * With `override` too, the person picked that agent in place of the
  * workflow's (issue 769): it starts, and the workflow's agent is not read.
- * `prompt`, only with `override`, is sent to it once it is ready.
+ * `prompt` with `override` is sent to it once it is ready; without one, it
+ * replaces the prompt among the workflow's own arguments, and takes it out
+ * when empty (issue 1202).
  */
 export type SessionAgent = { kind: "saved"; name: string } | { kind: "workflow"; workflow: string; agent?: string; override?: true; prompt?: string };
 

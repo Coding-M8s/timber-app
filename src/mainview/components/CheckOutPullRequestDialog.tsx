@@ -13,7 +13,7 @@ import type { SubmissionOutcome, SubmissionState } from "../store/submission";
 import { AgentField } from "./NewWorktreeDialog";
 import { OperationDialog } from "./OperationDialog";
 import type { AgentSignIn } from "../../shared/agent-sign-in";
-import { type AgentPick, type AgentPlan, type StartingAgent, followUps, startingAgent, withEditedPrompt } from "./worktree-modes/agent-choice";
+import { type AgentPick, type AgentPlan, type AgentStart, type StartingAgent, followUps, promptBlocksRun, startingAgent, withEditedPrompt } from "./worktree-modes/agent-choice";
 import { createWorktreeDialogController, editedPromptOf, overrideOf } from "./worktree-modes/dialog-controller";
 import { type KeptWorktree, finishesCreation } from "./worktree-modes/existing-branch-form";
 import { WorkflowField, type WorkflowOptions, chosenWorkflow, workflowPart } from "./worktree-modes/workflow-choice";
@@ -122,7 +122,7 @@ export interface CheckOutDialogViewProps {
 	overrides?: Readonly<Record<string, string | null>>;
 	/** Pick an agent in place of `workflow`'s own (see `WorktreeDialogController.pickAgent`). */
 	onPickAgent?: (pick: AgentPick, workflow: string) => void;
-	/** The workflow's prompt as edited for an agent picked in its place, by workflow name. */
+	/** The workflow's prompt as edited, by workflow name. */
 	prompts?: Readonly<Record<string, string>>;
 	/** Edit that prompt (see `WorktreeDialogController.editPrompt`). */
 	onEditPrompt?: (text: string, workflow: string) => void;
@@ -176,9 +176,9 @@ export function CheckOutDialogView(props: CheckOutDialogViewProps) {
 	// A worktree a failed run created gets its setup and agent on the next run, which only opens it; one that was already there gets neither.
 	const agent = checkOutAgent(plan, kept);
 	const waits = props.setupWait ? waitsForSetup(props.setupWait, workflow) : null;
-	const lines = kept === null
-		? followUps(agent, "if-created", "if-created", null, workflow, waits)
-		: followUps(agent, kept.created ? "always" : "never", kept.created ? "always" : "never", kept.worktree.path, workflow, waits);
+	// Only Timber's answer says whether a first run creates the worktree; a kept one is known.
+	const start: AgentStart = kept === null ? "if-created" : kept.created ? "always" : "never";
+	const lines = followUps(agent, start, start, kept?.worktree.path ?? null, workflow, waits);
 	return (
 		<OperationDialog
 			kind="check-out-pull-request"
@@ -188,7 +188,7 @@ export function CheckOutDialogView(props: CheckOutDialogViewProps) {
 			submitLabel={CHECK_OUT_LABEL}
 			runningLabel="Opening the pull request's branch"
 			failureTitle="Could not check out the pull request"
-			canSubmit={option.refused === null}
+			canSubmit={option.refused === null && !promptBlocksRun(agent, start)}
 			followUps={option.refused === null ? lines : []}
 			onSubmit={onSubmit}
 			onClose={onClose}

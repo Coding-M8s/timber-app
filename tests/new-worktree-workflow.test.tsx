@@ -406,7 +406,7 @@ describe("a workflow that sets the agent", () => {
 		const { model, render } = await withCodex();
 		model.edit({ name: "feat/login", workflow: "review" });
 		const defaulted = render();
-		expect(defaulted).toContain(`<select class="field-input" name="agent"><option value="${WORKFLOW_AGENT_OPTION}" selected="">The review workflow&#x27;s agent</option><option value="Claude Code">Claude Code</option><option value="Codex">Codex</option><option value="">None</option></select>`);
+		expect(defaulted).toContain(`<select class="field-input" name="agent"><option value="${WORKFLOW_AGENT_OPTION}" selected="">The review workflow&#x27;s agent (claude)</option><option value="Claude Code">Claude Code</option><option value="Codex">Codex</option><option value="">None</option></select>`);
 		expect(defaulted).toContain("Set by the review workflow: it starts in place of the app&#x27;s agents, once this dialog has created the worktree. Pick another agent to start that one instead. The review workflow&#x27;s setup scripts still run.");
 		expect(defaulted).not.toContain("disabled");
 		model.edit({ workflow: null });
@@ -438,11 +438,9 @@ describe("a workflow that sets the agent", () => {
 			engine.setWorkflows(TIMBER, { ok: true, workflows: sampleWorkflows.map(workflow => workflow.name === "review" ? { ...workflow, agent: { kind: "command", command: "claude", args: ["--permission-mode", "plan", "Review the open PR"] } } : workflow) });
 			const { model, render, submit, store, requests, controller } = await withCodex(engine);
 			model.edit({ name: "feat/login", workflow: "review" });
-			// The workflow's own agent shows no Prompt field: its prompt is part of its command.
-			expect(render()).not.toContain('name="workflow-prompt"');
 			controller.pickAgent("Claude Code", "review");
 			const markup = render();
-			expect(markup).toContain('name="workflow-prompt" rows="3">Review the open PR</textarea>');
+			expect(markup).toContain('name="workflow-prompt" rows="3" aria-invalid="false">Review the open PR</textarea>');
 			expect(markup).toContain("The review workflow&#x27;s prompt, read from its agent&#x27;s arguments. Sent to Claude Code with Enter once it is ready; empty sends nothing.");
 			expect(markup).toContain("Then sends the review workflow&#x27;s prompt to Claude Code once it is ready, with Enter:");
 			controller.editPrompt("Review only the login form", "review");
@@ -519,8 +517,94 @@ describe("a workflow that sets the agent", () => {
 			model.edit({ workflow: "review" });
 			expect(render()).toContain('<option value="Claude Code" selected="">Claude Code</option>');
 			controller.pickAgent(pickOfOption(WORKFLOW_AGENT_OPTION), "review");
-			expect(render()).toContain(`<option value="${WORKFLOW_AGENT_OPTION}" selected="">The review workflow&#x27;s agent</option>`);
+			expect(render()).toContain(`<option value="${WORKFLOW_AGENT_OPTION}" selected="">The review workflow&#x27;s agent (claude)</option>`);
 			expect(controller.getState().overrides).toEqual({});
+		});
+	});
+
+	describe("the workflow's own agent and its prompt (issue 1202)", () => {
+		const prompting = () => {
+			const engine = createMockEngine();
+			engine.setWorkflows(TIMBER, { ok: true, workflows: sampleWorkflows.map(workflow => workflow.name === "review" ? { ...workflow, agent: { kind: "command", command: "claude", args: ["/loop-review"] } } : workflow) });
+			return engine;
+		};
+		/** The dialog on a new branch with the review workflow picked, whose command holds a prompt. */
+		const opened = async () => {
+			const dialog = await withCodex(prompting());
+			dialog.model.edit({ name: "feat/login", workflow: "review" });
+			return dialog;
+		};
+		const agentRequests = (requests: Awaited<ReturnType<typeof opened>>["requests"]) => requests.filter(request => request.timberWorktreeSetup === undefined).map(request => request.workflowAgent);
+		const startsWith = (command: string) => `beside setup, or once setup succeeds if Timber&#x27;s agent settings say wait_for_setup:</p><pre class="dialog-command" aria-label="Command that will start next">${command}</pre>`;
+		const button = (markup: string) => /<button type="submit"[^>]*>/.exec(markup)![0];
+
+		test("the field names the command, and the prompt shows in a Prompt field", async () => {
+			const { render, controller } = await opened();
+			const markup = render();
+			expect(markup).toContain("The review workflow&#x27;s agent (claude)</option>");
+			expect(markup).toContain('name="workflow-prompt" rows="3" aria-invalid="false">/loop-review</textarea>');
+			expect(markup).toContain("The review workflow&#x27;s prompt, read from its agent&#x27;s arguments. An edit replaces it for this run only; empty starts the agent without it.");
+			// Still named while another agent is picked in its place.
+			controller.pickAgent("Claude Code", "review");
+			expect(render()).toContain("The review workflow&#x27;s agent (claude)</option>");
+		});
+
+		test("unedited, the request names the workflow only, so what Timber reports then starts", async () => {
+			const { render, submit, store, requests, controller } = await opened();
+			// Edited and put back is unedited.
+			controller.editPrompt("/loop-review --fast", "review");
+			controller.editPrompt("/loop-review", "review");
+			expect(render()).toContain(startsWith("claude /loop-review"));
+			expect(await submit()).toBe(true);
+			await sessionCommands(store);
+			expect(agentRequests(requests)).toStrictEqual([{ workflow: "review" }]);
+		});
+
+		test("an edited prompt is in the footer before it runs, and the request carries the text, never a command", async () => {
+			const { render, submit, store, requests, controller } = await opened();
+			controller.editPrompt("Review only the form", "review");
+			expect(render()).toContain(startsWith("claude &#x27;Review only the form&#x27;"));
+			expect(await submit()).toBe(true);
+			const commands = await sessionCommands(store);
+			expect(agentRequests(requests)).toStrictEqual([{ workflow: "review", prompt: "Review only the form" }]);
+			expect(commands.join("\n")).toContain("Review only the form");
+			expect(commands.join("\n")).not.toContain("/loop-review");
+		});
+
+		test("an emptied prompt starts the agent without it, and the field stays", async () => {
+			const { render, submit, store, requests, controller } = await opened();
+			controller.editPrompt("  ", "review");
+			const markup = render();
+			expect(markup).toContain(startsWith("claude"));
+			expect(markup).toContain('name="workflow-prompt"');
+			expect(await submit()).toBe(true);
+			await sessionCommands(store);
+			expect(agentRequests(requests)).toStrictEqual([{ workflow: "review", prompt: "" }]);
+		});
+
+		test("a prompt that would read as an option says so and keeps the dialog's button off, unless that agent does not start", async () => {
+			const { render, controller } = await opened();
+			controller.editPrompt("--dangerously-skip-permissions", "review");
+			const markup = render();
+			expect(markup).toContain('<span class="field-hint error">The prompt cannot start with &quot;-&quot;, which the agent would read as an option.</span>');
+			expect(button(markup)).toContain("disabled");
+			controller.pickAgent("Claude Code", "review");
+			expect(button(render())).not.toContain("disabled");
+		});
+
+		test("a workflow with no prompt shows no field, also for a prompt typed for an agent picked in its place", async () => {
+			const { model, render, submit, store, requests, controller } = await withCodex();
+			model.edit({ name: "feat/login", workflow: "review" });
+			expect(render()).not.toContain('name="workflow-prompt"');
+			controller.pickAgent("Claude Code", "review");
+			controller.editPrompt("Review it", "review");
+			controller.pickAgent(pickOfOption(WORKFLOW_AGENT_OPTION), "review");
+			const markup = render();
+			expect(markup).not.toContain('name="workflow-prompt"');
+			expect(markup).toContain(startsWith("claude --permission-mode plan"));
+			expect(await submit()).toBe(true);
+			await sessionCommands(store);
+			expect(requests.filter(request => request.timberWorktreeSetup === undefined).map(request => request.workflowAgent)).toStrictEqual([{ workflow: "review" }]);
 		});
 	});
 

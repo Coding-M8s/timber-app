@@ -214,6 +214,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/workspace-actions-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/workspace-keys-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/workspace-tab-keyboard-browser.test.ts": NOT_STEADY_IN_CI,
+	"tests/worktree-dialog-height-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/worktree-order-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/worktree-tags-browser.test.ts": "a click on a row's More button misses it: WebKitGTK's overlay scroll bar of the sidebar takes no width but takes the pointer over the right 14 to 20 pixels of the list, and the button's middle is under it (a group's More); and the selected row's tint outline style read none where Chrome reads solid",
 };

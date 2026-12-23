@@ -42,7 +42,8 @@ interface OperationDialogProps {
 	 * Set for a dialog that keeps one height across its steps or modes, so its
 	 * footer never moves: "steady" (`.dialog.steady` in OperationDialog.css)
 	 * and a class of its own that sets `--steady-height`. The fields scroll
-	 * when taller, and the header and footer stay.
+	 * when taller, and the header and footer stay. The worktree dialog takes
+	 * that layout at its content's height (NewWorktreeDialog.css).
 	 */
 	className?: string;
 	/** Beside the progress bar while the command runs, for example "Creating the worktree". */
@@ -222,7 +223,7 @@ export function OperationDialog(props: OperationDialogProps) {
 					<h2 id={titleId} className="dialog-title">{title}</h2>
 					{headerAside}
 				</header>
-				{/* What scrolls in a dialog that keeps one height. Elsewhere it is not a box of its own. */}
+				{/* What scrolls in a `steady` dialog. Elsewhere it is not a box of its own. */}
 				<div className="dialog-body">
 					<fieldset ref={fields} className="dialog-fields" disabled={running}>{children}</fieldset>
 				</div>

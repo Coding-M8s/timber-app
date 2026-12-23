@@ -35,7 +35,7 @@
 	color: var(--text-3);
 }
 
-/* Between a dialog's header and its footer: the fields, then a failure or progress. Not boxes of their own, except in a dialog that keeps one height. */
+/* Between a dialog's header and its footer: the fields, then a failure or progress. Not boxes of their own, except in a `steady` dialog. */
 .dialog-body,
 .dialog-status {
 	display: contents;
@@ -45,6 +45,7 @@
  * A dialog with steps or modes keeps one height whatever it shows, so its header, footer, and buttons never move, as
  * Settings does: only the body between them scrolls when it is taller. Each such dialog sets `--steady-height` to fit its
  * usual steps unscrolled. The body reaches the dialog's edges, so its scroll bar sits there and focus rings are not cut.
+ * New worktree and Start work take this layout but not its height, which follows their content (NewWorktreeDialog.css).
  */
 .dialog.steady {
 	/* Header, footer, and the body's own least, so the dialog is never too short for its footer: the 540px window's rule below is never needed. */

@@ -39,7 +39,7 @@ export function workflowAgentLabel(workflow: string): string {
 
 /**
  * The prompt in a workflow's agent arguments, as the Prompt field starts
- * with when another agent is picked in its place (issue 769): the last
+ * with (issues 769 and 1202): the last
  * argument, unless it is an option, or the value of the option before it,
  * such as `plan` in `--permission-mode plan`. Empty when there is none. A
  * guess, since Timber keeps the prompt among the arguments: the person
@@ -51,6 +51,17 @@ export function workflowPromptOf(args: readonly string[]): string {
 	const before = args.at(-2);
 	if (before !== undefined && before.startsWith("-") && !before.includes("=")) return "";
 	return last;
+}
+
+/**
+ * A workflow's agent arguments with the prompt `workflowPromptOf` finds in
+ * them replaced by `prompt`, as the person edited it for one run (issue
+ * 1202), or taken out when `prompt` is empty. Null when they hold no prompt,
+ * so there is nothing to replace.
+ */
+export function withWorkflowPrompt(args: readonly string[], prompt: string): string[] | null {
+	if (workflowPromptOf(args) === "") return null;
+	return prompt === "" ? args.slice(0, -1) : [...args.slice(0, -1), prompt];
 }
 
 /** One named workflow, as it applies to the repository after Timber merged the machine defaults in. */
