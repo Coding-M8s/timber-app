@@ -248,6 +248,19 @@
 	flex: none;
 }
 
+/* A held issue's other agent: a list and its button, on a line of their own. */
+.orchestration-queued-agent {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.orchestration-queued-agent .field-input {
+	width: auto;
+	max-width: 100%;
+}
+
 .orchestration-merged .text-button {
 	flex: none;
 	margin-left: auto;

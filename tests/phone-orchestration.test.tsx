@@ -83,7 +83,7 @@ describe("the board", () => {
 			const workers = workersOf(repository, { ...sources, sessionsOf: worktree => sessionsIn(sources.sessions, worktree), asleep: () => false, seen: {}, dispatches: sources.dispatches ?? undefined });
 			const queued = queuedRows(sources.dispatches ?? undefined);
 			const nothing = () => undefined;
-			const desktop = renderToStaticMarkup(<OrchestrationBoardView name="timber" workers={workers} queued={queued} limit={limitOf(sources.dispatches!)} limitText={limitWords(sources.dispatches!)} onLimit={nothing} onStart={nothing} onRemove={nothing} onDispatch={nothing} onOpen={nothing} onOpenPullRequest={nothing} />);
+			const desktop = renderToStaticMarkup(<OrchestrationBoardView name="timber" workers={workers} queued={queued} limit={limitOf(sources.dispatches!)} limitText={limitWords(sources.dispatches!)} onLimit={nothing} onStart={nothing} onRemove={nothing} onAgent={nothing} onDispatch={nothing} onOpen={nothing} onOpenPullRequest={nothing} />);
 			const phone = render(engine, repository, sources);
 			const groups = groupsIn(phone, /class="worker-group-name">([^<]+)<span class="worker-group-count">(\d+)/g);
 			expect(groups).toEqual(groupsIn(desktop, /class="orchestration-group-title">([^<]+)<span class="orchestration-group-count">(\d+)/g));
@@ -176,7 +176,7 @@ describe("what the board reads", () => {
 	const found = (key: string): IssueLookup => ({ ok: true, outcome: "found", issue: { tracker: "github", key, url: "", title: `Title ${key}`, status: { name: "Open", category: "open" }, assignee: null } });
 	const worktree = (id: string, key: string) => ({ id, path: `/w/${id}`, issue: { kind: "linked", tracker: "github", key, url: "" } });
 	const repositoryOf = (...worktrees: object[]) => ({ path: "/r", worktrees }) as unknown as Repository;
-	const state = (limit: number, repository = "/r"): DispatchState => ({ repository, starting: [], failures: [], workers: [], queue: [], limit, taken: 0 });
+	const state = (limit: number, repository = "/r"): DispatchState => ({ repository, starting: [], failures: [], workers: [], queue: [], limit, taken: 0, notOffered: [] });
 
 	function engine(over: Partial<OrchestrationEngine> = {}) {
 		const asked: string[] = [];

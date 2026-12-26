@@ -22,7 +22,7 @@ describe("a dispatch", () => {
 			{ worktree: pathOf("53"), agent: undefined, workflowAgent: { workflow: "implement", agent: "Codex", override: true, prompt: "/implement" } },
 			{ worktree: pathOf("54"), agent: undefined, workflowAgent: { workflow: "explore", agent: "Codex" } },
 		]);
-		expect(await scene.state()).toEqual({ repository: REPOSITORY, starting: [], failures: [], workers: issues.map(one => ({ ...one, worktree: pathOf(one.key), place: true })), queue: [], limit: 20, taken: 4 });
+		expect(await scene.state()).toEqual({ repository: REPOSITORY, starting: [], failures: [], workers: issues.map(one => ({ ...one, worktree: pathOf(one.key), place: true })), queue: [], limit: 20, taken: 4, notOffered: [] });
 		expect(scene.changes()).toBe(4);
 	});
 

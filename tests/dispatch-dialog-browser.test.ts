@@ -112,4 +112,23 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Dispatch 
 		await page.evaluate(`${line}.querySelector("button").click()`);
 		await page.until(`${line} === undefined && [...document.querySelectorAll(".screen-tile")].some(tile => tile.textContent.includes("TIM-96"))`, "its tile");
 	});
+
+	test("an issue queued for an agent that became Cursor's is held, and another agent can be given on the board (issue 1232)", async () => {
+		const save = (command: string) => `${STORE}.savePreferences({ agents: [...${STORE}.getState().preferences.agents.filter(one => one.name !== "Later"), { name: "Later", command: ${JSON.stringify(command)} }] })`;
+		const line = `[...document.querySelectorAll(".orchestration-queued")].find(one => one.textContent.includes("TIM-77"))`;
+		await page.evaluate(save("codex"));
+		// No place is free by now, so it waits in the queue.
+		await page.evaluate(`${STORE}.dispatchIssues({ repository: ${TIMBER}, issues: [{ tracker: "jira", key: "TIM-77", workflow: null, agent: "Later" }] })`);
+		await page.until(`${line} !== undefined`, "the queued line");
+		await page.evaluate(save("cursor-agent"));
+		await page.until(`${line}?.textContent.includes("Dispatch does not start Later.") === true`, "the reason");
+		const give = `${line}.querySelector('button[aria-label^="Give it another agent"]')`;
+		expect(await page.evaluate<boolean>(`${give}.disabled`)).toBe(true);
+		expect(await page.evaluate<boolean>(`${line}.querySelector('button[aria-label^="Start now"]').disabled`)).toBe(true);
+		await page.evaluate(`(() => { const field = ${line}.querySelector("select"); field.value = "Codex"; field.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+		await page.until(`${give}.disabled === false`, "the agent picked");
+		expect(await page.evaluate<object>(`({ page: document.documentElement.scrollHeight, sideways: document.querySelector(".orchestration-groups").scrollWidth <= document.querySelector(".orchestration-groups").clientWidth })`)).toEqual({ page: 620, sideways: true });
+		await page.evaluate(`${give}.click()`);
+		await page.until(`${line}?.querySelector("select") === null && ${line}.textContent.includes("Codex")`, "the other agent");
+	});
 });

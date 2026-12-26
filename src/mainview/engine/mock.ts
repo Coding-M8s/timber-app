@@ -7,6 +7,7 @@ import { type Attention, assumedAttention } from "../../shared/attention";
 import { type AlertSettings, type StatusNotice, createAlertRunner } from "../../shared/status-notices";
 import { type ChooseSoundResult, type SoundChoice, type SoundOutcome, readSoundChoice } from "../../shared/sound-setting";
 import { type SavedDispatches, WORKERS_AT_ONCE } from "../../shared/dispatch-queue";
+import { programByName, resumeAfterSave } from "../../shared/dispatch-offer";
 import { createDispatchRunner } from "../../shared/dispatch-runner";
 import { foundNames, readSetupWaitWith } from "../../shared/setup-wait";
 import { sessionStartsOf } from "../../shared/session-starts";
@@ -1862,6 +1863,9 @@ export function createMockEngine(
 		includes: async path => current.some(repository => repository.path === path),
 		find: async path => structuredClone(current.find(repository => repository.path === path) ?? null),
 		agents: async () => preferences.agents,
+		// As `mockProgramOf`: the picked agent, else the one the executable is by name.
+		programOf: programByName,
+		signInKinds: async () => preferences.agentSignInKinds,
 		workflows: repository => workflows.listWorkflows(repository),
 		setupWait: repository => engine.readSetupWait(repository),
 		create: request => engine.newWorktree(request),
@@ -2239,7 +2243,8 @@ export function createMockEngine(
 			alerts.review();
 			// As the main process does: another Timber is looked for at once, and the window told.
 			if (timberChanged) emit("timberChanged");
-			if (change.showOrchestration === true) dispatches.resume(true);
+			const resumed = resumeAfterSave(before, next);
+			if (resumed !== null) dispatches.resume(resumed.reread);
 			return { outcome: "saved", preferences: structuredClone(preferences), ...(change.agents !== undefined || repositoryPicks !== undefined ? { repositoryAgents: structuredClone(repositoryAgents) } : {}) };
 		},
 		failPreferenceSaves(message) {

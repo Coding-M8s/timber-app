@@ -457,7 +457,7 @@ describe("the phone's handlers", () => {
 	});
 
 	test("where Dispatch stands is answered without its failures, only while Orchestration is on, and never for a repository not listed (issue 1093)", async () => {
-		const state: DispatchState = { repository: listed.path, starting: [], failures: [{ tracker: "github", key: "51", kind: "not-created", message: "what a command printed" }], workers: [], queue: [], limit: 3, taken: 0 };
+		const state: DispatchState = { repository: listed.path, starting: [], failures: [{ tracker: "github", key: "51", kind: "not-created", message: "what a command printed" }], workers: [], queue: [], limit: 3, taken: 0, notOffered: [] };
 		const table = (showOrchestration: boolean) => phoneTable({
 			...sources,
 			preferences: { load: async () => ({ ...defaultPreferences(), showOrchestration }) },

@@ -1,6 +1,6 @@
 import type { IssueTracker } from "../../shared/model";
 import type { Workflow } from "../../shared/workflows";
-import { DISPATCH_TEXT, type DispatchRow, type RowChoice, dispatchCommands, dispatchSubmitLabel, fieldOf, openIssuesHeading } from "../../mainview/dispatch-format";
+import { DISPATCH_TEXT, type DispatchRow, type RowChoice, describeNotOffered, dispatchCommands, dispatchSubmitLabel, fieldOf, openIssuesHeading } from "../../mainview/dispatch-format";
 import { boardTrackerChoices, boardTrackerOption, describeTruncated } from "../../mainview/issue-board-format";
 import { DispatchLimitField, DispatchWorkflowOptions } from "../../mainview/components/DispatchFields";
 import { workflowOfOption } from "../../mainview/components/worktree-modes/workflow-choice";
@@ -77,14 +77,16 @@ function OpenIssues({ form }: { form: DispatchForm }) {
 }
 
 /** One row for each issue read. Holds no state. */
-export function IssueRows({ form: { found, rows, tracker, workflows, agents, running, change, pickWorkflow } }: { form: Pick<DispatchForm, "found" | "rows" | "tracker" | "workflows" | "agents" | "running" | "change" | "pickWorkflow"> }) {
+export function IssueRows({ form: { found, rows, tracker, workflows, agents, notOffered, running, change, pickWorkflow } }: { form: Pick<DispatchForm, "found" | "rows" | "tracker" | "workflows" | "agents" | "notOffered" | "running" | "change" | "pickWorkflow"> }) {
 	const offered = offeredWorkflows(workflows.read);
+	const startable = agents.agents.filter(name => !notOffered.some(agent => agent.name === name));
 	return (
 		<section aria-labelledby="dispatch-issues">
 			<h2 id="dispatch-issues" className="commit-label dispatch-heading">{openIssuesHeading(rows.length)}</h2>
 			<ul className="dispatch-issues">
-				{rows.map(row => <IssueChoice key={row.key} row={row} workflows={offered.workflows} agents={agents.agents} disabled={running} onChange={next => change(row.key, next)} onWorkflow={workflow => pickWorkflow(row.key, workflow)} />)}
+				{rows.map(row => <IssueChoice key={row.key} row={row} workflows={offered.workflows} agents={startable} disabled={running} onChange={next => change(row.key, next)} onWorkflow={workflow => pickWorkflow(row.key, workflow)} />)}
 			</ul>
+			{describeNotOffered(notOffered).map(line => <p key={line} className="field-hint">{line}</p>)}
 			{found?.truncated === true && tracker !== null && <p className="field-hint">{describeTruncated("open", tracker)}</p>}
 			{offered.unread !== null && <p className="field-hint" role="status">Workflows could not be read, so none can be picked. {offered.unread}</p>}
 		</section>

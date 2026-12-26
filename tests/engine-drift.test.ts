@@ -46,7 +46,7 @@ function recordingParts(): { parts: EngineCoreParts; calls: Call[] } {
 		"readBranches": async () => [{ selector: "feat", kind: "local" }],
 		"preferences.load": async () => ({ ...defaultPreferences(), useChops: true, showOrchestration: true }),
 		// With no failures, which only the window is told (tests/phone-handlers.test.ts).
-		"dispatches.read": async () => ({ repository: REPOSITORY, starting: [], failures: [], workers: [], queue: [], limit: 3, taken: 0 }),
+		"dispatches.read": async () => ({ repository: REPOSITORY, starting: [], failures: [], workers: [], queue: [], limit: 3, taken: 0, notOffered: [] }),
 		"terminals.locateAgents": async () => [],
 		"terminals.list": async () => [],
 		"find.known": async () => listed,

@@ -6303,6 +6303,31 @@ so it goes on when the window reloads, and a phone can ask for it later
   variant of that level. OpenCode takes a
   model only in `opencode run`, not in the interactive command Dispatch
   starts, so it has no field.
+- **Agents Dispatch does not offer (issue 1232).** An agent whose provider
+  rule is `not-offered`, Cursor's, gets no place in Dispatch or its queue.
+  `src/shared/dispatch-offer.ts` (pure) asks `whyAgentMayNot` as a `dispatch`
+  pick, so changing the registry's record brings it back. It judges the command
+  that would start, the saved agent's or the workflow's own, both as the agent
+  picked for its row and by its executable. `TerminalSessions.commandProgram`
+  reads that executable through `env` and follows its links, so Cursor's
+  `agent` is known too.
+  - `dispatch` refuses the whole request with the reason.
+  - A queued issue stays queued and is **held**: `QueueLine.held` says why, it
+    takes no place, others pass it, and Start now is refused. A held issue
+    that was closed still leaves the queue. The reason is judged again at
+    each turn of the loop, when the saved agents or their sign-ins change,
+    and right before `timber new`, and once more before the agent opens,
+    since setup can take minutes. An issue on a workflow's own agent is held
+    too, with Timber's reason, while the workflows cannot be read, rather than
+    leave the queue.
+  - `{ kind: "agent" }`, a `changeDispatchQueue` change, gives a held issue
+    another saved agent in its place in the queue, without its model and
+    effort. Only the window sends it: the phone bridge does not take it.
+  - `DispatchState.notOffered` names the saved agents not offered, so the
+    dialog and the phone leave them out of their lists and say why.
+  A wrapper script with no agent picked, and `env` with options and no agent
+  picked, are not recognized. In the window a workflow's command named `agent`
+  is not recognized either: the main process refuses it.
 - **Places (issue 1092).** A repository's limit, 3 at first, counts
   dispatched workers and the worktree being made. A worker holds a place
   until a pull request is found for it, in any state, its agent's session
@@ -12211,14 +12236,16 @@ follow-ups with no key pressed, and each provider has its own terms for that
 with it, why, the provider's page, and the date it was read, or null.
 `whyAgentMayNot` (`src/shared/agent-rules.ts`) is the one check: given an
 agent, whether it is a start or a follow-up, whether a person or the app does
-it, and whether it is part of a plan the person approved, it says why not in
-plain words, or null.
-Whatever else comes to hold an agent back is another reason in it, not a check
-of its own. Only Settings calls it so far, to show its answers. The
-orchestrator must ask it before it starts or messages an agent. Bots do not
-(below).
+it (opening it by hand, a pick in Dispatch, or the app by itself), and whether
+it is part of a plan the person approved, it says why not in plain words, or
+null. Whatever else comes to hold an agent back is another reason in it, not a
+check of its own. Settings calls it to show its answers, and Dispatch and its
+queue ask it (issue 1232, see [Dispatch](#dispatch)). The orchestrator must
+ask it before it starts or messages an agent. Bots do not (below).
 
-- A person can always start and message an agent, picking it in Dispatch too.
+- A person can always open and message an agent by hand.
+- A person can pick it in Dispatch too, unless its rule is `not-offered`, as
+  Cursor's is.
 - The app needs a rule that says `automatic`, and a plan the person approved.
   It does not send a follow-up to an agent whose follow-ups are off in
   Settings, Orchestration (`agentFollowUpsOff`).
@@ -12232,7 +12259,7 @@ orchestrator must ask it before it starts or messages an agent. Bots do not
 | Codex | yes, inside an approved plan | 2026-12-26 | [terms of use](https://openai.com/policies/terms-of-use/) |
 | Antigravity | yes, inside an approved plan, whole tasks only | 2026-12-26 | [terms](https://antigravity.google/terms) |
 | Grok Build | no: by hand | not read, tried 2026-12-26 | [xAI terms](https://x.ai/legal/terms-of-service) |
-| Cursor CLI | no: not offered for roles or the queue | 2026-12-26 | [acceptable use](https://cursor.com/acceptable-use-policy) |
+| Cursor CLI | no: not offered for roles, Dispatch, or its queue | 2026-12-26 | [acceptable use](https://cursor.com/acceptable-use-policy) |
 | OpenCode, an API key, a local model, or its own models | yes, inside an approved plan | 2026-12-26 | [providers](https://opencode.ai/docs/providers/) |
 | OpenCode, a ChatGPT plan | no: by hand | 2026-12-26 | [terms of use](https://openai.com/policies/terms-of-use/) |
 | OpenCode, GitHub Copilot | no: by hand | 2026-12-26 | [GitHub's changelog](https://github.blog/changelog/2026-01-16-github-copilot-now-supports-opencode/) |

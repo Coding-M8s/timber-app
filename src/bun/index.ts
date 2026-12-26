@@ -120,6 +120,7 @@ import { createWindowReveal } from "./window-reveal";
 import { createWorktreeCommands } from "./worktree-commands";
 import { createDispatchedWorkers } from "./dispatched-workers";
 import { dispatchesForPhone } from "../shared/dispatch";
+import { resumeAfterSave } from "../shared/dispatch-offer";
 import type { DispatchRunner } from "../shared/dispatch-runner";
 import { type EngineCoreParts, createEngineCore, windowRequests } from "./engine-core";
 import { createDispatches, createListParts, createSessionParts, createWakes } from "./engine-parts";
@@ -1172,8 +1173,9 @@ const engineParts: EngineCoreParts = {
 		configureFetching(after.fetch);
 		applyZoom(after.zoom);
 		applyAlertPreferences(after);
-		// Turned on again, Orchestration lets the queues go on.
-		if (after.showOrchestration && !before.showOrchestration) dispatches.resume(true);
+		// Turned on again, Orchestration lets the queues go on; the saved agents and their sign-ins decide what Dispatch holds back.
+		const resumed = resumeAfterSave(before, after);
+		if (resumed !== null) dispatches.resume(resumed.reread);
 		followSpeechSwitch(speech, before, after);
 		recordings.turn(after.recordTerminals);
 		graphemes = after.terminalGraphemes;
