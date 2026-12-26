@@ -317,7 +317,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("search in
 			await page.evaluate(`[...document.querySelectorAll(".change-file")].find(button => button.title === ${JSON.stringify(PATH)}).click()`);
 			await page.until(`document.querySelectorAll('[data-hunk="0-1"] > .diff-line').length >= 3`, "the diff showed");
 			// The language's colors load after the diff shows and draw its text again, which drops a selection made before.
-			await page.until(`document.querySelectorAll('[data-hunk="0-1"] .diff-text span[class]').length > 0`, "the diff was colored");
+			// The mark of a changed word (diff-word) is there from the start, so it does not tell that they loaded.
+			await page.until(`document.querySelectorAll('[data-hunk="0-1"] .diff-text span[class]:not(.diff-word)').length > 0`, "the diff was colored");
 			// Select until it stays.
 			const stays = `(() => { ${selectText(`document.querySelector('[data-hunk="0-1"]')`, "retries = 5")}; return new Promise(resolve => setTimeout(() => resolve(getSelection().toString() === "retries = 5"), 200)); })()`;
 			let stayed = false;

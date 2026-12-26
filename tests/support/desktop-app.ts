@@ -1,5 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TEST_CONTROL_VARIABLE, type ControlSession, type ControlState } from "../../src/bun/test-control";
@@ -150,7 +150,10 @@ export async function pollUntil<T>(attempt: () => Promise<T | undefined>, timeou
 /** Start the built app in the sandbox. The control channel answers once its window is made. */
 export function launchApp(sandbox: Sandbox, launcher: string): RunningApp {
 	let output = "";
-	const child: ChildProcess = spawn(launcher, [], { cwd: sandbox.home, env: sandboxEnvironment(sandbox), stdio: ["ignore", "pipe", "pipe"] });
+	// With no core dumps. Without a GPU, WebKit's web process compiles shaders on its main thread, and can still be at it
+	// when the app quits. WebKit then crashes it after 10 seconds, and Ubuntu's crash reporter took 10 to 25 more to read
+	// its memory, so it outlived the wait in `quit`. Linux takes a limit of 1 byte as "do not start the crash reporter".
+	const child: ChildProcess = spawn("prlimit", ["--core=1", launcher], { cwd: sandbox.home, env: sandboxEnvironment(sandbox), stdio: ["ignore", "pipe", "pipe"] });
 	child.stdout?.on("data", chunk => (output += String(chunk)));
 	child.stderr?.on("data", chunk => (output += String(chunk)));
 	const exited = new Promise<number | null>(resolve => child.on("exit", code => resolve(code)));
@@ -182,7 +185,7 @@ export function launchApp(sandbox: Sandbox, launcher: string): RunningApp {
 				return gone && left.length === 0;
 			};
 			const failure = () => new Error(gone
-				? `The app quit, but these processes of the sandbox were still running after 20 seconds: ${left.map(describeProcess).join(", ")}.\n${output}`
+				? `The app quit, but these processes of the sandbox were still running after 20 seconds: ${left.map(describeLeftProcess).join(", ")}.\n${output}`
 				: `The app did not quit within 20 seconds.\n${output}`);
 			await pollUntil(async () => quitted() || undefined, 20_000, failure, 100);
 		},
@@ -261,6 +264,32 @@ export function sessionHosts(sandbox: Sandbox): SessionHostProcess[] {
 /** A process by its id and command line, for a failure's message. */
 function describeProcess(pid: number): string {
 	return `${pid} (${commandLine(pid).join(" ").trim()})`;
+}
+
+/** A file of a process in /proc, or "?" once it is gone. */
+function procText(pid: number, file: string): string {
+	try {
+		return readFileSync(`/proc/${pid}/${file}`, "utf8").trim();
+	} catch {
+		return "?";
+	}
+}
+
+function threadsOf(pid: number): string[] {
+	try {
+		return readdirSync(`/proc/${pid}/task`);
+	} catch {
+		return [];
+	}
+}
+
+/**
+ * The same, with what each of its threads waits in, for a process that should have ended. That told why WebKit's
+ * web process outlived the app: one thread was writing a core dump (see `launchApp`).
+ */
+function describeLeftProcess(pid: number): string {
+	const waits = threadsOf(pid).map(id => `${procText(pid, `task/${id}/comm`)} in ${procText(pid, `task/${id}/wchan`)}`);
+	return `${describeProcess(pid)}, threads: ${waits.join("; ")}`;
 }
 
 /** Whether a process still runs. */

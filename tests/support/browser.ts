@@ -468,6 +468,9 @@ async function startBrowser(flags: string[] = []): Promise<StartedBrowser> {
 	}
 }
 
+/** How long a browser gets to say where it listens. On a new CI runner a step starts Chrome once before the tests, so this need not cover a cold disk. */
+const BROWSER_START_WAIT = 20_000;
+
 /** How long a browser gets to end after SIGTERM before it is killed. */
 const BROWSER_STOP_WAIT = 5000;
 
@@ -519,7 +522,7 @@ async function helpersEnded(profile: string): Promise<void> {
 async function connect(browser: ChildProcessByStdio<null, null, Readable>, stop: () => Promise<void>): Promise<StartedBrowser> {
 	const debugUrl = await new Promise<string>((found, failed) => {
 		let seen = "";
-		const timer = setTimeout(() => failed(new Error(`The browser did not start: ${seen.slice(0, 300)}`)), 20_000);
+		const timer = setTimeout(() => failed(new Error(`The browser did not start in ${BROWSER_START_WAIT / 1000} seconds: ${seen.slice(-600)}`)), BROWSER_START_WAIT);
 		browser.stderr.on("data", (chunk: Buffer) => {
 			seen += chunk.toString();
 			const match = /DevTools listening on (ws:\/\/\S+)/.exec(seen);
@@ -527,7 +530,7 @@ async function connect(browser: ChildProcessByStdio<null, null, Readable>, stop:
 			clearTimeout(timer);
 			found(match[1]!);
 		});
-		browser.once("exit", () => failed(new Error(`The browser ended early: ${seen.slice(0, 300)}`)));
+		browser.once("exit", () => failed(new Error(`The browser ended early: ${seen.slice(-600)}`)));
 	});
 	const port = new URL(debugUrl).port;
 	const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json() as { webSocketDebuggerUrl: string };
