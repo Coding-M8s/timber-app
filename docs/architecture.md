@@ -12562,9 +12562,8 @@ orchestrator). Its words and the checks of a request are in
 - **Workers.** While the tile holds a conversation of the primary checkout,
   that checkout has no worker tile, linked to an issue or not, so its other
   agents and its pull request do not show on the desktop board, and it is
-  not compared for file overlaps (`orchestratorHolds`). The phone, having no
-  tile, leaves out the marked orchestrator, and the primary checkout while an
-  agent sleeps there and none runs.
+  not compared for file overlaps (`orchestratorHolds`). The phone's board
+  leaves out the same conversation, which its first card shows (issue 1243).
 
 ### The orchestrator's plan
 
@@ -12673,7 +12672,7 @@ none), and how the saved value is read.
   picked for a row does.
 - **Judging a role** is in two parts. `whyNoRole` (`dispatch-offer.ts`) asks
   the provider rules about the saved agent's command and its executable.
-  `whyRoleAgentMissing` (`src/mainview/crew-role-format.ts`) says that it is
+  `whyRoleAgentMissing` (`src/shared/crew-role-words.ts`) says that it is
   not installed, or not looked for yet. Neither puts another agent in its
   place. Only an agent that is no longer saved counts as no role.
 - **The implementer** reaches Dispatch in `DispatchState.crews`, every saved
@@ -14921,6 +14920,16 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   Both also hand out that xterm as a screen to read an agent's question from,
   and `src/phone/screens/CardQuestions.tsx` draws what a card asks (issue 1236).
   Rules are in [docs/phone.md](phone.md#issue-1093-the-orchestration-row-and-board).
+- **The orchestrator and its plan on the phone (issue 1243).**
+  `orchestratorOffer` (`src/shared/orchestrator-start.ts`) picks what a new
+  orchestrator starts with, for the desktop's tile and for `readOrchestrator`.
+  `src/bun/phone-crew.ts` holds the phone's rules over the plan's requests, and
+  the crew plan runner takes their `whyNot` for its own turn.
+  `src/mainview/crew-plan-rows.ts` and `components/PlanAgentFields.tsx` are the
+  plan card's parts both pages use. `screens/OrchestratorCard.tsx`,
+  `PlanCard.tsx`, `PlanReviewScreen.tsx`, and `PlanStartScreen.tsx` draw it,
+  and `plan-send.ts` sends a decision once. Rules are in
+  [docs/phone.md](phone.md#issue-1243-the-orchestrator-and-its-plan).
 - **Dispatch on the phone (issues 1094 and 1237).** `src/phone/dispatch-plan.ts`
   is the desktop dialog's rows over what a phone reads: the saved agents with
   their commands (`readDispatchAgents`), Timber's model lists

@@ -80,6 +80,10 @@ describe("where Back goes", () => {
 	test("to the board a worker was opened from, and from Dispatch to its board", () => {
 		expect(backs(at(board, { ...worktree, tab: "sessions" }))).toEqual([board, WORKSPACE]);
 		expect(backs(at(board, { name: "dispatch", repository: "/r" }))).toEqual([board, WORKSPACE]);
+		// The orchestrator's plan (issue 1243), and the orchestrator opened from Plan work.
+		expect(backs(at(board, { name: "plan-review", repository: "/r" }))).toEqual([board, WORKSPACE]);
+		expect(backs(at(board, { name: "plan-start", repository: "/r" }))).toEqual([board, WORKSPACE]);
+		expect(backs(at(board, { name: "plan-start", repository: "/r" }, worktree))).toEqual([board, WORKSPACE]);
 	});
 
 	test("from New worktree of the list's + to Workspace", () => {

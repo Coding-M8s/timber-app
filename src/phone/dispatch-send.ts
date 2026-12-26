@@ -19,7 +19,7 @@ export type Sent =
 /** Said after a write with no answer: the page sends nothing again by itself, and neither should the person before they look. */
 export const LOOK_BEFORE_AGAIN = "The board shows what started. Look at it before you try again.";
 
-async function sent(answer: Promise<{ outcome: string } | { outcome: "refused"; message: string }>): Promise<Sent> {
+export async function sent(answer: Promise<{ outcome: string } | { outcome: "refused"; message: string }>): Promise<Sent> {
 	try {
 		const result = await answer;
 		return "message" in result ? { outcome: "refused", message: result.message } : { outcome: "done" };

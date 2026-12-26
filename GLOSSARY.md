@@ -246,7 +246,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   which lists a tracker's issues, linked or not.
 - **Orchestrator.** A repository's planning agent (issue 1229): an ordinary
   agent session in the primary checkout, shown in the first tile of the
-  Orchestration board, which you type to like any other. It is not a worker.
+  Orchestration board (a phone's first card), which you type to like any other.
+  It is not a worker.
   With none started, that tile holds an agent conversation already running or
   kept in the primary checkout. It proposes a **crew plan** and hands out
   its tasks, and starts nothing by itself. src/shared/orchestrator.ts.

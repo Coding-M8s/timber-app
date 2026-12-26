@@ -1,3 +1,4 @@
+import { readPlan } from "../orchestrator";
 import { isRecord, text } from "./changes-params";
 import type { CreatePullRequestRequest, HeadSubjectRequest } from "../timber-pr";
 import type { IssueUpdate } from "../bots";
@@ -202,13 +203,13 @@ export function readHeaderColorParams(params: unknown): HeaderColorRequest {
 }
 
 /** What a phone may start in place of a plain shell: at most one of these, each read by its own rule. */
-const STARTS = ["agent", "multiplexer", "timberWorktreeSetup", "workflowAgent", "command"] as const;
+const STARTS = ["agent", "multiplexer", "timberWorktreeSetup", "workflowAgent", "command", "orchestrator"] as const;
 
 /**
  * A shell, one saved agent, one saved multiplexer (issue 950), the
  * worktree's setup scripts (with a workflow's or without), a workflow's agent
- * (issue 918), or a typed command (issue 950), at the size a phone starts a
- * terminal. Never more than one of them, and never an arena attempt, an agent
+ * (issue 918), a typed command (issue 950), or the orchestrator with its plan
+ * (issue 1243), at the size a phone starts a terminal. Never more than one of them, and never an arena attempt, an agent
  * in place of a workflow's, a prompt for one, a resumed or restored session,
  * a name, or a review. A typed command is one line with no tab, at
  * most COMMAND_TEXT_LIMIT characters, as the main process checks it again.
@@ -219,7 +220,7 @@ export function readOpenTerminalParams(params: unknown): OpenTerminalRequest {
 	if (record.cols !== PHONE_COLS || record.rows !== PHONE_ROWS) throw new Error(`A phone starts a terminal at ${PHONE_COLS} by ${PHONE_ROWS}.`);
 	const request: OpenTerminalRequest = { repository: path(record, "repository"), worktree: path(record, "worktree"), cols: PHONE_COLS, rows: PHONE_ROWS };
 	const asked = STARTS.filter(key => Object.hasOwn(record, key));
-	if (asked.length > 1) throw new Error("A phone starts one of an agent, a multiplexer, setup, a workflow's agent, or a command, not more.");
+	if (asked.length > 1) throw new Error("A phone starts one of an agent, a multiplexer, setup, a workflow's agent, a command, or the orchestrator, not more.");
 	if (asked[0] === "agent") request.agent = limited(record, "agent", MAX_NAME_LENGTH);
 	if (asked[0] === "multiplexer") request.multiplexer = limited(record, "multiplexer", MAX_NAME_LENGTH);
 	if (asked[0] === "timberWorktreeSetup") request.timberWorktreeSetup = setupOf(record.timberWorktreeSetup);
@@ -229,7 +230,19 @@ export function readOpenTerminalParams(params: unknown): OpenTerminalRequest {
 		if (problem !== null) throw new Error(`The request needs command as one line of text, at most ${COMMAND_TEXT_LIMIT} characters: ${problem}`);
 		request.command = record.command as string;
 	}
+	if (asked[0] === "orchestrator") request.orchestrator = orchestratorOf(record.orchestrator);
 	return request;
+}
+
+/** The orchestrator with a plan, and the agent and command the phone showed, which the desktop compares. It starts with no plan only at the desktop. */
+function orchestratorOf(value: unknown): NonNullable<OpenTerminalRequest["orchestrator"]> {
+	const start = asRecord(value, "the orchestrator");
+	only(start, ["plan", "shown"], "the orchestrator");
+	const read = readPlan(start.plan);
+	if (!read.ok) throw new Error(read.message);
+	const shown = asRecord(start.shown, "the orchestrator's agent");
+	only(shown, ["agent", "command"], "the orchestrator's agent");
+	return { plan: read.plan, shown: { agent: limited(shown, "agent", MAX_NAME_LENGTH), command: limited(shown, "command", MAX_COMMAND_LENGTH) } };
 }
 
 /** Setup with a workflow's scripts after the ordinary ones, or with none. */

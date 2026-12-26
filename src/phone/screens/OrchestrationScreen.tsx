@@ -1,4 +1,4 @@
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { askedOf } from "../../shared/agent-question";
 import type { Repository } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
@@ -9,17 +9,22 @@ import { NotStartedGlyph, StatusGlyph } from "../../mainview/components/StatusGl
 import { DISPATCH_LABEL } from "../../mainview/dispatch-format";
 import { type QueuedRow, REMOVE_FROM_QUEUE, startLabel } from "../../mainview/dispatch-queue-format";
 import { NO_WORKERS_TEXT, ORCHESTRATION_LABEL, type WorkerTile, describeWorkerDetail, describeWorkerIssue, openPullRequestLabel } from "../../mainview/orchestration-format";
+import type { CrewQuestion } from "../../shared/crew";
+import { hasPlanToShow } from "../../mainview/crew-plan-format";
 import { sendQueueChange } from "../dispatch-send";
 import { taskRef } from "../../shared/dispatch";
-import { type PhoneBoardGroup, type PhoneBoardView, type PhoneWorkerSources, boardLayout, describeCardFoot, describeMergedPull, describeQueuedWait, phoneBoard, queuedCardKey, workerCardKey } from "../orchestration";
-import type { PhoneOrchestration } from "../orchestration-reads";
+import { type PhoneBoardGroup, type PhoneBoardView, type PhoneWorkerSources, boardLayout, describeCardFoot, describeMergedPull, describeQueuedWait, phoneBoard, phoneOrchestrator, queuedCardKey, workerCardKey } from "../orchestration";
+import type { OrchestrationReads, PhoneOrchestration } from "../orchestration-reads";
 import type { LineScreen } from "../screen-pool";
 import { SIDEWAYS_QUERY } from "../sideways";
 import { useCardPlace } from "../use-card-place";
 import { useMedia } from "../use-media";
+import { usePermissions } from "../use-permissions";
 import { type FollowedScreens, useOrchestration, useScreens } from "../use-orchestration";
-import { CARD_LOST, type CardAsking, OrchestratorGroup, WorkerScreen } from "./CardQuestions";
-import { Chevron, ConnectionStatus, type Status } from "./parts";
+import { CARD_LOST, type CardAsking, WorkerScreen } from "./CardQuestions";
+import { OrchestratorCard, type OrchestratorCardProps } from "./OrchestratorCard";
+import { ScreenHeader, type Status } from "./parts";
+import { PlanCard } from "./PlanCard";
 
 /** Where a card's button goes: the worker's session, its worktree when it has none or is merged, or its pull request. */
 export type OpenWorker = (worktreeId: string, to: { session: string } | { tab: "sessions" | "pull-request" }) => void;
@@ -35,6 +40,9 @@ export interface OrchestrationScreenProps {
 	onOpen: OpenWorker;
 	/** Open the Dispatch screen (issue 1094). */
 	onDispatch: () => void;
+	/** Open the screen that plans work with the orchestrator, and the one that reviews its plan (issue 1243). */
+	onPlan: () => void;
+	onReview: () => void;
 }
 
 /** What a queued issue's two buttons do, or null while they are off: not connected, or another press still runs. */
@@ -77,38 +85,32 @@ function useAsking(engine: PhoneEngine | null, board: PhoneOrchestration, sessio
  * square card with the last lines of its agent's screen. Dispatch, and a queued issue's Start now and Remove (issue
  * 1094), are the desktop's own, and a card answers what its worker asks (issue 1236). Upright the cards are stacked and the board scrolls down,
  * with Dispatch at the foot; sideways the same cards are one row that scrolls along, and Dispatch is in the header.
+ * The orchestrator's card is first, and its plan's, while there is one, after it (issue 1243).
  */
-export function OrchestrationScreen({ engine, repository, board, workspace, status, onBack, onOpen, onDispatch }: OrchestrationScreenProps) {
+export function OrchestrationScreen({ engine, repository, board, workspace, status, onBack, onOpen, onDispatch, onPlan, onReview }: OrchestrationScreenProps) {
 	const scroller = useRef<HTMLDivElement>(null);
-	const live = status === "not-connected" ? null : engine;
+	const live = liveEngine(engine, status);
 	const read = useOrchestration(board, live, repository, workspace.pullRequests);
 	const view = phoneBoard(repository, { ...workspace, ...read });
-	const layout = boardLayout(view.groups, view.orchestrator);
+	const head = headCards(repository, { ...workspace, ...read }, read);
+	const layout = boardLayout(view.groups, head.session?.id, head.plan !== null);
 	const screens = useScreens(scroller, live, layout);
 	const asking = useAsking(live, board, workspace.sessions);
 	useCardPlace(scroller, board.place, layout);
 	const sideways = useMedia(SIDEWAYS_QUERY);
 	const changeQueue = useQueueChange(live, repository.path, board);
-	const dispatch = <button type="button" className={sideways ? "button-small worker-dispatch" : "button-main"} data-dispatch="true" disabled={live === null} onClick={onDispatch}>{DISPATCH_LABEL}</button>;
+	const dispatch = dispatchButton(sideways, live, onDispatch);
 	const back = () => {
 		board.tell(null);
 		onBack();
 	};
 	return (
 		<main className="screen" data-screen="orchestration">
-			<header className="header diff-header">
-				<button type="button" className="back" aria-label="Back to Workspace" onClick={back}><Chevron back size={20} /></button>
-				<div className="worktree-title">
-					<h1>{ORCHESTRATION_LABEL}</h1>
-					<span className="row-detail">{repository.name}</span>
-				</div>
-				<ConnectionStatus status={status} />
-				{sideways && dispatch}
-			</header>
+			<ScreenHeader title={ORCHESTRATION_LABEL} detail={repository.name} status={status} back="Back to Workspace" onBack={back}>{sideways && dispatch}</ScreenHeader>
 			<BoardLines view={view} />
 			<BoardNotice notice={read.notice} />
 			<div ref={scroller} className="scroller worker-board">
-				<OrchestratorGroup questions={view.orchestrator} asking={asking} />
+				<HeadCards head={head} offer={read.offer} questions={view.orchestrator} screens={screens} board={board} engine={live} asking={asking} onOpen={onOpen} onPlan={onPlan} onReview={onReview} />
 				{view.groups.map(group => <Group key={group.group} group={group} screens={screens} asking={asking} onOpen={onOpen} changeQueue={changeQueue} />)}
 				<NoWorkers view={view} />
 			</div>
@@ -117,15 +119,56 @@ export function OrchestrationScreen({ engine, repository, board, workspace, stat
 	);
 }
 
+/** The engine while the desktop can be asked. */
+const liveEngine = (engine: PhoneEngine | null, status: Status): PhoneEngine | null => status === "not-connected" ? null : engine;
+
+/** Dispatch: at the foot upright, and in the header sideways. */
+const dispatchButton = (sideways: boolean, live: PhoneEngine | null, onDispatch: () => void) =>
+	<button type="button" className={sideways ? "button-small worker-dispatch" : "button-main"} data-dispatch="true" disabled={live === null} onClick={onDispatch}>{DISPATCH_LABEL}</button>;
+
 /** Why something on the board did not do what was asked. */
 function BoardNotice({ notice }: { notice: string | null }) {
 	if (notice === null) return null;
 	return <p className="field-error worker-notice" role="alert" data-worker-notice="true">{notice}</p>;
 }
 
+/** The orchestrator's card, and its plan's while there is one. */
+function HeadCards({ head: { orchestrator, session, plan, dispatches }, offer, questions, screens, board, engine, asking, onOpen, onPlan, onReview }: {
+	head: ReturnType<typeof headCards>;
+	offer: OrchestrationReads["offer"];
+	questions: readonly CrewQuestion[];
+	screens: FollowedScreens;
+	board: PhoneOrchestration;
+	engine: PhoneEngine | null;
+	asking: CardAsking;
+	onOpen: OrchestratorCardProps["onOpen"];
+	onPlan: () => void;
+	onReview: () => void;
+}) {
+	const wakes = usePermissions(engine, engine !== null)?.wake === true;
+	// A session that started or ended may change what would start.
+	useEffect(() => void board.rereadOffer(), [board, session?.id]);
+	return (
+		<>
+			<OrchestratorCard
+				orchestrator={orchestrator} offer={offer} questions={questions} asking={asking} wakes={wakes} onOpen={onOpen} onPlan={onPlan}
+				lines={session === null ? undefined : screens.texts[session.id]} drawing={(session === null ? null : screens.drawings[session.id]) ?? null}
+			/>
+			{plan !== null && <PlanCard engine={engine} board={board} view={plan} dispatches={dispatches} onReview={onReview} />}
+		</>
+	);
+}
+
+/** What the two cards over the groups show: the orchestrator's, always, and its plan's while there is one (issue 1243). */
+function headCards(repository: Repository, sources: PhoneWorkerSources, { offer, plan, dispatches: read }: OrchestrationReads) {
+	const orchestrator = phoneOrchestrator(repository, sources, offer);
+	const dispatches = read ?? undefined;
+	return { orchestrator, dispatches, session: orchestrator.running?.session ?? null, plan: hasPlanToShow(plan ?? undefined, dispatches) ? plan! : null };
+}
+
 /** What an empty board says, once nothing is being read. */
-function NoWorkers({ view: { groups, notes, orchestrator } }: { view: PhoneBoardView }) {
-	if (groups.length > 0 || notes.length > 0 || orchestrator.length > 0) return null;
+function NoWorkers({ view: { groups, notes } }: { view: PhoneBoardView }) {
+	if (groups.length > 0 || notes.length > 0) return null;
 	return (
 		<div className="empty" data-no-workers="true">
 			<p>{NO_WORKERS_TEXT.title}</p>

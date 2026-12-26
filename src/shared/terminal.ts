@@ -363,7 +363,17 @@ export interface OpenTerminalRequest {
 	 * holds the prompt. Refused for an agent its provider's rules bar, and, for
 	 * a new one, while the repository's orchestrator runs.
 	 */
-	orchestrator?: { plan?: OrchestratorPlan };
+	orchestrator?: { plan?: OrchestratorPlan; shown?: ShownOrchestrator };
+}
+
+/**
+ * The agent and command a phone showed before it asked to start the
+ * orchestrator (issue 1243). The desktop starts nothing when it would now
+ * start another; only a phone sends it.
+ */
+export interface ShownOrchestrator {
+	agent: string;
+	command: string;
 }
 
 export type OpenTerminalResult =

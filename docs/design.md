@@ -2346,10 +2346,9 @@ does without it.
   you press Enter.
 - **After a restart** it comes back as other kept sessions do, and is sent
   nothing. Only one session of a repository is the orchestrator at a time.
-- **On the phone** there is no orchestrator tile yet. The orchestrator is
-  not one of its workers there either, nor is an agent asleep in the primary
-  checkout. What waits on the orchestrator to be answered does show there, on
-  a card of its own (issue 1236).
+- **On the phone** it is the first card of the board (issue 1243; see Phone
+  orchestration below). Like the tile, that card holds the primary checkout's
+  conversation, so it is no worker there.
 
 ### The orchestrator's plan
 
@@ -2399,7 +2398,9 @@ started before you approve.
   `timber crew status`, which also gives the approved plan with its briefs.
 - **Turning Orchestration off** answers no crew command and starts nothing
   from the queue. The plan is kept.
-- **On the phone** the plan is not shown yet.
+- **On the phone** the plan is a card under the orchestrator's, and is edited
+  and approved on a screen of its own (issue 1243; see Phone orchestration
+  below). "Clear plan" stays on the desktop.
 
 ### Follow-ups
 
@@ -5405,7 +5406,7 @@ issues with one press (issue 1091).
 ## Phone
 
 The phone page (issues 449, 450, 451, 453, 454, 456, 457, 816, 818, 822, 912,
-914, 919, 1093, and 1094, see [docs/phone.md](phone.md)) has seventeen screens, in Timber Light or Timber Dark
+914, 919, 1093, 1094, and 1243, see [docs/phone.md](phone.md)) has nineteen screens, in Timber Light or Timber Dark
 (issue 457) through the desktop's theme variables: `bgApp` behind the
 screens, the header, tabs, and rows on `--surface` (`bgApp` in dark,
 white `bgRaised` in light), `bgRaised` for fields and the Confirm card, 1px
@@ -5961,8 +5962,8 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   follows, then each `timber crew ask` question, oldest first, under 1px
   lines. A choice is a button at least 44px high, as on the Terminal screen. A
   crew question also has a box "Your answer" with "Send" beside it, so both are
-  in view sideways too. The orchestrator's questions are on a card named
-  "Orchestrator" before the groups, in no count, shown only while it has one.
+  in view sideways too. The orchestrator's questions are on its card, the
+  first one, in no count.
   The phone's "Answer buttons" switch is the Terminal screen's alone: these
   buttons show without it. Why an answer did not arrive is under the lines at
   the top of the board, with the issue's number. When nobody heard whether it
@@ -5973,6 +5974,30 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   queued one's command scrolls in the room that is left, and "Dispatch…" is a
   44px button at the right of the header, before the connection's state as other
   header buttons are.
+- **The orchestrator and its plan** (issue 1243). The first card, under
+  "Orchestrator", is there whether or not one runs: its state with the mark,
+  its agent and "Main checkout", its last lines or what it asks, "Plan…" and,
+  with a conversation, "Open". With none running the middle says why Plan is
+  off, or that Plan starts it. Asleep, Open goes to the Sessions tab, where it
+  is woken. The next card, under "Plan", is there while there is a plan, a task
+  outside it, or Pause: "Pause" or "Resume" and "Review" 44px high, then the
+  tasks outside the plan with "Start it" and "Refuse", the proposed plan, and
+  the approved one. Each task shows its place in the order, title, agent and
+  model, issue choice, commands, and its brief behind "Brief". Upright the
+  card is as tall as its tasks; sideways it is a square of the row that
+  scrolls inside.
+  **Review plan** has New worktree's header, one column, and foot, with "Send
+  back" and "Approve". Every task can be edited, moved, or removed, with the
+  desktop card's fields, commands, and reasons. A plan that changed while the
+  screen is open replaces it under "The plan changed. This is the new one.",
+  and the next press waits half a second. One decided elsewhere closes the
+  screen, and the board says so. Approve is off, with the reason over the
+  foot, while a task creates an issue and the phone may not, or while the plan
+  is too large for one message.
+  **Plan work**, from "Plan…", has the Plan box's words: the goal, the tracker
+  and its open issues to tick, "Runs on the desktop" with the command that
+  starts the orchestrator (or that the running one takes the plan), the exact
+  message, then "Cancel" and "Plan".
 - **Dispatch issues** (issue 1094), from the board's "Dispatch…": New
   worktree's header, one column, and foot, with Cancel and "Dispatch 2". The
   desktop dialog's sentence in 13px `text2`, Tracker (when two are set up), and

@@ -1,5 +1,8 @@
 import type { ArenaList } from "../shared/arenas";
 import type { CrewQuestion } from "../shared/crew";
+import type { OrchestratorOffer } from "../shared/orchestrator-start";
+import { isRunningOrchestrator } from "../shared/orchestrator";
+import type { ShownStatus } from "../shared/session-status";
 import { type DispatchState, isFix, taskKey } from "../shared/dispatch";
 import type { Repository, Worktree } from "../shared/model";
 import type { PullRequestList } from "../shared/pull-requests";
@@ -8,6 +11,7 @@ import { type BoardGroup, WORKER_GROUP_ORDER, describeWorkerSummary } from "../s
 import { describeStarting } from "../mainview/dispatch-format";
 import { HELD_ON_PHONE, PLAN_UNKNOWN, type QueuedRow, STARTS_WITH_PLACE, describeLimit, describeWait, limitOf, limitWords, queuedRows } from "../mainview/dispatch-queue-format";
 import { type WorkerTile, needsYouCount, orchestrates, questionsIn, workersOf } from "../mainview/orchestration-format";
+import { ORCHESTRATOR_TEXT, describeRunningOrchestrator, orchestratorTarget } from "../mainview/orchestrator-format";
 import { seenIn } from "../mainview/seen-status";
 import { describeWaiting } from "../mainview/waiting";
 import type { OrchestrationReads } from "./orchestration-reads";
@@ -54,16 +58,14 @@ export interface PhoneWorkerSources {
 	questions?: readonly CrewQuestion[] | undefined;
 }
 
-const isRunningAgent = (session: TerminalSession) => session.kind === "agent" && session.state.kind === "running";
-
 /** What `workersOf` reads, from what the phone has. */
 function workerSources(repository: Repository, { arenas, pullRequests, sessions, sleeping = [], issues = {}, dispatches: read, questions }: PhoneWorkerSources) {
 	return {
 		arenas, pullRequests, issues, questions, dispatches: read ?? undefined,
 		sessionsOf: (worktree: Worktree) => sessionsIn(sessions, worktree),
 		asleep: (worktree: Worktree) => sleeping.includes(worktree.id),
-		// An orchestrator asleep in the primary checkout cannot be told from another agent here, so neither is a worker (issue 1229).
-		held: (worktree: Worktree) => worktree.path === repository.path && sleeping.includes(worktree.id) && !sessionsIn(sessions, worktree).some(isRunningAgent),
+		// The orchestrator's card holds the primary checkout's conversation, running or asleep, as the desktop's tile does (issue 1243).
+		held: (worktree: Worktree) => worktree.path === repository.path && (orchestratorTarget(sessionsIn(sessions, worktree), []) !== null || sleeping.includes(worktree.id)),
 		seen: seenIn(sessions),
 	};
 }
@@ -78,6 +80,40 @@ export const phoneWorkers = (repository: Repository, sources: PhoneWorkerSources
 export function orchestratorQuestions(repository: Repository, sources: PhoneWorkerSources): readonly CrewQuestion[] {
 	const primary = repository.worktrees.find(worktree => worktree.path === repository.path);
 	return primary !== undefined && orchestrates(primary, workerSources(repository, sources)) ? questionsIn(primary, sources.questions) : [];
+}
+
+/** What the orchestrator's card shows (issue 1243), first on the board whether or not one runs. */
+export interface PhoneOrchestrator {
+	/** The running conversation it stands for, or null. */
+	running: { session: TerminalSession; typed: boolean } | null;
+	asleep: boolean;
+	words: string;
+	status: ShownStatus | null;
+	seen: boolean;
+	/** The agent's name, or empty while none is known. */
+	agent: string;
+	/** The primary checkout's worktree, by id, or null when it is not listed. */
+	worktree: string | null;
+}
+
+/**
+ * The desktop tile's choice, from what a phone has: the marked orchestrator
+ * running, else one asleep, else the newest agent running in the primary
+ * checkout, else any agent asleep there.
+ */
+export function phoneOrchestrator(repository: Repository, sources: PhoneWorkerSources, offer: OrchestratorOffer | null | undefined): PhoneOrchestrator {
+	const primary = repository.worktrees.find(worktree => worktree.path === repository.path);
+	const sessions = primary === undefined ? [] : sessionsIn(sources.sessions, primary);
+	const target = orchestratorTarget(sessions, []);
+	const running = target?.kind === "running" && (isRunningOrchestrator(target.session) || offer?.asleep !== true) ? target : null;
+	const card = { running, asleep: false, status: null, seen: false, agent: "", worktree: primary?.id ?? null };
+	if (running !== null) {
+		const { agent, status, seen, words } = describeRunningOrchestrator(running, seenIn(sources.sessions));
+		return { ...card, agent, status, seen, words };
+	}
+	const asleep = offer?.asleep === true || (primary !== undefined && (sources.sleeping ?? []).includes(primary.id));
+	if (asleep) return { ...card, asleep, words: ORCHESTRATOR_TEXT.asleep };
+	return { ...card, agent: offer?.start?.agent ?? "", words: ORCHESTRATOR_TEXT.notStarted };
 }
 
 /**
@@ -117,10 +153,12 @@ export const queuedCardKey = ({ line }: Pick<QueuedRow, "line">): string => `que
 
 /** What the orchestrator's card is found by. */
 export const ORCHESTRATOR_CARD_KEY = "orchestrator";
+export const PLAN_CARD_KEY = "plan";
 
-/** Changes whenever a card was added, moved, or removed, or shows another session. */
-export const boardLayout = (groups: readonly PhoneBoardGroup[], orchestrator: readonly CrewQuestion[] = []): string => [
-	...(orchestrator.length > 0 ? [ORCHESTRATOR_CARD_KEY] : []),
+/** Changes whenever a card was added, moved, or removed, or shows another session. `session` is the orchestrator's card's, and `plan` whether the plan's card shows. */
+export const boardLayout = (groups: readonly PhoneBoardGroup[], session: string = "", plan = false): string => [
+	`${ORCHESTRATOR_CARD_KEY}\0${session}`,
+	...(plan ? [PLAN_CARD_KEY] : []),
 	...groups.flatMap(each => each.group === "queued" ? each.queued.map(queuedCardKey) : each.workers.map(worker => `${workerCardKey(worker)}\0${worker.session?.id ?? ""}`)),
 ].join("\n");
 

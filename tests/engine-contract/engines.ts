@@ -47,7 +47,7 @@ export type ContractEngine = Pick<Engine,
 	| "readTrialSections" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "saveTerminalRecording" | "closeTerminal" | "answerTerminal" | "planWithOrchestrator" | "listSleepingSessions" | "wakeSession"
 	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "readMergedName" | "changeDispatchQueue"
 	| "savePreferences" | "readDispatchAgents" | "listArenaModels" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys"
-	| "readBackups" | "deleteBackup" | "readCrewQuestions" | "answerCrewQuestion" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "pauseCrew" | "readFollowUps" | "changeFollowUp"
+	| "readBackups" | "deleteBackup" | "readCrewQuestions" | "answerCrewQuestion" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "pauseCrew" | "readFollowUps" | "changeFollowUp"
 >;
 
 /** The name of the shell that sleeps in the linked worktree. */
@@ -388,7 +388,7 @@ function bunEngineBy(by: By): EngineFactory {
 			dispatches,
 			crewPlans,
 			followUps,
-			sessionLayout: { attend: () => {}, changed: () => void (heard.layoutSaves += 1) },
+			sessionLayout: { attend: () => {}, changed: () => void (heard.layoutSaves += 1), sleepingOrchestratorWorktrees: () => [] },
 			phoneAlerts: { changed: change => void heard.phoneAlerts.push(change), review: () => {} },
 		});
 		window = createEngineCore(parts, { by: "window" });
@@ -407,13 +407,22 @@ function bunEngineBy(by: By): EngineFactory {
 
 /** A phone's requests, asked as by one that stays paired, with the window's own for what a phone may not ask. */
 const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
-	({ ...pick(window, WINDOW_ONLY), ...phone, dispatchIssues: request => phone.dispatchIssues(request, () => null), wakeSession: request => phone.wakeSession(request, () => null) });
+	({
+		...pick(window, WINDOW_ONLY), ...phone,
+		dispatchIssues: request => phone.dispatchIssues(request, () => null),
+		wakeSession: request => phone.wakeSession(request, () => null),
+		// A phone starts an orchestrator only as it showed it, which the suites' requests do not say: those are the window's.
+		openTerminal: request => request.orchestrator === undefined ? phone.openTerminal(request, () => null) : window.openTerminal(request),
+		planWithOrchestrator: request => phone.planWithOrchestrator(request, () => null),
+		decideCrewPlan: decision => phone.decideCrewPlan(decision, () => null),
+		decideCrewTask: decision => phone.decideCrewTask(decision, () => null),
+	});
 
 /** The scene has no tracker to read. */
 const noTracker = async () => ({ ok: false as const, unsupported: false as const, message: "The scene has no tracker." });
 
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "readFileOverlaps", "planWithOrchestrator", "readCrewQuestions", "answerCrewQuestion", "readCrewPlan", "decideCrewPlan", "decideCrewTask", "pauseCrew", "readFollowUps", "changeFollowUp"] as const;
+const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "readFollowUps", "changeFollowUp"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;

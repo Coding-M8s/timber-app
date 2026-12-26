@@ -1,3 +1,4 @@
+import type { CrewPlanView } from "../src/shared/crew-plan";
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { limitOf, limitWords, queuedRows } from "../src/mainview/dispatch-queue-format";
@@ -46,8 +47,8 @@ const withMerged = (sources: Awaited<ReturnType<typeof demo>>["sources"], branch
 
 function render(engine: PhoneEngine, repository: Repository, sources: Awaited<ReturnType<typeof demo>>["sources"], read = true, notice: string | null = null) {
 	const board = createPhoneOrchestration(TIMBER);
-	const state = { dispatches: read ? sources.dispatches : undefined, pullRequests: sources.pullRequests, issues: {}, notice };
-	return renderToStaticMarkup(<OrchestrationScreen engine={engine} repository={repository} board={{ ...board, getState: () => state }} workspace={sources} status="demo" onBack={() => undefined} onOpen={() => undefined} onDispatch={() => undefined} />);
+	const state = { dispatches: read ? sources.dispatches : undefined, pullRequests: sources.pullRequests, issues: {}, notice, plan: null, offer: null };
+	return renderToStaticMarkup(<OrchestrationScreen engine={engine} repository={repository} board={{ ...board, getState: () => state }} workspace={sources} status="demo" onBack={() => undefined} onOpen={() => undefined} onDispatch={() => undefined} onPlan={() => undefined} onReview={() => undefined} />);
 }
 
 /** Each group's name and count, in the order they are drawn. */
@@ -197,6 +198,11 @@ describe("what the board reads", () => {
 		let tell: (next: DispatchState) => void = () => {};
 		const made: OrchestrationEngine = {
 			readDispatches: async () => state(3),
+			readCrewPlan: async () => null,
+			onCrewPlanChanged: () => () => undefined,
+			readOrchestrator: async () => null,
+			onSleepingSessionsChanged: () => () => undefined,
+			onAgentsChanged: () => () => undefined,
 			onDispatchesTold: listener => {
 				tell = listener;
 				return () => void (tell = () => {});
@@ -254,6 +260,36 @@ describe("what the board reads", () => {
 		unread.open(engine({ readDispatches: () => Promise.reject(new Error("busy")) }).made);
 		await settle();
 		expect(unread.getState().dispatches).toBeNull();
+	});
+
+	test("a plan told beats a read begun before it, a failed read keeps the last one, and a new connection reads again", async () => {
+		const answers: { resolve: (value: CrewPlanView | null) => void; reject: (error: Error) => void }[] = [];
+		let hear: (next: CrewPlanView) => void = () => {};
+		const { made } = engine({
+			readCrewPlan: () => new Promise((resolve, reject) => answers.push({ resolve, reject })),
+			onCrewPlanChanged: listener => {
+				hear = listener;
+				return () => undefined;
+			},
+		});
+		const view = (paused: boolean, repository = "/r"): CrewPlanView => ({ repository, proposed: null, approved: null, asks: [], paused, deciding: false });
+		const board = createPhoneOrchestration("/r");
+		const close = board.open(made);
+		hear(view(true, "/other"));
+		expect(board.getState().plan).toBeUndefined();
+		hear(view(true));
+		answers[0]!.resolve(view(false));
+		await settle();
+		expect(board.getState().plan?.paused).toBe(true);
+		close();
+		board.open(made);
+		answers[1]!.reject(new Error("busy"));
+		await settle();
+		expect(board.getState().plan?.paused).toBe(true);
+		const again = board.rereadPlan();
+		answers[2]!.resolve(view(false));
+		await again;
+		expect(board.getState().plan?.paused).toBe(false);
 	});
 
 	test("the pull requests last read are kept while a new connection has none yet", () => {

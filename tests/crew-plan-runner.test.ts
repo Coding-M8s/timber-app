@@ -597,3 +597,33 @@ describe("a follow-up the orchestrator sends (issue 1239)", () => {
 		expect((await one.ask({ command: "send", worker: "GH-14", text: "Go on." }).run())!.reason).toContain("has not started yet");
 	});
 });
+
+describe("a decision from a phone", () => {
+	const GONE = "This phone was removed.";
+
+	test("is not made when the phone may not make it by the time its turn comes", async () => {
+		const one = scene();
+		const { proposed } = await one.propose(NEW_TASK);
+		const decision = { repository: REPOSITORY, planId: proposed.id, decision: "approve" as const, revision: proposed.revision, rows: proposed.rows };
+		let gone: string | null = null;
+		const answer = one.crew.decide(decision, () => gone);
+		gone = GONE;
+		expect(await answer).toEqual({ outcome: "refused", message: GONE });
+		expect(one.issues).toEqual([]);
+		expect((await one.view()).proposed).not.toBeNull();
+	});
+
+	test("makes no further issue once the phone may not make one", async () => {
+		let gone: string | null = null;
+		const one = scene({ create: async request => {
+			gone = GONE;
+			return { outcome: "created", key: "91", url: "https://example.test", title: request.title, bodyCut: false, labels: [], notSet: [], problem: null };
+		} });
+		const { proposed } = await one.propose(NEW_TASK, { ...NEW_TASK, title: "Document it again", newIssue: { title: "Another", body: "x" } });
+		const answer = await one.crew.decide({ repository: REPOSITORY, planId: proposed.id, decision: "approve", revision: proposed.revision, rows: proposed.rows }, () => gone);
+		expect(answer).toEqual({ outcome: "refused", message: GONE });
+		expect(one.issues).toHaveLength(1);
+		// The issue made is kept on its task, so approving again makes no second one.
+		expect((await one.view()).proposed!.rows.map(row => row.issue.kind)).toEqual(["use", "new"]);
+	});
+});

@@ -75,6 +75,7 @@ import type { ExportThemeResult, ImportThemeResult } from "./theme-file";
 import type { RestoreTag, SavedSessions } from "./saved-sessions";
 import type { SleepOutcome, SleepRequest } from "./sleep";
 import type { PlanResult, PlanSessionRequest } from "./orchestrator";
+import type { OrchestratorOffer } from "./orchestrator-start";
 import type { CrewAnswerRequest, CrewAnswerResult, CrewQuestion } from "./crew";
 import type { CrewAskDecision, CrewDecisionAnswer, CrewPauseRequest, CrewPlanDecision, CrewPlanView } from "./crew-plan";
 import type { SleepingSession, SleepingSessionsRequest, WakeSessionRequest } from "./sleeping-sessions";
@@ -2008,6 +2009,14 @@ export interface Engine extends EngineEventSubscriptions {
 	 * (`openTerminal` with `orchestrator`). Not safe to call again blindly.
 	 */
 	planWithOrchestrator(request: PlanSessionRequest): Promise<PlanResult>;
+	/**
+	 * What starting a repository's orchestrator would start, and whether it
+	 * sleeps (issue 1243, ./orchestrator-start.ts). The window decides this
+	 * from what it holds; a phone asks. Null for a repository not in the list,
+	 * and to a phone while Orchestration is off. Its command can hold tokens:
+	 * it is never logged or kept. Read-only.
+	 */
+	readOrchestrator(repository: string): Promise<OrchestratorOffer | null>;
 	/** Tell a running session the size of its pane. Nothing comes back. */
 	resizeTerminal(id: string, cols: number, rows: number): void;
 	/**

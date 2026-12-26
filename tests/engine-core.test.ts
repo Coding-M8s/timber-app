@@ -18,7 +18,7 @@ function listening() {
 	const tell = (what: string) => () => void heard.push(what);
 	const parts = fakeEngineParts({
 		events: { tell: name => void heard.push(`window ${name}`), tellPhone: name => void heard.push(`phones ${name}`) },
-		sessionLayout: { changed: tell("layout save"), attend: tell("layout attend") },
+		sessionLayout: { changed: tell("layout save"), attend: tell("layout attend"), sleepingOrchestratorWorktrees: () => [] },
 		alerts: { changed: tell("alerts changed"), review: tell("alerts review") },
 		phoneAlerts: { changed: change => void heard.push(`phone alerts changed ${change.session?.status?.message ?? "none"}`), review: tell("phone alerts review") },
 		phoneBells: { changed: tell("bells changed") },
@@ -98,5 +98,22 @@ describe("the window's build of the one handler set (issue 1036)", () => {
 		const core = createEngineCore(parts, { by: "window" });
 		await expect(core.openTerminal({ repository: "/r", worktree: "/r", cols: 80, rows: 24, restore: { worktree: "w1", index: 0 } })).rejects.toThrow("no pty");
 		expect(restored).toEqual([[{ worktree: "w1", index: 0 }, "failed"]]);
+	});
+});
+
+describe("what starting an orchestrator would start (issue 1243)", () => {
+	const worktree = { id: "w-main", path: "/r", pathExists: true };
+	const offered = (sleeping: string[]) => createEngineCore(fakeEngineParts({
+		repositories: { includes: async path => path === "/r", agentOf: async () => null },
+		find: { known: async () => ({ available: true, worktrees: [worktree] }) as never },
+		preferences: { load: async () => defaultPreferences() },
+		terminals: { locateAgents: async () => [] },
+		sessionLayout: { changed: () => undefined, attend: () => undefined, sleepingOrchestratorWorktrees: () => sleeping },
+	}), { by: "window" });
+
+	test("says the orchestrator is asleep only when the main checkout's saved session is one", async () => {
+		expect(await offered(["w-main"]).readOrchestrator("/r")).toMatchObject({ asleep: true });
+		expect(await offered(["w-other"]).readOrchestrator("/r")).toMatchObject({ asleep: false });
+		expect(await offered(["w-main"]).readOrchestrator("/not-listed")).toBeNull();
 	});
 });

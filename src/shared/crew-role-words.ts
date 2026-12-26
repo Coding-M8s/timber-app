@@ -1,6 +1,6 @@
-import type { AgentSetting } from "../shared/agent";
-import { type AgentLocation, lookupOf } from "../shared/agent-lookup";
-import type { RoleName } from "../shared/crews";
+import type { AgentSetting } from "./agent";
+import { type AgentLocation, lookupOf } from "./agent-lookup";
+import type { RoleName } from "./crews";
 
 /**
  * What Dispatch and the orchestrator's tile say of a crew role whose saved

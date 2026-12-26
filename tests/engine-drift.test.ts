@@ -54,6 +54,7 @@ function recordingParts(): { parts: EngineCoreParts; calls: Call[] } {
 		"find.known": async () => listed,
 		"files.stamp": async () => "stamp",
 		"reads.listIssues": async () => ({ ok: true, outcome: "found", issues: [{ ...ISSUE, url: "https://example.atlassian.net/browse/PROJ-1" }], truncated: false, sprint: null }),
+		"sessionLayout.sleepingOrchestratorWorktrees": () => [],
 		"unsavedOnDesktop": () => 0,
 		"unsavedWorktrees": () => [],
 		// A phone's pick is the window's own pick: the window answers it by running `pickArena`, as its store does.
@@ -77,7 +78,7 @@ function recordingParts(): { parts: EngineCoreParts; calls: Call[] } {
 		return decide(...args);
 	};
 	const part = (name: string) => new Proxy({}, { get: (_target, member) => member === "then" ? undefined : call(`${name}.${String(member)}`) });
-	const names = ["repositories", "shown", "preferences", "fileChanges", "terminals", "commitHistory", "textSearch", "trialSections", "botOverviews", "botSwitch", "sidebarTags", "worktrees", "files", "find", "folders", "fileList", "arenas", "dispatches", "windowPick", "wakes", "done", "reads", "sessionLayout", "events", "alerts", "phoneAlerts", "phoneBells", "watching", "worktreeEdits", "speech", "crew"] as const;
+	const names = ["repositories", "shown", "preferences", "fileChanges", "terminals", "commitHistory", "textSearch", "trialSections", "botOverviews", "botSwitch", "sidebarTags", "worktrees", "files", "find", "folders", "fileList", "arenas", "dispatches", "windowPick", "wakes", "done", "reads", "sessionLayout", "events", "alerts", "phoneAlerts", "phoneBells", "watching", "worktreeEdits", "speech", "crew", "crewPlans"] as const;
 	const calls1 = ["readBranches", "createPullRequest", "runSyncAction", "listArenas", "addRepositoryFolder", "removeRepository", "unsavedOnDesktop", "unsavedWorktrees", "seeSession", "afterPreferencesSaved", "changed"] as const;
 	const parts = fakeEngineParts({
 		...Object.fromEntries(names.map(name => [name, part(name)])),
@@ -110,6 +111,8 @@ const CASES: { [Method in PhoneEngineMethod]: Parameters<Engine[Method]> } = {
 	readIssue: [request()], readIssueDetails: [request(ISSUE)], listHostFolders: [{ path: null }], addRepositoryFolder: [{ folder: "/work/new" }],
 	removeRepository: [REPOSITORY], listWorktreeFolder: [request({ folder: "" })], listWorktreeFiles: [request()], readWorktreeFile: [request({ path: "a.txt" })],
 	readImageFile: [request({ path: "a.png" })], readFileStamp: [request({ path: "a.txt" })], readShowIgnoredFiles: [], readShowOrchestration: [], readMergedName: [], readDispatches: [REPOSITORY],
+	readOrchestrator: [REPOSITORY], planWithOrchestrator: [request({ session: "s1", issues: [], goal: "Fix the build" })],
+	readCrewPlan: [REPOSITORY], decideCrewPlan: [request({ planId: "p", decision: "send-back", revision: 0, comment: "" })], decideCrewTask: [request({ id: "a", approve: false })], pauseCrew: [request({ paused: true })],
 	readCrewQuestions: [], answerCrewQuestion: [request({ session: "s1", id: "0".repeat(32), text: "yes" })],
 	dispatchIssues: [request({ issues: [{ ...ISSUE, workflow: "implement", agent: null }] })], changeDispatchQueue: [request({ change: { kind: "start", issue: ISSUE } })],
 	searchWorktreeText: [request({ query: "x" })],
@@ -120,7 +123,7 @@ const CASES: { [Method in PhoneEngineMethod]: Parameters<Engine[Method]> } = {
 };
 
 /** The parts a phone's write passes its own `whyNot` to. */
-const ASKS_WHY_NOT = new Set(["done.apply", "fileChanges.discard", "addRepositoryFolder", "removeRepository"]);
+const ASKS_WHY_NOT = new Set(["done.apply", "fileChanges.discard", "addRepositoryFolder", "removeRepository", "crewPlans.decide", "crewPlans.decideAsk"]);
 
 /**
  * What differs on purpose between a phone's call and the window's (see src/bun/phone-handlers.ts), as a rewrite of
@@ -143,7 +146,7 @@ function asWindowWould([part, args]: Call): Call {
  */
 const PHONE_CHECKS = new Set(["repositories.includes", "shown.reload", "readBranches", "preferences.load", "terminals.locateAgents", "repositories.agentOf", "find.known", "unsavedOnDesktop", "unsavedWorktrees"]);
 /** The calls the window's build makes that only answer its own question: what stops a pick, that no saved session wakes during one, and the default agent of chops. */
-const WINDOW_CHECKS = new Set(["wakes.duringPick", "windowPick.whyNot", "preferences.load", "terminals.locateAgents", "repositories.agentOf", "repositories.includes", "shown.reload", "readBranches"]);
+const WINDOW_CHECKS = new Set(["wakes.duringPick", "windowPick.whyNot", "preferences.load", "terminals.locateAgents", "repositories.agentOf", "repositories.includes", "shown.reload", "readBranches", "find.known"]);
 
 async function ask(by: "window" | "phone", method: PhoneEngineMethod) {
 	const { parts, calls } = recordingParts();

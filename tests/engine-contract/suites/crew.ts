@@ -30,6 +30,14 @@ export function crewSuite(engineName: string, factory: EngineFactory): void {
 			expect(await engine().pauseCrew({ repository, paused: false })).toEqual({ outcome: "done" });
 		});
 
+		test("readOrchestrator says whether it sleeps and what Start would start, and nothing for a repository not in the list", async () => {
+			const offer = await readOnly(() => engine().readOrchestrator(scene().primary));
+			expect(offer?.asleep).toBe(false);
+			// With one of the saved agents installed it names what would start, else why nothing can.
+			expect(offer?.start === null ? typeof offer.why : typeof offer?.start.command).toBe("string");
+			expect(await engine().readOrchestrator("/not/listed")).toBeNull();
+		});
+
 		test("a decision on a plan or a task that is not there is refused, and says why", async () => {
 			const repository = scene().primary;
 			expect(await readOnly(() => engine().decideCrewPlan({ repository, planId: "gone", decision: "send-back", revision: 0, comment: "" })))

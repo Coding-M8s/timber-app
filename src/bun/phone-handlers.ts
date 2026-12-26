@@ -14,6 +14,8 @@ import type { Done } from "./done";
 import { type LaunchFinders, findListedWorktree } from "./listed-worktree";
 import { type PhoneAttempts, createPhoneAttempts } from "./phone-attempts";
 import type { PhoneHandlers } from "./phone-bridge";
+import type { CrewPlanRunner } from "../shared/crew-plan-runner";
+import { crewHandlers } from "./phone-crew";
 import { ORCHESTRATION_OFF, dispatchHandlers } from "./phone-dispatch";
 import { createListedIssues } from "./phone-issues";
 import { removalHandlers } from "./phone-removal";
@@ -47,6 +49,7 @@ export interface PhoneRuleParts {
 	/** How a worktree is found for a stamp, which is asked for every few seconds: the last listing is enough (see ./listed-worktree.ts). */
 	find: LaunchFinders;
 	wakes: Pick<SessionWakes, "wake">;
+	crewPlans: Pick<CrewPlanRunner, "decide" | "decideAsk">;
 	phone: { commitHistory: CommitHistory; textSearch: Pick<WorktreeTextSearch, "search"> };
 	botSwitch: { byPhone(repository: string, name: string, on: boolean, whyGone: WhyNot): ReturnType<Engine["setBotEnabled"]> };
 	windowPick: Pick<WindowPick, "pick">;
@@ -204,6 +207,8 @@ function phoneRules(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRulePar
 		answerCrewQuestion: async request => await shared.readShowOrchestration() ? shared.answerCrewQuestion(request) : { outcome: "refused", message: ORCHESTRATION_OFF },
 		// Issue 1094. The window's own Dispatch and queue; what a phone's call must pass first is in ./phone-dispatch.ts.
 		...dispatchHandlers(shared, { repositories: parts.repositories, listed: listedIssues }),
+		// Issue 1243. The window's own Plan box and plan card; what a phone's call must pass first is in ./phone-crew.ts.
+		...crewHandlers(shared, { repositories: parts.repositories, listed: listedIssues, crewPlans: parts.crewPlans }),
 		// Issue 920. A phone's pick is run by the window's own pick, so the winner's sessions sleep and wake as they do there.
 		pickArena: (request, whyGone) => parts.windowPick.pick(request, whyGone),
 		// Issue 1164. Started as the window starts it; the phone and the permission are asked again right before it runs.

@@ -17,6 +17,8 @@ const commit = "0123456789abcdef0123456789abcdef01234567";
 /** A push key is checked for its length and its first byte only: an uncompressed P-256 point is 65 bytes, starting with 4. */
 const pushKey = b64url(Uint8Array.of(4, ...new Uint8Array(64).fill(1)));
 
+const planView = { repository: "/work/sample", paused: false, deciding: false, proposed: null, approved: null, asks: [] };
+
 export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
 	listRepositories: undefined,
 	listTerminals: undefined,
@@ -100,6 +102,12 @@ export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
 	readCrewQuestions: undefined,
 	answerCrewQuestion: { session: "s1", id: "0".repeat(32), text: "yes" },
 	readDispatches: "/work/sample",
+	readOrchestrator: "/work/sample",
+	planWithOrchestrator: { repository: "/work/sample", session: "s1", issues: [{ tracker: "github", key: "51" }], goal: "Fix the build" },
+	readCrewPlan: "/work/sample",
+	decideCrewPlan: { repository: "/work/sample", planId: "0".repeat(32), decision: "approve", revision: 0, rows: [{ id: 1, title: "Fix", brief: "Fix it.", issue: { kind: "none", branch: "fix-it" }, agent: "Claude" }] },
+	decideCrewTask: { repository: "/work/sample", id: "0".repeat(32), approve: true },
+	pauseCrew: { repository: "/work/sample", paused: true },
 	dispatchIssues: { repository: "/work/sample", issues: [{ tracker: "github", key: "51", workflow: "implement", agent: null, shown: "0123456789abcdef" }], limit: 2 },
 	changeDispatchQueue: { repository: "/work/sample", change: { kind: "start", issue: { tracker: "github", key: "51" } } },
 	searchWorktreeText: { ...place, query: "needle", wholeWord: true },
@@ -185,6 +193,11 @@ export const PHONE_EVENT_SAMPLES: Record<PhoneEventName, PhoneEventSample> = {
 		reads: [[dispatched, dispatched]],
 		heard: [dispatched],
 		bad: [{ ...dispatched, repository: "" }, { ...dispatched, queue: null }, { ...dispatched, limit: "3" }, { ...dispatched, taken: -1 }, { ...dispatched, notOffered: undefined }, null],
+	},
+	crewPlanChanged: {
+		reads: [[planView, planView], [{ ...planView, paused: true }, { ...planView, paused: true }]],
+		heard: [planView],
+		bad: [{ ...planView, repository: 7 }, { ...planView, asks: null }, { ...planView, proposed: {} }, null],
 	},
 	crewQuestionsChanged: {
 		reads: [[[crewQuestion], [crewQuestion]], [[], []]],

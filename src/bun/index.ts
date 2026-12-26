@@ -1207,7 +1207,8 @@ const crewPlans = createCrewPlans({ repositories, preferences, terminals, crew }
 	tell: view => {
 		// An approval or Pause decides which of the orchestrator's messages go.
 		void madeFollowUps?.look(view.repository);
-		events.tell("crewPlanChanged", view);
+		events.tellWindow("crewPlanChanged", view);
+		if (orchestrationShown) events.tellPhone("crewPlanChanged", view);
 	},
 });
 madeCrewPlans = crewPlans;

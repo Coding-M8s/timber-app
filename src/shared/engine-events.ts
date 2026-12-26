@@ -88,8 +88,11 @@ export const ENGINE_EVENTS = {
 	 * phone hears it only while Orchestration is on at the desktop (issue 1236).
 	 */
 	crewQuestionsChanged: { audience: "both", open: asIs<CrewQuestion[]>() },
-	/** A repository's orchestrator plan changed (issue 1238): it carries the whole view, as `Engine.readCrewPlan` answers it. */
-	crewPlanChanged: { audience: "window", open: asIs<CrewPlanView>() },
+	/**
+	 * A repository's orchestrator plan changed (issue 1238): it carries the whole view, as `Engine.readCrewPlan`
+	 * answers it. A phone hears it only while Orchestration is on at the desktop (issue 1243).
+	 */
+	crewPlanChanged: { audience: "both", open: asIs<CrewPlanView>() },
 	/** A repository's waiting follow-ups changed (issue 1239): it carries the whole list, as `Engine.readFollowUps` answers it. */
 	followUpsChanged: { audience: "window", open: asIs<FollowUpList>() },
 	/**

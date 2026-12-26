@@ -488,7 +488,7 @@ export function createMockTerminals(
 	arenaLaunch: (repository: string, worktree: string, arena: string, attempt: string) => ArenaLaunch = () => ({ outcome: "failed", message: "Arena attempts cannot start here. Nothing was started." }),
 	workflows: (repository: string) => Promise<WorkflowList> = async () => ({ ok: false, message: "Workflows cannot be read here." }),
 	options: MockTerminalOptions = {},
-): TerminalCapabilities & TerminalControls & ChopTerminals & { attendSessions(attention: Attention): void; orchestratorAgents(): string[]; openSessions(): TerminalSession[]; sleepingAgents(): string[]; followUpSessions(worktreePath: string): FollowUpSession[]; followUp(id: string, text: string, enter: boolean, settled?: (outcome: FollowUpSettled) => void): FollowUpTyped } {
+): TerminalCapabilities & TerminalControls & ChopTerminals & { attendSessions(attention: Attention): void; orchestratorAgents(): string[]; openSessions(): TerminalSession[]; sleepingAgents(): string[]; sleepingOrchestratorWorktrees(): string[]; followUpSessions(worktreePath: string): FollowUpSession[]; followUp(id: string, text: string, enter: boolean, settled?: (outcome: FollowUpSettled) => void): FollowUpTyped } {
 	const sessions = new Map<string, Acted>();
 	const emit: EmitEngineEvent = options.emit ?? (() => {});
 	const quitListeners = new Set<(request: QuitRequest) => void>();
@@ -1103,12 +1103,15 @@ export function createMockTerminals(
 
 	const openSessions = () => [...sessions.values()].map(acted => structuredClone(acted.session));
 
+	/** The worktrees where a saved agent not started again yet is the orchestrator (issue 1243). */
+	const sleepingOrchestratorWorktrees = (): string[] => [...carry.pending()].flatMap(([worktree, entries]) => entries.some(({ session }) => session.kind === "agent" && session.orchestrator) ? [worktree] : []);
 	/** The worktrees with a saved agent not started again yet, as the main process answers (issue 920). */
 	const sleepingAgents = (): string[] => [...carry.pending()].flatMap(([worktree, entries]) => entries.some(({ session }) => isSavedAgent(session)) ? [worktree] : []).sort();
 
 	return {
 		openSessions,
 		sleepingAgents,
+		sleepingOrchestratorWorktrees,
 		followUpSessions,
 		followUp,
 		listTerminals: async () => openSessions(),

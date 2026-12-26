@@ -426,6 +426,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		onOrchestrationChanged: listener => listen("orchestrationChanged", ({ shown }) => listener(shown)),
 		onDispatchesTold: listener => listen("dispatchesTold", listener),
 		onCrewQuestionsChanged: listener => listen("crewQuestionsChanged", listener),
+		onCrewPlanChanged: listener => listen("crewPlanChanged", listener),
 		onPushChanged: listener => listen("pushChanged", ({ enabled }) => listener(enabled)),
 		onWorktreeEdited: listener => listen("worktreeEdited", listener),
 		watchWorktree: place => request("watchWorktree", place).then(() => undefined),
@@ -493,6 +494,14 @@ function isCrewQuestion(value: unknown): boolean {
 const readCrewQuestionList = (data: unknown): PhoneEvents["crewQuestionsChanged"] | null =>
 	Array.isArray(data) && data.every(isCrewQuestion) ? data as PhoneEvents["crewQuestionsChanged"] : null;
 
+/** A repository's plan as it stands (issue 1243): the whole view. Anything else is null. */
+function readCrewPlanView(data: unknown): PhoneEvents["crewPlanChanged"] | null {
+	const view = data as Partial<Record<keyof PhoneEvents["crewPlanChanged"], unknown>> | null;
+	const isPlan = (plan: unknown) => plan === null || Array.isArray((plan as { rows?: unknown } | undefined)?.rows);
+	const whole = typeof view?.repository === "string" && typeof view.paused === "boolean" && typeof view.deciding === "boolean" && Array.isArray(view.asks) && isPlan(view.proposed) && isPlan(view.approved);
+	return whole ? data as PhoneEvents["crewPlanChanged"] : null;
+}
+
 /** A part of output as the desktop sends it: an id, a seq, the text, and perhaps reset. Anything else is null. */
 function readTerminalOutput(data: unknown): PhoneEvents["terminalOutput"] | null {
 	const part = data as { id?: unknown; seq?: unknown; data?: unknown; reset?: unknown } | null;
@@ -556,6 +565,7 @@ export const EVENT_READERS: { [Name in PhoneEventName]-?: (data: unknown) => Pho
 	},
 	dispatchesTold: data => readDispatchState(data),
 	crewQuestionsChanged: data => readCrewQuestionList(data),
+	crewPlanChanged: data => readCrewPlanView(data),
 	pushChanged: data => {
 		const enabled = (data as { enabled?: unknown } | null)?.enabled;
 		return typeof enabled === "boolean" ? { enabled } : null;

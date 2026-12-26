@@ -21,7 +21,7 @@ import { useOrchestration } from "./use-orchestration";
 import { useWorkflows } from "./use-workflows";
 
 /** The engine of the last connection that was there, so a lost connection keeps what was read, and the next one reads it all again. */
-function useConnectedEngine(engine: PhoneEngine, connected: boolean): PhoneEngine {
+export function useConnectedEngine(engine: PhoneEngine, connected: boolean): PhoneEngine {
 	const [last, setLast] = useState(engine);
 	useEffect(() => {
 		if (connected) setLast(engine);
@@ -43,7 +43,7 @@ function useSetupWait(engine: PhoneEngine, repository: string): SetupWait | null
 }
 
 /** The open issues of the tracker picked, read for this screen alone: the Issues screen keeps its own list and tracker. */
-function useOpenIssues(engine: PhoneEngine, repository: string, connected: boolean) {
+export function useOpenIssues(engine: PhoneEngine, repository: string, connected: boolean) {
 	const current = useRef(engine);
 	current.current = engine;
 	const [issues] = useState(() => {
