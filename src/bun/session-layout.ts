@@ -8,6 +8,7 @@ import { type AgentSetting, agentCommand, conversationsOf, expandConfigFolder, r
 import { AGENTS, type AgentId, type ConversationStore, agentById } from "../shared/agent-registry";
 import type { Attention } from "../shared/attention";
 import { createPaneReports } from "../shared/pane-reports";
+import { type ModelChoice, choiceOf } from "../shared/agent-model";
 import { type RestoreTag, type SavedCarry, type SavedSession, type SavedSessions, type SavedTyped, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag, isSavedAgent, parseSavedSessions, SAVED_SESSIONS_FILE_LIMIT, savedSessionOf, savedSessionsText } from "../shared/saved-sessions";
 import { type OwnCommandReading as Reading, SLEEP_REFUSALS, type SleepOutcome, type SleptSession, readsAsTyped, workflowSleepRefusal } from "../shared/sleep";
 import type { OpenTerminalResult } from "../shared/terminal";
@@ -184,7 +185,7 @@ export interface SessionLayoutDependencies {
 export const FOLDER_VARIABLES: ReadonlySet<string> = new Set(["HOME", "XDG_CONFIG_HOME", ...AGENTS.flatMap(agent => agent.resume === null ? [] : [agent.resume.conversations.folderVariable])]);
 
 /** A saved session a session the host kept is: the chip it takes the place of, and what the file knew of it that the host does not. */
-export interface AdoptedSession {
+export interface AdoptedSession extends ModelChoice {
 	restored: RestoreTag;
 	/** The agent's name in Settings, for an agent. */
 	agent: string | null;
@@ -1138,7 +1139,9 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			carry.settle(tag);
 			changed();
 			const saved = hit.session;
-			return { restored: tag, agent: saved.kind === "agent" ? saved.agent : null, conversation: saved.kind === "agent" ? saved.conversation ?? null : null, name: saved.name ?? null };
+			// The model and effort chosen (issue 1226) are only in the file: the host does not carry them.
+			const choice = saved.kind === "agent" ? choiceOf(saved) : {};
+			return { restored: tag, agent: saved.kind === "agent" ? saved.agent : null, conversation: saved.kind === "agent" ? saved.conversation ?? null : null, name: saved.name ?? null, ...choice };
 		},
 		restored(tag, outcome) {
 			if (!isRestoreTag(tag)) return;

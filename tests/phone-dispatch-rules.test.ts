@@ -131,3 +131,22 @@ describe("what the desktop runs for a phone", () => {
 		expect(await removed.refused([one()])).toBe("This phone is not connected. Connect again.");
 	});
 });
+
+describe("a phone's model and effort", () => {
+	const dispatch = (params: unknown) => PHONE_METHODS.dispatchIssues.params(params);
+
+	test("a request without them is read as before, and one with them keeps them", () => {
+		const request = { repository: R, issues: [one()] };
+		const read = dispatch(request);
+		expect(read).toEqual({ ok: true, value: request });
+		expect(read.ok && Object.keys((read.value as DispatchRequest).issues[0]!).sort()).toEqual(["agent", "key", "tracker", "workflow"]);
+		const chosen = { repository: R, issues: [one({ model: "gpt-6.2-sol", effort: "high" })] };
+		expect(dispatch(chosen)).toEqual({ ok: true, value: chosen });
+	});
+
+	test("one that cannot be read is refused, never dropped", () => {
+		for (const bad of [{ model: "--yolo" }, { model: "" }, { model: 7 }, { model: null }, { effort: "High" }, { effort: 'x"; y' }, { effort: undefined }]) {
+			expect(dispatch({ repository: R, issues: [{ ...one(), ...bad }] })).toMatchObject({ ok: false });
+		}
+	});
+});

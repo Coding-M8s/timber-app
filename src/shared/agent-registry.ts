@@ -143,6 +143,28 @@ export type AgentUsageRecipe = AgentClientUsage | AgentKeyUsage;
 /** The layouts of conversation folders the app can read. */
 export type ConversationStore = "claude-projects" | "codex-sessions" | "grok-sessions" | "cursor-chats" | "qwen-projects" | "pi-sessions";
 
+/**
+ * How an agent takes a model and an effort level on its command line, for
+ * Dispatch (issue 1226, ./agent-model.ts). No model is named here: the ones
+ * to pick from are Timber's, asked by `arenaTool`.
+ */
+export interface AgentModels {
+	/** The flags that choose a model in a command. The app adds the first, with the model as a word of its own. */
+	flags: readonly string[];
+	/** For an agent whose config keys can be set on the command line (`--config key=value`): those flags, and the key that chooses a model. */
+	config?: { flags: readonly string[]; model: string };
+	/** How it is asked for an effort level, or null when it has no option for one, as when the level is part of the model's name. */
+	effort: AgentEffort | null;
+}
+
+/** `levels` are what is offered for a model whose list names none; a level is never refused for not being among them. */
+export type AgentEffort = { levels: readonly string[] } & (
+	/** A flag, as in `--effort high`: the app adds the first. `variable` is an environment variable that would win over it. */
+	| { flags: readonly string[]; variable?: string }
+	/** A config key, as in `--config model_reasoning_effort="high"`. */
+	| { key: string }
+);
+
 /** A model written as an arena tool takes it: `provider/model`, which Timber requires (`required`) or the tool only accepts. */
 export interface ArenaModelExample {
 	model: string;
@@ -205,6 +227,8 @@ export interface AgentDefinition {
 	 * example, never sent: model ids change, and the person types their own.
 	 */
 	arenaModelExample: ArenaModelExample | null;
+	/** How a dispatched agent is given a model and an effort level (issue 1226), or null when its command takes neither. */
+	models: AgentModels | null;
 	/**
 	 * Whether the arena dialog says, under a group of it, that every attempt
 	 * runs on the person's own plan of this agent, as signed in with its own
@@ -324,6 +348,8 @@ const ROWS = [
 		command: "claude",
 		arenaTool: "claude",
 		arenaModelExample: null,
+		// From `claude --help` of Claude Code 2.1.358, checked 2026-12-26. Its variable wins over `--effort`, so a session given a level starts without it.
+		models: { flags: ["--model"], effort: { flags: ["--effort"], variable: "CLAUDE_CODE_EFFORT_LEVEL", levels: ["low", "medium", "high", "xhigh", "max"] } },
 		arenaOwnPlan: false,
 		mark: {
 			viewBox: "0 0 248 248",
@@ -407,6 +433,8 @@ const ROWS = [
 		command: "codex",
 		arenaTool: "codex",
 		arenaModelExample: null,
+		// From `codex --help` of Codex CLI 0.179.0, checked 2026-12-26: `-m, --model`, and no flag of its own for the effort.
+		models: { flags: ["--model", "-m"], config: { flags: ["--config", "-c"], model: "model" }, effort: { key: "model_reasoning_effort", levels: ["low", "medium", "high", "xhigh"] } },
 		arenaOwnPlan: false,
 		mark: {
 			viewBox: "3.5 3.5 16.5 16.5",
@@ -481,6 +509,8 @@ const ROWS = [
 		command: "cursor-agent",
 		arenaTool: "cursor",
 		arenaModelExample: null,
+		// From `cursor-agent --help` of 2026.12.15, checked 2026-12-26. The level is part of the model's name.
+		models: { flags: ["--model"], effort: null },
 		arenaOwnPlan: false,
 		mark: {
 			viewBox: "0 0 466.73 532.09",
@@ -602,6 +632,8 @@ const ROWS = [
 		 * forbid using its entitlements elsewhere, so the group says whose plan
 		 * every attempt draws on.
 		 */
+		// From `agy --help` of Antigravity CLI 1.6.4, checked 2026-12-26. Most of its models name their level instead.
+		models: { flags: ["--model"], effort: { flags: ["--effort"], levels: ["none", "low", "medium", "high", "xhigh", "max"] } },
 		arenaOwnPlan: true,
 		mark: {
 			// Cut close around the shape, as the kit draws it in 0 0 180 180.
@@ -694,6 +726,8 @@ const ROWS = [
 		command: "grok",
 		arenaTool: "grok",
 		arenaModelExample: null,
+		// From `grok --help` of Grok Build 1.0.116 and its own user guide, checked 2026-12-26.
+		models: { flags: ["--model", "-m"], effort: { flags: ["--reasoning-effort", "--effort"], levels: ["none", "minimal", "low", "medium", "high", "xhigh", "max"] } },
 		arenaOwnPlan: false,
 		mark: {
 			viewBox: "56 56 400 400",
@@ -751,6 +785,8 @@ const ROWS = [
 		command: "opencode",
 		arenaTool: "opencode",
 		arenaModelExample: null,
+		// `opencode --help` of 2.4.1, checked 2026-12-26, has no model flag: only `opencode run` does, which ends after one turn.
+		models: null,
 		arenaOwnPlan: false,
 		mark: {
 			viewBox: "0 0 240 300",
@@ -826,6 +862,8 @@ const ROWS = [
 		command: "copilot",
 		arenaTool: "copilot",
 		arenaModelExample: null,
+		// As Timber's arena passes it (Timber's src/arena/tools.ts); not run here.
+		models: { flags: ["--model"], effort: null },
 		arenaOwnPlan: false,
 		mark: {
 			viewBox: "0 0 96 96",
@@ -873,6 +911,8 @@ const ROWS = [
 		command: "qwen",
 		arenaTool: "qwen",
 		arenaModelExample: null,
+		// As Timber's arena passes it (Timber's src/arena/tools.ts); not run here.
+		models: { flags: ["--model", "-m"], effort: null },
 		arenaOwnPlan: false,
 		mark: {
 			viewBox: "0 0 140 140",
@@ -934,6 +974,8 @@ const ROWS = [
 		arenaTool: "amp",
 		// Timber 0.5.1 refuses another form: "Amp models are written provider/name, such as openai/gpt-6-astra." (2026-12-11).
 		arenaModelExample: { model: "openai/gpt-6-astra", required: true },
+		// As Timber's arena passes it (Timber's src/arena/tools.ts); not run here.
+		models: { flags: ["--model"], effort: null },
 		arenaOwnPlan: false,
 		mark: {
 			viewBox: "0 0 281 144",
@@ -985,6 +1027,8 @@ const ROWS = [
 		arenaTool: "pi",
 		// Pi 1.7.0 `--help`: `--model` "supports \"provider/id\""; `pi --list-models deepseek` listed deepseek-v4-pro (2026-12-11).
 		arenaModelExample: { model: "deepseek/deepseek-v4-pro", required: false },
+		// As Timber's arena passes it (Timber's src/arena/tools.ts); not run here. Pi takes no `--model=x`.
+		models: { flags: ["--model"], effort: null },
 		arenaOwnPlan: false,
 		mark: {
 			viewBox: "0 0 560 560",

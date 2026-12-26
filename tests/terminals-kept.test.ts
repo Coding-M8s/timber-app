@@ -1275,6 +1275,20 @@ describe.skipIf(!linux)("kept sessions through a real session host", () => {
 			await expectSameSessions();
 		}, 30_000);
 
+		test("the model and effort chosen for a kept agent are still its own after a restart", async () => {
+			const bin = standIns();
+			const first = run(client(), withAgents(bin));
+			const claude = await opened(first, { agent: "Claude Code", model: "haiku", effort: "high" });
+			expect(await shows(first, claude.id, "--model haiku --effort high")).toBe(true);
+			const layout = layoutOf(() => first);
+			await layout.load();
+			layout.save();
+			first.killAll();
+			const again = await launch(bin, true);
+			expect(again.sessions.running()).toMatchObject([{ id: claude.id, model: "haiku", effort: "high" }]);
+			await again.sessions.closeAll();
+		}, 30_000);
+
 		test("an update, a newer app over the same host, brings them back the same way", async () => {
 			await expectSameSessions({ protocolVersion: PROTOCOL_VERSION + 1 });
 		}, 30_000);

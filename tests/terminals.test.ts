@@ -2307,6 +2307,14 @@ sleep 5
 				}
 			});
 
+			test("the model and effort chosen go to the workflow's own command, as its command shows (issue 1226)", async () => {
+				sessions = startWithAgents({ workflows: listing({ kind: "command", command: "claude", args: ["/implement"] }), conversations: { exists: () => false, newId: () => GIVEN } });
+				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, workflowAgent: { workflow: "loop-review" }, model: "haiku", effort: "high" });
+				if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
+				expect(result.session.command).toEndWith(`agent bin/claude' --session-id ${GIVEN} /implement --model haiku --effort high`);
+				await seen(result.session.id, `claude args [--session-id] [${GIVEN}] [/implement] [--model] [haiku] [--effort] [high]`);
+			});
+
 			test("a picked agent from Settings gets a new conversation, and the prompt waits to be pasted (issue 1043)", async () => {
 				sessions = startWithAgents({ workflows: listing({ kind: "not-set" }), conversations: { exists: () => false, newId: () => GIVEN } });
 				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, workflowAgent: { workflow: "loop-review", agent: "Claude Leaves", override: true, prompt: "/loop-review" } });
@@ -2365,18 +2373,18 @@ sleep 5
 			const bin = join(root, "resume bin");
 			mkdirSync(bin, { recursive: true });
 			for (const name of ["claude", "codex", "grok", "cursor-agent", "qwen", "pi", "amp", "timber"]) {
-				writeFileSync(join(bin, name), `#!/bin/sh\necho "ARGS:$*"\nexec /bin/sh\n`);
+				writeFileSync(join(bin, name), `#!/bin/sh\necho "ARGS:$*"\n[ -z "$CLAUDE_CODE_EFFORT_LEVEL" ] || echo "EFFORT_VARIABLE:$CLAUDE_CODE_EFFORT_LEVEL"\nexec /bin/sh\n`);
 				chmodSync(join(bin, name), 0o755);
 			}
 			return bin;
 		}
 
-		function startResumable(agents = [{ name: "Claude Code", command: "claude --model opus" }, { name: "Codex", command: "codex" }, { name: "Aider", command: "/bin/sh" }]) {
+		function startResumable(agents = [{ name: "Claude Code", command: "claude --model opus" }, { name: "Codex", command: "codex" }, { name: "Aider", command: "/bin/sh" }], variables: Record<string, string> = {}) {
 			const bin = resumeBin();
 			const existing = new Set([OLD]);
 			const asked: string[] = [];
 			start({
-				environment: { PATH: `${bin}:${process.env.PATH}`, HOME: root, SHELL: "/bin/sh", PS1: "$ ", LANG: "C.UTF-8" },
+				environment: { PATH: `${bin}:${process.env.PATH}`, HOME: root, SHELL: "/bin/sh", PS1: "$ ", LANG: "C.UTF-8", ...variables },
 				agents: async () => agents,
 				timber: async () => ({ state: "ready", source: "path", path: join(bin, "timber"), version: "0.1.1" }),
 				conversations: {
@@ -2405,6 +2413,45 @@ sleep 5
 			await shows(session.id, `ARGS:--session-id ${NEW} --model opus`);
 			expect(session.command).toBe(`'${join(root, "resume bin", "claude")}' --session-id ${NEW} --model opus`);
 			expect(sessions.running()).toEqual([{ id: session.id, worktree: `id:${worktree}`, path: worktree, kind: "agent", agent: "Claude Code", resumable: "claude", program: "claude", conversation: NEW, conversationFolder: join(root, ".claude"), startedAt: 1234, name: null, restored: null, pid: expect.any(Number), typed: null, attempt: false, label: null, workflow: null }]);
+		});
+
+		test("a model and effort chosen for the agent go after its own words, fresh and again", async () => {
+			startResumable();
+			const where = { repository, worktree, cols: 80, rows: 24, agent: "Claude Code" };
+			const chosen = { effort: "max" };
+			const fresh = await sessions.open({ ...where, ...chosen });
+			if (fresh.outcome !== "opened") throw new Error(JSON.stringify(fresh));
+			await shows(fresh.session.id, `ARGS:--session-id ${NEW} --model opus --effort max`);
+			// The command shown is the one that ran.
+			expect(fresh.session.command).toBe(`'${join(root, "resume bin", "claude")}' --session-id ${NEW} --model opus --effort max`);
+			expect(sessions.running()[0]).toMatchObject(chosen);
+			const again = await sessions.open({ ...where, ...chosen, resume: OLD });
+			if (again.outcome !== "opened") throw new Error(JSON.stringify(again));
+			await shows(again.session.id, `ARGS:--resume ${OLD} --model opus --effort max`);
+		});
+
+		test("a variable that would win over the chosen effort is cleared, and left alone when none is chosen", async () => {
+			startResumable(undefined, { CLAUDE_CODE_EFFORT_LEVEL: "low" });
+			const where = { repository, worktree, cols: 80, rows: 24, agent: "Claude Code" };
+			const plain = await sessions.open(where);
+			if (plain.outcome !== "opened") throw new Error(JSON.stringify(plain));
+			await shows(plain.session.id, "EFFORT_VARIABLE:low");
+			const chosen = await sessions.open({ ...where, effort: "max" });
+			if (chosen.outcome !== "opened") throw new Error(JSON.stringify(chosen));
+			// The shell prompt follows the stand-in's lines, so all of them are in.
+			await shows(chosen.session.id, "$ ");
+			expect(printed(chosen.session.id)).toContain("--effort max");
+			expect(printed(chosen.session.id)).not.toContain("EFFORT_VARIABLE");
+		});
+
+		test("a model the agent's command sets already is never added again: a new start says why, a restore starts as the command says", async () => {
+			startResumable();
+			const where = { repository, worktree, cols: 80, rows: 24, agent: "Claude Code", model: "haiku" };
+			expect(await sessions.open(where)).toMatchObject({ outcome: "failed", message: "Claude Code cannot start as chosen: its command already sets the model opus, not haiku. Nothing was started." });
+			const restored = await sessions.open({ ...where, resume: OLD, restore: { worktree: "w", index: 0 } });
+			if (restored.outcome !== "opened") throw new Error(JSON.stringify(restored));
+			await shows(restored.session.id, `ARGS:--resume ${OLD} --model opus`);
+			expect(restored.session.command).not.toContain("haiku");
 		});
 
 		test("Claude Code goes back to a conversation that is there", async () => {

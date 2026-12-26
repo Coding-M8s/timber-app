@@ -1,13 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AgentSetting } from "../../shared/agent";
 import type { AgentLocation } from "../../shared/agent-lookup";
 import type { AgentSignIn } from "../../shared/agent-sign-in";
-import type { DispatchState } from "../../shared/dispatch";
+import type { DispatchRequest, DispatchState } from "../../shared/dispatch";
+import type { SuggestedIssue } from "../../shared/issue-search";
 import type { IssueTracker, Repository } from "../../shared/model";
 import {
 	type DispatchRow, type DispatchSources, type RowChoice, type RowChoices, DISPATCH_TEXT, NOTHING_TICKED,
-	describeDispatching, dispatchCommands, dispatchFollowUps, dispatchRows, dispatchSubmitLabel, dispatchTitle, dispatchedIssues, fieldOf, openIssuesHeading, withChoice, workflowPicked,
+	DEFAULT_EFFORT, describeDispatching, describeFixedEffort, describeFixedModel, describeUnlisted, dispatchCommands, dispatchFollowUps, dispatchRows, dispatchSubmitLabel, dispatchTitle, dispatchedIssues, fieldOf, openIssuesHeading, withChoice, workflowPicked,
 } from "../dispatch-format";
+import type { ArenaModelSuggestions } from "../arena-models-format";
+import type { ModelFields } from "../dispatch-models";
 import { freePlaces, limitOf } from "../dispatch-queue-format";
 import { type BoardBody, boardBodyOf } from "../issue-board-body";
 import { boardTracker, boardTrackerChoices, boardTrackerOption, describeTruncated } from "../issue-board-format";
@@ -20,6 +23,7 @@ import { Quiet } from "./IssuesBoard";
 import { OperationDialog } from "./OperationDialog";
 import { agentOptionLabel } from "./worktree-modes/agent-choice";
 import { WORKFLOW_AGENT_OPTION, pickOfOption } from "./worktree-modes/dialog-controller";
+import { ModelField } from "./worktree-modes/model-field";
 import { type WorkflowOptions, workflowOfOption } from "./worktree-modes/workflow-choice";
 
 /**
@@ -63,7 +67,31 @@ function agentField({ agents, locations, signIns, onChange }: DispatchListProps,
 	);
 }
 
-/** One issue: its tick, key, title, and note, then its workflow and agent. */
+/**
+ * A ticked row's Model and Effort fields, under its agent, or what the command
+ * fixes in their place (issue 1226). A level belongs to its model, so another
+ * model starts at its own.
+ */
+function modelFields({ onChange }: DispatchListProps, { key, issue, model: pick }: DispatchRow) {
+	if (pick === null) return null;
+	const set = (next: Partial<ModelFields>) => onChange(key, { fields: { ...pick.fields, ...next } });
+	return (
+		<>
+			{pick.fixedModel === null
+				? <ModelField value={pick.fields.model} onChange={model => set({ model, effort: "" })} suggestions={pick.suggestions} toolName={pick.name} disabled={false} placeholder={pick.placeholder} ariaLabel={fieldOf("Model", issue.tracker, issue.key)} unmatched={describeUnlisted(pick.name)} />
+				: <span className="dispatch-note">{describeFixedModel(pick.fixedModel)}</span>}
+			{pick.fixedEffort !== null && <span className="dispatch-note">{describeFixedEffort(pick.fixedEffort)}</span>}
+			{pick.levels.length > 0 && (
+				<select className="field-input dispatch-effort" aria-label={fieldOf("Effort", issue.tracker, issue.key)} value={pick.level} onChange={event => set({ effort: event.target.value })}>
+					{pick.defaultLevel && <option value="">{DEFAULT_EFFORT}</option>}
+					{pick.levels.map(level => <option key={level} value={level}>{level}</option>)}
+				</select>
+			)}
+		</>
+	);
+}
+
+/** One issue: its tick, key, title, and note, then its workflow, and its agent with a model and effort. */
 function issueRow(props: DispatchListProps, row: DispatchRow, workflows: readonly { name: string }[]) {
 	const { issue } = row;
 	const pick = row.ticked ? "dispatch-pick" : "dispatch-pick dispatch-left-out";
@@ -86,7 +114,7 @@ function issueRow(props: DispatchListProps, row: DispatchRow, workflows: readonl
 					</select>
 				</td>
 			)}
-			<td className={pick}>{agentField(props, row)}</td>
+			<td className={`${pick} dispatch-agent`}>{agentField(props, row)}{modelFields(props, row)}</td>
 		</tr>
 	);
 }
@@ -102,7 +130,7 @@ export function DispatchList(props: DispatchListProps) {
 					<tr>
 						<th scope="col">{openIssuesHeading(rows.length)}</th>
 						{offered.length > 0 && <th scope="col" className="dispatch-pick">Workflow</th>}
-						<th scope="col" className="dispatch-pick">Agent</th>
+						<th scope="col" className="dispatch-pick dispatch-agent">Agent and model</th>
 					</tr>
 				</thead>
 				<tbody>{rows.map(row => issueRow(props, row, offered))}</tbody>
@@ -111,6 +139,29 @@ export function DispatchList(props: DispatchListProps) {
 			{workflows?.ok === false && <p className="field-hint" role="status">Workflows could not be read, so none can be picked. {workflows.message}</p>}
 		</>
 	);
+}
+
+/**
+ * The dialog's rows with what was chosen in each, and Timber's models read
+ * once for each tool a ticked row's agent has, as the Arena mode reads them.
+ * Typing never waits for them.
+ */
+function useDispatchRows(repository: string, issues: readonly SuggestedIssue[], sources: DispatchSources) {
+	const store = useStore();
+	const [choices, setChoices] = useState<RowChoices>({});
+	const [lists, setLists] = useState<Record<string, ArenaModelSuggestions>>({});
+	const asked = useRef(new Set<string>());
+	const rows = dispatchRows(issues, choices, { ...sources, models: lists });
+	const tools = rows.flatMap(row => row.model?.tool ?? []).join(" ");
+	useEffect(() => {
+		for (const tool of tools.split(" ")) {
+			if (tool === "" || asked.current.has(tool)) continue;
+			asked.current.add(tool);
+			setLists(current => ({ ...current, [tool]: { state: "reading" } }));
+			void store.listArenaModels({ repository, tool }).then(list => setLists(current => ({ ...current, [tool]: list })));
+		}
+	}, [store, repository, tools]);
+	return { rows, choose: (key: string, next: Partial<RowChoice>) => setChoices(current => withChoice(current, key, next)) };
 }
 
 function sourcesOf(state: AppState, repository: Repository, board: IssueBoard, workflows: WorkflowOptions, limit: number): DispatchSources {
@@ -150,6 +201,12 @@ function useLimit(dispatches: DispatchState | undefined) {
 	return { limit: picked ?? limitOf(dispatches), chosen: picked === null ? {} : { limit: picked }, setLimit };
 }
 
+/** Sends the dispatch, as the dialog's submit reads its answer. */
+async function dispatchOutcome(store: ReturnType<typeof useStore>, request: DispatchRequest): Promise<SubmissionOutcome> {
+	const refused = await store.dispatchIssues(request);
+	return refused === null ? { ok: true, toast: describeDispatching(request.issues.length) } : { ok: false, failure: { command: null, diagnostic: refused, output: null } };
+}
+
 /** What the dialog holds and does: the tracker picked, each issue's choices, and the run, over what the store has read. */
 function useDispatchForm(repository: Repository) {
 	const store = useStore();
@@ -159,7 +216,6 @@ function useDispatchForm(repository: Repository) {
 	const [since] = useState(() => Date.now());
 	const [picked, setPicked] = useState<IssueTracker | null>(board.picked);
 	const { limit, chosen, setLimit } = useLimit(state.dispatches[path]);
-	const [choices, setChoices] = useState<RowChoices>({});
 	const { submission, state: submitted } = useSubmission(() => store.closeDialog());
 	const tracker = boardTracker(board.trackers, picked);
 	const workflows = useDispatchReads(path, tracker);
@@ -167,16 +223,13 @@ function useDispatchForm(repository: Repository) {
 	const version = state.timber?.known && state.timber.status.state === "ready" ? state.timber.status.version : null;
 	const body = dispatchBody(board, tracker, since, version);
 	const found = body.kind === "issues" && body.good.result.outcome === "found" ? body.good.result : null;
-	const rows = dispatchRows(found?.issues ?? [], choices, sources);
+	const { rows, choose } = useDispatchRows(path, found?.issues ?? [], sources);
 	const issues = dispatchedIssues(rows);
 	const change = (key: string, next: Partial<RowChoice>) => {
-		setChoices(current => withChoice(current, key, next));
+		choose(key, next);
 		submission.clearFailure();
 	};
-	const run = async (): Promise<SubmissionOutcome> => {
-		const refused = await store.dispatchIssues({ repository: path, issues, ...chosen });
-		return refused === null ? { ok: true, toast: describeDispatching(issues.length) } : { ok: false, failure: { command: null, diagnostic: refused, output: null } };
-	};
+	const run = () => dispatchOutcome(store, { repository: path, issues, ...chosen });
 	return {
 		state, board, tracker, workflows, body, rows, issues, submitted, limit, setLimit, setPicked, change,
 		truncated: found?.truncated ?? false,

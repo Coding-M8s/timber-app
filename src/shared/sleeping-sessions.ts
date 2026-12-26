@@ -1,5 +1,6 @@
 import { type AgentId, agentById } from "./agent-registry";
 import { idleDuration } from "./idle-sleep";
+import { choiceOf } from "./agent-model";
 import { type RestoreTag, type SavedSession, isSavedAgent } from "./saved-sessions";
 import type { OpenTerminalRequest } from "./terminal";
 
@@ -107,6 +108,7 @@ export function savedRequest(place: { repository: string; path: string }, tag: R
 	const request: OpenTerminalRequest = { repository: place.repository, worktree: place.path, cols: 80, rows: 24, restore: { worktree: tag.worktree, index: tag.index } };
 	if (saved.kind === "agent") {
 		request.agent = saved.agent;
+		Object.assign(request, choiceOf(saved));
 		if (saved.conversation !== undefined) request.resume = saved.conversation;
 	}
 	// By its name only: the main process takes its command from Settings.

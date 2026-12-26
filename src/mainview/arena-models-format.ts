@@ -47,12 +47,12 @@ export function modelNote(model: ArenaModel): string | null {
  * advice. `name` is the tool's agent, such as Codex. Typing a model works
  * in every case.
  */
-export function modelsNote(suggestions: ArenaModelSuggestions | undefined, name: string, matches: number): string | null {
+export function modelsNote(suggestions: ArenaModelSuggestions | undefined, name: string, matches: number, unmatched?: string): string | null {
 	if (suggestions === undefined || suggestions.state === "reading") return `Reading ${name} models`;
 	if (suggestions.state === "none") return `The Timber found suggests no ${name} models. Type one.`;
 	if (suggestions.state === "failed") return `The ${name} models could not be read: ${suggestions.message} Type one.`;
 	if (suggestions.models.length === 0) return suggestions.warning ?? `Timber knows no ${name} models to suggest. Type one.`;
-	if (matches === 0) return `No ${name} model Timber knows matches. Timber checks what is typed.`;
+	if (matches === 0) return unmatched ?? `No ${name} model Timber knows matches. Timber checks what is typed.`;
 	return suggestions.warning;
 }
 
@@ -78,6 +78,8 @@ export interface ModelFieldState {
 	closed: boolean;
 	disabled: boolean;
 	marked: number;
+	/** The note where nothing listed matches, when it is not the arena's. */
+	unmatched?: string | undefined;
 }
 
 /** The list for the Model field's state. */
@@ -85,7 +87,7 @@ export function modelListView(field: ModelFieldState): ModelListView {
 	const models = field.suggestions?.state === "listed" ? field.suggestions.models : [];
 	const matches = matchModels(models, field.value);
 	const shown = matches.slice(0, SHOWN_MODELS);
-	const note = modelsNote(field.suggestions, field.toolName, matches.length);
+	const note = modelsNote(field.suggestions, field.toolName, matches.length, field.unmatched);
 	const open = field.focused && !field.closed && !field.disabled && (shown.length > 0 || note !== null);
 	return { matches, shown, note, open, active: open && field.marked < shown.length ? field.marked : -1 };
 }

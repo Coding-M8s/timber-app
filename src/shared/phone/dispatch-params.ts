@@ -15,8 +15,13 @@ const nameOrNull = (record: Record<string, unknown>, key: string): string | null
 /** One issue's choices, as names alone. What the names may be is `readDispatchRequest`'s. */
 function issueOf(value: unknown): Omit<DispatchIssue, "tracker"> & { tracker: unknown } {
 	const record = asRecord(value, "an issue to dispatch");
-	only(record, ["tracker", "key", "workflow", "agent"], "an issue to dispatch");
-	return { tracker: record.tracker, key: limited(record, "key", MAX_NAME_LENGTH), workflow: nameOrNull(record, "workflow"), agent: nameOrNull(record, "agent") };
+	only(record, ["tracker", "key", "workflow", "agent", "model", "effort"], "an issue to dispatch");
+	// An older page sends neither a model nor an effort (issue 1226).
+	const choice = {
+		...(Object.hasOwn(record, "model") ? { model: limited(record, "model", MAX_NAME_LENGTH) } : {}),
+		...(Object.hasOwn(record, "effort") ? { effort: limited(record, "effort", MAX_NAME_LENGTH) } : {}),
+	};
+	return { tracker: record.tracker, key: limited(record, "key", MAX_NAME_LENGTH), workflow: nameOrNull(record, "workflow"), agent: nameOrNull(record, "agent"), ...choice };
 }
 
 /** The issues to dispatch, each with a workflow's name or null and an agent's name or null, and perhaps the limit. Throws when it is not exactly that. */

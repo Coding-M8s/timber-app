@@ -87,7 +87,7 @@ export const sampleArenaTools: ArenaToolList = {
 export const sampleArenaModels: Readonly<Record<string, ArenaModelList>> = {
 	codex: {
 		state: "listed",
-		models: ["gpt-5.3-codex", "gpt-5.3-codex-spark", "gpt-5.2", "gpt-5.1-codex-max", "gpt-5.1-codex-mini"].map(value => ({ value, label: `${value.replace(/^gpt/, "GPT").replace(/-codex/, " Codex")} (${value})` })),
+		models: ["gpt-5.3-codex", "gpt-5.3-codex-spark", "gpt-5.2", "gpt-5.1-codex-max", "gpt-5.1-codex-mini"].map(value => ({ value, label: `${value.replace(/^gpt/, "GPT").replace(/-codex/, " Codex")} (${value})`, efforts: ["low", "medium", "high", "xhigh"] })),
 		warning: null,
 	},
 	claude: {
@@ -100,7 +100,7 @@ export const sampleArenaModels: Readonly<Record<string, ArenaModelList>> = {
 		models: [
 			{ value: "auto", label: "Auto (default) (auto)" },
 			{ value: "gpt-5.3-codex", label: "Codex 5.3 (gpt-5.3-codex)" },
-			{ value: "gpt-5.3-codex-high", label: "Codex 5.3 High (gpt-5.3-codex-high)" },
+			{ value: "gpt-5.3-codex-high", label: "Codex 5.3 High (gpt-5.3-codex-high)", efforts: ["high"] },
 			{ value: "sonnet-4.5", label: "Claude 4.5 Sonnet (sonnet-4.5)" },
 			{ value: "sonnet-4.5-thinking", label: "Claude 4.5 Sonnet Thinking (sonnet-4.5-thinking)" },
 			{ value: "composer-1", label: "Composer 1 (composer-1)" },
@@ -110,10 +110,10 @@ export const sampleArenaModels: Readonly<Record<string, ArenaModelList>> = {
 	antigravity: {
 		state: "listed",
 		models: [
-			{ value: "gemini-4-neon-high", label: "Gemini 4 Neon (High) (gemini-4-neon-high)" },
-			{ value: "gemini-4-carbon-medium", label: "Gemini 4 Carbon (Medium) (gemini-4-carbon-medium)" },
+			{ value: "gemini-4-neon-high", label: "Gemini 4 Neon (High) (gemini-4-neon-high)", efforts: ["high"] },
+			{ value: "gemini-4-carbon-medium", label: "Gemini 4 Carbon (Medium) (gemini-4-carbon-medium)", efforts: ["medium"] },
 			{ value: "gemini-pro-orchestrator", label: "Orchestrator (Carbon) (gemini-pro-orchestrator)" },
-			{ value: "claude-sonnet-5-5-high", label: "Claude Sonnet 5.5 (High) (claude-sonnet-5-5-high)" },
+			{ value: "claude-sonnet-5-5-high", label: "Claude Sonnet 5.5 (High) (claude-sonnet-5-5-high)", efforts: ["high"] },
 		],
 		warning: null,
 	},

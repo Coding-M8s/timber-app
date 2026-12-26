@@ -54,6 +54,8 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 	// What the tracker says, changed by a test: the open issues, and those closed since.
 	const tracker = { open: null as SuggestedIssue[] | string | null, closed: new Set<string>(), found: [] as SuggestedIssue[] };
 	const sleeping = new Set<string>();
+	// The agents in Settings, changed by a test.
+	const agents = [{ name: "Codex", command: "codex" }, { name: "Claude Code", command: "claude" }];
 	const state = { enabled: true, ready: true, elsewhere: null as string | null };
 	let saved: SavedDispatches = { workers: [], queue: [], limit: options.limit ?? 20 };
 	/** The keys of every issue asked for, open with nothing in the way, unless a test says otherwise. */
@@ -62,7 +64,7 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 		repositories: async () => [REPOSITORY],
 		includes: async path => path === REPOSITORY,
 		find: async () => ({ path: REPOSITORY, worktrees: [...worktrees] }) as unknown as Repository,
-		agents: async () => [{ name: "Codex", command: "codex" }, { name: "Claude Code", command: "claude" }],
+		agents: async () => agents,
 		workflows: async () => WORKFLOWS,
 		setupWait: async () => options.wait ?? null,
 		async create(request) {
@@ -109,7 +111,7 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 	let runner = createDispatchRunner(parts);
 	return {
 		get runner() { return runner; },
-		tracker, sleeping, reads, switches: state, saved: () => saved,
+		agents, tracker, sleeping, reads, switches: state, saved: () => saved,
 		/** Quit and open the app again: only what was saved stays, and each agent that ran sleeps. */
 		restart(sleeps = true) {
 			if (sleeps) for (const session of sessions) if (session.kind === "agent" && session.state.kind === "running") sleeping.add(session.path);

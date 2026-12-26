@@ -26,6 +26,40 @@ describe("a dispatch", () => {
 		expect(scene.changes()).toBe(4);
 	});
 
+	test("two issues start with their own model and effort, and a restart keeps what a queued one chose", async () => {
+		const scene = setUp({ limit: 2 });
+		const chosen = [
+			issue("51", { model: "gpt-6.2-sol", effort: "high" }), issue("52", { agent: "Claude Code", model: "haiku" }),
+			issue("53", { agent: "Claude Code", model: "opus", effort: "max" }),
+		];
+		await scene.dispatch(...chosen);
+		await settle();
+		expect(scene.opened.map(({ agent, model, effort }) => ({ agent, model, effort }))).toEqual([
+			{ agent: "Codex", model: "gpt-6.2-sol", effort: "high" },
+			{ agent: "Claude Code", model: "haiku", effort: undefined },
+		]);
+		expect(scene.saved().queue).toMatchObject([{ key: "53", model: "opus", effort: "max" }]);
+		expect((await scene.state()).queue).toMatchObject([{ key: "53", model: "opus", effort: "max" }]);
+		scene.restart(false);
+		await settle();
+		scene.pulls({ 51: "open" });
+		await settle();
+		expect(scene.opened.at(-1)).toMatchObject({ worktree: pathOf("53"), agent: "Claude Code", model: "opus", effort: "max" });
+	});
+
+	test("a model the agent's command already sets is refused, when dispatched and when a queued one would start", async () => {
+		const scene = setUp({ limit: 1 });
+		scene.agents.push({ name: "Fixed", command: "claude --model opus" });
+		expect(await scene.dispatch(issue("50", { agent: "Fixed", model: "haiku" }))).toEqual({ outcome: "refused", message: "Fixed cannot start as chosen: its command already sets the model opus, not haiku. Nothing was started." });
+		await scene.dispatch(issue("51"), issue("52", { model: "gpt-6.2-sol" }));
+		await settle();
+		scene.agents[0]!.command = "codex --model gpt-6.2-luna";
+		scene.pulls({ 51: "open" });
+		await settle();
+		expect(scene.created.map(request => request.name)).toEqual(["github:51"]);
+		expect(JSON.stringify(await scene.state())).toContain("Codex cannot start as chosen: its command already sets the model gpt-6.2-luna, not gpt-6.2-sol.");
+	});
+
 	test("the next worktree waits for the one before, and the state says which are in line", async () => {
 		const first = Promise.withResolvers<WorktreeCommandResult>();
 		const scene = setUp({ results: { 51: first.promise } });

@@ -3,6 +3,7 @@ import {
 	type LiveSession, type SavedSessions, SAVED_MISS_LIMIT, SAVED_SESSIONS_PER_WORKTREE, SAVED_WORKTREE_LIMIT, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag,
 	parseSavedSessions, pickShown, readTyped, savedSessionOf, serializeSavedSessions,
 } from "../src/shared/saved-sessions";
+import { savedRequest } from "../src/shared/sleeping-sessions";
 
 const claude = { kind: "agent", agent: "Claude Code", conversation: "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a11" } as const;
 
@@ -282,5 +283,27 @@ describe("sessions kept in the session host", () => {
 		expect(read({ kind: "terminal", kept: "../../etc" })).toEqual({ kind: "terminal" });
 		expect(read({ kind: "terminal", kept: 7 })).toEqual({ kind: "terminal" });
 		expect(read({ kind: "terminal", kept: KEPT, asleep: true })).toEqual({ kind: "terminal", asleep: true });
+	});
+});
+
+describe("the model and effort of a saved agent", () => {
+	const file = (entry: object) => parseSavedSessions(JSON.stringify({ version: 1, worktrees: { a: { shown: 0, sessions: [entry] } } }));
+	const kept = (entry: object) => ({ ok: true as const, saved: { worktrees: { a: { shown: 0, sessions: [entry as SavedSessions["worktrees"][string]["sessions"][number]] } } } });
+
+	test("are read back, and one that cannot be read is left out without losing the chip", () => {
+		const chosen = { ...claude, model: "haiku", effort: "high" };
+		expect(file(chosen)).toEqual(kept(chosen));
+		expect(file({ ...claude, model: "--yolo", effort: "high" })).toEqual(kept({ ...claude, effort: "high" }));
+		expect(file({ ...claude, effort: 7 })).toEqual(kept(claude));
+	});
+
+	test("are sent again when its chip starts", () => {
+		const request = savedRequest({ repository: "/repo", path: "/w" }, { worktree: "a", index: 0 }, { ...claude, model: "haiku", effort: "high" });
+		expect(request).toMatchObject({ agent: "Claude Code", model: "haiku", effort: "high" });
+	});
+
+	test("are saved from a running agent", () => {
+		const live = { id: "s", worktree: "a", kind: "agent", agent: "Codex", conversation: null, name: null, restored: null, model: "gpt-6.2-sol", effort: "ultra" } as LiveSession;
+		expect(savedSessionOf(live)).toMatchObject({ agent: "Codex", model: "gpt-6.2-sol", effort: "ultra" });
 	});
 });

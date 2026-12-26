@@ -60,7 +60,9 @@ function passedOver(issue: QueuedIssue): string {
 /** A queued issue's note: its agent and workflow, and what it waits for. */
 export function describeQueued(line: QueueLine): string {
 	if (line.now) return `Starting in a new worktree${passedOver(line)}`;
-	const chosen = [line.agent ?? "The workflow's agent", ...(line.workflow === null ? [] : [line.workflow])].join(", ");
+	const asked = [line.model, line.effort].filter(part => part !== undefined).join(", ");
+	const agent = `${line.agent ?? "The workflow's agent"}${asked === "" ? "" : ` (${asked})`}`;
+	const chosen = [agent, ...(line.workflow === null ? [] : [line.workflow])].join(", ");
 	return waitsForNothing(line) ? `${chosen}, when a place is free` : `${chosen}. ${describeWait(line)}`;
 }
 

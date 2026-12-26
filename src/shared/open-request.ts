@@ -15,6 +15,7 @@ import { type ArenaLaunch, isArenaName, isAttemptLabel } from "./arenas";
 import { describeCommandLine } from "./command-line";
 import type { TimberStatus } from "./model";
 import { type OpenTerminalRequest, type OpenTerminalResult, cleanSessionName, pasteProblem, sessionKindName, typedCommandProblem } from "./terminal";
+import { hasChoice, readModelChoice } from "./agent-model";
 import { type WorkflowAgent, type WorkflowList, isWorkflowName, withWorkflowPrompt } from "./workflows";
 import { worktreeSetupArguments } from "./worktree-commands";
 import { RESOLVE_NOTE_LIMIT, rebaseResolveArguments, resolveNoteOf } from "./timber-rebase";
@@ -143,6 +144,12 @@ export function chopRequestProblem(request: OpenTerminalRequest, chop: ChopInput
 	return null;
 }
 
+/** A model and an effort level go with an agent only, from Settings or a workflow's, and each as `readModelChoice` takes it. */
+function choiceReadable(request: OpenTerminalRequest): boolean {
+	const choice = readModelChoice(request);
+	return choice !== null && (!hasChoice(choice) || request.agent !== undefined || request.workflowAgent !== undefined);
+}
+
 /** The checks of a request made before anything is looked up, in order. Answers the chop to start with, a review becoming a prompt chop. */
 export function checkOpenRequest(request: OpenTerminalRequest, chop: ChopInput | undefined, editor: unknown): { ok: true; chop: ChopInput | undefined } | OpenRefusal {
 	const problem = chopRequestProblem(request, chop, editor);
@@ -152,6 +159,7 @@ export function checkOpenRequest(request: OpenTerminalRequest, chop: ChopInput |
 	const typed = typedCommandChopOf(request, reviewed.chop, editor);
 	if (!typed.ok) return typed;
 	if (!workflowRequestReadable(request)) return failed("The request for a workflow's agent cannot be read. Nothing was started.");
+	if (!choiceReadable(request)) return failed("The request for a model or effort level cannot be read. Nothing was started.");
 	const replacement = replacementPromptRefusal(request);
 	if (replacement !== null) return replacement;
 	const signIn = requestedSignInOf(request, typed.chop, editor);

@@ -1,3 +1,4 @@
+import { choiceOf } from "./agent-model";
 import { type DispatchIssue, type DispatchedWorker, type IssueRef, isWorkerLimit, readDispatchIssue, sameIssue } from "./dispatch";
 import { ISSUE_TRACKERS, issueLinkSelector } from "./issue-trackers";
 import type { Blocker, SuggestedIssue } from "./issue-search";
@@ -99,7 +100,7 @@ export function issueWait(issue: Pick<SuggestedIssue, "blocked" | "blockedBy">, 
 export const waitsForNothing = ({ wait, unread }: Pick<QueuedIssue, "wait" | "unread">) => wait === null && unread === null;
 
 /** An issue as it joins the queue, before the tracker was read. */
-export const asQueued = ({ tracker, key, workflow, agent }: DispatchIssue): QueuedIssue => ({ tracker, key, workflow, agent, title: null, url: null, wait: null, unread: null });
+export const asQueued = ({ tracker, key, workflow, agent, model, effort }: DispatchIssue): QueuedIssue => ({ tracker, key, workflow, agent, ...choiceOf({ model, effort }), title: null, url: null, wait: null, unread: null });
 
 /** The most issues kept in one queue. */
 export const QUEUE_LIMIT = 500;

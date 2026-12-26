@@ -1,4 +1,5 @@
 import type { AgentSetting } from "../shared/agent";
+import type { ModelChoice } from "../shared/agent-model";
 import { type AgentLocation, type RepositoryPick, describeNoDefaultAgent, whyNoDefaultAgent } from "../shared/agent-lookup";
 import {
 	type DispatchFailure, type DispatchIssue, type DispatchState, type DispatchedWorker, type IssueRef,
@@ -8,9 +9,11 @@ import { issueWait, saysBlocked } from "../shared/dispatch-queue";
 import type { SuggestedIssue } from "../shared/issue-search";
 import type { IssueTracker, Worktree } from "../shared/model";
 import { type SetupWait, waitsForSetup } from "../shared/setup-wait";
+import type { ArenaModelSuggestions } from "./arena-models-format";
 import { newWorktreeCommand } from "./base-read-format";
 import { type AgentPlan, plannedAgent, setupCommand, startingAgent } from "./components/worktree-modes/agent-choice";
 import { type WorkflowOptions, chosenWorkflow } from "./components/worktree-modes/workflow-choice";
+import { type ModelFields, type ModelPick, modelAsked } from "./dispatch-models";
 import { STARTS_WITH_PLACE, describeWait } from "./dispatch-queue-format";
 import { worktreeLabel } from "./format";
 import { TRACKER_NAMES, issueKeyLabel } from "./issue-format";
@@ -42,6 +45,8 @@ export interface RowChoice {
 	turn?: number;
 	workflow: string | null;
 	agent: string | undefined;
+	/** The Model and Effort fields, once one was touched. */
+	fields?: ModelFields;
 }
 
 /** A row nobody touched: not ticked, and, as Start work begins, no workflow. */
@@ -67,6 +72,8 @@ export interface DispatchSources {
 	locations: readonly AgentLocation[] | null;
 	repositoryAgent: RepositoryPick;
 	workflows: WorkflowOptions;
+	/** Each arena tool's models as read so far, by `--tool` value. A phone reads none. */
+	models?: Readonly<Record<string, ArenaModelSuggestions>>;
 }
 
 export interface DispatchRow {
@@ -82,7 +89,13 @@ export interface DispatchRow {
 	note: string;
 	workflow: string | null;
 	plan: AgentPlan;
-	/** Why a ticked row has no agent to start, or null when it has one. Dispatch is off meanwhile. */
+	/** The Model and Effort fields of a ticked row whose agent takes a model, or null (issue 1226). */
+	model: ModelPick | null;
+	/** What those come to: nothing for the agent's own. */
+	choice: ModelChoice;
+	/** The agent's command with the choice, or null without one. */
+	command: string | null;
+	/** Why a ticked row has no agent to start as chosen, or null when it has one. Dispatch is off meanwhile. */
 	problem: string | null;
 }
 
@@ -120,8 +133,10 @@ export function dispatchRows(issues: readonly SuggestedIssue[], choices: RowChoi
 		const ticked = closed === null && choice.ticked;
 		const workflow = chosenWorkflow(sources.workflows, choice.workflow);
 		const plan = planOf({ workflow, agent: choice.agent }, sources);
-		const problem = ticked ? whyNoAgent(plan, sources) : null;
-		return { key, issue, label: issueKeyLabel(issue.tracker, issue.key), open: closed === null, ticked, turn: choice.turn ?? 0, note: closed ?? describeBlock(issue)?.mark ?? LEFT_OUT, workflow, plan, problem };
+		const asked = modelAsked(plan, ticked ? choice.fields : undefined, sources.models ?? {});
+		const model = ticked ? asked.pick : null;
+		const problem = ticked ? whyNoAgent(plan, sources) ?? asked.problem : null;
+		return { key, issue, label: issueKeyLabel(issue.tracker, issue.key), open: closed === null, ticked, turn: choice.turn ?? 0, note: closed ?? describeBlock(issue)?.mark ?? LEFT_OUT, workflow, plan, model, choice: ticked ? asked.choice : {}, command: ticked ? asked.command : null, problem };
 	});
 	// Only the ticked ones that wait for nothing take the free places, in the order they were ticked.
 	const ready = tickedRows(rows).filter(row => waitOf(row.issue) === null);
@@ -142,9 +157,9 @@ export function workflowPicked(workflow: string | null, sources: DispatchSources
 	return planOf({ workflow, agent: undefined }, sources).source === "workflow" ? { workflow, agent: undefined } : { workflow };
 }
 
-/** The ticked rows, as the request names them: only names, what the row shows. */
+/** The ticked rows, as the request names them: only names, and the model and effort chosen, what the row shows. */
 export function dispatchedIssues(rows: readonly DispatchRow[]): DispatchIssue[] {
-	return tickedRows(rows).map(({ issue: { tracker, key }, workflow, plan }) => ({ tracker, key, workflow, agent: plan.source === "workflow" ? null : plan.agent?.name ?? null }));
+	return tickedRows(rows).map(({ issue: { tracker, key }, workflow, plan, choice }) => ({ tracker, key, workflow, agent: plan.source === "workflow" ? null : plan.agent?.name ?? null, ...choice }));
 }
 
 /** The commands Dispatch runs, one line per ticked issue in the order they run, from the same request and argument builder the runner uses. */
@@ -167,11 +182,12 @@ export function dispatchFollowUps(rows: readonly DispatchRow[], wait: SetupWait 
 	for (const { label, workflow } of ticked) {
 		add(`setup ${workflow ?? ""}`, label, setupCommand(null, workflow), issues => `Then, if Timber left setup scripts to run, runs them in a terminal in the worktree of ${issues}:`);
 	}
-	for (const { label, workflow, plan } of ticked) {
+	for (const { label, workflow, plan, command: chosen } of ticked) {
 		const agent = startingAgent(plan);
 		if (agent === null) continue;
 		const waits = wait === undefined ? null : waitsForSetup(wait, workflow);
-		add(`agent ${agent.label} ${waits} ${agent.command}`, label, agent.command, issues => agentAfterSetupNote(agent.label, `in the worktree of ${issues}`, waits));
+		const command = chosen ?? agent.command;
+		add(`agent ${agent.label} ${waits} ${command}`, label, command, issues => agentAfterSetupNote(agent.label, `in the worktree of ${issues}`, waits));
 		if (agent.prompt !== undefined) add(`prompt ${workflow} ${agent.label}`, label, agent.prompt, issues => `Then sends the ${workflow} workflow's prompt to ${agent.label} for ${issues} once it is ready, with Enter:`);
 	}
 	return [...lines.values()].map(({ command, labels, note }) => ({ note: note(joinNames(labels)), command }));
@@ -232,4 +248,10 @@ export function dispatchedWorkerOf(state: Pick<DispatchState, "workers"> | undef
 export const openIssuesHeading = (count: number) => `Open issues, ${count}`;
 
 /** A field's name for a screen reader, with its issue. */
-export const fieldOf = (field: "Workflow" | "Agent", tracker: IssueTracker, key: string) => `${field} for ${issueKeyLabel(tracker, key)}`;
+export const fieldOf = (field: "Workflow" | "Agent" | "Model" | "Effort", tracker: IssueTracker, key: string) => `${field} for ${issueKeyLabel(tracker, key)}`;
+
+export const DEFAULT_EFFORT = "Default effort";
+export const describeFixedModel = (model: string) => `Model fixed by the command: ${model}`;
+export const describeFixedEffort = (effort: string) => `Effort fixed by the command: ${effort}`;
+/** Where the Model list has no match. Timber's arena checks a model; Dispatch passes it to the agent as typed. */
+export const describeUnlisted = (name: string) => `No ${name} model Timber lists matches. What is typed goes to ${name}.`;

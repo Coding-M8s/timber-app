@@ -12,6 +12,10 @@
 .arena-group .model-list {
 	order: 1;
 	flex: 1 1 100%;
+}
+
+.model-list {
+	position: relative;
 	min-width: 0;
 	max-height: 188px;
 	margin: 0;

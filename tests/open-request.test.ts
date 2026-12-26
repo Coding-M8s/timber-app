@@ -366,3 +366,19 @@ describe("requestedResolveOf and resolveCommandOf (issue 718)", () => {
 		expect(noPausedRebase("/repo/w")).toEqual({ ok: false, result: { outcome: "failed", message: "No rebase is paused in /repo/w now, so Timber was not asked to resolve one. Nothing was started." } });
 	});
 });
+
+describe("a model and effort on a request to start a session", () => {
+	const check = (more: Partial<OpenTerminalRequest>) => checkOpenRequest(request(more), undefined, undefined);
+	const refused = { ok: false, result: { outcome: "failed", message: "The request for a model or effort level cannot be read. Nothing was started." } };
+
+	test("goes with an agent from Settings or a workflow's", () => {
+		expect(check({ agent: "a", model: "opus", effort: "high" })).toMatchObject({ ok: true });
+		expect(check({ workflowAgent: { workflow: "w" }, model: "opus" })).toMatchObject({ ok: true });
+	});
+
+	test("is refused when it cannot be read, or with no agent to take it", () => {
+		expect(check({ agent: "a", model: "--yolo" })).toMatchObject(refused);
+		expect(check({ agent: "a", effort: "very high" })).toMatchObject(refused);
+		expect(check({ model: "opus" })).toMatchObject(refused);
+	});
+});
