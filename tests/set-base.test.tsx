@@ -9,7 +9,6 @@ import { actOutSetBase } from "../src/mainview/engine/mock-base";
 import { MOCK_BRANCH_POINT } from "../src/mainview/engine/mock-file-changes";
 import { createAppStore } from "../src/mainview/store/store";
 import type { Engine } from "../src/shared/engine";
-import { defaultLayout } from "../src/shared/layout";
 import type { Worktree } from "../src/shared/model";
 import { type BaseEntry, pickedBase, typedBase } from "../src/shared/rebase-command";
 
@@ -179,14 +178,13 @@ describe("the mock engine acts out timber base --set", () => {
 describe("the store's setWorktreeBase", () => {
 	test("with no saved base: the tab moves to Base, and the Changes header, the workspace header, and the row tooltip name the new base", async () => {
 		const engine = createMockEngine();
-		await engine.saveLayout({ ...defaultLayout(), uncommittedChanges: [MAIN.id] });
 		const store = await changesOf(MAIN.id, engine);
 		expect(store.getState().changes?.compared).toBe("uncommitted");
 
 		const result = await store.setWorktreeBase({ repository: TIMBER, worktree: MAIN.path, base: "origin/main" });
 		expect(result.outcome).toBe("set");
 		expect(store.getState().changes).toMatchObject({ compared: "base", base: { usable: true, name: "origin/main", commit: MOCK_BRANCH_POINT } });
-		expect(store.getState().layout.uncommittedChanges).toEqual([]);
+		expect(store.getState().layout.baseChanges).toEqual([MAIN.id]);
 		const markup = render(store);
 		expect(markup).toContain(`origin/main @ ${MOCK_BRANCH_POINT.slice(0, 7)}`);
 		expect(markup).toContain(">Base origin/main</span>");
@@ -196,6 +194,7 @@ describe("the store's setWorktreeBase", () => {
 
 	test("over a saved base already compared with: the list is read again with the new one", async () => {
 		const store = await changesOf(FEATURE.id);
+		await store.compareChanges("base");
 		expect(store.getState().changes).toMatchObject({ compared: "base", base: { name: "origin/main" } });
 		await store.setWorktreeBase({ repository: TIMBER, worktree: FEATURE.path, base: "refs/heads/main" });
 		expect(store.getState().changes).toMatchObject({ compared: "base", base: { usable: true, ref: "refs/heads/main", name: "main" } });
@@ -213,28 +212,25 @@ describe("the store's setWorktreeBase", () => {
 
 	test("a refusal changes nothing, and the list is still read again", async () => {
 		const engine = createMockEngine();
-		await engine.saveLayout({ ...defaultLayout(), uncommittedChanges: [MAIN.id] });
 		const store = await changesOf(MAIN.id, engine);
 		const result = await store.setWorktreeBase({ repository: TIMBER, worktree: MAIN.path, base: "refs/heads/nope" });
 		expect(result.outcome).toBe("refused");
 		expect(worktreeIn(store, MAIN.id).base).toEqual({ kind: "unassigned" });
-		expect(store.getState().layout.uncommittedChanges).toEqual([MAIN.id]);
+		expect(store.getState().layout.baseChanges).toEqual([]);
 	});
 
 	test("with the Changes tab on another worktree: that worktree's choice moves to Base, and the shown list is left alone", async () => {
 		const engine = createMockEngine();
-		await engine.saveLayout({ ...defaultLayout(), uncommittedChanges: [MAIN.id] });
 		const store = await changesOf(FEATURE.id, engine);
 		const shown = store.getState().changes;
 		await store.setWorktreeBase({ repository: TIMBER, worktree: MAIN.path, base: "origin/main" });
-		expect(store.getState().layout.uncommittedChanges).toEqual([]);
+		expect(store.getState().layout.baseChanges).toEqual([MAIN.id]);
 		expect(store.getState().changes).toBe(shown);
 	});
 
-	/** A store on MAIN's Changes tab, remembered as Uncommitted, whose engine saves the base and then loses the answer. */
+	/** A store on MAIN's Changes tab, with no comparison chosen, whose engine saves the base and then loses the answer. */
 	async function lostAnswer(saves: boolean) {
 		const engine = createMockEngine();
-		await engine.saveLayout({ ...defaultLayout(), uncommittedChanges: [MAIN.id] });
 		return changesOf(MAIN.id, {
 			...engine,
 			setWorktreeBase: async request => {
@@ -250,7 +246,7 @@ describe("the store's setWorktreeBase", () => {
 			const result = await store.setWorktreeBase({ repository: TIMBER, worktree: MAIN.path, base });
 			expect(result).toMatchObject({ outcome: "failed", ran: true });
 			expect(store.getState().changes?.compared).toBe("base");
-			expect(store.getState().layout.uncommittedChanges).toEqual([]);
+			expect(store.getState().layout.baseChanges).toEqual([MAIN.id]);
 		}
 	});
 
@@ -258,7 +254,7 @@ describe("the store's setWorktreeBase", () => {
 		const store = await lostAnswer(false);
 		await store.setWorktreeBase({ repository: TIMBER, worktree: MAIN.path, base: "origin/main" });
 		expect(store.getState().changes?.compared).toBe("uncommitted");
-		expect(store.getState().layout.uncommittedChanges).toEqual([MAIN.id]);
+		expect(store.getState().layout.baseChanges).toEqual([]);
 	});
 
 	test("an engine that throws is a failure that ran, and the repository is read again", async () => {

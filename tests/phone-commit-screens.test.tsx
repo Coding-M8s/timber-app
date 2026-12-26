@@ -107,13 +107,14 @@ describe("the Changes tab and the worktree", () => {
 		expect(panel({ read: { result: null, problem: "Not connected.", reading: false } })).toContain('role="alert"');
 	});
 
-	test("Compare with offers Base and Uncommitted as two toggle buttons in a group, Commit… is only for Uncommitted, and an empty Base list says more", () => {
+	test("Compare with offers Uncommitted, then Base, as two toggle buttons in a group, Commit… is only for Uncommitted, and an empty Base list says more", () => {
 		const listed = { result: read([file("unstaged", "b.ts")]), problem: null, reading: false };
 		const base = (shown: "base" | "uncommitted") => panel({ read: listed, compare: { shown, unavailable: shown === "base" ? null : "Base is not available: No base is saved for this worktree.", onChoose: ignore } });
 		const markup = base("uncommitted");
 		expect(markup).toContain('role="group" aria-labelledby="compare-title"');
 		expect(markup).toContain('data-compare-choice="uncommitted" aria-pressed="true"');
 		expect(markup).toContain('data-compare-choice="base"');
+		expect([...markup.matchAll(/data-compare-choice="([a-z]+)"/g)].map(match => match[1])).toEqual(["uncommitted", "base"]);
 		expect(markup).toContain('role="status" data-compare-note="unavailable"');
 		expect(base("base")).not.toContain("open-commit");
 		expect(base("base")).not.toContain("data-compare-note");

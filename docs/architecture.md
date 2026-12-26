@@ -3460,7 +3460,7 @@ cancels the event it used and is left alone.
   repository groups (`collapsedGroups`, by group id, written only once one is
   folded), the open lists of agent worktrees (`openAgentLists`, by the
   parent worktree's path, written only once one is opened; never pruned, as
-  with `uncommittedChanges`, so a worktree made again at the same path
+  with `baseChanges`, so a worktree made again at the same path
   opens its list again), the pinned worktrees (`pinnedWorktrees`, by the
   path of each repository's primary checkout, each worktree by its path,
   written only once one is pinned; issue 848), the sidebar's Filters menu
@@ -7798,7 +7798,7 @@ Comparing against a backup is a later step.
   measures the text color on the tint. `DiffText` in `src/mainview/components/DiffText.tsx`
   draws a line's pieces (`lineSegments`), memoized, so a refresh colors at
   once without flashing plain.
-- **Compare with.** A switch above the list, Base or Uncommitted. The view
+- **Compare with.** A switch above the list, Uncommitted or Base. The view
   in the store keeps the comparison its files came from, and the header
   shows `origin/main @ a1b2c3d` or "Last commit". A commit base shows as
   `a1b2c3d` when it is the branch point itself, and as `a1b2c3d @ 9f8e7d6`
@@ -7806,11 +7806,15 @@ Comparing against a backup is a later step.
   with
   the reason under the switch, when the latest answer says the base cannot
   be used. Switching clears the list and reads it again, so no file of one
-  comparison shows under the other's header. A worktree compares with its
-  base unless the person chose Uncommitted there; that choice is in the
-  saved layout as `uncommittedChanges`, the worktree identities set to
-  Uncommitted. An identity stays there after its worktree is removed,
-  which costs one short string.
+  comparison shows under the other's header. A worktree compares with the
+  last commit unless it was set to Base: by the switch, or by saving a base
+  or opening a review line or note, which are remembered the same way. That
+  choice is in the saved layout as `baseChanges`, the worktree identities
+  set to Base. An identity stays there after its worktree is removed, which
+  costs one short string. An older layout saved `uncommittedChanges`, the
+  opposite list, from when Base was the default; it cannot tell a chosen
+  Base from that default, so it is not read, and those worktrees open on
+  Uncommitted until Base is chosen again.
 - **Setting the base.** Beside the switch, "Set base…" when the worktree
   has no saved base (or metadata Timber cannot use) and "Change base…" when
   it has one opens the Set base dialog (see [below](#setting-the-base)).

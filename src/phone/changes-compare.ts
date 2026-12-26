@@ -3,7 +3,7 @@ import { baseUnavailable, describeComparison, describeNoChanges } from "../mainv
 import type { Read } from "./use-read";
 
 /**
- * Which list the Changes tab shows, Base or Uncommitted (issue 816), from what the person chose and what each of
+ * Which list the Changes tab shows, Uncommitted or Base (issue 816), from what the person chose and what each of
  * the two reads has answered. The desktop answers a Base request it cannot serve with the Uncommitted list, marked
  * `compared: "uncommitted"`; that list is never shown as Base. Pure, so it is tested without a page.
  */

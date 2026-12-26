@@ -48,6 +48,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Chang
 			${STORE}.showSidePanel("changes");
 		})()`);
 		await page.until(`document.querySelector(".change-file") !== null`, "the changed files were listed");
+		// The files noted here are changes since the base, so choose Base.
+		await page.evaluate(`${STORE}.compareChanges("base")`);
+		await page.until(`${STORE}.getState().changes.compared === "base" && document.querySelector(".change-file") !== null`, "the changes since the base were listed");
 		await writeNote("README.md", "Why change the retries?");
 		await writeNote("src/changed-1.ts", "Sort these imports.");
 	}, 30_000);

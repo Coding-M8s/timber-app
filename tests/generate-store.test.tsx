@@ -11,7 +11,6 @@ import { pullRequestCommandFor } from "../src/mainview/pull-request-create-forma
 import { createAppStore } from "../src/mainview/store/store";
 import { DEFAULT_AGENTS } from "../src/shared/agent";
 import type { FileChange } from "../src/shared/file-changes";
-import { defaultLayout } from "../src/shared/layout";
 
 const settle = async () => {
 	for (let round = 0; round < 8; round += 1) await Bun.sleep(0);
@@ -26,7 +25,6 @@ const render = (store: ReturnType<typeof createAppStore>) => renderToStaticMarku
 async function started(files: FileChange[] = [change("staged", "src/rules.ts"), change("unstaged", "src/total.ts")], worktree = FEATURE) {
 	const engine = createMockEngine();
 	engine.setGenerateDelay(0);
-	await engine.saveLayout({ ...defaultLayout(), uncommittedChanges: [worktree.id] });
 	engine.setFileChanges(worktree.path, files.map(file => ({ change: file, patch: samplePatch(file.path) })));
 	const store = createAppStore(engine, () => () => {});
 	store.start();

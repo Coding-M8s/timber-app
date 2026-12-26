@@ -108,9 +108,13 @@ describe("the Review tab, drawn", () => {
 
 	test("a finding's path:line opens the diff against the base with its lines in view; a file not changed is said", async () => {
 		const { store, id } = await reviewOn();
+		// Nothing chose Base here: the line itself has to switch to it.
+		await store.readChanges(store.getState().selection!.repository, id);
+		expect(store.getState().changes?.compared).toBe("uncommitted");
 		expect(await store.openReviewLine(id, "README.md", 4, 6)).toBeNull();
 		expect(store.getState().lineInView).toEqual({ worktree: id, path: "README.md", from: 4, to: 6 });
 		expect(store.getState().changes?.compared).toBe("base");
+		expect(store.getState().layout.baseChanges).toEqual([id]);
 		expect(diffShows(store.getState(), store.getState().selection!.worktree)).toBe(true);
 		store.reviewLineShown();
 		expect(store.getState().lineInView).toBeNull();

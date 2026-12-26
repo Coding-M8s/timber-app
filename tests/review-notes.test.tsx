@@ -30,7 +30,6 @@ const render = (store: ReturnType<typeof createAppStore>) => renderToStaticMarku
 /** A store on the sample data with FEATURE selected, comparing Uncommitted, and two changed files. */
 async function startedStore() {
 	const engine = createMockEngine();
-	await engine.saveLayout({ ...defaultLayout(), uncommittedChanges: [FEATURE.id] });
 	engine.setFileChanges(FEATURE.path, [mock(file("src/a.ts")), mock(file("src/b.ts"))]);
 	const store = createAppStore(engine, () => () => {});
 	store.start();
@@ -787,7 +786,7 @@ describe("the diff tab's Split layout", () => {
 
 	test("starts from the saved layout, as after a restart", async () => {
 		const engine = createMockEngine();
-		await engine.saveLayout({ ...defaultLayout(), uncommittedChanges: [FEATURE.id], diffLayout: "split" });
+		await engine.saveLayout({ ...defaultLayout(), diffLayout: "split" });
 		engine.setFileChanges(FEATURE.path, [mock(file("src/a.ts"))]);
 		const store = createAppStore(engine, () => () => {});
 		store.start();

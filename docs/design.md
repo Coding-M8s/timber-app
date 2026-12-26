@@ -3077,7 +3077,7 @@ issues with one press (issue 1091).
   with "Change base…" and "Discard all…" (Uncommitted only, every file that
   can be discarded, asked first as the group's Discard all is), then, after
   a line, Graph and Review, each with a check mark while it shows; under the
-  header a full-width Base or Uncommitted switch, drawn as Chops' Commands
+  header a full-width Uncommitted or Base switch, drawn as Chops' Commands
   and Prompts are, whose name "Compare with" is spoken but not shown, and a
   "Filter files" box; pinned under those, above the files, the commit box
   in Uncommitted or Commit… in Base (issue 908), with the side panel on
@@ -3339,19 +3339,20 @@ issues with one press (issue 1091).
   kept line's match shows on both. Escape closes the bar and gives the
   keyboard back to where it was in the diff, or to its lines; it does not
   cancel a note being written or end a drag.
-- Changes has a "Compare with" switch: Base or Uncommitted. Base is
-  everything the branch changed since it left its saved base, committed or
-  not, so the work stays visible after an agent commits; commits on the base
-  after the branch point do not show. Uncommitted is what `git status`
-  lists. The list's header says what is compared, such as
-  `origin/main @ a1b2c3d`, or "Last commit". A commit base shows as
-  `a1b2c3d` when the branch starts there, or as `a1b2c3d @ 9f8e7d6` when
-  the branch left its history earlier. Base is the default when the
-  worktree has a saved base Timber and Git can use. Without one (no saved
-  base, metadata Timber cannot use, a ref or commit that is not there, or
-  no shared history), Base is disabled, a quiet line under the switch gives the
-  reason, and the tab shows Uncommitted. The choice is remembered for each
-  worktree. Comparing with a backup comes later.
+- Changes has a "Compare with" switch: Uncommitted or Base. Uncommitted is
+  what `git status` lists, and is the default: while working, the question is
+  what changed since the last commit, and staging, discarding, and committing
+  are there. Base is everything the branch changed since it left its saved
+  base, committed or not, so the work stays visible after an agent commits;
+  commits on the base after the branch point do not show. The list's header
+  says what is compared, such as `origin/main @ a1b2c3d`, or "Last commit".
+  A commit base shows as `a1b2c3d` when the branch starts there, or as
+  `a1b2c3d @ 9f8e7d6` when the branch left its history earlier. Without a
+  base Timber and Git can use (no saved base, metadata Timber cannot use, a
+  ref or commit that is not there, or no shared history), Base is disabled
+  and a quiet line under the switch gives the reason. The choice is remembered for each worktree, and
+  saving a base, or opening a review report line or a note made on Base,
+  chooses Base there. Comparing with a backup comes later.
 - While the Changes view reads again because the person asked (its Refresh,
   the sidebar's Refresh, a switch of "Compare with", its first read, or after
   a stage, unstage, commit, or discard), a small spinner shows beside the
@@ -5644,7 +5645,7 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   text color); an agent the registry does not know has a generic agent icon
   in the outgoing color, and a shell the shell icon in `text2`.
 - **Chops** (issue 916), a view opened with More: Commands and Prompts with
-  their counts, the same control as Base and Uncommitted on Changes; then the
+  their counts, the same control as Uncommitted and Base on Changes; then the
   chops under "Favorites" and "Other chops" group headings, or with no heading
   when none of the kind is a favorite. A row is at least 56px: the name, where
   it comes from beside it in 12px `text3` in the panel's few words, under them
@@ -5691,7 +5692,7 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   `error` when the read fails. Pull down to read the list again. Under the
   list, a "Commit…" main button opens the Commit screen. Above the list
   (issue 816), "Compare with" is a 12px uppercase `text3` label over a
-  two-button group, Base and Uncommitted, 44px high, on `bgRaised` with a
+  two-button group, Uncommitted and Base, 44px high, on `bgRaised` with a
   1px `line` border and 10px radius, the chosen one on the surface in `text`;
   under it, in `text3` mono 12px, what is compared (`origin/main @ a1b2c3d`,
   or "Last commit"), and, when Base cannot be used, the reason in 13px `text2`
