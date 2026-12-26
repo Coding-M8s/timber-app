@@ -12,7 +12,9 @@ export type ChoiceMenuState<Choice> = ReturnType<typeof useChoiceMenu<Choice>>;
  * away and gives the keyboard back to the button. The entry with the
  * keyboard or the pointer is kept by its key, so it stays put when entries
  * read while the menu is open fill it in; a focus asked for before a render
- * goes where the latest render says.
+ * goes where the latest render says. While `busy`, the menu closes and opens
+ * no more; the button stays enabled to the browser, so it can keep the
+ * keyboard (issue 1013), and says it is `aria-disabled`.
  */
 export function useChoiceMenu<Choice>(choices: readonly Choice[], keyOf: (choice: Choice) => string, isCurrent: (choice: Choice) => boolean, busy: boolean, onOpen: () => void, onChoose: (choice: Choice) => void) {
 	const [open, setOpen] = useState(false);
@@ -35,6 +37,7 @@ export function useChoiceMenu<Choice>(choices: readonly Choice[], keyOf: (choice
 	}, [listed]);
 
 	const show = () => {
+		if (busy) return;
 		const checked = choices[checkedIndex];
 		setPointed(checked === undefined ? null : keyOf(checked));
 		setOpen(true);

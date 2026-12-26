@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
+import { hasKeyboardAfterFrames, withHeldUpdate } from "./support/held-update";
 
 /**
  * Assigning on the issues board (issue 633): the Assign to menu in the List
@@ -15,6 +16,8 @@ const BOARD = `document.querySelector(".issues-board")`;
 const PANEL = `document.querySelector(".issue-details")`;
 const MENU = `document.querySelector(".assignee-menu")`;
 const ROW_42 = `[...${BOARD}.querySelectorAll(".issue-row")].find(row => row.querySelector("[data-issue-url]")?.dataset.issueUrl.endsWith("/issues/42"))`;
+const ROW_BUTTON = `document.querySelector('[data-test="assignee-42"]')`;
+const PANEL_BUTTON = `${PANEL}.querySelector(".issue-details-assignee")`;
 const updates = `${ENGINE}.botCalls().filter(call => call.method === "updateIssue").map(call => call.args)`;
 
 describe.skipIf(browserPath === null || process.platform === "win32")("assigning on the issues board", () => {
@@ -55,11 +58,40 @@ describe.skipIf(browserPath === null || process.platform === "win32")("assigning
 		await page.press("ArrowDown");
 		await page.until(`document.activeElement.textContent === "jo-park"`, "the first entry has the keyboard");
 		expect(await page.evaluate(`${MENU}.querySelector(".assignee-menu-command").textContent`)).toBe("Runs timber __app-issue-update --tracker=github --assignee=jo-park -- 42");
-		await page.press("Enter");
-		await page.until(`${MENU} == null`, "the menu closed");
-		expect(await page.evaluate(`document.activeElement.dataset.test`)).toBe("assignee-42");
-		await page.until(`${ROW_42}.querySelector(".issue-row-assignee").textContent.includes("jo-park")`, "the row shows jo-park");
+		await withHeldUpdate(page, async held => {
+			await page.press("Enter");
+			await page.until(`${MENU} == null && ${ROW_BUTTON}.textContent.includes("Assigning")`, "the menu closed and the button said it assigns");
+			expect(await hasKeyboardAfterFrames(page, ROW_BUTTON)).toBe(true);
+			// The button keeps the keyboard, and opens nothing while the assignment runs.
+			await page.press("Enter");
+			await page.press("ArrowDown");
+			expect(await page.evaluate(`${MENU} == null`)).toBe(true);
+			expect(await held.asked()).toBe(1);
+			await held.release();
+			await page.until(`${ROW_BUTTON}.textContent.includes("jo-park") && !${ROW_BUTTON}.textContent.includes("Assigning")`, "the row shows jo-park");
+			expect(await hasKeyboardAfterFrames(page, ROW_BUTTON)).toBe(true);
+		});
 		expect(await page.evaluate(updates)).toEqual([["42", { tracker: "github", assignee: "jo-park" }]]);
+	}, 30_000);
+
+	test("in the details panel, the chip keeps the keyboard while it assigns and after the panel is read again", async () => {
+		await listOpen();
+		await page.evaluate(`${ROW_42}.querySelector("[data-issue-url]").click()`);
+		await page.until(`${PANEL}?.querySelector(".issue-details-assignee") != null`, "the panel showed");
+		const had = await page.evaluate<string>(`${PANEL_BUTTON}.textContent`);
+		await page.click(".issue-details-assignee");
+		await page.until(`document.activeElement?.closest(".assignee-menu") != null`, "the menu took the keyboard");
+		await page.until(`${MENU}.querySelectorAll("[role=menuitemradio]").length === 4`, "the people were read");
+		await withHeldUpdate(page, async held => {
+			// The entry after the one who has it now, whoever that is, so Enter assigns.
+			await page.press("ArrowDown");
+			await page.press("Enter");
+			await page.until(`${MENU} == null && ${PANEL_BUTTON}.textContent.includes("Assigning")`, "the menu closed and the chip said it assigns");
+			expect(await hasKeyboardAfterFrames(page, PANEL_BUTTON)).toBe(true);
+			await held.release();
+			await page.until(`![${JSON.stringify(had)}, "Assigning"].some(words => ${PANEL_BUTTON}.textContent.includes(words))`, "the chip shows the new assignee");
+			expect(await hasKeyboardAfterFrames(page, PANEL_BUTTON)).toBe(true);
+		});
 	}, 30_000);
 
 	test("in the details panel, Escape puts the menu away and keeps the panel open", async () => {

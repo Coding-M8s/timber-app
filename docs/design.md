@@ -1893,7 +1893,8 @@ logins. The app never reads a tracker login and never signs in.
   or when Timber could not tell who is signed in, "Me" is offered, as
   `--assignee=me`. A cut-off list, or an assignee who is not in it, is
   said under the entries. One assignment of an issue runs at a time, never
-  retried, while its button says "Assigning"; a toast says "Assigned #44
+  retried, while its button says "Assigning", keeps the keyboard, and opens
+  nothing; a toast says "Assigned #44
   to jo-park in GitHub.", "Unassigned #44 in GitHub.", that the tracker
   would not take that person (nothing changed), or Timber's reason, and
   "It may have been assigned" when the run was cut off. A Timber without
@@ -1934,7 +1935,8 @@ logins. The app never reads a tracker login and never signs in.
   can be set; a menu with nothing to choose, such as GitHub's priorities
   when no issue on the board has one, stays text. One
   change of a field of an issue runs at a time, never retried, while the
-  chip says "Setting"; a toast says what was set ("Set TIM-90 to High
+  chip says "Setting", keeps the keyboard, and opens nothing; a toast says
+  what was set ("Set TIM-90 to High
   priority in Jira."), that the tracker has no such priority or milestone
   or no single current sprint (nothing changed), Timber's reason (such as
   a GitHub board without `[github].project`), or that it may have been

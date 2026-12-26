@@ -27,7 +27,8 @@ export interface AssignActions {
  * and the entry with the keyboard keeps it. The foot of the menu shows the exact
  * command of the entry with the keyboard or the pointer before it runs;
  * the one who has the issue now runs nothing. While an assignment runs, the
- * button says so and opens nothing.
+ * button says so and opens nothing, and keeps the keyboard: it is
+ * `aria-disabled`, since a browser takes the keyboard off a `disabled` one.
  */
 export function AssigneeMenuButton({ issue, menu, busy, onOpen, onPick, className }: {
 	issue: SuggestedIssue;
@@ -50,7 +51,7 @@ export function AssigneeMenuButton({ issue, menu, busy, onOpen, onPick, classNam
 				aria-controls={state.open ? state.menuId : undefined}
 				aria-label={words.label}
 				title={words.title}
-				disabled={busy}
+				aria-disabled={busy}
 				onClick={state.toggle}
 				onKeyDown={state.onButtonKey}
 			>
