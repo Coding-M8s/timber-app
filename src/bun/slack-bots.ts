@@ -22,8 +22,8 @@ import type { SlackTokens } from "./slack-tokens";
  * that fails calls nothing) and against its thread's bot limit, then gets an
  * `eyes` reaction and is handed on as a `SlackCall` (an answer bot's with its
  * agent and body, to ./slack-answer.ts, which reads the thread with
- * `thread` and answers through `reply`); a person not listed is
- * told once an hour who to ask. Every reply goes through `reply`, which
+ * `thread` and answers through `reply`); a person it does not answer (not
+ * listed, or for an answer bot not the owner) is told so once an hour. Every reply goes through `reply`, which
  * stops at the same limit. Nothing here logs message text, a token, or the
  * socket's address.
  */
@@ -111,7 +111,7 @@ interface Running {
 	closed: boolean;
 }
 
-/** A bot to hear: its `slack` block, its app, its tokens, and its owner. */
+/** A bot to hear: its `slack` block, its app, its tokens, and its owner: whoever connected it on this machine, not what an edited file says. */
 interface Want {
 	slack: BotSlack;
 	answering: AnswerBot;
@@ -170,7 +170,7 @@ export function createSlackBots(options: SlackBotsOptions): SlackBots {
 		const held = slack === null ? null : tokens.bot(repository, bot.name);
 		if (slack === null || held === null || held.app !== slack.app) return null;
 		const { botToken, appToken } = held;
-		return botToken === null || appToken === null ? null : { slack, answering: answeringOf(bot), app: held.app, botToken, appToken, owner: slack.owner ?? held.owner };
+		return botToken === null || appToken === null ? null : { slack, answering: answeringOf(bot), app: held.app, botToken, appToken, owner: held.owner ?? slack.owner };
 	}
 
 	function selfOf(entry: Running): Promise<Pick<SlackBotSelf, "user" | "botId" | "ownerName">> {
@@ -260,7 +260,7 @@ export function createSlackBots(options: SlackBotsOptions): SlackBots {
 		tellWho(entry, "called", decision.caller);
 		await api.react(entry.botToken, { channel: decision.channel, ts: decision.ts, name: "eyes" })
 			.catch(error => log(`Slack: ${entry.bot} could not react: ${messageOf(error)}`));
-		const { caller, channel, ts, threadTs, text } = decision;
+		const { caller, channel, ts, threadTs, text, teammate } = decision;
 		// The issue's body links back to the message; without the link it still holds the text.
 		const permalink = entry.slack.mode === "issue"
 			? await api.permalink(entry.botToken, { channel, ts }).catch(error => {
@@ -268,7 +268,7 @@ export function createSlackBots(options: SlackBotsOptions): SlackBots {
 				return null;
 			})
 			: null;
-		const handed: SlackCall = { repository: entry.repository, bot: entry.bot, mode: entry.slack.mode, caller, channel, ts, threadTs, text, permalink };
+		const handed: SlackCall = { repository: entry.repository, bot: entry.bot, mode: entry.slack.mode, caller, channel, ts, threadTs, text, permalink, teammate };
 		if (handed.mode === "issue") onIssueCall(handed);
 		else onAnswerCall?.(handed, entry.answering);
 	}

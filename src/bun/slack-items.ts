@@ -23,6 +23,8 @@ export interface SavedSlackItems {
 	put(repository: string, item: unknown): Promise<BotSettingResult>;
 	/** Let one bot's issue go. */
 	remove(repository: string, bot: string, key: string): Promise<BotSettingResult>;
+	/** Whether someone other than the owner asked for a bot's issue (issue 1254), by what was put since the app started, saved or not, and by the items kept. */
+	teammate(repository: string, bot: string, key: string): Promise<boolean>;
 	/** Whether a bot may post `text` in a thread: text that is not blank, in a thread a call was handed on for or an item holds. */
 	knows(repository: string, bot: string, thread: unknown, text?: unknown): Promise<boolean>;
 }
@@ -35,6 +37,8 @@ const threadKey = (repository: string, bot: string, channel: string, threadTs: s
 
 export function createSavedSlackItems(settings: SettingsHolder): SavedSlackItems {
 	const relayed = new Set<string>();
+	/** Teammates' issues put since the app started: held though the save failed, so the bot still does not start for them. */
+	const teammates = new Set<string>();
 	const change = (next: (current: Settings) => Partial<Settings>) => settings.inTurn(async () => {
 		const current = await settings.current();
 		await settings.save({ ...current, ...next(current) });
@@ -56,6 +60,7 @@ export function createSavedSlackItems(settings: SettingsHolder): SavedSlackItems
 			const item = readSlackItem(value);
 			if (repository === "" || item === null) return { ok: false, message: "The Slack item is not complete. Nothing was saved." };
 			if (!await known(repository, item.bot, item.channel, item.threadTs)) return { ok: false, message: `${item.bot} was not called in that Slack thread. Nothing was saved.` };
+			if (item.teammate) teammates.add([repository, item.bot, item.key].join("\0"));
 			try {
 				await change(current => ({ slackItems: withSlackItem(current.slackItems ?? {}, repository, item) }));
 				return { ok: true };
@@ -70,6 +75,9 @@ export function createSavedSlackItems(settings: SettingsHolder): SavedSlackItems
 			} catch (error) {
 				return failed(error);
 			}
+		},
+		async teammate(repository, bot, key) {
+			return teammates.has([repository, bot, key].join("\0")) || (await saved(repository)).some(item => item.bot === bot && item.key === key && item.teammate);
 		},
 		async knows(repository, bot, thread, text = "-") {
 			if (typeof text !== "string" || text.trim() === "" || !isFields(thread) || !filled(thread.channel) || !filled(thread.threadTs)) return false;

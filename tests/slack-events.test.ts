@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { BotSlack } from "../src/shared/slack";
 import {
-	SLACK_REFUSE_EVERY_MS, SLACK_THREAD_STOP, type SlackBotSelf, type SlackEvent, decideSlackEvent, readSlackEvent, slackRefusal, threadLimit, withoutMention,
+	SLACK_REFUSE_EVERY_MS, SLACK_THREAD_STOP, type SlackBotSelf, type SlackEvent, decideSlackEvent, readSlackEvent, slackOwnerOnly, slackRefusal, threadLimit, withoutMention,
 } from "../src/shared/slack-events";
 
 const OWNER = "U0OWNER001";
@@ -50,7 +50,7 @@ describe("readSlackEvent", () => {
 
 describe("decideSlackEvent", () => {
 	test("calls a listed person, with the bot's own mention taken out and the message as the thread", () => {
-		expect(decideSlackEvent(mention(), self(), none, NOW)).toEqual({ kind: "call", caller: LISTED, channel: CHANNEL, ts: "1700000000.000100", threadTs: "1700000000.000100", text: "the login page is broken" });
+		expect(decideSlackEvent(mention(), self(), none, NOW)).toEqual({ kind: "call", caller: LISTED, channel: CHANNEL, ts: "1700000000.000100", threadTs: "1700000000.000100", text: "the login page is broken", teammate: true });
 	});
 
 	test("answers in the thread a mention was written in", () => {
@@ -60,6 +60,30 @@ describe("decideSlackEvent", () => {
 
 	test("calls the owner though the owner is not listed", () => {
 		expect(decideSlackEvent(mention({ user: OWNER }), self({ callers: [LISTED] }), none, NOW)).toMatchObject({ kind: "call", caller: OWNER });
+	});
+
+	test("only the owner's own message is not a teammate's: not another person's, a listed app's, or an app's writing as the owner", () => {
+		const teammate = (event: Partial<SlackEvent>) => {
+			const decision = decideSlackEvent(mention(event), self(), none, NOW);
+			return decision.kind === "call" ? decision.teammate : decision.kind;
+		};
+		expect(teammate({ user: OWNER })).toBe(false);
+		expect(teammate({ user: LISTED })).toBe(true);
+		expect(teammate({ user: "U0SCANUSR1", botId: LISTED_BOT })).toBe(true);
+		expect(teammate({ user: OWNER, botId: LISTED_BOT })).toBe(true);
+	});
+
+	test("an answer bot answers its owner alone: it tells every other person so, and ignores apps", () => {
+		const answer = (event: Partial<SlackEvent>) => decideSlackEvent(mention(event), self({ mode: "answer" }), none, NOW);
+		expect(answer({ user: OWNER })).toMatchObject({ kind: "call", caller: OWNER, teammate: false });
+		const told = slackOwnerOnly("Sam", "ticket-bot");
+		expect(told).toBe("@ticket-bot answers only Sam, on their own sign-in. Connect your own bot to ask.");
+		expect(answer({ user: LISTED })).toMatchObject({ kind: "refuse", caller: LISTED, text: told });
+		expect(answer({ user: STRANGER })).toMatchObject({ kind: "refuse", caller: STRANGER, text: told });
+		expect(answer({ user: "U0SCANUSR1", botId: LISTED_BOT })).toEqual({ kind: "ignore", why: "unlisted-bot" });
+		expect(answer({ user: OWNER, botId: LISTED_BOT })).toEqual({ kind: "ignore", why: "unlisted-bot" });
+		expect(answer({ user: null, botId: OTHER_BOT })).toEqual({ kind: "ignore", why: "unlisted-bot" });
+		expect(decideSlackEvent(mention({ user: LISTED }), self({ mode: "answer" }), { refusedAt: new Map([[LISTED, NOW]]) }, NOW)).toEqual({ kind: "ignore", why: "refused-recently" });
 	});
 
 	test("calls a listed bot, by its bot ID", () => {

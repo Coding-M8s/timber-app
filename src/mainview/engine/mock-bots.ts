@@ -1,4 +1,6 @@
 import type { AgentSetting } from "../../shared/agent";
+import type { AgentRuleChoices } from "../../shared/agent-rules";
+import { programByName, whyBotStartsNoAgent } from "../../shared/dispatch-offer";
 import type { AgentLocation, RepositoryPick } from "../../shared/agent-lookup";
 import {
 	BOT_TEMPLATES, FIELD_PARTS_NOT_ASKED, type BotApprovals, type BotTracker, type BotCheck, type BotEntry, type BotIssue, type BotLevel, type BotRecordList, type BotSettings, type BotSkips, type BotTake, type BotVerify,
@@ -77,6 +79,10 @@ interface MockBotOptions {
 	agents?: (repository: string) => Promise<{ agents: readonly AgentSetting[]; locations: readonly AgentLocation[]; pick: RepositoryPick }>;
 	/** Start an agent with a prompt, as the pretend terminals start a prompt chop's. */
 	openPrompt?: (request: OpenTerminalRequest, text: string) => Promise<OpenTerminalResult>;
+	/** The provider rules' choices now. Without it, nothing is said about signing in or follow-ups. */
+	agentRules?: () => AgentRuleChoices;
+	/** Whether someone other than the bot's owner asked for an issue in Slack. */
+	askedByTeammate?: (repository: string, bot: string, key: string) => Promise<boolean>;
 	/** Open a pull request, as the pretend `timber pr` does. Without it, no bot opens one. */
 	openPullRequest?: (request: CreatePullRequestRequest) => Promise<CreatePullRequestResult>;
 }
@@ -449,6 +455,10 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 			const { agents, locations, pick } = await options.agents(repository);
 			const agent = botAgent(link.bot, entry.settings.agent, agents, locations, pick);
 			if (!agent.ok) return { outcome: "not-configured", message: agent.message };
+			if (request.byPerson !== true) {
+				const why = whyBotStartsNoAgent(agent.agent, programByName, options.agentRules?.() ?? { agentFollowUpsOff: [], agentSignInKinds: {} }, await options.askedByTeammate?.(repository, link.bot, link.key) ?? false);
+				if (why !== null) return { outcome: "failed", message: why };
+			}
 			const text = botPrompt(entry.settings, { key: link.key, title: link.title, url: link.url });
 			const problem = pasteProblem(text);
 			if (problem !== null) return { outcome: "failed", message: `The prompt of ${link.bot} cannot be sent to an agent: ${problem} Nothing was started.` };

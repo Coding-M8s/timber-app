@@ -26,11 +26,14 @@ export interface AgentAsk {
 	/**
 	 * Who does it: `person` opens a session by hand, `dispatch` is a person's
 	 * pick in Dispatch or its queue, which an agent that is `not-offered`
-	 * gets no place in, and `app` is the orchestrator, or the app by itself.
+	 * gets no place in, and `app` is the orchestrator, a bot, or the app by
+	 * itself.
 	 */
 	by: "person" | "dispatch" | "app";
-	/** Whether it is part of a plan the person approved. Read only when `by` is `app`. */
+	/** Whether it is part of a plan the person approved, as a bot's approval is. Read only when `by` is `app`. */
 	inApprovedPlan: boolean;
+	/** Whether someone other than the bot's owner asked for it in Slack (issue 1254). Read only when `by` is `app`. */
+	forTeammate?: boolean;
 }
 
 /** The rule for an agent as it is signed in, or null when no terms are recorded for it. */
@@ -42,6 +45,13 @@ export function ruleInForce(agent: AgentId | null, kinds: AgentSignInKinds): Age
 
 /** That Dispatch and its queue do not start an agent, with its provider's reason. */
 export const describeNotDispatched = (names: string, why: string) => `Dispatch does not start ${names}. ${why}`;
+
+/**
+ * That nothing starts by itself for a teammate: a plan sign-in answers only
+ * its owner (see docs/architecture.md, "Slack"). Said in the Bots view and in
+ * the Slack thread, so it names nobody.
+ */
+export const TEAMMATE_ASKED = "Someone other than the bot's owner asked for this in Slack, so no agent starts by itself. The owner can start it in the Bots view.";
 
 /**
  * Why the agent may not be started, or sent a follow-up, in plain words, or
@@ -58,7 +68,8 @@ export function whyAgentMayNot(ask: AgentAsk, choices: AgentRuleChoices): string
 	if (rule.allows !== "automatic") return `Timber cannot ${what} by itself. ${rule.why}`;
 	if (!ask.inApprovedPlan) return `Timber can ${what} by itself only inside a plan you approve.`;
 	if (ask.act === "follow-up" && choices.agentFollowUpsOff.includes(ask.agent!)) return `Automatic follow-ups for ${ask.name} are off in Settings, Orchestration.`;
-	return null;
+	// Last, so an agent its provider holds back shows that lasting reason.
+	return ask.forTeammate === true ? TEAMMATE_ASKED : null;
 }
 
 /**

@@ -432,7 +432,7 @@ describe("createSlackBots", () => {
 		bots.sync(REPOSITORY, list);
 		await settle();
 		sockets[0]!.envelope(hello);
-		sockets[0]!.envelope(mentionEnvelope("env-1", { ts: "1700000000.000300", thread_ts: "1700000000.000100" }));
+		sockets[0]!.envelope(mentionEnvelope("env-1", { user: OWNER, ts: "1700000000.000300", thread_ts: "1700000000.000100" }));
 		await settle();
 		expect(answered.map(each => each.bot)).toEqual([{ agent: "Codex", instructions: "Answer about CI." }]);
 		expect(calls).toEqual([]);
@@ -451,6 +451,32 @@ describe("createSlackBots", () => {
 		expect(await bots.thread(answered[0]!.call)).toBeNull();
 		bots.drop(REPOSITORY, "ticket-bot");
 		expect(await bots.thread(answered[0]!.call)).toBeNull();
+	});
+
+	test("an answer bot runs nothing for a listed teammate, who is told whom it answers", async () => {
+		holdTokens(REPOSITORY, "ticket-bot");
+		slackOf.set("ticket-bot", { ...SLACK, mode: "answer" });
+		const answered: SlackCall[] = [];
+		manager({ onAnswerCall: call => answered.push(call) }).sync(REPOSITORY, list);
+		await settle();
+		sockets[0]!.envelope(hello);
+		sockets[0]!.envelope(mentionEnvelope("env-1"));
+		await settle();
+		expect(answered).toEqual([]);
+		expect(count("reactions.add")).toBe(0);
+		expect(asked.find(entry => entry.method === "chat.postEphemeral")!.form.get("text")).toBe("@ticket-bot answers only Sam, on their own sign-in. Connect your own bot to ask.");
+	});
+
+	test("the owner is who connected the bot here, not what an edited file says", async () => {
+		holdTokens(REPOSITORY, "ticket-bot");
+		slackOf.set("ticket-bot", { ...SLACK, owner: CALLER });
+		manager().sync(REPOSITORY, list);
+		await settle();
+		sockets[0]!.envelope(hello);
+		sockets[0]!.envelope(mentionEnvelope("env-1"));
+		sockets[0]!.envelope(mentionEnvelope("env-2", { user: OWNER, ts: "1700000000.000200" }));
+		await settle();
+		expect(calls.map(call => [call.caller, call.teammate])).toEqual([[CALLER, true], [OWNER, false]]);
 	});
 
 	test("opens one socket per app: a second checkout holding the same app opens none", async () => {
@@ -504,7 +530,7 @@ describe("createSlackBots", () => {
 		sockets[0]!.envelope(hello);
 		sockets[0]!.envelope(mentionEnvelope("env-1"));
 		await settle();
-		expect(calls).toEqual([{ repository: REPOSITORY, bot: "ticket-bot", mode: "issue", caller: CALLER, channel: CHANNEL, ts: "1700000000.000100", threadTs: "1700000000.000100", text: SECRET_TEXT, permalink: `https://example.slack.com/archives/${CHANNEL}/p1700000000000100` }]);
+		expect(calls).toEqual([{ repository: REPOSITORY, bot: "ticket-bot", mode: "issue", caller: CALLER, channel: CHANNEL, ts: "1700000000.000100", threadTs: "1700000000.000100", text: SECRET_TEXT, permalink: `https://example.slack.com/archives/${CHANNEL}/p1700000000000100`, teammate: true }]);
 		expect(Object.fromEntries(asked.find(entry => entry.method === "chat.getPermalink")!.form)).toEqual({ channel: CHANNEL, message_ts: "1700000000.000100" });
 		const reaction = asked.find(entry => entry.method === "reactions.add")!;
 		expect(Object.fromEntries(reaction.form)).toEqual({ channel: CHANNEL, timestamp: "1700000000.000100", name: "eyes" });

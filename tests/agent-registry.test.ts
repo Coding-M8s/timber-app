@@ -259,6 +259,10 @@ describe("the agent registry", () => {
 		expect(resumableAgent("agy", [])).toBeNull();
 	});
 
+	test("every agent that answers from Slack may start by itself, so an answer asks no rule of its own (issue 1254)", () => {
+		expect(AGENTS.filter(agent => agent.answer !== null && agent.terms?.allows !== "automatic")).toEqual([]);
+	});
+
 	test("only Claude Code answers from Slack, read-only as checked by hand, with the system, version, and date", () => {
 		expect(AGENTS.filter(agent => agent.answer !== null).map(agent => agent.id)).toEqual(["claude"]);
 		const { arguments: claude, checked } = agentById("claude").answer!;

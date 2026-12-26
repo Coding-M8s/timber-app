@@ -425,6 +425,13 @@ const bots = createBotCommands({
 	locate: agent => terminals.locateAgent(agent),
 	repositoryAgent: checkout => repositories.agentOf(checkout),
 	openTerminal: (request, chop) => terminals.open(request, chop),
+	// What holds a bot back from starting an agent by itself: its provider's rule, and a teammate's Slack request (issue 1254).
+	programOf: (executable, args, chosen) => terminals.commandProgram(executable, args, chosen),
+	agentRules: async () => {
+		const { agentFollowUpsOff, agentSignInKinds } = await preferences.load();
+		return { agentFollowUpsOff, agentSignInKinds };
+	},
+	askedByTeammate: (repository, bot, key) => slackItems.teammate(repository, bot, key),
 	// A pr bot's pull request goes through `timber pr` in the repository's turn, as Create pull request's does.
 	pullRequest: request => createdByWindow(request),
 	findRepository: path => repositories.find(path),

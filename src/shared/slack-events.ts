@@ -38,6 +38,8 @@ export interface SlackCall {
 	text: string;
 	/** The message's link (`chat.getPermalink`), for an issue's body; null when Slack did not give one, and for answer mode. */
 	permalink: string | null;
+	/** Someone other than the bot's owner called: no agent starts by itself for it (issue 1254). */
+	teammate: boolean;
 }
 
 /** A bot as a decision needs it: its name, its file's `slack` block, its owner, and who it is in Slack. */
@@ -63,7 +65,7 @@ export const SLACK_REFUSE_EVERY_MS = 60 * 60_000;
 
 export type SlackDecision =
 	| { kind: "ignore"; why: "own" | "direct-off" | "channel" | "unlisted-bot" | "refused-recently" }
-	| { kind: "call"; caller: string; channel: string; ts: string; threadTs: string; text: string }
+	| { kind: "call"; caller: string; channel: string; ts: string; threadTs: string; text: string; teammate: boolean }
 	/** `threadTs` null for a message at the top of a channel or direct message, which has no thread yet. */
 	| { kind: "refuse"; caller: string; channel: string; threadTs: string | null; text: string };
 
@@ -95,6 +97,38 @@ export function withoutMention(text: string, user: string): string {
 /** What an unlisted person is told, once an hour, seen by them only. */
 export const slackRefusal = (ownerName: string, bot: string) => `Only people ${ownerName} has added can ask @${bot}. Ask ${ownerName}.`;
 
+/** What anyone but the owner is told by an answer bot, once an hour, seen by them only: it runs on the owner's own sign-in. */
+export const slackOwnerOnly = (ownerName: string, bot: string) => `@${bot} answers only ${ownerName}, on their own sign-in. Connect your own bot to ask.`;
+
+type Ignored = Extract<SlackDecision, { kind: "ignore" }>["why"];
+
+/** Why a message is not for the bot at all, whoever wrote it, or null. */
+function notHeard(event: SlackEvent, bot: SlackBotSelf): Ignored | null {
+	if (event.user === bot.user || event.botId === bot.botId) return "own";
+	if (event.kind === "direct") return bot.slack.direct ? null : "direct-off";
+	return bot.slack.channels !== null && !bot.slack.channels.includes(event.channel) ? "channel" : null;
+}
+
+/** Whether the owner wrote it themselves: not through an app. */
+const fromOwner = (event: SlackEvent, bot: SlackBotSelf) => event.botId === null && event.user !== null && event.user === bot.owner;
+
+/** The member or app the message calls the bot for, or null for one it does not answer. */
+function callerOf(event: SlackEvent, bot: SlackBotSelf): string | null {
+	if (bot.slack.mode === "answer") return fromOwner(event, bot) ? event.user : null;
+	const listed = (id: string | null) => id !== null && (id === bot.owner || bot.slack.callers.includes(id));
+	if (listed(event.botId)) return event.botId;
+	return listed(event.user) ? event.user : null;
+}
+
+/** What a person the bot does not answer is told, once an hour; an app is ignored silently. */
+function refusalOf(event: SlackEvent, bot: SlackBotSelf, memory: SlackMemory, now: number): SlackDecision {
+	if (event.botId !== null || event.user === null) return { kind: "ignore", why: "unlisted-bot" };
+	const refused = memory.refusedAt.get(event.user);
+	if (refused !== undefined && now - refused < SLACK_REFUSE_EVERY_MS) return { kind: "ignore", why: "refused-recently" };
+	const told = bot.slack.mode === "answer" ? slackOwnerOnly : slackRefusal;
+	return { kind: "refuse", caller: event.user, channel: event.channel, threadTs: event.threadTs, text: told(bot.ownerName, bot.name) };
+}
+
 /**
  * Whether an event calls a bot, pure. Ignored: the bot's own messages, a
  * mention in a channel `channels` does not list, a direct message when
@@ -102,20 +136,17 @@ export const slackRefusal = (ownerName: string, bot: string) => `Only people ${o
  * within the hour. Called: the owner, though unlisted, and every listed
  * caller, person or bot. Refused: any other person. `channels` applies to
  * mentions only, since Timber lists channel IDs there, never a direct
- * message's.
+ * message's. An `answer` bot calls for its owner alone, listed or not
+ * (issue 1254): every other person is refused, and every app ignored, also
+ * one writing as the owner.
  */
 export function decideSlackEvent(event: SlackEvent, bot: SlackBotSelf, memory: SlackMemory, now: number): SlackDecision {
-	if (event.user === bot.user || event.botId === bot.botId) return { kind: "ignore", why: "own" };
-	if (event.kind === "direct" && !bot.slack.direct) return { kind: "ignore", why: "direct-off" };
-	if (event.kind === "mention" && bot.slack.channels !== null && !bot.slack.channels.includes(event.channel)) return { kind: "ignore", why: "channel" };
-	const threadTs = event.threadTs ?? event.ts;
-	const listed = (id: string | null) => id !== null && (id === bot.owner || bot.slack.callers.includes(id));
-	const caller = listed(event.botId) ? event.botId : listed(event.user) ? event.user : null;
-	if (caller !== null) return { kind: "call", caller, channel: event.channel, ts: event.ts, threadTs, text: withoutMention(event.text, bot.user) };
-	if (event.botId !== null || event.user === null) return { kind: "ignore", why: "unlisted-bot" };
-	const refused = memory.refusedAt.get(event.user);
-	if (refused !== undefined && now - refused < SLACK_REFUSE_EVERY_MS) return { kind: "ignore", why: "refused-recently" };
-	return { kind: "refuse", caller: event.user, channel: event.channel, threadTs: event.threadTs, text: slackRefusal(bot.ownerName, bot.name) };
+	const why = notHeard(event, bot);
+	if (why !== null) return { kind: "ignore", why };
+	const caller = callerOf(event, bot);
+	if (caller === null) return refusalOf(event, bot, memory, now);
+	const { channel, ts } = event;
+	return { kind: "call", caller, channel, ts, threadTs: event.threadTs ?? ts, text: withoutMention(event.text, bot.user), teammate: !fromOwner(event, bot) };
 }
 
 /** Bot messages in one thread, all bots together, after which no bot of this app replies there. */

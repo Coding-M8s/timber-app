@@ -3613,10 +3613,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 * `openTerminal` starts a session: after any request already being
 	 * answered there. Answers the session that started, or why none did.
 	 */
-	async function startBotAgentIn(repositoryPath: string, worktreePath: string, agent: string | null): Promise<{ ok: true; session: string } | { ok: false; message: string }> {
+	async function startBotAgentIn(repositoryPath: string, worktreePath: string, agent: string | null, byPerson = false): Promise<{ ok: true; session: string } | { ok: false; message: string }> {
 		const request: OpenTerminalRequest = { repository: repositoryPath, worktree: worktreePath, cols: 80, rows: 24, ...(agent === null ? {} : { agent }) };
 		let answer: OpenTerminalResult | null = null;
-		await openTerminalInTurn(request, async () => answer = await engine.startBotAgent({ repository: repositoryPath, worktree: worktreePath, cols: 80, rows: 24 }));
+		await openTerminalInTurn(request, async () => answer = await engine.startBotAgent({ repository: repositoryPath, worktree: worktreePath, cols: 80, rows: 24, ...(byPerson ? { byPerson } : {}) }));
 		const result = answer as OpenTerminalResult | null;
 		if (result?.outcome === "opened") {
 			botAgentSessions.set(worktreePath, result.session.id);
@@ -6760,7 +6760,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			// The person asked for it: the worktree shows. The agent and its prompt are the main process's to find.
 			const selection = selectionFor(state.repositories, worktree.id);
 			if (selection) update({ selection, main: null, tab: "workspace" });
-			const started = await startBotAgentIn(repository, worktree.path, bot.settings.agent);
+			const started = await startBotAgentIn(repository, worktree.path, bot.settings.agent, true);
 			if (!started.ok) {
 				showToast(started.message, true);
 				return;

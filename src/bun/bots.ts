@@ -7,6 +7,8 @@ import type { CreatePullRequestRequest, CreatePullRequestResult } from "../share
 import { type FindRepository, findListedWorktree } from "./listed-worktree";
 import type { SavedBotRecords } from "./bot-worktrees";
 import type { AgentSetting } from "../shared/agent";
+import type { AgentRuleChoices } from "../shared/agent-rules";
+import { type ProgramOf, whyBotStartsNoAgent } from "../shared/dispatch-offer";
 import { readAgentChoice } from "./saved-agents";
 import type { AgentLookup } from "../shared/agent-lookup";
 import { messageOf } from "../shared/error-message";
@@ -56,6 +58,12 @@ export interface BotCommandsOptions {
 	agents?: () => Promise<readonly AgentSetting[]>;
 	/** Where an agent's executable is, looked for as its session will look for it. */
 	locate?: (agent: AgentSetting) => AgentLookup;
+	/** The registry agent a command runs (`TerminalSessions.commandProgram`). */
+	programOf?: ProgramOf;
+	/** What the person chose in Settings, Orchestration, for the provider rules. */
+	agentRules?: () => Promise<AgentRuleChoices>;
+	/** Whether someone other than the bot's owner asked for an issue in Slack (see ./slack-items.ts). Without these three, no bot starts an agent by itself. */
+	askedByTeammate?: (repository: string, bot: string, key: string) => Promise<boolean>;
 	/** The agent a repository names as its default, or null. */
 	repositoryAgent?: (checkout: string) => Promise<string | null>;
 	/** Start an agent in a worktree with a prompt sent once it is ready, as a prompt chop is (see ./terminals.ts). */
@@ -109,7 +117,9 @@ export interface BotCommands {
 	 * Start the agent of the bot that took a worktree, with the bot's prompt
 	 * for the issue (`botPrompt`): its instructions as listed now, which must
 	 * be approved, and the issue as the take's check read it. The agent is the
-	 * one the bot names, never another, or the default agent.
+	 * one the bot names, never another, or the default agent. Unless the
+	 * person pressed Start agent (`byPerson`), the bot starts it, only when
+	 * its provider's rule and the asker allow it (`whyBotStartsNoAgent`).
 	 */
 	startAgent(request: StartBotAgentRequest): Promise<OpenTerminalResult>;
 	/** Open a `pr` bot's pull request with `timber pr`, then send its `pr` event. Everything sent is read here. */
@@ -147,6 +157,18 @@ export function createBotCommands(options: BotCommandsOptions): BotCommands {
 		executable, arguments: args, folder: repository, environment, timeoutMs, limitBytes,
 		command: botCommand(args), where: `in ${repository}`, tooLong: "a bot record holds.", reportStopped: true,
 	});
+
+	/** Why the bot may not start the agent by itself (issue 1254), or null. What cannot be read starts nothing. */
+	async function whyNotByItself(setting: AgentSetting, repository: string, bot: string, key: string): Promise<{ outcome: "failed" | "unsupported"; message: string } | null> {
+		const { programOf, agentRules, askedByTeammate } = options;
+		if (programOf === undefined || agentRules === undefined || askedByTeammate === undefined) return { outcome: "unsupported", message: "Bots cannot start agents by themselves here. Nothing was started." };
+		try {
+			const why = whyBotStartsNoAgent(setting, programOf, await agentRules(), await askedByTeammate(repository, bot, key));
+			return why === null ? null : { outcome: "failed", message: why };
+		} catch (error) {
+			return { outcome: "failed", message: `Whether ${bot} may start an agent by itself could not be read: ${messageOf(error)}. Nothing was started.` };
+		}
+	}
 
 	/** Gate, run, and read, turning anything thrown into a failure with its reason. */
 	async function attempt<Result>(repository: string, couldNot: string, fail: (reason: BotFailureReason, message: string) => Result, act: (executable: string) => Promise<Result>): Promise<Result> {
@@ -383,6 +405,8 @@ export function createBotCommands(options: BotCommandsOptions): BotCommands {
 			if (!choice.ok) return { outcome: "failed", message: choice.message };
 			const agent = botAgent(link.bot, settings.agent, choice.saved, choice.locations, choice.pick);
 			if (!agent.ok) return { outcome: "not-configured", message: agent.message };
+			const refused = request.byPerson === true ? null : await whyNotByItself(agent.agent, repository, link.bot, link.key);
+			if (refused !== null) return refused;
 			const text = botPrompt(settings, { key: link.key, title: link.title, url: link.url });
 			const problem = pasteProblem(text);
 			if (problem !== null) return { outcome: "failed", message: `The prompt of ${link.bot} cannot be sent to an agent: ${problem} Nothing was started.` };

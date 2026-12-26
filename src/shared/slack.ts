@@ -45,7 +45,8 @@ export function slackManifest(botName: string) {
  * `issue` makes a tracker issue of a message, `answer` answers in the thread.
  * `channels` null takes a mention in any channel the bot is in; `direct`
  * takes direct messages; `callers` are member IDs (people) and bot IDs
- * (other apps) who may call it, besides its owner. The app never reads the
+ * (other apps) who may call an `issue` bot, besides its owner; an `answer`
+ * bot answers its owner alone (issue 1254). The app never reads the
  * file for it: Timber's list carries it (issue 670).
  */
 export interface BotSlack {

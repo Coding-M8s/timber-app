@@ -135,7 +135,7 @@ export function createSlackItems(deps: SlackItemsDependencies): SlackItems {
 			await say(repository, thread, slackReplies.failed(reason));
 			return;
 		}
-		const item: SlackItem = { bot, key: made.key, url: made.url, title: made.title, channel: call.channel, threadTs: call.threadTs, state: "new", note: null };
+		const item: SlackItem = { bot, key: made.key, url: made.url, title: made.title, channel: call.channel, threadTs: call.threadTs, state: "new", note: null, teammate: call.teammate };
 		// Kept before the reply, so a restart between the two still takes it.
 		await inTurn(repository, () => keep(repository, bot, made.key, item));
 		deps.log(repository, bot, `Made ${made.key} from a Slack call.`);

@@ -26,7 +26,7 @@ export interface SlackLine {
 	action: SlackLineAction | null;
 	/** Whether the row's menu offers Disconnect Slack. */
 	canDisconnect: boolean;
-	/** Whether the row's menu offers Callers: only on the machine that holds the bot's tokens. */
+	/** Whether the row's menu offers Callers: only on the machine that holds the bot's tokens, and never for an answer bot, which answers its owner alone. */
 	canPickCallers: boolean;
 }
 
@@ -43,6 +43,7 @@ export function slackLine(bot: Pick<ListedBot, "settings" | "error">, listSuppor
 	const slack = bot.settings?.slack ?? null;
 	if (slack === null) return null;
 	if (state === null) return plain("Slack: reading", "reading");
+	const canPickCallers = slack.mode !== "answer";
 	switch (state.state) {
 		case "not-connected":
 			// A file that names an app held here without tokens: a second Disconnect forgets it, so Connect makes a new one.
@@ -51,11 +52,11 @@ export function slackLine(bot: Pick<ListedBot, "settings" | "error">, listSuppor
 			// The app was made and waits for its tokens: Connect Slack goes on from installing it, never makes a second app.
 			return { ...plain("Slack: connecting…", "connecting"), action: "connect", canDisconnect: true };
 		case "connected":
-			return { ...plain("Slack: connected", "connected"), canDisconnect: true, canPickCallers: true };
+			return { ...plain("Slack: connected", "connected"), canDisconnect: true, canPickCallers };
 		case "owned-elsewhere":
 			return plain(`Slack: owned by ${state.ownerName ?? slack.owner ?? "another person"}`, "owned-elsewhere");
 		case "lost":
-			return { text: "Slack: connection lost:", reason: state.reason ?? "no reason given", tone: "lost", action: "reconnect", canDisconnect: true, canPickCallers: true };
+			return { text: "Slack: connection lost:", reason: state.reason ?? "no reason given", tone: "lost", action: "reconnect", canDisconnect: true, canPickCallers };
 	}
 }
 
@@ -149,7 +150,7 @@ export function slackTokensProblem(first: string, second: string): string | null
 
 export const SLACK_CALLERS_WORDS = {
 	title: (bot: string) => `Callers of ${bot}`,
-	intro: (bot: string) => `People you add may call ${bot} in Slack, and what they write reaches its agent. Their member IDs are written into the bot's file: commit it to share them.`,
+	intro: (bot: string) => `People you add may call ${bot} in Slack, and what they write becomes an issue for its agent, which you start. Their member IDs are written into the bot's file: commit it to share them.`,
 	filter: "Find people",
 	reading: "Reading the workspace's people.",
 	none: "Nobody in the workspace matches.",

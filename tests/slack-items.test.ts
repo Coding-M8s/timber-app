@@ -13,6 +13,7 @@ import { parseSettings, serializeSettings } from "../src/shared/settings";
 import type { SlackCall } from "../src/shared/slack-events";
 import { type SlackItem, readSlackItems, slackIssueRequest, slackReplies, slackStepped, withSlackItem, withoutSlackItem } from "../src/shared/slack-items";
 import { manualClock } from "./support/clock";
+import { TEAMMATE_ASKED } from "../src/shared/agent-rules";
 
 /**
  * Issue mode (issue 673): a Slack call to an `issue` bot makes the issue,
@@ -25,9 +26,9 @@ import { manualClock } from "./support/clock";
 const TIMBER = "/work/timber";
 const BOT = SAMPLE_SLACK_APP.bot;
 const PERMALINK = "https://example.slack.com/archives/C0SECURITY/p1700000000000100";
-const ITEM: SlackItem = { bot: BOT, key: "101", url: "https://github.com/example/timber/issues/101", title: "The login page is broken", channel: "C0SECURITY", threadTs: "1700000000.000100", state: "new", note: null };
+const ITEM: SlackItem = { bot: BOT, key: "101", url: "https://github.com/example/timber/issues/101", title: "The login page is broken", channel: "C0SECURITY", threadTs: "1700000000.000100", state: "new", note: null, teammate: false };
 
-const call = (text: string, ts = "1700000000.000100"): SlackCall => ({ repository: TIMBER, bot: BOT, mode: "issue", caller: "U0MOCK0002", channel: "C0SECURITY", ts, threadTs: ts, text, permalink: PERMALINK });
+const call = (text: string, ts = "1700000000.000100"): SlackCall => ({ repository: TIMBER, bot: BOT, mode: "issue", caller: "U0MOCK0002", channel: "C0SECURITY", ts, threadTs: ts, text, permalink: PERMALINK, teammate: false });
 
 describe("the pure parts", () => {
 	test("the title is the first line that is not blank, and the body is the message and its link", () => {
@@ -72,6 +73,22 @@ describe("the pure parts", () => {
 		expect(slackStepped({ ...ITEM, state: "taking" }, { kind: "started" }, null).item?.state).toBe("started");
 	});
 
+	test("an item that needs a person while being taken was taken: it waits as staged, and starting it is still said", () => {
+		const refused = slackStepped({ ...ITEM, state: "taking" }, { kind: "needs-person", reason: "no agent." }, "start");
+		expect(refused).toEqual({ line: "Needs a person: no agent.", item: { ...ITEM, state: "staged", note: "no agent." } });
+		// The same reason again says nothing, and the item is still not left being taken.
+		expect(slackStepped({ ...ITEM, state: "taking", note: "no agent." }, { kind: "needs-person", reason: "no agent." }, "start"))
+			.toEqual({ line: null, item: { ...ITEM, state: "staged", note: "no agent." } });
+		expect(slackStepped(refused.item!, { kind: "started" }, "start")).toEqual({ line: "Agent started on 101.", item: null });
+		expect(slackStepped(refused.item!, { kind: "started" }, "pr").item?.state).toBe("started");
+	});
+
+	test("an item saved without `teammate`, or with one that is not a boolean, is read as a teammate's", () => {
+		const { teammate: _none, ...old } = ITEM;
+		const read = readSlackItems({ [TIMBER]: [old, { ...ITEM, key: "102", teammate: "no" }, { ...ITEM, key: "103" }] });
+		expect(read[TIMBER]!.map(item => item.teammate)).toEqual([true, true, false]);
+	});
+
 	test("a failure is said once, until Retry puts the item back", () => {
 		const failed = slackStepped({ ...ITEM, state: "taking" }, { kind: "failed", reason: "Could not claim 101." }, "start");
 		expect(failed).toEqual({ line: "Failed: Could not claim 101.", item: { ...ITEM, state: "failed", note: null } });
@@ -98,6 +115,27 @@ describe("the items the main process keeps", () => {
 		folder = await mkdtemp(join(tmpdir(), "timber-slack-items-"));
 	});
 	afterEach(async () => {
+		await rm(folder, { recursive: true, force: true });
+	});
+
+	test("a teammate's issue is known as one even when it could not be saved, and after a restart when it was", async () => {
+		const folder = await mkdtemp(join(tmpdir(), "slack-teammate-"));
+		const holder = createSettingsHolder(join(folder, "settings.json"), () => {});
+		const unsaved = createSavedSlackItems({ ...holder, save: async () => {
+			throw new Error("disk full");
+		} });
+		unsaved.relayed({ repository: TIMBER, bot: BOT, channel: ITEM.channel, threadTs: ITEM.threadTs });
+		expect(await unsaved.put(TIMBER, { ...ITEM, teammate: true })).toMatchObject({ ok: false });
+		expect(await unsaved.teammate(TIMBER, BOT, "101")).toBe(true);
+		expect(await unsaved.teammate(TIMBER, BOT, "102")).toBe(false);
+
+		const first = createSavedSlackItems(holder);
+		first.relayed({ repository: TIMBER, bot: BOT, channel: ITEM.channel, threadTs: ITEM.threadTs });
+		await first.put(TIMBER, { ...ITEM, teammate: true });
+		await first.put(TIMBER, { ...ITEM, key: "102" });
+		const second = createSavedSlackItems(createSettingsHolder(join(folder, "settings.json"), () => {}));
+		expect(await second.teammate(TIMBER, BOT, "101")).toBe(true);
+		expect(await second.teammate(TIMBER, BOT, "102")).toBe(false);
 		await rm(folder, { recursive: true, force: true });
 	});
 
@@ -256,6 +294,29 @@ describe("issue mode in the store, over the mock engine", () => {
 		await until(() => repliesIn(engine).length === 1, "a reply");
 		expect(repliesIn(engine)).toEqual([`Say what you need after @${BOT}.`]);
 		expect(engine.botCalls().some(each => each.method === "createIssue")).toBe(false);
+		stop();
+	});
+
+	test("a teammate's call makes the issue and the worktree but starts no agent; the owner's Start agent does, and the thread hears both", async () => {
+		const { engine, store, clock, stop } = await running();
+		engine.callSlackBot({ ...call("The login page is broken"), teammate: true });
+		await until(() => repliesIn(engine).length === 2, "two replies");
+		const why = `No agent started for 101: ${TEAMMATE_ASKED}`;
+		expect(repliesIn(engine)).toEqual([`Made 101: ${issueUrl("101")}`, `Needs a person: ${why}`]);
+		expect(await engine.slackItems(TIMBER)).toMatchObject([{ key: "101", state: "staged", teammate: true }]);
+		const [item] = store.getState().bots[TIMBER]!.needsYou;
+		expect(item).toMatchObject({ kind: "staged", key: "101", detail: TEAMMATE_ASKED });
+		// The next check takes it no more, and says nothing more.
+		const checks = () => engine.botCalls().filter(each => each.method === "checkBot" && each.args[0] === BOT).length;
+		const before = checks();
+		clock.advance(300_000);
+		await until(() => checks() > before, "the next check");
+		expect(takes(engine)).toHaveLength(1);
+		expect(repliesIn(engine)).toHaveLength(2);
+		await store.startBotItem(TIMBER, item!, { cols: 80, rows: 24 });
+		await until(() => repliesIn(engine).length === 3, "a third reply");
+		expect(repliesIn(engine)[2]).toBe("Agent started on 101.");
+		expect(await engine.slackItems(TIMBER)).toEqual([]);
 		stop();
 	});
 
