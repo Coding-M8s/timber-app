@@ -3,9 +3,9 @@ import {
 	botPullRequestRequest, botVerifyArguments, issueUpdateCommand,
 } from "../../shared/bots";
 import type { PullRequest, PullRequestEntry, PullRequestList } from "../../shared/pull-requests";
-import type { SlackItemStep } from "../../shared/slack-items";
 import { prResultArguments } from "../../shared/timber-pr";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../../shared/timber-result";
+import type { BotStepEnd } from "./bots-state";
 
 /**
  * What a `pr` bot does with a worktree after its agent finished (see
@@ -13,7 +13,8 @@ import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../../shared/tim
  * request, then once it merged check the merge and mark the issue done, or
  * say that it needs the person. The main process sends everything Timber
  * writes (`openBotPullRequest`, `finishBot`); this decides when, shows each
- * command before it runs, and turns the answers into the log and items.
+ * command before it runs, and says what each answer came to (part of
+ * ./bot-work.ts).
  */
 
 /** What a bot worktree needs next. */
@@ -89,11 +90,13 @@ export interface BotLifecycleDependencies {
 	refreshPullRequests(repository: string): Promise<void>;
 	readRecords(repository: string): Promise<void>;
 	log(repository: string, bot: string, text: string): void;
-	items(repository: string, items: BotItem[]): void;
-	/** The items of a bot's issue are settled, such as a no-commits item once its pull request opened. */
-	settled(repository: string, bot: string, key: string): void;
-	/** A worktree went a step further, or needs the person: for the Slack thread of an issue a Slack call made (issue 673). Never throws. */
-	stepped(repository: string, link: BotWorktree, step: Extract<SlackItemStep, { kind: "pr" | "done" | "needs-person" }>): void;
+	/**
+	 * A worktree went a step further, or needs the person: the log line, the
+	 * issue's item (put away once its pull request opened or it is done), and
+	 * what the Slack thread of an issue a Slack call made hears (issue 673).
+	 * Never throws.
+	 */
+	end(repository: string, link: BotWorktree, end: BotStepEnd): void;
 }
 
 export interface BotLifecycle {
@@ -156,18 +159,18 @@ export function createBotLifecycle(deps: BotLifecycleDependencies): BotLifecycle
 			case "opened":
 				went(link);
 				raised.delete(`${link.worktree}\0no-commits`);
-				deps.log(repository, link.bot, `${result.created ? "Opened" : "Took the open"} pull request #${result.pullRequest.number} for ${link.key}: ${result.pullRequest.url}`);
-				deps.settled(repository, link.bot, link.key);
-				deps.stepped(repository, link, { kind: "pr", url: result.pullRequest.url });
+				deps.end(repository, link, {
+					log: `${result.created ? "Opened" : "Took the open"} pull request #${result.pullRequest.number} for ${link.key}: ${result.pullRequest.url}`,
+					item: null,
+					slack: { kind: "pr", url: result.pullRequest.url },
+				});
 				noteEvent(repository, link, "pr", result.update);
 				await deps.readRecords(repository);
 				await deps.refreshPullRequests(repository);
 				return;
 			case "no-commits":
 				once(link, "no-commits", head);
-				deps.log(repository, link.bot, result.message);
-				deps.items(repository, [item(link, "no-commits", result.message)]);
-				deps.stepped(repository, link, { kind: "needs-person", reason: result.message });
+				deps.end(repository, link, { log: result.message, item: item(link, "no-commits", result.message), slack: { kind: "needs-person", reason: result.message } });
 				return;
 			default:
 				failed(repository, link, `The pull request of ${link.key} did not go through: ${result.message}`);
@@ -182,9 +185,7 @@ export function createBotLifecycle(deps: BotLifecycleDependencies): BotLifecycle
 		switch (result.outcome) {
 			case "done":
 				went(link);
-				deps.log(repository, link.bot, `The merge of ${link.key} (#${result.pullRequest.number}) holds every change.`);
-				deps.settled(repository, link.bot, link.key);
-				deps.stepped(repository, link, { kind: "done" });
+				deps.end(repository, link, { log: `The merge of ${link.key} (#${result.pullRequest.number}) holds every change.`, item: null, slack: { kind: "done" } });
 				noteEvent(repository, link, "done", result.update);
 				await deps.readRecords(repository);
 				return;
@@ -192,9 +193,7 @@ export function createBotLifecycle(deps: BotLifecycleDependencies): BotLifecycle
 				went(link);
 				if (!once(link, "mismatch", link.pullRequest ?? "")) return;
 				const detail = describeMismatch(result.mismatched);
-				deps.log(repository, link.bot, `${link.key}: ${detail}`);
-				deps.items(repository, [item(link, "mismatch", detail)]);
-				deps.stepped(repository, link, { kind: "needs-person", reason: detail });
+				deps.end(repository, link, { log: `${link.key}: ${detail}`, item: item(link, "mismatch", detail), slack: { kind: "needs-person", reason: detail } });
 				return;
 			}
 			case "not-merged":
@@ -207,9 +206,7 @@ export function createBotLifecycle(deps: BotLifecycleDependencies): BotLifecycle
 	function closed(repository: string, link: BotWorktree): void {
 		if (!once(link, "pr-closed", link.pullRequest ?? "")) return;
 		const detail = `${link.pullRequest} closed without merging, so ${link.key} is not marked done.`;
-		deps.log(repository, link.bot, detail);
-		deps.items(repository, [item(link, "pr-closed", detail)]);
-		deps.stepped(repository, link, { kind: "needs-person", reason: detail });
+		deps.end(repository, link, { log: detail, item: item(link, "pr-closed", detail), slack: { kind: "needs-person", reason: detail } });
 	}
 
 	/** A step went through: the failures before it are forgotten. */

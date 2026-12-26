@@ -31,7 +31,7 @@ export interface SlackItemsDependencies {
 	drain(repository: string, bot: string): void;
 }
 
-/** The runner's queue (`SlackQueue` in ./bot-runner.ts), and what the store tells it. */
+/** The runner's queue (`SlackQueue` in ./bot-runner.ts), and what ./bot-work.ts tells it. */
 export interface SlackItems extends SlackQueue {
 	/** A Slack message called an issue-mode bot. Never throws. */
 	called(call: SlackCall): Promise<void>;

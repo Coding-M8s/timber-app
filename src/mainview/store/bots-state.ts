@@ -1,5 +1,6 @@
-import type { BotItem, BotList, BotRecords, BotWorktree } from "../../shared/bots";
+import type { BotItem, BotList, BotRecords, BotWorktree, ListedBot } from "../../shared/bots";
 import type { SlackState } from "../../shared/slack";
+import type { SlackItemStep } from "../../shared/slack-items";
 
 /**
  * What the window keeps about the bots of one repository: the list as last
@@ -7,10 +8,10 @@ import type { SlackState } from "../../shared/slack";
  * (see docs/architecture.md, "Bots"). Pure, so the store's changes to it can
  * be tested without a window.
  *
- * The bot runner (./bot-runner.ts) fills the log, the skip list, and the
- * items. The skip list and the worktrees bots took are kept by the engine
- * (`botRecords`), so they outlive a restart; the log and the items are
- * window state, and a restart brings back a staged item for each worktree
+ * The bots that run by themselves (./bot-work.ts) fill the log, the skip
+ * list, and the items. The skip list and the worktrees bots took are kept by
+ * the engine (`botRecords`), so they outlive a restart; the log and the items
+ * are window state, and a restart brings back a staged item for each worktree
  * whose agent never started.
  */
 
@@ -20,6 +21,16 @@ export type { BotItem, BotItemKind } from "../../shared/bots";
 export interface BotLogEntry {
 	at: number;
 	text: string;
+}
+
+/** What one step of a take came to, for the three places that hear of it (see ./bot-work.ts). */
+export interface BotStepEnd {
+	/** The bot's log line. */
+	log?: string;
+	/** The item to raise; null puts the issue's item away, and absent leaves it. */
+	item?: BotItem | null;
+	/** What the Slack thread hears, when Slack made the issue. */
+	slack?: SlackItemStep;
 }
 
 export interface BotsView {
@@ -41,6 +52,9 @@ export interface BotsView {
 export const BOT_LOG_LIMIT = 50;
 
 export const emptyBotsView = (): BotsView => ({ list: null, log: {}, skip: {}, worktrees: [], needsYou: [], slack: {} });
+
+/** A bot of a list by its name, or null. */
+export const listedBot = (list: BotList | null | undefined, name: string): ListedBot | null => list?.state === "listed" ? list.bots.find(bot => bot.name === name) ?? null : null;
 
 /**
  * The view with Slack states read again for the bots named in `read`, each

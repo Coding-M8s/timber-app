@@ -2,14 +2,15 @@ import {
 	type BotCheck, type BotIssue, type BotItem, type BotList, type BotSettings, type BotTake, type TakeBotOptions, botCheckArguments, botCommand, botTakeArguments,
 } from "../../shared/bots";
 import type { SlackItemState } from "../../shared/slack-items";
+import type { BotStepEnd } from "./bots-state";
 
 /**
  * The bot runner: checks each bot that is on and approved on this machine,
  * other than an answer bot, every `every`, and takes issues up to its cap (see docs/architecture.md,
  * "Bots", "The runner"). It decides when to run Timber and what to do with
- * each answer; the store does the rest (the log, the skip list, the items,
- * the setup and agent sessions). Every wait goes through `schedule`, so tests
- * move the clock by hand.
+ * each answer; ./bot-work.ts, which it is part of, does the rest (the log, the
+ * skip list, the items, the setup and agent sessions). Every wait goes through
+ * `schedule`, so tests move the clock by hand.
  *
  * An issue-mode bot also takes the issues Slack calls made (issue 673), from
  * its Slack queue, before each check and whenever a call or a freed slot asks
@@ -30,7 +31,7 @@ const BOT_SWEEP_MS = 60_000;
 /** The longest a failing bot waits before its next check. */
 export const BOT_BACKOFF_LIMIT_MS = 60 * 60_000;
 
-/** How the log line before each check starts, so the store can keep one line for checks that found nothing. */
+/** How the log line before each check starts, so one line is kept for checks that found nothing. */
 export const BOT_CHECKING = "Checking: ";
 
 /** How long a bot waits after `failures` checks in a row failed: its interval, doubled for each failure after the first, at most an hour. */
@@ -61,7 +62,7 @@ export interface SlackWaiting extends BotIssue {
 	state: Extract<SlackItemState, "new" | "queued" | "taking">;
 }
 
-/** A bot's Slack queue, kept by the store (./slack-items.ts). */
+/** A bot's Slack queue (./slack-items.ts). */
 export interface SlackQueue {
 	/** The bot's issues waiting to be taken, oldest first. */
 	waiting(repository: string, bot: string): Promise<SlackWaiting[]>;
@@ -79,7 +80,7 @@ export interface BotRunnerDependencies {
 	/** The primary checkouts of the repositories listed now. */
 	repositories(): readonly string[];
 	timberReady(): boolean;
-	/** Read a repository's bots, through the store, so the Bots view shows the same list. The store hands each answer to `listed`. */
+	/** Read a repository's bots, through the store, so the Bots view shows the same list. Each answer is handed to `listed`. */
 	readBots(repository: string): Promise<BotList>;
 	checkBot(repository: string, name: string, skip: string[]): Promise<BotCheck>;
 	takeBot(repository: string, name: string, key: string, options?: TakeBotOptions): Promise<BotTake>;
@@ -93,8 +94,8 @@ export interface BotRunnerDependencies {
 	items(repository: string, items: BotItem[]): void;
 	/** A take worked: set the worktree up and start its agent, or stage it, as the bot's level says. */
 	taken(repository: string, bot: BotSettings, take: Extract<BotTake, { outcome: "taken" }>, issue: BotIssue): Promise<void>;
-	/** A take failed: the key goes on the skip list, with an item that says why. */
-	failed(repository: string, bot: string, issue: BotIssue, take: Extract<BotTake, { outcome: "failed" }>): void;
+	/** A take failed: the key goes on the skip list, and the step ends with a line, an item, and a Slack reply that say why. */
+	failed(repository: string, bot: string, issue: BotIssue, end: BotStepEnd): void;
 	/** Before each check: take the bot's finished worktrees further, such as opening a `pr` bot's pull request or marking its merged work done. Never throws. */
 	advance(repository: string, bot: BotSettings): Promise<void>;
 }
@@ -402,8 +403,11 @@ export function startBotRunner(deps: BotRunnerDependencies): BotRunner {
 				deps.log(repository, name, `${take.key} was claimed meanwhile. Nothing was written.`);
 				return true;
 			case "failed":
-				deps.log(repository, name, `Could not take ${issue.key}: ${take.message}`);
-				deps.failed(repository, name, issue, take);
+				deps.failed(repository, name, issue, {
+					log: `Could not take ${issue.key}: ${take.message}`,
+					item: { bot: name, key: issue.key, kind: "take-failed", detail: take.message, worktree: take.worktree?.path ?? null, url: issue.url },
+					slack: { kind: "failed", reason: take.message },
+				});
 				return true;
 			default:
 				deps.log(repository, name, take.message);

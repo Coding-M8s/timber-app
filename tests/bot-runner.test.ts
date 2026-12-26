@@ -92,7 +92,10 @@ function harness(bots: ListedBot[], options: { ready?: () => boolean; running?: 
 		log: (_repository, bot, text) => void logs.push(`${bot}: ${text}`),
 		items: (_repository, added) => void items.push(...added.map(item => `${item.kind} ${item.bot} ${item.key}`)),
 		taken: async (_repository, bot, result) => void took.push(`${bot.name} ${result.key}`),
-		failed: (_repository, bot, issue) => void failed.push(`${bot} ${issue.key}`),
+		failed: (_repository, bot, issue, end) => {
+			failed.push(`${bot} ${issue.key}`);
+			logs.push(`${bot}: ${end.log}`);
+		},
 		advance: async () => {},
 	};
 	const runner = startBotRunner(deps);
