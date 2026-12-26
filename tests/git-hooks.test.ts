@@ -11,6 +11,7 @@ const CHECKS = [
 	"run typecheck",
 	"run check:fallow:quick",
 	"--no-install fallow audit --base origin/main",
+	"run test tests/webkit-tests.test.ts",
 ];
 
 let folder: string;
@@ -125,7 +126,7 @@ describe("the pre-push hook", () => {
 		git(primary, "commit", "-am", "Second");
 	});
 
-	test("a clean push runs the three checks in order and goes through", () => {
+	test("a clean push runs the four checks in order and goes through", () => {
 		const result = push(primary, ["origin", "feature"]);
 		expect(result.exitCode).toBe(0);
 		expect(ran()).toEqual(CHECKS);
@@ -136,6 +137,7 @@ describe("the pre-push hook", () => {
 		["typecheck", "bun run typecheck"],
 		["check:fallow:quick", "bun run check:fallow:quick"],
 		["fallow audit", "bunx --no-install fallow audit --base origin/main"],
+		["webkit-tests", "bun run test tests/webkit-tests.test.ts"],
 	] as const) {
 		test(`a failing ${failing} refuses the push, names the check, and runs no later check`, () => {
 			const result = push(primary, ["origin", "feature"], { STUB_FAIL: failing });

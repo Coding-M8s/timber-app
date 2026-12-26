@@ -56,7 +56,12 @@ function focusTab(id: string): void {
 		const target = [".cm-content", ".file-viewer-rendered", ".diff-body", "button"].map(selector => pane.querySelector<HTMLElement>(selector)).find(found => found !== null);
 		return void (target ?? pane).focus();
 	}
-	void import("../terminal-view").then(m => m.sessionTerminal(id)?.focus());
+	void import("../terminal-view").then(m => {
+		const terminal = m.sessionTerminal(id);
+		// This comes late: its find bar, opened meanwhile, keeps the keyboard it was given.
+		const bar = terminal?.element?.closest(".terminal-pane")?.querySelector(".terminal-find-bar");
+		if (!bar?.contains(document.activeElement)) terminal?.focus();
+	});
 }
 
 function Pane({ leaf, tabs, active, parts, focused, style, hidden, onMenu }: { leaf: string; tabs: string[]; active: string; parts: PaneParts; focused: boolean; style: CSSProperties; hidden: boolean; onMenu: (event: MouseEvent, leaf: string) => void }) {

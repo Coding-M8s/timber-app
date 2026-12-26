@@ -70,11 +70,13 @@ git config core.hooksPath .githooks
 
 - `commit-msg` refuses a commit message with AI attribution.
 - `pre-push` fetches `origin/main`, then runs `bun run typecheck`,
-  `bun run check:fallow:quick`, and
-  `bunx --no-install fallow audit --base origin/main` in that order. It stops
-  at the first that fails, names it, and refuses the push. It checks the
-  working tree, not only the commits being pushed, and refuses to run without
-  `node_modules`. A push that only deletes branches runs no check.
+  `bun run check:fallow:quick`,
+  `bunx --no-install fallow audit --base origin/main`, and
+  `bun run test tests/webkit-tests.test.ts` (every browser test is listed for
+  [WebKit](docs/decisions/0003-webkit-browser-tests.md) or says why not) in
+  that order. It stops at the first that fails, names it, and refuses the push.
+  It checks the working tree, not only the commits being pushed, and refuses to
+  run without `node_modules`. A push that only deletes branches runs no check.
   `git push --no-verify` skips it. It always audits against `origin/main`, so
   in a fork where `origin` is your fork, keep your fork's `main` up to date.
 
@@ -197,6 +199,7 @@ most bugs:
   `docs/verification/<issue>-<short-name>.md`; see
   [what a record holds](docs/verification/README.md). Do not add to
   `docs/verification.md`: it is closed to new records.
-- `bun run typecheck`, `bun run check:fallow:quick`, and the audit above must
-  pass before you push; the pre-push hook runs them. CI runs `bun run test`
-  and `bun run check:fallow` in full.
+- `bun run typecheck`, `bun run check:fallow:quick`, the audit above, and
+  `bun run test tests/webkit-tests.test.ts` must pass before you push; the
+  pre-push hook runs them. CI runs `bun run test` and `bun run check:fallow`
+  in full.

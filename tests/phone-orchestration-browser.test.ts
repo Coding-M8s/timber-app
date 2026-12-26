@@ -224,6 +224,9 @@ describe.skipIf(browserPath === null)("the Orchestration row and board on a phon
 		await phone!.until(`document.querySelectorAll("[data-card]").length >= 6`, "every card");
 		expect(await layout()).toEqual({ page: true, down: true, along: false, notSquare: [], small: [], apart: [] });
 
+		// After its first draw the board takes a scroll for its own, sooner than a person can scroll (../src/phone/use-card-place.ts):
+		// for one frame until its observer puts the card, and two more after that.
+		await phone!.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done))))");
 		await phone!.evaluate(`document.querySelector(${JSON.stringify(cardOf(63))}).scrollIntoView()`);
 		await phone!.until(`document.querySelector(".worker-board").scrollTop > 0`, "the board scrolled");
 		// The scroll's own event comes a frame later, and only then is the card held.
