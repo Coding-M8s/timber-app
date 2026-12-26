@@ -2,10 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ORCHESTRATION_OFF } from "../src/bun/phone-dispatch";
 import { CREW_LOST, sendCrewAnswer } from "../src/phone/crew-answer";
-import { type PhoneWorkerSources, ORCHESTRATOR_CARD_KEY, boardLayout, describeRowCount, phoneBoard } from "../src/phone/orchestration";
+import { type PhoneWorkerSources, ORCHESTRATOR_CARD_KEY, boardLayout, describeRowCount, phoneBoard, phoneOrchestrator } from "../src/phone/orchestration";
 import { createPhoneOrchestration } from "../src/phone/orchestration-reads";
 import { type FollowSession, type LineScreen, createScreenPool } from "../src/phone/screen-pool";
-import { type CardAsking, CrewQuestionCard, OrchestratorGroup, WorkerScreen } from "../src/phone/screens/CardQuestions";
+import { type CardAsking, CrewQuestionCard, WorkerScreen } from "../src/phone/screens/CardQuestions";
+import { OrchestratorCard } from "../src/phone/screens/OrchestratorCard";
 import { NOT_CONNECTED, writeUnknown } from "../src/phone/socket-engine";
 import type { WorkerTile } from "../src/mainview/orchestration-format";
 import { type CrewQuestion, NOT_WAITING } from "../src/shared/crew";
@@ -75,8 +76,7 @@ describe("the board", () => {
 		expect(board.orchestrator).toEqual([question()]);
 		expect(board.groups).toEqual([]);
 		expect(describeRowCount(repository, asked)).toBe("");
-		expect(boardLayout(board.groups, board.orchestrator)).toBe(ORCHESTRATOR_CARD_KEY);
-		expect(boardLayout(board.groups)).toBe("");
+		expect(boardLayout(board.groups, "s1")).toBe(`${ORCHESTRATOR_CARD_KEY}\0s1`);
 	});
 });
 
@@ -114,10 +114,12 @@ describe("a card", () => {
 		expect(draw([question()])).toStartWith('<div class="worker-screen worker-asks" data-screen-of="s1"><div class="card-crew"');
 	});
 
-	test("draws the orchestrator's card only while something waits there", () => {
-		const draw = (questions: CrewQuestion[]) => renderToStaticMarkup(<OrchestratorGroup questions={questions} asking={asking()} />);
-		expect(draw([])).toBe("");
-		expect(draw([question()])).toContain(`data-card="${ORCHESTRATOR_CARD_KEY}"`);
+	test("shows what waits on the orchestrator on its card, in place of its screen", () => {
+		const draw = (questions: CrewQuestion[]) => renderToStaticMarkup(<OrchestratorCard orchestrator={phoneOrchestrator(repository, sources(questions), null)} offer={null} questions={questions} lines={undefined} drawing={null} asking={asking()} wakes={false} onOpen={() => undefined} onPlan={() => undefined} />);
+		expect(draw([])).toContain(`data-card="${ORCHESTRATOR_CARD_KEY}"`);
+		expect(draw([])).not.toContain("Which port?");
+		expect(draw([question()])).toContain("Which port?");
+		expect(draw([question()])).toContain("Asks a question");
 	});
 });
 

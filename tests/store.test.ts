@@ -101,6 +101,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		...createEngineEventHub().subscriptions,
 		// No orchestrator plan. Its own tests are in crew-plan.test.tsx.
 		readCrewPlan: async () => null,
+		readOrchestrator: async () => null,
 		decideCrewPlan: async () => ({ outcome: "done" }),
 		decideCrewTask: async () => ({ outcome: "done" }),
 		pauseCrew: async () => ({ outcome: "done" }),

@@ -239,7 +239,7 @@ describe("the phone's handlers", () => {
 		expect(await handlers.readSetupWait(listed.path)).toEqual({ agent: true, workflows: {} });
 		expect(await handlers.readHeadSubject(place)).toBe("Subject");
 		expect(await handlers.newWorktree({ repository: listed.path, name: "idea", base: null })).toEqual({ outcome: "cancelled" });
-		expect(await handlers.openTerminal({ ...place, cols: 80, rows: 24 })).toMatchObject({ outcome: "not-listed" });
+		expect(await handlers.openTerminal({ ...place, cols: 80, rows: 24 }, () => null)).toMatchObject({ outcome: "not-listed" });
 		expect(await handlers.rebaseWorktree({ ...place, onto: null })).toMatchObject({ outcome: "failed" });
 		const pr = { ...place, title: "T", body: "", base: null, draft: true, reviewers: [] };
 		expect(await handlers.createPullRequest(pr)).toMatchObject({ outcome: "failed" });

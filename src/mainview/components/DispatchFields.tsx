@@ -18,20 +18,21 @@ export interface ModelEffortFieldsProps {
 	/** The class of a line that says what the command fixes. */
 	noteClass: string;
 	effortClass: string;
+	disabled?: boolean;
 	onModel: (model: string) => void;
 	onEffort: (effort: string) => void;
 }
 
 /** An agent's Model and Effort fields, or what its command fixes in their place. */
-export function ModelEffortFields({ pick, model, modelLabel, effortLabel, noteClass, effortClass, onModel, onEffort }: ModelEffortFieldsProps) {
+export function ModelEffortFields({ pick, model, modelLabel, effortLabel, noteClass, effortClass, disabled = false, onModel, onEffort }: ModelEffortFieldsProps) {
 	return (
 		<>
 			{pick.fixedModel === null
-				? <ModelField value={model} onChange={onModel} suggestions={pick.suggestions} toolName={pick.name} disabled={false} placeholder={pick.placeholder} ariaLabel={modelLabel} unmatched={describeUnlisted(pick.name)} />
+				? <ModelField value={model} onChange={onModel} suggestions={pick.suggestions} toolName={pick.name} disabled={disabled} placeholder={pick.placeholder} ariaLabel={modelLabel} unmatched={describeUnlisted(pick.name)} />
 				: <span className={noteClass}>{describeFixedModel(pick.fixedModel)}</span>}
 			{pick.fixedEffort !== null && <span className={noteClass}>{describeFixedEffort(pick.fixedEffort)}</span>}
 			{pick.levels.length > 0 && (
-				<select className={effortClass} aria-label={effortLabel} value={pick.level} onChange={event => onEffort(event.target.value)}>
+				<select className={effortClass} aria-label={effortLabel} value={pick.level} disabled={disabled} onChange={event => onEffort(event.target.value)}>
 					{pick.defaultLevel && <option value="">{DEFAULT_EFFORT}</option>}
 					{pick.levels.map(level => <option key={level} value={level}>{level}</option>)}
 				</select>

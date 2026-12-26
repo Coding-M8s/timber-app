@@ -1,7 +1,10 @@
+import type { CrewPlanView } from "../shared/crew-plan";
 import type { DispatchState } from "../shared/dispatch";
+import type { OrchestratorOffer } from "../shared/orchestrator-start";
 import type { Repository, Worktree } from "../shared/model";
 import type { PullRequestList } from "../shared/pull-requests";
 import type { PhoneEngine } from "../shared/phone/methods";
+import type { KeptPlanDraft } from "../mainview/crew-plan-format";
 import { checkedLookup } from "../mainview/store/issue-reads";
 import type { IssueEntry } from "../mainview/store/state";
 import type { Held } from "./use-hold-place";
@@ -14,6 +17,9 @@ import type { Held } from "./use-hold-place";
  * The titles are read one after another, so a long board cannot fill the page's turns for reads (./read-turns.ts)
  * and hold up the screen just opened. An issue is read once for each time the board opens or connects while it has
  * no title. A card says only its issue's key meanwhile.
+ *
+ * Issue 1243: it also reads the orchestrator's plan, heard as it changes, and
+ * what starting an orchestrator would start, read again when it may differ.
  */
 
 export interface OrchestrationReads {
@@ -25,9 +31,13 @@ export interface OrchestrationReads {
 	issues: Readonly<Record<string, IssueEntry>>;
 	/** Why the last Dispatch, Start now, Remove (issue 1094), or answer (issue 1236) did nothing, or that nobody said how it ended. Null when there is nothing to say. */
 	notice: string | null;
+	/** The orchestrator's plan. Undefined until read, and null when there is none to show. */
+	plan: CrewPlanView | null | undefined;
+	/** What starting an orchestrator would start. Undefined until read, and null when it could not be. */
+	offer: OrchestratorOffer | null | undefined;
 }
 
-export type OrchestrationEngine = Pick<PhoneEngine, "readDispatches" | "onDispatchesTold" | "readIssue">;
+export type OrchestrationEngine = Pick<PhoneEngine, "readDispatches" | "onDispatchesTold" | "readIssue" | "readCrewPlan" | "onCrewPlanChanged" | "readOrchestrator" | "onSleepingSessionsChanged" | "onAgentsChanged">;
 
 export interface PhoneOrchestration {
 	getState: () => OrchestrationReads;
@@ -41,6 +51,13 @@ export interface PhoneOrchestration {
 	/** What is written for a crew question and not sent (issue 1236), kept while cards are drawn anew. */
 	draft: (question: string) => string;
 	keepDraft: (question: string, text: string) => void;
+	/** The person's edits to the proposed plan, kept while its screen is left. */
+	planDraft: () => KeptPlanDraft | undefined;
+	keepPlanDraft: (draft: KeptPlanDraft | undefined) => void;
+	/** Read the plan again, as after a decision or one that got no answer. */
+	rereadPlan: () => Promise<void>;
+	/** Read what would start again. */
+	rereadOffer: () => Promise<void>;
 	/** Where the board was scrolled, or null for its start. */
 	place: { current: CardPlace | null };
 }
@@ -57,7 +74,10 @@ function hasTitle(worktree: Linked, entry: IssueEntry | undefined): boolean {
 }
 
 export function createPhoneOrchestration(repository: string): PhoneOrchestration {
-	let state: OrchestrationReads = { dispatches: undefined, pullRequests: undefined, issues: {}, notice: null };
+	let state: OrchestrationReads = { dispatches: undefined, pullRequests: undefined, issues: {}, notice: null, plan: undefined, offer: undefined };
+	/** How many plans were heard: a read begun before the last one is older than it. */
+	let plansHeard = 0;
+	let planDraft: KeptPlanDraft | undefined;
 	const listeners = new Set<() => void>();
 	const set = (change: Partial<OrchestrationReads>) => {
 		state = { ...state, ...change };
@@ -92,7 +112,27 @@ export function createPhoneOrchestration(repository: string): PhoneOrchestration
 		if (opened?.engine === engine && !heard()) set({ dispatches: dispatches ?? state.dispatches ?? null });
 	}
 
+	async function rereadPlan(): Promise<void> {
+		const mine = opened;
+		if (mine === null) return;
+		const heard = plansHeard;
+		// A read that failed keeps what was read before.
+		const plan = await mine.engine.readCrewPlan(repository).catch(() => state.plan);
+		if (opened === mine && plansHeard === heard) set({ plan });
+	}
+
+	async function rereadOffer(): Promise<void> {
+		const mine = opened;
+		if (mine === null) return;
+		const offer = await mine.engine.readOrchestrator(repository).catch(() => null);
+		if (opened === mine) set({ offer });
+	}
+
 	return {
+		rereadPlan,
+		rereadOffer,
+		planDraft: () => planDraft,
+		keepPlanDraft: draft => void (planDraft = draft),
 		getState: () => state,
 		subscribe(listener) {
 			listeners.add(listener);
@@ -107,10 +147,22 @@ export function createPhoneOrchestration(repository: string): PhoneOrchestration
 				told = true;
 				set({ dispatches });
 			});
+			const stops = [
+				engine.onCrewPlanChanged(plan => {
+					if (plan.repository !== repository) return;
+					plansHeard += 1;
+					set({ plan });
+				}),
+				engine.onSleepingSessionsChanged(() => void rereadOffer()),
+				engine.onAgentsChanged(() => void rereadOffer()),
+			];
 			void readDispatches(engine, () => told);
 			void readTitles();
+			void rereadPlan();
+			void rereadOffer();
 			return () => {
 				stop();
+				for (const each of stops) each();
 				if (opened === mine) opened = null;
 			};
 		},

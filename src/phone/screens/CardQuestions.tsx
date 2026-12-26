@@ -1,15 +1,13 @@
 import { useRef, useState } from "react";
 import type { CrewQuestionViewProps } from "../../mainview/components/card-addons/CrewQuestion";
 import { useStill, useStillPress } from "../../mainview/components/card-addons/still";
-import { ASKS_WORDS, type WorkerTile, describeWorkerIssue } from "../../mainview/orchestration-format";
+import { type WorkerTile, describeWorkerIssue } from "../../mainview/orchestration-format";
 import { useAgentQuestion } from "../../mainview/use-agent-question";
 import { takesAnswers } from "../../shared/answer-question";
 import { type CrewQuestion, NOT_WAITING, crewChoices } from "../../shared/crew";
-import { ORCHESTRATOR_NAME } from "../../shared/orchestrator";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import type { TerminalSession } from "../../shared/terminal";
 import { sendCrewAnswer } from "../crew-answer";
-import { ORCHESTRATOR_CARD_KEY } from "../orchestration";
 import type { PhoneOrchestration } from "../orchestration-reads";
 import type { LineScreen } from "../screen-pool";
 import { NOT_CONNECTED } from "../socket-engine";
@@ -42,16 +40,29 @@ interface CrewProps {
 }
 
 /**
- * The middle of a worker's card: the last lines of its agent's screen, or, while something there asks, the question
+ * The middle of a card: the last lines of its agent's screen, or, while something there asks, the question
  * and its answers in their place. The card keeps its size, and the element with `data-screen-of` stays, so the
- * session is followed all along.
+ * session is followed all along. `issue` names the card where an answer of its did not arrive.
  */
-export function WorkerScreen({ worker, lines, drawing, asking }: { worker: WorkerTile; lines: string | undefined; drawing: LineScreen | null; asking: CardAsking }) {
-	const { session, questions, note } = worker;
-	const crew: CrewProps = { questions, shown: session?.id ?? null, issue: describeWorkerIssue(worker), asking };
+export function CardScreen({ session, questions, note, issue, lines, drawing, asking }: {
+	session: TerminalSession | null;
+	questions: readonly CrewQuestion[];
+	note: string | null;
+	issue: string;
+	lines: string | undefined;
+	drawing: LineScreen | null;
+	asking: CardAsking;
+}) {
+	const crew: CrewProps = { questions, shown: session?.id ?? null, issue, asking };
 	if (session !== null) return <SessionScreen session={session} lines={lines} drawing={drawing} crew={crew} />;
 	if (questions.length === 0) return <p className="worker-note">{note}</p>;
 	return <div className="worker-screen worker-asks"><CrewQuestions {...crew} /></div>;
+}
+
+/** The middle of a worker's card. */
+export function WorkerScreen({ worker, lines, drawing, asking }: { worker: WorkerTile; lines: string | undefined; drawing: LineScreen | null; asking: CardAsking }) {
+	const { session, questions, note } = worker;
+	return <CardScreen session={session} questions={questions} note={note} issue={describeWorkerIssue(worker)} lines={lines} drawing={drawing} asking={asking} />;
 }
 
 function SessionScreen({ session, lines, drawing, crew }: { session: TerminalSession; lines: string | undefined; drawing: LineScreen | null; crew: CrewProps }) {
@@ -147,21 +158,5 @@ export function CrewQuestionCard({ question, asker, draft, sending, connected, c
 				</div>
 			</div>
 		</div>
-	);
-}
-
-/** The card of the questions that wait on the orchestrator (issue 1236). The phone has no other tile of it yet. */
-export function OrchestratorGroup({ questions, asking }: { questions: readonly CrewQuestion[]; asking: CardAsking }) {
-	if (questions.length === 0) return null;
-	return (
-		<section className="worker-group" data-worker-group="orchestrator" aria-labelledby="workers-orchestrator">
-			<h2 id="workers-orchestrator" className="worker-group-name">{ORCHESTRATOR_NAME}</h2>
-			<ul className="worker-cards">
-				<li className="worker-card highlighted" data-card={ORCHESTRATOR_CARD_KEY} aria-label={`${ORCHESTRATOR_NAME}: ${ASKS_WORDS}`}>
-					<div className="worker-head"><span className="worker-issue">{ASKS_WORDS}</span></div>
-					<div className="worker-screen worker-asks"><CrewQuestions questions={questions} shown={null} issue={ORCHESTRATOR_NAME} asking={asking} /></div>
-				</li>
-			</ul>
-		</section>
 	);
 }

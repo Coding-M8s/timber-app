@@ -5990,6 +5990,117 @@ select.sheet-input {
 	border-color: var(--behind);
 }
 
+/* The orchestrator's plan (issue 1243): as tall as it needs while the board is stacked, and it scrolls inside once it is a square of a row. */
+.worker-card.plan-card {
+	aspect-ratio: auto;
+}
+
+.plan-head,
+.plan-actions {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
+}
+
+.plan-head {
+	justify-content: space-between;
+	padding: 10px 12px;
+}
+
+.plan-head .button-small,
+.plan-actions .button-small {
+	flex: none;
+	height: 44px;
+	color: var(--text);
+}
+
+.plan-head .button-small:disabled,
+.plan-actions .button-small:disabled {
+	color: var(--text-3);
+}
+
+.plan-body {
+	position: relative;
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 8px;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 0 12px 12px;
+}
+
+.plan-rows {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.plan-row,
+.plan-edit {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+	border-top: 1px solid var(--line);
+	padding-top: 8px;
+}
+
+.plan-heading {
+	margin: 0 0 8px;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.plan-title,
+.plan-note,
+.plan-brief {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.plan-note {
+	font-size: 13px;
+	color: var(--text-2);
+}
+
+.plan-brief {
+	white-space: pre-wrap;
+}
+
+.plan-note summary {
+	display: flex;
+	align-items: center;
+	min-height: 44px;
+}
+
+.plan-number {
+	flex: 1;
+	font-weight: 600;
+}
+
+/* The plan's own text fields. */
+.field-input.plan-field:not(select) {
+	box-sizing: border-box;
+	width: 100%;
+	min-height: 44px;
+	padding: 10px 12px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--bg-raised);
+	color: var(--text);
+	resize: none;
+}
+
+/* A form's text areas keep their rows while the form is longer than the screen. */
+textarea.plan-field {
+	flex: none;
+}
+
 .worker-head {
 	display: flex;
 	flex: none;

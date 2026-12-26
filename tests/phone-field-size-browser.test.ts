@@ -52,6 +52,9 @@ const FIELDS = {
 	crewQuestion: ["Your answer"],
 	// The Dispatch screen's choosers, a workflow's and an effort once its issue is ticked (issues 1094 and 1237).
 	dispatch: ["dispatch-tracker", "dispatch-workflow", "dispatch-effort"],
+	// Plan work's goal and tracker, and Review plan's fields for a task of each issue choice (issue 1243).
+	planStart: ["goal", "plan-work-tracker"],
+	planReview: ["plan-title", "plan-brief", "plan-issue-choice", "plan-branch", "plan-tracker", "plan-issue-key", "plan-issue-title", "plan-issue-body", "plan-comment"],
 };
 
 /** Fields their own packages make, which no tag in src/phone names: xterm's textarea and CodeMirror's editable text. */
@@ -375,4 +378,52 @@ test.skipIf(browserPath === null)("Dispatch's choosers are 16px (issue 1094)", a
 	await page.tap("[data-dispatch-issue]:has(input:not(:disabled)) .dispatch-tick");
 	await page.until(`document.querySelector("[name=dispatch-workflow]")`, "the ticked issue showed its workflow");
 	await expectFields([...SHARED_DISPATCH_FIELDS, ...FIELDS.dispatch]);
+});
+
+test.skipIf(browserPath === null)("Plan work's fields are 16px (issue 1243)", async () => {
+	const page = await openWorkspace();
+	await page.tap("[data-open=settings]");
+	await screen("settings");
+	await page.tap("[data-orchestration-switch] [role=switch]");
+	await page.tap("button[aria-label=Back]");
+	const row = `[data-repository="${timber.path}"] [data-repository-row=orchestration]`;
+	await page.until(`document.querySelector(${JSON.stringify(row)})`, "the Orchestration row showed");
+	await page.tap(row);
+	await screen("orchestration");
+	await page.until(`document.querySelector("[data-orchestrator-plan]:not(:disabled)")`, "Plan could be pressed");
+	await page.tap("[data-orchestrator-plan]");
+	await screen("plan-start");
+	await page.until(`document.querySelector("[name=plan-work-tracker]")`, "the trackers were read");
+	await expectFields(FIELDS.planStart);
+});
+
+test.skipIf(browserPath === null)("Review plan's fields are 16px (issue 1243)", async () => {
+	// The demo proposes no plan, so this page is paired with a desktop that does.
+	const task = (id: number, issue: object) => ({ id, title: "Fix the port", brief: "Make the port 8080.", issue, agent: "Claude Code" });
+	const rows = [task(1, { kind: "none", branch: "fix-port" }), task(2, { kind: "use", tracker: "github", key: "12" }), task(3, { kind: "new", tracker: "github", title: "Fix it", body: "" })];
+	const plan = { repository: timber.path, proposed: { id: "a".repeat(32), revision: 1, session: "s1", goal: "", heard: true, rows }, approved: null, asks: [], paused: false, deciding: false };
+	bridge = startPhoneBridge({
+		host: "127.0.0.1", port: 0, pageFolder, log: () => {},
+		handlers: { ...handlers, listRepositories: async () => sampleRepositories, readShowOrchestration: async () => true, readCrewPlan: async () => plan } as PhoneHandlers,
+		pairing: createPhonePairing({ file: join(root, "store", "planned.json"), desktopName: "Test desktop" }),
+	});
+	const page = await openPhonePage(bridge.newOffer().link);
+	phone = page;
+	await screen("confirm");
+	await page.tap(".button-main");
+	await screen("workspace");
+	await page.tap("[data-open=settings]");
+	await screen("settings");
+	await page.tap("[data-orchestration-switch] [role=switch]");
+	await page.until(`document.querySelector("[data-orchestration-switch=on]")`, "the switch turned on");
+	await page.tap("button[aria-label=Back]");
+	const row = `[data-repository="${timber.path}"] [data-repository-row=orchestration]`;
+	await page.until(`document.querySelector(${JSON.stringify(row)})`, "the Orchestration row showed");
+	await page.tap(row);
+	await screen("orchestration");
+	await page.until(`document.querySelector("[data-plan-review]")`, "the plan showed");
+	await page.evaluate(`document.querySelector("[data-plan-review]").scrollIntoView({ block: "center" })`);
+	await page.tap("[data-plan-review]");
+	await screen("plan-review");
+	await expectFields(FIELDS.planReview);
 });

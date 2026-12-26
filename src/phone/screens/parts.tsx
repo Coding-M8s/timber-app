@@ -157,6 +157,21 @@ export function Marks({ marks }: { marks: Mark[] }) {
 	return <>{marks.map((mark, index) => <Fragment key={mark.className}>{index === 0 ? " · " : " "}<span className={mark.className}>{mark.text}</span></Fragment>)}</>;
 }
 
+/** The header of a screen below Workspace: Back, its name over its repository's, the connection, and what else it holds. */
+export function ScreenHeader({ title, detail, status, back = "Back", disabled = false, onBack, children }: { title: string; detail: string; status: Status; back?: string; disabled?: boolean; onBack: () => void; children?: ReactNode }) {
+	return (
+		<header className="header diff-header">
+			<button type="button" className="back" aria-label={back} disabled={disabled} onClick={onBack}><Chevron back size={20} /></button>
+			<div className="worktree-title">
+				<h1>{title}</h1>
+				<span className="row-detail">{detail}</span>
+			</div>
+			<ConnectionStatus status={status} />
+			{children}
+		</header>
+	);
+}
+
 /** The scrolling column of Commit and New worktree, which keeps its place when the phone is turned (issue 862) and when its content is updated (issue 867). */
 export function FormScroller({ children }: { children: ReactNode }) {
 	const body = useRef<HTMLDivElement>(null);

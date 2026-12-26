@@ -15,7 +15,7 @@ import { ISSUE_CREATE_WAIT_MS, type PhoneIssueWrites, issueUpdatePermission, rea
 import type { AppCode } from "./offer";
 import { readAddFolderParams, readHostFoldersParams, readRemovePathParams } from "./repository-params";
 import { readBotSwitchParams } from "./bot-params";
-import { readCrewAnswerParams } from "./crew-params";
+import { crewPlanPermission, readCrewAnswerParams, readCrewPauseParams, readCrewPlanDecisionParams, readCrewTaskParams, readPlanSessionParams } from "./crew-params";
 import { readArenaModelsParams, readDispatchParams, readQueueChangeParams } from "./dispatch-params";
 import { readDoneApplyParams, readDonePreviewParams } from "./done-params";
 import { type PushState, type PushSubscriptionData, readPushParams } from "./push";
@@ -162,6 +162,17 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * never says who answers. While Orchestration is off the read is empty and the
  * answer is refused (src/bun/phone-handlers.ts). Neither needs a permission:
  * a paired phone may type into a session already.
+ *
+ * Issue 1243 (the orchestrator and its plan): readOrchestrator answers what
+ * the phone cannot know of starting one: whether it sleeps, and the agent and
+ * command that would start. planWithOrchestrator is the window's own Plan box
+ * to a running one, and openTerminal with `orchestrator` starts one with a
+ * plan, only as the phone showed its agent and command. readCrewPlan,
+ * decideCrewPlan, decideCrewTask, and pauseCrew are the window's own plan
+ * card, taken only in the shapes of ./crew-params.ts. An approval that creates
+ * an issue needs the `issues` permission. A phone does not clear a plan. All
+ * of them answer nothing, or refuse, while Orchestration is off, and a plan's
+ * ticked issues must be in a list the phone read (src/bun/phone-crew.ts).
  *
  * Issue 818 (commit history): readCommitHistory, readCommitFiles, and
  * readCommitFileDiff are the window's own reads (issue 836), taken only in the
@@ -432,7 +443,7 @@ export const PHONE_METHODS = {
 	// Issue 912: a color for a repository's or group's header, as the sidebar's color menu sets it. The request is the target and the color together.
 	// A color waits 15 seconds, as a tag does.
 	setHeaderColor: { kind: "engine", writes: true, wait: "write", waitMs: 15_000, args: ["target", "color"], params: (params: unknown) => checked(readHeaderColorParams, params) },
-	openTerminal: { kind: "engine", writes: true, wait: "write", params: (params: unknown) => checked(readOpenTerminalParams, params) },
+	openTerminal: { kind: "engine", writes: true, wait: "write", asksAgain: "paired", params: (params: unknown) => checked(readOpenTerminalParams, params) },
 	// Issue 813: close a session, as the window's x does. An id that is gone closes nothing.
 	// A close takes about 2 seconds, so it waits 15, not a Pull's; no answer says it may have run.
 	closeTerminal: { kind: "engine", writes: true, wait: "write", waitMs: 15_000, params: sessionId },
@@ -510,6 +521,13 @@ export const PHONE_METHODS = {
 	// An answer waits as a write does, so a lost one says it may have arrived, and not that nothing was sent.
 	answerCrewQuestion: { kind: "engine", writes: true, wait: "write", waitMs: 15_000, params: (params: unknown) => checked(readCrewAnswerParams, params) },
 	readDispatches: { kind: "engine", writes: false, wait: "answer", params: (params: unknown) => checked(readRepositoryParam, params) },
+	// Issue 1243: the orchestrator and its plan. An approval creates the plan's new issues first, one at a time, so it waits long.
+	readOrchestrator: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readRepositoryParam, params) },
+	planWithOrchestrator: { kind: "engine", writes: true, wait: "write", waitMs: 60_000, asksAgain: "paired", params: (params: unknown) => checked(readPlanSessionParams, params) },
+	readCrewPlan: { kind: "engine", writes: false, wait: "answer", params: (params: unknown) => checked(readRepositoryParam, params) },
+	decideCrewPlan: { kind: "engine", writes: true, wait: "write", waitMs: 600_000, asksAgain: "paired", permissionOf: crewPlanPermission, params: (params: unknown) => checked(readCrewPlanDecisionParams, params) },
+	decideCrewTask: { kind: "engine", writes: true, wait: "write", waitMs: 150_000, asksAgain: "paired", params: (params: unknown) => checked(readCrewTaskParams, params) },
+	pauseCrew: { kind: "engine", writes: true, wait: "write", waitMs: 30_000, params: (params: unknown) => checked(readCrewPauseParams, params) },
 	// Issue 1094: dispatching issues, and Start now and Remove on a queued one (./dispatch-params.ts).
 	// Both answer once the queue is saved, and the desktop works on: a dispatch reads the trackers and workflows first, so it waits 60 seconds, and a change 30.
 	dispatchIssues: { kind: "engine", writes: true, wait: "write", waitMs: 60_000, asksAgain: "paired", params: (params: unknown) => checked(readDispatchParams, params) },

@@ -121,12 +121,13 @@ const workers = (sessions: TerminalSession[], held?: WorkerSources["held"]) => w
 });
 
 describe("the orchestrator is not counted as a worker", () => {
-	test("nor on the phone while it sleeps in the primary checkout, which the desktop's tile holds", () => {
+	test("nor on the phone, whose card holds the primary checkout's conversation as the desktop's tile does", () => {
 		const repository = { path: TIMBER, worktrees: [primary], remotes: ["origin"] } as unknown as Repository;
 		const phone = (sessions: TerminalSession[], sleeping: string[]) => phoneWorkers(repository, { arenas: undefined, pullRequests: undefined, sessions, sleeping });
 		expect(phone([], [primary.id])).toEqual([]);
 		expect(phone([], [])).toHaveLength(1);
-		expect(phone([session("plain")], [primary.id])).toHaveLength(1);
+		expect(phone([session("plain")], [primary.id])).toEqual([]);
+		expect(phone([session("plain")], [])).toEqual([]);
 	});
 
 	test("neither while it runs, nor as the shell it left, nor the conversation the tile holds", () => {

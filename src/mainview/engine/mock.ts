@@ -14,6 +14,7 @@ import { forgetCrewRepository, roleFor } from "../../shared/crews";
 import { defaultAgent } from "../../shared/agent-lookup";
 import { createCrewPlanRunner } from "../../shared/crew-plan-runner";
 import { createFollowUpRunner } from "../../shared/follow-up-runner";
+import { orchestratorOffer } from "../../shared/orchestrator-start";
 import { type DispatchParts, createDispatchRunner } from "../../shared/dispatch-runner";
 import { foundNames, readSetupWaitWith } from "../../shared/setup-wait";
 import { sessionStartsOf } from "../../shared/session-starts";
@@ -1676,7 +1677,7 @@ export function createMockEngine(
 		for (const [key, repository] of onDisk) onDisk.set(key, saved(repository));
 	};
 	// As the main process does: only a worktree listed right now, whose folder is there.
-	const { attendSessions, orchestratorAgents, openSessions, sleepingAgents, followUpSessions, followUp, ...terminals } = createMockTerminals((path, worktreePath) => {
+	const { attendSessions, orchestratorAgents, openSessions, sleepingAgents, sleepingOrchestratorWorktrees, followUpSessions, followUp, ...terminals } = createMockTerminals((path, worktreePath) => {
 		const repository = current.find(candidate => candidate.path === path && candidate.available);
 		const worktree = timberFailures.has(path) ? undefined : repository?.worktrees.find(candidate => candidate.path === worktreePath);
 		return worktree && worktree.pathExists ? worktree : null;
@@ -1991,6 +1992,16 @@ export function createMockEngine(
 	const engine: MockEngine = {
 		...subscriptions,
 		...crew,
+		async readOrchestrator(repository) {
+			const listed = current.find(candidate => candidate.path === repository);
+			if (listed === undefined) return null;
+			const primary = listed.worktrees.find(worktree => worktree.path === repository);
+			return orchestratorOffer(primary !== undefined && sleepingOrchestratorWorktrees().includes(primary.id), {
+				listed: listed.available && primary?.pathExists === true,
+				agents: preferences.agents, locations: await terminals.locateAgents(), pick: pickOf(repositoryAgents, repository), signInKinds: preferences.agentSignInKinds,
+				role: roleFor(preferences.crews, repository, "orchestrator"),
+			});
+		},
 		readCrewPlan: repository => crewPlans.read(repository),
 		decideCrewPlan: decision => crewPlans.decide(decision),
 		decideCrewTask: decision => crewPlans.decideAsk(decision),

@@ -48,6 +48,9 @@ export type Screen =
 	| { name: "orchestration"; repository: string }
 	/** Dispatch issues in a repository (issue 1094), by path, opened from its Orchestration board, where it goes back to. */
 	| { name: "dispatch"; repository: string }
+	/** Plan work with the orchestrator, and review its plan (issue 1243), opened from the repository's board, where each goes back to. */
+	| { name: "plan-start"; repository: string }
+	| { name: "plan-review"; repository: string }
 	/** The phone's own settings (issue 808), opened from Workspace's header. */
 	| { name: "settings" }
 	/** Add repository (issue 914): the desktop's folders, opened from the button at the end of the Workspace list. */
@@ -127,7 +130,8 @@ function originScreen(origin: Origin | undefined): Screen {
 /** What a worktree opened on `screen` was opened from. */
 function originOf(screen: Screen): Origin | undefined {
 	if (screen.name === "arena") return { repository: screen.repository, arena: screen.arena };
-	return screen.name === "orchestration" ? { repository: screen.repository } : undefined;
+	// The orchestrator opened from Plan work goes back to the board too.
+	return screen.name === "orchestration" || screen.name === "plan-start" ? { repository: screen.repository } : undefined;
 }
 
 /** `target` with what it was opened from, when it was opened on `current`. */
@@ -161,6 +165,8 @@ function backOf(screen: Screen): Screen | null {
 		case "arena-compare":
 			return { name: "arena", repository: screen.repository, arena: screen.arena };
 		case "dispatch":
+		case "plan-start":
+		case "plan-review":
 			return { name: "orchestration", repository: screen.repository };
 		default:
 			return { name: "workspace" };

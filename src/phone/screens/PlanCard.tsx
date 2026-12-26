@@ -1,0 +1,175 @@
+import { useRef, useState } from "react";
+import { PLAN_TEXT, briefLine, describeRowState, rowCommands, workerCommands } from "../../mainview/crew-plan-format";
+import { TRACKER_NAMES } from "../../mainview/issue-format";
+import { useStillPress } from "../../mainview/components/card-addons/still";
+import type { CrewAsk, CrewPlanView, CrewRow, RowIssue } from "../../shared/crew-plan";
+import type { DispatchState } from "../../shared/dispatch";
+import type { PhoneEngine } from "../../shared/phone/methods";
+import type { Sent } from "../dispatch-send";
+import { PLAN_CARD_KEY } from "../orchestration";
+import type { PhoneOrchestration } from "../orchestration-reads";
+import { sendPlanPause, sendPlanTask } from "../plan-send";
+
+export const PLAN_CARD_TEXT = { heading: "Plan", review: "Review", deciding: "Approving\u2026" } as const;
+
+/** A row's issue choice in words. */
+export function describeIssueChoice(issue: RowIssue): string {
+	if (issue.kind === "none") return `${PLAN_TEXT.none}: ${issue.branch}`;
+	const tracker = issue.tracker === null ? PLAN_TEXT.pickTracker : TRACKER_NAMES[issue.tracker];
+	return issue.kind === "use" ? `${PLAN_TEXT.use}: ${tracker} ${issue.key}` : `${PLAN_TEXT.create}: ${tracker}, ${issue.title}`;
+}
+
+const choiceWords = ({ agent, model, effort }: Pick<CrewRow, "agent" | "model" | "effort">) => [agent, model, effort].filter(Boolean).join(" \u00b7 ");
+
+const Commands = ({ commands }: { commands: readonly string[] }) => commands.map(command => <pre key={command} className="worker-command" data-commands="plan">{command}</pre>);
+
+/** One task as the card shows it: its place in the order, its title, agent and model, issue choice, brief, and commands. */
+function Row({ repository, row, at, state }: { repository: string; row: CrewRow; at: number; state?: string | undefined }) {
+	return (
+		<li className="plan-row" data-plan-row={row.id}>
+			<p className="plan-title">{at + 1}. {row.title}</p>
+			<p className="plan-note">{choiceWords(row)}</p>
+			<p className="plan-note">{describeIssueChoice(row.issue)}</p>
+			{state !== undefined && <p className="plan-note">{state}</p>}
+			<details className="plan-note">
+				<summary>Brief</summary>
+				<p>{briefLine(row.issue)}</p>
+				<p className="plan-brief">{row.brief}</p>
+			</details>
+			<Commands commands={rowCommands(repository, row.issue)} />
+		</li>
+	);
+}
+
+interface AsksProps {
+	repository: string;
+	asks: readonly CrewAsk[];
+	off: boolean;
+	onAsk: (ask: CrewAsk, approve: boolean) => void;
+}
+
+/** A task outside the approved plan, which the orchestrator waits on. */
+function Asked({ repository, ask, off, onAsk }: { ask: CrewAsk } & Omit<AsksProps, "asks">) {
+	const element = useRef<HTMLDivElement>(null);
+	// A press on buttons that just slid under the finger sends nothing.
+	const press = useStillPress(element, answer => onAsk(ask, answer === "start"));
+	return (
+		<li className="plan-row">
+			<p className="plan-title">{ask.worker}</p>
+			<p className="plan-note">{choiceWords(ask)}</p>
+			<p className="plan-note">{ask.reason}</p>
+			<p className="plan-brief">{ask.brief}</p>
+			<Commands commands={workerCommands(repository, ask.worker)} />
+			<div className="plan-actions" ref={element}>
+				<button type="button" className="button-small" aria-label={`${PLAN_TEXT.start}: ${ask.worker}`} disabled={off} onClick={() => press("start")}>{PLAN_TEXT.start}</button>
+				<button type="button" className="button-small" aria-label={`${PLAN_TEXT.refuse}: ${ask.worker}`} disabled={off} onClick={() => press("refuse")}>{PLAN_TEXT.refuse}</button>
+			</div>
+		</li>
+	);
+}
+
+export interface PlanCardViewProps {
+	view: CrewPlanView;
+	dispatches: DispatchState | undefined;
+	/** Not connected, or a press is on its way. */
+	off: boolean;
+	onPause: (paused: boolean) => void;
+	onAsk: (ask: CrewAsk, approve: boolean) => void;
+	onReview: () => void;
+}
+
+/** The tasks outside the approved plan that wait for the person. */
+function AsksPart({ repository, asks, off, onAsk }: AsksProps) {
+	if (asks.length === 0) return null;
+	return (
+		<div role="group" aria-label={PLAN_TEXT.asks}>
+			<h3 className="plan-heading">{PLAN_TEXT.asks}</h3>
+			<ul className="plan-rows">{asks.map(ask => <Asked key={ask.id} repository={repository} ask={ask} off={off} onAsk={onAsk} />)}</ul>
+		</div>
+	);
+}
+
+/** What the proposed plan waits for, in words. */
+function waitsFor({ deciding }: CrewPlanView, heard: boolean): string {
+	if (deciding) return PLAN_CARD_TEXT.deciding;
+	return heard ? PLAN_TEXT.nothingYet : PLAN_TEXT.unheard;
+}
+
+function ProposedPart({ view }: { view: CrewPlanView }) {
+	const { repository, proposed } = view;
+	if (proposed === null) return null;
+	return (
+		<div role="group" aria-label={PLAN_TEXT.proposed}>
+			<h3 className="plan-heading">{PLAN_TEXT.proposed}</h3>
+			{proposed.goal !== "" && <p className="plan-brief">{proposed.goal}</p>}
+			<p className="plan-note" role={view.deciding ? "status" : undefined}>{waitsFor(view, proposed.heard)}</p>
+			<ol className="plan-rows">{proposed.rows.map((row, at) => <Row key={row.id} repository={repository} row={row} at={at} />)}</ol>
+		</div>
+	);
+}
+
+function ApprovedPart({ view: { repository, approved }, dispatches }: { view: CrewPlanView; dispatches: DispatchState | undefined }) {
+	if (approved === null) return null;
+	return (
+		<div role="group" aria-label={PLAN_TEXT.approved}>
+			<h3 className="plan-heading">{PLAN_TEXT.approved}</h3>
+			{approved.goal !== "" && <p className="plan-brief">{approved.goal}</p>}
+			<ol className="plan-rows">{approved.rows.map((row, at) => <Row key={row.id} repository={repository} row={row} at={at} state={describeRowState(row, dispatches)} />)}</ol>
+		</div>
+	);
+}
+
+/** The orchestrator's plan on the board (issue 1243), in the desktop card's words. Holds no state. */
+export function PlanCardView({ view, dispatches, off, onPause, onAsk, onReview }: PlanCardViewProps) {
+	const { repository, proposed, asks, paused } = view;
+	const waits = proposed !== null || asks.length > 0;
+	return (
+		<section className="worker-group" data-worker-group="plan" aria-labelledby="workers-plan">
+			<h2 id="workers-plan" className="worker-group-name">{PLAN_CARD_TEXT.heading}</h2>
+			<ul className="worker-cards">
+				<li className={waits ? "worker-card plan-card highlighted" : "worker-card plan-card"} data-card={PLAN_CARD_KEY}>
+					<div className="plan-head">
+						<button type="button" className="button-small" data-plan-pause="true" disabled={off} onClick={() => onPause(!paused)}>{paused ? PLAN_TEXT.resume : PLAN_TEXT.pause}</button>
+						{proposed !== null && <button type="button" className="button-small" data-plan-review="true" onClick={onReview}>{PLAN_CARD_TEXT.review}</button>}
+					</div>
+					<div className="plan-body">
+						{paused && <p className="plan-note" role="status">{PLAN_TEXT.paused}</p>}
+						<AsksPart repository={repository} asks={asks} off={off} onAsk={onAsk} />
+						<ProposedPart view={view} />
+						<ApprovedPart view={view} dispatches={dispatches} />
+					</div>
+				</li>
+			</ul>
+		</section>
+	);
+}
+
+export interface PlanCardProps {
+	engine: PhoneEngine | null;
+	board: PhoneOrchestration;
+	view: CrewPlanView;
+	dispatches: DispatchState | undefined;
+	onReview: () => void;
+}
+
+/** The plan's card with its presses: each sent once, what went wrong said over the cards, and the plan read again. */
+export function PlanCard({ engine, board, view, dispatches, onReview }: PlanCardProps) {
+	const [busy, setBusy] = useState(false);
+	const press = async (run: (engine: PhoneEngine) => Promise<Sent>) => {
+		if (engine === null || busy) return;
+		setBusy(true);
+		board.tell(null);
+		const sent = await run(engine);
+		if (sent.outcome !== "done") board.tell(sent.message);
+		await board.rereadPlan();
+		setBusy(false);
+	};
+	const { repository } = view;
+	return (
+		<PlanCardView
+			view={view} dispatches={dispatches} off={engine === null || busy} onReview={onReview}
+			onPause={paused => void press(live => sendPlanPause(live, { repository, paused }))}
+			onAsk={(ask, approve) => void press(live => sendPlanTask(live, { repository, id: ask.id, approve }))}
+		/>
+	);
+}

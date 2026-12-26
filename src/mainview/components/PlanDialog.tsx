@@ -5,7 +5,7 @@ import type { IssueTracker, Repository } from "../../shared/model";
 import { GOAL_LIMIT, type OrchestratorPlan, orchestratorPrompt, readPlan } from "../../shared/orchestrator";
 import { boardTracker, describeTruncated } from "../issue-board-format";
 import { issueKeyLabel } from "../issue-format";
-import { ORCHESTRATOR_TEXT, type OrchestratorTarget, type OrchestratorTile } from "../orchestrator-format";
+import { ORCHESTRATOR_TEXT, PLAN_BOX_TEXT, type OrchestratorTarget, type OrchestratorTile } from "../orchestrator-format";
 import { emptyBoard } from "../store/issue-board";
 import { useAppState, useStore, useSubmission } from "../store/react";
 import { type AppState, sessionsOf } from "../store/state";
@@ -14,20 +14,7 @@ import { dispatchBody, noIssuesPart, trackerField } from "./DispatchDialog";
 import { OperationDialog } from "./OperationDialog";
 import { orchestratorIn } from "./Orchestrator";
 
-export const PLAN_TEXT = {
-	note: "The orchestrator reads the issues and the code, and writes a plan in its own session. It starts nothing.",
-	goal: "Goal",
-	goalHint: "What should be done, in your own words. Tick issues below, describe a goal, or both.",
-	running: "Nothing starts. The message above goes to the orchestrator's session.",
-	asking: "If it is asking you something, answer that first.",
-	typed: "This agent was typed into a terminal, so the message is pasted with no Enter. Press Enter there to send it.",
-	changed: "The orchestrator changed while this was open. Close this and press Plan again.",
-	message: "Message",
-	empty: "Tick an issue or describe a goal.",
-	sent: "Sent the plan to the orchestrator.",
-	typedSent: "Pasted the plan. Press Enter to send it.",
-	starting: "The orchestrator is starting. The plan goes once it is ready.",
-} as const;
+export { PLAN_BOX_TEXT as PLAN_TEXT };
 
 /** One word for where a plan goes, so another target is told apart. */
 function targetKey(target: OrchestratorTarget | null): string {
@@ -37,12 +24,12 @@ function targetKey(target: OrchestratorTarget | null): string {
 }
 
 /** What the dialog says runs: the agent's command when it will start, else that nothing does. */
-const commandOf = ({ target, command }: OrchestratorTile) => target?.kind === "running" ? PLAN_TEXT.running : command ?? ORCHESTRATOR_TEXT.startFirst;
+const commandOf = ({ target, command }: OrchestratorTile) => target?.kind === "running" ? PLAN_BOX_TEXT.running : command ?? ORCHESTRATOR_TEXT.startFirst;
 
 /** What a plan that went says, by where it went: a new or woken orchestrator has not got it yet. */
 function doneText(target: OrchestratorTarget): string {
-	if (target.kind !== "running") return PLAN_TEXT.starting;
-	return target.typed ? PLAN_TEXT.typedSent : PLAN_TEXT.sent;
+	if (target.kind !== "running") return PLAN_BOX_TEXT.starting;
+	return target.typed ? PLAN_BOX_TEXT.typedSent : PLAN_BOX_TEXT.sent;
 }
 
 /** Whether the orchestrator started last did not get its prompt, also when it has ended and left a shell. */
@@ -119,9 +106,9 @@ function notes(tile: OrchestratorTile, changed: boolean) {
 	return [
 		// A new one's agent may not be the crew's, or not as the crew has it.
 		...(target?.kind === "new" && tile.note !== null ? [tile.note] : []),
-		...(typed ? [PLAN_TEXT.typed] : []),
-		...(target?.kind === "running" && !typed ? [PLAN_TEXT.asking] : []),
-		...(changed ? [PLAN_TEXT.changed] : tile.planBlocked === null ? [] : [tile.planBlocked]),
+		...(typed ? [PLAN_BOX_TEXT.typed] : []),
+		...(target?.kind === "running" && !typed ? [PLAN_BOX_TEXT.asking] : []),
+		...(changed ? [PLAN_BOX_TEXT.changed] : tile.planBlocked === null ? [] : [tile.planBlocked]),
 	];
 }
 
@@ -163,18 +150,18 @@ export function PlanDialog({ repository }: { repository: Repository }) {
 			onSubmit={submit}
 			onClose={() => store.closeDialog()}
 		>
-			<p className="dialog-note">{PLAN_TEXT.note}</p>
+			<p className="dialog-note">{PLAN_BOX_TEXT.note}</p>
 			<label className="field">
-				<span className="field-label">{PLAN_TEXT.goal}</span>
-				<textarea className="field-input plan-goal" name="goal" rows={4} maxLength={GOAL_LIMIT} value={plan.goal} placeholder={PLAN_TEXT.goalHint} onChange={event => setGoal(event.target.value)} />
+				<span className="field-label">{PLAN_BOX_TEXT.goal}</span>
+				<textarea className="field-input plan-goal" name="goal" rows={4} maxLength={GOAL_LIMIT} value={plan.goal} placeholder={PLAN_BOX_TEXT.goalHint} onChange={event => setGoal(event.target.value)} />
 			</label>
 			{trackerField(list.trackers, list.tracker, list.setPicked)}
 			{issueList(list, plan, tick, () => store.openDialog({ kind: "settings", section: "repository", repository: path, group: "tracking" }))}
 			{notes(tile, changed).map(note => <p key={note} className="dialog-note">{note}</p>)}
-			{!read.ok && <p className="dialog-note" role="status">{empty ? PLAN_TEXT.empty : read.message}</p>}
+			{!read.ok && <p className="dialog-note" role="status">{empty ? PLAN_BOX_TEXT.empty : read.message}</p>}
 			{read.ok && (
 				<div>
-					<p className="dialog-note">{PLAN_TEXT.message}</p>
+					<p className="dialog-note">{PLAN_BOX_TEXT.message}</p>
 					<pre className="dialog-command plan-message" aria-label="Message that will be sent">{orchestratorPrompt(read.plan)}</pre>
 				</div>
 			)}

@@ -8,7 +8,7 @@ import { sameLabel } from "../shared/quick-filters";
 import { cleanSessionName } from "../shared/terminal";
 import type { ArenaModelSuggestions } from "./arena-models-format";
 import type { AgentPlan } from "./components/worktree-modes/agent-choice";
-import { deletedRole, roleHolder, ruleHolder, whyCrewAgentMissing } from "./crew-role-format";
+import { deletedRole, roleHolder, ruleHolder, whyCrewAgentMissing } from "../shared/crew-role-words";
 import { type ModelPick, modelAsked, whyChoiceDropped } from "./dispatch-models";
 
 /**

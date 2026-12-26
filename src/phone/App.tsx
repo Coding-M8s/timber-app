@@ -47,6 +47,8 @@ import { type PhoneOrchestration, createPhoneOrchestration } from "./orchestrati
 import { IssuesScreen, type IssuesScreenProps } from "./screens/IssuesScreen";
 import { DispatchScreen } from "./screens/DispatchScreen";
 import { OrchestrationScreen } from "./screens/OrchestrationScreen";
+import { PlanReviewScreen } from "./screens/PlanReviewScreen";
+import { PlanStartScreen } from "./screens/PlanStartScreen";
 import { withListed } from "./repository-words";
 import { AddRepositoryScreen } from "./screens/AddRepositoryScreen";
 import { NewWorktreeScreen } from "./screens/NewWorktreeScreen";
@@ -800,6 +802,7 @@ function deeperScreen(view: ScreenView, screen: Screen) {
 function boardScreen(view: ScreenView, screen: Screen) {
 	if (screen.name === "issues") return issuesScreen(view, screen);
 	if (screen.name === "dispatch") return dispatchScreen(view, screen);
+	if (screen.name === "plan-start" || screen.name === "plan-review") return planScreen(view, screen);
 	return screen.name === "orchestration" ? orchestrationScreen(view, screen) : null;
 }
 
@@ -982,6 +985,18 @@ function dispatchScreen({ phone }: ScreenView, { repository: path }: Extract<Scr
 	return <DispatchScreen key={path} engine={engine} repository={repository} board={orchestrationBoardOf(phone.orchestration.boards.current, path)} pullRequests={phone.workspace.pullRequests[path]} status={statusOf(phone)} onBack={() => phone.navigation.back()} onDone={() => phone.navigation.open({ name: "orchestration", repository: path })} />;
 }
 
+/** The two screens of the orchestrator's plan (issue 1243). Each goes back to the repository's board. */
+function planScreen({ phone }: ScreenView, { name, repository: path }: Extract<Screen, { name: "plan-start" | "plan-review" }>) {
+	const repository = orchestratedRepository(phone, path);
+	const engine = engineOf(phone);
+	if (repository === undefined || engine === null) return null;
+	const { workspace, navigation } = phone;
+	const board = orchestrationBoardOf(phone.orchestration.boards.current, path);
+	const shared = { key: path, engine, repository, board, pullRequests: workspace.pullRequests[path], status: statusOf(phone), onBack: () => navigation.back() };
+	if (name === "plan-review") return <PlanReviewScreen {...shared} />;
+	return <PlanStartScreen {...shared} sessions={workspace.sessions} sleeping={workspace.sleeping ?? []} onOpen={(id, session) => navigation.open({ name: "worktree", id, session })} />;
+}
+
 /** A repository's Orchestration board (issue 1093), or null. A worker opened from it comes back to it. */
 function orchestrationScreen({ phone }: ScreenView, screen: Extract<Screen, { name: "orchestration" }>) {
 	const { workspace, navigation } = phone;
@@ -999,6 +1014,8 @@ function orchestrationScreen({ phone }: ScreenView, screen: Extract<Screen, { na
 			onBack={() => navigation.back()}
 			onOpen={(id, to) => navigation.open({ name: "worktree", id, ...to })}
 			onDispatch={() => navigation.open({ name: "dispatch", repository: path })}
+			onPlan={() => navigation.open({ name: "plan-start", repository: path })}
+			onReview={() => navigation.open({ name: "plan-review", repository: path })}
 		/>
 	);
 }

@@ -1608,8 +1608,10 @@ describe("the worktrees where an agent sleeps (issue 920)", () => {
 		write({ w1: { shown: 0, sessions: [{ ...agentOf(), orchestrator: true }] }, w2: { shown: 0, sessions: [agentOf(CODEX)] } });
 		const { first } = await started();
 		expect(first.sleepingOrchestrators()).toEqual(["Claude Code"]);
+		expect(first.sleepingOrchestratorWorktrees()).toEqual(["w1"]);
 		first.restored({ worktree: "w1", index: 0 }, "opened");
 		expect(first.sleepingOrchestrators()).toEqual([]);
+		expect(first.sleepingOrchestratorWorktrees()).toEqual([]);
 	});
 
 	test("tells the whole set when it changes, and only then", async () => {

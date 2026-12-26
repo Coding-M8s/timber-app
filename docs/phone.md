@@ -422,6 +422,10 @@ Issue 1236 adds the read `readCrewQuestions`, with no arguments, and the write
 (`src/shared/phone/crew-params.ts`; see
 [Answering on a card](#issue-1236-answering-on-a-card)). A phone never says who
 answers: an answer from it is a person's.
+Issue 1243 adds the reads `readOrchestrator` and `readCrewPlan`, the writes
+`planWithOrchestrator`, `decideCrewPlan`, `decideCrewTask`, and `pauseCrew`,
+and lets `openTerminal` start the orchestrator (see
+[The orchestrator and its plan](#issue-1243-the-orchestrator-and-its-plan)).
 Issue 862 adds the write `widenTerminal`, which lends a followed terminal
 columns while the phone is sideways (see
 [Turned sideways](#turned-sideways-issue-862)).
@@ -597,7 +601,7 @@ the table came, and by its own entry for one added later.
 
 ## Live updates (issue 452)
 
-The desktop passes on its events to every connected phone, inside its encrypted session, through the main-process event hub (`src/bun/event-hub.ts`, issue 1034). The events shared with the window (`terminalChanged`, `repositoryChanged`, `fetchChanged`, `sidebarChanged`, `pullRequestsChanged`, `chopsChanged`, `botsChanged`, and `crewQuestionsChanged`, which the desktop sends a phone only while Orchestration is on) derive in `src/shared/phone/methods.ts` from the `ENGINE_EVENTS` entries whose audience includes phones, and `src/phone/socket-engine.ts` requires a reader in `EVENT_READERS` for every phone event. Phone-only broadcasts (`agentsChanged`, `pushChanged`, `permissionsChanged` from issue 817, `sleepingChanged` from issue 920, `chopOptionsChanged` from issue 916, `orchestrationChanged` and `dispatchesTold` from issue 1093, and `noticeCleared`) go through the hub's `tellPhone`, while `worktreeEdited` goes only to the phone that watches that worktree. The page reads a changed repository again. Only to a phone that follows that terminal does the desktop send `shownAsked` (issue 826), which says a session's id and a counter and is answered with `answerShown`. A connected phone counts as someone watching:
+The desktop passes on its events to every connected phone, inside its encrypted session, through the main-process event hub (`src/bun/event-hub.ts`, issue 1034). The events shared with the window (`terminalChanged`, `repositoryChanged`, `fetchChanged`, `sidebarChanged`, `pullRequestsChanged`, `chopsChanged`, `botsChanged`, and `crewQuestionsChanged` and `crewPlanChanged`, which the desktop sends a phone only while Orchestration is on) derive in `src/shared/phone/methods.ts` from the `ENGINE_EVENTS` entries whose audience includes phones, and `src/phone/socket-engine.ts` requires a reader in `EVENT_READERS` for every phone event. Phone-only broadcasts (`agentsChanged`, `pushChanged`, `permissionsChanged` from issue 817, `sleepingChanged` from issue 920, `chopOptionsChanged` from issue 916, `orchestrationChanged` and `dispatchesTold` from issue 1093, and `noticeCleared`) go through the hub's `tellPhone`, while `worktreeEdited` goes only to the phone that watches that worktree. The page reads a changed repository again. Only to a phone that follows that terminal does the desktop send `shownAsked` (issue 826), which says a session's id and a counter and is answered with `answerShown`. A connected phone counts as someone watching:
 with the desktop window hidden, the
 desktop still passes changes on, checks the selected worktree, and fetches
 in the background, as if the window showed. It costs a second listing per
@@ -650,6 +654,8 @@ The phone keeps one live connection and does not wait for a refresh. This table 
 | Orchestration board: the last lines of the agents in view | the terminal's output | As it comes, at most once per frame. |
 | Orchestration board: `timber crew ask` questions, and "needs you" on the Workspace row | `crewQuestionsChanged` | At once, with no read. Sent only while Orchestration is on at the desktop. |
 | Orchestration board: the question an agent waits on | the terminal's output and state | As the lines do. |
+| Orchestration board and Review plan: the orchestrator's plan, its tasks, and Pause | `crewPlanChanged` for that repository | At once, with no read. Sent only while Orchestration is on at the desktop. |
+| Orchestration board and Plan work: what starting the orchestrator would start | `terminalChanged`, `sleepingSessionsChanged`, `agentsChanged` | Read again when the orchestrator's session starts or ends, and each time the screen opens. A change of crew or default agent alone is not told: the desktop refuses a start that differs. |
 | Compare changes: the files and the open diff | `repositoryChanged` | Read again quietly. |
 | Settings: the "Notify this phone" switch | `pushChanged` | At once. A change heard while the page still reads the switch on connect shows over that answer (issue 1283). |
 
@@ -1605,7 +1611,7 @@ list also shows while the current screen cannot be drawn.
 | Settings, Add repository, an arena, the issues, the Orchestration board | Workspace |
 | A worktree | The arena or the board it was opened from, else Workspace |
 | The comparison of an arena's attempts | That arena |
-| Dispatch | The repository's board |
+| Dispatch, Plan work, and Review plan | The repository's board |
 | New worktree | The worktree it came from (its Workflows view, or the session that was open), the issues for Start work, else Workspace |
 | Welcome, Confirm, Workspace | No Back |
 
@@ -4619,8 +4625,9 @@ restart, can be started again from the phone, by the desktop's own way of doing 
 
 A repository's Orchestration board, as the desktop has it (issue 1090), on the
 phone. It is for looking, for getting to a worker, for
-[answering](#issue-1236-answering-on-a-card) what waits, and for
-[Dispatch](#issue-1094-dispatch-from-the-phone).
+[answering](#issue-1236-answering-on-a-card) what waits, for
+[Dispatch](#issue-1094-dispatch-from-the-phone), and for
+[the orchestrator and its plan](#issue-1243-the-orchestrator-and-its-plan).
 
 ### The switch
 
@@ -4726,6 +4733,66 @@ looks.
 
 - The keyboard over a card held sideways. The layout was measured in headless
   Chrome, which shows no keyboard.
+
+## Issue 1243: the orchestrator and its plan
+
+The desktop's orchestrator tile and plan card (issues 1229 and 1238), on the
+phone. See docs/design.md, Phone orchestration, for how they look.
+
+### The orchestrator's card
+
+- It is first on the board whether or not one runs. It stands for the
+  conversation the desktop's tile would: the marked orchestrator running, then
+  one asleep, then an agent of the primary checkout. That conversation is no
+  worker. A phone does not know which sleeping sessions the desktop keeps as
+  the orchestrator, so `readOrchestrator` says whether one sleeps.
+- It has no Start or Stop. Plan starts it, and Open goes to its session, where
+  the terminal's own controls are.
+- A phone may wake a sleeping one only with the permission to wake sessions
+  (issue 1164). Without it the card says where to allow that.
+
+### Plan work
+
+- A goal, ticked open issues, or both, checked as the Plan box checks them.
+- A running orchestrator takes the plan (`planWithOrchestrator`, which names
+  the session shown). An agent typed into a terminal gets it pasted with no
+  Enter, and the screen says so with a button that opens the session.
+- With none, `openTerminal` starts one with the plan. The request carries the
+  agent and command the screen showed. The desktop works both out again, and
+  refuses when either differs, when an orchestrator sleeps, or when none can
+  start. It fills in its own model and effort.
+- Ticked issues must be in a list answered to a phone, as for Dispatch.
+
+### Deciding
+
+- `decideCrewPlan` names the plan and revision shown, and the desktop's runner
+  refuses it when the plan is another by then. The phone reads the plan again
+  after every decision, also one that was refused or got no answer.
+- A decision waits its turn behind other work of the repository, and an
+  approval creates its issues one at a time. The runner asks in its own turn,
+  and before each issue, whether the phone is still paired and allowed.
+- An approval with a task that creates an issue needs the permission to create
+  issues from the phone (issue 1166). The key of a "Use an issue" task may be
+  typed freely, which is wider than Dispatch's rule of listed issues: the
+  orchestrator that proposed it could name any key too.
+- A plan goes in one message of at most 64 KiB. A plan too large to send is
+  read and sent back on the phone, and approved at the desktop. Twelve tasks
+  with briefs near the 4000 character limit are too large.
+- A phone is told of no sign-in, so a task barred by one is refused by the
+  desktop, with why.
+- "Clear plan" is not offered to a phone. A task that did not start says so
+  only at the desktop, since a phone is sent no dispatch failures.
+
+### Rules
+
+- All of it shows and works only while Orchestration is on at the desktop.
+- The plan is read when the board opens and on each connection, and told on
+  each change after.
+
+### Not checked on a real phone
+
+- The keyboard over the fields of Review plan and Plan work, and turning the
+  phone on them. Both were turned in headless Chrome only.
 
 ## Issue 1094: Dispatch from the phone
 

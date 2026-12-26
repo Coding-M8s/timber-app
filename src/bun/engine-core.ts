@@ -1,3 +1,5 @@
+import { roleFor } from "../shared/crews";
+import { type OrchestratorOffer, orchestratorOffer } from "../shared/orchestrator-start";
 import { type Attention, assumedAttention, openedSession } from "../shared/attention";
 import { dispatchAgentsOf } from "../shared/dispatch";
 import { chopOptionsOf } from "../shared/chop-options";
@@ -47,7 +49,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "readFileOverlaps" | "planWithOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "pauseCrew" | "readFollowUps" | "changeFollowUp";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "pauseCrew" | "readFollowUps" | "changeFollowUp";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
@@ -139,7 +141,7 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	/** The plain reads and writes of other parts, as the window calls them. */
 	reads: Pick<Engine, PlainRequest>;
 	/** What hears the window's attention and the terminal changes. */
-	sessionLayout: Pick<SessionLayout, "changed" | "attend">;
+	sessionLayout: Pick<SessionLayout, "changed" | "attend" | "sleepingOrchestratorWorktrees">;
 	/** Starts sessions, and saved ones once, for the window and the phones alike (issue 1164). One for the whole app. */
 	wakes: Pick<SessionWakes, "open" | "list" | "wake" | "duringPick">;
 	events: Pick<EventHub, "tell" | "tellPhone">;
@@ -211,6 +213,7 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 		writeTerminal: (id, data) => terminals.write(id, data),
 		answerTerminal: async request => terminals.answer(request),
 		planWithOrchestrator: request => terminals.plan(request),
+		readOrchestrator: repository => readOrchestrator(parts, repository),
 		saveTerminalRecording: async id => parts.recordings.save(id),
 		renameTerminal: async (id, name) => terminals.rename(id, name),
 		closeTerminal: id => terminals.close(id),
@@ -267,6 +270,18 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 		readFollowUps: repository => parts.followUps.read(repository),
 		changeFollowUp: request => parts.followUps.change(request),
 	};
+}
+
+/** What Start would start as a repository's orchestrator, read as the window decides it (../shared/orchestrator-start.ts). */
+async function readOrchestrator(parts: EngineCoreParts, repository: string): Promise<OrchestratorOffer | null> {
+	if (!await parts.repositories.includes(repository)) return null;
+	const [listed, saved, locations, pick] = await Promise.all([parts.find.known(repository), parts.preferences.load(), parts.terminals.locateAgents(), parts.repositories.agentOf(repository)]);
+	const primary = listed?.worktrees.find(worktree => worktree.path === repository);
+	return orchestratorOffer(primary !== undefined && parts.sessionLayout.sleepingOrchestratorWorktrees().includes(primary.id), {
+		listed: listed?.available === true && primary?.pathExists === true,
+		agents: saved.agents, locations, pick, signInKinds: saved.agentSignInKinds,
+		role: roleFor(saved.crews, repository, "orchestrator"),
+	});
 }
 
 /** A save of the preferences; a phone that lists the agents, or the multiplexers beside them (issue 950), reads them again. */

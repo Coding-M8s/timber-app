@@ -1,32 +1,14 @@
 import { useEffect, useState } from "react";
-import type { AgentSetting } from "../../shared/agent";
-import { findAgent } from "../../shared/agent";
-import type { AgentLocation } from "../../shared/agent-lookup";
-import { choiceOf } from "../../shared/agent-model";
-import type { AgentSignInKinds } from "../../shared/agent-rules";
-import type { AgentSignIn } from "../../shared/agent-sign-in";
-import type { ArenaModelSuggestions } from "../arena-models-format";
-import { CREW_BODY_LIMIT, CREW_COMMENT_LIMIT, CREW_TITLE_LIMIT, type CrewAsk, type CrewPlanView, type CrewRow, type RowIssue, readRows, rowProblem } from "../../shared/crew-plan";
+import { CREW_BODY_LIMIT, CREW_COMMENT_LIMIT, CREW_TITLE_LIMIT, type CrewAsk, type CrewPlanView, type CrewRow, type RowIssue } from "../../shared/crew-plan";
 import type { DispatchState } from "../../shared/dispatch";
-import { programByName } from "../../shared/dispatch-offer";
 import { ISSUE_TRACKERS } from "../../shared/issue-trackers";
 import type { IssueTracker } from "../../shared/model";
-import { PLAN_TEXT, type PlanDraft, type RowChange, briefLine, changedIssue, describeRowState, editedRow, hasPlanToShow, movedRow, rowCommands, workerCommands } from "../crew-plan-format";
-import { modelAsked } from "../dispatch-models";
+import { type PlanAgents, askedModel, problemOf, rowControls, sentRow } from "../crew-plan-rows";
+import { PLAN_TEXT, type PlanDraft, type RowChange, briefLine, changedIssue, describeRowState, hasPlanToShow, rowCommands, workerCommands } from "../crew-plan-format";
 import { TRACKER_NAMES } from "../issue-format";
 import { useAppState, useStore } from "../store/react";
 import { useModelLists } from "../use-model-lists";
-import { ModelEffortFields } from "./DispatchFields";
-import { agentOptionLabel } from "./worktree-modes/agent-choice";
-
-/** What the card needs to know of the agents. */
-export interface PlanAgents {
-	agents: readonly AgentSetting[];
-	locations: readonly AgentLocation[] | null;
-	signIns: readonly AgentSignIn[] | null;
-	kinds: AgentSignInKinds;
-	lists: Readonly<Record<string, ArenaModelSuggestions>>;
-}
+import { PlanAgentFields } from "./PlanAgentFields";
 
 export interface CrewPlanViewProps extends PlanAgents {
 	view: CrewPlanView;
@@ -42,26 +24,6 @@ export interface CrewPlanViewProps extends PlanAgents {
 	onClear: () => void;
 	onAsk: (ask: CrewAsk, approve: boolean) => void;
 	onPause: (paused: boolean) => void;
-}
-
-/** The model and effort a row starts with, as its fields show them and as they are sent. */
-function askedModel(row: CrewRow, { agents, lists }: PlanAgents) {
-	const setting = findAgent(agents, row.agent);
-	return setting === null ? null : modelAsked({ source: "pick", agent: setting, workflow: null, unread: false }, undefined, lists, choiceOf(row));
-}
-
-/** A row as approving sends it: a model whose level is part of its name is sent by that name. */
-function sentRow(row: CrewRow, from: PlanAgents): CrewRow {
-	const asked = askedModel(row, from);
-	if (asked === null || asked.pick === null) return row;
-	const { model: _model, effort: _effort, unsure, ...rest } = row;
-	return { ...rest, ...choiceOf(asked.choice), ...(unsure === undefined ? {} : { unsure }) };
-}
-
-/** Why a row holds approval back: what cannot be read of it, then what its agent or issue cannot do. */
-function problemOf(row: CrewRow, from: PlanAgents): string | null {
-	const read = readRows([row]);
-	return read.ok ? rowProblem(row, { agents: from.agents, programOf: programByName, kinds: from.kinds }) : read.reason;
 }
 
 type Edit = (change: RowChange) => void;
@@ -89,26 +51,6 @@ function issueFields(issue: RowIssue, of: string, edit: Edit) {
 			<input className="field-input crew-plan-wide" aria-label={`Issue title for ${of}`} maxLength={CREW_TITLE_LIMIT} value={issue.title} onChange={event => edit({ issue: { ...issue, title: event.target.value } })} />
 			<textarea className="field-input crew-plan-wide" rows={3} maxLength={CREW_BODY_LIMIT} aria-label={`Issue body for ${of}`} placeholder="Issue body" value={issue.body} onChange={event => edit({ issue: { ...issue, body: event.target.value } })} />
 		</>
-	);
-}
-
-function agentFields(row: CrewRow, of: string, edit: Edit, from: PlanAgents) {
-	const { agents, locations, signIns } = from;
-	const pick = askedModel(row, from)?.pick ?? null;
-	return (
-		<div className="crew-plan-fields">
-			<select className="field-input" aria-label={`Agent for ${of}`} value={row.agent} onChange={event => edit({ agent: event.target.value })}>
-				{row.agent === "" && <option value="">Pick an agent</option>}
-				{agents.map(agent => <option key={agent.name} value={agent.name}>{agentOptionLabel(agent, locations, signIns)}</option>)}
-				{row.agent !== "" && !agents.some(agent => agent.name === row.agent) && <option value={row.agent}>{`${row.agent} (not saved)`}</option>}
-			</select>
-			{pick !== null && (
-				<ModelEffortFields
-					pick={pick} model={row.model ?? ""} modelLabel={`Model for ${of}`} effortLabel={`Effort for ${of}`} noteClass="field-hint" effortClass="field-input"
-					onModel={model => edit({ model: model === "" ? undefined : model, effort: undefined })} onEffort={effort => edit({ effort: effort === "" ? undefined : effort })}
-				/>
-			)}
-		</div>
 	);
 }
 
@@ -156,7 +98,7 @@ function ProposedRow({ repository, row, at, count, busy, from, edit, move, remov
 				</select>
 				{issueFields(row.issue, of, edit)}
 			</div>
-			{agentFields(row, of, edit, from)}
+			<PlanAgentFields row={row} of={of} from={from} className="crew-plan-fields" noteClass="field-hint" edit={edit} />
 			<RowShown repository={repository} issue={row.issue} />
 			{problem !== null && <p className="crew-plan-problem" role="alert">{problem}</p>}
 			{row.unsure !== undefined && <button type="button" className="text-button" aria-label={`${PLAN_TEXT.createAgain}: ${of}`} onClick={() => edit({ unsure: undefined })}>{PLAN_TEXT.createAgain}</button>}
@@ -181,9 +123,7 @@ function proposedPlan(props: CrewPlanViewProps) {
 				{rows.map((row, at) => (
 					<ProposedRow
 						key={row.id} repository={view.repository} row={row} at={at} count={rows.length} busy={waiting} from={props}
-						edit={next => change(rows.map(other => other.id === row.id ? editedRow(other, next) : other))}
-						move={by => change(movedRow(rows, at, by))}
-						remove={() => change(rows.filter(other => other.id !== row.id))}
+						{...rowControls(rows, at, change)}
 					/>
 				))}
 			</ol>

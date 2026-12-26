@@ -83,8 +83,12 @@ export interface CrewPlanRunner {
 	present(caller: Caller, ids: ReadonlySet<string>): void;
 	/** A repository's plan, or null for a repository not in the list. */
 	read(repository: string): Promise<CrewPlanView | null>;
-	decide(decision: unknown): Promise<CrewDecisionAnswer>;
-	decideAsk(decision: CrewAskDecision): Promise<CrewDecisionAnswer>;
+	/**
+	 * `whyNot` is asked once the decision's turn comes, and again before each
+	 * issue it creates: its reason stops it there (a phone removed meanwhile).
+	 */
+	decide(decision: unknown, whyNot?: () => string | null): Promise<CrewDecisionAnswer>;
+	decideAsk(decision: CrewAskDecision, whyNot?: () => string | null): Promise<CrewDecisionAnswer>;
 	pause(request: CrewPauseRequest): Promise<CrewDecisionAnswer>;
 	/** Hear where Dispatch stands, for what `wait` tells. */
 	dispatchTold(state: DispatchState): void;
@@ -423,11 +427,13 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 	}
 
 	/** Make the issues of the rows that ask for one, saving after each step, so none is made twice. Answers why it stopped, or null. */
-	async function makeIssues(repository: string, planId: string, rows: CrewRow[]): Promise<string | null> {
+	async function makeIssues(repository: string, planId: string, rows: CrewRow[], whyNot: () => string | null): Promise<string | null> {
 		const save = () => change(repository, plan => plan.proposed?.id === planId ? { ...plan, proposed: { ...plan.proposed, rows: structuredClone(rows), revision: plan.proposed.revision + 1 } } : plan);
 		for (const [at, row] of rows.entries()) {
 			if (row.issue.kind !== "new") continue;
 			const { tracker, title, body } = row.issue;
+			const stop = whyNot();
+			if (stop !== null) return stop;
 			rows[at] = { ...row, unsure: "The app stopped while it made this issue, so it may exist. Look in the tracker before you create it again." };
 			await save();
 			const result = await parts.createIssue(repository, { tracker, title, body }).catch((error: unknown): IssueCreateResult => ({ outcome: "failed", reason: "stopped", message: messageOf(error) }));
@@ -464,7 +470,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		return { ok: true, rows: read.value };
 	}
 
-	async function approve(proposed: ProposedPlan, repository: string, sent: unknown): Promise<CrewDecisionAnswer> {
+	async function approve(proposed: ProposedPlan, repository: string, sent: unknown, whyNot: () => string | null): Promise<CrewDecisionAnswer> {
 		const read = await approvable(proposed, sent);
 		if (!read.ok) return refused(read.reason);
 		const { rows } = read;
@@ -473,7 +479,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		const next: ProposedPlan = { ...proposed, rows: structuredClone(rows), revision: proposed.revision + 1, ...(changed ? { changed: true as const } : {}) };
 		await change(repository, plan => ({ ...plan, proposed: next }));
 		await tell(repository);
-		const why = await makeIssues(repository, proposed.id, rows);
+		const why = await makeIssues(repository, proposed.id, rows, whyNot);
 		if (why !== null) return refused(why);
 		const approved = { id: proposed.id, goal: proposed.goal, rows };
 		const text = crewReplyFile(proposed.id, { decision: changed || made ? "changed" : "approved", text: approvedPlanText(approved) });
@@ -484,7 +490,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		return DONE;
 	}
 
-	async function decideNow(decision: NonNullable<ReturnType<typeof readPlanDecision>>): Promise<CrewDecisionAnswer> {
+	async function decideNow(decision: NonNullable<ReturnType<typeof readPlanDecision>>, whyNot: () => string | null): Promise<CrewDecisionAnswer> {
 		const { repository, planId } = decision;
 		const other = parts.elsewhere();
 		if (other !== null) return refused(other);
@@ -497,7 +503,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		}
 		const { proposed } = plan;
 		if (proposed?.id !== planId || proposed.revision !== decision.revision) return refused(PLAN_CHANGED);
-		if (decision.decision === "approve") return approve(proposed, repository, decision.rows);
+		if (decision.decision === "approve") return approve(proposed, repository, decision.rows, whyNot);
 		const text = crewReplyFile(planId, { decision: "rejected", text: decision.comment });
 		await change(repository, ({ proposed: _done, ...rest }) => withCrewReply(rest, proposed, text));
 		return DONE;
@@ -526,9 +532,12 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 	}
 
 	/** Run a decision of the person's in its turn, and tell where the plan stands after it. */
-	async function decided(repository: string, run: () => Promise<CrewDecisionAnswer>): Promise<CrewDecisionAnswer> {
+	async function decided(repository: string, run: () => Promise<CrewDecisionAnswer>, whyNot: () => string | null): Promise<CrewDecisionAnswer> {
 		if (!await parts.includes(repository)) return refused(NOT_LISTED);
 		return turn(repository, async () => {
+			// Asked here, since the turn may have waited behind an approval that was making issues.
+			const stop = whyNot();
+			if (stop !== null) return refused(stop);
 			deciding.add(repository);
 			try {
 				return await run();
@@ -590,11 +599,11 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 			});
 		},
 		read: async repository => await parts.includes(repository) ? viewOf(repository) : null,
-		async decide(asked) {
+		async decide(asked, whyNot = () => null) {
 			const decision = readPlanDecision(asked);
-			return decision === null ? refused("The request names no decision this app knows.") : decided(decision.repository, () => decideNow(decision));
+			return decision === null ? refused("The request names no decision this app knows.") : decided(decision.repository, () => decideNow(decision, whyNot), whyNot);
 		},
-		decideAsk: decision => decided(decision.repository, () => answerAsk(decision)),
+		decideAsk: (decision, whyNot = () => null) => decided(decision.repository, () => answerAsk(decision), whyNot),
 		async pause({ repository, paused }) {
 			if (!await parts.includes(repository)) return refused(NOT_LISTED);
 			// The copy that has the queue would go on starting workers.

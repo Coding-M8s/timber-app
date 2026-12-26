@@ -15,7 +15,7 @@ import type { ArenaModelSuggestions } from "./arena-models-format";
 import { newWorktreeCommand } from "./base-read-format";
 import { type AgentPlan, plannedAgent, setupCommand, startingAgent } from "./components/worktree-modes/agent-choice";
 import { type WorkflowOptions, chosenWorkflow } from "./components/worktree-modes/workflow-choice";
-import { deletedRole, roleHolder, ruleHolder, whyCrewAgentMissing } from "./crew-role-format";
+import { deletedRole, roleHolder, ruleHolder, whyCrewAgentMissing } from "../shared/crew-role-words";
 import { type ModelFields, type ModelPick, modelAsked, whyChoiceDropped } from "./dispatch-models";
 import { PLAN_UNKNOWN, STARTS_WITH_PLACE, describeWait, mergeBaseCommand } from "./dispatch-queue-format";
 import { type StackFrom, type StartListing, isLocalStart, offeredStart } from "../shared/stacked-start";
