@@ -7,6 +7,7 @@ import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/b
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import { otherReads } from "./support/phone";
+import { appRule } from "./support/phone-app-rule";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 
 /*
@@ -634,6 +635,7 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		await tap("[data-open=settings]");
 		await screen("settings");
 		expect(await phone!.evaluate(`document.querySelector("[data-note=turning]").textContent`)).toContain("use Timber in Safari");
+		await phone!.turn("sideways");
 		// The page says it is short, as iOS does, until the tag is written.
 		await phone!.evaluate(`(() => {
 			const tag = document.querySelector("meta[name=viewport]");
@@ -648,6 +650,21 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		})()`);
 		await phone!.until(`window.tagWrites.length === 2`, "the tag was written and put back");
 		expect(await phone!.evaluate(`[tagWrites[0].includes("viewport-fit"), tagWrites[1] === tagWas, document.querySelector("[data-screen]").dataset.screen]`)).toEqual([false, true, "settings"]);
+	});
+
+	test("in the home-screen app a root taller than a viewport that never grows neither scrolls nor takes the screen with it (issue 1187)", async () => {
+		await openApp();
+		// Only iOS matches the stylesheet's guard, so its rule is stood in for: the root 62 pixels taller than the window.
+		const rule = appRule().replaceAll("100vh", "calc(100dvh + 62px)");
+		await phone!.evaluate(`(() => {
+			const style = document.createElement("style");
+			style.textContent = ${JSON.stringify(rule)};
+			document.head.append(style);
+		})()`);
+		expect(await phone!.evaluate(`document.documentElement.getBoundingClientRect().height - innerHeight`)).toBe(62);
+		await phone!.pullDown(".header", -300);
+		await Bun.sleep(300);
+		expect(await phone!.evaluate(`[scrollY, document.querySelector("[data-screen]").getBoundingClientRect().bottom === innerHeight]`)).toEqual([0, true]);
 	});
 });
 

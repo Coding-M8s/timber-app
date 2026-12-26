@@ -51,6 +51,23 @@ body {
 	font-size: 15px;
 }
 
+/*
+ * An iPhone's home-screen app can open with its viewport short by the clock area, which leaves an empty band under
+ * every screen (issue 1187, webkit.org/b/301994): `innerHeight`, `100%` and `100dvh` are all short, `100vh` is not.
+ * Others measured that a `100vh` root makes iOS grow the viewport to the whole screen within a second. The screens stay
+ * `100dvh`, so they follow it, and where it does not grow they are not pushed off the bottom; `overflow: hidden` keeps
+ * that taller root from scrolling. Only iOS knows `-webkit-touch-callout`. See docs/phone.md for what is not confirmed.
+ */
+@supports (-webkit-touch-callout: none) {
+	@media (display-mode: standalone) {
+		html,
+		body {
+			height: 100vh;
+			overflow: hidden;
+		}
+	}
+}
+
 button {
 	font: inherit;
 	color: inherit;

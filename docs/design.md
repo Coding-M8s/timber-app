@@ -5452,7 +5452,11 @@ the sun button fixes one.
 Geist
 for text and Geist Mono for branches, paths, and commands, and the Timber
 logo. The page fills the screen (`viewport-fit=cover`) and keeps clear of
-the status bar and home indicator with the safe-area insets. Tap targets are
+the status bar and home indicator with the safe-area insets. An iPhone's
+home-screen app reaches the bottom of the phone too: its root is `100vh`
+high, so that iOS does not leave the clock's height empty under every screen
+(issue 1187, not yet tried on an iPhone; see
+[docs/phone.md](phone.md#issue-1187-an-empty-band-under-every-screen)). Tap targets are
 at least 44px, except the 36px Disconnect button in Settings the design asks
 for (issue 808) and the 36px Fetch and + in a repository's header.
 Every text field on the phone is 16px (the page's one rule for `input`,

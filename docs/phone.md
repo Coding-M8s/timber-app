@@ -5153,7 +5153,10 @@ These are open WebKit bugs of home-screen apps. A Safari tab and other phones ar
 left as they were, but for the height below zero.
 
 - **A page left shorter than its window**, with an empty band and taps that land
-  beside what they touch (322083, reported from one iPhone Duo). The page is looked at every half
+  beside what they touch (322083, reported from one iPhone Duo). Its height says
+  this only sideways, since upright `clientHeight` can stay short of a page that
+  fills the screen ([issue 1187](#issue-1187-an-empty-band-under-every-screen));
+  a page that starts below its top counts both ways. The page is looked at every half
   second for 4 seconds after it opens, after a turn, when the app comes back, and after a
   text field is left. Two equal looks that find it short write the viewport tag
   without `viewport-fit` and put it back after 50ms, which made iOS lay the page
@@ -5187,6 +5190,52 @@ left as they were, but for the height below zero.
 With the rotation lock off, in Safari and in the home-screen app: that every
 screen turns and turns back, and that the place, the typed text, and the text
 size are kept with the keyboard open and closed.
+
+## Issue 1187: an empty band under every screen
+
+Reported on 2026-12-22: in the home-screen app every screen ended about 62
+points above the bottom of the iPhone, upright with the keyboard closed, with an
+empty dark band under it, about as high as the clock area. No iPhone was used
+for this work. What follows was read on 2026-12-26.
+
+**Measured by others, on one iPhone with iOS 18.2**
+([the measurements](https://github.com/LivingSparks10/ios-pwa-status-bar-gap)).
+In a home-screen app with `viewport-fit=cover` and the `black-translucent`
+status bar, as this page has, the app opens with its viewport short by the
+clock area: `innerHeight`, `clientHeight`, `100%`, `100dvh`, and
+`visualViewport.height` are all short, so comparing them finds nothing wrong
+(which is why issue 1159's repair did nothing here). `screen.height` and `100vh`
+are whole. With `html, body { height: 100vh }` iOS grew the viewport to the
+whole screen 0.4 to 0.9 seconds after opening. Sizing the screens themselves
+taller did not help, and neither did rewriting the viewport tag.
+
+**Reported by others, on iOS 26 and 27.** The same band, 62 points on a screen
+of 874 (812 are used), is [WebKit bug 301994](https://bugs.webkit.org/show_bug.cgi?id=301994),
+open again, with no repair from Apple. One reporter there says no element of the
+page can reach the band, and the author of the measurements above says it may be
+a different fault. We found no report of anyone trying the `100vh` root there, so
+this repair may not help on those versions.
+
+**Not confirmed.** That this is the cause on our iPhone, and that the repair
+works there.
+
+**The repair** (`src/phone/styles.css`). Only in an iPhone's or iPad's
+home-screen app, which the stylesheet tells by `-webkit-touch-callout` and
+`display-mode: standalone`, `html` and `body` are `100vh` high with
+`overflow: hidden`. The screens stay `100dvh`: they follow the viewport when it
+grows, and where it does not, they look as before and nothing is off the bottom.
+A Safari tab and other phones are as before. It has no switch, and an app
+already on the home screen gets it the next time it opens.
+
+### Not tried on an iPhone yet
+
+In the home-screen app: that every screen reaches the bottom, with only the home
+bar's area kept clear, at the first start, after coming back from another app,
+after the keyboard closes, and after a turn; that taps land on what they touch;
+that sheets and dialogs reach the bottom too; that nothing jumps in the first
+seconds; and that on a screen other than the Terminal the header is not left
+under the clock once the keyboard closes. Note the iPhone model and the iOS
+version: the version says which of the two groups above the phone is in.
 
 ## Issue 1157: one key row, and no text box
 
