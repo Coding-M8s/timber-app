@@ -347,6 +347,8 @@ function bunEngineBy(by: By): EngineFactory {
 				ready: () => true,
 				elsewhere: () => null,
 				sleeping: () => [],
+				sleepingOrchestrators: () => [],
+				usage: { planFor: async () => null, accountFor: () => null },
 				listIssues: noTracker,
 				readIssueDetails: noTracker,
 				searchIssues: noTracker,

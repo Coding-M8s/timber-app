@@ -196,6 +196,41 @@ describe.skipIf(windows)("asking the agents' own clients for their plan limits, 
 		expect(s.runs("claude")).toHaveLength(1);
 	}, 30_000);
 
+	test("Dispatch reads a saved account's plan as a read does, for its row or a workflow's command (issue 1230)", async () => {
+		const s = sample("plan", { claude: claudeScript("claude-get-usage.jsonl"), codex: codexScript("codex-rate-limits-plus.jsonl") }, [CLAUDE]);
+		const plan = await s.reader.planFor({ name: "the ship workflow's agent", command: "claude /ship" });
+		expect(plan).toMatchObject({ account: s.reader.accountFor(CLAUDE)!, name: "Claude Code", agent: "claude", reading: { state: "read" }, readAt: 1_000_000, stale: false });
+		// The same 5 minutes as the readout's.
+		await s.reader.read();
+		expect((await s.reader.planFor(CLAUDE))?.readAt).toBe(1_000_000);
+		expect(s.runs("claude")).toHaveLength(1);
+		// An account no saved row has is never asked.
+		expect(await s.reader.planFor(CODEX)).toBeNull();
+		expect(await s.reader.planFor({ name: "Elsewhere", command: "claude", configFolder: "/home/sam/other" })).toBeNull();
+		expect(s.runs("codex")).toEqual([]);
+		expect(s.runs("claude")).toHaveLength(1);
+	}, 30_000);
+
+	test("a row with its limits off has no plan to read, and still says which account it is on (issue 1230)", async () => {
+		const off: AgentSetting = { ...CLAUDE, planLimits: false };
+		const s = sample("plan-off", { claude: claudeScript("claude-get-usage.jsonl") }, [off]);
+		expect(await s.reader.planFor(off)).toBeNull();
+		expect(s.runs("claude")).toEqual([]);
+		expect(s.reader.accountFor(off)).toBe(s.reader.accountFor(CLAUDE)!);
+		expect(s.reader.accountFor({ name: "Gone", command: "not-there" })).toBeNull();
+	}, 30_000);
+
+	test("a question that answers nothing leaves Dispatch the last numbers, as stale (issue 1230)", async () => {
+		const once = `if [ -f "$OUT/runs" ] && [ "$1" != auth ]; then ${RECORD}; exit 1; fi`;
+		const s = sample("plan-last", { claude: claudeScript("claude-get-usage.jsonl").replace(RECORD, `${once}\n${RECORD}`) }, [CLAUDE]);
+		const first = await s.reader.planFor(CLAUDE);
+		s.pass(USAGE_FLOOR_MILLISECONDS);
+		expect(await s.reader.planFor(CLAUDE)).toEqual({ ...first!, stale: true });
+		expect(s.runs("claude")).toHaveLength(2);
+		// The readout itself says what the client answered.
+		expect((await s.reader.read())[0]?.reading).toEqual({ state: "unavailable" });
+	}, 30_000);
+
 	test("a read during another shares its question; rows of one account give one reading", async () => {
 		const again: AgentSetting = { name: "Claude again", command: "claude --continue" };
 		const work: AgentSetting = { name: "Claude work", command: "claude", configFolder: "/home/sam/work" };

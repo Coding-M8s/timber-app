@@ -1,3 +1,4 @@
+import type { PlanReading } from "../../src/shared/plan-hold";
 import { programByName } from "../../src/shared/dispatch-offer";
 import { type DispatchIssue, type DispatchState } from "../../src/shared/dispatch";
 import type { DispatchQueueChange, SavedDispatches } from "../../src/shared/dispatch-queue";
@@ -40,6 +41,16 @@ export const failed = (diagnostic: string, change: Partial<Extract<WorktreeComma
 	outcome: "failed", failure: { command: null, diagnostic, output: null }, worktree: null, created: false, setupSkipped: false, ...change,
 });
 
+/** The scene's time, which readings are dated by. */
+export const PLAN_NOW = Date.UTC(2026, 11, 26, 12);
+
+/** A plan's limits as read now: `percent` used of its 5-hour window, which resets in `hours`. */
+export function planRead(account: string, percentUsed: number, { hours = 2, readAt = PLAN_NOW, stale = false }: { hours?: number | null; readAt?: number; stale?: boolean } = {}): PlanReading {
+	const resetsAt = hours === null ? null : new Date(PLAN_NOW + hours * 3_600_000).toISOString();
+	const name = account === "codex" ? "Codex" : "Claude Code";
+	return { account, name, agent: account === "codex" ? "codex" : "claude", reading: { state: "read", windows: [{ label: "5-hour", percentUsed, resetsAt, model: null }] }, readAt, stale };
+}
+
 export const settle = async () => {
 	for (let round = 0; round < 60; round++) await Bun.sleep(0);
 };
@@ -58,6 +69,14 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 	// The agents in Settings, changed by a test.
 	const agents = [{ name: "Codex", command: "codex" }, { name: "Claude Code", command: "claude" }];
 	const state = { enabled: true, ready: true, elsewhere: null as string | null };
+	// The plan limits each command's account answers, changed by a test: none at first, so no issue is held.
+	const plans = new Map<string, PlanReading | null | Promise<PlanReading | null> | "fails">();
+	/** The commands whose plan was asked, in order. */
+	const asked: string[] = [];
+	const orchestrators: string[] = [];
+	const amounts = { floor: 10, reserve: 10 };
+	/** The clock the runner sets its timer on: a test moves it. */
+	const clock = { time: PLAN_NOW, timers: new Set<{ at: number; run: () => void }>() };
 	// What `timber workflows` answers, changed by a test.
 	const workflows = { list: WORKFLOWS };
 	let saved: SavedDispatches = { workers: [], queue: [], limit: options.limit ?? 20 };
@@ -112,11 +131,35 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 		},
 		tell: state => void told.push(state),
 		changed: () => void (changed += 1),
+		async planFor(row) {
+			asked.push(row.command);
+			const plan = plans.get(row.command) ?? null;
+			if (plan === "fails") throw new Error("The client could not start.");
+			return plan;
+		},
+		accountFor: row => row.command.split(" ")[0]!,
+		orchestrators: () => orchestrators,
+		planAmounts: async () => ({ ...amounts }),
+		clock: {
+			now: () => clock.time,
+			later(milliseconds, run) {
+				const timer = { at: clock.time + milliseconds, run };
+				clock.timers.add(timer);
+				return () => void clock.timers.delete(timer);
+			},
+		},
 	};
 	let runner = createDispatchRunner(parts);
 	return {
 		get runner() { return runner; },
-		agents, workflows, tracker, sleeping, reads, switches: state, saved: () => saved,
+		agents, workflows, tracker, sleeping, reads, switches: state, saved: () => saved, plans, asked, orchestrators, amounts,
+		/** How long until each timer the runner set runs. */
+		timers: () => [...clock.timers].map(timer => timer.at - clock.time),
+		/** Time passes, and each timer that came due runs. */
+		pass(milliseconds: number) {
+			clock.time += milliseconds;
+			for (const timer of [...clock.timers]) if (timer.at <= clock.time && clock.timers.delete(timer)) timer.run();
+		},
 		/** Quit and open the app again: only what was saved stays, and each agent that ran sleeps. */
 		restart(sleeps = true) {
 			if (sleeps) for (const session of sessions) if (session.kind === "agent" && session.state.kind === "running") sleeping.add(session.path);

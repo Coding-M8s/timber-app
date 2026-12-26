@@ -2304,9 +2304,17 @@ does without it.
   not one of its workers there either, nor is an agent asleep in the primary
   checkout.
 
+### Plan limits kept
+
+Above the provider rules, a group "Plan limits" (issue 1230) has two lists,
+"Keep back of each plan" and "Keep back more for the orchestrator", each
+"Nothing", 5%, 10%, 15%, 20%, or 30%, and 10% at first. The second is added
+to the first: 10% and 10% hold a worker on the orchestrator's plan under 20%
+left. They save with the section.
+
 ### Provider rules
 
-Settings, Orchestration has a second group, "Provider rules": what Timber may
+Settings, Orchestration has a third group, "Provider rules": what Timber may
 do by itself with each agent, and why (issue 1227). The rules themselves are
 in [the architecture](architecture.md#provider-rules).
 
@@ -2410,6 +2418,11 @@ issues with one press (issue 1091).
   its place in the queue and drops a chosen model and effort. Picking in the
   list alone changes nothing. With no saved agent that can take it, the line
   says so.
+- **An issue its plan holds** (issue 1230) stays in the group too. Its note
+  gives the limit and when it resets, "Codex, implement. Codex's 5-hour limit
+  has 6% left. Resets 3:45 PM.", and its button reads "Start anyway", on the
+  desktop and on a phone. One whose limits cannot be read starts as any
+  other, and its note ends "Plan limit unknown".
 
 ## Workspace
 

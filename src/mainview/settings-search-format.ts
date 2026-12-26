@@ -16,7 +16,7 @@ import type { SettingsSection } from "./store/state";
 import { FILE_OPENS_LABELS, FILE_OPENS_TEXT } from "./file-opens-format";
 import { LINE_BLAME_TEXT } from "./line-blame-format";
 import { AGENT_RULES_TEXT, followUpsLabel, signInLabel } from "./agent-rules-format";
-import { ORCHESTRATION_SETTINGS_TEXT } from "./orchestration-format";
+import { ORCHESTRATION_SETTINGS_TEXT, PLAN_HOLD_TEXT } from "./orchestration-format";
 import { PHONE_GROUPS } from "./phone-settings-format";
 import { SPEECH_TEXT } from "./speech-format";
 import { COMPOSITING_TEXT } from "./rendering-format";
@@ -126,6 +126,9 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 	orchestration: [
 		...inGroup(ORCHESTRATION_SETTINGS_TEXT.group, [ORCHESTRATION_SETTINGS_TEXT.label]),
 		{ label: ORCHESTRATION_SETTINGS_TEXT.place, group: ORCHESTRATION_SETTINGS_TEXT.group, keywords: ["side by side", "beside", "under"] },
+		{ label: PLAN_HOLD_TEXT.group, keywords: ["usage", "queue", "hold"] },
+		{ label: PLAN_HOLD_TEXT.floor, group: PLAN_HOLD_TEXT.group, keywords: ["usage", "queue", "percent"] },
+		{ label: PLAN_HOLD_TEXT.reserve, group: PLAN_HOLD_TEXT.group, keywords: ["reserve", "percent"] },
 		{ label: AGENT_RULES_TEXT.group, keywords: ["automatic", "follow-ups", "terms"] },
 		...AGENTS.flatMap(agent => [
 			...agent.terms?.signInKinds === undefined ? [] : [{ label: signInLabel(agent.name), group: AGENT_RULES_TEXT.group, keywords: ["login", "plan", "api key"] }],

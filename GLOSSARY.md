@@ -281,7 +281,14 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   it stays in the queue with the reason, takes no place, and waits for another
   agent. So does one on a workflow's own agent while the workflows cannot be
   read. src/shared/dispatch-offer.ts. Not held back by setup, which is an
-  agent that waits for a setup that did not succeed.
+  agent that waits for a setup that did not succeed, nor held by its plan.
+- **Held by its plan.** A queued issue whose agent's plan has too little left
+  (issue 1230): it stays in the queue with the limit and its reset, takes no
+  place, and starts by itself once there is room, or with Start anyway.
+  src/shared/plan-hold.ts.
+- **Reserve.** What Dispatch keeps back of a plan an orchestrator is on, over
+  what it keeps of every plan (issue 1230), so workers cannot use up what the
+  orchestrator needs to finish. src/shared/plan-hold.ts.
 - **Queue.** The dispatched issues of a repository that have no worktree yet
   (issue 1092), in the order they were ticked, kept over a restart. Each
   starts when a place is free and the tracker lists no open issue blocking

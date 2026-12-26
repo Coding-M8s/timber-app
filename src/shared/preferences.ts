@@ -34,6 +34,7 @@ import { type SessionNaming, cleanSessionName, readSessionNaming } from "./termi
 import { type DmabufChoice, readDmabufChoice } from "./rendering";
 import { type TimberChoice, defaultTimberChoice, readTimberChoice, sameTimberChoice, writeTimberChoice } from "./timber-choice";
 import { type TerminalAppearance, defaultTerminalAppearance, readTerminalAppearance, salvageTerminalAppearance, sameTerminalAppearance, writeTerminalAppearance } from "./terminal-appearance";
+import { PLAN_AMOUNT, PLAN_AMOUNT_CHOICES } from "./plan-hold";
 
 /** The sides of the window the sidebar can be on. */
 export const SIDEBAR_SIDES = ["left", "right"] as const;
@@ -206,6 +207,13 @@ export interface Preferences {
 	agentFollowUpsOff: readonly AgentId[];
 	/** How each agent whose rule differs by sign-in is signed in, as the person said (issue 1227). */
 	agentSignInKinds: AgentSignInKinds;
+	/**
+	 * Dispatch starts no worker on a plan with less than this percent left of a
+	 * limit (issue 1230, ./plan-hold.ts). 10 by default; 0 keeps nothing.
+	 */
+	planHoldPercent: number;
+	/** How much more, in percent, is kept of a plan an orchestrator is on (issue 1230). 10 by default. */
+	orchestratorReservePercent: number;
 	/**
 	 * Whether recorded clips may be turned into words on this computer (issue
 	 * 922, ./speech-service.ts). Off by default, and so is a file saved before
@@ -426,6 +434,14 @@ interface PreferencePart<Value> {
 	restart?: true;
 }
 
+/** One amount kept of a plan (issue 1230): one of the choices, 10 at first. */
+const PLAN_AMOUNT_PART: PreferencePart<number> = {
+	fallback: () => PLAN_AMOUNT,
+	read: value => PLAN_AMOUNT_CHOICES.includes(value as number) ? value as number : undefined,
+	same: (one, other) => one === other,
+	write: value => value,
+};
+
 /**
  * Every preference, once. Reading, merging, comparing, and writing all go
  * through this table, so a preference added here cannot be left out of any of
@@ -599,6 +615,8 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		same: sameSignInKinds,
 		write: value => ({ ...value }),
 	},
+	planHoldPercent: PLAN_AMOUNT_PART,
+	orchestratorReservePercent: PLAN_AMOUNT_PART,
 	speechToText: {
 		fallback: () => false,
 		read: value => typeof value === "boolean" ? value : undefined,

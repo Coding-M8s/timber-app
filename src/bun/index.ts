@@ -1061,6 +1061,18 @@ const { fileChanges, terminals, commitHistory, trialSections, textSearch: worktr
 		},
 	},
 });
+// Asks the saved agents whether they are signed in, each with its own status command (see ./agent-sign-in.ts).
+const signIns = createSignInReader({
+	agents: async () => (await preferences.load()).agents,
+	locate: agent => terminals.locateAgent(agent),
+});
+// Asks the saved agents' own clients for their plan limits, or Cursor and OpenCode Go with the person's key, at most once in 5 minutes each; never reads an agent's credentials (see ./agent-usage.ts).
+const usage = createUsageReader({
+	agents: async () => (await preferences.load()).agents,
+	locate: agent => terminals.locateAgent(agent),
+	signIn: setting => signIns.readOne(setting),
+	key: agent => agentKeys.key(agent),
+});
 // The workers Dispatch made, on their repository's entry in the settings file, and what makes them (issue 1091).
 const dispatchedWorkers = createDispatchedWorkers(settings);
 /** Whether Orchestration is on, as last saved: only then a phone hears where Dispatch stands (issue 1093). */
@@ -1083,6 +1095,8 @@ const dispatches = createDispatches({ repositories, preferences, terminals }, {
 		return queuesElsewhere ? "This copy of the app opened while another one had the queue. Quit it and open it again to go on with the queue." : null;
 	},
 	sleeping: () => sessionLayout.sleepingAgents(),
+	sleepingOrchestrators: () => sessionLayout.sleepingOrchestrators(),
+	usage,
 	listIssues: request => issueLists.list(request),
 	readIssueDetails: request => issueDetails.read(request),
 	searchIssues: request => issueSearch.search(request),
@@ -1217,18 +1231,6 @@ const textGenerator = createTextGenerator({
 		return { agents, choice: generateWith };
 	},
 	locate: agent => terminals.locateAgent(agent),
-});
-// Asks the saved agents whether they are signed in, each with its own status command (see ./agent-sign-in.ts).
-const signIns = createSignInReader({
-	agents: async () => (await preferences.load()).agents,
-	locate: agent => terminals.locateAgent(agent),
-});
-// Asks the saved agents' own clients for their plan limits, or Cursor and OpenCode Go with the person's key, at most once in 5 minutes each; never reads an agent's credentials (see ./agent-usage.ts).
-const usage = createUsageReader({
-	agents: async () => (await preferences.load()).agents,
-	locate: agent => terminals.locateAgent(agent),
-	signIn: setting => signIns.readOne(setting),
-	key: agent => agentKeys.key(agent),
 });
 // Ports are read for the selected worktree on request only, never on a timer (see ./ports.ts).
 /* Putting sessions to sleep, by the person or after a while idle (issue 533, see ./session-sleep.ts). */

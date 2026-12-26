@@ -3,6 +3,7 @@ import { cappedText } from "./capped-text";
 import type { AgentSetting } from "../shared/agent";
 import type { AgentLookup } from "../shared/agent-lookup";
 import type { AgentClientUsage, AgentId, AgentKeyUsage } from "../shared/agent-registry";
+import type { PlanReading } from "../shared/plan-hold";
 import type { AgentSignIn } from "../shared/agent-sign-in";
 import { type AgentUsage, UNAVAILABLE, USAGE_FLOOR_MILLISECONDS, USAGE_MILLISECONDS, USAGE_PROTOCOLS, type UsageReading, type UsageRequest, type UsageResetOutcome, usageSetting, usageTime } from "../shared/agent-usage";
 import { cursorExchangeRequest, cursorUsageRequest, readCursorExchange, readCursorUsage } from "../shared/cursor-usage";
@@ -69,6 +70,15 @@ export interface UsageReader {
 	 * such account, or nothing could be read.
 	 */
 	useReset(name: string, attempt: string): Promise<UsageResetOutcome>;
+	/**
+	 * The plan limits of the account a saved row, or a workflow's command as a
+	 * row, runs on (issue 1230), asked as `read` asks. Only an account a saved
+	 * row has on: null for any other, and for a row whose limits are off. While
+	 * it answers nothing readable, its last numbers, as stale.
+	 */
+	planFor(row: AgentSetting): Promise<PlanReading | null>;
+	/** The account a row runs on, also with its limits off, or null when it cannot be told. */
+	accountFor(row: AgentSetting): string | null;
 	/** End every client, as the app quits. Nothing runs afterwards. */
 	stopAll(): void;
 }
@@ -108,12 +118,18 @@ function accountsOf(saved: readonly AgentSetting[], locate: (agent: AgentSetting
 		const found = askedFor(setting, locate);
 		if (found === null) continue;
 		const { asked, row } = found;
-		const env = agentRunEnvironment(environment, row.agent, asked.configFolder);
-		const variable = row.agent.resume?.conversations.folderVariable;
-		const key = row.agent.usage?.source === "key" ? keyAccount(row.agent.id) : JSON.stringify([row.path, variable === undefined ? null : env[variable] ?? null]);
+		const { key, env } = accountFrom(asked, row, environment);
 		if (!wanted.has(key)) wanted.set(key, { setting, asked, row, env });
 	}
 	return wanted;
+}
+
+/** The account a row to ask is, and the environment it is asked in. */
+function accountFrom(asked: AgentSetting, row: RowAgent, environment: Record<string, string | undefined>): { key: string; env: Record<string, string | undefined> } {
+	const env = agentRunEnvironment(environment, row.agent, asked.configFolder);
+	const variable = row.agent.resume?.conversations.folderVariable;
+	const key = row.agent.usage?.source === "key" ? keyAccount(row.agent.id) : JSON.stringify([row.path, variable === undefined ? null : env[variable] ?? null]);
+	return { key, env };
 }
 
 const keyAccount = (agent: AgentId): string => JSON.stringify(["key", agent]);
@@ -171,6 +187,8 @@ const KEY_PROTOCOLS: Record<AgentKeyUsage["protocol"], (fetcher: NonNullable<Usa
 interface Account {
 	askedAt: number | null;
 	reading: { readAt: number; reading: UsageReading; stale: boolean } | null;
+	/** The last numbers it gave, kept while it answers nothing readable (`planFor`). */
+	lastRead: Account["reading"];
 	running: Promise<void> | null;
 	/** A reset under way, which a second ask shares. */
 	resetting: Promise<UsageResetOutcome> | null;
@@ -221,7 +239,7 @@ export function createUsageReader(dependencies: UsageReaderDependencies): UsageR
 	function accountOf(name: string): Account {
 		const known = accounts.get(name);
 		if (known !== undefined) return known;
-		const account: Account = { askedAt: null, reading: null, running: null, resetting: null, kill: null, generation: 0 };
+		const account: Account = { askedAt: null, reading: null, lastRead: null, running: null, resetting: null, kill: null, generation: 0 };
 		accounts.set(name, account);
 		return account;
 	}
@@ -300,6 +318,7 @@ export function createUsageReader(dependencies: UsageReaderDependencies): UsageR
 		if (recipe.source === "key" && saved === null) {
 			// Nothing to ask with: said at once, without a request, and the 5 minutes do not start.
 			account.reading = { readAt: now(), reading: { state: "no-key" }, stale: false };
+			account.lastRead = null;
 			return Promise.resolve();
 		}
 		if (account.running !== null) return account.running;
@@ -310,7 +329,9 @@ export function createUsageReader(dependencies: UsageReaderDependencies): UsageR
 		const asking = recipe.source === "key" ? probeKey(recipe, saved!, account) : probeClient(entry.asked, entry.row, recipe, entry.env, account);
 		const running: Promise<void> = asking
 			.then(reading => {
-				if (account.generation === generation && !stopped) account.reading = { ...usageTime(reading, now()), reading };
+				if (account.generation !== generation || stopped) return;
+				account.reading = { ...usageTime(reading, now()), reading };
+				if (reading.state !== "unavailable") account.lastRead = reading.state === "read" ? account.reading : null;
 			})
 			.finally(() => {
 				// A question stopped by a change of key is no longer the account's.
@@ -324,6 +345,7 @@ export function createUsageReader(dependencies: UsageReaderDependencies): UsageR
 	function reset(account: Account): void {
 		account.generation += 1;
 		account.reading = null;
+		account.lastRead = null;
 		account.running = null;
 		account.kill?.();
 	}
@@ -351,13 +373,35 @@ export function createUsageReader(dependencies: UsageReaderDependencies): UsageR
 			if (account.resetting !== null) return account.resetting;
 			const resetting = resetClient(entry, attempt).then(outcome => {
 				// Its windows changed: the next read asks at once, whatever the 5 minutes.
-				if (outcome === "reset" || outcome === "already-redeemed") account.askedAt = null;
+				if (outcome === "reset" || outcome === "already-redeemed") {
+					account.askedAt = null;
+					account.lastRead = null;
+				}
 				return outcome;
 			}).finally(() => {
 				account.resetting = null;
 			});
 			account.resetting = resetting;
 			return resetting;
+		},
+		async planFor(row) {
+			if (stopped) return null;
+			const found = askedFor(row, locate);
+			if (found === null) return null;
+			const { key: name } = accountFrom(found.asked, found.row, environment);
+			const entry = accountsOf(await agents(), locate, environment).get(name);
+			if (entry === undefined) return null;
+			const account = accountOf(name);
+			await refresh(entry, account, false);
+			const known = account.reading?.reading.state === "unavailable" ? account.lastRead ?? account.reading : account.reading;
+			if (known === null) return null;
+			const { reading, readAt, stale } = known;
+			return { account: name, name: entry.setting.name, agent: entry.row.agent.id, reading, readAt, stale: stale || known !== account.reading };
+		},
+		accountFor(row) {
+			const { planLimits: _off, ...on } = row;
+			const found = askedFor(on, locate);
+			return found === null ? null : accountFrom(found.asked, found.row, environment).key;
 		},
 		keyChanged(agent, keyIsNew) {
 			const account = accounts.get(keyAccount(agent));

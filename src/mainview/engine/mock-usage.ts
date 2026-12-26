@@ -3,6 +3,7 @@ import { type AgentLocation, lookupOf } from "../../shared/agent-lookup";
 import { type AgentDefinition, type AgentId, agentByExecutable, agentById } from "../../shared/agent-registry";
 import { type AgentUsage, type AgentUsageKeys, NOT_A_KEY, type UsageReading, cleanAgentKey, usageSetting, usageTime } from "../../shared/agent-usage";
 import type { Engine } from "../../shared/engine";
+import type { PlanReading } from "../../shared/plan-hold";
 
 export interface MockUsageControls {
 	/** Set what an agent's client answers, without telling the interface. The sample readings at first. */
@@ -18,6 +19,12 @@ export interface MockUsageControls {
 }
 
 
+
+/** What the mock's Dispatch asks of the plan limits, as `UsageReader` answers the main process's. */
+export interface MockPlans {
+	planFor(row: AgentSetting): Promise<PlanReading | null>;
+	accountFor(row: AgentSetting): string | null;
+}
 
 const HOUR = 60 * 60_000;
 
@@ -95,7 +102,7 @@ function accountKey(agent: AgentDefinition & { id: AgentId }, executable: string
  * OpenCode Go plan, and shows its sample once a key is saved. Nothing runs,
  * and there is no 5-minute wait.
  */
-export function createMockUsage(agents: () => readonly AgentSetting[], locate: () => Promise<readonly AgentLocation[]>): Pick<Engine, "agentUsage" | "useUsageReset" | "agentUsageKeys" | "setAgentUsageKey"> & MockUsageControls {
+export function createMockUsage(agents: () => readonly AgentSetting[], locate: () => Promise<readonly AgentLocation[]>): Pick<Engine, "agentUsage" | "useUsageReset" | "agentUsageKeys" | "setAgentUsageKey"> & MockUsageControls & { plans: MockPlans } {
 	const set = new Map<AgentId, UsageReading>();
 	const keys = new Set<AgentId>(["cursor"]);
 	const keysNow = (problem: string | null = null): AgentUsageKeys => ({ agents: [...keys], problem });
@@ -103,7 +110,28 @@ export function createMockUsage(agents: () => readonly AgentSetting[], locate: (
 	let freshRequests = 0;
 	const freshNames: string[] = [];
 	const attempts: string[] = [];
+	/** What an account's client answers now. */
+	const readingOf = (agent: AgentId, now: number): UsageReading | null => agentById(agent).usage?.source === "key" && !keys.has(agent) ? { state: "no-key" } : set.get(agent) ?? sampleReading(agent, now);
+	/** The locations last found, for `accountFor`, which answers at once. */
+	let located: readonly AgentLocation[] = [];
+	const plans: MockPlans = {
+		async planFor(row) {
+			const saved = await locate();
+			const command = agentCommand(row);
+			// A workflow's own command was not looked for with the saved rows: the mock finds it as typed.
+			located = command.ok && lookupOf(saved, row) === null ? [...saved, { name: row.name, command: row.command, lookup: { state: "found", path: command.executable } }] : saved;
+			const asked = askedRow(row, located);
+			const first = asked === null ? undefined : agents().find(setting => askedRow(setting, located)?.key === asked.key);
+			const now = Date.now();
+			const reading = asked === null || first === undefined ? null : readingOf(asked.agent, now);
+			return reading === null ? null : { account: asked!.key, name: first!.name, agent: asked!.agent, reading, ...usageTime(reading, now) };
+		},
+		accountFor({ planLimits: _off, ...row }) {
+			return askedRow(row, located)?.key ?? null;
+		},
+	};
 	return {
+		plans,
 		async agentUsage(request) {
 			requests += 1;
 			if (request?.fresh === true) freshRequests += 1;
@@ -114,8 +142,7 @@ export function createMockUsage(agents: () => readonly AgentSetting[], locate: (
 			return agents().flatMap((setting): AgentUsage[] => {
 				const asked = askedRow(setting, locations);
 				if (asked === null) return [];
-				const keyed = agentById(asked.agent).usage?.source === "key";
-				const reading: UsageReading | null = keyed && !keys.has(asked.agent) ? { state: "no-key" } : set.get(asked.agent) ?? sampleReading(asked.agent, now);
+				const reading = readingOf(asked.agent, now);
 				if (seen.has(asked.key) || reading === null) return [];
 				seen.add(asked.key);
 				// A reading set with `asOf` reads as the main process reads it: from then, and stale when 5 minutes old.

@@ -48,6 +48,13 @@ describe("the Settings search", () => {
 		expect(rows("double click")).toEqual(["setting: A file opened by a single click or from quick open (Workflow › Editor › Opening a file)"]);
 	});
 
+	test("finds the two amounts kept of a plan (issue 1230)", () => {
+		expect(rows("keep back")).toEqual([
+			"setting: Keep back of each plan (Workflow \u203a Orchestration \u203a Plan limits)",
+			"setting: Keep back more for the orchestrator (Workflow \u203a Orchestration \u203a Plan limits)",
+		]);
+	});
+
 	test("finds the Orchestration section and its one switch (issue 1090)", () => {
 		expect(rows("show orchestration")).toEqual(["setting: Show Orchestration (Workflow › Orchestration › Orchestration board)"]);
 		expect(rows("side by side")).toEqual(["setting: Orchestration row (Workflow › Orchestration › Orchestration board)"]);

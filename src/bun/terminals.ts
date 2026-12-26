@@ -293,6 +293,8 @@ export interface TerminalSessions {
 	 * executable is by name. Nothing starts.
 	 */
 	savedPrograms(): Promise<{ name: string; agent: AgentId | null }[]>;
+	/** The saved agents of the orchestrators that run, in every repository (issue 1230). */
+	orchestratorAgents(): string[];
 	/** The agent of the registry a command runs, `chosen` being the one picked for its row: through `env`, and the file the executable leads to. */
 	commandProgram(executable: string, args: readonly string[], chosen: AgentId | null): AgentId | null;
 	/**
@@ -2677,6 +2679,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		locateAgent: agent => lookAt(agent),
 		hookLine,
 		savedPrograms: () => savedPrograms(),
+		orchestratorAgents: () => [...sessions.values()].flatMap(({ session, agent }) => isRunningOrchestrator(session) && agent !== null ? [agent] : []),
 		commandProgram,
 		async sessionStarts() {
 			// One read of the saved agents, so the names and their programs come from the same list.

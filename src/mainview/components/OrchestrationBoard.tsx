@@ -5,7 +5,7 @@ import {
 	NO_WORKERS_TEXT, ORCHESTRATION_LABEL, type WorkerTile,
 	describeWorkerDetail, describeWorkerIssue, needsYouCount, openPullRequestLabel, workersOf,
 } from "../orchestration-format";
-import { GIVE_AGENT, LIMIT_CHOICES, LIMIT_LABEL, NO_OTHER_AGENT, PICK_AGENT, type QueuedRow, REMOVE_FROM_QUEUE, START_NOW, limitOf, limitWords, queuedRows } from "../dispatch-queue-format";
+import { GIVE_AGENT, LIMIT_CHOICES, LIMIT_LABEL, NO_OTHER_AGENT, PICK_AGENT, type QueuedRow, REMOVE_FROM_QUEUE, limitOf, limitWords, queuedRows, startLabel } from "../dispatch-queue-format";
 import { DISPATCH_LABEL, describeDispatchFailure, describeStarting, standingFailures } from "../dispatch-format";
 import { onScreen, orchestrationShown } from "../on-screen";
 import { orchestratorHolds } from "../orchestrator-format";
@@ -180,7 +180,7 @@ function queuedLine({ onStart, onRemove, onAgent, agents = [] }: OrchestrationBo
 				<code className="orchestration-queued-command">{row.command}</code>
 				{row.line.held !== undefined && <HeldAgent row={row} agents={agents} onAgent={onAgent} />}
 			</span>
-			<button type="button" className="text-button" aria-label={`${START_NOW} ${row.label}`} disabled={row.starting || row.line.held !== undefined} onClick={() => onStart(row)}>{START_NOW}</button>
+			<button type="button" className="text-button" aria-label={`${startLabel(row.line)} ${row.label}`} disabled={row.starting || row.line.held !== undefined} onClick={() => onStart(row)}>{startLabel(row.line)}</button>
 			<button type="button" className="text-button" aria-label={`${REMOVE_FROM_QUEUE} ${row.label} from the queue`} disabled={row.starting} onClick={() => onRemove(row)}>{REMOVE_FROM_QUEUE}</button>
 		</li>
 	);

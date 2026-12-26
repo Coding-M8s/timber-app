@@ -1,4 +1,5 @@
 import { type DispatchParts, type DispatchRunner, createDispatchRunner } from "../shared/dispatch-runner";
+import type { UsageReader } from "./agent-usage";
 import type { TimberStatus } from "../shared/model";
 import { type SessionWakes, type SessionWakesDependencies, createSessionWakes } from "../shared/session-wakes";
 import { type BotOverviews, createBotOverviews } from "./bot-overviews";
@@ -131,10 +132,17 @@ export function createWakes(saved: SessionWakesDependencies["saved"], terminals:
 	});
 }
 
-/** Dispatch over the list, the saved agents, and the sessions of the parts above (see ../shared/dispatch-runner.ts). `sleeping` names the worktrees where an agent sleeps, by `Worktree.id`. */
+/**
+ * Dispatch over the list, the saved agents, and the sessions of the parts above (see ../shared/dispatch-runner.ts). `sleeping` names the worktrees where an agent sleeps, by `Worktree.id`, and
+ * `sleepingOrchestrators` the saved agents of the orchestrators that sleep. `usage` reads the plan limits (./agent-usage.ts).
+ */
 export function createDispatches(
 	{ repositories, preferences, terminals }: Pick<ListParts, "repositories" | "preferences"> & Pick<SessionParts, "terminals">,
-	{ sleeping, ...options }: Pick<DispatchParts, "saved" | "create" | "workflows" | "setupWait" | "tell" | "changed" | "ready" | "elsewhere" | "listIssues" | "readIssueDetails" | "searchIssues"> & { sleeping: () => readonly string[] },
+	{ sleeping, sleepingOrchestrators, usage, ...options }: Pick<DispatchParts, "saved" | "create" | "workflows" | "setupWait" | "tell" | "changed" | "ready" | "elsewhere" | "listIssues" | "readIssueDetails" | "searchIssues"> & {
+		sleeping: () => readonly string[];
+		sleepingOrchestrators: () => readonly string[];
+		usage: Pick<UsageReader, "planFor" | "accountFor">;
+	},
 ): DispatchRunner {
 	return createDispatchRunner({
 		...options,
@@ -154,5 +162,12 @@ export function createDispatches(
 		signInKinds: async () => (await preferences.load()).agentSignInKinds,
 		open: request => terminals.open(request),
 		sessions: async () => terminals.list(),
+		planFor: row => usage.planFor(row),
+		accountFor: row => usage.accountFor(row),
+		orchestrators: () => [...terminals.orchestratorAgents(), ...sleepingOrchestrators()],
+		async planAmounts() {
+			const { planHoldPercent, orchestratorReservePercent } = await preferences.load();
+			return { floor: planHoldPercent, reserve: orchestratorReservePercent };
+		},
 	});
 }

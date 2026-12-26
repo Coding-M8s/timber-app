@@ -6361,11 +6361,44 @@ so it goes on when the window reloads, and a phone can ask for it later
   come back keeps its place, and no other starts instead of it, until Start now, a
   higher limit, or removing its worktree. Running and sleeping agents are
   read at one moment (`agentsIn`).
-- **What makes it look again.** There is no timer. A session that ended, a
-  sleeping chip that was closed, a listing without a worker's worktree, a
-  read of the pull requests, and every press do. The window reads the pull
-  requests after each fetch, so a place is freed when that read shows one.
-  An agent's status never does.
+- **What makes it look again.** A session that ended, a sleeping chip that
+  was closed, a listing without a worker's worktree, a read of the pull
+  requests, and every press do. The window reads the pull requests after each
+  fetch, so a place is freed when that read shows one. An agent's status
+  never does. The only timer is the one of a plan nearly used up, below.
+- **A plan nearly used up (issue 1230).** No worker starts on an account with
+  less than `planHoldPercent` left of a limit (10), or, on an account an
+  orchestrator is on, less than that and `orchestratorReservePercent` (10
+  more). `judgePlan` in `src/shared/plan-hold.ts` (pure) judges the
+  [plan limits](#plan-limits) the app already reads, and `whyAgentMayNot`
+  words the reason, as a `dispatch` pick.
+  - **When.** The runner judges an issue when its turn comes, before it is
+    being made, so Start now pressed meanwhile counts, and no client is run
+    for one that waits for a place or a blocker. What it found stays in
+    memory (`QueueLine.limit`). Each pass asks again about every held one,
+    which stays held until the answer is in. Nothing else that reads the
+    queue waits for a client.
+  - **Held by its plan.** It takes no place, others pass it, and a closed one
+    still leaves the queue. Start now, labeled "Start anyway", starts it.
+    `limit.resetsAt` is data: the window words the time.
+  - **Which account.** `UsageReader.planFor` takes the saved agent's row, or
+    the workflow's own command as one, and asks only an account that a saved
+    agent has with its limits on, on the reader's own 5 minutes. While a
+    client answers nothing readable it gives its last numbers, as stale.
+  - **Which limits.** The plan's main windows, and a model's own for the
+    model picked, or set in the command. For Codex and Antigravity CLI a
+    model's windows take the main ones' place (`modelsApart`). The model is
+    matched by the window's name.
+  - **Never for good.** No numbers, numbers over an hour old, a window past
+    its reset time, and a window with no reset time in stale numbers hold
+    nothing. A queued line then says "Plan limit unknown" (`limitUnknown`),
+    and so does the line over the groups while its worktree is made.
+  - **The orchestrator.** Its account is that of the saved agent of each
+    orchestrator that runs or sleeps, in every repository. An agent typed
+    into a terminal and sent a plan has none, and no reserve.
+  - **The timer.** While an issue waits for nothing but its plan, and
+    Orchestration is on, one timer per repository looks again at the reset,
+    and after 5 minutes at the latest (`PLAN_RECHECK_MILLISECONDS`).
 - **What a queued issue waits for.** `readQueue` in
   `src/shared/dispatch-queue-reads.ts` reads the tracker's open issues with
   `listIssues`, and one that is not among them with `readIssueDetails`, which
@@ -12813,7 +12846,9 @@ one can be read.
 - **When.** The store (`agentUsage`) asks at start, when the window gets the
   focus back and it last asked 5 minutes ago or more, when the readout opens
   (the same), on Refresh (with `fresh`, past the 5 minutes, for every account or one section's), and after a save that changed the agents or their
-  switches. Never on a timer. Saving only a switch does not look for the
+  switches. The store never asks on a timer; Dispatch does while an issue waits
+  for its plan ([Dispatch](#dispatch), issue 1230), on the same 5 minutes.
+  Saving only a switch does not look for the
   agents again or ask whether they are signed in. After a key is saved or removed
   (`setAgentUsageKey`), the agent's reading leaves the readout at once and
   the limits are asked again. Settings, Agents reads which agents have a

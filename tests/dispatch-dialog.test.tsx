@@ -290,6 +290,19 @@ describe("the store, over the mock engine", () => {
 		expect(store.getState().dispatches[TIMBER]!.queue).toEqual([]);
 	});
 
+	test("the mock holds an issue whose plan is nearly used up, as the main process does, and Start anyway starts it (issue 1230)", async () => {
+		const { engine, store } = await setUp();
+		const agent = store.getState().preferences.agents.find(row => row.command === "codex")!.name;
+		engine.setUsage("codex", { state: "read", windows: [{ label: "5-hour", percentUsed: 96, resetsAt: new Date(Date.now() + 3_600_000).toISOString(), model: null }] });
+		expect(await store.dispatchIssues({ repository: TIMBER, issues: [{ tracker: "github", key: "42", workflow: null, agent }] })).toBeNull();
+		await settle();
+		const dispatches = () => store.getState().dispatches[TIMBER]!;
+		expect(dispatches()).toMatchObject({ workers: [], queue: [{ key: "42", limit: { why: `${agent}'s 5-hour limit has 4% left.` } }] });
+		await store.changeDispatchQueue(TIMBER, { kind: "start", issue: { tracker: "github", key: "42" } });
+		await settle();
+		expect(dispatches()).toMatchObject({ workers: [{ key: "42" }], queue: [] });
+	});
+
 	test("a dismissed failure stays off the board until it happens again", async () => {
 		const { engine, store } = await setUp();
 		const agent = store.getState().preferences.agents[0]!.name;
