@@ -13,7 +13,7 @@ import { describeWorkflowAgent } from "../../mainview/workflows-panel-format";
 import { TICK_FOR_COMMAND, offeredWorkflows } from "../dispatch-plan";
 import { type DispatchForm, type DispatchFormInput, useDispatchForm } from "../use-dispatch";
 import { Quiet } from "./IssuesScreen";
-import { Chevron, ConnectionStatus, FormScroller, type Status } from "./parts";
+import { FormScroller, ScreenHeader, type Status } from "./parts";
 
 export interface DispatchScreenProps extends Omit<DispatchFormInput, "connected"> {
 	status: Status;
@@ -30,14 +30,7 @@ export function DispatchScreen({ status, onBack, ...input }: DispatchScreenProps
 	const { repository } = input;
 	return (
 		<main className="screen" data-screen="dispatch">
-			<header className="header diff-header">
-				<button type="button" className="back" aria-label="Back" onClick={onBack} disabled={form.running}><Chevron back size={20} /></button>
-				<div className="worktree-title">
-					<h1>Dispatch issues</h1>
-					<span className="row-detail">{repository.name}</span>
-				</div>
-				<ConnectionStatus status={status} />
-			</header>
+			<ScreenHeader title="Dispatch issues" detail={repository.name} status={status} disabled={form.running} onBack={onBack} />
 			<FormScroller>
 				<p className="sheet-note">{DISPATCH_TEXT}</p>
 				<TrackerPick form={form} />

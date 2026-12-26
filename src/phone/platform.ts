@@ -57,6 +57,8 @@ export interface PhonePlatform {
 	tapCursor: TextSizeStore;
 	/** Whether an agent's question shows its choices as buttons, as `src/phone/terminal-switches.ts` reads it, or null when none is kept (issue 1163). */
 	answers: TextSizeStore;
+	/** "Settings on every screen" (issue 1192). */
+	settingsEverywhere: TextSizeStore;
 	/** The repositories folded in the Workspace list, as `src/phone/folded.ts` writes them, or null when none is kept. */
 	folded: {
 		get(): string | null;
@@ -223,6 +225,7 @@ const TAP_CURSOR_KEY = "timber-phone-terminal-tap-cursor";
 const ANSWERS_KEY = "timber-phone-answer-buttons";
 const REPORT_BUTTON_KEY = "timber-phone-report-button";
 const REPORTS_KEY = "timber-phone-reports";
+const SETTINGS_EVERYWHERE_KEY = "timber-phone-settings-everywhere";
 /** Where the service worker saves a tapped notification's session (push-notice.ts holds the same two). */
 const OPEN_CACHE = "timber-push";
 const OPEN_REQUEST = "./open-session";
@@ -256,6 +259,7 @@ export function browserPlatform(): PhonePlatform {
 		fitWidth: kept(storage, FIT_WIDTH_KEY),
 		tapCursor: kept(storage, TAP_CURSOR_KEY),
 		answers: kept(storage, ANSWERS_KEY),
+		settingsEverywhere: kept(storage, SETTINGS_EVERYWHERE_KEY),
 		folded: keptAndCleared(storage, FOLDED_KEY),
 		recentFiles: keptAndCleared(storage, RECENT_FILES_KEY),
 		reportButton: kept(storage, REPORT_BUTTON_KEY),

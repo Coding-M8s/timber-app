@@ -28,7 +28,8 @@ import { usePush } from "./use-push";
 import { closeNotice, stopPush } from "./push-sync";
 import { EMPTY, type FetchAnswer, type Workspace, type WorkspaceReads, createWorkspaceReads, withTerminalChange } from "./workspace-reads";
 import { createDemoEngine } from "./demo-engine";
-import { readSwitch } from "./terminal-switches";
+import { readSwitch, writeSwitch } from "./terminal-switches";
+import { SettingsOpenerContext, useSettingsOver } from "./use-settings-over";
 import { createReconnector } from "./reconnect";
 import { ConfirmScreen } from "./screens/ConfirmScreen";
 import { ConnectionLogScreen } from "./screens/ConnectionLogScreen";
@@ -133,11 +134,12 @@ export function App({ platform, build, startInDemo = false, recorder }: AppProps
 	const push = usePush(platform, () => engineOf(phone), phone.connection.state === "connected", phone.demoActive);
 	useBadge(platform, push, phone.workspace.sessions, phone.connection.state === "connected", phone.demoActive);
 	const home = useHomeScreen(platform, () => engineOf(phone), desktopConnected(phone));
-	const { appearance, colors } = usePhoneLooks(platform, hasHeader(phone.screen.name));
+	const { appearance, colors, everywhere } = usePhoneLooks(platform, hasHeader(phone.screen.name));
 	const log = useConnectionLog(phone.log, phone.screen);
+	const view = { phone, platform, load, reload, readPulls, readArenas, fetchNow, connect, openLink, startDemo, appearance, colors, push, home, looked, everywhere, reports };
 	return (
 		<ConnectionLogContext value={log}>
-			{screenOf({ phone, platform, load, reload, readPulls, readArenas, fetchNow, connect, openLink, startDemo, appearance, colors, push, home, looked, reports })}
+			<ScreenUnderSettings view={view} />
 			<Overlays log={log} reports={reports} phone={phone} platform={platform} build={build} />
 		</ConnectionLogContext>
 	);
@@ -170,9 +172,30 @@ function ReportLayer({ reports, phone, platform }: { reports: Reports; phone: Ph
 	return reports.button.on && name !== "welcome" && name !== "confirm" ? <ReportButton onOpen={reports.open} /> : null;
 }
 
-/** The theme and the Worktree colors (issue 912), both kept on this phone only. */
+/** The screen the page shows, held still while Settings lies over it (issue 1192). */
+function ScreenUnderSettings({ view }: { view: ScreenView }) {
+	const { shown, open, close } = useSettingsOver(view.phone.screen);
+	return (
+		<SettingsOpenerContext value={{ everywhere: view.everywhere.on, open }}>
+			<div className="under" inert={shown}>{screenOf(view)}</div>
+			{shown && <div className="settings-over" role="dialog" aria-modal="true" aria-label="Settings">{settingsScreen(view, close)}</div>}
+		</SettingsOpenerContext>
+	);
+}
+
+/** "Settings on every screen" (issue 1192), kept on this phone only. */
+function useSettingsEverywhere(platform: PhonePlatform) {
+	const [on, setOn] = useState(() => readSwitch(platform.settingsEverywhere.get()));
+	const change = () => {
+		platform.settingsEverywhere.set(writeSwitch(!on));
+		setOn(!on);
+	};
+	return { on, change };
+}
+
+/** The theme, the Worktree colors (issue 912), and "Settings on every screen" (issue 1192), all kept on this phone only. */
 function usePhoneLooks(platform: PhonePlatform, header: boolean) {
-	return { appearance: useAppearance(platform, header), colors: useWorktreeColors(platform) };
+	return { appearance: useAppearance(platform, header), colors: useWorktreeColors(platform), everywhere: useSettingsEverywhere(platform) };
 }
 
 /** How the Workspace list draws tags and header colors (issue 912), kept through the platform. It is this phone's own: nothing is sent to the desktop. */
@@ -811,6 +834,8 @@ interface ScreenView {
 	colors: { colors: WorktreeColors; change: (colors: WorktreeColors) => void };
 	push: PushView | null;
 	home: HomeView | null;
+	/** "Settings on every screen" (issue 1192). */
+	everywhere: { on: boolean; change: () => void };
 	/** The page has looked for a tapped notification since it opened. */
 	looked: boolean;
 	reports: Reports;
@@ -849,7 +874,7 @@ function openedScreen(view: ScreenView, screen: Screen) {
 
 /** A screen that needs no repository of the list, Settings or Add repository, or null for another. */
 function listlessScreen(view: ScreenView, screen: Screen) {
-	if (screen.name === "settings") return settingsScreen(view);
+	if (screen.name === "settings") return settingsScreen(view, () => view.phone.navigation.back());
 	return screen.name === "add-repository" ? addRepositoryScreen(view) : null;
 }
 
@@ -870,8 +895,8 @@ function addRepositoryScreen({ phone, platform }: ScreenView) {
 const anyArenaScreen = (view: ScreenView, screen: Extract<Screen, ArenaPlace>) =>
 	screen.name === "arena" ? arenaScreen(view, screen) : arenaCompareScreen(view, screen);
 
-/** The phone's Settings screen. Disconnect forgets the desktop, or leaves the demo. */
-function settingsScreen({ phone, platform, push, colors, reports }: ScreenView) {
+/** The phone's Settings screen, from Workspace or over another screen. Disconnect forgets the desktop, or leaves the demo. */
+function settingsScreen({ phone, platform, push, colors, everywhere, reports }: ScreenView, onBack: () => void) {
 	return (
 		<SettingsScreen
 			status={statusOf(phone)}
@@ -884,7 +909,8 @@ function settingsScreen({ phone, platform, push, colors, reports }: ScreenView) 
 			keyRow={platform.keyRow}
 			turning={turnHelp(platform.homeScreen)}
 			reports={reports}
-			onBack={() => phone.navigation.back()}
+			everywhere={everywhere}
+			onBack={onBack}
 			onDisconnect={() => {
 				phone.navigation.revealed();
 				disconnect(phone, platform);

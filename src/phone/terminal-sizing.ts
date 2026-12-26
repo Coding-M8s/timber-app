@@ -55,7 +55,8 @@ export interface TextSizing {
 
 export function createTextSizing(parts: SizingParts): TextSizing {
 	const { terminal, scroller, host, rowHeight, place, hush, settle, report } = parts;
-	const screenWidth = () => host.querySelector(".xterm-screen")!.getBoundingClientRect().width;
+	// 0 once xterm has gone: the screen may ask for columns in the render that draws the terminal anew for a switch (issue 1192), and gets none.
+	const screenWidth = () => host.querySelector(".xterm-screen")?.getBoundingClientRect().width ?? 0;
 	const size = () => terminal.options.fontSize ?? 0;
 	const padding = (side: "Left" | "Right") => Number.parseFloat(getComputedStyle(host)[`padding${side}`]) || 0;
 	const overflows = () => scroller.scrollWidth > scroller.clientWidth;

@@ -99,7 +99,8 @@ export function dispatchesSuite(engineName: string, factory: EngineFactory): voi
 			expect(await fixes([{ ...fix, agent: "Nobody" }])).toEqual({ outcome: "refused", message: "There is no agent named Nobody in Settings, Agents. Nothing was started." });
 			expect(await fixes([{ ...fix, agent: "Cursor" }])).toEqual({ outcome: "refused", message: `Dispatch does not start Cursor. ${CURSOR_WHY} Nothing was started.` });
 			expect(await ask([issue({ agent: "Nobody" })])).toMatchObject({ outcome: "refused" });
-		});
+			// Each ask reads the repository before and after: 28 s of 30 on a Windows runner.
+		}, 60_000);
 
 		test("the limit is kept, and a change to a queue that cannot be made is refused with why", async () => {
 			const repository = scene().primary;

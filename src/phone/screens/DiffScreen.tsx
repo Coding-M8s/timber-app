@@ -9,7 +9,7 @@ import { readFailed, useRead, useReadAgain } from "../use-read";
 import { useUnchangedLines } from "../use-unchanged-lines";
 import { DiffNav } from "./DiffNav";
 import { DiffPane } from "./DiffPane";
-import { Chevron, ConnectionStatus, Marks, type Status } from "./parts";
+import { Chevron, ConnectionStatus, Marks, SettingsGear, type Status } from "./parts";
 
 /** How long "No longer changed" shows before the screen goes back to the list. */
 const NO_LONGER_CHANGED_MS = 1500;
@@ -117,6 +117,7 @@ export function DiffScreen({ engine, request, target, fixed, listed, onBack, onS
 					<h1 className="diff-path">{target.path}</h1>
 					<span className="row-detail">Read-only<Marks marks={view.counts} /></span>
 				</div>
+				<SettingsGear />
 				<ConnectionStatus status={status} />
 				{switcher}
 				<Steps listed={listed} target={target} neighbors={neighbors} onStep={onStep} />

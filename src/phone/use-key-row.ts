@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { type KeyRow, addKey, moveKey, readKeyRow, removeKey, stepKey, writeKeyRow } from "./key-row";
 import type { TextSizeStore } from "./platform";
 import { FOOT_KEYS, type FootKey } from "./terminal-keys";
+import { useStored } from "./use-stored";
 
 export interface KeyRowChanges {
 	row: KeyRow;
@@ -15,15 +16,12 @@ export interface KeyRowChanges {
 }
 
 /**
- * This phone's key row (issue 1158), read once and saved at each change. The Terminal and the Settings screen each have
- * their own, since they never show together. `usable` is the row that is changed, from the one saved.
+ * This phone's key row (issue 1158), saved at each change. Settings may lie over the Terminal (issue 1192), so each
+ * reads the other's change from the store. `usable` is the row that is changed, from the one saved.
  */
 export function useKeyRow(store: TextSizeStore | undefined, usable: (keys: readonly FootKey[]) => readonly FootKey[] = keys => keys): KeyRowChanges {
-	const [row, setRow] = useState(() => readKeyRow(store?.get() ?? null));
-	const save = (next: KeyRow) => {
-		setRow(next);
-		store?.set(writeKeyRow(next));
-	};
+	const [row, keepRow] = useStored(store, readKeyRow);
+	const save = (next: KeyRow) => keepRow(next, writeKeyRow(next));
 	const keep = (keys: readonly FootKey[]) => save({ ...row, keys });
 	const keys = usable(row.keys);
 	return {

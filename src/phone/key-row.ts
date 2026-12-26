@@ -1,4 +1,4 @@
-import { FOOT_KEYS, type FootKey, ROW_KEY_LABELS, ROW_KEY_NAMES } from "./terminal-keys";
+import { ALL_KEYS, FOOT_KEYS, type FootKey, ROW_KEY_LABELS, ROW_KEY_NAMES } from "./terminal-keys";
 
 /**
  * The Terminal screen's key row as the person arranged it (issue 1158, see docs/phone.md): which keys it has, in which
@@ -24,7 +24,7 @@ export function usableKeys(keys: readonly FootKey[], dictates: boolean): { keys:
 export function readKeyRow(text: string | null): KeyRow {
 	const saved = parsed(text);
 	const names = Array.isArray(saved.keys) ? saved.keys as unknown[] : [];
-	const keys = [...new Set(names)].filter((name): name is FootKey => FOOT_KEYS.includes(name as FootKey));
+	const keys = [...new Set(names)].filter((name): name is FootKey => ALL_KEYS.includes(name as FootKey));
 	return { on: saved.on === true, keys: keys.length === 0 ? FOOT_KEYS : keys };
 }
 
@@ -66,8 +66,8 @@ export function addKey(keys: readonly FootKey[], key: FootKey): readonly FootKey
 	return moveKey(keys, key, keys.at(-1) === "keyboard" ? "keyboard" : null);
 }
 
-/** The keys the row does not have, in the default order. */
-export const addableKeys = (keys: readonly FootKey[]): FootKey[] => FOOT_KEYS.filter(key => !keys.includes(key));
+/** The keys the row does not have, in the default order, then those the default row never has. */
+export const addableKeys = (keys: readonly FootKey[]): FootKey[] => ALL_KEYS.filter(key => !keys.includes(key));
 
 /** A key's box in the row as it is laid out, not as it is drawn while it jiggles or follows a finger. */
 export interface KeyBox {
@@ -81,7 +81,7 @@ export function keyBefore(boxes: readonly KeyBox[], dragged: FootKey, x: number)
 	return boxes.find(box => box.key !== dragged && box.left + box.width / 2 > x)?.key ?? null;
 }
 
-const OTHER_NAMES: Record<Exclude<FootKey, keyof typeof ROW_KEY_NAMES>, string> = { attach: "File", voice: "Voice", clear: "Clear", paste: "Paste", keyboard: "Keyboard button" };
+const OTHER_NAMES: Record<Exclude<FootKey, keyof typeof ROW_KEY_NAMES>, string> = { attach: "File", voice: "Voice", clear: "Clear", paste: "Paste", keyboard: "Keyboard button", settings: "Settings" };
 
 /** What a key is called where it is moved, removed, or added. */
 export const footKeyName = (key: FootKey): string => ({ ...ROW_KEY_NAMES, ...OTHER_NAMES })[key];

@@ -6,7 +6,7 @@ import type { PhoneEditor } from "../file-editor";
 import { keyboardMark } from "../keyboard";
 import { type FileEdit, type FileEditOptions, conflictText, lostText, useFileEdit } from "../use-file-edit";
 import { useKeyboardInset } from "../use-keyboard-inset";
-import { Chevron, ConnectionStatus, type Status } from "./parts";
+import { Chevron, ConnectionStatus, SettingsGear, type Status } from "./parts";
 
 export interface FileEditorProps extends FileEditOptions {
 	status: Status;
@@ -60,6 +60,7 @@ export function FileEditor(props: FileEditorProps) {
 					<span className="row-detail" role="status" data-label="edit-state">{ready ? editState({ dirty: report.dirty, saving: edit.saving, saved: edit.saved }) : "Opening the editor…"}</span>
 				</div>
 				<button type="button" className="button-small file-save" onPointerDown={keepFocus} disabled={!saveOn} onClick={edit.save}>Save</button>
+				<SettingsGear />
 				<ConnectionStatus status={status} />
 			</header>
 			<EditNotes edit={edit} path={place.path} allowed={allowed} canSave={canSave} onClose={onClose} />

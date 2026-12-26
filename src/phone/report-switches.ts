@@ -17,7 +17,7 @@ export interface ShownSwitches {
 }
 
 /** The phone's switches and looks, by name, for a problem report (issue 1188). */
-export function reportSwitches(platform: Pick<PhonePlatform, "keyRow" | "fitWidth" | "tapCursor" | "answers" | "dictation">, shown: ShownSwitches): [string, string][] {
+export function reportSwitches(platform: Pick<PhonePlatform, "keyRow" | "fitWidth" | "tapCursor" | "answers" | "dictation" | "settingsEverywhere">, shown: ShownSwitches): [string, string][] {
 	const { notify } = shown;
 	const kept = (store: { get(): string | null }) => writeSwitch(readSwitch(store.get()));
 	return [
@@ -31,5 +31,6 @@ export function reportSwitches(platform: Pick<PhonePlatform, "keyRow" | "fitWidt
 		["Answer buttons", kept(platform.answers)],
 		["Dictate through the desktop", writeSwitch(readDictationSettings(platform.dictation.settings.get()).throughDesktop === true)],
 		["Report button", writeSwitch(shown.reportButton)],
+		["Settings on every screen", kept(platform.settingsEverywhere)],
 	];
 }

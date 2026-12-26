@@ -561,6 +561,57 @@ button.status {
 	margin-right: -4px;
 }
 
+/*
+ * Settings on every screen (issue 1192): the gear in the other headers, and Settings over the screen it was opened from,
+ * under the connection log. `.under` is that screen, held inert meanwhile.
+ */
+.settings-open.settings-gear {
+	width: 36px;
+	margin-left: 0;
+	margin-right: 0;
+}
+
+/* A long title gives way to the gear: the diff's header may wrap, and would put the connection on a line of its own. */
+.diff-header:has(> .settings-gear) > :is(.worktree-title, h1) {
+	flex-basis: 0;
+}
+
+/* On a narrow phone the room comes from the header's gaps and padding, not from what is tapped, and "Not connected" takes two lines. */
+@media (max-width: 360px) {
+	.header:has(> .settings-gear) {
+		gap: 4px;
+		padding-left: 4px;
+		padding-right: 8px;
+	}
+
+	.header:has(> .settings-gear) > :is(.back, .text-size-open) {
+		margin-left: -4px;
+		margin-right: -4px;
+	}
+
+	.header:has(> .settings-gear) > .stop {
+		min-width: 48px;
+		padding: 0 8px;
+	}
+
+	.header:has(> .settings-gear) > .status {
+		max-width: 60px;
+		line-height: 1.2;
+		text-align: left;
+		white-space: normal;
+	}
+}
+
+.under {
+	display: contents;
+}
+
+.settings-over {
+	position: fixed;
+	inset: 0;
+	z-index: 5;
+}
+
 .header .status {
 	gap: 6px;
 	font-size: 12px;
@@ -5430,6 +5481,7 @@ select.sheet-input {
 		flex-basis: auto;
 	}
 
+	.diff-header .settings-gear,
 	.diff-header .status {
 		order: 2;
 	}

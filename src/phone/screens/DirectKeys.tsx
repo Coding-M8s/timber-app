@@ -9,6 +9,8 @@ import type { FootKey, RowKey } from "../terminal-keys";
 import { type DirectInputProps, type DirectInputView, useDirectInput } from "../use-direct-input";
 import { ArrangedKeyBar } from "./ArrangedKeyBar";
 import { AttachButton, AttachmentPicker, AttachmentTray } from "./Attachments";
+import { GearIcon } from "./parts";
+import { useSettingsOpener } from "../use-settings-over";
 import { DictationLine, KeyboardButton, KeyButton, MicrophoneButton, TerminalKey, keepFocus } from "./KeyBar";
 
 /**
@@ -29,6 +31,7 @@ export function DirectKeys(props: DirectKeysProps) {
 	const view = useDirectInput(props);
 	const { input, voice, endVoice } = view;
 	const [pasting, setPasting] = useState(false);
+	const opener = useSettingsOpener();
 	useFocusOnce(field, props.focusField, disabled);
 
 	const press = (key: RowKey) => {
@@ -61,6 +64,10 @@ export function DirectKeys(props: DirectKeysProps) {
 		field.current?.blur();
 		files.choose(true);
 	};
+	const settings = () => {
+		endVoice();
+		opener?.open();
+	};
 	const toggleKeyboard = () => {
 		if (keyboardOpen) field.current?.blur();
 		else showKeyboard(field.current, false);
@@ -77,6 +84,8 @@ export function DirectKeys(props: DirectKeysProps) {
 		clear: <KeyButton id="clear" label="Clear" name="Clear what is typed" disabled={disabled} press={clear} />,
 		paste: <KeyButton id="paste" label="Paste" name="Paste" disabled={disabled} press={paste} />,
 		keyboard: <KeyboardButton open={keyboardOpen} disabled={disabled} toggle={toggleKeyboard} />,
+		// Also while the terminal takes no input.
+		settings: opener === null ? null : <KeyButton id="settings" label={<GearIcon />} name="Settings" disabled={false} press={settings} />,
 	};
 	const isOther = (key: FootKey): key is keyof typeof others => key in others;
 

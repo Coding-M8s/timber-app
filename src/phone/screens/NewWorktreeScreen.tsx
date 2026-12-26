@@ -15,7 +15,7 @@ import { type StartFromSources, useStartFrom } from "../use-start-from";
 import { useWorkflows } from "../use-workflows";
 import { type PickedWorkflow, pickProblem, pickedWorkflow, workflowOptions, workflowStart } from "../workflow-plan";
 import { BranchPicker } from "./BranchPicker";
-import { ConnectionStatus, Chevron, FormScroller, type Status } from "./parts";
+import { FormScroller, ScreenHeader, type Status } from "./parts";
 import { WorkflowsProblem } from "./WorkflowsPanel";
 
 export interface NewWorktreeScreenProps {
@@ -180,16 +180,7 @@ export function NewWorktreeScreen({ engine, repository, workflow: initialWorkflo
 
 	return (
 		<main className="screen" data-screen="new-worktree">
-			<header className="header diff-header">
-				<button type="button" className="back" aria-label="Back" onClick={onBack} disabled={running}>
-					<Chevron back size={20} />
-				</button>
-				<div className="worktree-title">
-					<h1>New worktree</h1>
-					<span className="row-detail">{repository.name}</span>
-				</div>
-				<ConnectionStatus status={status} />
-			</header>
+			<ScreenHeader title="New worktree" detail={repository.name} status={status} disabled={running} onBack={onBack} />
 			<FormScroller>
 				<ModeSwitch labels={START_MODES.map(each => each.label)} selected={START_MODES.findIndex(each => each.id === picks.from)} disabled={running} onSelect={index => sources.setFrom(START_MODES[index]!.id)} />
 				<SourceField sources={sources} disabled={running} problem={ended?.problem ?? null} />

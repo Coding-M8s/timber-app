@@ -1,13 +1,13 @@
-import { useState } from "react";
 import { type AgentQuestionProps, useAgentQuestion } from "../../mainview/use-agent-question";
 import type { AgentQuestion } from "../../shared/agent-question";
 import type { TextSizeStore } from "../platform";
 import { readSwitch } from "../terminal-switches";
+import { useStored } from "../use-stored";
 import { keepFocus } from "./KeyBar";
 
 /** The choices of the question an agent waits on, over the key row (issue 1163, see docs/phone.md). Nothing while the switch in Settings is off. */
 export function AnswerButtons({ store, ...props }: AgentQuestionProps & { store: TextSizeStore | undefined }) {
-	const [on] = useState(() => readSwitch(store?.get()));
+	const [on] = useStored(store, readSwitch);
 	return on ? <Answers {...props} /> : null;
 }
 

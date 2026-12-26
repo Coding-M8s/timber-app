@@ -55,7 +55,7 @@ const KEY_TABLE = {
 export type RowKey = keyof typeof KEY_TABLE;
 
 /** What the one row under the terminal holds: the keys above, and what is no key of a terminal. */
-export type FootKey = RowKey | "attach" | "voice" | "clear" | "paste" | "keyboard";
+export type FootKey = RowKey | "attach" | "voice" | "clear" | "paste" | "keyboard" | "settings";
 
 /** The row, in the order it shows (issue 1157) until the person arranges their own (issue 1158, ./key-row.ts). The keyboard button at the end stays in place there; the others scroll sideways. */
 export const FOOT_KEYS: readonly FootKey[] = [
@@ -63,6 +63,9 @@ export const FOOT_KEYS: readonly FootKey[] = [
 	"page-up", "page-down", "home", "end", "pipe", "tilde", "slash", "hyphen", "space", "backspace", "delete",
 	"ctrl-d", "ctrl-z", "ctrl-r", "ctrl-a", "ctrl-e", "ctrl-w", "ctrl-u", "ctrl-l", "paste", "keyboard",
 ];
+
+/** Every key a row may hold: those of the default row, and those that are only added by hand (issue 1192). */
+export const ALL_KEYS: readonly FootKey[] = [...FOOT_KEYS, "settings"];
 
 const entries = Object.entries(KEY_TABLE) as [RowKey, KeyDefinition][];
 

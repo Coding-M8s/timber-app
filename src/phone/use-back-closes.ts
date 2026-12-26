@@ -32,7 +32,8 @@ function popped(): void {
 		for (const sheet of held) sheet.pushed = false;
 		return;
 	}
-	held.findLast(sheet => sheet.pushed)?.popped();
+	// The gesture is still the newest sheet's when every entry lies under a # address (issue 1192).
+	(held.findLast(sheet => sheet.pushed) ?? held.at(-1))?.popped();
 }
 
 /** Take the topmost entry off, after any that is on its way. */
