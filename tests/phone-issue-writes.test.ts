@@ -23,7 +23,7 @@ function open(over: Partial<WritesEngine> = {}) {
 		...over,
 	};
 	let now: WritesEngine | null = phone;
-	const board = createPhoneIssueBoard(TIMBER, () => engine, 0);
+	const board = createPhoneIssueBoard(TIMBER, () => engine);
 	let made = 0;
 	const writes = createIssueWrites(TIMBER, board, () => now, () => `attempt-${made += 1}`);
 	const view = () => boardView(board.getState().board, board.getState().list);

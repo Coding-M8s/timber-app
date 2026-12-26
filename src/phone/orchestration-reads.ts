@@ -11,8 +11,9 @@ import type { Held } from "./use-hold-place";
  * and the titles of its linked issues. No React here, so it is tested on its own. It is kept while the desktop is
  * the same, so Back from a worker shows the board as it was, where it was scrolled.
  *
- * The bridge answers "busy" past 8 reads in flight, so the titles are read one after another. An issue is read once
- * for each time the board opens or connects while it has no title. A card says only its issue's key meanwhile.
+ * The titles are read one after another, so a long board cannot fill the page's turns for reads (./read-turns.ts)
+ * and hold up the screen just opened. An issue is read once for each time the board opens or connects while it has
+ * no title. A card says only its issue's key meanwhile.
  */
 
 export interface OrchestrationReads {

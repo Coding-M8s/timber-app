@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DispatchIssue, DispatchRequest } from "../shared/dispatch";
 import type { SuggestedIssue } from "../shared/issue-search";
 import type { IssueTracker, Repository } from "../shared/model";
@@ -19,7 +19,6 @@ import { useDispatchAgents } from "./use-agents";
 import { useIssueBoard } from "./use-issue-board";
 import { useOrchestration } from "./use-orchestration";
 import { useWorkflows } from "./use-workflows";
-import { askedAgainWhenBusy } from "./when-busy";
 
 /** The engine of the last connection that was there, so a lost connection keeps what was read, and the next one reads it all again. */
 function useConnectedEngine(engine: PhoneEngine, connected: boolean): PhoneEngine {
@@ -27,14 +26,7 @@ function useConnectedEngine(engine: PhoneEngine, connected: boolean): PhoneEngin
 	useEffect(() => {
 		if (connected) setLast(engine);
 	}, [engine, connected]);
-	return useMemo(() => ({
-		...last,
-		readDispatchAgents: askedAgainWhenBusy(last.readDispatchAgents),
-		listArenaModels: askedAgainWhenBusy(last.listArenaModels),
-		listWorkflows: askedAgainWhenBusy(last.listWorkflows),
-		readChopOptions: askedAgainWhenBusy(last.readChopOptions),
-		readSetupWait: askedAgainWhenBusy(last.readSetupWait),
-	}), [last]);
+	return last;
 }
 
 /** What Timber's settings say of waiting for setup, or null until read, when the words say both ways. */

@@ -7,7 +7,6 @@ import type { SuggestedIssue } from "../shared/issue-search";
 import type { AllowedStatus } from "../shared/issue-statuses";
 import type { IssueTracker } from "../shared/model";
 import type { PhoneEngine } from "../shared/phone/methods";
-import { READS_BUSY } from "../shared/phone/protocol";
 import { type QuickFilters, noQuickFilters } from "../shared/quick-filters";
 import { type AssigneeChoice, describeAssigned } from "../mainview/issue-assign-format";
 import { issueKeyLabel } from "../mainview/issue-format";
@@ -27,8 +26,8 @@ import { isWriteUnknown } from "./socket-engine";
  * the same list; what is chosen (the toggles, filters, tracker, and column)
  * is this phone's, and is never saved.
  *
- * The bridge answers "busy" past 8 reads in flight, so the board asks for one
- * thing after another, not in one burst, and asks again after that answer.
+ * The board asks for one thing after another, since most reads need the one
+ * before; the page's engine paces them and asks a busy desktop again.
  * A connection made again is another engine: the answers of the one before
  * are dropped, and everything is read again.
  */
@@ -72,13 +71,9 @@ export interface PhoneIssueBoard {
 /** The engine changed while a read ran: its answer is of another connection, and what asked for it stops. */
 class Replaced extends Error {}
 
-/** How often a read the bridge was too busy for is asked again, and how long it waits more each time. */
-const BUSY_TRIES = 6;
-const BUSY_WAIT_MS = 400;
-
 const viewOf = ({ board, list }: PhoneBoard) => boardView(board, list);
 
-export function createPhoneIssueBoard(repository: string, engine: () => BoardEngine | null, busyWait = BUSY_WAIT_MS): PhoneIssueBoard {
+export function createPhoneIssueBoard(repository: string, engine: () => BoardEngine | null): PhoneIssueBoard {
 	let state: PhoneBoard = { board: emptyBoard(), list: undefined, quick: noQuickFilters(), column: null };
 	const listeners = new Set<() => void>();
 	const set = (change: Partial<PhoneBoard>) => {
@@ -98,18 +93,14 @@ export function createPhoneIssueBoard(repository: string, engine: () => BoardEng
 	async function ask<T>(reading: (engine: BoardEngine) => Promise<T>, failed: (message: string) => T): Promise<T> {
 		const asked = engine();
 		if (asked === null) throw new Replaced();
-		for (let attempt = 1; ; attempt += 1) {
-			let answer: { ok: true; value: T } | { ok: false; message: string };
-			try {
-				answer = { ok: true, value: await reading(asked) };
-			} catch (error) {
-				answer = { ok: false, message: messageOf(error) };
-			}
-			if (engine() !== asked) throw new Replaced();
-			if (answer.ok) return answer.value;
-			if (answer.message !== READS_BUSY || attempt === BUSY_TRIES) return failed(answer.message);
-			await new Promise(resolve => setTimeout(resolve, busyWait * attempt));
+		let answer: { ok: true; value: T } | { ok: false; message: string };
+		try {
+			answer = { ok: true, value: await reading(asked) };
+		} catch (error) {
+			answer = { ok: false, message: messageOf(error) };
 		}
+		if (engine() !== asked) throw new Replaced();
+		return answer.ok ? answer.value : failed(answer.message);
 	}
 
 	/** Run reads that stop when the engine is replaced: the refresh that follows reads everything again. */

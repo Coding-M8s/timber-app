@@ -525,10 +525,12 @@ about one method:
 - `kind`: who answers. `engine` is one of the desktop's own `Engine` calls,
   answered by the main process's handler; `socket` is one the bridge answers
   itself, per connection; `hello` is the sealed frame before any request.
-- `writes`: the bridge's meaning only. A writing call is answered only on an
-  encrypted connection, is never shared with an equal call in flight, and does
-  not count against the reads in flight (`src/bun/phone-bridge.ts`).
-- `wait`: how long the page waits for an answer. `answer` waits 15 seconds,
+- `writes`: a writing call is answered only on an encrypted connection, is
+  never shared with an equal call in flight, and does not count against the
+  reads in flight (`src/bun/phone-bridge.ts`). The page sends it at once,
+  while its reads take turns (`src/phone/socket-engine.ts`).
+- `wait`: how long the page waits for an answer, counted from when the request
+  is sent. `answer` waits 15 seconds,
   `read` as long as a Changes read (60 seconds), and `write` as long as a Pull
   may take (25 minutes, `WRITE_TIMEOUT_MS`). A `write` that was sent and got
   no answer, by time or a lost connection, says it may still have run on the
@@ -717,7 +719,7 @@ there). A row is the output of the desktop's own `describeWorktreeRow`:
 - Pull requests are read after the list has answered, only for a repository
   with no list yet for this engine (refreshing the page reads none), without
   the list waiting for them, two repositories at a
-  time (the bridge answers "busy" past 8 reads in flight), and again for a
+  time (so a long list cannot hold up the screen just opened), and again for a
   repository when a fetch of it ended (`fetchEnded`, which the window's
   store uses too). A failed read is that repository's problem text, never the
   list's. The event `fetchChanged`, the desktop's `onFetchChanged`, goes to
@@ -926,6 +928,15 @@ files of the worktree and opens the diff of one, and writes nothing.
   a phone that pairs again does not start afresh. A request over the cap is answered with "Timber is busy
   with this phone's other reads. Try again in a moment." without calling the
   handler, and the socket stays open; the others are answered as they finish.
+- **The page's reads take turns (issue 1287).** The socket engine runs at most
+  6 reads at once (`PAGE_READS_AT_ONCE`), which leaves room for a second
+  phone, and the rest wait in order (`src/phone/read-turns.ts`), so no screen
+  has code for it. A read is the calls the bridge counts: an `engine` method
+  that does not write. Writes and the bridge's own `socket` calls are sent at
+  once. A read the bridge was still too busy for is sent again, 6 times in all,
+  waiting 400 ms longer each time, and keeps its turn meanwhile. Its time limit
+  starts when it is sent. A lost connection fails the waiting reads at once
+  with "Not connected to Timber."
 - **No longer changed.** A diff of a file that was put back since the list was
   read says "No longer changed", and after 1.5 seconds the screen goes back to
   the list and reads it again. A list is also read again when the phone reloads
@@ -3322,8 +3333,8 @@ view.
   the scroll place of each list live in `useFiles` (`src/phone/use-files.ts`), held by the Worktree screen,
   so they survive opening a file and coming back and switching tabs; leaving
   the worktree forgets them. A pull down, a reconnect, and showing the tab read
-  the open folders again, one at a time since the bridge answers 8 reads at
-  once. A failed read keeps the entries on screen and says why. An answer to a
+  the open folders again, one at a time so they do not fill the page's turns
+  for reads. A failed read keeps the entries on screen and says why. An answer to a
   read that a newer one replaced, or to a folder closed meanwhile, is dropped.
 - **The File screen** has a header with "Back to Files", the path, "Read-only"
   (since issue 823 only while the phone cannot edit the file, with Edit when
@@ -4459,8 +4470,8 @@ The desktop's issues board of a repository, one column at a time.
   longest ago go first), and is empty when the bridge starts again. An issue that
   is refused says to refresh, which lists it again. A phone that was removed
   reaches none of these calls, as for every other.
-- **Reads.** The bridge answers at most 8 reads at once, so the board asks for
-  one thing after another, and asks again when the desktop was too busy. A
+- **Reads.** The board asks for one thing after another; the page's engine
+  gives each read its turn and asks a busy desktop again. A
   connection made again reads the board again and drops the answers of the one
   before (`src/phone/issue-board.ts`).
 - **Long lists.** Only the column shown is drawn, a row draws again only when its

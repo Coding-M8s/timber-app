@@ -33,7 +33,7 @@ const settle = async () => {
 const draw = (issues: PhoneIssueBoard, status: "connected" | "not-connected" = "connected", writes: IssueWrites | null = null) => renderToStaticMarkup(
 	<IssuesScreen repository={repository} issues={issues} writes={writes} engine={{}} status={status} onBack={ignore} onStart={ignore} onOpenWorktree={ignore} />,
 );
-const phoneBoard = (engine = createMockEngine()) => ({ engine, issues: createPhoneIssueBoard(TIMBER, () => engine, 0) });
+const phoneBoard = (engine = createMockEngine()) => ({ engine, issues: createPhoneIssueBoard(TIMBER, () => engine) });
 /** The phone's tabs: each column's name and count. */
 const tabsOf = (markup: string) => [...markup.matchAll(/data-column="[^"]*"[^>]*>([^<]*) <span class="issue-count">(\d+)<\/span>/g)].map(match => [match[1], match[2]]);
 /** The window's columns: each one's name and count. */
