@@ -34,7 +34,7 @@ const FILES = [
 /** The feature worktree selected with the Changes view shown, comparing `compare`, its list read with or without a commit. */
 async function started(compare: "uncommitted" | "base" = "uncommitted", { hasCommit = true }: { hasCommit?: boolean } = {}) {
 	const engine = createMockEngine();
-	await engine.saveLayout({ ...defaultLayout(), ...(compare === "uncommitted" ? { uncommittedChanges: [FEATURE.id] } : {}) });
+	await engine.saveLayout({ ...defaultLayout(), ...(compare === "base" ? { baseChanges: [FEATURE.id] } : {}) });
 	engine.setFileChanges(FEATURE.path, FILES.map(mock));
 	if (!hasCommit) {
 		const read = engine.readFileChanges.bind(engine);

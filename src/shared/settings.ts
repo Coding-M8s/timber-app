@@ -363,7 +363,7 @@ function writeLayout(layout: Layout) {
 		sidebarWidth: layout.sidebarWidth,
 		collapsed: [...layout.collapsed],
 		setupDismissed: [...layout.setupDismissed],
-		uncommittedChanges: [...layout.uncommittedChanges],
+		baseChanges: [...layout.baseChanges],
 		issueLists: { ...layout.issueLists },
 		// Written only once a custom filter was ticked, so an older file stays as it was.
 		...recordWhenAny("issueFilters", layout.issueFilters),

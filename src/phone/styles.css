@@ -1382,7 +1382,7 @@ button.status {
 	color: var(--text-2);
 }
 
-/* Compare with: Base or Uncommitted above the list. */
+/* Compare with: Uncommitted or Base above the list. */
 .compare {
 	padding: 12px 20px 4px;
 }

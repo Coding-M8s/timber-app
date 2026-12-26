@@ -14,7 +14,6 @@ import { createAppStore } from "../src/mainview/store/store";
 import type { Engine } from "../src/shared/engine";
 import type { Comparison, FileChange } from "../src/shared/file-changes";
 import type { Repository } from "../src/shared/model";
-import { defaultLayout } from "../src/shared/layout";
 import { diffShows, diffTabOf } from "./support/doc-tabs";
 import { desktopStyles } from "./support/desktop-styles";
 
@@ -42,13 +41,6 @@ const render = (store: ReturnType<typeof createAppStore>) => renderToStaticMarku
 /** Text as React writes it into markup. */
 const escaped = (text: string) => text.replaceAll("&", "&amp;").replaceAll("'", "&#x27;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
-/** A mock engine on which FEATURE's Changes tab was set to Uncommitted, as a person would. */
-async function uncommittedEngine() {
-	const engine = createMockEngine();
-	await engine.saveLayout({ ...defaultLayout(), uncommittedChanges: [FEATURE.id] });
-	return engine;
-}
-
 const file = (area: FileChange["area"], kind: FileChange["kind"], path: string, previousPath: string | null = null): FileChange => ({ area, kind, path, previousPath, added: null, removed: null, version: "" });
 /** A listed file as the engine answers it, whatever its counts and version. */
 const named = (area: FileChange["area"], kind: FileChange["kind"], path: string, previousPath: string | null = null) => ({ area, kind, path, previousPath });
@@ -56,7 +48,7 @@ const mock = (change: FileChange, patch = samplePatch(change.path)): MockFileCha
 
 describe("the store's Changes view", () => {
 	test("reads the files, and no diff until a file is chosen, which opens it in the diff tab", async () => {
-		const engine = await uncommittedEngine();
+		const engine = createMockEngine();
 		engine.setFileChanges(FEATURE.path, [
 			mock(file("unstaged", "modified", "b.ts")),
 			mock(file("staged", "added", "a.ts"), sampleNewFilePatch("a.ts")),
@@ -81,7 +73,7 @@ describe("the store's Changes view", () => {
 	});
 
 	test("keeps the diff tab's file across reads while it is listed, and closes the tab when it is gone", async () => {
-		const engine = await uncommittedEngine();
+		const engine = createMockEngine();
 		const a = mock(file("unstaged", "modified", "a.ts"));
 		const b = mock(file("unstaged", "modified", "b.ts"));
 		engine.setFileChanges(FEATURE.path, [a, b]);
@@ -113,7 +105,7 @@ describe("the store's Changes view", () => {
 	});
 
 	test("ignores a file that is not in the list", async () => {
-		const engine = await uncommittedEngine();
+		const engine = createMockEngine();
 		engine.setFileChanges(FEATURE.path, [mock(file("unstaged", "modified", "a.ts"))]);
 		const store = await started(engine);
 		await store.readChanges(TIMBER, FEATURE.id);
@@ -254,7 +246,7 @@ describe("the Changes tab", () => {
 	});
 
 	test("says when only some files are listed", async () => {
-		const engine = await uncommittedEngine();
+		const engine = createMockEngine();
 		engine.setFileChanges(FEATURE.path, Array.from({ length: 5001 }, (_, index) => mock(file("untracked", "untracked", `n/${index}.ts`), sampleNewFilePatch(`n/${index}.ts`))));
 		const store = await started(engine);
 		store.select(FEATURE.id);
@@ -399,7 +391,7 @@ describe("refreshing the Changes tab", () => {
 		expect(store.getState().changes).toBe(before);
 	});
 
-	test("a worktree whose base cannot be used, left on the default comparison, reads quietly too", async () => {
+	test("a worktree set to Base whose base cannot be used reads quietly too", async () => {
 		const base = createMockEngine(browserSampleRepositories);
 		const store = await started(base);
 		const everyone = store.getState().repositories.flatMap(repository => repository.worktrees.filter(worktree => worktree.pathExists).map(worktree => ({ repository, worktree })));
@@ -408,8 +400,9 @@ describe("refreshing the Changes tab", () => {
 		for (const candidate of everyone) {
 			store.select(candidate.worktree.id);
 			await store.readChanges(candidate.repository.path, candidate.worktree.id);
+			await store.compareChanges("base");
 			const read = store.getState().changes;
-			// Base is the default comparison, so Uncommitted here means the base could not be used.
+			// Base was chosen, so Uncommitted here means the base could not be used.
 			if (read?.worktree === candidate.worktree.id && read.compared === "uncommitted" && read.files !== null) {
 				unusable = candidate;
 				break;
@@ -544,7 +537,7 @@ describe("words and keys of the Changes tab", () => {
 	});
 
 	test("Uncommitted lists untracked files in their own group after Unstaged, as the mock engine does", async () => {
-		const engine = await uncommittedEngine();
+		const engine = createMockEngine();
 		engine.setFileChanges(FEATURE.path, [
 			mock(file("staged", "added", "a.ts"), sampleNewFilePatch("a.ts")),
 			mock(file("unstaged", "modified", "b.ts")),
@@ -571,7 +564,7 @@ describe("words and keys of the Changes tab", () => {
 describe("comparing with the base", () => {
 	const MAIN = sampleRepositories[0]!.worktrees[0]!;
 
-	test("a worktree with a saved base compares with it first, committed work included", async () => {
+	test("a worktree with a saved base and no earlier choice opens on Uncommitted, and Base lists committed work too", async () => {
 		const engine = createMockEngine();
 		engine.setFileChanges(FEATURE.path, [
 			mock(file("base", "modified", "committed.ts")),
@@ -581,6 +574,10 @@ describe("comparing with the base", () => {
 		]);
 		const store = await started(engine);
 		await store.readChanges(TIMBER, FEATURE.id);
+		expect(store.getState().changes).toMatchObject({ compared: "uncommitted", base: { usable: true } });
+		expect(store.getState().changes!.files?.map(entry => entry.area)).toEqual(["staged", "unstaged", "untracked"]);
+		expect(store.getState().layout.baseChanges).toEqual([]);
+		await store.compareChanges("base");
 		const view = store.getState().changes!;
 		expect(view.compared).toBe("base");
 		expect(view.base).toEqual({ usable: true, ref: "refs/remotes/origin/main", name: "origin/main", commit: MOCK_BRANCH_POINT });
@@ -591,27 +588,35 @@ describe("comparing with the base", () => {
 		expect(diff?.outcome === "read" && diff.file?.path).toBe("committed.ts");
 	});
 
-	test("choosing Uncommitted reads that list afresh, and is remembered for the worktree after a restart", async () => {
-		const engine = createMockEngine();
+	test("choosing Base reads that list afresh, and is remembered for that worktree alone after a restart", async () => {
+		const engine = createMockEngine(browserSampleRepositories);
 		engine.setFileChanges(FEATURE.path, [mock(file("base", "modified", "committed.ts")), mock(file("unstaged", "modified", "b.ts"))]);
 		const store = await started(engine);
 		await store.readChanges(TIMBER, FEATURE.id);
-		await store.selectChangedFile(file("base", "modified", "committed.ts"));
-		await store.compareChanges("uncommitted");
-		// The diff tab showed a file of the other list, so it closed.
-		expect(store.getState().changes).toMatchObject({ compared: "uncommitted", files: [named("unstaged", "modified", "b.ts")], selected: null });
+		await store.selectChangedFile(file("unstaged", "modified", "b.ts"));
+		await store.compareChanges("base");
+		// The diff tab showed a file of the other list, so it closed. Base counts the unstaged file as changed since it too.
+		expect(store.getState().changes).toMatchObject({ compared: "base", files: [named("base", "modified", "committed.ts"), named("base", "modified", "b.ts")], selected: null });
 		expect(store.getState().diffs).toEqual({});
-		expect(store.getState().layout.uncommittedChanges).toEqual([FEATURE.id]);
+		expect(store.getState().layout.baseChanges).toEqual([FEATURE.id]);
 		await settle();
-		expect((await engine.loadLayout()).uncommittedChanges).toEqual([FEATURE.id]);
+		expect((await engine.loadLayout()).baseChanges).toEqual([FEATURE.id]);
 
 		const again = await started(engine);
 		await again.readChanges(TIMBER, FEATURE.id);
-		expect(again.getState().changes?.compared).toBe("uncommitted");
-		// Another worktree keeps comparing with its base.
-		await again.compareChanges("base");
 		expect(again.getState().changes?.compared).toBe("base");
-		expect(again.getState().layout.uncommittedChanges).toEqual([]);
+		// Another worktree with a usable base still opens on Uncommitted.
+		const { repository, worktree } = find(again.getState().repositories, GALLERY_WORKTREE);
+		again.select(worktree.id);
+		await again.readChanges(repository.path, worktree.id);
+		expect(again.getState().changes).toMatchObject({ worktree: worktree.id, compared: "uncommitted", base: { usable: true } });
+		expect(again.getState().layout.baseChanges).toEqual([FEATURE.id]);
+
+		again.select(FEATURE.id);
+		await again.readChanges(TIMBER, FEATURE.id);
+		await again.compareChanges("uncommitted");
+		expect(again.getState().changes?.compared).toBe("uncommitted");
+		expect(again.getState().layout.baseChanges).toEqual([]);
 	});
 
 	test("a worktree with no saved base shows Uncommitted, with Base disabled and the reason", async () => {
@@ -635,6 +640,7 @@ describe("comparing with the base", () => {
 		store.select(worktree.id);
 		store.showSidePanel("changes");
 		await store.readChanges(repository.path, worktree.id);
+		await store.compareChanges("base");
 		const markup = render(store);
 		const titles = [...markup.matchAll(/<h3 class="change-group-title">([^<]+)<span class="change-group-count">(\d+)<\/span><\/h3>/g)].map(match => `${match[1]} ${match[2]}`);
 		expect(titles).toEqual(["Merge conflicts 1", "Changed 13", "Untracked 5"]);

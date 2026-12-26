@@ -147,7 +147,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the side 
 		}, 120_000);
 	}
 
-	test("Changes' toolbar is drawn as Chops' is: no Compare with label, Base and Uncommitted filling the row in halves, and the filter on the same edges", async () => {
+	test("Changes' toolbar is drawn as Chops' is: no Compare with label, Uncommitted and Base filling the row in halves, and the filter on the same edges", async () => {
 		const shapes: Record<string, { text: string; switchWidth: number; halves: number[]; filter: number[]; toolbar: number[] }> = {};
 		for (const view of ["changes", "chops"] as const) {
 			await page.evaluate(`${STORE}.showSidePanel(${JSON.stringify(view)})`);
@@ -171,7 +171,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the side 
 		}
 		const changes = shapes.changes!;
 		const chops = shapes.chops!;
-		expect(changes.text).toBe("Base, Uncommitted");
+		expect(changes.text).toBe("Uncommitted, Base");
 		expect(changes.switchWidth).toBe(chops.switchWidth);
 		expect(changes.halves.length).toBe(2);
 		expect(Math.abs(changes.halves[0]! - changes.halves[1]!)).toBeLessThanOrEqual(1);

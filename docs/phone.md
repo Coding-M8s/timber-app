@@ -1153,8 +1153,8 @@ It writes nothing.
   still returns to the list where it was scrolled; a slow answer of the file
   left behind is never shown. Nothing is read ahead. The header is 53px sideways
   and holds the buttons on a second line upright.
-- **Compare with.** Above the Changes list, "Compare with" has Base and
-  Uncommitted (a group of two buttons with `aria-pressed`, 44px each), Uncommitted by default. Each
+- **Compare with.** Above the Changes list, "Compare with" has Uncommitted and
+  Base (a group of two buttons with `aria-pressed`, 44px each), Uncommitted by default. Each
   comparison is its own read with its own answer and problem, and only the
   shown one is read. Under the control a line says what is compared
   (`describeComparison`, such as `origin/main @ a1b2c3d`); an empty Base list

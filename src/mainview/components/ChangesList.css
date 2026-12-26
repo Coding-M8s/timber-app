@@ -92,7 +92,7 @@
 	}
 }
 
-/* Base or Uncommitted in the toolbar: one full-width switch, drawn as Chops' Commands and Prompts are. Its name, "Compare with", is spoken, not shown. */
+/* Uncommitted or Base in the toolbar: one full-width switch, drawn as Chops' Commands and Prompts are. Its name, "Compare with", is spoken, not shown. */
 .changes-compare-switch .mode-switch {
 	display: flex;
 	flex-wrap: nowrap;

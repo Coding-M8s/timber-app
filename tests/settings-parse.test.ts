@@ -77,7 +77,7 @@ describe("repository groups", () => {
 	});
 
 	test("a file with no groups is written exactly as before groups existed", () => {
-		const text = "{\n\t\"version\": 1,\n\t\"repositories\": [\n\t\t{\n\t\t\t\"path\": \"/work/timber\",\n\t\t\t\"commonDir\": \"/work/timber/.git\"\n\t\t},\n\t\t{\n\t\t\t\"path\": \"/work/api-server\",\n\t\t\t\"commonDir\": \"/work/api-server/.git\"\n\t\t}\n\t],\n\t\"layout\": {\n\t\t\"sidebarWidth\": 300,\n\t\t\"collapsed\": [\n\t\t\t\"/work/timber\"\n\t\t],\n\t\t\"setupDismissed\": [],\n\t\t\"uncommittedChanges\": [],\n\t\t\"issueLists\": {}\n\t}\n}\n";
+		const text = "{\n\t\"version\": 1,\n\t\"repositories\": [\n\t\t{\n\t\t\t\"path\": \"/work/timber\",\n\t\t\t\"commonDir\": \"/work/timber/.git\"\n\t\t},\n\t\t{\n\t\t\t\"path\": \"/work/api-server\",\n\t\t\t\"commonDir\": \"/work/api-server/.git\"\n\t\t}\n\t],\n\t\"layout\": {\n\t\t\"sidebarWidth\": 300,\n\t\t\"collapsed\": [\n\t\t\t\"/work/timber\"\n\t\t],\n\t\t\"setupDismissed\": [],\n\t\t\"baseChanges\": [],\n\t\t\"issueLists\": {}\n\t}\n}\n";
 		expect(serializeSettings(parseSettings(text)!)).toBe(text);
 		expect(serializeSettings({ repositories: [one], groups: [] })).toBe(serializeSettings({ repositories: [one] }));
 	});
@@ -123,7 +123,7 @@ describe("repository groups", () => {
 	});
 
 	test("the folded groups round-trip in the layout", () => {
-		const settings = { repositories: [{ ...one, group: work.id }], groups: [work], layout: { sidebarWidth: 300, collapsed: [], setupDismissed: [], uncommittedChanges: [], issueLists: {}, issueMilestones: { "/work/x": { tracker: "github" as const, id: "16", name: "16 Notifications" } }, savedIssueFilters: { "/work/x": [{ id: "10174", name: "Needs My attention" }] }, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [work.id], openAgentLists: [] as string[], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} } };
+		const settings = { repositories: [{ ...one, group: work.id }], groups: [work], layout: { sidebarWidth: 300, collapsed: [], setupDismissed: [], baseChanges: [], issueLists: {}, issueMilestones: { "/work/x": { tracker: "github" as const, id: "16", name: "16 Notifications" } }, savedIssueFilters: { "/work/x": [{ id: "10174", name: "Needs My attention" }] }, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [work.id], openAgentLists: [] as string[], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} } };
 		expect(parseSettings(serializeSettings(settings))).toEqual(settings);
 		expect(JSON.parse(serializeSettings(settings)).layout.collapsedGroups).toEqual([work.id]);
 		// No list of agent worktrees is open, so the file says nothing of them.

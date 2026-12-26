@@ -15,7 +15,6 @@ import { canToggleSidePanel, changesPanelShown, initialState, offeredSidePanelVi
 import { onScreen } from "../src/mainview/on-screen";
 import { createAppStore } from "../src/mainview/store/store";
 import type { FileChange } from "../src/shared/file-changes";
-import { defaultLayout } from "../src/shared/layout";
 import { notedLines } from "../src/shared/review";
 
 const settle = async () => {
@@ -30,10 +29,9 @@ const mock = (change: FileChange): MockFileChange => ({ change, patch: samplePat
 const render = (store: ReturnType<typeof createAppStore>) => renderToStaticMarkup(<App store={store} />);
 const tabIds = (markup: string) => [...markup.matchAll(/role="tab" id="tab-([a-z-]+)"/g)].map(match => match[1]);
 
-/** FEATURE selected, comparing Uncommitted, with two changed files on it and none on PRIMARY. */
+/** FEATURE selected, comparing Uncommitted as it does by default, with two changed files on it and none on PRIMARY. */
 async function startedStore() {
 	const engine = createMockEngine();
-	await engine.saveLayout({ ...defaultLayout(), uncommittedChanges: [FEATURE.id, PRIMARY.id] });
 	engine.setFileChanges(FEATURE.path, [mock(file("src/a.ts")), mock(file("src/deep/b.ts"))]);
 	engine.setFileChanges(PRIMARY.path, [mock(file("README.md"))]);
 	const store = createAppStore(engine, () => () => {});
@@ -236,6 +234,26 @@ describe("the diff tab", () => {
 		expect(await store.showReviewNote(FEATURE.id, note!.id)).toBeNull();
 		expect(diffShows(store.getState(), FEATURE.id)).toBe(true);
 		expect(diffTabOf(store.getState(), FEATURE.id)?.file.path).toBe("src/a.ts");
+		expect(render(store).match(/class="diff-line [a-z]+ notable shown"/g)).toHaveLength(3);
+	});
+
+	test("choosing the reference of a note made on Base switches from Uncommitted to Base and marks its lines", async () => {
+		const { engine, store } = await startedStore();
+		engine.setFileChanges(FEATURE.path, [mock({ ...file("src/a.ts"), area: "base" })]);
+		store.toggleSidePanel("changes");
+		await store.readChanges(TIMBER, FEATURE.id);
+		await store.compareChanges("base");
+		await store.selectChangedFile({ ...file("src/a.ts"), area: "base" });
+		const view = store.getState().changes!;
+		const diff = view.diff?.outcome === "read" && view.diff.diff.kind === "text" ? view.diff.diff : null;
+		const lines = notedLines(diff!.sections[0]!.hunks[0]!.lines, 2, 4)!;
+		expect(store.addReviewNote(FEATURE.id, { comparison: "base", file: view.selected!, lines, text: "Why?" })).toBeNull();
+		await store.compareChanges("uncommitted");
+
+		const [note] = store.getState().reviews[FEATURE.id]!;
+		expect(await store.showReviewNote(FEATURE.id, note!.id)).toBeNull();
+		expect(store.getState().changes?.compared).toBe("base");
+		expect(diffTabOf(store.getState(), FEATURE.id)?.file).toMatchObject({ area: "base", path: "src/a.ts" });
 		expect(render(store).match(/class="diff-line [a-z]+ notable shown"/g)).toHaveLength(3);
 	});
 });

@@ -35,7 +35,7 @@ const FILES = [
 /** The feature worktree selected with the Changes view shown, comparing `compare`. */
 async function started(compare: "uncommitted" | "base" = "uncommitted") {
 	const engine = createMockEngine();
-	await engine.saveLayout({ ...defaultLayout(), ...(compare === "uncommitted" ? { uncommittedChanges: [FEATURE.id] } : {}) });
+	await engine.saveLayout({ ...defaultLayout(), ...(compare === "base" ? { baseChanges: [FEATURE.id] } : {}) });
 	engine.setFileChanges(FEATURE.path, FILES.map(mock));
 	const store = createAppStore(engine, () => () => {});
 	store.start();

@@ -49,7 +49,7 @@ function setup(files: readonly FileChange[], options: { hasCommit?: boolean; fil
 		commitRuns: {},
 		changeFilters: options.filter === undefined ? {} : { [W]: options.filter },
 		repositories: [{ path: REPO, worktrees: [{ id: W, path: "/repo/w" }, { id: OTHER, path: "/repo/other" }] }] as unknown as HostState["repositories"],
-		layout: { ...defaultLayout(), uncommittedChanges: [W, OTHER] },
+		layout: defaultLayout(),
 		diffs: {},
 		shownDocs: {},
 		viewed: {},
@@ -230,7 +230,7 @@ describe("reading the list", () => {
 
 	test("asks for the comparison chosen for the worktree", async () => {
 		const t = setup([a]);
-		t.state.layout = { ...t.state.layout, uncommittedChanges: [] };
+		t.state.layout = { ...t.state.layout, baseChanges: [W] };
 		await t.module.read(REPO, W);
 		expect(t.lists.map(request => [request.worktree, request.compare])).toEqual([["/repo/w", "base"]]);
 	});

@@ -25,10 +25,12 @@ export interface Layout {
 	setupDismissed: string[];
 	/**
 	 * The worktrees, each named by its identity (`Worktree.id`), whose Changes
-	 * view the person set to Uncommitted. Every other worktree compares with
-	 * its base when it can.
+	 * view was set to Base: chosen in the switch, or by saving a base or
+	 * opening a review line or note there. Every other worktree opens on
+	 * Uncommitted. An older app saved the opposite list, `uncommittedChanges`,
+	 * which cannot tell a chosen Base from its old default, so it is not read.
 	 */
-	uncommittedChanges: string[];
+	baseChanges: string[];
 	/**
 	 * The list each repository's issues board was last set to, by the path of
 	 * its primary checkout. A repository not named here starts on the
@@ -159,7 +161,7 @@ export function defaultLayout(): Layout {
 		sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
 		collapsed: [],
 		setupDismissed: [],
-		uncommittedChanges: [],
+		baseChanges: [],
 		issueLists: {},
 		issueFilters: {},
 		savedIssueFilters: {},
@@ -202,7 +204,7 @@ export function clampChopsWidth(width: number): number {
 export function readLayout(value: unknown): Layout {
 	const layout = defaultLayout();
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return layout;
-	const { sidebarWidth, collapsed, setupDismissed, uncommittedChanges, issueLists, issueFilters, savedIssueFilters, issueMilestones, issueViews, quickFilters, collapsedGroups, openAgentLists, pinnedWorktrees, sidebarFilters, chopsOpen, chopsWidth, sidePanel, diffLayout, reviewLogins } = value as Record<string, unknown>;
+	const { sidebarWidth, collapsed, setupDismissed, baseChanges, issueLists, issueFilters, savedIssueFilters, issueMilestones, issueViews, quickFilters, collapsedGroups, openAgentLists, pinnedWorktrees, sidebarFilters, chopsOpen, chopsWidth, sidePanel, diffLayout, reviewLogins } = value as Record<string, unknown>;
 	if (typeof sidebarWidth === "number") layout.sidebarWidth = clampSidebarWidth(sidebarWidth);
 	if (typeof chopsOpen === "boolean") layout.chopsOpen = chopsOpen;
 	if (typeof chopsWidth === "number") layout.chopsWidth = clampChopsWidth(chopsWidth);
@@ -210,7 +212,7 @@ export function readLayout(value: unknown): Layout {
 	if ((DIFF_LAYOUTS as readonly unknown[]).includes(diffLayout)) layout.diffLayout = diffLayout as DiffLayout;
 	layout.collapsed = readPaths(collapsed);
 	layout.setupDismissed = readPaths(setupDismissed);
-	layout.uncommittedChanges = readPaths(uncommittedChanges);
+	layout.baseChanges = readPaths(baseChanges);
 	layout.issueLists = readIssueLists(issueLists);
 	layout.issueFilters = readIssueFilters(issueFilters, BOARD_FILTER_LIMIT);
 	layout.savedIssueFilters = readIssueFilters(savedIssueFilters, SAVED_FILTER_LIMIT);
@@ -363,7 +365,7 @@ export function sameLayout(one: Layout, other: Layout): boolean {
 	return one.sidebarWidth === other.sidebarWidth
 		&& samePaths(one.collapsed, other.collapsed)
 		&& samePaths(one.setupDismissed, other.setupDismissed)
-		&& samePaths(one.uncommittedChanges, other.uncommittedChanges)
+		&& samePaths(one.baseChanges, other.baseChanges)
 		&& sameByPath(one.issueLists, other.issueLists)
 		&& sameIssueFilters(one.issueFilters, other.issueFilters)
 		&& sameIssueFilters(one.savedIssueFilters, other.savedIssueFilters)
@@ -381,18 +383,18 @@ export function sameLayout(one: Layout, other: Layout): boolean {
 		&& sameByPath(one.reviewLogins, other.reviewLogins);
 }
 
-/** What the Changes view of a worktree asks to compare with: its base, unless the person chose Uncommitted there. */
+/** What the Changes view of a worktree asks to compare with: the last commit, unless it was set to Base there. */
 export function chosenComparison(layout: Layout, worktree: string): Comparison {
-	return layout.uncommittedChanges.includes(worktree) ? "uncommitted" : "base";
+	return layout.baseChanges.includes(worktree) ? "base" : "uncommitted";
 }
 
 /** The layout with this comparison remembered for the worktree's Changes view. */
 export function chooseComparison(layout: Layout, worktree: string, compare: Comparison): Layout {
 	if (chosenComparison(layout, worktree) === compare) return layout;
-	const uncommittedChanges = compare === "uncommitted"
-		? [...layout.uncommittedChanges, worktree]
-		: layout.uncommittedChanges.filter(id => id !== worktree);
-	return { ...layout, uncommittedChanges };
+	const baseChanges = compare === "base"
+		? [...layout.baseChanges, worktree]
+		: layout.baseChanges.filter(id => id !== worktree);
+	return { ...layout, baseChanges };
 }
 
 /** The layout with the group of this repository collapsed when it was open, and open when it was collapsed. */

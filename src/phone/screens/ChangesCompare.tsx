@@ -12,7 +12,7 @@ export interface ChangesCompareProps {
 	onChoose: (comparison: Comparison) => void;
 }
 
-/** "Compare with": Base or Uncommitted, above the list, with what the list is compared with under it. */
+/** "Compare with": Uncommitted or Base, above the list, with what the list is compared with under it. */
 export function ChangesCompare({ shown, result, unavailable, onChoose }: ChangesCompareProps) {
 	const what = comparedLine(result);
 	return (
