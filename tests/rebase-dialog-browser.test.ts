@@ -99,4 +99,49 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Rebas
 		expect(await page.evaluate<boolean>(`${DIALOG}.scrollHeight > ${DIALOG}.clientHeight`)).toBe(true);
 		expect(await page.evaluate<boolean>(`document.documentElement.scrollHeight === innerHeight`)).toBe(true);
 	}, 30_000);
+
+	const button = (label: string) => `[...document.querySelectorAll("dialog[open] .rebase-way-buttons .button")].find(candidate => candidate.textContent.startsWith(${JSON.stringify(label)}))`;
+	const NOTE = "dialog[open] textarea.rebase-note";
+	const noted = () => page.evaluate<string>(`document.querySelector(${JSON.stringify(NOTE)}).value`);
+
+	/** The conflicts view with its buttons on: `/work/timber` takes the sample machine's handoff. */
+	async function conflicted() {
+		await page.evaluate(`window.timberTestEngine.endRebaseResults("conflicts")`);
+		await page.click("dialog[open] button[type=submit]");
+		await page.until(`${button("Resolve with Claude Code")}?.ariaDisabled === "false"`, "Resolve was on");
+	}
+
+	test("Send to agent sits next to Resolve, opens the Send dialog with the note, and Cancel gives both back (issue 1181)", async () => {
+		await page.resize(1280, 900);
+		await conflicted();
+		const tops = await page.evaluate<number[]>(`[...document.querySelectorAll("dialog[open] .rebase-way-buttons .button")].map(candidate => candidate.getBoundingClientRect().top)`);
+		expect(tops).toHaveLength(2);
+		expect(tops[0]).toBe(tops[1]!);
+		await page.click(NOTE);
+		await page.type("Keep both sides");
+		await page.evaluate(`${button("Send to agent")}.click()`);
+		await page.until(`${DIALOG}?.textContent.includes("Send rebase conflicts") === true`, "the Send dialog showed");
+		expect(await page.evaluate<string>(`${DIALOG}.textContent`)).toContain("Note: Keep both sides");
+		expect(await page.evaluate<string>(`${DIALOG}.textContent`)).toContain("timber backup create --paused-rebase");
+		await page.evaluate(`[...document.querySelectorAll("dialog[open] .button")].find(candidate => candidate.textContent === "Cancel").click()`);
+		await page.until(`${button("Resolve with Claude Code")}?.ariaDisabled === "false" && ${button("Send to agent")}?.ariaDisabled === "false"`, "both were back");
+		expect(await noted()).toBe("Keep both sides");
+	}, 30_000);
+
+	test("Resolve still runs Timber's resolve in a terminal, not the Send dialog (issue 1181)", async () => {
+		await conflicted();
+		await page.evaluate(`${button("Resolve with Claude Code")}.click()`);
+		await page.until(`document.querySelector("dialog[open]") === null && window.timberTestStore.getState().terminals.some(session => session.kind === "timber" && session.name === "Resolve")`, "Timber's resolve started");
+	}, 30_000);
+
+	test("a note typed past Timber's limit is kept, turns off only Resolve, and Send still opens (issue 1181)", async () => {
+		await conflicted();
+		await page.evaluate(`(() => { const note = document.querySelector(${JSON.stringify(NOTE)}); note.focus(); document.execCommand("insertText", false, "x".repeat(4001)); })()`);
+		await page.until(`${button("Resolve with Claude Code")}.ariaDisabled === "true"`, "Resolve went off");
+		expect((await noted()).length).toBe(4001);
+		await page.evaluate(`${button("Resolve with Claude Code")}.click()`);
+		expect(await page.evaluate<boolean>(`${DIALOG}.textContent.includes("stopped on conflicts")`)).toBe(true);
+		await page.evaluate(`${button("Send to agent")}.click()`);
+		await page.until(`${DIALOG}?.textContent.includes("Send rebase conflicts") === true`, "the Send dialog showed");
+	}, 30_000);
 });

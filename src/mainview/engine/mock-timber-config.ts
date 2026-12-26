@@ -68,7 +68,7 @@ export const sampleRepositoryValues: Readonly<Record<string, TimberValues>> = {
 		},
 		jira: { site_url: "https://example.atlassian.net", board: 14 },
 	},
-	// Its own coding assistant, with no resolve handoff, so its Rebase dialog offers Send to agent (issue 779).
+	// Its own coding assistant, with no resolve handoff, so its Rebase dialog offers only Send to agent (issue 779).
 	"/work/storefront": {
 		agent: { command: "claude", args: [], enabled: false },
 	},

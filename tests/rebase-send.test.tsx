@@ -2,13 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { createMockEngine, sampleMergedRepository, sampleRepositories, sampleTimberStatuses } from "../src/mainview/engine/mock";
-import { SEND_TO_AGENT, backupNotMade, conflictsWords, describeBackupMade, describeBackupWarning, rebaseConflictsPrompt, resolveChoice, sendSettingsRequest } from "../src/mainview/rebase-format";
+import { backupNotMade, conflictsWords, describeBackupMade, describeBackupWarning, rebaseConflictsPrompt, resolveChoice, sendSettingsRequest } from "../src/mainview/rebase-format";
 import type { TimberSettingsReadResult, TimberValues } from "../src/shared/timber-config";
 import { sessionsOf } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 
 /**
- * Send to agent (issue 779): with no resolve handoff, the app backs the
+ * Send to agent (issue 779), offered with or without a resolve handoff (issue 1181): the app backs the
  * paused rebase up through Timber first, and only then pastes the conflicts
  * into an agent. The mock acts out Timber's backup.
  */
@@ -57,12 +57,12 @@ describe("Send to agent", () => {
 		expect(rebaseConflictsPrompt(["a"], "  ")).not.toContain("Note:");
 	});
 
-	test("the sample repository with its own [agent] and no handoff offers Send to agent", async () => {
+	test("the sample repository with its own [agent] and no handoff offers only Send to agent", async () => {
 		const engine = createMockEngine([...structuredClone(sampleRepositories), structuredClone(sampleMergedRepository)], sampleTimberStatuses.ready);
 		const store = createAppStore(engine, () => () => {});
 		store.start();
 		await settle();
-		expect(resolveChoice(true, await store.readTimberSettings({ scope: "repository", repository: "/work/storefront" }))).toEqual({ label: SEND_TO_AGENT, blocked: null, send: "no-handoff", handoff: null, mismatch: null });
+		expect(resolveChoice(true, await store.readTimberSettings({ scope: "repository", repository: "/work/storefront" }))).toEqual({ resolve: { kind: "missing", why: "no-handoff" }, sendBlocked: null });
 	});
 
 	test("Timber backs the worktree up first, then the prompt is pasted with no Enter, and the backup is listed", async () => {

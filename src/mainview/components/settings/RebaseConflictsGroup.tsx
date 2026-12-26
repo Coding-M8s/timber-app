@@ -7,7 +7,7 @@ import { ReadFailureRows, TimberGroupForm, useTimberRead } from "./TimberSection
 
 /** What the Rebase conflicts group says it sets, once for both scopes. */
 export const REBASE_CONFLICTS_TEXT = {
-	machine: "How timber rebase --resolve hands a paused rebase's conflicts to this machine's coding assistant. Without it, the Rebase dialog offers Send to agent instead, which backs the worktree up and pastes the conflicts into an agent you pick.",
+	machine: "How timber rebase --resolve hands a paused rebase's conflicts to this machine's coding assistant. Without it, the Rebase dialog offers only Send to agent, which backs the worktree up and pastes the conflicts into an agent you pick.",
 	repository: "For a repository with its own coding assistant in its .timber.toml, which takes the machine's place.",
 	repositoryTitle: "Rebase conflicts in this repository",
 	shared: `A ${REPOSITORY_CONFIG_FILE} that Git tracks reaches your teammates' Timber too, and Timber releases before resolve_handoff refuse the whole file. The machine defaults are the safer place.`,
