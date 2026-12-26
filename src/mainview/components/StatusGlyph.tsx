@@ -1,8 +1,9 @@
+import type { AnimationEvent } from "react";
 import type { ShownStatus } from "../../shared/session-status";
 
 /**
  * The shape of a session's status, so it is never told by color alone:
- * an open ring while working, a diamond when it needs the person (a raised
+ * a ring of fading dots while working, a diamond when it needs the person (a raised
  * hand when what it needs is an answer to a question), a check
  * when done, a hollow circle when idle, a cross for an error, a crossed
  * circle when it crashed, a square once it stopped, and a dot while it runs
@@ -24,12 +25,28 @@ export function NotStartedGlyph() {
 	);
 }
 
+/** The working spinner: six dots in a ring, the head bright and its tail fading. Each step of the turn puts a dot where its neighbor was. */
+const WORKING_DOTS = [[5, 1.3, 1], [1.8, 3.15, 0.85], [1.8, 6.85, 0.7], [5, 8.7, 0.55], [8.2, 6.85, 0.4], [8.2, 3.15, 0.3]] as const;
+
+/**
+ * Put a mark's turn on the one beat they all share, as if each had started with
+ * the page. On Linux with DMA-BUF on, each step redraws the whole window, so
+ * marks that start at different moments, each stepping on its own, multiply
+ * the frames drawn (issue 1210). It runs again when the turn starts anew, as after `data-away`.
+ */
+function keepInStep(event: AnimationEvent<SVGSVGElement>): void {
+	if (event.animationName !== "status-turn") return;
+	for (const animation of event.currentTarget.getAnimations()) {
+		if ((animation as CSSAnimation).animationName === "status-turn") animation.startTime = 0;
+	}
+}
+
 export function StatusGlyph({ status, seen = false }: { status: ShownStatus; seen?: boolean }) {
 	const { kind } = status;
 	const question = status.kind === "needs-you" && status.reason === "question";
 	return (
-		<svg className={`status-glyph status-${kind}${seen ? " seen" : ""}`} aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-			{kind === "working" && <path d="M5 1.2a3.8 3.8 0 1 1-3.8 3.8" />}
+		<svg className={`status-glyph status-${kind}${seen ? " seen" : ""}`} aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" onAnimationStart={keepInStep}>
+			{kind === "working" && WORKING_DOTS.map(([cx, cy, opacity]) => <circle key={`${cx} ${cy}`} cx={cx} cy={cy} r="1.25" fill="currentColor" strokeWidth="0" opacity={opacity} />)}
 			{kind === "needs-you" && !question && <path d="M5 0.8 9.2 5 5 9.2 0.8 5Z" fill="currentColor" strokeWidth="1" />}
 			{question && (
 				// A raised hand: four fingers, the thumb, and the palm.

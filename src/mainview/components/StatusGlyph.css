@@ -18,9 +18,14 @@
 	display: block;
 }
 
-/* The open ring turns while working, unless the person asked for less motion. */
+/*
+ * The working dots turn a sixth of a circle at a time, each step putting a dot
+ * where its neighbor was, unless the person asked for less motion. Six changes
+ * a second, not every frame: on Linux with DMA-BUF on, each frame redraws the
+ * whole window (issue 1210). StatusGlyph.tsx keeps every mark on the same beat.
+ */
 .status-glyph.status-working {
-	animation: status-turn 1.2s linear infinite;
+	animation: status-turn 1s steps(6) infinite;
 }
 
 @keyframes status-turn {
@@ -30,7 +35,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-	/* Still: the open ring stays, without turning. The Changes view's spinner is the same ring. */
+	/* Still: the fading dots stay, without turning. The Changes view's spinner is the same mark. */
 	.status-glyph.status-working {
 		animation: none;
 	}

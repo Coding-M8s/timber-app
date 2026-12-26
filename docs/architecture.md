@@ -15902,11 +15902,20 @@ default) or copies them through shared memory, by setting
 `WEBKIT_DISABLE_DMABUF_RENDERER=1` for Off. Which is smoother depends on the
 machine: on one with Intel graphics only, DMA-BUF lagged and Off was smooth;
 on one with Intel and NVIDIA graphics, Off was choppy and DMA-BUF was smooth.
+Those were seen while the working mark still turned every frame.
 
 - Auto turns it off only when every render node in `/sys/class/drm` is
   Intel (vendor `0x8086`), and otherwise leaves WebKitGTK's default. That
   rule comes from those two machines only (`autoDmabuf` in
   `src/shared/rendering.ts`).
+- Measured again for issue 1210, on an Intel Arc GPU under a headless
+  weston, not a desktop, with the mixed result that left the rule as it was.
+  With nothing printing in the terminal, keys echoed sooner at the median with
+  DMA-BUF off, but its slowest tenth was later.
+  With a program printing ten times a second, they echoed sooner with it on,
+  and off kept the window's main thread, which handles keys, about two
+  thirds busy (under a tenth with it on). The numbers are in
+  docs/verification/1210-typing-lag.md.
 - WebKitGTK reads the variable once, when it starts, so the main process
   decides first thing: `src/bun/webkit-rendering-setup.ts` is the first
   import of `src/bun/index.ts`. It reads the saved choice from the settings

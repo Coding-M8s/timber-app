@@ -56,7 +56,7 @@
 	text-overflow: ellipsis;
 }
 
-/* The spinner and the count. The spinner is the working ring of a session, turning, in the bar's grey. */
+/* The spinner and the count. The spinner is the working mark of a session, turning, in the bar's grey. */
 .changes-state {
 	min-width: 0;
 	display: flex;

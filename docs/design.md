@@ -58,7 +58,7 @@ change them here first when they change.
   the title bar shows nothing. The command palette has "Show next session
   that needs you or is done", with the shortcut beside it.
 - **Working agents** (issue 561). Apart from the button above, and after
-  it, the title bar says "3 working" with the Working mark (the open ring)
+  it, the title bar says "3 working" with the Working mark (a ring of fading dots)
   while any agent works, in any repository, and shows nothing when none
   does. Agent sessions count, and so does a Terminal chip while an agent
   typed into it runs there and reports working (issue 693, Linux only, as
@@ -3661,7 +3661,7 @@ issues with one press (issue 1091).
 - While the Changes view reads again because the person asked (its Refresh,
   the sidebar's Refresh, a switch of "Compare with", its first read, or after
   a stage, unstage, commit, or discard), a small spinner shows beside the
-  counts in the bar: the working ring of a session, turning, and standing
+  counts in the bar: the working mark of a session, turning, and standing
   still when the system asks for less motion. The list on screen stays, slightly dimmed, so nothing jumps. The
   first read, and a switch of "Compare with", which reads a different list,
   have no list to keep: the bar says "Reading changes" instead, and nothing
@@ -6508,14 +6508,22 @@ a label that changes while it runs, such as "Test connection" to
 "Testing", keeps the button as wide as the wider of the two, so the row
 does not move.
 
-Three things move without end: the working ring, the bar of a running
+Three things move without end: the working mark, the bar of a running
 command, and the arrow of a repository being fetched. Each stands still when
 the system asks for less motion, and also while the window is hidden or does
-not have the focus: the ring stays an open ring and the bar a full bar, so
-working still shows. Even one turning ring kept WebKit drawing every frame,
-about 3% of a core, and a ring that pulsed its opacity instead cost the same
-(issue 606). A new endless animation needs both still rules;
-`tests/endless-animations.test.ts` fails without them.
+not have the focus: the mark stays a ring of fading dots and the bar a full
+bar, so working still shows. Even one turning mark kept WebKit drawing every
+frame, about 3% of a core, and one that pulsed its opacity instead cost the
+same (issue 606).
+
+The working mark moves for as long as an agent works, also while the person
+types, and on Linux with DMA-BUF on each frame redraws the whole window. So it does not turn
+smoothly: it is six dots with a fading tail that step a sixth of a circle at
+a time, six times a second, and every mark on screen steps at the same
+moments, so ten agents redraw no more often than one (issue 1210). A new
+endless animation needs both still rules;
+`tests/endless-animations.test.ts` fails without them. One that runs for
+long should also change in steps, on the same beat.
 
 ## Stylesheets
 
