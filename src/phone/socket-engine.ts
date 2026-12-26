@@ -467,7 +467,7 @@ const isCount = (value: unknown): value is number => typeof value === "number" &
 function readDispatchState(data: unknown): PhoneEvents["dispatchesTold"] | null {
 	const state = data as Partial<Record<keyof PhoneEvents["dispatchesTold"], unknown>> | null;
 	if (typeof state?.repository !== "string" || state.repository === "" || !isCount(state.limit) || !isCount(state.taken)) return null;
-	return [state.starting, state.failures, state.workers, state.queue].every(Array.isArray) ? data as PhoneEvents["dispatchesTold"] : null;
+	return [state.starting, state.failures, state.workers, state.queue, state.notOffered].every(Array.isArray) ? data as PhoneEvents["dispatchesTold"] : null;
 }
 
 /** A part of output as the desktop sends it: an id, a seq, the text, and perhaps reset. Anything else is null. */

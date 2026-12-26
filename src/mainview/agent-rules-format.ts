@@ -12,7 +12,7 @@ export const AGENT_RULES_TEXT = {
 	group: "Provider rules",
 	groupDescription: "What Timber may do by itself with each agent as it orchestrates work. Bots have their own switches.",
 	more: "What these rules cover",
-	moreText: "Starting an agent yourself, Dispatch too, works whatever its rule says. Timber does not change an agent's program, and never reads, stores or passes on a sign-in. An agent not listed here is by hand only.",
+	moreText: "Opening an agent yourself works whatever its rule says. Picking it in Dispatch does too, unless the rule says not from Dispatch. Timber does not change an agent's program, and never reads, stores or passes on a sign-in. An agent not listed here is by hand only.",
 	signInHint: "With more than one, pick the strictest one you use.",
 	notSaid: "Not said",
 	noTerms: "No terms are recorded for it.",
@@ -23,6 +23,7 @@ export const AGENT_RULE_WORDS = {
 	automatic: "May start and follow up by itself, inside a plan you approve",
 	noFollowUps: "May start by itself inside a plan you approve. No automatic follow-ups.",
 	byHand: "By hand only",
+	notOffered: "By hand only, not from Dispatch",
 	never: "Never by itself with this sign-in",
 } as const;
 
@@ -49,6 +50,7 @@ const addressWords = (url: string) => url.replace(/^https:\/\//, "").replace(/\/
 
 function ruleWords(mayStart: boolean, followUps: boolean, rule: AgentRule | null): string {
 	if (mayStart) return followUps ? AGENT_RULE_WORDS.automatic : AGENT_RULE_WORDS.noFollowUps;
+	if (rule?.allows === "not-offered") return AGENT_RULE_WORDS.notOffered;
 	return rule?.allows === "never" ? AGENT_RULE_WORDS.never : AGENT_RULE_WORDS.byHand;
 }
 

@@ -289,6 +289,8 @@ export interface TerminalSessions {
 	 * executable is by name. Nothing starts.
 	 */
 	savedPrograms(): Promise<{ name: string; agent: AgentId | null }[]>;
+	/** The agent of the registry a command runs, `chosen` being the one picked for its row: through `env`, and the file the executable leads to. */
+	commandProgram(executable: string, args: readonly string[], chosen: AgentId | null): AgentId | null;
 	/**
 	 * What a new session can start with besides a shell, by name only
 	 * (`Engine.listSessionStarts`): the saved agents `locateAgents` finds,
@@ -2583,15 +2585,19 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	async function savedPrograms(saved?: readonly AgentSetting[]): Promise<{ name: string; agent: AgentId | null }[]> {
 		return (saved ?? await agents()).map(agent => {
 			const built = agentCommand(agent);
-			if (!built.ok) return { name: agent.name, agent: agent.agent ?? null };
-			// A command that starts with `env` is the program it runs, as when it starts (issue 659).
-			const through = programThroughEnv(built.executable, built.arguments, { what: agent.name, command: `The command of ${agent.name}`, section: "Settings, Agents" });
-			const program = through === null ? null : agentProgram(through.read.program, through.real, agent.agent ?? null);
-			if (program !== null) return { name: agent.name, agent: program };
-			const lookup = lookAt(agent);
-			const real = lookup.state === "found" ? realPathOf(lookup.path) : null;
-			return { name: agent.name, agent: agentProgram(built.executable, real, agent.agent ?? null) };
+			return { name: agent.name, agent: built.ok ? commandProgram(built.executable, built.arguments, agent.agent ?? null) : agent.agent ?? null };
 		});
+	}
+
+	/** See `TerminalSessions.commandProgram`. */
+	function commandProgram(executable: string, args: readonly string[], chosen: AgentId | null): AgentId | null {
+		const words = { what: executable, command: "The agent's command", section: "Settings, Agents" };
+		// A command that starts with `env` is the program it runs, as when it starts (issue 659).
+		const through = programThroughEnv(executable, args, words);
+		const program = through === null ? null : agentProgram(through.read.program, through.real, chosen);
+		if (program !== null) return program;
+		const found = findExecutable(executable, environment.PATH ?? environment.Path ?? "", words);
+		return agentProgram(executable, found.ok ? realPathOf(found.path) : null, chosen);
 	}
 
 	return {
@@ -2604,6 +2610,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		locateAgent: agent => lookAt(agent),
 		hookLine,
 		savedPrograms: () => savedPrograms(),
+		commandProgram,
 		async sessionStarts() {
 			// One read of the saved agents, so the names and their programs come from the same list.
 			const saved = await agents();

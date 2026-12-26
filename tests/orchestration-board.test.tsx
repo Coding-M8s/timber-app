@@ -110,7 +110,7 @@ describe("a worker's tile in words", () => {
 		const workers = workersOf(repositoryOf([worktree("/w/a", { issue: linked("1") }), worktree("/w/b", { issue: linked("2") }), worktree("/w/c", { issue: linked("3") }), worktree("/w/d", { issue: linked("4") })]), sources({
 			sessions: [session("s1", "/w/a", { program: "codex" })],
 			// The last one was made for another issue, at a path used again.
-			dispatches: { repository: TIMBER, starting: [], failures: [], workers: [dispatched("/w/a", "1", "implement", null), dispatched("/w/b", "2", "review", "Claude Code"), dispatched("/w/d", "9", "implement", "Codex")], queue: [], limit: 3, taken: 0 },
+			dispatches: { repository: TIMBER, starting: [], failures: [], workers: [dispatched("/w/a", "1", "implement", null), dispatched("/w/b", "2", "review", "Claude Code"), dispatched("/w/d", "9", "implement", "Codex")], queue: [], limit: 3, taken: 0, notOffered: [] },
 		}));
 		expect(workers.map(describeWorkerDetail)).toEqual(["Codex \u00b7 implement workflow \u00b7 a", "Claude Code \u00b7 review workflow \u00b7 b", "c", "d"]);
 	});
@@ -167,7 +167,7 @@ describe("the board's view", () => {
 		worktree: worktree("/w/a"), key: "#1", title: "Fix the thing", session: null, status: null, seen: false, words: "Not started", agent: null, workflow: null, name: "a",
 		note: "No agent runs in this worktree.", changes: ["Clean"], pull: null, group: "idle", ...fields,
 	});
-	const view = (workers: WorkerTile[], more: Partial<OrchestrationBoardViewProps> = {}) => renderToStaticMarkup(<OrchestrationBoardView name="timber" workers={workers} limit={3} limitText={{ workflow: null, before: "At most" }} onLimit={() => {}} onStart={() => {}} onRemove={() => {}} {...more} onDispatch={() => {}} onOpen={() => {}} onOpenPullRequest={() => {}} />);
+	const view = (workers: WorkerTile[], more: Partial<OrchestrationBoardViewProps> = {}) => renderToStaticMarkup(<OrchestrationBoardView name="timber" workers={workers} limit={3} limitText={{ workflow: null, before: "At most" }} onLimit={() => {}} onStart={() => {}} onRemove={() => {}} onAgent={() => {}} {...more} onDispatch={() => {}} onOpen={() => {}} onOpenPullRequest={() => {}} />);
 
 	test("with no workers, says so and names Start work on the Issues board", () => {
 		const markup = view([]);
@@ -210,6 +210,18 @@ describe("the board's view", () => {
 		expect(markup).toContain('aria-label="Start now #52" disabled="">');
 		expect(markup).toContain("Starting in a new worktree, though labeled blocked");
 		expect(view([], { queued: queuedRows(state) })).not.toContain("No workers yet");
+	});
+
+	test("a held queued issue says why, has Start now off, and offers another agent (issue 1232)", () => {
+		const held = { tracker: "github" as const, key: "51", workflow: null, agent: "Cursor", title: "Fix it", url: null, wait: null, unread: null, now: false, held: "Dispatch does not start Cursor." };
+		const queued = queuedRows({ repository: TIMBER, starting: [], queue: [held] });
+		const markup = view([], { queued, agents: [{ name: "Codex", label: "Codex" }] });
+		expect(markup).toContain("Cursor. Dispatch does not start Cursor.");
+		expect(markup).toContain('aria-label="Start now #51" disabled="">');
+		expect(markup).toContain('aria-label="Remove #51 from the queue">');
+		expect(markup).toContain('aria-label="Pick an agent for #51"');
+		expect(markup).toContain('aria-label="Give it another agent: #51" disabled="">');
+		expect(view([], { queued, agents: [] })).toContain("No other agent in Settings, Agents can take it.");
 	});
 });
 

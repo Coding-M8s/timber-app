@@ -16,6 +16,8 @@ import type { Workflow } from "../src/shared/workflows";
 
 /** The phone's Dispatch screen (issue 1094) without a page: its rows and commands, its one send, and what it draws. */
 
+import { describeQueuedWait } from "../src/phone/orchestration";
+
 const R = "/work/timber";
 const issue = (key: string, change: Partial<SuggestedIssue> = {}): SuggestedIssue => ({
 	tracker: "github", key, url: `https://github.com/example/timber/issues/${key}`, title: `Issue ${key}`, status: { name: "Open", category: "open" }, assignee: null, worktree: null,
@@ -26,7 +28,7 @@ const workflows: Workflow[] = [
 	{ name: "explore", description: null, agent: { kind: "not-set" } },
 	{ name: "manual", description: null, agent: { kind: "none" } },
 ] as Workflow[];
-const queued: DispatchState = { repository: R, starting: [], failures: [], workers: [], queue: [], limit: 3, taken: 2 };
+const queued: DispatchState = { repository: R, starting: [], failures: [], workers: [], queue: [], limit: 3, taken: 2, notOffered: [] };
 const reads = (change: Partial<PhoneDispatchReads> = {}): PhoneDispatchReads => ({
 	repository: { worktrees: [] },
 	trackers: { ok: true, defaultTracker: "github", available: ["github"], githubRepository: "example/timber", githubProject: null },
@@ -143,6 +145,34 @@ describe("sending", () => {
 	});
 });
 
+describe("an agent the desktop does not offer (issue 1232)", () => {
+	const notOffered = [{ name: "Cursor", why: "Cursor's policy bars it." }];
+	const from = reads({ dispatches: { ...queued, notOffered }, agents: { agents: ["Codex", "Cursor"], read: true }, workflows: { result: { list: { ok: true, workflows: [{ name: "ship", description: null, agent: { kind: "command", command: "cursor-agent", args: [] } }] }, fallback: { name: "Cursor" } }, problem: null } as never });
+
+	test("as the repository's default, the row gives the provider's reason, not only to pick", () => {
+		expect(rowsOf([issue("51")], ticked(["51"]), from)[0]!.problem).toBe("Dispatch does not start Cursor. Cursor's policy bars it. Pick another agent.");
+	});
+
+	test("a workflow's own says to pick another workflow, as a phone cannot put an agent in its place", () => {
+		const [row] = rowsOf([issue("51")], ticked(["51", { workflow: "ship" }]), from);
+		expect(row!.problem).toStartWith("Dispatch does not start the ship workflow's agent.");
+		expect(row!.problem).toEndWith("Pick another workflow.");
+	});
+
+	test("its chip is gone, one line says why, and a held queued issue says what to do", () => {
+		const rows = rowsOf([issue("51")], ticked(["51"]), from);
+		const markup = renderToStaticMarkup(<IssueRows form={{
+			rows, tracker: "github", agents: from.agents, notOffered, running: false, workflows: { read: from.workflows } as Parameters<typeof IssueRows>[0]["form"]["workflows"],
+			found: { ok: true, outcome: "found", issues: rows.map(row => row.issue), truncated: false, sprint: null }, change: () => undefined, pickWorkflow: () => undefined,
+		}} />);
+		expect(markup).not.toContain('data-agent="Cursor"');
+		expect(markup).toContain('data-agent="Codex"');
+		expect(markup).toContain("Dispatch does not start Cursor. Cursor&#x27;s policy bars it.</p>");
+		const line = { tracker: "github" as const, key: "51", workflow: null, agent: "Cursor", title: null, url: null, wait: null, unread: null, now: false, held: "Dispatch does not start Cursor." };
+		expect(describeQueuedWait({ line, note: "", starting: false })).toBe("Dispatch does not start Cursor. Give it another agent at the desktop, or remove it and dispatch it again.");
+	});
+});
+
 describe("what is drawn", () => {
 	const draw = (row: ReturnType<typeof rowsOf>[number], offered: readonly Workflow[] = workflows) => renderToStaticMarkup(<IssueChoice row={row} workflows={offered} agents={["Claude Code", "Codex"]} disabled={false} onChange={() => undefined} onWorkflow={() => undefined} />);
 	const pressed = (markup: string) => /data-agent="([^"]+)" aria-pressed="true"/.exec(markup)?.[1];
@@ -171,7 +201,7 @@ describe("what is drawn", () => {
 		const from = reads({ workflows: { result: null, problem: "Timber did not answer." } });
 		const rows = rowsOf([issue("51"), issue("52")], ticked(["51"]), from);
 		const list = (truncated: boolean, workflows = from.workflows) => renderToStaticMarkup(<IssueRows form={{
-			rows, tracker: "github", agents: from.agents, running: false, workflows: { read: workflows } as Parameters<typeof IssueRows>[0]["form"]["workflows"],
+			rows, tracker: "github", agents: from.agents, notOffered: [], running: false, workflows: { read: workflows } as Parameters<typeof IssueRows>[0]["form"]["workflows"],
 			found: { ok: true, outcome: "found", issues: rows.map(row => row.issue), truncated, sprint: null }, change: () => undefined, pickWorkflow: () => undefined,
 		}} />);
 		expect(list(true)).toContain("Open issues, 2");

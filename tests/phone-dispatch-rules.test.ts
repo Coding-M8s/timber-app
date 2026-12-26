@@ -48,7 +48,7 @@ describe("what a phone sends", () => {
 	test("a change of the queue is Start now or Remove of one issue, never the limit or a new look", () => {
 		const issue = { tracker: "github", key: "51" };
 		for (const kind of ["start", "remove"]) expect(change({ repository: R, change: { kind, issue } })).toEqual({ ok: true, value: { repository: R, change: { kind, issue } } } as never);
-		for (const bad of [{ kind: "limit", limit: 20 }, { kind: "limit", issue }, { kind: "recheck" }, { kind: "recheck", issue }, { kind: "start" }, { kind: "stop", issue }, { kind: "start", issue: { ...issue, agent: "Codex" } }, { kind: "start", issue, limit: 2 }, { kind: "start", issue: { tracker: "github", key: "x" } }, null]) {
+		for (const bad of [{ kind: "limit", limit: 20 }, { kind: "limit", issue }, { kind: "recheck" }, { kind: "recheck", issue }, { kind: "start" }, { kind: "stop", issue }, { kind: "agent", issue, agent: "Codex" }, { kind: "start", issue: { ...issue, agent: "Codex" } }, { kind: "start", issue, limit: 2 }, { kind: "start", issue: { tracker: "github", key: "x" } }, null]) {
 			expect(change({ repository: R, change: bad })).toMatchObject({ ok: false });
 		}
 		expect(change({ repository: "", change: { kind: "start", issue } })).toMatchObject({ ok: false });

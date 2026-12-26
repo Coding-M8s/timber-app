@@ -5,7 +5,7 @@ import type { PullRequestList } from "../shared/pull-requests";
 import type { TerminalSession } from "../shared/terminal";
 import { type BoardGroup, WORKER_GROUP_ORDER, describeWorkerSummary } from "../shared/worker-groups";
 import { describeStarting } from "../mainview/dispatch-format";
-import { type QueuedRow, STARTS_WITH_PLACE, describeWait, limitOf, limitWords, queuedRows } from "../mainview/dispatch-queue-format";
+import { HELD_ON_PHONE, type QueuedRow, STARTS_WITH_PLACE, describeWait, limitOf, limitWords, queuedRows } from "../mainview/dispatch-queue-format";
 import { type WorkerTile, needsYouCount, workersOf } from "../mainview/orchestration-format";
 import { seenIn } from "../mainview/seen-status";
 import { describeWaiting } from "../mainview/waiting";
@@ -118,9 +118,11 @@ export function phoneBoard(repository: Repository, sources: PhoneWorkerSources):
 	};
 }
 
-/** What a queued issue waits for: what blocks it, a free place, or nothing any more once Start now was pressed. */
-export const describeQueuedWait = ({ line, note, starting }: Pick<QueuedRow, "line" | "note" | "starting">): string =>
-	starting ? note : describeWait(line) ?? STARTS_WITH_PLACE;
+/** What a queued issue waits for: what blocks it, a free place, or nothing any more once Start now was pressed. A held one says why, and what to do. */
+export const describeQueuedWait = ({ line, note, starting }: Pick<QueuedRow, "line" | "note" | "starting">): string => {
+	if (line.held !== undefined) return `${line.held} ${HELD_ON_PHONE}`;
+	return starting ? note : describeWait(line) ?? STARTS_WITH_PLACE;
+};
 
 /** A merged worker's words: "PR #57, merged". */
 export const describeMergedPull = ({ pull }: Pick<WorkerTile, "pull">): string => pull === null ? "Merged" : `PR #${pull.number}, merged`;
