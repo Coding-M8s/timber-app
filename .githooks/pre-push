@@ -1,7 +1,8 @@
 #!/bin/sh
 # Run the checks CI most often fails on before a push leaves the machine:
-# the typecheck, Fallow's quick check, Fallow's audit of the change, and the
-# test that every browser test is in a WebKit list.
+# the typecheck, Fallow's quick check, the test that every browser test is in
+# a WebKit list, and Fallow's audit of the change with the coverage its
+# related tests measure. The audit runs tests, so it takes longest and comes last.
 # They check the working tree, not only the commits being pushed.
 # `git push --no-verify` skips this hook.
 
@@ -27,6 +28,10 @@ if ! git fetch --quiet origin main </dev/null; then
 	echo "pre-push: could not fetch origin main; auditing against the origin/main already here." >&2
 fi
 
+# Git names this repository in the environment of a hook (GIT_DIR in a linked
+# worktree). A test's own temporary repository must not act on this one.
+unset $(git rev-parse --local-env-vars)
+
 check() {
 	echo "pre-push: $*" >&2
 	"$@" </dev/null || refuse "\"$*\" failed"
@@ -34,5 +39,5 @@ check() {
 
 check bun run typecheck
 check bun run check:fallow:quick
-check bunx --no-install fallow audit --base origin/main
 check bun run test tests/webkit-tests.test.ts
+check bun run check:audit

@@ -10,8 +10,8 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const CHECKS = [
 	"run typecheck",
 	"run check:fallow:quick",
-	"--no-install fallow audit --base origin/main",
 	"run test tests/webkit-tests.test.ts",
+	"run check:audit",
 ];
 
 let folder: string;
@@ -57,6 +57,7 @@ function writeStubs(): void {
 		writeFileSync(stub, [
 			"#!/bin/sh",
 			'echo "$*" >> "$STUB_LOG"',
+			'echo "${GIT_DIR-unset}" >> "$STUB_LOG.git-dir"',
 			'if [ -n "$STUB_FAIL" ]; then case "$*" in *"$STUB_FAIL"*) echo "stub failure" >&2; exit 1 ;; esac; fi',
 			"exit 0",
 			"",
@@ -136,8 +137,8 @@ describe("the pre-push hook", () => {
 	for (const [failing, named] of [
 		["typecheck", "bun run typecheck"],
 		["check:fallow:quick", "bun run check:fallow:quick"],
-		["fallow audit", "bunx --no-install fallow audit --base origin/main"],
 		["webkit-tests", "bun run test tests/webkit-tests.test.ts"],
+		["check:audit", "bun run check:audit"],
 	] as const) {
 		test(`a failing ${failing} refuses the push, names the check, and runs no later check`, () => {
 			const result = push(primary, ["origin", "feature"], { STUB_FAIL: failing });
@@ -215,6 +216,8 @@ describe("the pre-push hook", () => {
 
 		expect(push(linked, ["origin", "other"], {}, true).exitCode).toBe(0);
 		expect(ran()).toEqual(CHECKS);
+		// Git sets GIT_DIR for this hook; the checks' own temporary repositories must not inherit it.
+		expect(new Set(readFileSync(`${log}.git-dir`, "utf8").split("\n").filter(Boolean))).toEqual(new Set(["unset"]));
 		expect(remoteHas("other")).toBe(true);
 	});
 });

@@ -668,6 +668,19 @@ JavaScriptCore and writes neither: `bun test --coverage` writes text or lcov.
   as long as it is there. Its hits are by line number, so after an edit
   that moves lines the scores are wrong, not just old: delete the file, or
   run `bun run coverage` again.
+- **Before a push.** `bun run check:audit` (`scripts/audit-measured.ts`, run by
+  the pre-push hook) measures only what the audit needs. It runs
+  `bun run test --changed=<merge base with origin/main>` with lcov coverage,
+  which runs the test files whose imports reach a file that differs from that
+  commit, committed or not, leaving out `*-browser.test.ts`. It converts that
+  lcov in a temporary folder and runs
+  `fallow audit --base origin/main --coverage <that map>`. The map is named
+  even when no test ran (it is then empty, and every score is estimated), so
+  an old `coverage/` is never read, and nothing is written to the working
+  tree. Coverage of part of the suite is enough for the audit because it
+  looks only at changed files, whose importers are the tests that run; what
+  it misses is coverage from the browser tests and from tests that reach a
+  function without importing its file, such as by starting a program.
 - **In CI.** Each of the five `test` shards runs with
   `--coverage --coverage-reporter=lcov` and uploads its `lcov.info` as the
   artifact `lcov-<shard>`, after a failed test too, failing when there is
@@ -690,7 +703,8 @@ back to the estimate:
 
 - **Windows.** The `test-windows` job collects no coverage.
 - **Page code in headless Chrome.** The browser tests run the interface in
-  Chrome, and only the Bun side of those tests is measured. The `webkit`
+  Chrome, and only the Bun side of those tests is measured (`bun run
+  check:audit` does not run them at all). The `webkit`
   job's run on WebKit feeds no coverage; `tests/webkit-driver.test.ts`
   covers the WebKit driver against a stand-in WebKitWebDriver.
 - **Code in another process.** A script or Timber stand-in that a test
