@@ -1,0 +1,70 @@
+name: Refresh test timings
+
+# CI's test shards are balanced by tests/timings.json. Once a week this joins
+# the timings-* artifacts of the last green CI runs on main and, when the
+# durations changed enough to matter (scripts/refresh-timings.ts), opens a
+# pull request with the new file, so nobody has to remember to.
+#
+# It needs "Allow GitHub Actions to create and approve pull requests" (Settings,
+# Actions, General) in the organization and in the repository. CI does not start
+# on such a pull request by itself: whoever reviews it selects "Approve
+# workflows to run" on it first.
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: refresh-test-timings
+  cancel-in-progress: false
+
+permissions:
+  actions: read
+  contents: write
+  pull-requests: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: main
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+      # A run whose artifacts are gone is passed over. With none at all, the
+      # next step fails.
+      - name: Download the timings of the last green runs on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/runs"
+          ids=$(gh run list --workflow ci.yml --branch main --event push --status success --limit 5 --json databaseId --jq '.[].databaseId')
+          for id in $ids; do
+            gh run download "$id" --pattern 'timings-*' --dir "$RUNNER_TEMP/runs/$id" || { rm -rf "$RUNNER_TEMP/runs/$id"; echo "::warning::Run $id has no timings artifacts to download"; }
+          done
+      - name: Rewrite tests/timings.json if it drifted
+        id: refresh
+        run: bun scripts/refresh-timings.ts "$RUNNER_TEMP/runs"
+      # One branch, replaced each time, so at most one such pull request is open.
+      - name: Open or update the pull request
+        if: steps.refresh.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ci/refresh-test-timings
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git commit -m "Refresh the test timings from CI runs on main" tests/timings.json
+          git push --force origin "$BRANCH"
+          # --head matches the branch's name alone, so a fork's pull request from
+          # one of the same name is left out.
+          open=$(gh pr list --head "$BRANCH" --state open --json number,isCrossRepository --jq '.[] | select(.isCrossRepository | not) | .number')
+          if [ -z "$open" ]; then
+            gh pr create --base main --head "$BRANCH" --title "Refresh the test timings" --body "New test durations from the last green CI runs on main, which balance CI's test shards (tests/timings.json). Opened by .github/workflows/timings.yml. To run CI, select **Approve workflows to run** below, then review and merge. The branch is replaced each week, so do not commit to it."
+          fi

@@ -159,7 +159,7 @@ test("installed apps look for updates in the newest published release, and downl
 });
 
 test("every action in every workflow is pinned to a commit", () => {
-	for (const name of ["ci.yml", "release.yml"]) {
+	for (const name of ["ci.yml", "release.yml", "timings.yml"]) {
 		for (const job of Object.values(workflow(name).jobs)) {
 			for (const step of job.steps) {
 				if (step.uses !== undefined) expect(step.uses).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
@@ -208,20 +208,20 @@ test("CI and the release start Chrome once, alone, before the tests start severa
 	}
 });
 
-test("CI runs the tests in five parallel shards with Timber installed, and check passes only when every shard, the build, Fallow, the desktop test, and the WebKit browser tests did", () => {
+test("CI runs the tests in eight parallel shards with Timber installed, and check passes only when every shard, the build, Fallow, the desktop test, and the WebKit browser tests did", () => {
 	const ci = workflow("ci.yml");
 	const scripts = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
 	expect(scripts.test).toBe("bun scripts/test.ts --parallel=4 --timeout=30000 --timings tests/timings.json");
 	expect(scripts["test:serial"]).toBe("bun scripts/test.ts --timeout=30000");
 
 	const shards = ci.jobs.test!;
-	expect(shards.strategy).toEqual({ "fail-fast": false, matrix: { shard: [1, 2, 3, 4, 5] } });
+	expect(shards.strategy).toEqual({ "fail-fast": false, matrix: { shard: [1, 2, 3, 4, 5, 6, 7, 8] } });
 	const steps = runs(shards);
 	const at = (command: string) => steps.findIndex(run => run.startsWith(command));
-	expect(at("bun run test --shard=${{ matrix.shard }}/5")).toBe(steps.length - 1);
+	expect(at("bun run test --shard=${{ matrix.shard }}/8")).toBe(steps.length - 1);
 	// The shard's line coverage goes to the fallow job, and a shard with none
 	// fails. Its files' measured durations are kept for refreshing tests/timings.json.
-	expect(steps.at(-1)).toBe("bun run test --shard=${{ matrix.shard }}/5 --update-timings --coverage --coverage-reporter=lcov --coverage-dir=coverage");
+	expect(steps.at(-1)).toBe("bun run test --shard=${{ matrix.shard }}/8 --update-timings --coverage --coverage-reporter=lcov --coverage-dir=coverage");
 	expect(shards.steps.at(-4)!.run?.trim()).toBe(steps.at(-1));
 	const [lcov, timings, screens] = shards.steps.slice(-3);
 	for (const upload of [lcov!, timings!, screens!]) expect(upload.uses).toStartWith("actions/upload-artifact@");
@@ -229,7 +229,7 @@ test("CI runs the tests in five parallel shards with Timber installed, and check
 	// After a failed test too, so that Fallow reports in the same run (issue 1268). The durations of such a run are not kept.
 	expect(lcov!.if).toBe("${{ !cancelled() }}");
 	expect(timings!.if).toBeUndefined();
-	expect(timings!.with).toMatchObject({ name: "timings-${{ matrix.shard }}", path: "tests/timings.json", "if-no-files-found": "error" });
+	expect(timings!.with).toMatchObject({ name: "timings-${{ matrix.shard }}", path: "tests/timings.json", "if-no-files-found": "error", "retention-days": 14 });
 	// A failed screenshot test's kept, current, and difference images (issue 928), from the shard that ran it.
 	expect(screens!.if).toBe("failure()");
 	expect(screens!.with).toMatchObject({ name: "screen-diffs-${{ matrix.shard }}", path: "artifacts/screen-diffs", "if-no-files-found": "ignore" });
@@ -259,12 +259,12 @@ test("CI's desktop job builds the app and starts it under xvfb on ubuntu-24.04, 
 	expect(scripts["test:desktop"]).toBe("bun scripts/test-desktop.ts");
 });
 
-test("CI's webkit job runs the listed browser tests, split across two runners, on WebKitGTK through WebKitWebDriver under xvfb on ubuntu-24.04, with Timber (issue 930)", () => {
+test("CI's webkit job runs the listed browser tests, split across three runners, on WebKitGTK through WebKitWebDriver under xvfb on ubuntu-24.04, with Timber (issue 930)", () => {
 	const job = workflow("ci.yml").jobs.webkit!;
 	expect(job["runs-on"]).toBe("ubuntu-24.04");
 	const steps = runs(job);
-	expect(job.strategy).toEqual({ "fail-fast": false, matrix: { shard: [1, 2] } });
-	expect(steps.at(-1)).toBe("bun run test:webkit --shard=${{ matrix.shard }}/2");
+	expect(job.strategy).toEqual({ "fail-fast": false, matrix: { shard: [1, 2, 3] } });
+	expect(steps.at(-1)).toBe("bun run test:webkit --shard=${{ matrix.shard }}/3");
 	expect(steps).toContain("bun scripts/fetch-timber.ts --add-to-path");
 	const install = steps.find(run => run.includes("apt-get install"))!;
 	for (const name of ["libwebkit2gtk-4.1-0", "webkit2gtk-driver", "libgl1-mesa-dri", "xvfb"]) expect(install).toContain(name);
@@ -285,11 +285,11 @@ test("CI's fallow job audits a pull request against main and checks the whole re
 	expect(job.steps[0]!.with).toEqual({ "fetch-depth": 0 });
 	const step = (run: string) => job.steps.find(candidate => candidate.run?.trim() === run);
 	expect(runs(job)[0]).toBe("bun install --frozen-lockfile");
-	// Both score CRAP from the coverage of all five shards, merged before either runs.
+	// Both score CRAP from the coverage of all eight shards, merged before either runs.
 	expect(job.needs).toBe("test");
 	const download = job.steps.findIndex(candidate => candidate.uses?.startsWith("actions/download-artifact@"));
 	expect(job.steps[download]!.with).toEqual({ pattern: "lcov-*", path: "lcov" });
-	const merge = job.steps.findIndex(candidate => candidate.run?.trim() === "bun scripts/lcov-to-istanbul.ts lcov/lcov-1/lcov.info lcov/lcov-2/lcov.info lcov/lcov-3/lcov.info lcov/lcov-4/lcov.info lcov/lcov-5/lcov.info");
+	const merge = job.steps.findIndex(candidate => candidate.run?.trim() === "bun scripts/lcov-to-istanbul.ts lcov/lcov-1/lcov.info lcov/lcov-2/lcov.info lcov/lcov-3/lcov.info lcov/lcov-4/lcov.info lcov/lcov-5/lcov.info lcov/lcov-6/lcov.info lcov/lcov-7/lcov.info lcov/lcov-8/lcov.info");
 	expect(merge).toBeGreaterThan(download);
 	// It runs after a failed shard too, unless the run is cancelled, and says then that the scores may be short. Said
 	// before the merge, which fails the job when a shard left no coverage (issue 1268).
@@ -306,6 +306,31 @@ test("CI's fallow job audits a pull request against main and checks the whole re
 		expect(job.steps.findIndex(candidate => candidate.run?.startsWith(run))).toBeGreaterThan(merge);
 	// Every action is pinned by its commit, as in the other jobs.
 	for (const uses of job.steps.flatMap(candidate => candidate.uses === undefined ? [] : [candidate.uses])) expect(uses).toMatch(/@[0-9a-f]{40}$/);
+});
+
+test("every shard of a CI run reads the committed timings: none restores or downloads another (issue 1262)", () => {
+	const ci = workflow("ci.yml");
+	for (const name of ["test", "webkit"]) {
+		const uses = ci.jobs[name]!.steps.flatMap(step => step.uses === undefined ? [] : [step.uses.split("@")[0]!]);
+		expect(uses).not.toContain("actions/cache");
+		expect(uses).not.toContain("actions/cache/restore");
+		expect(uses).not.toContain("actions/download-artifact");
+	}
+});
+
+test("a weekly run opens a pull request with the timings of the last green runs on main (issue 1262)", () => {
+	const timings = workflow("timings.yml");
+	expect(timings.on.schedule).toEqual([{ cron: "23 5 * * 1" }]);
+	expect(Object.keys(timings.on)).toEqual(["schedule", "workflow_dispatch"]);
+	expect(timings.permissions).toEqual({ actions: "read", contents: "write", "pull-requests": "write" });
+	const job = timings.jobs.refresh!;
+	expect(job.steps[0]!.with).toEqual({ ref: "main" });
+	const [download, script, open] = runs(job);
+	expect(download).toContain("gh run list --workflow ci.yml --branch main --event push --status success");
+	expect(download).toContain("gh run download \"$id\" --pattern 'timings-*'");
+	expect(script).toBe('bun scripts/refresh-timings.ts "$RUNNER_TEMP/runs"');
+	expect(job.steps.find(step => step.run?.trim() === open)!.if).toBe("steps.refresh.outputs.changed == 'true'");
+	expect(open).toContain("gh pr create");
 });
 
 test("every desktop build fetches and checks the pinned Timber before it builds", () => {

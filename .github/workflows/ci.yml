@@ -16,20 +16,20 @@ permissions:
 
 jobs:
   # The suite is bound by Git, Timber, and browser processes, so it runs in
-  # Bun's parallel workers and splits across five runners. tests/timings.json
+  # Bun's parallel workers and splits across eight runners. tests/timings.json
   # balances the shards by measured file duration; scripts/test.ts gives a
   # test file it does not list the median, and leaves out a file that is
   # gone. Each shard measures its own files here and uploads them as
-  # timings-<shard>; to refresh the whole file from a run (CONTRIBUTING.md,
-  # "Running tests"):
-  #   gh run download <run-id> --pattern 'timings-*' --dir timings
-  #   jq -s '{version: 1, files: (map(.files) | add)}' timings/*/timings.json > tests/timings.json
+  # timings-<shard>, which timings.yml reads once a week to open a pull request
+  # that refreshes the file. Every shard of a run checks out the same commit,
+  # so all read the same file: never restore it from a cache here, or two
+  # shards could split the files differently and some test would run in none.
   test:
-    name: test (${{ matrix.shard }}/5)
+    name: test (${{ matrix.shard }}/8)
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -52,12 +52,12 @@ jobs:
       - name: Start Chrome once
         run: timeout 120 google-chrome --headless=new --no-sandbox --no-first-run --disable-extensions --dump-dom about:blank
       # Each shard writes its line coverage as lcov for the fallow job, which
-      # merges the five (docs/architecture.md, "Test coverage for Fallow"),
+      # merges the eight (docs/architecture.md, "Test coverage for Fallow"),
       # and rewrites tests/timings.json with its own files' durations. The
       # coverage is uploaded after a failed test too, so that Fallow reports
       # in the same run; the durations only when every test passed, since
       # those of a failed file would skew the balance.
-      - run: bun run test --shard=${{ matrix.shard }}/5 --update-timings --coverage --coverage-reporter=lcov --coverage-dir=coverage
+      - run: bun run test --shard=${{ matrix.shard }}/8 --update-timings --coverage --coverage-reporter=lcov --coverage-dir=coverage
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -73,7 +73,8 @@ jobs:
           path: tests/timings.json
           if-no-files-found: error
           overwrite: true
-          retention-days: 3
+          # Long enough for the weekly refresh (timings.yml) to find runs.
+          retention-days: 14
       # A screenshot test that fails writes the screen's kept, current, and
       # difference images into artifacts/screen-diffs (docs/architecture.md,
       # "Screenshot tests"). Only the shard that ran it has any.
@@ -132,15 +133,15 @@ jobs:
   # (issue 930; docs/decisions/0003-webkit-browser-tests.md). webkit2gtk-driver
   # brings WebKitWebDriver; libwebkit2gtk-4.1-0 brings the MiniBrowser it
   # starts. Under xvfb, one file at a time (scripts/test-webkit.ts), so the
-  # files are split across two runners, each with a display of its own.
+  # files are split across three runners, each with a display of its own.
   # Timber is installed as for the shards, so a listed test of a real
   # repository runs here too instead of being skipped.
   webkit:
-    name: webkit (${{ matrix.shard }}/2)
+    name: webkit (${{ matrix.shard }}/3)
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -155,7 +156,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 webkit2gtk-driver libgl1-mesa-dri xvfb
-      - run: bun run test:webkit --shard=${{ matrix.shard }}/2
+      - run: bun run test:webkit --shard=${{ matrix.shard }}/3
 
   # Fallow: unused files, exports, and dependencies, import cycles, and the
   # complexity and CRAP of every function (package.json, check:fallow), on a
@@ -185,7 +186,7 @@ jobs:
           pattern: lcov-*
           path: lcov
       - name: Merge the shards' coverage
-        run: bun scripts/lcov-to-istanbul.ts lcov/lcov-1/lcov.info lcov/lcov-2/lcov.info lcov/lcov-3/lcov.info lcov/lcov-4/lcov.info lcov/lcov-5/lcov.info
+        run: bun scripts/lcov-to-istanbul.ts lcov/lcov-1/lcov.info lcov/lcov-2/lcov.info lcov/lcov-3/lcov.info lcov/lcov-4/lcov.info lcov/lcov-5/lcov.info lcov/lcov-6/lcov.info lcov/lcov-7/lcov.info lcov/lcov-8/lcov.info
       - name: Audit the change
         if: github.event_name == 'pull_request'
         run: bunx --no-install fallow audit --base origin/main --coverage coverage/coverage-final.json

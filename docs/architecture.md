@@ -396,7 +396,7 @@ when WebKitWebDriver (`WEBKIT_WEBDRIVER_BIN` names another) or MiniBrowser
 (`MINIBROWSER_BIN`) is missing. `bun run test:webkit` runs the files in
 `WEBKIT_TESTS` (`tests/support/webkit-tests.ts`), the tests of the wheel
 and of the window that never scrolls, that way under xvfb, one at a time;
-given files, it runs those. The CI job `webkit` splits them across two runners
+given files, it runs those. The CI job `webkit` splits them across three runners
 with `--shard`, balanced by Chrome's durations in `tests/timings.json`.
 `NOT_ON_WEBKIT_YET` lists every other browser test with why. A new browser
 test goes on one of the two lists, or `tests/webkit-tests.test.ts` fails.
@@ -700,11 +700,11 @@ JavaScriptCore and writes neither: `bun test --coverage` writes text or lcov.
   looks only at changed files, whose importers are the tests that run; what
   it misses is coverage from the browser tests and from tests that reach a
   function without importing its file, such as by starting a program.
-- **In CI.** Each of the five `test` shards runs with
+- **In CI.** Each of the eight `test` shards runs with
   `--coverage --coverage-reporter=lcov` and uploads its `lcov.info` as the
   artifact `lcov-<shard>`, after a failed test too, failing when there is
   none. The `fallow` job waits for the shards (`needs: test`), runs unless the
-  run is cancelled, downloads the five, merges them, and
+  run is cancelled, downloads the eight, merges them, and
   passes `--coverage coverage/coverage-final.json` to both the audit and the
   full check. The merge names each shard's file, so a missing one fails the
   job instead of leaving the scores estimated. The paths are already
