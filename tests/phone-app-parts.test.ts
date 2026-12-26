@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-	NO_OFFER_REASON, TAKEN_OVER_REASON, afterRemoval, hasHeader, answersWithin, codeStepOffer, comeBackStep, connectedScreen, endsSetupWaits, findWorktree, forgetReload, openedAway, openedEffectPlan, openedEffectStep, openedSessionStep, openingScreen, settledRead, shownWorktree, socketHeld, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem,
+	NO_OFFER_REASON, TAKEN_OVER_REASON, hasHeader, answersWithin, codeStepOffer, comeBackStep, endsSetupWaits, findWorktree, forgetReload, openedAway, openedEffectPlan, openedEffectStep, openedSessionStep, settledRead, shownWorktree, socketHeld, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem,
 } from "../src/phone/app-parts";
 import nacl from "tweetnacl";
 import { codeOfToken, publicOffer } from "../src/shared/phone/offer";
@@ -14,15 +14,6 @@ const workspace = (repositories: unknown[] | null, problem: string | null) => ({
 const refusing = () => {
 	throw new Error("no storage");
 };
-
-describe("after Done removed a worktree (issue 458)", () => {
-	test("its own screen becomes Workspace, also when an arena or a terminal opened it, and any other screen stays", () => {
-		const opened = { name: "worktree", id: "w1", back: { name: "arena" }, session: "s1" };
-		expect(afterRemoval(opened, "w1")).toEqual({ name: "workspace" });
-		const elsewhere = [{ ...opened, id: "w2" }, { name: "settings" }, { name: "workspace" }];
-		for (const screen of elsewhere) expect(afterRemoval(screen, "w1")).toBe(screen as never);
-	});
-});
 
 describe("settling a connection", () => {
 	test("names what the page does for each result", () => {
@@ -69,20 +60,6 @@ describe("the workspace after a failure", () => {
 		expect(workspaceProblem(null, { state: "lost", replaced: true })).toBe(TAKEN_OVER_REASON);
 		expect(workspaceProblem(null, { state: "lost", replaced: false })).toBeNull();
 		expect(workspaceProblem(null, { state: "connected" })).toBeNull();
-	});
-});
-
-describe("a connection that worked", () => {
-	test("moves Welcome on to the Workspace, and leaves another screen", () => {
-		expect(connectedScreen({ name: "welcome", reason: null }, false)).toEqual({ name: "workspace" });
-		const worktree = { name: "worktree", id: "w" };
-		expect(connectedScreen(worktree, false)).toBe(worktree);
-	});
-
-	test("moves Confirm on only when the connection came from Confirm", () => {
-		const confirm = { name: "confirm", reason: null };
-		expect(connectedScreen(confirm, true)).toEqual({ name: "workspace" });
-		expect(connectedScreen(confirm, false)).toBe(confirm);
 	});
 });
 
@@ -265,10 +242,8 @@ describe("the tapped notification's effect", () => {
 		expect(shownWorktree(repositories, { name: "workspace" }, true)).toBeNull();
 	});
 
-	test("a paired phone opens on the worktree it was on, which waits until a tapped notification was looked for (issue 911)", () => {
-		expect(openingScreen(null)).toEqual({ name: "workspace" });
-		const left = openingScreen("w1");
-		expect(left).toEqual({ name: "worktree", id: "w1", restored: true });
+	test("one the app came back to waits until a tapped notification was looked for (issue 911)", () => {
+		const left = { name: "worktree", id: "w1", restored: true };
 		expect(shownWorktree(repositories, left, false)).toBeNull();
 		expect(shownWorktree(repositories, left, true)).toMatchObject({ restored: true, key: "w1\0\0" });
 		// One the person opened does not wait.

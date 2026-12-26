@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { insteadOfRestored } from "../src/phone/app-parts";
 import { foldersRead } from "../src/phone/files-tree";
 import { MAX_WORKTREES, type WorktreePlace, blankPlace, createPlaces, openedPart, readPlaces, spotKeeper, worktreeStart, topRef, topsOf, unkeptPlace } from "../src/phone/places";
 import { listOf, listReady, openedOf } from "../src/phone/use-files";
 import { idleText } from "../src/phone/text-search-state";
 import { unreadList } from "../src/phone/files-format";
-import type { Repository } from "../src/shared/model";
 
 /** The places over a store in memory, with a clock the test runs by hand. */
 function rig(text: string | null = null) {
@@ -192,24 +190,6 @@ describe("what a worktree's screen starts with", () => {
 		expect(worktreeStart(left, { session: "other" }, all)).toEqual({ tab: "sessions", session: "other", file: null, diff: null });
 		expect(worktreeStart(left, { tab: "pull-request" }, all)).toEqual({ tab: "pull-request", session: null, file: null, diff: null });
 		expect(worktreeStart(left, { tab: "sessions" }, all)).toEqual({ tab: "sessions", session: null, file: null, diff: null });
-	});
-});
-
-describe("the screen the app came back to", () => {
-	const repositories = [{ path: "/r", worktrees: [{ id: "w" }] }] as unknown as Repository[];
-	const restored = { name: "worktree", id: "w", restored: true };
-
-	test("waits for the list, then stays, or is Workspace when the worktree is gone", () => {
-		expect(insteadOfRestored(restored, null, false)).toBeNull();
-		expect(insteadOfRestored(restored, repositories, false)).toBeNull();
-		expect(insteadOfRestored(restored, [], false)).toEqual({ name: "workspace" });
-	});
-
-	test("a tapped notification takes its place while the list is not read; a screen the person opened is left alone", () => {
-		expect(insteadOfRestored(restored, null, true)).toEqual({ name: "workspace" });
-		expect(insteadOfRestored(restored, repositories, true)).toBeNull();
-		expect(insteadOfRestored({ name: "worktree", id: "gone" }, repositories, true)).toBeNull();
-		expect(insteadOfRestored({ name: "settings" }, [], false)).toBeNull();
 	});
 });
 

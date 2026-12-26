@@ -5,7 +5,8 @@ import type { Connection, SocketEngine } from "./socket-engine";
 
 /**
  * The decisions of the phone page in App.tsx, kept apart from its hooks and
- * markup so they are tested without a browser.
+ * markup so they are tested without a browser. Which screen shows, and where
+ * Back goes, are in navigation.ts.
  */
 
 /** What the page says when the same phone paired again in another tab. */
@@ -79,16 +80,6 @@ export function forgetReload(storage: () => Pick<Storage, "removeItem">): void {
 /** The workspace with `reason` as its problem while it has no list yet; a list already shown keeps its problem. */
 export function keptProblem<T extends { repositories: unknown[] | null; problem: string | null }>(before: T, reason: string): T {
 	return { ...before, problem: before.repositories === null ? reason : before.problem };
-}
-
-/**
- * The screen once connected: the Workspace in place of Welcome, and in place of
- * Confirm only when the connection came from Confirm (`fromConfirm`). A
- * connection that is not from Confirm never takes Confirm away: it may hold
- * an offer not yet scanned in. Any other screen stays.
- */
-export function connectedScreen<T extends { name: string }>(before: T, fromConfirm: boolean): T | { name: "workspace" } {
-	return before.name === "welcome" || (before.name === "confirm" && fromConfirm) ? { name: "workspace" } : before;
 }
 
 /** Whether a connection change ends the setup waits: a socket that was lost or revoked will not hear the setup session end. */
@@ -264,21 +255,6 @@ export function settledRead(now: { id: string; done: boolean } | null, id: strin
 }
 
 /**
- * The screen in place of one the app came back to by itself (issue 911), or null to leave it. Workspace once the list
- * was read and has no such worktree, and also while a tapped notification waits and the list was not read yet, so the
- * remembered session is never opened, and marked seen, before the tapped one.
- */
-export function insteadOfRestored(screen: { name: string; id?: string; restored?: boolean | undefined }, repositories: readonly Repository[] | null, tapped: boolean): { name: "workspace" } | null {
-	if (screen.name !== "worktree" || screen.restored !== true) return null;
-	const keep = repositories === null ? !tapped : findWorktree(repositories, screen.id ?? "") !== null;
-	return keep ? null : { name: "workspace" };
-}
-
-/** The screen a paired phone opens on: the worktree it was on, else Workspace, which also shows until the list is read. */
-export const openingScreen = (left: string | null): { name: "workspace" } | { name: "worktree"; id: string; restored: true } =>
-	left === null ? { name: "workspace" } : { name: "worktree", id: left, restored: true };
-
-/**
  * The worktree screen's worktree and what keys its page, or null when the page is not on one or its worktree is not
  * listed. One the app came back to waits until the page has `looked` for a tapped notification, which may take its place.
  */
@@ -290,13 +266,6 @@ export function shownWorktree(repositories: readonly Repository[] | null, screen
 	// The tab is in the key, so a worktree opened on a tab, as on its pull request mounts afresh, with that tab chosen.
 	return { ...found, session: screen.session, tab: screen.tab, restored, key: `${found.worktree.id}\0${screen.session ?? ""}\0${screen.tab ?? ""}` };
 }
-
-/**
- * The screen after Done removed the worktree `id` (issue 458): Workspace in place of it, also when it was opened from
- * an arena, and any other screen as it is, since the answer can come after the person went elsewhere.
- */
-export const afterRemoval = <Screen extends { name: string; id?: string | undefined }>(screen: Screen, id: string): Screen | { name: "workspace" } =>
-	screen.name === "worktree" && screen.id === id ? { name: "workspace" } : screen;
 
 /** Whether the screen of this name has a header, whose surface the status bar's color follows. Welcome and Confirm have none. */
 export function hasHeader(screen: string): boolean {
