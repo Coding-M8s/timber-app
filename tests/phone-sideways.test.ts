@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { NO_KEYBOARD, keyboardInset, keyboardIsOpen, keyboardMark, viewportReader, visiblePart } from "../src/phone/keyboard";
 import { SIDEWAYS_QUERY, fittingColumns, wantsToLend } from "../src/phone/sideways";
 import { MAX_LENT_COLUMNS } from "../src/shared/phone/methods";
+import { appRule, phoneStyles } from "./support/phone-app-rule";
 
 describe("the sideways query", () => {
 	test("is the very one the stylesheet uses", () => {
@@ -15,6 +16,16 @@ describe("the sideways query", () => {
 		expect([wantsToLend(true, true), wantsToLend(false, true), wantsToLend(true, false)]).toEqual([true, false, false]);
 		// With this phone's own width wanted (issue 1161), upright too.
 		expect([wantsToLend(false, true, true), wantsToLend(false, false, true)]).toEqual([true, false]);
+	});
+});
+
+describe("the home-screen app's height (issue 1187)", () => {
+	test("is 100vh on the root, only where the browser is iOS's and the page is an app, and the screens stay 100dvh", () => {
+		expect(appRule().replace(/\s+/g, " ").trim()).toBe("html, body { height: 100vh; overflow: hidden; }");
+		// Nowhere else: a Safari tab and Android keep the height they had.
+		const rest = phoneStyles().replace(appRule(), "").replace(/\/\*[\s\S]*?\*\//g, "");
+		expect(rest).not.toContain("100vh");
+		expect(rest).toContain(".screen {\n\tdisplay: flex;\n\tflex-direction: column;\n\theight: 100dvh;");
 	});
 });
 

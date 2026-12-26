@@ -6,8 +6,10 @@ import { type PageSize, type TurnPage, TURN_HELP, leftShort, pageSize, turnHelp,
 
 /* Issue 1159: an iPhone's home-screen app after a turn, as webkit.org/b/322083, 259902 and 336381 say it reads, and what Settings says of a screen that does not turn. No iPhone was used. */
 
-const GOOD: PageSize = { innerHeight: 669, clientHeight: 669, pageTop: 0, scale: 1 };
-const BAD: PageSize = { innerHeight: 669, clientHeight: 587, pageTop: -82, scale: 1 };
+const GOOD: PageSize = { innerWidth: 867, innerHeight: 669, clientHeight: 669, pageTop: 0, scale: 1 };
+const BAD: PageSize = { innerWidth: 867, innerHeight: 669, clientHeight: 587, pageTop: -82, scale: 1 };
+/* Upright, as measured on a page that fills the screen (issue 1187): `clientHeight` stays short. */
+const UPRIGHT: PageSize = { innerWidth: 430, innerHeight: 932, clientHeight: 873, pageTop: 0, scale: 1 };
 const CONTENT = "width=device-width, initial-scale=1, viewport-fit=cover";
 const SHORTER = "width=device-width, initial-scale=1";
 
@@ -16,8 +18,12 @@ test("a page is short when it is less high than its window or starts below its t
 	expect(withoutFit(CONTENT)).toBe(SHORTER);
 });
 
+test("upright, a short clientHeight says nothing, but a page starting below its top still does (issue 1187)", () => {
+	expect([UPRIGHT, { ...UPRIGHT, pageTop: -59 }].map(leftShort)).toEqual([false, true]);
+});
+
 test("the page's size is read from the window, with or without a visual viewport", () => {
-	const window = { innerHeight: 669, scrollY: 0, document: { documentElement: { clientHeight: 587 } } };
+	const window = { innerWidth: 867, innerHeight: 669, scrollY: 0, document: { documentElement: { clientHeight: 587 } } };
 	expect(pageSize({ ...window, visualViewport: { pageTop: -82, scale: 1 } })).toEqual(BAD);
 	expect(pageSize({ ...window, scrollY: -82, visualViewport: null })).toEqual(BAD);
 });
@@ -82,6 +88,18 @@ describe("the repair after a turn", () => {
 		page.size = GOOD;
 		pass(10_000);
 		expect([written, waiting.size]).toEqual([[SHORTER, CONTENT], 0]);
+	});
+
+	test("never writes the tag of an upright page whose clientHeight alone is short (issue 1187)", () => {
+		const { written, pass, say, turn } = standIn(UPRIGHT);
+		pass(10_000);
+		turn();
+		pass(10_000);
+		say("visibilitychange");
+		pass(10_000);
+		say("focusout");
+		pass(10_000);
+		expect(written).toEqual([]);
 	});
 
 	test("gives up after two repairs, until the next turn", () => {

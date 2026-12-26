@@ -21,6 +21,7 @@ export function turnHelp(phone: { apple(): boolean; ownApp(): boolean }): { titl
 
 /** What the page says of its size. */
 export interface PageSize {
+	innerWidth: number;
 	innerHeight: number;
 	clientHeight: number;
 	pageTop: number;
@@ -28,21 +29,25 @@ export interface PageSize {
 }
 
 /** The size of `window`'s page, or a stand-in's. */
-export function pageSize({ innerHeight, scrollY, visualViewport, document }: {
+export function pageSize({ innerWidth, innerHeight, scrollY, visualViewport, document }: {
+	innerWidth: number;
 	innerHeight: number;
 	scrollY: number;
 	visualViewport: Pick<VisualViewport, "pageTop" | "scale"> | null;
 	document: { documentElement: { clientHeight: number } };
 }): PageSize {
 	const { pageTop, scale } = visualViewport ?? { pageTop: scrollY, scale: 1 };
-	return { innerHeight, clientHeight: document.documentElement.clientHeight, pageTop: Math.min(scrollY, pageTop), scale };
+	return { innerWidth, innerHeight, clientHeight: document.documentElement.clientHeight, pageTop: Math.min(scrollY, pageTop), scale };
 }
 
-/** Whether the page was left shorter than its window, or starting below its top. A pinch zoom says nothing of it. */
-export const leftShort = ({ innerHeight, clientHeight, pageTop, scale }: PageSize): boolean =>
-	!isZoomed(scale) && (clientHeight < innerHeight - 1 || pageTop < -1);
+/**
+ * Whether the page was left shorter than its window, or starting below its top. A pinch zoom says nothing of it. Its
+ * height says so only sideways: upright, an iPhone's `clientHeight` can stay short of a page that fills the screen (issue 1187).
+ */
+export const leftShort = ({ innerWidth, innerHeight, clientHeight, pageTop, scale }: PageSize): boolean =>
+	!isZoomed(scale) && ((innerWidth > innerHeight && clientHeight < innerHeight - 1) || pageTop < -1);
 
-const sameSize = (a: PageSize, b: PageSize): boolean => a.innerHeight === b.innerHeight && a.clientHeight === b.clientHeight && a.pageTop === b.pageTop;
+const sameSize = (a: PageSize, b: PageSize): boolean => a.innerWidth === b.innerWidth && a.innerHeight === b.innerHeight && a.clientHeight === b.clientHeight && a.pageTop === b.pageTop;
 
 /** The viewport tag without its `viewport-fit`, which is what makes iOS lay the page out anew. */
 export const withoutFit = (content: string): string => content.split(",").filter(part => !part.trim().startsWith("viewport-fit")).join(",");
