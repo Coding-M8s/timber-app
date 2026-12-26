@@ -97,6 +97,11 @@ export function promptEndedMessage(agent: string, what: DeliveredText = "prompt"
 		: `${agent} ended before it was ready for the prompt, so it was not sent.`;
 }
 
+/** Why a new agent's prompt was typed and not sent: it asked something before Enter. */
+export function promptAskedMessage(agent: string): string {
+	return `${agent} asked a question before Timber pressed Enter, so the text is in its input and not sent.`;
+}
+
 /** Why it was not sent to an agent the session host kept: the app quit before the agent was ready. */
 export function promptQuitMessage(agent: string): string {
 	return `Timber closed before ${agent} was ready for its text, so it was not sent.`;

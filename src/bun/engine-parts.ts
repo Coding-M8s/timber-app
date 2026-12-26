@@ -4,6 +4,7 @@ import { type CrewPlanParts, type CrewPlanRunner, createCrewPlanRunner } from ".
 import type { TerminalSession } from "../shared/terminal";
 import { isRunningOrchestrator } from "../shared/orchestrator";
 import { type DispatchParts, type DispatchRunner, createDispatchRunner } from "../shared/dispatch-runner";
+import { type FollowUpParts, type FollowUpRunner, createFollowUpRunner } from "../shared/follow-up-runner";
 import type { UsageReader } from "./agent-usage";
 import type { TimberStatus } from "../shared/model";
 import { type SessionWakes, type SessionWakesDependencies, createSessionWakes } from "../shared/session-wakes";
@@ -157,22 +158,33 @@ export function createWakes(saved: SessionWakesDependencies["saved"], terminals:
 	});
 }
 
+/** The repositories in the list, as the runners over them ask. */
+const listedRepositories = (repositories: ListParts["repositories"]) => ({
+	repositories: async () => (await repositories.watchTargets()).map(target => target.path),
+	includes: (repository: string) => repositories.includes(repository),
+	find: (repository: string) => repositories.find(repository),
+});
+
+/** Whether an agent sleeps in the worktree at a path. `sleeping` names them by `Worktree.id`. */
+const asleepIn = (repositories: ListParts["repositories"], sleeping: () => readonly string[]) => async (repository: string, path: string) => {
+	const worktree = (await repositories.findKnown(repository))?.worktrees.find(each => each.path === path);
+	return worktree !== undefined && sleeping().includes(worktree.id);
+};
+
 /**
  * Dispatch over the list, the preferences, and the sessions of the parts above (see ../shared/dispatch-runner.ts). `sleeping` names the worktrees where an agent sleeps, by `Worktree.id`, and
  * `sleepingOrchestrators` the saved agents of the orchestrators that sleep. `usage` reads the plan limits (./agent-usage.ts).
  */
 export function createDispatches(
 	{ repositories, preferences, terminals }: Pick<ListParts, "repositories" | "preferences"> & Pick<SessionParts, "terminals">,
-	{ sleepingOrchestrators, usage, ...options }: Pick<DispatchParts, "saved" | "create" | "workflows" | "setupWait" | "tell" | "changed" | "setMergeBase" | "ready" | "elsewhere" | "listIssues" | "readIssueDetails" | "searchIssues" | "sleeping"> & {
+	{ sleepingOrchestrators, usage, ...options }: Pick<DispatchParts, "sendBacks" | "saved" | "create" | "workflows" | "setupWait" | "tell" | "changed" | "setMergeBase" | "ready" | "elsewhere" | "listIssues" | "readIssueDetails" | "searchIssues" | "sleeping"> & {
 		sleepingOrchestrators: () => readonly string[];
 		usage: Pick<UsageReader, "planFor" | "accountFor">;
 	},
 ): DispatchRunner {
 	return createDispatchRunner({
 		...options,
-		repositories: async () => (await repositories.watchTargets()).map(target => target.path),
-		includes: repository => repositories.includes(repository),
-		find: repository => repositories.find(repository),
+		...listedRepositories(repositories),
 		known: repository => repositories.findKnown(repository),
 		preferences: () => preferences.load(),
 		programOf: (executable, args, chosen) => terminals.commandProgram(executable, args, chosen),
@@ -185,17 +197,46 @@ export function createDispatches(
 }
 
 /**
+ * The follow-ups for workers over the list, the preferences, and the sessions of the parts above (see ../shared/follow-up-runner.ts).
+ * `sleeping` names the worktrees where an agent sleeps, by `Worktree.id`.
+ */
+export function createFollowUps(
+	{ repositories, preferences, terminals }: Pick<ListParts, "repositories" | "preferences"> & Pick<SessionParts, "terminals">,
+	{ sleeping, ...options }: Pick<FollowUpParts, "saved" | "dispatch" | "ready" | "elsewhere" | "tell"> & {
+		sleeping: () => readonly string[];
+	},
+): FollowUpRunner {
+	return createFollowUpRunner({
+		...options,
+		...listedRepositories(repositories),
+		sessions: worktree => terminals.followUpSessions(worktree),
+		type: (session, text, enter, settled) => terminals.followUp(session, text, enter, settled),
+		asleep: asleepIn(repositories, sleeping),
+		enabled: async () => (await preferences.load()).showOrchestration,
+		async rules() {
+			const { agentSignInKinds, agentFollowUpsOff } = await preferences.load();
+			return { agentSignInKinds, agentFollowUpsOff };
+		},
+		newId: () => crypto.randomUUID(),
+	});
+}
+
+/**
  * The orchestrator's plan over the list, the saved agents, and the sessions of the parts above (see ../shared/crew-plan-runner.ts). `usage` reads
  * the plan limits, as Dispatch does.
  */
 export function createCrewPlans(
 	{ repositories, preferences, terminals, crew }: Pick<ListParts, "repositories" | "preferences"> & Pick<SessionParts, "terminals" | "crew">,
-	{ usage, ...options }: Pick<CrewPlanParts, "saved" | "dispatch" | "elsewhere" | "createIssue" | "trackers" | "tell"> & {
+	{ usage, sleeping, ...options }: Pick<CrewPlanParts, "saved" | "dispatch" | "elsewhere" | "createIssue" | "trackers" | "tell" | "followUps"> & {
 		usage: Pick<UsageReader, "planFor">;
+		sleeping: () => readonly string[];
 	},
 ): CrewPlanRunner {
 	return createCrewPlanRunner({
 		...options,
+		followUpsOff: async () => (await preferences.load()).agentFollowUpsOff,
+		sessions: worktree => terminals.followUpSessions(worktree),
+		asleep: asleepIn(repositories, sleeping),
 		includes: repository => repositories.includes(repository),
 		find: repository => repositories.find(repository),
 		agents: async () => (await preferences.load()).agents,

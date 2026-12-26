@@ -495,6 +495,14 @@ export const CREW_FAILED_KINDS: readonly DispatchFailure["kind"][] = ["closed", 
 /** Add to a list kept short. */
 export const keptLast = <Value>(list: readonly Value[], ...added: Value[]) => [...list, ...added].slice(-CREW_KEPT);
 
+/** A plan with the reply to a request, the last word for it. */
+export const withCrewReply = (plan: CrewPlanSaved, { id, session }: { id: string; session: string }, text: string): CrewPlanSaved =>
+	({ ...plan, replies: keptLast(plan.replies.filter(each => each.id !== id), { id, session, text }) });
+
+/** A plan whose worker was handed work again, so how it goes is told of again. */
+export const withWorkerAgain = (plan: CrewPlanSaved, worker: string): CrewPlanSaved =>
+	({ ...plan, reported: plan.reported.filter(each => each !== worker), running: plan.running.filter(each => each !== worker) });
+
 /** A plan with one more event for `wait`, and its worker told of. */
 export const withCrewEvent = (plan: CrewPlanSaved, event: CrewEvent): CrewPlanSaved => ({
 	...plan, events: keptLast(plan.events, event), reported: keptLast(plan.reported, event.worker), running: plan.running.filter(worker => worker !== event.worker),

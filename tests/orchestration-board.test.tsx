@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { CrewQuestionView, type CrewQuestionViewProps } from "../src/mainview/components/card-addons/CrewQuestion";
+import { FollowUpsView, type FollowUpsViewProps, saveEdit } from "../src/mainview/components/card-addons/FollowUp";
 import { NOT_WAITING } from "../src/shared/crew";
 import { OrchestrationBoardView, type OrchestrationBoardViewProps } from "../src/mainview/components/OrchestrationBoard";
 import { type OrchestrationDraft, OrchestrationSectionView } from "../src/mainview/components/settings/OrchestrationSection";
@@ -195,6 +196,49 @@ describe("a worktree whose agent asks (issue 1235)", () => {
 	test("is no worker while the orchestrator holds it, whose tile has the question", () => {
 		const listed = repositoryOf([worktree("/w/main", { primary: true })]);
 		expect(workersOf(listed, sources({ questions: [question("/w/main")], held: () => true }))).toEqual([]);
+	});
+
+	test("a card's follow-ups show each message, why it waits, and only what can be done with it now (issue 1239)", () => {
+		const waiting = (more: Partial<FollowUpsViewProps["waiting"][number]>) => ({ id: "f1", worktree: "/w/a", from: "person" as const, text: "Fix the check.", reason: "You are holding it.", send: "send" as const, held: true, sending: false, ...more });
+		const view = (more: Partial<FollowUpsViewProps>) => renderToStaticMarkup(
+			<FollowUpsView waiting={[]} canWrite open={false} draft="" busy={false} failure={null} onOpen={() => {}} onDraft={() => {}} onAdd={() => {}} onChange={async () => ({ outcome: "done" })} {...more} />,
+		);
+		expect(view({})).toContain(">Follow up</button>");
+		expect(view({ canWrite: false })).not.toContain(">Follow up</button>");
+		const held = view({ waiting: [waiting({})] });
+		expect(held).toContain("Fix the check.");
+		expect(held).toContain("You are holding it.");
+		expect(held).toContain(">Send now</button>");
+		expect(held).not.toContain(">Hold</button>");
+		const over = view({ waiting: [waiting({ held: false, send: "paste", from: "orchestrator", reason: "Something is typed." })] });
+		expect(over).toContain("From the orchestrator. Something is typed.");
+		expect(over).toContain(">Type without Enter</button>");
+		expect(over).toContain(">Hold</button>");
+		expect(view({ waiting: [waiting({ send: "again" })] })).toContain(">Send again</button>");
+		const going = view({ waiting: [waiting({ held: false, send: null, sending: true })] });
+		expect(going).not.toContain(">Send now</button>");
+		expect(going).toMatch(/disabled="">Remove<\/button>/);
+		const writing = view({ open: true, draft: "", failure: "That worker's worktree is not there any more." });
+		expect(writing).toContain('aria-label="Follow-up"');
+		expect(writing).toMatch(/disabled="">Send<\/button>/);
+		expect(writing).toContain("not there any more.");
+	});
+
+	test("leaving a follow-up's field releases it only once its new words are saved (issue 1239)", async () => {
+		const free = { text: "Fix it.", held: false };
+		const asked: string[] = [];
+		const change = (outcome: "done" | "refused"): FollowUpsViewProps["onChange"] => async one => {
+			asked.push(one.kind);
+			return outcome === "done" ? { outcome } : { outcome, message: "Too long." };
+		};
+		expect(await saveEdit("f1", free, "Fix both.", change("done"))).toBe(true);
+		expect(asked.splice(0)).toEqual(["edit", "hold"]);
+		expect(await saveEdit("f1", free, "Fix both.", change("refused"))).toBe(false);
+		expect(asked.splice(0)).toEqual(["edit"]);
+		expect(await saveEdit("f1", free, null, change("done"))).toBe(true);
+		expect(asked.splice(0)).toEqual(["hold"]);
+		expect(await saveEdit("f1", { ...free, held: true }, "Fix it.", change("done"))).toBe(true);
+		expect(asked).toEqual([]);
 	});
 
 	test("its card shows the words, the choices, a field, and which session asked when it is not the screen's", () => {

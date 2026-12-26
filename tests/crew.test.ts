@@ -78,12 +78,16 @@ describe("who may hand out work", () => {
 describe("the orchestrator's commands", () => {
 	const read = (fields: Record<string, unknown>) => parseCrewRequest(JSON.stringify(record(fields)), SESSION);
 
-	test("each is read with its own fields, and send is not answered yet", () => {
+	test("each is read with its own fields", () => {
 		expect(read({ command: "propose", text: "{}" })).toEqual({ kind: "command", id: id("a"), request: { id: id("a"), command: "propose", text: "{}" } });
 		expect(read({ command: "delegate", worker: "GH-12", role: "implementer", agent: "Plain", model: "opus", text: "Do it." }))
 			.toEqual({ kind: "command", id: id("a"), request: { id: id("a"), command: "delegate", text: "Do it.", worker: "GH-12", role: "implementer", agent: "Plain", model: "opus" } });
 		for (const command of ["wait", "status"] as const) expect(read({ command, text: undefined })).toEqual({ kind: "command", id: id("a"), request: { id: id("a"), command } });
-		expect(read({ command: "send", worker: "GH-12" })).toMatchObject({ kind: "refused" });
+		expect(read({ command: "send", worker: "GH-12", text: "Fix it." }))
+			.toEqual({ kind: "command", id: id("a"), request: { id: id("a"), command: "send", worker: "GH-12", text: "Fix it." } });
+		expect(read({ command: "send", worker: "GH-12", questionId: id("b"), text: "Yes." })).toMatchObject({ request: { questionId: id("b") } });
+		expect(read({ command: "send", text: "Fix it." })).toMatchObject({ kind: "refused" });
+		expect(read({ command: "send", worker: "GH-12", text: "" })).toMatchObject({ kind: "refused", reason: "The message is empty." });
 	});
 
 	test("one with no plan or brief, no worker, or a name with a control character is refused", () => {
@@ -158,7 +162,7 @@ describe.skipIf(!posix)("the sessions' crew folders", () => {
 		expect(folder.startsWith(join(root, "timber-app-crew-"))).toBe(true);
 		expect(statSync(folder).mode & 0o777).toBe(0o700);
 		const app = join(folder, "app");
-		expect(json(app)).toEqual({ schemaVersion: 1, session: SESSION, commands: ["ask", "propose", "delegate", "wait", "status"] });
+		expect(json(app)).toEqual({ schemaVersion: 1, session: SESSION, commands: ["ask", "propose", "delegate", "wait", "status", "send"] });
 		const old = new Date(0);
 		utimesSync(app, old, old);
 		await crew.beat();
@@ -433,7 +437,7 @@ describe.skipIf(!posix)("the sessions' crew folders", () => {
 		const next = start();
 		expect(next.adopt(SESSION)).toBe(first.folder);
 		await next.beat();
-		expect(json(app)).toMatchObject({ commands: ["ask", "propose", "delegate", "wait", "status"] });
+		expect(json(app)).toMatchObject({ commands: ["ask", "propose", "delegate", "wait", "status", "send"] });
 	});
 
 	test("only kept sessions are recorded, and a session without a record is not taken up", async () => {

@@ -1,0 +1,41 @@
+/*
+ * The follow-ups that wait for a worker (issue 1239), under its tile: each
+ * message, why it waits, and the field to write one. The card's frame and
+ * notes are an agent's question's (./AgentQuestion.css).
+ */
+
+.follow-up,
+.follow-up-write {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+/* A long message scrolls here; the board and the window keep their height. */
+.follow-up-text {
+	position: relative;
+	max-height: 8em;
+	overflow: auto;
+	font-size: 13px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.follow-ups textarea {
+	font: inherit;
+	font-size: 13px;
+	width: 100%;
+	max-height: 12em;
+	resize: vertical;
+}
+
+.follow-up-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 6px;
+}
+
+.follow-up-open {
+	align-self: flex-start;
+}

@@ -21,7 +21,10 @@ import { type ShownStatusKind, recordsForWindow, withRecordChange, withSeen } fr
 import { agentByExecutable, agentById } from "../../shared/agent-registry";
 import { typedAgent } from "../../shared/typed-agent";
 import { PROMPT_STILL_STARTING, promptEndedMessage } from "../../shared/agent-prompt";
-import { PROBE_ANSWER, type StatusRecords, type StatusScanner, createStatusRecords, createStatusScanner } from "../../shared/program-status";
+import { PROBE_ANSWER, type StatusRecords, type StatusScanner, type StatusState, createStatusRecords, createStatusScanner } from "../../shared/program-status";
+import {
+	type AgentTurn, type FollowUpSession, type FollowUpSettled, type FollowUpTyped, type InputBlock, type InputMarks, NO_MARKS, TYPING_WHILE_ASKING, inputBlock, marksAfterAppText, marksAfterState, marksAfterTyping, pressOverrides,
+} from "../../shared/follow-up";
 import {
 	type LiveSession, type RestoreTag, type SavedSessions, type SavedTyped, buildSavedSessions, createSavedCarry, isRestoreTag, isSavedAgent, parseSavedSessions, savedSessionOf, savedSessionsText,
 } from "../../shared/saved-sessions";
@@ -195,6 +198,8 @@ export interface MockTerminalOptions {
 	agentReviews?: () => AgentReviewSetting;
 	/** The provider rule choices in Settings, for an orchestrator (issue 1229). */
 	agentRules?: () => AgentRuleChoices;
+	/** A session's agent started a turn or ended one, as the main process hears it (issue 1239). */
+	onTurn?: (session: TerminalSession, turn: AgentTurn) => void;
 }
 
 /** The folder a pretend `cd` goes to: below the session's own folder, or that folder itself. */
@@ -267,6 +272,10 @@ interface Acted {
 	typedRun: TypedRun | null;
 	/** The variables the app told it as it started, as the main process sets them (`sessionEnvironment`): how agents review. */
 	environment: Readonly<Record<string, string>>;
+	/** What was typed into it and what its agent did since, for follow-ups (issue 1239). */
+	marks: InputMarks;
+	/** The root record's state as last looked at, to tell when a turn starts and ends. */
+	turnState: StatusState | null;
 }
 
 /** A new id for a conversation. A phone's plain http page has no crypto.randomUUID, so the demo falls back to random bytes. */
@@ -464,7 +473,7 @@ export function actedOf(
 		renamed: saved.name !== null, terminalBase, restored: saved.restored,
 		waiting: chop?.kind === "prompt" ? { text: chop.text, review: chop.review === true } : null,
 		attempt, typedRun: typed, workflow,
-		environment: { ...agentReviewVariables(reviews) },
+		environment: { ...agentReviewVariables(reviews) }, marks: NO_MARKS, turnState: null,
 	};
 }
 
@@ -479,7 +488,7 @@ export function createMockTerminals(
 	arenaLaunch: (repository: string, worktree: string, arena: string, attempt: string) => ArenaLaunch = () => ({ outcome: "failed", message: "Arena attempts cannot start here. Nothing was started." }),
 	workflows: (repository: string) => Promise<WorkflowList> = async () => ({ ok: false, message: "Workflows cannot be read here." }),
 	options: MockTerminalOptions = {},
-): TerminalCapabilities & TerminalControls & ChopTerminals & { attendSessions(attention: Attention): void; orchestratorAgents(): string[]; openSessions(): TerminalSession[]; sleepingAgents(): string[] } {
+): TerminalCapabilities & TerminalControls & ChopTerminals & { attendSessions(attention: Attention): void; orchestratorAgents(): string[]; openSessions(): TerminalSession[]; sleepingAgents(): string[]; followUpSessions(worktreePath: string): FollowUpSession[]; followUp(id: string, text: string, enter: boolean, settled?: (outcome: FollowUpSettled) => void): FollowUpTyped } {
 	const sessions = new Map<string, Acted>();
 	const emit: EmitEngineEvent = options.emit ?? (() => {});
 	const quitListeners = new Set<(request: QuitRequest) => void>();
@@ -628,7 +637,10 @@ export function createMockTerminals(
 		for (const event of acted.scanner.scan(data)) {
 			if (event.type === "probe") {
 				if (acted.session.state.kind === "running") acted.answers.push(PROBE_ANSWER);
-			} else if (acted.records.apply(event)) statusChanged = true;
+			} else if (acted.records.apply(event)) {
+				statusChanged = true;
+				noteTurn(acted);
+			}
 		}
 		if (statusChanged && acted.session.state.kind === "running") {
 			// Stamped as the main process does: when it became Working, kept while it works, which the spread carries.
@@ -701,6 +713,8 @@ export function createMockTerminals(
 		// Only an agent leaves its mark on the shell, and setup how it ended; an editor that quit leaves a plain shell.
 		const mark = acted.session.kind === "agent" ? { endedAgent } : runsSetup(acted) ? { endedSetup: { command: acted.session.command, exitCode, signal: null } } : {};
 		acted.records = createStatusRecords();
+		acted.marks = NO_MARKS;
+		acted.turnState = null;
 		acted.scanner = createStatusScanner();
 		acted.agent = null;
 		acted.workflow = null;
@@ -908,6 +922,49 @@ export function createMockTerminals(
 		return { ok: true, parts: { ...parts, orchestrator: start.marked, ...chop } };
 	}
 
+	/** Whether a turn started or ended, as the main process looks at it as each report is applied. */
+	function noteTurn(acted: Acted): void {
+		const state = acted.records.root()?.state ?? null;
+		if (state === acted.turnState) return;
+		acted.turnState = state;
+		const { marks, turn } = marksAfterState(acted.marks, state ?? undefined);
+		acted.marks = marks;
+		if (turn !== null) {
+			const session = structuredClone(acted.session);
+			later(() => options.onTurn?.(session, turn));
+		}
+	}
+
+	const asksAnything = (acted: Acted) => acted.records.root()?.state === "blocked" || acted.records.children().some(child => child.state === "blocked");
+
+	const runsItsAgent = ({ session }: Acted) => session.kind === "agent" && session.endedAgent === undefined && session.state.kind === "running";
+
+	/** Why a running agent session cannot take a follow-up now, or null. */
+	function blockOf(acted: Acted): InputBlock | null {
+		const program = acted.session.program ?? null;
+		const status = program === null ? null : agentById(program).status;
+		return inputBlock({
+			starting: acted.waiting !== null, status: acted.records.root(), childAsks: acted.records.children().some(child => child.state === "blocked"),
+			pasteOn: acted.pasteMode.on(), marks: acted.marks, idleMayAsk: status?.source === "osc-7501" && status.idleMayAsk === true,
+		});
+	}
+
+	/** The agents running in a worktree, the newest first, as `TerminalSessions.followUpSessions` answers. */
+	const followUpSessions = (worktreePath: string): FollowUpSession[] => [...sessions.values()]
+		.filter(acted => runsItsAgent(acted) && acted.session.path === worktreePath)
+		.reverse()
+		.map(acted => ({ id: acted.session.id, agent: acted.session.program ?? null, name: acted.agent, conversation: acted.conversation, block: blockOf(acted) }));
+
+	function followUp(id: string, text: string, enter: boolean, settled?: (outcome: FollowUpSettled) => void): FollowUpTyped {
+		const acted = sessions.get(id);
+		if (!acted || !runsItsAgent(acted)) return { outcome: "waits", block: "gone" };
+		const block = blockOf(acted);
+		if (block !== null && (enter || !pressOverrides(block))) return { outcome: "waits", block };
+		if (deliver(acted, text, enter).outcome !== "pasted") return { outcome: "waits", block: "no-paste" };
+		if (enter) later(() => settled?.("entered"));
+		return { outcome: "typed" };
+	}
+
 	/** Send a plan to a running session, as the main process does (`TerminalSessions.plan`). */
 	async function planWithOrchestrator(request: PlanSessionRequest): Promise<PlanResult> {
 		const read = readPlan(request);
@@ -1023,8 +1080,11 @@ export function createMockTerminals(
 	function deliver(acted: Acted, text: string, enter: boolean): PasteResult {
 		const problem = pasteProblem(text);
 		if (problem !== null) return { outcome: "refused", message: problem };
+		if (asksAnything(acted)) return { outcome: "not-ready", message: TYPING_WHILE_ASKING };
 		const bytes = promptBytes(text, acted.pasteMode.on());
 		if (bytes === null) return { outcome: "not-ready", message: PASTE_NOT_READY };
+		if (runsItsAgent(acted)) acted.marks = marksAfterAppText(acted.marks, acted.records.root()?.state);
+		if (!enter) acted.marks = { ...acted.marks, draft: true, touched: true };
 		acted.pasted.push(text);
 		acted.typed += bytes.paste;
 		// Shown in the pretend input, line by line, and not run until Enter.
@@ -1049,6 +1109,8 @@ export function createMockTerminals(
 	return {
 		openSessions,
 		sleepingAgents,
+		followUpSessions,
+		followUp,
 		listTerminals: async () => openSessions(),
 		async forgetSavedSessions(worktrees) {
 			carry.forget(worktrees);
@@ -1195,6 +1257,7 @@ export function createMockTerminals(
 			const acted = sessions.get(id);
 			if (!acted || acted.session.state.kind !== "running") return;
 			acted.typedLast = { at: Date.now(), heard: false };
+			acted.marks = marksAfterTyping(acted.marks, data, acted.records.root()?.state === "blocked");
 			type(acted, data);
 		},
 		async answerTerminal(request) {

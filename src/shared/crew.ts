@@ -60,13 +60,14 @@ export type CrewAnswerResult = { outcome: "sent" } | { outcome: "refused"; messa
 /** Who answered, as Timber reads it. The orchestrator's answers come with issue 1242. */
 export type CrewAnswerer = "person" | "orchestrator";
 
-/** The commands this app answers, as the `app` file lists them. `send` comes with issue 1239. */
-export const CREW_COMMANDS = ["ask", "propose", "delegate", "wait", "status"] as const;
+/** The commands this app answers, as the `app` file lists them. */
+export const CREW_COMMANDS = ["ask", "propose", "delegate", "wait", "status", "send"] as const;
 
 /** One of the orchestrator's requests, its shape checked. Every field is only text from some program of this user. */
 export type CrewCommandRequest =
 	| { id: string; command: "propose"; text: string }
 	| { id: string; command: "delegate"; text: string; worker: string; role?: string; agent?: string; model?: string }
+	| { id: string; command: "send"; text: string; worker: string; questionId?: string }
 	| { id: string; command: "wait" | "status" };
 
 /** Said to a session that is not the orchestrator. */
@@ -100,7 +101,7 @@ export function parseCrewRequest(raw: string, session: string): CrewRequestReadi
 }
 
 /** What a sentence calls the file each command sends. */
-const SENT = { ask: "question", propose: "plan", delegate: "brief" } as const;
+const SENT = { ask: "question", propose: "plan", delegate: "brief", send: "message" } as const;
 
 /** What a request whose header holds asks for. */
 function readCommand(value: Record<string, unknown>, id: string, refused: (reason: string) => CrewRequestReading): CrewRequestReading {
@@ -111,7 +112,13 @@ function readCommand(value: Record<string, unknown>, id: string, refused: (reaso
 	if (typeof text !== "string" || text.trim() === "") return refused(`The ${what} is empty.`);
 	if (bytes(text) > CREW_TEXT_LIMIT) return refused(`The ${what} is over 16 KiB.`);
 	if (command === "ask") return { kind: "question", id, text };
-	return command === "propose" ? { kind: "command", id, request: { id, command, text } } : readDelegate(value, id, text, refused);
+	if (command === "propose") return { kind: "command", id, request: { id, command, text } };
+	return command === "send" ? readSend(value, id, text, refused) : readDelegate(value, id, text, refused);
+}
+
+function readSend({ worker, questionId }: Record<string, unknown>, id: string, text: string, refused: (reason: string) => CrewRequestReading): CrewRequestReading {
+	if (!isArgument(worker) || (questionId !== undefined && !isArgument(questionId))) return refused("The request names no worker, or a question that cannot be read.");
+	return { kind: "command", id, request: { id, command: "send", text, worker, ...(questionId === undefined ? {} : { questionId }) } };
 }
 
 function readDelegate(value: Record<string, unknown>, id: string, text: string, refused: (reason: string) => CrewRequestReading): CrewRequestReading {

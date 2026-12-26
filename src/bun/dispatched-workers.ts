@@ -1,5 +1,5 @@
-import { isEmptyCrewPlan } from "../shared/crew-plan";
-import type { DispatchedWorker } from "../shared/dispatch";
+import { crewRefusalFile } from "../shared/crew";
+import { isEmptyCrewPlan, noCrewPlan, withCrewReply } from "../shared/crew-plan";
 import { type SavedDispatches, WORKERS_AT_ONCE } from "../shared/dispatch-queue";
 import type { Repository } from "../shared/model";
 import type { SavedRepository, Settings } from "../shared/settings";
@@ -21,7 +21,7 @@ export interface DispatchedWorkers {
 	change(repository: string, next: (saved: SavedDispatches) => SavedDispatches): Promise<void>;
 	/** A mark to take before a listing starts: a worker added after it is newer than what the listing saw. */
 	mark(): number;
-	/** Drop the workers whose worktree listings no longer name, so a worktree made later at the same path is not taken for one. Only a listing that worked counts. Answers the repositories that lost one. */
+	/** Drop the workers, and the follow-ups that wait, whose worktree listings no longer name, so a worktree made later at the same path is not taken for one. Only a listing that worked counts. Answers the repositories that lost one. */
 	forgetRemoved(repositories: readonly Repository[], mark: number): Promise<string[]>;
 }
 
@@ -30,15 +30,17 @@ const NOTHING: SavedDispatches = { workers: [], queue: [], limit: WORKERS_AT_ONC
 const savedOf = (entry: SavedRepository | undefined): SavedDispatches => ({
 	workers: entry?.dispatched ?? [], queue: entry?.dispatchQueue ?? [], limit: entry?.workersAtOnce ?? WORKERS_AT_ONCE,
 	...(entry?.crewPlan === undefined ? {} : { crewPlan: entry.crewPlan }),
+	...(entry?.followUps === undefined ? {} : { followUps: entry.followUps }),
 });
 
 /** The entry with what Dispatch keeps, each part only once there is any, so an older file stays as it was. */
-function withSaved({ dispatched: _workers, dispatchQueue: _queue, crewPlan: _plan, workersAtOnce, ...rest }: SavedRepository, { workers, queue, limit, crewPlan }: SavedDispatches): SavedRepository {
+function withSaved({ dispatched: _workers, dispatchQueue: _queue, crewPlan: _plan, followUps: _followUps, workersAtOnce, ...rest }: SavedRepository, { workers, queue, limit, crewPlan, followUps }: SavedDispatches): SavedRepository {
 	return {
 		...rest,
 		...(workers.length > 0 ? { dispatched: workers } : {}),
 		...(queue.length > 0 ? { dispatchQueue: queue } : {}),
 		...(crewPlan === undefined || isEmptyCrewPlan(crewPlan) ? {} : { crewPlan }),
+		...(followUps === undefined || followUps.length === 0 ? {} : { followUps }),
 		...(workersAtOnce !== undefined || limit !== WORKERS_AT_ONCE ? { workersAtOnce: limit } : {}),
 	};
 }
@@ -46,7 +48,7 @@ function withSaved({ dispatched: _workers, dispatchQueue: _queue, crewPlan: _pla
 export function createDispatchedWorkers(holder: SettingsHolder, environment: Record<string, string | undefined> = process.env): DispatchedWorkers {
 	const overridden = () => overrideRepositoryPaths(environment) !== null;
 	const unsaved = new Map<string, SavedDispatches>();
-	// A count of workers added, and the count each worktree's was added at in this run. One read from the file is older than any listing.
+	// A count of workers and follow-ups added, and the count each was added at in this run. One read from the file is older than any listing.
 	let changes = 0;
 	const addedAt = new Map<string, number>();
 
@@ -54,9 +56,11 @@ export function createDispatchedWorkers(holder: SettingsHolder, environment: Rec
 		? unsaved.get(repository) ?? NOTHING
 		: savedOf((await holder.current()).repositories.find(entry => entry.path === repository));
 
-	/** Count the workers that are new, before the write, so a listing that began earlier never drops one. */
+	/** Count the workers and follow-ups that are new, before the write, so a listing that began earlier never drops one. */
 	function countAdded(before: SavedDispatches, after: SavedDispatches): void {
 		for (const worker of after.workers) if (!before.workers.includes(worker)) addedAt.set(worker.worktree, ++changes);
+		const known = new Set((before.followUps ?? []).map(each => each.id));
+		for (const { id } of after.followUps ?? []) if (!known.has(id)) addedAt.set(id, ++changes);
 	}
 
 	async function changeAll(next: (repository: string, saved: SavedDispatches) => SavedDispatches, only: readonly string[]): Promise<void> {
@@ -71,6 +75,31 @@ export function createDispatchedWorkers(holder: SettingsHolder, environment: Rec
 		});
 	}
 
+	/** Whether a worker or follow-up is still there: its worktree is listed, or it was added after the listing began. */
+	function stays(repository: Repository, mark: number): (worktree: string, added: string) => boolean {
+		const listed = new Set(repository.worktrees.map(worktree => worktree.path));
+		return (worktree, added) => listed.has(worktree) || (addedAt.get(added) ?? 0) > mark;
+	}
+
+	function losesAny({ workers, followUps = [] }: SavedDispatches, repository: Repository, mark: number): boolean {
+		const still = stays(repository, mark);
+		return !workers.every(worker => still(worker.worktree, worker.worktree)) || !followUps.every(each => still(each.worktree, each.id));
+	}
+
+	/** What is left of a repository's, with a refusal for each `send` that was not answered. */
+	function withoutRemoved(saved: SavedDispatches, repository: Repository, mark: number): SavedDispatches {
+		const still = stays(repository, mark);
+		const gone = (saved.followUps ?? []).filter(each => !still(each.worktree, each.id));
+		const unanswered = gone.flatMap(each => each.ask === undefined ? [] : [{ id: each.id, session: each.ask.session }]);
+		const crewPlan = unanswered.reduce((plan, request) => withCrewReply(plan, request, crewRefusalFile(request.id, "The worker's worktree was removed.")), saved.crewPlan ?? noCrewPlan());
+		return {
+			...saved,
+			workers: saved.workers.filter(worker => still(worker.worktree, worker.worktree)),
+			...(saved.followUps === undefined ? {} : { followUps: saved.followUps.filter(each => !gone.includes(each)) }),
+			...(unanswered.length === 0 ? {} : { crewPlan }),
+		};
+	}
+
 	return {
 		read: async repository => structuredClone(await current(repository)),
 		change: (repository, next) => changeAll((_path, saved) => {
@@ -80,20 +109,16 @@ export function createDispatchedWorkers(holder: SettingsHolder, environment: Rec
 		}, [repository]),
 		mark: () => changes,
 		async forgetRemoved(repositories, mark) {
-			const kept = (repository: Repository) => {
-				const listed = new Set(repository.worktrees.map(worktree => worktree.path));
-				return (worker: DispatchedWorker) => listed.has(worker.worktree) || (addedAt.get(worker.worktree) ?? 0) > mark;
-			};
 			const losing: Repository[] = [];
 			for (const repository of goodListings(repositories)) {
-				const { workers } = await current(repository.path);
-				if (!workers.every(kept(repository))) losing.push(repository);
+				const saved = await current(repository.path);
+				if (losesAny(saved, repository, mark)) losing.push(repository);
 			}
 			// Most listings drop nothing: those never wait for the other changes to the file.
 			if (losing.length === 0) return [];
 			const paths = losing.map(repository => repository.path);
 			// Only tidying: the next listing tries again.
-			await changeAll((path, saved) => ({ ...saved, workers: saved.workers.filter(kept(losing.find(repository => repository.path === path)!)) }), paths).catch(() => {});
+			await changeAll((path, saved) => withoutRemoved(saved, losing.find(repository => repository.path === path)!, mark), paths).catch(() => {});
 			return paths;
 		},
 	};

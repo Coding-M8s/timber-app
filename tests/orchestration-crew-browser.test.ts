@@ -124,6 +124,28 @@ describe.skipIf(browserPath === null || process.platform === "win32")("answering
 		expect(await page.evaluate<number[]>(`[document.documentElement.scrollHeight, innerHeight]`)).toEqual([800, 800]);
 	});
 
+	test("a follow-up written on the card waits with its reason, scrolls when long, and is typed once the agent is done", async () => {
+		const report = (state: string) => page.evaluate(`${ENGINE}.printInto(${JSON.stringify(ids.asker)}, "\\x1b]7501;state=${state}\\x1b\\\\")`);
+		const card = `${tileOf("asker")}?.querySelector(".follow-ups")`;
+		const long = Array.from({ length: 200 }, (_, line) => `Step ${line}`).join("\n");
+		await report("working");
+		await page.evaluate(`${card}.querySelector(".follow-up-open").click()`);
+		await page.click(".follow-ups textarea");
+		await page.type("Fix the check.");
+		await page.press("Enter");
+		await page.until(`${card}.querySelector(".follow-up")`, "the message on the card");
+		expect(await page.evaluate<string>(`${card}.querySelector(".card-question-note").textContent`)).toBe("It is working. The message goes when it is done.");
+		const id = await page.evaluate<string>(`${STORE}.getState().followUps[${JSON.stringify(REPOSITORY)}][0].id`);
+		await page.evaluate(`${STORE}.changeFollowUp({ repository: ${JSON.stringify(REPOSITORY)}, change: { kind: "edit", id: ${JSON.stringify(id)}, text: ${JSON.stringify(long)} } })`);
+		await page.until(`${card}.querySelector(".follow-up-text").textContent.startsWith("Step 0")`, "the long message");
+		const [box, content] = await page.evaluate<number[]>(`(text => [text.clientHeight, text.scrollHeight])(${card}.querySelector(".follow-up-text"))`);
+		expect(content!).toBeGreaterThan(box! * 3);
+		expect(await page.evaluate<number[]>(`[document.documentElement.scrollHeight, innerHeight]`)).toEqual([800, 800]);
+		await report("done");
+		await page.until(`!${card}.querySelector(".follow-up")`, "the message went");
+		expect(await page.evaluate<string[]>(`${ENGINE}.pastedInto(${JSON.stringify(ids.asker)})`)).toEqual([long]);
+	});
+
 	test("a session that closes takes its question with it", async () => {
 		await page.evaluate(`${STORE}.closeTerminal(${JSON.stringify(ids.asker)})`);
 		await page.until(`!document.querySelector(".crew-question")`, "no question left");

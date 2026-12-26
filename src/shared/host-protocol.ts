@@ -97,6 +97,8 @@ export interface KeptCarry {
 	terminalBase?: string;
 	/** Whether the person named the session, so its name is kept (issue 1151). Absent: an older app did not say, so the saved file decides. Since version 5. */
 	renamed?: boolean;
+	/** What was typed into it and what its agent did since (issue 1239). Absent: an older app did not say. */
+	input?: { draft: boolean; touched: boolean; awaiting: boolean; worked: boolean };
 }
 
 /** One session in the host's hello. */
@@ -348,6 +350,8 @@ function isTypedRun(value: unknown): value is Fields {
 /** What a carry's field reads as: its value when it is of its kind, else `fallback`. */
 const kindOr = <T>(check: (value: unknown) => value is T, value: unknown, fallback: T): T => check(value) ? value : fallback;
 
+const isInputMarks = (value: unknown) => isObject(value) && ["draft", "touched", "awaiting", "worked"].every(name => typeof value[name] === "boolean");
+
 /**
  * A carry as either side reads it: a field it does not know is kept as it
  * came, for the app that reads it back, and one that is absent or not of its
@@ -366,6 +370,7 @@ function readCarry(value: unknown): KeptCarry | null {
 	if (value.workflow !== undefined && !isTextOrNull(value.workflow)) delete carry.workflow;
 	if (value.terminalBase !== undefined && !isText(value.terminalBase)) delete carry.terminalBase;
 	if (value.renamed !== undefined && typeof value.renamed !== "boolean") delete carry.renamed;
+	if (value.input !== undefined && !isInputMarks(value.input)) delete carry.input;
 	return carry;
 }
 

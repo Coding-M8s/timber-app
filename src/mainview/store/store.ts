@@ -1,5 +1,6 @@
 import type { KeyPlaces } from "../../shared/key-places";
 import type { CrewAnswerRequest, CrewAnswerResult, CrewQuestion } from "../../shared/crew";
+import type { FollowUpAnswer, FollowUpList, FollowUpRequest } from "../../shared/follow-up";
 import type { CrewAskDecision, CrewDecisionAnswer, CrewPauseRequest, CrewPlanDecision, CrewPlanView } from "../../shared/crew-plan";
 import type { KeptPlanDraft } from "../crew-plan-format";
 import { type AgentSkillAction, type AgentSkillResult, agentSkillCommand } from "../../shared/agent-skill";
@@ -417,6 +418,13 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 * and the text written for it is kept. Never throws.
 	 */
 	answerCrewQuestion(request: CrewAnswerRequest): Promise<CrewAnswerResult>;
+	/** Read the follow-ups that wait in a repository (issue 1239). */
+	readFollowUps(repository: string): Promise<void>;
+	/** Write a follow-up, or change one that waits. */
+	changeFollowUp(request: FollowUpRequest): Promise<FollowUpAnswer>;
+	/** What is written for a worktree and not sent yet, kept while its card is rebuilt. */
+	followUpDraft(worktree: string): string;
+	keepFollowUpDraft(worktree: string, text: string): void;
 	/** Read a repository's orchestrator plan (issue 1238). Never throws. */
 	readCrewPlan(repository: string): Promise<void>;
 	/** Approve, send back, or clear the plan. A refusal says why, and the draft stays. */
@@ -4804,6 +4812,24 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return result;
 	}
 
+	const followUpDrafts = new Map<string, string>();
+	// How many times each repository's follow-ups were heard, so an answer asked for before the latest never takes its place.
+	const followUpsHeard = new Map<string, number>();
+
+	function followUpsChanged({ repository, followUps }: FollowUpList): void {
+		followUpsHeard.set(repository, (followUpsHeard.get(repository) ?? 0) + 1);
+		update({ followUps: { ...state.followUps, [repository]: followUps } });
+	}
+
+	async function readFollowUps(repository: string): Promise<void> {
+		const heard = followUpsHeard.get(repository);
+		const list = await engine.readFollowUps(repository).catch(() => null);
+		if (list !== null && heard === followUpsHeard.get(repository)) update({ followUps: { ...state.followUps, [repository]: list.followUps } });
+	}
+
+	const changeFollowUp = (request: FollowUpRequest): Promise<FollowUpAnswer> => engine.changeFollowUp(request)
+		.catch((error: unknown): FollowUpAnswer => ({ outcome: "refused", message: `${unheard("the message", error)}. Look at the card before trying again.` }));
+
 	// How many times where Dispatch stands was heard, so an answer asked for before the latest never takes its place.
 	let dispatchesHeard = 0;
 	// The failures dismissed in this window, until it reloads. One the main process no longer has is forgotten, so it shows when it happens again.
@@ -6202,6 +6228,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				engine.onDispatchesChanged(dispatchesChanged),
 				engine.onCrewQuestionsChanged(crewQuestionsChanged),
 				engine.onCrewPlanChanged(crewPlanChanged),
+				engine.onFollowUpsChanged(followUpsChanged),
 				// A folder the file explorer shows changed: read it again, if it still shows.
 				engine.onWorktreeFolderChanged(change => fileTree.heard(change)),
 				// A file a file tab shows changed on disk: check the shown files (issues 923 and 1041).
@@ -6382,6 +6409,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		readEveryDispatch: async () => void await Promise.all(state.repositories.map(({ path }) => readDispatches(path))),
 		dismissDispatchFailure,
 		answerCrewQuestion,
+		readFollowUps,
+		changeFollowUp,
+		followUpDraft: worktree => followUpDrafts.get(worktree) ?? "",
+		keepFollowUpDraft: (worktree, text) => void (text === "" ? followUpDrafts.delete(worktree) : followUpDrafts.set(worktree, text)),
 		readCrewPlan,
 		decideCrewPlan,
 		decideCrewTask: decision => decided(engine.decideCrewTask(decision)),

@@ -49,7 +49,9 @@ The command prints the person's decision. "rejected" comes with their comment: c
 
 Hand out each approved task with \`timber crew delegate <worker> <file>\`, the file holding that task's "brief" exactly as approved. The app starts workers as places free up, and asks the person about anything that differs from the plan.
 
-Then run \`timber crew wait\`, one at a time, to hear which worker finished or failed, and \`timber crew status --json\` to see how the work stands. A worker that stops without a pull request is never reported by wait, so check status too. It also shows the approved plan with each brief, so you can hand out what a session before you left. A command that exits with code 3 has nothing yet: run the same command again. \`timber crew send\` is not available yet.
+Then run \`timber crew wait\`, one at a time, to hear which worker finished or failed, and \`timber crew status --json\` to see how the work stands. A worker that stops without a pull request is never reported by wait, so check status too. It also shows the approved plan with each brief, so you can hand out what a session before you left. A command that exits with code 3 has nothing yet: run the same command again.
+
+Send a follow-up to a running worker with \`timber crew send <worker> <file>\`, the file holding a complete task written out whole, never one step of a longer exchange. The app holds it until the worker can read it, and asks the person about one outside the approved plan. Answering a worker's question with \`--question\` is not available yet: the person answers on the card.
 
 You may not, before or after approval: merge, force-push, remove a worktree, or answer another agent's permission prompt.`;
 

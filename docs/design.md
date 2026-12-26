@@ -2327,8 +2327,8 @@ does without it.
 - **The starting prompt** says the job: look for issues that already cover
   the work, propose a plan, wait for approval, hand out work with the
   `timber crew` commands, and bring anything outside the plan back to the
-  person. It gives the shape of the plan file, says `timber crew send` is not
-  available yet, and says what it may not do: merge, force-push, remove a
+  person. It gives the shape of the plan file, says how `timber crew send`
+  sends a worker a follow-up, and says what it may not do: merge, force-push, remove a
   worktree, or answer another agent's permission prompt. It is pasted and sent
   with Enter once the agent is ready, as a prompt chop is, and never put on
   the command line.
@@ -2400,6 +2400,43 @@ started before you approve.
 - **Turning Orchestration off** answers no crew command and starts nothing
   from the queue. The plan is kept.
 - **On the phone** the plan is not shown yet.
+
+### Follow-ups
+
+You can send a worker that already started something more to do (issue 1239).
+"Follow up" on its card opens a field; Enter sends, Shift+Enter breaks the
+line. The orchestrator does the same with `timber crew send`.
+
+- **It is never typed into a question.** A message waits while the agent asks
+  something, works, is still starting, or is not at its prompt. It also waits
+  while something is typed in its terminal and not sent, or while Timber
+  cannot tell whether it asks, as with an agent that reports no status. The
+  card says which.
+- **You can answer the question** whenever you like; the message goes after.
+- **What the card offers** for a waiting message is Remove, Edit, Hold, and,
+  where a press can do something, "Send now", "Type without Enter" (over
+  typed text or an unknown state, so you press Enter yourself), or "Send
+  again". Editing holds it until you save or cancel. A held message stays
+  until you send it, and others pass it. A message that was not held goes in
+  the order written.
+- **It is typed once**, also after a restart. When a question came, the agent
+  ended, or the app closed between the text and Enter, the card says to look
+  in the terminal first, and only your press sends it again.
+- **Which conversation.** It goes to the agent it was written for. If that
+  one ended, the message is kept and says so. Another conversation started
+  there gets it only when you press.
+- **The orchestrator's** message starts with "Follow-up from the orchestrator
+  in the Timber app." Inside an approved plan, to a worker the plan handed
+  out and the agent the plan names, it goes by itself. Otherwise, while the
+  orchestrator is paused, or for an agent with automatic follow-ups off, it
+  waits for your press. The orchestrator is answered when the message is
+  accepted, sent by you, or removed. It cannot answer a worker's question
+  with it.
+- **A worker sent back** takes a place of Workers at once again, also with a
+  pull request, and gives it up when its turn ends. With no place free the
+  message waits, and it gets the next one before a queued issue does. Typing
+  in its terminal takes no place.
+- **On the phone** follow-ups are not shown yet.
 
 ### Plan limits kept
 

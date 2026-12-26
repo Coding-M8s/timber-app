@@ -1,3 +1,4 @@
+import type { FollowUpView } from "../../shared/follow-up";
 import type { DispatchFix } from "../../shared/quick-fix";
 import type { DispatchFailure } from "../../shared/dispatch";
 import type { DispatchState } from "../../shared/dispatch";
@@ -1194,6 +1195,8 @@ export interface AppState {
 	crewQuestions: readonly CrewQuestion[];
 	/** Each repository's orchestrator plan (issue 1238), by the path of its primary checkout. Missing until its board first shows, or the plan changes. */
 	crewPlans: Readonly<Record<string, CrewPlanView>>;
+	/** The follow-ups that wait for each repository's workers (issue 1239), by the path of its primary checkout. Missing until its board first shows, or one changes. */
+	followUps: Readonly<Record<string, readonly FollowUpView[]>>;
 	/**
 	 * The form in the Pull request tab of each worktree that has no pull
 	 * request yet, by worktree id, with its run and how the last one ended.
@@ -1350,6 +1353,7 @@ export const initialState: AppState = {
 	dispatches: {},
 	crewQuestions: [],
 	crewPlans: {},
+	followUps: {},
 	backups: {},
 	arenas: {},
 	fileOverlaps: {},
