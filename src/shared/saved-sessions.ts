@@ -1,4 +1,5 @@
 import { isFullPath } from "./agent-lookup";
+import { type ModelChoice, choiceOf, isEffortLevel, isModelName } from "./agent-model";
 import { AGENTS, type AgentId } from "./agent-registry";
 import { type PaneRef, type SavedPanes, type SavedTab, isDocRef, mapPanes, readDocRef, readPanes, savedTabKey, withDocLimit, withoutDocs } from "./saved-panes";
 import { cleanSessionName } from "./terminal";
@@ -106,8 +107,9 @@ export type SavedSession = SleepMarks & KeptMark & (
 	/**
 	 * An agent by its name in Settings. `conversation` is a UUID, only when one is known.
 	 * `missed`: how many launches in a row it failed to open, from 1 up to `SAVED_MISS_LIMIT` - 1.
+	 * `model` and `effort` (issue 1226) are what was chosen for it in place of its command's own.
 	 */
-	| { kind: "agent"; agent: string; conversation?: string; name?: string; missed?: number }
+	| ({ kind: "agent"; agent: string; conversation?: string; name?: string; missed?: number } & ModelChoice)
 	/** A multiplexer by its name in Settings (issue 1115), which gives its command when it starts again. An older version leaves it out. */
 	| { kind: "multiplexer"; multiplexer: string; name?: string; missed?: number }
 );
@@ -214,6 +216,11 @@ function isSettingsName(value: unknown): value is string {
 	return typeof value === "string" && cleanSessionName(value) === value;
 }
 
+/** A saved agent's model and effort level. One that cannot be read is dropped alone: the agent still comes back, as its command says. */
+function readSavedChoice({ model, effort }: Record<string, unknown>): ModelChoice {
+	return choiceOf({ model: isModelName(model) ? model : undefined, effort: isEffortLevel(effort) ? effort : undefined });
+}
+
 /** One saved session as read, or null when it cannot be trusted. */
 function readSession(value: unknown): SavedSession | null {
 	if (!isRecord(value)) return null;
@@ -233,7 +240,7 @@ function readSession(value: unknown): SavedSession | null {
 	if (value.kind !== "agent") return null;
 	const agent = value.agent;
 	if (!isSettingsName(agent)) return null;
-	return { kind: "agent", agent, ...(isConversationId(value.conversation) ? { conversation: value.conversation } : {}), ...extra };
+	return { kind: "agent", agent, ...(isConversationId(value.conversation) ? { conversation: value.conversation } : {}), ...readSavedChoice(value), ...extra };
 }
 
 /**
@@ -342,7 +349,7 @@ export function savedSessionsText(saved: SavedSessions): string {
 }
 
 /** One running session, as the main process knows it at quit. In chip order. */
-export interface LiveSession {
+export interface LiveSession extends ModelChoice {
 	id: string;
 	/** The worktree's id (`Worktree.id`). */
 	worktree: string;
@@ -591,7 +598,7 @@ function copySaved(saved: SavedSessions): SavedSessions {
 /** What is saved of one running session: its kind, a name the person gave, and an agent's name and conversation, a multiplexer's name, or a typed agent with its conversation. */
 export function savedSessionOf(session: LiveSession): SavedSession {
 	const named = session.name === null ? {} : { name: session.name };
-	if (session.kind === "agent") return { kind: "agent", agent: session.agent!, ...(session.conversation === null ? {} : { conversation: session.conversation }), ...named };
+	if (session.kind === "agent") return { kind: "agent", agent: session.agent!, ...(session.conversation === null ? {} : { conversation: session.conversation }), ...choiceOf(session), ...named };
 	if (session.kind === "multiplexer") return { kind: "multiplexer", multiplexer: session.multiplexer!, ...named };
 	if (!session.typed || session.conversation === null) return { kind: "terminal", ...named };
 	const { program, row, executable, folder, cwd } = session.typed;

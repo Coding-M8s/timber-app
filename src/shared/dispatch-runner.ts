@@ -1,4 +1,5 @@
 import type { AgentSetting } from "./agent";
+import { choiceOf } from "./agent-model";
 import {
 	type DispatchAnswer, type DispatchFailure, type DispatchIssue, type DispatchRequest, type DispatchState, type DispatchedWorker, type IssueRef,
 	dispatchAgentRequest, dispatchWorktreeRequest, readDispatchRequest, sameIssue, whyNotDispatched, withDispatchedWorker, worktreeOfIssue,
@@ -358,7 +359,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		line.pulls.delete(worktree.path);
 		line.seen.delete(worktree.path);
 		const stopped = result.outcome === "failed";
-		const { unsaved } = await leave(repository, issue, { tracker, key, workflow: issue.workflow, agent: issue.agent, worktree: worktree.path, ...(stopped ? {} : { place: "starting" }) });
+		const { unsaved } = await leave(repository, issue, { tracker, key, workflow: issue.workflow, agent: issue.agent, ...choiceOf(issue), worktree: worktree.path, ...(stopped ? {} : { place: "starting" }) });
 		// The worker's tile only loses its workflow then, so its setup and agent still start.
 		if (unsaved !== null) fail(repository, { tracker, key, kind: "not-saved", message: unsaved, worktree: worktree.path });
 		if (stopped) return fail(repository, { tracker, key, kind: "stopped", message: result.failure.diagnostic, worktree: worktree.path });

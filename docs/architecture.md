@@ -6221,7 +6221,8 @@ so it goes on when the window reloads, and a phone can ask for it later
 
 - **The contract.** `Engine.dispatchIssues({ repository, issues })`, each issue
   with its `tracker`, `key`, `workflow` (null for none), and `agent` (a saved
-  agent's name, or null for the workflow's own command). It answers once
+  agent's name, or null for the workflow's own command), and perhaps a `model`
+  and an `effort` level (see *Model and effort* below). It answers once
   the request was checked: `started`, or `refused` with why, and then
   nothing was started. The work can outlast the bridge's time limit, so how it goes
   is told by the `dispatchesChanged` event with the whole `DispatchState`,
@@ -6251,6 +6252,35 @@ so it goes on when the window reloads, and a phone can ask for it later
   through `WindowCore.terminalChanged`. An issue already in the queue is not
   added again, so two devices dispatching one issue make one worktree. A
   worktree Timber found rather than made gets no agent.
+- **Model and effort (issue 1226).** Each issue may name a `model` and an
+  `effort` level; neither key is there when the agent's own is wanted, so an
+  older desktop or a queue saved before reads as before. `models` on the
+  agent's registry row says how its command takes them, and no model is named
+  anywhere else. `applyModelChoice` in `src/shared/agent-model.ts` (pure) adds
+  them after the command's own arguments, before any `--`: the dialog builds
+  the command it shows with it, and the main process (and the mock) the
+  command it starts, so the two agree. A command that names its own model or
+  level, in any spelling, or through `env` for Claude Code's effort variable,
+  never gets a second one. The dialog shows it as fixed; a request that asks
+  for another is refused with why, at dispatch, again right before a queued
+  issue starts, and again when the session starts. Only a restore of a saved
+  chip starts as the command says instead. A value that cannot be read
+  refuses the whole request, and drops a queued issue or worker, rather than
+  start a model nobody chose. The choice is kept with the queued issue, the
+  dispatched worker, and, for an agent from Settings, the session and its
+  saved chip, so a resume passes it again. A session the host kept reads it
+  back from the saved sessions file, since the host does not carry it, so a
+  crash right after a start can lose it. A workflow's own agent sleeps as a
+  typed Terminal chip, which keeps no arguments, so neither does it keep the
+  choice. The dialog's model lists are `listArenaModels`, read once for each
+  tool a ticked row has, and grouped by `modelGroups` in
+  `src/mainview/dispatch-models.ts`: ids that differ only in the one level
+  Timber lists for each, as Antigravity CLI's and Cursor CLI's, show as one
+  model with a level, and the variant's id is what is sent. A variant's own id
+  typed in the field is that variant, and a level the command fixes picks the
+  variant of that level. OpenCode takes a
+  model only in `opencode run`, not in the interactive command Dispatch
+  starts, so it has no field.
 - **Places (issue 1092).** A repository's limit, 3 at first, counts
   dispatched workers and the worktree being made. A worker holds a place
   until a pull request is found for it, in any state, its agent's session
@@ -6523,8 +6553,8 @@ run from `src/bun/arenas.ts`.
 - **Which models a group suggests.** `listArenaModels` runs `timber
   __app-arena models <tool>` in the primary checkout, only for a tool of
   the registry (never `manual`, `wrapper`, or other text from the bridge),
-  and `readArenaModels` keeps each model's `value` and `label`, in Timber's
-  order, and its `warning`, which is advice and not a failure. Timber may
+  and `readArenaModels` keeps each model's `value`, `label`, and `efforts`
+  (which only Dispatch reads), in Timber's order, and its `warning`, which is advice and not a failure. Timber may
   run `cursor-agent models` or `claude --help` for up to 8 seconds to
   answer, never starts a task, and writes nothing. Exit 0 is the list for
   the tool asked about; a record about another tool, another schema
@@ -10561,7 +10591,8 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     the kinds of its running sessions in chip order, a name only when the
     person renamed the chip or it is a workflow's or an arena attempt's, an
     agent's name in Settings and the id of its
-    own conversation when one is known, a multiplexer's name in Settings
+    own conversation when one is known, the model and effort level Dispatch
+    started it with (issue 1226), a multiplexer's name in Settings
     (issue 1115), for a Terminal chip an agent was typed into, that agent (see *An agent typed into a Terminal chip*
     below), and the index of the chip that showed. Then the id of the
     selected worktree. A closed session is left
@@ -12014,6 +12045,17 @@ after a restart, with letters for its mark. Each row has:
   `deepseek/deepseek-v4-pro`, not required (Pi 1.7.0's help says `--model`
   supports `provider/id`, and `pi --list-models deepseek` lists it), checked on
   2026-12-11. Only an example, never sent.
+- **`models`**: how its interactive command takes a model and an effort level
+  chosen in Dispatch (issue 1226), or null when it takes no model: the flags
+  that name one (the first is the one added), a config option for an agent
+  that sets them that way, as Codex's `--config model_reasoning_effort="x"`,
+  and the effort option with its levels and any environment variable that
+  would win over it. The levels are those offered when Timber lists none for
+  a model; a level is never refused for not being among them. Flags were read
+  from each command's `--help` on 2026-12-26 (Claude Code 2.1.358, Codex
+  0.179.0, Antigravity CLI 1.6.4, Grok Build 1.0.116, Cursor CLI 2026.12.15),
+  and from Timber's own arena table for those not installed (Copilot, Qwen
+  Code, Amp, Pi). No agent was run with them.
 - **`arenaOwnPlan`**: whether a line under an arena group of it says each
   attempt runs on the person's own plan of that agent, through its own
   sign-in. Only Antigravity CLI's is true: Google's Antigravity terms

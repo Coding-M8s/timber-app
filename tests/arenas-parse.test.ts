@@ -402,19 +402,19 @@ describe("readArenaTools", () => {
 });
 
 describe("readArenaModels", () => {
-	test("reads the 0.3.0 record: each model's value and label, in Timber's order, a preset's last", () => {
+	test("reads the 0.3.0 record: each model's value, label, and efforts, in Timber's order, a preset's last", () => {
 		const list = readArenaModels(recordedArena.modelsCodex, "", 0, "codex");
 		if (list.state !== "listed") throw new Error(JSON.stringify(list));
-		expect(list.models[0]).toEqual({ value: "gpt-6.2-sol", label: "GPT-6.2-Sol (gpt-6.2-sol)" });
+		expect(list.models[0]).toEqual({ value: "gpt-6.2-sol", label: "GPT-6.2-Sol (gpt-6.2-sol)", efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] });
 		expect(list.models.at(-1)).toEqual({ value: "my-team-model", label: "my-team-model (saved preset)" });
 		expect(list.models.filter(model => model.value === "gpt-6-sol")).toHaveLength(1);
 		expect(list.warning).toBeNull();
 	});
 
-	test("reads Antigravity CLI's models from Timber 0.5.2, each kept as its value and label", () => {
+	test("reads Antigravity CLI's models from Timber 0.5.2, each kept as its value, label, and efforts", () => {
 		const list = readArenaModels(recordedArena.modelsAntigravity, "", 0, "antigravity");
 		if (list.state !== "listed") throw new Error(JSON.stringify(list));
-		expect(list.models[0]).toEqual({ value: "gemini-4-neon-high", label: "Gemini 4 Neon (High) (gemini-4-neon-high)" });
+		expect(list.models[0]).toEqual({ value: "gemini-4-neon-high", label: "Gemini 4 Neon (High) (gemini-4-neon-high)", efforts: ["high"] });
 		expect(list.models.map(model => model.value)).toContain("gemini-pro-orchestrator");
 		expect(list.warning).toBeNull();
 	});

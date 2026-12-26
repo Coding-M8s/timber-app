@@ -211,6 +211,15 @@ export interface OpenTerminalRequest {
 	 */
 	agent?: string;
 	/**
+	 * The model and effort level chosen for the agent (issue 1226), added to
+	 * its command as `applyModelChoice` in ./agent-model.ts does. Only with
+	 * `agent` or `workflowAgent`, and each left out for the command's own.
+	 * A saved session starts with what still fits its command; any other
+	 * request starts nothing when one does not.
+	 */
+	model?: string;
+	effort?: string;
+	/**
 	 * A command the person typed (issue 950), such as `npm run dev`: text
 	 * typed into a new shell of theirs and run with Enter once the shell is
 	 * ready, as a command chop is, never an executable the main process

@@ -2235,6 +2235,18 @@ issues with one press (issue 1091).
   and another can be picked in its place, which then gets the workflow's
   prompt. A ticked row with no agent to start says why, in the words used
   elsewhere, and Dispatch is off until one is picked.
+- **Model and effort** (issue 1226) sit under the Agent of a ticked row whose
+  agent takes them, in the same column, headed "Agent and model". Model is the
+  arena dialog's field, empty with "Default model": type, or pick from
+  Timber's list for that agent. Where Timber lists none, any name can be
+  typed. Effort is a list that begins with "Default effort" and holds the
+  model's levels, or else the agent's. A model listed once for each level
+  shows once, and its level is picked in Effort. A command that already names
+  one says "Model fixed by the command: opus" in place of the field. Leaving
+  both as they are starts the agent as before. The command under the list
+  shows what was chosen. Another model typed or picked begins at its own
+  level. The fields belong to the agent's program: they show empty for another
+  program, and two saved agents of one program share them.
 - **What cannot be ticked** says why in its note: "Has a worktree", "Being
   dispatched", "Queued", or "Assigned to jo-park". Start work on the issues board still offers an issue
   someone else has, and asks first.
@@ -2255,7 +2267,8 @@ issues with one press (issue 1091).
 - **Queued** (issue 1092) is one line for each issue that waits: its key,
   its title, a note, the `timber new` it will run, "Start now", and
   "Remove". The note names its agent and workflow, "Codex, implement, when a
-  place is free", or what it waits for, "Codex, implement. Waits for #51
+  place is free" (with what was chosen, "Codex (gpt-6.2-sol, high),
+  implement"), or what it waits for, "Codex, implement. Waits for #51
   and #52". Start now starts it whatever the limit; meanwhile its line says
   "Starting in a new worktree, before #51 and #52" and its buttons are off.
   One that was closed or got a worktree some other way leaves the group, and

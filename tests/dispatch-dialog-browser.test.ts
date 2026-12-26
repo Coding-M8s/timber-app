@@ -59,6 +59,32 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Dispatch 
 		expect(await page.evaluate<number>(count)).toBe(before);
 	});
 
+	test("a ticked issue takes a model from the list and an effort, the command shows them, and the page does not scroll (issue 1226)", async () => {
+		await pickJira();
+		await page.evaluate(`${row("TIM-91")}.querySelector("input").click()`);
+		const model = `${row("TIM-91")}.querySelector('input[aria-label^="Model"]')`;
+		await page.until(`${model} != null`, "the Model field");
+		await page.evaluate(`${model}.focus()`);
+		await page.until(`${row("TIM-91")}.querySelector(".model-list") !== null`, "the model list");
+		expect(await page.evaluate<object>(`(() => {
+			const body = ${DIALOG}.querySelector(".dialog-body"), value = ${DIALOG}.querySelector(".model-value");
+			return { page: document.documentElement.scrollHeight, sideways: body.scrollWidth <= body.clientWidth, whole: value.scrollWidth <= value.clientWidth };
+		})()`)).toEqual({ page: 620, sideways: true, whole: true });
+		await page.type("op");
+		await page.press("ArrowDown");
+		await page.press("Enter");
+		// Enter picked the model, and did not dispatch.
+		await page.until(`${model}?.value === "opus"`, "the model picked");
+		await page.evaluate(`(() => { const field = ${row("TIM-91")}.querySelector('select[aria-label^="Effort"]'); field.value = "high"; field.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+		await page.until(`${DIALOG}.textContent.includes("claude --model opus --effort high")`, "the agent's command");
+		// A level belongs to its model: another model starts at its own.
+		await page.evaluate(`${model}.focus()`);
+		await page.type("x");
+		await page.until(`${row("TIM-91")}.querySelector('select[aria-label^="Effort"]').value === ""`, "the level left behind");
+		await page.evaluate(`${button("Cancel")}.click()`);
+		await page.until(`${DIALOG} === null`, "the dialog closed");
+	});
+
 	test("three ticked issues, one with another agent, become three tiles", async () => {
 		await pickJira();
 		for (const key of KEYS) await page.evaluate(`${row(key)}.querySelector("input").click()`);

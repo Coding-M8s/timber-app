@@ -4596,7 +4596,10 @@ Orchestration is on on this phone and at the desktop.
 
 - The phone sends names: each issue's tracker and key, a workflow or none, an
   agent or none, and perhaps the limit. Any other key is refused, so there is no
-  command, prompt, base, or branch to send.
+  command, prompt, base, or branch to send. Since issue 1226 an issue may also
+  name a model and an effort level; a request without them works as before, and
+  one that cannot be read is refused. The phone screen has no fields for them
+  yet (issue 1237), but its queued lines show the ones chosen at the desktop.
 - The desktop runs its own Dispatch, on the one queue it keeps, so closing the
   phone changes nothing, each issue is assigned, and two devices that dispatch
   the same issue make one worktree.

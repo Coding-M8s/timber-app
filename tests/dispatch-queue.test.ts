@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { describeQueued, describeQueuedCount, describeWait, freePlaces, limitWords } from "../src/mainview/dispatch-queue-format";
 import type { DispatchIssue, QueueLine } from "../src/shared/dispatch";
-import { asQueued, issueWait } from "../src/shared/dispatch-queue";
+import { asQueued, issueWait, readDispatchQueue } from "../src/shared/dispatch-queue";
 import type { WorktreeCommandResult } from "../src/shared/model";
 import { REPOSITORY, failed, issue, linked, listedIssue, made, setUp, settle } from "./support/dispatch-scene";
 
@@ -445,5 +445,27 @@ describe("the queue in words", () => {
 		expect(describeQueuedCount([undefined, { queue: [] }])).toBeNull();
 		expect(describeQueuedCount([{ queue: [line()] }])).toBe("1 issue is queued. While this is off, it does not start by itself.");
 		expect(describeQueuedCount([{ queue: [line(), line()] }])).toBe("2 issues are queued. While this is off, none of them starts by itself.");
+	});
+});
+
+describe("the model and effort of a queued issue", () => {
+	const saved = { tracker: "github", key: "51", workflow: null, agent: "Codex", title: "Issue 51", url: "https://github.com/example/timber/issues/51", wait: { kind: "place" } };
+
+	test("a queue saved before them loads as it was, and one with them keeps them", () => {
+		const old = readDispatchQueue([saved]);
+		expect(old).toHaveLength(1);
+		expect(old[0]).not.toHaveProperty("model");
+		expect(old[0]).not.toHaveProperty("effort");
+		expect(readDispatchQueue([{ ...saved, model: "gpt-6.2-sol", effort: "high" }])).toMatchObject([{ key: "51", model: "gpt-6.2-sol", effort: "high" }]);
+	});
+
+	test("one that cannot be read drops the entry, rather than start it with another model", () => {
+		expect(readDispatchQueue([{ ...saved, model: "--yolo" }, { ...saved, key: "52", effort: 3 }, { ...saved, key: "53" }]).map(one => one.key)).toEqual(["53"]);
+	});
+
+	test("the board's line says them beside the agent", () => {
+		const line = { tracker: "github", key: "51", title: "First", url: "", agent: "Codex", workflow: "implement", wait: { kind: "place" } } as unknown as QueueLine;
+		expect(describeQueued({ ...line, model: "gpt-6.2-sol", effort: "high" })).toContain("Codex (gpt-6.2-sol, high), implement");
+		expect(describeQueued(line)).toContain("Codex, implement");
 	});
 });

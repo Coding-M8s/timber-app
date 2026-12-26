@@ -1,6 +1,6 @@
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 import type { ArenaModel } from "../../../shared/arenas";
-import { type ArenaModelSuggestions, modelKeyAction, modelListView, modelNote } from "../../arena-models-format";
+import { type ArenaModelSuggestions, type ModelListView, modelKeyAction, modelListView, modelNote } from "../../arena-models-format";
 import { stepActive } from "../BranchField";
 import { useListFocus } from "../list-focus";
 
@@ -15,6 +15,60 @@ interface ModelFieldProps {
 	/** A preset or a manual attempt takes no model: nothing is offered. */
 	disabled: boolean;
 	placeholder: string;
+	/** The field's name where it has no visible label, as in a row of the Dispatch table. */
+	ariaLabel?: string;
+	/** The note where nothing listed matches, when it is not the arena's. */
+	unmatched?: string;
+}
+
+/** Keeps the open list, and the row an arrow key marked, in sight. */
+function useListInView(list: RefObject<HTMLUListElement | null>, listId: string, open: boolean, active: number) {
+	// The list opens under the group's fields, inside the dialog's scrolling body: show all of it.
+	useEffect(() => {
+		if (open) list.current?.scrollIntoView({ block: "nearest" });
+	}, [list, open]);
+
+	useEffect(() => {
+		if (active >= 0) list.current?.querySelector(`[id="${listId}-${active}"]`)?.scrollIntoView({ block: "nearest" });
+	}, [list, active, listId]);
+}
+
+/** The listbox of models under the field, with its notes. */
+function ModelList({ listId, list, toolName, view: { matches, shown, note, active }, onPick }: {
+	listId: string; list: RefObject<HTMLUListElement | null>; toolName: string; view: ModelListView; onPick: (model: ArenaModel) => void;
+}) {
+	return (
+		<ul
+			id={listId}
+			ref={list}
+			className="model-list"
+			role="listbox"
+			aria-label={`${toolName} models to pick from`}
+			// Keeps the keyboard in the text field, so typing goes on after a pick or a press on a note.
+			onMouseDown={event => event.preventDefault()}
+		>
+			{shown.map((model, index) => {
+				const label = modelNote(model);
+				return (
+					<li
+						key={model.value}
+						id={`${listId}-${index}`}
+						role="option"
+						aria-selected={index === active}
+						className={index === active ? "suggestion active" : "suggestion"}
+						onClick={() => onPick(model)}
+					>
+						<span className="model-value">{model.value}</span>
+						{label !== null && <span className="model-label">{label}</span>}
+					</li>
+				);
+			})}
+			{matches.length > shown.length && (
+				<li role="presentation" className="model-note">{`${matches.length - shown.length} more. Type to narrow the list.`}</li>
+			)}
+			{note !== null && <li role="presentation" className="model-note">{note}</li>}
+		</ul>
+	);
 }
 
 /**
@@ -27,7 +81,7 @@ interface ModelFieldProps {
  * still submits. Enter takes the marked model, and Escape closes the list
  * without closing the dialog.
  */
-export function ModelField({ value, onChange, suggestions, toolName, disabled, placeholder }: ModelFieldProps) {
+export function ModelField({ value, onChange, suggestions, toolName, disabled, placeholder, ariaLabel, unmatched }: ModelFieldProps) {
 	const inputId = useId();
 	const listId = useId();
 	const list = useRef<HTMLUListElement>(null);
@@ -38,17 +92,10 @@ export function ModelField({ value, onChange, suggestions, toolName, disabled, p
 		setMarked(-1);
 		setClosed(false);
 	});
-	const view = modelListView({ suggestions, toolName, value, focused, closed, disabled, marked });
-	const { matches, shown, note, open, active } = view;
+	const view = modelListView({ suggestions, toolName, value, focused, closed, disabled, marked, unmatched });
+	const { shown, open, active } = view;
 
-	// The list opens under the group's fields, inside the dialog's scrolling body: show all of it.
-	useEffect(() => {
-		if (open) list.current?.scrollIntoView({ block: "nearest" });
-	}, [open]);
-
-	useEffect(() => {
-		if (active >= 0) list.current?.querySelector(`[id="${listId}-${active}"]`)?.scrollIntoView({ block: "nearest" });
-	}, [active, listId]);
+	useListInView(list, listId, open, active);
 
 	const pick = (model: ArenaModel) => {
 		if (disabled) return;
@@ -73,10 +120,11 @@ export function ModelField({ value, onChange, suggestions, toolName, disabled, p
 	return (
 		<>
 			<div className="field model-field">
-				<label className="field-label" htmlFor={inputId}>Model</label>
+				{ariaLabel === undefined && <label className="field-label" htmlFor={inputId}>Model</label>}
 				<input
 					id={inputId}
 					className="field-input"
+					aria-label={ariaLabel}
 					role="combobox"
 					aria-autocomplete="list"
 					aria-expanded={open}
@@ -99,38 +147,7 @@ export function ModelField({ value, onChange, suggestions, toolName, disabled, p
 					onKeyDown={onKeyDown}
 				/>
 			</div>
-			{open && (
-				<ul
-					id={listId}
-					ref={list}
-					className="model-list"
-					role="listbox"
-					aria-label={`${toolName} models to pick from`}
-					// Keeps the keyboard in the text field, so typing goes on after a pick or a press on a note.
-					onMouseDown={event => event.preventDefault()}
-				>
-					{shown.map((model, index) => {
-						const label = modelNote(model);
-						return (
-							<li
-								key={model.value}
-								id={`${listId}-${index}`}
-								role="option"
-								aria-selected={index === active}
-								className={index === active ? "suggestion active" : "suggestion"}
-								onClick={() => pick(model)}
-							>
-								<span className="model-value">{model.value}</span>
-								{label !== null && <span className="model-label">{label}</span>}
-							</li>
-						);
-					})}
-					{matches.length > shown.length && (
-						<li role="presentation" className="model-note">{`${matches.length - shown.length} more. Type to narrow the list.`}</li>
-					)}
-					{note !== null && <li role="presentation" className="model-note">{note}</li>}
-				</ul>
-			)}
+			{open && <ModelList listId={listId} list={list} toolName={toolName} view={view} onPick={pick} />}
 		</>
 	);
 }

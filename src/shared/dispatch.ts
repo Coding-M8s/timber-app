@@ -1,4 +1,5 @@
-import { type AgentSetting, findAgent } from "./agent";
+import { type AgentSetting, agentCommand, findAgent } from "./agent";
+import { type ModelChoice, applyModelChoice, choiceOf, hasChoice, readModelChoice } from "./agent-model";
 import { ISSUE_TRACKERS, issueLinkSelector } from "./issue-trackers";
 import type { IssueTracker, NewWorktreeRequest, Worktree } from "./model";
 import type { QueuedIssue } from "./dispatch-queue";
@@ -23,9 +24,10 @@ export interface IssueRef {
 /**
  * One issue to dispatch, with what the person chose for it. Only names: the
  * main process makes the commands. `workflow` is null for none. `agent` is
- * the name of a saved agent, or null for the workflow's own.
+ * the name of a saved agent, or null for the workflow's own. `model` and
+ * `effort` (issue 1226) are left out for the agent's own.
  */
-export interface DispatchIssue extends IssueRef {
+export interface DispatchIssue extends IssueRef, ModelChoice {
 	workflow: string | null;
 	agent: string | null;
 }
@@ -126,9 +128,14 @@ export function dispatchPrompt(workflow: Workflow | null): string {
 /**
  * The part of a session request that names the issue's agent, as Start work
  * names it: a saved agent, the workflow's own, or a saved one in place of
- * what the workflow sets, which then gets the workflow's prompt.
+ * what the workflow sets, which then gets the workflow's prompt. With it, the
+ * model and effort chosen.
  */
-export function dispatchAgentRequest(issue: Pick<DispatchIssue, "workflow" | "agent">, workflow: Workflow | null): Pick<OpenTerminalRequest, "agent" | "workflowAgent"> {
+export function dispatchAgentRequest(issue: Pick<DispatchIssue, "workflow" | "agent" | "model" | "effort">, workflow: Workflow | null): Pick<OpenTerminalRequest, "agent" | "workflowAgent" | "model" | "effort"> {
+	return { ...namedAgentRequest(issue, workflow), ...choiceOf(issue) };
+}
+
+function namedAgentRequest(issue: Pick<DispatchIssue, "workflow" | "agent">, workflow: Workflow | null): Pick<OpenTerminalRequest, "agent" | "workflowAgent"> {
 	if (issue.workflow === null) return issue.agent === null ? {} : { agent: issue.agent };
 	if (issue.agent === null) return { workflowAgent: { workflow: issue.workflow } };
 	const named = { workflow: issue.workflow, agent: issue.agent };
@@ -144,8 +151,9 @@ export function readDispatchIssue(value: unknown): DispatchIssue | null {
 	if (typeof value !== "object" || value === null) return null;
 	const { tracker, key, workflow, agent } = value as Record<string, unknown>;
 	if (typeof key !== "string" || !(ISSUE_TRACKERS as readonly unknown[]).includes(tracker) || issueLinkSelector(tracker as IssueTracker, key) === null) return null;
-	if ((workflow !== null && !isWorkflowName(workflow)) || (agent !== null && !isName(agent))) return null;
-	return { tracker: tracker as IssueTracker, key, workflow, agent };
+	const choice = readModelChoice(value);
+	if ((workflow !== null && !isWorkflowName(workflow)) || (agent !== null && !isName(agent)) || choice === null) return null;
+	return { tracker: tracker as IssueTracker, key, workflow, agent, ...choice };
 }
 
 /** The most workers at once that can be chosen. */
@@ -165,15 +173,29 @@ export function readDispatchRequest(value: unknown): DispatchRequest | null {
 	return twice ? null : { repository, issues: read, ...(limit === undefined ? {} : { limit }) };
 }
 
+/** Why the agent that would start cannot take the model or effort level chosen, as its command is now, or null. */
+function whyNotChosen(issue: DispatchIssue, agents: readonly AgentSetting[], workflow: Workflow | null): string | null {
+	if (!hasChoice(issue)) return null;
+	const setting = issue.agent === null ? null : findAgent(agents, issue.agent);
+	const saved = setting === null ? null : agentCommand(setting);
+	const own = workflow?.agent.kind === "command" ? workflow.agent : null;
+	// A saved command that cannot be read is refused when it starts, in its own words.
+	const command = setting !== null ? (saved?.ok ? { executable: saved.executable, arguments: saved.arguments, chosen: setting.agent } : null)
+		: own === null ? null : { executable: own.command, arguments: own.args, chosen: undefined };
+	if (command === null) return null;
+	const { problem } = applyModelChoice(command.executable, command.arguments, command.chosen, issue);
+	return problem === null ? null : `${setting?.name ?? "The workflow's agent"} cannot start as chosen: ${problem}.`;
+}
+
 /** Why an issue's workflow and agent cannot start as chosen, from the saved agents and the workflows as read now, or null when they can. */
 export function whyNotDispatched(issue: DispatchIssue, agents: readonly AgentSetting[], workflows: WorkflowList | null): string | null {
 	if (issue.agent !== null && findAgent(agents, issue.agent) === null) return `There is no agent named ${issue.agent} in Settings, Agents.`;
-	if (issue.workflow === null) return issue.agent === null ? `No agent was picked for ${issue.key}.` : null;
+	if (issue.workflow === null) return issue.agent === null ? `No agent was picked for ${issue.key}.` : whyNotChosen(issue, agents, null);
 	if (workflows?.ok !== true) return workflows?.message ?? "The workflows were not read.";
 	const workflow = workflows.workflows.find(candidate => candidate.name === issue.workflow);
 	if (workflow === undefined) return `This repository has no workflow named ${issue.workflow}.`;
 	if (issue.agent === null && workflow.agent.kind !== "command") return `The ${issue.workflow} workflow sets no agent, and none was picked for ${issue.key}.`;
-	return null;
+	return whyNotChosen(issue, agents, workflow);
 }
 
 const isPlace = (value: unknown): value is true | "starting" => value === true || value === "starting";
@@ -182,8 +204,8 @@ const isPlace = (value: unknown): value is true | "starting" => value === true |
 const WORKER_LIMIT = 200;
 
 /** The workers with one more, in place of an earlier one of the same worktree. */
-export function withDispatchedWorker(workers: readonly DispatchedWorker[], { worktree, tracker, key, workflow, agent, place }: DispatchedWorker): DispatchedWorker[] {
-	return [...workers.filter(worker => worker.worktree !== worktree), { worktree, tracker, key, workflow, agent, ...(isPlace(place) ? { place } : {}) }].slice(-WORKER_LIMIT);
+export function withDispatchedWorker(workers: readonly DispatchedWorker[], { worktree, tracker, key, workflow, agent, model, effort, place }: DispatchedWorker): DispatchedWorker[] {
+	return [...workers.filter(worker => worker.worktree !== worktree), { worktree, tracker, key, workflow, agent, ...choiceOf({ model, effort }), ...(isPlace(place) ? { place } : {}) }].slice(-WORKER_LIMIT);
 }
 
 /** A repository's dispatched workers from the settings file. One that cannot be read is dropped on its own. */

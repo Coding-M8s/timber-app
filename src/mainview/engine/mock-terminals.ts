@@ -8,6 +8,7 @@ import { type AgentSetting, agentCommand, rowAgent } from "../../shared/agent";
 import { type MultiplexerSetting, findMultiplexer, multiplexerCommand, multiplexerSessionName } from "../../shared/multiplexer";
 import type { ArenaLaunch } from "../../shared/arenas";
 import type { AgentLookup } from "../../shared/agent-lookup";
+import { type ModelChoice, applyModelChoice, choiceOf, hasChoice } from "../../shared/agent-model";
 import { type ResumableAgent, agentProgram, agentStartArguments, conversationMissingNote, resumableAgent, typedShellNote } from "../../shared/agent-resume";
 import { agentWordsOf, startsWithEnv } from "../../shared/env-command";
 import type { Attention } from "../../shared/attention";
@@ -246,6 +247,8 @@ interface Acted {
 	pasted: string[];
 	/** The agent's name in Settings, or null. */
 	agent: string | null;
+	/** The model and effort an agent from Settings was started with (issue 1226). */
+	choice: ModelChoice;
 	/** What the session was launched as: the agent's name, the workflow's, the attempt's label, or "Setup" for a worktree's setup. */
 	launchName: string;
 	resumable: ResumableAgent | null;
@@ -649,6 +652,24 @@ export function commandOf(launched: { shell: string; args: string[] }, setup: st
 	return launched;
 }
 
+/**
+ * The launch with the model and effort the request chose (issue 1226), as
+ * `withChosenModel` in ../../bun/terminals.ts has it, and the shell and
+ * arguments it starts as (`launchedShell`), or why it cannot start.
+ */
+export function chosenShellOf(
+	request: OpenTerminalRequest, launch: MockLaunch | null, editor: MockEditorLaunch | undefined, agent: AgentSetting | null, starter: AgentSetting | MultiplexerSetting | null, missing: readonly string[],
+): { ok: true; launch: MockLaunch | null; shell: string; args: string[] } | { ok: false; result: OpenTerminalResult } {
+	let chosen = launch;
+	if (launch !== null && hasChoice(request)) {
+		const applied = applyModelChoice(launch.executable, launch.arguments, agent?.agent, request);
+		if (applied.problem !== null && request.restore === undefined) return refusal("failed", `${launch.name} cannot start as chosen: ${applied.problem}. Nothing was started.`);
+		chosen = { ...launch, arguments: applied.arguments };
+	}
+	const shelled = launchedShell(chosen, editor, starter as AgentSetting | null, missing);
+	return shelled.ok ? { ...shelled, launch: chosen } : shelled;
+}
+
 /** What a new session is made from, once the request is read. */
 export interface MockSessionParts {
 	chop: ChopInput | undefined;
@@ -738,7 +759,7 @@ export function actedOf(
 	return {
 		session: restored === null ? session : { ...session, restored }, scrollback: createScrollback(), line: "", typed: "", typedLast: NOTHING_TYPED, answered: null, size: { cols: request.cols, rows: request.rows }, lent: null, fits: false, drawn: 0,
 		scanner: createStatusScanner(), records: createStatusRecords(), answers: [], pasteMode: createPasteModeScanner(), pasted: [], prompts: [],
-		agent: parts.agent?.name ?? null, launchName: attempt ? attempt.label : launch ? launch.name : request.timberWorktreeSetup ? WORKTREE_SETUP_SESSION_NAME : "", resumable: started.resumable, conversation: started.conversation,
+		agent: parts.agent?.name ?? null, choice: parts.agent === null ? {} : choiceOf(request), launchName: attempt ? attempt.label : launch ? launch.name : request.timberWorktreeSetup ? WORKTREE_SETUP_SESSION_NAME : "", resumable: started.resumable, conversation: started.conversation,
 		renamed: parts.savedName !== null, terminalBase, restored,
 		waiting: chop?.kind === "prompt" ? { text: chop.text, review: chop.review === true } : null,
 		attempt: attempt != null && session.kind === "agent",
@@ -811,7 +832,7 @@ export function createMockTerminals(
 		if (session.state.kind !== "running" || (session.kind !== "terminal" && session.kind !== "agent" && session.kind !== "multiplexer")) return null;
 		// A workflow's own agent keeps its chip's name when it sleeps as typed, as the main process has it.
 		const name = acted.renamed || acted.workflow !== null ? session.name : null;
-		const live: LiveSession = { id: session.id, worktree: session.worktree, kind: session.kind, agent: acted.agent, conversation: acted.conversation, name, restored: acted.restored, ...(session.kind === "multiplexer" ? { multiplexer: acted.launchName } : {}) };
+		const live: LiveSession = { id: session.id, worktree: session.worktree, kind: session.kind, agent: acted.agent, ...acted.choice, conversation: acted.conversation, name, restored: acted.restored, ...(session.kind === "multiplexer" ? { multiplexer: acted.launchName } : {}) };
 		return acted.typedRun === null ? live : typedLiveOf(live, acted.typedRun);
 	}
 
@@ -1163,9 +1184,9 @@ export function createMockTerminals(
 		if (!launched.ok) return refuse(launched.result);
 		// Only what would be a plain shell.
 		const typed = [launched.launch, attempt, setup, chop ?? null].every(part => part === null) ? typedStartFor(request) : null;
-		const launch = typed === null ? launched.launch : typed.launch;
-		const shelled = launchedShell(launch, editor, starter, missing);
+		const shelled = chosenShellOf(request, typed === null ? launched.launch : typed.launch, editor, agent, starter, missing);
 		if (!shelled.ok) return refuse(shelled.result);
+		const { launch } = shelled;
 		const { started, shell, args } = startedOf({ agent, launch, editor, multiplexer, setup, attempt, signIn: signIn.launch !== null, typed }, shelled, resume, goneConversations);
 		const parts: MockSessionParts = { chop, editor, launch, attempt, agent, multiplexer, signIn: signIn.launch !== null, typed, setup, savedName, shell, args };
 		return { ok: true as const, worktree, parts, started, resume: typed?.conversation ?? resume, restored };

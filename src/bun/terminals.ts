@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { ArenaLaunch } from "../shared/arenas";
 import { homedir } from "node:os";
 import { type AgentSetting, agentCommand, conversationsOf, expandConfigFolder } from "../shared/agent";
+import { type ModelChoice, applyModelChoice, choiceOf, hasChoice } from "../shared/agent-model";
 import type { AgentLocation, AgentLookup } from "../shared/agent-lookup";
 import { type AgentId, type ConversationStore, agentByExecutable, agentById } from "../shared/agent-registry";
 import { type ResumableAgent, agentProgram, agentStartArguments, conversationMissingNote, resumableAgent, typedShellNote } from "../shared/agent-resume";
@@ -439,7 +440,7 @@ export interface SessionLeader {
 }
 
 /** A running terminal, agent, or multiplexer session, as the quit save needs it (see ./session-layout.ts). */
-export interface RunningSession {
+export interface RunningSession extends ModelChoice {
 	id: string;
 	/** The worktree's id (`Worktree.id`). */
 	worktree: string;
@@ -493,6 +494,8 @@ export interface TypedRun {
 interface Live {
 	session: TerminalSession;
 	process: PseudoTerminal;
+	/** The model and effort an agent from Settings was started with (issue 1226), for its saved session. */
+	choice: ModelChoice;
 	/** The session runs in the session host: `process` is then a `KeptTerminal`, and what the app does to the program goes through the host. */
 	kept: boolean;
 	scrollback: Scrollback;
@@ -2013,10 +2016,20 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 
 	/** What the session launches: an attempt's, a workflow's, or an editor's command, or the agent's from Settings. Null for a shell or a Timber command. */
 	function launchFor(plan: StartPlan): { ok: true; launch: AgentLaunch | null } | OpenRefusal {
-		if (plan.agent !== null) return launchOfSetting(plan.agent);
+		if (plan.agent !== null) return withChosenModel(plan.request, launchOfSetting(plan.agent));
 		if (plan.multiplexer !== null) return launchOfMultiplexer(plan.multiplexer, multiplexerSessionName(plan.request.repository, plan.worktree.branch, plan.request.worktree));
 		if (plan.signIn !== null) return { ok: true, launch: plan.signIn };
-		return { ok: true, launch: plan.attempt ?? plan.workflowLaunch ?? plan.editor ?? null };
+		// A model goes only with an agent from Settings or a workflow's (`checkOpenRequest`), so with a choice this is the latter's.
+		return withChosenModel(plan.request, { ok: true, launch: plan.attempt ?? plan.workflowLaunch ?? plan.editor ?? null });
+	}
+
+	/** The launch with the model and effort the request chose (issue 1226). One that does not fit starts nothing, but a saved session comes back with what does. */
+	function withChosenModel(request: OpenTerminalRequest, found: { ok: true; launch: AgentLaunch | null } | { ok: false; result: OpenTerminalResult }): { ok: true; launch: AgentLaunch | null } | OpenRefusal {
+		if (!found.ok || found.launch === null || !hasChoice(request)) return found;
+		const { launch } = found;
+		const applied = applyModelChoice(launch.executable, launch.arguments, launch.chosen, request);
+		if (applied.problem !== null && request.restore === undefined) return refused("failed", `${launch.name} cannot start as chosen: ${applied.problem}. Nothing was started.`);
+		return { ok: true, launch: { ...launch, arguments: applied.arguments, unset: [...launch.unset ?? [], ...applied.unset] } };
 	}
 
 	/** Start the session the plan is for and keep it. A session in the app starts at once; one in the host waits for it, with its name taken meanwhile. */
@@ -2138,7 +2151,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			session: made.session, process: made.child, kept: made.kept, scrollback: createScrollback(), pending: "", flushTimer: null, undrawn: [], undrawnSize: 0, held: false, leftovers: null, former: null, ended: made.ended,
 			environment: made.environment, cols: made.cols, rows: made.rows, lent: null, fits: false, redraws: null, launchName: start.base,
 			scanner: createStatusScanner(), records: createStatusRecords(), pasteMode: createPasteModeScanner(), statusChanged: false, native: false, probedAt: Number.NEGATIVE_INFINITY, chop: null, prompt: null,
-			agent: plan.agent?.name ?? null, resumable: start.resumable, program: start.program, conversation: start.conversation, conversationFolder: start.conversationFolder, startedAt: now(), lastActive: now(), typedLast: NOTHING_TYPED, answered: null, renamed: saved.name !== null, terminalBase: sessionNameBase(plan.naming, "Terminal", plan.worktree.branch, false), restored: saved.restored, typed: saved.typed,
+			agent: plan.agent?.name ?? null, choice: plan.agent === null ? {} : choiceOf(plan.request), resumable: start.resumable, program: start.program, conversation: start.conversation, conversationFolder: start.conversationFolder, startedAt: now(), lastActive: now(), typedLast: NOTHING_TYPED, answered: null, renamed: saved.name !== null, terminalBase: sessionNameBase(plan.naming, "Terminal", plan.worktree.branch, false), restored: saved.restored, typed: saved.typed,
 			attempt: plan.attempt !== null && start.kind === "agent",
 			workflow: workflowOfLaunch(plan, start),
 		};
@@ -2482,7 +2495,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			session: made.session, process: made.child, kept: true, scrollback, pending: "", flushTimer: null, undrawn: [], undrawnSize: 0, held: false, leftovers: item.leftovers, former: null, ended: made.ended,
 			environment: made.environment, cols, rows, lent: null, fits: false, redraws: null, launchName: known.agent ?? item.session.name,
 			scanner: createStatusScanner(), records: createStatusRecords(item.status), pasteMode: createPasteModeScanner(item.pasteMode), statusChanged: false, native: item.status.native, probedAt: Number.NEGATIVE_INFINITY, chop: null, prompt: null,
-			...known, program: item.session.program ?? null, lastActive: now(), typedLast: NOTHING_TYPED, answered: null,
+			...known, choice: choiceOf(from ?? {}), program: item.session.program ?? null, lastActive: now(), typedLast: NOTHING_TYPED, answered: null,
 			// The host's word first: a name the file holds may be a workflow's or an arena attempt's, which nobody typed.
 			renamed: item.carry?.renamed ?? from?.name != null, restored: from?.restored ?? null,
 		};
@@ -2733,7 +2746,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			const { session } = live;
 			if (session.state.kind !== "running" || (session.kind !== "terminal" && session.kind !== "agent" && session.kind !== "multiplexer")) return [];
 			return [{
-				id: session.id, worktree: session.worktree, path: session.path, kind: session.kind, agent: live.agent,
+				id: session.id, worktree: session.worktree, path: session.path, kind: session.kind, agent: live.agent, ...live.choice,
 				// A typed agent the app started again is told apart at quit by its own process, never as an agent of a row (see ./session-layout.ts).
 				resumable: live.typed === null ? live.resumable : null, program: live.typed === null ? live.program : null,
 				// A workflow's own agent keeps its chip's name when it sleeps as typed (issue 640).

@@ -133,6 +133,16 @@ describe("the commands", () => {
 		expect(lines[2]!.note).toBe("And starts Claude Code in the worktree of #51 and #52, without waiting for setup:");
 	});
 
+	test("a model and effort chosen for one issue are sent with it, and its agent's command shows them (issue 1226)", () => {
+		const fields = (model: string, effort: string) => ({ agent: "codex" as const, model, effort });
+		const choices = withChoice(withChoice(tick("github:51", "github:52", "github:53"), "github:52", { agent: "Codex", fields: fields("gpt-6.2-sol", "high") }), "github:53", { agent: "Codex", fields: fields("", "") });
+		const rows = dispatchRows([issue("51"), issue("52"), issue("53")], choices, sources());
+		const sent = dispatchedIssues(rows);
+		// A row nobody changed sends no key at all, so an older desktop reads it as before.
+		expect(sent.map(one => Object.keys(one).sort())).toEqual([["agent", "key", "tracker", "workflow"], ["agent", "effort", "key", "model", "tracker", "workflow"], ["agent", "key", "tracker", "workflow"]]);
+		expect(dispatchFollowUps(rows, { agent: false, workflows: {} }).map(line => line.command).slice(1)).toEqual(["claude", `codex --model gpt-6.2-sol --config 'model_reasoning_effort="high"'`, "codex"]);
+	});
+
 	test("the button counts", () => {
 		expect([0, 1, 3].map(dispatchSubmitLabel)).toEqual(["Dispatch", "Dispatch 1", "Dispatch 3"]);
 	});
@@ -148,6 +158,12 @@ describe("the list", () => {
 		expect(markup).toContain("Open issues, 2");
 		expect(markup).toContain('aria-label="Workflow for #51"');
 		expect(markup.match(/<select[^>]* disabled=""/g)).toHaveLength(2);
+	});
+	test("a ticked row whose agent takes a model has Model and Effort fields, and one left out has none (issue 1226)", () => {
+		const markup = list(sources().workflows);
+		expect(markup).toContain('aria-label="Model for #51"');
+		expect(markup).toContain('aria-label="Effort for #51"');
+		expect(markup).not.toContain('aria-label="Model for #52"');
 	});
 	test("has no Workflow column without workflows, and says when they could not be read or the list was cut off", () => {
 		expect(list({ ok: true, workflows: [] })).not.toContain("Workflow");

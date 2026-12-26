@@ -36,6 +36,10 @@
 	width: 190px;
 }
 
+.dispatch-list .dispatch-agent {
+	width: 270px;
+}
+
 .dispatch-issue {
 	display: flex;
 	align-items: baseline;
@@ -60,9 +64,27 @@
 	width: 90px;
 }
 
-.dispatch-list select {
+.dispatch-list select,
+.dispatch-list [role="combobox"] {
 	width: 100%;
 	min-width: 0;
+}
+
+/* The model and effort under a ticked row's agent (issue 1226). */
+.dispatch-list .model-field {
+	margin: 6px 0 0;
+}
+
+.dispatch-list .dispatch-effort {
+	margin-top: 6px;
+}
+
+/* In this narrow list the id shows whole, and Timber's text gives way; only an id wider than the list is cut short. */
+.dispatch-list .model-value {
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 /* A row that is left out, or cannot be ticked: its workflow and agent say nothing yet. */

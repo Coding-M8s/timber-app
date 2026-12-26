@@ -1,3 +1,4 @@
+import { isEffortLevel } from "./agent-model";
 import { AGENTS, type AgentId } from "./agent-registry";
 import type { TimberFailure } from "./model";
 import { type Fields, isFields, isTextOrNull } from "./timber-ls";
@@ -522,6 +523,8 @@ export interface ArenaModel {
 	value: string;
 	/** Timber's text for it, such as `GPT-5.3 Codex (gpt-5.3-codex)`. */
 	label: string;
+	/** The effort levels Timber lists for this exact value, left out when it names none. */
+	efforts?: readonly string[];
 }
 
 /**
@@ -554,7 +557,11 @@ export function readArenaModels(stdout: string, stderr: string, exitCode: number
 	const { record } = envelope;
 	if (record.tool !== tool) return unreadable("it is about another tool");
 	if (!isTextOrNull(record.warning)) return unreadable("its warning is not text");
-	const models = readAll(record.models, value => isFields(value) && isFilled(value.value) && typeof value.label === "string" ? { value: value.value, label: value.label } : null);
+	const models = readAll(record.models, value => {
+		if (!isFields(value) || !isFilled(value.value) || typeof value.label !== "string") return null;
+		const efforts = Array.isArray(value.efforts) ? value.efforts.filter(isEffortLevel) : [];
+		return { value: value.value, label: value.label, ...(efforts.length === 0 ? {} : { efforts }) };
+	});
 	if (models === null) return unreadable("a model in it cannot be read");
 	return { state: "listed", models, warning: record.warning === null || record.warning.trim() === "" ? null : displayText(record.warning, 300) };
 }

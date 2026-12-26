@@ -91,7 +91,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   `whyNoDefaultAgent` in src/shared/agent-lookup.ts.
 - **Dispatch.** Start several issues with one press on the Orchestration
   board (issue 1091): each joins the queue, and as places are free gets a
-  worktree and one agent, with the workflow chosen for it. src/shared/dispatch.ts,
+  worktree and one agent, with the workflow, and any model and effort level,
+  chosen for it. src/shared/dispatch.ts,
   src/shared/dispatch-runner.ts. A phone can dispatch too, onto the same queue
   (issue 1094). Not Start work, which starts one issue from
   the issues board and can also take over one someone else has.
