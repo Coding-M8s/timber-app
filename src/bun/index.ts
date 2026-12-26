@@ -151,10 +151,10 @@ import { createPhoneFileSaves } from "./phone-file-saves";
 import { createPhoneAttempts } from "./phone-attempts";
 import { createPhoneClips } from "./phone-clips";
 import { createPhoneUploads, phoneUploadsFolder } from "./phone-uploads";
-import { type PhoneBridge, bridgeStatus, phoneHost, startPhoneBridge, startedBridge } from "./phone-bridge";
+import { type PhoneBridge, phoneHost, startPhoneBridge } from "./phone-bridge";
 import { createPhonePairing, phoneFilePath, phonesNotified, setNotifyFor, setPermissionFor } from "./phone-pairing";
 import { createBellLimiter, createPhonePush, phoneAlertSettings } from "./phone-push";
-import { type SecureKeeper, afterSecureCheck, startSecureKeeper, wifiOrNone } from "./phone-secure";
+import { createPhoneSwitch } from "./phone-switch";
 import { createTailscale, phoneTlsFolder } from "./tailscale";
 import { type PairedPhone, type PhoneBridgeStatus, type PhonePermission, type PhoneTrigger } from "../shared/phone/settings";
 import { phoneHandlers } from "./phone-handlers";
@@ -291,21 +291,63 @@ const sidebarTags = createSidebarTags(settings);
 const portAddresses = createPortAddresses(settings);
 const layout = createSavedLayout(settings);
 /**
- * The phone bridge (see docs/phone.md and the end of this file), only while Let phones connect is on. Declared here,
- * before the event hub and the terminal sessions that pass events on to it.
+ * The phone bridge's on and off switch (see ./phone-switch.ts, docs/phone.md, and the end of this file): the bridge
+ * runs only while Let phones connect is on. Made here, before the event hub and the terminal sessions that pass events
+ * on to it. What it calls is made further down, and is reached only once it starts or stops.
  */
-let phoneBridge: PhoneBridge | null = null;
+const phoneSwitch = createPhoneSwitch({
+	pairing: phonePairing,
+	host: () => phoneHost(process.env, networkInterfaces()),
+	start: host => startPhoneBridge({
+		host,
+		pageFolder: join(import.meta.dir, "..", "views", "phone"),
+		// The phone's build of the one handler set, a new one for each bridge (see ./engine-core.ts and ./phone-handlers.ts).
+		handlers: phoneHandlers(createEngineCore(engineParts, { by: "phone" }), phoneAttempts),
+		// Read once: whether a pseudo terminal can start is fixed for the platform while the app runs.
+		terminals: {
+			snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(), redraw: id => terminals.redraw(id), graphemes: () => graphemes,
+			// A phone lends columns, or has the session at its own width: the window hears it through the session's record, every following phone through its size.
+			lend: (id, cols, fits) => {
+				terminals.lend(id, cols, fits);
+				tellPhoneTerminal("a terminal's size", bridge => bridge.resized(id));
+			},
+		},
+		log: text => console.log(text),
+		pairing: phonePairing,
+		onSeen: session => {
+			seeSession(session);
+			// Read on a phone is read on the desktop and on every other phone (issue 815).
+			terminals.see(session);
+		},
+		held: () => keptSessionsKnown ? [...new Set([...phoneAlerts.held(), ...phoneBells.held()])] : null,
+		uploads: phoneUploads,
+		fileSaves: phoneFileSaves,
+		clips: createPhoneClips(speech),
+		attempts: phoneAttempts,
+		edits: worktreeEdits,
+		onChange: () => {
+			tellPhones();
+			watchPhones();
+		},
+	}),
+	tailscale: createTailscale({ folder: phoneTlsFolder(settingsFile) }),
+	warn: text => console.warn(text),
+	onSwitch: () => phoneAlerts.review(),
+	onOff: () => tellPhones(),
+	onStop: () => watchPhones(),
+	onCheck: () => tellPhoneStatus(),
+});
 /** Whether terminals count emoji as today's agents do, as last saved, for a phone that follows one (issue 1124). */
 let graphemes = false;
 /**
  * The main process's single event hub (issue 1034): each `tell` sends to the
  * window, the paired phones, or both according to `ENGINE_EVENTS`, and each
- * side runs in its own try/catch. Both `rpc` and `phoneBridge` are read when an
+ * side runs in its own try/catch. Both `rpc` and the phone bridge are read when an
  * event fires, so they may finish starting below.
  */
 const events = createEventHub({
 	window: (name, wire) => (rpc.send as unknown as Record<EngineEventName, (payload: unknown) => void>)[name](wire),
-	phones: (name, data) => phoneBridge?.send(name, data),
+	phones: (name, data) => phoneSwitch.bridge()?.send(name, data),
 });
 /*
  * The sessions that ran when the app last quit come back as sleeping chips (see ./session-layout.ts and docs/architecture.md, "After a
@@ -786,6 +828,7 @@ const fileManager = createFileManagerOpener({
  */
 /** Hand the phones following a terminal what it printed, or that its size may have changed (issue 450). Never stops the window's own. */
 function tellPhoneTerminal(what: string, act: (bridge: PhoneBridge) => void): void {
+	const phoneBridge = phoneSwitch.bridge();
 	if (phoneBridge === null) return;
 	try {
 		act(phoneBridge);
@@ -880,7 +923,7 @@ const phonePush = createPhonePush({
 	now: Date.now,
 	warn: text => console.warn(text),
 	onChange: () => tellPhones(),
-	shows: async (id, session) => (await phoneBridge?.shows(id, session)) ?? false,
+	shows: async (id, session) => (await phoneSwitch.bridge()?.shows(id, session)) ?? false,
 	// The number on the phone's icon (issue 828): not known until the kept sessions were taken over.
 	waiting: () => keptSessionsKnown ? waitingCount(terminals.list()) : null,
 });
@@ -951,7 +994,7 @@ const shutdown = createShutdown({
 	closeWorktreeEdits: () => worktreeEdits.stop(),
 	stopFetcher: () => fetcher.stop(),
 	flushWindowMemory: () => windowMemory.flush(),
-	stopPhoneBridge: () => stopPhoneBridgeNow(),
+	stopPhoneBridge: () => phoneSwitch.stop(),
 	stopSlack: () => {
 		slackAnswers.stopAll();
 		slackBots.stopAll();
@@ -1310,7 +1353,7 @@ const uninstaller = createUninstaller({
 	// The sessions file goes first: the settings folder is removed only when nothing else is in it.
 	forgetSettings: async () => {
 		sessionLayout.discard();
-		stopPhoneBridgeNow();
+		phoneSwitch.stop();
 		rmSync(phoneTlsFolder(settingsFile), { recursive: true, force: true });
 		rmSync(phoneUploadsFolder(settingsFile), { recursive: true, force: true });
 		await speech.remove();
@@ -1568,11 +1611,12 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			// Restarts only when asked, and while sessions run only once the person agreed (see ./app-updates.ts).
 			installAppUpdate: ([request]) => appUpdates.install(request),
 			phoneBridgeStatus: async () => phoneStatus(),
-			setPhoneBridge: async ([{ enabled }]) => setPhoneBridgeNow(enabled),
+			setPhoneBridge: async ([{ enabled }]) => phoneSwitch.set(enabled),
 			setPhoneNotify: async ([{ trigger, enabled }]) => setPhoneNotifyNow(trigger, enabled),
 			setPhonePermission: async ([{ permission, enabled }]) => setPhonePermissionNow(permission, enabled),
 			testPhoneNotify: ([{ id }]) => phonePush.test(id),
 			newPhoneOffer: async () => {
+				const phoneBridge = phoneSwitch.bridge();
 				if (phoneBridge === null) throw new Error("The phone bridge is not running. Turn on Let phones connect first.");
 				return phoneBridge.newOffer();
 			},
@@ -1580,6 +1624,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			revokePhone: async ([{ id }]) => {
 				// Its files not sent go in both cases: the bridge, when it runs, does it too.
 				phoneUploads.forget(id);
+				const phoneBridge = phoneSwitch.bridge();
 				if (phoneBridge) phoneBridge.revoke(id);
 				else if (phonePairing.revoke(id)) tellPhones();
 				return phonesNow();
@@ -1651,108 +1696,27 @@ setInterval(() => void appUpdates.check(), APP_UPDATE_INTERVAL_MS);
 Electrobun.events.on("before-quit", event => shutdown.beforeQuit(event as QuitEvent));
 
 /*
- * The phone bridge (see docs/phone.md), only while phone.json says phones may connect (Settings, Phone). Otherwise
- * nothing listens. It serves the phone page the build copied beside the main process, and calls the same handlers as
- * the window. One that cannot start says why in the status, and the app runs on without it. It writes only
- * "Phone bridge on at host:port."; the pairing link, tokens, and keys are never logged.
+ * The phone bridge (see docs/phone.md), built by `phoneSwitch` above, only while phone.json says phones may connect
+ * (Settings, Phone). Otherwise nothing listens. It serves the phone page the build copied beside the main process,
+ * and calls the same handlers as the window. One that cannot start says why in the status, and the app runs on
+ * without it. It writes only "Phone bridge on at host:port."; the pairing link, tokens, and keys are never logged.
  */
-/** Why the bridge is off although phones may connect, for the status. */
-let phoneProblem: string | null = null;
-
 function phonesNow(): PairedPhone[] {
-	const live = phoneBridge?.connectedIds() ?? new Set<string>();
+	const live = phoneSwitch.bridge()?.connectedIds() ?? new Set<string>();
 	return phonePairing.list().map(phone => ({ ...phone, connected: live.has(phone.id) }));
 }
 
 const tellPhones = () => events.tell("phonesChanged", { phones: phonesNow() });
 
-/** Why there is no https address although Tailscale is on, for the status. */
-let secureProblem: string | null = null;
-/** Keeps the https listener in step with Tailscale while the bridge runs (see ./phone-secure.ts). */
-let secureKeeper: SecureKeeper | null = null;
-
-const phoneStatus = (): PhoneBridgeStatus => bridgeStatus(phonePairing, phoneBridge, phoneProblem, secureProblem);
+const phoneStatus = (): PhoneBridgeStatus => phoneSwitch.status();
 
 const tellPhoneStatus = () => events.tell("phoneStatusChanged", phoneStatus());
 
 /** A paired phone watches the workspace: while one is connected, changes reach it with the window hidden. */
-const watchPhones = () => watching.phone((phoneBridge?.connectedIds().size ?? 0) > 0);
-
-function stopPhoneBridgeNow(): void {
-	secureKeeper?.stop();
-	secureKeeper = null;
-	secureProblem = null;
-	phoneBridge?.stop();
-	phoneBridge = null;
-	watchPhones();
-}
-
-/** Applies what a finished secure check decided: with neither address working the bridge is off, for the Wi-Fi's reason. */
-function applySecureCheck({ stop, phoneProblem: stopped, secureProblem: note }: ReturnType<typeof afterSecureCheck>): void {
-	if (stop) {
-		stopPhoneBridgeNow();
-		phoneProblem = stopped;
-	} else secureProblem = note;
-	tellPhoneStatus();
-}
+const watchPhones = () => watching.phone((phoneSwitch.bridge()?.connectedIds().size ?? 0) > 0);
 
 // Kept over a bridge that stops and starts, so an issue a phone made before is not made again.
 const phoneAttempts = createPhoneAttempts();
-
-function startPhoneBridgeNow(): void {
-	phoneProblem = null;
-	if (phoneBridge !== null || phonePairing.problem() !== null) return;
-	const { host: lanHost, lanReason } = wifiOrNone(phoneHost(process.env, networkInterfaces()));
-	// With no Wi-Fi address the bridge may still listen over https through Tailscale, so it starts with no http listener.
-	const started = startedBridge(lanHost, host => startPhoneBridge({
-		host,
-		pageFolder: join(import.meta.dir, "..", "views", "phone"),
-		// The phone's build of the one handler set, a new one for each bridge (see ./engine-core.ts and ./phone-handlers.ts).
-		handlers: phoneHandlers(createEngineCore(engineParts, { by: "phone" }), phoneAttempts),
-		// Read once: whether a pseudo terminal can start is fixed for the platform while the app runs.
-		terminals: {
-			snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(), redraw: id => terminals.redraw(id), graphemes: () => graphemes,
-			// A phone lends columns, or has the session at its own width: the window hears it through the session's record, every following phone through its size.
-			lend: (id, cols, fits) => {
-				terminals.lend(id, cols, fits);
-				tellPhoneTerminal("a terminal's size", bridge => bridge.resized(id));
-			},
-		},
-		log: text => console.log(text),
-		pairing: phonePairing,
-		onSeen: session => {
-			seeSession(session);
-			// Read on a phone is read on the desktop and on every other phone (issue 815).
-			terminals.see(session);
-		},
-		held: () => keptSessionsKnown ? [...new Set([...phoneAlerts.held(), ...phoneBells.held()])] : null,
-		uploads: phoneUploads,
-		fileSaves: phoneFileSaves,
-		clips: createPhoneClips(speech),
-		attempts: phoneAttempts,
-		edits: worktreeEdits,
-		onChange: () => {
-			tellPhones();
-			watchPhones();
-		},
-	}), text => console.warn(text));
-	if ("problem" in started) {
-		phoneProblem = started.problem;
-		return;
-	}
-	const bridge = started.bridge;
-	phoneBridge = bridge;
-	// Tailscale is asked in the background, so the Wi-Fi address is up at once.
-	secureKeeper = startSecureKeeper({
-		bridge,
-		tailscale: createTailscale({ folder: phoneTlsFolder(settingsFile) }),
-		onDone: ({ secured, problem }) => {
-			if (phoneBridge !== bridge) return;
-			applySecureCheck(afterSecureCheck({ secured, problem, wifiHost: bridge.host, lanReason }));
-		},
-	});
-	void secureKeeper.check();
-}
 
 function setPhoneNotifyNow(trigger: PhoneTrigger, enabled: boolean): PhoneBridgeStatus {
 	if (!setNotifyFor(phonePairing, trigger, enabled)) return phoneStatus();
@@ -1767,19 +1731,6 @@ function setPhonePermissionNow(permission: PhonePermission, enabled: boolean): P
 	if (!setPermissionFor(phonePairing, permission, enabled)) return phoneStatus();
 	events.tellPhone("permissionsChanged", phonePairing.permissions());
 	tellPhoneStatus();
-	return phoneStatus();
-}
-
-function setPhoneBridgeNow(enabled: boolean): PhoneBridgeStatus {
-	if (phonePairing.problem() !== null) return phoneStatus();
-	phonePairing.setEnabled(enabled);
-	phoneAlerts.review();
-	if (enabled) startPhoneBridgeNow();
-	else {
-		stopPhoneBridgeNow();
-		phoneProblem = null;
-		tellPhones();
-	}
 	return phoneStatus();
 }
 
@@ -1812,17 +1763,11 @@ settings.onSaved((before, after) => {
 
 // A keyring that is slow, or asks to be unlocked, holds nothing up: the window opens, and what needs the keys follows once it answers.
 if (Object.values(keyFiles).some(file => file.blocked() !== null)) void keysLoaded.then(followLateKeys);
-else startPhoneBridgeIfOn();
-
-/** Start the phone bridge when it is on, or say why it cannot start. */
-function startPhoneBridgeIfOn(): void {
-	if (phonePairing.problem() !== null) console.warn(`The phone bridge is off: ${phonePairing.problem()}`);
-	else if (phonePairing.enabled()) startPhoneBridgeNow();
-}
+else phoneSwitch.startIfOn();
 
 /** The keyring answered late, or was unlocked from Settings: start what was waiting for the keys, and have the window read them again. */
 function followLateKeys(): void {
-	startPhoneBridgeIfOn();
+	phoneSwitch.startIfOn();
 	tellPhones();
 	tellPhoneStatus();
 	for (const agent of agentKeys.agents()) usage.keyChanged(agent, true);

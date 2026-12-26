@@ -3,8 +3,9 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { build } from "vite";
-import { type PhoneBridge, startPhoneBridge } from "../src/bun/phone-bridge";
+import { startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
+import { type PhoneSwitch, createPhoneSwitch } from "../src/bun/phone-switch";
 import type { PseudoTerminal, StartPseudoTerminal } from "../src/bun/pseudo-terminal";
 import { type RecentListings, createRecentListings } from "../src/bun/recent-listings";
 import { type RefreshPolicy, createRefreshPolicy } from "../src/bun/refresh-policy";
@@ -19,7 +20,7 @@ import type { TerminalChange } from "../src/shared/terminal";
 import { DEFAULT_TAGS, type SidebarTags } from "../src/shared/worktree-tags";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { REAL_TIMBER_TIMEOUT_MS, fingerprint, git, isolatedEnvironment, makeRepository, realTimber } from "./support/timber";
-import { quietTable } from "./support/phone-page";
+import { quietSwitch, quietTable } from "./support/phone-page";
 
 /*
  * Issue 452 end to end: the phone page as it ships, the real bridge on 127.0.0.1, and the main process's own chain
@@ -42,7 +43,8 @@ let repositories: RepositoryList;
 let terminals: TerminalSessions;
 let watcher: RepositoryWatcher | null = null;
 let policy: RefreshPolicy | null = null;
-let bridge: PhoneBridge | null = null;
+/** The desktop's on and off switch, over the bridge of this test. */
+let desktop: PhoneSwitch | null = null;
 let phone: PhonePage | null = null;
 /** What the fetcher was told of its visibility, in order. */
 const fetcherVisible: boolean[] = [];
@@ -111,7 +113,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
 	await phone?.close();
-	bridge?.stop();
+	desktop?.stop();
 	policy?.stop();
 	watcher?.stop();
 	terminals?.killAll();
@@ -126,14 +128,14 @@ const sidebarTags = (): SidebarTags => ({ worktrees: { [primary]: { [linked]: "r
 
 /** The desktop as src/bun/index.ts wires it for a phone, with the window hidden. Answers a pairing link, as Settings, Phone shows it. */
 async function startDesktop(): Promise<string> {
-	policy = createRefreshPolicy({ announce: path => bridge?.send("repositoryChanged", { path }), readStamp: async () => null });
+	policy = createRefreshPolicy({ announce: path => desktop?.bridge()?.send("repositoryChanged", { path }), readStamp: async () => null });
 	// As `heard` in src/bun/index.ts: listings read before a change are not reused.
 	watcher = createRepositoryWatcher({ onChange: path => (listings.forget(path), policy!.changed(path)) });
 	watcher.sync(await repositories.watchTargets());
 	// As src/bun/index.ts: the window reports itself hidden, and on each change of the bridge, whether any phone is connected.
 	const watching = createWatching({ attend: next => policy!.attend(next), setVisible: visible => fetcherVisible.push(visible) });
 	watching.window(hiddenWindow);
-	onTerminalChange = change => bridge?.send("terminalChanged", change);
+	onTerminalChange = change => desktop?.bridge()?.send("terminalChanged", change);
 	const handlers = quietTable({
 		shown: { list: () => repositories.list(), reload: path => repositories.reload(path) },
 		repositories: { includes: path => repositories.includes(path) },
@@ -142,17 +144,26 @@ async function startDesktop(): Promise<string> {
 		reads: { listTags: async () => [...DEFAULT_TAGS] },
 	});
 	mkdirSync(join(root, "store"));
-	const started: PhoneBridge = startPhoneBridge({
-		host: "127.0.0.1",
-		port: 0,
-		pageFolder,
-		handlers,
-		log: () => {},
-		pairing: createPhonePairing({ file: join(root, "store", "phone.json"), desktopName: "Test desktop" }),
-		onChange: () => watching.phone(started.connectedIds().size > 0),
+	const pairing = createPhonePairing({ file: join(root, "store", "phone.json"), desktopName: "Test desktop" });
+	const watchPhones = (): void => watching.phone((made.bridge()?.connectedIds().size ?? 0) > 0);
+	const made: PhoneSwitch = createPhoneSwitch({
+		pairing,
+		host: () => ({ ok: true, host: "127.0.0.1" }),
+		start: host => startPhoneBridge({
+			host,
+			port: 0,
+			pageFolder,
+			handlers,
+			log: () => {},
+			pairing,
+			onChange: watchPhones,
+		}),
+		onStop: watchPhones,
+		...quietSwitch,
 	});
-	bridge = started;
-	return started.newOffer().link;
+	desktop = made;
+	made.set(true);
+	return made.bridge()!.newOffer().link;
 }
 
 /** A phone that has the badge API: it keeps what the page asks of it, as "clear" or "set N", in window.__badge. */
