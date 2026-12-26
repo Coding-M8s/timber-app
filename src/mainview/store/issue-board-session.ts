@@ -23,7 +23,8 @@ import { MOVE_SUPPORT_KEY, moveStatusKey, movesOn, needsOwnStatuses, withMoveEnd
 /**
  * The issues board of every repository: the order in which it reads and
  * changes things. What it holds and shows is `./issue-board.ts`, which is
- * pure. Nothing here needs the window.
+ * pure. Nothing here needs the window: the phone's board
+ * (`src/phone/issue-board.ts`) runs on it too.
  *
  * A change to an issue never leaves a list as it was before (issue 1282): a
  * read of a list that runs may be from before the change, so the list is
@@ -36,13 +37,23 @@ import { MOVE_SUPPORT_KEY, moveStatusKey, movesOn, needsOwnStatuses, withMoveEnd
  * caller refreshes.
  */
 
-type BoardRequests = Pick<Engine,
-	"readIssueTrackers" | "listIssues" | "listBoardFilters" | "listSavedFilters" | "listMilestones" | "listIssuePeople" |
-	"readIssueStatuses" | "readMoveSupport" | "readIssueDetails" | "updateIssue" | "createIssue">;
+/**
+ * What every host asks, and what only the window does: an engine without one
+ * of the latter is never asked for it, as the phone's has no custom filters,
+ * saved filters, or milestones, and makes its issues itself.
+ */
+export type BoardRequests =
+	& Pick<Engine, "readIssueTrackers" | "listIssues" | "listIssuePeople" | "readIssueStatuses" | "readMoveSupport" | "readIssueDetails" | "updateIssue">
+	& Partial<Pick<Engine, "listBoardFilters" | "listSavedFilters" | "listMilestones" | "createIssue">>;
 
 export interface IssueBoardHost {
 	/** The engine to ask now, or null while there is none. A connection made again must be another object. */
 	engine(): BoardRequests | null;
+	/**
+	 * Read the open issue only after the lists, not beside them: the desktop
+	 * answers a phone for an issue only once it listed it to a phone.
+	 */
+	listsFirst?: boolean;
 	/** The boards as shown, to read and change. */
 	boards: {
 		read(repository: string): IssueBoard | undefined;
@@ -321,9 +332,9 @@ export function createIssueBoardSession(host: IssueBoardHost) {
 	 * changed is read at once; without, the caller reads it.
 	 */
 	async function filtersOnBoard(on: Connection, repository: string, tracker: IssueTracker, follow = true): Promise<void> {
-		if (tracker !== "jira" || boardOf(repository).reading.includes(FILTERS_KEY)) return;
+		if (tracker !== "jira" || on.engine.listBoardFilters === undefined || boardOf(repository).reading.includes(FILTERS_KEY)) return;
 		markReading(on, repository, FILTERS_KEY);
-		const result = await ask(on, engine => engine.listBoardFilters({ repository, tracker }));
+		const result = await ask(on, engine => engine.listBoardFilters!({ repository, tracker }));
 		const before = boardNow(repository);
 		changeBoard(repository, board => withFilters(board, result));
 		const ticked = choices().issueFilters[repository] ?? [];
@@ -357,9 +368,9 @@ export function createIssueBoardSession(host: IssueBoardHost) {
 	 * `filtersOnBoard`.
 	 */
 	async function savedFiltersOnBoard(on: Connection, repository: string, tracker: IssueTracker, boardRead: Promise<void>, follow = true): Promise<void> {
-		if (tracker !== "jira" || !(await savedFiltersWanted(repository, boardRead))) return;
+		if (tracker !== "jira" || on.engine.listSavedFilters === undefined || !(await savedFiltersWanted(repository, boardRead))) return;
 		markReading(on, repository, SAVED_FILTERS_KEY);
-		const result = await ask(on, engine => engine.listSavedFilters({ repository, tracker }));
+		const result = await ask(on, engine => engine.listSavedFilters!({ repository, tracker }));
 		const before = boardNow(repository);
 		changeBoard(repository, current => withSavedFilters(current, result));
 		const ticked = choices().savedIssueFilters[repository] ?? [];
@@ -392,9 +403,9 @@ export function createIssueBoardSession(host: IssueBoardHost) {
 	 * not in a whole list is gone. `follow` as for `filtersOnBoard`.
 	 */
 	async function milestonesOnBoard(on: Connection, repository: string, tracker: IssueTracker, follow = true): Promise<void> {
-		if (boardOf(repository).reading.includes(milestonesKey(tracker))) return;
+		if (on.engine.listMilestones === undefined || boardOf(repository).reading.includes(milestonesKey(tracker))) return;
 		markReading(on, repository, milestonesKey(tracker));
-		const result = await ask(on, engine => engine.listMilestones({ repository, tracker }));
+		const result = await ask(on, engine => engine.listMilestones!({ repository, tracker }));
 		const before = boardNow(repository);
 		changeBoard(repository, board => withMilestones(board, tracker, result));
 		const gone = followPickedMilestone(repository, tracker);
@@ -480,10 +491,22 @@ export function createIssueBoardSession(host: IssueBoardHost) {
 	async function readRefreshedBoard(on: Connection, repository: string): Promise<void> {
 		// The Project's statuses are read again with the next list.
 		changeBoard(repository, board => withMovesForgotten({ ...board, statusesFresh: false }));
-		const { details, people } = boardOf(repository);
+		const { people } = boardOf(repository);
 		// People read before are read again; the others wait until a menu asks for them.
 		const peopleReads = (Object.keys(people) as IssueTracker[]).map(tracker => peopleOnBoard(on, repository, tracker, true));
-		await Promise.all([readBoardLists(on, repository), details === null ? null : detailsOnBoard(on, repository, details.target), ...peopleReads]);
+		await Promise.all([readListsAndPanel(on, repository, () => boardOf(repository).details?.target ?? null), ...peopleReads]);
+	}
+
+	/**
+	 * Read the board's lists, and the panel's issue when `panel` names one: at
+	 * once, or the issue after the lists, as `listsFirst` asks. It is asked
+	 * which one only then, so a panel closed meanwhile stays closed.
+	 */
+	async function readListsAndPanel(on: Connection, repository: string, panel: () => DetailsTarget | null): Promise<void> {
+		const lists = readBoardLists(on, repository);
+		if (host.listsFirst) await lists;
+		const target = panel();
+		await Promise.all([lists, target === null ? null : detailsOnBoard(on, repository, target)]);
 	}
 
 	const refreshBoard = (repository: string) => whileConnected(on => refreshOn(on, repository));
@@ -527,10 +550,10 @@ export function createIssueBoardSession(host: IssueBoardHost) {
 	function written(repository: string, issue: { tracker: IssueTracker; key: string }, result: IssueUpdateResult): IssueWrite {
 		issuesChanged(repository);
 		// Read again whatever happened, so the card, the List, and the panel show the issue as it is now.
-		const settled = whileConnected(async on => {
+		const settled = whileConnected(on => readListsAndPanel(on, repository, () => {
 			const details = boardOf(repository).details;
-			await Promise.all([readBoardLists(on, repository), showsIssue(details, issue.tracker, issue.key) ? detailsOnBoard(on, repository, details.target) : null]);
-		});
+			return showsIssue(details, issue.tracker, issue.key) ? details.target : null;
+		}));
 		return { result, settled };
 	}
 
@@ -563,6 +586,7 @@ export function createIssueBoardSession(host: IssueBoardHost) {
 	async function createBoardIssue(repository: string, request: IssueCreateRequest): Promise<IssueCreateResult> {
 		const on = connected();
 		if (on === null) return { outcome: "failed", reason: "refused", message: `${NOT_CONNECTED}, so no issue was made.` };
+		if (on.engine.createIssue === undefined) return { outcome: "failed", reason: "refused", message: "This connection makes no issues, so none was made." };
 		let result: IssueCreateResult;
 		try {
 			result = await on.engine.createIssue(repository, request);
@@ -625,14 +649,14 @@ export function createIssueBoardSession(host: IssueBoardHost) {
 		await Promise.all([moveSupportOnBoard(on, repository, tracker), needsOwnStatuses(tracker, board.foundStatuses, project) ? moveStatusesOnBoard(on, repository, tracker, issue.key) : null]);
 	}
 
-	/** Move an issue to a status, then read the board again. True when it moved. */
-	async function moveIssue(repository: string, issue: SuggestedIssue, target: AllowedStatus): Promise<boolean> {
+	/** Move an issue to a status, then read the board again. Answers how it went, or null when nothing was sent. */
+	async function moveIssue(repository: string, issue: SuggestedIssue, target: AllowedStatus): Promise<ReturnType<typeof readMove> | null> {
 		const on = connected();
-		if (on === null) return false;
+		if (on === null) return null;
 		const board = boardOf(repository);
 		const { tracker } = boardNow(repository);
 		const support = board.moveSupport;
-		if (tracker === null || issue.tracker !== tracker || support?.ok !== true || support.support === "unsupported" || board.moving[issue.url] !== undefined) return false;
+		if (tracker === null || issue.tracker !== tracker || support?.ok !== true || support.support === "unsupported" || board.moving[issue.url] !== undefined) return null;
 		changeBoard(repository, current => withMoveStarted(current, issue.url, target));
 		const result = await sendUpdate(on, repository, issue.key, moveUpdate(tracker, target.name, support.support), "the move");
 		issuesChanged(repository);
@@ -645,7 +669,7 @@ export function createIssueBoardSession(host: IssueBoardHost) {
 		// Read again whatever happened: a move that timed out may have landed. A card that moved stays in its new place until the list says so.
 		await refreshBoard(repository);
 		if (outcome.moved) changeBoard(repository, current => withMoveEnded(current, issue.url, { text: describeMoved(issue, target.name), failed: false }));
-		return outcome.moved;
+		return outcome;
 	}
 
 	async function postIssueComment(repository: string, body: string): Promise<boolean> {
@@ -715,7 +739,8 @@ export function createIssueBoardSession(host: IssueBoardHost) {
 			if (boardOf(repository).details !== null) changeBoard(repository, board => ({ ...board, details: null }));
 		},
 		postIssueComment,
-		readIssuePeople: (repository: string, tracker: IssueTracker) => whileConnected(on => peopleOnBoard(on, repository, tracker)),
+		/** Read a tracker's people unless they were read; `again` reads them anyway. */
+		readIssuePeople: (repository: string, tracker: IssueTracker, again = false) => whileConnected(on => peopleOnBoard(on, repository, tracker, again)),
 		assignIssue,
 		changeIssueField,
 		createBoardIssue,

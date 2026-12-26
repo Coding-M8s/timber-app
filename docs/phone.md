@@ -4494,10 +4494,14 @@ The desktop's issues board of a repository, one column at a time.
   longest ago go first), and is empty when the bridge starts again. An issue that
   is refused says to refresh, which lists it again. A phone that was removed
   reaches none of these calls, as for every other.
-- **Reads.** The board asks for one thing after another; the page's engine
-  gives each read its turn and asks a busy desktop again. A
+- **Reads.** The board is read and changed by the window's own module
+  (`src/mainview/store/issue-board-session.ts`, issue 1289), so reads run in
+  its order, several at once where one does not need another; the page's engine
+  gives each its turn and asks a busy desktop again. An open issue is read
+  after the lists, since the desktop answers for one only once it listed it. A
   connection made again reads the board again and drops the answers of the one
-  before (`src/phone/issue-board.ts`).
+  before. `src/phone/issue-board.ts` adds only what is the phone's: the column,
+  the moves offered, and what is said on the board.
 - **Long lists.** Only the column shown is drawn, a row draws again only when its
   issue changed, and rows off screen are not laid out (`content-visibility`).
 - **The demo** answers every call on the mock engine.

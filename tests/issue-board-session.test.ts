@@ -167,7 +167,7 @@ describe("a change made while a list is being read", () => {
 		const moved = session.moveIssue(TIMBER, issue, done);
 		await settle();
 		lists.release();
-		expect(await moved).toBe(true);
+		expect(await moved).toEqual({ moved: true });
 		await refresh;
 		expect(listed("TIM-88")?.status.name).toBe("Done");
 		expect(reads(engine, "sprint")).toBe(before + 2);
@@ -288,7 +288,7 @@ describe("an engine that was replaced", () => {
 		const next = createMockEngine();
 		connection.engine = next;
 		updates.release();
-		expect(await moved).toBe(true);
+		expect(await moved).toEqual({ moved: true });
 		expect(now().moving).toEqual({});
 		expect(reads(next, "sprint")).toBe(1);
 	});
@@ -351,9 +351,69 @@ describe("with no engine", () => {
 		const changed = await session.changeIssueField(TIMBER, issue42, { field: "milestone", value: "4", name: "v0.4" });
 		expect(changed!.result).toMatchObject({ message: "Timber is not connected, so the milestone was not changed." });
 		expect(await session.createBoardIssue(TIMBER, { tracker: "github", title: "Fold long logs", body: "" })).toEqual({ outcome: "failed", reason: "refused", message: "Timber is not connected, so no issue was made." });
-		expect(await session.moveIssue(TIMBER, issue, done)).toBe(false);
+		expect(await session.moveIssue(TIMBER, issue, done)).toBeNull();
 		expect(await session.postIssueComment(TIMBER, "Done.")).toBe(false);
 		expect(asked).toEqual([]);
 		expect(now()).toBe(before);
+	});
+});
+
+describe("what a host leaves out, or asks for (issue 1289)", () => {
+	/** A session over this engine, with the Jira board shown. */
+	function over(engine: Mock, parts: Partial<Parameters<typeof createIssueBoardSession>[0]> = {}) {
+		const boards: Record<string, IssueBoard> = {};
+		let layout = defaultLayout();
+		const session = createIssueBoardSession({
+			engine: () => engine,
+			boards: { read: repository => boards[repository], write: (repository, next) => void (boards[repository] = next) },
+			choices: { read: () => layout, save: next => void (layout = next) },
+			...parts,
+		});
+		const jira = async () => {
+			await session.refreshBoard(TIMBER);
+			await session.pickBoardTracker(TIMBER, "jira");
+		};
+		return { session, jira, now: () => boards[TIMBER]! };
+	}
+
+	test("an engine without the window's own reads is not asked for them, and makes no issue", async () => {
+		const engine = createMockEngine();
+		const asked = requests(engine);
+		const { listBoardFilters: _filters, listSavedFilters: _saved, listMilestones: _milestones, createIssue: _create, ...without } = engine;
+		const { session, jira, now } = over(without as Mock, { engine: () => without });
+		await jira();
+		expect(asked).toContain("listIssues");
+		expect(asked.filter(name => ["listBoardFilters", "listSavedFilters", "listMilestones"].includes(name))).toEqual([]);
+		expect(now().reading).toEqual([]);
+		expect(await session.createBoardIssue(TIMBER, { tracker: "github", title: "Fold long logs", body: "" })).toMatchObject({ outcome: "failed", reason: "refused" });
+	});
+
+	test.each([[false, 1], [true, 0]])("with listsFirst %p, the open issue is asked %p times while the list is still read", async (listsFirst, early) => {
+		const engine = createMockEngine();
+		const { session, now } = over(engine, { listsFirst });
+		await session.refreshBoard(TIMBER);
+		const result = now().good[boardKey("github", "sprint")]?.result;
+		const issue = result?.outcome === "found" ? result.issues[0]! : undefined;
+		await session.openIssueDetails(TIMBER, { tracker: "github", key: issue!.key, url: issue!.url, title: issue!.title });
+		const lists = hold(engine, "listIssues");
+		const asked = requests(engine);
+		const refreshed = session.refreshBoard(TIMBER);
+		await settle();
+		expect(asked.filter(name => name === "readIssueDetails")).toHaveLength(early);
+		lists.release();
+		await refreshed;
+		expect(asked.filter(name => name === "readIssueDetails")).toHaveLength(1);
+	});
+
+	test("people read before are read again only when asked for so", async () => {
+		const engine = createMockEngine();
+		const { session, jira } = over(engine);
+		await jira();
+		const asked = requests(engine);
+		await session.readIssuePeople(TIMBER, "jira");
+		await session.readIssuePeople(TIMBER, "jira");
+		expect(asked).toEqual(["listIssuePeople"]);
+		await session.readIssuePeople(TIMBER, "jira", true);
+		expect(asked).toEqual(["listIssuePeople", "listIssuePeople"]);
 	});
 });
