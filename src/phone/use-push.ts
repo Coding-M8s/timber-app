@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { messageOf } from "../shared/error-message";
 import type { PhoneEngine } from "../shared/phone/methods";
 import type { PhonePlatform } from "./platform";
-import { type PushSync, closeNotice, closeUnheld, desktopSwitched, disablePush, enablePush, syncPush, toggleAction, toggled } from "./push-sync";
+import { type PushSync, closeNotice, closeUnheld, disablePush, enablePush, followPush, toggleAction, toggled } from "./push-sync";
 import { type PushView, pushRow } from "./push-state";
 
 /**
@@ -18,14 +18,7 @@ export function usePush(platform: PhonePlatform, engine: () => PhoneEngine | nul
 	useEffect(() => {
 		const current = engine();
 		if (!connected || demo || current === null) return setKnown({ state: null, held: false });
-		let live = true;
-		void syncPush(current, platform.push).then(next => live && setKnown(next));
-		// The desktop's switch changed (issue 867).
-		const stop = current.onPushChanged(enabled => setKnown(before => desktopSwitched(before, enabled)));
-		return () => {
-			live = false;
-			stop();
-		};
+		return followPush(current, platform.push, setKnown);
 	}, [connected, demo, platform]);
 
 	// A notification the desktop took back goes from this phone too, and one it no longer holds goes when the page comes
