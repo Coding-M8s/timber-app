@@ -4,6 +4,7 @@ import { ISSUE_TRACKERS, issueLinkSelector } from "./issue-trackers";
 import type { Blocker, SuggestedIssue } from "./issue-search";
 import type { IssueTracker } from "./model";
 import { fixBranchProblem } from "./quick-fix";
+import { type StackFrom, sameAddress } from "./stacked-start";
 
 /**
  * The queue of dispatched issues and quick fixes that wait for a place, or for an issue that
@@ -113,8 +114,15 @@ export function issueWait(issue: Pick<SuggestedIssue, "blocked" | "blockedBy">, 
 	return { wait: blockers.length === 0 ? { on: "label" } : { on: "blockers", blockers }, unread: null };
 }
 
+/** What an issue still waits for: its wait without the blocker it starts from the branch of (issue 1241). */
+export function waitLeft(wait: IssueWait | null, from: StackFrom | undefined): IssueWait | null {
+	if (wait?.on !== "blockers" || from === undefined) return wait;
+	const blockers = wait.blockers.filter(blocker => !sameAddress(blocker.url, from.url));
+	return blockers.length === 0 ? null : { on: "blockers", blockers };
+}
+
 /** Whether an issue waits for nothing but a place. */
-export const waitsForNothing = ({ wait, unread }: Pick<QueuedIssue, "wait" | "unread">) => wait === null && unread === null;
+export const waitsForNothing = ({ wait, unread, from }: Pick<QueuedIssue, "wait" | "unread" | "from">) => unread === null && waitLeft(wait, from) === null;
 
 const UNREAD = { title: null, url: null, wait: null, unread: null };
 
@@ -127,7 +135,7 @@ export function asQueued(task: DispatchTask): QueuedTask {
 	const choice = choiceOf(task);
 	return isFix(task)
 		? { branch: task.branch, brief: task.brief, agent: task.agent, workflow: null, ...choice, ...UNREAD }
-		: { tracker: task.tracker, key: task.key, workflow: task.workflow, agent, ...choice, ...UNREAD };
+		: { tracker: task.tracker, key: task.key, workflow: task.workflow, agent, ...choice, ...(task.from === undefined ? {} : { from: task.from }), ...UNREAD };
 }
 
 /** The most issues kept in one queue. */

@@ -136,6 +136,7 @@
 @import "./components/card-addons/AgentQuestion.css" layer(components);
 @import "./components/card-addons/CrewQuestion.css" layer(components);
 @import "./components/card-addons/FileOverlaps.css" layer(components);
+@import "./components/card-addons/StackedStart.css" layer(components);
 @import "./components/ArenaDashboard.css" layer(components);
 @import "./components/OrchestrationBoard.css" layer(components);
 @import "./components/PlanDialog.css" layer(components);

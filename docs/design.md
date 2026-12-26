@@ -2233,6 +2233,14 @@ but while its agent asks a question with `timber crew ask` it has a card too
   shows as that issue's worker.
 - **Card add-ons.** Under a tile's foot, a card has its add-ons, each a part
   of its own under a 1px line, drawn only when it has something to say.
+- **Stacked start** (issue 1241), on a worker that started from its blocker's
+  branch: "Started from GH-12 (#12).", and under it what there is to say, such
+  as that the blocker's branch has new commits, that #12 was merged or closed,
+  or that the pull request goes elsewhere and so shows #12's changes. Where
+  there is something to do, one button, "Rebase…" or "Set base…", opens that
+  dialog with the ref filled in; nothing runs until pressed there. The part
+  goes once the worktree's base is no longer the blocker's branch and no pull
+  request is left on it.
 - **The question** (issue 1228), the first add-on. While the worker's agent
   waits on a question that is read for certain (Claude Code and Codex, the
   forms in [docs/phone.md](phone.md)), the card shows the dialog's words,
@@ -2466,6 +2474,12 @@ issues with one press (issue 1091).
   and another can be picked in its place, which then gets the workflow's
   prompt. A ticked row with no agent to start says why, in the words used
   elsewhere, and Dispatch is off until one is picked.
+- **Start from** (issue 1241), under a ticked row with one open blocker that
+  has a branch: a list with "Wait for #12", chosen at first, and the branch,
+  marked "(not published yet)" while it is only here. With the branch chosen
+  the row waits for that blocker no more, the footer has `--base` with it and
+  the `git config` line that tells `gh` where the pull request goes, and a
+  queued line says "from GH-12".
 - **Tasks** (issue 1233), under the issues. "Add a task" adds one: "What do
   you want done?", a box of three lines, then "No issue", which is chosen at
   first, or "Create an issue first", and "Remove task". The tasks are there

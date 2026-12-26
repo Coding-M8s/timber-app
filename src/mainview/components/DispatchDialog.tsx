@@ -7,9 +7,10 @@ import type { SuggestedIssue } from "../../shared/issue-search";
 import type { IssueTracker, Repository } from "../../shared/model";
 import {
 	type DispatchRow, type DispatchSources, type RowChoice, type RowChoices, DISPATCH_TEXT, NOTHING_TICKED,
-	QUICK_FIX_TEXT, STARTS_NOW, describeDispatching, describeNotOffered, dispatchCommands, dispatchFollowUps, dispatchRows, dispatchSubmitLabel, dispatchTitle, dispatchedIssues, fieldOf, openIssuesHeading, rowKey, workflowPicked,
+	QUICK_FIX_TEXT, START_FROM_LABEL, STARTS_NOW, describeDispatching, describeNotOffered, dispatchCommands, dispatchFollowUps, dispatchRows, dispatchSubmitLabel, dispatchTitle, dispatchedIssues, fieldOf, openIssuesHeading, rowKey, workflowPicked,
 } from "../dispatch-format";
 import { useModelLists } from "../use-model-lists";
+import { blockerLabel } from "../start-work-format";
 import { type TaskDraft, type TaskRow, createdIssue, draftOf, newDraft, replacesFailed, taskIssueRequest, taskRows, withCrewPickedDrafts } from "../dispatch-task-format";
 import { useRowPicks } from "../use-row-picks";
 import { freePlaces, limitOf } from "../dispatch-queue-format";
@@ -22,7 +23,7 @@ import { type AppState, repositoryPick } from "../store/state";
 import type { SubmissionOutcome } from "../store/submission";
 import type { NotOffered } from "../../shared/dispatch-offer";
 import { DispatchAgentFields } from "./DispatchAgentFields";
-import { DispatchCrewField, DispatchLimitField, DispatchWorkflowOptions } from "./DispatchFields";
+import { DispatchCrewField, DispatchLimitField, DispatchStartField, DispatchWorkflowOptions } from "./DispatchFields";
 import { DispatchTasks } from "./DispatchTasks";
 import { Quiet } from "./IssuesBoard";
 import { OperationDialog } from "./OperationDialog";
@@ -71,6 +72,12 @@ function issueRow(props: DispatchListProps, row: DispatchRow, workflows: readonl
 						{row.problem !== null && <span className="dispatch-note" role="status">{row.problem}</span>}
 					</span>
 				</label>
+				{row.ticked && row.offer !== null && (
+					<DispatchStartField
+						offer={row.offer} blocker={blockerLabel(issue, row.offer)} label={fieldOf(START_FROM_LABEL, issue.tracker, issue.key)}
+						chosen={row.from !== null} onChoose={stacked => props.onChange(row.key, { stacked })}
+					/>
+				)}
 			</td>
 			{workflows.length > 0 && (
 				<td className={pick}>
@@ -169,6 +176,7 @@ function sourcesOf(state: AppState, repository: Repository, board: IssueBoard, w
 		...dispatchedOf(state.dispatches[repository.path], limit, crew),
 		githubRepository: board.trackers?.ok ? board.trackers.githubRepository : null,
 		worktrees: repository.worktrees,
+		repository,
 		agents: state.preferences.agents,
 		locations: state.agentLocations,
 		repositoryAgent: repositoryPick(state, repository.path),

@@ -352,6 +352,7 @@ function bunEngineBy(by: By): EngineFactory {
 				setupWait: async () => null,
 				tell: () => {},
 				changed: () => {},
+				setMergeBase: async () => true,
 				ready: () => true,
 				elsewhere: () => null,
 				sleeping: () => [],

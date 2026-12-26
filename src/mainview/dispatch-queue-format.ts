@@ -1,7 +1,9 @@
 import { type DispatchState, type IssueRef, type PlanLimit, type QueueLine, WORKERS_AT_ONCE_MOST, dispatchWorktreeRequest, isFix, sameTask } from "../shared/dispatch";
-import { type IssueWait, type QueuedIssue, WORKERS_AT_ONCE, waitsForNothing } from "../shared/dispatch-queue";
+import { type IssueWait, type QueuedIssue, WORKERS_AT_ONCE, waitLeft, waitsForNothing } from "../shared/dispatch-queue";
 import { resetText } from "./agent-usage-format";
 import { newWorktreeCommand } from "./base-read-format";
+import { describeCommandLine } from "../shared/command-line";
+import type { StackFrom } from "../shared/stacked-start";
 import { TRACKER_NAMES, issueKeyLabel } from "./issue-format";
 import { briefTitle } from "../shared/quick-fix";
 import { BLOCKERS_NAMED, blockerLabel, joinNames } from "./start-work-format";
@@ -49,8 +51,10 @@ function waitNames(issue: IssueRef & { url: string | null }, wait: IssueWait): s
 }
 
 /** What an issue waits for, in a few words, or null for nothing but a place: "Waits for #51 and #52". */
-export function describeWait(issue: IssueRef & Pick<QueuedIssue, "url" | "wait" | "unread">): string | null {
-	const { wait, unread } = issue;
+export function describeWait(issue: IssueRef & Pick<QueuedIssue, "url" | "wait" | "unread" | "from">): string | null {
+	const { unread } = issue;
+	// The blocker it starts from the branch of is waited for no more (issue 1241).
+	const wait = waitLeft(issue.wait, issue.from);
 	const known = wait === null ? null
 		: wait.on === "blockers" ? `Waits for ${waitNames(issue, wait)}`
 		: wait.on === "label" ? "Labeled blocked"
@@ -61,7 +65,7 @@ export function describeWait(issue: IssueRef & Pick<QueuedIssue, "url" | "wait" 
 
 /** What Start now does not wait for: ", before #51 and #52". */
 function passedOver(issue: QueuedIssue): string {
-	const { wait } = issue;
+	const wait = waitLeft(issue.wait, issue.from);
 	if (wait === null) return "";
 	if (wait.on === "blockers") return `, before ${waitNames(issue, wait)}`;
 	return wait.on === "label" ? ", though labeled blocked" : `, though blocked in ${TRACKER_NAMES[issue.tracker]}`;
@@ -76,12 +80,16 @@ export function describeLimit({ why, resetsAt }: PlanLimit, now = Date.now()): s
 	return reset === "" ? why : `${why} ${reset}.`;
 }
 
+/** What is run after `timber new` for a start from a blocker's branch: Timber makes up the new branch's name. */
+export const mergeBaseCommand = ({ branch }: Pick<StackFrom, "branch">) => describeCommandLine(["git", "config", "branch.NEW-BRANCH.gh-merge-base", branch]);
+
 /** A queued issue's note: its agent and workflow, and what it waits for. */
 export function describeQueued(line: QueueLine, now = Date.now()): string {
 	if (line.now) return `Starting in a new worktree${isFix(line) ? "" : passedOver(line)}`;
 	const asked = [line.model, line.effort].filter(part => part !== undefined).join(", ");
 	const agent = `${line.agent ?? "The workflow's agent"}${asked === "" ? "" : ` (${asked})`}`;
-	const chosen = [agent, ...(line.workflow === null ? [] : [line.workflow])].join(", ");
+	const from = isFix(line) || line.from === undefined ? [] : [`from ${line.from.branch}`];
+	const chosen = [agent, ...(line.workflow === null ? [] : [line.workflow]), ...from].join(", ");
 	const wait = isFix(line) ? null : describeWait(line);
 	const holds = line.held ?? (line.limit === undefined ? undefined : describeLimit(line.limit, now));
 	if (holds !== undefined) return [`${chosen}. ${holds}`, wait].filter(part => part !== null).join(" ");
@@ -96,7 +104,7 @@ export interface QueuedRow {
 	label: string;
 	title: string | null;
 	note: string;
-	/** The `timber new` it runs, by itself or with Start now. */
+	/** The `timber new` it runs, by itself or with Start now, and what follows it for a start from a blocker's branch. */
 	command: string;
 	/** Whether it starts already, so its buttons are off. */
 	starting: boolean;
@@ -109,7 +117,7 @@ export function queuedRows(state: Pick<DispatchState, "repository" | "queue" | "
 		const request = dispatchWorktreeRequest(state.repository, line);
 		return {
 			line, label: isFix(line) ? line.branch : issueKeyLabel(line.tracker, line.key), title: isFix(line) ? briefTitle(line.brief) : line.title, note: describeQueued(line),
-			command: request === null ? "" : newWorktreeCommand(request, null), starting: line.now,
+			command: request === null ? "" : [newWorktreeCommand(request, null), ...(isFix(line) || line.from === undefined ? [] : [mergeBaseCommand(line.from)])].join("\n"), starting: line.now,
 		};
 	});
 }

@@ -22,6 +22,7 @@ import { createDone } from "./done";
 import { createEditorLauncher } from "./editor";
 import { createFileManagerOpener } from "./file-manager";
 import { createGitRunner } from "./fetch-git";
+import { createMergeBaseWriter } from "./merge-base";
 import { createFetcher } from "./fetcher";
 import { createSyncActions } from "./sync-actions";
 import { createBaseRefs } from "./base-refs";
@@ -1102,6 +1103,7 @@ const dispatches = createDispatches({ repositories, preferences, terminals }, {
 		if (orchestrationShown) events.tellPhone("dispatchesTold", dispatchesForPhone(state));
 	},
 	changed: heard,
+	setMergeBase: createMergeBaseWriter(gitRunner),
 	// The kept sessions are known before anything is counted as ended.
 	ready: () => keptSessionsKnown && !quitting && !hostTaken && !queuesElsewhere,
 	elsewhere: () => {

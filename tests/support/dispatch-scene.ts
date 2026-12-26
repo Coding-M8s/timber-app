@@ -69,6 +69,10 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 	const sessions: TerminalSession[] = [];
 	const worktrees = options.worktrees ?? [];
 	let changed = 0;
+	// `gh-merge-base` of each branch, and every time it was asked to change.
+	const mergeBases = new Map<string, string>();
+	const mergeBaseAsks: [string, string | null, string | null][] = [];
+	const config = { fails: null as string | null };
 	const reads: string[] = [];
 	// What the tracker says, changed by a test: the open issues, and those closed since.
 	const tracker = { open: null as SuggestedIssue[] | string | null, closed: new Set<string>(), found: [] as SuggestedIssue[] };
@@ -92,7 +96,7 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 	const parts: DispatchParts = {
 		repositories: async () => [REPOSITORY],
 		includes: async path => path === REPOSITORY,
-		find: async () => ({ path: REPOSITORY, worktrees: [...worktrees] }) as unknown as Repository,
+		find: async () => ({ path: REPOSITORY, failure: null, remotes: ["origin"], worktrees: [...worktrees] }) as unknown as Repository,
 		agents: async () => agents,
 		programOf: programByName,
 		signInKinds: async () => ({}),
@@ -141,6 +145,16 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 			},
 		},
 		tell: state => void told.push(state),
+		async setMergeBase(_repository, branch, next, onlyIf) {
+			mergeBaseAsks.push([branch, next, onlyIf]);
+			if (config.fails !== null) throw new Error(config.fails);
+			const current = mergeBases.get(branch) ?? null;
+			if (current === next) return true;
+			if (current !== onlyIf) return false;
+			if (next === null) mergeBases.delete(branch);
+			else mergeBases.set(branch, next);
+			return true;
+		},
 		changed: () => void (changed += 1),
 		async planFor(row) {
 			asked.push(row.command);
@@ -194,7 +208,7 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 			ok: true, worktrees: Object.entries(states).map(([key, pull]) => ({ path: pathOf(key), branch: `GH-${key}`, outcome: "found", pullRequest: { state: pull } })),
 		} as unknown as PullRequestList),
 		change: (change: DispatchQueueChange) => runner.changeQueue({ repository: REPOSITORY, change }),
-		created, opened, briefs, told, sessions, worktrees, changes: () => changed,
+		created, opened, briefs, told, sessions, worktrees, changes: () => changed, mergeBases, mergeBaseAsks, config,
 		dispatchFixes: (fixes: DispatchFix[], issues: DispatchIssue[] = []) => runner.dispatch({ repository: REPOSITORY, issues, fixes }),
 		dispatch: (...issues: DispatchIssue[]) => runner.dispatch({ repository: REPOSITORY, issues }),
 		state: async () => (await runner.read(REPOSITORY))!,

@@ -1,0 +1,20 @@
+/*
+ * Where a worker that started from its blocker's branch stands (issue 1241),
+ * under the tile's foot, with what it offers.
+ */
+
+.card-stack {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 6px;
+	padding: 8px 10px 10px;
+	border-top: 1px solid var(--line);
+	font-size: 12px;
+}
+
+.card-stack p {
+	margin: 0;
+	color: var(--text-2);
+	overflow-wrap: anywhere;
+}

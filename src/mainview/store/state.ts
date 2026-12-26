@@ -530,7 +530,8 @@ export type DialogRequest =
 	/** Have an agent write a pull request's title and description, then open it once the person agreed. Named as for Done. */
 	| { kind: "generate-pull-request"; repository: string; worktree: string }
 	/** Save the base Timber keeps for a worktree, from the Changes view. Named as for Done. */
-	| { kind: "set-base"; repository: string; worktree: string }
+	/** `base` is a full ref the field starts as, in place of the saved base (issue 1241). */
+	| { kind: "set-base"; repository: string; worktree: string; base?: string }
 	/** Remove every linked worktree of one repository whose pull request merged. `repository` is the path of the primary checkout. */
 	| { kind: "clean-up-merged"; repository: string }
 	/** The same for every repository in a group and its subgroups, at any depth, in one dialog (issue 690). `group` is the group's id. */
@@ -697,6 +698,8 @@ export interface RebaseWorktreeRequest {
 	repository: string;
 	worktree: string;
 	paused?: { conflicts: Extract<RebaseResult, { outcome: "conflicts" }>; label: string; note: string };
+	/** A full ref the Onto field starts as, in place of the saved base (issue 1241). */
+	onto?: string;
 }
 
 /** The dialog a closed one gives back, such as the paused Rebase dialog after Send to agent's Cancel or the Settings its link opened. */
