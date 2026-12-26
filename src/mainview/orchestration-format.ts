@@ -30,6 +30,19 @@ import type { IssueEntry } from "./store/state";
 /** The sidebar row's name, and the board's title. */
 export const ORCHESTRATION_LABEL = "Orchestration";
 
+/** Settings, Orchestration: what is kept of a plan (issue 1230). */
+export const PLAN_HOLD_TEXT = {
+	group: "Plan limits",
+	description: "Dispatch keeps an issue in the queue while the plan its agent uses has too little left. An agent whose limits the app cannot read starts as before.",
+	floor: "Keep back of each plan",
+	floorHint: "No worker starts while a limit has less than this left.",
+	reserve: "Keep back more for the orchestrator",
+	reserveHint: "Added to the amount above on the plan an orchestrator uses, so workers cannot use up what it needs to finish.",
+} as const;
+
+/** One choice of an amount kept back. */
+export const planAmountLabel = (percent: number) => percent === 0 ? "Nothing" : `${percent}%`;
+
 /** The Settings section's words (issue 1090). */
 export const ORCHESTRATION_SETTINGS_TEXT = {
 	description: "A board of each repository's workers, the worktrees linked to an issue, with every agent's live screen.",

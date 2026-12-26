@@ -1664,7 +1664,7 @@ export function createMockEngine(
 		for (const [key, repository] of onDisk) onDisk.set(key, saved(repository));
 	};
 	// As the main process does: only a worktree listed right now, whose folder is there.
-	const { attendSessions, ...terminals } = createMockTerminals((path, worktreePath) => {
+	const { attendSessions, orchestratorAgents, ...terminals } = createMockTerminals((path, worktreePath) => {
 		const repository = current.find(candidate => candidate.path === path && candidate.available);
 		const worktree = timberFailures.has(path) ? undefined : repository?.worktrees.find(candidate => candidate.path === worktreePath);
 		return worktree && worktree.pathExists ? worktree : null;
@@ -1826,7 +1826,7 @@ export function createMockEngine(
 	});
 	const statusHooks = createMockStatusHooks(() => preferences.agents);
 	const signIns = createMockSignIns(() => preferences.agents, () => terminals.locateAgents());
-	const usage = createMockUsage(() => preferences.agents, () => terminals.locateAgents());
+	const { plans, ...usage } = createMockUsage(() => preferences.agents, () => terminals.locateAgents());
 	/** An update the pretend tracker took, with its assignee set as `--assignee` would; someone it would not take fails, and nothing was written. */
 	function assignInMock(repository: string, key: string, assignee: string, result: Extract<IssueUpdateResult, { outcome: "updated" }>): IssueUpdateResult {
 		const set = result.tracker === null ? undefined : assigned(repository, result.tracker, key, assignee);
@@ -1875,6 +1875,9 @@ export function createMockEngine(
 		create: request => engine.newWorktree(request),
 		open: request => terminals.openTerminal(request),
 		sessions: () => terminals.listTerminals(),
+		...plans,
+		orchestrators: orchestratorAgents,
+		planAmounts: async () => ({ floor: preferences.planHoldPercent, reserve: preferences.orchestratorReservePercent }),
 		saved: {
 			read: async repository => dispatchesOf(repository),
 			change: async (repository, next) => void savedDispatches.set(repository, next(dispatchesOf(repository))),

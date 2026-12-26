@@ -101,7 +101,7 @@ export function notOfferedAgents(agents: readonly AgentSetting[], programOf: Pro
 	});
 }
 
-type Judged = Pick<Preferences, "showOrchestration" | "agents" | "agentSignInKinds">;
+type Judged = Pick<Preferences, "showOrchestration" | "agents" | "agentSignInKinds" | "planHoldPercent" | "orchestratorReservePercent">;
 
 /**
  * How Dispatch looks at its queues again after a save of the preferences:
@@ -110,6 +110,7 @@ type Judged = Pick<Preferences, "showOrchestration" | "agents" | "agentSignInKin
  */
 export function resumeAfterSave(before: Judged, after: Judged): { reread: boolean } | null {
 	if (after.showOrchestration && !before.showOrchestration) return { reread: true };
-	const same = sameAgentSettings(before.agents, after.agents) && sameSignInKinds(before.agentSignInKinds, after.agentSignInKinds);
+	const same = sameAgentSettings(before.agents, after.agents) && sameSignInKinds(before.agentSignInKinds, after.agentSignInKinds)
+		&& before.planHoldPercent === after.planHoldPercent && before.orchestratorReservePercent === after.orchestratorReservePercent;
 	return same ? null : { reread: false };
 }

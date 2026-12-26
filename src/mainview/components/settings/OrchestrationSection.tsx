@@ -1,14 +1,15 @@
 import { useEffect, useId } from "react";
 import { type AgentRuleChoices, sameFollowUpsOff, sameSignInKinds } from "../../../shared/agent-rules";
+import { PLAN_AMOUNT_CHOICES, type PlanAmounts } from "../../../shared/plan-hold";
 import { ORCHESTRATION_PLACES, type OrchestrationPlace } from "../../../shared/preferences";
-import { ORCHESTRATION_PLACE_LABELS, ORCHESTRATION_SETTINGS_TEXT } from "../../orchestration-format";
+import { ORCHESTRATION_PLACE_LABELS, ORCHESTRATION_SETTINGS_TEXT, PLAN_HOLD_TEXT, planAmountLabel } from "../../orchestration-format";
 import { describeQueuedCount } from "../../dispatch-queue-format";
 import { useAppState, useStore } from "../../store/react";
 import { ProviderRulesGroup } from "./ProviderRulesGroup";
 import { type SectionSave, SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from "./SettingsSection";
 
-/** What the section saves: whether the row shows, where it sits, and the provider rules' two choices. */
-export interface OrchestrationDraft extends AgentRuleChoices {
+/** What the section saves: whether the row shows, where it sits, what is kept of a plan, and the provider rules' two choices. */
+export interface OrchestrationDraft extends AgentRuleChoices, PlanAmounts {
 	shown: boolean;
 	place: OrchestrationPlace;
 }
@@ -28,7 +29,7 @@ export interface OrchestrationSectionViewProps {
 export function OrchestrationSectionView({ draft, queued = null, saved, save, onEdit, onSave, onOpenLink }: OrchestrationSectionViewProps) {
 	const hintId = useId();
 	const placeHintId = useId();
-	const changed = draft.shown !== saved.shown || draft.place !== saved.place
+	const changed = draft.shown !== saved.shown || draft.place !== saved.place || draft.floor !== saved.floor || draft.reserve !== saved.reserve
 		|| !sameFollowUpsOff(draft.agentFollowUpsOff, saved.agentFollowUpsOff) || !sameSignInKinds(draft.agentSignInKinds, saved.agentSignInKinds);
 	return (
 		<SettingsSection title="Orchestration" description={ORCHESTRATION_SETTINGS_TEXT.description} save={save} canSave={changed} onSave={onSave}>
@@ -55,8 +56,28 @@ export function OrchestrationSectionView({ draft, queued = null, saved, save, on
 					</div>
 				</SettingsRows>
 			</SettingsGroup>
+			<SettingsGroup title={PLAN_HOLD_TEXT.group} description={PLAN_HOLD_TEXT.description}>
+				<SettingsRows>
+					<PlanAmount label={PLAN_HOLD_TEXT.floor} hint={PLAN_HOLD_TEXT.floorHint} value={draft.floor} onPick={floor => onEdit({ floor })} />
+					<PlanAmount label={PLAN_HOLD_TEXT.reserve} hint={PLAN_HOLD_TEXT.reserveHint} value={draft.reserve} onPick={reserve => onEdit({ reserve })} />
+				</SettingsRows>
+			</SettingsGroup>
 			<ProviderRulesGroup choices={draft} onChange={onEdit} onOpenLink={onOpenLink} />
 		</SettingsSection>
+	);
+}
+
+/** How much of a plan is kept back (issue 1230). */
+function PlanAmount({ label, hint, value, onPick }: { label: string; hint: string; value: number; onPick: (percent: number) => void }) {
+	const id = useId();
+	return (
+		<div className="field">
+			<label className="field-label" htmlFor={id}>{label}</label>
+			<select id={id} className="field-input" aria-describedby={`${id}-hint`} value={value} onChange={event => onPick(Number(event.target.value))}>
+				{PLAN_AMOUNT_CHOICES.map(choice => <option key={choice} value={choice}>{planAmountLabel(choice)}</option>)}
+			</select>
+			<span id={`${id}-hint`} className="field-hint">{hint}</span>
+		</div>
 	);
 }
 
@@ -64,14 +85,18 @@ export function OrchestrationSectionView({ draft, queued = null, saved, save, on
  * Settings, Orchestration (issue 1090): the Show Orchestration switch, off at
  * first, and where the row sits, under Issues or beside it, saved with the
  * section's Save. They show, hide, or move the Orchestration row of each
- * repository at once. The provider rules (issue 1227) save with them.
+ * repository at once. What is kept of a plan (issue 1230) and the provider
+ * rules (issue 1227) save with them.
  */
 export function OrchestrationSection() {
 	const store = useStore();
 	const { preferences, dispatches } = useAppState();
 	useEffect(() => void store.readEveryDispatch(), [store]);
 	const { agentFollowUpsOff, agentSignInKinds } = preferences;
-	const saved: OrchestrationDraft = { shown: preferences.showOrchestration, place: preferences.orchestrationPlace, agentFollowUpsOff, agentSignInKinds };
+	const saved: OrchestrationDraft = {
+		shown: preferences.showOrchestration, place: preferences.orchestrationPlace, agentFollowUpsOff, agentSignInKinds,
+		floor: preferences.planHoldPercent, reserve: preferences.orchestratorReservePercent,
+	};
 	const { draft, save, change, commit } = useDraftSection(saved);
 	return (
 		<OrchestrationSectionView
@@ -80,7 +105,10 @@ export function OrchestrationSection() {
 			saved={saved}
 			save={save}
 			onEdit={edit => change(current => ({ ...current, ...edit }))}
-			onSave={() => void commit({ showOrchestration: draft.shown, orchestrationPlace: draft.place, agentFollowUpsOff: draft.agentFollowUpsOff, agentSignInKinds: draft.agentSignInKinds })}
+			onSave={() => void commit({
+				showOrchestration: draft.shown, orchestrationPlace: draft.place, agentFollowUpsOff: draft.agentFollowUpsOff, agentSignInKinds: draft.agentSignInKinds,
+				planHoldPercent: draft.floor, orchestratorReservePercent: draft.reserve,
+			})}
 			onOpenLink={url => void store.openLink(url)}
 		/>
 	);

@@ -6,7 +6,7 @@ import type { TerminalSession } from "../../shared/terminal";
 import { WORKER_GROUP_NAMES } from "../../shared/worker-groups";
 import { NotStartedGlyph, StatusGlyph } from "../../mainview/components/StatusGlyph";
 import { DISPATCH_LABEL } from "../../mainview/dispatch-format";
-import { type QueuedRow, REMOVE_FROM_QUEUE, START_NOW } from "../../mainview/dispatch-queue-format";
+import { type QueuedRow, REMOVE_FROM_QUEUE, startLabel } from "../../mainview/dispatch-queue-format";
 import { NO_WORKERS_TEXT, ORCHESTRATION_LABEL, type WorkerTile, describeWorkerDetail, describeWorkerIssue, openPullRequestLabel } from "../../mainview/orchestration-format";
 import { sendQueueChange } from "../dispatch-send";
 import { type PhoneBoardGroup, type PhoneBoardView, type PhoneWorkerSources, boardLayout, describeCardFoot, describeMergedPull, describeQueuedWait, phoneBoard, queuedCardKey, workerCardKey } from "../orchestration";
@@ -181,7 +181,7 @@ function QueuedCard({ row, changeQueue }: { row: QueuedRow; changeQueue: ChangeQ
 			</div>
 			<pre className="worker-command" data-commands="queued">{row.command}</pre>
 			<div className="worker-foot">
-				<button type="button" className="button-small" data-queue-start={row.label} aria-label={`${START_NOW}: ${row.label}`} disabled={off || row.line.held !== undefined} onClick={() => changeQueue?.("start", row)}>{START_NOW}</button>
+				<button type="button" className="button-small" data-queue-start={row.label} aria-label={`${startLabel(row.line)}: ${row.label}`} disabled={off || row.line.held !== undefined} onClick={() => changeQueue?.("start", row)}>{startLabel(row.line)}</button>
 				<button type="button" className="button-small" data-queue-remove={row.label} aria-label={`${REMOVE_FROM_QUEUE} ${row.label} from the queue`} disabled={off} onClick={() => changeQueue?.("remove", row)}>{REMOVE_FROM_QUEUE}</button>
 			</div>
 		</li>

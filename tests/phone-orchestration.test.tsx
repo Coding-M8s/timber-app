@@ -149,6 +149,20 @@ describe("the board", () => {
 		expect(describeRowCount(repository, { ...sources, sessions: [] })).toBe("");
 	});
 
+	test("a queued card its plan holds says why, and Start anyway is on (issue 1230)", async () => {
+		const { engine, repository, sources } = await demo();
+		const [first, ...rest] = sources.dispatches!.queue;
+		const limit = { why: "Codex's 5-hour limit has 6% left.", resetsAt: null };
+		const held = { ...sources.dispatches!, queue: [{ ...first!, wait: null, unread: null, limit }, ...rest] };
+		const markup = render(engine, repository, { ...sources, dispatches: held });
+		expect(markup).toContain("Codex&#x27;s 5-hour limit has 6% left.");
+		const button = /<button[^>]*data-queue-start="TIM-95"[^>]*>[^<]*/.exec(markup)![0];
+		expect(button).toContain("Start anyway");
+		expect(button).not.toContain("disabled");
+		const [unknown] = queuedRows({ ...held, queue: [{ ...first!, wait: null, unread: null, limitUnknown: true }] });
+		expect(describeQueuedWait(unknown!)).toEndWith(". Plan limit unknown");
+	});
+
 	test("words a queued issue, a merged worker, and a card's foot", async () => {
 		const { sources, repository } = await demo();
 		const [line] = queuedRows(sources.dispatches!);

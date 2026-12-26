@@ -98,10 +98,24 @@ export interface DispatchState {
 /** Where Dispatch stands as a phone is told it (issue 1093): without what went wrong, which holds what commands printed and the phone's board does not show. */
 export const dispatchesForPhone = (state: DispatchState): DispatchState => ({ ...state, failures: [] });
 
-/** A queued issue as the board shows it. `now` is set once Start now was pressed, and `held` is why it does not start with its agent (issue 1232). */
+/** The plan limit that keeps a queued issue from starting (issue 1230): why, and when it resets, or null when the client did not say. */
+export interface PlanLimit {
+	why: string;
+	resetsAt: string | null;
+}
+
+/**
+ * A queued issue as the board shows it. `now` is set once Start now was
+ * pressed, `held` is why it does not start with its agent (issue 1232),
+ * `limit` is what keeps it until its plan has room, left out once Start now
+ * was pressed, and `limitUnknown` says that its plan's limits could not be
+ * read (issue 1230).
+ */
 export interface QueueLine extends QueuedIssue {
 	now: boolean;
 	held?: string;
+	limit?: PlanLimit;
+	limitUnknown?: true;
 }
 
 /** Whether two name the same issue. A Jira or Linear key is the same in any case, as Timber reads it. */

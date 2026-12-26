@@ -57,11 +57,14 @@ describe("which commands Dispatch does not start", () => {
 });
 
 test("a save looks at the queues again when Orchestration is turned on, or the agents or their sign-ins changed", () => {
-	const saved = { showOrchestration: true, agents: [{ name: "C", command: "codex" }], agentSignInKinds: {} };
+	const saved = { showOrchestration: true, agents: [{ name: "C", command: "codex" }], agentSignInKinds: {}, planHoldPercent: 10, orchestratorReservePercent: 10 };
 	expect(resumeAfterSave(saved, structuredClone(saved))).toBeNull();
 	expect(resumeAfterSave({ ...saved, showOrchestration: false }, saved)).toEqual({ reread: true });
 	expect(resumeAfterSave(saved, { ...saved, agents: [{ name: "C", command: "cursor-agent" }] })).toEqual({ reread: false });
 	expect(resumeAfterSave(saved, { ...saved, agentSignInKinds: { opencode: "own" } })).toEqual({ reread: false });
+	// What is kept of a plan decides what waits for it (issue 1230).
+	expect(resumeAfterSave(saved, { ...saved, planHoldPercent: 0 })).toEqual({ reread: false });
+	expect(resumeAfterSave(saved, { ...saved, orchestratorReservePercent: 30 })).toEqual({ reread: false });
 });
 
 type Scene = ReturnType<typeof setUp>;

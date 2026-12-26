@@ -1607,6 +1607,8 @@ sleep 5
 				startOrchestrators();
 				const session = await orchestrator();
 				expect(session).toMatchObject({ orchestrator: true, name: "Orchestrator", prompt: { state: "pending" } });
+				// Dispatch keeps more of its plan (issue 1230).
+				expect(sessions.orchestratorAgents()).toEqual(["Recorder"]);
 				expect(await until(() => recorded() === entered(orchestratorPrompt(null)))).toBe(true);
 				expect(await sessions.open({ ...startsAt(), agent: "Recorder", orchestrator: {} })).toEqual({ outcome: "failed", message: `${ORCHESTRATOR_RUNS} Nothing was started.` });
 				expect(sessions.list()).toHaveLength(1);
@@ -1727,6 +1729,7 @@ sleep 5
 				expect(await until(() => sessions.list().find(session => session.id === first.id)?.kind === "terminal")).toBe(true);
 				const shell = sessions.list().find(session => session.id === first.id)!;
 				expect(shell.orchestrator).toBe(true);
+				expect(sessions.orchestratorAgents()).toEqual([]);
 				expect(shell.name).not.toBe("Orchestrator");
 				expect((await orchestrator()).orchestrator).toBe(true);
 			});

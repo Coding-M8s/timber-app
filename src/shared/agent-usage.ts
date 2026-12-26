@@ -1,5 +1,5 @@
 import type { AgentSetting } from "./agent";
-import type { AgentClientUsage, AgentDefinition, AgentId } from "./agent-registry";
+import { type AgentClientUsage, type AgentDefinition, type AgentId, agentById } from "./agent-registry";
 
 /**
  * An agent's plan limits, as its own client reports them (issue 555), or,
@@ -165,6 +165,8 @@ export interface UsageProtocol {
 	read(out: string): UsageReading;
 	/** How it uses a reset, for a client that has them. */
 	reset?: UsageResetProtocol;
+	/** A model with windows of its own is not held to the plan's main ones. */
+	modelsApart?: true;
 }
 
 export const UNAVAILABLE: UsageReading = { state: "unavailable" };
@@ -395,6 +397,7 @@ export const USAGE_PROTOCOLS: Record<AgentClientUsage["protocol"], UsageProtocol
 		input: jsonInput([...CODEX_HELLO, { id: CODEX_REQUEST, method: "account/rateLimits/read" }]),
 		answered: out => codexAnswer(out) !== null,
 		read: readCodexUsage,
+		modelsApart: true,
 		// No credit id is sent: Codex picks which reset is used.
 		reset: {
 			input: attempt => jsonInput([...CODEX_HELLO, { id: CODEX_REQUEST, method: "account/rateLimitResetCredit/consume", params: { idempotencyKey: attempt } }]),
@@ -406,8 +409,15 @@ export const USAGE_PROTOCOLS: Record<AgentClientUsage["protocol"], UsageProtocol
 	"agy-usage": {
 		input: null,
 		read: readAgyUsage,
+		modelsApart: true,
 	},
 };
+
+/** Whether an agent's model windows are those models' alone (`UsageProtocol.modelsApart`). */
+export function modelsApart(agent: AgentId): boolean {
+	const usage = agentById(agent).usage;
+	return usage?.source === "client" && USAGE_PROTOCOLS[usage.protocol].modelsApart === true;
+}
 
 /** The plan's own windows, without those of one model. */
 export function mainWindows(reading: UsageReading): UsageWindow[] {

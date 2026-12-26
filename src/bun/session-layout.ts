@@ -272,6 +272,8 @@ export interface SessionLayout {
 	 * terminal with an agent typed into it: where the window shows an agent asleep (issue 920). Read-only.
 	 */
 	sleepingAgents(): string[];
+	/** The saved agents of the orchestrators among those sleeping sessions (issue 1230). Read-only. */
+	sleepingOrchestrators(): string[];
 }
 
 function messageOf(error: unknown): string {
@@ -1010,6 +1012,10 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		return [...carry.pending()].flatMap(([worktree, entries]) => entries.some(({ session }) => isSavedAgent(session)) ? [worktree] : []).sort();
 	}
 
+	function sleepingOrchestratorsNow(): string[] {
+		return [...carry.pending()].flatMap(([, entries]) => entries.flatMap(({ session }) => session.kind === "agent" && session.orchestrator ? [session.agent] : []));
+	}
+
 	/** The worktrees last told, as one text, so only a change is told. */
 	let toldSleeping = "[]";
 	function tellSleeping(): void {
@@ -1209,6 +1215,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			changed();
 		},
 		sleepingAgents: sleepingNow,
+		sleepingOrchestrators: sleepingOrchestratorsNow,
 		move(from, to) {
 			if (!isFilledText(from) || !isFilledText(to) || !carry.move(from, to)) return false;
 			movedAlong(from, to);

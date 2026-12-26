@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { describeQueued, describeQueuedCount, describeWait, freePlaces, limitWords } from "../src/mainview/dispatch-queue-format";
+import { resetText } from "../src/mainview/agent-usage-format";
+import { describeStarting } from "../src/mainview/dispatch-format";
+import { describeQueued, describeQueuedCount, describeWait, freePlaces, limitWords, startLabel } from "../src/mainview/dispatch-queue-format";
 import type { DispatchIssue, QueueLine } from "../src/shared/dispatch";
 import { asQueued, issueWait, readDispatchQueue } from "../src/shared/dispatch-queue";
 import type { WorktreeCommandResult } from "../src/shared/model";
@@ -425,6 +427,24 @@ describe("the queue in words", () => {
 		expect(describeQueued(line({ workflow: "implement", agent: null }))).toBe("The workflow's agent, implement, when a place is free");
 		expect(describeQueued(line({ wait: { on: "label" } }))).toBe("Codex. Labeled blocked");
 		expect(describeQueued(line({ now: true, wait: { on: "tracker" } }))).toBe("Starting in a new worktree, though blocked in GitHub");
+	});
+
+	test("a line its plan holds says which limit and when it resets, and offers Start anyway (issue 1230)", () => {
+		const now = Date.UTC(2026, 11, 26, 12);
+		const resetsAt = new Date(now + 2 * 3_600_000).toISOString();
+		const limit = { why: "Codex's 5-hour limit has 6% left.", resetsAt };
+		const reset = resetText(resetsAt, now);
+		expect(describeQueued(line({ limit }), now)).toBe(`Codex. Codex's 5-hour limit has 6% left. ${reset}.`);
+		expect(describeQueued(line({ limit: { ...limit, resetsAt: null }, wait: { on: "label" } }), now)).toBe("Codex. Codex's 5-hour limit has 6% left. Labeled blocked");
+		expect(describeQueued(line({ limitUnknown: true }))).toBe("Codex, when a place is free. Plan limit unknown");
+		expect([startLabel(line()), startLabel(line({ limit }))]).toEqual(["Start now", "Start anyway"]);
+		// It takes no place from the next dispatch.
+		expect(freePlaces({ queue: [line({ limit })], taken: 0, starting: [] }, 2)).toBe(2);
+	});
+
+	test("the line over the groups says that the limit of the one starting is unknown (issue 1230)", () => {
+		const starting = [{ tracker: "github" as const, key: "51" }, { tracker: "github" as const, key: "52" }];
+		expect(describeStarting({ starting, queue: [line({ limitUnknown: true })] })).toBe("Creating the worktree for #51. Plan limit unknown. Next: #52.");
 	});
 
 	test("more blockers than fit are counted", () => {

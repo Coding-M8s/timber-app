@@ -16,7 +16,7 @@ import { newWorktreeCommand } from "./base-read-format";
 import { type AgentPlan, plannedAgent, setupCommand, startingAgent } from "./components/worktree-modes/agent-choice";
 import { type WorkflowOptions, chosenWorkflow } from "./components/worktree-modes/workflow-choice";
 import { type ModelFields, type ModelPick, modelAsked } from "./dispatch-models";
-import { STARTS_WITH_PLACE, describeWait } from "./dispatch-queue-format";
+import { PLAN_UNKNOWN, STARTS_WITH_PLACE, describeWait } from "./dispatch-queue-format";
 import { worktreeLabel } from "./format";
 import { TRACKER_NAMES, issueKeyLabel } from "./issue-format";
 import { agentAfterSetupNote, describeAgentHeldBack } from "./setup-format";
@@ -225,11 +225,14 @@ export const describeDispatching = (count: number) => `Dispatching ${count} ${co
 export function describeStarting(state: Pick<DispatchState, "starting" | "queue"> | undefined): string | null {
 	// One Start now was pressed on says so in its own line of the queue.
 	const pressed = (issue: IssueRef) => state?.queue.some(line => line.now && sameIssue(line, issue)) === true;
-	const labels = (state?.starting ?? []).filter(issue => !pressed(issue)).map(({ tracker, key }) => issueKeyLabel(tracker, key));
+	const shown = (state?.starting ?? []).filter(issue => !pressed(issue));
+	const labels = shown.map(({ tracker, key }) => issueKeyLabel(tracker, key));
 	if (labels.length === 0) return null;
 	const [first, ...rest] = labels;
 	if (state?.starting[0] !== undefined && pressed(state.starting[0])) return `Next: ${labels.join(", ")}.`;
-	return `Creating the worktree for ${first}.${rest.length === 0 ? "" : ` Next: ${rest.join(", ")}.`}`;
+	// One that starts though its plan's limits could not be read says so (issue 1230).
+	const unknown = state?.queue.some(line => line.limitUnknown === true && sameIssue(line, shown[0]!)) === true;
+	return `Creating the worktree for ${first}.${unknown ? ` ${PLAN_UNKNOWN}.` : ""}${rest.length === 0 ? "" : ` Next: ${rest.join(", ")}.`}`;
 }
 
 /** The failures that still say something: an issue that has a worktree by now, or whose worktree is gone, is past its failure. */

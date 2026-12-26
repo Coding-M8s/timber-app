@@ -212,6 +212,14 @@ describe("the board's view", () => {
 		expect(view([], { queued: queuedRows(state) })).not.toContain("No workers yet");
 	});
 
+	test("a queued issue its plan holds says why, and its button starts it anyway (issue 1230)", () => {
+		const line = { tracker: "github" as const, key: "51", workflow: null, agent: "Codex", title: "Fix it", url: null, wait: null, unread: null, now: false, limit: { why: "Codex's 5-hour limit has 6% left.", resetsAt: null } };
+		const markup = view([], { queued: queuedRows({ repository: TIMBER, starting: [], queue: [line] }) });
+		expect(markup).toContain("Codex. Codex&#x27;s 5-hour limit has 6% left.");
+		expect(markup).toContain('aria-label="Start anyway #51">Start anyway<');
+		expect(markup).not.toContain("Pick an agent");
+	});
+
 	test("a held queued issue says why, has Start now off, and offers another agent (issue 1232)", () => {
 		const held = { tracker: "github" as const, key: "51", workflow: null, agent: "Cursor", title: "Fix it", url: null, wait: null, unread: null, now: false, held: "Dispatch does not start Cursor." };
 		const queued = queuedRows({ repository: TIMBER, starting: [], queue: [held] });
@@ -226,7 +234,7 @@ describe("the board's view", () => {
 });
 
 describe("Settings, Orchestration", () => {
-	const below: OrchestrationDraft = { shown: false, place: "below", agentFollowUpsOff: [], agentSignInKinds: {} };
+	const below: OrchestrationDraft = { shown: false, place: "below", agentFollowUpsOff: [], agentSignInKinds: {}, floor: 10, reserve: 10 };
 	const section = (change: Partial<OrchestrationDraft> = {}, saved: OrchestrationDraft = below) => renderToStaticMarkup(<OrchestrationSectionView draft={{ ...below, ...change }} saved={saved} save={{ state: "idle" }} onEdit={() => {}} onSave={() => {}} onOpenLink={() => {}} />);
 	/** One agent's card. */
 	const card = (markup: string, name: string) => markup.split('<li class="settings-card">').slice(1).find(one => one.includes(`>${name}</h5>`))!;
@@ -250,9 +258,18 @@ describe("Settings, Orchestration", () => {
 
 	test("Save waits for a change from what is saved, of any choice", () => {
 		expect(section()).toContain('aria-disabled="true"');
-		for (const change of [{ shown: true }, { place: "beside" }, { agentFollowUpsOff: ["codex"] }, { agentSignInKinds: { opencode: "own" } }] as const) {
+		for (const change of [{ shown: true }, { place: "beside" }, { floor: 0 }, { reserve: 30 }, { agentFollowUpsOff: ["codex"] }, { agentSignInKinds: { opencode: "own" } }] as const) {
 			expect(section(change)).toContain('aria-disabled="false"');
 		}
+	});
+
+	test("has the two amounts kept of a plan, each with its choices (issue 1230)", () => {
+		const markup = section({ floor: 0, reserve: 30 });
+		expect(markup).toContain("Keep back of each plan");
+		expect(markup).toContain("Keep back more for the orchestrator");
+		expect(markup).toContain("Added to the amount above");
+		expect(markup).toContain('<option value="0" selected="">Nothing</option>');
+		expect(markup).toContain('<option value="30" selected="">30%</option>');
 	});
 
 	test("lists every agent the app knows with its rule, why, source and date (issue 1227)", () => {

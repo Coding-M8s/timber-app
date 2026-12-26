@@ -1,4 +1,5 @@
 import { AGENTS, type AgentId, type AgentRule, agentById, isAgentId } from "./agent-registry";
+import type { LowPlan } from "./plan-hold";
 
 /**
  * What Timber may do by itself with each agent (issue 1227): the registry's
@@ -34,7 +35,15 @@ export interface AgentAsk {
 	inApprovedPlan: boolean;
 	/** Whether someone other than the bot's owner asked for it in Slack (issue 1254). Read only when `by` is `app`. */
 	forTeammate?: boolean;
+	/** The plan limit that holds a start back (issue 1230, ./plan-hold.ts). A person who opens a session by hand is not held to it. */
+	plan?: LowPlan | null;
 }
+
+/** "Claude Code's Weekly limit for Fable has 6% left." */
+const describeLowPlan = (name: string, { label, model, percentLeft, reserved }: LowPlan) =>
+	`${name}'s ${label} limit${model === null ? "" : ` for ${model}`} has ${percentLeft}% left${reserved ? ", kept for the orchestrator" : ""}.`;
+
+const whyPlanHolds = ({ act, name, plan }: AgentAsk) => act === "start" && plan ? describeLowPlan(name, plan) : null;
 
 /** The rule for an agent as it is signed in, or null when no terms are recorded for it. */
 export function ruleInForce(agent: AgentId | null, kinds: AgentSignInKinds): AgentRule | null {
@@ -63,13 +72,13 @@ export function whyAgentMayNot(ask: AgentAsk, choices: AgentRuleChoices): string
 	if (ask.by === "person") return null;
 	const what = ask.act === "start" ? `start ${ask.name}` : `send ${ask.name} a follow-up`;
 	const rule = ruleInForce(ask.agent, choices.agentSignInKinds);
-	if (ask.by === "dispatch") return rule?.allows === "not-offered" ? describeNotDispatched(ask.name, rule.why) : null;
+	if (ask.by === "dispatch") return rule?.allows === "not-offered" ? describeNotDispatched(ask.name, rule.why) : whyPlanHolds(ask);
 	if (rule === null) return `Timber cannot ${what} by itself. No terms are recorded for it.`;
 	if (rule.allows !== "automatic") return `Timber cannot ${what} by itself. ${rule.why}`;
 	if (!ask.inApprovedPlan) return `Timber can ${what} by itself only inside a plan you approve.`;
 	if (ask.act === "follow-up" && choices.agentFollowUpsOff.includes(ask.agent!)) return `Automatic follow-ups for ${ask.name} are off in Settings, Orchestration.`;
 	// Last, so an agent its provider holds back shows that lasting reason.
-	return ask.forTeammate === true ? TEAMMATE_ASKED : null;
+	return ask.forTeammate === true ? TEAMMATE_ASKED : whyPlanHolds(ask);
 }
 
 /**

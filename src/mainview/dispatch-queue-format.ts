@@ -1,5 +1,6 @@
-import { type DispatchState, type IssueRef, type QueueLine, WORKERS_AT_ONCE_MOST, dispatchWorktreeRequest, sameIssue } from "../shared/dispatch";
+import { type DispatchState, type IssueRef, type PlanLimit, type QueueLine, WORKERS_AT_ONCE_MOST, dispatchWorktreeRequest, sameIssue } from "../shared/dispatch";
 import { type IssueWait, type QueuedIssue, WORKERS_AT_ONCE, waitsForNothing } from "../shared/dispatch-queue";
+import { resetText } from "./agent-usage-format";
 import { newWorktreeCommand } from "./base-read-format";
 import { TRACKER_NAMES, issueKeyLabel } from "./issue-format";
 import { BLOCKERS_NAMED, blockerLabel, joinNames } from "./start-work-format";
@@ -15,6 +16,9 @@ export const LIMIT_HINT = "The rest wait their turn.";
 /** When the queue goes on, under the limit in the dialog. */
 export const QUEUE_RUNS_TEXT = "The queue goes on only while the app is open. After a restart it goes on where it was.";
 export const START_NOW = "Start now";
+/** What the button of an issue its plan holds says (issue 1230). */
+export const START_ANYWAY = "Start anyway";
+export const PLAN_UNKNOWN = "Plan limit unknown";
 export const REMOVE_FROM_QUEUE = "Remove";
 export const STARTS_WITH_PLACE = "Starts when a place is free";
 /** A held issue's way on (issue 1232): another saved agent, picked at the desktop. */
@@ -62,14 +66,25 @@ function passedOver(issue: QueuedIssue): string {
 	return wait.on === "label" ? ", though labeled blocked" : `, though blocked in ${TRACKER_NAMES[issue.tracker]}`;
 }
 
+/** What a line's start button says. */
+export const startLabel = ({ limit }: Pick<QueueLine, "limit">) => limit === undefined ? START_NOW : START_ANYWAY;
+
+/** The limit that holds an issue, and when it resets: "Codex's 5-hour limit has 6% left. Resets 3:45 PM." */
+export function describeLimit({ why, resetsAt }: PlanLimit, now = Date.now()): string {
+	const reset = resetText(resetsAt, now);
+	return reset === "" ? why : `${why} ${reset}.`;
+}
+
 /** A queued issue's note: its agent and workflow, and what it waits for. */
-export function describeQueued(line: QueueLine): string {
+export function describeQueued(line: QueueLine, now = Date.now()): string {
 	if (line.now) return `Starting in a new worktree${passedOver(line)}`;
 	const asked = [line.model, line.effort].filter(part => part !== undefined).join(", ");
 	const agent = `${line.agent ?? "The workflow's agent"}${asked === "" ? "" : ` (${asked})`}`;
 	const chosen = [agent, ...(line.workflow === null ? [] : [line.workflow])].join(", ");
-	if (line.held !== undefined) return [`${chosen}. ${line.held}`, describeWait(line)].filter(part => part !== null).join(" ");
-	return waitsForNothing(line) ? `${chosen}, when a place is free` : `${chosen}. ${describeWait(line)}`;
+	const holds = line.held ?? (line.limit === undefined ? undefined : describeLimit(line.limit, now));
+	if (holds !== undefined) return [`${chosen}. ${holds}`, describeWait(line)].filter(part => part !== null).join(" ");
+	const note = waitsForNothing(line) ? `${chosen}, when a place is free` : `${chosen}. ${describeWait(line)}`;
+	return line.limitUnknown === true ? `${note}. ${PLAN_UNKNOWN}` : note;
 }
 
 /** One line of the Queued group. */
@@ -100,7 +115,7 @@ export function queuedRows(state: Pick<DispatchState, "repository" | "queue" | "
 /** How many more issues can start at once with a limit: not those the places taken and the ready ones in the queue use. */
 export function freePlaces(state: Pick<DispatchState, "queue" | "taken" | "starting"> | undefined, limit: number): number {
 	if (state === undefined) return limit;
-	const ahead = state.queue.filter(line => line.held === undefined && (line.now || waitsForNothing(line)) && !(state.starting[0] !== undefined && sameIssue(state.starting[0], line)));
+	const ahead = state.queue.filter(line => line.held === undefined && line.limit === undefined && (line.now || waitsForNothing(line)) && !(state.starting[0] !== undefined && sameIssue(state.starting[0], line)));
 	return Math.max(0, limit - state.taken - ahead.length);
 }
 

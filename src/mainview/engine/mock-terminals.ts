@@ -798,7 +798,7 @@ export function createMockTerminals(
 	arenaLaunch: (repository: string, worktree: string, arena: string, attempt: string) => ArenaLaunch = () => ({ outcome: "failed", message: "Arena attempts cannot start here. Nothing was started." }),
 	workflows: (repository: string) => Promise<WorkflowList> = async () => ({ ok: false, message: "Workflows cannot be read here." }),
 	options: MockTerminalOptions = {},
-): TerminalCapabilities & TerminalControls & ChopTerminals & { attendSessions(attention: Attention): void } {
+): TerminalCapabilities & TerminalControls & ChopTerminals & { attendSessions(attention: Attention): void; orchestratorAgents(): string[] } {
 	const sessions = new Map<string, Acted>();
 	const emit: EmitEngineEvent = options.emit ?? (() => {});
 	const quitListeners = new Set<(request: QuitRequest) => void>();
@@ -1269,6 +1269,12 @@ export function createMockTerminals(
 		announce({ id: record.id, session: record });
 	}
 
+	/** The saved agents of the orchestrators that run or sleep, as the main process answers Dispatch (issue 1230). */
+	const orchestratorAgents = (): string[] => [
+		...[...sessions.values()].flatMap(({ session, agent }) => isRunningOrchestrator(session) && agent !== null ? [agent] : []),
+		...[...carry.pending().values()].flat().flatMap(({ session }) => session.kind === "agent" && session.orchestrator ? [session.agent] : []),
+	];
+
 	async function closeTerminal(id: string): Promise<void> {
 		if (!sessions.delete(id)) return;
 		announce({ id, session: null });
@@ -1426,6 +1432,7 @@ export function createMockTerminals(
 			saved = structuredClone(next);
 			emit("savedSessionsHandedOver");
 		},
+		orchestratorAgents,
 		attendSessions(attention) {
 			if (attention.selected === null) return;
 			selectedId = attention.selected.id;
