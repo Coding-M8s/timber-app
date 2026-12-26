@@ -15,6 +15,7 @@ import { ISSUE_CREATE_WAIT_MS, type PhoneIssueWrites, issueUpdatePermission, rea
 import type { AppCode } from "./offer";
 import { readAddFolderParams, readHostFoldersParams, readRemovePathParams } from "./repository-params";
 import { readBotSwitchParams } from "./bot-params";
+import { readCrewAnswerParams } from "./crew-params";
 import { readArenaModelsParams, readDispatchParams, readQueueChangeParams } from "./dispatch-params";
 import { readDoneApplyParams, readDonePreviewParams } from "./done-params";
 import { type PushState, type PushSubscriptionData, readPushParams } from "./push";
@@ -152,6 +153,13 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * (src/bun/phone-handlers.ts). A command can hold tokens: it is never logged or
  * kept. listArenaModels is the window's own read of a tool's models, for a
  * repository in the list.
+ *
+ * Issue 1236 (answering on the board): readCrewQuestions is the window's list
+ * of `timber crew ask` questions, and answerCrewQuestion its answer, taken
+ * only as a session, a question's id, and words (./crew-params.ts). A phone
+ * never says who answers. While Orchestration is off the read is empty and the
+ * answer is refused (src/bun/phone-handlers.ts). Neither needs a permission:
+ * a paired phone may type into a session already.
  *
  * Issue 818 (commit history): readCommitHistory, readCommitFiles, and
  * readCommitFileDiff are the window's own reads (issue 836), taken only in the
@@ -492,6 +500,10 @@ export const PHONE_METHODS = {
 	pickArena: { kind: "engine", writes: true, wait: "write", asksAgain: true, params: (params: unknown) => checked(readPickArenaParams, params) },
 	// Issue 1093: the Orchestration board's reads: whether it is on at the desktop, and where Dispatch stands in a listed repository.
 	readShowOrchestration: { kind: "engine", writes: false, wait: "answer", params: none },
+	// Issue 1236: the questions agents wait on with `timber crew ask`, and the person's answer to one (./crew-params.ts). Answering needs no permission, as typing does not.
+	readCrewQuestions: { kind: "engine", writes: false, wait: "answer", params: none },
+	// An answer waits as a write does, so a lost one says it may have arrived, and not that nothing was sent.
+	answerCrewQuestion: { kind: "engine", writes: true, wait: "write", waitMs: 15_000, params: (params: unknown) => checked(readCrewAnswerParams, params) },
 	readDispatches: { kind: "engine", writes: false, wait: "answer", params: (params: unknown) => checked(readRepositoryParam, params) },
 	// Issue 1094: dispatching issues, and Start now and Remove on a queued one (./dispatch-params.ts).
 	// Both answer once the queue is saved, and the desktop works on: a dispatch reads the trackers and workflows first, so it waits 60 seconds, and a change 30.
@@ -617,7 +629,7 @@ type PhoneEngineEvents = { [Name in PhoneEngineEventName]: EngineEventWire<Name>
  * Every event the bridge passes on to a paired phone, by name, with what each
  * carries: the `EngineEvents` entries whose audience includes phones
  * (`terminalChanged`, `repositoryChanged`, `fetchChanged`, `sidebarChanged`,
- * `pullRequestsChanged`, `botsChanged`, `chopsChanged`), the phone-only
+ * `pullRequestsChanged`, `botsChanged`, `chopsChanged`, `crewQuestionsChanged`), the phone-only
  * broadcasts (`noticeCleared`, `agentsChanged`, `chopOptionsChanged`,
  * `sleepingChanged`, `sleepingSessionsChanged`, `orchestrationChanged`, `dispatchesTold`, `pushChanged`, `permissionsChanged`), and the per-socket
  * events (`terminalOutput`, `terminalSize`, `shownAsked`, `worktreeEdited`).

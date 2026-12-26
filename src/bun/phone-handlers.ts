@@ -14,7 +14,7 @@ import type { Done } from "./done";
 import { type LaunchFinders, findListedWorktree } from "./listed-worktree";
 import { type PhoneAttempts, createPhoneAttempts } from "./phone-attempts";
 import type { PhoneHandlers } from "./phone-bridge";
-import { dispatchHandlers } from "./phone-dispatch";
+import { ORCHESTRATION_OFF, dispatchHandlers } from "./phone-dispatch";
 import { createListedIssues } from "./phone-issues";
 import { removalHandlers } from "./phone-removal";
 import type { WhyNot } from "./repository-list";
@@ -199,6 +199,9 @@ function phoneRules(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRulePar
 		},
 		// Issue 1237. The saved agents' commands are for the Dispatch screen alone, so only while Orchestration is on.
 		readDispatchAgents: async () => await shared.readShowOrchestration() ? shared.readDispatchAgents() : [],
+		// Issue 1236. The window's own questions and answer, while Orchestration is on at the desktop, as its board shows them.
+		readCrewQuestions: async () => await shared.readShowOrchestration() ? shared.readCrewQuestions() : [],
+		answerCrewQuestion: async request => await shared.readShowOrchestration() ? shared.answerCrewQuestion(request) : { outcome: "refused", message: ORCHESTRATION_OFF },
 		// Issue 1094. The window's own Dispatch and queue; what a phone's call must pass first is in ./phone-dispatch.ts.
 		...dispatchHandlers(shared, { repositories: parts.repositories, listed: listedIssues }),
 		// Issue 920. A phone's pick is run by the window's own pick, so the winner's sessions sleep and wake as they do there.

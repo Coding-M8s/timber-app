@@ -1,4 +1,5 @@
 import type { ArenaList } from "../shared/arenas";
+import type { CrewQuestion } from "../shared/crew";
 import type { DispatchState } from "../shared/dispatch";
 import { type FetchResult, type RepositoryFetch, fetchEnded } from "../shared/git-fetch";
 import type { Repository } from "../shared/model";
@@ -54,6 +55,8 @@ export interface Workspace {
 	arenas: Record<string, ArenaList>;
 	/** The worktrees (`Worktree.id`) where an agent sleeps, as the desktop last said. */
 	sleeping: string[];
+	/** The questions agents wait on with `timber crew ask` (issue 1236), oldest first. */
+	crewQuestions: CrewQuestion[];
 	/** Where Dispatch stands in each repository (issue 1233): a quick fix is a worker only by this. */
 	dispatches: Record<string, DispatchState>;
 	/** Whether Orchestration is on at the desktop (issue 1093), as it last said. Null until it was read. */
@@ -63,7 +66,7 @@ export interface Workspace {
 	refreshing: boolean;
 }
 
-export const EMPTY: Workspace = { repositories: null, sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: {}, fetches: {}, arenas: {}, sleeping: [], dispatches: {}, orchestration: null, groups: emptyGroups(), problem: null, refreshing: false };
+export const EMPTY: Workspace = { repositories: null, sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: {}, fetches: {}, arenas: {}, sleeping: [], crewQuestions: [], dispatches: {}, orchestration: null, groups: emptyGroups(), problem: null, refreshing: false };
 
 /** How many repositories' pull requests are read at once. */
 export const PULL_READS_AT_ONCE = 2;
@@ -86,7 +89,7 @@ export function withTerminalChange(sessions: readonly TerminalSession[], change:
 export type FetchAnswer = FetchResult | { outcome: "unheard"; message: string };
 
 /** The reads the page asks of the desktop's Engine. */
-export type ReadingEngine = Pick<PhoneEngine, "listRepositories" | "listTerminals" | "listSidebarTags" | "listTags" | "loadRepository" | "listRepositoryGroups" | "fetchStatuses" | "readPullRequests" | "fetchNow" | "listArenas" | "listSleepingAgents" | "readShowOrchestration" | "readDispatches">;
+export type ReadingEngine = Pick<PhoneEngine, "listRepositories" | "listTerminals" | "listSidebarTags" | "listTags" | "loadRepository" | "listRepositoryGroups" | "fetchStatuses" | "readPullRequests" | "fetchNow" | "listArenas" | "listSleepingAgents" | "readShowOrchestration" | "readDispatches" | "readCrewQuestions">;
 
 export interface WorkspaceReadsOptions<E extends ReadingEngine> {
 	/** The engine connected now, or null. A read of an engine since replaced changes nothing but that it refreshes. */
@@ -108,6 +111,8 @@ export interface WorkspaceReads<E extends ReadingEngine> {
 	readArenas: (current: E, path: string) => Promise<void>;
 	/** The desktop said which worktrees have a sleeping agent: applied at once, and newer than any read begun before it. */
 	sleepingChanged: (current: E, worktrees: readonly string[]) => void;
+	/** The desktop said which crew questions wait (issue 1236): applied as `sleepingChanged` is. */
+	crewQuestionsChanged: (current: E, questions: readonly CrewQuestion[]) => void;
 	/** The desktop said where Dispatch stands in a repository: applied at once, and newer than any read begun before it. */
 	dispatchesTold: (current: E, state: DispatchState) => void;
 	/** The desktop said Orchestration was turned on or off (issue 1093): applied as `sleepingChanged` is. */
@@ -200,6 +205,7 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		arenaReads.clear();
 		sleeping.outdate();
 		orchestration.outdate();
+		crew.outdate();
 		update(before => ({ ...before, pullRequests: {}, fetches: {} }));
 	};
 	/** The repositories whose fetch status was heard since the last whole list was asked for: it is newer than the list's answer. */
@@ -355,6 +361,9 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 	};
 	const sleeping = toldState<readonly string[]>(current => current.listSleepingAgents(), worktrees => ({ sleeping: [...worktrees] }));
 	const orchestration = toldState(current => current.readShowOrchestration(), shown => ({ orchestration: shown }));
+	const crew = toldState<readonly CrewQuestion[]>(current => current.readCrewQuestions(), questions => ({ crewQuestions: [...questions] }));
+	/** In a turn of its own, after the list: the reads that start with it already fill what the bridge takes at once. */
+	const readCrewQuestions = (current: E) => turn(() => crew.read(current));
 
 	/** How many times each repository's dispatches were told: a read begun before the last one is older than it. */
 	const toldDispatches = new Map<string, number>();
@@ -380,10 +389,13 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		}
 	};
 
-	/** Turned on at the desktop, its dispatches can be read now. */
+	/** Turned on at the desktop, its dispatches and crew questions can be read now. Turned off, no question shows. */
 	const orchestrationChanged = (current: E, on: boolean) => {
 		orchestration.changed(current, on);
-		if (on && engine() === current) readAllDispatches(current, shown() ?? []);
+		if (!on) return crew.changed(current, []);
+		if (engine() !== current) return;
+		readAllDispatches(current, shown() ?? []);
+		void readCrewQuestions(current);
 	};
 
 	const fetchNow = async (current: E, path: string): Promise<FetchAnswer | null> => {
@@ -441,6 +453,7 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 			readAllPulls(current, listed);
 			readAllArenas(current, listed);
 			readAllDispatches(current, listed);
+			void readCrewQuestions(current);
 		}
 		// The state heard meanwhile has a repository this answer lacks: it was made after the read began.
 		if (again && engine() === current) void load();
@@ -485,7 +498,7 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		if (engine() === current) void readPulls(current, path);
 	};
 
-	return { load, reload, readPulls, readArenas, sleepingChanged: sleeping.changed, orchestrationChanged, dispatchesTold, fetchChanged, fetchNow, sidebarChanged, pullRequestsChanged };
+	return { load, reload, readPulls, readArenas, sleepingChanged: sleeping.changed, crewQuestionsChanged: crew.changed, orchestrationChanged, dispatchesTold, fetchChanged, fetchNow, sidebarChanged, pullRequestsChanged };
 }
 
 /** One repository, or null when the read failed: the next change or refresh reads it again. */

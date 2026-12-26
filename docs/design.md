@@ -2270,7 +2270,8 @@ but while its agent asks a question with `timber crew ask` it has a card too
   question off the card about half a minute later, or at once when the agent
   itself ended; a session that ends or closes takes its questions with it. A
   question of a kept session is there again after the app restarts; other
-  sessions end with the app. The phone shows no crew question.
+  sessions end with the app. A phone's board shows them too (issue 1236; see
+  Phone orchestration below).
 - **Files another worker changes** (issue 1234), the third add-on, under the
   questions. When two workers change the same file, both cards say "Also
   changed by fix/other", the other worker's worktree name, in amber 12px, and
@@ -2339,7 +2340,8 @@ does without it.
   nothing. Only one session of a repository is the orchestrator at a time.
 - **On the phone** there is no orchestrator tile yet. The orchestrator is
   not one of its workers there either, nor is an agent asleep in the primary
-  checkout.
+  checkout. What waits on the orchestrator to be answered does show there, on
+  a card of its own (issue 1236).
 
 ### Plan limits kept
 
@@ -5821,6 +5823,18 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   command in 11px mono on `bgPane` under that line, then "Start now" and
   "Remove", 44px high. "Dispatch…" is the main button across the foot. What went
   wrong with a press is under the lines, in `error`.
+  While something waits to be answered (issue 1236), the questions take the
+  lines' place in the middle of the card, one under the other in one area that
+  scrolls: first the agent's own, when the phone can read it in the lines it
+  follows, then each `timber crew ask` question, oldest first, under 1px
+  lines. A choice is a button at least 44px high, as on the Terminal screen. A
+  crew question also has a box "Your answer" with "Send" beside it, so both are
+  in view sideways too. The orchestrator's questions are on a card named
+  "Orchestrator" before the groups, in no count, shown only while it has one.
+  The phone's "Answer buttons" switch is the Terminal screen's alone: these
+  buttons show without it. Why an answer did not arrive is under the lines at
+  the top of the board, with the issue's number. When nobody heard whether it
+  did, the line says so.
   Sideways the lines under the header are one line, and the groups stand side by
   side with their names above. Every card is a square as high as the row,
   queued and merged ones too, and one with two buttons hides its foot's text. A

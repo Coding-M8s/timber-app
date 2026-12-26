@@ -6265,6 +6265,8 @@ Dispatch, below, the file overlaps, and the orchestrator's
   restart until it is asked again. Where that cannot be read, no question
   leaves and the card says nothing about waiting. The request, like any file
   there, is only text from some program of this user: it is shown as text.
+  A phone reads and answers the questions too (issue 1236; see
+  docs/phone.md), only while Orchestration is on.
 - **Answering on a card** (issue 1228). The question is read from the card's
   own preview terminal: `TerminalPreview` says what it drew (`screen`,
   `seq`, `onDrawn`), `SessionScreen` hands it up (`onDrawing`), and
@@ -14669,6 +14671,8 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `src/bun/index.ts`; `dispatchesChanged` stays the window's, since it carries the
   failures. `src/phone/screen-pool.ts` decides which sessions are followed, and
   `src/phone/follow-lines.ts` follows one with an xterm that is never opened.
+  Both also hand out that xterm as a screen to read an agent's question from,
+  and `src/phone/screens/CardQuestions.tsx` draws what a card asks (issue 1236).
   Rules are in [docs/phone.md](phone.md#issue-1093-the-orchestration-row-and-board).
 - **Dispatch on the phone (issues 1094 and 1237).** `src/phone/dispatch-plan.ts`
   is the desktop dialog's rows over what a phone reads: the saved agents with

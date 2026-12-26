@@ -1,3 +1,4 @@
+import type { CrewQuestion } from "../shared/crew";
 import type nacl from "tweetnacl";
 import { messageOf } from "../shared/error-message";
 import { PHONE_METHODS, type PhoneEngine, type PhoneEngineMethod, type PhoneEventName, type PhoneEvents, type PhoneMethod, type PhoneMethodEntry, type PhoneSocketMethod, type PhoneSocketResult } from "../shared/phone/methods";
@@ -415,6 +416,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		onSleepingChanged: listener => listen("sleepingChanged", ({ worktrees }) => listener(worktrees)),
 		onOrchestrationChanged: listener => listen("orchestrationChanged", ({ shown }) => listener(shown)),
 		onDispatchesTold: listener => listen("dispatchesTold", listener),
+		onCrewQuestionsChanged: listener => listen("crewQuestionsChanged", listener),
 		onPushChanged: listener => listen("pushChanged", ({ enabled }) => listener(enabled)),
 		onWorktreeEdited: listener => listen("worktreeEdited", listener),
 		watchWorktree: place => request("watchWorktree", place).then(() => undefined),
@@ -469,6 +471,18 @@ function readDispatchState(data: unknown): PhoneEvents["dispatchesTold"] | null 
 	if (typeof state?.repository !== "string" || state.repository === "" || !isCount(state.limit) || !isCount(state.taken)) return null;
 	return [state.starting, state.failures, state.workers, state.queue, state.notOffered, state.crews ?? []].every(Array.isArray) ? data as PhoneEvents["dispatchesTold"] : null;
 }
+
+/** One crew question as the desktop sends it: who asked, its words, and whether its command waits. */
+function isCrewQuestion(value: unknown): boolean {
+	const question = value as Partial<Record<keyof CrewQuestion, unknown>> | null;
+	if (typeof question !== "object" || question === null) return false;
+	const texts = [question.session, question.id, question.repository, question.worktree, question.name, question.text];
+	return texts.every(each => typeof each === "string") && typeof question.askedAt === "number" && (question.waiting === null || typeof question.waiting === "boolean");
+}
+
+/** The crew questions that wait (issue 1236): the whole list. Anything else is null. */
+const readCrewQuestionList = (data: unknown): PhoneEvents["crewQuestionsChanged"] | null =>
+	Array.isArray(data) && data.every(isCrewQuestion) ? data as PhoneEvents["crewQuestionsChanged"] : null;
 
 /** A part of output as the desktop sends it: an id, a seq, the text, and perhaps reset. Anything else is null. */
 function readTerminalOutput(data: unknown): PhoneEvents["terminalOutput"] | null {
@@ -532,6 +546,7 @@ export const EVENT_READERS: { [Name in PhoneEventName]-?: (data: unknown) => Pho
 		return typeof shown === "boolean" ? { shown } : null;
 	},
 	dispatchesTold: data => readDispatchState(data),
+	crewQuestionsChanged: data => readCrewQuestionList(data),
 	pushChanged: data => {
 		const enabled = (data as { enabled?: unknown } | null)?.enabled;
 		return typeof enabled === "boolean" ? { enabled } : null;

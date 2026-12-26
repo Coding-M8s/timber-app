@@ -1,11 +1,8 @@
 import { type KeyboardEvent, type Ref, useRef, useState } from "react";
-import { type CrewQuestion, crewChoices } from "../../../shared/crew";
+import { type CrewQuestion, NOT_WAITING, crewChoices } from "../../../shared/crew";
 import { useStore } from "../../store/react";
 import type { CardAddOnProps } from "./card-addon";
-import { useStill } from "./still";
-
-/** Said under a question whose `timber crew ask` gave up waiting, or was not seen. */
-export const NOT_WAITING = "The agent is not waiting right now. It gets your answer when it asks again.";
+import { useStillPress } from "./still";
 
 /** The questions a worker's agents asked with `timber crew ask`, on its card (issue 1235). */
 export function CrewQuestionAddOn({ worker }: CardAddOnProps) {
@@ -42,10 +39,7 @@ function WaitingQuestion({ question, asker }: { question: CrewQuestion; asker: s
 	const { draft, sending, failure, write, send } = useCrewAnswer(question);
 	const controls = useRef<HTMLDivElement>(null);
 	// As for a terminal's question (issue 1228): a press on a card that just slid under the pointer sends nothing.
-	const still = useStill(controls, true);
-	const press = (text: string) => {
-		if (still()) void send(text);
-	};
+	const press = useStillPress(controls, send);
 	return (
 		<CrewQuestionView question={question} asker={asker} draft={draft} sending={sending} failure={failure} controls={controls} onDraft={write} onPress={press} onEnter={() => void send(draft)} />
 	);

@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import { CrewQuestionView, type CrewQuestionViewProps, NOT_WAITING } from "../src/mainview/components/card-addons/CrewQuestion";
+import { CrewQuestionView, type CrewQuestionViewProps } from "../src/mainview/components/card-addons/CrewQuestion";
+import { NOT_WAITING } from "../src/shared/crew";
 import { OrchestrationBoardView, type OrchestrationBoardViewProps } from "../src/mainview/components/OrchestrationBoard";
 import { type OrchestrationDraft, OrchestrationSectionView } from "../src/mainview/components/settings/OrchestrationSection";
 import { titleBarNames } from "../src/mainview/components/TitleBar";

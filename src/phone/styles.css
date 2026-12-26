@@ -5960,6 +5960,80 @@ select.sheet-input {
 	white-space: pre;
 }
 
+/* What a worker asks takes the screen's place (issue 1236), so the card keeps its size and scrolls by itself. */
+.worker-screen.worker-asks {
+	position: relative;
+	justify-content: flex-start;
+	overflow-y: auto;
+	color: var(--text);
+}
+
+.worker-asks .card-asked {
+	flex: none;
+	margin: 0 0 8px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+/* The answers of the Terminal screen, without their own panel: the card scrolls. */
+.worker-asks .answers {
+	max-height: none;
+	padding: 0;
+	overflow: visible;
+	border: 0;
+	background: transparent;
+}
+
+.card-crew + .card-crew,
+.card-crew:not(:first-child) {
+	margin-top: 8px;
+	padding-top: 8px;
+	border-top: 1px solid var(--line);
+}
+
+.card-asks-note {
+	margin: 0 0 8px;
+	color: var(--text-2);
+}
+
+.card-crew-answer {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.card-crew-answer .answer {
+	flex: none;
+}
+
+/* Send beside the field, so both are in sight where the keyboard leaves little room. */
+.card-crew-own {
+	display: flex;
+	align-items: flex-end;
+	gap: 8px;
+}
+
+.card-crew-own textarea {
+	flex: 1 1 0;
+	min-width: 0;
+	box-sizing: border-box;
+	padding: 8px 10px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--bg-raised);
+	resize: none;
+}
+
+.card-crew-own .button-small {
+	flex: none;
+	height: 44px;
+	color: var(--text);
+}
+
+.card-crew-own .button-small:disabled {
+	color: var(--text-3);
+}
+
 .worker-foot {
 	display: flex;
 	flex: none;

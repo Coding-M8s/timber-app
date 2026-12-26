@@ -1,4 +1,5 @@
 import { type ReactNode, useRef, useState } from "react";
+import { askedOf } from "../../shared/agent-question";
 import type { Repository } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import type { PullRequestList } from "../../shared/pull-requests";
@@ -12,10 +13,12 @@ import { sendQueueChange } from "../dispatch-send";
 import { taskRef } from "../../shared/dispatch";
 import { type PhoneBoardGroup, type PhoneBoardView, type PhoneWorkerSources, boardLayout, describeCardFoot, describeMergedPull, describeQueuedWait, phoneBoard, queuedCardKey, workerCardKey } from "../orchestration";
 import type { PhoneOrchestration } from "../orchestration-reads";
+import type { LineScreen } from "../screen-pool";
 import { SIDEWAYS_QUERY } from "../sideways";
 import { useCardPlace } from "../use-card-place";
 import { useMedia } from "../use-media";
-import { useOrchestration, useScreens } from "../use-orchestration";
+import { type FollowedScreens, useOrchestration, useScreens } from "../use-orchestration";
+import { CARD_LOST, type CardAsking, OrchestratorGroup, WorkerScreen } from "./CardQuestions";
 import { Chevron, ConnectionStatus, type Status } from "./parts";
 
 /** Where a card's button goes: the worker's session, its worktree when it has none or is merged, or its pull request. */
@@ -26,7 +29,7 @@ export interface OrchestrationScreenProps {
 	repository: Repository;
 	/** What the board reads beyond the workspace, kept while the desktop is the same. */
 	board: PhoneOrchestration;
-	workspace: Pick<PhoneWorkerSources, "arenas" | "sleeping"> & { pullRequests: PullRequestList | undefined; sessions: readonly TerminalSession[] };
+	workspace: Pick<PhoneWorkerSources, "arenas" | "sleeping" | "questions"> & { pullRequests: PullRequestList | undefined; sessions: readonly TerminalSession[] };
 	status: Status;
 	onBack: () => void;
 	onOpen: OpenWorker;
@@ -51,10 +54,28 @@ function useQueueChange(engine: PhoneEngine | null, repository: string, board: P
 	};
 }
 
+/** How a card's questions are answered, and where an answer that did not arrive is said: over the cards, so it stays when its card moves. */
+function useAsking(engine: PhoneEngine | null, board: PhoneOrchestration, sessions: readonly TerminalSession[]): CardAsking {
+	const now = useRef(sessions);
+	now.current = sessions;
+	const failed = (issue: string, problem: string) => {
+		const before = board.getState().notice;
+		board.tell(before === null ? `${issue}: ${problem}` : `${before} ${issue}: ${problem}`);
+	};
+	return {
+		engine, board, crewFailed: failed,
+		agentFailed(id, issue, problem) {
+			const session = now.current.find(each => each.id === id);
+			// One answered elsewhere meanwhile is over. Nobody hearing is said either way.
+			if (problem === CARD_LOST || (session !== undefined && askedOf(session, true) !== null)) failed(issue, problem);
+		},
+	};
+}
+
 /**
  * A repository's Orchestration board on the phone (issue 1093): the desktop's groups, order, and words, each worker a
  * square card with the last lines of its agent's screen. Dispatch, and a queued issue's Start now and Remove (issue
- * 1094), are the desktop's own; nothing here changes a worker. Upright the cards are stacked and the board scrolls down,
+ * 1094), are the desktop's own, and a card answers what its worker asks (issue 1236). Upright the cards are stacked and the board scrolls down,
  * with Dispatch at the foot; sideways the same cards are one row that scrolls along, and Dispatch is in the header.
  */
 export function OrchestrationScreen({ engine, repository, board, workspace, status, onBack, onOpen, onDispatch }: OrchestrationScreenProps) {
@@ -62,8 +83,9 @@ export function OrchestrationScreen({ engine, repository, board, workspace, stat
 	const live = status === "not-connected" ? null : engine;
 	const read = useOrchestration(board, live, repository, workspace.pullRequests);
 	const view = phoneBoard(repository, { ...workspace, ...read });
-	const layout = boardLayout(view.groups);
+	const layout = boardLayout(view.groups, view.orchestrator);
 	const screens = useScreens(scroller, live, layout);
+	const asking = useAsking(live, board, workspace.sessions);
 	useCardPlace(scroller, board.place, layout);
 	const sideways = useMedia(SIDEWAYS_QUERY);
 	const changeQueue = useQueueChange(live, repository.path, board);
@@ -84,9 +106,10 @@ export function OrchestrationScreen({ engine, repository, board, workspace, stat
 				{sideways && dispatch}
 			</header>
 			<BoardLines view={view} />
-			{read.notice !== null && <p className="field-error worker-notice" role="alert" data-worker-notice="true">{read.notice}</p>}
+			<BoardNotice notice={read.notice} />
 			<div ref={scroller} className="scroller worker-board">
-				{view.groups.map(group => <Group key={group.group} group={group} screens={screens} onOpen={onOpen} changeQueue={changeQueue} />)}
+				<OrchestratorGroup questions={view.orchestrator} asking={asking} />
+				{view.groups.map(group => <Group key={group.group} group={group} screens={screens} asking={asking} onOpen={onOpen} changeQueue={changeQueue} />)}
 				<NoWorkers view={view} />
 			</div>
 			{!sideways && <div className="form-foot">{dispatch}</div>}
@@ -94,9 +117,15 @@ export function OrchestrationScreen({ engine, repository, board, workspace, stat
 	);
 }
 
+/** Why something on the board did not do what was asked. */
+function BoardNotice({ notice }: { notice: string | null }) {
+	if (notice === null) return null;
+	return <p className="field-error worker-notice" role="alert" data-worker-notice="true">{notice}</p>;
+}
+
 /** What an empty board says, once nothing is being read. */
-function NoWorkers({ view: { groups, notes } }: { view: PhoneBoardView }) {
-	if (groups.length > 0 || notes.length > 0) return null;
+function NoWorkers({ view: { groups, notes, orchestrator } }: { view: PhoneBoardView }) {
+	if (groups.length > 0 || notes.length > 0 || orchestrator.length > 0) return null;
 	return (
 		<div className="empty" data-no-workers="true">
 			<p>{NO_WORKERS_TEXT.title}</p>
@@ -118,7 +147,8 @@ function BoardLines({ view: { summary, limit, notes } }: { view: PhoneBoardView 
 
 interface GroupProps {
 	group: PhoneBoardGroup;
-	screens: Readonly<Record<string, string>>;
+	screens: FollowedScreens;
+	asking: CardAsking;
 	onOpen: OpenWorker;
 	changeQueue: ChangeQueue;
 }
@@ -135,10 +165,13 @@ function Group(props: GroupProps) {
 	);
 }
 
-function cardsOf({ group, screens, onOpen, changeQueue }: GroupProps): ReactNode {
+function cardsOf({ group, screens, asking, onOpen, changeQueue }: GroupProps): ReactNode {
 	if (group.group === "queued") return group.queued.map(row => <QueuedCard key={queuedCardKey(row)} row={row} changeQueue={changeQueue} />);
 	if (group.group === "merged") return group.workers.map(worker => <MergedCard key={worker.worktree.id} worker={worker} onOpen={onOpen} />);
-	return group.workers.map(worker => <WorkerCard key={worker.worktree.id} worker={worker} lines={worker.session === null ? undefined : screens[worker.session.id]} onOpen={onOpen} />);
+	return group.workers.map(worker => {
+		const id = worker.session?.id;
+		return <WorkerCard key={worker.worktree.id} worker={worker} lines={id === undefined ? undefined : screens.texts[id]} drawing={(id === undefined ? null : screens.drawings[id]) ?? null} asking={asking} onOpen={onOpen} />;
+	});
 }
 
 /** A worker's state, with the mark the arena screen has. */
@@ -147,8 +180,17 @@ function WorkerState({ worker: { status, seen, words } }: { worker: WorkerTile }
 	return <span className={`arena-status status-${status.kind}${seen ? " seen" : ""}`}><StatusGlyph status={status} seen={seen} />{words}</span>;
 }
 
-/** A worker: its issue and state, the last lines of its agent's screen, its changes or its pull request, and where it opens. */
-function WorkerCard({ worker, lines, onOpen }: { worker: WorkerTile; lines: string | undefined; onOpen: OpenWorker }) {
+interface WorkerCardProps {
+	worker: WorkerTile;
+	lines: string | undefined;
+	/** Its session's screen while it is followed. */
+	drawing: LineScreen | null;
+	asking: CardAsking;
+	onOpen: OpenWorker;
+}
+
+/** A worker: its issue and state, the last lines of its agent's screen or what it asks, its changes or its pull request, and where it opens. */
+function WorkerCard({ worker, lines, drawing, asking, onOpen }: WorkerCardProps) {
 	const { worktree, session, words, pull, name } = worker;
 	const issue = describeWorkerIssue(worker);
 	const open = pull?.open ? pull : null;
@@ -159,9 +201,7 @@ function WorkerCard({ worker, lines, onOpen }: { worker: WorkerTile; lines: stri
 				<WorkerState worker={worker} />
 				<span className="worker-detail">{describeWorkerDetail(worker)}</span>
 			</div>
-			{session === null
-				? <p className="worker-note">{worker.note}</p>
-				: <div className="worker-screen" data-screen-of={session.id} aria-hidden="true"><pre>{lines}</pre></div>}
+			<WorkerScreen worker={worker} lines={lines} drawing={drawing} asking={asking} />
 			<div className="worker-foot">
 				<span className="worker-foot-text">{describeCardFoot(worker)}</span>
 				{open !== null && <button type="button" className="button-small" data-open-pull={worktree.path} aria-label={openPullRequestLabel(open.number)} onClick={() => onOpen(worktree.id, { tab: "pull-request" })}>Pull request</button>}

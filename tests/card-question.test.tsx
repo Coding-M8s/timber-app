@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CardQuestion, type CardQuestionProps, takesAnswers } from "../src/mainview/components/card-addons/AgentQuestion";
+import { CardQuestion, type CardQuestionProps } from "../src/mainview/components/card-addons/AgentQuestion";
+import { takesAnswers } from "../src/shared/answer-question";
 import { heldStill, spotted } from "../src/mainview/components/card-addons/still";
 import { askedOf } from "../src/shared/agent-question";
 import { ANSWER_NEW_MILLISECONDS } from "../src/shared/answer-question";

@@ -48,6 +48,8 @@ const FIELDS = {
 	// CodeMirror's text, by the accessible name the editor gives it, and its bar's one field.
 	editor: ["Text of README.md", "edit-field"],
 	compare: ["compared-attempt"],
+	// The box for a `timber crew ask` question on a card of the Orchestration board (issue 1236).
+	crewQuestion: ["Your answer"],
 	// The Dispatch screen's choosers, a workflow's and an effort once its issue is ticked (issues 1094 and 1237).
 	dispatch: ["dispatch-tracker", "dispatch-workflow", "dispatch-effort"],
 };
@@ -329,6 +331,32 @@ test.skipIf(browserPath === null)("the viewport still lets a pinch zoom", async 
 	const content = await phone!.evaluate<string>(`document.querySelector("meta[name=viewport]").content`);
 	expect(content).not.toContain("maximum-scale");
 	expect(content).not.toContain("user-scalable");
+});
+
+test.skipIf(browserPath === null)("the box on a card that asks is 16px (issue 1236)", async () => {
+	// The demo asks no question, so this page is paired with a desktop that does.
+	const question = { session: "s1", id: "a".repeat(32), repository: timber.path, worktree: timber.worktrees[0]!.id, name: "Claude Code", text: "What name?", askedAt: 1, waiting: null };
+	bridge = startPhoneBridge({
+		host: "127.0.0.1", port: 0, pageFolder, log: () => {},
+		handlers: { ...handlers, listRepositories: async () => sampleRepositories, readShowOrchestration: async () => true, readCrewQuestions: async () => [question] },
+		pairing: createPhonePairing({ file: join(root, "store", "asked.json"), desktopName: "Test desktop" }),
+	});
+	const page = await openPhonePage(bridge.newOffer().link);
+	phone = page;
+	await screen("confirm");
+	await page.tap(".button-main");
+	await screen("workspace");
+	await page.tap("[data-open=settings]");
+	await screen("settings");
+	await page.tap("[data-orchestration-switch] [role=switch]");
+	await page.until(`document.querySelector("[data-orchestration-switch=on]")`, "the switch turned on");
+	await page.tap("button[aria-label=Back]");
+	const row = `[data-repository="${timber.path}"] [data-repository-row=orchestration]`;
+	await page.until(`document.querySelector(${JSON.stringify(row)})`, "the Orchestration row showed");
+	await page.tap(row);
+	await screen("orchestration");
+	await page.until(`document.querySelector(".card-crew textarea")`, "the question showed");
+	await expectFields(FIELDS.crewQuestion);
 });
 
 test.skipIf(browserPath === null)("Dispatch's choosers are 16px (issue 1094)", async () => {

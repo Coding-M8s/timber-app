@@ -45,7 +45,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "readFileOverlaps" | "planWithOrchestrator" | "readCrewQuestions" | "answerCrewQuestion";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "readFileOverlaps" | "planWithOrchestrator";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
@@ -107,7 +107,7 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	worktrees: Pick<WorktreeCommands, "create" | "open" | "rebase" | "headSubject">;
 	/** Dispatch (issue 1091), which also hears every terminal change (see ../shared/dispatch-runner.ts). */
 	dispatches: Pick<DispatchRunner, "dispatch" | "read" | "changeQueue" | "terminalChanged">;
-	/** The questions agents ask with `timber crew ask` (issue 1235, ./crew.ts). The window's alone. */
+	/** The questions agents ask with `timber crew ask` (issue 1235, ./crew.ts). */
 	crew: Pick<CrewAsks, "questions" | "answer">;
 	/** Turning a clip into words (issue 922, ../shared/speech-service.ts). */
 	speech: Pick<SpeechService, "status" | "download" | "cancelDownload" | "remove" | "transcribe" | "cancel">;

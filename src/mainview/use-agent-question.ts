@@ -16,6 +16,8 @@ export interface AgentQuestionProps {
 	before?: () => void;
 	/** What to say when no word came back, in place of the phone's sentence (`ANSWER_TEXT.lost`). */
 	lost?: string;
+	/** Told why a press sent nothing, or that nobody heard, also once what showed the question is gone. */
+	tell?: (problem: string) => void;
 }
 
 export interface AgentQuestionView {
@@ -60,7 +62,7 @@ function useShownQuestion(drawing: QuestionScreen | null, asked: ReturnType<type
 }
 
 /** The question the session's agent waits on and the answer to it (issue 1163). Nothing is read while the agent does not say that it waits. */
-export function useAgentQuestion({ engine, session, takes, drawing, seq, before = nothing, lost = ANSWER_TEXT.lost }: AgentQuestionProps): AgentQuestionView {
+export function useAgentQuestion({ engine, session, takes, drawing, seq, before = nothing, lost = ANSWER_TEXT.lost, tell = nothing }: AgentQuestionProps): AgentQuestionView {
 	const [sending, setSending] = useState(false);
 	const [note, setNote] = useState<string | null>(null);
 	/** The question answered here: its buttons are off until another one shows, or the agent goes on and asks it again. */
@@ -98,11 +100,17 @@ export function useAgentQuestion({ engine, session, takes, drawing, seq, before 
 		setSending(false);
 		if (isOver(problem)) setAnswered(id);
 		if (now.current?.asking === true) setNote(worded(problem, lost));
+		pass(worded(problem, lost), tell);
 	};
 	return { question: open?.question ?? null, sending, note, answer };
 }
 
 const nothing = () => {};
+
+/** Tells why nothing was sent, when something went wrong. */
+function pass(said: string | null, tell: (problem: string) => void) {
+	if (said !== null) tell(said);
+}
 
 /** Why nothing was sent, in this surface's words for an answer no word came back about. */
 const worded = (problem: string | null, lost: string) => problem === ANSWER_TEXT.lost ? lost : problem;

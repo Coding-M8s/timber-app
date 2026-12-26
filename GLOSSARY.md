@@ -245,7 +245,7 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   overlaps.
 - **Crew question.** What an agent asks with `timber crew ask` in one of the
   app's terminals, answered on its card or on the orchestrator's tile (issue
-  1235). It waits in the session's **crew folder**, which `TIMBER_APP_CREW`
+  1235), on the desktop or on a phone (issue 1236). It waits in the session's **crew folder**, which `TIMBER_APP_CREW`
   names. Not the agent's question (issue 1228), a dialog on its screen that
   one key answers. Named for Timber's `crew` commands, not a saved
   **Crew**. src/shared/crew.ts.

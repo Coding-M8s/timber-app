@@ -1009,7 +1009,11 @@ const { fileChanges, terminals, crew, commitHistory, trialSections, textSearch: 
 	crew: {
 		mapFile: join(dirname(settingsFile), "crew-folders.json"),
 		enabled: async () => (await preferences.load()).showOrchestration,
-		onChange: questions => events.tell("crewQuestionsChanged", questions),
+		onChange: questions => {
+			events.tellWindow("crewQuestionsChanged", questions);
+			// As for Dispatch: a phone hears only while Orchestration is on (issue 1236).
+			if (orchestrationShown) events.tellPhone("crewQuestionsChanged", questions);
+		},
 	},
 	terminals: {
 		host: hostClient,
@@ -1085,7 +1089,7 @@ const usage = createUsageReader({
 });
 // The workers Dispatch made, on their repository's entry in the settings file, and what makes them (issue 1091).
 const dispatchedWorkers = createDispatchedWorkers(settings);
-/** Whether Orchestration is on, as last saved: only then a phone hears where Dispatch stands (issue 1093). */
+/** Whether Orchestration is on, as last saved: only then a phone hears where Dispatch stands (issue 1093), and the crew questions. */
 let orchestrationShown = false;
 void preferences.load().then(({ showOrchestration }) => (orchestrationShown = showOrchestration));
 const dispatches = createDispatches({ repositories, preferences, terminals }, {

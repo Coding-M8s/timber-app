@@ -132,8 +132,8 @@ export interface WorkerSources {
 	seen: SeenStatuses;
 	/** Whether the orchestrator's tile (issue 1229) holds the worktree's conversation, so it is no worker. */
 	held?: (worktree: Worktree) => boolean;
-	/** The questions that wait for an answer (issue 1235). The desktop's board alone. */
-	questions?: readonly CrewQuestion[];
+	/** The questions that wait for an answer (issue 1235). */
+	questions?: readonly CrewQuestion[] | undefined;
 }
 
 /** The questions asked from a worktree, oldest first. */
