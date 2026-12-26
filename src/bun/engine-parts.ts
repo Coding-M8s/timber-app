@@ -5,6 +5,7 @@ import { type BotOverviews, createBotOverviews } from "./bot-overviews";
 import { type CommitHistory, createCommitHistory } from "./commit-history";
 import type { ConfiguredBaseReader } from "./configured-base";
 import { type FileChanges, createFileChanges } from "./file-changes";
+import { type FileOverlaps, createFileOverlaps } from "./file-overlaps";
 import { type GitWrites, createGitWrites } from "./git-writes";
 import { type LaunchFinders, findListedWorktree } from "./listed-worktree";
 import { type SavedPreferences, createSavedPreferences } from "./preferences";
@@ -83,6 +84,8 @@ export interface SessionParts {
 	commitHistory: CommitHistory;
 	trialSections: TrialSections;
 	textSearch: WorktreeTextSearch;
+	/** The files the workers of the Orchestration board both change (issue 1234). */
+	fileOverlaps: FileOverlaps;
 	/**
 	 * The phones' own instances, the same finders. A page read of the history stops the one still running for the same
 	 * worktree, and a new text search stops the one before, so a phone sharing the window's would stop the window's
@@ -108,6 +111,7 @@ export function createSessionParts({ repositories }: Pick<ListParts, "repositori
 		commitHistory: createCommitHistory({ findRepository: find }),
 		trialSections: createTrialSections({ findRepository: find }),
 		textSearch: createWorktreeTextSearch({ findRepository: find }),
+		fileOverlaps: createFileOverlaps({ findRepository: find }),
 		phone: { commitHistory: createCommitHistory({ findRepository: find }), textSearch: createWorktreeTextSearch({ findRepository: find }) },
 	};
 }

@@ -62,7 +62,8 @@ import { type SyncActionKind, type SyncActionRequest, isSyncActionKind, syncNotR
 import { actOutSetBase, sampleBaseCounts } from "./mock-base";
 import { type PullRequestEnding, actOutPullRequest, isPullRequestEnding } from "./mock-pr";
 import type { CreatePullRequestResult } from "../../shared/timber-pr";
-import { MOCK_REMOTES, type MockFileChange, answerMockCommit, answerMockDiscard, answerMockFinish, answerMockIndexWrite, answerMockResolve, compareMockFiles, derivedFileChanges, diffMockFileChange, listMockFileChanges, emptyUntracked, modifiedSample, textMockChangedFile } from "./mock-file-changes";
+import { MOCK_REMOTES, type MockFileChange, answerMockCommit, answerMockDiscard, answerMockFinish, answerMockIndexWrite, answerMockResolve, compareMockFiles, derivedFileChanges, diffMockFileChange, listMockFileChanges, mockBase, emptyUntracked, modifiedSample, textMockChangedFile } from "./mock-file-changes";
+import { changedPaths, fileOverlaps } from "../../shared/file-overlaps";
 import { type MockLineBlameControls, createMockLineBlame } from "./mock-line-blame";
 import { type MockHistoryControls, createMockHistory } from "./mock-history";
 import { type MockWorktreeFile, createMockWorktreeFiles, mockIgnored } from "./mock-worktree-files";
@@ -2331,6 +2332,19 @@ export function createMockEngine(
 			const listed = listedForChanges(request.repository, request.worktree);
 			if (!listed.ok) return { outcome: listed.outcome, message: listed.message };
 			return listMockFileChanges(filesOf(listed.worktree), listed.worktree, request.compare, operations.get(listed.worktree.path) ?? null, !noCommit.has(listed.worktree.path));
+		},
+		async readFileOverlaps(request) {
+			const listed = current.find(candidate => candidate.path === request.repository);
+			if (listed === undefined || !listed.available || listed.failure !== null) {
+				return { ok: false, message: `Timber could not list the worktrees of ${request.repository}, so no files were compared.` };
+			}
+			const changed = [...new Set(request.worktrees)].flatMap(path => {
+				const worktree = listed.worktrees.find(candidate => candidate.path === path && candidate.pathExists);
+				if (worktree === undefined) return [];
+				const files = compareMockFiles(filesOf(worktree), mockBase(worktree).usable ? "base" : "uncommitted");
+				return [{ worktree: path, paths: changedPaths(files.map(file => file.change)) }];
+			});
+			return { ok: true, overlaps: fileOverlaps(changed), unread: [] };
 		},
 		async readFileDiff(request) {
 			const listed = listedForChanges(request.repository, request.worktree);

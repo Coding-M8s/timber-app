@@ -33,7 +33,7 @@ import type { TerminalChange } from "../../src/shared/terminal";
 import type { WorkflowList } from "../../src/shared/workflows";
 import { fakeEngineParts } from "../support/engine-parts";
 import { LEFTOVER, isolatedEnvironment } from "../support/timber";
-import { MERGING, SCENE, type Scene, makeScene, removeScene, sceneFingerprint } from "./scene";
+import { MERGING, OVERLAPPING, SCENE, type Scene, makeScene, removeScene, sceneFingerprint } from "./scene";
 
 /**
  * The requests the contract suites ask. A new request of the `Engine`
@@ -41,7 +41,7 @@ import { MERGING, SCENE, type Scene, makeScene, removeScene, sceneFingerprint } 
  * `createEngineCore` (src/bun/engine-core.ts) and gets its case in a suite here.
  */
 export type ContractEngine = Pick<Engine,
-	| "listRepositories" | "loadRepository" | "listBranches" | "readFileChanges" | "stageFiles" | "unstageFiles"
+	| "listRepositories" | "loadRepository" | "listBranches" | "readFileChanges" | "readFileOverlaps" | "stageFiles" | "unstageFiles"
 	| "resolveConflict" | "finishOperation" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff"
 	| "readTrialSections" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "saveTerminalRecording" | "closeTerminal" | "answerTerminal" | "listSleepingSessions" | "wakeSession"
 	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "changeDispatchQueue"
@@ -77,13 +77,14 @@ export interface SceneEngine {
 
 /**
  * A scene of its own and an engine over it, for the `describe` this is called in: made before its tests, ended and removed
- * after them. With `merging`, the linked worktree is in a merge stopped on a conflict (`MERGING`).
+ * after them. With `merging`, the linked worktree is in a merge stopped on a conflict (`MERGING`); with `overlapping`, the
+ * primary checkout changes a file the linked worktree changes too (`OVERLAPPING`).
  */
-export function onScene(factory: EngineFactory, { merging = false } = {}): SceneEngine {
+export function onScene(factory: EngineFactory, options: Parameters<typeof makeScene>[0] = {}): SceneEngine {
 	let scene: Scene | undefined;
 	let running: RunningEngine | undefined;
 	beforeAll(async () => {
-		scene = makeScene(merging);
+		scene = makeScene(options);
 		running = await factory(scene);
 	});
 	afterAll(async () => {
@@ -156,7 +157,7 @@ function mockWorktree(scene: Scene, { branch, primary, modified, untracked }: (t
 		id: `contract:${path}`, path, canonicalPath: path, branch, head: null, primary, detached: false,
 		locked: false, prunable: false, pathExists: true, changes: scene.merging
 			? { kind: "known", modified: primary ? [] : [MERGING.conflicted], untracked: [] }
-			: { kind: "known", modified: [...modified], untracked: [...untracked] },
+			: { kind: "known", modified: primary && scene.overlapping ? [OVERLAPPING] : [...modified], untracked: [...untracked] },
 		base: null, issue: null, sync: null, baseCounts: null,
 	};
 }
@@ -373,7 +374,7 @@ const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
 const noTracker = async () => ({ ok: false as const, unsupported: false as const, message: "The scene has no tracker." });
 
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup"] as const;
+const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "readFileOverlaps"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;

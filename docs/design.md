@@ -2226,11 +2226,22 @@ unless it is an arena's attempt.
   card that was answered leaves Needs you and another slides into its place.
   Any other question, another agent's, or a subagent's, shows nothing more
   than "Needs you", and Open answers it. There is no switch for it.
+- **Files another worker changes** (issue 1234), the second add-on, under the
+  question. When two workers change the same file, both cards say "Also
+  changed by fix/other", the other worker's worktree name, in amber 12px, and
+  under it the files, in 12px mono `text2`: five, then the rest under a line
+  that opens ("7 more files"), up to 50, then how many are not listed. One
+  such part for each other worker. Committed changes since each worktree's
+  base count, and uncommitted ones, untracked files too, so it shows before
+  any pull request. It goes once one of the two no longer changes the file,
+  or its pull request is merged, and a merged worker is compared with nobody.
+  Nothing is stopped, and there is no switch for it.
 - **Merged** is one line for each worker: its key, its title, and a button
   "Open pull request #57". Cleaning up a merged worker stays with Done.
 - **What it reads.** The worktree list and its links, the linked issues'
   titles the window already reads, the pull requests and changes the
-  sidebar already has, the sessions, and where Dispatch stands.
+  sidebar already has, the sessions, where Dispatch stands, and, while the
+  board shows, the files each worker changes.
 
 ### Provider rules
 

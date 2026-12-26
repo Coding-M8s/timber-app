@@ -988,7 +988,7 @@ const quitAfterTakeover = createTakeoverQuit({
  * reads the repository again (see ./git-writes.ts). The Changes view's commit graph and its trial sections (issue 836),
  * and the search in files box, read Git with the last listing; the phones have their own history and search (issues 818 and 915).
  */
-const { fileChanges, terminals, commitHistory, trialSections, textSearch: worktreeTextSearch, phone: phoneParts } = createSessionParts({ repositories }, {
+const { fileChanges, terminals, commitHistory, trialSections, textSearch: worktreeTextSearch, fileOverlaps, phone: phoneParts } = createSessionParts({ repositories }, {
 	turns,
 	onWritten: heard,
 	// An attempt has no base saved: it is compared with its arena's, from the arenas last read (issue 920).
@@ -1107,6 +1107,7 @@ const engineParts: EngineCoreParts = {
 	baseRefs,
 	backups,
 	textSearch: worktreeTextSearch,
+	fileOverlaps,
 	phone: phoneParts,
 	worktrees,
 	dispatches,

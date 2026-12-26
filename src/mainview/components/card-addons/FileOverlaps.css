@@ -1,0 +1,44 @@
+/*
+ * The files a worker's card shares with other workers (issue 1234), under the
+ * tile's foot: who else changes them, in the amber of a warning, then the
+ * files.
+ */
+
+.card-overlaps {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 8px 10px 10px;
+	border-top: 1px solid var(--line);
+	font-size: 12px;
+}
+
+.card-overlaps p,
+.card-overlaps ul {
+	margin: 0;
+	padding: 0;
+}
+
+.card-overlaps ul {
+	list-style: none;
+}
+
+.card-overlap-who {
+	color: var(--behind);
+	overflow-wrap: anywhere;
+}
+
+.card-overlap li {
+	color: var(--text-2);
+	font-family: var(--font-mono);
+	overflow-wrap: anywhere;
+}
+
+.card-overlap summary,
+.card-overlap-rest {
+	color: var(--text-3);
+}
+
+.card-overlap summary {
+	cursor: pointer;
+}

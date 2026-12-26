@@ -227,7 +227,12 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Card, card add-on.** A card is a worker's tile on the Orchestration board.
   A card add-on is a part under it, in a file of its own in
   src/mainview/components/card-addons, such as the agent's question with a
-  button for each choice (issue 1228).
+  button for each choice (issue 1228) and the file overlaps.
+- **File overlap.** A file two workers both change, committed since each one's
+  saved base or not (issue 1234): a likely merge conflict. Both cards name the
+  file and the other worker, until one of them no longer changes it or its pull
+  request is merged. It only warns. src/shared/file-overlaps.ts.
+  Not a conflict, which Git has already stopped on.
 - **Phone permission.** Something a paired phone may do only once Settings,
   Phone allows it, off at the start, such as resolving merge conflicts,
   editing files (`edit`, issue 823), adding and removing repositories

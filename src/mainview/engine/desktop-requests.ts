@@ -128,6 +128,9 @@ export const REQUEST_TIME_LIMITS = {
 	readFileChanges: 60_000,
 	readFileDiff: 60_000,
 	readChangedFile: 60_000,
+	// The main process reads the list first, then Git in a few worktrees at a time, stopping each run after 20 seconds, so
+	// it ends; the window must not ask again while it runs.
+	readFileOverlaps: Infinity,
 	// The main process reads the list first, then stops each Git run after 15 seconds (HISTORY_MILLISECONDS).
 	readCommitHistory: 60_000,
 	readCommitFiles: 60_000,
