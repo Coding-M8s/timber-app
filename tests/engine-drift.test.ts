@@ -109,7 +109,7 @@ const CASES: { [Method in PhoneEngineMethod]: Parameters<Engine[Method]> } = {
 	placeRepository: [REPOSITORY, null, [REPOSITORY]], moveRepositoryGroup: ["g-1", null, null], readPullRequestComments: [request()],
 	readIssue: [request()], readIssueDetails: [request(ISSUE)], listHostFolders: [{ path: null }], addRepositoryFolder: [{ folder: "/work/new" }],
 	removeRepository: [REPOSITORY], listWorktreeFolder: [request({ folder: "" })], listWorktreeFiles: [request()], readWorktreeFile: [request({ path: "a.txt" })],
-	readImageFile: [request({ path: "a.png" })], readFileStamp: [request({ path: "a.txt" })], readShowIgnoredFiles: [], readShowOrchestration: [], readDispatches: [REPOSITORY],
+	readImageFile: [request({ path: "a.png" })], readFileStamp: [request({ path: "a.txt" })], readShowIgnoredFiles: [], readShowOrchestration: [], readMergedName: [], readDispatches: [REPOSITORY],
 	readCrewQuestions: [], answerCrewQuestion: [request({ session: "s1", id: "0".repeat(32), text: "yes" })],
 	dispatchIssues: [request({ issues: [{ ...ISSUE, workflow: "implement", agent: null }] })], changeDispatchQueue: [request({ change: { kind: "start", issue: ISSUE } })],
 	searchWorktreeText: [request({ query: "x" })],

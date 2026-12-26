@@ -24,7 +24,7 @@ const NO_GROUPS: RepositoryGroups = { groups: [], membership: {} };
 const WORK: RepositoryGroups = { groups: [{ id: "group-1", name: "Work" }], membership: { [B]: "group-1" } };
 const HOME: RepositoryGroups = { groups: [{ id: "group-2", name: "Home" }], membership: { [A]: "group-2" } };
 const stateOf = (change: Partial<SidebarState> = {}): SidebarState => ({
-	repositories: [A, B], worktreeOrders: {}, groups: NO_GROUPS, sidebarTags: emptySidebarTags(), tags: [], ...change,
+	repositories: [A, B], worktreeOrders: {}, groups: NO_GROUPS, sidebarTags: emptySidebarTags(), tags: [], mergedName: "purple", ...change,
 });
 
 /** The module with a host that keeps what is shown, and list reads that answer when the test says. */

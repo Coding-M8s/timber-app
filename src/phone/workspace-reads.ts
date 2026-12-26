@@ -1,3 +1,4 @@
+import { DEFAULT_MERGED_NAME_COLOR, type MergedNameColor } from "../shared/merged-name";
 import type { ArenaList } from "../shared/arenas";
 import type { CrewQuestion } from "../shared/crew";
 import type { DispatchState } from "../shared/dispatch";
@@ -61,12 +62,14 @@ export interface Workspace {
 	dispatches: Record<string, DispatchState>;
 	/** Whether Orchestration is on at the desktop (issue 1093), as it last said. Null until it was read. */
 	orchestration: boolean | null;
+	/** The color of a merged worktree's name (issue 1190), as the desktop last said. */
+	mergedName: MergedNameColor;
 	groups: RepositoryGroups;
 	problem: string | null;
 	refreshing: boolean;
 }
 
-export const EMPTY: Workspace = { repositories: null, sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: {}, fetches: {}, arenas: {}, sleeping: [], crewQuestions: [], dispatches: {}, orchestration: null, groups: emptyGroups(), problem: null, refreshing: false };
+export const EMPTY: Workspace = { repositories: null, sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: {}, fetches: {}, arenas: {}, sleeping: [], crewQuestions: [], dispatches: {}, orchestration: null, mergedName: DEFAULT_MERGED_NAME_COLOR, groups: emptyGroups(), problem: null, refreshing: false };
 
 /** How many repositories' pull requests are read at once. */
 export const PULL_READS_AT_ONCE = 2;
@@ -89,7 +92,7 @@ export function withTerminalChange(sessions: readonly TerminalSession[], change:
 export type FetchAnswer = FetchResult | { outcome: "unheard"; message: string };
 
 /** The reads the page asks of the desktop's Engine. */
-export type ReadingEngine = Pick<PhoneEngine, "listRepositories" | "listTerminals" | "listSidebarTags" | "listTags" | "loadRepository" | "listRepositoryGroups" | "fetchStatuses" | "readPullRequests" | "fetchNow" | "listArenas" | "listSleepingAgents" | "readShowOrchestration" | "readDispatches" | "readCrewQuestions">;
+export type ReadingEngine = Pick<PhoneEngine, "listRepositories" | "listTerminals" | "listSidebarTags" | "listTags" | "loadRepository" | "listRepositoryGroups" | "fetchStatuses" | "readPullRequests" | "fetchNow" | "listArenas" | "listSleepingAgents" | "readShowOrchestration" | "readMergedName" | "readDispatches" | "readCrewQuestions">;
 
 export interface WorkspaceReadsOptions<E extends ReadingEngine> {
 	/** The engine connected now, or null. A read of an engine since replaced changes nothing but that it refreshes. */
@@ -134,7 +137,7 @@ export function withSidebarState(before: Workspace, state: SidebarState): Worksp
 		const each = byPath.get(path);
 		return each === undefined ? [] : [withWorktreeOrder(each, state.worktreeOrders[path])];
 	});
-	return { ...before, repositories, tags: state.tags, sidebarTags: state.sidebarTags, groups: state.groups };
+	return { ...before, repositories, tags: state.tags, sidebarTags: state.sidebarTags, groups: state.groups, mergedName: state.mergedName };
 }
 
 /** The repository with its worktrees in the saved order, or as they are while it has none. */
@@ -205,6 +208,7 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		arenaReads.clear();
 		sleeping.outdate();
 		orchestration.outdate();
+		mergedName.outdate();
 		crew.outdate();
 		update(before => ({ ...before, pullRequests: {}, fetches: {} }));
 	};
@@ -361,6 +365,7 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 	};
 	const sleeping = toldState<readonly string[]>(current => current.listSleepingAgents(), worktrees => ({ sleeping: [...worktrees] }));
 	const orchestration = toldState(current => current.readShowOrchestration(), shown => ({ orchestration: shown }));
+	const mergedName = toldState(current => current.readMergedName(), color => ({ mergedName: color }));
 	const crew = toldState<readonly CrewQuestion[]>(current => current.readCrewQuestions(), questions => ({ crewQuestions: [...questions] }));
 	/** In a turn of its own, after the list: the reads that start with it already fill what the bridge takes at once. */
 	const readCrewQuestions = (current: E) => turn(() => crew.read(current));
@@ -440,7 +445,8 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		const heardBefore = heardStates;
 		update(before => ({ ...before, refreshing: before.repositories !== null }));
 		void sleeping.read(current);
-		void orchestration.read(current);
+		// One after the other: a phone may have only so many reads in flight, and the reads that start here fill that.
+		void orchestration.read(current).then(() => mergedName.read(current));
 		let answer: Awaited<ReturnType<typeof readWhole>>;
 		try {
 			answer = await readWhole(current, heard, heardBefore);
@@ -488,6 +494,8 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		adopt(current);
 		heardStates += 1;
 		lastState = state;
+		// A read of the color begun before this answers older than it.
+		mergedName.outdate();
 		update(before => withSidebarState(before, state));
 		// A whole list being read applies the state over its answer, and reads again if it still lacks a repository.
 		const on = shown();

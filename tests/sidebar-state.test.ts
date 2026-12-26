@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { defaultPreferences } from "../src/shared/preferences";
 import { type Settings, emptySettings } from "../src/shared/settings";
 import { readSidebarState, sameSidebarState, sidebarStateOf } from "../src/shared/sidebar-state";
 import { DEFAULT_TAGS } from "../src/shared/worktree-tags";
@@ -21,6 +22,7 @@ describe("sidebarStateOf", () => {
 		// A tag that is not saved shows as Work, so it is not here.
 		expect(state.sidebarTags).toEqual({ worktrees: { "/r/one": { "/r/one-wt/a": "review" } }, repositories: { "/r/one": 3 }, groups: { "g-1": 2 }, arenas: { "/r/one": { login: 4 } } });
 		expect(state.tags).toEqual([...DEFAULT_TAGS]);
+		expect(state.mergedName).toBe("purple");
 	});
 
 	test("empty settings give an empty state", () => {
@@ -58,6 +60,17 @@ describe("readSidebarState", () => {
 		expect(readSidebarState(JSON.parse(JSON.stringify(state)))).toEqual(state);
 	});
 
+	test("the color of a merged name is part of what the sidebar draws, and a desktop that sends none means the default (issue 1190)", () => {
+		const chosen: Settings = { ...settings(), preferences: { ...defaultPreferences(), mergedName: "blue" } };
+		expect(sidebarStateOf(chosen).mergedName).toBe("blue");
+		expect(sameSidebarState(sidebarStateOf(settings()), sidebarStateOf(chosen))).toBe(false);
+		const sent = JSON.parse(JSON.stringify(sidebarStateOf(chosen)));
+		expect(readSidebarState(sent)?.mergedName).toBe("blue");
+		delete sent.mergedName;
+		expect(readSidebarState(sent)?.mergedName).toBe("purple");
+		expect(readSidebarState({ ...sent, mergedName: "teal" })).toBeNull();
+	});
+
 	test("a desktop older than arena colors sends none, which reads as none (issue 891)", () => {
 		const state = JSON.parse(JSON.stringify(sidebarStateOf(settings())));
 		delete state.sidebarTags.arenas;
@@ -70,7 +83,8 @@ describe("readSidebarState", () => {
 		expect(readSidebarState("x")).toBeNull();
 		expect(readSidebarState([])).toBeNull();
 		expect(readSidebarState({})).toBeNull();
-		for (const key of Object.keys(good)) {
+		// Without a merged color the state is an older desktop's, not a broken one.
+		for (const key of Object.keys(good).filter(each => each !== "mergedName")) {
 			const { [key]: _, ...without } = good;
 			expect(readSidebarState(without)).toBeNull();
 		}

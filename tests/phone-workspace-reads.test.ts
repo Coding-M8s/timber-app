@@ -3,6 +3,7 @@ import type { ArenaList } from "../src/shared/arenas";
 import type { CrewQuestion } from "../src/shared/crew";
 import type { DispatchState } from "../src/shared/dispatch";
 import type { FetchResult, RepositoryFetch } from "../src/shared/git-fetch";
+import type { MergedNameColor } from "../src/shared/merged-name";
 import type { Repository } from "../src/shared/model";
 import type { PullRequestList } from "../src/shared/pull-requests";
 import { emptyGroups } from "../src/shared/repository-groups";
@@ -64,6 +65,11 @@ function heldEngine() {
 		/** Whether Orchestration is on at the desktop: each read waits for the test when `holdOrchestration` is set. */
 		orchestrationReads: [] as ReturnType<typeof held<boolean>>[],
 		holdOrchestration: false,
+		/** The desktop's color of a merged name: each read waits for the test when `holdMergedName` is set. */
+		mergedName: "purple" as MergedNameColor,
+		mergedNameAsks: 0,
+		mergedNameReads: [] as ReturnType<typeof held<MergedNameColor>>[],
+		holdMergedName: false,
 		/** The crew questions' reads, held when `holdQuestions` is set; they answer none at once otherwise. */
 		questionReads: [] as ReturnType<typeof held<CrewQuestion[]>>[],
 		holdQuestions: false,
@@ -135,6 +141,13 @@ function heldEngine() {
 			if (!asked.holdSleeping) return Promise.resolve([]);
 			const read = held<string[]>();
 			asked.sleepingReads.push(read);
+			return read.promise;
+		},
+		readMergedName: () => {
+			asked.mergedNameAsks += 1;
+			if (!asked.holdMergedName) return Promise.resolve(asked.mergedName);
+			const read = held<MergedNameColor>();
+			asked.mergedNameReads.push(read);
 			return read.promise;
 		},
 		readShowOrchestration: () => {
@@ -551,7 +564,7 @@ describe("what the desktop tells about the sidebar", () => {
 	const worktree = (path: string) => ({ id: path, path }) as never;
 	const withWorktrees = (path: string, ...worktrees: string[]): Repository => ({ path, name: path, available: true, worktrees: worktrees.map(worktree) }) as unknown as Repository;
 	const urgent: Tag = { id: "urgent", name: "Urgent", color: 1 };
-	const stateOf = (over: Partial<SidebarState> = {}): SidebarState => ({ repositories: ["/a", "/b"], worktreeOrders: {}, groups: emptyGroups(), sidebarTags: emptySidebarTags(), tags: [...DEFAULT_TAGS], ...over });
+	const stateOf = (over: Partial<SidebarState> = {}): SidebarState => ({ repositories: ["/a", "/b"], worktreeOrders: {}, groups: emptyGroups(), sidebarTags: emptySidebarTags(), tags: [...DEFAULT_TAGS], mergedName: "purple", ...over });
 	const tagged: SidebarTags = { ...emptySidebarTags(), worktrees: { "/a": { "/a/one": "urgent" } } };
 	const paths = (workspace: Workspace) => workspace.repositories?.map(each => each.path);
 
@@ -833,6 +846,46 @@ describe("the arenas and the sleeping agents (issue 920)", () => {
 		next.asked.orchestrationReads[0]!.answer(false);
 		await settle();
 		expect(page.workspace().orchestration).toBe(false);
+	});
+
+	test("the color of a merged name is read after whether Orchestration is on, so a phone never has more reads in flight than it may (issue 1190)", async () => {
+		const page = reading();
+		page.asked.holdOrchestration = true;
+		page.asked.mergedName = "blue";
+		const loaded = page.reads.load();
+		page.asked.terminals[0]!.answer([]);
+		page.asked.repositories[0]!.answer([]);
+		await loaded;
+		expect(page.asked.mergedNameAsks).toBe(0);
+		expect(page.workspace().mergedName).toBe("purple");
+		page.asked.orchestrationReads[0]!.answer(false);
+		await settle();
+		expect(page.asked.mergedNameAsks).toBe(1);
+		expect(page.workspace().mergedName).toBe("blue");
+	});
+
+	test("the color of a merged name follows what the desktop says of its sidebar, over a read begun before, and is kept over a new connection (issue 1190)", async () => {
+		const page = reading();
+		page.asked.holdMergedName = true;
+		const loaded = page.reads.load();
+		page.asked.terminals[0]!.answer([]);
+		page.asked.repositories[0]!.answer([]);
+		await loaded;
+		await settle();
+		page.reads.sidebarChanged(page.engine, { repositories: [], worktreeOrders: {}, groups: emptyGroups(), sidebarTags: emptySidebarTags(), tags: [...DEFAULT_TAGS], mergedName: "pink" });
+		expect(page.workspace().mergedName).toBe("pink");
+		page.asked.mergedNameReads[0]!.answer("green");
+		await settle();
+		expect(page.workspace().mergedName).toBe("pink");
+
+		const next = page.replace();
+		next.asked.holdMergedName = true;
+		void page.reads.load();
+		await settle();
+		expect(page.workspace().mergedName).toBe("pink");
+		next.asked.mergedNameReads[0]!.answer("yellow");
+		await settle();
+		expect(page.workspace().mergedName).toBe("yellow");
 	});
 
 	test("reads each available repository's dispatches, again when Orchestration is turned on, and keeps what is told (issue 1233)", async () => {

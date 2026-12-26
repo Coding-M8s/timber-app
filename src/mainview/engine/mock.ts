@@ -1164,6 +1164,7 @@ export function createMockEngine(
 		groups: groupsOfList(groupedList()),
 		sidebarTags: sidebarTagsNow(),
 		tags: structuredClone(preferences.tags),
+		mergedName: preferences.mergedName,
 	});
 	let lastSidebar = sidebarNow();
 	function checkSidebar(): void {
@@ -1987,6 +1988,7 @@ export function createMockEngine(
 		readPullSetting: async () => structuredClone(preferences.pull),
 		readShowIgnoredFiles: async () => preferences.showIgnoredFiles,
 		readShowOrchestration: async () => preferences.showOrchestration,
+		readMergedName: async () => preferences.mergedName,
 		...workflows,
 		...createMockIssueTrackers(request => timberConfig.readTimberSettings(request)),
 		...pullRequests,

@@ -1,3 +1,4 @@
+import { DEFAULT_MERGED_NAME_COLOR, type MergedNameColor, readMergedNameColor } from "./merged-name";
 import { defaultPreferences } from "./preferences";
 import { type RepositoryGroup, type RepositoryGroups, groupsOfList } from "./repository-groups";
 import type { Settings } from "./settings";
@@ -6,7 +7,8 @@ import { type SidebarTags, type Tag, type TagColor, emptySidebarTags, isTagColor
 /**
  * Everything the sidebar draws that only the settings file holds, as one value:
  * the list, the order of each repository's worktrees, the groups, the tags and
- * header colors, and the tags that can be set. The window and a phone both take
+ * header colors, the tags that can be set, and the color of a merged worktree's
+ * name (issue 1190). The window and a phone both take
  * it from `sidebarChanged` (issue 867), so a change made on one side shows on
  * the other at once.
  */
@@ -18,6 +20,8 @@ export interface SidebarState {
 	groups: RepositoryGroups;
 	sidebarTags: SidebarTags;
 	tags: Tag[];
+	/** The color of a merged worktree's name. The window reads it from its preferences; a phone takes it from here. */
+	mergedName: MergedNameColor;
 }
 
 /** The tags as the interface reads them: only tags that are saved, of repositories and groups in the list. */
@@ -48,6 +52,7 @@ export function sidebarStateOf(settings: Settings): SidebarState {
 		groups: groupsOfList({ groups: settings.groups ?? [], repositories: settings.repositories }),
 		sidebarTags: sidebarTagsOf(settings),
 		tags: (settings.preferences ?? defaultPreferences()).tags.map(tag => ({ ...tag })),
+		mergedName: (settings.preferences ?? defaultPreferences()).mergedName,
 	};
 }
 
@@ -151,6 +156,8 @@ export function readSidebarState(data: unknown): SidebarState | null {
 	const membership = readStringRecord(data.groups.membership);
 	const sidebarTags = readSidebarTagsValue(data.sidebarTags);
 	const tags = readTags(data.tags);
-	if (groupList === null || membership === null || sidebarTags === null || tags === undefined) return null;
-	return { repositories: data.repositories, worktreeOrders, groups: { groups: groupList, membership }, sidebarTags, tags };
+	// A desktop older than this sends none, which is the default.
+	const mergedName = data.mergedName === undefined ? DEFAULT_MERGED_NAME_COLOR : readMergedNameColor(data.mergedName);
+	if (groupList === null || membership === null || sidebarTags === null || tags === undefined || mergedName === undefined) return null;
+	return { repositories: data.repositories, worktreeOrders, groups: { groups: groupList, membership }, sidebarTags, tags, mergedName };
 }

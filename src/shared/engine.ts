@@ -1,3 +1,4 @@
+import type { MergedNameColor } from "./merged-name";
 import type { SessionStarts } from "./session-starts";
 import type { DispatchAgent, DispatchAnswer, DispatchRequest, DispatchState } from "./dispatch";
 import type { DispatchQueueAnswer, DispatchQueueRequest } from "./dispatch-queue";
@@ -306,6 +307,12 @@ export interface Engine extends EngineEventSubscriptions {
 	 * window's do.
 	 */
 	readShowOrchestration(): Promise<boolean>;
+	/**
+	 * The color a merged worktree's name is drawn in (`Preferences.mergedName`).
+	 * Read from the app's settings only. The phone reads this instead of the
+	 * whole preferences (issue 1190), and hears a change with `sidebarChanged`.
+	 */
+	readMergedName(): Promise<MergedNameColor>;
 	/**
 	 * Give a worktree of a repository in the list one of the saved tags, or
 	 * with Work take its tag away. Only the app's settings change. A tag that

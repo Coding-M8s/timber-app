@@ -220,6 +220,7 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 			return chopOptionsOf(saved, repository, saved.agents, locations, pick);
 		},
 		readShowOrchestration: async () => (await parts.preferences.load()).showOrchestration,
+		readMergedName: async () => (await parts.preferences.load()).mergedName,
 		readHeadSubject: request => parts.worktrees.headSubject(request),
 		newWorktree: request => parts.worktrees.create(request),
 		openWorktree: request => parts.worktrees.open(request),

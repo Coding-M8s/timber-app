@@ -1146,6 +1146,7 @@ function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, c
 			sessions={workspace.sessions}
 			tags={workspace.tags}
 			sidebarTags={workspace.sidebarTags}
+			mergedName={workspace.mergedName}
 			pullRequests={workspace.pullRequests}
 			drafts={phone.fileDrafts}
 			fetches={workspace.fetches}
