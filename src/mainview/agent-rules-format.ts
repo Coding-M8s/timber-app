@@ -10,7 +10,7 @@ import { type AgentAsk, type AgentRuleChoices, ruleInForce, whyAgentMayNot } fro
 
 export const AGENT_RULES_TEXT = {
 	group: "Provider rules",
-	groupDescription: "What Timber may do by itself with each agent as it orchestrates work. Bots have their own switches.",
+	groupDescription: "What Timber may do by itself with each agent, as it orchestrates work and as your bots start agents.",
 	more: "What these rules cover",
 	moreText: "Opening an agent yourself works whatever its rule says. Picking it in Dispatch does too, unless the rule says not from Dispatch. The orchestrator is held back too: one signed in as never by itself, or not offered, cannot be it. Timber does not change an agent's program, and never reads, stores or passes on a sign-in. An agent not listed here is by hand only.",
 	signInHint: "With more than one, pick the strictest one you use.",

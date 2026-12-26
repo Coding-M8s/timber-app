@@ -7082,7 +7082,8 @@ checks the merge, and marks the issue done (#376).
   bots took are the engine's (`botRecords`, below), read with every list
   into `skip` and `worktrees`. Retry is `retryBotKey`, in the window and
   the engine, Dismiss `dismissBotItem`. Start agent (`startBotItem`)
-  starts the bot's agent with its prompt through `startBotAgent`. The
+  starts the bot's agent with its prompt through `startBotAgent`, saying
+  the person asked (`byPerson`). The
   item goes only once a session started, so a refusal leaves it to try
   again. The `BotItem` kinds (in `src/shared/bots.ts`) are `staged`,
   `notify`, `no-commits`, `mismatch`, `pr-closed`, and `take-failed`. The
@@ -7104,7 +7105,8 @@ checks the merge, and marks the issue done (#376).
   so a new worktree at an old path is not taken for the bot's.
 - **Starting a bot's agent.** The window cannot send a prompt with Enter
   (its `openTerminal` never carries a chop), so `startBotAgent` takes only
-  the repository, the worktree, and a size. The main process finds the
+  the repository, the worktree, a size, and whether the person asked
+  (`byPerson`). The main process finds the
   worktree's link, lists the bots with Timber, and requires the bot to be
   approved as it is now, so the instructions typed are the ones approved.
   The prompt (`botPrompt`) is the instructions, a blank line, `<key>:
@@ -7117,6 +7119,21 @@ checks the merge, and marks the issue done (#376).
   prompt (a prompt goes to an agent from Settings only), so a bot with a
   `workflow` and no `agent` gets the default agent; its workflow still
   names the setup hooks. Once the agent started, the link says so.
+- **What holds a bot back** (issue 1254). A start without `byPerson` is the
+  bot's own, so it asks the one check before anything opens
+  (`whyBotStartsNoAgent` in `src/shared/dispatch-offer.ts`, then
+  `whyAgentMayNot`, with the bot's approval as the approved plan). It is
+  refused for an agent that is by hand only, not offered, barred with its
+  sign-in, or has no record, and for an issue a teammate asked for in Slack
+  (the saved Slack item, or one put since the app started whose save
+  failed). The command's program is found as a session's is
+  (`commandProgram`: through `env` and links), asked with the agent picked
+  for the row and without it, so a `cursor-agent` picked as Claude Code is
+  still Cursor. A command no row knows needs its agent picked in Settings,
+  Agents. When the rules or the items cannot be read, nothing starts. The
+  refusal is the start's answer, so the runner stages the worktree with it
+  as the reason, and Start agent starts it. After a restart the staged item
+  is rebuilt with the issue's title, as for any start that failed.
 - **Notices.** `notifyBot` shows a desktop notification for a bot item
   while Settings, Notifications has them on (`statusNotifications`; the
   per-status choices are about sessions). Its id comes from `botNoticeId`
@@ -7154,7 +7171,8 @@ checks the merge, and marks the issue done (#376).
   request at a time per worktree, as New worktree does: the agent is asked
   for once the setup session is there), then at `stage` adds a `staged`
   item, and at `start` and `pr` starts the agent through `startBotAgent`;
-  when that fails, the worktree is staged with the reason. A failed take
+  when that fails, or is refused (above), the worktree is staged with the
+  reason, and counts against the cap like any other. A failed take
   adds a `take-failed` item. A bot worktree counts against the cap while
   it is listed and its agent is not finished: done status, the agent
   ended, or its session gone, whichever comes first, remembered for the
@@ -7373,22 +7391,29 @@ controls; issue 673 issue mode; issue 674 answer mode.
 - **Who may call a bot.** `decideSlackEvent(event, bot, memory, now)` in
   `src/shared/slack-events.ts`, pure, reads a mention (`app_mention`) or a
   direct message (`message` in an `im`); edits, deletions, and joins are not
-  calls. It ignores the bot's own messages, a mention in a channel `channels`
-  does not list (`channels` never filters direct messages, whose IDs it cannot
-  hold), and direct messages when `direct` is off. It calls for the owner,
-  though unlisted, and for each listed caller, a member ID or another app's
-  bot ID, so Timber bots can call each other. It ignores an unlisted bot
-  silently and refuses an unlisted person with one message only they see (in
-  the thread when there is one, since Slack shows none in a thread not yet
-  active), once per caller per bot per hour: "Only people <owner name> has
-  added can ask @<bot>. Ask <owner name>." The bot's own `<@U…>` is taken out
-  of the text. A call is checked again against a new list of the repository's
-  bots before anything is done, so a caller taken out of the file since, or a
-  change not approved, calls nothing; nor does a call when that list fails.
+  calls. It ignores the bot's own messages, a mention in a channel
+  `channels` does not list (`channels` never filters direct messages, whose
+  IDs it cannot hold), and direct messages when `direct` is off. An `issue`
+  bot calls for the owner, though unlisted, and for each listed caller, a
+  member ID or another app's bot ID; a call by anyone but the owner is
+  marked `teammate`, as is one by any app, also one writing as the owner. An
+  `answer` bot calls for its owner alone (see "Whose sign-in" below), and
+  ignores apps. Both ignore an unlisted bot silently and refuse with one
+  message only the person sees (in the thread when there is one, since Slack
+  shows none in a thread not yet active), once per caller per bot per hour:
+  an `issue` bot an unlisted person, "Only people <owner name> has added can
+  ask @<bot>. Ask <owner name>."; an `answer` bot anyone but its owner,
+  "@<bot> answers only <owner name>, on their own sign-in. Connect your own
+  bot to ask." The owner is who connected the bot on this machine, before
+  what the file says. The bot's own `<@U…>` is taken out of the text. A call
+  is checked again against a new list of the repository's bots before
+  anything is done, so a caller taken out of the file since, or a change not
+  approved, calls nothing; nor does a call when that list fails.
 - **A call.** In a thread at its bot limit (below) a call does nothing but
   post the stop message once; a thread that cannot be read calls nothing.
   Otherwise the message gets an `eyes` reaction, and `SlackCall = {
-  repository, bot, mode, caller, channel, ts, threadTs, text, permalink }` is
+  repository, bot, mode, caller, channel, ts, threadTs, text, permalink,
+  teammate }` is
   handed on: to the window for `issue` mode (`onSlackCall`, the `slackCall`
   message; the text becomes the issue's body, below), kept in the main process
   for `answer` mode (issue 674). `permalink` is the message's link
@@ -7409,8 +7434,10 @@ controls; issue 673 issue mode; issue 674 answer mode.
     matches it and teammates' machines never pick it up. A create that failed,
     or a Timber without `__app-issue-create`, replies "Failed: <reason>".
   - A made issue is kept as `SlackItem = { bot, key, url, title, channel,
-    threadTs, state, note }` (`title` as Timber made it, for the take; `note`
-    the last "Needs a person" reason said), then "Made <key>: <url>" is
+    threadTs, state, note, teammate }` (`title` as Timber made it, for the
+    take; `note` the last "Needs a person" reason said; `teammate` whether
+    someone other than the owner asked, read as true from an item saved
+    without it), then "Made <key>: <url>" is
     posted, then the runner is asked to take it. Kept before posting, so a
     restart between the two still takes it. Of the message only the title
     Timber made is kept.
@@ -7428,19 +7455,24 @@ controls; issue 673 issue mode; issue 674 answer mode.
     running worktrees and the queued items before it.
   - Each step is said once, only when the item went further: "Worktree ready
     for <key>; it waits for someone to start the agent." (`stage`), "Agent
-    started on <key>." (`start` and `pr`, also when the person starts it from
-    a staged item after the agent failed to start), "Pull request: <url>"
-    (`pr`, from `bot-lifecycle.ts`'s `stepped`), "Done: <key> merged and
-    checked.", and "Needs a person: <reason>" once per reason (no agent
-    started, no commits, a merge that does not hold, a closed pull request, a
-    take claimed by someone else, which lets the item go). An item is let go
-    after its level's last line (`staged`, `started`, or `done`). A failed
-    take goes on the skip list with its `take-failed` item as any take's does
-    and replies "Failed: <Timber's reason>"; Retry puts the item back in the
-    queue, so its take runs again and says how it went, and dismissing the
-    item lets the Slack item go. A take refused until the bot is approved
-    again (`stale-digest`, `not-approved`) leaves it queued, says nothing,
-    and stops the queue and the check.
+    started on <key>." (`start` and `pr`, also when the person starts it
+    from a staged item after no agent started by itself), "Pull request:
+    <url>" (`pr`, from `bot-lifecycle.ts`'s `stepped`), "Done: <key> merged
+    and checked.", and "Needs a person: <reason>" once per reason (no agent
+    started, no commits, a merge that does not hold, a closed pull request,
+    a take claimed by someone else, which lets the item go). An item that
+    needs a person while it is being taken was taken, so it is kept as
+    `staged` and not taken again. A teammate's issue is taken and its
+    worktree made as any other, but no agent starts by itself: the thread
+    hears why, and the owner starts it in the Bots view. It holds its place
+    under the cap until then. An item is let go after its level's last line
+    (`staged`, `started`, or `done`). A failed take goes on the skip list
+    with its `take-failed` item as any take's does and replies "Failed:
+    <Timber's reason>"; Retry puts the item back in the queue, so its take
+    runs again and says how it went, and dismissing the item lets the Slack
+    item go. A take refused until the bot is approved again (`stale-digest`,
+    `not-approved`) leaves it queued, says nothing, and stops the queue and
+    the check.
   - Saved items: `src/bun/slack-items.ts` keeps them in the settings file
     (`slackItems`, by primary checkout, at most 200 each), one change at a
     time in the file's turn, through `slackItems`, `putSlackItem`, and
@@ -7460,9 +7492,9 @@ controls; issue 673 issue mode; issue 674 answer mode.
     are kept until their level's last line, Retry, or dismiss.
 - **Answer mode** (issue 674). An `answer` bot's call stays in the main
   process: `src/bun/slack-answer.ts`, pure parts in
-  `src/shared/slack-answer.ts`. A listed caller's question becomes the
-  agent's prompt, with the thread it is in, whoever wrote there (an
-  unlisted person's message too, once a listed caller asks), so the agent
+  `src/shared/slack-answer.ts`. The owner's question becomes the
+  agent's prompt, with the thread it is in, whoever wrote there (a
+  teammate's message too, once the owner asks), so the agent
   may read the repository and must not write files or run commands,
   whatever the owner's saved agent arguments allow.
   - The agent is the one the bot names, or the default agent, as for any bot
@@ -7506,13 +7538,32 @@ controls; issue 673 issue mode; issue 674 answer mode.
   - After 5 minutes it is stopped and the thread hears "I ran out of time on
     this one." An answer over 3,900 characters is cut, never inside a
     character or a `<...>`, with "(cut: the full answer was longer)".
-    Mentions are kept, so it can call another bot; `<!channel>`, `<!here>`,
+    Mentions are kept, so it can call an `issue` bot, as a teammate's call
+    would; `<!channel>`, `<!here>`,
     `<!everyone>`, and a user group's `<!subteam^...>` become plain words. An answer that looks like it holds
     a Slack token is not posted. A failed start, a non-zero exit, nothing
     printed, an answer too long to keep whole, or no agent to run replies
     "I could not answer this one."; why goes to the log only, and nothing
     given to the agent or printed by it is logged. The reply goes through
     the bot limit below. Quitting stops the runs under way.
+- **Whose sign-in** (issue 1254, recorded 2026-12-26). The question was
+  whether a teammate's call may run the agent on the owner's plan sign-in.
+  Anthropic's [Claude Code legal
+  page](https://code.claude.com/docs/en/legal-and-compliance) (no date on the
+  page, read 2026-12-26) lets an end user sign in to the unmodified binary
+  with their own subscription, and says developers may not "route requests
+  through Free, Pro, Max, or Ultra plan credentials on behalf of their
+  users". Its [Consumer
+  Terms](https://www.anthropic.com/legal/consumer-terms) (effective
+  2025-10-08, read 2026-12-26) say "You also may not make your Account
+  available to anyone else." Neither names a teammate's question in Slack,
+  so Timber takes the careful reading: **a teammate's request never runs an
+  agent on the owner's sign-in by itself.** An `answer` bot answers its owner
+  alone, so a teammate who wants answers connects a bot of their own. A
+  teammate's call to an `issue` bot still makes the issue and the worktree,
+  and waits for the owner to start the agent. Timber does not ask how Claude
+  Code signs in, so this holds for an API key too. Only Claude Code answers
+  from Slack today.
 - **Loop limit.** Every call and every reply goes through the same check, one
   at a time per bot (replies through the manager's `reply`): it reads the
   thread (`conversations.replies`, up to 10 pages) and counts bot messages,
@@ -7532,7 +7583,8 @@ controls; issue 673 issue mode; issue 674 answer mode.
   member with the bot's own token (`users.info`), never waited on, and
   falls back to the member ID (a failed read is asked again next time); another app's bot ID shows as it is. Never a
   message's text.
-- **Callers (issue 672).** `slackMembers(repository, bot)` reads the
+- **Callers (issue 672).** Offered for `issue` bots only: an `answer` bot
+  answers its owner alone. `slackMembers(repository, bot)` reads the
   workspace's people with the bot's own token (`users.list`, up to 10 pages
   of 200, `cut` when there are more), leaving out deleted members, bots,
   and Slackbot, so only the machine holding the bot's tokens can.
@@ -12367,9 +12419,13 @@ Rules for every agent, which whatever starts or messages one keeps:
 - A fallback never uses a second account of the same provider.
 - Nothing is used to train a model.
 
-Bots do not ask the check. A bot starts agents by its own level, and a bot
-that answers in Slack runs its agent when a listed person asks; both are
-approved and switched on in the side panel's Bots view.
+A bot asks the check before it starts an agent by itself (issue 1254), with
+its approval as the approved plan, so only an agent that may follow up by
+itself starts: see "What holds a bot back" under [Bots](#bots). The switch
+for follow-ups does not stop a start. A bot that answers in Slack runs its
+agent for its owner alone (see "Whose sign-in" under [Slack](#slack)); only
+Claude Code can answer, and its rule is `automatic`, which a test keeps true
+of any agent given an answer mode.
 
 ### Signed in or not
 

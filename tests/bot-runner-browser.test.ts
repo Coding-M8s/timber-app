@@ -78,7 +78,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the bot r
 			await ${STORE}.readBots(${JSON.stringify(TIMBER)});
 		})()`);
 		await page.until(`${ENGINE}.botCalls().some(call => call.method === "checkBot" && call.args[0] === "slack-fixer")`, "the bot checked");
-		await page.evaluate(`${ENGINE}.callSlackBot({ repository: ${JSON.stringify(TIMBER)}, bot: "slack-fixer", mode: "issue", caller: "U0MOCK0002", channel: "C0SECURITY", ts: "1.1", threadTs: "1.1", text: "The login page is broken", permalink: "https://example.slack.com/archives/C0SECURITY/p11" })`);
+		await page.evaluate(`${ENGINE}.callSlackBot({ repository: ${JSON.stringify(TIMBER)}, bot: "slack-fixer", mode: "issue", caller: "U0MOCK0001", teammate: false, channel: "C0SECURITY", ts: "1.1", threadTs: "1.1", text: "The login page is broken", permalink: "https://example.slack.com/archives/C0SECURITY/p11" })`);
 		await page.until(`${ENGINE}.slackReplies().length === 2`, "two replies");
 		expect(await page.evaluate<string[]>(`${ENGINE}.slackReplies().map(reply => reply.text)`)).toEqual(["Made 101: https://github.com/example/timber/issues/101", "Agent started on 101."]);
 		await page.until(`document.querySelector('[data-bot="slack-fixer"]').textContent.includes("Made 101 from a Slack call.")`, "the log said so");

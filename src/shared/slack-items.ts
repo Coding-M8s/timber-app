@@ -31,6 +31,8 @@ export interface SlackItem {
 	threadTs: string;
 	state: SlackItemState;
 	note: string | null;
+	/** Someone other than the bot's owner asked: no agent starts by itself for it (issue 1254). */
+	teammate: boolean;
 }
 
 /** The items saved on this machine, by the repository's primary checkout, oldest first. */
@@ -45,10 +47,11 @@ const filled = (value: unknown): value is string => typeof value === "string" &&
 /** One item as read from the settings file, or null when it is not one. */
 export function readSlackItem(value: unknown): SlackItem | null {
 	if (!isFields(value)) return null;
-	const { bot, key, url, title, channel, threadTs, state, note } = value;
+	const { bot, key, url, title, channel, threadTs, state, note, teammate } = value;
 	if (!filled(bot) || !filled(key) || !filled(url) || typeof title !== "string" || !filled(channel) || !filled(threadTs)) return null;
 	if (!(SLACK_ITEM_STATES as readonly unknown[]).includes(state) || !(note === null || typeof note === "string")) return null;
-	return { bot, key, url, title, channel, threadTs, state: state as SlackItemState, note };
+	// An item saved before the field, whoever asked, is not known to be the owner's.
+	return { bot, key, url, title, channel, threadTs, state: state as SlackItemState, note, teammate: teammate !== false };
 }
 
 /** The items from a settings file. An entry that cannot be read is dropped on its own; one bot and key kept twice keeps the later one. */
@@ -112,7 +115,7 @@ export type SlackItemStep =
 	| { kind: "needs-person"; reason: string }
 	| { kind: "failed"; reason: string };
 
-const RANK: Record<SlackItemState, number> = { new: 0, queued: 1, taking: 2, staged: 3, started: 3, pr: 4, done: 5, failed: -1 };
+const RANK: Record<SlackItemState, number> = { new: 0, queued: 1, taking: 2, staged: 3, started: 4, pr: 5, done: 6, failed: -1 };
 
 /** The last step of a level: an item that reached it has nothing more to say, and is let go. */
 const LAST: Record<"stage" | "start" | "pr", SlackItemState> = { stage: "staged", start: "started", pr: "done" };
@@ -121,13 +124,15 @@ const LAST: Record<"stage" | "start" | "pr", SlackItemState> = { stage: "staged"
  * What one step does to an item: the line to post, if any, and the item
  * after it, or null when it is let go. A step further along posts once; one
  * not further along posts nothing. "Needs a person" posts when its reason is
- * new, and keeps how far the item went. `level`: the bot's, or null when not
+ * new, and keeps how far the item went, except that one being taken was
+ * taken, so it waits as staged and is not taken again. `level`: the bot's, or null when not
  * known, which lets nothing go.
  */
 export function slackStepped(item: SlackItem, step: SlackItemStep, level: string | null): { line: string | null; item: SlackItem | null } {
 	if (step.kind === "needs-person") {
-		if (item.note === step.reason) return { line: null, item };
-		return { line: slackReplies.needsPerson(step.reason), item: { ...item, note: step.reason } };
+		const taken: SlackItem = item.state === "taking" ? { ...item, state: "staged" } : item;
+		if (item.note === step.reason) return { line: null, item: taken };
+		return { line: slackReplies.needsPerson(step.reason), item: { ...taken, note: step.reason } };
 	}
 	if (step.kind === "failed") {
 		if (item.state === "failed") return { line: null, item };

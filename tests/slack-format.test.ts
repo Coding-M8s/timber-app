@@ -49,6 +49,12 @@ describe("a bot row's Slack line", () => {
 		expect(rows.connected!.tone).toBe("connected");
 	});
 
+	test("an answer bot offers no Callers: it answers its owner alone", () => {
+		const answer = withSlack({ mode: "answer" });
+		expect(slackLine(answer, true, state("connected"))).toMatchObject({ canDisconnect: true, canPickCallers: false });
+		expect(slackLine(answer, true, state("lost", { reason: "gone" }))).toMatchObject({ canPickCallers: false });
+	});
+
 	test("an owner's name shows when it is known, and a file naming an app held here without tokens offers Disconnect to forget it", () => {
 		expect(slackLine(withSlack({ owner: "U0MOCK0009" }), true, state("owned-elsewhere", { ownerName: "Pat" }))!.text).toBe("Slack: owned by Pat");
 		expect(slackLine(withSlack({ owner: null }), true, state("owned-elsewhere"))!.text).toBe("Slack: owned by another person");

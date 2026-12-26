@@ -275,7 +275,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   by itself (issue 1227): the registry's `terms`, the person's choices in
   Settings, Orchestration (which follow-ups are off, how OpenCode signs in),
   and the one check, `whyAgentMayNot` in src/shared/agent-rules.ts. A bot's
-  level is not one of them.
+  level is not one of them: a bot asks the check too (issue 1254), and stages
+  the worktree when the answer is no.
 - **Held.** A queued issue whose agent Dispatch does not start (issue 1232):
   it stays in the queue with the reason, takes no place, and waits for another
   agent. So does one on a workflow's own agent while the workflows cannot be

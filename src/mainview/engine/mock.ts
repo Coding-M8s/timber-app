@@ -1812,6 +1812,8 @@ export function createMockEngine(
 		// A bot's agent is looked for as a prompt chop's is, with the agents as saved now.
 		agents: async repositoryPath => ({ agents: preferences.agents, locations: await terminals.locateAgents(), pick: pickOf(repositoryAgents, repositoryPath) }),
 		openPrompt: (request, text) => terminals.openChopTerminal(request, { kind: "prompt", text }),
+		agentRules: () => ({ agentFollowUpsOff: preferences.agentFollowUpsOff, agentSignInKinds: preferences.agentSignInKinds }),
+		askedByTeammate: async (repository, bot, key) => (await slack.slackItems(repository)).some(item => item.bot === bot && item.key === key && item.teammate),
 		// A pr bot's pull request goes through the pretend `timber pr`, so it shows on the worktree's card.
 		openPullRequest: request => engine.createPullRequest(request),
 	});

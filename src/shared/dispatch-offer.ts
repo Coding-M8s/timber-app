@@ -1,7 +1,7 @@
 import { type AgentSetting, agentCommand, findAgent, sameAgentSettings } from "./agent";
 import type { AgentId } from "./agent-registry";
 import { agentProgram } from "./agent-resume";
-import { type AgentSignInKinds, describeNotDispatched, ruleInForce, sameSignInKinds, whyAgentMayNot } from "./agent-rules";
+import { type AgentRuleChoices, type AgentSignInKinds, describeNotDispatched, ruleInForce, sameSignInKinds, whyAgentMayNot } from "./agent-rules";
 import type { DispatchIssue } from "./dispatch";
 import { agentWordsOf } from "./env-command";
 import type { Preferences } from "./preferences";
@@ -35,14 +35,36 @@ export interface NotOffered {
 }
 
 /**
- * The provider's reason Dispatch does not start a command, or null. Both what
- * was picked for the row and what its executable is are asked, so neither a
- * wrapper picked as the agent nor the agent picked as another gets through.
+ * What a command runs, asked with what was picked for the row and without it,
+ * so neither a wrapper picked as the agent nor the agent picked as another
+ * gets through.
  */
-export function whyCommandNotOffered({ executable, arguments: args, chosen }: DispatchCommand, programOf: ProgramOf, kinds: AgentSignInKinds): string | null {
-	const agents = [programOf(executable, args, chosen ?? null), programOf(executable, args, null)];
+const commandAgents = ({ executable, arguments: args, chosen }: DispatchCommand, programOf: ProgramOf): (AgentId | null)[] =>
+	[programOf(executable, args, chosen ?? null), programOf(executable, args, null)];
+
+/** The provider's reason Dispatch does not start a command, or null (see `commandAgents`). */
+export function whyCommandNotOffered(command: DispatchCommand, programOf: ProgramOf, kinds: AgentSignInKinds): string | null {
+	const agents = commandAgents(command, programOf);
 	const barred = agents.find(agent => whyAgentMayNot({ agent, name: "", act: "start", by: "dispatch", inApprovedPlan: false }, { agentFollowUpsOff: [], agentSignInKinds: kinds }) !== null);
 	return barred === undefined ? null : ruleInForce(barred, kinds)!.why;
+}
+
+/**
+ * Why a bot does not start a saved agent by itself (issue 1254), or null when
+ * it may: the one check (./agent-rules.ts), with the bot's approval as the
+ * approved plan. A wrapper picked as an agent is judged as that agent; a
+ * command no row knows either way has no terms recorded. One that cannot be
+ * read is left to the start, which refuses it in its own words.
+ */
+export function whyBotStartsNoAgent(setting: AgentSetting, programOf: ProgramOf, choices: AgentRuleChoices, forTeammate: boolean): string | null {
+	const command = savedCommand(setting);
+	if (command === null) return null;
+	const known = commandAgents(command, programOf).filter(agent => agent !== null);
+	for (const agent of known.length > 0 ? known : [null]) {
+		const why = whyAgentMayNot({ agent, name: setting.name, act: "start", by: "app", inApprovedPlan: true, forTeammate }, choices);
+		if (why !== null) return why;
+	}
+	return null;
 }
 
 /** A saved agent's command, or null when it cannot be read: it is refused when it starts, in its own words. */

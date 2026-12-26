@@ -422,6 +422,14 @@ change them here first when they change.
   the palette, the view gives the keyboard to the first card that needs
   the person, else to the first bot's switch (its "⋯" when it has none),
   or to Retry or New bot in those states.
+- **A bot that may not start its agent** (issue 1254) still takes the issue
+  and makes the worktree, then stages it: the item under "needs you" says why
+  in the provider's words, such as "Timber cannot start Grok by itself." with
+  the reason, and the bot's log says "No agent started for <key>: <why>".
+  Start agent starts it, since the person asked. The same holds for an issue
+  someone other than the bot's owner asked for in Slack: "Someone other than
+  the bot's owner asked for this in Slack, so no agent starts by itself. The
+  owner can start it in the Bots view."
 - **Slack in the Bots view.** A bot with a `slack` block has a Slack line
   under its summary: "Slack: not connected" with Connect Slack; "Slack:
   connecting…" (its app is made and waits for its tokens) with Connect
@@ -432,7 +440,8 @@ change them here first when they change.
   read the owner's name, so it shows their member ID); or "Slack: connection
   lost: <reason>" with Reconnect, which tries the socket again. The bot's
   "⋯" menu holds, after Edit, Callers… (on the machine holding the bot's
-  tokens) and Disconnect Slack, which forgets the tokens here and keeps
+  tokens, and not for an answer bot, which answers its owner alone, on their
+  own sign-in) and Disconnect Slack, which forgets the tokens here and keeps
   the app in Slack. Connect Slack opens a dialog in three steps, each
   with a button that opens Slack's page in the browser: (1) only when no
   App Configuration Token is saved for the workspace, its access and
@@ -2302,8 +2311,8 @@ Settings, Orchestration has a second group, "Provider rules": what Timber may
 do by itself with each agent, and why (issue 1227). The rules themselves are
 in [the architecture](architecture.md#provider-rules).
 
-- **The group** says "What Timber may do by itself with each agent as it
-  orchestrates work. Bots have their own switches." Under "What these rules
+- **The group** says "What Timber may do by itself with each agent, as it
+  orchestrates work and as your bots start agents." Under "What these rules
   cover", closed at first: opening an agent yourself works whatever its rule
   says, and picking it in Dispatch does too, unless the rule says not from
   Dispatch, except that one signed in as never by itself, or not offered,

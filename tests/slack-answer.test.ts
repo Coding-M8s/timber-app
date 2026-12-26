@@ -126,7 +126,7 @@ describe.skipIf(windows)("answering a call", () => {
 		writeFileSync(join(bin, "behavior"), behavior);
 		rmSync(join(bin, "runs"), { force: true });
 	};
-	const call = (text: string, ts = "1700000002.000100"): SlackCall => ({ repository, bot: "helper", mode: "answer", caller: "U0123456789", channel: "C0123456789", ts, threadTs: "1700000001.000100", text, permalink: null });
+	const call = (text: string, ts = "1700000002.000100"): SlackCall => ({ repository, bot: "helper", mode: "answer", caller: "U0123456789", channel: "C0123456789", ts, threadTs: "1700000001.000100", text, permalink: null, teammate: false });
 
 	function answers(extra: { agents?: AgentSetting[]; timeoutMilliseconds?: number; listed?: boolean; thread?: () => Promise<ThreadLine[] | null>; failFirstReply?: boolean } = {}) {
 		const replies: string[] = [];

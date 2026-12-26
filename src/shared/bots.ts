@@ -802,6 +802,8 @@ export interface StartBotAgentRequest {
 	worktree: string;
 	cols: number;
 	rows: number;
+	/** The person pressed Start agent. Absent, the bot starts it by itself, which the provider rules may refuse (issue 1254). */
+	byPerson?: true;
 }
 
 /** Why a bot's agent cannot start: the agent it names is not saved, or, naming none, there is no default agent. Said the same by the main process and the mock. */

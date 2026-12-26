@@ -13,6 +13,9 @@ import { parseSettings, serializeSettings } from "../src/shared/settings";
 import { createMockEngine } from "../src/mainview/engine/mock";
 import { OLD_TIMBER_SLACK_ERROR } from "../src/mainview/engine/mock-bots";
 import { bunStandIn, readyAt } from "./support/timber";
+import type { AgentId } from "../src/shared/agent-registry";
+import { type AgentSignInKinds, TEAMMATE_ASKED } from "../src/shared/agent-rules";
+import { programByName } from "../src/shared/dispatch-offer";
 
 /**
  * Records in tests/fixtures/timber-app-bot. Recorded from Timber's main branch
@@ -429,6 +432,10 @@ if (step.waitMs) setTimeout(finish, step.waitMs); else finish();
 	function commandsWith(path: string, saved: BotApprovals = {}, change: Partial<Parameters<typeof createBotCommands>[0]> = {}) {
 		let approvals = saved;
 		const commands = createBotCommands({
+			// What holds a bot back from starting an agent by itself: nothing, unless a test says otherwise.
+			programOf: programByName,
+			agentRules: async () => ({ agentFollowUpsOff: [], agentSignInKinds: {} }),
+			askedByTeammate: async () => false,
 			timber: async () => readyAt("0.2.1")(path),
 			isListed: async repository => repository === folder,
 			approvals: async () => approvals,
@@ -712,6 +719,91 @@ if (step.waitMs) setTimeout(finish, step.waitMs); else finish();
 		const carriage = commandsWith(standIn({ list: { stdout: JSON.stringify(odd) } }).path, approvedHere(), deps).commands;
 		expect(await carriage.startAgent({ repository: folder, worktree, cols: 80, rows: 24 })).toMatchObject({ outcome: "failed", message: expect.stringContaining("cannot be sent to an agent") });
 		expect(await missing.startAgent({ repository: folder, worktree, cols: 80, rows: 24 })).toEqual({ outcome: "not-configured", message: "bug-fixer names the agent Nobody, which is not in Settings, Agents. No agent started." });
+		expect(opened).toEqual([]);
+	});
+
+	test("a bot starts no agent that is by hand, not offered, barred, or asked for by a teammate; the person's Start agent does", async () => {
+		const timber = standIn({ list: { stdout: fixture("list.json") }, check: { stdout: fixture("check-found.json") }, take: { stdout: fixture("take-taken.json") } });
+		const saved = savedRecords();
+		const opened: string[] = [];
+		const worktree = "/work/repo-worktrees/12-wrong-total";
+		let command = "claude";
+		let picked: AgentId | undefined;
+		let kinds: AgentSignInKinds = {};
+		let teammate = false;
+		const listed = JSON.parse(fixture("list.json"));
+		for (const bot of listed.bots) if (bot.name === "bug-fixer") bot.settings.agent = "Mine";
+		const named = standIn({ list: { stdout: JSON.stringify(listed) } });
+		const deps: Partial<Parameters<typeof createBotCommands>[0]> = {
+			records: saved.records,
+			agents: async () => [{ name: "Mine", command, ...(picked === undefined ? {} : { agent: picked }) }],
+			locate: () => ({ state: "found", path: "/usr/bin/agent" }),
+			openTerminal: async request => (opened.push(request.worktree), { outcome: "opened", session: { id: "s1" } } as never),
+			agentRules: async () => ({ agentFollowUpsOff: ["claude"], agentSignInKinds: kinds }),
+			askedByTeammate: async (repository, bot, key) => teammate && repository === folder && bot === "bug-fixer" && key === "12",
+		};
+		const first = commandsWith(timber.path, approvedHere(), deps).commands;
+		await first.check(folder, "bug-fixer", []);
+		await first.take(folder, "bug-fixer", "12");
+		const { commands } = commandsWith(named.path, approvedHere(), deps);
+		const start = (byPerson?: true) => commands.startAgent({ repository: folder, worktree, cols: 80, rows: 24, ...(byPerson ? { byPerson } : {}) });
+		const refused = async (program: string, why: string, pick?: AgentId) => {
+			command = program;
+			picked = pick;
+			expect(await start()).toEqual({ outcome: "failed", message: expect.stringContaining(why) });
+			expect(opened).toEqual([]);
+			expect(await start(true)).toMatchObject({ outcome: "opened" });
+			opened.length = 0;
+		};
+		await refused("grok", "Timber cannot start Mine by itself.");
+		await refused("cursor-agent", "Timber cannot start Mine by itself.");
+		await refused("cursor-agent", "Timber cannot start Mine by itself.", "claude");
+		await refused("my-wrapper", "No terms are recorded for it.");
+		await refused("opencode", "Timber cannot start Mine by itself.");
+		kinds = { opencode: "claude" };
+		await refused("opencode", "Anthropic bars a Claude Pro or Max login");
+		teammate = true;
+		await refused("claude", TEAMMATE_ASKED);
+		// A barred agent says its lasting reason, whoever asked.
+		await refused("grok", "Timber cannot start Mine by itself.");
+		teammate = false;
+		// A wrapper picked as an agent is judged as that agent, and follow-ups off stops no start.
+		kinds = { opencode: "own" };
+		for (const [program, pick] of [["claude", undefined], ["my-wrapper", "claude"], ["opencode", undefined]] as const) {
+			command = program;
+			picked = pick;
+			expect(await start()).toMatchObject({ outcome: "opened" });
+		}
+		expect(opened).toHaveLength(3);
+	});
+
+	test("a bot starts no agent by itself while what would hold it back cannot be read, or is not there", async () => {
+		const timber = standIn({ list: { stdout: fixture("list.json") }, check: { stdout: fixture("check-found.json") }, take: { stdout: fixture("take-taken.json") } });
+		const saved = savedRecords();
+		const opened: unknown[] = [];
+		const worktree = "/work/repo-worktrees/12-wrong-total";
+		const fails = async () => {
+			throw new Error("broken");
+		};
+		const deps: Partial<Parameters<typeof createBotCommands>[0]> = {
+			records: saved.records,
+			agents: async () => [{ name: "Claude Code", command: "claude" }],
+			locate: () => ({ state: "found", path: "/usr/bin/agent" }),
+			openTerminal: async request => (opened.push(request), { outcome: "opened", session: { id: "s1" } } as never),
+		};
+		const first = commandsWith(timber.path, approvedHere(), deps).commands;
+		await first.check(folder, "bug-fixer", []);
+		await first.take(folder, "bug-fixer", "12");
+		const request = { repository: folder, worktree, cols: 80, rows: 24 };
+		for (const change of [{ agentRules: fails }, { askedByTeammate: fails }]) {
+			const { commands } = commandsWith(timber.path, approvedHere(), { ...deps, ...change });
+			expect(await commands.startAgent(request)).toEqual({ outcome: "failed", message: "Whether bug-fixer may start an agent by itself could not be read: broken. Nothing was started." });
+		}
+		// One left unwired, as a new host of these commands might.
+		for (const change of [{ programOf: undefined }, { agentRules: undefined }, { askedByTeammate: undefined }] as unknown as typeof deps[]) {
+			const { commands } = commandsWith(timber.path, approvedHere(), { ...deps, ...change });
+			expect(await commands.startAgent(request)).toMatchObject({ outcome: "unsupported" });
+		}
 		expect(opened).toEqual([]);
 	});
 

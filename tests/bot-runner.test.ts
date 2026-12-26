@@ -793,6 +793,26 @@ describe("the runner in the store, over the mock engine", () => {
 		stop();
 	});
 
+	test("a bot whose agent its provider keeps from starting by itself stages the worktree and says why; Start agent starts it", async () => {
+		const { engine, store, clock, stop } = await startedStore();
+		await engine.savePreferences({ ...store.getState().preferences, agents: [{ name: "Grok", command: "grok" }] });
+		await turnOn(engine, "bug-fixer");
+		engine.setBotIssues(TIMBER, "bug-fixer", [ISSUE]);
+		clock.advance(0);
+		await until(() => (store.getState().bots[TIMBER]?.needsYou ?? []).length === 1, "a staged item");
+		const [link] = linksOf(engine);
+		const [item] = store.getState().bots[TIMBER]!.needsYou;
+		expect([item!.kind, item!.key]).toEqual(["staged", "88"]);
+		expect(item!.detail).toContain("Timber cannot start Grok by itself.");
+		expect(store.getState().bots[TIMBER]!.log["bug-fixer"]!.map(entry => entry.text)).toContain(`No agent started for 88: ${item!.detail}`);
+		expect(link!.started).toBe(false);
+		expect(sessionsIn(store, link!.worktree)).toEqual([]);
+		await store.startBotItem(TIMBER, item!, { cols: 80, rows: 24 });
+		await until(() => sessionsIn(store, link!.worktree).length === 1, "the agent started");
+		expect(store.getState().bots[TIMBER]!.needsYou).toEqual([]);
+		stop();
+	});
+
 	test("the engine refuses to start a bot agent in a worktree no bot took, or for a bot no longer approved", async () => {
 		const { engine, stop } = await startedStore();
 		expect(await engine.startBotAgent({ repository: TIMBER, worktree: "/work/timber-worktrees/feat-github-issue-lookup", cols: 80, rows: 24 })).toMatchObject({ outcome: "failed" });

@@ -258,7 +258,7 @@ describe("Settings, Orchestration", () => {
 	test("lists every agent the app knows with its rule, why, source and date (issue 1227)", () => {
 		const markup = section();
 		expect(markup).toContain("Provider rules");
-		expect(markup).toContain("Bots have their own switches.");
+		expect(markup).toContain("as your bots start agents.");
 		for (const agent of AGENTS) {
 			expect(switchOf(markup, agent.name)).toBeDefined();
 			expect(card(markup, agent.name)).toContain(`Automatic follow-ups for ${agent.name}`);
