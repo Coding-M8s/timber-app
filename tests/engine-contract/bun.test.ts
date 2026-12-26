@@ -5,6 +5,7 @@ import { bunEngine, phoneEngine } from "./engines";
 import { backupsSuite } from "./suites/backups";
 import { changesSuite } from "./suites/changes";
 import { overlapsSuite } from "./suites/overlaps";
+import { crewSuite } from "./suites/crew";
 import { conflictsSuite } from "./suites/conflicts";
 import { dispatchesSuite, phoneDispatchesSuite } from "./suites/dispatches";
 import { speechSuite } from "./suites/speech";
@@ -28,6 +29,7 @@ if (realTimber !== null) {
 	backupsSuite("main process's engine", bunEngine);
 	changesSuite("main process's engine", bunEngine);
 	overlapsSuite("main process's engine", bunEngine);
+	crewSuite("main process's engine", bunEngine);
 	conflictsSuite("main process's engine", bunEngine);
 	dispatchesSuite("main process's engine", bunEngine);
 	speechSuite("main process's engine", bunEngine);

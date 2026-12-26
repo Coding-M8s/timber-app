@@ -1,0 +1,600 @@
+import { afterEach, beforeEach, describe, expect, test, spyOn } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { CREW_ENDED_MILLISECONDS, type CrewAsks, type CrewAsksDependencies, createCrewAsks, knowsKeptSessions } from "../src/bun/crew";
+import { type FindWaitingAsks, createWaitingAsks } from "../src/bun/crew-waiting";
+import { type TerminalDependencies, type TerminalSessions, createTerminalSessions, sessionEnvironment } from "../src/bun/terminals";
+import type { Repository } from "../src/shared/model";
+import { type CrewQuestion, CREW_QUESTION_LIMIT, CREW_TEXT_LIMIT, CREW_VARIABLE, crewChoices, parseCrewRequest, whyNotAnswer } from "../src/shared/crew";
+import { TIMBER_PIN, vendorFolder } from "../src/shared/timber-pin";
+import { until } from "./support/runtime";
+
+const linux = process.platform === "linux";
+const posix = process.platform !== "win32";
+/** The bundled Timber, where it was fetched (CI fetches it). Its `crew ask` is the other end of this contract. */
+const TIMBER = resolve(import.meta.dir, "..", vendorFolder(TIMBER_PIN.version, "linux-x64"), "timber");
+
+const SESSION = "11111111-0000-4000-8000-000000000001";
+const id = (digit: string) => digit.repeat(32);
+const record = (fields: Record<string, unknown> = {}) => ({ schemaVersion: 1, id: id("a"), command: "ask", session: SESSION, text: "Which port?", ...fields });
+const json = (path: string): unknown => JSON.parse(readFileSync(path, "utf8"));
+
+describe("a crew request", () => {
+	test("a question of this session is shown", () => {
+		expect(parseCrewRequest(JSON.stringify(record()), SESSION)).toEqual({ kind: "question", id: id("a"), text: "Which port?" });
+	});
+
+	test("one the app will not take is refused by its id, with why", () => {
+		const reason = (fields: Record<string, unknown>) => {
+			const reading = parseCrewRequest(JSON.stringify(record(fields)), SESSION);
+			return reading.kind === "refused" ? reading.reason : reading.kind;
+		};
+		expect(reason({ session: "another" })).toBe("The request names another session.");
+		expect(reason({ command: "spawn" })).toBe("The Timber app answers timber crew ask only.");
+		expect(reason({ schemaVersion: 2 })).toBe("This version of the app reads version 1 requests only.");
+		expect(reason({ text: " " })).toBe("The question is empty.");
+		expect(reason({ text: "é".repeat(CREW_TEXT_LIMIT / 2 + 1) })).toBe("The question is over 16 KiB.");
+	});
+
+	test("a file that names no request is left alone", () => {
+		for (const raw of ["", "{", "[]", JSON.stringify(record({ id: "../../x" })), JSON.stringify(record({ id: undefined }))]) {
+			expect(parseCrewRequest(raw, SESSION)).toEqual({ kind: "ignored" });
+		}
+	});
+
+	test("the numbered list that ends a question gives its card's choices", () => {
+		expect(crewChoices("Which port?\n1. 8080\n2. 3000\n")).toEqual(["8080", "3000"]);
+		expect(crewChoices("Pick:\n  1) Keep it\n  2) Drop it")).toEqual(["Keep it", "Drop it"]);
+		expect(crewChoices("Steps so far:\n1. Built it\n2. Tested it\nShall I push?")).toEqual([]);
+		expect(crewChoices("Only one:\n1. Yes")).toEqual([]);
+		expect(crewChoices("From two:\n2. a\n3. b")).toEqual([]);
+		expect(crewChoices("Many:\n1. a\n2. b\n3. c\n4. d\n5. e\n6. f\n7. g")).toEqual([]);
+	});
+
+	test("an empty or a too long answer is not sent", () => {
+		expect(whyNotAnswer("8080")).toBeNull();
+		expect(whyNotAnswer("  \n")).toBe("Write an answer first.");
+		expect(whyNotAnswer("x".repeat(CREW_TEXT_LIMIT + 1))).toBe("The answer is over 16 KiB. Shorten it.");
+	});
+});
+
+describe("the folders of kept sessions at launch", () => {
+	test("may go only where every session the host keeps is known", () => {
+		const known = { elsewhere: false, attached: true, hostListens: true, otherVersion: false, foreign: 0 };
+		expect(knowsKeptSessions(known)).toBe(true);
+		expect(knowsKeptSessions({ ...known, attached: false, hostListens: false })).toBe(true);
+		for (const unknown of [{ attached: false }, { elsewhere: true }, { otherVersion: true }, { foreign: 1 }]) {
+			expect(knowsKeptSessions({ ...known, ...unknown })).toBe(false);
+		}
+	});
+});
+
+describe.skipIf(!posix)("the sessions' crew folders", () => {
+	let root: string;
+	let mapFile: string;
+	let told: CrewQuestion[][];
+	let enabled: boolean;
+	let clock: number;
+	/** The questions a command waits for, by folder; null where it cannot be told. */
+	let waiting: Map<string, string[]> | null;
+	const made: CrewAsks[] = [];
+
+	beforeEach(() => {
+		root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-crew-test-")));
+		mapFile = join(root, "crew-folders.json");
+		told = [];
+		enabled = true;
+		clock = 1000;
+		waiting = null;
+	});
+
+	afterEach(() => {
+		for (const crew of made.splice(0)) crew.stop();
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	const running = { repository: "/work/repo", worktree: "/work/repo-worktrees/feat", name: "Claude Code" };
+	const start = (more: Partial<CrewAsksDependencies> = {}): CrewAsks => {
+		const findWaiting: FindWaitingAsks = async () => waiting;
+		const crew = createCrewAsks({
+			root, mapFile, session: () => running, enabled: () => enabled, onChange: questions => void told.push(questions), waiting: findWaiting, now: () => clock, beatMilliseconds: 0, ...more,
+		});
+		made.push(crew);
+		return crew;
+	};
+
+	/** A session with its folder and `app` file, as one that runs. */
+	async function session(crew = start()): Promise<{ crew: CrewAsks; folder: string }> {
+		const folder = crew.add(SESSION)!;
+		await crew.beat();
+		return { crew, folder };
+	}
+
+	const leave = (folder: string, fields: Record<string, unknown> = {}, name = String(fields.id ?? id("a"))) => {
+		const path = join(folder, `ask-${name}.request.json`);
+		writeFileSync(path, JSON.stringify(record(fields)), { mode: 0o600 });
+		return path;
+	};
+	const reply = (folder: string, request = id("a")) => join(folder, `${request}.reply.json`);
+	const answer = (crew: CrewAsks, text = "8080", request = id("a")) => crew.answer({ session: SESSION, id: request, text });
+
+	test("a session gets a private folder of its own, with an app file the beat keeps touching", async () => {
+		const { crew, folder } = await session();
+		expect(folder.startsWith(join(root, "timber-app-crew-"))).toBe(true);
+		expect(statSync(folder).mode & 0o777).toBe(0o700);
+		const app = join(folder, "app");
+		expect(json(app)).toEqual({ schemaVersion: 1, session: SESSION, commands: ["ask"] });
+		const old = new Date(0);
+		utimesSync(app, old, old);
+		await crew.beat();
+		expect(statSync(app).mtimeMs).toBeGreaterThan(0);
+	});
+
+	test("while Orchestration is off there is no app file, so Timber finds no app", async () => {
+		const { crew, folder } = await session();
+		enabled = false;
+		await crew.beat();
+		expect(existsSync(join(folder, "app"))).toBe(false);
+		enabled = true;
+		await crew.beat();
+		expect(existsSync(join(folder, "app"))).toBe(true);
+	});
+
+	test("a question is told once with its session's place, and the request is left as it was", async () => {
+		const { crew, folder } = await session();
+		const request = leave(folder);
+		const before = readFileSync(request, "utf8");
+		await crew.beat();
+		await crew.beat();
+		expect(told).toHaveLength(1);
+		expect(told[0]).toEqual([{ session: SESSION, id: id("a"), ...running, text: "Which port?", askedAt: expect.any(Number), waiting: null }]);
+		expect(crew.questions()).toEqual(told[0]!);
+		expect(readFileSync(request, "utf8")).toBe(before);
+	});
+
+	test("the first answer wins: it is written once, and a second is refused, also after Timber took the files", async () => {
+		const { crew, folder } = await session();
+		const request = leave(folder);
+		await crew.beat();
+		expect(await answer(crew, " 8080\n")).toEqual({ outcome: "sent" });
+		expect(json(reply(folder))).toEqual({ schemaVersion: 1, id: id("a"), outcome: "answered", from: "person", text: "8080" });
+		expect(crew.questions()).toEqual([]);
+		expect(await answer(crew, "3000")).toEqual({ outcome: "refused", message: "This question was answered already." });
+		rmSync(request);
+		rmSync(reply(folder));
+		expect(await answer(crew, "3000")).toEqual({ outcome: "refused", message: "This question was answered already." });
+		expect(existsSync(reply(folder))).toBe(false);
+	});
+
+	test("a reply that is there already is never written over", async () => {
+		const { crew, folder } = await session();
+		leave(folder);
+		await crew.beat();
+		writeFileSync(reply(folder), "theirs");
+		expect(await answer(crew)).toEqual({ outcome: "refused", message: "This question was answered already." });
+		expect(readFileSync(reply(folder), "utf8")).toBe("theirs");
+	});
+
+	test("an answer to a question that is gone is refused and writes nothing", async () => {
+		const { crew, folder } = await session();
+		const request = leave(folder);
+		await crew.beat();
+		rmSync(request);
+		expect(await answer(crew)).toEqual({ outcome: "refused", message: "The agent no longer asks this question." });
+		expect(existsSync(reply(folder))).toBe(false);
+	});
+
+	test("a record from another session, or one too large, is refused and not shown", async () => {
+		const { crew, folder } = await session();
+		leave(folder, { id: id("b"), session: "another" });
+		leave(folder, { id: id("c"), text: "x".repeat(130 * 1024) });
+		await crew.beat();
+		expect(crew.questions()).toEqual([]);
+		expect(json(reply(folder, id("b")))).toEqual({ schemaVersion: 1, id: id("b"), outcome: "refused", reason: "The request names another session." });
+		expect(json(reply(folder, id("c")))).toEqual({ schemaVersion: 1, id: id("c"), outcome: "refused", reason: "The request is over 128 KiB." });
+	});
+
+	test("questions past the limit are refused, the oldest kept", async () => {
+		const { crew, folder } = await session();
+		for (let at = 0; at <= CREW_QUESTION_LIMIT; at++) {
+			const request = at.toString(16).padStart(32, "0");
+			const path = leave(folder, { id: request, text: `Question ${at}` });
+			utimesSync(path, new Date(at * 1000), new Date(at * 1000));
+		}
+		await crew.beat();
+		expect(crew.questions().map(question => question.text)).toEqual(Array.from({ length: CREW_QUESTION_LIMIT }, (_, at) => `Question ${at}`));
+		expect(json(reply(folder, CREW_QUESTION_LIMIT.toString(16).padStart(32, "0")))).toMatchObject({ outcome: "refused", reason: "Too many questions are waiting." });
+	});
+
+	test("a question that left its card takes no place among the waiting ones", async () => {
+		const { crew, folder } = await session();
+		const numbered = (at: number) => at.toString(16).padStart(32, "0");
+		const ask = (at: number) => {
+			const path = leave(folder, { id: numbered(at), text: `Question ${at}` });
+			utimesSync(path, new Date(at * 1000), new Date(at * 1000));
+		};
+		waiting = new Map();
+		for (let at = 0; at < CREW_QUESTION_LIMIT; at++) ask(at);
+		crew.agentEnded(SESSION);
+		await crew.beat();
+		expect(crew.questions()).toEqual([]);
+		ask(CREW_QUESTION_LIMIT);
+		await crew.beat();
+		expect(crew.questions().map(question => question.text)).toEqual([`Question ${CREW_QUESTION_LIMIT}`]);
+		expect(existsSync(reply(folder, numbered(CREW_QUESTION_LIMIT)))).toBe(false);
+		// Asked again, one that left is back.
+		waiting = new Map([[folder, ["Question 0"]]]);
+		await crew.beat();
+		expect(crew.questions().map(question => question.text)).toContain("Question 0");
+	});
+
+	test("while the settings cannot be read the app file is still touched", async () => {
+		let broken = false;
+		const crew = start({
+			enabled: () => {
+				if (broken) throw new Error("The settings could not be read.");
+				return true;
+			},
+		});
+		const { folder } = await session(crew);
+		broken = true;
+		const app = join(folder, "app");
+		utimesSync(app, new Date(0), new Date(0));
+		const warn = spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			await crew.beat();
+			await crew.beat();
+			expect(warn).toHaveBeenCalledTimes(1);
+		} finally {
+			warn.mockRestore();
+		}
+		expect(statSync(app).mtimeMs).toBeGreaterThan(0);
+	});
+
+	test("an agent that ended with nothing asked takes nothing off a later question", async () => {
+		const { crew, folder } = await session();
+		crew.agentEnded(SESSION);
+		await crew.beat();
+		waiting = new Map();
+		leave(folder);
+		await crew.beat();
+		expect(crew.questions()).toHaveLength(1);
+	});
+
+	test("a command whose question cannot be read leaves only its own session's unknown", async () => {
+		const proc = join(root, "proc");
+		const command = (pid: number, folder: string, file: string) => {
+			mkdirSync(join(proc, String(pid), "cwd"), { recursive: true });
+			writeFileSync(join(proc, String(pid), "cmdline"), ["timber", "crew", "ask", file, ""].join("\0"));
+			writeFileSync(join(proc, String(pid), "environ"), `${CREW_VARIABLE}=${folder}\0`);
+			writeFileSync(join(proc, String(pid), "stat"), `${pid} (timber) S 0`);
+		};
+		command(10, "/tmp/one", "gone.md");
+		command(11, "/tmp/two", "question.md");
+		writeFileSync(join(proc, "11", "cwd", "question.md"), "Which port?");
+		const find = createWaitingAsks({ proc, platform: "linux" });
+		expect(await find(new Set(["/tmp/one", "/tmp/two", "/tmp/three"]))).toEqual(new Map([["/tmp/one", null], ["/tmp/two", ["Which port?"]]]));
+	});
+
+	test("a link in place of a request is not followed", async () => {
+		const { crew, folder } = await session();
+		const elsewhere = join(root, "elsewhere.json");
+		writeFileSync(elsewhere, JSON.stringify(record()));
+		symlinkSync(elsewhere, join(folder, "ask-link.request.json"));
+		await crew.beat();
+		expect(crew.questions()).toEqual([]);
+		expect(existsSync(reply(folder))).toBe(false);
+	});
+
+	test("a session that ends loses its folder and its questions", async () => {
+		const { crew, folder } = await session();
+		leave(folder);
+		await crew.beat();
+		crew.remove(SESSION);
+		expect(existsSync(folder)).toBe(false);
+		expect(told.at(-1)).toEqual([]);
+		expect(await answer(crew)).toEqual({ outcome: "refused", message: "The session has ended, so nobody waits for this answer." });
+	});
+
+	test("letting go removes an ordinary session's folder, and keeps a kept one's without its app file", async () => {
+		const ordinary = await session();
+		ordinary.crew.release(SESSION);
+		expect(existsSync(ordinary.folder)).toBe(false);
+		const kept = await session();
+		kept.crew.keep(SESSION);
+		leave(kept.folder);
+		kept.crew.release(SESSION);
+		expect(readdirSync(kept.folder)).toEqual([`ask-${id("a")}.request.json`]);
+	});
+
+	test("an unanswered question of a kept session is there after a restart, and is answered then", async () => {
+		const first = await session();
+		first.crew.keep(SESSION);
+		leave(first.folder);
+		first.crew.release(SESSION);
+		const next = start();
+		expect(next.adopt(SESSION)).toBe(first.folder);
+		await next.beat();
+		expect(next.questions().map(question => question.text)).toEqual(["Which port?"]);
+		expect(existsSync(join(first.folder, "app"))).toBe(true);
+		expect(await answer(next)).toEqual({ outcome: "sent" });
+	});
+
+	test("only kept sessions are recorded, and a session without a record is not taken up", async () => {
+		await session();
+		expect(existsSync(mapFile)).toBe(false);
+		expect(start().adopt(SESSION)).toBeNull();
+	});
+
+	test("a recorded path this app could not have made is neither taken up nor removed", () => {
+		const other = join(root, "keep-me");
+		mkdirSync(other, { mode: 0o700 });
+		const open = join(root, "timber-app-crew-open");
+		mkdirSync(open);
+		chmodSync(open, 0o755);
+		const link = join(root, "timber-app-crew-link");
+		symlinkSync(other, link);
+		writeFileSync(mapFile, JSON.stringify({ sessions: { one: { folder: other }, two: { folder: open }, three: { folder: link } } }));
+		const crew = start();
+		for (const each of ["one", "two", "three"]) expect(crew.adopt(each)).toBeNull();
+		crew.cleanup(new Set());
+		expect([other, open, link].map(existsSync)).toEqual([true, true, true]);
+		expect(json(mapFile)).toEqual({ sessions: {} });
+	});
+
+	test("the folders of kept sessions that are gone are removed at the next launch, and the others kept", async () => {
+		const first = start();
+		const gone = first.add("gone")!;
+		first.keep("gone");
+		const alive = first.add("alive")!;
+		first.keep("alive");
+		start().cleanup(new Set(["alive"]));
+		expect([existsSync(gone), existsSync(alive)]).toEqual([false, true]);
+		expect(json(mapFile)).toEqual({ sessions: { alive: { folder: alive, cleared: [] } } });
+	});
+
+	test("a session another copy of the app took is not touched again", async () => {
+		const { crew, folder } = await session();
+		crew.keep(SESSION);
+		leave(folder);
+		await crew.beat();
+		const before = readFileSync(mapFile, "utf8");
+		crew.abandon(SESSION);
+		crew.remove(SESSION);
+		expect(crew.questions()).toEqual([]);
+		expect(readdirSync(folder)).toContain("app");
+		expect(readFileSync(mapFile, "utf8")).toBe(before);
+	});
+
+	test("a question leaves the card once its command ended, also after a restart, and returns when it is asked again", async () => {
+		const { crew, folder } = await session();
+		crew.keep(SESSION);
+		leave(folder);
+		waiting = new Map([[folder, ["Which port?"]]]);
+		await crew.beat();
+		expect(crew.questions().map(question => question.waiting)).toEqual([true]);
+		// Between two runs of the command it stays: the agent takes a moment to run it again.
+		waiting = new Map();
+		clock += CREW_ENDED_MILLISECONDS - 1;
+		await crew.beat();
+		expect(crew.questions().map(question => question.waiting)).toEqual([false]);
+		clock += 1;
+		await crew.beat();
+		expect(crew.questions()).toEqual([]);
+		crew.release(SESSION);
+		const next = start();
+		next.adopt(SESSION);
+		await next.beat();
+		expect(next.questions()).toEqual([]);
+		waiting = new Map([[folder, ["Which port?"]]]);
+		await next.beat();
+		expect(next.questions().map(question => question.waiting)).toEqual([true]);
+	});
+
+	test("a question never seen waiting stays, unless the agent that could ask again ended", async () => {
+		const { crew, folder } = await session();
+		leave(folder);
+		waiting = new Map();
+		clock += CREW_ENDED_MILLISECONDS * 10;
+		await crew.beat();
+		expect(crew.questions()).toHaveLength(1);
+		crew.agentEnded(SESSION);
+		await crew.beat();
+		expect(crew.questions()).toEqual([]);
+	});
+
+	test("where the commands cannot be seen, no question leaves its card", async () => {
+		const { crew, folder } = await session();
+		leave(folder);
+		waiting = null;
+		crew.agentEnded(SESSION);
+		clock += CREW_ENDED_MILLISECONDS * 10;
+		await crew.beat();
+		expect(crew.questions().map(question => question.waiting)).toEqual([null]);
+	});
+
+	test("Windows gets no folder", () => {
+		expect(start({ platform: "win32" }).add(SESSION)).toBeNull();
+		expect(readdirSync(root)).toEqual([]);
+	});
+});
+
+describe.skipIf(!linux || !existsSync(TIMBER))("timber crew ask in a session", () => {
+	let root: string;
+	let folder: string;
+	let crew: CrewAsks;
+	let clock: number;
+	const children: ReturnType<typeof Bun.spawn>[] = [];
+	const running = { repository: "/work/repo", worktree: "/work/repo", name: "Codex" };
+
+	const start = () => createCrewAsks({
+		root, mapFile: join(root, "crew-folders.json"), session: () => running, enabled: () => true, onChange: () => {}, waiting: createWaitingAsks(), now: () => clock, beatMilliseconds: 0,
+	});
+
+	beforeEach(async () => {
+		root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-crew-ask-")));
+		clock = 1000;
+		crew = start();
+		folder = crew.add(SESSION)!;
+		crew.keep(SESSION);
+		await crew.beat();
+		writeFileSync(join(root, "question.md"), "Which port?\n1. 8080\n2. 3000\n");
+	});
+
+	afterEach(() => {
+		for (const child of children.splice(0)) child.kill();
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	/** The command as an agent runs it, from its own folder, with the question by a relative name. */
+	const ask = () => {
+		const child = Bun.spawn([TIMBER, "crew", "ask", "question.md"], { cwd: root, env: { PATH: process.env.PATH, HOME: root, [CREW_VARIABLE]: folder }, stdout: "pipe", stderr: "pipe" });
+		children.push(child);
+		return child;
+	};
+
+	const asked = async (waits: boolean) => {
+		expect(await until(async () => {
+			await crew.beat();
+			return crew.questions()[0]?.waiting === waits;
+		}, 20_000)).toBe(true);
+		return crew.questions()[0]!;
+	};
+
+	test("its question is shown, and it prints the answer given", async () => {
+		const child = ask();
+		const question = await asked(true);
+		expect(question.text).toBe("Which port?\n1. 8080\n2. 3000\n");
+		expect(await crew.answer({ session: SESSION, id: question.id, text: "8080" })).toEqual({ outcome: "sent" });
+		expect(await child.exited).toBe(0);
+		expect(await new Response(child.stdout).text()).toContain("8080");
+	});
+
+	test("interrupted in the terminal, its question leaves the card", async () => {
+		const child = ask();
+		await asked(true);
+		child.kill("SIGINT");
+		await child.exited;
+		await asked(false);
+		clock += CREW_ENDED_MILLISECONDS;
+		await crew.beat();
+		expect(crew.questions()).toEqual([]);
+	});
+
+	test("an answer given after a restart reaches the same command run again", async () => {
+		const first = ask();
+		const question = await asked(true);
+		first.kill("SIGINT");
+		await first.exited;
+		crew.release(SESSION);
+		crew = start();
+		crew.adopt(SESSION);
+		await crew.beat();
+		expect(await crew.answer({ session: SESSION, id: question.id, text: "3000" })).toEqual({ outcome: "sent" });
+		const again = ask();
+		expect(await again.exited).toBe(0);
+		expect(await new Response(again.stdout).text()).toContain("3000");
+	});
+});
+
+describe("the crew folder in a session's environment", () => {
+	test("is the session's own, never one the app inherited", () => {
+		const inherited = { PATH: "/usr/bin", [CREW_VARIABLE]: "/tmp/another-runs-folder" };
+		expect(sessionEnvironment(inherited, null)[CREW_VARIABLE]).toBeUndefined();
+		expect(sessionEnvironment(inherited, null, null, null, "linux", undefined, "/tmp/own")[CREW_VARIABLE]).toBe("/tmp/own");
+	});
+});
+
+describe.skipIf(!posix)("terminal sessions and their crew folders", () => {
+	let root: string;
+	let repository: string;
+	let crew: CrewAsks;
+	let sessions: TerminalSessions;
+	let printed: Map<string, string>;
+
+	beforeEach(() => {
+		root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-crew-sessions-")));
+		repository = join(root, "repo");
+		mkdirSync(repository);
+		mkdirSync(join(root, "bin"));
+		for (const name of ["claude", "codex"]) {
+			writeFileSync(join(root, "bin", name), '#!/bin/sh\nprintf "ARGS:"; for arg in "$@"; do printf "[%s]" "$arg"; done; echo\necho "CREW:$TIMBER_APP_CREW:END"\nexit 0\n');
+			chmodSync(join(root, "bin", name), 0o755);
+		}
+		printed = new Map();
+		crew = createCrewAsks({ root, mapFile: join(root, "crew-folders.json"), session: () => null, enabled: () => true, onChange: () => {}, beatMilliseconds: 0 });
+	});
+
+	afterEach(() => {
+		sessions?.killAll();
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	const listed = (): Repository => ({
+		path: repository, name: "repo", available: true, failure: null, setup: "repository", fallbackBase: null,
+		worktrees: [{
+			id: "id:repo", path: repository, canonicalPath: repository, branch: "main", head: null, primary: true, detached: false,
+			locked: false, prunable: false, pathExists: true, changes: { kind: "known" as const, modified: [], untracked: [] }, base: null, issue: null, sync: null, baseCounts: null,
+		}],
+	});
+
+	const start = (more: Partial<TerminalDependencies> = {}) => sessions = createTerminalSessions({
+		findRepository: async () => listed(),
+		onOutput: output => void printed.set(output.id, (printed.get(output.id) ?? "") + output.data),
+		onChange: () => {},
+		environment: { PATH: `${join(root, "bin")}:${process.env.PATH}`, HOME: root, SHELL: "/bin/sh", PS1: "$ ", LANG: "C.UTF-8", [CREW_VARIABLE]: "/tmp/another-runs-folder" },
+		closeMilliseconds: 500,
+		agents: async () => [{ name: "Codex", command: "codex --full-auto" }, { name: "Claude Code", command: "claude" }],
+		crew,
+		...more,
+	});
+
+	const folders = () => readdirSync(root).filter(name => name.startsWith("timber-app-crew-"));
+	const open = async (extra: { agent?: string } = {}) => {
+		const opened = await sessions.open({ repository, worktree: repository, cols: 400, rows: 24, ...extra });
+		if (opened.outcome !== "opened") throw new Error(JSON.stringify(opened));
+		return opened.session;
+	};
+	const says = async (id: string, text: string) => expect(await until(() => (printed.get(id) ?? "").includes(text))).toBe(true);
+
+	test("each session is told its own folder, which goes when the session closes", async () => {
+		start();
+		const one = await open();
+		const two = await open();
+		expect(folders()).toHaveLength(2);
+		sessions.write(one.id, `echo "CREW:\$${CREW_VARIABLE}:END"\n`);
+		await says(one.id, `CREW:${join(root, "timber-app-crew-")}`);
+		await sessions.close(one.id);
+		await sessions.close(two.id);
+		expect(folders()).toEqual([]);
+	});
+
+	test("Codex is also given the folder by name, at the start only, and the shell after an agent keeps it", async () => {
+		start();
+		const codex = await open({ agent: "Codex" });
+		const [folder] = folders();
+		await says(codex.id, `ARGS:[--full-auto][-c][shell_environment_policy.set.${CREW_VARIABLE}="${join(root, folder!)}"]`);
+		await says(codex.id, `CREW:${join(root, folder!)}:END`);
+		expect(codex.command).not.toContain(CREW_VARIABLE);
+		// The agent ended and a shell took over: the folder stays until the session closes.
+		sessions.write(codex.id, `echo "SHELL:\$${CREW_VARIABLE}:END"\n`);
+		await says(codex.id, `SHELL:${join(root, folder!)}:END`);
+		await sessions.close(codex.id);
+		expect(folders()).toEqual([]);
+	});
+
+	test("another agent is started as it is set up", async () => {
+		start();
+		const claude = await open({ agent: "Claude Code" });
+		await says(claude.id, "CREW:");
+		expect(printed.get(claude.id)).not.toContain("shell_environment_policy");
+	});
+
+	test("quitting removes the folders of sessions that end with the app", async () => {
+		start();
+		await open();
+		await sessions.closeAll();
+		expect(folders()).toEqual([]);
+	});
+});

@@ -15,6 +15,7 @@ import { sessionStartsOf } from "../../shared/session-starts";
 import { type AgentSetting, agentCommand } from "../../shared/agent";
 import { type AgentId, agentByExecutable } from "../../shared/agent-registry";
 import { createEngineEventHub } from "../../shared/engine-events";
+import { type CrewControls, createMockCrew } from "./mock-crew";
 import type { Engine } from "../../shared/engine";
 import type { IndexWriteRequest, IndexWriteResult } from "../../shared/index-writes";
 import { type FinishOperationRequest, type FinishOperationResult, NOT_RESOLVED, type ResolveConflictRequest, type ResolveConflictResult } from "../../shared/conflicts";
@@ -545,7 +546,7 @@ export const sampleTimberStatuses = {
 /** The mock engine, plus the controls a test or the browser build uses to act out changes. */
 /** The controls for terminals are in ./mock-terminals.ts. */
 /** The controls for Timber's settings are in ./mock-timber-config.ts, for workflows in ./mock-workflows.ts, for issue trackers in ./mock-issue-trackers.ts, for pull requests in ./mock-pull-requests.ts, for issues in ./mock-issues.ts, for who can review in ./mock-reviewers.ts, for the issues board in ./mock-issue-lists.ts, for backups in ./mock-backups.ts, for arenas in ./mock-arenas.ts, for bots in ./mock-bots.ts, for Slack in ./mock-slack.ts, and for phones in ./mock-phone.ts. */
-export interface MockEngine extends Engine, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, PullRequestCommentControls, IssueControls, ReviewerControls, ReviewControls, ReviewArtifactControls, IssueListControls, IssueStatusControls, IssueMoveControls, IssueDetailsControls, BackupControls, ArenaControls, BotControls, SlackControls, ThemeFileControls, ChopsControls, PortControls, SpeechControls, PhoneControls, SidebarIconControls, RemoteControls, StatusHookControls, AgentSkillControls, MockGenerateControls, MockSignInControls, MockUsageControls, MockLineBlameControls, MockHistoryControls {
+export interface MockEngine extends Engine, CrewControls, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, PullRequestCommentControls, IssueControls, ReviewerControls, ReviewControls, ReviewArtifactControls, IssueListControls, IssueStatusControls, IssueMoveControls, IssueDetailsControls, BackupControls, ArenaControls, BotControls, SlackControls, ThemeFileControls, ChopsControls, PortControls, SpeechControls, PhoneControls, SidebarIconControls, RemoteControls, StatusHookControls, AgentSkillControls, MockGenerateControls, MockSignInControls, MockUsageControls, MockLineBlameControls, MockHistoryControls {
 	/** Replace the data, without telling the interface. */
 	setRepositories(repositories: Repository[]): void;
 	/** Put a queue, its workers, and the limit in a repository, as if they were saved, and tell it (issue 1093). */
@@ -1730,6 +1731,8 @@ export function createMockEngine(
 		},
 	});
 	subscriptions.onTerminalChanged(change => alerts.changed(change));
+	const { sessionChanged: crewSessionChanged, ...crew } = createMockCrew(() => terminals.listTerminals(), questions => emit("crewQuestionsChanged", questions));
+	subscriptions.onTerminalChanged(crewSessionChanged);
 	const timberConfig = createMockTimberConfig(path => current.some(repository => repository.path === path), () => currentTimber(), saveSetup);
 	const { workflowNames, ...workflows } = createMockWorkflows(path => current.some(repository => repository.path === path), () => currentTimber(), repository => timberConfig.effectiveWorkflows(repository));
 	const pullRequests = createMockPullRequests(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), () => timberConfig.bitbucketLoginSaved());
@@ -1903,6 +1906,7 @@ export function createMockEngine(
 	subscriptions.onRepositoryChanged(path => dispatches.listed(current.filter(repository => repository.path === path)));
 	const engine: MockEngine = {
 		...subscriptions,
+		...crew,
 		// As the main process does, from the latest listing: what the transcripts of the sample would say.
 		agentWorktreeParents: async repository => {
 			const listed = current.find(candidate => candidate.path === repository);

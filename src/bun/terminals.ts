@@ -29,6 +29,8 @@ import { PROBE_ANSWER, type StatusEvent, type StatusRecords, type StatusScanner,
 import { type AgentReviewSetting, AGENT_REVIEWS_VARIABLE, REVIEW_PUBLISH_VARIABLE, agentReviewVariables, defaultAgentReviewSetting } from "../shared/agent-review-setting";
 import { HANDOFF_SETUP_VARIABLE, HANDOFF_VARIABLE, HANDOFF_VARIABLES } from "../shared/handoff";
 import { STATUS_VARIABLE, type StatusLine, statusFromLine } from "../shared/status-hooks";
+import { CREW_VARIABLE } from "../shared/crew";
+import type { CrewAsks } from "./crew";
 import { type StatusFileLine, applyTaskLine, isTaskLine } from "../shared/task-lines";
 import { asWin32KeyEvents } from "../shared/win32-input";
 import { NEW_CONVERSATION_ID, type StartGate, type StartPreview } from "../shared/sleeping-sessions";
@@ -198,6 +200,11 @@ export interface TerminalDependencies {
 	 * never passed on. Lines come back through `TerminalSessions.hookLine`.
 	 */
 	statusFolder?: () => Promise<{ add(session: string): string | null; remove(session: string): void } | null>;
+	/**
+	 * The sessions' crew folders (see ./crew.ts): each session is told its own
+	 * as `TIMBER_APP_CREW`, so `timber crew ask` there reaches the app.
+	 */
+	crew?: Pick<CrewAsks, "add" | "keep" | "adopt" | "remove" | "release" | "abandon" | "agentEnded">;
 	/** The operating system, as `process.platform` names it. Tests pass another. */
 	platform?: NodeJS.Platform;
 	/**
@@ -801,12 +808,14 @@ export function sessionEnvironment(
 	timber: SessionTimber | null = null,
 	platform: NodeJS.Platform = process.platform,
 	reviews: AgentReviewSetting = defaultAgentReviewSetting(),
+	crew: string | null = null,
 ): Record<string, string | undefined> {
 	const env: Record<string, string | undefined> = { ...environment, TERM: "xterm-256color", COLORTERM: "truecolor", TERM_PROGRAM: "timber-app" };
 	for (const name of OTHER_TERMINAL_VARIABLES) delete env[name];
 	// A folder or file from the app's own environment, as when it was started from one of its terminals, belongs to another run or session.
 	for (const name of HANDOFF_VARIABLES) delete env[name];
 	delete env[STATUS_VARIABLE];
+	delete env[CREW_VARIABLE];
 	// So does the Timber another run of the app named, and how it told agents to review.
 	delete env[TIMBER_CLI_VARIABLE];
 	delete env[AGENT_REVIEWS_VARIABLE];
@@ -818,6 +827,7 @@ export function sessionEnvironment(
 		env[HANDOFF_SETUP_VARIABLE] = "1";
 	}
 	if (status !== null) env[STATUS_VARIABLE] = status;
+	if (crew !== null) env[CREW_VARIABLE] = crew;
 	if (timber !== null) {
 		env[TIMBER_CLI_VARIABLE] = timber.cli;
 		if (timber.folder !== null) {
@@ -826,6 +836,19 @@ export function sessionEnvironment(
 		}
 	}
 	return env;
+}
+
+/**
+ * What a session's program is started with: Codex, which can be set to trim
+ * its shell's environment, is also given the crew folder by name (Timber's
+ * docs/ide-contract.md). Added at the start only, never to the command the
+ * session shows or saves, after the agent's own arguments and before a `--`.
+ */
+function crewArguments(start: { argv: string[]; program: ResumableAgent | null; crewAt?: number | null }, folder: string | null): string[] {
+	if (folder === null || start.program !== "codex" || start.crewAt === undefined || start.crewAt === null) return start.argv;
+	const dashes = start.argv.indexOf("--", start.crewAt);
+	const at = dashes < 0 ? start.argv.length : dashes;
+	return [...start.argv.slice(0, at), "-c", `shell_environment_policy.set.${CREW_VARIABLE}=${JSON.stringify(folder)}`, ...start.argv.slice(at)];
 }
 
 /**
@@ -935,7 +958,7 @@ export function sessionEnvironment(
  */
 export function createTerminalSessions(dependencies: TerminalDependencies): TerminalSessions {
 	const {
-		findRepository, findKnownRepository, multiplexers = async () => [], onOutput, onPart, onSize, onChange, onBell, onActive, agents: readSavedAgents = async () => [], typedAt = () => null, sessionNaming = async (): Promise<SessionNaming> => "plain", agentReviews = async () => defaultAgentReviewSetting(), agentRules = async () => NO_RULE_CHOICES, timber = async (): Promise<TimberStatus> => ({ state: "not-found", source: "path", path: null }), rebasePaused = rebasePausedIn, environment = process.env, handoffFolder = async () => null, statusFolder = async () => null, platform = process.platform,
+		findRepository, findKnownRepository, multiplexers = async () => [], onOutput, onPart, onSize, onChange, onBell, onActive, agents: readSavedAgents = async () => [], typedAt = () => null, sessionNaming = async (): Promise<SessionNaming> => "plain", agentReviews = async () => defaultAgentReviewSetting(), agentRules = async () => NO_RULE_CHOICES, timber = async (): Promise<TimberStatus> => ({ state: "not-found", source: "path", path: null }), rebasePaused = rebasePausedIn, environment = process.env, handoffFolder = async () => null, statusFolder = async () => null, crew, platform = process.platform,
 		arenaLaunch = async () => ({ outcome: "failed", message: "Arena attempts cannot start here. Nothing was started." }),
 		workflows = async (): Promise<WorkflowList> => ({ ok: false, message: "Workflows cannot be read here." }),
 		startTerminal = startPseudoTerminal(platform),
@@ -1367,6 +1390,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			program: ResumableAgent | null;
 			/** Where that agent keeps its conversations, as a full path, or null. */
 			conversationFolder: string | null;
+			/** For an agent: where its own arguments begin in `argv`, or null when nothing may be added among them. */
+			crewAt?: number | null;
 			/** A conversation was asked for and could not be gone back to. */
 			missing: boolean;
 			/** A typed agent could not come back, so the shell starts in its place. */
@@ -1439,8 +1464,10 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const own = settings && kept !== null ? expandConfigFolder(launch.configFolder, environment.HOME || homedir()) : null;
 		const folder = kept === null ? null : folderOf(kept, own, words.variables);
 		const extra = { ...changesOf(launch, kept === null ? null : own, kept), ...(words.shell === path ? {} : { shell: words.shell }) };
-		if (!settings) return { ok: true, kind: "agent", base: launch.name, ...ownConversation(words, program), ...extra, program, conversationFolder: folder };
-		return { ok: true, kind: "agent", base: launch.name, ...settingsConversation(words, chosen ?? undefined, resume, folder, typed === null), ...extra, program, conversationFolder: folder };
+		// Where the agent's own arguments begin, for what is added at the start only. An `env` command not read through takes none.
+		const crewAt = startsWithEnv(words.executable) ? null : words.head.length;
+		if (!settings) return { ok: true, kind: "agent", base: launch.name, ...ownConversation(words, program), ...extra, program, conversationFolder: folder, crewAt };
+		return { ok: true, kind: "agent", base: launch.name, ...settingsConversation(words, chosen ?? undefined, resume, folder, typed === null), ...extra, program, conversationFolder: folder, crewAt };
 	}
 
 	/** What an agent's environment gets and loses: the launch's own changes, and the row's config folder as the agent's folder variable. */
@@ -1714,7 +1741,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			if (sessions.get(live.session.id) !== live) return;
 			noteTimberEnded(live, end);
 			live.pasteMode.reset();
-			releaseStatusFile(live);
+			releaseSessionFiles(live);
 			const ending = endedRecord(live);
 			changed(live, { ...ending, state: { kind: "exited", ...end }, ...recordsForWindow(live.records), ...notSent });
 		});
@@ -1804,6 +1831,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		// What the agent left running is still signalled when the session closes. On Windows there is nothing to follow.
 		live.former = live.leftovers !== null && live.leftovers.length > 0 ? { pid: old.pid, leftovers: live.leftovers } : null;
 		dropRedraw(live);
+		if (live.session.kind === "agent") crew?.agentEnded(live.session.id);
 		live.process = started.child;
 		live.ended = started.ended;
 		live.leftovers = null;
@@ -2153,15 +2181,17 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		// The id comes first, so the session's status file is there before its program starts.
 		const id = crypto.randomUUID();
 		const statusFile = folder === null ? null : folder.add(id);
-		// The shell that may take over from an agent gets the same environment, and so the same file.
-		const baseEnvironment = sessionEnvironment(environment, plan.handoff, statusFile, plan.timberOfSession, platform, plan.reviews);
+		const crewFolder = crew?.add(id) ?? null;
+		// The shell that may take over from an agent gets the same environment, and so the same file and folder.
+		const baseEnvironment = sessionEnvironment(environment, plan.handoff, statusFile, plan.timberOfSession, platform, plan.reviews, crewFolder);
 		let live: Live | undefined;
 		let started: StartedChild;
 		const place = startFolder(plan, start);
 		try {
-			started = startChild({ argv: start.argv, cwd: place.cwd, env: withChanges(baseEnvironment, start.environment, start.unset), cols, rows }, () => live);
+			started = startChild({ argv: crewArguments(start, crewFolder), cwd: place.cwd, env: withChanges(baseEnvironment, start.environment, start.unset), cols, rows }, () => live);
 		} catch (error) {
 			if (statusFile !== null) folder?.remove(id);
+			crew?.remove(id);
 			return { outcome: "failed", command: start.command, message: `Could not start ${shell} in ${request.worktree}: ${messageOf(error)}` };
 		}
 		const session = sessionRecord(plan, start, id, name, start.shell ?? shell, saved.restored);
@@ -2213,8 +2243,10 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			const folders = port.folders();
 			// The host makes the session's status file in its own folder, and its handoff folder is the one `timber new` hands to.
 			const statusFile = folders.status === null ? null : join(folders.status, id);
+			// The app makes the crew folder, not the host, so a host of any version passes it on.
+			const crewFolder = crew?.add(id) ?? null;
 			// A kept session is told how agents review as one in the app is (issue 775).
-			const baseEnvironment = sessionEnvironment(environment, folders.handoff, statusFile, null, platform, plan.reviews);
+			const baseEnvironment = sessionEnvironment(environment, folders.handoff, statusFile, null, platform, plan.reviews, crewFolder);
 			const session = sessionRecord(plan, start, id, name, start.shell ?? shell, saved.restored, true);
 			let live: Live | undefined;
 			const sink = keptSink(() => live);
@@ -2222,11 +2254,13 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			const place = startFolder(plan, start);
 			try {
 				child = await port.start({
-					id, argv: start.argv, cwd: place.cwd, env: textOnly(withChanges(baseEnvironment, start.environment, start.unset)), cols, rows, session, statusFile: statusFile !== null,
+					id, argv: crewArguments(start, crewFolder), cwd: place.cwd, env: textOnly(withChanges(baseEnvironment, start.environment, start.unset)), cols, rows, session, statusFile: statusFile !== null,
 				}, sink.data);
 			} catch (error) {
+				crew?.remove(id);
 				return { outcome: "failed", command: start.command, message: `Could not start ${shell} in ${request.worktree}: ${messageOf(error)}` };
 			}
+			crew?.keep(id);
 			wire();
 			live = liveOf(plan, start, saved, { session, child, ended: watch(child, () => live), environment: baseEnvironment, cols, rows, kept: true });
 			keep(live, plan, start.missing, start.shellInstead === true);
@@ -2333,6 +2367,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			live.statusChanged = false;
 			flush(live);
 			if (sessions.get(live.session.id) !== live) continue;
+			releaseSessionFiles(live);
 			const ending = endedRecord(live);
 			changed(live, { ...ending, state: { kind: "exited", exitCode: null, signal: null }, ...recordsForWindow(live.records) });
 		}
@@ -2342,7 +2377,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	function forgetAsleep(live: Live): void {
 		noteEnded(live);
 		sessions.delete(live.session.id);
-		releaseStatusFile(live);
+		releaseSessionFiles(live);
 		dropChop(live);
 		dropRedraw(live);
 		if (live.flushTimer !== null) clearTimeout(live.flushTimer);
@@ -2356,6 +2391,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	 */
 	function hostTaken(): void {
 		for (const live of sessions.values()) {
+			// The other app answers what these ask from now on.
+			if (live.kept) crew?.abandon(live.session.id);
 			if (!live.kept || live.session.state.kind !== "running") continue;
 			live.pending += HOST_TAKEN_NOTE;
 			flush(live);
@@ -2452,8 +2489,9 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		considerPrompt(live);
 	}
 
-	/** Delete a session's status file, once it ended for good or closed. Safe to call again. */
-	function releaseStatusFile(live: Live): void {
+	/** Delete a session's status file and crew folder, once it ended for good or closed. Safe to call again. */
+	function releaseSessionFiles(live: Live): void {
+		crew?.remove(live.session.id);
 		// The host made the file of a kept session, and removes it when the session ends.
 		if (live.kept) return;
 		void statusFolder().then(folder => folder?.remove(live.session.id), () => undefined);
@@ -2516,9 +2554,12 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			dropChop(live);
 			if (live.flushTimer !== null) clearTimeout(live.flushTimer);
 			const smaller = dropRedraw(live);
-			if (live.process.ended() !== null) keptOf(live).dismiss();
+			if (live.process.ended() !== null) {
+				keptOf(live).dismiss();
+				crew?.remove(live.session.id);
+			} else crew?.release(live.session.id);
 			// It runs on without the app, so no phone can give these back later, and no redraw under way its row.
-			else if (smaller || ptyCols(live) !== live.cols) live.process.resize(live.cols, live.rows);
+			if (live.process.ended() === null && (smaller || ptyCols(live) !== live.cols)) live.process.resize(live.cols, live.rows);
 			sessions.delete(live.session.id);
 		}
 		host!.detach();
@@ -2580,10 +2621,11 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const from = match?.({ id: record.id, worktree: record.worktree, kind: record.kind === "agent" ? "agent" : "terminal", conversation: item.carry?.conversation ?? null }) ?? null;
 		const folders = port.folders();
 		const statusFile = folders.status === null ? null : join(folders.status, record.id);
+		const crewFolder = crew?.adopt(record.id) ?? null;
 		let live: Live | undefined;
 		const sink = keptSink(() => live);
 		const child = port.adopt(item, sink.data);
-		live = adoptedLive(item, from, { session: adoptedRecord(item, from), child, ended: watch(child, () => live), environment: sessionEnvironment(environment, folders.handoff, statusFile) });
+		live = adoptedLive(item, from, { session: adoptedRecord(item, from), child, ended: watch(child, () => live), environment: sessionEnvironment(environment, folders.handoff, statusFile, null, platform, defaultAgentReviewSetting(), crewFolder) });
 		sessions.set(record.id, live);
 		changed(live, live.session);
 		sink.bind(child);
@@ -2613,6 +2655,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 				dropChop(live);
 				if (live.flushTimer !== null) clearTimeout(live.flushTimer);
 				sessions.delete(id);
+				releaseSessionFiles(live);
 				changed(live, null);
 			}
 			return stopped;
@@ -2627,7 +2670,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		noteEnded(live);
 		dropRedraw(live);
 		sessions.delete(id);
-		releaseStatusFile(live);
+		releaseSessionFiles(live);
 		dropChop(live);
 		if (live.flushTimer !== null) clearTimeout(live.flushTimer);
 		if (live.kept) {
@@ -2811,6 +2854,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 				// Killed first: on Windows the process tree is found through the shell, which closing the pseudo console may end first.
 				killLeftovers(live);
 				live.process.close();
+				crew?.remove(live.session.id);
 			}
 			sessions.clear();
 		},

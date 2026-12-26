@@ -1,6 +1,7 @@
 import type { DispatchFix } from "../../shared/quick-fix";
 import type { DispatchFailure } from "../../shared/dispatch";
 import type { DispatchState } from "../../shared/dispatch";
+import type { CrewQuestion } from "../../shared/crew";
 import type { FileOverlap } from "../../shared/file-overlaps";
 import type { AgentSkillView } from "../../shared/agent-skill";
 import type { CommentsRead } from "../review-comments-format";
@@ -1196,6 +1197,8 @@ export interface AppState {
 	issueBoards: Readonly<Record<string, IssueBoard>>;
 	/** Where Dispatch stands in each repository (issue 1091), by the path of its primary checkout. Missing until its Orchestration board first shows, or something is dispatched. */
 	dispatches: Readonly<Record<string, DispatchState>>;
+	/** The questions agents wait on with `timber crew ask` (issue 1235), in every repository, oldest first. */
+	crewQuestions: readonly CrewQuestion[];
 	/**
 	 * The form in the Pull request tab of each worktree that has no pull
 	 * request yet, by worktree id, with its run and how the last one ended.
@@ -1351,6 +1354,7 @@ export const initialState: AppState = {
 	main: null,
 	issueBoards: {},
 	dispatches: {},
+	crewQuestions: [],
 	backups: {},
 	arenas: {},
 	fileOverlaps: {},

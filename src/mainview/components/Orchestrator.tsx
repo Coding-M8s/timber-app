@@ -1,10 +1,13 @@
 import { type ReactNode, useEffect, useState } from "react";
+import type { CrewQuestion } from "../../shared/crew";
 import { roleFor } from "../../shared/crews";
 import { orchestratorPrompt } from "../../shared/orchestrator";
-import { ORCHESTRATOR_TEXT, type OrchestratorTarget, type OrchestratorTile, orchestratorTile } from "../orchestrator-format";
+import { ASKS_WORDS, orchestrates, questionsIn } from "../orchestration-format";
+import { ORCHESTRATOR_TEXT, type OrchestratorTarget, type OrchestratorTile, orchestratorHolds, orchestratorTile } from "../orchestrator-format";
 import { useAppState, useStore } from "../store/react";
 import { type AppState, repositoryPick, sessionsOf, sleepingOf } from "../store/state";
 import type { AppStore } from "../store/store";
+import { CrewQuestions } from "./card-addons/CrewQuestion";
 import { ScreenTile, SessionScreen } from "./ScreenTile";
 
 /** The orchestrator's tile of one repository, as the store holds it now. */
@@ -24,6 +27,13 @@ export function orchestratorIn(state: AppState, repository: string): Orchestrato
 	});
 }
 
+/** The questions of the primary checkout while the tile holds it, and so it has no worker's card (issue 1235). */
+function orchestratorQuestions(state: AppState, repository: string): readonly CrewQuestion[] {
+	const primary = state.repositories.find(candidate => candidate.path === repository)?.worktrees.find(worktree => worktree.path === repository);
+	const holds = primary !== undefined && orchestrates(primary, { sessionsOf: worktree => sessionsOf(state, worktree.id), held: orchestratorHolds(state, repository) });
+	return holds ? questionsIn(primary, state.crewQuestions) : [];
+}
+
 export interface OrchestratorViewProps {
 	tile: OrchestratorTile;
 	/** A press is on its way, so the buttons wait. */
@@ -36,6 +46,8 @@ export interface OrchestratorViewProps {
 	onOpen: (session: string) => void;
 	onStop: (session: string) => void;
 	onPlan: () => void;
+	/** The questions that wait on the tile (issue 1235), oldest first. */
+	questions?: readonly CrewQuestion[];
 }
 
 /** What the tile's buttons do, by where its conversation stands. */
@@ -53,13 +65,14 @@ function actions({ tile, busy, onStart, onOpen, onStop, onPlan }: OrchestratorVi
 }
 
 /** Under the tile: what a press would run and send, and why something did not happen. */
-function under({ tile, failure, screen }: OrchestratorViewProps) {
+function under({ tile, failure, screen, questions = [] }: OrchestratorViewProps) {
 	// With no screen the tile's note says it already.
 	const problem = failure ?? (screen === null ? null : tile.note);
 	// With no target the note says why nothing can start.
 	const blocked = tile.target === null ? null : tile.planBlocked;
 	return (
 		<>
+			{questions.length > 0 && <CrewQuestions questions={questions} shown={tile.target?.kind === "running" ? tile.target.session.id : null} />}
 			{tile.command !== null && <pre className="orchestrator-command" aria-label="Command that Start runs">{tile.command}</pre>}
 			{tile.target?.kind === "new" && (
 				<details className="orchestrator-prompt">
@@ -75,8 +88,10 @@ function under({ tile, failure, screen }: OrchestratorViewProps) {
 
 /** The first tile of the Orchestration board (issue 1229). Holds no state; `OrchestratorSection` gives it what the store has. */
 export function OrchestratorView(props: OrchestratorViewProps) {
-	const { tile, screen, onOpen } = props;
+	const { tile, screen, onOpen, questions = [] } = props;
 	const { target } = tile;
+	const asks = questions.length > 0;
+	const words = asks ? ASKS_WORDS : tile.words;
 	const open = () => {
 		if (target?.kind === "running") onOpen(target.session.id);
 	};
@@ -86,12 +101,12 @@ export function OrchestratorView(props: OrchestratorViewProps) {
 			<ul className="orchestration-tiles">
 				<li>
 					<ScreenTile
-						label={`${ORCHESTRATOR_TEXT.heading}: ${tile.words}`}
+						label={`${ORCHESTRATOR_TEXT.heading}: ${words}`}
 						name={ORCHESTRATOR_TEXT.heading}
-						words={tile.words}
-						status={tile.status}
-						seen={tile.seen}
-						notStarted={tile.status === null && tile.words === ORCHESTRATOR_TEXT.notStarted}
+						words={words}
+						status={asks ? { kind: "needs-you", reason: null } : tile.status}
+						seen={!asks && tile.seen}
+						notStarted={!asks && tile.status === null && tile.words === ORCHESTRATOR_TEXT.notStarted}
 						detail={[tile.agent, ORCHESTRATOR_TEXT.mainCheckout].filter(Boolean).join(" \u00b7 ")}
 						screen={screen}
 						onScreenClick={open}
@@ -100,7 +115,7 @@ export function OrchestratorView(props: OrchestratorViewProps) {
 						changes={[]}
 						actions={actions(props)}
 						after={under(props)}
-						highlighted={tile.status?.kind === "needs-you"}
+						highlighted={asks || tile.status?.kind === "needs-you"}
 					/>
 				</li>
 			</ul>
@@ -123,7 +138,8 @@ function useStart(store: AppStore, repository: string) {
 
 export function OrchestratorSection({ repository }: { repository: string }) {
 	const store = useStore();
-	const tile = orchestratorIn(useAppState(), repository);
+	const state = useAppState();
+	const tile = orchestratorIn(state, repository);
 	const { busy, failure, start } = useStart(store, repository);
 	// Which agents are installed decides the one that starts.
 	useEffect(() => {
@@ -135,6 +151,7 @@ export function OrchestratorSection({ repository }: { repository: string }) {
 			tile={tile}
 			busy={busy}
 			failure={failure}
+			questions={orchestratorQuestions(state, repository)}
 			screen={target?.kind === "running" ? <SessionScreen key={target.session.id} store={store} id={target.session.id} /> : null}
 			onStart={pressed => void start(pressed)}
 			onOpen={session => store.revealSession(session)}

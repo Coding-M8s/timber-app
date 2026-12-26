@@ -16,7 +16,8 @@ import { lastLinesRow } from "./terminal-place";
 /**
  * The phone's Orchestration row and board (issue 1093), as plain decisions so they are tested without a page. Who is
  * a worker, its group, and its words are the desktop's own (src/mainview/orchestration-format.ts and
- * src/shared/worker-groups.ts), from what the phone reads, so the two boards show the same groups and counts.
+ * src/shared/worker-groups.ts), from what the phone reads, so the two boards show the same groups and counts, but
+ * for crew questions (issue 1235), which only the desktop shows.
  */
 
 /** The switch on the Settings screen. It is this phone's own: nothing is sent to the desktop. */
@@ -53,7 +54,11 @@ export interface PhoneWorkerSources {
 
 const isRunningAgent = (session: TerminalSession) => session.kind === "agent" && session.state.kind === "running";
 
-/** The workers of a repository, as the desktop's board has them. */
+/**
+ * The workers of a repository, as the desktop's board has them, but for the
+ * questions of `timber crew ask` (issue 1235): the phone does not show those,
+ * so a worktree asking one is grouped by its agent's status here.
+ */
 export function phoneWorkers(repository: Repository, { arenas, pullRequests, sessions, sleeping = [], issues = {}, dispatches: read }: PhoneWorkerSources): WorkerTile[] {
 	const dispatches = read ?? undefined;
 	return workersOf(repository, {

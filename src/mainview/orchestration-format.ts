@@ -1,5 +1,6 @@
 import { isRunningOrchestrator } from "../shared/orchestrator";
 import { agentById } from "../shared/agent-registry";
+import type { CrewQuestion } from "../shared/crew";
 import type { ArenaList } from "../shared/arenas";
 import { type DispatchState, type TaskRef, isFix } from "../shared/dispatch";
 import { briefTitle } from "../shared/quick-fix";
@@ -24,9 +25,11 @@ import type { IssueEntry } from "./store/state";
  * Pure, so it is tested without a window. A worker is a worktree Timber
  * lists as linked to an issue, or one Dispatch made for a quick fix (issue
  * 1233), unless it is an arena's attempt, or the primary checkout while the
- * orchestrator's tile holds its conversation. Everything
+ * orchestrator's tile holds its conversation. A worktree whose agent asks a
+ * question (issue 1235) has a card too, linked or not, so it can be answered.
+ * Everything
  * here comes from what the window already reads: the worktree list, the
- * linked issues' titles, the pull requests, and the sessions.
+ * linked issues' titles, the pull requests, the sessions, and the questions.
  */
 
 /** The sidebar row's name, and the board's title. */
@@ -49,7 +52,7 @@ export const planAmountLabel = (percent: number) => percent === 0 ? "Nothing" : 
 export const ORCHESTRATION_SETTINGS_TEXT = {
 	description: "A board of each repository's workers, the worktrees linked to an issue and Dispatch's quick fixes, with every agent's live screen.",
 	group: "Orchestration board",
-	groupDescription: "Turning it off only hides the row and the board: it stops no agent and removes no worktree.",
+	groupDescription: "Turning it off hides the row and the board, and agents can then not ask you questions with timber crew ask; it stops no agent and removes no worktree.",
 	label: "Show Orchestration",
 	hint: "Adds an Orchestration row next to Issues in each repository.",
 	place: "Orchestration row",
@@ -80,9 +83,14 @@ export interface WorkerPullRequest {
 	sentence: string;
 }
 
+/** A tile's words while its agent waits for an answer on the card (issue 1235). */
+export const ASKS_WORDS = "Asks a question";
+
 export interface WorkerTile {
 	worktree: Worktree;
-	/** The linked issue's key, as the app writes it: "#41", "TIM-88". `QUICK_FIX_LABEL` for a quick fix. */
+	/** The questions its agents wait on, oldest first (issue 1235). */
+	questions: readonly CrewQuestion[];
+	/** The linked issue's key, as the app writes it: "#41", "TIM-88". `QUICK_FIX_LABEL` for a quick fix, and the worktree's name for one that is neither. */
 	key: string;
 	/** The issue's title, or null when it could not be read, or not yet: the key shows alone then. A quick fix's brief, on one line. */
 	title: string | null;
@@ -124,7 +132,13 @@ export interface WorkerSources {
 	seen: SeenStatuses;
 	/** Whether the orchestrator's tile (issue 1229) holds the worktree's conversation, so it is no worker. */
 	held?: (worktree: Worktree) => boolean;
+	/** The questions that wait for an answer (issue 1235). The desktop's board alone. */
+	questions?: readonly CrewQuestion[];
 }
+
+/** The questions asked from a worktree, oldest first. */
+export const questionsIn = (worktree: Worktree, questions: readonly CrewQuestion[] = []): readonly CrewQuestion[] =>
+	questions.filter(question => question.worktree === worktree.id);
 
 /** The issue title Timber read for the worktree's link, while it still links that issue. */
 function issueTitle(worktree: Worktree, entry: IssueEntry | undefined): string | null {
@@ -185,15 +199,22 @@ function workerName(worktree: Worktree, sources: WorkerSources, task: TaskRef & 
 	return task !== null && isFix(task) && task.brief !== undefined ? { key: QUICK_FIX_LABEL, title: briefTitle(task.brief), brief: task.brief } : null;
 }
 
-/** One worker's tile. */
+/** The agent part while a question waits: whatever its status says, it needs you to answer. */
+const asking = (part: ReturnType<typeof agentPart>): ReturnType<typeof agentPart> =>
+	({ ...part, status: { kind: "needs-you", reason: null }, seen: false, words: ASKS_WORDS });
+
+/** One worker's tile: of a worker, or of a worktree whose agent asks a question, named by itself when it is none. */
 export function workerTile(worktree: Worktree, sources: WorkerSources, remotes?: readonly string[]): WorkerTile | null {
 	const dispatched = dispatchedWorkerOf(sources.dispatches, worktree);
-	const named = workerName(worktree, sources, dispatched);
+	const questions = questionsIn(worktree, sources.questions);
+	const named = workerName(worktree, sources, dispatched) ?? (questions.length > 0 ? { key: worktreeLabel(worktree), title: null, brief: null } : null);
 	if (named === null) return null;
-	const agent = agentPart(worktree, sources);
+	const own = agentPart(worktree, sources);
+	const agent = questions.length === 0 ? own : asking(own);
 	const found = workerPullRequest(worktree, sources.pullRequests);
 	return {
 		worktree,
+		questions,
 		...named,
 		...agent,
 		agent: agent.agent ?? dispatched?.agent ?? null,
@@ -201,21 +222,26 @@ export function workerTile(worktree: Worktree, sources: WorkerSources, remotes?:
 		name: worktreeLabel(worktree),
 		changes: describeWorkerChanges(worktree, remotes),
 		pull: found?.pull ?? null,
-		group: workerGroup({ agent: agent.status?.kind ?? null, pullRequest: found?.state ?? null }),
+		group: workerGroup({ agent: agent.status?.kind ?? null, pullRequest: found?.state ?? null, asks: questions.length > 0 }),
 	};
 }
 
 /**
  * The workers of one repository, in the sidebar's order: its worktrees
  * linked to an issue, the primary checkout too, and Dispatch's quick fixes,
- * less the attempts of an arena, matched as the sidebar matches them (`groupArenaRows`).
+ * less the attempts of an arena, matched as the sidebar matches them
+ * (`groupArenaRows`). A worktree with a question is there either way.
  */
 export function workersOf(repository: Pick<Repository, "worktrees" | "remotes">, sources: WorkerSources): WorkerTile[] {
-	return groupArenaRows(repository.worktrees, sources.arenas).plain.flatMap(worktree => orchestrates(worktree, sources) ? [] : workerTile(worktree, sources, repository.remotes) ?? []);
+	const plain = new Set(groupArenaRows(repository.worktrees, sources.arenas).plain);
+	return repository.worktrees.flatMap(worktree => {
+		if (orchestrates(worktree, sources) || !(plain.has(worktree) || questionsIn(worktree, sources.questions).length > 0)) return [];
+		return workerTile(worktree, sources, repository.remotes) ?? [];
+	});
 }
 
 /** Whether a worktree is the orchestrator's (issue 1229): its orchestrator runs there, or the board's first tile holds it. */
-function orchestrates(worktree: Worktree, sources: WorkerSources): boolean {
+export function orchestrates(worktree: Worktree, sources: Pick<WorkerSources, "sessionsOf" | "held">): boolean {
 	return sources.sessionsOf(worktree).some(isRunningOrchestrator) || sources.held?.(worktree) === true;
 }
 

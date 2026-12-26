@@ -1738,8 +1738,8 @@ Nothing that depends on Timber is offered until a usable one is found.
   fetching a remote base, arena attempts keeping their base and issue,
   `__app-pr`'s `mergeable` and its `viewerIsAuthor` on Bitbucket, the
   workflow named in the app handoff, a review deduction's `finding`,
-  removing an interrupted backup's leftover, and `timber crew`, which the
-  app does not use yet (0.1.1
+  removing an interrupted backup's leftover, and `timber crew`, of which the
+  app answers `ask` only (issue 1235) (0.1.1
   had only the first; 0.1.2 had no `__app-pr`; 0.1.3 read only uppercase
   keys; 0.1.4 had no `--branch` or `--assign`; 0.2.0 had no
   `__app-reviewers` and refused `--reviewer` on Bitbucket; 0.4.0 had no
@@ -6181,7 +6181,8 @@ Dispatch, below, the file overlaps, and the orchestrator's
   (pure) takes a repository's worktrees with `issue.kind === "linked"`, the
   primary checkout too, and Dispatch's quick fixes (see Dispatch), from `groupArenaRows(...).plain`, so an arena's
   attempts are left out exactly as the sidebar matches them, and so is the
-  orchestrator (see below). Each tile's
+  orchestrator (see below). A worktree with a crew question has a tile,
+  linked or not, an attempt too. Each tile's
   session is the newest agent session (`newestAgent` from
   `arena-dashboard-format.ts`), its status `alertStatus`, so a subagent that
   needs you counts as the sidebar and the title bar count it, and an agent's
@@ -6234,6 +6235,33 @@ Dispatch, below, the file overlaps, and the orchestrator's
   as its own change counts: the background check covers the selected worktree
   and those with a running turn, and a hand edit in another shows at the next
   read of that repository.
+- **Crew questions** (issue 1235). Timber's `crew ask` leaves a request file
+  in the folder `TIMBER_APP_CREW` names and prints the reply the app writes
+  there (Timber's docs/ide-contract.md, "Crew commands"). The app, not the
+  session host, makes one folder for each session it starts, kept or not,
+  with `mkdtemp` under /tmp (`timber-app-crew-`, mode 0700), so a host of any
+  version passes it on and the host protocol did not change. `terminals.ts`
+  removes an inherited variable, sets the session's own, and gives Codex,
+  which can trim its shell's environment, a `-c
+  shell_environment_policy.set.TIMBER_APP_CREW=...` at its start only. None
+  on Windows. `src/shared/crew.ts` is the records' parsing;
+  `src/bun/crew.ts` does the files: every 2 seconds it touches each folder's
+  `app` file (removed while Orchestration is off), reads the requests without
+  following links, refuses one from another session, over 128 KiB, of another
+  command, or past 32 waiting, and tells `crewQuestionsChanged`.
+  `answerCrewQuestion` writes `<id>.reply.json` with a link, so a reply there
+  is never written over, and only while the request is still there; issue
+  1242 passes `from: "orchestrator"`. Only kept sessions are recorded, in
+  `crew-folders.json` beside the settings: a quit keeps their folders without
+  `app`, the next launch takes them up and removes those of sessions that are
+  gone, and only when the host's sessions are all known. Sessions another copy
+  of the app took are left alone. Request files do not say whether their
+  command still runs, so `src/bun/crew-waiting.ts` reads /proc (Linux) for the
+  user's `crew ask` processes with one of these folders: a question seen
+  waiting and then not for 30 seconds leaves the card and stays off over a
+  restart until it is asked again. Where that cannot be read, no question
+  leaves and the card says nothing about waiting. The request, like any file
+  there, is only text from some program of this user: it is shown as text.
 - **Answering on a card** (issue 1228). The question is read from the card's
   own preview terminal: `TerminalPreview` says what it drew (`screen`,
   `seq`, `onDrawn`), `SessionScreen` hands it up (`onDrawing`), and

@@ -1,4 +1,5 @@
 import type { AppUpdateState } from "./app-update";
+import type { CrewQuestion } from "./crew";
 import type { DispatchState } from "./dispatch";
 import type { RepositoryFetch } from "./git-fetch";
 import type { WorktreeHandoff } from "./handoff";
@@ -79,6 +80,11 @@ export const ENGINE_EVENTS = {
 	 * whole new state, as `Engine.readDispatches` answers it.
 	 */
 	dispatchesChanged: { audience: "window", open: asIs<DispatchState>() },
+	/**
+	 * The questions agents wait on with `timber crew ask` changed (issue 1235):
+	 * it carries the whole list, as `Engine.readCrewQuestions` answers it.
+	 */
+	crewQuestionsChanged: { audience: "window", open: asIs<CrewQuestion[]>() },
 	/**
 	 * What a Slack bot did on this machine, for its log (issue 672): who
 	 * called it or was refused, by name, and whether a reply was posted or

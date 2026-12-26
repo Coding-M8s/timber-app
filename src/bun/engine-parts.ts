@@ -17,6 +17,7 @@ import { createRepositoryReader } from "./repository-reader";
 import { type RepositoryTurns, createRepositoryTurns } from "./repository-turns";
 import type { SettingsHolder } from "./settings";
 import { type TerminalDependencies, type TerminalSessions, createTerminalSessions } from "./terminals";
+import { type CrewAsks, type CrewAsksDependencies, createCrewAsks } from "./crew";
 import { type TrialSections, createTrialSections } from "./trial-sections";
 import { type WorktreeTextSearch, createWorktreeTextSearch } from "./worktree-text-search";
 
@@ -76,13 +77,16 @@ export interface SessionPartsOptions {
 	/** The base an arena's attempt is compared with (see ./file-changes.ts). */
 	attemptBase?: Parameters<typeof createFileChanges>[0]["attemptBase"];
 	/** Everything the terminal sessions take but the finders, which are the list's. */
-	terminals: Omit<TerminalDependencies, "findRepository" | "findKnownRepository">;
+	terminals: Omit<TerminalDependencies, "findRepository" | "findKnownRepository" | "crew">;
+	/** The sessions' crew folders but the sessions themselves (see ./crew.ts). */
+	crew: Omit<CrewAsksDependencies, "session">;
 }
 
 export interface SessionParts {
 	writes: GitWrites;
 	fileChanges: FileChanges;
 	terminals: TerminalSessions;
+	crew: CrewAsks;
 	commitHistory: CommitHistory;
 	trialSections: TrialSections;
 	textSearch: WorktreeTextSearch;
@@ -98,18 +102,28 @@ export interface SessionParts {
 
 export function createSessionParts({ repositories }: Pick<ListParts, "repositories">, options: SessionPartsOptions): SessionParts {
 	const { turns = createRepositoryTurns(), onWritten, attemptBase, terminals } = options;
+	const crew = createCrewAsks({
+		...options.crew,
+		session: id => {
+			const session = sessions.list().find(candidate => candidate.id === id && candidate.state.kind === "running");
+			return session === undefined ? null : { repository: session.repository, worktree: session.worktree, name: session.name };
+		},
+	});
 	const find = { known: (path: string) => repositories.findKnown(path), fresh: (path: string) => repositories.findRecent(path) };
 	const writes = createGitWrites({ findRepository: path => repositories.find(path), turns, ...onWritten && { onWritten } });
+	const sessions = createTerminalSessions({
+		...terminals,
+		crew,
+		findRepository: path => repositories.find(path),
+		// Opening a session asks the last listing first; Setup and every refusal read again (see ./listed-worktree.ts).
+		findKnownRepository: path => repositories.findKnown(path),
+	});
 	return {
 		writes,
+		crew,
 		// A read of the changes uses the last listing, so an edit does not run `timber ls` before it (issue 867); the writes keep their own finder.
 		fileChanges: createFileChanges({ ...attemptBase && { attemptBase }, findRepository: find, writes }),
-		terminals: createTerminalSessions({
-			...terminals,
-			findRepository: path => repositories.find(path),
-			// Opening a session asks the last listing first; Setup and every refusal read again (see ./listed-worktree.ts).
-			findKnownRepository: path => repositories.findKnown(path),
-		}),
+		terminals: sessions,
 		commitHistory: createCommitHistory({ findRepository: find }),
 		trialSections: createTrialSections({ findRepository: find }),
 		textSearch: createWorktreeTextSearch({ findRepository: find }),

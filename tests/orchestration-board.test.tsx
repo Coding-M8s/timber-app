@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
+import { CrewQuestionView, type CrewQuestionViewProps, NOT_WAITING } from "../src/mainview/components/card-addons/CrewQuestion";
 import { OrchestrationBoardView, type OrchestrationBoardViewProps } from "../src/mainview/components/OrchestrationBoard";
 import { type OrchestrationDraft, OrchestrationSectionView } from "../src/mainview/components/settings/OrchestrationSection";
 import { titleBarNames } from "../src/mainview/components/TitleBar";
@@ -13,6 +14,7 @@ import type { IssueEntry } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import { AGENTS } from "../src/shared/agent-registry";
 import type { ArenaList } from "../src/shared/arenas";
+import type { CrewQuestion } from "../src/shared/crew";
 import type { IssueLink, Repository, Worktree } from "../src/shared/model";
 import type { PullRequest, PullRequestList } from "../src/shared/pull-requests";
 import type { TerminalSession } from "../src/shared/terminal";
@@ -162,9 +164,86 @@ describe("a worker's tile in words", () => {
 	});
 });
 
+describe("a worktree whose agent asks (issue 1235)", () => {
+	const question = (path: string, fields: Partial<CrewQuestion> = {}): CrewQuestion => ({
+		session: "s1", id: "a".repeat(32), repository: TIMBER, worktree: `id:${path}`, name: "Codex", text: "Which port?\n1. 8080\n2. 3000", askedAt: 1, waiting: true, ...fields,
+	});
+	const working = { status: { state: "working" } as TerminalSession["status"] };
+
+	test("is in Needs you and says it asks, whatever its agent and pull request say", () => {
+		const [worker] = workersOf(repositoryOf([worktree("/w/a", { issue: linked("1") })]), sources({
+			sessions: [session("s1", "/w/a", working)], pullRequests: pulls({ "/w/a": pull(3, { state: "merged" }) }), questions: [question("/w/a")],
+		}));
+		expect([worker!.group, worker!.words, worker!.status, worker!.questions.length]).toEqual(["needs-you", "Asks a question", { kind: "needs-you", reason: null }, 1]);
+	});
+
+	test("has a card with no issue linked, and as an arena's attempt, by its name", () => {
+		const arenas = {
+			state: "listed",
+			arenas: [{
+				name: "demo", outcome: "read", base: { ref: "refs/heads/main", commit: "abc" }, createdAt: null, ticket: null, active: false, winner: null,
+				attempts: [{ label: "codex-1", tool: "codex", preset: "codex", model: null, effort: null, branch: "arena/demo/codex-1", path: "/w/codex-1", state: "launched", stage: "launched", git: "ok", archive: null }],
+			}],
+		} as ArenaList;
+		const listed = repositoryOf([worktree("/w/plain"), worktree("/w/quiet"), worktree("/w/codex-1")]);
+		const workers = workersOf(listed, sources({ arenas, questions: [question("/w/plain"), question("/w/codex-1", { id: "b".repeat(32) })] }));
+		expect(workers.map(worker => [worker.key, worker.group])).toEqual([["plain", "needs-you"], ["codex-1", "needs-you"]]);
+		expect(workersOf(listed, sources({ arenas }))).toEqual([]);
+	});
+
+	test("is no worker while the orchestrator holds it, whose tile has the question", () => {
+		const listed = repositoryOf([worktree("/w/main", { primary: true })]);
+		expect(workersOf(listed, sources({ questions: [question("/w/main")], held: () => true }))).toEqual([]);
+	});
+
+	test("its card shows the words, the choices, a field, and which session asked when it is not the screen's", () => {
+		const view = (more: Partial<CrewQuestionViewProps>) => renderToStaticMarkup(
+			<CrewQuestionView question={question("/w/a")} asker={null} draft="" sending={false} failure={null} onDraft={() => {}} onPress={() => {}} onEnter={() => {}} {...more} />,
+		);
+		const markup = view({});
+		expect(markup).toContain("Which port?");
+		expect(markup.match(/class="card-answer"/g)).toHaveLength(2);
+		expect(markup).toContain('aria-label="Your answer"');
+		expect(markup).toMatch(/crew-question-send" disabled=""/);
+		expect(markup).not.toContain("Asked by");
+		expect(markup).not.toContain(NOT_WAITING);
+		const other = view({ asker: "Codex 2", question: question("/w/a", { waiting: false }), draft: "8080", failure: "This question was answered already." });
+		expect(other).toContain("Asked by Codex 2");
+		expect(other).toContain(NOT_WAITING);
+		expect(other).toContain("This question was answered already.");
+		expect(other).not.toMatch(/crew-question-send" disabled=""/);
+		// Where the app cannot tell, it says nothing about waiting.
+		expect(view({ question: question("/w/a", { waiting: null }) })).not.toContain(NOT_WAITING);
+	});
+
+	test("the store has the questions asked before and after it started, and keeps what was written until it is sent", async () => {
+		const engine = createMockEngine(sampleRepositories);
+		const sample = (sampleRepositories[0] as Repository).worktrees[1]!;
+		const opened = await engine.openTerminal({ repository: TIMBER, worktree: sample.path, cols: 80, rows: 24 });
+		if (opened.outcome !== "opened") throw new Error("not opened");
+		const id = opened.session.id;
+		const early = (await engine.askCrew(id, "Early?"))!;
+		const store = createAppStore(engine, manualClock().schedule);
+		const stop = store.start();
+		await settle();
+		expect(store.getState().crewQuestions).toEqual([early]);
+		const late = (await engine.askCrew(id, "Late?"))!;
+		expect(store.getState().crewQuestions.map(each => each.text)).toEqual(["Early?", "Late?"]);
+		store.keepCrewDraft(early.id, "  ");
+		expect(await store.answerCrewQuestion({ session: id, id: early.id, text: "  " })).toEqual({ outcome: "refused", message: "Write an answer first." });
+		expect(store.crewDraft(early.id)).toBe("  ");
+		store.keepCrewDraft(late.id, "yes");
+		expect(await store.answerCrewQuestion({ session: id, id: late.id, text: "yes" })).toEqual({ outcome: "sent" });
+		expect(store.crewDraft(late.id)).toBe("");
+		expect(await store.answerCrewQuestion({ session: id, id: late.id, text: "no" })).toEqual({ outcome: "refused", message: "This question was answered already." });
+		expect(store.getState().crewQuestions).toEqual([early]);
+		stop();
+	});
+});
+
 describe("the board's view", () => {
 	const tile = (fields: Partial<WorkerTile>): WorkerTile => ({
-		worktree: worktree("/w/a"), key: "#1", title: "Fix the thing", session: null, status: null, seen: false, words: "Not started", agent: null, workflow: null, brief: null, name: "a",
+		worktree: worktree("/w/a"), questions: [], key: "#1", title: "Fix the thing", session: null, status: null, seen: false, words: "Not started", agent: null, workflow: null, brief: null, name: "a",
 		note: "No agent runs in this worktree.", changes: ["Clean"], pull: null, group: "idle", ...fields,
 	});
 	const view = (workers: WorkerTile[], more: Partial<OrchestrationBoardViewProps> = {}) => renderToStaticMarkup(<OrchestrationBoardView name="timber" workers={workers} limit={3} limitText={{ workflow: null, before: "At most" }} onLimit={() => {}} onStart={() => {}} onRemove={() => {}} onAgent={() => {}} onCopyBrief={() => {}} {...more} onDispatch={() => {}} onOpen={() => {}} onOpenPullRequest={() => {}} />);

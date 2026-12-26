@@ -1,10 +1,11 @@
 import { type ComponentType, Fragment } from "react";
 import { AgentQuestionAddOn } from "./AgentQuestion";
 import type { CardAddOnProps } from "./card-addon";
+import { CrewQuestionAddOn } from "./CrewQuestion";
 import { FileOverlapsAddOn } from "./FileOverlaps";
 
 /** The parts a worker's card has under its tile, in the order they are drawn. Each is a component in a file of its own in this folder. */
-const CARD_ADDONS: readonly ComponentType<CardAddOnProps>[] = [AgentQuestionAddOn, FileOverlapsAddOn];
+const CARD_ADDONS: readonly ComponentType<CardAddOnProps>[] = [AgentQuestionAddOn, CrewQuestionAddOn, FileOverlapsAddOn];
 
 export function CardAddOns(props: CardAddOnProps) {
 	// Another agent session in the worktree starts every part afresh.

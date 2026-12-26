@@ -57,6 +57,8 @@ export async function createEngine(): Promise<Engine> {
 	// For themes: timberMock.setThemeImport(text) gives Import a file, and timberMock.exportedThemes() lists what Export wrote.
 	// For icons: timberMock.setIconFile(bytes) gives Choose image file its bytes (else the browser's picker opens), and
 	// timberMock.setRemoteIcon(path, null) acts out a repository whose origin is not on GitHub or Bitbucket.
+	// For a question on a card of the Orchestration board: timberMock.askCrew(session, "Which port?\n1. 8080\n2. 3000"),
+	// with a session's id from timberMock.listTerminals().
 	// For agent sessions: timberMock.missingExecutables(["codex"]) acts out an agent that is not on the PATH.
 	// For timber new typed in a terminal: timberMock.typeTimberNew("/work/timber", "feat/x", true) hands a new worktree to the app,
 	// timberMock.typeTimberNew("/work/timber", "feat/x", true, { setup: { workflow: null } }) one whose setup Timber left to the app,
