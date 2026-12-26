@@ -101,6 +101,8 @@ export interface PhoneTerminalSource {
 	unsupported: string | null;
 	/** Whether the desktop's terminals count emoji as today's agents do now (`Preferences.terminalGraphemes`). Left out, they do not. */
 	graphemes?(): boolean;
+	/** Whether the session's program hides what is typed now (./hidden-input.ts). Left out, it is never said to. */
+	hidesInput?(id: string): Promise<boolean>;
 }
 
 /**
@@ -468,7 +470,7 @@ export function cacheControlOf(pathname: string, extension: string): string | nu
 }
 
 /** The bridge's own calls that wait for nothing, so each answers before anything the socket is sent later. */
-type AtOnce = Exclude<PhoneSocketMethod, "watchWorktree" | "finishFileSave" | "finishClip" | "readIssueAttempt">;
+type AtOnce = Exclude<PhoneSocketMethod, "watchWorktree" | "finishFileSave" | "finishClip" | "readIssueAttempt" | "readHiddenInput">;
 
 /**
  * The bridge's answer to each of its own calls (issue 1081): given the socket and the params its entry's reader took,
@@ -499,6 +501,8 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	const fitted = new Map<string, Map<string, boolean>>();
 	/** Reads in flight, by method and params, so the same read asked again while it runs shares it. A write is never in here. */
 	const inFlight = new Map<string, Promise<unknown>>();
+	/** The `readHiddenInput` calls running now, of every phone. */
+	let hiddenReads = 0;
 	/**
 	 * Reads and writes asked for and not answered yet, shared reads included, over every socket: a handler runs on after its
 	 * socket closes, so a phone that pairs again does not start afresh.
@@ -782,6 +786,18 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			if (!stillConnected(socket)) throw new Error(NOT_CONNECTED_AGAIN);
 			return options.attempts?.read(attempt) ?? { state: "unknown" };
 		},
+		readHiddenInput: async (socket, id) => {
+			if (!stillConnected(socket)) throw new Error(NOT_CONNECTED_AGAIN);
+			if (!socket.data.subscriptions.has(id)) throw new Error("This phone is not following that terminal.");
+			// Each starts a process, so they are counted, apart from the other reads. Not shared: a running one may have read too early.
+			if (hiddenReads >= MAX_READS_IN_FLIGHT) throw new Error(READS_BUSY);
+			hiddenReads += 1;
+			try {
+				return await terminals?.hidesInput?.(id) ?? false;
+			} finally {
+				hiddenReads -= 1;
+			}
+		},
 		// Async, so it answers after the watch is asked for even on a bridge without `edits`, as before.
 		watchWorktree: async (socket, place) => {
 			socket.data.watching = place;
@@ -790,13 +806,13 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	};
 
 	/**
-	 * Answers one of the bridge's own calls: the four that wait once their promise settles, every other at once. Chosen
+	 * Answers one of the bridge's own calls: the five that wait once their promise settles, every other at once. Chosen
 	 * by method, not by what the entry gives, since a void entry made async would still compile.
 	 */
 	function answerSocket(socket: Socket, method: PhoneSocketMethod, params: unknown, reply: (message: PhoneAnswer) => void, request: number): Promise<void> | void {
 		// The params were taken by this method's own reader in `admitted`, which TypeScript cannot pair with the method.
 		const answerOf = socketAnswers[method] as (socket: Socket, params: unknown) => unknown;
-		if (method === "watchWorktree" || method === "finishFileSave" || method === "finishClip" || method === "readIssueAttempt") return settle(reply, request, () => answerOf(socket, params));
+		if (method === "watchWorktree" || method === "finishFileSave" || method === "finishClip" || method === "readIssueAttempt" || method === "readHiddenInput") return settle(reply, request, () => answerOf(socket, params));
 		try {
 			reply({ id: request, result: answerOf(socket, params) ?? null });
 		} catch (error) {

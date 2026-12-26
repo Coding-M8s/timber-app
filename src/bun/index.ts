@@ -144,6 +144,7 @@ import { arenasWithColors, createSidebarTags, goodListings } from "./sidebar-tag
 import { createPortAddresses } from "./port-addresses";
 import { createPhoneFileSaves } from "./phone-file-saves";
 import { createPhoneAttempts } from "./phone-attempts";
+import { hidesInput } from "./hidden-input";
 import { createPhoneClips } from "./phone-clips";
 import { createPhoneUploads, phoneUploadsFolder } from "./phone-uploads";
 import { type PhoneBridge, bridgeStatus, phoneHost, startPhoneBridge, startedBridge } from "./phone-bridge";
@@ -1661,6 +1662,7 @@ function startPhoneBridgeNow(): void {
 		// Read once: whether a pseudo terminal can start is fixed for the platform while the app runs.
 		terminals: {
 			snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(), redraw: id => terminals.redraw(id), graphemes: () => graphemes,
+			hidesInput: id => hidesInput(terminals.leaders().find(leader => leader.id === id)?.pid),
 			// A phone lends columns, or has the session at its own width: the window hears it through the session's record, every following phone through its size.
 			lend: (id, cols, fits) => {
 				terminals.lend(id, cols, fits);

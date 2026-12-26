@@ -10,6 +10,7 @@ import type { PhonePlatform } from "./platform";
 import type { PushView } from "./push-state";
 import { type Folds, changedFolds, openAround, readFolded, toggleFolded } from "./folded";
 import { useFileDrafts } from "./use-file-drafts";
+import { useKeptTyping } from "./use-kept-typing";
 import { useRecentFiles } from "./use-recent-files";
 import { turnHelp } from "./turn-repair";
 import { type SavedPlaces, createPlaces } from "./places";
@@ -294,10 +295,11 @@ function useKeptForDesktop(platform: PhonePlatform, desktop: CurrentDesktop, dem
 	const { folded, foldsNow, keepFolds } = useFolds(platform, desktop, demoActive);
 	const recentFiles = useRecentFiles(platform, desktop, demoActive);
 	const fileDrafts = useFileDrafts(platform, desktop, demoActive);
+	const keptTyping = useKeptTyping(platform, desktop, demoActive, sessions);
 	const issueBoards = useIssueBoards(desktop);
 	const orchestration = useOrchestrationKept(platform, desktop, demoActive);
 	usePlatformKept(platform, desktop);
-	return { keepNotice, setKeepNotice, waitingOrder, setWaitingOrder, notice, setupWaits, reveal, setReveal, places, folded, foldsNow, keepFolds, recentFiles, fileDrafts, issueBoards, orchestration };
+	return { keepNotice, setKeepNotice, waitingOrder, setWaitingOrder, notice, setupWaits, reveal, setReveal, places, folded, foldsNow, keepFolds, recentFiles, fileDrafts, keptTyping, issueBoards, orchestration };
 }
 
 interface CurrentDesktopParts {
@@ -859,6 +861,7 @@ function settingsScreen({ phone, platform, push, colors }: ScreenView) {
 			colors={colors.colors}
 			onChangeColors={colors.change}
 			terminals={platform}
+			dropKept={phone.keptTyping.clear}
 			dictation={platform.dictation}
 			keyRow={platform.keyRow}
 			turning={turnHelp(platform.homeScreen)}
@@ -878,7 +881,7 @@ function worktreeScreen({ phone, platform, appearance, reload, looked }: ScreenV
 	if (found === null || engine === null) return null;
 	const { workspace, setScreen, setupWaits, reloadTick } = phone;
 	const origin = originOfWorktree(screen);
-	return <WorktreeScreen key={found.key} engine={engine} place={phone.demoActive ? undefined : phone.places.worktree(found.worktree.id)} restored={found.restored} openSession={found.session} initialTab={found.tab} recentFiles={phone.recentFiles} drafts={phone.fileDrafts} pullRequests={workspace.pullRequests[found.repository.path]} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} device={platform} onBack={() => setScreen(originScreen(origin))} leaveFromSession={isBoard(origin)} onReload={() => void reload(engine, found.repository.path)} onRemoved={() => leaveRemoved(phone, found.worktree.id, () => void reload(engine, found.repository.path))} onSession={session => applySession(phone, session)} onWaiting={waiting => setupWaits.run(engine, () => engineOf(phone), { notes: [], waiting })} onNewWorktree={workflow => setScreen({ name: "new-worktree", repository: found.repository.path, workflow, from: found.worktree.id, origin })} onNewBranch={session => setScreen({ name: "new-worktree", repository: found.repository.path, from: found.worktree.id, base: startBaseOf(found.worktree), session, origin })} onOpenElsewhere={session => setScreen({ name: "worktree", id: session.worktree, session: session.id })} />;
+	return <WorktreeScreen key={found.key} engine={engine} place={phone.demoActive ? undefined : phone.places.worktree(found.worktree.id)} restored={found.restored} openSession={found.session} initialTab={found.tab} recentFiles={phone.recentFiles} drafts={phone.fileDrafts} pullRequests={workspace.pullRequests[found.repository.path]} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} device={{ ...platform, typing: phone.keptTyping.typing }} onBack={() => setScreen(originScreen(origin))} leaveFromSession={isBoard(origin)} onReload={() => void reload(engine, found.repository.path)} onRemoved={() => leaveRemoved(phone, found.worktree.id, () => void reload(engine, found.repository.path))} onSession={session => applySession(phone, session)} onWaiting={waiting => setupWaits.run(engine, () => engineOf(phone), { notes: [], waiting })} onNewWorktree={workflow => setScreen({ name: "new-worktree", repository: found.repository.path, workflow, from: found.worktree.id, origin })} onNewBranch={session => setScreen({ name: "new-worktree", repository: found.repository.path, from: found.worktree.id, base: startBaseOf(found.worktree), session, origin })} onOpenElsewhere={session => setScreen({ name: "worktree", id: session.worktree, session: session.id })} />;
 }
 
 /** Done removed a worktree (issue 458): its screen goes to Workspace, and its repository is read again. */

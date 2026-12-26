@@ -5093,6 +5093,15 @@ Typing into the Terminal (issues 949 and 1157; see [docs/phone.md](phone.md)):
   clock, and at most 8px between the keys and the keyboard, or the home bar's
   padding when it is closed.
 
+What was typed while not connected (issue 1165; see [docs/phone.md](phone.md)), only with "Keep
+what you type while not connected" on:
+
+- First over the key row, a part of its own: "Not sent yet" in 12px `text2`, under it the words in 14px `text`, up to
+  three lines (one sideways) that scroll to their end, and on the right "Send" and "Discard", drawn as keys and
+  44px high. While not connected there is only "Discard". Sideways with the keyboard up, the answer buttons
+  (issue 1163) are one line high while words wait.
+- The keyboard button stays on while the words can be typed, and the other keys are off.
+
 Arranging the key row (issue 1158; see [docs/phone.md](phone.md)), only with "Rearrange
 the key row" on in the phone's Settings:
 
@@ -5382,6 +5391,7 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   Then "Answer buttons" (issue 1163): a switch right of the title, off at first, with
   "When Claude Code or Codex asks a question, show its choices as buttons under the
   terminal. The phone reads them from the terminal, and one tap types that answer." under it.
+  And in the same style "Keep what you type while not connected" (issue 1165), off at first.
   Only where dictation is available (a secure context, and a speech
   recognizer in the browser or a microphone it can record), the dictation rows (issue 461), in the same
   style, kept on the phone: "Pause before listening stops" with a

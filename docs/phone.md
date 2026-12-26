@@ -244,7 +244,8 @@ forgets the saved desktop. A removed phone can pair again, but only with a
 new code, and it gets a new device id.
 
 Both also forget where the person left off on that phone (see
-[reopen where you left off](#issue-911-reopen-where-you-left-off)).
+[reopen where you left off](#issue-911-reopen-where-you-left-off)), and the words
+kept while it was not connected (issue 1165).
 The log says when the desktop refuses a phone it knows, with the name it
 paired with, the first 6 characters of its id, and why, never a token or a
 key: its key is not the one it paired with, its token is not, or it was
@@ -375,6 +376,9 @@ null. The bridge answers it, and it is a write, since it takes the session's
 notification back. Issue 815 makes it read the session too: Done, Error, and
 crashed are then seen on the desktop and on every phone (see "Issue 815: mark
 read, and the agents summary"). It carries no state, only the id.
+Issue 1165 adds `readHiddenInput`, which the bridge answers for a session the phone
+follows: whether its program hides what is typed now, as for a password. It is a read,
+and only a phone with the switch on asks it.
 Issue 822 adds five reads for the file browser: `listWorktreeFolder`,
 `listWorktreeFiles`, `readWorktreeFile`, `readImageFile`, and
 `readShowIgnoredFiles`. They are the window's own calls, taken only in the
@@ -1876,7 +1880,8 @@ and [Issue 1157](#issue-1157-one-key-row-and-no-text-box)).
   Stop sends Ctrl-C. A request types at most 8,192
   characters (`MAX_TYPED_LENGTH`). Typing is never
   queued: while the page is not connected the keys, the field, and Stop are
-  off, and a write asked meanwhile is dropped, never sent after a reconnect.
+  off, and a write asked meanwhile is dropped, never sent after a reconnect. A switch keeps
+  the words for the person to send later (see [Issue 1165](#issue-1165-keeping-what-is-typed-while-not-connected)).
   A write is answered before any read in flight and never counts toward the
   8 reads in flight.
 - **Enter, and why it was sent twice (issue 865).** An agent reads text and a
@@ -2707,6 +2712,8 @@ demo too); Back returns to Workspace. It holds, in order:
   keys as a list. See [Issue 1158](#issue-1158-arranging-the-key-row).
 - "Answer buttons" (issue 1163), off at first, kept on the phone. See
   [Issue 1163](#issue-1163-answering-an-agents-question).
+- "Fit terminals to this phone" and "Tap to move the cursor" (issue 1161), and "Keep what you
+  type while not connected" (issue 1165), each off at first.
 - The dictation settings (issue 461), only where dictation is available, with
   "Dictate through the desktop" (issue 829) where the page can record.
 - "If the screen does not turn" (issue 1159), on an iPhone or iPad only: what to do. See
@@ -5162,6 +5169,52 @@ switch is on.
 
 - Turn on "Answer buttons" in the phone's Settings, open a session whose agent asks, and
   tap an answer: it is answered once, and the buttons go. Upright and sideways.
+
+## Issue 1165: keeping what is typed while not connected
+
+"Keep what you type while not connected", a switch on the phone's Settings screen, off at first and
+kept on that phone. With it off nothing is kept, as before.
+
+- **While not connected** the hidden field and the keyboard stay on. What is typed shows over the
+  key row as "Not sent yet" and is kept on the phone. Autocorrect, a composed word, and Backspace work on it as
+  they do in the terminal, at its end only. The keys and Stop are off. Enter, Ctrl, and every other
+  key are never kept, and a line break in a paste is a space. Dictated words that were heard as the connection went are kept too.
+- **Once connected again** and the terminal is drawn, Send types the words at the terminal's
+  cursor, as one paste for an agent, without Enter. Discard throws them away, at any time. Nothing is sent
+  without the tap. Letters typed from then on go to the terminal, and the kept words wait.
+- **Never twice.** Send takes the words out of the phone's storage before the first of them goes, so a second tap or
+  tab has none. If the connection is lost in that moment, they may be gone, and the
+  page says to look, as for any key.
+- **Never to another session.** They are kept under the session's id (`src/phone/kept-typing.ts`), a random one that is not used
+  again. A session that was closed, or that sleeps and wakes as a new one, leaves its words behind; they go after 7 days.
+- **Cleared** by Send and Discard, by turning the switch off, by Disconnect and Revoke (once the phone hears
+  it was removed), and when another desktop is paired. Where the phone has no room, they last until the page closes, and
+  the line says so.
+- **Passwords.** Nothing is kept while the program hides what is typed. The desktop knows it by the
+  terminal's settings: echo off with line mode on, which `stty` reads without changing anything (`src/bun/hidden-input.ts`). The
+  phone asks as the terminal is drawn, at most every half second while output comes, and once more a second after the last
+  of it (`readHiddenInput`). `ssh`, a
+  multiplexer, and Windows cannot be told that way, so the phone also looks at the text before the cursor, over wrapped rows too: one that ends as
+  "Password:", a passphrase, a PIN, or a code does (`asksForSecret` in `src/phone/hidden-input.ts`). Until the
+  desktop has answered nothing is kept. A program is known only by those words when it
+  hides its input just before the connection is lost (within about a second), or more than a second after its last output. One that asks
+  after the connection was lost cannot be known. Nor is a prompt read whole that wraps in the left one of two
+  multiplexer panes side by side.
+- **Not kept:** letters typed in the moments before the phone knows that the connection is lost. They may have
+  arrived, so the page says to look. Typing in a session opened while not connected is not kept either, since the
+  phone has not seen what its program asks for.
+- **After a reload** without a connection the page has no list of sessions, so the words show once it is
+  connected and the session is open.
+- **The demo** has no connection to lose. With the switch on, its first Claude Code session has words waiting.
+
+### Not checked on a real phone
+
+Checked in headless Chrome at a phone's size only. A person with an iPhone still has to check, in Safari and in the
+home-screen app, with the switch on:
+
+- That the keyboard stays open in airplane mode, and typing shows over the keys, with autocorrect and a swiped word.
+- That the words are there after the app was closed and opened again, and one tap on Send types them once.
+- That nothing is kept at the password prompt of `sudo`.
 
 ## Not yet
 

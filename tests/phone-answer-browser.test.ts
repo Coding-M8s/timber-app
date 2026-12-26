@@ -194,6 +194,27 @@ describe.skipIf(browserPath === null)("the answers of an agent's question", () =
 		expect(typed).toEqual(["4"]);
 	});
 
+	test("stay beside words not sent yet (issue 1165), sideways with the keyboard up too, and an answer leaves the words", async () => {
+		const { session, typed, print } = await desktop();
+		await pair();
+		await toSettingsAndOn();
+		await phone!.evaluate(`localStorage.setItem("timber-phone-terminal-keep-typing", "on"); localStorage.setItem("timber-phone-kept-typing:${session.id}", JSON.stringify({ text: "and add a test", at: Date.now() }))`);
+		await openSession(repository.path, session.id);
+		print(recorded("claude-permission") + report("state=blocked:kind=permission"));
+		await buttons(4);
+		await phone!.until(`document.querySelector("[data-kept=send]")`, "Send showed");
+		await phone!.turn("sideways");
+		await phone!.keyboard(200);
+		await phone!.until(`document.querySelector("[data-screen=terminal]").dataset.keyboard === "open"`, "the page saw the keyboard");
+		await phone!.until(`document.querySelector(".key-bar").getBoundingClientRect().bottom <= visualViewport.height && document.querySelector(".terminal-pane").getBoundingClientRect().height > 0`, "the keys were over the keyboard, under a part of the terminal");
+		await phone!.keyboard(0);
+		await phone!.turn("upright");
+		await settled();
+		await phone!.tap("[data-answer='4']");
+		await buttons(0);
+		expect([typed, await phone!.evaluate(`document.querySelector(".kept-words").textContent`)]).toEqual([["4"], "and add a test"]);
+	});
+
 	test("the demo shows one, which goes on once it is answered", async () => {
 		await desktop();
 		phone = await openPhonePage(`http://127.0.0.1:${bridge!.port}/`);
