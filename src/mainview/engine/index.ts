@@ -89,7 +89,7 @@ export async function createEngine(): Promise<Engine> {
 	// /work/billing, on Bitbucket, has the pr bot invoice-fixer: approve it and turn it on, give it an issue with
 	// timberMock.setBotIssues("/work/billing", "invoice-fixer", [...]), end its agent, then make its pull request merged
 	// with timberMock.setPullRequests and its merge checked with timberMock.setBotVerify(path, worktree, { outcome: "verified", ... }).
-	// A failed verify with Timber's words, such as an older Timber's refusal of Bitbucket, shows in the bot's log.
+	// A failed verify with Timber's words shows in the bot's log.
 	// The billing worktree feat/tax-rules shows every kind of change.
 	// A removal and a fetch take a moment here, so the running state can be seen.
 	engine.setDoneDelay(900);

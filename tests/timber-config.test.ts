@@ -382,7 +382,7 @@ describe.skipIf(realTimber === null)("with the real Timber", () => {
 			"",
 		].join("\n"));
 		const { JIRA_EMAIL: _email, JIRA_API_TOKEN: _token, LINEAR_API_KEY: _key, ...rest } = process.env;
-		environment = { ...rest, XDG_CONFIG_HOME: xdg, CI: "1" };
+		environment = { ...rest, XDG_CONFIG_HOME: xdg, CI: "1", TIMBER_KEYRING: "off" };
 	});
 	afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
@@ -531,7 +531,7 @@ describe.skipIf(!canSaveWorkflows(realTimber))("named workflows with a real Timb
 		git(repository, "commit", "-q", "-m", "init");
 		writeFileSync(join(repository, ".timber.toml"), 'base_branch = "main"\n[hooks]\npost_create = ["bun install"]\n[arena.agents.fast]\ntool = "codex"\ncommand = "codex"\n');
 		const { JIRA_EMAIL: _email, JIRA_API_TOKEN: _token, LINEAR_API_KEY: _key, ...rest } = process.env;
-		environment = { ...rest, XDG_CONFIG_HOME: xdg, CI: "1" };
+		environment = { ...rest, XDG_CONFIG_HOME: xdg, CI: "1", TIMBER_KEYRING: "off" };
 	});
 	afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 

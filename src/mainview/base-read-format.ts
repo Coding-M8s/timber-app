@@ -56,10 +56,10 @@ export function newWorktreeCommand(request: NewWorktreeRequest, read: BaseRead |
 
 /**
  * Run `timber new` from this base: a remote base is fetched first. When the
- * remote has no such branch, or the fetch fails for one never fetched here,
- * nothing else runs and the answer says why, as a failure of the fetch's
- * command. A branch fetched before is used as of that fetch when the fetch
- * fails otherwise, as offline.
+ * fetch fails, as offline, nothing else runs and the answer says why, as a
+ * failure of the fetch's command: `timber new` fetches a remote base itself
+ * and stops when it cannot. The app's fetch comes first for its longer time
+ * limit and its words, and leaves Timber's little to do.
  */
 export async function newWorktreeFrom(
 	store: { fetchBaseBranch(request: BaseFetchRequest): Promise<BaseFetchResult> },
@@ -70,8 +70,7 @@ export async function newWorktreeFrom(
 	const fetch = baseFetchOf(request.repository, read);
 	if (fetch !== null && read?.kind === "remote" && request.base !== null) {
 		const fetched = await store.fetchBaseBranch({ repository: request.repository, remote: read.remote, branch: read.branch });
-		// Offline, a branch fetched before is used as of that fetch, as Timber used it before the app fetched first.
-		if (fetched.outcome === "failed" && (fetched.missing === true || read.commit === null)) {
+		if (fetched.outcome === "failed") {
 			const failure = { command: describeBaseStep(fetch, request.repository), diagnostic: `${fetched.message} No worktree was made.`, output: null };
 			return { outcome: "failed", failure, worktree: null, created: false, setupSkipped: false };
 		}

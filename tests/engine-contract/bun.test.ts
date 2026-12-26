@@ -1,6 +1,6 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { windows } from "../support/runtime";
-import { REAL_TIMBER_TIMEOUT_MS, realTimber, removesLeftovers } from "../support/timber";
+import { REAL_TIMBER_TIMEOUT_MS, realTimber } from "../support/timber";
 import { bunEngine, phoneEngine } from "./engines";
 import { backupsSuite } from "./suites/backups";
 import { changesSuite } from "./suites/changes";
@@ -25,7 +25,7 @@ describe.skipIf(windows)("the main process's engine", () => {
 
 if (realTimber !== null) {
 	repositorySuite("main process's engine", bunEngine);
-	backupsSuite("main process's engine", bunEngine, { removesLeftovers: removesLeftovers(realTimber) });
+	backupsSuite("main process's engine", bunEngine);
 	changesSuite("main process's engine", bunEngine);
 	overlapsSuite("main process's engine", bunEngine);
 	conflictsSuite("main process's engine", bunEngine);

@@ -110,7 +110,7 @@ describe.skipIf(windows)("Start from any ref, and Sync base, against real reposi
 		const refs = setUp();
 		expect(await refs.fetchRemote({ repository: mine, remote: "origin", branch: "never" })).toEqual({ outcome: "fetched", commit: head(theirs, "origin/never") });
 		expect(head(mine, "refs/remotes/origin/never")).toBe(head(theirs, "origin/never"));
-		expect(await refs.fetchRemote({ repository: mine, remote: "origin", branch: "gone" })).toEqual({ outcome: "failed", missing: true, message: "origin has no branch gone." });
+		expect(await refs.fetchRemote({ repository: mine, remote: "origin", branch: "gone" })).toEqual({ outcome: "failed", message: "origin has no branch gone." });
 		expect(await refs.fetchRemote({ repository: mine, remote: "elsewhere", branch: "never" })).toEqual({ outcome: "failed", message: "This repository has no remote elsewhere. Nothing was run." });
 	});
 

@@ -1,9 +1,10 @@
 import type { AgentSetting } from "../../shared/agent";
 import { type AgentSkillAction, type AgentSkillResult, type AgentSkillState, type AgentSkillTarget, type AgentSkillView, agentSkillCommand, claudeSkillFolders } from "../../shared/agent-skill";
 import type { Engine } from "../../shared/engine";
+import { REQUIRED_TIMBER_VERSION } from "../../shared/timber-version";
 
 /** The Timber the mock pretends to run, one with `timber skills`. */
-const MOCK_TIMBER_VERSION = "0.5.0";
+const MOCK_TIMBER_VERSION = REQUIRED_TIMBER_VERSION;
 
 /** The mock's home folder, and Claude Code's folder in it, which the app's own environment gives. */
 const MOCK_HOME = "/home/you";

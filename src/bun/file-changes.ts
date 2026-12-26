@@ -413,8 +413,8 @@ export function createFileChanges(dependencies: FileChangesDependencies): FileCh
 	}
 
 	/**
-	 * The commit an attempt of an arena is compared with: the one its arena pinned, since Timber saves no base for it
-	 * (issue 920). Null for the primary checkout, when Timber saved a base, usable or not, and for any other worktree.
+	 * The commit an attempt of an arena is compared with when it has no saved base: the one its arena pinned, since
+	 * Timber before 0.5.3 saved none for it (issue 920). Null for the primary checkout, when Timber saved a base, usable or not, and for any other worktree.
 	 */
 	async function pinnedBase(repository: string, worktree: Worktree): Promise<string | null> {
 		if (attemptBase === undefined || worktree.primary || (worktree.base !== null && worktree.base.kind !== "unassigned")) return null;

@@ -8,6 +8,7 @@ import {
 } from "../../shared/timber-config";
 import { describeTimberCommand } from "../../shared/timber-result";
 import { isWorkflowName } from "../../shared/workflows";
+import { REQUIRED_TIMBER_VERSION } from "../../shared/timber-version";
 
 /** The part of the engine about Timber's settings. */
 export type TimberConfigCapabilities = Pick<Engine, "readTimberSettings" | "saveTimberSettings" | "checkTimberConnection">;
@@ -414,7 +415,7 @@ function effectiveWorkflows(state: ConfigState, repository: string): { ok: true;
  */
 export function createMockTimberConfig(
 	isListed: (path: string) => boolean,
-	timber: () => TimberStatus = () => ({ state: "ready", source: "path", path: "/home/sam/.local/bin/timber", version: "0.1.2" }),
+	timber: () => TimberStatus = () => ({ state: "ready", source: "path", path: "/home/sam/.local/bin/timber", version: REQUIRED_TIMBER_VERSION }),
 	onSaved: (scope: TimberConfigScope, repository: string | null) => void = () => {},
 ): TimberConfigCapabilities & TimberConfigControls {
 	const state: ConfigState = { isListed, timber, onSaved, files: new Map(), broken: new Map(), credentials: { jira: "saved", linear: "none", bitbucket: "saved" }, bitbucketUnknown: false, connection: null };

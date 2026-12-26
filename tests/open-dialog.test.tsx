@@ -14,7 +14,7 @@ import { createAppStore } from "../src/mainview/store/store";
 import { createSubmission } from "../src/mainview/store/submission";
 import type { BranchSuggestion, OpenWorktreeRequest, WorktreeCommandResult } from "../src/shared/model";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../src/shared/timber-result";
-import { baseLeftOutNote, openWorktreeArguments } from "../src/shared/worktree-commands";
+import { openWorktreeArguments } from "../src/shared/worktree-commands";
 import { until } from "./support/runtime";
 import { typedBase } from "../src/shared/rebase-command";
 
@@ -205,13 +205,6 @@ describe("the Existing branch fields", () => {
 		expect(await submit()).toBe(false);
 		expect(render()).toContain("--base applies only when timber open creates a worktree");
 		expect(timberRows()).toBe(before);
-	});
-
-	test("the toast says so when this Timber could not save the base", () => {
-		const worktree = { id: "x", path: "/work/timber-worktrees/feat-login", branch: "feat/login" };
-		expect(describeOpened(worktree, true, true)).toBe("Created worktree feat/login. This Timber has no open --base, so it ran without --base and saved no base. Choose Set up with Timber on the row to save one, or update Timber.");
-		// A worktree that was there keeps whatever base it had, so nothing points at a row to fix.
-		expect(describeOpened(worktree, false, true)).toBe(`Opened feat/login. Its worktree was already there. ${baseLeftOutNote(false)}`);
 	});
 
 	test("the command shown is the command that runs: the engine gets the request the footer was worded from", async () => {

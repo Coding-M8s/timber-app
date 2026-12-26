@@ -1,5 +1,5 @@
-/** The first Timber release with everything the app builds on: the machine interface, `__app-config`, one-off workflows, `__app-pr` with reviewers, `--no-setup`, Jira and Linear keys in any case, and `new --branch` and `--assign` for starting work on an issue, `__app-reviewers` with Bitbucket account IDs for `pr --reviewer`, and `done --keep-review`, `review list` and `review delete` for deleting a review only as its pull request's author (issue 688). */
-export const REQUIRED_TIMBER_VERSION = "0.5.0";
+/** The first Timber release with everything the app builds on: the machine interface, `__app-config`, one-off workflows, `__app-pr` with reviewers, `--no-setup`, Jira and Linear keys in any case, `new --branch` and `--assign` for starting work on an issue, `__app-reviewers` with Bitbucket account IDs for `pr --reviewer`, `done --keep-review`, `review list` and `review delete` (issue 688), and since 0.5.0: `open --base`, `__app-pr comments`, `__app-bot verify` on Bitbucket, the Antigravity CLI arena tool, `backup create --paused-rebase`, `new --base` fetching a remote base, arena attempts keeping their base and issue, `__app-pr`'s `viewerIsAuthor` on Bitbucket and `mergeable`, the workflow named in the app handoff, a review deduction's `finding`, removing an interrupted backup's leftover, and `timber crew` (issue 1023). */
+export const REQUIRED_TIMBER_VERSION = "0.5.7";
 
 /** Development override: names the Timber executable to use instead of the one on PATH. */
 export const TIMBER_OVERRIDE_VARIABLE = "TIMBER_APP_TIMBER_PATH";

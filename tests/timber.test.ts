@@ -40,7 +40,7 @@ let empty: string;
 
 beforeAll(() => {
 	root = mkdtempSync(join(tmpdir(), "timber-app-find-"));
-	current = versioned(root, "current", "0.5.0");
+	current = versioned(root, "current", "0.5.7");
 	newer = versioned(root, "newer", "0.6.2");
 	old = versioned(root, "old", "0.1.0");
 	broken = fakeTimber(root, "broken", "exit 1", "exit /b 1");
@@ -58,7 +58,7 @@ const onPath = (...folders: string[]) => ({ PATH: folders.join(delimiter) });
 
 describe("findTimber", () => {
 	test("is ready, with path and version, when a new enough Timber is on PATH", async () => {
-		expect(await findTimber(onPath(empty, current.folder))).toEqual({ state: "ready", source: "path", path: current.path, version: "0.5.0" });
+		expect(await findTimber(onPath(empty, current.folder))).toEqual({ state: "ready", source: "path", path: current.path, version: "0.5.7" });
 		expect(await findTimber(onPath(newer.folder))).toEqual({ state: "ready", source: "path", path: newer.path, version: "0.6.2" });
 	});
 
@@ -73,8 +73,13 @@ describe("findTimber", () => {
 	});
 
 	test("is too old, naming the found and required versions, for an older Timber", async () => {
-		expect(await findTimber(onPath(old.folder))).toEqual({ state: "too-old", source: "path", path: old.path, found: "0.1.0", required: "0.5.0" });
-		expect(await findTimber(onPath(current.folder), "0.6.0")).toEqual({ state: "too-old", source: "path", path: current.path, found: "0.5.0", required: "0.6.0" });
+		expect(await findTimber(onPath(old.folder))).toEqual({ state: "too-old", source: "path", path: old.path, found: "0.1.0", required: "0.5.7" });
+		expect(await findTimber(onPath(current.folder), "0.6.0")).toEqual({ state: "too-old", source: "path", path: current.path, found: "0.5.7", required: "0.6.0" });
+	});
+
+	test("the release before the required one is too old, so Settings and setup say so", async () => {
+		const before = versioned(root, "before", "0.5.6");
+		expect(await findTimber(onPath(before.folder))).toEqual({ state: "too-old", source: "path", path: before.path, found: "0.5.6", required: "0.5.7" });
 	});
 
 	test("is not found when the executable fails or does not print a version", async () => {
@@ -86,12 +91,12 @@ describe("findTimber", () => {
 		expect(await findTimber({ ...onPath(old.folder), TIMBER_APP_TIMBER_PATH: newer.path }))
 			.toEqual({ state: "ready", source: "override", path: newer.path, version: "0.6.2" });
 		expect(await findTimber({ ...onPath(newer.folder), TIMBER_APP_TIMBER_PATH: old.path }))
-			.toEqual({ state: "too-old", source: "override", path: old.path, found: "0.1.0", required: "0.5.0" });
+			.toEqual({ state: "too-old", source: "override", path: old.path, found: "0.1.0", required: "0.5.7" });
 	});
 
 	test("a relative override resolves from the current folder", async () => {
 		const status = await findTimber({ ...onPath(empty), TIMBER_APP_TIMBER_PATH: relative(process.cwd(), current.path) });
-		expect(status).toEqual({ state: "ready", source: "override", path: current.path, version: "0.5.0" });
+		expect(status).toEqual({ state: "ready", source: "override", path: current.path, version: "0.5.7" });
 	});
 
 	test("a broken override is reported, not replaced by the Timber on PATH", async () => {
@@ -115,8 +120,8 @@ describe("findTimber", () => {
 	test("picks up a Timber installed after the first look", async () => {
 		const environment = onPath(join(root, "later"));
 		expect(await findTimber(environment)).toEqual({ state: "not-found", source: "path", path: null });
-		const installed = versioned(root, "later", "0.5.0");
-		expect(await findTimber(environment)).toEqual({ state: "ready", source: "path", path: installed.path, version: "0.5.0" });
+		const installed = versioned(root, "later", "0.5.7");
+		expect(await findTimber(environment)).toEqual({ state: "ready", source: "path", path: installed.path, version: "0.5.7" });
 	});
 });
 

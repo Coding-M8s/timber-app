@@ -1,5 +1,5 @@
 import type { BranchSuggestion, OpenWorktreeRequest, ReportedWorktree } from "../../../shared/model";
-import { baseLeftOutNote, setupOwed } from "../../../shared/worktree-commands";
+import { setupOwed } from "../../../shared/worktree-commands";
 import { reportedLabel } from "./new-branch-model";
 import type { AppStore } from "../../store/store";
 import type { Submission } from "../../store/submission";
@@ -47,9 +47,7 @@ export interface ExistingBranchForm {
 	readBranches(): Promise<void>;
 	/**
 	 * Run `timber open --no-setup` with the fields as they are now. Runs
-	 * once: a failure is shown, never tried again (the main process alone
-	 * runs it once more without `--base` for a Timber that has no
-	 * `open --base`; see `baseLeftOut`). A run that worked reports
+	 * once: a failure is shown, never tried again. A run that worked reports
 	 * the worktree as created when Timber made it, or when it opens again a
 	 * worktree an earlier run of this form made. A worktree that was already
 	 * there is never reported as created. Setup is asked for only when the
@@ -89,12 +87,10 @@ export function canOpen(state: Pick<ExistingBranchFormState, "selector">): boole
 /**
  * The toast after `timber open` worked. A worktree that was already there was
  * only opened, and the toast says so instead of claiming something was made.
- * When the run left out the base this Timber does not take, it says so too.
  */
-export function describeOpened(worktree: ReportedWorktree, created: boolean, baseLeftOut = false): string {
+export function describeOpened(worktree: ReportedWorktree, created: boolean): string {
 	const label = reportedLabel(worktree);
-	const opened = created ? `Created worktree ${label}` : `Opened ${label}. Its worktree was already there.`;
-	return baseLeftOut ? `${created ? `${opened}.` : opened} ${baseLeftOutNote(created)}` : opened;
+	return created ? `Created worktree ${label}` : `Opened ${label}. Its worktree was already there.`;
 }
 
 /**
@@ -178,8 +174,8 @@ export function finishesCreation(before: KeptWorktree | null, reported: Reported
  * whether this dialog made the worktree (Timber now, or an earlier run), and
  * `setup` the worktree when its setup is to run.
  */
-export function succeededRun(opened: { worktree: ReportedWorktree; created: boolean; baseLeftOut?: true }, created: boolean, setup: ReportedWorktree | null, workflow: string | null): ModeRun {
-	const toast = describeOpened(opened.worktree, opened.created, opened.baseLeftOut === true);
+export function succeededRun(opened: { worktree: ReportedWorktree; created: boolean }, created: boolean, setup: ReportedWorktree | null, workflow: string | null): ModeRun {
+	const toast = describeOpened(opened.worktree, opened.created);
 	// Finishing a worktree this dialog created: the toast says setup started, once it has.
 	const startedToast = created && !opened.created && setup ? `Setup started in ${reportedLabel(opened.worktree)}` : undefined;
 	return { outcome: { ok: true, toast }, created: created ? opened.worktree : null, setup, workflow, ...(startedToast === undefined ? {} : { startedToast }) };

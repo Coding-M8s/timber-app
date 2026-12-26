@@ -332,7 +332,7 @@ describe("workflowAgentOf", () => {
 
 describe("requestedResolveOf and resolveCommandOf (issue 718)", () => {
 	const unreadable = { ok: false, result: { outcome: "failed", message: "The request to resolve the rebase with Timber cannot be read. Nothing was started." } } as const;
-	const ready: TimberStatus = { state: "ready", source: "path", path: "/bin/timber", version: "0.5.0" };
+	const ready: TimberStatus = { state: "ready", source: "path", path: "/bin/timber", version: "0.5.7" };
 
 	test("no request, no note, a blank note, and a note kept as typed", () => {
 		expect(requestedResolveOf(request(), undefined)).toEqual({ ok: true, resolve: null });

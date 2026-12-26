@@ -105,9 +105,8 @@ and starts its agent only after setup succeeds.
 
 Typed in a terminal inside the app, `timber new` and `timber open` hand the
 new worktree to the app, which selects it and starts the default agent (or a
-shell). A Timber newer than 0.3.0 leaves setup to the app, which then runs
-the Setup terminal first, as above. Timber 0.3.0 runs setup in the terminal
-you typed in, and the app starts the agent after.
+shell). Timber leaves setup to the app, which then runs
+the Setup terminal first, as above.
 
 Sessions know the Timber the app runs (issue 687). With the bundled
 Timber, its folder comes first on the session's `PATH` (`Path` on
@@ -121,7 +120,7 @@ still put another `timber` ahead.
 ### The agent skill
 
 Coding agents make worktrees with `git worktree add` unless told otherwise,
-and the app never sees those. Timber 0.5.0 and later can install a short
+and the app never sees those. Timber can install a short
 skill that tells them to use `timber new` instead. Settings, Agents, "Agent
 skill" shows each folder Timber writes it to (the shared `~/.agents/skills`
 folder, and Claude Code's), whether it is installed, from an older Timber,

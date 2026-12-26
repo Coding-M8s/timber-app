@@ -263,10 +263,9 @@ export function createBaseRefs(options: BaseRefsOptions): BaseRefs {
 		const run = await fetch(repository, step.args, step.folder);
 		if (run === null) return { outcome: "failed", message: `${notListed(repository)} Nothing was run.` };
 		if (run.exitCode !== 0) {
-			const missing = /couldn't find remote ref/i.test(run.stderr);
-			return missing
-				? { outcome: "failed", missing: true, message: `${remote} has no branch ${branch}.` }
-				: { outcome: "failed", missing: false, message: `Could not fetch ${remote}/${branch}: ${readFetchFailure(run.stderr, now()).message}` };
+			return /couldn't find remote ref/i.test(run.stderr)
+				? { outcome: "failed", message: `${remote} has no branch ${branch}.` }
+				: { outcome: "failed", message: `Could not fetch ${remote}/${branch}: ${readFetchFailure(run.stderr, now()).message}` };
 		}
 		const commit = await commitOf(repository, `refs/remotes/${remote}/${branch}`);
 		return commit === null ? { outcome: "failed", message: `${remote}/${branch} does not name a commit after the fetch.` } : { outcome: "fetched", commit };

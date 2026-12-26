@@ -108,19 +108,18 @@ export interface PullRequest {
 	description: string;
 	/**
 	 * Whether the signed-in login opened it: on GitHub, GitHub's
-	 * `viewerDidAuthor`, from Timber 0.5.0; on Bitbucket, Timber compares the
-	 * signed-in account with the author's, from the first Timber after 0.5.2
-	 * (Coding-M8s/timber#321), which gives false when the author's account is
-	 * gone. Null when it is not known: from an older Timber,
-	 * or when Timber cannot read the Bitbucket account (a token without the
-	 * read:user:bitbucket scope, or no answer). Only `true` lets the app offer
+	 * `viewerDidAuthor`; on Bitbucket, Timber compares the signed-in account
+	 * with the author's (Coding-M8s/timber#321), which gives false when the
+	 * author's account is gone. Null when it is not known: when Timber cannot
+	 * read the Bitbucket account (a token without the read:user:bitbucket
+	 * scope, or no answer). Only `true` lets the app offer
 	 * to delete the branch's review (issue 688).
 	 */
 	viewerIsAuthor: boolean | null;
 	/**
-	 * Whether it merges into `baseBranch` without conflicts, from the first
-	 * Timber after 0.5.4 (Coding-M8s/timber#336). Absent when it is not said:
-	 * from an older Timber, for a merged or closed pull request, and for any
+	 * Whether it merges into `baseBranch` without conflicts
+	 * (Coding-M8s/timber#336). Absent when it is not said: for a merged or
+	 * closed pull request, and for any
 	 * value this app does not know, so an absent one is never read as either.
 	 */
 	mergeable?: PullRequestMergeable;

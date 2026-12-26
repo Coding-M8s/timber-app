@@ -731,16 +731,6 @@ export function agentEndedNote(name: string, ended: Pick<EndedAgent, "exitCode" 
 const MODES_RESET = "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?25h\x1b[<u\x1b[0m";
 
 /**
- * The dim line a Resolve session (`timber rebase --resolve`) starts with,
- * before Timber prints anything (issue 1004). Timber makes its recovery
- * backup first, ignored files included, and can print nothing until it is
- * made: in a big worktree the pane would look dead for a long while.
- */
-export function resolveStartNote(path: string): string {
-	return `\x1b[2mTimber backs up ${path} first, ignored files too, then starts the coding assistant here. It can print nothing until the backup is made, which can take a while in a big worktree.\x1b[0m\r\n`;
-}
-
-/**
  * What is written into a Timber command's session when it ended and stays
  * ended (issue 1004): a reset of the input and cursor modes an agent Timber
  * ran may have left on, then one dim line with how Timber ended. Unlike

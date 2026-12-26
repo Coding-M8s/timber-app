@@ -6,7 +6,7 @@ import { type CreatePullRequestRequest, type CreatePullRequestResult, type HeadS
 import { readHeadSubject } from "./git-engine";
 import { isWorkflowName } from "../shared/workflows";
 import { isIssueLinkSelector } from "../shared/issue-trackers";
-import { isOpenBaseUnknown, newWorktreeArguments, openWorktreeArguments, withBaseLeftOut, worktreeCommandResult } from "../shared/worktree-commands";
+import { newWorktreeArguments, openWorktreeArguments, worktreeCommandResult } from "../shared/worktree-commands";
 import { type FindRepository, findListedWorktree } from "./listed-worktree";
 import { type RepositoryTurns, createRepositoryTurns } from "./repository-turns";
 import { describeTimberStatus } from "./timber";
@@ -32,9 +32,7 @@ export interface WorktreeCommandsOptions {
  * opening a pull request for one. All go through Timber, which owns every
  * rule about what may be created where and what may be pushed: nothing here
  * checks a name, a base, a title, or a folder. Each call runs Timber once and
- * never again by itself, but for one case: `timber open --base` on a Timber
- * that has no `open --base`, which refuses before it does anything, runs
- * once more without the base (`baseLeftOut` in the result).
+ * never again by itself.
  */
 export interface WorktreeCommands {
 	/** Run `timber new` in a repository from the list. */
@@ -80,12 +78,7 @@ export function createWorktreeCommands(options: WorktreeCommandsOptions): Worktr
 	const turns = options.turns ?? createRepositoryTurns();
 	const inTurn = <Result>(repository: string, task: () => Promise<Result>) => turns.inTurn(repository, task);
 
-	/**
-	 * `withoutBase`, when given, is the command again without `--base`: it runs
-	 * once, in the same turn, only when this Timber refused `--base` as an
-	 * option it does not know, before doing anything.
-	 */
-	function run(repository: string, command: ResultCommand, timberArguments: (resultFile: string) => string[], withoutBase?: (resultFile: string) => string[]): Promise<WorktreeCommandResult> {
+	function run(repository: string, command: ResultCommand, timberArguments: (resultFile: string) => string[]): Promise<WorktreeCommandResult> {
 		// Before the queue, which is kept by repository: a request without one has no place in it.
 		if (typeof repository !== "string") return Promise.resolve(notRun(`The request for timber ${command} is not complete.`));
 		return inTurn(repository, async () => {
@@ -93,17 +86,14 @@ export function createWorktreeCommands(options: WorktreeCommandsOptions): Worktr
 				if (!await isListed(repository)) return notRun(`${repository} is not a repository in the app's list.`);
 				const status = await timber();
 				if (status.state !== "ready") return notRun(`${describeTimberStatus(status)}.`);
-				const runWith = (argumentsFor: (resultFile: string) => string[]) => runTimberWithResultFile({
+				return worktreeCommandResult(await runTimberWithResultFile({
 					executable: status.path,
 					command,
-					arguments: argumentsFor,
+					arguments: timberArguments,
 					folder: repository,
 					...(environment ? { environment } : {}),
 					...(temporaryRoot === undefined ? {} : { temporaryRoot }),
-				});
-				const first = await runWith(timberArguments);
-				if (withoutBase === undefined || !isOpenBaseUnknown(first)) return worktreeCommandResult(first);
-				return withBaseLeftOut(worktreeCommandResult(await runWith(withoutBase)));
+				}));
 			} catch (error) {
 				return notRun(`Could not start timber ${command}: ${messageOf(error)}.`);
 			}
@@ -241,10 +231,8 @@ export function createWorktreeCommands(options: WorktreeCommandsOptions): Worktr
 		open(request) {
 			const { repository, selector, workflow, issue, base } = request;
 			if (typeof selector !== "string" || !isPickedWorkflow(workflow) || !isOptionalIssue(issue) || !isOptionalBase(base)) return incomplete("open");
-			const plain = { repository, selector, ...picked(workflow), ...(issue === undefined ? {} : { issue }) };
-			const withBase = base === undefined ? plain : { ...plain, base };
-			// A Timber older than `open --base` refuses it before doing anything: the open then runs again without it.
-			return run(repository, "open", resultFile => openWorktreeArguments(withBase, resultFile), base === undefined ? undefined : resultFile => openWorktreeArguments(plain, resultFile));
+			const opened = { repository, selector, ...picked(workflow), ...(issue === undefined ? {} : { issue }), ...(base === undefined ? {} : { base }) };
+			return run(repository, "open", resultFile => openWorktreeArguments(opened, resultFile));
 		},
 	};
 }

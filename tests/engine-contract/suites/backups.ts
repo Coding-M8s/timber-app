@@ -6,10 +6,9 @@ import { type EngineFactory, onScene } from "../engines";
 /**
  * Recovery backups: `readBackups` of a repository whose backup storage holds
  * the leftover of an interrupted backup, and `deleteBackup` of it and of what
- * is not there. `removesLeftovers` says whether the engine's Timber can
- * remove one: the pinned release cannot yet, so those cases are skipped there.
+ * is not there.
  */
-export function backupsSuite(engineName: string, factory: EngineFactory, { removesLeftovers }: { removesLeftovers: boolean }): void {
+export function backupsSuite(engineName: string, factory: EngineFactory): void {
 	describe(`${engineName}: recovery backups`, () => {
 		const { scene, engine, readOnly } = onScene(factory);
 		beforeAll(() => void makeLeftover(scene().primary));
@@ -25,7 +24,7 @@ export function backupsSuite(engineName: string, factory: EngineFactory, { remov
 		test("readBackups names the leftover of an interrupted backup under what is not usable, and says whether Timber removes it", async () => {
 			const list = await readOnly(listed);
 			expect(list.backups).toEqual([]);
-			expect(list.notUsable.map(({ name, removable }) => ({ name, removable }))).toEqual([{ name: LEFTOVER, removable: removesLeftovers }]);
+			expect(list.notUsable.map(({ name, removable }) => ({ name, removable }))).toEqual([{ name: LEFTOVER, removable: true }]);
 		});
 
 		test("readBackups and deleteBackup of a repository not in the list run nothing", async () => {
@@ -41,11 +40,11 @@ export function backupsSuite(engineName: string, factory: EngineFactory, { remov
 			expect(await readOnly(() => engine().deleteBackup({ repository: scene().primary, id: unknown, recordSha256: digest }))).toMatchObject({ outcome: "refused" });
 		});
 
-		test.skipIf(!removesLeftovers)("deleteBackup by a name that is not there is refused and changes nothing", async () => {
+		test("deleteBackup by a name that is not there is refused and changes nothing", async () => {
 			expect(await readOnly(() => engine().deleteBackup({ repository: scene().primary, name: `.incomplete-${unknown}` }))).toMatchObject({ outcome: "refused" });
 		});
 
-		test.skipIf(!removesLeftovers)("deleteBackup by the leftover's name removes it, and it leaves the list", async () => {
+		test("deleteBackup by the leftover's name removes it, and it leaves the list", async () => {
 			expect(await engine().deleteBackup({ repository: scene().primary, name: LEFTOVER })).toEqual({ outcome: "deleted" });
 			expect((await listed()).notUsable).toEqual([]);
 		});

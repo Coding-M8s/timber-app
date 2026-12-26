@@ -533,7 +533,7 @@ change them here first when they change.
   pull request opened. Once the pull request merged, on GitHub or
   Bitbucket, Timber checks that every changed file landed, and the issue
   is marked done as the bot's `done` event says, closing a GitHub issue.
-  A Timber too old to check a Bitbucket merge says so in the bot's log,
+  When Timber cannot check a Bitbucket merge, the bot's log says why,
   and the check is tried again less often. A bot never runs `timber done`
   and never removes its worktree: that is Done or Clean up merged, run by the
   person, so a bot's review follows the author rule above. Its pull request
@@ -1404,8 +1404,7 @@ change them here first when they change.
   editor but not marked resolved is still in conflict.
 - The same red "merge conflicts" flag shows, in the same place, when GitHub
   or Bitbucket says an open or draft pull request conflicts with its base
-  (issue 1027), as `timber __app-pr` reports from the first Timber after
-  0.5.4. Its tooltip names the host and the pull request's own base, which
+  (issue 1027), as `timber __app-pr` reports. Its tooltip names the host and the pull request's own base, which
   may not be the worktree's saved base, and says what to do next: "GitHub
   says pull request #42 conflicts with main. Rebase this branch onto main,
   then force-push it, which Push here never does." When the worktree's own
@@ -2904,7 +2903,7 @@ issues with one press (issue 1091).
   review agents through Timber and kept on the branch's review ref,
   `refs/timber/reviews/<branch>`, beside Pull request. It shows only for a
   worktree whose branch has a review, and only with a Timber that has
-  `__app-review` (0.5.0, the pinned one, and later; 0.4.0 and 0.3.0 do not); without
+  `__app-review` (0.5.0 and later); without
   one, About says "Reviews: Not available". Chosen and then gone, the
   Workspace tab shows. Its text has one root size, with the rest in em.
   Settings, Layout, "Review text size" (issue 663) scales that root from
@@ -3912,7 +3911,7 @@ issues with one press (issue 1091).
   group of Amp says so, and that Amp's models are written provider/name,
   such as openai/gpt-6-astra, which Timber refuses otherwise; a group of Pi
   says its model can name its provider, such as deepseek/deepseek-v4-pro.
-  Antigravity CLI (Timber 0.5.2 and later) takes a model and an effort, as
+  Antigravity CLI takes a model and an effort, as
   Codex and Claude Code do, and a line under its group says "Each
   Antigravity CLI attempt runs on your own Antigravity plan, through its own
   sign-in.", as does a group of a saved preset of it. Its plan limits stay where Plan limits shows them. The form has
@@ -4044,9 +4043,7 @@ issues with one press (issue 1091).
   and the hint "Optional. Saved only for a worktree this creates: Timber
   refuses a base for one that is already there."; a typed base adds
   `--base <ref>`. Check out PR passes none, so Timber saves its default,
-  and neither row is flagged "not from Timber". This needs a Timber with
-  `open --base`, newer than 0.5.0, which saves no base on open; with 0.5.0
-  a typed base is left out and the toast says so.
+  and neither row is flagged "not from Timber".
   "New branch" and Start work share a Start from field (issue 847), empty
   for Timber's configured base, with the hint "Optional. A branch, remote
   branch, tag, or commit to start from instead." While it has the keyboard,
@@ -4075,15 +4072,15 @@ issues with one press (issue 1091).
   still being read, so typed text never reaches Timber unread. The footer's command gives Timber
   only an exact name: `--base refs/heads/<branch>`,
   `--base refs/remotes/<remote>/<branch>`, or a commit's full hash, which
-  is also what a tag or an abbreviated hash becomes, since Timber takes
-  neither (Coding-M8s/timber#337). A remote branch, typed with its remote or
+  is also what a tag or an abbreviated hash becomes, since Timber takes no
+  abbreviated hash and a tag's commit is what it saves
+  (Coding-M8s/timber#337). A remote branch, typed with its remote or
   named by only one remote, is fetched first, so it may be one never
   fetched before: the footer shows `git fetch --no-tags <remote>
   +refs/heads/<branch>:refs/remotes/<remote>/<branch>` on the line above
-  `timber new`. When the remote has no such branch, or the fetch fails for
-  one never fetched here, nothing else runs and the dialog shows the failure
-  with that command; offline, a branch fetched before is used as of that
-  fetch, as before. One never fetched reads "Branch <name> of <remote>, not
+  `timber new`. When the fetch fails, offline too, nothing else runs and
+  the dialog shows the failure with that command, since `timber new`
+  fetches a remote base itself. One never fetched reads "Branch <name> of <remote>, not
   fetched here yet. ...", and a name Git would refuse as a branch name is an
   inline error. Tags are never fetched: a tag is as
   this repository has it. A tag or commit base is saved by Timber as a commit, shown as
@@ -4300,8 +4297,8 @@ issues with one press (issue 1091).
   will be pasted, and the backup command again, with no Copy. The prompt
   lists each conflicted file, quoted, says to resolve and stage them, and
   says not to run `git rebase --continue`, `--abort`, or `--skip`, or
-  commit, then the note. Send runs the backup first; if Timber refuses it,
-  fails, or has no `--paused-rebase`, nothing is sent and the dialog says
+  commit, then the note. Send runs the backup first; if Timber refuses it
+  or fails, nothing is sent and the dialog says
   why with what Timber printed. Once the backup is made, the prompt is
   pasted with no Enter, or the new agent starts and gets it once ready, and
   the toast names the backup. Sending again from the same dialog after a
@@ -4331,7 +4328,8 @@ issues with one press (issue 1091).
 - **Restore backup:** the backup's branch, age, source folder, and ID, and
   the folder for the new worktree, by default beside the primary checkout.
   Says that the branch is `recovery/<id>`, that changes come back unstaged
-  or untracked with ignored files, and that nothing runs. A partial restore
+  or untracked, that ignored files come back too except from a backup of a
+  paused rebase, and that nothing runs. A partial restore
   says what is left, not to use it, and shows Timber's cleanup commands as
   text.
 - **Delete backup:** "Delete backup of <branch>?" with Keep as the default.

@@ -172,7 +172,7 @@ process.exit(plan.exitCode ?? 0);
 		writeFileSync(join(here, "plan.json"), JSON.stringify(plan));
 		const log = join(here, "runs.jsonl");
 		return {
-			creator: createIssueCreator({ timber: async () => readyAt("0.5.0")(bunStandIn(here, STAND_IN)), isListed: async path => path === folder, temporaryRoot: temporary }),
+			creator: createIssueCreator({ timber: async () => readyAt("0.5.7")(bunStandIn(here, STAND_IN)), isListed: async path => path === folder, temporaryRoot: temporary }),
 			runs: () => existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map(line => JSON.parse(line) as { arguments: string[]; cwd: string; body: { text: string; mode: number } | null }) : [],
 		};
 	}

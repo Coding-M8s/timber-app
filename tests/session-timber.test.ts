@@ -9,7 +9,7 @@ import type { TerminalOutput } from "../src/shared/terminal";
 import { until } from "./support/runtime";
 
 const windows = process.platform === "win32";
-const bundled: TimberStatus = { state: "ready", source: "bundled", path: "/opt/timber-app/timber/timber", version: "0.5.0" };
+const bundled: TimberStatus = { state: "ready", source: "bundled", path: "/opt/timber-app/timber/timber", version: "0.5.7" };
 
 describe("what a session learns of the Timber the app runs", () => {
 	test("the bundled Timber's folder goes first, and every ready Timber is named in TIMBER_CLI", () => {
@@ -68,7 +68,7 @@ describe.skipIf(windows)("command -v timber in a session's shell", () => {
 	function fakeTimber(folder: string): string {
 		mkdirSync(folder, { recursive: true });
 		const path = join(folder, "timber");
-		writeFileSync(path, "#!/bin/sh\necho 0.5.0\n");
+		writeFileSync(path, "#!/bin/sh\necho 0.5.7\n");
 		chmodSync(path, 0o755);
 		return path;
 	}
@@ -121,7 +121,7 @@ describe.skipIf(windows)("a real session's shell", () => {
 			findRepository: async path => path === repository ? listed() : null,
 			onOutput: output => outputs.push(output),
 			onChange: () => {},
-			timber: async () => ({ state: "ready", source: "bundled", path: app, version: "0.5.0" }),
+			timber: async () => ({ state: "ready", source: "bundled", path: app, version: "0.5.7" }),
 			environment: { PATH: `${own}:/usr/bin:/bin`, HOME: root, SHELL: "/bin/sh", PS1: "$ ", LANG: "C.UTF-8" },
 			closeMilliseconds: 300,
 		});

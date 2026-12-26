@@ -6,9 +6,7 @@ import type { ResultRecord, TimberRun } from "./timber-result";
  * The `timber new` and `timber open` commands the app runs, and what their
  * results mean to the interface. Pure: the interface words a command from the
  * same function the main process runs it from (see src/bun/worktree-commands.ts),
- * so the command shown is the command that runs. The one exception: a
- * Timber without `open --base` refuses it before doing anything, and the
- * open then runs again without it (`isOpenBaseUnknown`, `baseLeftOut`).
+ * so the command shown is the command that runs.
  *
  * Options come first, then `--`, then the person's text as one argument, so
  * text that starts with a dash is never read as an option. Both commands
@@ -49,38 +47,6 @@ export function openWorktreeArguments(request: OpenWorktreeRequest, resultFile: 
 	const issue = request.issue === undefined ? [] : ["--issue", request.issue];
 	const base = request.base === undefined ? [] : ["--base", request.base];
 	return ["open", ...issue, ...base, ...workflowArguments(request.workflow), "--no-setup", "--result-file", resultFile, "--no-editor", "--no-agent", "--", request.selector];
-}
-
-/** What a Timber older than `open --base`, such as 0.5.0, says about it. */
-const OPEN_BASE_UNKNOWN = /^error: unknown option '--base'/m;
-
-/**
- * Whether a run of `timber open --base` failed only because this Timber has
- * no `open --base`: Commander refuses before anything is done, so there is
- * no record and nothing was changed.
- */
-export function isOpenBaseUnknown(run: TimberRun): boolean {
-	return run.result.outcome === "failed" && run.result.record === null && OPEN_BASE_UNKNOWN.test(run.output.text);
-}
-
-/**
- * Said beside how `timber open` ended when it ran again without the base
- * this Timber does not take. Only a worktree that run created is left with no
- * base, so only then does it say how to save one.
- */
-export function baseLeftOutNote(created: boolean): string {
-	const ran = "This Timber has no open --base, so it ran without --base and saved no base.";
-	return created ? `${ran} Choose Set up with Timber on the row to save one, or update Timber.` : ran;
-}
-
-/**
- * The result of `timber open` run again without `--base`, marked so, and with
- * the note in a failure's diagnostic. A cancelled run changed nothing to note.
- */
-export function withBaseLeftOut(result: WorktreeCommandResult): WorktreeCommandResult {
-	if (result.outcome === "cancelled") return result;
-	if (result.outcome === "succeeded") return { ...result, baseLeftOut: true };
-	return { ...result, failure: { ...result.failure, diagnostic: `${result.failure.diagnostic}\n${baseLeftOutNote(result.created)}` }, baseLeftOut: true };
 }
 
 /**

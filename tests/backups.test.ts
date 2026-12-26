@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createBackupCommands, readBackups } from "../src/bun/backups";
 import { createRepositoryTurns } from "../src/bun/repository-turns";
 import { windows } from "./support/runtime";
-import { LEFTOVER, REAL_TIMBER_TIMEOUT_MS, fingerprint, git, isolatedEnvironment, makeLeftover, makeRepository, readyAt, realTimber, recordedBackup, removesLeftovers, standInResultTimber, standInTimber } from "./support/timber";
+import { LEFTOVER, REAL_TIMBER_TIMEOUT_MS, fingerprint, git, isolatedEnvironment, makeLeftover, makeRepository, readyAt, realTimber, recordedBackup, standInResultTimber, standInTimber } from "./support/timber";
 
 setDefaultTimeout(REAL_TIMBER_TIMEOUT_MS);
 
@@ -184,13 +184,6 @@ describe("create, a backup of a paused rebase (issue 779), with a stand-in Timbe
 		expect(notes.cwd).toBe(folder);
 	});
 
-	test("a Timber without --paused-rebase is unsupported", async () => {
-		const worktree = worktreePath();
-		const timber = standInResultTimber(root, "create-old", { result: null, exitCode: 1, stderr: "error: unknown option '--paused-rebase'\n" });
-		const commands = createBackupCommands({ timber: async () => ready(timber.path), isListed: listed, findRepository: findRepository(worktree) });
-		expect(await commands.create({ repository: folder, worktree })).toMatchObject({ outcome: "unsupported" });
-	});
-
 	test("an incomplete request, no way to check the worktree, or a worktree Timber does not list runs nothing", async () => {
 		const worktree = worktreePath();
 		const timber = standInResultTimber(root, "create-refused", { result: createdRecord(worktree) });
@@ -223,8 +216,7 @@ describe.skipIf(realTimber === null || hasBackupList(realTimber))("with an insta
 	});
 });
 
-// The pinned Timber release cannot remove a leftover yet, so this runs with a Timber that can (see docs/architecture.md).
-describe.skipIf(!removesLeftovers(realTimber))("with an installed Timber that removes leftovers, on a real repository", () => {
+describe.skipIf(realTimber === null)("removing a leftover with the installed Timber, on a real repository", () => {
 	test("the leftover is listed removable, and removing it removes only that folder", async () => {
 		const work = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-leftover-")));
 		try {

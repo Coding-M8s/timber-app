@@ -373,7 +373,7 @@ describe("resolving a paused rebase with timber rebase --resolve", () => {
 		expect(after.backups.at(-1)).toMatchObject({ worktreePath: FEATURE, protection: { protected: true } });
 	});
 
-	test("the pane says Timber backs up first, and a Resolve that ends early keeps Timber's message, its exit code below it, and stays ended (issue 1004)", async () => {
+	test("the pane shows Timber backing up first, and a Resolve that ends early keeps Timber's message, its exit code below it, and stays ended (issue 1004)", async () => {
 		const { store, engine } = await pausedStore();
 		engine.endRebaseResolves(1);
 		await store.resolveRebaseConflicts(TIMBER, FEATURE, "");
@@ -381,8 +381,8 @@ describe("resolving a paused rebase with timber rebase --resolve", () => {
 		const [session] = sessionsOf(store.getState(), feature.id);
 		expect(session).toMatchObject({ kind: "timber", name: "Resolve", state: { kind: "exited", exitCode: 1 } });
 		const text = (await engine.readTerminal(session!.id))!.data;
-		expect(text).toContain(`Timber backs up ${FEATURE} first, ignored files too`);
-		expect(text.indexOf("Timber backs up")).toBeLessThan(text.indexOf(MOCK_RESOLVE_FAILURE));
+		expect(text).toContain(`Backing up ${FEATURE}, tracked and untracked files (ignored files are not included)...`);
+		expect(text.indexOf("Backing up")).toBeLessThan(text.indexOf(MOCK_RESOLVE_FAILURE));
 		expect(text.indexOf(MOCK_RESOLVE_FAILURE)).toBeLessThan(text.indexOf("Timber exited with code 1. Its message is above."));
 	});
 
