@@ -1,4 +1,5 @@
 import type { ArenaList } from "../shared/arenas";
+import type { DispatchState } from "../shared/dispatch";
 import { type FetchResult, type RepositoryFetch, fetchEnded } from "../shared/git-fetch";
 import type { Repository } from "../shared/model";
 import type { PhoneEngine } from "../shared/phone/methods";
@@ -53,6 +54,8 @@ export interface Workspace {
 	arenas: Record<string, ArenaList>;
 	/** The worktrees (`Worktree.id`) where an agent sleeps, as the desktop last said. */
 	sleeping: string[];
+	/** Where Dispatch stands in each repository (issue 1233): a quick fix is a worker only by this. */
+	dispatches: Record<string, DispatchState>;
 	/** Whether Orchestration is on at the desktop (issue 1093), as it last said. Null until it was read. */
 	orchestration: boolean | null;
 	groups: RepositoryGroups;
@@ -60,7 +63,7 @@ export interface Workspace {
 	refreshing: boolean;
 }
 
-export const EMPTY: Workspace = { repositories: null, sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: {}, fetches: {}, arenas: {}, sleeping: [], orchestration: null, groups: emptyGroups(), problem: null, refreshing: false };
+export const EMPTY: Workspace = { repositories: null, sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: {}, fetches: {}, arenas: {}, sleeping: [], dispatches: {}, orchestration: null, groups: emptyGroups(), problem: null, refreshing: false };
 
 /** How many repositories' pull requests are read at once. */
 export const PULL_READS_AT_ONCE = 2;
@@ -83,7 +86,7 @@ export function withTerminalChange(sessions: readonly TerminalSession[], change:
 export type FetchAnswer = FetchResult | { outcome: "unheard"; message: string };
 
 /** The reads the page asks of the desktop's Engine. */
-export type ReadingEngine = Pick<PhoneEngine, "listRepositories" | "listTerminals" | "listSidebarTags" | "listTags" | "loadRepository" | "listRepositoryGroups" | "fetchStatuses" | "readPullRequests" | "fetchNow" | "listArenas" | "listSleepingAgents" | "readShowOrchestration">;
+export type ReadingEngine = Pick<PhoneEngine, "listRepositories" | "listTerminals" | "listSidebarTags" | "listTags" | "loadRepository" | "listRepositoryGroups" | "fetchStatuses" | "readPullRequests" | "fetchNow" | "listArenas" | "listSleepingAgents" | "readShowOrchestration" | "readDispatches">;
 
 export interface WorkspaceReadsOptions<E extends ReadingEngine> {
 	/** The engine connected now, or null. A read of an engine since replaced changes nothing but that it refreshes. */
@@ -105,6 +108,8 @@ export interface WorkspaceReads<E extends ReadingEngine> {
 	readArenas: (current: E, path: string) => Promise<void>;
 	/** The desktop said which worktrees have a sleeping agent: applied at once, and newer than any read begun before it. */
 	sleepingChanged: (current: E, worktrees: readonly string[]) => void;
+	/** The desktop said where Dispatch stands in a repository: applied at once, and newer than any read begun before it. */
+	dispatchesTold: (current: E, state: DispatchState) => void;
 	/** The desktop said Orchestration was turned on or off (issue 1093): applied as `sleepingChanged` is. */
 	orchestrationChanged: (current: E, shown: boolean) => void;
 	/** The desktop said what the sidebar draws from the settings file changed: applied at once, and a repository the page does not show reads the whole list. */
@@ -351,6 +356,36 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 	const sleeping = toldState<readonly string[]>(current => current.listSleepingAgents(), worktrees => ({ sleeping: [...worktrees] }));
 	const orchestration = toldState(current => current.readShowOrchestration(), shown => ({ orchestration: shown }));
 
+	/** How many times each repository's dispatches were told: a read begun before the last one is older than it. */
+	const toldDispatches = new Map<string, number>();
+	const putDispatches = (state: DispatchState) => update(before => ({ ...before, dispatches: { ...before.dispatches, [state.repository]: state } }));
+
+	const dispatchesTold = (current: E, state: DispatchState) => {
+		if (engine() !== current) return;
+		adopt(current);
+		toldDispatches.set(state.repository, (toldDispatches.get(state.repository) ?? 0) + 1);
+		putDispatches(state);
+	};
+
+	/** One repository's dispatched workers, in the same turn as the pull requests. None while Orchestration is off, or unread. */
+	const readDispatches = (current: E, path: string) => turn(async () => {
+		const told = toldDispatches.get(path);
+		const state = await current.readDispatches(path).catch(() => null);
+		if (state !== null && engine() === current && toldDispatches.get(path) === told) putDispatches(state);
+	});
+
+	const readAllDispatches = (current: E, repositories: readonly Repository[]) => {
+		for (const repository of repositories) {
+			if (repository.available) void readDispatches(current, repository.path);
+		}
+	};
+
+	/** Turned on at the desktop, its dispatches can be read now. */
+	const orchestrationChanged = (current: E, on: boolean) => {
+		orchestration.changed(current, on);
+		if (on && engine() === current) readAllDispatches(current, shown() ?? []);
+	};
+
 	const fetchNow = async (current: E, path: string): Promise<FetchAnswer | null> => {
 		let answer: FetchAnswer;
 		try {
@@ -405,6 +440,7 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		if (listed !== null && engine() === current) {
 			readAllPulls(current, listed);
 			readAllArenas(current, listed);
+			readAllDispatches(current, listed);
 		}
 		// The state heard meanwhile has a repository this answer lacks: it was made after the read began.
 		if (again && engine() === current) void load();
@@ -449,7 +485,7 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		if (engine() === current) void readPulls(current, path);
 	};
 
-	return { load, reload, readPulls, readArenas, sleepingChanged: sleeping.changed, orchestrationChanged: orchestration.changed, fetchChanged, fetchNow, sidebarChanged, pullRequestsChanged };
+	return { load, reload, readPulls, readArenas, sleepingChanged: sleeping.changed, orchestrationChanged, dispatchesTold, fetchChanged, fetchNow, sidebarChanged, pullRequestsChanged };
 }
 
 /** One repository, or null when the read failed: the next change or refresh reads it again. */

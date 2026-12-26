@@ -1150,6 +1150,7 @@ function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, c
 			drafts={phone.fileDrafts}
 			fetches={workspace.fetches}
 			arenas={workspace.arenas}
+			dispatches={workspace.dispatches}
 			groups={workspace.groups}
 			engine={engine}
 			waitingOrder={phone.waitingOrder}

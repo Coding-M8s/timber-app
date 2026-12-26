@@ -1,17 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AgentSetting } from "../../shared/agent";
 import type { AgentLocation } from "../../shared/agent-lookup";
 import type { AgentSignIn } from "../../shared/agent-sign-in";
-import type { DispatchRequest, DispatchState } from "../../shared/dispatch";
+import { type DispatchFailure, type DispatchFix, type DispatchRequest, type DispatchState, sameIssue } from "../../shared/dispatch";
 import type { SuggestedIssue } from "../../shared/issue-search";
 import type { IssueTracker, Repository } from "../../shared/model";
 import {
 	type DispatchRow, type DispatchSources, type RowChoice, type RowChoices, DISPATCH_TEXT, NOTHING_TICKED,
-	DEFAULT_EFFORT, describeDispatching, describeFixedEffort, describeFixedModel, describeNotOffered, describeUnlisted, dispatchCommands, dispatchFollowUps, dispatchRows, dispatchSubmitLabel, dispatchTitle, dispatchedIssues, fieldOf, openIssuesHeading, withChoice, workflowPicked,
+	QUICK_FIX_TEXT, STARTS_NOW, describeDispatching, describeNotOffered, dispatchCommands, dispatchFollowUps, dispatchRows, dispatchSubmitLabel, dispatchTitle, dispatchedIssues, fieldOf, openIssuesHeading, rowKey, withChoice, workflowPicked,
 } from "../dispatch-format";
-import type { ModelFields } from "../dispatch-models";
 import { useModelLists } from "../use-model-lists";
+import { type TaskDraft, type TaskRow, createdIssue, draftOf, newDraft, replacesFailed, taskIssueRequest, taskRows } from "../dispatch-task-format";
 import { freePlaces, limitOf } from "../dispatch-queue-format";
+import { describeNewIssue, describeNewIssueFailure } from "../new-issue-format";
 import { type BoardBody, boardBodyOf } from "../issue-board-body";
 import { boardTracker, boardTrackerChoices, boardTrackerOption, describeTruncated } from "../issue-board-format";
 import { type IssueBoard, boardKey, emptyBoard } from "../store/issue-board";
@@ -19,12 +20,11 @@ import { useAppState, useStore, useSubmission } from "../store/react";
 import { type AppState, repositoryPick } from "../store/state";
 import type { SubmissionOutcome } from "../store/submission";
 import type { NotOffered } from "../../shared/dispatch-offer";
+import { DispatchAgentFields } from "./DispatchAgentFields";
 import { DispatchLimitField, DispatchWorkflowOptions } from "./DispatchFields";
+import { DispatchTasks } from "./DispatchTasks";
 import { Quiet } from "./IssuesBoard";
 import { OperationDialog } from "./OperationDialog";
-import { agentOptionLabel } from "./worktree-modes/agent-choice";
-import { WORKFLOW_AGENT_OPTION, pickOfOption } from "./worktree-modes/dialog-controller";
-import { ModelField } from "./worktree-modes/model-field";
 import { type WorkflowOptions, workflowOfOption } from "./worktree-modes/workflow-choice";
 
 /**
@@ -54,49 +54,6 @@ export interface DispatchListProps {
 	onWorkflow: (key: string, workflow: string | null) => void;
 }
 
-/** The Agent field's value: the workflow's own, a saved agent, or the empty one while none is chosen. */
-const agentValue = ({ plan }: DispatchRow) => plan.source === "workflow" ? WORKFLOW_AGENT_OPTION : plan.agent?.name ?? "";
-
-/** A row's Agent field. The workflow's own agent is offered while the workflow sets one. */
-function agentField({ agents, locations, signIns, notOffered, onChange }: DispatchListProps, row: DispatchRow) {
-	const { plan, issue } = row;
-	const barred = new Set(notOffered.map(agent => agent.name));
-	// One the row already comes to, the repository's default, stays in the list, so no other shows as chosen.
-	const listed = agents.filter(agent => !barred.has(agent.name) || agent.name === agentValue(row));
-	const own = plan.source === "workflow" ? plan : plan.source === "override" ? plan.decided : null;
-	return (
-		<select className="field-input" aria-label={fieldOf("Agent", issue.tracker, issue.key)} value={agentValue(row)} disabled={!row.ticked} onChange={event => onChange(row.key, { agent: event.target.value === WORKFLOW_AGENT_OPTION ? null : pickOfOption(event.target.value) ?? undefined })}>
-			{own !== null && <option value={WORKFLOW_AGENT_OPTION}>{own.kind === "command" ? "The workflow's agent" : "None, as the workflow says"}</option>}
-			{agentValue(row) === "" && <option value="">None</option>}
-			{listed.map(agent => <option key={agent.name} value={agent.name} disabled={barred.has(agent.name)}>{agentOptionLabel(agent, locations, signIns)}</option>)}
-		</select>
-	);
-}
-
-/**
- * A ticked row's Model and Effort fields, under its agent, or what the command
- * fixes in their place (issue 1226). A level belongs to its model, so another
- * model starts at its own.
- */
-function modelFields({ onChange }: DispatchListProps, { key, issue, model: pick }: DispatchRow) {
-	if (pick === null) return null;
-	const set = (next: Partial<ModelFields>) => onChange(key, { fields: { ...pick.fields, ...next } });
-	return (
-		<>
-			{pick.fixedModel === null
-				? <ModelField value={pick.fields.model} onChange={model => set({ model, effort: "" })} suggestions={pick.suggestions} toolName={pick.name} disabled={false} placeholder={pick.placeholder} ariaLabel={fieldOf("Model", issue.tracker, issue.key)} unmatched={describeUnlisted(pick.name)} />
-				: <span className="dispatch-note">{describeFixedModel(pick.fixedModel)}</span>}
-			{pick.fixedEffort !== null && <span className="dispatch-note">{describeFixedEffort(pick.fixedEffort)}</span>}
-			{pick.levels.length > 0 && (
-				<select className="field-input dispatch-effort" aria-label={fieldOf("Effort", issue.tracker, issue.key)} value={pick.level} onChange={event => set({ effort: event.target.value })}>
-					{pick.defaultLevel && <option value="">{DEFAULT_EFFORT}</option>}
-					{pick.levels.map(level => <option key={level} value={level}>{level}</option>)}
-				</select>
-			)}
-		</>
-	);
-}
-
 /** One issue: its tick, key, title, and note, then its workflow, and its agent with a model and effort. */
 function issueRow(props: DispatchListProps, row: DispatchRow, workflows: readonly { name: string }[]) {
 	const { issue } = row;
@@ -121,7 +78,13 @@ function issueRow(props: DispatchListProps, row: DispatchRow, workflows: readonl
 					</select>
 				</td>
 			)}
-			<td className={`${pick} dispatch-agent`}>{agentField(props, row)}{modelFields(props, row)}</td>
+			<td className={`${pick} dispatch-agent`}>
+				<DispatchAgentFields
+					start={row} label={field => fieldOf(field, issue.tracker, issue.key)} disabled={!row.ticked}
+					agents={props.agents} locations={props.locations} signIns={props.signIns} notOffered={props.notOffered}
+					onAgent={agent => props.onChange(row.key, { agent })} onFields={fields => props.onChange(row.key, { fields })}
+				/>
+			</td>
 		</tr>
 	);
 }
@@ -149,15 +112,40 @@ export function DispatchList(props: DispatchListProps) {
 	);
 }
 
-/** The dialog's rows with what was chosen in each, and Timber's models for the tool of each ticked row's agent. */
-function useDispatchRows(repository: string, issues: readonly SuggestedIssue[], sources: DispatchSources) {
+/** The dialog's rows with what was chosen in each. */
+function useDispatchRows(issues: readonly SuggestedIssue[], sources: DispatchSources) {
 	const [choices, setChoices] = useState<RowChoices>({});
-	const { lists, read } = useModelLists(repository);
-	const rows = dispatchRows(issues, choices, { ...sources, models: lists });
-	const tools = rows.flatMap(row => row.model?.tool ?? []).join(" ");
-	useEffect(() => read(tools), [read, tools]);
+	const rows = dispatchRows(issues, choices, sources);
 	return { rows, choose: (key: string, next: Partial<RowChoice>) => setChoices(current => withChoice(current, key, next)) };
 }
+
+/** The typed tasks (issue 1233), and the issues made from them while the dialog is open. */
+function useTasks(repository: string, again: DispatchFix | undefined, agents: readonly AgentSetting[], onMade: (issue: SuggestedIssue) => void) {
+	const store = useStore();
+	const [drafts, setDrafts] = useState<TaskDraft[]>(() => again === undefined ? [] : [draftOf(1, again, agents)]);
+	const next = useRef(drafts.length);
+	const [made, setMade] = useState<SuggestedIssue[]>([]);
+	const change = (id: number, next: Partial<TaskDraft>) => setDrafts(current => current.map(draft => draft.id === id ? { ...draft, ...next } : draft));
+	const remove = (id: number) => setDrafts(current => current.filter(draft => draft.id !== id));
+	async function create({ draft }: TaskRow, tracker: IssueTracker, listed: readonly SuggestedIssue[], version: string | null) {
+		if (draft.creating) return;
+		const request = taskIssueRequest(tracker, draft);
+		change(draft.id, { creating: true, failure: undefined });
+		const result = await store.createBoardIssue(repository, request);
+		if (result.outcome !== "created") return change(draft.id, { creating: false, failure: describeNewIssueFailure(result, version) });
+		const said = describeNewIssue(result, tracker, request);
+		store.showToast(said.text, said.problem);
+		const issue = createdIssue(tracker, result, listed);
+		setMade(current => [...current, issue]);
+		remove(draft.id);
+		onMade(issue);
+	}
+	return { drafts, made, change, remove, create, add: () => setDrafts(current => [...current, newDraft(++next.current)]) };
+}
+
+/** The tracker's list with the issues made here that it does not have yet. */
+const withMade = (listed: readonly SuggestedIssue[], made: readonly SuggestedIssue[], tracker: IssueTracker | null) =>
+	[...listed, ...made.filter(issue => issue.tracker === tracker && !listed.some(other => sameIssue(other, issue)))];
 
 /** What the desktop answers of a repository's dispatches, as the dialog's rows read it. */
 function dispatchedOf(dispatches: AppState["dispatches"][string] | undefined, limit: number) {
@@ -207,11 +195,31 @@ function useLimit(dispatches: DispatchState | undefined) {
 /** Sends the dispatch, as the dialog's submit reads its answer. */
 async function dispatchOutcome(store: ReturnType<typeof useStore>, request: DispatchRequest): Promise<SubmissionOutcome> {
 	const refused = await store.dispatchIssues(request);
-	return refused === null ? { ok: true, toast: describeDispatching(request.issues.length) } : { ok: false, failure: { command: null, diagnostic: refused, output: null } };
+	return refused === null ? { ok: true, toast: describeDispatching(request.issues.length, request.fixes?.length) } : { ok: false, failure: { command: null, diagnostic: refused, output: null } };
 }
 
-/** What the dialog holds and does: the tracker picked, each issue's choices, and the run, over what the store has read. */
-function useDispatchForm(repository: Repository) {
+/** The Timber the dialog's words and failures name, or null while it is not known to run. */
+const readyVersion = ({ timber }: AppState) => timber?.known && timber.status.state === "ready" ? timber.status.version : null;
+
+/** The issues the tracker's answer lists, or null while there is none. */
+const foundIn = (body: BoardBody) => body.kind === "issues" && body.good.result.outcome === "found" ? body.good.result : null;
+
+/** Whether there is something to start, and every ticked row and typed task can. */
+const allReady = (count: number, rows: readonly DispatchRow[], typed: readonly TaskRow[]) => count > 0 && rows.every(row => row.problem === null) && typed.every(row => row.fix !== null);
+
+/** What the dialog sends. `fixes` is left out with none. */
+const requestOf = (repository: string, issues: DispatchRequest["issues"], fixes: readonly DispatchFix[], chosen: Pick<DispatchRequest, "limit">): DispatchRequest =>
+	({ repository, issues, ...(fixes.length === 0 ? {} : { fixes: [...fixes] }), ...chosen });
+
+/** A quick fix typed in again and sent on another branch: its old line goes once the new one is taken. */
+async function forgetting(store: ReturnType<typeof useStore>, repository: string, again: (DispatchFailure & DispatchFix) | undefined, typed: readonly TaskRow[], outcome: Promise<SubmissionOutcome>) {
+	const answer = await outcome;
+	if (answer.ok && again !== undefined && replacesFailed(again, typed)) store.dismissDispatchFailure(repository, again);
+	return answer;
+}
+
+/** What the dialog holds and does: the tracker picked, each issue's choices, the typed tasks, and the run, over what the store has read. */
+function useDispatchForm(repository: Repository, again: (DispatchFailure & DispatchFix) | undefined) {
 	const store = useStore();
 	const state = useAppState();
 	const { path } = repository;
@@ -222,21 +230,30 @@ function useDispatchForm(repository: Repository) {
 	const { submission, state: submitted } = useSubmission(() => store.closeDialog());
 	const tracker = boardTracker(board.trackers, picked);
 	const workflows = useDispatchReads(path, tracker);
-	const sources = sourcesOf(state, repository, board, workflows, limit);
-	const version = state.timber?.known && state.timber.status.state === "ready" ? state.timber.status.version : null;
+	const { lists, read } = useModelLists(path);
+	const sources = { ...sourcesOf(state, repository, board, workflows, limit), models: lists };
+	const version = readyVersion(state);
 	const body = dispatchBody(board, tracker, since, version);
-	const found = body.kind === "issues" && body.good.result.outcome === "found" ? body.good.result : null;
-	const { rows, choose } = useDispatchRows(path, found?.issues ?? [], sources);
+	const found = foundIn(body);
+	const tasks = useTasks(path, again, state.preferences.agents, issue => change(rowKey(issue), { ticked: true }));
+	const { rows, choose } = useDispatchRows(withMade(found?.issues ?? [], tasks.made, tracker), sources);
+	const typed = taskRows(tasks.drafts, sources, rows.filter(row => row.note === STARTS_NOW).length);
+	const tools = [...rows, ...typed.map(row => row.start)].flatMap(row => row.model?.tool ?? []).join(" ");
+	useEffect(() => read(tools), [read, tools]);
 	const issues = dispatchedIssues(rows);
-	const change = (key: string, next: Partial<RowChoice>) => {
+	const fixes = typed.flatMap(row => row.fix ?? []);
+	function change(key: string, next: Partial<RowChoice>) {
 		choose(key, next);
 		submission.clearFailure();
-	};
-	const run = () => dispatchOutcome(store, { repository: path, issues, ...chosen });
+	}
+	const run = () => forgetting(store, path, again, typed, dispatchOutcome(store, requestOf(path, issues, fixes, chosen)));
 	return {
-		notOffered: sources.notOffered, state, board, tracker, workflows, body, rows, issues, submitted, limit, setLimit, setPicked, change,
+		notOffered: sources.notOffered, state, board, tracker, workflows, body, rows, issues, fixes, typed, tasks, submitted, limit, setLimit, setPicked, change,
 		truncated: found?.truncated ?? false,
+		/** Whether every ticked row and typed task can start. */
+		ready: allReady(issues.length + fixes.length, rows, typed),
 		pickWorkflow: (key: string, workflow: string | null) => change(key, workflowPicked(workflow, sources)),
+		createIssue: (row: TaskRow) => void (tracker !== null && tasks.create(row, tracker, found?.issues ?? [], version)),
 		submit: () => void submission.submit(run),
 		async refresh() {
 			await store.readBoardTrackers(path);
@@ -271,55 +288,82 @@ export function noIssuesPart(body: Exclude<BoardBody, { kind: "issues" }>, refre
 	);
 }
 
-/** The open issues, or why there are none to show. */
+/** The open issues, or why there are none to show. An issue made here shows either way. */
 function issuesPart(form: DispatchForm, openTrackingSettings: () => void) {
-	const { body, state, tracker } = form;
-	if (body.kind !== "issues") return noIssuesPart(body, form.refresh, openTrackingSettings);
+	const { body, state, tracker, rows } = form;
+	const quiet = body.kind === "issues" ? null : noIssuesPart(body, form.refresh, openTrackingSettings);
+	if (quiet !== null && rows.length === 0) return quiet;
 	return tracker !== null && (
-		<DispatchList
-			rows={form.rows} tracker={tracker} truncated={form.truncated} workflows={form.workflows}
-			agents={state.preferences.agents} locations={state.agentLocations} signIns={state.agentSignIns} notOffered={form.notOffered}
-			onChange={form.change} onWorkflow={form.pickWorkflow}
+		<>
+			{quiet}
+			<DispatchList
+				rows={rows} tracker={tracker} truncated={form.truncated} workflows={form.workflows}
+				agents={state.preferences.agents} locations={state.agentLocations} signIns={state.agentSignIns} notOffered={form.notOffered}
+				onChange={form.change} onWorkflow={form.pickWorkflow}
+			/>
+		</>
+	);
+}
+
+/** The typed tasks, with what their fields read. */
+function tasksPart(form: DispatchForm) {
+	const { state, tasks } = form;
+	return (
+		<DispatchTasks
+			rows={form.typed} tracker={form.tracker} agents={state.preferences.agents} locations={state.agentLocations} signIns={state.agentSignIns} notOffered={form.notOffered}
+			onAdd={tasks.add} onChange={tasks.change} onRemove={tasks.remove} onCreate={form.createIssue}
 		/>
 	);
+}
+
+/** What starts after the worktrees: the ticked rows' and the quick fixes'. */
+function followUpsPart({ rows, typed, state }: DispatchForm, repository: string) {
+	const fixes = typed.flatMap(({ fix, start }) => fix === null || start.plan.source === "workflow" || start.plan.agent === null ? [] : [{ branch: fix.branch, brief: fix.brief, agent: start.plan.agent.name, command: start.command ?? start.plan.agent.command }]);
+	return dispatchFollowUps(rows, state.setupWaits[repository], fixes).map(({ note, command }) => (
+		<div key={`${note}\n${command}`}>
+			<p className="dialog-note">{note}</p>
+			<pre className="dialog-command" aria-label="Command that will start next">{command}</pre>
+		</div>
+	));
 }
 
 /**
  * Dispatch several issues (issue 1091), from the Orchestration board: tick
  * open issues, choose a workflow and an agent for each, read the commands,
- * and start them with one press. The main process does the work after the
- * dialog closed, and the board shows it.
+ * and start them with one press. A task can be typed too (issue 1233): a
+ * quick fix without an issue, or an issue made first. The main process does
+ * the work after the dialog closed, and the board shows it. `again` is a
+ * quick fix that started nothing, typed in already.
  */
-export function DispatchDialog({ repository }: { repository: Repository }) {
+export function DispatchDialog({ repository, again }: { repository: Repository; again?: (DispatchFailure & DispatchFix) | undefined }) {
 	const store = useStore();
-	const form = useDispatchForm(repository);
-	const { rows, issues } = form;
+	const form = useDispatchForm(repository, again);
+	const { rows, issues, fixes, typed } = form;
 	const { path } = repository;
+	const count = issues.length + fixes.length;
 	return (
 		<OperationDialog
 			kind="dispatch-issues"
 			title={dispatchTitle(repository.name)}
 			className="steady dispatch-dialog"
-			command={issues.length === 0 ? NOTHING_TICKED : dispatchCommands(path, issues).join("\n")}
+			command={count === 0 ? NOTHING_TICKED : dispatchCommands(path, [...issues, ...fixes]).join("\n")}
 			submission={form.submitted}
-			submitLabel={dispatchSubmitLabel(issues.length)}
-			reserveLabels={[dispatchSubmitLabel(rows.length)]}
+			submitLabel={dispatchSubmitLabel(count)}
+			reserveLabels={[dispatchSubmitLabel(rows.length + typed.length)]}
 			runningLabel="Starting"
-			failureTitle="Could not dispatch the issues"
-			canSubmit={issues.length > 0 && rows.every(row => row.problem === null)}
+			failureTitle="Could not dispatch"
+			canSubmit={form.ready}
+			// A click outside never throws away what was typed.
+			busy={typed.some(({ draft }) => draft.text !== "" || draft.branch !== null || draft.title !== null || draft.creating)}
 			onSubmit={form.submit}
 			onClose={() => store.closeDialog()}
 		>
-			<p className="dialog-note">{DISPATCH_TEXT}</p>
+			<p className="dialog-note">{DISPATCH_TEXT} {QUICK_FIX_TEXT}</p>
 			{trackerField(form.board.trackers, form.tracker, form.setPicked)}
 			{issuesPart(form, () => store.openDialog({ kind: "settings", section: "repository", repository: path, group: "tracking" }))}
-			{rows.length > 0 && <DispatchLimitField limit={form.limit} onLimit={form.setLimit} />}
-			{dispatchFollowUps(rows, form.state.setupWaits[path]).map(({ note, command }) => (
-				<div key={`${note}\n${command}`}>
-					<p className="dialog-note">{note}</p>
-					<pre className="dialog-command" aria-label="Command that will start next">{command}</pre>
-				</div>
-			))}
+			{tasksPart(form)}
+			{rows.length + typed.length > 0 && <DispatchLimitField limit={form.limit} onLimit={form.setLimit} />}
+			{followUpsPart(form, path)}
 		</OperationDialog>
 	);
 }

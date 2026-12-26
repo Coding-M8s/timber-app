@@ -3,8 +3,9 @@ import { type ModelChoice, applyModelChoice, choiceOf, hasChoice, readModelChoic
 import { type NotOffered, dispatchedCommand } from "./dispatch-offer";
 import type { Role } from "./crews";
 import { ISSUE_TRACKERS, issueLinkSelector } from "./issue-trackers";
+import { type DispatchFix, type FixRef, readDispatchFix } from "./quick-fix";
 import type { IssueTracker, NewWorktreeRequest, Worktree } from "./model";
-import type { QueuedIssue } from "./dispatch-queue";
+import type { QueuedTask } from "./dispatch-queue";
 import type { OpenTerminalRequest } from "./terminal";
 import { type Workflow, type WorkflowList, isWorkflowName, workflowPromptOf } from "./workflows";
 import { isTaggablePath } from "./worktree-tags";
@@ -14,7 +15,8 @@ import { isTaggablePath } from "./worktree-tags";
  * issues, one after another, and starts one agent in each. Pure: what a
  * request may say, the `timber new` request and the agent each issue comes
  * to, and the dispatched workers as the settings file keeps them. The work
- * itself is ./dispatch-runner.ts.
+ * itself is ./dispatch-runner.ts. A task is an issue, or a quick fix without
+ * one (issue 1233, ./quick-fix.ts).
  */
 
 /** An issue, by its tracker and its key as the tracker lists it. */
@@ -34,11 +36,21 @@ export interface DispatchIssue extends IssueRef, ModelChoice {
 	agent: string | null;
 }
 
+export type { DispatchFix };
+
+/** What is queued, started, and failed: an issue, or a quick fix. */
+export type TaskRef = IssueRef | FixRef;
+export type DispatchTask = DispatchIssue | DispatchFix;
+
+export const isFix = (task: TaskRef): task is FixRef => "branch" in task;
+
 export interface DispatchRequest {
 	/** The path of the repository's primary checkout. */
 	repository: string;
 	/** In the order they were ticked, which is the order they start in. */
 	issues: DispatchIssue[];
+	/** Quick fixes (issue 1233), which start after the issues. Left out with none, and a phone sends none. */
+	fixes?: DispatchFix[];
 	/** Workers at once from now on (issue 1092). Left out, the repository's limit stays. */
 	limit?: number;
 }
@@ -48,12 +60,12 @@ export type DispatchAnswer =
 	| { outcome: "started" }
 	| { outcome: "refused"; message: string };
 
-/** A worker Dispatch made: its worktree's registered path, its issue, and what was chosen for it. Timber does not keep a worktree's workflow, so the app does. */
-export interface DispatchedWorker extends DispatchIssue {
+/** A worker Dispatch made: its worktree's registered path, its issue or quick fix, and what was chosen for it. Timber does not keep a worktree's workflow, so the app does. */
+export type DispatchedWorker = DispatchTask & {
 	worktree: string;
 	/** Set while the worker was given a place (issue 1092) that nothing ended yet. Left out once its agent ended or it has a pull request, and for one made before places. `starting` until its agent started, so a place no agent ever took is freed at the next launch. */
 	place?: true | "starting";
-}
+};
 
 /**
  * What went wrong for one issue. `message` is Timber's or the app's own
@@ -69,8 +81,11 @@ export interface DispatchedWorker extends DispatchIssue {
  *   (`not-saved`), and then the agent started.
  * - `closed` and `linked`: it left the queue (issue 1092) with nothing
  *   started, because it was closed or got a worktree some other way.
+ *
+ * A quick fix is carried whole: its brief is kept nowhere else once it left
+ * the queue, so the board can offer it again.
  */
-export type DispatchFailure = IssueRef & (
+export type DispatchFailure = (IssueRef | DispatchFix) & (
 	| { kind: "closed" }
 	| { kind: "linked" }
 	| { kind: "not-created"; message: string; assignees?: string[] }
@@ -80,13 +95,13 @@ export type DispatchFailure = IssueRef & (
 /** Where Dispatch stands in a repository. */
 export interface DispatchState {
 	repository: string;
-	/** The issues whose worktree is not made yet, in turn; the first one is being made. */
-	starting: IssueRef[];
+	/** The tasks whose worktree is not made yet, in turn; the first one is being made. */
+	starting: TaskRef[];
 	/** What went wrong since the app started. Kept until the issue is dispatched again, or what did not start runs after all. */
 	failures: DispatchFailure[];
 	/** The dispatched workers whose worktree was there when last listed. Kept over a restart. */
 	workers: DispatchedWorker[];
-	/** Every issue with no worktree yet, in the order they were ticked, those in `starting` too (issue 1092). Kept over a restart. */
+	/** Every task with no worktree yet, in the order they were ticked, those in `starting` too (issue 1092). Kept over a restart. */
 	queue: QueueLine[];
 	/** Workers at once. Kept over a restart. */
 	limit: number;
@@ -109,28 +124,40 @@ export interface Implementer extends Role {
 /** Where Dispatch stands as a phone is told it (issue 1093): without what went wrong, which holds what commands printed and the phone's board does not show. */
 export const dispatchesForPhone = (state: DispatchState): DispatchState => ({ ...state, failures: [] });
 
-/** The plan limit that keeps a queued issue from starting (issue 1230): why, and when it resets, or null when the client did not say. */
+/** The plan limit that keeps a queued task from starting (issue 1230): why, and when it resets, or null when the client did not say. */
 export interface PlanLimit {
 	why: string;
 	resetsAt: string | null;
 }
 
 /**
- * A queued issue as the board shows it. `now` is set once Start now was
+ * A queued task as the board shows it. `now` is set once Start now was
  * pressed, `held` is why it does not start with its agent (issue 1232),
  * `limit` is what keeps it until its plan has room, left out once Start now
  * was pressed, and `limitUnknown` says that its plan's limits could not be
  * read (issue 1230).
  */
-export interface QueueLine extends QueuedIssue {
+export type QueueLine = QueuedTask & {
 	now: boolean;
 	held?: string;
 	limit?: PlanLimit;
 	limitUnknown?: true;
-}
+};
 
 /** Whether two name the same issue. A Jira or Linear key is the same in any case, as Timber reads it. */
 export const sameIssue = (one: IssueRef, other: IssueRef) => one.tracker === other.tracker && one.key.toUpperCase() === other.key.toUpperCase();
+
+/** What tells tasks apart. A quick fix's can equal no issue's. */
+export const taskKey = (task: TaskRef) => isFix(task) ? `fix ${task.branch}` : `${task.tracker}:${task.key.toUpperCase()}`;
+
+/** Whether two name the same issue, or the same quick fix. */
+export const sameTask = (one: TaskRef, other: TaskRef) => taskKey(one) === taskKey(other);
+
+/** A task by its name alone. */
+export const taskRef = (task: TaskRef): TaskRef => isFix(task) ? { branch: task.branch } : { tracker: task.tracker, key: task.key };
+
+/** What a sentence calls a task: the issue's key, or the quick fix's branch. */
+export const taskName = (task: TaskRef) => isFix(task) ? task.branch : task.key;
 
 /** The worktree linked to an issue, or undefined. */
 export function worktreeOfIssue(worktrees: readonly Worktree[], issue: IssueRef): Worktree | undefined {
@@ -138,12 +165,14 @@ export function worktreeOfIssue(worktrees: readonly Worktree[], issue: IssueRef)
 }
 
 /**
- * The `timber new` request for a dispatched issue, or null for a key Timber
+ * The `timber new` request for a dispatched task, or null for a key Timber
  * cannot be given exactly. The dialog shows its command and the runner runs
  * it, both from here: the whole selector, Timber's own base and branch name,
- * and `--assign`, as Start work asks for an open issue nobody else has.
+ * and `--assign`, as Start work asks for an open issue nobody else has. A
+ * quick fix is its branch name alone.
  */
-export function dispatchWorktreeRequest(repository: string, issue: IssueRef & { workflow: string | null }): NewWorktreeRequest | null {
+export function dispatchWorktreeRequest(repository: string, issue: FixRef | (IssueRef & { workflow: string | null })): NewWorktreeRequest | null {
+	if (isFix(issue)) return { repository, name: issue.branch, base: null };
 	const selector = issueLinkSelector(issue.tracker, issue.key);
 	if (selector === null) return null;
 	return { repository, name: selector, base: null, ...(issue.workflow === null ? {} : { workflow: issue.workflow }), assign: "assign" };
@@ -199,19 +228,32 @@ export const WORKERS_AT_ONCE_MOST = 20;
 /** Whether a value is a limit a repository can have. */
 export const isWorkerLimit = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= WORKERS_AT_ONCE_MOST;
 
-/** The request as it crossed the bridge, checked: its shape is never assumed. Null when it is not whole, or names no issue, or one twice. */
+/** One task, its shape checked, or null. One that names a branch is a quick fix. */
+export function readDispatchTask(value: unknown): DispatchTask | null {
+	if (typeof value !== "object" || value === null) return null;
+	return "branch" in value ? readDispatchFix(value) : readDispatchIssue(value);
+}
+
+const eachRead = <Read>(values: readonly unknown[], read: (value: unknown) => Read | null): Read[] | null => {
+	const all = values.map(read);
+	return all.every(one => one !== null) ? all : null;
+};
+
+const namesTwice = (tasks: readonly TaskRef[]) => new Set(tasks.map(taskKey)).size !== tasks.length;
+
+/** The request as it crossed the bridge, checked: its shape is never assumed. Null when it is not whole, or names no task, or one twice. */
 export function readDispatchRequest(value: unknown): DispatchRequest | null {
 	if (typeof value !== "object" || value === null) return null;
-	const { repository, issues, limit } = value as Record<string, unknown>;
-	if (typeof repository !== "string" || !Array.isArray(issues) || issues.length === 0 || (limit !== undefined && !isWorkerLimit(limit))) return null;
-	const read = issues.map(readDispatchIssue);
-	if (!read.every(issue => issue !== null)) return null;
-	const twice = read.some((issue, index) => read.findIndex(other => sameIssue(issue, other)) !== index);
-	return twice ? null : { repository, issues: read, ...(limit === undefined ? {} : { limit }) };
+	const { repository, issues, fixes = [], limit } = value as Record<string, unknown>;
+	if (typeof repository !== "string" || !Array.isArray(issues) || !Array.isArray(fixes) || (limit !== undefined && !isWorkerLimit(limit))) return null;
+	const read = eachRead(issues, readDispatchIssue);
+	const typed = eachRead(fixes, readDispatchFix);
+	if (read === null || typed === null || read.length + typed.length === 0 || namesTwice(read) || namesTwice(typed)) return null;
+	return { repository, issues: read, ...(typed.length === 0 ? {} : { fixes: typed }), ...(limit === undefined ? {} : { limit }) };
 }
 
 /** Why the agent that would start cannot take the model or effort level chosen, as its command is now, or null. */
-function whyNotChosen(issue: DispatchIssue, agents: readonly AgentSetting[], workflow: Workflow | null): string | null {
+function whyNotChosen(issue: DispatchTask, agents: readonly AgentSetting[], workflow: Workflow | null): string | null {
 	if (!hasChoice(issue)) return null;
 	const setting = issue.agent === null ? null : findAgent(agents, issue.agent);
 	const command = dispatchedCommand(issue, agents, workflow);
@@ -221,13 +263,13 @@ function whyNotChosen(issue: DispatchIssue, agents: readonly AgentSetting[], wor
 }
 
 /** Why an issue's workflow and agent cannot start as chosen, from the saved agents and the workflows as read now, or null when they can. */
-export function whyNotDispatched(issue: DispatchIssue, agents: readonly AgentSetting[], workflows: WorkflowList | null): string | null {
+export function whyNotDispatched(issue: DispatchTask, agents: readonly AgentSetting[], workflows: WorkflowList | null): string | null {
 	if (issue.agent !== null && findAgent(agents, issue.agent) === null) return `There is no agent named ${issue.agent} in Settings, Agents.`;
-	if (issue.workflow === null) return issue.agent === null ? `No agent was picked for ${issue.key}.` : whyNotChosen(issue, agents, null);
+	if (issue.workflow === null) return issue.agent === null ? `No agent was picked for ${taskName(issue)}.` : whyNotChosen(issue, agents, null);
 	if (workflows?.ok !== true) return workflows?.message ?? "The workflows were not read.";
 	const workflow = workflows.workflows.find(candidate => candidate.name === issue.workflow);
 	if (workflow === undefined) return `This repository has no workflow named ${issue.workflow}.`;
-	if (issue.agent === null && workflow.agent.kind !== "command") return `The ${issue.workflow} workflow sets no agent, and none was picked for ${issue.key}.`;
+	if (issue.agent === null && workflow.agent.kind !== "command") return `The ${issue.workflow} workflow sets no agent, and none was picked for ${taskName(issue)}.`;
 	return whyNotChosen(issue, agents, workflow);
 }
 
@@ -236,17 +278,26 @@ const isPlace = (value: unknown): value is true | "starting" => value === true |
 /** The most dispatched workers kept for one repository. The oldest go first. */
 const WORKER_LIMIT = 200;
 
+/** A worker's task, with its own fields alone. */
+const taskOf = (task: DispatchTask): DispatchTask => {
+	const choice = choiceOf(task);
+	return isFix(task)
+		? { branch: task.branch, brief: task.brief, agent: task.agent, workflow: null, ...choice }
+		: { tracker: task.tracker, key: task.key, workflow: task.workflow, agent: task.agent, ...choice };
+};
+
 /** The workers with one more, in place of an earlier one of the same worktree. */
-export function withDispatchedWorker(workers: readonly DispatchedWorker[], { worktree, tracker, key, workflow, agent, model, effort, place }: DispatchedWorker): DispatchedWorker[] {
-	return [...workers.filter(worker => worker.worktree !== worktree), { worktree, tracker, key, workflow, agent, ...choiceOf({ model, effort }), ...(isPlace(place) ? { place } : {}) }].slice(-WORKER_LIMIT);
+export function withDispatchedWorker(workers: readonly DispatchedWorker[], added: DispatchedWorker): DispatchedWorker[] {
+	const { worktree, place } = added;
+	return [...workers.filter(worker => worker.worktree !== worktree), { worktree, ...taskOf(added), ...(isPlace(place) ? { place } : {}) }].slice(-WORKER_LIMIT);
 }
 
 /** A repository's dispatched workers from the settings file. One that cannot be read is dropped on its own. */
 export function readDispatchedWorkers(value: unknown): DispatchedWorker[] {
 	if (!Array.isArray(value)) return [];
 	return value.reduce<DispatchedWorker[]>((workers, entry) => {
-		const issue = readDispatchIssue(entry);
-		const { worktree, place } = (issue === null ? {} : entry) as { worktree?: unknown; place?: unknown };
-		return issue !== null && isTaggablePath(worktree) ? withDispatchedWorker(workers, { ...issue, worktree, ...(isPlace(place) ? { place } : {}) }) : workers;
+		const task = readDispatchTask(entry);
+		const { worktree, place } = (task === null ? {} : entry) as { worktree?: unknown; place?: unknown };
+		return task !== null && isTaggablePath(worktree) ? withDispatchedWorker(workers, { ...task, worktree, ...(isPlace(place) ? { place } : {}) }) : workers;
 	}, []);
 }

@@ -11,6 +11,7 @@ describe("deliveredTextOf", () => {
 	test("a review and a plain prompt", () => {
 		expect(deliveredTextOf({ kind: "prompt", text: "x", review: true })).toBe("review");
 		expect(deliveredTextOf({ kind: "prompt", text: "x" })).toBe("prompt");
+		expect(deliveredTextOf({ kind: "prompt", text: "x", brief: true })).toBe("brief");
 	});
 });
 

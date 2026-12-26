@@ -164,10 +164,10 @@ describe("a worker's tile in words", () => {
 
 describe("the board's view", () => {
 	const tile = (fields: Partial<WorkerTile>): WorkerTile => ({
-		worktree: worktree("/w/a"), key: "#1", title: "Fix the thing", session: null, status: null, seen: false, words: "Not started", agent: null, workflow: null, name: "a",
+		worktree: worktree("/w/a"), key: "#1", title: "Fix the thing", session: null, status: null, seen: false, words: "Not started", agent: null, workflow: null, brief: null, name: "a",
 		note: "No agent runs in this worktree.", changes: ["Clean"], pull: null, group: "idle", ...fields,
 	});
-	const view = (workers: WorkerTile[], more: Partial<OrchestrationBoardViewProps> = {}) => renderToStaticMarkup(<OrchestrationBoardView name="timber" workers={workers} limit={3} limitText={{ workflow: null, before: "At most" }} onLimit={() => {}} onStart={() => {}} onRemove={() => {}} onAgent={() => {}} {...more} onDispatch={() => {}} onOpen={() => {}} onOpenPullRequest={() => {}} />);
+	const view = (workers: WorkerTile[], more: Partial<OrchestrationBoardViewProps> = {}) => renderToStaticMarkup(<OrchestrationBoardView name="timber" workers={workers} limit={3} limitText={{ workflow: null, before: "At most" }} onLimit={() => {}} onStart={() => {}} onRemove={() => {}} onAgent={() => {}} onCopyBrief={() => {}} {...more} onDispatch={() => {}} onOpen={() => {}} onOpenPullRequest={() => {}} />);
 
 	test("with no workers, says so and names Start work on the Issues board", () => {
 		const markup = view([]);

@@ -14,7 +14,7 @@ import { type SavedWindow, readSavedWindow } from "./window-frame";
 import { type TagColor, isTagColor, readWorktreeTags } from "./worktree-tags";
 import { isArenaName } from "./arenas";
 import { type DispatchedWorker, isWorkerLimit, readDispatchedWorkers } from "./dispatch";
-import { type QueuedIssue, readDispatchQueue } from "./dispatch-queue";
+import { type QueuedTask, readDispatchQueue } from "./dispatch-queue";
 
 /**
  * What the app remembers between runs. Parsing and formatting are pure; the
@@ -58,14 +58,14 @@ export interface SavedRepository {
 	 */
 	worktreeOrder?: string[];
 	/**
-	 * The workers Dispatch made (issue 1091), each with its issue, workflow,
-	 * and agent, as Timber does not keep a worktree's workflow. A worktree
+	 * The workers Dispatch made (issue 1091), each with its issue or quick
+	 * fix, workflow, and agent, as Timber does not keep a worktree's workflow. A worktree
 	 * that is gone loses its entry. Absent while there are none, and in older
 	 * files.
 	 */
 	dispatched?: DispatchedWorker[];
-	/** The issues that wait to be dispatched, in order (issue 1092). Absent while there are none, and in older files. */
-	dispatchQueue?: QueuedIssue[];
+	/** The issues and quick fixes that wait to be dispatched, in order (issue 1092). Absent while there are none, and in older files. */
+	dispatchQueue?: QueuedTask[];
 	/** Workers at once. Absent until the person changes it, and in older files. */
 	workersAtOnce?: number;
 }

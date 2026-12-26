@@ -4578,7 +4578,9 @@ phone. It is for looking, for getting to a worker, and for
 
 Orchestration is under Issues in each open repository, and folds away with it.
 It says "1 needs you" when a worker does. It counts nobody until the
-repository's arenas were read, since an arena's attempt is no worker.
+repository's arenas were read, since an arena's attempt is no worker. It counts
+a quick fix (issue 1233) by the repository's `readDispatches`, read with the
+list and told after (`src/phone/workspace-reads.ts`).
 
 ### The board
 
@@ -4597,6 +4599,10 @@ repository's arenas were read, since an arena's attempt is no worker.
 - While something is read, the board says so, and it says "No workers yet" only
   once everything was read. "Creating the worktree for" an issue shows as on the
   desktop, since such an issue is in no group yet.
+- A quick fix dispatched without an issue (issue 1233) shows as on the desktop:
+  a card with its brief as the title, and a line while it is queued. The brief
+  itself crosses the bridge with the dispatched workers and the queue. Copy
+  brief is the desktop's alone.
 
 ### What the phone reads
 
@@ -4680,6 +4686,9 @@ Orchestration is on on this phone and at the desktop.
   (issue 1232) says why on its card and has Start now off. Giving it another
   agent in place is the desktop's alone: the phone can remove it and dispatch
   it again.
+- A phone cannot dispatch a quick fix (issue 1233): `dispatchIssues` takes no
+  `fixes`, so a brief typed on a phone is never sent to an agent. It can start
+  or remove one that the desktop queued, named by its branch alone.
 - A phone needs no permission of its own for this, as for New worktree.
 
 ### When the connection drops

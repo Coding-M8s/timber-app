@@ -43,7 +43,7 @@ export function dispatchesSuite(engineName: string, factory: EngineFactory): voi
 		test("a request that cannot start whole is refused with why, and starts nothing", async () => {
 			const repository = scene().primary;
 			const ask = (issues: unknown[], path = repository) => readOnly(() => engine().dispatchIssues({ repository: path, issues } as DispatchRequest));
-			const incomplete = { outcome: "refused" as const, message: "The request names no issues this app can dispatch. Nothing was started." };
+			const incomplete = { outcome: "refused" as const, message: "The request names no issues or quick fixes this app can dispatch. Nothing was started." };
 			for (const issues of [[], [issue({ key: "not a key" })], [issue({ workflow: "--no-agent" })], [issue(), issue()], [{ key: "51" }]]) expect(await ask(issues)).toEqual(incomplete);
 			expect(await ask([issue()], "/not/listed")).toEqual({ outcome: "refused", message: "/not/listed is not a repository in this app's list. Nothing was started." });
 			expect(await ask([issue(), issue({ key: "52", agent: "Nobody" })])).toEqual({ outcome: "refused", message: "There is no agent named Nobody in Settings, Agents. Nothing was started." });
@@ -53,6 +53,13 @@ export function dispatchesSuite(engineName: string, factory: EngineFactory): voi
 			expect(await ask([issue({ agent: null })])).toEqual({ outcome: "refused", message: "No agent was picked for 51. Nothing was started." });
 			expect((await engine().readDispatches(repository))?.starting).toEqual([]);
 			expect(await ask([issue()].map(one => ({ ...one, workflow: undefined })))).toEqual(incomplete);
+			// A quick fix (issue 1233), by the same rules.
+			const fixes = (list: unknown[]) => readOnly(() => engine().dispatchIssues({ repository, issues: [], fixes: list } as DispatchRequest));
+			const fix = { branch: "fix-typo", brief: "Fix the typo.", agent: "Plain", workflow: null };
+			for (const list of [[], [{ ...fix, branch: "51" }], [{ ...fix, brief: " " }], [fix, fix]]) expect(await fixes(list)).toEqual(incomplete);
+			expect(await fixes([{ ...fix, agent: "Nobody" }])).toEqual({ outcome: "refused", message: "There is no agent named Nobody in Settings, Agents. Nothing was started." });
+			expect(await fixes([{ ...fix, agent: "Cursor" }])).toEqual({ outcome: "refused", message: `Dispatch does not start Cursor. ${CURSOR_WHY} Nothing was started.` });
+			expect(await ask([issue({ agent: "Nobody" })])).toMatchObject({ outcome: "refused" });
 		});
 
 		test("the limit is kept, and a change to a queue that cannot be made is refused with why", async () => {
@@ -64,6 +71,7 @@ export function dispatchesSuite(engineName: string, factory: EngineFactory): voi
 			for (const kind of ["start", "remove"]) expect(await change({ kind, issue: { tracker: "github", key: "51" } })).toEqual({ outcome: "refused", message: "51 is not in the queue any more." });
 			expect(await change({ kind: "agent", issue: { tracker: "github", key: "51" }, agent: "Plain" })).toEqual({ outcome: "refused", message: "51 is not in the queue any more." });
 			expect(await change({ kind: "agent", issue: { tracker: "github", key: "51" } })).toEqual(unknown);
+			expect(await change({ kind: "start", issue: { branch: "fix-typo" } })).toEqual({ outcome: "refused", message: "fix-typo is not in the queue any more." });
 			expect(await change({ kind: "recheck" })).toEqual({ outcome: "changed" });
 			expect(await change({ kind: "limit", limit: 2 })).toEqual({ outcome: "changed" });
 			expect((await engine().readDispatches(repository))?.limit).toBe(2);

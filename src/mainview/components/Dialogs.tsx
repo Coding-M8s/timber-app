@@ -93,7 +93,7 @@ export function repositoryDialog(dialog: RepositoryDialogRequest, repository: Re
 			return <StartWorkDialog key={`${dialog.repository}\n${dialog.issue.url}`} request={dialog} repository={repository} />;
 		case "dispatch-issues":
 			// Timber runs in the repository's folder, so the repository has to be listed and there.
-			return <DispatchDialog key={repository.path} repository={repository} />;
+			return <DispatchDialog key={repository.path} repository={repository} again={dialog.again} />;
 		case "plan-orchestrator":
 			// The orchestrator runs in the repository's folder, so the repository has to be listed and there.
 			return <PlanDialog key={repository.path} repository={repository} />;

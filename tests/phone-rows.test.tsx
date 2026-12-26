@@ -127,7 +127,7 @@ describe.skipIf(windows || realTimber === null)("the phone's rows say what the d
 
 	const found = (): PullRequestList => ({ ok: true, host: "github", worktrees: [{ path: feature, branch: "feature", outcome: "found", pullRequest: pull(447) }, { path: mine, branch: "main", outcome: "found", pullRequest: { ...pull(12), state: "merged" } }] });
 	const props = (over: Partial<WorkspaceListProps> = {}): WorkspaceListProps => ({
-		repositories: [repository], sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: { [mine]: found() }, fetches: {}, arenas: {}, groups: emptyGroups(),
+		repositories: [repository], sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: { [mine]: found() }, fetches: {}, arenas: {}, dispatches: {}, groups: emptyGroups(),
 		fetchAsked: new Set(), fetchNotes: {}, connected: true, now: Date.now(), onOpen: () => undefined, onOpenArena: () => undefined, onOpenPullRequest: () => undefined, onPush: () => undefined, onFetch: () => undefined, onNewWorktree: () => undefined, onIssues: () => {}, folded: [], onToggleFold: () => undefined, theme: appearanceTheme("light", false), look: NO_DRAG, onPress: () => undefined, ...over,
 	});
 	/** One worktree's markup of the list. */
@@ -183,6 +183,16 @@ describe.skipIf(windows || realTimber === null)("the phone's rows say what the d
 		expect(goneRow).toContain("upstream gone");
 		// Reading and drawing leave every ref and every folder as they were.
 		expect(fingerprint()).toEqual(before);
+	});
+
+	test("the Orchestration row counts a quick fix that needs you, by the dispatches read (issue 1233)", () => {
+		const worktree = worktreeOf("feature");
+		const session = { ...agent(worktree, "s1", "Claude Code"), status: { state: "blocked", kind: "permission", progress: null, app: null, title: null, message: null } } as TerminalSession;
+		const fix = { branch: "feature", brief: "Do it", agent: "Claude Code", workflow: null, worktree: worktree.path };
+		const state = { repository: mine, starting: [], failures: [], workers: [fix], queue: [], limit: 3, taken: 1, notOffered: [] };
+		const row = (dispatches: WorkspaceListProps["dispatches"]) => renderToStaticMarkup(<WorkspaceList {...props({ sessions: [session], arenas: { [mine]: { state: "listed", arenas: [] } }, onOrchestration: () => undefined, dispatches })} />);
+		expect(row({ [mine]: state })).toContain("Orchestration of mine, 1 needs you");
+		expect(row({})).not.toContain("Orchestration of mine, 1 needs you");
 	});
 
 	test("the push box opens the Push sheet, and says Publish for a branch never published", () => {

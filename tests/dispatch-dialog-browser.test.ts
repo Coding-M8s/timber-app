@@ -131,4 +131,40 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Dispatch 
 		await page.evaluate(`${give}.click()`);
 		await page.until(`${line}?.querySelector("select") === null && ${line}.textContent.includes("Codex")`, "the other agent");
 	});
+
+	test("typed tasks: a quick fix with no issue and an issue made first, in a dialog that keeps the page the window's height (issue 1233)", async () => {
+		const brief = (number: number) => `${DIALOG}.querySelector('textarea[aria-label$="Task ${number}"]')`;
+		const value = (label: string) => `${DIALOG}.querySelector('input[aria-label="${label}"]')?.value`;
+		await pickJira();
+		for (const number of [1, 2]) {
+			await page.evaluate(`${button("Add a task")}.click()`);
+			await page.until(`${brief(number)} !== null`, "the task");
+			await page.evaluate(`${brief(number)}.focus()`);
+			await page.type(number === 1 ? "Fix the typo" : "Tidy the log");
+		}
+		await page.until(`${value("Branch for task 1")} === "fix-the-typo"`, "the suggested branch");
+		// The box holds three lines, not a field's one.
+		expect(await page.evaluate<boolean>(`${brief(1)}.clientHeight >= 3 * parseFloat(getComputedStyle(${brief(1)}).fontSize)`)).toBe(true);
+		expect(await page.evaluate<string>(commands)).toContain("-- fix-the-typo");
+		expect(await page.evaluate<object>(`(() => {
+			const body = ${DIALOG}.querySelector(".dialog-body");
+			return { page: document.documentElement.scrollHeight, scrolls: body.scrollHeight > body.clientHeight, sideways: body.scrollWidth <= body.clientWidth };
+		})()`)).toEqual({ page: 620, scrolls: true, sideways: true });
+		await page.evaluate(`[...${DIALOG}.querySelectorAll('input[type="radio"]')].at(-1).click()`);
+		await page.until(`${value("Issue title for task 2")} === "Tidy the log"`, "the suggested title");
+		// Enter in the title makes no issue and dispatches nothing.
+		await page.evaluate(`${DIALOG}.querySelector('input[aria-label="Issue title for task 2"]').focus()`);
+		await page.press("Enter");
+		await Bun.sleep(300);
+		expect(await page.evaluate<boolean>(`${brief(2)} !== null && ${button("Dispatch")}.disabled`)).toBe(true);
+		await page.evaluate(`${button("Create issue")}.click()`);
+		await page.until(`${brief(2)} === null && [...${DIALOG}.querySelectorAll("tbody tr")].some(row => row.textContent.includes("Tidy the log") && row.querySelector("input").checked)`, "the made issue, ticked");
+		await page.until(`${button("Dispatch 2")}?.disabled === false`, "Dispatch 2");
+		await page.evaluate(`${button("Dispatch 2")}.click()`);
+		const line = `[...document.querySelectorAll(".orchestration-queued")].find(one => one.textContent.includes("fix-the-typo"))`;
+		await page.until(`${DIALOG} === null && ${line} !== undefined`, "the queued quick fix");
+		await page.evaluate(`${line}.querySelector('button[aria-label^="Start now"]').click()`);
+		await page.until(`document.querySelector('button[aria-label^="Copy brief of"]') !== null`, "the quick fix's tile");
+		expect(await page.evaluate<number>(`document.documentElement.scrollHeight`)).toBe(620);
+	}, 30_000);
 });

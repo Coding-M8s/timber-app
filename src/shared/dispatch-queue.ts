@@ -1,11 +1,12 @@
 import { choiceOf } from "./agent-model";
-import { type DispatchIssue, type DispatchedWorker, type IssueRef, isWorkerLimit, readDispatchIssue, sameIssue } from "./dispatch";
+import { type DispatchFix, type DispatchIssue, type DispatchTask, type DispatchedWorker, type TaskRef, isFix, isWorkerLimit, readDispatchTask, sameTask } from "./dispatch";
 import { ISSUE_TRACKERS, issueLinkSelector } from "./issue-trackers";
 import type { Blocker, SuggestedIssue } from "./issue-search";
 import type { IssueTracker } from "./model";
+import { fixBranchProblem } from "./quick-fix";
 
 /**
- * The queue of dispatched issues that wait for a place, or for an issue that
+ * The queue of dispatched issues and quick fixes that wait for a place, or for an issue that
  * blocks them (issue 1092). Pure: what an issue waits for, which of them may
  * start, and the queue as the settings file keeps it. The work itself is
  * ./dispatch-runner.ts.
@@ -35,18 +36,23 @@ export interface QueuedIssue extends DispatchIssue {
 	unread: string | null;
 }
 
+/** A quick fix in the queue (issue 1233). No tracker is read for it, so it waits for nothing but a place. */
+export type QueuedFix = DispatchFix & Pick<QueuedIssue, "title" | "url" | "wait" | "unread">;
+
+export type QueuedTask = QueuedIssue | QueuedFix;
+
 /** What Dispatch keeps for a repository: its workers, its queue, and its limit. */
 export interface SavedDispatches {
 	workers: DispatchedWorker[];
-	queue: QueuedIssue[];
+	queue: QueuedTask[];
 	limit: number;
 }
 
 /** One change to a repository's queue. `recheck` reads again what the waiting issues wait for. `agent` gives an issue Dispatch holds back another saved agent (issue 1232). */
 export type DispatchQueueChange =
 	| { kind: "limit"; limit: number }
-	| { kind: "start" | "remove"; issue: IssueRef }
-	| { kind: "agent"; issue: IssueRef; agent: string }
+	| { kind: "start" | "remove"; issue: TaskRef }
+	| { kind: "agent"; issue: TaskRef; agent: string }
 	| { kind: "recheck" };
 
 export interface DispatchQueueRequest {
@@ -60,15 +66,23 @@ export type DispatchQueueAnswer = { outcome: "changed" } | { outcome: "refused";
 
 const isFields = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 
+/** The task a change names: a quick fix by its branch, or an issue by its tracker and key. */
+function readTaskRef(value: unknown): TaskRef | null {
+	if (!isFields(value)) return null;
+	const { tracker, key, branch } = value;
+	if (branch !== undefined) return typeof branch === "string" && fixBranchProblem(branch) === null ? { branch } : null;
+	if (typeof key !== "string" || !(ISSUE_TRACKERS as readonly unknown[]).includes(tracker) || issueLinkSelector(tracker as IssueTracker, key) === null) return null;
+	return { tracker: tracker as IssueTracker, key };
+}
+
 function readChange(value: unknown): DispatchQueueChange | null {
 	if (!isFields(value)) return null;
 	const { kind, limit, issue, agent } = value;
 	if (kind === "recheck") return { kind };
 	if (kind === "limit") return isWorkerLimit(limit) ? { kind, limit } : null;
-	if ((kind !== "start" && kind !== "remove" && kind !== "agent") || !isFields(issue)) return null;
-	const { tracker, key } = issue;
-	if (typeof key !== "string" || !(ISSUE_TRACKERS as readonly unknown[]).includes(tracker) || issueLinkSelector(tracker as IssueTracker, key) === null) return null;
-	const ref = { tracker: tracker as IssueTracker, key };
+	if (kind !== "start" && kind !== "remove" && kind !== "agent") return null;
+	const ref = readTaskRef(issue);
+	if (ref === null) return null;
 	if (kind !== "agent") return { kind, issue: ref };
 	return typeof agent === "string" && agent.trim() !== "" ? { kind, issue: ref, agent } : null;
 }
@@ -102,15 +116,26 @@ export function issueWait(issue: Pick<SuggestedIssue, "blocked" | "blockedBy">, 
 /** Whether an issue waits for nothing but a place. */
 export const waitsForNothing = ({ wait, unread }: Pick<QueuedIssue, "wait" | "unread">) => wait === null && unread === null;
 
-/** An issue as it joins the queue, before the tracker was read. */
-export const asQueued = ({ tracker, key, workflow, agent, model, effort }: DispatchIssue): QueuedIssue => ({ tracker, key, workflow, agent, ...choiceOf({ model, effort }), title: null, url: null, wait: null, unread: null });
+const UNREAD = { title: null, url: null, wait: null, unread: null };
+
+/** A task as it joins the queue, before the tracker was read. */
+export function asQueued(task: DispatchIssue): QueuedIssue;
+export function asQueued(task: DispatchFix): QueuedFix;
+export function asQueued(task: DispatchTask): QueuedTask;
+export function asQueued(task: DispatchTask): QueuedTask {
+	const { agent } = task;
+	const choice = choiceOf(task);
+	return isFix(task)
+		? { branch: task.branch, brief: task.brief, agent: task.agent, workflow: null, ...choice, ...UNREAD }
+		: { tracker: task.tracker, key: task.key, workflow: task.workflow, agent, ...choice, ...UNREAD };
+}
 
 /** The most issues kept in one queue. */
 export const QUEUE_LIMIT = 500;
 
-/** The queue with more issues at its end. One already in it keeps its place. */
-export function withQueued(queue: readonly QueuedIssue[], issues: readonly DispatchIssue[]): QueuedIssue[] {
-	return [...queue, ...issues.filter(issue => !queue.some(other => sameIssue(other, issue))).map(asQueued)];
+/** The queue with more tasks at its end. One already in it keeps its place. */
+export function withQueued(queue: readonly QueuedTask[], tasks: readonly DispatchTask[]): QueuedTask[] {
+	return [...queue, ...tasks.filter(task => !queue.some(other => sameTask(other, task))).map(asQueued)];
 }
 
 function readWait(value: unknown): IssueWait | null | undefined {
@@ -124,14 +149,15 @@ function readWait(value: unknown): IssueWait | null | undefined {
 
 const textOrNull = (value: unknown) => typeof value === "string" ? value : null;
 
-/** A repository's queue from the settings file. One issue that cannot be read is dropped on its own; one whose wait cannot be read waits until it is read again. */
-export function readDispatchQueue(value: unknown): QueuedIssue[] {
+/** A repository's queue from the settings file. One task that cannot be read is dropped on its own; an issue whose wait cannot be read waits until it is read again. */
+export function readDispatchQueue(value: unknown): QueuedTask[] {
 	if (!Array.isArray(value)) return [];
-	return value.reduce<QueuedIssue[]>((queue, entry) => {
-		const issue = readDispatchIssue(entry);
-		if (issue === null || queue.some(other => sameIssue(other, issue))) return queue;
+	return value.reduce<QueuedTask[]>((queue, entry) => {
+		const task = readDispatchTask(entry);
+		if (task === null || queue.some(other => sameTask(other, task))) return queue;
+		if (isFix(task)) return [...queue, asQueued(task)];
 		const { title, url, wait, unread } = entry as Record<string, unknown>;
 		const read = readWait(wait);
-		return [...queue, { ...issue, title: textOrNull(title), url: textOrNull(url), wait: read ?? null, unread: read === undefined ? UNREAD_BLOCKERS : textOrNull(unread) }];
+		return [...queue, { ...task, title: textOrNull(title), url: textOrNull(url), wait: read ?? null, unread: read === undefined ? UNREAD_BLOCKERS : textOrNull(unread) }];
 	}, []);
 }

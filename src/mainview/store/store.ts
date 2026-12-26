@@ -2358,6 +2358,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			forgetGoneReviews();
 			catchUpPullRequests();
 			catchUpBackups();
+			catchUpDispatches();
 			arenaSessions.catchUp();
 			catchUpAgentParents();
 			restoreOnce();
@@ -2696,6 +2697,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		try {
 			const preferences = await engine.loadPreferences();
 			update(preferencesSaved ? { preferencesAtStart: preferences } : { preferences, preferencesAtStart: preferences });
+			catchUpDispatches();
 		} catch (error) {
 			update(preferencesSaved ? { preferencesAtStart: defaultPreferences() } : { preferencesProblem: messageOf(error), preferencesAtStart: defaultPreferences() });
 		}
@@ -4892,6 +4894,16 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (known === undefined) return;
 		dismissedFailures.set(repository, [...dismissedFailures.get(repository) ?? [], failure]);
 		update({ dispatches: { ...state.dispatches, [repository]: { ...known, failures: known.failures.filter(other => !sameFailure(failure, other)) } } });
+	}
+
+	/**
+	 * A quick fix is a worker only by what the app saved (issue 1233), so the
+	 * sidebar's count needs that before any board opens. What the main process
+	 * told before the window heard it is read here.
+	 */
+	function catchUpDispatches(): void {
+		if (!state.preferences.showOrchestration) return;
+		for (const { path } of state.repositories) if (state.dispatches[path] === undefined) void readDispatches(path);
 	}
 
 	async function readDispatches(repository: string): Promise<void> {

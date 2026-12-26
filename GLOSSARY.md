@@ -101,7 +101,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   worktree and one agent, with the workflow, and any model and effort level,
   chosen for it. src/shared/dispatch.ts,
   src/shared/dispatch-runner.ts. A phone can dispatch too, onto the same queue
-  (issue 1094). Not Start work, which starts one issue from
+  (issue 1094). It also takes typed tasks: a quick fix, or an issue made
+  first (issue 1233). Not Start work, which starts one issue from
   the issues board and can also take over one someone else has.
 - **Engine event.** Something the main process tells the window without
   being asked, such as a repository changing or a session printing, heard
@@ -223,7 +224,7 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   you, Merged, Pull request open (open or draft), Working, or Idle, the first
   rule that fits deciding (`workerGroup` in src/shared/worker-groups.ts), and
   drawn in the order Needs you, Pull request open, Working, Queued (the queue's
-  issues), Idle, Merged. A
+  issues and quick fixes), Idle, Merged. A
   tile shows the worker's newest agent session live, as an arena's dashboard
   does. src/mainview/components/OrchestrationBoard.tsx. A phone has it too, as
   square cards, while its own switch is also on (issue 1093). Not the issues board,
@@ -285,18 +286,25 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   agent. So does one on a workflow's own agent while the workflows cannot be
   read. src/shared/dispatch-offer.ts. Not held back by setup, which is an
   agent that waits for a setup that did not succeed, nor held by its plan.
-- **Held by its plan.** A queued issue whose agent's plan has too little left
-  (issue 1230): it stays in the queue with the limit and its reset, takes no
-  place, and starts by itself once there is room, or with Start anyway.
-  src/shared/plan-hold.ts.
+- **Held by its plan.** A queued issue or quick fix whose agent's plan has too
+  little left (issue 1230): it stays in the queue with the limit and its reset,
+  takes no place, and starts by itself once there is room, or with Start
+  anyway. src/shared/plan-hold.ts.
 - **Reserve.** What Dispatch keeps back of a plan an orchestrator is on, over
   what it keeps of every plan (issue 1230), so workers cannot use up what the
   orchestrator needs to finish. src/shared/plan-hold.ts.
-- **Queue.** The dispatched issues of a repository that have no worktree yet
-  (issue 1092), in the order they were ticked, kept over a restart. Each
-  starts when a place is free and the tracker lists no open issue blocking
-  it. src/shared/dispatch-queue.ts. Not the turns of Git writes in one
+- **Queue.** The dispatched issues and quick fixes of a repository that have
+  no worktree yet (issue 1092), kept over a restart: the issues in the order
+  they were ticked, then each dispatch's quick fixes. Each starts when a
+  place is free, and an issue only while the tracker lists no open issue
+  blocking it. src/shared/dispatch-queue.ts. Not the turns of Git writes in one
   repository.
+- **Quick fix.** A task Dispatch starts without an issue (issue 1233): a
+  typed **brief**, which its agent is sent as its first prompt, and a branch,
+  suggested from the brief's first words. It runs no workflow. It shares the
+  queue, the limit, and the places with issues, and is named by its branch
+  until it has a worktree, then by that worktree's folder. Its brief is not
+  the orchestrator's starting prompt. src/shared/quick-fix.ts.
 - **Recent files.** The files opened lately on the phone's Files tab, per
   worktree, newest first, 20 a worktree. They are kept on that phone only and
   forgotten with the desktop. They head the search by name when nothing is
@@ -444,7 +452,7 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   Not the Workflow group of Settings, Shortcuts.
 - **Worker.** A worktree Timber lists as linked to an issue, however it was
   made (Dispatch, Start work, a bot, or the command line), the primary
-  checkout too, unless it is an arena's attempt, or the orchestrator's tile
+  checkout too, or one Dispatch made for a quick fix, unless it is an arena's attempt, or the orchestrator's tile
   holds its conversation. What the Orchestration board shows. A **dispatched worker** is one Dispatch made, whose workflow and
   agent the app remembers.
   `workersOf` in src/mainview/orchestration-format.ts. Not an agent: a worker

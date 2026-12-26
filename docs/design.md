@@ -2149,12 +2149,13 @@ logins. The app never reads a tracker login and never signs in.
 ## Orchestration board
 
 A repository's workers on one screen (issue 1090): every worktree linked to
-an issue, with its agent's live screen, the ones that need you first, under
+an issue, and every quick fix Dispatch made, with its agent's live screen, the ones that need you first, under
 the orchestrator's tile (see [The orchestrator](#the-orchestrator)). A
 worker is a worktree Timber lists as linked to an issue, however it was
 made (Start work, a bot, or the command line), the primary checkout too,
-unless it is an arena's attempt, or the orchestrator's tile holds the
-primary checkout's conversation.
+or a worktree Dispatch made for a quick fix (issue 1233), unless it is an
+arena's attempt, or the orchestrator's tile holds the primary checkout's
+conversation. A worktree made by hand and linked to no issue is not one.
 
 - **The switch.** Settings, Orchestration, in the Workflow group after
   Agents, has the group "Orchestration board", with one switch, "Show
@@ -2189,9 +2190,9 @@ primary checkout's conversation.
   orchestrator's tile is above them all. Only the
   groups scroll, never the window. With no workers, under the orchestrator's
   tile the board says "No
-  workers yet" and "A worker is a worktree linked to an issue. Use Dispatch
-  to start several, or Start work on an issue on the Issues board to start
-  one." At the header's right is "Dispatch…" (see Dispatch, below). Over the
+  workers yet" and "A worker is a worktree linked to an issue, or a quick
+  fix. Use Dispatch to start several, or Start work on an issue on the
+  Issues board to start one." At the header's right is "Dispatch…" (see Dispatch, below). Over the
   groups, and scrolled with them, the board says which worktree Dispatch is
   making and which issues are next, and names each issue that went wrong
   with Timber's reason.
@@ -2221,6 +2222,12 @@ primary checkout's conversation.
   screen does the same. Beside it, a tile with an open pull request has
   "Open pull request", which opens it in the browser. A tile in Needs you
   has the amber border.
+- **A quick fix's tile** (issue 1233) says "Quick fix" where an issue's says
+  its key, and its brief, on one line, as the title. Its foot also has "Copy
+  brief", which puts the whole brief on the clipboard and shows it on hover.
+  It moves between the groups as any worker does, and it stays when its
+  agent moves to another branch. A worktree that is linked to an issue later
+  shows as that issue's worker.
 - **Card add-ons.** Under a tile's foot, a card has its add-ons, each a part
   of its own under a 1px line, drawn only when it has something to say.
 - **The question** (issue 1228), the first add-on. While the worker's agent
@@ -2379,8 +2386,9 @@ a "Crews" group between "Plan limits" and "Provider rules".
 "Dispatch…" on the Orchestration board starts an agent on each of several
 issues with one press (issue 1091).
 
-- **The dialog**, "Dispatch issues in timber", says "Each issue gets its own
-  worktree and one agent, which runs the workflow you choose." It lists the
+- **The dialog**, "Dispatch in timber", says "Each issue gets its own
+  worktree and one agent, which runs the workflow you choose. A quick fix
+  needs no issue: its agent is sent what you type." It lists the
   tracker's open issues under "Open issues, 6", and says when the tracker has more
   than are listed. With two or more trackers set up, a Tracker field
   chooses one. While there is no list, it shows the issues board's words for
@@ -2393,6 +2401,7 @@ issues with one press (issue 1091).
   no longer saved counts as none set, and the row says so. A model or effort
   its command cannot take, since the command sets its own, is left out, and
   the row says that.
+  A quick fix starts on it the same way.
 - **A row** has a tick, the issue's key and title, a note, and its Workflow and
   Agent. A ticked one says "Starts now". Over the
   free places it says "Starts when a place is free", and a blocked one "Waits
@@ -2404,6 +2413,26 @@ issues with one press (issue 1091).
   and another can be picked in its place, which then gets the workflow's
   prompt. A ticked row with no agent to start says why, in the words used
   elsewhere, and Dispatch is off until one is picked.
+- **Tasks** (issue 1233), under the issues. "Add a task" adds one: "What do
+  you want done?", a box of three lines, then "No issue", which is chosen at
+  first, or "Create an issue first", and "Remove task". The tasks are there
+  whether or not the tracker's issues could be read, or one is set up.
+  Typed text keeps a click outside from closing the dialog.
+- **No issue**, a quick fix, has Branch, and Agent with its model and effort.
+  The branch is suggested from the first words ("fix-the-typo") and follows
+  the text until it is typed over. A name that is not a branch name, that
+  Timber would read as an issue ("12", "ENG-42"), that a worktree or a queued
+  quick fix has, or that another task has, is refused under the task. It runs
+  no workflow. The task says "Starts now" or "Starts when a place is free":
+  quick fixes start after the ticked issues, and a line over the tasks says
+  so.
+- **Create an issue first** has "Issue title", suggested from the first line,
+  the `timber` command that makes the issue, and "Create issue". Nothing is
+  made before that button: Enter in the title does nothing. While it runs,
+  the task's fields are off. Once made, the task is gone, and the issue is in
+  the list above, ticked, with the usual Workflow and Agent. A failure shows
+  Timber's words under the task, and nothing is tried again by itself. Until
+  each such task is created or removed, Dispatch is off.
 - **Model and effort** (issue 1226) sit under the Agent of a ticked row whose
   agent takes them, in the same column, headed "Agent and model". Model is the
   arena dialog's field, empty with "Default model": type, or pick from
@@ -2429,9 +2458,10 @@ issues with one press (issue 1091).
 - **Workers at once**, under the list, is 1 to 20, 3 at first, with "The rest
   wait their turn." and that the queue goes on only while the app is open.
   Dispatch saves it for the repository; Cancel changes nothing.
-- **The commands.** The footer has the `timber new` line of each ticked issue,
-  in the order they run. Under the list, once each, is what starts after
-  them: setup, the agents, and a prompt, with the issues each is for.
+- **The commands.** The footer has the `timber new` line of each ticked issue
+  and then of each quick fix, in the order they run. Under the list, once
+  each, is what starts after them: setup, the agents, and a prompt, with the
+  issues each is for, and each quick fix's brief with its agent.
 - **The buttons** are Cancel, which starts nothing, and Dispatch, which counts
   ("Dispatch 3") and is off with none ticked.
 - **After it**, the dialog closes and the board stays. Worktrees are made one
@@ -2440,8 +2470,11 @@ issues with one press (issue 1091).
   toast does while something else is on screen, and Dispatch offers it
   again. Dismiss beside it takes the line away. One whose worktree is there but whose setup or agent did not start
   says what to do in that worktree.
-- **Queued** (issue 1092) is one line for each issue that waits: its key,
-  its title, a note, the `timber new` it will run, "Start now", and
+- **A quick fix that started nothing** keeps its brief on the board's line,
+  with "Edit and dispatch again", which opens Dispatch with the task typed
+  in as it was. Sent on another branch, the old line goes.
+- **Queued** (issue 1092) is one line for each issue or quick fix that waits:
+  its key or branch, its title, a note, the `timber new` it will run, "Start now", and
   "Remove". The note names its agent and workflow, "Codex, implement, when a
   place is free" (with what was chosen, "Codex (gpt-6.2-sol, high),
   implement"), or what it waits for, "Codex, implement. Waits for #51

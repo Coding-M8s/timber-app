@@ -75,15 +75,17 @@ export const PROMPT_STILL_STARTING = "The agent is still starting, and has not h
 /**
  * Which text a new agent waits for: a prompt chop's or a bot's, or a review,
  * decisions, or rebase conflicts, which are pasted with no Enter, or the
- * orchestrator's prompt (issue 1229), sent as a chop's is.
+ * orchestrator's prompt (issue 1229) or a quick fix's brief (issue 1233),
+ * sent as a chop's is.
  */
-export type DeliveredText = "prompt" | "review" | "orchestrator";
+export type DeliveredText = "prompt" | "review" | "orchestrator" | "brief";
 
 /** Why a new agent's prompt or review was not sent: it was not ready in time. */
 export function promptNotReadyMessage(agent: string, milliseconds: number, what: DeliveredText = "prompt"): string {
 	const seconds = Math.round(milliseconds / 1000);
 	// A review, decisions, or rebase conflicts (issue 779), pasted with no Enter: what is kept is the sender's to say.
 	if (what === "review") return `${agent} was not ready for the text within ${seconds} seconds, so it was not pasted. Send it again.`;
+	if (what === "brief") return `${agent} was not ready for the brief within ${seconds} seconds, so it was not sent. Copy it from the worker's card on the Orchestration board and paste it.`;
 	if (what === "orchestrator") return `${agent} was not ready for the prompt within ${seconds} seconds, so it was not sent. Press Plan on the Orchestration board to send it.`;
 	return `${agent} was not ready for the prompt within ${seconds} seconds, so it was not sent. Run the chop again, or copy the prompt from Settings, Chops.`;
 }

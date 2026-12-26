@@ -1,3 +1,5 @@
+import type { DispatchFix } from "../../shared/quick-fix";
+import type { DispatchFailure } from "../../shared/dispatch";
 import type { DispatchState } from "../../shared/dispatch";
 import type { FileOverlap } from "../../shared/file-overlaps";
 import type { AgentSkillView } from "../../shared/agent-skill";
@@ -670,7 +672,8 @@ export type DialogRequest =
 	 */
 	| { kind: "start-work"; repository: string; issue: SuggestedIssue }
 	/** Dispatch several issues from the Orchestration board (issue 1091). `repository` is the path of the primary checkout. */
-	| { kind: "dispatch-issues"; repository: string }
+	/** `again` is a quick fix that started nothing (issue 1233), typed into the dialog already. */
+	| { kind: "dispatch-issues"; repository: string; again?: DispatchFix & DispatchFailure }
 	/** Send the orchestrator a plan from the Orchestration board (issue 1229). `repository` is the path of the primary checkout. */
 	| { kind: "plan-orchestrator"; repository: string }
 	/**

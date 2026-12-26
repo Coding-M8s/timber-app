@@ -5,12 +5,12 @@ import { modelsApart } from "./agent-usage";
 import { describeCommandLine } from "./command-line";
 import type { Role } from "./crews";
 import {
-	type DispatchAnswer, type DispatchFailure, type DispatchIssue, type DispatchRequest, type DispatchState, type DispatchedWorker, type Implementer, type IssueRef, type PlanLimit, type QueueLine,
-	dispatchAgentRequest, dispatchWorktreeRequest, readDispatchRequest, sameIssue, whyNotDispatched, withDispatchedWorker, worktreeOfIssue,
+	type DispatchAnswer, type DispatchFailure, type DispatchFix, type DispatchRequest, type DispatchState, type DispatchTask, type DispatchedWorker, type Implementer, type IssueRef, type PlanLimit, type QueueLine, type TaskRef,
+	dispatchAgentRequest, dispatchWorktreeRequest, isFix, readDispatchRequest, sameTask, taskKey, taskName, taskRef, whyNotDispatched, withDispatchedWorker, worktreeOfIssue,
 } from "./dispatch";
 import { type DispatchCommand, type ProgramOf, dispatchedCommand, dispatchedName, notOfferedAgents, whyNotOffered, whySettingNotInRole } from "./dispatch-offer";
 import {
-	type DispatchQueueAnswer, type DispatchQueueChange, type DispatchQueueRequest, type QueuedIssue, type SavedDispatches,
+	type DispatchQueueAnswer, type DispatchQueueChange, type DispatchQueueRequest, type QueuedTask, type SavedDispatches,
 	QUEUE_LIMIT, readDispatchQueueRequest, waitsForNothing, withQueued,
 } from "./dispatch-queue";
 import { type QueueReadParts, type QueueReading, readQueue, withReadings } from "./dispatch-queue-reads";
@@ -24,8 +24,8 @@ import type { Workflow, WorkflowList } from "./workflows";
 import { assigneeRefusal } from "./worktree-commands";
 
 /**
- * What Dispatch does (issues 1091 and 1092). Every dispatched issue joins
- * its repository's saved queue. While a place is free, the first one that
+ * What Dispatch does (issues 1091 and 1092). Every dispatched issue, and
+ * every quick fix (issue 1233), joins its repository's saved queue. While a place is free, the first one that
  * waits for nothing starts: `timber new`, then setup and the agent in the
  * background, as Start work does when the issues board stays open. One that
  * fails never stops the rest. The main process and the mock engine run this
@@ -62,7 +62,8 @@ export interface DispatchParts extends QueueReadParts {
 	setupWait(repository: string): Promise<SetupWait | null>;
 	/** Run `timber new`. */
 	create(request: NewWorktreeRequest): Promise<WorktreeCommandResult>;
-	open(request: OpenTerminalRequest): Promise<OpenTerminalResult>;
+	/** Open a session. `brief` is sent to the new agent once it is ready, with Enter (a quick fix's). */
+	open(request: OpenTerminalRequest, brief?: string): Promise<OpenTerminalResult>;
 	/** The sessions there are now. */
 	sessions(): Promise<readonly TerminalSession[]>;
 	/** The paths of a repository's worktrees where an agent runs or sleeps, both read at one moment, so one put to sleep or woken is never in neither. */
@@ -126,7 +127,7 @@ interface PlanSources {
 }
 
 /** An issue's command as a saved row: its agent's, or its workflow's own. */
-function rowOf(issue: DispatchIssue, agents: readonly AgentSetting[], { executable, arguments: args, chosen }: DispatchCommand): AgentSetting | null {
+function rowOf(issue: DispatchTask, agents: readonly AgentSetting[], { executable, arguments: args, chosen }: DispatchCommand): AgentSetting | null {
 	if (issue.agent !== null) return findAgent(agents, issue.agent);
 	return { name: dispatchedName(issue), command: describeCommandLine([executable, ...args]), ...(chosen === undefined ? {} : { agent: chosen }) };
 }
@@ -158,11 +159,11 @@ export interface DispatchRunner {
 interface Line {
 	failures: DispatchFailure[];
 	/** The issue whose worktree is being made. */
-	current: QueuedIssue | null;
+	current: QueuedTask | null;
 	/** The issues Start now was pressed on, in turn. */
-	now: IssueRef[];
+	now: TaskRef[];
 	/** Issues that left the queue though the file could not be saved, so none starts again. */
-	dropped: IssueRef[];
+	dropped: TaskRef[];
 	/** Workers that could not be saved. */
 	unsaved: DispatchedWorker[];
 	/** The state of each worktree's pull request, as last read. */
@@ -173,11 +174,11 @@ interface Line {
 	pending: Set<string>;
 	/** What the waiting issues wait for should be read again. */
 	due: boolean;
-	/** Why each queued issue Dispatch does not start is held (issue 1232), by `keyOf`, or null to judge the queue again. */
+	/** Why each queued issue Dispatch does not start is held (issue 1232), by `taskKey`, or null to judge the queue again. */
 	held: Promise<Map<string, string>> | null;
-	/** The queued issues whose plan had too little left when last judged (issue 1230), by `keyOf`. */
+	/** The queued issues whose plan had too little left when last judged (issue 1230), by `taskKey`. */
 	low: Map<string, PlanLimit>;
-	/** The queued issues whose plan limits could not be read when last judged, by `keyOf`. */
+	/** The queued issues whose plan limits could not be read when last judged, by `taskKey`. */
 	unknown: Set<string>;
 	/** Calls off the timer that looks at a held plan again, or null when none runs. */
 	wake: (() => void) | null;
@@ -193,8 +194,8 @@ interface Line {
 interface View extends SavedDispatches {
 	taken: number;
 	/** What would start now, in turn. */
-	next: QueuedIssue[];
-	/** Why each issue of the queue that is held is, by `keyOf`. */
+	next: QueuedTask[];
+	/** Why each issue of the queue that is held is, by `taskKey`. */
 	held: Map<string, string>;
 }
 
@@ -207,20 +208,31 @@ function endedBy({ kind, name }: TerminalSession): readonly DispatchFailure["kin
 
 const refused = (message: string): DispatchAnswer => ({ outcome: "refused", message: `${message} Nothing was started.` });
 const unchanged = (message: string): DispatchQueueAnswer => ({ outcome: "refused", message });
-const without = <Ref extends IssueRef>(issues: readonly Ref[], issue: IssueRef) => issues.filter(other => !sameIssue(other, issue));
-const has = (issues: readonly IssueRef[], issue: IssueRef) => issues.some(other => sameIssue(other, issue));
-const refOf = ({ tracker, key }: IssueRef): IssueRef => ({ tracker, key });
-const keyOf = ({ tracker, key }: IssueRef) => `${tracker}:${key.toUpperCase()}`;
+const without = <Ref extends TaskRef>(tasks: readonly Ref[], task: TaskRef) => tasks.filter(other => !sameTask(other, task));
+const has = (tasks: readonly TaskRef[], task: TaskRef) => tasks.some(other => sameTask(other, task));
+
+/** Whether a task has its worktree already: an issue one linked to it, a quick fix one on its branch. */
+const hasWorktree = (worktrees: Repository["worktrees"], task: TaskRef) => isFix(task) ? worktrees.some(worktree => worktree.branch === task.branch) : worktreeOfIssue(worktrees, task) !== undefined;
+
+/** What a failure says it is about: an issue by its name, a quick fix whole, so its brief is not lost. */
+function about(task: DispatchTask): IssueRef | DispatchFix {
+	if (!isFix(task)) return { tracker: task.tracker, key: task.key };
+	const { branch, brief, agent, workflow } = task;
+	return { branch, brief, agent, workflow, ...choiceOf(task) };
+}
 
 /** What `timber new` said went wrong, when it made no worktree. */
-function notCreated({ tracker, key }: DispatchIssue, result: Exclude<WorktreeCommandResult, { outcome: "succeeded" }>): DispatchFailure {
+function notCreated(task: DispatchTask, result: Exclude<WorktreeCommandResult, { outcome: "succeeded" }>): DispatchFailure {
 	const message = result.outcome === "cancelled" ? "timber new was cancelled." : result.failure.diagnostic;
 	const assignees = assigneeRefusal(result);
-	return { tracker, key, kind: "not-created", message, ...(assignees === null ? {} : { assignees }) };
+	return { ...about(task), kind: "not-created", message, ...(assignees === null ? {} : { assignees }) };
 }
 
 /** That the worktree is there but the issue is not the person's, or null when it is or was not asked about. */
-function notAssigned({ tracker, key }: DispatchIssue, result: Extract<WorktreeCommandResult, { outcome: "succeeded" }>): DispatchFailure | null {
+function notAssigned(task: DispatchTask, result: Extract<WorktreeCommandResult, { outcome: "succeeded" }>): DispatchFailure | null {
+	// A quick fix asks for no assignee.
+	if (isFix(task)) return null;
+	const { tracker, key } = task;
 	const { assignment, worktree } = result;
 	if (assignment !== undefined && assignment.result !== "failed" && assignment.result !== "not-attempted") return null;
 	const message = assignment === undefined ? "Timber did not say whether it was." : assignment.diagnostic ?? "Timber gave no reason.";
@@ -228,7 +240,7 @@ function notAssigned({ tracker, key }: DispatchIssue, result: Extract<WorktreeCo
 }
 
 /** The model picked for an issue, else the one its command sets, or null for the agent's own. */
-const modelOf = ({ model }: DispatchIssue, { executable, arguments: args, chosen }: DispatchCommand): string | null =>
+const modelOf = ({ model }: DispatchTask, { executable, arguments: args, chosen }: DispatchCommand): string | null =>
 	model ?? commandModels(executable, args, chosen)?.fixedModel ?? null;
 
 export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
@@ -255,7 +267,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	const workflowNamed = (list: WorkflowList | null, name: string | null): Workflow | null => list?.ok ? list.workflows.find(candidate => candidate.name === name) ?? null : null;
 
 	/** Why Dispatch does not start an issue, or null. With a workflow's own agent and the list not read, what it would start is not known: it keeps waiting. */
-	function barredBy(issue: DispatchIssue, agents: readonly AgentSetting[], kinds: AgentSignInKinds, workflows: WorkflowList | null): string | null {
+	function barredBy(issue: DispatchTask, agents: readonly AgentSetting[], kinds: AgentSignInKinds, workflows: WorkflowList | null): string | null {
 		if (issue.agent === null && issue.workflow !== null && workflows?.ok === false) return workflows.message;
 		return whyNotOffered(issue, agents, workflowNamed(workflows, issue.workflow), parts.programOf, kinds);
 	}
@@ -269,7 +281,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	}
 
 	/** Why Dispatch does not start each of these issues, from the agents and workflows as they are now. */
-	async function judge(repository: string, issues: readonly DispatchIssue[]): Promise<(string | null)[]> {
+	async function judge(repository: string, issues: readonly DispatchTask[]): Promise<(string | null)[]> {
 		// Workflows run Timber to be listed: only an issue with a workflow's own agent needs them.
 		const own = issues.some(issue => issue.agent === null && issue.workflow !== null);
 		const [agents, kinds, workflows] = await Promise.all([parts.agents(), parts.signInKinds(), own ? parts.workflows(repository) : null]);
@@ -282,7 +294,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		return line.held ??= (async () => {
 			const { queue } = await parts.saved.read(repository);
 			const reasons = await judge(repository, queue);
-			return new Map(queue.flatMap((issue, index) => reasons[index] === null ? [] : [[keyOf(issue), reasons[index]!] as const]));
+			return new Map(queue.flatMap((issue, index) => reasons[index] === null ? [] : [[taskKey(issue), reasons[index]!] as const]));
 		})().catch((error: unknown) => {
 			line.held = null;
 			throw error;
@@ -290,8 +302,8 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	}
 
 	/** Hold an issue from now on. Added to what was judged, so it is not picked again at once. */
-	async function hold(repository: string, issue: IssueRef, why: string): Promise<void> {
-		const held = new Map(await heldIn(repository)).set(keyOf(issue), why);
+	async function hold(repository: string, issue: TaskRef, why: string): Promise<void> {
+		const held = new Map(await heldIn(repository)).set(taskKey(issue), why);
 		lineOf(repository).held = Promise.resolve(held);
 	}
 
@@ -305,7 +317,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	}
 
 	/** Read what judging the plans of these issues needs, once for all of them. */
-	async function planSources(repository: string, issues: readonly DispatchIssue[]): Promise<PlanSources> {
+	async function planSources(repository: string, issues: readonly DispatchTask[]): Promise<PlanSources> {
 		// Workflows run Timber to be listed: only a workflow's own agent needs them.
 		const own = issues.some(issue => issue.agent === null && issue.workflow !== null);
 		const [agents, kinds, workflows, amounts] = await Promise.all([parts.agents(), parts.signInKinds(), own ? parts.workflows(repository) : null, parts.planAmounts()]);
@@ -313,7 +325,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	}
 
 	/** What the plan of an issue's agent says now. */
-	async function planOf({ agents, kinds, workflows, amounts }: PlanSources, issue: DispatchIssue): Promise<PlanFound> {
+	async function planOf({ agents, kinds, workflows, amounts }: PlanSources, issue: DispatchTask): Promise<PlanFound> {
 		const command = dispatchedCommand(issue, agents, workflowNamed(workflows, issue.workflow));
 		const row = command === null ? null : rowOf(issue, agents, command);
 		if (row === null || (amounts.floor === 0 && amounts.reserve === 0)) return {};
@@ -327,10 +339,10 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	}
 
 	/** Judge one issue's plan, and keep what it said. A read that fails says nothing of it, so it is never held by it. */
-	async function judgePlanOf(repository: string, issue: DispatchIssue, sources = planSources(repository, [issue])): Promise<void> {
+	async function judgePlanOf(repository: string, issue: DispatchTask, sources = planSources(repository, [issue])): Promise<void> {
 		const { limit, unknown } = await sources.then(read => planOf(read, issue)).catch((): PlanFound => ({ unknown: true }));
 		const { low, unknown: unread } = lineOf(repository);
-		const key = keyOf(issue);
+		const key = taskKey(issue);
 		if (limit === undefined) low.delete(key);
 		else low.set(key, limit);
 		if (unknown) unread.add(key);
@@ -338,20 +350,20 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	}
 
 	/** Forget what an issue's plan said, as it leaves the queue or gets another agent. */
-	function forgetPlan({ low, unknown }: Line, issue: IssueRef): void {
-		low.delete(keyOf(issue));
-		unknown.delete(keyOf(issue));
+	function forgetPlan({ low, unknown }: Line, issue: TaskRef): void {
+		low.delete(taskKey(issue));
+		unknown.delete(taskKey(issue));
 	}
 
 	/** Ask again about every issue its plan holds, which stays held until the answer is in. Answers those asked. */
-	async function judgeHeldPlans(repository: string, line: Line): Promise<IssueRef[]> {
+	async function judgeHeldPlans(repository: string, line: Line): Promise<TaskRef[]> {
 		// One Start now was pressed on waits for no client: the others are asked once it started.
 		if (line.low.size === 0 || line.now.length > 0 || !await parts.enabled() || !parts.ready()) return [];
-		const again = (await parts.saved.read(repository)).queue.filter(issue => line.low.has(keyOf(issue)));
+		const again = (await parts.saved.read(repository)).queue.filter(issue => line.low.has(taskKey(issue)));
 		if (again.length === 0) return [];
 		const sources = planSources(repository, again);
 		await Promise.all(again.map(issue => judgePlanOf(repository, issue, sources)));
-		return again.map(refOf);
+		return again.map(taskRef);
 	}
 
 	/** While an issue waits for nothing but its plan, look again when it resets, and no later than it may have changed. */
@@ -362,7 +374,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		line.wake?.();
 		line.wake = null;
 		if (line.gone || !parts.ready()) return;
-		const waiting = queue.filter(issue => waitsForNothing(issue)).flatMap(issue => line.low.get(keyOf(issue)) ?? []);
+		const waiting = queue.filter(issue => waitsForNothing(issue)).flatMap(issue => line.low.get(taskKey(issue)) ?? []);
 		if (waiting.length === 0) return;
 		const now = clock.now();
 		const resets = waiting.map(({ resetsAt }) => Date.parse(resetsAt ?? "")).filter(time => time > now);
@@ -383,10 +395,10 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		const { current } = line;
 		const queue = saved.queue.filter(issue => !has(line.dropped, issue));
 		// A held issue takes no place, and Start now on it is over.
-		line.now = line.now.filter(issue => !held.has(keyOf(issue)));
+		line.now = line.now.filter(issue => !held.has(taskKey(issue)));
 		// One its plan holds takes no place either, until Start now is pressed on it.
-		const rest = (current === null ? queue : without(queue, current)).filter(issue => !held.has(keyOf(issue)) && (!line.low.has(keyOf(issue)) || has(line.now, issue)));
-		const now = enabled ? line.now.flatMap(ref => rest.find(issue => sameIssue(issue, ref)) ?? []) : [];
+		const rest = (current === null ? queue : without(queue, current)).filter(issue => !held.has(taskKey(issue)) && (!line.low.has(taskKey(issue)) || has(line.now, issue)));
+		const now = enabled ? line.now.flatMap(ref => rest.find(issue => sameTask(issue, ref)) ?? []) : [];
 		const taken = [...saved.workers, ...line.unsaved].filter(worker => holds(line, live, worker)).length + (current === null ? 0 : 1);
 		const free = Math.max(0, saved.limit - taken - now.length);
 		const ready = enabled ? rest.filter(issue => !has(now, issue) && waitsForNothing(issue)).slice(0, free) : [];
@@ -399,16 +411,18 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		const { workers, queue, limit, taken, next, held } = await look(repository);
 		const line = lineOf(repository);
 		const { failures, current, now } = line;
+		// A quick fix that could not be saved still has its card while the app runs.
+		const unsaved = line.unsaved.filter(worker => isFix(worker) && !workers.some(other => other.worktree === worker.worktree));
 		return structuredClone({
-			repository, starting: current === null ? [] : [current, ...next].map(refOf), failures, workers,
+			repository, starting: current === null ? [] : [current, ...next].map(taskRef), failures, workers: [...workers, ...unsaved],
 			queue: queue.map(issue => lineFor(line, issue, held, has(now, issue))), limit, taken, notOffered,
 			...(role === null ? {} : { implementer: judgedImplementer(role, agents, kinds) }),
 		});
 	}
 
 	/** A queued issue with what the board says of it. What its plan said matters no more once Start now was pressed. */
-	function lineFor(line: Line, issue: QueuedIssue, held: ReadonlyMap<string, string>, now: boolean): QueueLine {
-		const key = keyOf(issue);
+	function lineFor(line: Line, issue: QueuedTask, held: ReadonlyMap<string, string>, now: boolean): QueueLine {
+		const key = taskKey(issue);
 		const why = held.get(key);
 		if (why !== undefined) return { ...issue, now, held: why };
 		const limit = now ? undefined : line.low.get(key);
@@ -452,9 +466,9 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	}
 
 	/** Open a session in the worktree, and answer its id, or why it did not start. */
-	async function open(request: OpenTerminalRequest): Promise<{ id: string } | { problem: string }> {
+	async function open(request: OpenTerminalRequest, brief?: string): Promise<{ id: string } | { problem: string }> {
 		try {
-			const result = await parts.open(request);
+			const result = await (brief === undefined ? parts.open(request) : parts.open(request, brief));
 			return result.outcome === "opened" ? { id: result.session.id } : { problem: result.message };
 		} catch (error) {
 			return { problem: messageOf(error) };
@@ -462,9 +476,9 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	}
 
 	/** Setup in a session of its own when Timber left it to the app, then the agent beside it, or after it when Timber's settings say `wait_for_setup`. Answers whether the agent started. */
-	async function startSessions(repository: string, issue: DispatchIssue, chosen: Workflow | null, worktree: ReportedWorktree, setupSkipped: boolean): Promise<boolean> {
-		const { tracker, key, workflow } = issue;
-		const problem = (kind: "setup" | "agent" | "held-back", message: string) => fail(repository, { tracker, key, kind, message, worktree: worktree.path });
+	async function startSessions(repository: string, issue: DispatchTask, chosen: Workflow | null, worktree: ReportedWorktree, setupSkipped: boolean): Promise<boolean> {
+		const { workflow } = issue;
+		const problem = (kind: "setup" | "agent" | "held-back", message: string) => fail(repository, { ...about(issue), kind, message, worktree: worktree.path });
 		// The pane gives each session its real size once it shows.
 		const request = { repository, worktree: worktree.path, cols: 80, rows: 24 };
 		if (setupSkipped) {
@@ -485,13 +499,13 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 			problem("agent", barred);
 			return false;
 		}
-		const agent = await open({ ...request, ...dispatchAgentRequest(issue, chosen) });
+		const agent = await open({ ...request, ...dispatchAgentRequest(issue, chosen) }, isFix(issue) ? issue.brief : undefined);
 		if ("problem" in agent) problem("agent", agent.problem);
 		return "id" in agent;
 	}
 
 	/** Start the worker's sessions, and free its place when no agent started. The next issue's worktree is made meanwhile. */
-	async function follow(repository: string, issue: DispatchIssue, chosen: Workflow | null, worktree: ReportedWorktree, setupSkipped: boolean): Promise<void> {
+	async function follow(repository: string, issue: DispatchTask, chosen: Workflow | null, worktree: ReportedWorktree, setupSkipped: boolean): Promise<void> {
 		const line = lineOf(repository);
 		line.pending.add(worktree.path);
 		const started = await startSessions(repository, issue, chosen, worktree, setupSkipped).catch(() => false);
@@ -507,8 +521,18 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		pump(repository);
 	}
 
+	/** Why a quick fix's branch cannot be queued: a worktree is on it, or another fix waits for it. The same fix again keeps its place. */
+	async function whyBranchTaken(repository: string, fixes: readonly DispatchFix[], queue: readonly QueuedTask[]): Promise<string | null> {
+		const listed = await parts.find(repository).catch(() => null);
+		for (const fix of fixes) {
+			if (listed !== null && hasWorktree(listed.worktrees, fix)) return `A worktree is on the branch ${fix.branch} already.`;
+			if (queue.some(other => isFix(other) && other.branch === fix.branch && other.brief !== fix.brief)) return `A quick fix on the branch ${fix.branch} is queued already.`;
+		}
+		return null;
+	}
+
 	/** Take an issue out of the queue, in the same write as its worker when it has one. Answers whether it was still in it, and why the change could not be saved, or null. */
-	async function leave(repository: string, issue: IssueRef, worker: DispatchedWorker | null = null): Promise<{ left: boolean; unsaved: string | null }> {
+	async function leave(repository: string, issue: TaskRef, worker: DispatchedWorker | null = null): Promise<{ left: boolean; unsaved: string | null }> {
 		const line = lineOf(repository);
 		line.now = without(line.now, issue);
 		forgetPlan(line, issue);
@@ -520,7 +544,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 			});
 			return { left, unsaved: null };
 		} catch (error) {
-			line.dropped = [...without(line.dropped, issue), refOf(issue)];
+			line.dropped = [...without(line.dropped, issue), taskRef(issue)];
 			if (worker !== null) line.unsaved = withDispatchedWorker(line.unsaved, worker);
 			return { left, unsaved: messageOf(error) };
 		}
@@ -532,13 +556,13 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	}
 
 	/** Why the issue is held (`barred`) or cannot start as it was chosen (`why`), from the agents and workflows as they are now, and the workflow. */
-	async function checked(repository: string, issue: DispatchIssue): Promise<{ barred: string | null; why: string | null; workflow: Workflow | null }> {
+	async function checked(repository: string, issue: DispatchTask): Promise<{ barred: string | null; why: string | null; workflow: Workflow | null }> {
 		const [saved, kinds, workflows] = await Promise.all([parts.agents(), parts.signInKinds(), issue.workflow === null ? null : parts.workflows(repository)]);
 		return { barred: barredBy(issue, saved, kinds, workflows), why: whyNotDispatched(issue, saved, workflows), workflow: workflowNamed(workflows, issue.workflow) };
 	}
 
 	/** Whether the issue whose turn it is may still start: it was not removed, and its place was not taken meanwhile. */
-	async function stillNext(repository: string, issue: QueuedIssue): Promise<boolean> {
+	async function stillNext(repository: string, issue: QueuedTask): Promise<boolean> {
 		const { queue, taken, limit } = await look(repository);
 		const line = lineOf(repository);
 		if (!parts.ready() || line.gone || !has(queue, issue)) return false;
@@ -547,19 +571,18 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	}
 
 	/** One issue's worktree, unless it may not start any more, and what follows it. */
-	async function make(repository: string, issue: QueuedIssue): Promise<void> {
-		const { tracker, key } = issue;
+	async function make(repository: string, issue: QueuedTask): Promise<void> {
 		const request = dispatchWorktreeRequest(repository, issue);
 		const [listed, { barred, why, workflow }] = await Promise.all([parts.find(repository).catch(() => null), checked(repository, issue)]);
 		// Start work, the command line, or a turn the last quit cut short made one since it was queued.
-		if (listed !== null && worktreeOfIssue(listed.worktrees, issue) !== undefined) {
-			return leaveWith(repository, { tracker, key, kind: "linked" });
+		if (listed !== null && hasWorktree(listed.worktrees, issue)) {
+			return leaveWith(repository, { ...about(issue), kind: "linked" });
 		}
 		if (!await stillNext(repository, issue)) return;
 		// Held, it stays in the queue: every other reason takes it out.
 		if (barred !== null) return hold(repository, issue, barred);
 		if (request === null || why !== null) {
-			return leaveWith(repository, { tracker, key, kind: "not-created", message: why ?? "Timber cannot be given its key." });
+			return leaveWith(repository, { ...about(issue), kind: "not-created", message: why ?? "Timber cannot be given its key." });
 		}
 		const result = await parts.create(request).catch((error: unknown): WorktreeCommandResult => ({
 			outcome: "failed", failure: { command: null, diagnostic: messageOf(error), output: null }, worktree: null, created: false, setupSkipped: false,
@@ -570,23 +593,27 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	}
 
 	/** What follows an issue's `timber new`: the worker is saved and its sessions start, or the board says what went wrong. */
-	async function made(repository: string, issue: QueuedIssue, workflow: Workflow | null, result: WorktreeCommandResult): Promise<void> {
+	async function made(repository: string, issue: QueuedTask, workflow: Workflow | null, result: WorktreeCommandResult): Promise<void> {
 		const line = lineOf(repository);
-		const { tracker, key } = issue;
 		if (result.outcome !== "succeeded" && (result.outcome === "cancelled" || !result.created || result.worktree === null)) {
 			// A quit can end `timber new` too: the issue stays queued, for the next launch.
 			return parts.ready() ? leaveWith(repository, notCreated(issue, result)) : undefined;
 		}
 		const worktree = result.worktree!;
-		// Found, not made: it is someone's worktree already, so no agent of Dispatch's starts in it.
-		if (!result.created) return void await leave(repository, issue);
+		// Found, not made: it is someone's worktree already, so no agent of Dispatch's starts in it. A quick fix says so, or its brief would be gone.
+		if (!result.created) {
+			if (!isFix(issue)) return void await leave(repository, issue);
+			return leaveWith(repository, { ...about(issue), kind: "linked" });
+		}
 		line.pulls.delete(worktree.path);
 		line.seen.delete(worktree.path);
 		const stopped = result.outcome === "failed";
-		const { unsaved } = await leave(repository, issue, { tracker, key, workflow: issue.workflow, agent: issue.agent, ...choiceOf(issue), worktree: worktree.path, ...(stopped ? {} : { place: "starting" }) });
+		// A quick fix is kept by the branch Timber made.
+		const task = isFix(issue) ? { ...issue, branch: worktree.branch ?? issue.branch } : issue;
+		const { unsaved } = await leave(repository, issue, { ...task, worktree: worktree.path, ...(stopped ? {} : { place: "starting" }) });
 		// The worker's tile only loses its workflow then, so its setup and agent still start.
-		if (unsaved !== null) fail(repository, { tracker, key, kind: "not-saved", message: unsaved, worktree: worktree.path });
-		if (stopped) return fail(repository, { tracker, key, kind: "stopped", message: result.failure.diagnostic, worktree: worktree.path });
+		if (unsaved !== null) fail(repository, { ...about(issue), kind: "not-saved", message: unsaved, worktree: worktree.path });
+		if (stopped) return fail(repository, { ...about(issue), kind: "stopped", message: result.failure.diagnostic, worktree: worktree.path });
 		const unassigned = notAssigned(issue, result);
 		if (unassigned !== null) fail(repository, unassigned);
 		void follow(repository, issue, workflow, worktree, result.setupSkipped);
@@ -609,8 +636,9 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		await parts.saved.change(repository, saved => ({ ...saved, workers: free(saved.workers) }));
 		// One that failed in this run was named then.
 		const named = (worktree: string) => line.seen.has(worktree) || line.pulls.has(worktree) || line.failures.some(failure => "worktree" in failure && failure.worktree === worktree);
-		for (const { place, worktree, tracker, key } of over) {
-			if (place === "starting" && !named(worktree)) fail(repository, { tracker, key, kind: "agent", message: "The app closed before it started.", worktree });
+		for (const worker of over) {
+			const { place, worktree } = worker;
+			if (place === "starting" && !named(worktree)) fail(repository, { ...about(worker), kind: "agent", message: "The app closed before it started.", worktree });
 		}
 	}
 
@@ -619,8 +647,8 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		const { queue } = await parts.saved.read(repository);
 		const readings: QueueReading[] = await readQueue(parts, repository, queue);
 		const { current } = lineOf(repository);
-		let closed: IssueRef[] = readings.filter(reading => reading.closed && (current === null || !sameIssue(reading, current)));
-		const next = (saved: readonly QueuedIssue[]) => withReadings(saved, readings).filter(issue => !has(closed, issue));
+		let closed: IssueRef[] = readings.filter(reading => reading.closed && (current === null || !sameTask(reading, current)));
+		const next = (saved: readonly QueuedTask[]) => withReadings(saved, readings).filter(issue => !has(closed, issue));
 		if (JSON.stringify(next(queue)) !== JSON.stringify(queue)) {
 			await parts.saved.change(repository, saved => {
 				const after = next(saved.queue);
@@ -632,19 +660,19 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		const line = lineOf(repository);
 		line.now = line.now.filter(issue => !has(closed, issue));
 		for (const issue of closed) forgetPlan(line, issue);
-		for (const issue of closed) fail(repository, { ...refOf(issue), kind: "closed" });
+		for (const { tracker, key } of closed) fail(repository, { tracker, key, kind: "closed" });
 		void tell(repository);
 		return readings;
 	}
 
 	/** Once something made it due, read what the queued issues wait for. Answers those read, or null for none. */
-	async function readDue(repository: string, line: Line): Promise<readonly IssueRef[] | null> {
+	async function readDue(repository: string, line: Line): Promise<readonly TaskRef[] | null> {
 		if (!line.due || !await parts.enabled()) return null;
 		line.due = false;
 		const { queue } = await look(repository);
 		// A held issue is never read right before it starts, so one closed leaves here.
 		const held = await heldIn(repository);
-		const stays = (issue: QueuedIssue) => !waitsForNothing(issue) || issue.title === null || held.has(keyOf(issue)) || line.low.has(keyOf(issue));
+		const stays = (issue: QueuedTask) => !isFix(issue) && (!waitsForNothing(issue) || issue.title === null || held.has(taskKey(issue)) || line.low.has(taskKey(issue)));
 		return queue.some(stays) ? readWaits(repository) : null;
 	}
 
@@ -653,14 +681,14 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		line.held = null;
 		await freePlaces(repository);
 		// An issue is read right before it starts, so one closed since it was queued never does.
-		let read: readonly IssueRef[] = [];
+		let read: readonly TaskRef[] = [];
 		// And its plan is judged then, once.
-		let judged: readonly IssueRef[] = await judgeHeldPlans(repository, line);
+		let judged: readonly TaskRef[] = await judgeHeldPlans(repository, line);
 		while (parts.ready() && !line.gone) {
 			read = await readDue(repository, line) ?? read;
 			const { next: [issue] } = await look(repository);
 			if (issue === undefined || !parts.ready() || line.gone) return;
-			if (!has(read, issue)) {
+			if (!isFix(issue) && !has(read, issue)) {
 				read = await readWaits(repository);
 				continue;
 			}
@@ -711,21 +739,21 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	}
 
 	/** Give a held issue another saved agent, in its place in the queue. A model and effort belong to the agent's program, so they go. Answers why not, or null. */
-	async function reassign(repository: string, queued: QueuedIssue, agent: string): Promise<string | null> {
+	async function reassign(repository: string, queued: QueuedTask, agent: string): Promise<string | null> {
 		const [held] = await judge(repository, [queued]);
-		if (held === null) return `${queued.key} is not held back, so its agent stays.`;
-		const given = ({ model: _model, effort: _effort, ...kept }: QueuedIssue): QueuedIssue => ({ ...kept, agent });
+		if (held === null) return `${taskName(queued)} is not held back, so its agent stays.`;
+		const given = ({ model: _model, effort: _effort, ...kept }: QueuedTask): QueuedTask => ({ ...kept, agent });
 		const { barred, why } = await checked(repository, given(queued));
 		if (barred !== null || why !== null) return barred ?? why;
 		const line = lineOf(repository);
-		let refusal: string | null = `${queued.key} is not in the queue any more.`;
+		let refusal: string | null = `${taskName(queued)} is not in the queue any more.`;
 		// Built from the entry as it is saved now, so a title or blocker read meanwhile stays.
 		await parts.saved.change(repository, saved => ({
 			...saved,
 			queue: saved.queue.map(issue => {
-				if (!sameIssue(issue, queued)) return issue;
-				const making = line.current !== null && sameIssue(line.current, issue);
-				refusal = making ? `The worktree for ${queued.key} is being made already.` : null;
+				if (!sameTask(issue, queued)) return issue;
+				const making = line.current !== null && sameTask(line.current, issue);
+				refusal = making ? `The worktree for ${taskName(queued)} is being made already.` : null;
 				return making ? issue : given(issue);
 			}),
 		}));
@@ -747,9 +775,9 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 			return null;
 		}
 		const { issue } = change;
-		const queued = (await look(repository)).queue.find(other => sameIssue(other, issue));
-		if (queued === undefined) return `${issue.key} is not in the queue any more.`;
-		if (line.current !== null && sameIssue(line.current, issue)) return change.kind === "start" ? null : `The worktree for ${issue.key} is being made already.`;
+		const queued = (await look(repository)).queue.find(other => sameTask(other, issue));
+		if (queued === undefined) return `${taskName(issue)} is not in the queue any more.`;
+		if (line.current !== null && sameTask(line.current, issue)) return change.kind === "start" ? null : `The worktree for ${taskName(issue)} is being made already.`;
 		if (change.kind === "agent") return reassign(repository, queued, change.agent);
 		if (change.kind === "start") {
 			const [held] = await judge(repository, [queued]);
@@ -757,38 +785,48 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 				await hold(repository, queued, held);
 				return held;
 			}
-			if (!has(line.now, issue)) line.now = [...line.now, refOf(issue)];
+			if (!has(line.now, issue)) line.now = [...line.now, taskRef(issue)];
 			return null;
 		}
 		line.now = without(line.now, issue);
 		forgetPlan(line, issue);
-		await parts.saved.change(repository, saved => ({ ...saved, queue: line.current !== null && sameIssue(line.current, issue) ? saved.queue : without(saved.queue, issue) }));
+		await parts.saved.change(repository, saved => ({ ...saved, queue: line.current !== null && sameTask(line.current, issue) ? saved.queue : without(saved.queue, issue) }));
 		return null;
+	}
+
+	/** Why the queue cannot take these: a quick fix's branch is in use, or it would hold too many. */
+	async function whyNoRoom(repository: string, fixes: readonly DispatchFix[], tasks: readonly DispatchTask[]): Promise<string | null> {
+		const { queue } = await parts.saved.read(repository);
+		const taken = fixes.length === 0 ? null : await whyBranchTaken(repository, fixes, queue);
+		if (taken !== null) return taken;
+		return withQueued(queue, tasks).length > QUEUE_LIMIT ? `A queue holds at most ${QUEUE_LIMIT} issues and quick fixes.` : null;
 	}
 
 	return {
 		async dispatch(asked) {
 			const request = readDispatchRequest(asked);
-			if (request === null) return refused("The request names no issues this app can dispatch.");
-			const { repository, issues, limit } = request;
+			if (request === null) return refused("The request names no issues or quick fixes this app can dispatch.");
+			const { repository, issues, fixes = [], limit } = request;
+			const tasks = [...issues, ...fixes];
 			if (!await parts.includes(repository)) return refused(`${repository} is not a repository in this app's list.`);
 			const other = parts.elsewhere();
 			if (other !== null) return refused(other);
 			const [saved, workflows] = await Promise.all([parts.agents(), issues.some(issue => issue.workflow !== null) ? parts.workflows(repository) : null]);
 			const kinds = await parts.signInKinds();
-			const why = issues.map(issue => whyNotOffered(issue, saved, workflowNamed(workflows, issue.workflow), parts.programOf, kinds) ?? whyNotDispatched(issue, saved, workflows)).find(reason => reason !== null);
+			const why = tasks.map(task => whyNotOffered(task, saved, workflowNamed(workflows, task.workflow), parts.programOf, kinds) ?? whyNotDispatched(task, saved, workflows)).find(reason => reason !== null);
 			if (why !== undefined) return refused(why);
-			if (withQueued((await parts.saved.read(repository)).queue, issues).length > QUEUE_LIMIT) return refused(`A queue holds at most ${QUEUE_LIMIT} issues.`);
+			const full = await whyNoRoom(repository, fixes, tasks);
+			if (full !== null) return refused(full);
 			try {
 				// One already in line keeps its place, so two devices dispatching the same issue make one worktree.
-				await parts.saved.change(repository, kept => ({ ...kept, queue: withQueued(kept.queue, issues), limit: limit ?? kept.limit }));
+				await parts.saved.change(repository, kept => ({ ...kept, queue: withQueued(kept.queue, tasks), limit: limit ?? kept.limit }));
 			} catch (error) {
 				return refused(`The queue could not be saved (${messageOf(error)}).`);
 			}
 			const line = lineOf(repository);
 			line.gone = false;
-			line.dropped = line.dropped.filter(issue => !has(issues, issue));
-			line.failures = line.failures.filter(failure => !has(issues, failure));
+			line.dropped = line.dropped.filter(task => !has(tasks, task));
+			line.failures = line.failures.filter(failure => !has(tasks, failure));
 			line.due = true;
 			line.held = null;
 			void tell(repository);
@@ -858,8 +896,8 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 					const { current } = lineOf(path);
 					for (const issue of queue) {
 						// The one being made is linked because of its own `timber new`.
-						if ((current !== null && sameIssue(issue, current)) || worktreeOfIssue(worktrees, issue) === undefined) continue;
-						await leaveWith(path, { ...refOf(issue), kind: "linked" });
+						if ((current !== null && sameTask(issue, current)) || !hasWorktree(worktrees, issue)) continue;
+						await leaveWith(path, { ...about(issue), kind: "linked" });
 					}
 				})().catch(() => {});
 			}

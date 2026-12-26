@@ -9,6 +9,7 @@ import { DISPATCH_LABEL } from "../../mainview/dispatch-format";
 import { type QueuedRow, REMOVE_FROM_QUEUE, startLabel } from "../../mainview/dispatch-queue-format";
 import { NO_WORKERS_TEXT, ORCHESTRATION_LABEL, type WorkerTile, describeWorkerDetail, describeWorkerIssue, openPullRequestLabel } from "../../mainview/orchestration-format";
 import { sendQueueChange } from "../dispatch-send";
+import { taskRef } from "../../shared/dispatch";
 import { type PhoneBoardGroup, type PhoneBoardView, type PhoneWorkerSources, boardLayout, describeCardFoot, describeMergedPull, describeQueuedWait, phoneBoard, queuedCardKey, workerCardKey } from "../orchestration";
 import type { PhoneOrchestration } from "../orchestration-reads";
 import { SIDEWAYS_QUERY } from "../sideways";
@@ -40,10 +41,10 @@ type ChangeQueue = ((kind: "start" | "remove", row: QueuedRow) => void) | null;
 function useQueueChange(engine: PhoneEngine | null, repository: string, board: PhoneOrchestration): ChangeQueue {
 	const [running, setRunning] = useState(false);
 	if (engine === null || running) return null;
-	return (kind, { line: { tracker, key } }) => {
+	return (kind, { line }) => {
 		setRunning(true);
 		board.tell(null);
-		void sendQueueChange(engine, { repository, change: { kind, issue: { tracker, key } } }).then(sent => {
+		void sendQueueChange(engine, { repository, change: { kind, issue: taskRef(line) } }).then(sent => {
 			setRunning(false);
 			if (sent.outcome !== "done") board.tell(sent.message);
 		});

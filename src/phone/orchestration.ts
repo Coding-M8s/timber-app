@@ -1,5 +1,5 @@
 import type { ArenaList } from "../shared/arenas";
-import type { DispatchState } from "../shared/dispatch";
+import { type DispatchState, isFix, taskKey } from "../shared/dispatch";
 import type { Repository } from "../shared/model";
 import type { PullRequestList } from "../shared/pull-requests";
 import type { TerminalSession } from "../shared/terminal";
@@ -97,7 +97,7 @@ function boardNotes({ dispatches, pullRequests }: PhoneWorkerSources): string[] 
 
 /** What a card is found by while the board changes: its group and its worktree or issue. */
 export const workerCardKey = ({ group, worktree }: Pick<WorkerTile, "group" | "worktree">): string => `${group}\0${worktree.id}`;
-export const queuedCardKey = ({ line }: Pick<QueuedRow, "line">): string => `queued\0${line.tracker}\0${line.key}`;
+export const queuedCardKey = ({ line }: Pick<QueuedRow, "line">): string => `queued\0${taskKey(line)}`;
 
 /** Changes whenever a card was added, moved, or removed, or shows another session. */
 export const boardLayout = (groups: readonly PhoneBoardGroup[]): string => groups
@@ -126,8 +126,9 @@ export function phoneBoard(repository: Repository, sources: PhoneWorkerSources):
 export const describeQueuedWait = ({ line, note, starting }: Pick<QueuedRow, "line" | "note" | "starting">): string => {
 	if (line.held !== undefined) return `${line.held} ${HELD_ON_PHONE}`;
 	if (starting) return note;
-	if (line.limit !== undefined) return [describeLimit(line.limit), describeWait(line)].filter(part => part !== null).join(" ");
-	const wait = describeWait(line) ?? STARTS_WITH_PLACE;
+	const blocked = isFix(line) ? null : describeWait(line);
+	if (line.limit !== undefined) return [describeLimit(line.limit), blocked].filter(part => part !== null).join(" ");
+	const wait = blocked ?? STARTS_WITH_PLACE;
 	return line.limitUnknown === true ? `${wait}. ${PLAN_UNKNOWN}` : wait;
 };
 

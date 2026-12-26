@@ -1,7 +1,8 @@
 import { isRunningOrchestrator } from "../shared/orchestrator";
 import { agentById } from "../shared/agent-registry";
 import type { ArenaList } from "../shared/arenas";
-import type { DispatchState } from "../shared/dispatch";
+import { type DispatchState, type TaskRef, isFix } from "../shared/dispatch";
+import { briefTitle } from "../shared/quick-fix";
 import type { OrchestrationPlace } from "../shared/preferences";
 import type { Repository, Worktree } from "../shared/model";
 import { type PullRequestList, type PullRequestState, pullRequestOf } from "../shared/pull-requests";
@@ -21,8 +22,9 @@ import type { IssueEntry } from "./store/state";
 /**
  * What the Orchestration board (issue 1090) shows of each worker, in words.
  * Pure, so it is tested without a window. A worker is a worktree Timber
- * lists as linked to an issue, unless it is an arena's attempt, or the
- * primary checkout while the orchestrator's tile holds its conversation. Everything
+ * lists as linked to an issue, or one Dispatch made for a quick fix (issue
+ * 1233), unless it is an arena's attempt, or the primary checkout while the
+ * orchestrator's tile holds its conversation. Everything
  * here comes from what the window already reads: the worktree list, the
  * linked issues' titles, the pull requests, and the sessions.
  */
@@ -33,7 +35,7 @@ export const ORCHESTRATION_LABEL = "Orchestration";
 /** Settings, Orchestration: what is kept of a plan (issue 1230). */
 export const PLAN_HOLD_TEXT = {
 	group: "Plan limits",
-	description: "Dispatch keeps an issue in the queue while the plan its agent uses has too little left. An agent whose limits the app cannot read starts as before.",
+	description: "Dispatch keeps an issue or quick fix in the queue while the plan its agent uses has too little left. An agent whose limits the app cannot read starts as before.",
 	floor: "Keep back of each plan",
 	floorHint: "No worker starts while a limit has less than this left.",
 	reserve: "Keep back more for the orchestrator",
@@ -45,7 +47,7 @@ export const planAmountLabel = (percent: number) => percent === 0 ? "Nothing" : 
 
 /** The Settings section's words (issue 1090). */
 export const ORCHESTRATION_SETTINGS_TEXT = {
-	description: "A board of each repository's workers, the worktrees linked to an issue, with every agent's live screen.",
+	description: "A board of each repository's workers, the worktrees linked to an issue and Dispatch's quick fixes, with every agent's live screen.",
 	group: "Orchestration board",
 	groupDescription: "Turning it off only hides the row and the board: it stops no agent and removes no worktree.",
 	label: "Show Orchestration",
@@ -63,7 +65,7 @@ export const ORCHESTRATION_PLACE_LABELS: Readonly<Record<OrchestrationPlace, str
 /** What the board says with no workers. */
 export const NO_WORKERS_TEXT = {
 	title: "No workers yet",
-	text: "A worker is a worktree linked to an issue. Use Dispatch to start several, or Start work on an issue on the Issues board to start one.",
+	text: "A worker is a worktree linked to an issue, or a quick fix. Use Dispatch to start several, or Start work on an issue on the Issues board to start one.",
 } as const;
 
 /** A worker's pull request, in the words of its worktree's row in the sidebar. */
@@ -80,10 +82,12 @@ export interface WorkerPullRequest {
 
 export interface WorkerTile {
 	worktree: Worktree;
-	/** The linked issue's key, as the app writes it: "#41", "TIM-88". */
+	/** The linked issue's key, as the app writes it: "#41", "TIM-88". `QUICK_FIX_LABEL` for a quick fix. */
 	key: string;
-	/** The issue's title, or null when it could not be read, or not yet: the key shows alone then. */
+	/** The issue's title, or null when it could not be read, or not yet: the key shows alone then. A quick fix's brief, on one line. */
 	title: string | null;
+	/** A quick fix's brief as it was typed (issue 1233), or null for an issue. */
+	brief: string | null;
 	/** The newest agent session, running or ended, whose screen the tile shows, or null. */
 	session: TerminalSession | null;
 	/** The status's shape and color, or null with no agent session. */
@@ -169,16 +173,28 @@ function agentPart(worktree: Worktree, sources: WorkerSources): Pick<WorkerTile,
 	return { session: null, status: null, seen: false, words: "Not started", agent: null, note: "No agent runs in this worktree." };
 }
 
+export const COPY_BRIEF = "Copy brief";
+export const BRIEF_COPIED = "Copied the brief.";
+
+/** What a quick fix's card says where an issue's says its key. */
+export const QUICK_FIX_LABEL = "Quick fix";
+
+/** A tile's name: the linked issue's key and title, or a quick fix's brief. Null when the worktree is no worker. */
+function workerName(worktree: Worktree, sources: WorkerSources, task: TaskRef & { brief?: string } | null): Pick<WorkerTile, "key" | "title" | "brief"> | null {
+	if (worktree.issue?.kind === "linked") return { key: issueKeyLabel(worktree.issue.tracker, worktree.issue.key), title: issueTitle(worktree, sources.issues[worktree.id]), brief: null };
+	return task !== null && isFix(task) && task.brief !== undefined ? { key: QUICK_FIX_LABEL, title: briefTitle(task.brief), brief: task.brief } : null;
+}
+
 /** One worker's tile. */
 export function workerTile(worktree: Worktree, sources: WorkerSources, remotes?: readonly string[]): WorkerTile | null {
-	if (worktree.issue?.kind !== "linked") return null;
+	const dispatched = dispatchedWorkerOf(sources.dispatches, worktree);
+	const named = workerName(worktree, sources, dispatched);
+	if (named === null) return null;
 	const agent = agentPart(worktree, sources);
 	const found = workerPullRequest(worktree, sources.pullRequests);
-	const dispatched = dispatchedWorkerOf(sources.dispatches, worktree);
 	return {
 		worktree,
-		key: issueKeyLabel(worktree.issue.tracker, worktree.issue.key),
-		title: issueTitle(worktree, sources.issues[worktree.id]),
+		...named,
 		...agent,
 		agent: agent.agent ?? dispatched?.agent ?? null,
 		workflow: dispatched?.workflow ? `${dispatched.workflow} workflow` : null,
@@ -191,8 +207,8 @@ export function workerTile(worktree: Worktree, sources: WorkerSources, remotes?:
 
 /**
  * The workers of one repository, in the sidebar's order: its worktrees
- * linked to an issue, the primary checkout too, less the attempts of an
- * arena, matched as the sidebar matches them (`groupArenaRows`).
+ * linked to an issue, the primary checkout too, and Dispatch's quick fixes,
+ * less the attempts of an arena, matched as the sidebar matches them (`groupArenaRows`).
  */
 export function workersOf(repository: Pick<Repository, "worktrees" | "remotes">, sources: WorkerSources): WorkerTile[] {
 	return groupArenaRows(repository.worktrees, sources.arenas).plain.flatMap(worktree => orchestrates(worktree, sources) ? [] : workerTile(worktree, sources, repository.remotes) ?? []);
@@ -209,9 +225,9 @@ function orchestrates(worktree: Worktree, sources: WorkerSources): boolean {
  * one can still have a card, while its agent needs you. What the
  * orchestrator's tile holds (`held`, issue 1229) is no worker.
  */
-export function comparedWorktrees(repository: Pick<Repository, "worktrees">, arenas: ArenaList | undefined, pullRequests: PullRequestList | undefined, held: (worktree: Worktree) => boolean = () => false): Worktree[] {
+export function comparedWorktrees(repository: Pick<Repository, "worktrees">, arenas: ArenaList | undefined, pullRequests: PullRequestList | undefined, held: (worktree: Worktree) => boolean = () => false, dispatches?: DispatchState): Worktree[] {
 	return groupArenaRows(repository.worktrees, arenas).plain.filter(worktree =>
-		worktree.issue?.kind === "linked" && worktree.pathExists && workerPullRequest(worktree, pullRequests)?.state !== "merged" && !held(worktree));
+		(worktree.issue?.kind === "linked" || dispatchedWorkerOf(dispatches, worktree) !== null) && worktree.pathExists && workerPullRequest(worktree, pullRequests)?.state !== "merged" && !held(worktree));
 }
 
 /** How many workers need you: the count on the Orchestration row, and the tiles in Needs you. */

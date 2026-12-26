@@ -162,7 +162,7 @@ export function createDispatches(
 		programOf: (executable, args, chosen) => terminals.commandProgram(executable, args, chosen),
 		signInKinds: async () => (await preferences.load()).agentSignInKinds,
 		implementer: async repository => roleFor((await preferences.load()).crews, repository, "implementer"),
-		open: request => terminals.open(request),
+		open: (request, brief) => terminals.open(request, brief === undefined ? undefined : { kind: "prompt", text: brief, brief: true }),
 		sessions: async () => terminals.list(),
 		planFor: row => usage.planFor(row),
 		accountFor: row => usage.accountFor(row),

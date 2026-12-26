@@ -1,12 +1,14 @@
 import { type ReactNode, useState } from "react";
+import { type DispatchFailure, isFix, taskKey, taskRef } from "../../shared/dispatch";
+import type { DispatchFix } from "../../shared/quick-fix";
 import { WORKER_GROUP_NAMES, WORKER_GROUP_ORDER, type BoardGroup, type WorkerGroup, describeWorkerSummary } from "../../shared/worker-groups";
 import { describeWaiting } from "../waiting";
 import {
-	NO_WORKERS_TEXT, ORCHESTRATION_LABEL, type WorkerTile,
+	BRIEF_COPIED, COPY_BRIEF, NO_WORKERS_TEXT, ORCHESTRATION_LABEL, type WorkerTile,
 	describeWorkerDetail, describeWorkerIssue, needsYouCount, openPullRequestLabel, workersOf,
 } from "../orchestration-format";
 import { GIVE_AGENT, LIMIT_CHOICES, LIMIT_LABEL, NO_OTHER_AGENT, PICK_AGENT, type QueuedRow, REMOVE_FROM_QUEUE, limitOf, limitWords, queuedRows, startLabel } from "../dispatch-queue-format";
-import { DISPATCH_LABEL, describeDispatchFailure, describeStarting, standingFailures } from "../dispatch-format";
+import { DISPATCH_AGAIN, DISPATCH_LABEL, describeDispatchFailure, describeStarting, standingFailures } from "../dispatch-format";
 import { onScreen, orchestrationShown } from "../on-screen";
 import { orchestratorHolds } from "../orchestrator-format";
 import { useAppState, useStore } from "../store/react";
@@ -50,7 +52,7 @@ export function OrchestrationRow({ repository }: { repository: string }) {
 			type="button"
 			className={selected ? "row orchestration-row selected" : "row orchestration-row"}
 			aria-current={selected}
-			title="The repository's workers, the worktrees linked to an issue, with every agent's live screen"
+			title="The repository's workers, the worktrees linked to an issue and Dispatch's quick fixes, with every agent's live screen"
 			onClick={() => store.openOrchestration(repository)}
 		>
 			<span className="row-line">
@@ -74,8 +76,8 @@ export interface OrchestrationBoardViewProps {
 	workers: readonly WorkerTile[];
 	/** That worktrees are being made, or null. */
 	starting?: string | null;
-	/** What went wrong for each issue Dispatch could not start whole. */
-	failures?: readonly { text: string; dismiss: () => void }[];
+	/** What went wrong for each issue or quick fix Dispatch could not start whole. `again` opens Dispatch with a quick fix that started nothing typed in. */
+	failures?: readonly { text: string; dismiss: () => void; again?: () => void }[];
 	/** The issues that wait, one line each. */
 	queued?: readonly QueuedRow[];
 	/** Workers at once, and the workflow every dispatched worker runs. */
@@ -90,6 +92,8 @@ export interface OrchestrationBoardViewProps {
 	onDispatch: () => void;
 	onOpen: (worker: WorkerTile) => void;
 	onOpenPullRequest: (url: string) => void;
+	/** Put a quick fix's whole brief on the clipboard (issue 1233). */
+	onCopyBrief: (brief: string) => void;
 	/** The live screen of a worker's session, drawn only in a window. It tells `onDrawing` what it shows. */
 	screen?: (worker: WorkerTile, onDrawing: (drawing: CardScreen | null) => void) => ReactNode;
 	/** The add-ons under a worker's tile, given what its screen shows. */
@@ -104,8 +108,10 @@ const workerChanges = (worker: WorkerTile) => worker.pull?.open ? [...worker.cha
 /** The buttons of a worker's tile: its open pull request, when it has one, and Open. */
 function workerActions(props: OrchestrationBoardViewProps, worker: WorkerTile) {
 	const open = worker.pull?.open ? worker.pull : null;
+	const { brief } = worker;
 	return (
 		<>
+			{brief !== null && <button type="button" className="text-button" title={brief} aria-label={`${COPY_BRIEF} of ${worker.name}`} onClick={() => props.onCopyBrief(brief)}>{COPY_BRIEF}</button>}
 			{open !== null && <button type="button" className="text-button" title={open.sentence} aria-label={openPullRequestLabel(open.number)} onClick={() => props.onOpenPullRequest(open.url)}>{openPullRequestLabel(null)}</button>}
 			<button type="button" className="text-button" aria-label={`Open ${worker.name}`} onClick={() => props.onOpen(worker)}>Open</button>
 		</>
@@ -172,7 +178,7 @@ function HeldAgent({ row, agents, onAgent }: { row: QueuedRow; agents: readonly 
 /** A queued issue: its key and title, what it waits for, the command it will run, and its two buttons. */
 function queuedLine({ onStart, onRemove, onAgent, agents = [] }: OrchestrationBoardViewProps, row: QueuedRow) {
 	return (
-		<li key={`${row.line.tracker}:${row.line.key}`} className="orchestration-queued">
+		<li key={taskKey(row.line)} className="orchestration-queued">
 			<span className="orchestration-merged-key">{row.label}</span>
 			<span className="orchestration-queued-text">
 				{row.title !== null && <span className="orchestration-queued-title">{row.title}</span>}
@@ -247,9 +253,10 @@ export function OrchestrationBoardView(props: OrchestrationBoardViewProps) {
 			<div className="orchestration-groups">
 				{props.orchestrator}
 				{starting !== null && <p className="orchestration-starting" role="status">{starting}</p>}
-				{failures.length > 0 && <ul className="orchestration-failures" role="alert">{failures.map(({ text, dismiss }) => (
+				{failures.length > 0 && <ul className="orchestration-failures" role="alert">{failures.map(({ text, dismiss, again }) => (
 					<li key={text}>
 						<span>{text}</span>
+						{again !== undefined && <button type="button" className="button quiet" onClick={again}>{DISPATCH_AGAIN}</button>}
 						<button type="button" className="button quiet" onClick={dismiss}>Dismiss</button>
 					</li>
 				))}</ul>}
@@ -280,6 +287,29 @@ function openWorker(store: AppStore, worker: WorkerTile): void {
 	store.showTab("workspace");
 }
 
+/** A quick fix's failure that started nothing, which the Dispatch dialog takes again, or null. */
+function fixOf(failure: DispatchFailure): (DispatchFailure & DispatchFix) | null {
+	return isFix(failure) && (failure.kind === "not-created" || failure.kind === "linked") ? failure : null;
+}
+
+/** What went wrong for Dispatch, as the board lists it. */
+function failureLines(store: AppStore, state: AppState, repository: string): NonNullable<OrchestrationBoardViewProps["failures"]> {
+	const worktrees = state.repositories.find(candidate => candidate.path === repository)?.worktrees ?? [];
+	return standingFailures(state.dispatches[repository], worktrees).map(failure => {
+		const again = fixOf(failure);
+		return {
+			text: describeDispatchFailure(failure, worktrees),
+			dismiss: () => store.dismissDispatchFailure(repository, failure),
+			...(again === null ? {} : { again: () => store.openDialog({ kind: "dispatch-issues", repository, again }) }),
+		};
+	});
+}
+
+/** A quick fix's brief on the clipboard, and a word that it is. */
+function copyBrief(store: AppStore, brief: string): void {
+	void store.copyText(brief).then(() => store.showToast(BRIEF_COPIED));
+}
+
 /** The Orchestration board of the repository the store shows. */
 export function OrchestrationBoard({ repository }: { repository: string }) {
 	const store = useStore();
@@ -289,20 +319,21 @@ export function OrchestrationBoard({ repository }: { repository: string }) {
 	return (
 		<OrchestrationBoardView
 			agents={state.preferences.agents.filter(({ name }) => !barred.has(name)).map(agent => ({ name: agent.name, label: agentOptionLabel(agent, state.agentLocations, state.agentSignIns) }))}
-			onAgent={({ line: { tracker, key } }, agent) => void store.changeDispatchQueue(repository, { kind: "agent", issue: { tracker, key }, agent })}
+			onAgent={({ line }, agent) => void store.changeDispatchQueue(repository, { kind: "agent", issue: taskRef(line), agent })}
 			name={listed?.name ?? repository}
 			workers={workersIn(state, repository)}
 			starting={describeStarting(state.dispatches[repository])}
-			failures={standingFailures(state.dispatches[repository], listed?.worktrees ?? []).map(failure => ({ text: describeDispatchFailure(failure, listed?.worktrees ?? []), dismiss: () => store.dismissDispatchFailure(repository, failure) }))}
+			failures={failureLines(store, state, repository)}
 			queued={queuedRows(state.dispatches[repository])}
 			limit={limitOf(state.dispatches[repository])}
 			limitText={limitWords(state.dispatches[repository])}
 			onLimit={limit => void store.changeDispatchQueue(repository, { kind: "limit", limit })}
-			onStart={({ line: { tracker, key } }) => void store.changeDispatchQueue(repository, { kind: "start", issue: { tracker, key } })}
-			onRemove={({ line: { tracker, key } }) => void store.changeDispatchQueue(repository, { kind: "remove", issue: { tracker, key } })}
+			onStart={({ line }) => void store.changeDispatchQueue(repository, { kind: "start", issue: taskRef(line) })}
+			onRemove={({ line }) => void store.changeDispatchQueue(repository, { kind: "remove", issue: taskRef(line) })}
 			onDispatch={() => store.openDialog({ kind: "dispatch-issues", repository })}
 			onOpen={worker => openWorker(store, worker)}
 			onOpenPullRequest={url => void store.openLink(url)}
+			onCopyBrief={brief => copyBrief(store, brief)}
 			screen={(worker, onDrawing) => worker.session && <SessionScreen key={worker.session.id} store={store} id={worker.session.id} onDrawing={onDrawing} />}
 			addOns={(worker, screen) => <CardAddOns repository={repository} worker={worker} screen={screen} />}
 			orchestrator={<OrchestratorSection repository={repository} />}
