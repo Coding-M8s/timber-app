@@ -41,16 +41,16 @@ export interface RebaseDialogViewProps {
 	conflictsLabel?: string | null;
 	/** Starts a terminal session in the worktree and closes the dialog. Used by the conflicts view. */
 	onOpenTerminal?: () => void;
-	/** The conflicts view's agent button: Timber's agent it names, or why it is off. */
+	/** The conflicts view's agent buttons: whether Timber's resolve is offered, and whether Send to agent is on. */
 	resolve?: ResolveChoice;
 	/** The conflicts view's optional note for the agent, as typed. */
 	note?: string;
 	onNote?: (note: string) => void;
 	/** Closes the dialog and opens a terminal that runs `timber rebase --resolve`, with the note when it is not blank. Used by the conflicts view. */
 	onResolve?: () => void;
-	/** Opens the Send dialog for the conflicts and the note, when Timber cannot resolve (`resolve.send`). Used by the conflicts view. */
+	/** Opens the Send dialog for the conflicts and the note. Used by the conflicts view. */
 	onSend?: () => void;
-	/** Opens Settings where what Timber's own resolve needs is set. Used by the conflicts view in send mode. */
+	/** Opens Settings where what Timber's own resolve needs is set. Used by the conflicts view when Timber cannot resolve. */
 	onSettings?: (reason: SendReason) => void;
 	/** Opens Settings, Agents at the handoff, from the conflicts view's note that it does not match the coding assistant (issue 1004). */
 	onHandoffSettings?: () => void;
@@ -82,7 +82,7 @@ export function RebaseDialogView(props: RebaseDialogViewProps) {
 		return (
 			<RebaseConflictsView
 				label={conflictsLabel ?? label} path={target} conflicts={conflicts} remotes={remotes} onOpenTerminal={onOpenTerminal} resolve={resolve} note={note} onNote={onNote}
-				onResolve={resolve.send === null ? onResolve : onSend} onSettings={onSettings} onHandoffSettings={onHandoffSettings} onClose={onClose}
+				onResolve={onResolve} onSend={onSend} onSettings={onSettings} onHandoffSettings={onHandoffSettings} onClose={onClose}
 			/>
 		);
 	}
@@ -230,7 +230,7 @@ export function RebaseDialog({ request }: { request: Extract<DialogRequest, { ki
 
 	const bases = useBaseSuggestions(store, request.repository, repository);
 	const resolve = resolveChoice(timberReady(state), timberSettings);
-	// The agent button names Timber's [agent] as it applies to this repository: read it once the rebase stops.
+	// The Resolve button names Timber's [agent] as it applies to this repository: read it once the rebase stops.
 	const paused = conflicts !== null;
 	useEffect(() => {
 		if (!paused) return;

@@ -14,8 +14,16 @@
 	width: 100%;
 }
 
-.rebase-way > .button {
+.rebase-way > .button,
+.rebase-way-buttons > .button {
 	margin-top: 0;
+}
+
+/* Resolve and Send to agent side by side (issue 1181); a long agent name wraps them. */
+.rebase-way-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
 }
 
 .rebase-way-title {

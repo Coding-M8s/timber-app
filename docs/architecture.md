@@ -12051,8 +12051,9 @@ notice instead.
   for the agent". A note that is blank or whitespace only is left out; any
   other goes as typed (Timber trims it) in one argument, `--resolve-note=<note>`, so a note that
   starts with a dash is not read as an option. A note Timber refuses (over
-  4000 characters once trimmed, or with a NUL: `resolveNoteOf`) keeps the
-  button off. The button names Timber's `[agent]` as it applies to the
+  4000 characters once trimmed, or with a NUL: `resolveNoteOf`) keeps
+  Resolve off, and only Resolve: the field has no `maxLength`, since Send to
+  agent takes a longer one. The button names Timber's `[agent]` as it applies to the
   repository, read with `readTimberSettings` once the rebase stops
   (`resolveChoice`): by the agent its command is (`agentByExecutable`), else
   by its executable. It is off, focusable with `aria-disabled` and the reason
@@ -12060,8 +12061,12 @@ notice instead.
   when they cannot be. With no `[agent]` (left out or `false`), or with no
   `resolve_handoff` of `codex`, `claude`, `cursor`, or `wrapper`
   (`RESOLVE_HANDOFFS` in `src/shared/timber-config.ts`), the cases where
-  Timber refuses `--resolve`, `resolveChoice` answers `send` with the
-  reason, and the button is Send to agent (see below). A click on Resolve closes the dialog and calls the
+  Timber refuses `--resolve`, Resolve is not offered. `ResolveChoice` says
+  the two buttons apart (issue 1181): `resolve` is `offered` with its label,
+  handoff, and mismatch, `off` with why, or `missing` with why; `sendBlocked`
+  is why Send to agent (see below) is off, or null. `agentWay` turns the
+  choice and the note into what the section shows: its words and one or two
+  buttons, each with its command and why it is off. A click on Resolve closes the dialog and calls the
   store's `resolveRebaseConflicts` with the note, which selects the worktree,
   shows the Workspace tab, and opens a session with
   `OpenTerminalRequest.timberRebaseResolve`. As for a worktree's setup, the
@@ -12112,8 +12117,8 @@ notice instead.
   end note. Its sample machine `[agent]` has `resolve_handoff = "claude"`,
   and `/work/storefront-admin` has Claude Code with Codex's handoff, a
   mismatch.
-- **Send to agent (issue 779).** With no handoff, the conflicts view opens
-  the `send-rebase-conflicts` dialog, which is `SendReviewDialog` with the
+- **Send to agent (issue 779).** With or without a handoff (issue 1181),
+  "Send to agent…" in the conflicts view opens the `send-rebase-conflicts` dialog, which is `SendReviewDialog` with the
   source `rebase` (`src/mainview/components/ReviewNotes.tsx`). The prompt
   is `rebaseConflictsPrompt` in `src/mainview/rebase-format.ts`, made once
   from the dialog's files and note: each file `JSON.stringify`d on its own

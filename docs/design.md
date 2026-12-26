@@ -4898,23 +4898,29 @@ plan, has a "Race" box.
   for the agent" field above the button adds `--resolve-note=<note>` with the
   text as typed; left blank, the option is left out. The button names
   Timber's `[agent]` for the repository, and reads "Resolve with AI" and is
-  off, with the reason as its tooltip and under it (but while the settings
-  are only being read), while Timber is not ready, while its
-  settings are read or when they cannot be, or when the note is longer than
-  Timber takes. While Timber still resolves there, a second click shows
+  off, with the reason as its tooltip and under the buttons (but while the
+  settings are only being read), while Timber is not ready, and while its
+  settings are read or when they cannot be. A note longer than Timber takes
+  (4000 characters) turns it off too, with that reason. While Timber still resolves there, a second click shows
   that session instead of starting another.
-- **Send to agent (issue 779):** when the repository's `[agent]` has no
+- **Send to agent (issues 779 and 1181):** "Send to agent…" is always there,
+  next to "Resolve with <agent>", so the conflicts can go to an agent that is
+  already running. The line at the top of the box says how the two differ,
+  each button's command is shown above them, and the one note serves both.
+  Send is off only while Timber is not ready or its settings are being read,
+  with its own reason; settings that cannot be read turn off only Resolve.
+  When the repository's `[agent]` has no
   `resolve_handoff`, or there is no `[agent]` at all, Timber cannot
-  resolve, so the button reads "Send to agent…" instead. A line under it
+  resolve, so Send is the only button. A line above the note
   says why, with a link to where it is set, at the scope whose `[agent]` is
   in effect: Settings, Agents, Rebase conflicts for the handoff (the
   repository's own group when it has its own `[agent]`), or Coding
   assistant with no `[agent]` (the repository's, when it turns it off or
   has its own). Cancel in the Send dialog, or closing that Settings, opens
-  the paused Rebase dialog again with its files and note. The
-  command shown is Timber's backup, `timber backup create --paused-rebase
+  the paused Rebase dialog again with its files and note. The command shown for Send is Timber's backup, `timber backup create --paused-rebase
   --result-file <temporary file> -- <worktree>`, and the note has no
-  length limit of its own: it goes into the prompt as typed. The button
+  length limit of its own there: it goes into the prompt as typed, and the
+  field never cuts it. The button
   opens the Send dialog that reviews use, titled "Send rebase conflicts":
   the agents running in the worktree or a new one, the prompt exactly as it
   will be pasted, and the backup command again, with no Copy. The prompt

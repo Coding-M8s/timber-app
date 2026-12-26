@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { rebaseFailureWords } from "../src/mainview/components/rebase-dialog-parts";
 import {
-	REBASE_FAILED_NOTE, REBASE_FAILED_TITLE, REBASE_NOT_RUN_TITLE, REBASE_REFUSED_NOTE, REBASE_REFUSED_TITLE, RESOLVE_BLOCKED, rebaseResolveCommandFor, resolveNoteBlocked,
+	REBASE_FAILED_NOTE, REBASE_FAILED_TITLE, REBASE_NOT_RUN_TITLE, REBASE_REFUSED_NOTE, REBASE_REFUSED_TITLE, RESOLVE_BLOCKED, RESOLVE_NOTE_HINT, SEND_BLOCKED, SEND_NOTE_HINT, SEND_TO_AGENT, agentWay, rebaseResolveCommandFor, resolveChoice, resolveNoteBlocked,
 } from "../src/mainview/rebase-format";
 import { handoffSettingsRequest } from "../src/mainview/rebase-format";
 import type { RebaseWorktreeRequest } from "../src/mainview/store/state";
@@ -55,6 +55,42 @@ describe("the command Resolve runs (issue 718)", () => {
 	test("the command shown quotes a hostile note whole, so it reads as the one argument Timber gets", () => {
 		expect(rebaseResolveCommandFor(WORKTREE, "it's $(x)")).toBe("timber rebase --resolve '--resolve-note=it'\\''s $(x)' -- '/work/my repo-worktrees/feat'");
 		expect(rebaseResolveCommandFor("/w", "Keep tests")).toBe("timber rebase --resolve '--resolve-note=Keep tests' -- /w");
+	});
+});
+
+describe("the ways on with an agent (issue 1181)", () => {
+	const settings = (agent: unknown): TimberSettingsReadResult => ({
+		outcome: "read", command: "timber __app-config read",
+		settings: { scope: "repository", path: "/r/.timber.toml", exists: true, tracked: false, revision: null, values: {}, effective: { agent } as TimberValues, credentials: {} as never },
+	});
+	const HANDOFF = settings({ command: "claude", resolve_handoff: "claude" });
+	const shown = (ready: boolean, read: TimberSettingsReadResult | null, note = "") => agentWay(resolveChoice(ready, read), "/w", note);
+	const buttons = (way: ReturnType<typeof agentWay>) => way.actions.map(({ label, blocked }) => [label, blocked]);
+
+	test("with a handoff, Resolve then Send, each with the command it runs first, and a note for both", () => {
+		const way = shown(true, HANDOFF, "Keep tests");
+		expect(buttons(way)).toEqual([["Resolve with Claude Code", null], [SEND_TO_AGENT, null]]);
+		expect(way.actions.map(action => action.command)).toEqual(["timber rebase --resolve '--resolve-note=Keep tests' -- /w", "timber backup create --paused-rebase --result-file <temporary file> -- /w"]);
+		expect(way.actions[0]!.commandLabel).toBe("Resolve with Claude Code runs:");
+		expect(way).toMatchObject({ why: null, hint: RESOLVE_NOTE_HINT });
+	});
+
+	test("with none, only Send, with why", () => {
+		const way = shown(true, settings({ command: "claude" }));
+		expect(buttons(way)).toEqual([[SEND_TO_AGENT, null]]);
+		expect(way).toMatchObject({ why: "no-handoff", hint: SEND_NOTE_HINT });
+		expect(shown(true, settings(undefined)).why).toBe("no-agent");
+	});
+
+	test("a note over Timber's limit blocks only Resolve", () => {
+		const long = "x".repeat(RESOLVE_NOTE_LIMIT + 1);
+		expect(shown(true, HANDOFF, long).actions.map(action => action.blocked)).toEqual([RESOLVE_BLOCKED.note, null]);
+		expect(shown(true, settings({ command: "claude" }), long).actions.map(action => action.blocked)).toEqual([null]);
+	});
+
+	test("Timber not ready, or still reading, blocks both, whatever the note", () => {
+		expect(shown(false, HANDOFF).actions.map(action => action.blocked)).toEqual([RESOLVE_BLOCKED.timber, SEND_BLOCKED.timber]);
+		expect(shown(true, null, "x".repeat(RESOLVE_NOTE_LIMIT + 1)).actions.map(action => action.blocked)).toEqual([RESOLVE_BLOCKED.reading, RESOLVE_BLOCKED.reading]);
 	});
 });
 

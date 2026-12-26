@@ -2,9 +2,9 @@ import { agentByExecutable, executableName } from "../shared/agent-registry";
 import type { SavedBase, Worktree } from "../shared/model";
 import { type BaseEntry, type BaseSuggestion, baseArgument, savedBaseArgument } from "../shared/rebase-command";
 import { RESOLVE_HANDOFFS, type TimberSettingsReadResult } from "../shared/timber-config";
-import type { BackupCreateResult } from "../shared/backups";
+import { type BackupCreateResult, backupPausedRebaseArguments } from "../shared/backups";
 import { RESOLVE_NOTE_LIMIT, type RebaseResult, rebaseResolveArguments, resolveNoteOf, shortBase } from "../shared/timber-rebase";
-import { describeTimberCommand } from "../shared/timber-result";
+import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../shared/timber-result";
 import { PASTE_TEXT_LIMIT } from "../shared/terminal";
 import { isCommitHash, shortCommit } from "../shared/file-changes";
 import { describeInvalidBase } from "./base-format";
@@ -146,17 +146,18 @@ export function hasLocalChanges(worktree: Worktree): boolean {
 	return changes.kind === "known" && (changes.modified.length > 0 || changes.untracked.length > 0);
 }
 
-/** The conflicts view's agent button, when there is no agent to name. */
+/** The conflicts view's Resolve button, when there is no agent to name. */
 export const RESOLVE_WITH_AI = "Resolve with AI";
 
-/** What the conflicts view's agent button does, as its tooltip when it can start. */
+/** What the conflicts view's Resolve button does, as its tooltip when it can start. */
 export const RESOLVE_WITH_AGENT_TITLE =
 	"Run the command shown in a new terminal in this worktree. Timber makes a recovery backup of the worktree first, then starts this agent there to resolve the conflicts, and asks you before it continues the rebase.";
 
 /** The conflicts view's two ways on, and what each does. */
 export const RESOLVE_YOURSELF_TITLE = "Resolve it yourself";
 export const RESOLVE_BY_AGENT_TITLE = "Let an agent resolve it";
-export const RESOLVE_BY_AGENT_STEPS = "Timber makes a recovery backup, starts the agent in a new terminal here, and asks you before it continues the rebase.";
+export const RESOLVE_OR_SEND_STEPS =
+	"Timber makes a recovery backup first either way. Resolve starts Timber's agent in a new terminal here, and Timber asks you before it continues the rebase. Send gives an agent you pick these files and your note, and you continue the rebase yourself.";
 export const SEND_TO_AGENT_STEPS = "Pick an agent to get these files and your note. Timber makes a recovery backup first, and you continue the rebase yourself.";
 
 /** Closed at the end of the conflicts view: Timber's own words and what it printed. */
@@ -165,20 +166,25 @@ export const CONFLICTS_OUTPUT_TITLE = "What Timber said";
 /** The label of the conflicts view's optional note. */
 export const RESOLVE_NOTE_LABEL = "Note for the agent";
 
-/** Under the note. */
-export const RESOLVE_NOTE_HINT = "Optional. Timber adds it to what it tells the agent.";
+/** In the empty note while it serves both buttons. */
+export const RESOLVE_NOTE_HINT = "Optional. The agent gets it with either button.";
 
 /** The toast when Resolve is asked for again while Timber still resolves the rebase in that worktree. */
 export const RESOLVE_ALREADY_RUNNING = "Timber is already resolving this rebase. Its session is shown.";
 
-/** Why the agent button is off. */
+/** Why Resolve is off. `reading` turns Send off too. */
 export const RESOLVE_BLOCKED = {
 	timber: "Timber is not ready, so it cannot resolve the rebase.",
 	reading: "Reading Timber's settings for this repository.",
-	note: `The note is longer than ${RESOLVE_NOTE_LIMIT} characters, which Timber does not take.`,
+	note: `The note is longer than ${RESOLVE_NOTE_LIMIT} characters, which Timber does not take. Send to agent takes a longer one.`,
 } as const;
 
-/** The conflicts view's agent button when Timber cannot resolve: it sends the conflicts to an agent the app picks (issue 779). */
+/** Why Send to agent is off. */
+export const SEND_BLOCKED = {
+	timber: "Timber is not ready, so it cannot make the backup that Send to agent needs first.",
+} as const;
+
+/** The conflicts view's button that sends the conflicts to an agent the person picks (issue 779), with or without Timber's resolve beside it (issue 1181). */
 export const SEND_TO_AGENT = "Send to agent\u2026";
 
 /** What Send to agent does, as its tooltip. */
@@ -186,7 +192,7 @@ export const SEND_TO_AGENT_TITLE =
 	"Pick one of this worktree's agents, or a new one. Timber backs up the worktree first, and nothing is sent if the backup is not made.";
 
 /**
- * Why the conflicts view offers Send to agent in place of Timber's resolve,
+ * Why the conflicts view offers only Send to agent, without Timber's resolve,
  * and where to set what Timber's own resolve needs: the resolve handoff in
  * Settings, Agents, or with no `[agent]` at all, a coding assistant first.
  */
@@ -195,54 +201,110 @@ export const SEND_TO_AGENT_WHY = {
 	"no-agent": { text: "Timber's own resolve needs a coding assistant with a resolve handoff.", link: "Set one in Settings, Coding assistant" },
 } as const;
 
-/** Under the note when it goes into the prompt the app sends. */
+/** In the empty note when Send to agent is the only button. */
 export const SEND_NOTE_HINT = "Optional. It goes into the prompt as typed.";
 
-/** Why Timber's own resolve cannot run, so the app offers to send the conflicts instead. */
+/** Why Timber's own resolve is not offered, so Send to agent is the only button. */
 export type SendReason = keyof typeof SEND_TO_AGENT_WHY;
 
-/** The conflicts view's agent button: the agent to name, or why it cannot start, or that it sends to an agent instead. */
+/** Timber's own resolve in the conflicts view: its button, on or off, or no button at all. */
+export type ResolveOffer =
+	| {
+		kind: "offered";
+		/** "Resolve with <agent>". */
+		label: string;
+		/** How Timber hands the conflicts over, said under the buttons (issue 1004), such as "Timber hands the conflicts over as Codex." */
+		handoff: string;
+		/** Why that handoff does not match the coding assistant (`handoffMismatch`), or null. */
+		mismatch: string | null;
+	}
+	/** Shown as `RESOLVE_WITH_AI`, off, with why. */
+	| { kind: "off"; blocked: string }
+	/** Timber would refuse `--resolve`, so there is no button, with why. */
+	| { kind: "missing"; why: SendReason };
+
+/** The conflicts view's two buttons for an agent, each decided on its own (issue 1181). Send to agent is always shown. */
 export interface ResolveChoice {
-	/** "Resolve with <agent>", `RESOLVE_WITH_AI` when there is none, or `SEND_TO_AGENT`. */
-	label: string;
-	/** Why the button is off, or null when it starts Timber or sends. */
-	blocked: string | null;
-	/** Set when the button sends the conflicts to an agent instead of Timber resolving, with why. */
-	send: SendReason | null;
-	/** How Timber hands the conflicts over, said beside the button when it starts Timber (issue 1004), such as "Timber hands the conflicts over as Codex." */
-	handoff: string | null;
-	/** Why that handoff does not match the coding assistant (`handoffMismatch`), or null. */
-	mismatch: string | null;
+	resolve: ResolveOffer;
+	/** Why Send to agent is off, or null when it is on. */
+	sendBlocked: string | null;
 }
 
 /** Under a mismatch in the Rebase dialog: where the handoff is set. */
 export const HANDOFF_SETTINGS_LINK = "Set the handoff in Settings, Agents";
 
 /**
- * The button for Timber's `[agent]` as it applies to the repository
- * (`effective` from `readTimberSettings`; null while it is read), named by
- * the agent its command is, or else by the command's executable. Off, with
- * the reason, while Timber is not ready or the settings are read or cannot
- * be read: an unreadable file may well have a handoff. With no `[agent]`
- * (left out, or turned off), or no `resolve_handoff`, Timber refuses
- * `--resolve`, so the button sends the conflicts to an agent the app picks
- * instead (issue 779). Its `enabled` does not matter to Timber here.
+ * The conflicts view's buttons for the repository. Send to agent is on
+ * whenever Timber is ready and its settings are no longer being read, also
+ * when they could not be read, since it needs nothing from them.
  */
 export function resolveChoice(timberReady: boolean, settings: TimberSettingsReadResult | null): ResolveChoice {
-	const off = (blocked: string): ResolveChoice => ({ label: RESOLVE_WITH_AI, blocked, send: null, handoff: null, mismatch: null });
-	const send = (reason: SendReason): ResolveChoice => ({ label: SEND_TO_AGENT, blocked: null, send: reason, handoff: null, mismatch: null });
-	if (!timberReady) return off(RESOLVE_BLOCKED.timber);
-	if (settings === null) return off(RESOLVE_BLOCKED.reading);
-	if (settings.outcome !== "read") return off(`Timber's settings for this repository could not be read: ${settings.failure.diagnostic}`);
+	if (!timberReady) return { resolve: { kind: "off", blocked: RESOLVE_BLOCKED.timber }, sendBlocked: SEND_BLOCKED.timber };
+	if (settings === null) return { resolve: { kind: "off", blocked: RESOLVE_BLOCKED.reading }, sendBlocked: RESOLVE_BLOCKED.reading };
+	return { resolve: resolveOffer(settings), sendBlocked: null };
+}
+
+/**
+ * Resolve for Timber's `[agent]` as it applies to the repository
+ * (`effective` from `readTimberSettings`), named by the agent its command
+ * is, or else by the command's executable. Off, with the reason, when the
+ * settings cannot be read: an unreadable file may well have a handoff. With
+ * no `[agent]` (left out, or turned off), or no `resolve_handoff`, Timber
+ * refuses `--resolve`, so it is not offered (issue 779). Its `enabled` does
+ * not matter to Timber here.
+ */
+function resolveOffer(settings: TimberSettingsReadResult): ResolveOffer {
+	if (settings.outcome !== "read") return { kind: "off", blocked: `Timber's settings for this repository could not be read: ${settings.failure.diagnostic}` };
 	const agent: unknown = settings.settings.effective.agent;
-	if (typeof agent !== "object" || agent === null) return send("no-agent");
+	if (typeof agent !== "object" || agent === null) return { kind: "missing", why: "no-agent" };
 	const { command, resolve_handoff: handoff } = agent as { command?: unknown; resolve_handoff?: unknown };
-	if (typeof command !== "string" || command === "") return send("no-agent");
-	if (!(RESOLVE_HANDOFFS as readonly unknown[]).includes(handoff)) return send("no-handoff");
+	if (typeof command !== "string" || command === "") return { kind: "missing", why: "no-agent" };
+	if (!(RESOLVE_HANDOFFS as readonly unknown[]).includes(handoff)) return { kind: "missing", why: "no-handoff" };
 	return {
-		label: `Resolve with ${agentByExecutable(command)?.name ?? executableName(command)}`, blocked: null, send: null,
+		kind: "offered", label: `Resolve with ${agentByExecutable(command)?.name ?? executableName(command)}`,
 		handoff: `Timber hands the conflicts over as ${describeHandoff(handoff)}.`, mismatch: handoffMismatch(command, handoff),
 	};
+}
+
+/** One button for an agent in the conflicts view, with the command it runs first. */
+export interface AgentWayAction {
+	kind: "resolve" | "send";
+	label: string;
+	/** Its tooltip while it is on. */
+	title: string;
+	/** Why it is off, or null. */
+	blocked: string | null;
+	commandLabel: string;
+	command: string;
+}
+
+/** What the conflicts view's agent section shows. */
+export interface AgentWay {
+	steps: string;
+	/** Why Send to agent is the only button, or null when Resolve is there too. */
+	why: SendReason | null;
+	/** The empty note's placeholder. */
+	hint: string;
+	actions: readonly AgentWayAction[];
+}
+
+/**
+ * The agent section for a choice and the note as typed. The note serves both
+ * buttons, but Timber's limit on it blocks only Resolve: Send pastes it as
+ * typed, and only the whole prompt's paste limit applies, in the Send dialog.
+ */
+export function agentWay({ resolve, sendBlocked }: ResolveChoice, path: string, note: string): AgentWay {
+	const send: AgentWayAction = {
+		kind: "send", label: SEND_TO_AGENT, title: SEND_TO_AGENT_TITLE, blocked: sendBlocked,
+		commandLabel: CONFLICTS_SEND_TEXT.backupFirst, command: describeTimberCommand(backupPausedRebaseArguments(path, RESULT_FILE_PLACEHOLDER)),
+	};
+	if (resolve.kind === "missing") return { steps: SEND_TO_AGENT_STEPS, why: resolve.why, hint: SEND_NOTE_HINT, actions: [send] };
+	const label = resolve.kind === "offered" ? resolve.label : RESOLVE_WITH_AI;
+	const timber: AgentWayAction = {
+		kind: "resolve", label, title: RESOLVE_WITH_AGENT_TITLE, blocked: resolve.kind === "off" ? resolve.blocked : resolveNoteBlocked(note),
+		commandLabel: `${label} runs:`, command: rebaseResolveCommandFor(path, note),
+	};
+	return { steps: RESOLVE_OR_SEND_STEPS, why: null, hint: RESOLVE_NOTE_HINT, actions: [timber, send] };
 }
 
 /**
@@ -333,7 +395,7 @@ export function backupNotMade(result: Exclude<BackupCreateResult, { outcome: "cr
 }
 
 /**
- * The command the agent button runs, worded from the same arguments the main
+ * The command Resolve runs, worded from the same arguments the main
  * process runs (`rebaseResolveArguments`), with the note as Timber gets it:
  * left out when blank. A note Timber would refuse is shown left out too; the
  * button is off then (`resolveNoteBlocked`).
@@ -342,7 +404,7 @@ export function rebaseResolveCommandFor(worktreePath: string, noteText: string):
 	return describeTimberCommand(rebaseResolveArguments(worktreePath, resolveNoteOf(noteText) ?? null));
 }
 
-/** Why the note keeps the agent button off, or null when it does not. */
+/** Why the note keeps Resolve off, or null when it does not. */
 export function resolveNoteBlocked(noteText: string): string | null {
 	return resolveNoteOf(noteText) === undefined ? RESOLVE_BLOCKED.note : null;
 }
