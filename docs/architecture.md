@@ -44,13 +44,12 @@ shared:
   `writeRequestReadable`, `planIndexWrite`, and `planDiscard` in
   `src/shared/change-writes.ts`, and the refusal when the command is not
   the one shown (`shownChangedMessage` in `src/shared/index-writes.ts`).
-- Opening a terminal session, in `src/shared/open-request.ts`: the checks
-  before anything is looked up (`checkOpenRequest`), the arena attempt
-  (`requestedAttemptOf`, `attemptLaunchOf`), the agent from Settings
-  (`requestedAgentName`, `savedAgentCalled`), Timber for a worktree's setup
-  (`requestedSetupOf`, `setupCommandOf`), a workflow's agent
-  (`workflowAgentOf`), and the words for what did not start
-  (`notStartedWords`).
+- Opening a terminal session, in `src/shared/session-start-rules.ts`: which
+  requests are refused before anything is looked up, which one thing to look
+  up (`readSessionStart`), and what may start from what was found, with the
+  words for what did not start (`resolveSessionStart`), see
+  [decision 0005](decisions/0005-session-start.md). The checks of one part of
+  a request are in `src/shared/open-request.ts`.
 - Running `timber rebase --resolve` in a session: `requestedResolveOf`,
   `resolveCommandOf`, and `noPausedRebase` in `src/shared/open-request.ts`,
   with the arguments from `rebaseResolveArguments` in
@@ -1700,7 +1699,7 @@ with `--no-agent`. The app starts the picked agent itself
   agent's name, sent when the dialog left the field to the pick, or with
   `override: true` when the person picked it in place of what the workflow
   decides (`overridesWorkflow` in `src/shared/open-request.ts`): then the
-  main process (`workflowOf`) does not read the workflow at all, and
+  main process (`workflowFacts`) does not read the workflow at all, and
   `workflowAgentOf` answers the picked agent, which starts from Settings as
   any saved agent does. With `prompt` beside `override`, the workflow's
   prompt as the dialog's Prompt field had it (`workflowPromptOf`, then the
@@ -11850,7 +11849,7 @@ notice instead.
   another name, gets no warning. Settings, Agents shows the same words at the
   handoff field, tied to it with `aria-describedby`, from the scope's own
   `[agent]` command and the handoff as chosen. The mock engine acts it out
-  (`setupOf` in `src/mainview/engine/mock-terminals.ts`): only while its
+  (`resolveSessionStart` in `src/shared/session-start-rules.ts`): only while its
   pretend rebase is paused, printing Timber's backup line and what would run and
   adding Timber's protected recovery backup to the pretend backups.
   `endRebaseResolves(1)` makes it end at once with Timber's message and the

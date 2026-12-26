@@ -524,6 +524,25 @@ describe.skipIf(!posix)("terminal sessions in a real temporary repository", () =
 		expect(sessions.liveCount()).toBe(1);
 	});
 
+	test("everything a start needs is looked up before the worktree is found, which is the last wait (issue 1285)", async () => {
+		const calls: string[] = [];
+		const noted = <Value>(name: string, value: Value) => async () => (calls.push(name), value);
+		const startTerminal = startPseudoTerminal()!;
+		start({
+			agents: noted("agents", [{ name: "Plain", command: "/bin/sh" }]),
+			workflows: noted("workflows", { ok: true as const, workflows: [] }),
+			sessionNaming: noted("naming", "plain" as const),
+			agentReviews: noted("reviews", { timberReviews: true, publishWithoutAsking: false }),
+			findRepository: async path => (calls.push("repository"), path === repository ? listed() : null),
+			startTerminal: (...options) => (calls.push("program"), startTerminal(...options)),
+		});
+		await Bun.sleep(20);
+		calls.length = 0;
+		const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, workflowAgent: { workflow: "review", agent: "Plain" } });
+		expect(result.outcome).toBe("opened");
+		expect(calls).toEqual(["workflows", "agents", "naming", "reviews", "repository", "program"]);
+	});
+
 	test("a worktree can have several sessions, each with its own name, even when they start at once", async () => {
 		start();
 		const [first, second] = await Promise.all([opened(), opened()]);

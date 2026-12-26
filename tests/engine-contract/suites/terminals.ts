@@ -147,6 +147,13 @@ export function terminalSuite(engineName: string, factory: EngineFactory, { skip
 			expect(await readOnly(() => engine().listSessionStarts())).toEqual({ agents: [{ name: "Plain", program: null }, { name: "Codex", program: "codex" }], multiplexers: ["tmux"] });
 		});
 
+		test("a multiplexer starts nothing beside a workflow's agent, which the mock once opened (issue 1285)", async () => {
+			const before = await ids();
+			const result = await engine().openTerminal({ ...request(scene().linked), multiplexer: "tmux", workflowAgent: { workflow: "implement", agent: "Plain", override: true } });
+			expect(result).toEqual({ outcome: "failed", message: "A multiplexer cannot start together with an agent, a workflow, an arena attempt, an editor, or a chop. Nothing was started." });
+			expect(await ids()).toEqual(before);
+		});
+
 		test("Sign in runs only the saved row's executable and the registry's login, as shown, in a session of its own (issue 348)", async () => {
 			const opened = await engine().openTerminal({ ...request(scene().linked), signIn: { agent: "Codex", shown: "codex login" } });
 			if (opened.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(opened)}`);

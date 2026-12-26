@@ -1,12 +1,11 @@
 /**
- * The decisions of a request to open a terminal session that the main
- * process (../bun/terminals.ts) and the mock engine
- * (../mainview/engine/mock-terminals.ts) both make with these functions:
- * which requests are turned down before anything is looked up, and what is
- * started or refused from what each engine looked up: the arena attempt from
- * Timber's answer, the agent from Settings, Timber for a worktree's setup, and
- * a workflow's agent from Timber's list. Also what a refusal says was not
- * started. Nothing here starts, reads, or waits for anything.
+ * The checks of one part of a request to open a terminal session: which
+ * requests are turned down before anything is looked up (`checkOpenRequest`),
+ * and what is started or refused from what was looked up, such as the arena
+ * attempt from Timber's answer or a workflow's agent from Timber's list. Also
+ * what a refusal says was not started. The order they are made in, for the
+ * main process and the mock engine alike, is in ./session-start-rules.ts.
+ * Nothing here starts, reads, or waits for anything.
  */
 import { type AgentSetting, findAgent } from "./agent";
 import { type AgentDefinition, executableName } from "./agent-registry";
