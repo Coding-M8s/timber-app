@@ -1,5 +1,6 @@
 import type { AgentSetting } from "../../../shared/agent";
 import { type AgentLocation, defaultAgent } from "../../../shared/agent-lookup";
+import { type CrewSettings, renameRoleAgents, sameCrewSettings } from "../../../shared/crews";
 import type { AgentDraft, AgentsDraftModel, GenerateOption } from "../../agent-format";
 
 /**
@@ -46,6 +47,21 @@ function generateName(key: string, generateWith: string, drafts: readonly AgentD
 	if (key === "") return "";
 	if (key === "gone") return generateWith;
 	return draftAgents[drafts.findIndex(draft => draft.key === key)]?.name ?? "";
+}
+
+/** The agents whose rows were renamed, from each saved name to the new one, so crew roles follow (issue 1231). `draftAgents` are what `drafts` save. */
+export function renamedAgents(fromSaved: readonly AgentDraft[], drafts: readonly AgentDraft[], draftAgents: readonly AgentSetting[]): Map<string, string> {
+	return new Map(drafts.flatMap((draft, index) => {
+		const before = fromSaved.find(saved => saved.key === draft.key)?.name;
+		const after = draftAgents[index]!.name;
+		return before === undefined || before === after ? [] : [[before, after] as const];
+	}));
+}
+
+/** The crews to save with the agents, only when a rename changes them. */
+export function crewsAfterRenames(crews: CrewSettings, renames: ReadonlyMap<string, string>): { crews?: CrewSettings } {
+	const after = renameRoleAgents(crews, renames);
+	return sameCrewSettings(crews, after) ? {} : { crews: after };
 }
 
 /**

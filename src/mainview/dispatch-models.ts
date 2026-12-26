@@ -151,8 +151,9 @@ function levelsOf(groups: readonly ModelGroup[], takes: CommandModels, text: str
 	return optionLevels(group, fixedModel === null ? text : "", picked, fixedEffort === null ? models.effort?.levels ?? null : null);
 }
 
-/** The text of the fields filled in for this agent; another agent's are left aside. */
-const fieldsFor = (fields: ModelFields | undefined, agent: AgentId): ModelFields => fields?.agent === agent ? fields : { agent, model: "", effort: "" };
+/** The text of the fields filled in for this agent; another agent's are left aside, and untouched ones start at `initial`. */
+const fieldsFor = (fields: ModelFields | undefined, agent: AgentId, initial: ModelChoice): ModelFields =>
+	fields?.agent === agent ? fields : { agent, model: initial.model ?? "", effort: initial.effort ?? "" };
 
 function placeholderOf({ arenaModelExample }: ReturnType<typeof agentById>): string {
 	return arenaModelExample?.required === true ? arenaModelExample.model : "Default model";
@@ -163,12 +164,31 @@ function chosenCommand({ executable, arguments: args, chosen }: NonNullable<Retu
 	return hasChoice(choice) ? describeCommandLine([executable, ...applyModelChoice(executable, args, chosen, choice).arguments]) : null;
 }
 
-export function modelAsked(plan: AgentPlan, fields: ModelFields | undefined, lists: Readonly<Record<string, ArenaModelSuggestions>>): ModelAsked {
+/**
+ * Why part of a wanted model and effort does not reach the command of the
+ * agent a plan starts, as the end of a sentence, or null. `sent` is what is
+ * asked for in its place.
+ */
+export function whyChoiceDropped(plan: AgentPlan, wanted: ModelChoice, sent: ModelChoice): string | null {
 	const command = commandOfPlan(plan);
-	const takes = command === null ? null : commandModels(command.executable, command.arguments, command.chosen);
-	if (command === null || takes === null) return NOTHING_ASKED;
+	// A level that is part of the model's name, as Antigravity CLI's, went with the model asked for.
+	const folded = wanted.model !== undefined && sent.model !== undefined && sent.model !== wanted.model;
+	if (command === null || folded) return null;
+	const { problem } = applyModelChoice(command.executable, command.arguments, command.chosen, wanted);
+	if (problem !== null) return problem;
+	const fixed = commandModels(command.executable, command.arguments, command.chosen)?.fixedEffort;
+	return wanted.effort === undefined || sent.effort === wanted.effort || fixed === wanted.effort ? null : `its model takes no effort level ${wanted.effort}`;
+}
+
+/** `initial` is what the fields start at, such as a crew role's model and effort (issue 1231). */
+export function modelAsked(plan: AgentPlan, fields: ModelFields | undefined, lists: Readonly<Record<string, ArenaModelSuggestions>>, initial: ModelChoice = {}): ModelAsked {
+	const command = commandOfPlan(plan);
+	// A phone has no saved command: what was wanted goes as it is, for the desktop to add.
+	if (command === null) return { ...NOTHING_ASKED, choice: initial };
+	const takes = commandModels(command.executable, command.arguments, command.chosen);
+	if (takes === null) return NOTHING_ASKED;
 	const agent = agentById(takes.agent);
-	const mine = fieldsFor(fields, takes.agent);
+	const mine = fieldsFor(fields, takes.agent, initial);
 	const tool = agent.arenaTool;
 	const list = tool === null ? undefined : lists[tool];
 	const groups = list?.state === "listed" ? modelGroups(list.models) : [];

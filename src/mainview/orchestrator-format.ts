@@ -1,12 +1,16 @@
 import { type AgentSetting, agentCommand, findAgent, rowAgent } from "../shared/agent";
+import { type ModelChoice, applyModelChoice, choiceOf, hasChoice } from "../shared/agent-model";
 import { type AgentLocation, type RepositoryPick, defaultAgent, describeNoDefaultAgent, lookupOf, whyNoDefaultAgent } from "../shared/agent-lookup";
 import { agentById, type AgentId } from "../shared/agent-registry";
 import type { AgentSignInKinds } from "../shared/agent-rules";
+import { describeCommandLine } from "../shared/command-line";
+import type { Role } from "../shared/crews";
 import { isRunningOrchestrator, whyNotOrchestrator } from "../shared/orchestrator";
 import { alertStatus, describeShownStatus, type ShownStatus } from "../shared/session-status";
 import { isSavedAgent } from "../shared/saved-sessions";
 import type { Worktree } from "../shared/model";
 import type { TerminalSession } from "../shared/terminal";
+import { deletedRole, whyRoleAgentMissing } from "./crew-role-format";
 import { type SeenStatuses, isSeen } from "./seen-status";
 import { type AppState, type SavedChip, sessionsOf, sleepingOf } from "./store/state";
 
@@ -40,8 +44,8 @@ export type OrchestratorTarget =
 	| { kind: "running"; session: TerminalSession; typed: boolean }
 	/** A sleeping chip of an agent there, which a press wakes. */
 	| { kind: "asleep"; chip: SavedChip }
-	/** Nothing runs or sleeps: the repository's default agent, by its name in Settings. */
-	| { kind: "new"; agent: string };
+	/** Nothing runs or sleeps: the crew's orchestrator (issue 1231), else the repository's default agent, by its name in Settings. */
+	| ({ kind: "new"; agent: string } & ModelChoice);
 
 export interface OrchestratorTile {
 	/** Null when nothing runs or sleeps and nothing can start; `note` says why. */
@@ -70,6 +74,8 @@ export interface OrchestratorSources {
 	locations: readonly AgentLocation[] | null;
 	pick: RepositoryPick;
 	signInKinds: AgentSignInKinds;
+	/** The orchestrator of the repository's crew, or null when it sets none. */
+	role: Role | null;
 	seen: SeenStatuses;
 }
 
@@ -136,28 +142,77 @@ function chipBlocked(chip: SavedChip, sources: OrchestratorSources): string | nu
 	return whyNotOrchestrator(programOf(row, sources.locations), row.name, rulesOf(sources));
 }
 
+/** A saved agent's command with a model and effort, as it then runs, and why they are left out of it when they are. */
+function commandWith(setting: AgentSetting, choice: ModelChoice): { command: string; choice: ModelChoice; problem: string | null } {
+	const read = agentCommand(setting);
+	if (!read.ok || !hasChoice(choice)) return { command: setting.command, choice: {}, problem: null };
+	const applied = applyModelChoice(read.executable, read.arguments, setting.agent, choice);
+	if (applied.problem !== null) return { command: setting.command, choice: {}, problem: applied.problem };
+	return { command: describeCommandLine([read.executable, ...applied.arguments]), choice, problem: null };
+}
+
+/** A saved agent's command as a wake runs it: with what of its saved model and effort still fits. */
+function wakeCommand(setting: AgentSetting, choice: ModelChoice): string {
+	const read = agentCommand(setting);
+	if (!read.ok) return setting.command;
+	const { arguments: args } = applyModelChoice(read.executable, read.arguments, setting.agent, choice);
+	return args.length === read.arguments.length ? setting.command : describeCommandLine([read.executable, ...args]);
+}
+
 /** The tile of a sleeping one. */
 function asleepTile(chip: SavedChip, sources: OrchestratorSources): OrchestratorTile {
 	const { saved } = chip;
 	const name = saved.kind === "agent" ? saved.agent : saved.kind === "terminal" && saved.typed !== undefined ? agentById(saved.typed.program).name : "";
+	const row = saved.kind === "agent" ? findAgent(sources.agents, saved.agent) : null;
 	return {
 		...nothing, target: { kind: "asleep", chip }, agent: name, words: ORCHESTRATOR_TEXT.asleep, note: ORCHESTRATOR_TEXT.asleepNote,
-		command: saved.kind === "agent" ? findAgent(sources.agents, saved.agent)?.command ?? null : null,
+		command: row === null || saved.kind !== "agent" ? null : wakeCommand(row, choiceOf(saved)),
 		planBlocked: chipBlocked(chip, sources),
 	};
 }
 
-/** The tile with nothing running or asleep: the default agent, or why none can start. */
+/** Why neither the program picked for a row nor what its executable is may be the orchestrator, or null. */
+function whyRowNot(row: AgentSetting, sources: OrchestratorSources): string | null {
+	const { locations } = sources;
+	const { agent: _picked, ...unpicked } = row;
+	return whyNotOrchestrator(programOf(row, locations), row.name, rulesOf(sources))
+		?? whyNotOrchestrator(programOf(unpicked, locations), row.name, rulesOf(sources));
+}
+
+/** What Start would start, or why nothing. `gone` says first that the crew's orchestrator was deleted, when it was. */
+type Starter = { gone: string } & ({ row: AgentSetting; choice: ModelChoice; note: string | null } | { row: null; agent: string; why: string });
+
+/**
+ * The agent Start would start: the crew's orchestrator while it is saved,
+ * which never gives way to another by itself, else the default agent.
+ */
+function starter({ agents, locations, pick, role }: OrchestratorSources): Starter {
+	const saved = role === null ? null : findAgent(agents, role.agent);
+	if (role !== null && saved !== null) {
+		const missing = whyRoleAgentMissing("orchestrator", saved, locations);
+		return missing === null ? { gone: "", row: saved, choice: choiceOf(role), note: null } : { gone: "", row: null, agent: saved.name, why: missing };
+	}
+	const deleted = role === null ? null : deletedRole("orchestrator", role.agent);
+	const gone = deleted === null ? "" : `${deleted}. `;
+	const row = defaultAgent(agents, locations, pick);
+	return row === null
+		? { gone, row: null, agent: "", why: describeNoDefaultAgent(whyNoDefaultAgent(agents, locations, pick)) }
+		: { gone, row, choice: {}, note: deleted === null ? null : `${deleted}, so the default agent is used.` };
+}
+
+/** The tile with nothing running or asleep: the agent that would start, or why none can. */
 function newTile(sources: OrchestratorSources): OrchestratorTile {
-	const { agents, locations, pick } = sources;
 	const none = { ...nothing, target: null, words: ORCHESTRATOR_TEXT.notStarted };
 	const cannot = (agent: string, why: string): OrchestratorTile => ({ ...none, agent, note: why, planBlocked: why });
 	if (!sources.listed) return cannot("", ORCHESTRATOR_TEXT.noCheckout);
-	const row = defaultAgent(agents, locations, pick);
-	if (row === null) return cannot("", describeNoDefaultAgent(whyNoDefaultAgent(agents, locations, pick)));
-	const refused = whyNotOrchestrator(programOf(row, locations), row.name, rulesOf(sources));
-	if (refused !== null) return cannot(row.name, refused);
-	return { ...none, target: { kind: "new", agent: row.name }, agent: row.name, command: row.command };
+	const start = starter(sources);
+	if (start.row === null) return cannot(start.agent, `${start.gone}${start.why}`);
+	const { row } = start;
+	const refused = whyRowNot(row, sources);
+	if (refused !== null) return cannot(row.name, `${start.gone}${refused}`);
+	const { command, choice, problem } = commandWith(row, start.choice);
+	const note = problem === null ? start.note : `The crew's model or effort is left out for ${row.name}: ${problem}.`;
+	return { ...none, target: { kind: "new", agent: row.name, ...choice }, agent: row.name, command, note };
 }
 
 export function orchestratorTile(sources: OrchestratorSources): OrchestratorTile {

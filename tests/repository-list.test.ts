@@ -177,6 +177,18 @@ describe.skipIf(realTimber === null)("removing", () => {
 		expect(existsSync(linked)).toBe(true);
 	});
 
+	test("forgets its crew with it, and keeps every other repository's (issue 1231)", async () => {
+		const list = listOn();
+		await list.addFolder(primary);
+		await list.addFolder(other);
+		const [first, second] = (await list.list()).map(repository => repository.path);
+		const saved = JSON.parse(readFileSync(settingsFile, "utf8"));
+		writeFileSync(settingsFile, JSON.stringify({ ...saved, preferences: { crews: { list: [{ name: "Duo" }], default: "", repositories: { [first!]: "Duo", [second!]: "Duo" } } } }));
+
+		expect(await listOn().remove(first!)).toEqual({ outcome: "removed" });
+		expect(JSON.parse(readFileSync(settingsFile, "utf8")).preferences.crews.repositories).toEqual({ [second!]: "Duo" });
+	});
+
 	test("is safe to repeat, and a removed repository can be added again", async () => {
 		const list = listOn();
 		await list.addFolder(primary);

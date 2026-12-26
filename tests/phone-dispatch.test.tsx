@@ -37,7 +37,7 @@ const reads = (change: Partial<PhoneDispatchReads> = {}): PhoneDispatchReads => 
 	workflows: { result: { list: { ok: true, workflows }, fallback: { name: "Codex" } }, problem: null },
 	...change,
 });
-const ticked = (...picks: [key: string, choice?: { workflow?: string; agent?: string }][]): RowChoices =>
+const ticked = (...picks: [key: string, choice?: { workflow?: string; agent?: string | null }][]): RowChoices =>
 	Object.fromEntries(picks.map(([key, choice], index) => [`github:${key}`, { ticked: true, turn: index + 1, workflow: choice?.workflow ?? null, agent: choice?.agent }]));
 const rowsOf = (issues: SuggestedIssue[], choices: RowChoices, from = reads(), limit = 3) => phoneDispatchRows(issues, choices, from, phoneDispatchSources(from, limit));
 
@@ -162,7 +162,7 @@ describe("an agent the desktop does not offer (issue 1232)", () => {
 	test("its chip is gone, one line says why, and a held queued issue says what to do", () => {
 		const rows = rowsOf([issue("51")], ticked(["51"]), from);
 		const markup = renderToStaticMarkup(<IssueRows form={{
-			rows, tracker: "github", agents: from.agents, notOffered, running: false, workflows: { read: from.workflows } as Parameters<typeof IssueRows>[0]["form"]["workflows"],
+			rows, tracker: "github", agents: from.agents, notOffered, implementer: undefined, running: false, workflows: { read: from.workflows } as Parameters<typeof IssueRows>[0]["form"]["workflows"],
 			found: { ok: true, outcome: "found", issues: rows.map(row => row.issue), truncated: false, sprint: null }, change: () => undefined, pickWorkflow: () => undefined,
 		}} />);
 		expect(markup).not.toContain('data-agent="Cursor"');
@@ -201,7 +201,7 @@ describe("what is drawn", () => {
 		const from = reads({ workflows: { result: null, problem: "Timber did not answer." } });
 		const rows = rowsOf([issue("51"), issue("52")], ticked(["51"]), from);
 		const list = (truncated: boolean, workflows = from.workflows) => renderToStaticMarkup(<IssueRows form={{
-			rows, tracker: "github", agents: from.agents, notOffered: [], running: false, workflows: { read: workflows } as Parameters<typeof IssueRows>[0]["form"]["workflows"],
+			rows, tracker: "github", agents: from.agents, notOffered: [], implementer: undefined, running: false, workflows: { read: workflows } as Parameters<typeof IssueRows>[0]["form"]["workflows"],
 			found: { ok: true, outcome: "found", issues: rows.map(row => row.issue), truncated, sprint: null }, change: () => undefined, pickWorkflow: () => undefined,
 		}} />);
 		expect(list(true)).toContain("Open issues, 2");
@@ -220,6 +220,33 @@ describe("what is drawn", () => {
 		expect(markup).toContain("Reading the open issues.");
 		expect(markup).toContain("Tick an issue to see its command.");
 		expect(markup).toMatch(/data-action="dispatch" disabled=""[^>]*>Dispatch</);
+	});
+
+	test("the crew's implementer is picked at first, over a workflow's own agent too, with its model and effort", () => {
+		const from = reads({ dispatches: { ...queued, implementer: { agent: "Claude Code", model: "opus", effort: "high" } } });
+		const rows = rowsOf([issue("51"), issue("52")], ticked(["51"], ["52", { workflow: "implement" }]), from);
+		expect(dispatchedIssues(rows)).toEqual([
+			{ tracker: "github", key: "51", workflow: null, agent: "Claude Code", model: "opus", effort: "high" },
+			{ tracker: "github", key: "52", workflow: "implement", agent: "Claude Code", model: "opus", effort: "high" },
+		]);
+		const over = renderToStaticMarkup(<IssueChoice row={rows[1]!} workflows={workflows} agents={["Claude Code", "Codex"]} implementer="Claude Code" disabled={false} onChange={() => undefined} onWorkflow={() => undefined} />);
+		expect(pressed(over)).toBe("Claude Code");
+		expect(over).toContain('data-agent="The workflow&#x27;s agent"');
+		expect(over).not.toContain('data-agent="Codex"');
+		const own = rowsOf([issue("52")], ticked(["52", { workflow: "implement", agent: null }]), from);
+		expect(dispatchedIssues(own)).toEqual([{ tracker: "github", key: "52", workflow: "implement", agent: null }]);
+	});
+
+	test("the implementer's chip keeps its model and effort, and unread agents are said to be", () => {
+		const from = reads({ dispatches: { ...queued, implementer: { agent: "Codex", model: "gpt-5" } } });
+		expect(dispatchedIssues(rowsOf([issue("51")], ticked(["51", { agent: "Codex" }]), from))).toEqual([{ tracker: "github", key: "51", workflow: null, agent: "Codex", model: "gpt-5" }]);
+		const unread = reads({ agents: { agents: [], read: false }, dispatches: { ...queued, implementer: { agent: "Codex" } } });
+		expect(rowsOf([issue("51")], ticked(["51"]), unread)[0]!.problem).toBe("The desktop's agents are not read yet.");
+	});
+
+	test("an implementer the desktop cannot start takes no other agent's place, and says so", () => {
+		const from = reads({ dispatches: { ...queued, implementer: { agent: "Helium" } } });
+		expect(rowsOf([issue("51")], ticked(["51"]), from)[0]!.problem).toBe("Helium, the crew's implementer, is not an agent the desktop can start. Pick another agent.");
 	});
 
 	test("the commands are the desktop's own, in the order they were ticked", () => {

@@ -12,7 +12,7 @@ import type { WhyNot } from "./repository-list";
  * workflow is one Timber lists is the runner's own check, for the window too.
  */
 
-type Shared = Pick<Engine, "readShowOrchestration" | "listStartableAgents" | "listWorkflows" | "dispatchIssues" | "changeDispatchQueue">;
+type Shared = Pick<Engine, "readShowOrchestration" | "listStartableAgents" | "listWorkflows" | "dispatchIssues" | "changeDispatchQueue" | "readDispatches">;
 
 export interface PhoneDispatchParts {
 	repositories: { includes(path: string): Promise<boolean> };
@@ -25,7 +25,12 @@ export const ORCHESTRATION_OFF = "Orchestration is off at the desktop. Nothing w
 /** Why a phone's dispatch was refused: no list answered to a phone holds every one of its issues. */
 export const NOT_LISTED_TO_DISPATCH = "One of these issues is not in a list read on a phone, or is of another repository. Open Dispatch again to read the issues. Nothing was started.";
 
-/** Why an issue's agent or workflow cannot be a phone's pick, or null. An agent in place of a workflow's own is the window's alone: it would get the workflow's prompt. */
+/**
+ * Why an issue's agent or workflow cannot be a phone's pick, or null. An agent
+ * in place of a workflow's own is the window's alone, since it would get the
+ * workflow's prompt: except the implementer of the repository's crew (issue
+ * 1231), which the person chose for that at the desktop.
+ */
 async function whyNotPicked(shared: Shared, repository: string, issues: readonly DispatchIssue[]): Promise<string | null> {
 	const picked = issues.filter(({ agent }) => agent !== null);
 	if (picked.length === 0) return null;
@@ -35,7 +40,12 @@ async function whyNotPicked(shared: Shared, repository: string, issues: readonly
 	if (picked.every(({ workflow }) => workflow === null)) return null;
 	const list = await shared.listWorkflows(repository);
 	const own = list.ok ? list.workflows.filter(({ agent }) => agent.kind === "command").map(({ name }) => name) : [];
-	const taken = picked.find(({ workflow }) => workflow !== null && own.includes(workflow));
+	const taking = picked.filter(({ workflow }) => workflow !== null && own.includes(workflow));
+	if (taking.length === 0) return null;
+	const implementer = (await shared.readDispatches(repository))?.implementer;
+	// One the desktop judged deleted or barred from the role takes no one's place.
+	const allowed = implementer === undefined || implementer.deleted || implementer.why !== undefined ? null : implementer.agent;
+	const taken = taking.find(({ agent }) => agent !== allowed);
 	return taken === undefined ? null : `The ${taken.workflow} workflow sets its own agent. Open Dispatch again to read the workflows. Nothing was started.`;
 }
 

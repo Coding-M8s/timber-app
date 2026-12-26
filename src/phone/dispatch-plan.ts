@@ -4,7 +4,7 @@ import type { IssueTrackers } from "../shared/issue-trackers";
 import type { Repository } from "../shared/model";
 import type { SetupWait } from "../shared/setup-wait";
 import type { Workflow } from "../shared/workflows";
-import { type DispatchRow, type DispatchSources, type RowChoices, PICK_ANOTHER_WORKFLOW, UNTOUCHED, dispatchFollowUps, dispatchRows } from "../mainview/dispatch-format";
+import { type DispatchRow, type DispatchSources, type RowChoice, type RowChoices, PICK_ANOTHER_WORKFLOW, UNTOUCHED, dispatchFollowUps, dispatchRows } from "../mainview/dispatch-format";
 import { freePlaces } from "../mainview/dispatch-queue-format";
 import type { Agents } from "./use-agents";
 import { type RepositoryWorkflows, type RunStep, pickProblem, workflowOptions } from "./workflow-plan";
@@ -44,6 +44,7 @@ export function phoneDispatchSources({ repository, trackers, dispatches, agents,
 		repositoryAgent: fallback !== undefined && "name" in fallback ? fallback.name : undefined,
 		workflows: workflowOptions(workflows),
 		notOffered: dispatches?.notOffered ?? [],
+		implementer: dispatches?.implementer,
 	};
 }
 
@@ -61,19 +62,28 @@ function whyNoDefault({ agents, workflows }: PhoneDispatchReads): string {
 	return agents.agents.length === 0 ? why.trim() || "The desktop found no agent." : `${why}Pick an agent.`;
 }
 
+/** Whether a row's agent is the crew's implementer, whose own reason stands. */
+const byCrew = ({ agent }: RowChoice, { implementer }: DispatchSources) => agent === undefined && implementer !== undefined && !implementer.deleted;
+
+/** A row's problem, in the phone's words where it is about the default agent or about agents not read yet. */
+function saidOnPhone(row: DispatchRow, choice: RowChoice, reads: PhoneDispatchReads, sources: DispatchSources): string | null {
+	if (row.problem === null) return null;
+	return !reads.agents.read || (row.plan.source === "pick" && !byCrew(choice, sources)) ? whyNoDefault(reads) : row.problem;
+}
+
 /** Why a ticked issue cannot be dispatched as it is chosen, or null. A picked workflow that left the list is never dropped without a word. */
-function problemOf(row: DispatchRow, workflow: string | null, reads: PhoneDispatchReads): string | null {
+function problemOf(row: DispatchRow, choice: RowChoice, reads: PhoneDispatchReads, sources: DispatchSources): string | null {
 	if (!row.ticked) return null;
-	const gone = pickProblem(workflowOptions(reads.workflows), workflow);
+	const gone = pickProblem(workflowOptions(reads.workflows), choice.workflow);
 	if (gone !== null) return gone;
 	// The provider's reason stands. A phone cannot put an agent in place of a workflow's own, so it picks another workflow there.
 	if (row.barred !== null) return row.plan.source === "workflow" ? `${row.barred} ${PICK_ANOTHER_WORKFLOW}` : row.problem;
-	return row.problem !== null && row.plan.source === "pick" ? whyNoDefault(reads) : row.problem;
+	return saidOnPhone(row, choice, reads, sources);
 }
 
 /** The desktop dialog's rows, each problem in words that fit what a phone knows. */
 export const phoneDispatchRows = (issues: readonly SuggestedIssue[], choices: RowChoices, reads: PhoneDispatchReads, sources: DispatchSources): DispatchRow[] =>
-	dispatchRows(issues, choices, sources).map(row => ({ ...row, problem: problemOf(row, (choices[row.key] ?? UNTOUCHED).workflow, reads) }));
+	dispatchRows(issues, choices, sources).map(row => ({ ...row, problem: problemOf(row, choices[row.key] ?? UNTOUCHED, reads, sources) }));
 
 /** What starts after the worktrees, as the desktop's dialog says it. A saved agent is named, without the command a phone does not have. */
 export const phoneFollowUps = (rows: readonly DispatchRow[], wait: SetupWait | null): RunStep[] =>

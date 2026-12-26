@@ -23,7 +23,7 @@ import { AgentSkillGroup } from "./AgentSkillGroup";
 import { NO_SIGN_IN_PLACE, type SignInPlace, settingsSignInPlace } from "../../sign-in-format";
 import { SignInDialog } from "../SignInDialog";
 import { NameCommandFields, draftHandlers, useSavedDrafts } from "./AgentDraftRows";
-import { agentsSavable, firstFoundLabel, generatePick, shownGenerateOption } from "./agents-section-parts";
+import { agentsSavable, crewsAfterRenames, firstFoundLabel, generatePick, renamedAgents, shownGenerateOption } from "./agents-section-parts";
 
 export interface AgentsSectionViewProps {
 	drafts: readonly AgentDraft[];
@@ -647,7 +647,7 @@ export function AgentsSection() {
 		if (repositoryAgents === null) return;
 		const model = agentsDraftModel(drafts, saved, multiplexerNames);
 		if (!agentsSavable(model, choicesChanged)) return;
-		await commit({ agents: model.agents, generateWith: generate.name, idleSleep: idleToSave }, () => {
+		await commit({ agents: model.agents, generateWith: generate.name, idleSleep: idleToSave, ...crewsAfterRenames(store.getState().preferences.crews, renamedAgents(fromSaved, drafts, model.agents)) }, () => {
 			setPickedIdle(null);
 			setPickedKey(null);
 			setPickedDefaults({});

@@ -63,7 +63,7 @@ const workflow = (name: string, agent: Workflow["agent"]): Workflow => ({ name, 
 
 /** The desktop's side, with 51 and 52 of the repository, 60 of another one, and TIM-91 listed to a phone. */
 function setUp(on = true) {
-	const now = { on, gone: null as string | null, duringReads: () => {} };
+	const now = { on, gone: null as string | null, duringReads: () => {}, implementer: null as string | null, judged: {} as { why?: string; deleted?: true } };
 	const ran: unknown[] = [];
 	let trackerReads = 0;
 	const listed = createListedIssues(async () => {
@@ -77,6 +77,7 @@ function setUp(on = true) {
 		listWorkflows: async () => ({ ok: true, workflows: [workflow("implement", { kind: "command", command: "claude", args: [] }), workflow("explore", { kind: "not-set" })] }) as never,
 		dispatchIssues: async request => (ran.push(request), { outcome: "started" }),
 		changeDispatchQueue: async request => (ran.push(request), { outcome: "changed" }),
+		readDispatches: async () => ({ implementer: now.implementer === null ? undefined : { agent: now.implementer, ...now.judged } }) as never,
 	}, { repositories: { includes: async path => path === R }, listed });
 	const handlers = { ...rules, dispatchIssues: (request: DispatchRequest) => rules.dispatchIssues(request, () => now.gone) };
 	const refused = async (issues: DispatchIssue[], repository = R) => {
@@ -106,6 +107,22 @@ describe("what the desktop runs for a phone", () => {
 		const { refused } = setUp();
 		expect(await refused([one(), one({ key: "52", agent: "Nobody" })])).toBe("Nobody is not an agent the desktop can start. Nothing was started.");
 		expect(await refused([one({ workflow: "implement" })])).toContain("The implement workflow sets its own agent.");
+	});
+
+	test("the crew's implementer may take a workflow's own agent's place", async () => {
+		const { handlers, now, ran } = setUp();
+		now.implementer = "Codex";
+		const request = { repository: R, issues: [one({ workflow: "implement" })] };
+		expect(await handlers.dispatchIssues(request)).toEqual({ outcome: "started" });
+		expect(ran).toEqual([request]);
+	});
+
+	test("no other agent may, nor an implementer the desktop judged barred or deleted", async () => {
+		for (const [implementer, judged] of [["Claude Code", {}], ["Codex", { why: "No." }], ["Codex", { deleted: true }]] as const) {
+			const { now, refused } = setUp();
+			Object.assign(now, { implementer, judged });
+			expect(await refused([one({ workflow: "implement" })])).toContain("The implement workflow sets its own agent.");
+		}
 	});
 
 	test("Start now and Remove are the window's own", async () => {

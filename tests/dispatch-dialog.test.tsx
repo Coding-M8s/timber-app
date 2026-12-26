@@ -341,3 +341,53 @@ describe("the store, over the mock engine", () => {
 		expect(listedIssues(store)).toEqual(before);
 	});
 });
+
+describe("the crew's implementer (issue 1231)", () => {
+	const crew = (change: Partial<NonNullable<DispatchSources["implementer"]>> = {}, from: Partial<DispatchSources> = {}) => sources({ implementer: { agent: "Codex", model: "gpt-5", effort: "high", ...change }, ...from });
+	const one = (from: DispatchSources, choice: Partial<RowChoices[string]> = {}) => dispatchRows([issue("51")], withChoice(tick("github:51"), "github:51", choice), from)[0]!;
+
+	test("starts each issue with its model and effort, in place of a workflow's agent too, and one issue can be changed", () => {
+		for (const workflow of [null, "implement", "explore", "triage"]) {
+			expect(dispatchedIssues([one(crew(), { workflow })])).toEqual([{ tracker: "github", key: "51", workflow, agent: "Codex", model: "gpt-5", effort: "high" }]);
+		}
+		expect(one(crew(), { workflow: "implement" }).plan.source).toBe("override");
+		expect(dispatchedIssues([one(crew(), { agent: "Claude Code" })])).toEqual([{ tracker: "github", key: "51", workflow: null, agent: "Claude Code" }]);
+		// The workflow's own can be asked for again, and counts for nothing once the workflow sets none.
+		expect(dispatchedIssues([one(crew(), { workflow: "implement", agent: null })])).toEqual([{ tracker: "github", key: "51", workflow: "implement", agent: null }]);
+		expect(dispatchedIssues([one(crew(), { workflow: "explore", agent: null })])[0]!.agent).toBe("Codex");
+		expect(one(crew(), { workflow: "implement" }).command).toContain("gpt-5");
+	});
+
+	test("one whose agent was deleted says so and starts what starts with no crew", () => {
+		const from = crew({ agent: "Helium", deleted: true });
+		expect(one(from).plan).toMatchObject({ source: "pick", agent: { name: "Claude Code" } });
+		expect(one(from).crewNote).toBe("The crew's implementer, Helium, is not saved in Settings, Agents, so the default agent is used.");
+		expect(one(from, { workflow: "implement" }).plan.source).toBe("workflow");
+		expect(one(from, { workflow: "implement" }).crewNote).toContain("so the workflow's choice stands.");
+		expect(one(from, { workflow: "triage" }).problem).toContain("turns the agent off");
+		expect(dispatchedIssues([one(from)])).toEqual([{ tracker: "github", key: "51", workflow: null, agent: "Claude Code" }]);
+	});
+
+	test("one barred, not installed, or not looked for takes no other agent's place", () => {
+		expect(one(crew({ why: "Codex cannot be the implementer. No." })).problem).toBe("Codex cannot be the implementer. No. Pick another agent.");
+		const gone = found.map(location => location.name === "Codex" ? { ...location, lookup: { state: "not-found" as const } } : location);
+		expect(one(crew({}, { locations: gone })).problem).toBe("Codex, the crew's implementer, was not found. Pick another agent.");
+		expect(one(crew({}, { locations: null })).problem).toContain("has not found out yet whether Codex");
+	});
+
+	test("a model or effort its command cannot take is left out, and the row says so", () => {
+		const fixed = [AGENTS[0]!, { name: "Codex", command: "codex --model gpt-4" }];
+		const locations = fixed.map(({ name, command }) => ({ name, command, lookup: { state: "found" as const, path: `/bin/codex` } }));
+		const row = one(crew({}, { agents: fixed, locations }));
+		expect(row.choice).toEqual({ effort: "high" });
+		expect(row.crewNote).toContain("already sets the model gpt-4, not gpt-5");
+	});
+
+	test("picked by name it still starts at the role's model and effort, barred from the role or not", () => {
+		for (const from of [crew(), crew({ why: "Codex cannot be the implementer. No." })]) {
+			const row = one(from, { agent: "Codex" });
+			expect(dispatchedIssues([row])).toEqual([{ tracker: "github", key: "51", workflow: null, agent: "Codex", model: "gpt-5", effort: "high" }]);
+			expect(row.problem).toBeNull();
+		}
+	});
+});

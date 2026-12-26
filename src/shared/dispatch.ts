@@ -1,6 +1,7 @@
 import { type AgentSetting, findAgent } from "./agent";
 import { type ModelChoice, applyModelChoice, choiceOf, hasChoice, readModelChoice } from "./agent-model";
 import { type NotOffered, dispatchedCommand } from "./dispatch-offer";
+import type { Role } from "./crews";
 import { ISSUE_TRACKERS, issueLinkSelector } from "./issue-trackers";
 import type { IssueTracker, NewWorktreeRequest, Worktree } from "./model";
 import type { QueuedIssue } from "./dispatch-queue";
@@ -93,6 +94,16 @@ export interface DispatchState {
 	taken: number;
 	/** The saved agents Dispatch does not offer, and why (issue 1232). */
 	notOffered: NotOffered[];
+	/** The implementer of the repository's crew (issue 1231), left out when it sets none. */
+	implementer?: Implementer;
+}
+
+/** A crew's implementer as the desktop judged it. */
+export interface Implementer extends Role {
+	/** Its saved agent is not in Settings, Agents any more, so the default agent is used. */
+	deleted?: true;
+	/** Why its provider's rules keep it out of the role. */
+	why?: string;
 }
 
 /** Where Dispatch stands as a phone is told it (issue 1093): without what went wrong, which holds what commands printed and the phone's board does not show. */

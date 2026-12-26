@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
+import { roleFor } from "../../shared/crews";
 import { orchestratorPrompt } from "../../shared/orchestrator";
 import { ORCHESTRATOR_TEXT, type OrchestratorTarget, type OrchestratorTile, orchestratorTile } from "../orchestrator-format";
 import { useAppState, useStore } from "../store/react";
@@ -18,6 +19,7 @@ export function orchestratorIn(state: AppState, repository: string): Orchestrato
 		locations: state.agentLocations,
 		pick: repositoryPick(state, repository),
 		signInKinds: state.preferences.agentSignInKinds,
+		role: roleFor(state.preferences.crews, repository, "orchestrator"),
 		seen: state.seenStatuses,
 	});
 }

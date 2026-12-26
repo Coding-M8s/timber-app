@@ -95,6 +95,8 @@ export function terminalSuite(engineName: string, factory: EngineFactory, { skip
 
 		test("the orchestrator starts in the primary checkout, marked, no second one starts, and a plan is checked before it goes (issue 1229)", async () => {
 			const start = { ...request(scene().primary), agent: "Plain", orchestrator: {} };
+			// A crew role's model goes with it (issue 1231), and an agent that takes none is refused.
+			expect(await engine().openTerminal({ ...start, model: "opus" })).toMatchObject({ outcome: "failed", message: expect.stringContaining("takes no model") });
 			const opened = await engine().openTerminal(start);
 			if (opened.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(opened)}`);
 			expect([opened.session.name, opened.session.orchestrator, opened.session.path]).toEqual(["Orchestrator", true, scene().primary]);

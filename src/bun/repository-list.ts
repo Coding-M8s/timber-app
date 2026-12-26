@@ -5,6 +5,7 @@ import { applyOrder, orderWithShown, sameOrder } from "../shared/repository-orde
 import { forgetGroup, forgetRepository } from "../shared/layout";
 import { forgetPullRepository } from "../shared/pull-confirm-setting";
 import { forgetReviewDeleteRepository } from "../shared/review-delete-setting";
+import { forgetCrewRepository } from "../shared/crews";
 import { type RepositoryAgents, pickOf, repositoryAgentsOf } from "../shared/repository-agents";
 import { withIcon } from "../shared/sidebar-icons";
 import { withPortAddress } from "../shared/port-addresses";
@@ -445,10 +446,10 @@ export function createRepositoryList(options: RepositoryListOptions): Repository
 				// Asked in this turn, with nothing awaited from here to the save.
 				const refused = whyNot();
 				if (refused !== null) return { outcome: "failed", message: refused };
-				// A collapsed group, a dismissed setup prompt, the board's list, its "Skip pull confirmation" and "Delete my review on Done", its icon, and its port address are remembered by this path, so they go with the entry, as its default agent does.
+				// A collapsed group, a dismissed setup prompt, the board's list, its "Skip pull confirmation" and "Delete my review on Done", its crew, its icon, and its port address are remembered by this path, so they go with the entry, as its default agent does.
 				const next: Settings = { ...current, repositories };
 				if (current.layout) next.layout = forgetRepository(current.layout, path);
-				if (current.preferences) next.preferences = { ...current.preferences, pull: forgetPullRepository(current.preferences.pull, path), reviewDelete: forgetReviewDeleteRepository(current.preferences.reviewDelete, path) };
+				if (current.preferences) next.preferences = { ...current.preferences, pull: forgetPullRepository(current.preferences.pull, path), reviewDelete: forgetReviewDeleteRepository(current.preferences.reviewDelete, path), crews: forgetCrewRepository(current.preferences.crews, path) };
 				if (current.icons) next.icons = withIcon(current.icons, { kind: "repository", path }, null);
 				if (current.portAddresses) next.portAddresses = withPortAddress(current.portAddresses, path, null);
 				try {

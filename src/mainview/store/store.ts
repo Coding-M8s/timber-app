@@ -99,6 +99,7 @@ import { type RepositoryAgentChange, forgetRepositoryAgent } from "../../shared/
 import { confirmsPull, forgetPullRepository } from "../../shared/pull-confirm-setting";
 import type { ReviewDeleteRequest, ReviewDeleteResult, ReviewList } from "../../shared/timber-reviews";
 import { forgetReviewDeleteRepository } from "../../shared/review-delete-setting";
+import { forgetCrewRepository } from "../../shared/crews";
 import { SYNC_ACTION_WORDS, presentSyncResult } from "../sync-action-format";
 import type { SetBaseRequest, SetBaseResult } from "../../shared/timber-base";
 import type { ReviewersLookup } from "../../shared/reviewers";
@@ -145,6 +146,7 @@ import { createFileOverlapReads } from "./file-overlaps";
 import { type NewArenaOutcome, createArenaSessions } from "./arena-sessions";
 import { createTerminalSessions, timberSessionStopped } from "./terminal-sessions";
 import type { OrchestratorPlan } from "../../shared/orchestrator";
+import { choiceOf } from "../../shared/agent-model";
 import { ORCHESTRATOR_TEXT, type OrchestratorTarget } from "../orchestrator-format";
 import { repositoryReads as sharedRepositoryReads, spacedAsks as sharedSpacedAsks } from "./repository-reads";
 import { closedDocIn, closedDocsIn, withoutDocIn } from "./doc-tabs";
@@ -4357,7 +4359,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (savedLayout) savedLayout = forgetRepository(savedLayout, path);
 		update({
 			layout: forgetRepository(state.layout, path),
-			preferences: { ...state.preferences, pull: forgetPullRepository(state.preferences.pull, path), reviewDelete: forgetReviewDeleteRepository(state.preferences.reviewDelete, path) },
+			preferences: { ...state.preferences, pull: forgetPullRepository(state.preferences.pull, path), reviewDelete: forgetReviewDeleteRepository(state.preferences.reviewDelete, path), crews: forgetCrewRepository(state.preferences.crews, path) },
 			repositoryAgents: state.repositoryAgents && forgetRepositoryAgent(state.repositoryAgents, path),
 			sidebarIcons: withIcon(state.sidebarIcons, { kind: "repository", path }, null),
 			portAddresses: withPortAddress(state.portAddresses, path, null),
@@ -4936,7 +4938,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const orchestrator = plan === null ? {} : { plan };
 		const before = state.terminalProblem;
 		const opened = target.kind === "new"
-			? await openTerminalInTurn({ repository, worktree: repository, cols: 80, rows: 24, agent: target.agent, orchestrator })
+			? await openTerminalInTurn({ repository, worktree: repository, cols: 80, rows: 24, agent: target.agent, ...choiceOf(target), orchestrator })
 			: await terminalSessions.wakeFromBoard(target.chip.id, plan === null ? {} : { orchestrator });
 		if (opened !== null) return null;
 		return state.terminalProblem !== null && state.terminalProblem !== before ? state.terminalProblem.message : ORCHESTRATOR_TEXT.failed;

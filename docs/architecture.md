@@ -12352,7 +12352,8 @@ orchestrator). Its words and the checks of a request are in
 - **The tile.** `orchestratorTile` (`src/mainview/orchestrator-format.ts`,
   pure) picks the conversation: the marked agent, running then asleep, else
   an agent or typed agent of the primary checkout, running then asleep, else
-  the default agent. `components/Orchestrator.tsx` draws it with the
+  the crew's orchestrator (see [Roles and crews](#roles-and-crews)), else the
+  default agent. `components/Orchestrator.tsx` draws it with the
   workers' `ScreenTile`, and `PlanDialog.tsx` is the Plan box.
 - **Workers.** While the tile holds a conversation of the primary checkout,
   that checkout has no worker tile, linked to an issue or not, so its other
@@ -12360,6 +12361,40 @@ orchestrator). Its words and the checks of a request are in
   not compared for file overlaps (`orchestratorHolds`). The phone, having no
   tile, leaves out the marked orchestrator, and the primary checkout while an
   agent sleeps there and none runs.
+
+### Roles and crews
+
+A role is a saved agent with a model and an effort level, and a crew names one
+for each of `orchestrator`, `implementer`, and `reviewer`, any of which may be
+left out (issue 1231). `src/shared/crews.ts` (pure) has the types, which crew
+a repository uses (`crewFor`, `roleFor`: its own, else the default, else
+none), and how the saved value is read.
+
+- **Where they are kept.** One preference, `crews`: the list, the default's
+  name, and each repository's own by path. A change that cannot be read whole
+  is refused; a saved value keeps every crew and role that can be read.
+  Removing a repository from the app drops its entry. Saving renamed agents
+  renames them in the roles (`renameRoleAgents`), in one save.
+- **A role names its agent**, by the saved agent's name, and holds no command.
+  It replaces a workflow's agent and keeps the workflow's prompt, as an agent
+  picked for a row does.
+- **Judging a role** is in two parts. `whyNoRole` (`dispatch-offer.ts`) asks
+  the provider rules about the saved agent's command and its executable.
+  `whyRoleAgentMissing` (`src/mainview/crew-role-format.ts`) says that it is
+  not installed, or not looked for yet. Neither puts another agent in its
+  place. Only an agent that is no longer saved counts as no role.
+- **The implementer** reaches Dispatch in `DispatchState.implementer`, which
+  the runner reads and judges (`DispatchParts.implementer`), so the window and
+  a phone show the same. Nothing is filled in by the main process: a dispatch
+  names the agent, model, and effort of each issue, so a queued issue and a
+  worker keep them when the crew changes. A phone may name the implementer in
+  place of a workflow's own agent, and no other (`phone-dispatch.ts`).
+- **The orchestrator** reaches the board's tile through `orchestratorTile`,
+  whose start carries the role's model and effort on `openTerminal`.
+- **The reviewer** is kept, and nothing reads it yet.
+- **Settings.** `CrewsGroup.tsx` draws a draft whose logic is
+  `src/mainview/crews-format.ts` (pure): crews have keys, so a rename keeps
+  what points at them.
 
 ### Provider rules
 
@@ -12373,14 +12408,15 @@ it (opening it by hand, a pick in Dispatch, or the app by itself), and whether
 it is part of a plan the person approved, it says why not in plain words, or
 null. Whatever else comes to hold an agent back is another reason in it, not a
 check of its own. Settings calls it to show its answers, Dispatch and its
-queue ask it (issue 1232, see [Dispatch](#dispatch)), and `whyNotOrchestrator`
-asks it, with the act `orchestrate`, before an agent is made or messaged as
-the orchestrator: only a rule of never, or an agent not offered, refuses
-that, since a person starts it and types to it. The orchestrator must ask it
+queue ask it (issue 1232, see [Dispatch](#dispatch)). It is also asked with
+the act `role` before an agent holds a role of a crew, by
+`whyNotOrchestrator` before an agent is made or messaged as the orchestrator
+among others: only a rule of never, or an agent not offered, refuses that,
+since a person starts it and types to it. The orchestrator must ask it
 before it starts or messages an agent of its own. Bots do not (below).
 
-- A person can always open and message an agent by hand. Being the
-  orchestrator is the exception above.
+- A person can always open and message an agent by hand. Holding a role is
+  the exception above.
 - A person can pick it in Dispatch too, unless its rule is `not-offered`, as
   Cursor's is.
 - The app needs a rule that says `automatic`, and a plan the person approved.
