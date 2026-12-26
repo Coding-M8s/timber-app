@@ -17,7 +17,7 @@ import { worktreeLabel } from "../mainview/format";
 import { defaultPullRequestTitle, presentPullRequestCreation } from "../mainview/pull-request-create-format";
 import { REBASE_FAILED_NOTE, REBASE_FAILED_TITLE, REBASE_FOLDER_MISSING, REBASE_NOT_RUN_TITLE, REBASE_REFUSED_NOTE, REBASE_REFUSED_TITLE, RESOLVE_YOURSELF_STEPS, describeConflictsAdvice, describeConflictsTitle, describeDirty, describeOnto, describeRewrites, describeUnusableBase, ontoBases, presentRebase, rebasePlan } from "../mainview/rebase-format";
 import { RUN_SETUP_FOLDER_MISSING, RUN_SETUP_NOTE, describeAgentHeldBack, describeAgentWaiting, describeRunSetupTitle } from "../mainview/setup-format";
-import { fitsOneMessage } from "./commit-plan";
+import { fitsOneMessage } from "../shared/phone/protocol";
 
 /**
  * The phone's actions of issue 455 (New worktree, Open a shell, Run setup,

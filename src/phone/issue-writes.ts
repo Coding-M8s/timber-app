@@ -12,7 +12,7 @@ import { sprintNotSettable } from "../mainview/issue-fields-format";
 import { describeNewIssue, describeNewIssueFailure, newIssueFields, newIssueRequest } from "../mainview/new-issue-format";
 import type { BoardView } from "../mainview/store/issue-board";
 import { type DetailsTarget, commentOutcome, showsListed } from "../mainview/store/issue-details";
-import { fitsOneMessage } from "./commit-plan";
+import { fitsOneMessage } from "../shared/phone/protocol";
 import type { PhoneIssueBoard } from "./issue-board";
 import { ISSUES_TEXT, placeOnBoard } from "./issue-screen-format";
 import { NOT_CONNECTED, NO_ANSWER_IN_TIME, isWriteUnknown } from "./socket-engine";

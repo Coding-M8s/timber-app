@@ -439,6 +439,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		dropUpload: id => request("dropUpload", id).then(() => undefined),
 		// Typing a message with files is a write, but it only types: it waits a short while, not a Pull's, and says it may have gone when it hears nothing.
 		sendUploads: uploads => ask("sendUploads", uploads),
+		sendProblemReport: report => ask("sendProblemReport", report),
 		newAppCode: () => ask("newAppCode"),
 		readIssueAttempt: attempt => ask("readIssueAttempt", attempt),
 		// Issue 829: a recording in parts, then its words. One given up, by the person or by a lost answer, is dropped on the desktop too.

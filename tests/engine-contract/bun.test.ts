@@ -10,6 +10,7 @@ import { conflictsSuite } from "./suites/conflicts";
 import { dispatchesSuite, phoneDispatchesSuite } from "./suites/dispatches";
 import { speechSuite } from "./suites/speech";
 import { historySuite } from "./suites/history";
+import { reportsSuite } from "./suites/reports";
 import { repositorySuite } from "./suites/repositories";
 import { terminalSuite } from "./suites/terminals";
 
@@ -27,6 +28,7 @@ describe.skipIf(windows)("the main process's engine", () => {
 if (realTimber !== null) {
 	repositorySuite("main process's engine", bunEngine);
 	backupsSuite("main process's engine", bunEngine);
+	reportsSuite("main process's engine", bunEngine);
 	changesSuite("main process's engine", bunEngine);
 	overlapsSuite("main process's engine", bunEngine);
 	crewSuite("main process's engine", bunEngine);

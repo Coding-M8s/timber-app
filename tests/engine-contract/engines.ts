@@ -33,6 +33,7 @@ import { createSpeechService, followSpeechSwitch } from "../../src/shared/speech
 import type { TerminalChange } from "../../src/shared/terminal";
 import type { WorkflowList } from "../../src/shared/workflows";
 import { fakeEngineParts } from "../support/engine-parts";
+import { createPhoneReports, phoneReportsFolder } from "../../src/bun/phone-reports";
 import { LEFTOVER, isolatedEnvironment } from "../support/timber";
 import { MERGING, OVERLAPPING, SCENE, type Scene, makeScene, removeScene, sceneFingerprint } from "./scene";
 
@@ -48,6 +49,7 @@ export type ContractEngine = Pick<Engine,
 	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "readMergedName" | "changeDispatchQueue"
 	| "savePreferences" | "readDispatchAgents" | "listArenaModels" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys"
 	| "readBackups" | "deleteBackup" | "readCrewQuestions" | "answerCrewQuestion" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "pauseCrew" | "readFollowUps" | "changeFollowUp"
+	| "listPhoneReports"
 >;
 
 /** The name of the shell that sleeps in the linked worktree. */
@@ -59,6 +61,8 @@ export interface RunningEngine {
 	heard?: HeardTerminalChanges;
 	/** Decide how the speech model's later downloads end, and what the pretend speech engine hears; null fails. */
 	speech: Pick<SpeechControls, "endSpeechDownloads" | "setSpeech">;
+	/** Have a report arrive as a paired phone sends one (issue 1188). */
+	receiveReport(phone: string, note: string): void;
 	/** End what the engine started, such as terminal sessions. */
 	close(): Promise<void>;
 }
@@ -72,6 +76,7 @@ export interface SceneEngine {
 	/** What the engine told the listeners of a terminal change, for an engine that says (see `RunningEngine.heard`). */
 	heard(): HeardTerminalChanges | undefined;
 	speech(): RunningEngine["speech"];
+	receiveReport: RunningEngine["receiveReport"];
 	/** Ask `read`, and check that the repositories are exactly as they were. */
 	readOnly<Answer>(read: () => Promise<Answer>): Promise<Answer>;
 }
@@ -101,6 +106,7 @@ export function onScene(factory: EngineFactory, options: Parameters<typeof makeS
 		engine: () => made(running).engine,
 		heard: () => made(running).heard,
 		speech: () => made(running).speech,
+		receiveReport: (phone, note) => made(running).receiveReport(phone, note),
 		async readOnly(read) {
 			const before = sceneFingerprint(made(scene));
 			const answer = await read();
@@ -202,6 +208,7 @@ export const mockEngine: EngineFactory = async scene => {
 	return {
 		engine,
 		speech: engine,
+		receiveReport: (phone, note) => engine.sendMockPhoneReport(phone, note),
 		async close() {
 			for (const session of await engine.listTerminals()) await engine.closeTerminal(session.id);
 		},
@@ -308,6 +315,7 @@ function bunEngineBy(by: By): EngineFactory {
 		const backups = createBackupCommands({ timber: async () => timber, isListed: path => repositories.includes(path), environment, temporaryRoot });
 		// Off, as the setting is at first: what a recording holds is tests/terminal-recordings.test.ts's.
 		const recordings = createTerminalRecordings({ folder: join(scene.root, "terminal-recordings"), sessions: () => [], read: id => sessionParts.terminals.read(id) });
+		let reportsReceived = 0;
 		/** The worktrees whose sleeping session was started. */
 		const woken = new Set<string>();
 		// The real stores over the scene's settings folder, with no keyring: the suites never reach the person's.
@@ -359,8 +367,10 @@ function bunEngineBy(by: By): EngineFactory {
 			tell: () => {},
 			usage: { planFor: async () => null },
 		});
+		const phoneReports = createPhoneReports({ folder: phoneReportsFolder(settingsFile), version: "0.0.0" });
 		const parts = fakeEngineParts({
 			...sessionParts,
+			phoneReports,
 			// One shell sleeps in each worktree. What the saved sessions keep is tests/session-layout.test.ts's.
 			saved: {
 				sleepingIn: worktree => woken.has(worktree) ? [] : [{ index: 0, session: { kind: "terminal", name: ASLEEP }, snoozed: false }],
@@ -397,6 +407,10 @@ function bunEngineBy(by: By): EngineFactory {
 			engine,
 			heard,
 			speech: speech.controls,
+			receiveReport: (phone, note) => {
+				reportsReceived += 1;
+				phoneReports.save({ deviceId: "contract", name: phone }, { id: `contract-report-${String(reportsReceived).padStart(6, "0")}`, note, text: "What the page saw." });
+			},
 			async close() {
 				speech.service.stop();
 				await sessionParts.terminals.closeAll();
@@ -422,7 +436,7 @@ const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
 const noTracker = async () => ({ ok: false as const, unsupported: false as const, message: "The scene has no tracker." });
 
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "readFollowUps", "changeFollowUp"] as const;
+const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "readFollowUps", "changeFollowUp"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;

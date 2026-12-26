@@ -9,8 +9,8 @@ import { CREW_BODY_LIMIT, CREW_COMMENT_LIMIT, CREW_TITLE_LIMIT, type CrewPlanDec
 import { ISSUE_TRACKERS } from "../../shared/issue-trackers";
 import type { IssueTracker, Repository } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
+import { fitsOneMessage } from "../../shared/phone/protocol";
 import type { PullRequestList } from "../../shared/pull-requests";
-import { fitsOneMessage } from "../commit-plan";
 import type { PhoneOrchestration } from "../orchestration-reads";
 import { sendPlanDecision } from "../plan-send";
 import { useDispatchAgents } from "../use-agents";

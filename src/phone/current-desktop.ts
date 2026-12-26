@@ -97,6 +97,8 @@ export interface CurrentDesktop {
 	engine: () => PhoneEngine | null;
 	/** The desktop's socket, while one is held. */
 	socket: () => SocketEngine | null;
+	/** The long-term key of the desktop the held socket was made for, or null. While another desktop is being paired, this is not yet the saved one's. */
+	desktopKey: () => string | null;
 	/** Registers what a desktop keeps. Answers a function that unregisters it. */
 	keep: (kept: Kept) => () => void;
 	/** Connect to `saved`, in place of the demo or another socket. `asked`: Pair on Confirm asked for it. */
@@ -115,6 +117,8 @@ interface Held {
 	kind: HeldKind;
 	engine: PhoneEngine;
 	socket: SocketEngine | null;
+	/** The key of the desktop the socket was made for. */
+	key: string | null;
 	stops: (() => void)[];
 }
 
@@ -280,7 +284,7 @@ export function createCurrentDesktop(options: CurrentDesktopOptions): CurrentDes
 		if (asked) run(each => each.pairing?.());
 		const next = options.createSocketEngine(saved);
 		// Pair on Confirm keeps the desktop as pending, and so does a home-screen app that pairs by its own code with no Confirm screen.
-		held = { kind: "socket", engine: next, socket: next, stops: [...wire(next), watch(next, isPending(saved))] };
+		held = { kind: "socket", engine: next, socket: next, key: saved.desktopKey, stops: [...wire(next), watch(next, isPending(saved))] };
 		set({ held: "socket", connection: next.connection() });
 		const result = await next.connect();
 		if (held?.socket !== next) return GONE;
@@ -306,7 +310,7 @@ export function createCurrentDesktop(options: CurrentDesktopOptions): CurrentDes
 		// Whatever was shown before goes, held or not: a cancelled pairing leaves its list with no engine.
 		endEngine();
 		run(each => each.drop?.());
-		held = { kind: "demo", engine: made, socket: null, stops: wire(made) };
+		held = { kind: "demo", engine: made, socket: null, key: null, stops: wire(made) };
 		set({ held: "demo", startingDemo: false, connection: LOST });
 		return { outcome: "started" };
 	};
@@ -325,6 +329,7 @@ export function createCurrentDesktop(options: CurrentDesktopOptions): CurrentDes
 		},
 		engine: () => held?.engine ?? null,
 		socket: () => held?.socket ?? null,
+		desktopKey: () => held?.key ?? null,
 		keep(each) {
 			kept.add(each);
 			return () => void kept.delete(each);

@@ -308,6 +308,108 @@ button.status {
 	z-index: 5;
 }
 
+/* "Report a problem" (issue 1188): over the screen it was opened from, and over the connection log too. */
+.report-screen {
+	position: fixed;
+	inset: 0;
+	z-index: 7;
+}
+
+.scroller.report-body {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 16px 16px calc(var(--safe-bottom) + 20px);
+}
+
+/* The parts keep their height and the screen scrolls, not they. */
+.report-body > * {
+	flex: none;
+}
+
+.report-note {
+	padding: 10px 12px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--bg-raised);
+	color: var(--text);
+	resize: vertical;
+}
+
+.report-pick {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.report-pick:focus-within {
+	outline: 2px solid var(--focus);
+	outline-offset: 2px;
+}
+
+.report-shot {
+	display: flex;
+	align-items: flex-end;
+	gap: 12px;
+}
+
+.report-shot img {
+	max-width: 40%;
+	max-height: 200px;
+	border: 1px solid var(--line-raised);
+	border-radius: 8px;
+}
+
+.report-heading {
+	margin: 4px 0 0;
+	font-size: 14px;
+	color: var(--text);
+}
+
+.report-preview {
+	margin: 0;
+	padding: 12px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--surface);
+	color: var(--text-2);
+	font-size: 11px;
+	line-height: 1.5;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.report-waiting {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.report-waiting li {
+	padding: 8px 0;
+	border-top: 1px solid var(--line);
+}
+
+/* The button the switch in Settings puts on every screen: at the side, halfway down, above any sheet. */
+.report-button {
+	position: fixed;
+	right: max(env(safe-area-inset-right), 4px);
+	top: 50%;
+	z-index: 6;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 44px;
+	height: 44px;
+	margin-top: -22px;
+	padding: 0;
+	border: 1px solid var(--line-raised);
+	border-radius: 22px;
+	background: var(--bg-raised);
+	color: var(--text-2);
+}
+
 .log-copy {
 	flex: none;
 	height: 44px;

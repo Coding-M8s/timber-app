@@ -1,6 +1,7 @@
 import type { Engine } from "../../shared/engine";
 import type { EmitEngineEvent } from "../../shared/engine-events";
 import { formatCode, makeCode, offerLink } from "../../shared/phone/offer";
+import type { SavedPhoneReport } from "../../shared/phone/reports";
 import type { PairedPhone, PhoneBridgeStatus, PhonePermissions, PhoneTrigger } from "../../shared/phone/settings";
 
 export interface PhoneControls {
@@ -14,6 +15,8 @@ export interface PhoneControls {
 	setMockPhoneSecure(address: string | null, problem?: string | null): void;
 	/** Say whether a paired phone has turned its notifications on, as its own page does. Tells phone listeners. */
 	setMockPhonePush(id: string, on: boolean): void;
+	/** Save a problem report as if this phone sent it (issue 1188). Tells report listeners. */
+	sendMockPhoneReport(phone: string, note: string): void;
 }
 
 const ADDRESS = "192.168.1.24:7420";
@@ -21,11 +24,12 @@ const FINGERPRINT = "7K3Q · M9XD · 2RT8";
 const OFFER_LIFE_MS = 10 * 60 * 1000;
 
 /** The phone bridge as the mock acts it out: an in-memory switch, fake offers, and phones that pair and go by hand. Nothing listens. */
-export function createMockPhone(emit: EmitEngineEvent): Pick<Engine, "phoneBridgeStatus" | "setPhoneBridge" | "setPhoneNotify" | "setPhonePermission" | "testPhoneNotify" | "newPhoneOffer" | "listPhones" | "revokePhone"> & PhoneControls {
+export function createMockPhone(emit: EmitEngineEvent): Pick<Engine, "phoneBridgeStatus" | "setPhoneBridge" | "setPhoneNotify" | "setPhonePermission" | "testPhoneNotify" | "newPhoneOffer" | "listPhones" | "revokePhone" | "listPhoneReports"> & PhoneControls {
 	let enabled = false;
 	let problem: string | null = null;
 	let failure: string | null = null;
 	let phones: PairedPhone[] = [];
+	let reports: SavedPhoneReport[] = [];
 	let made = 0;
 	let secureAddress: string | null = null;
 	let secureProblem: string | null = null;
@@ -86,6 +90,15 @@ export function createMockPhone(emit: EmitEngineEvent): Pick<Engine, "phoneBridg
 		},
 		async listPhones() {
 			return structuredClone(phones);
+		},
+		async listPhoneReports() {
+			return structuredClone(reports);
+		},
+		sendMockPhoneReport(phone, note) {
+			const at = Date.now();
+			const id = `mock-report-${reports.length + 1}`;
+			reports = [{ id, at, phone, note, path: `/home/mock/.config/timber-app/phone-reports/${id}/report.md`, screenshot: false }, ...reports];
+			emit("phoneReportsChanged", structuredClone(reports));
 		},
 		async revokePhone({ id }) {
 			change(phones.filter(phone => phone.id !== id));

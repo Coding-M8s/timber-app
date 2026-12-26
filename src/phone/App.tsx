@@ -32,6 +32,10 @@ import { readSwitch } from "./terminal-switches";
 import { createReconnector } from "./reconnect";
 import { ConfirmScreen } from "./screens/ConfirmScreen";
 import { ConnectionLogScreen } from "./screens/ConnectionLogScreen";
+import { ReportButton, ReportScreen } from "./screens/ReportScreen";
+import { type Reports, useReports } from "./use-reports";
+import { type ShownSwitches, reportSwitches } from "./report-switches";
+import type { ReportRecorder } from "./report-watch";
 import type { Status } from "./screens/parts";
 import { WelcomeScreen } from "./screens/WelcomeScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
@@ -111,10 +115,14 @@ export interface AppProps {
 	build: string;
 	/** Start in the demo when there is no link and no saved desktop: `bun run dev:phone` does. */
 	startInDemo?: boolean;
+	/** The record of the page a problem report is made from (issue 1188). Absent means no report can be made. */
+	recorder?: ReportRecorder;
 }
 
-export function App({ platform, build, startInDemo = false }: AppProps) {
+export function App({ platform, build, startInDemo = false, recorder }: AppProps) {
 	const phone = usePhoneState(platform, build);
+	// Before the first connect, so that what it keeps leaves with its desktop.
+	const reports = useProblemReports(phone, platform, build, recorder, () => ({ colors: colors.colors, appearance: appearance.appearance, notify: push?.row }));
 	const { load, reload, connect, readPulls, readArenas, fetchNow } = useConnection(phone, platform);
 	const openLink = useLink(phone);
 	const startDemo = useDemo(phone);
@@ -129,10 +137,37 @@ export function App({ platform, build, startInDemo = false }: AppProps) {
 	const log = useConnectionLog(phone.log, phone.screen);
 	return (
 		<ConnectionLogContext value={log}>
-			{screenOf({ phone, platform, load, reload, readPulls, readArenas, fetchNow, connect, openLink, startDemo, appearance, colors, push, home, looked })}
-			{log.shown && <ConnectionLogScreen lines={log.lines} build={build} protocol={location.protocol} clipboard={platform.clipboard} onClose={log.close} />}
+			{screenOf({ phone, platform, load, reload, readPulls, readArenas, fetchNow, connect, openLink, startDemo, appearance, colors, push, home, looked, reports })}
+			<Overlays log={log} reports={reports} phone={phone} platform={platform} build={build} />
 		</ConnectionLogContext>
 	);
+}
+
+/** "Report a problem" (issue 1188), told of the phone's switches as they are when one is opened. */
+function useProblemReports(phone: PhoneState, platform: PhonePlatform, build: string, recorder: ReportRecorder | undefined, looks: () => Pick<ShownSwitches, "colors" | "appearance" | "notify">) {
+	const reports: Reports = useReports({
+		platform, build, recorder, desktop: phone.desktop, demo: phone.demoActive, connected: phone.connection.state === "connected",
+		switches: () => reportSwitches(platform, { ...looks(), orchestration: phone.orchestration.on, reportButton: reports.button.on }),
+	});
+	return reports;
+}
+
+/** What lies over every screen: the connection log, and the problem report. */
+function Overlays({ log, reports, phone, platform, build }: { log: ReturnType<typeof useConnectionLog>; reports: Reports; phone: PhoneState; platform: PhonePlatform; build: string }) {
+	return (
+		<>
+			{log.shown && <ConnectionLogScreen lines={log.lines} build={build} protocol={location.protocol} clipboard={platform.clipboard} onClose={log.close} />}
+			<ReportLayer reports={reports} phone={phone} platform={platform} />
+		</>
+	);
+}
+
+/** The report being written, or the button that opens one. */
+function ReportLayer({ reports, phone, platform }: { reports: Reports; phone: PhoneState; platform: PhonePlatform }) {
+	if (reports.draft !== null) return <ReportScreen reports={reports} draft={reports.draft} desktop={phone.demoActive ? null : savedDesktop(platform)?.desktopName ?? null} />;
+	// Welcome and Confirm have no desktop to report to.
+	const { name } = phone.screen;
+	return reports.button.on && name !== "welcome" && name !== "confirm" ? <ReportButton onOpen={reports.open} /> : null;
 }
 
 /** The theme and the Worktree colors (issue 912), both kept on this phone only. */
@@ -778,6 +813,7 @@ interface ScreenView {
 	home: HomeView | null;
 	/** The page has looked for a tapped notification since it opened. */
 	looked: boolean;
+	reports: Reports;
 }
 
 /** What the screens show for the connection. */
@@ -835,7 +871,7 @@ const anyArenaScreen = (view: ScreenView, screen: Extract<Screen, ArenaPlace>) =
 	screen.name === "arena" ? arenaScreen(view, screen) : arenaCompareScreen(view, screen);
 
 /** The phone's Settings screen. Disconnect forgets the desktop, or leaves the demo. */
-function settingsScreen({ phone, platform, push, colors }: ScreenView) {
+function settingsScreen({ phone, platform, push, colors, reports }: ScreenView) {
 	return (
 		<SettingsScreen
 			status={statusOf(phone)}
@@ -847,6 +883,7 @@ function settingsScreen({ phone, platform, push, colors }: ScreenView) {
 			dictation={platform.dictation}
 			keyRow={platform.keyRow}
 			turning={turnHelp(platform.homeScreen)}
+			reports={reports}
 			onBack={() => phone.navigation.back()}
 			onDisconnect={() => {
 				phone.navigation.revealed();

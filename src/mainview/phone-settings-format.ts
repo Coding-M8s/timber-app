@@ -6,6 +6,7 @@ export const PHONE_GROUPS = {
 	connection: "Connection",
 	pair: "Pair a phone",
 	paired: "Paired phones",
+	reports: "Problem reports",
 	notifications: "Phone notifications",
 	permissions: "What phones may do",
 } as const;

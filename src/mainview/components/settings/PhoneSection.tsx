@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { PHONE_GROUPS, describePhoneState, qrPath } from "../../phone-settings-format";
 import { useStore } from "../../store/react";
+import type { SavedPhoneReport } from "../../../shared/phone/reports";
 import type { PairedPhone, PhoneBridgeStatus, PhoneOffer, PhonePermission, PhoneTrigger } from "../../../shared/phone/settings";
 import { SettingsCard, SettingsGroup, SettingsPage, SettingsRows } from "./SettingsSection";
 import { UnlockKeysFor } from "./UnlockKeys";
@@ -10,6 +11,9 @@ export interface PhoneSectionViewProps {
 	/** The pairing link now on offer, or null before one is made. */
 	offer: PhoneOffer | null;
 	phones: readonly PairedPhone[];
+	/** The problem reports phones sent, the newest first. */
+	reports: readonly SavedPhoneReport[];
+	onCopyPath: (path: string) => void;
 	/** The moment "last seen" is told against. */
 	now: number;
 	/** What went wrong with the last action, in plain words, or null. */
@@ -230,13 +234,53 @@ function PairedPhones({ phones, now, note, onRevoke, onTest }: Pick<PhoneSection
 	);
 }
 
+/** The problem reports phones sent (issue 1188): each says who and when, what went wrong, and gives its file's path for an agent. */
+function ProblemReports({ reports, onCopyPath }: Pick<PhoneSectionViewProps, "reports" | "onCopyPath">) {
+	return (
+		<SettingsGroup title={PHONE_GROUPS.reports} description="Sent with Report a problem on a phone: what its page saw, as a file an agent can read.">
+			{reports.length === 0
+				? <p className="settings-group-text">No reports yet.</p>
+				: (
+					<ul className="settings-cards" aria-label={PHONE_GROUPS.reports}>
+						{reports.map(report => <ReportCard key={report.id} report={report} onCopyPath={onCopyPath} />)}
+					</ul>
+				)}
+		</SettingsGroup>
+	);
+}
+
+/** One report: its line, then who sent it and when, and its path with Copy path. */
+function ReportCard({ report, onCopyPath }: { report: SavedPhoneReport; onCopyPath: (path: string) => void }) {
+	const line = report.note === "" ? "No description" : report.note;
+	const when = new Date(report.at).toLocaleString();
+	return (
+		<SettingsCard
+			fields={(
+				<div className="phone-card-line">
+					<h5 className="settings-card-title">{line}</h5>
+					<div className="button-row">
+						<button type="button" className="button quiet" aria-label={`Copy path of the report from ${report.phone}, ${when}`} onClick={() => onCopyPath(report.path)}>Copy path</button>
+					</div>
+				</div>
+			)}
+			status={(
+				<div className="phone-lines">
+					<p className="field-hint">{`${report.phone} · ${when}${report.screenshot ? " · Screenshot" : ""}`}</p>
+					<p className="field-hint mono">{report.path}</p>
+				</div>
+			)}
+		/>
+	);
+}
+
 /** Settings, Phone as drawn from its data, so it can be tested without a window. Nothing here is saved with a Save: each action takes effect at once. */
-export function PhoneSectionView({ status, offer, phones, now, problem, unlock, note = null, useWifi = false, onSwitchLink, onToggle, onCopyLink, onNewCode, onRevoke, onNotify, onPermission, onTest }: PhoneSectionViewProps) {
+export function PhoneSectionView({ status, offer, phones, reports, onCopyPath, now, problem, unlock, note = null, useWifi = false, onSwitchLink, onToggle, onCopyLink, onNewCode, onRevoke, onNotify, onPermission, onTest }: PhoneSectionViewProps) {
 	return (
 		<SettingsPage title="Phone" description="Watch and control worktrees, sessions, and agents from your phone on the same Wi-Fi, or anywhere through Tailscale.">
 			<ConnectionGroup status={status} problem={problem} unlock={unlock} onToggle={onToggle} />
 			{status.running && <PairGroup status={status} offer={offer} useWifi={useWifi} onSwitchLink={onSwitchLink} onCopyLink={onCopyLink} onNewCode={onNewCode} />}
 			<PairedPhones phones={phones} now={now} note={note} onRevoke={onRevoke} onTest={onTest} />
+			<ProblemReports reports={reports} onCopyPath={onCopyPath} />
 			<NotifyGroup status={status} onNotify={onNotify} />
 			<PermissionsGroup status={status} onPermission={onPermission} />
 		</SettingsPage>
@@ -323,6 +367,21 @@ function usePhoneData(store: AppStore, newOffer: () => Promise<void>, alive: Rea
 	return { status, setStatus, phones, setPhones, phoneCount, secureAddress, useWifi, setUseWifi };
 }
 
+/** The saved reports, read once and then kept as the main process says they change. */
+function usePhoneReports(store: AppStore) {
+	const [reports, setReports] = useState<SavedPhoneReport[]>([]);
+	useEffect(() => {
+		let shown = true;
+		void store.listPhoneReports().then(next => void (shown && setReports(next)));
+		const stop = store.onPhoneReportsChanged(setReports);
+		return () => {
+			shown = false;
+			stop();
+		};
+	}, [store]);
+	return reports;
+}
+
 /** What each button in the section does, and what it says afterwards. Each takes effect at once. */
 function usePhoneActions(store: AppStore, data: ReturnType<typeof usePhoneData>, alive: React.RefObject<boolean>, newOffer: () => Promise<void>, offer: PhoneOffer | null, setProblem: (problem: string | null) => void) {
 	const { status, setStatus, phones, setPhones, phoneCount, secureAddress, useWifi } = data;
@@ -397,6 +456,7 @@ export function PhoneSection() {
 	const { offer, setOffer, newOffer } = useNewOffer(store, alive, setProblem);
 	const data = usePhoneData(store, newOffer, alive);
 	useOfferLifecycle(data.status.running, offer, setOffer, newOffer);
+	const reports = usePhoneReports(store);
 	const actions = usePhoneActions(store, data, alive, newOffer, offer, setProblem);
 
 	// "last seen" ages while the section stays open.
@@ -410,6 +470,8 @@ export function PhoneSection() {
 			status={data.status}
 			offer={offer}
 			phones={data.phones}
+			reports={reports}
+			onCopyPath={path => void store.copyText(path)}
 			now={now}
 			problem={problem}
 			unlock={<UnlockKeysFor part="phone" problem={data.status.problem} />}

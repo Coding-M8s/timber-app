@@ -15,6 +15,7 @@ import { createBotSwitch } from "../src/bun/bot-overviews";
 import type { ListedBot } from "../src/shared/bots";
 import { type PhoneBridge, type PhoneHandlers, bridgeStatus, cacheControlOf, checkHandlers, phoneHost, startedBridge, startPhoneBridge } from "../src/bun/phone-bridge";
 import { type PhoneUploadStore, createPhoneUploads } from "../src/bun/phone-uploads";
+import { createPhoneReports } from "../src/bun/phone-reports";
 import { phoneTable } from "./support/engine-parts";
 import { type PhonePairing, createPhonePairing } from "../src/bun/phone-pairing";
 import { spawnSync } from "node:child_process";
@@ -323,7 +324,7 @@ describe("choosing the address and the handlers", () => {
 
 	test("the Changes reads and the terminal reads write nothing; typing, staging, committing, Pull and Push, the Actions, and a bot's switch write, and resizing is not allowed", () => {
 		for (const name of ["readCommitHistory", "readCommitFiles", "readCommitFileDiff"] as const) expect(PHONE_METHODS[name]).toMatchObject({ kind: "engine", writes: false });
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["addRepositoryFolder", "answerCrewQuestion", "answerTerminal", "applyDone", "changeDispatchQueue", "clipPart", "closeTerminal", "commitStaged", "createIssue", "createPullRequest", "decideCrewPlan", "decideCrewTask", "discardFiles", "dispatchIssues", "dropClip", "dropUpload", "fetchNow", "fileSavePart", "finishClip", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "pauseCrew", "pickArena", "placeRepository", "planWithOrchestrator", "previewDone", "rebaseWorktree", "removeRepository", "reorderRepositories", "reorderWorktrees", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendUploads", "setBotEnabled", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startClip", "startFileSave", "startUpload", "unstageFiles", "updateIssue", "uploadPart", "wakeSession", "widenTerminal", "writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["addRepositoryFolder", "answerCrewQuestion", "answerTerminal", "applyDone", "changeDispatchQueue", "clipPart", "closeTerminal", "commitStaged", "createIssue", "createPullRequest", "decideCrewPlan", "decideCrewTask", "discardFiles", "dispatchIssues", "dropClip", "dropUpload", "fetchNow", "fileSavePart", "finishClip", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "pauseCrew", "pickArena", "placeRepository", "planWithOrchestrator", "previewDone", "rebaseWorktree", "removeRepository", "reorderRepositories", "reorderWorktrees", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendProblemReport", "sendUploads", "setBotEnabled", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startClip", "startFileSave", "startUpload", "unstageFiles", "updateIssue", "uploadPart", "wakeSession", "widenTerminal", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -2637,6 +2638,31 @@ describe("files attached on a phone (issue 866)", () => {
 		for (const [method, params] of [["startUpload", { name: "a", size: 1 }], ["uploadPart", part("x", 0, content(1))], ["dropUpload", "x"], ["sendUploads", { session: "s", text: "", ids: ["x"] }]] as const) {
 			expect(await client.ask(method, params)).toMatchObject({ error: "Attaching files is not available on this desktop." });
 		}
+		expect(client.closed()).toBeNull();
+	});
+});
+
+describe("problem reports from a phone (issue 1188)", () => {
+	const report = { id: "r".repeat(22), note: "The screen did not turn", text: "Screen: workspace" };
+
+	test("a paired phone's report is saved under the phone's name, and a removed phone's is not", async () => {
+		const reports = createPhoneReports({ folder: join(storeFolder, "phone-reports"), version: "9.8.7" });
+		const started = start({ reports });
+		const held = scan(started);
+		const client = await connect(started.socketUrl, held, { name: "Aphone" });
+		expect(await client.ask("sendProblemReport", report)).toMatchObject({ result: null });
+		expect(reports.list().map(({ phone, note }) => ({ phone, note }))).toEqual([{ phone: started.pairing.device(held.deviceId)!.name, note: report.note }]);
+		// The phone is never told a path.
+		expect(JSON.stringify(client.frames)).not.toContain("phone-reports");
+		started.pairing.revoke(held.deviceId);
+		expect(await client.ask("sendProblemReport", { ...report, id: "s".repeat(22) })).toMatchObject({ error: expect.stringContaining("not connected") });
+		expect(reports.list()).toHaveLength(1);
+	});
+
+	test("without a store, a report answers a plain error", async () => {
+		const started = start();
+		const client = await connect(started.socketUrl, scan(started));
+		expect(await client.ask("sendProblemReport", report)).toMatchObject({ error: "Problem reports are not available on this desktop." });
 		expect(client.closed()).toBeNull();
 	});
 });

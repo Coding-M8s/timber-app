@@ -257,7 +257,7 @@ type PassedReads = "listWorkflows" | "searchIssues" | "listIssues" | "readTimber
  * A failed phone call throws, with the reason.
  */
 
-export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | "setPhoneNotify" | "setPhonePermission" | "testPhoneNotify" | "newPhoneOffer" | "revokePhone" | "onPhonesChanged" | "onPhoneStatusChanged">, CommitGraphStore {
+export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | "setPhoneNotify" | "setPhonePermission" | "testPhoneNotify" | "newPhoneOffer" | "revokePhone" | "onPhonesChanged" | "onPhoneStatusChanged" | "listPhoneReports" | "onPhoneReportsChanged">, CommitGraphStore {
 	getState(): AppState;
 	/** Hear about every change of state. Returns a function that stops listening. */
 	subscribe(listener: () => void): () => void;
@@ -6490,6 +6490,14 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			}
 		},
 		revokePhone: request => engine.revokePhone(request),
+		async listPhoneReports() {
+			try {
+				return await engine.listPhoneReports();
+			} catch {
+				return [];
+			}
+		},
+		onPhoneReportsChanged: listener => engine.onPhoneReportsChanged(listener),
 		onPhonesChanged: listener => engine.onPhonesChanged(listener),
 		onPhoneStatusChanged: listener => engine.onPhoneStatusChanged(listener),
 		async uninstall(request) {

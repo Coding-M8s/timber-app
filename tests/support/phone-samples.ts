@@ -135,6 +135,7 @@ export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
 	listChops: { repository: "/work/sample" },
 	readChopOptions: "/work/sample",
 	runChop: { ...place, chop: "Test", cols: 80, rows: 24, shown: { kind: "command", text: "bun test", agent: null } },
+	sendProblemReport: { id: "r".repeat(22), note: "The screen did not turn", text: "Screen: workspace" },
 	newAppCode: undefined,
 };
 

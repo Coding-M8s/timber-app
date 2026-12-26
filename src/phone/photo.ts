@@ -26,11 +26,11 @@ export function isHeic(first: Uint8Array): boolean {
 	return first.length >= BRAND_BYTES && ascii(first, 4, 8) === "ftyp" && HEIC_BRANDS.has(ascii(first, 8, 12));
 }
 
-/** The size to draw at: the photo's own when its longest side fits, else scaled down to LONGEST_SIDE, never to nothing. */
-export function fittedSize(width: number, height: number): { width: number; height: number } {
+/** The size to draw at: the photo's own when its longest side fits, else scaled down to `side`, never to nothing. */
+export function fittedSize(width: number, height: number, side = LONGEST_SIDE): { width: number; height: number } {
 	const longest = Math.max(width, height);
-	if (longest <= LONGEST_SIDE) return { width, height };
-	const scale = LONGEST_SIDE / longest;
+	if (longest <= side) return { width, height };
+	const scale = side / longest;
 	return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
@@ -56,7 +56,7 @@ export interface PhotoBrowser {
 	/** Open the file as a picture, turned upright by its orientation; null when this browser cannot read it. */
 	open(file: Blob): Promise<Opened | null>;
 	/** Draw the picture at `width` by `height` and encode a JPEG; null when the browser could not. Releases the canvas it used. */
-	jpeg(opened: Opened, width: number, height: number): Promise<Blob | null>;
+	jpeg(opened: Opened, width: number, height: number, quality?: number): Promise<Blob | null>;
 }
 
 /** The file as a JPEG when it is a HEIC, else as it was. Throws a clear message when this browser cannot convert it. */
@@ -70,6 +70,26 @@ export async function preparedFile(file: File, browser: PhotoBrowser = browserPh
 		const blob = await browser.jpeg(opened, size.width, size.height).catch(() => null);
 		if (blob === null) throw new Error(CANNOT_MAKE_JPEG);
 		return new File([blob], jpegName(file.name), { type: "image/jpeg", lastModified: file.lastModified });
+	} finally {
+		opened.release();
+	}
+}
+
+/** A problem report's screenshot (issue 1188): read by a person, so small enough to wait on the phone and still sharp. */
+const SCREENSHOT_SIDE = 1600;
+const SCREENSHOT_QUALITY = 0.8;
+
+export const CANNOT_OPEN_PICTURE = "This browser cannot open that picture. Pick a screenshot.";
+
+/** The picture as a small JPEG, whatever it was. Throws a clear message when this browser cannot make one. */
+export async function screenshotJpeg(file: Blob, browser: PhotoBrowser = browserPhoto()): Promise<Blob> {
+	const opened = await browser.open(file).catch(() => null);
+	if (opened === null) throw new Error(CANNOT_OPEN_PICTURE);
+	try {
+		const { width, height } = fittedSize(opened.width, opened.height, SCREENSHOT_SIDE);
+		const blob = await browser.jpeg(opened, width, height, SCREENSHOT_QUALITY).catch(() => null);
+		if (blob === null) throw new Error(CANNOT_MAKE_JPEG);
+		return blob;
 	} finally {
 		opened.release();
 	}
@@ -113,7 +133,7 @@ async function openImage(file: Blob): Promise<Drawable | null> {
 	return null;
 }
 
-async function drawJpeg(opened: Opened, width: number, height: number): Promise<Blob | null> {
+async function drawJpeg(opened: Opened, width: number, height: number, quality = JPEG_QUALITY): Promise<Blob | null> {
 	const canvas = document.createElement("canvas");
 	canvas.width = width;
 	canvas.height = height;
@@ -121,7 +141,7 @@ async function drawJpeg(opened: Opened, width: number, height: number): Promise<
 		const context = canvas.getContext("2d");
 		if (context === null) return null;
 		context.drawImage((opened as Drawable).source, 0, 0, width, height);
-		return await new Promise<Blob | null>(done => canvas.toBlob(done, "image/jpeg", JPEG_QUALITY));
+		return await new Promise<Blob | null>(done => canvas.toBlob(done, "image/jpeg", quality));
 	} finally {
 		// A canvas keeps its pixels until it is resized: iOS counts them against the page.
 		canvas.width = 0;

@@ -866,6 +866,12 @@ change them here first when they change.
     "Notifications on" after its state, and a quiet "Send test" button,
     which sends one test notification; that it was sent is told under the
     cards. "No phones paired yet." shows when there are none.
+  - "Problem reports" ("Sent with Report a problem on a phone: what its page
+    saw, as a file an agent can read."): a card per report, the newest first,
+    with its line of what went wrong ("No description" without one) and a quiet
+    "Copy path" button on top and, below, the phone's name, the time, "Screenshot"
+    when one came, and the file's path in mono. "No reports yet." shows when there
+    are none.
   - "Phone notifications" ("These need Let phones connect. A phone turns
     notifications on in its own Timber page, opened from the HTTPS address
     and added to the home screen."): "Notify phones when an agent needs you"
@@ -5719,6 +5725,17 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   13px `text2`, and "n times, last <time>" under it when it repeated. With
   no line, "Nothing has happened yet." Copy by hand opens over it where the
   browser does not let the page copy.
+- **Report a problem** (issue 1188), over the whole screen it was opened from,
+  also over a sheet and the connection log: a header like the diff's with Back and
+  "Report a problem", then a scrolling column 16px apart from the edges: "What
+  went wrong (optional)" over a field of three lines; "Add a screenshot", or the
+  picture small with "Remove screenshot"; "What will be sent" with who gets it in
+  12px `text2`; the whole text in 11px mono `text2` on `surface` with a 1px `line`
+  around it; and Send in the `text` fill. After Send, one line of what came of it
+  and Close. Reports that wait follow under "Waiting to be sent", each a row with
+  its line, time and reason, and Discard. With the switch on, a 44px round button
+  with a flag in `text2` on `bgRaised` sits at the right edge, halfway down, above
+  sheets.
 - **Add repository** (issue 914), from the button at the end of the Workspace
   list: a header like Settings' with Back, "Add repository", and the
   connection, then a scroller that never moves the page. First the folder's path
@@ -5784,7 +5801,9 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   only this switch until it is on. On an iPhone or iPad only, a row of help with
   no switch (issue 1159): "If the screen does not turn" in 14px `text`, and under
   it in 12px `text2` to turn off Portrait Orientation Lock, with two more
-  sentences in the home-screen app (see [docs/phone.md](phone.md)). Last, a row "Disconnect this phone from the desktop" ("Leave
+  sentences in the home-screen app (see [docs/phone.md](phone.md)). Then "Report a
+  problem" (issue 1188), with a 36px "Report" button and in its note how many
+  reports wait, and a switch "Report button on every screen", off at first. Last, a row "Disconnect this phone from the desktop" ("Leave
   the demo" in the demo) with a 36px "Disconnect" button in `text2`, which
   forgets the desktop and goes to Welcome, or leaves the demo. In the
   Workspace header the gear sits against the sun with no gap.

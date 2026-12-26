@@ -3,6 +3,7 @@ import { b64url, fromB64url } from "../shared/phone/secure-channel";
 import type { PushSubscriptionData } from "../shared/phone/push";
 import { type BrowserClipboard, browserClipboard } from "./clipboard";
 import type { DraftStorage } from "./file-drafts";
+import type { ReportStore } from "./report-queue";
 import type { Recording, RecordingListener } from "./desktop-dictation";
 import { dictationAvailable, transcriptsOf } from "./dictation";
 import { canRecord, startRecording } from "./recorder";
@@ -74,6 +75,10 @@ export interface PhonePlatform {
 		set(value: string): void;
 		clear(): void;
 	};
+	/** Whether "Report a problem" is on every screen (issue 1188), as `src/phone/terminal-switches.ts` writes a switch, or null when none is kept. */
+	reportButton: TextSizeStore;
+	/** The problem reports waiting to be sent (issue 1188), as `src/phone/report-queue.ts` writes them. */
+	reports: ReportStore;
 	/** The connection log, as `src/phone/connection-log.ts` writes it, or null when none is kept (issue 824). It outlives the desktop it is about: why this phone was refused is read after the page forgot the desktop. */
 	connectionLog: {
 		get(): string | null;
@@ -216,6 +221,8 @@ const KEY_ROW_KEY = "timber-phone-key-row";
 const FIT_WIDTH_KEY = "timber-phone-terminal-fit-width";
 const TAP_CURSOR_KEY = "timber-phone-terminal-tap-cursor";
 const ANSWERS_KEY = "timber-phone-answer-buttons";
+const REPORT_BUTTON_KEY = "timber-phone-report-button";
+const REPORTS_KEY = "timber-phone-reports";
 /** Where the service worker saves a tapped notification's session (push-notice.ts holds the same two). */
 const OPEN_CACHE = "timber-push";
 const OPEN_REQUEST = "./open-session";
@@ -251,6 +258,8 @@ export function browserPlatform(): PhonePlatform {
 		answers: kept(storage, ANSWERS_KEY),
 		folded: keptAndCleared(storage, FOLDED_KEY),
 		recentFiles: keptAndCleared(storage, RECENT_FILES_KEY),
+		reportButton: kept(storage, REPORT_BUTTON_KEY),
+		reports: browserReports(storage),
 		connectionLog: kept(storage, CONNECTION_LOG_KEY),
 		drafts: browserDrafts(storage),
 		places: keptAndCleared(storage, PLACES_KEY),
@@ -289,6 +298,24 @@ function browserDrafts(storage: () => Storage | null): DraftStorage {
 		}, false),
 		remove: name => attempt(held => held.removeItem(DRAFT_PREFIX + name), undefined),
 		names: () => attempt(held => Object.keys(held).filter(key => key.startsWith(DRAFT_PREFIX)).map(key => key.slice(DRAFT_PREFIX.length)), []),
+	};
+}
+
+/** The waiting problem reports, whose `set` says whether they were kept: a screenshot may not fit. */
+function browserReports(storage: () => Storage | null): ReportStore {
+	const value = keptAndCleared(storage, REPORTS_KEY);
+	return {
+		get: value.get,
+		clear: value.clear,
+		set(text) {
+			try {
+				const held = storage();
+				held?.setItem(REPORTS_KEY, text);
+				return held !== null;
+			} catch {
+				return false;
+			}
+		},
 	};
 }
 

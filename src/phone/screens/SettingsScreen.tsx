@@ -9,6 +9,8 @@ import { DictationRows } from "./DictationRows";
 import { KeyRowRow } from "./KeyRowRow";
 import { OrchestrationSwitch } from "./OrchestrationSwitch";
 import { PushRow } from "./PushRow";
+import type { Reports } from "../use-reports";
+import { ReportRows } from "./ReportRows";
 import { TerminalSwitches, type TerminalSwitchStores } from "./TerminalSwitches";
 import { TurnRow } from "./TurnRow";
 
@@ -29,14 +31,16 @@ export interface SettingsScreenProps {
 	keyRow?: TextSizeStore | undefined;
 	/** What to do when the screen does not turn (issue 1159). Absent or null means no row: this is no iPhone or iPad. */
 	turning?: { title: string; note: string } | null | undefined;
+	/** "Report a problem" and the switch for its button (issue 1188). Absent means no rows. */
+	reports?: Pick<Reports, "open" | "button" | "waiting"> | undefined;
 	onBack: () => void;
 	onDisconnect: () => void;
 }
 
 /**
- * The phone's Settings screen (issue 808): Orchestration (issue 1093), Notify this phone, the only place notifications are turned on, the worktree colors (issue 912), the key row (issue 1158), the terminal's width and cursor (issue 1161), the answer buttons (issue 1163), the dictation settings, what to do when the screen does not turn (issue 1159), and Disconnect.
+ * The phone's Settings screen (issue 808): Orchestration (issue 1093), Notify this phone, the only place notifications are turned on, the worktree colors (issue 912), the key row (issue 1158), the terminal's width and cursor (issue 1161), the answer buttons (issue 1163), the dictation settings, what to do when the screen does not turn (issue 1159), Report a problem (issue 1188), and Disconnect.
  */
-export function SettingsScreen({ status, push, terminals, dictation, orchestration, colors, onChangeColors, keyRow, turning, onBack, onDisconnect }: SettingsScreenProps) {
+export function SettingsScreen({ status, push, terminals, dictation, orchestration, colors, onChangeColors, keyRow, turning, reports, onBack, onDisconnect }: SettingsScreenProps) {
 	const scroller = useRef<HTMLDivElement>(null);
 	useKeepPlace(scroller);
 	return (
@@ -56,6 +60,7 @@ export function SettingsScreen({ status, push, terminals, dictation, orchestrati
 				{terminals !== undefined && <TerminalSwitches stores={terminals} />}
 				<DictationRows dictation={dictation} />
 				{turning != null && <TurnRow words={turning} />}
+				<ReportRows reports={reports} />
 				<section className="push-row">
 					<div className="push-line">
 						<span className="push-title">{status === "demo" ? "Leave the demo" : "Disconnect this phone from the desktop"}</span>

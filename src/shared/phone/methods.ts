@@ -13,6 +13,7 @@ import { readChopsParams, readRunChopParams } from "./chop-params";
 import { readMoveGroupParams, readPlaceRepositoryParams, readRepositoryOrderParams, readWorktreeOrderParams } from "./order-params";
 import { ISSUE_CREATE_WAIT_MS, type PhoneIssueWrites, issueUpdatePermission, readIssueAttemptParams, readIssueCreateParams, readIssuePeopleParams, readIssueUpdateParams } from "./issue-params";
 import type { AppCode } from "./offer";
+import { type PhoneReporting, readProblemReportParams } from "./reports";
 import { readAddFolderParams, readHostFoldersParams, readRemovePathParams } from "./repository-params";
 import { readBotSwitchParams } from "./bot-params";
 import { crewPlanPermission, readCrewAnswerParams, readCrewPauseParams, readCrewPlanDecisionParams, readCrewTaskParams, readPlanSessionParams } from "./crew-params";
@@ -272,6 +273,10 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * setBotEnabled turns on only a bot the person approved on the desktop. The
  * window's other bot and Slack calls (listBots, approveBot, newBot, the
  * slack* calls) are not here.
+ *
+ * Issue 1188 (problem reports): sendProblemReport saves what the page saw as
+ * a file beside the settings, once for its id, with a screenshot the phone
+ * uploaded as it uploads a file (./reports.ts). Nothing is run or typed.
  *
  * Issue 458 (Done and Discard): previewDone and applyDone are the window's own
  * Done, in its two steps, and discardFiles its own Discard, each with the
@@ -557,6 +562,8 @@ export const PHONE_METHODS = {
 	listChops: { kind: "engine", writes: false, wait: "answer", params: (params: unknown) => checked(readChopsParams, params) },
 	readChopOptions: { kind: "engine", writes: false, wait: "answer", params: (params: unknown) => checked(readRepositoryParam, params) },
 	runChop: { kind: "engine", writes: true, wait: "write", params: (params: unknown) => checked(readRunChopParams, params) },
+	// Issue 1188: what this phone saw, for a problem report the desktop saves as a file. The bridge answers it, since it takes the phone's own upload as the screenshot.
+	sendProblemReport: { kind: "socket", writes: true, wait: "write", waitMs: 30_000, params: (params: unknown) => checked(readProblemReportParams, params) },
 	// Issue 860: a one-time code for this phone's home-screen app. The bridge makes it for the phone that asks.
 	newAppCode: { kind: "socket", writes: true, wait: "answer", params: none },
 } as const satisfies Record<string, PhoneMethodEntry> & ArgumentNames;
@@ -760,13 +767,13 @@ interface WidenCall {
  * Every call the bridge answers itself, as the page makes it: the phone's own interfaces, and the calls a save makes
  * in turn. Each socket method must be one of these, or `PhoneSocketResult` does not compile.
  */
-type PhoneSocketCalls = Omit<PhoneTerminals, "widenTerminal"> & WidenCall & PhonePush & PhoneUploads & PhoneFileSaveCalls & PhoneClipCalls & Pick<PhoneLive, "readPermissions" | "watchWorktree"> & PhoneHandover & Pick<PhoneIssueWrites, "readIssueAttempt">;
+type PhoneSocketCalls = Omit<PhoneTerminals, "widenTerminal"> & WidenCall & PhonePush & PhoneUploads & PhoneFileSaveCalls & PhoneClipCalls & Pick<PhoneLive, "readPermissions" | "watchWorktree"> & PhoneHandover & Pick<PhoneIssueWrites, "readIssueAttempt"> & PhoneReporting;
 
 /** What the bridge answers a socket method with, and what the page reads its answer as (issue 1081). */
 export type PhoneSocketResult<Method extends PhoneSocketMethod> = Awaited<ReturnType<PhoneSocketCalls[Method]>>;
 
 /** What the phone page may call of the desktop. Its screens take this, never the socket. */
-export type PhoneEngine = Pick<Engine, PhoneEngineMethod | PhoneEngineListener> & PhoneTerminals & PhonePush & PhoneUploads & PhoneFileEditing & PhoneClips & PhoneLive & PhoneHandover & PhoneIssueWrites;
+export type PhoneEngine = Pick<Engine, PhoneEngineMethod | PhoneEngineListener> & PhoneTerminals & PhonePush & PhoneUploads & PhoneFileEditing & PhoneClips & PhoneLive & PhoneHandover & PhoneIssueWrites & PhoneReporting;
 
 /** Whether `name` is on the allowlist. Only its own keys count, never what every object has. */
 export function isPhoneMethod(name: string): name is PhoneMethod {

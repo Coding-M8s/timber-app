@@ -22,6 +22,16 @@ export const HELLO_TIMEOUT_MS = 5000;
 /** The largest message the bridge takes from a phone. A larger one closes the socket. */
 export const MAX_MESSAGE_BYTES = 64 * 1024;
 
+/**
+ * Whether a request fits in one message the bridge takes (`MAX_MESSAGE_BYTES`).
+ * The sealed frame carries the JSON as base64, so it grows by a third; the
+ * rest is room for the request's id and method, the box's tag, and the frame.
+ */
+export function fitsOneMessage(params: unknown): boolean {
+	const bytes = new TextEncoder().encode(JSON.stringify(params)).length;
+	return bytes <= Math.floor(MAX_MESSAGE_BYTES * 3 / 4) - 1024;
+}
+
 /** How many phone reads may run at once, over every socket, since a read runs on after its socket closes. One over it is answered with an error, and the socket stays open. */
 export const MAX_READS_IN_FLIGHT = 8;
 
