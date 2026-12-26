@@ -151,7 +151,9 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   tests/screens, one per name in `SCREEN_NAMES` (tests/support/screens.ts).
   `bun run test:screens:update` writes them. A page is **held still** for
   them: clock, random numbers, animations, and caret stopped
-  (tests/support/still.ts).
+  (tests/support/still.ts). The **pinned Chrome** takes them: the Chrome for
+  Testing version in chrome-pin.json, the same locally and in CI
+  (`bun run fetch:chrome`).
 - **Latest read.** The store's rule that an older answer never replaces a
   newer one. Each read takes a ticket when it asks, and its answer or error
   is out of date by one of two rules of thumb: keyed reads, such as a

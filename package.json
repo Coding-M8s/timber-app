@@ -36,6 +36,7 @@
     "dev:hmr": "concurrently --kill-others --success first \"bun run hmr\" \"bun run start\"",
     "typecheck:desktop": "electrobun prepare && tsc --noEmit -p tsconfig.desktop.json",
     "fetch:timber": "bun scripts/fetch-timber.ts",
+    "fetch:chrome": "bun scripts/fetch-chrome.ts",
     "build": "bun scripts/fetch-timber.ts && electrobun prepare && vite build && bun run build:phone && bun run build:host && electrobun build --env=stable",
     "build:canary": "bun scripts/fetch-timber.ts && electrobun prepare && vite build && bun run build:phone && bun run build:host && electrobun build --env=canary"
   },

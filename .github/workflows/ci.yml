@@ -42,6 +42,10 @@ jobs:
       # the app bundles (timber-pin.json), checked against its SHA-256.
       - name: Install Timber
         run: bun scripts/fetch-timber.ts --add-to-path
+      # The screenshot tests run on a pinned Chrome (chrome-pin.json), so
+      # they draw here what they draw on a developer's machine.
+      - name: Fetch the pinned Chrome
+        run: bun scripts/fetch-chrome.ts
       # On a new runner Chrome is read from a cold disk, which with several
       # starting at once took up to the 20 seconds a browser test gives it
       # (tests/support/browser.ts). Started once alone, it is in memory.

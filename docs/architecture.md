@@ -378,7 +378,8 @@ built handler set:
 
 The files named `*-browser.test.ts` drive the interface in the installed
 Chrome or Chromium over its debugging protocol (`tests/support/browser.ts`),
-and are skipped where none is installed. `openSidebarPage` opens one of the
+and are skipped where none is installed. The
+[screenshot tests](#screenshot-tests) run on a pinned Chrome instead. `openSidebarPage` opens one of the
 pages in `tests/support/*-page.tsx`, the app over the mock engine. Each
 starts the app with `mountTestApp` (`tests/support/mount-test-app.tsx`),
 which does what `src/mainview/main.tsx` does first: it puts the saved theme
@@ -474,13 +475,32 @@ holds one image for each name in `SCREEN_NAMES` and no other, and acts out
 `expectScreen`'s cases on temporary folders: a match, a change within the
 tolerance, a mismatch, a missing or unreadable kept image, and an update.
 
-The tests run on Linux with Chrome or Chromium, and are skipped elsewhere:
-another system draws text differently. Text is in the bundled Geist fonts, so
-a developer's Linux machine and CI's runner should draw the same, but CI is
-the reference. Its runner's Chrome is updated with the runner image, and a
-new Chrome can draw text a little differently and fail these tests with no
-change to the code; the failure names the Chrome that took the screen. Then
-copy the `.now.png` images from the artifact into `tests/screens`.
+The screenshot tests run on one pinned Chrome, a
+[Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/)
+build, and not on the installed one (issue 1270): a developer's machine and
+CI's runner had different versions, so an image made on one failed on the
+other. `chrome-pin.json` names the version and the SHA-256 of its Linux x64
+zip. `bun run fetch:chrome` (`scripts/fetch-chrome.ts`) downloads it, checks
+the SHA-256, and unpacks it with `unzip` into
+`${XDG_CACHE_HOME:-~/.cache}/timber-app-tests/chrome`, in a folder named by
+the version and the start of the hash. Unlike Timber in `vendor/`, it is not
+part of the app and is about 414 MB unpacked, so every worktree shares one
+copy. CI and the release fetch it in a step before the tests.
+`CHROME_BIN` does not change which Chrome the screenshot tests use, and every
+other browser test still runs on the installed one.
+
+The screenshot tests run on Linux x64 only, and are skipped elsewhere:
+another system draws text differently, and the kept images were never tried
+on Linux arm64. On Linux x64 without the pinned Chrome they fail, naming the
+command that fetches it, rather than being skipped, so a run never passes
+with the screens unchecked. `tests/support/pinned-chrome.ts` holds the pin
+and these rules.
+
+To move to another version, run `bun run fetch:chrome --pin <version>`, which
+downloads it and writes its version and SHA-256 into `chrome-pin.json`; that
+hash is of what was downloaded over HTTPS then, and guards the downloads
+after it. Then run `bun run test:screens:update`, look at any image that
+changed, and commit them with the pin.
 
 ### The desktop test
 

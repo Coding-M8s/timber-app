@@ -104,12 +104,17 @@ a hook was added gets it once rebased onto `main`.
 
 ## Running tests
 
+On Linux x64, run `bun run fetch:chrome` once first: without the
+[screenshot tests](#screenshot-tests)' Chrome, their three files fail, and
+`bun run coverage` stops before it writes its map.
+
 ```bash
 bun run test                          # every file, in parallel workers
 bun run test tests/terminals.test.ts  # one file, or a few
 bun run test:serial                   # one process, for debugging
 bun run test:desktop                  # the built app: restart, pane menu, and tab drag (Linux)
-bun run test:screens:update           # write the screenshot tests' kept images (Linux)
+bun run fetch:chrome                  # the pinned Chrome of the screenshot tests (Linux x64)
+bun run test:screens:update           # write the screenshot tests' kept images (Linux x64)
 bun run test:webkit                   # the browser tests listed for WebKit, in WebKitGTK (Linux, needs webkit2gtk-driver)
 ```
 
@@ -152,15 +157,6 @@ Delete that folder to build them again regardless. A browser a test file left
 open, such as after a failed test, is closed when the file ends
 (`tests/support/cleanup.ts`).
 
-The screenshot tests (`tests/screens-*-browser.test.ts`) compare the main
-screens with their kept images in `tests/screens`, on Linux only; see
-[the architecture](docs/architecture.md#screenshot-tests). When a change
-moves a screen on purpose, run `bun run test:screens:update` and look at
-the new images before committing them. When CI fails one, its
-`screen-diffs-<shard>` artifact holds the kept, current (`.now.png`), and
-difference images; a current image copied over the kept one is the update
-CI agrees with.
-
 When the shards drift apart, such as after many new files that run with the
 median, refresh every duration from a CI run on a pull request or on main.
 Each shard uploads its own files' measured durations as `timings-<shard>`;
@@ -171,6 +167,27 @@ gh run download <run-id> --pattern 'timings-*' --dir timings
 jq -s '{version: 1, files: (map(.files) | add)}' timings/*/timings.json > tests/timings.json
 rm -r timings
 ```
+
+### Screenshot tests
+
+The screenshot tests (`tests/screens-*-browser.test.ts`) compare the main
+screens with their kept images in `tests/screens`, on Linux x64 only; see
+[the architecture](docs/architecture.md#screenshot-tests). They run on a
+pinned Chrome (`chrome-pin.json`), the same as CI's, whatever Chrome is
+installed: `bun run fetch:chrome` downloads it once for every worktree. It
+needs `unzip`. When a change moves a screen on purpose, run
+`bun run test:screens:update` and look at the new images before committing
+them.
+
+When you cannot run them, on another system, CI's `screen-diffs-<shard>`
+artifact holds the kept, current (`.now.png`), and difference images of a
+failed screen; copy the current image over the kept one.
+
+To change the Chrome version, run `bun run fetch:chrome --pin <version>`, then
+`bun run test:screens:update`, and commit `chrome-pin.json` with any images
+that changed. Older versions stay in
+`~/.cache/timber-app-tests/chrome` (under `XDG_CACHE_HOME` when set), about
+414 MB each; delete the folders you no longer need.
 
 ## Making changes
 

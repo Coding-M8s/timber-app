@@ -8,7 +8,7 @@ import { SCREENS_READY, describeScreens, expectScreen } from "./support/screens"
  * compared with its kept image in tests/screens. Settings is in
  * ./screens-settings-browser.test.ts and the phone in
  * ./screens-phone-browser.test.ts, so no one file holds a CI shard up.
- * Linux only, with a browser: see describeScreens.
+ * Linux x64 only, on the pinned Chrome: see describeScreens.
  */
 
 const STORE = "window.timberTestStore";
