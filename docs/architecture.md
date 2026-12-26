@@ -5715,10 +5715,14 @@ Each repository's board lists issues that Timber reads with its own logins.
   dragged at once can drop. `prepareMove` reads what is missing as a card
   is pressed, and `moveIssue` runs `updateIssue` once, puts the card back
   at once on a failure, reads the board again after any outcome, and only
-  then takes a moved card off `moving`, so it never flickers back. Those
-  reads go one after another (`readAfterMove`): a read already running
-  when a second move wrote could hold the issue as it was, and the board
-  skips a read asked for while one runs. On GitHub with a Project set but
+  then takes a moved card off `moving`, so it never flickers back. A list
+  is read by one request at a time (`keepList`). A move, an assignment, a
+  field change, a new issue, and Start work count as a change
+  (`issuesChanged`): a read of the list after one waits for the read that
+  runs, which may hold the issue as it was, and then asks once more,
+  however many changes came in meanwhile. A second refresh made while
+  the first still reads the trackers is the same refresh, so what made it
+  waits for the lists too. On GitHub with a Project set but
   its options not read (another list, or a failed read), `prepareMove`
   reads the issue's own (`needsOwnStatuses`). `refuseMove` puts why a
   drop moved nothing in the note.

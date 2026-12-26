@@ -4430,6 +4430,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	const changeBoard = (repository: string, change: (board: IssueBoard) => IssueBoard) =>
 		update({ issueBoards: { ...state.issueBoards, [repository]: change(boardOf(repository)) } });
 
+	/** How many changes this window made to the issues of each repository. A list asked before the latest may answer with an issue as it was. */
+	const issueChanges = new Map<string, number>();
+	const changesOf = (repository: string) => issueChanges.get(repository) ?? 0;
+	const issuesChanged = (repository: string) => void issueChanges.set(repository, changesOf(repository) + 1);
+
 	/** What the board of a repository shows now, with the list, the custom and saved filters, and the milestone remembered for it. */
 	const boardNow = (repository: string) => boardView(boardOf(repository), state.layout.issueLists[repository], state.layout.issueFilters[repository], state.layout.savedIssueFilters[repository], state.layout.issueMilestones[repository]);
 
@@ -4482,6 +4487,42 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		...(filters.milestone === null ? {} : { milestone: filters.milestone }),
 	});
 
+	/** The list reads running now, by repository and board key, each with the count of changes it was asked after. */
+	const listReads = new Map<string, { changes: number; done: Promise<unknown> }>();
+
+	/**
+	 * Read one list onto the board under `key`. While a read of it runs, no
+	 * other is made: a call waits for it, and reads after it only when a change
+	 * was made since it was asked. So any number of changes made during one read
+	 * cause one more. Answers what it read and what the board showed just
+	 * before, or null when the read it waited for is new enough.
+	 */
+	async function keepList(repository: string, key: string, ask: () => Promise<IssueListResult>): Promise<{ result: IssueListResult; before: ReturnType<typeof boardNow> } | null> {
+		const id = JSON.stringify([repository, key]);
+		const needed = changesOf(repository);
+		for (let running = listReads.get(id); running !== undefined; running = listReads.get(id)) {
+			// A read that failed is its own caller's to report.
+			await running.done.catch(() => {});
+			if (running.changes >= needed) return null;
+		}
+		const changes = changesOf(repository);
+		const read = (async () => {
+			try {
+				const result = await ask();
+				const before = boardNow(repository);
+				changeBoard(repository, board => withRead(board, key, { result, at: Date.now(), changes }));
+				return { result, before };
+			} finally {
+				// Gone before anyone waiting goes on, so none of them waits for it twice.
+				listReads.delete(id);
+			}
+		})();
+		listReads.set(id, { changes, done: read });
+		// Marked once the read is listed, so whoever hears of it here waits for this one.
+		changeBoard(repository, board => withReading(board, key));
+		return read;
+	}
+
 	/**
 	 * Read one list onto the board, narrowed by custom and saved filters when
 	 * `filters` names their IDs. `back` is the list shown before a toggle was turned to
@@ -4489,13 +4530,12 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 * back to it, and it is remembered again.
 	 */
 	async function listOnBoard(repository: string, tracker: IssueTracker, list: IssueList, back: IssueList | null = null, filters: ListFilters = NO_FILTERS): Promise<void> {
-		const key = boardKey(tracker, list, filters);
-		if (boardOf(repository).reading.includes(key)) return;
-		changeBoard(repository, board => withReading(board, key));
-		const result = await engine.listIssues({ repository, list, tracker, ...narrowedBy(filters) });
 		// Kept under its own tracker, list, and filters, so an answer that comes late never shows on another list.
-		const before = boardNow(repository);
-		changeBoard(repository, board => withRead(board, key, { result, at: Date.now() }));
+		const key = boardKey(tracker, list, filters);
+		const read = await keepList(repository, key, () => engine.listIssues({ repository, list, tracker, ...narrowedBy(filters) }));
+		// The read waited for is new enough, and its own caller does what follows it.
+		if (read === null) return;
+		const { result, before } = read;
 		renameFromList(repository, result);
 		let after = boardNow(repository);
 		const wasShown = before.list === list && boardKey(tracker, list, viewFilters(before)) === key;
@@ -4517,11 +4557,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 */
 	async function labelOnBoard(repository: string, again = false): Promise<void> {
 		const view = boardNow(repository);
+		const { tracker } = view;
 		const read = labelRead(boardOf(repository), view, state.layout.quickFilters[repository] ?? noQuickFilters());
-		if (read === null || view.tracker === null || read.reading || (read.latest !== null && !again)) return;
-		changeBoard(repository, board => withReading(board, read.key));
-		const result = await engine.listIssues({ repository, list: "open", tracker: view.tracker, label: read.label, ...narrowedBy(viewFilters(view)) });
-		changeBoard(repository, board => withRead(board, read.key, { result, at: Date.now() }));
+		if (read === null || tracker === null || (!again && (read.reading || read.latest !== null))) return;
+		await keepList(repository, read.key, () => engine.listIssues({ repository, list: "open", tracker, label: read.label, ...narrowedBy(viewFilters(view)) }));
 	}
 
 	/**
@@ -4676,12 +4715,17 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const milestoneUnread = picked?.tracker === tracker && board.milestones[tracker] === undefined;
 		const first = milestoneUnread || (tracker === "jira" && (unread(board.filters, state.layout.issueFilters[repository]) || unread(board.savedFilters, state.layout.savedIssueFilters[repository])));
 		const started = Date.now();
+		const changes = changesOf(repository);
 		const boardRead = filtersOnBoard(repository, tracker, !first);
 		const filters = Promise.all([boardRead, savedFiltersOnBoard(repository, tracker, boardRead, !first), milestonesOnBoard(repository, tracker, !first)]);
 		if (first) await filters;
 		if (boardNow(repository).tracker !== tracker) return;
 		// The filters reads already read the list they narrowed, when the ticks applied then.
-		const readSince = (read: { list: IssueList; filters: ListFilters }) => (boardOf(repository).latest[boardKey(tracker, read.list, read.filters)]?.at ?? -Infinity) >= started;
+		const readSince = (read: { list: IssueList; filters: ListFilters }) => {
+			const kept = boardOf(repository).latest[boardKey(tracker, read.list, read.filters)];
+			// One that landed since may still have been asked before a change.
+			return kept !== undefined && kept.at >= started && (kept.changes ?? 0) >= changes;
+		};
 		const reads = listsToRead(boardOf(repository), state.layout.issueLists[repository], state.layout.issueFilters[repository], state.layout.savedIssueFilters[repository], state.layout.issueMilestones[repository]).filter(read => !first || !readSince(read));
 		await Promise.all([filters, ...reads.map(read => listOnBoard(repository, tracker, read.list, null, read.filters))]);
 		await labelOnBoard(repository, true);
@@ -4711,11 +4755,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	async function openIssuesOnBoard(repository: string, tracker: IssueTracker): Promise<void> {
-		const key = boardKey(tracker, "open");
-		if (boardOf(repository).reading.includes(key)) return;
-		changeBoard(repository, board => withReading(board, key));
-		const result = await engine.listIssues({ repository, list: "open", tracker });
-		changeBoard(repository, board => withRead(board, key, { result, at: Date.now() }));
+		await keepList(repository, boardKey(tracker, "open"), () => engine.listIssues({ repository, list: "open", tracker }));
 	}
 
 	// How many times the questions were heard, so the first answer never takes the place of a later one.
@@ -4861,11 +4901,20 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (refusal !== null) showToast(refusal, true);
 	}
 
-	const refreshingTrackers = new Set<string>();
-	async function refreshBoard(repository: string): Promise<void> {
-		if (refreshingTrackers.has(repository)) return;
-		refreshingTrackers.add(repository);
-		await trackersOnBoard(repository).finally(() => refreshingTrackers.delete(repository));
+	/** The refreshes still reading the trackers. Their lists are not asked yet, so a second caller waits for the same one. */
+	const refreshingTrackers = new Map<string, Promise<void>>();
+	function refreshBoard(repository: string): Promise<void> {
+		const running = refreshingTrackers.get(repository);
+		if (running !== undefined) return running;
+		const refresh = trackersOnBoard(repository)
+			.finally(() => refreshingTrackers.delete(repository))
+			.then(() => readRefreshedBoard(repository));
+		refreshingTrackers.set(repository, refresh);
+		return refresh;
+	}
+
+	/** What a Refresh reads once it knows the trackers. */
+	async function readRefreshedBoard(repository: string): Promise<void> {
 		// The Project's statuses are read again with the next list.
 		changeBoard(repository, board => withMovesForgotten({ ...board, statusesFresh: false }));
 		const { details, people } = boardOf(repository);
@@ -4895,6 +4944,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			result = { outcome: "failed", reason: "failed", message: unheard("the assignment", error), detail: null };
 		}
 		changeBoard(repository, board => withAssigning(board, at, false));
+		issuesChanged(repository);
 		const said = describeAssigned(result, tracker, key, choice);
 		showToast(said.text, said.problem);
 		// Read again whatever happened, so the card, the List, and the panel show who has it now.
@@ -4914,6 +4964,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			result = { outcome: "failed", reason: "failed", message: unheard(`the ${change.field} change`, error), detail: null };
 		}
 		changeBoard(repository, board => withChanging(board, at, false));
+		issuesChanged(repository);
 		const said = describeFieldChanged(result, tracker, key, change);
 		showToast(said.text, said.problem);
 		// Read again whatever happened, so the card, the List, and the panel show the field as it is now.
@@ -4928,7 +4979,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		} catch (error) {
 			result = { outcome: "failed", reason: "unreadable", message: `${unheard("the new issue", error)}. The issue may have been made; look in the tracker before trying again.` };
 		}
-		if (result.outcome === "created") void readBoardLists(repository);
+		if (result.outcome === "created") {
+			issuesChanged(repository);
+			void readBoardLists(repository);
+		}
 		return result;
 	}
 
@@ -5007,6 +5061,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		} catch (error) {
 			result = { outcome: "failed", reason: "failed", message: unheard("the move", error), detail: null };
 		}
+		issuesChanged(repository);
 		const shownKey = issueKeyLabel(tracker, issue.key);
 		const outcome = readMove(result, shownKey, target.name);
 		// A Timber swapped for an older one since the read: its moves go forward only from now on.
@@ -5015,23 +5070,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 		if (!outcome.moved) changeBoard(repository, current => withMoveEnded(current, issue.url, { text: outcome.message, failed: true }));
 		// Read again whatever happened: a move that timed out may have landed. A card that moved stays in its new place until the list says so.
-		await readAfterMove(repository);
+		await refreshBoard(repository);
 		if (outcome.moved) changeBoard(repository, current => withMoveEnded(current, issue.url, { text: describeMoved(issue, target.name), failed: false }));
 		return outcome.moved;
-	}
-
-	/** Each board's latest read after a move, so the next move's read waits for it. */
-	const afterMoves = new Map<string, Promise<void>>();
-
-	/**
-	 * Read the board again after a move, once the read after the move before
-	 * is done: a read already running when this move wrote may hold the
-	 * issue as it was, and a read asked for while one runs is not made.
-	 */
-	function readAfterMove(repository: string): Promise<void> {
-		const read = (afterMoves.get(repository) ?? Promise.resolve()).then(() => refreshBoard(repository));
-		afterMoves.set(repository, read);
-		return read;
 	}
 
 	async function postIssueComment(repository: string, body: string): Promise<boolean> {
@@ -5083,6 +5124,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (result.outcome !== "cancelled" && result.created && result.worktree) await tagCreated(repository, [result.worktree.path], tag);
 		await reloadOne(repository);
 		if (stay) {
+			// Start work may have assigned the issue.
+			issuesChanged(repository);
 			// The board stays open, so it is read again: the card then offers its worktree, not Start work.
 			if (boardShown(onScreen(state)) === repository) void refreshBoard(repository);
 		} else if (result.outcome !== "cancelled" && result.worktree) selectReported(repository, result.worktree);

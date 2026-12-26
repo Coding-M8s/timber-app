@@ -27,6 +27,8 @@ import type { PickedMilestone } from "../../shared/layout";
 export interface BoardRead {
 	result: IssueListResult;
 	at: number;
+	/** How many changes to the repository's issues the window had made when it was asked (issue 1282). */
+	changes?: number;
 }
 
 /** A list Timber read: found, or none. */
