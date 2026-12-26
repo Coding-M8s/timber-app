@@ -4,7 +4,7 @@ import { dispatchWorktreeRequest } from "../src/shared/dispatch";
 import type { WorktreeCommandResult } from "../src/shared/model";
 import type { SetupWait } from "../src/shared/setup-wait";
 import type { TerminalSession } from "../src/shared/terminal";
-import { REPOSITORY, failed, issue, made, pathOf, setUp, settle } from "./support/dispatch-scene";
+import { REPOSITORY, failed, issue, linked, made, pathOf, setUp, settle } from "./support/dispatch-scene";
 
 /** What Dispatch does (issue 1091), over parts that record what they were asked, with places for all. The queue is tests/dispatch-queue.test.ts's. */
 
@@ -169,6 +169,39 @@ describe("a dispatch", () => {
 		await settle();
 		expect(scene.created.map(request => request.name)).toEqual(["github:51"]);
 		expect(scene.opened).toEqual([]);
+	});
+});
+
+describe("a sleeping agent", () => {
+	// A worktree's id is not its path, so the listing is what tells where an agent sleeps.
+	const renamed = () => ({ ...linked("51"), id: "id-51" });
+
+	test("keeps its worker's place, found by the worktree's id", async () => {
+		const scene = setUp({ limit: 1 });
+		await scene.dispatch(issue("51"), issue("52"));
+		await settle();
+		scene.worktrees.splice(0, 1, renamed());
+		scene.sleeping.add("id-51");
+		scene.endAgent("51");
+		await settle();
+		expect(scene.created.map(request => request.name)).toEqual(["github:51"]);
+		expect((await scene.state()).taken).toBe(1);
+	});
+
+	test("is still counted when it is put to sleep while the listing is being answered", async () => {
+		const scene = setUp({ limit: 1 });
+		await scene.dispatch(issue("51"), issue("52"));
+		await settle();
+		scene.worktrees.splice(0, 1, renamed());
+		scene.hooks.listed = () => {
+			scene.hooks.listed = () => {};
+			scene.sleeping.add("id-51");
+			scene.sessions.length = 0;
+		};
+		scene.runner.resume(false);
+		await settle();
+		expect(scene.created.map(request => request.name)).toEqual(["github:51"]);
+		expect((await scene.state()).taken).toBe(1);
 	});
 });
 

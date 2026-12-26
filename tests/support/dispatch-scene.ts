@@ -93,15 +93,27 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 	let saved: SavedDispatches = { workers: [], queue: [], limit: options.limit ?? 20 };
 	/** The keys of every issue asked for, open with nothing in the way, unless a test says otherwise. */
 	const openIssues = () => tracker.open ?? saved.queue.flatMap(task => isFix(task) || tracker.closed.has(task.key) ? [] : [listedIssue(task.key)]);
+	const listing = () => ({ path: REPOSITORY, failure: null, remotes: ["origin"], worktrees: [...worktrees] }) as unknown as Repository;
+	/** What happens while the last listing is being answered, set by a test. */
+	const hooks = { listed: () => {} };
 	const parts: DispatchParts = {
 		repositories: async () => [REPOSITORY],
 		includes: async path => path === REPOSITORY,
-		find: async () => ({ path: REPOSITORY, failure: null, remotes: ["origin"], worktrees: [...worktrees] }) as unknown as Repository,
-		agents: async () => agents,
+		find: async () => listing(),
+		async known() {
+			await Promise.resolve();
+			hooks.listed();
+			return listing();
+		},
+		async preferences() {
+			const crew = { name: "Duo", ...(state.implementer === null ? {} : { implementer: state.implementer }), ...(state.rules.length === 0 ? {} : { rules: state.rules }) };
+			const none = state.implementer === null && state.rules.length === 0;
+			return {
+				agents, agentSignInKinds: {}, showOrchestration: state.enabled, planHoldPercent: amounts.floor, orchestratorReservePercent: amounts.reserve,
+				crews: { list: none ? [] : [crew], default: none ? "" : "Duo", repositories: {} },
+			};
+		},
 		programOf: programByName,
-		signInKinds: async () => ({}),
-		crews: async () => state.implementer === null && state.rules.length === 0 ? { list: [], own: null }
-			: { list: [{ name: "Duo", ...(state.implementer === null ? {} : { implementer: state.implementer }), ...(state.rules.length === 0 ? {} : { rules: state.rules }) }], own: "Duo" },
 		workflows: async () => workflows.list,
 		setupWait: async () => options.wait ?? null,
 		async create(request) {
@@ -121,9 +133,8 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 			sessions.push(session);
 			return { outcome: "opened", session };
 		},
-		sessions: async () => sessions,
-		agentsIn: async () => [...sleeping, ...sessions.filter(session => session.kind === "agent" && session.state.kind === "running").map(session => session.path)],
-		enabled: async () => state.enabled,
+		sessions: () => sessions,
+		sleeping: () => [...sleeping],
 		ready: () => state.ready,
 		elsewhere: () => state.elsewhere,
 		async listIssues(request) {
@@ -164,7 +175,6 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 		},
 		accountFor: row => row.command.split(" ")[0]!,
 		orchestrators: () => orchestrators,
-		planAmounts: async () => ({ ...amounts }),
 		clock: {
 			now: () => clock.time,
 			later(milliseconds, run) {
@@ -177,7 +187,7 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 	let runner = createDispatchRunner(parts);
 	return {
 		get runner() { return runner; },
-		agents, workflows, tracker, sleeping, reads, switches: state, saved: () => saved, plans, asked, orchestrators, amounts,
+		agents, workflows, tracker, sleeping, hooks, reads, switches: state, saved: () => saved, plans, asked, orchestrators, amounts,
 		/** How long until each timer the runner set runs. */
 		timers: () => [...clock.timers].map(timer => timer.at - clock.time),
 		/** Time passes, and each timer that came due runs. */
