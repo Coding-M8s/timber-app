@@ -6436,8 +6436,10 @@ so it goes on when the window reloads, and a phone can ask for it later
   a quit during setup frees the place at the next launch, where the board
   says that the agent did not start. An agent that ran at quit and cannot
   come back keeps its place, and no other starts instead of it, until Start now, a
-  higher limit, or removing its worktree. Running and sleeping agents are
-  read at one moment (`agentsIn`).
+  higher limit, or removing its worktree. The runner awaits the last listing
+  (`known`), which turns sleeping worktree ids into paths, then reads running
+  and sleeping agents with nothing awaited between (`liveIn`), so one being
+  put to sleep is never in neither.
 - **What makes it look again.** A session that ended, a sleeping chip that
   was closed, a listing without a worker's worktree, a read of the pull
   requests, and every press do. The window reads the pull requests after each

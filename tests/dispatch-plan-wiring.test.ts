@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { createDispatches } from "../src/bun/engine-parts";
 import type { AgentSetting } from "../src/shared/agent";
 import { defaultPreferences } from "../src/shared/preferences";
-import { PLAN_NOW, REPOSITORY, issue, listedIssue, planRead, settle } from "./support/dispatch-scene";
+import { PLAN_NOW, REPOSITORY, issue, listedIssue, pathOf, planRead, settle } from "./support/dispatch-scene";
 
 /** What the main process gives Dispatch of the plan limits (issue 1230): the reader, the orchestrators, and the two amounts. */
 test("the plan limits come from the reader, the orchestrators from the sessions and sleeping ones, the amounts from Settings", async () => {
@@ -51,4 +51,17 @@ test("the plan limits come from the reader, the orchestrators from the sessions 
 	expect(accounts).toContain("Codex");
 	expect((await dispatches.read(REPOSITORY))!.queue[0]!.limit?.why).toBe("Codex's 5-hour limit has 20% left, kept for the orchestrator.");
 	dispatches.forget(REPOSITORY);
+});
+
+test("a place is held by an agent that sleeps, found in the last listing by its worktree's id", async () => {
+	const dispatches = createDispatches({
+		repositories: { watchTargets: async () => [{ path: REPOSITORY }], includes: async () => true, find: async () => null, findKnown: async () => ({ worktrees: [{ id: "id-51", path: pathOf("51") }] }) },
+		preferences: { load: async () => defaultPreferences() },
+		terminals: { list: () => [], orchestratorAgents: () => [], commandProgram: () => null },
+	} as unknown as Parameters<typeof createDispatches>[0], {
+		saved: { read: async () => ({ workers: [{ ...issue("51"), worktree: pathOf("51") }], queue: [], limit: 3 }), change: async () => {} },
+		sleeping: () => ["id-51"],
+		sleepingOrchestrators: () => [],
+	} as unknown as Parameters<typeof createDispatches>[1]);
+	expect((await dispatches.read(REPOSITORY))!.taken).toBe(1);
 });

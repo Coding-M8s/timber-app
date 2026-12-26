@@ -3,7 +3,7 @@ import { choiceOf, commandModels } from "./agent-model";
 import { type AgentSignInKinds, whyAgentMayNot } from "./agent-rules";
 import { modelsApart } from "./agent-usage";
 import { describeCommandLine } from "./command-line";
-import type { Crew, Role } from "./crews";
+import { type Crew, type CrewSettings, type Role, crewFor } from "./crews";
 import {
 	type DispatchAnswer, type DispatchCrew, type DispatchFailure, type DispatchFix, type DispatchRequest, type DispatchState, type DispatchTask, type DispatchedWorker, type Implementer, type IssueRef, type PlanLimit, type QueueLine, type TaskRef,
 	dispatchAgentRequest, dispatchWorktreeRequest, isFix, readDispatchRequest, sameTask, taskKey, taskName, taskRef, whyNotDispatched, withDispatchedWorker, worktreeOfIssue,
@@ -18,11 +18,15 @@ import { messageOf } from "./error-message";
 import { type WorkerStack, heardIssue, heardPulls, mergeBaseFor, sameAddress, savedOnBlocker, workerStack } from "./stacked-start";
 import type { NewWorktreeRequest, ReportedWorktree, Repository, WorktreeCommandResult } from "./model";
 import { type PlanAmounts, type PlanReading, judgePlan } from "./plan-hold";
+import type { Preferences } from "./preferences";
 import type { PullRequestList, PullRequestState } from "./pull-requests";
 import { type SetupWait, setupExitOf, setupWaitReason, waitsForSetup } from "./setup-wait";
 import { type OpenTerminalRequest, type OpenTerminalResult, type TerminalChange, type TerminalSession, WORKTREE_SETUP_SESSION_NAME } from "./terminal";
 import type { Workflow, WorkflowList } from "./workflows";
 import { assigneeRefusal } from "./worktree-commands";
+
+/** What Dispatch reads of Settings. */
+export type DispatchPreferences = Pick<Preferences, "agents" | "agentSignInKinds" | "crews" | "showOrchestration" | "planHoldPercent" | "orchestratorReservePercent">;
 
 /**
  * What Dispatch does (issues 1091 and 1092). Every dispatched issue, and
@@ -50,14 +54,10 @@ export interface DispatchParts extends QueueReadParts {
 	includes(repository: string): Promise<boolean>;
 	/** The repository as Timber lists it now, or null when it cannot be read. */
 	find(repository: string): Promise<Repository | null>;
-	/** The agents saved in Settings. */
-	agents(): Promise<readonly AgentSetting[]>;
+	/** The settings as saved now. */
+	preferences(): Promise<DispatchPreferences>;
 	/** The registry agent a command runs, following the file its executable leads to. */
 	programOf: ProgramOf;
-	/** How the person said each agent is signed in, which its provider rule may depend on. */
-	signInKinds(): Promise<AgentSignInKinds>;
-	/** Every saved crew, and the name of the one the repository uses, or null for none. */
-	crews(repository: string): Promise<{ list: readonly Crew[]; own: string | null }>;
 	workflows(repository: string): Promise<WorkflowList>;
 	/** What Timber's settings say about waiting for setup, or null when they cannot be read. */
 	setupWait(repository: string): Promise<SetupWait | null>;
@@ -66,16 +66,16 @@ export interface DispatchParts extends QueueReadParts {
 	/** Open a session. `brief` is sent to the new agent once it is ready, with Enter (a quick fix's). */
 	open(request: OpenTerminalRequest, brief?: string): Promise<OpenTerminalResult>;
 	/** The sessions there are now. */
-	sessions(): Promise<readonly TerminalSession[]>;
-	/** The paths of a repository's worktrees where an agent runs or sleeps, both read at one moment, so one put to sleep or woken is never in neither. */
-	agentsIn(repository: string): Promise<readonly string[]>;
+	sessions(): readonly TerminalSession[];
+	/** The worktrees where an agent sleeps, by `Worktree.id`. */
+	sleeping(): readonly string[];
+	/** The repository as it was last listed, or null when it was not. */
+	known(repository: string): Promise<Repository | null>;
 	/** What Dispatch keeps, over a restart. */
 	saved: {
 		read(repository: string): Promise<SavedDispatches>;
 		change(repository: string, next: (saved: SavedDispatches) => SavedDispatches): Promise<void>;
 	};
-	/** Whether queued issues may start by themselves: Orchestration is on. */
-	enabled(): Promise<boolean>;
 	/** Whether the sessions are known and stay: false while the app starts and quits, when nothing starts and no place is freed. */
 	ready(): boolean;
 	/** Why another running copy of the app has the queue, or null when this one does. */
@@ -97,8 +97,6 @@ export interface DispatchParts extends QueueReadParts {
 	accountFor(row: AgentSetting): string | null;
 	/** The saved agents of the orchestrators that run or sleep, in every repository. */
 	orchestrators(): readonly string[];
-	/** How much of a plan is kept, as Settings has it. */
-	planAmounts(): Promise<PlanAmounts>;
 	/** The time, and the timer that looks at a held plan again. The system's by default; tests stand in. */
 	clock?: DispatchClock;
 }
@@ -301,7 +299,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	async function judge(repository: string, issues: readonly DispatchTask[]): Promise<(string | null)[]> {
 		// Workflows run Timber to be listed: only an issue with a workflow's own agent needs them.
 		const own = issues.some(issue => issue.agent === null && issue.workflow !== null);
-		const [agents, kinds, workflows] = await Promise.all([parts.agents(), parts.signInKinds(), own ? parts.workflows(repository) : null]);
+		const [{ agents, agentSignInKinds: kinds }, workflows] = await Promise.all([parts.preferences(), own ? parts.workflows(repository) : null]);
 		return issues.map(issue => barredBy(issue, agents, kinds, workflows));
 	}
 
@@ -337,8 +335,8 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	async function planSources(repository: string, issues: readonly DispatchTask[]): Promise<PlanSources> {
 		// Workflows run Timber to be listed: only a workflow's own agent needs them.
 		const own = issues.some(issue => issue.agent === null && issue.workflow !== null);
-		const [agents, kinds, workflows, amounts] = await Promise.all([parts.agents(), parts.signInKinds(), own ? parts.workflows(repository) : null, parts.planAmounts()]);
-		return { agents, kinds, workflows, amounts };
+		const [{ agents, agentSignInKinds: kinds, planHoldPercent: floor, orchestratorReservePercent: reserve }, workflows] = await Promise.all([parts.preferences(), own ? parts.workflows(repository) : null]);
+		return { agents, kinds, workflows, amounts: { floor, reserve } };
 	}
 
 	/** What the plan of an issue's agent says now. */
@@ -375,7 +373,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	/** Ask again about every issue its plan holds, which stays held until the answer is in. Answers those asked. */
 	async function judgeHeldPlans(repository: string, line: Line): Promise<TaskRef[]> {
 		// One Start now was pressed on waits for no client: the others are asked once it started.
-		if (line.low.size === 0 || line.now.length > 0 || !await parts.enabled() || !parts.ready()) return [];
+		if (line.low.size === 0 || line.now.length > 0 || !await enabled() || !parts.ready()) return [];
 		const again = (await parts.saved.read(repository)).queue.filter(issue => line.low.has(taskKey(issue)));
 		if (again.length === 0) return [];
 		const sources = planSources(repository, again);
@@ -385,8 +383,8 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 
 	/** While an issue waits for nothing but its plan, look again when it resets, and no later than it may have changed. */
 	async function setWake(repository: string, line: Line): Promise<void> {
-		const enabled = line.low.size > 0 && await parts.enabled();
-		const queue = enabled ? (await parts.saved.read(repository)).queue : [];
+		const on = line.low.size > 0 && await enabled();
+		const queue = on ? (await parts.saved.read(repository)).queue : [];
 		// Nothing is awaited from here, so one timer at most is left.
 		line.wake?.();
 		line.wake = null;
@@ -403,8 +401,8 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 
 	async function look(repository: string): Promise<View> {
 		const saved = await parts.saved.read(repository);
-		const enabled = await parts.enabled();
-		const live = new Set(await parts.agentsIn(repository));
+		const on = await enabled();
+		const live = await liveIn(repository);
 		const held = await heldIn(repository);
 		// Nothing is awaited from here, so what is counted is of one moment.
 		const line = lineOf(repository);
@@ -415,22 +413,35 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		line.now = line.now.filter(issue => !held.has(taskKey(issue)));
 		// One its plan holds takes no place either, until Start now is pressed on it.
 		const rest = (current === null ? queue : without(queue, current)).filter(issue => !held.has(taskKey(issue)) && (!line.low.has(taskKey(issue)) || has(line.now, issue)));
-		const now = enabled ? line.now.flatMap(ref => rest.find(issue => sameTask(issue, ref)) ?? []) : [];
+		const now = on ? line.now.flatMap(ref => rest.find(issue => sameTask(issue, ref)) ?? []) : [];
 		const taken = [...saved.workers, ...line.unsaved].filter(worker => holds(line, live, worker)).length + (current === null ? 0 : 1);
 		const free = Math.max(0, saved.limit - taken - now.length);
-		const ready = enabled ? rest.filter(issue => !has(now, issue) && waitsForNothing(issue)).slice(0, free) : [];
+		const ready = on ? rest.filter(issue => !has(now, issue) && waitsForNothing(issue)).slice(0, free) : [];
 		return { ...saved, queue, taken, next: [...now, ...ready], held };
 	}
 
-	/** The crews as `DispatchState` has them, with nothing when none is saved. */
-	function judgedCrews({ list, own }: Awaited<ReturnType<DispatchParts["crews"]>>, agents: readonly AgentSetting[], kinds: AgentSignInKinds): Pick<DispatchState, "crews" | "crew"> {
-		if (list.length === 0) return {};
-		const crews = list.map(crew => ({ name: crew.name, ...judgedCrew(crew, agents, kinds) }));
-		return { crews, ...(own === null ? {} : { crew: own }) };
+	/** The crews as `DispatchState` has them, with the name of the one the repository uses, and nothing when none is saved. */
+	function judgedCrews(settings: CrewSettings, repository: string, agents: readonly AgentSetting[], kinds: AgentSignInKinds): Pick<DispatchState, "crews" | "crew"> {
+		if (settings.list.length === 0) return {};
+		const crews = settings.list.map(crew => ({ name: crew.name, ...judgedCrew(crew, agents, kinds) }));
+		const own = crewFor(settings, repository)?.name;
+		return { crews, ...(own === undefined ? {} : { crew: own }) };
+	}
+
+	/** Whether queued issues may start by themselves: Orchestration is on. */
+	const enabled = async () => (await parts.preferences()).showOrchestration;
+
+	/** The paths of a repository's worktrees where an agent runs or sleeps. */
+	async function liveIn(repository: string): Promise<Set<string>> {
+		const listed = (await parts.known(repository))?.worktrees ?? [];
+		// Nothing is awaited between the two reads: a session put to sleep or woken is in one of them throughout.
+		const asleep = new Set(parts.sleeping());
+		const running = parts.sessions().filter(session => session.repository === repository && session.kind === "agent" && session.state.kind === "running");
+		return new Set([...running, ...listed.filter(worktree => asleep.has(worktree.id))].map(({ path }) => path));
 	}
 
 	async function stateOf(repository: string): Promise<DispatchState> {
-		const [agents, kinds, crews] = await Promise.all([parts.agents(), parts.signInKinds(), parts.crews(repository)]);
+		const { agents, agentSignInKinds: kinds, crews } = await parts.preferences();
 		const notOffered = notOfferedAgents(agents, parts.programOf, kinds);
 		const { workers, queue, limit, taken, next, held } = await look(repository);
 		const line = lineOf(repository);
@@ -440,7 +451,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		return structuredClone({
 			repository, starting: current === null ? [] : [current, ...next].map(taskRef), failures, workers: [...workers, ...unsaved],
 			queue: queue.map(issue => lineFor(line, issue, held, has(now, issue))), limit, taken, notOffered,
-			...judgedCrews(crews, agents, kinds),
+			...judgedCrews(crews, repository, agents, kinds),
 		});
 	}
 
@@ -480,13 +491,10 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 
 	/** How a setup session ended: its exit code, or null when it was closed or a signal stopped it. */
 	async function setupEnded(id: string): Promise<number | null> {
-		// Listened for before the sessions are read, so one that ends meanwhile is still heard.
-		const heard = new Promise<number | null>(resolve => waiting.set(id, resolve));
-		const session = (await parts.sessions()).find(candidate => candidate.id === id);
+		const session = parts.sessions().find(candidate => candidate.id === id);
 		const exit = session === undefined ? null : setupExitOf(session);
-		if (exit === undefined) return heard;
-		waiting.delete(id);
-		return exit;
+		// Nothing is awaited between the read and the wait, so one that ends meanwhile is still heard.
+		return exit === undefined ? new Promise(resolve => waiting.set(id, resolve)) : exit;
 	}
 
 	/** Open a session in the worktree, and answer its id, or why it did not start. */
@@ -581,7 +589,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 
 	/** Why the issue is held (`barred`) or cannot start as it was chosen (`why`), from the agents and workflows as they are now, and the workflow. */
 	async function checked(repository: string, issue: DispatchTask): Promise<{ barred: string | null; why: string | null; workflow: Workflow | null }> {
-		const [saved, kinds, workflows] = await Promise.all([parts.agents(), parts.signInKinds(), issue.workflow === null ? null : parts.workflows(repository)]);
+		const [{ agents: saved, agentSignInKinds: kinds }, workflows] = await Promise.all([parts.preferences(), issue.workflow === null ? null : parts.workflows(repository)]);
 		return { barred: barredBy(issue, saved, kinds, workflows), why: whyNotDispatched(issue, saved, workflows), workflow: workflowNamed(workflows, issue.workflow) };
 	}
 
@@ -591,7 +599,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		const line = lineOf(repository);
 		if (!parts.ready() || line.gone || !has(queue, issue)) return false;
 		// Its own turn is counted among those taken.
-		return (has(line.now, issue) || taken <= limit) && await parts.enabled() && parts.ready() && !line.gone;
+		return (has(line.now, issue) || taken <= limit) && await enabled() && parts.ready() && !line.gone;
 	}
 
 	/** One issue's worktree, unless it may not start any more, and what follows it. */
@@ -665,7 +673,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	/** Free the places of the workers that have a pull request, whose agent was seen in this run and neither runs nor sleeps now, or whose agent never started, as when the app quit during setup. */
 	async function freePlaces(repository: string): Promise<void> {
 		const { workers } = await parts.saved.read(repository);
-		const live = new Set(await parts.agentsIn(repository));
+		const live = await liveIn(repository);
 		const line = lineOf(repository);
 		for (const path of live) line.seen.add(path);
 		// Read before anything else is awaited: quitting ends every session.
@@ -762,7 +770,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 
 	/** Once something made it due, read what the queued issues wait for. Answers those read, or null for none. */
 	async function readDue(repository: string, line: Line): Promise<readonly TaskRef[] | null> {
-		if (!line.due || !await parts.enabled()) return null;
+		if (!line.due || !await enabled()) return null;
 		line.due = false;
 		// Beside the queue, which waits for none of it.
 		void readBlockers(repository).catch(() => {});
@@ -908,8 +916,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 			if (!await parts.includes(repository)) return refused(`${repository} is not a repository in this app's list.`);
 			const other = parts.elsewhere();
 			if (other !== null) return refused(other);
-			const [saved, workflows] = await Promise.all([parts.agents(), issues.some(issue => issue.workflow !== null) ? parts.workflows(repository) : null]);
-			const kinds = await parts.signInKinds();
+			const [{ agents: saved, agentSignInKinds: kinds }, workflows] = await Promise.all([parts.preferences(), issues.some(issue => issue.workflow !== null) ? parts.workflows(repository) : null]);
 			const why = tasks.map(task => whyNotOffered(task, saved, workflowNamed(workflows, task.workflow), parts.programOf, kinds) ?? whyNotDispatched(task, saved, workflows)).find(reason => reason !== null);
 			if (why !== undefined) return refused(why);
 			const full = await whyNoRoom(repository, fixes, tasks);

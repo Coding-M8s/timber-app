@@ -9,7 +9,7 @@ import { type AlertSettings, type StatusNotice, createAlertRunner } from "../../
 import { type ChooseSoundResult, type SoundChoice, type SoundOutcome, readSoundChoice } from "../../shared/sound-setting";
 import { type SavedDispatches, WORKERS_AT_ONCE } from "../../shared/dispatch-queue";
 import { programByName, resumeAfterSave } from "../../shared/dispatch-offer";
-import { crewFor, forgetCrewRepository } from "../../shared/crews";
+import { forgetCrewRepository } from "../../shared/crews";
 import { createDispatchRunner } from "../../shared/dispatch-runner";
 import { foundNames, readSetupWaitWith } from "../../shared/setup-wait";
 import { sessionStartsOf } from "../../shared/session-starts";
@@ -1668,7 +1668,7 @@ export function createMockEngine(
 		for (const [key, repository] of onDisk) onDisk.set(key, saved(repository));
 	};
 	// As the main process does: only a worktree listed right now, whose folder is there.
-	const { attendSessions, orchestratorAgents, ...terminals } = createMockTerminals((path, worktreePath) => {
+	const { attendSessions, orchestratorAgents, openSessions, sleepingAgents, ...terminals } = createMockTerminals((path, worktreePath) => {
 		const repository = current.find(candidate => candidate.path === path && candidate.available);
 		const worktree = timberFailures.has(path) ? undefined : repository?.worktrees.find(candidate => candidate.path === worktreePath);
 		return worktree && worktree.pathExists ? worktree : null;
@@ -1678,6 +1678,8 @@ export function createMockEngine(
 		...(options.savedSessions ? { savedSessions: options.savedSessions } : {}),
 		...(options.terminalMilliseconds ? { terminalMilliseconds: options.terminalMilliseconds } : {}),
 		emit,
+		// As the main process does when where agents sleep changes: a sleeping chip that was closed frees its worker's place.
+		sleepingLetGo: () => void dispatches.resume(false),
 		unsavedFiles: () => unsaved,
 		multiplexers: () => preferences.multiplexers,
 		// Told to each new session as it starts, as the main process tells it (issue 775).
@@ -1874,19 +1876,18 @@ export function createMockEngine(
 	const dispatches = createDispatchRunner({
 		includes: async path => current.some(repository => repository.path === path),
 		find: async path => structuredClone(current.find(repository => repository.path === path) ?? null),
-		agents: async () => preferences.agents,
+		known: async path => current.find(repository => repository.path === path) ?? null,
+		preferences: async () => preferences,
 		// As `mockProgramOf`: the picked agent, else the one the executable is by name.
 		programOf: programByName,
-		signInKinds: async () => preferences.agentSignInKinds,
-		crews: async repository => ({ list: preferences.crews.list, own: crewFor(preferences.crews, repository)?.name ?? null }),
 		workflows: repository => workflows.listWorkflows(repository),
 		setupWait: repository => engine.readSetupWait(repository),
 		create: request => engine.newWorktree(request),
 		open: (request, brief) => brief === undefined ? terminals.openTerminal(request) : terminals.openChopTerminal(request, { kind: "prompt", text: brief, brief: true }),
-		sessions: () => terminals.listTerminals(),
+		sessions: openSessions,
+		sleeping: sleepingAgents,
 		...plans,
 		orchestrators: orchestratorAgents,
-		planAmounts: async () => ({ floor: preferences.planHoldPercent, reserve: preferences.orchestratorReservePercent }),
 		async setMergeBase(repository, branch, next, onlyIf) {
 			const key = `${repository}\0${branch}`;
 			const current = mergeBases.get(key) ?? null;
@@ -1901,8 +1902,6 @@ export function createMockEngine(
 			change: async (repository, next) => void savedDispatches.set(repository, next(dispatchesOf(repository))),
 		},
 		repositories: async () => current.map(repository => repository.path),
-		agentsIn: async repository => (await terminals.listTerminals()).filter(session => session.repository === repository && session.kind === "agent" && session.state.kind === "running").map(session => session.path),
-		enabled: async () => preferences.showOrchestration,
 		ready: () => true,
 		elsewhere: () => null,
 		listIssues: request => engine.listIssues(request),

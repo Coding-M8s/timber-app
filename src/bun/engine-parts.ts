@@ -1,4 +1,3 @@
-import { crewFor } from "../shared/crews";
 import { type DispatchParts, type DispatchRunner, createDispatchRunner } from "../shared/dispatch-runner";
 import type { UsageReader } from "./agent-usage";
 import type { TimberStatus } from "../shared/model";
@@ -148,13 +147,12 @@ export function createWakes(saved: SessionWakesDependencies["saved"], terminals:
 }
 
 /**
- * Dispatch over the list, the saved agents, and the sessions of the parts above (see ../shared/dispatch-runner.ts). `sleeping` names the worktrees where an agent sleeps, by `Worktree.id`, and
+ * Dispatch over the list, the preferences, and the sessions of the parts above (see ../shared/dispatch-runner.ts). `sleeping` names the worktrees where an agent sleeps, by `Worktree.id`, and
  * `sleepingOrchestrators` the saved agents of the orchestrators that sleep. `usage` reads the plan limits (./agent-usage.ts).
  */
 export function createDispatches(
 	{ repositories, preferences, terminals }: Pick<ListParts, "repositories" | "preferences"> & Pick<SessionParts, "terminals">,
-	{ sleeping, sleepingOrchestrators, usage, ...options }: Pick<DispatchParts, "saved" | "create" | "workflows" | "setupWait" | "tell" | "changed" | "setMergeBase" | "ready" | "elsewhere" | "listIssues" | "readIssueDetails" | "searchIssues"> & {
-		sleeping: () => readonly string[];
+	{ sleepingOrchestrators, usage, ...options }: Pick<DispatchParts, "saved" | "create" | "workflows" | "setupWait" | "tell" | "changed" | "setMergeBase" | "ready" | "elsewhere" | "listIssues" | "readIssueDetails" | "searchIssues" | "sleeping"> & {
 		sleepingOrchestrators: () => readonly string[];
 		usage: Pick<UsageReader, "planFor" | "accountFor">;
 	},
@@ -164,29 +162,13 @@ export function createDispatches(
 		repositories: async () => (await repositories.watchTargets()).map(target => target.path),
 		includes: repository => repositories.includes(repository),
 		find: repository => repositories.find(repository),
-		enabled: async () => (await preferences.load()).showOrchestration,
-		async agentsIn(repository) {
-			const listed = (await repositories.findKnown(repository))?.worktrees ?? [];
-			// Both at one moment: a session put to sleep or woken is in one of the two throughout.
-			const asleep = new Set(sleeping());
-			const running = terminals.list().filter(session => session.repository === repository && session.kind === "agent" && session.state.kind === "running").map(session => session.path);
-			return [...running, ...asleep, ...listed.filter(worktree => asleep.has(worktree.id)).map(worktree => worktree.path)];
-		},
-		agents: async () => (await preferences.load()).agents,
+		known: repository => repositories.findKnown(repository),
+		preferences: () => preferences.load(),
 		programOf: (executable, args, chosen) => terminals.commandProgram(executable, args, chosen),
-		signInKinds: async () => (await preferences.load()).agentSignInKinds,
-		async crews(repository) {
-			const { crews } = await preferences.load();
-			return { list: crews.list, own: crewFor(crews, repository)?.name ?? null };
-		},
 		open: (request, brief) => terminals.open(request, brief === undefined ? undefined : { kind: "prompt", text: brief, brief: true }),
-		sessions: async () => terminals.list(),
+		sessions: () => terminals.list(),
 		planFor: row => usage.planFor(row),
 		accountFor: row => usage.accountFor(row),
 		orchestrators: () => [...terminals.orchestratorAgents(), ...sleepingOrchestrators()],
-		async planAmounts() {
-			const { planHoldPercent, orchestratorReservePercent } = await preferences.load();
-			return { floor: planHoldPercent, reserve: orchestratorReservePercent };
-		},
 	});
 }

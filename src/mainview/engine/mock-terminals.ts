@@ -175,6 +175,8 @@ export interface MockTerminalOptions {
 	recordTerminals?: () => boolean;
 	/** Tells the engine's events (sessions, output, sleep, hand-over). Told to nobody when left out. */
 	emit?: EmitEngineEvent;
+	/** A saved session may have stopped sleeping with none opening: it was closed, forgotten, moved, or could not start. */
+	sleepingLetGo?: () => void;
 	/** Where the open sessions are kept between runs. A second engine made with the same storage is the app after a restart. Memory of its own when left out. */
 	savedSessions?: MockSessionStorage;
 	/** How long an acted openTerminal takes. None by default. */
@@ -798,7 +800,7 @@ export function createMockTerminals(
 	arenaLaunch: (repository: string, worktree: string, arena: string, attempt: string) => ArenaLaunch = () => ({ outcome: "failed", message: "Arena attempts cannot start here. Nothing was started." }),
 	workflows: (repository: string) => Promise<WorkflowList> = async () => ({ ok: false, message: "Workflows cannot be read here." }),
 	options: MockTerminalOptions = {},
-): TerminalCapabilities & TerminalControls & ChopTerminals & { attendSessions(attention: Attention): void; orchestratorAgents(): string[] } {
+): TerminalCapabilities & TerminalControls & ChopTerminals & { attendSessions(attention: Attention): void; orchestratorAgents(): string[]; openSessions(): TerminalSession[]; sleepingAgents(): string[] } {
 	const sessions = new Map<string, Acted>();
 	const emit: EmitEngineEvent = options.emit ?? (() => {});
 	const quitListeners = new Set<(request: QuitRequest) => void>();
@@ -1289,6 +1291,8 @@ export function createMockTerminals(
 				if (!isRestoreTag(tag)) return;
 				if (outcome === "opened" || outcome === "not-configured") carry.settle(tag);
 				else carry.miss(tag);
+				// A miss too can be the last one, which drops it.
+				options.sleepingLetGo?.();
 			},
 			giveBack: () => {},
 			snooze: (worktree, snoozed) => carry.snooze(worktree, snoozed),
@@ -1376,16 +1380,25 @@ export function createMockTerminals(
 		return { outcome: "pasted" };
 	}
 
+	const openSessions = () => [...sessions.values()].map(acted => structuredClone(acted.session));
+
+	/** The worktrees with a saved agent not started again yet, as the main process answers (issue 920). */
+	const sleepingAgents = (): string[] => [...carry.pending()].flatMap(([worktree, entries]) => entries.some(({ session }) => isSavedAgent(session)) ? [worktree] : []).sort();
+
 	return {
-		listTerminals: async () => [...sessions.values()].map(acted => structuredClone(acted.session)),
+		openSessions,
+		sleepingAgents,
+		listTerminals: async () => openSessions(),
 		async forgetSavedSessions(worktrees) {
 			carry.forget(worktrees);
 			panes.forget(worktrees);
+			options.sleepingLetGo?.();
 		},
 		async dropSavedSession(tag) {
 			if (!isRestoreTag(tag)) return;
 			carry.free(tag);
 			panes.dropped(tag);
+			options.sleepingLetGo?.();
 		},
 		async sleepable(ids) {
 			return Object.fromEntries(ids.map(id => [id, sleepRefusal(id)]));
@@ -1415,7 +1428,10 @@ export function createMockTerminals(
 		},
 		async moveSavedSessions(from, to) {
 			const moved = carry.move(from, to);
-			if (moved) panes.move(from, to);
+			if (moved) {
+				panes.move(from, to);
+				options.sleepingLetGo?.();
+			}
 			return moved;
 		},
 		async takeSavedSessions() {
@@ -1555,10 +1571,7 @@ export function createMockTerminals(
 			noteLent(acted);
 		},
 		closeTerminal,
-		// The worktrees with a saved agent not started again yet, as the main process answers (issue 920).
-		async listSleepingAgents() {
-			return [...carry.pending()].flatMap(([worktree, entries]) => entries.some(({ session }) => isSavedAgent(session)) ? [worktree] : []).sort();
-		},
+		listSleepingAgents: async () => sleepingAgents(),
 		onPickAsked() {
 			// A pick asked by a phone reaches the window only through the desktop's bridge.
 			return () => undefined;
