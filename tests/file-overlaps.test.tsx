@@ -168,6 +168,19 @@ describe("when the board's files are read", () => {
 		expect(markup()).toContain("src/changed-1.ts");
 	});
 
+	test("the primary checkout is not compared while the orchestrator's tile holds its conversation (issue 1229)", async () => {
+		const primary: Worktree = { ...worker("main", 1), path: TIMBER, canonicalPath: TIMBER, primary: true };
+		const { store, asked, rest, markup } = await started([primary, worker("one", 1), worker("two", 1)]);
+		store.openOrchestration(TIMBER);
+		await settle();
+		expect(asked.at(-1)!.worktrees).toContain(TIMBER);
+		await store.openTerminal({ repository: TIMBER, worktree: TIMBER, cols: 80, rows: 24, agent: "Claude Code" });
+		store.openOrchestration(TIMBER);
+		await rest();
+		expect(asked.at(-1)!.worktrees).toEqual(["/work/timber-worktrees/one", "/work/timber-worktrees/two"]);
+		expect(markup()).not.toContain("Also changed by main");
+	});
+
 	test("the warning goes once one of them no longer changes the file", async () => {
 		const { store, change, rest, markup } = await started([worker("one", 1), worker("two", 1)]);
 		store.openOrchestration(TIMBER);

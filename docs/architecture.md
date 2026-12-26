@@ -6157,7 +6157,8 @@ done issue 7 drops out and the board says the list may be incomplete
 
 A repository's workers on one screen (issue 1090; docs/design.md,
 Orchestration board). Its tiles show state the window already holds; only
-Dispatch, below, and the file overlaps add requests, and Dispatch an event.
+Dispatch, below, the file overlaps, and the orchestrator's
+`planWithOrchestrator` add requests, and Dispatch an event.
 
 - **The preference.** `showOrchestration` in `Preferences`
   (`src/shared/preferences.ts`), false by default and for a file saved
@@ -6182,7 +6183,8 @@ Dispatch, below, and the file overlaps add requests, and Dispatch an event.
 - **Workers and groups.** `workersOf` in `src/mainview/orchestration-format.ts`
   (pure) takes a repository's worktrees with `issue.kind === "linked"`, the
   primary checkout too, from `groupArenaRows(...).plain`, so an arena's
-  attempts are left out exactly as the sidebar matches them. Each tile's
+  attempts are left out exactly as the sidebar matches them, and so is the
+  orchestrator (see below). Each tile's
   session is the newest agent session (`newestAgent` from
   `arena-dashboard-format.ts`), its status `alertStatus`, so a subagent that
   needs you counts as the sidebar and the title bar count it, and an agent's
@@ -12254,9 +12256,44 @@ after a restart, with letters for its mark. Each row has:
 8. Add it to the tests in `tests/agent-registry.test.ts`, which check that
    ids and executables are unique.
 
+### The orchestrator
+
+An agent session of the primary checkout (issue 1229; docs/design.md, The
+orchestrator). Its words and the checks of a request are in
+`src/shared/orchestrator.ts` (pure), which both engines call.
+
+- **The mark.** `TerminalSession.orchestrator` is set on a session the app
+  started as the orchestrator, or first sent a plan to. It is saved with the
+  agent's saved session, so it comes back with it, and a session host keeps
+  it in the session's record. A repository has one running marked agent at
+  most (`orchestratorRuns`, which counts starts on their way). The mark
+  stays on the shell after the agent ends, which the workers leave out.
+- **Starting.** `OpenTerminalRequest.orchestrator` asks `openTerminal` for
+  it: an `agent` request at the primary checkout and nothing else in place of
+  the shell (`checkOpenRequest`). The main process composes the prompt from
+  the request's names and goal (`orchestratorPrompt`) and delivers it as a
+  prompt chop's is. A restore with no plan is sent nothing and is not held to
+  the provider rules.
+- **Planning.** `planWithOrchestrator` writes the same text to the session
+  the window names, after `whyNotOrchestrator`, only to an agent session or a
+  typed agent of the primary checkout, never while it reports it is blocked
+  or its first prompt is pending. A typed agent gets the paste with no
+  Enter, since the app cannot tell that the agent is still in front.
+- **The tile.** `orchestratorTile` (`src/mainview/orchestrator-format.ts`,
+  pure) picks the conversation: the marked agent, running then asleep, else
+  an agent or typed agent of the primary checkout, running then asleep, else
+  the default agent. `components/Orchestrator.tsx` draws it with the
+  workers' `ScreenTile`, and `PlanDialog.tsx` is the Plan box.
+- **Workers.** While the tile holds a conversation of the primary checkout,
+  that checkout has no worker tile, linked to an issue or not, so its other
+  agents and its pull request do not show on the desktop board, and it is
+  not compared for file overlaps (`orchestratorHolds`). The phone, having no
+  tile, leaves out the marked orchestrator, and the primary checkout while an
+  agent sleeps there and none runs.
+
 ### Provider rules
 
-The orchestrator (issue 1229, not built yet) will start agents and send
+The orchestrator will, once it hands out work, start agents and send
 follow-ups with no key pressed, and each provider has its own terms for that
 (issue 1227). Each row of the agent registry has `terms`: what Timber may do
 with it, why, the provider's page, and the date it was read, or null.
@@ -12265,11 +12302,15 @@ agent, whether it is a start or a follow-up, whether a person or the app does
 it (opening it by hand, a pick in Dispatch, or the app by itself), and whether
 it is part of a plan the person approved, it says why not in plain words, or
 null. Whatever else comes to hold an agent back is another reason in it, not a
-check of its own. Settings calls it to show its answers, and Dispatch and its
-queue ask it (issue 1232, see [Dispatch](#dispatch)). The orchestrator must
-ask it before it starts or messages an agent. Bots do not (below).
+check of its own. Settings calls it to show its answers, Dispatch and its
+queue ask it (issue 1232, see [Dispatch](#dispatch)), and `whyNotOrchestrator`
+asks it, with the act `orchestrate`, before an agent is made or messaged as
+the orchestrator: only a rule of never, or an agent not offered, refuses
+that, since a person starts it and types to it. The orchestrator must ask it
+before it starts or messages an agent of its own. Bots do not (below).
 
-- A person can always open and message an agent by hand.
+- A person can always open and message an agent by hand. Being the
+  orchestrator is the exception above.
 - A person can pick it in Dispatch too, unless its rule is `not-offered`, as
   Cursor's is.
 - The app needs a rule that says `automatic`, and a plan the person approved.

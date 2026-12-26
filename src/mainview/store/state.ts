@@ -58,6 +58,7 @@ import { worktreeLabel } from "../format";
 import { type WorkingAgent, workingOrder } from "../working-agents";
 import { type RepositoryGroups, emptyGroups } from "../../shared/repository-groups";
 import type { PortAddresses } from "../../shared/port-addresses";
+import type { OrchestratorPlan } from "../../shared/orchestrator";
 import type { SpeechStatus } from "../../shared/speech";
 import { type IconTarget, type SidebarIcons, emptyIcons } from "../../shared/sidebar-icons";
 import { type HeaderTarget, type SidebarTags, emptySidebarTags } from "../../shared/worktree-tags";
@@ -670,6 +671,8 @@ export type DialogRequest =
 	| { kind: "start-work"; repository: string; issue: SuggestedIssue }
 	/** Dispatch several issues from the Orchestration board (issue 1091). `repository` is the path of the primary checkout. */
 	| { kind: "dispatch-issues"; repository: string }
+	/** Send the orchestrator a plan from the Orchestration board (issue 1229). `repository` is the path of the primary checkout. */
+	| { kind: "plan-orchestrator"; repository: string }
 	/**
 	 * Make an issue from the issues board (issue 635) with `timber
 	 * __app-issue-create`. `repository` is the path of the primary checkout;
@@ -1009,6 +1012,8 @@ export interface AppState {
 	 */
 	seenStatuses: SeenStatuses;
 	terminalProblem: TerminalProblem | null;
+	/** The last plan sent to each repository's orchestrator, for the Plan box to hold again when it did not arrive (issue 1229). */
+	orchestratorPlans: Readonly<Record<string, OrchestratorPlan>>;
 	/**
 	 * How many sessions would end, and how many kept sessions would keep
 	 * running, when the app was asked to quit, while the question is on
@@ -1308,6 +1313,7 @@ export const initialState: AppState = {
 	finishedOrder: [],
 	seenStatuses: {},
 	terminalProblem: null,
+	orchestratorPlans: {},
 	quitRequest: null,
 	tab: "workspace",
 	changes: null,
@@ -1660,6 +1666,11 @@ export function chipsOf(state: Pick<AppState, "terminals" | "savedChips" | "sett
 	for (const session of sessions) if (!used.has(session.id)) chips.push({ kind: "session", session });
 	for (const { chip, place } of placed.sort((a, b) => a.place - b.place)) chips.splice(Math.min(place, chips.length), 0, chip);
 	return chips;
+}
+
+/** A worktree's sleeping chips, in chip order. */
+export function sleepingOf(state: Pick<AppState, "terminals" | "savedChips" | "settledChips">, worktreeId: string): SavedChip[] {
+	return chipsOf(state, worktreeId).flatMap(chip => chip.kind === "sleeping" ? [chip.chip] : []);
 }
 
 /**

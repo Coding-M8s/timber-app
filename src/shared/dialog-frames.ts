@@ -44,6 +44,7 @@ export const DIALOG_KINDS = [
 	"open-review-link",
 	"picked-worktrees",
 	"picked-worktrees-done",
+	"plan-orchestrator",
 	"port-address",
 	"quit",
 	"rebase-conflicts",

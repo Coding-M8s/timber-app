@@ -435,6 +435,23 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 		await openTerminalInTurn(restoreRequest(chip), undefined, chip);
 	}
 
+	/**
+	 * Start a sleeping chip though it is not the one chosen, as the
+	 * Orchestration board does (issue 1229), with `more` on top of its saved
+	 * request. Answers the session's id, or null when it did not start.
+	 */
+	async function wakeFromBoard(id: string, more: Pick<OpenTerminalRequest, "orchestrator">): Promise<string | null> {
+		const chip = state().savedChips.find(candidate => candidate.id === id);
+		if (!chip || state().settledChips.includes(id)) return null;
+		waking.add(id);
+		try {
+			unsnooze(chip.worktree);
+			return await openTerminalInTurn({ ...restoreRequest(chip), ...more }, undefined, chip);
+		} finally {
+			waking.delete(id);
+		}
+	}
+
 	/** A worktree's sleeping chips go with it: its folder is gone, and nothing of it is saved. */
 	function dropSleepingChips(matches: (chip: SavedChip) => boolean): void {
 		const sleeping = state().savedChips.filter(chip => !state().settledChips.includes(chip.id) && matches(chip));
@@ -723,6 +740,6 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 		openTerminal, openTerminalInTurn, terminalTurn, startSessionsIn, readSetupWait, settleSetupEnding,
 		closeTerminal, closeTerminalsOf, endOrphanTerminals, renameTerminal, watchTerminal, terminalOutput,
 		listed, restoreOnce, sessionsSlept, savedSessionsHandedOver,
-		wakeShown, wakeIfMoved, wakeRunningSnoozes, wakeChip, wakeWorktree, checkSleepable, sleepSession, snoozeWorktree, dropSleepingChips, holdChips,
+		wakeShown, wakeIfMoved, wakeRunningSnoozes, wakeChip, wakeFromBoard, wakeWorktree, checkSleepable, sleepSession, snoozeWorktree, dropSleepingChips, holdChips,
 	};
 }

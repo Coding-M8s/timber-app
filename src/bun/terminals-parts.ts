@@ -14,6 +14,7 @@ import type { ChopInput } from "../shared/open-request";
 
 /** Which text a prompt chop is, for the words when it is not sent. */
 export function deliveredTextOf(chop: Extract<ChopInput, { kind: "prompt" }>): DeliveredText {
+	if (chop.orchestrator === true) return "orchestrator";
 	return chop.review === true ? "review" : "prompt";
 }
 

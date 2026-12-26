@@ -51,6 +51,8 @@ export interface PhoneWorkerSources {
 	dispatches?: DispatchState | null | undefined;
 }
 
+const isRunningAgent = (session: TerminalSession) => session.kind === "agent" && session.state.kind === "running";
+
 /** The workers of a repository, as the desktop's board has them. */
 export function phoneWorkers(repository: Repository, { arenas, pullRequests, sessions, sleeping = [], issues = {}, dispatches: read }: PhoneWorkerSources): WorkerTile[] {
 	const dispatches = read ?? undefined;
@@ -58,6 +60,8 @@ export function phoneWorkers(repository: Repository, { arenas, pullRequests, ses
 		arenas, pullRequests, issues, dispatches,
 		sessionsOf: worktree => sessionsIn(sessions, worktree),
 		asleep: worktree => sleeping.includes(worktree.id),
+		// An orchestrator asleep in the primary checkout cannot be told from another agent here, so neither is a worker (issue 1229).
+		held: worktree => worktree.path === repository.path && sleeping.includes(worktree.id) && !sessionsIn(sessions, worktree).some(isRunningAgent),
 		seen: seenIn(sessions),
 	});
 }

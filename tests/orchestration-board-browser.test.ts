@@ -76,8 +76,10 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Orche
 	test("with twelve workers, a tile scrolled out of view draws no screen until it comes into view", async () => {
 		const first = branchOf(0);
 		const last = branchOf(WORKERS - 1);
-		// The sample workers above share files with each other, which makes their cards tall (issue 1234).
-		await page.evaluate(`${tileOf(first)}.scrollIntoView({ block: "center" })`);
+		// Under the orchestrator's tile (issue 1229). The sample workers share files with each other, which makes their
+		// cards taller than the board (issue 1234), so the card's top, where its screen is, is what has to be in view.
+		await page.until(`${tileOf(first)}.querySelector(".card-overlap") !== null`, "the first tile's overlaps");
+		await page.evaluate(`${tileOf(first)}.scrollIntoView()`);
 		await page.until(`${screenText(first)}.trim() !== ""`, "the first tile's screen drawn");
 		expect((await page.evaluate<string>(screenText(last))).trim()).toBe("");
 		await page.evaluate(`${tileOf(last)}.scrollIntoView()`);
@@ -126,6 +128,35 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Orche
 		expect(rows).toEqual({ sameLine: true, whole: true, inside: true });
 		await page.evaluate(`${STORE}.savePreferences({ orchestrationPlace: "below" })`);
 	});
+
+	test("the orchestrator is the first tile, and Plan sends ticked issues and a goal to it (issue 1229)", async () => {
+		await page.click(ROW);
+		const TILE = `document.querySelector(".group-orchestrator")`;
+		await page.until(`${TILE}?.querySelector('[aria-label="Command that Start runs"]') != null`, "the command shown before anything starts");
+		expect(await page.evaluate<boolean>(`document.querySelector(".orchestration-groups").firstElementChild.classList.contains("group-orchestrator")`)).toBe(true);
+		await page.evaluate(`${TILE}.querySelector('button[aria-label="Plan orchestrator"]').click()`);
+		const DIALOG = `document.querySelector(".plan-dialog")`;
+		await page.until(`${DIALOG}?.querySelector("textarea") != null`, "the Plan box");
+		await page.evaluate(`(() => {
+			const goal = ${DIALOG}.querySelector("textarea");
+			Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(goal, Array(60).fill("Make the login faster.").join("\\n"));
+			goal.dispatchEvent(new Event("input", { bubbles: true }));
+		})()`);
+		await page.until(`${DIALOG}.querySelector(".plan-message") !== null`, "the message that will be sent");
+		await page.until(`${DIALOG}.querySelector('.plan-issues input') !== null`, "the open issues");
+		await page.evaluate(`${DIALOG}.querySelector('.plan-issues input').click()`);
+		expect(await page.evaluate<{ page: number; scrolls: boolean; position: string }>(`(() => {
+			const body = ${DIALOG}.querySelector(".dialog-body");
+			return { page: document.documentElement.scrollHeight, scrolls: body.scrollHeight > body.clientHeight, position: getComputedStyle(body).position };
+		})()`)).toEqual({ page: 640, scrolls: true, position: "relative" });
+		await page.evaluate(`[...${DIALOG}.querySelectorAll("button")].find(button => button.textContent === "Plan").click()`);
+		await page.until(`${DIALOG} === null`, "the Plan box closed");
+		await page.until(`${TILE}.querySelector('button[aria-label="Stop orchestrator"]') !== null`, "the orchestrator running");
+		expect(await page.evaluate<number>(`${STORE}.getState().terminals.filter(session => session.orchestrator).length`)).toBe(1);
+		expect(await page.evaluate<number>(`document.documentElement.scrollHeight`)).toBe(640);
+		await page.evaluate(`${TILE}.querySelector('button[aria-label="Stop orchestrator"]').click()`);
+		await page.until(`${TILE}.querySelector('button[aria-label="Start orchestrator"]') !== null`, "the orchestrator stopped");
+	}, 30_000);
 
 	test("turning the switch off while the board shows hides the row and shows the selected worktree again", async () => {
 		await page.click(ROW);

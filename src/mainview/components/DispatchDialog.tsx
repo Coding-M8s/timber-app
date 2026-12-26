@@ -251,8 +251,8 @@ function useDispatchForm(repository: Repository) {
 }
 type DispatchForm = ReturnType<typeof useDispatchForm>;
 
-/** The Tracker field, only with two or more set up. */
-function trackerField({ board: { trackers }, tracker, setPicked }: DispatchForm) {
+/** The Tracker field, only with two or more set up. The Plan box asks with it too. */
+export function trackerField(trackers: IssueBoard["trackers"], tracker: IssueTracker | null, setPicked: (tracker: IssueTracker) => void) {
 	const choices = boardTrackerChoices(trackers);
 	if (choices.length === 0 || tracker === null) return null;
 	return (
@@ -265,18 +265,21 @@ function trackerField({ board: { trackers }, tracker, setPicked }: DispatchForm)
 	);
 }
 
-/** The open issues, or, in the issues board's words, why there are none to show. */
+/** While there are no open issues to show: that they are being read, or why not, in the issues board's words. */
+export function noIssuesPart(body: Exclude<BoardBody, { kind: "issues" }>, refresh: () => Promise<void>, openTrackingSettings: () => void) {
+	if (body.kind === "loading") return <p className="dialog-note" role="status">Reading the open issues.</p>;
+	return (
+		<>
+			<Quiet {...body} onSettings={body.settings ? openTrackingSettings : null} />
+			<div><button type="button" className="button quiet" onClick={() => void refresh()}>Refresh</button></div>
+		</>
+	);
+}
+
+/** The open issues, or why there are none to show. */
 function issuesPart(form: DispatchForm, openTrackingSettings: () => void) {
 	const { body, state, tracker } = form;
-	if (body.kind === "loading") return <p className="dialog-note" role="status">Reading the open issues.</p>;
-	if (body.kind === "quiet") {
-		return (
-			<>
-				<Quiet {...body} onSettings={body.settings ? openTrackingSettings : null} />
-				<div><button type="button" className="button quiet" onClick={() => void form.refresh()}>Refresh</button></div>
-			</>
-		);
-	}
+	if (body.kind !== "issues") return noIssuesPart(body, form.refresh, openTrackingSettings);
 	return tracker !== null && (
 		<DispatchList
 			rows={form.rows} tracker={tracker} truncated={form.truncated} workflows={form.workflows}
@@ -313,7 +316,7 @@ export function DispatchDialog({ repository }: { repository: Repository }) {
 			onClose={() => store.closeDialog()}
 		>
 			<p className="dialog-note">{DISPATCH_TEXT}</p>
-			{trackerField(form)}
+			{trackerField(form.board.trackers, form.tracker, form.setPicked)}
 			{issuesPart(form, () => store.openDialog({ kind: "settings", section: "repository", repository: path, group: "tracking" }))}
 			{rows.length > 0 && <DispatchLimitField limit={form.limit} onLimit={form.setLimit} />}
 			{dispatchFollowUps(rows, form.state.setupWaits[path]).map(({ note, command }) => (

@@ -72,6 +72,7 @@ import type { ChooseSoundResult, SoundChoice, SoundOutcome } from "./sound-setti
 import type { ExportThemeResult, ImportThemeResult } from "./theme-file";
 import type { RestoreTag, SavedSessions } from "./saved-sessions";
 import type { SleepOutcome, SleepRequest } from "./sleep";
+import type { PlanResult, PlanSessionRequest } from "./orchestrator";
 import type { SleepingSession, SleepingSessionsRequest, WakeSessionRequest } from "./sleeping-sessions";
 import type { RetiredHookRequest, RetiredHookResult, RetiredHookView, StatusHookRequest, StatusHookResult, StatusHookView } from "./status-hooks";
 import type { AgentSkillAction, AgentSkillResult, AgentSkillView } from "./agent-skill";
@@ -1927,6 +1928,20 @@ export interface Engine extends EngineEventSubscriptions {
 	 * pastes once more.
 	 */
 	pasteTerminal(id: string, text: string): Promise<PasteResult>;
+
+	/**
+	 * Send the repository's orchestrator a plan: ticked issues, a goal, or
+	 * both (issue 1229). The text is composed here (`orchestratorPrompt`),
+	 * the starting prompt first, and pasted into exactly the session named, a
+	 * running agent of the primary checkout, with Enter. That session is then
+	 * the orchestrator (`TerminalSession.orchestrator`). An agent typed into a
+	 * terminal gets no Enter (`waitsForEnter`). Refused, and nothing written,
+	 * while it asks something or still waits for its starting prompt, while
+	 * another orchestrator runs there, or when its provider's rules bar it.
+	 * An orchestrator that does not run is started with the plan instead
+	 * (`openTerminal` with `orchestrator`). Not safe to call again blindly.
+	 */
+	planWithOrchestrator(request: PlanSessionRequest): Promise<PlanResult>;
 	/** Tell a running session the size of its pane. Nothing comes back. */
 	resizeTerminal(id: string, cols: number, rows: number): void;
 	/**

@@ -21,7 +21,8 @@ export interface AgentAsk {
 	agent: AgentId | null;
 	/** The name the reason says, such as the saved agent's. */
 	name: string;
-	act: "start" | "follow-up";
+	/** `orchestrate` is being a repository's orchestrator (issue 1229), which a person starts and types to. */
+	act: "start" | "follow-up" | "orchestrate";
 	/**
 	 * Who does it: `person` opens a session by hand, `dispatch` is a person's
 	 * pick in Dispatch or its queue, which an agent that is `not-offered`
@@ -48,6 +49,7 @@ export const describeNotDispatched = (names: string, why: string) => `Dispatch d
  * is added to this check, not to one of its own.
  */
 export function whyAgentMayNot(ask: AgentAsk, choices: AgentRuleChoices): string | null {
+	if (ask.act === "orchestrate") return whyNotAsOrchestrator(ask, choices);
 	if (ask.by === "person") return null;
 	const what = ask.act === "start" ? `start ${ask.name}` : `send ${ask.name} a follow-up`;
 	const rule = ruleInForce(ask.agent, choices.agentSignInKinds);
@@ -57,6 +59,16 @@ export function whyAgentMayNot(ask: AgentAsk, choices: AgentRuleChoices): string
 	if (!ask.inApprovedPlan) return `Timber can ${what} by itself only inside a plan you approve.`;
 	if (ask.act === "follow-up" && choices.agentFollowUpsOff.includes(ask.agent!)) return `Automatic follow-ups for ${ask.name} are off in Settings, Orchestration.`;
 	return null;
+}
+
+/**
+ * A role is refused only to an agent whose rule bars it, whoever starts it:
+ * never with this sign-in, or not offered for roles. One by hand, or with no
+ * record, may hold a role a person starts.
+ */
+function whyNotAsOrchestrator(ask: AgentAsk, choices: AgentRuleChoices): string | null {
+	const rule = ruleInForce(ask.agent, choices.agentSignInKinds);
+	return rule === null || (rule.allows !== "never" && rule.allows !== "not-offered") ? null : `${ask.name} cannot be the orchestrator. ${rule.why}`;
 }
 
 /** The agents with follow-ups off, as saved, each once, or undefined when the value is not a list of the registry's ids. */

@@ -39,10 +39,12 @@ import { NEW_CONVERSATION_ID, type StartGate, type StartPreview } from "../../sh
 import { mockHash } from "./mock-history";
 import { type MockSessionStorage, memorySessionStorage } from "./mock-session-storage";
 import { createPaneReports } from "../../shared/pane-reports";
+import type { AgentRuleChoices } from "../../shared/agent-rules";
+import { ORCHESTRATOR_NAME, type PlanResult, type PlanSessionRequest, checkPlanSession, isRunningOrchestrator, orchestratorMark, orchestratorPrompt, orchestratorStart, plannedRecord, readPlan, whyNotOrchestrator } from "../../shared/orchestrator";
 
 /** The part of the engine about terminals, and how they are acted out. */
 export type TerminalCapabilities = Pick<Engine,
-	| "listTerminals" | "openTerminal" | "renameTerminal" | "readTerminal" | "saveTerminalRecording" | "drawnTerminal" | "writeTerminal" | "answerTerminal" | "pasteTerminal" | "resizeTerminal" | "closeTerminal"
+	| "listTerminals" | "openTerminal" | "renameTerminal" | "readTerminal" | "saveTerminalRecording" | "drawnTerminal" | "writeTerminal" | "answerTerminal" | "pasteTerminal" | "planWithOrchestrator" | "resizeTerminal" | "closeTerminal"
 	| "onQuitRequested" | "confirmQuit" | "keptSessionsPlan" | "stopKeptSessions" | "writeClipboard" | "readClipboard" | "openLink" | "takeSavedSessions"
 	| "forgetSavedSessions" | "dropSavedSession" | "locateAgents" | "sleepable" | "sleepSessions" | "setSnoozed" | "reportPanes" | "moveSavedSessions"
 	| "listSleepingAgents" | "listSleepingSessions" | "wakeSession" | "onPickAsked" | "savedSessionsElsewhere"
@@ -199,6 +201,8 @@ export interface MockTerminalOptions {
 	resolveStarted?: (repository: string, worktree: string) => void;
 	/** How agents in sessions review, as saved in Settings (issue 775), read as each session starts. The defaults when left out. */
 	agentReviews?: () => AgentReviewSetting;
+	/** The provider rule choices in Settings, for an orchestrator (issue 1229). */
+	agentRules?: () => AgentRuleChoices;
 }
 
 /** The folder a pretend `cd` goes to: below the session's own folder, or that folder itself. */
@@ -687,6 +691,8 @@ export interface MockSessionParts {
 	savedName: string | null;
 	shell: string;
 	args: string[];
+	/** It starts as the repository's orchestrator (issue 1229). */
+	orchestrator?: boolean;
 }
 
 /** The kind of session the parts start. */
@@ -707,6 +713,7 @@ export function sessionBaseNameOf(request: OpenTerminalRequest, parts: MockSessi
 	if (request.timberRebaseResolve) return REBASE_RESOLVE_SESSION_NAME;
 	// A login is named as it is, not by the naming setting, as the main process names it.
 	if (parts.signIn && launch) return launch.name;
+	if (parts.orchestrator) return ORCHESTRATOR_NAME;
 	return sessionNameBase(naming(), launch ? launch.name : "Terminal", branch, launch !== null);
 }
 
@@ -733,6 +740,7 @@ export function sessionOf(id: string, request: OpenTerminalRequest, worktree: Wo
 		children: [],
 		...(program !== null ? { program } : {}),
 		...(chop?.kind === "prompt" ? { prompt: { state: "pending" as const, ...(chop.review ? { what: "review" as const } : {}) } } : {}),
+		...(parts.orchestrator ? { orchestrator: true as const } : {}),
 	};
 }
 
@@ -806,6 +814,7 @@ export function createMockTerminals(
 	const storage = options.savedSessions ?? memorySessionStorage();
 	const multiplexers = options.multiplexers ?? (() => []);
 	const agentReviews = options.agentReviews ?? defaultAgentReviewSetting;
+	const agentRules = options.agentRules ?? (() => ({ agentFollowUpsOff: [], agentSignInKinds: {} }));
 	// What the last run saved, read once, as the main process reads sessions.json at launch.
 	let saved: SavedSessions | null = (() => {
 		const text = storage.read();
@@ -832,7 +841,7 @@ export function createMockTerminals(
 		if (session.state.kind !== "running" || (session.kind !== "terminal" && session.kind !== "agent" && session.kind !== "multiplexer")) return null;
 		// A workflow's own agent keeps its chip's name when it sleeps as typed, as the main process has it.
 		const name = acted.renamed || acted.workflow !== null ? session.name : null;
-		const live: LiveSession = { id: session.id, worktree: session.worktree, kind: session.kind, agent: acted.agent, ...acted.choice, conversation: acted.conversation, name, restored: acted.restored, ...(session.kind === "multiplexer" ? { multiplexer: acted.launchName } : {}) };
+		const live: LiveSession = { ...orchestratorMark(session.orchestrator), id: session.id, worktree: session.worktree, kind: session.kind, agent: acted.agent, ...acted.choice, conversation: acted.conversation, name, restored: acted.restored, ...(session.kind === "multiplexer" ? { multiplexer: acted.launchName } : {}) };
 		return acted.typedRun === null ? live : typedLiveOf(live, acted.typedRun);
 	}
 
@@ -1205,7 +1214,10 @@ export function createMockTerminals(
 		if (!looked.ok) return looked.result;
 		const refusal = gate?.(previewOf(looked)) ?? null;
 		if (refusal !== null) return { outcome: "failed", message: refusal };
-		const { worktree, parts, started, resume, restored } = looked;
+		const { worktree, started, resume, restored } = looked;
+		const orchestrated = asOrchestrator(request, looked.parts);
+		if (!orchestrated.ok) return orchestrated.result;
+		const { parts } = orchestrated;
 		const { agent } = parts;
 		const taken = [...sessions.values()].filter(acted => acted.session.worktree === worktree.id).map(acted => acted.session.name);
 		const opened = sessionOf(`mock-terminal-${++lastId}`, request, worktree, parts, taken, sessionNaming);
@@ -1216,6 +1228,45 @@ export function createMockTerminals(
 		const shellInstead = parts.typed && parts.launch === null;
 		greet(acted, request, parts, shellInstead ? typedShellNote(agentById(parts.typed!.run.program).name) : resumeNoteOf(agent, resume, started.conversation));
 		return { outcome: "opened", session: structuredClone(acted.session) };
+	}
+
+	/** Whether a repository has an orchestrator running, other than the session `except`. */
+	function orchestratorRuns(repository: string, except?: string): boolean {
+		return [...sessions.values()].some(({ session }) => session.id !== except && isRunningOrchestrator(session) && session.repository === repository);
+	}
+
+	/** What a request starts as the orchestrator it asks to be, as the main process decides it (`orchestratorStart`, issue 1229). */
+	function asOrchestrator(request: OpenTerminalRequest, parts: MockSessionParts): { ok: true; parts: MockSessionParts } | OpenRefusal {
+		const { agent } = parts;
+		if (request.orchestrator === undefined || agent === null) return { ok: true, parts };
+		const start = orchestratorStart(request, orchestratorRuns(request.repository), () => whyNotOrchestrator(agentProgram(parts.shell, null, agent.agent), agent.name, agentRules()));
+		if (!start.ok) return start;
+		const chop = start.prompt === null ? {} : { chop: { kind: "prompt" as const, text: start.prompt, orchestrator: true as const } };
+		return { ok: true, parts: { ...parts, orchestrator: start.marked, ...chop } };
+	}
+
+	/** Send a plan to a running session, as the main process does (`TerminalSessions.plan`). */
+	async function planWithOrchestrator(request: PlanSessionRequest): Promise<PlanResult> {
+		const read = readPlan(request);
+		if (!read.ok) return { outcome: "refused", message: read.message };
+		const acted = sessions.get(request.session);
+		if (!acted || acted.session.state.kind !== "running") return { outcome: "gone", message: "The session has ended." };
+		if (acted.waiting !== null) return { outcome: "not-ready", message: PROMPT_STILL_STARTING };
+		const asking = acted.records.root()?.state === "blocked";
+		const checked = checkPlanSession({ session: acted.session, program: acted.session.program ?? null, name: acted.launchName, otherRuns: orchestratorRuns(request.repository, request.session), asking }, request.repository, agentRules());
+		if (!checked.ok) return checked.refusal;
+		const sent = deliver(acted, orchestratorPrompt(read.plan), !checked.typed);
+		if (sent.outcome !== "pasted") return sent;
+		recordPlanned(acted, checked.typed);
+		return checked.typed ? { outcome: "pasted", waitsForEnter: true } : { outcome: "pasted" };
+	}
+
+	/** The record after a plan arrived (`plannedRecord`). */
+	function recordPlanned(acted: Acted, typed: boolean): void {
+		const record = plannedRecord(acted.session, typed);
+		if (record === acted.session) return;
+		acted.session = record;
+		announce({ id: record.id, session: record });
 	}
 
 	async function closeTerminal(id: string): Promise<void> {
@@ -1476,6 +1527,7 @@ export function createMockTerminals(
 			print(acted, `\x1b[2J\x1b[H${osc7501(`state=working:msg=${base64("Going on")}`)}Answered with ${request.key}.\r\n`);
 			return { outcome: "sent" };
 		},
+		planWithOrchestrator,
 		async pasteTerminal(id, text) {
 			const acted = sessions.get(id);
 			if (!acted || acted.session.state.kind !== "running") return { outcome: "gone", message: "The session has ended." };

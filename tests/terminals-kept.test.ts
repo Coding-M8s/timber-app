@@ -386,6 +386,32 @@ describe.skipIf(!posix)("terminal sessions with the setting on or off", () => {
 		expect(bells).toEqual([id, id, held.id]);
 	});
 
+	test("an orchestrator the host held comes back as the orchestrator (issue 1229)", () => {
+		const { port } = fakeHost();
+		const run = start({ host: port, keepSessions: async () => true });
+		const id = "11111111-2222-4333-8444-888888888888";
+		run.adopt([{
+			id, pid: 7, status: { root: null, children: [], native: false }, pasteMode: false, exit: null, leftovers: null, bytes: 0, replay: "",
+			session: { id, kind: "agent", name: "Orchestrator", repository, worktree: `id:${repository}`, path: repository, shell: "/bin/sh", command: "claude", state: { kind: "running" }, status: null, children: [], kept: true, orchestrator: true },
+			cols: 80, rows: 24,
+			carry: { agent: "Claude Code", resumable: "claude", conversation: null, conversationFolder: null, typed: null, startedAt: 5 },
+		} satisfies HostSession & { replay: string }], () => null);
+		expect(run.list()).toMatchObject([{ id, orchestrator: true }]);
+	});
+
+	test("a prompt still waited for when the app quit comes back as not sent, so a plan is not held off (issue 1229)", () => {
+		const { port } = fakeHost();
+		const run = start({ host: port, keepSessions: async () => true });
+		const id = "11111111-2222-4333-8444-999999999999";
+		run.adopt([{
+			id, pid: 7, status: { root: null, children: [], native: false }, pasteMode: false, exit: null, leftovers: null, bytes: 0, replay: "",
+			session: { id, kind: "agent", name: "Orchestrator", repository, worktree: `id:${repository}`, path: repository, shell: "/bin/sh", command: "claude", state: { kind: "running" }, status: null, children: [], kept: true, orchestrator: true, prompt: { state: "pending" } },
+			cols: 80, rows: 24,
+			carry: { agent: "Claude Code", resumable: "claude", conversation: null, conversationFolder: null, typed: null, startedAt: 5 },
+		} satisfies HostSession & { replay: string }], () => null);
+		expect(run.list()).toMatchObject([{ prompt: { state: "not-sent", message: expect.stringContaining("Timber closed") } }]);
+	});
+
 	test("activity is heard when a session prints or is typed into, and when one is adopted, but not for empty output (issue 732)", async () => {
 		const { port, datas } = fakeHost();
 		const active: string[] = [];

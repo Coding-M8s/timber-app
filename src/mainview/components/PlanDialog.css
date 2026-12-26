@@ -1,0 +1,45 @@
+/*
+ * The Plan box (PlanDialog.tsx, issue 1229): one height, and only its body scrolls (`.dialog.steady`), so the command
+ * and the buttons stay in view however many issues the tracker lists.
+ */
+.plan-dialog {
+	--steady-height: 720px;
+	width: min(720px, calc(100% - 48px));
+	max-width: none;
+}
+
+.plan-dialog .dialog-body {
+	position: relative;
+}
+
+/* `.field-input` is one line high. */
+.plan-dialog .plan-goal {
+	height: 88px;
+	min-height: 88px;
+	padding-block: 8px;
+	resize: vertical;
+}
+
+.plan-issues {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	font-size: 12.5px;
+}
+
+.plan-issues li {
+	padding: 6px 0;
+	border-top: 1px solid var(--line);
+}
+
+.plan-issues label {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	overflow-wrap: anywhere;
+}
+
+.plan-message {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
