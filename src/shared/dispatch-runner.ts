@@ -5,7 +5,7 @@ import { modelsApart } from "./agent-usage";
 import { describeCommandLine } from "./command-line";
 import type { Crew, Role } from "./crews";
 import {
-	type DispatchAnswer, type DispatchFailure, type DispatchFix, type DispatchRequest, type DispatchState, type DispatchTask, type DispatchedWorker, type Implementer, type IssueRef, type PlanLimit, type QueueLine, type TaskRef,
+	type DispatchAnswer, type DispatchCrew, type DispatchFailure, type DispatchFix, type DispatchRequest, type DispatchState, type DispatchTask, type DispatchedWorker, type Implementer, type IssueRef, type PlanLimit, type QueueLine, type TaskRef,
 	dispatchAgentRequest, dispatchWorktreeRequest, isFix, readDispatchRequest, sameTask, taskKey, taskName, taskRef, whyNotDispatched, withDispatchedWorker, worktreeOfIssue,
 } from "./dispatch";
 import { type DispatchCommand, type ProgramOf, dispatchedCommand, dispatchedName, notOfferedAgents, whyNotOffered, whySettingNotInRole } from "./dispatch-offer";
@@ -55,8 +55,8 @@ export interface DispatchParts extends QueueReadParts {
 	programOf: ProgramOf;
 	/** How the person said each agent is signed in, which its provider rule may depend on. */
 	signInKinds(): Promise<AgentSignInKinds>;
-	/** The repository's crew, whose implementer and label rules Dispatch is told of, or null when it uses none. */
-	crew(repository: string): Promise<Crew | null>;
+	/** Every saved crew, and the name of the one the repository uses, or null for none. */
+	crews(repository: string): Promise<{ list: readonly Crew[]; own: string | null }>;
 	workflows(repository: string): Promise<WorkflowList>;
 	/** What Timber's settings say about waiting for setup, or null when they cannot be read. */
 	setupWait(repository: string): Promise<SetupWait | null>;
@@ -280,12 +280,12 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		return why === null ? role : { ...role, why };
 	}
 
-	/** What Dispatch is told of a crew: its implementer and its label rules, each judged. */
-	function judgedCrew(crew: Crew | null, agents: readonly AgentSetting[], kinds: AgentSignInKinds): Pick<DispatchState, "implementer" | "labelRules"> {
+	/** What Dispatch is told of one crew: its implementer and its label rules, each judged. */
+	function judgedCrew(crew: Crew, agents: readonly AgentSetting[], kinds: AgentSignInKinds): Omit<DispatchCrew, "name"> {
 		const judged = <Held extends Role>(role: Held) => judgedImplementer(role, agents, kinds);
 		return {
-			...(crew?.implementer === undefined ? {} : { implementer: judged(crew.implementer) }),
-			...(crew?.rules === undefined ? {} : { labelRules: crew.rules.map(judged) }),
+			...(crew.implementer === undefined ? {} : { implementer: judged(crew.implementer) }),
+			...(crew.rules === undefined ? {} : { labelRules: crew.rules.map(judged) }),
 		};
 	}
 
@@ -414,8 +414,15 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		return { ...saved, queue, taken, next: [...now, ...ready], held };
 	}
 
+	/** The crews as `DispatchState` has them, with nothing when none is saved. */
+	function judgedCrews({ list, own }: Awaited<ReturnType<DispatchParts["crews"]>>, agents: readonly AgentSetting[], kinds: AgentSignInKinds): Pick<DispatchState, "crews" | "crew"> {
+		if (list.length === 0) return {};
+		const crews = list.map(crew => ({ name: crew.name, ...judgedCrew(crew, agents, kinds) }));
+		return { crews, ...(own === null ? {} : { crew: own }) };
+	}
+
 	async function stateOf(repository: string): Promise<DispatchState> {
-		const [agents, kinds, crew] = await Promise.all([parts.agents(), parts.signInKinds(), parts.crew(repository)]);
+		const [agents, kinds, crews] = await Promise.all([parts.agents(), parts.signInKinds(), parts.crews(repository)]);
 		const notOffered = notOfferedAgents(agents, parts.programOf, kinds);
 		const { workers, queue, limit, taken, next, held } = await look(repository);
 		const line = lineOf(repository);
@@ -425,7 +432,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		return structuredClone({
 			repository, starting: current === null ? [] : [current, ...next].map(taskRef), failures, workers: [...workers, ...unsaved],
 			queue: queue.map(issue => lineFor(line, issue, held, has(now, issue))), limit, taken, notOffered,
-			...judgedCrew(crew, agents, kinds),
+			...judgedCrews(crews, agents, kinds),
 		});
 	}
 

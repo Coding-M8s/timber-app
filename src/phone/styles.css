@@ -6095,6 +6095,29 @@ select.sheet-input {
 	gap: 8px;
 }
 
+/* A row's Model field (issue 1237), the desktop's own with its stylesheet (model-field.css), in this page's colors and at a finger's size. */
+.dispatch-model {
+	--font-mono: var(--mono);
+	--line-raised: var(--line);
+	--bg-main: transparent;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.dispatch-model .suggestion {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 44px;
+	padding: 4px 8px;
+	border-radius: 5px;
+}
+
+.dispatch-model .suggestion.active {
+	background: var(--line);
+}
+
 @media (orientation: landscape) and (max-height: 500px) and (min-width: 560px) {
 	.worker-dispatch {
 		flex: none;

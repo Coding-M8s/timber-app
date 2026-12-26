@@ -1,4 +1,5 @@
 import type { WorktreeFileResult } from "../../shared/worktree-files";
+import { dispatchAgentsOf } from "../../shared/dispatch";
 import { actOutSyncBase, actOutUndoSyncBase, fetchMockBase, readMockBase } from "./mock-base-refs";
 import type { WorktreeHandoff } from "../../shared/handoff";
 import { type StatusHookControls, createMockStatusHooks } from "./mock-status-hooks";
@@ -1874,7 +1875,7 @@ export function createMockEngine(
 		// As `mockProgramOf`: the picked agent, else the one the executable is by name.
 		programOf: programByName,
 		signInKinds: async () => preferences.agentSignInKinds,
-		crew: async repository => crewFor(preferences.crews, repository),
+		crews: async repository => ({ list: preferences.crews.list, own: crewFor(preferences.crews, repository)?.name ?? null }),
 		workflows: repository => workflows.listWorkflows(repository),
 		setupWait: repository => engine.readSetupWait(repository),
 		create: request => engine.newWorktree(request),
@@ -1969,6 +1970,7 @@ export function createMockEngine(
 		...portAddresses,
 		listTags: async () => structuredClone(preferences.tags),
 		listStartableAgents: async () => foundNames(await terminals.locateAgents()),
+		readDispatchAgents: async () => dispatchAgentsOf(preferences.agents, await terminals.locateAgents()),
 		listSessionStarts: async () => sessionStartsOf(foundNames(await terminals.locateAgents()), preferences.agents.map(mockProgramOf), preferences.multiplexers),
 		readSetupWait: repository => readSetupWaitWith(request => timberConfig.readTimberSettings(request), repository),
 		readPullSetting: async () => structuredClone(preferences.pull),

@@ -48,8 +48,8 @@ const FIELDS = {
 	// CodeMirror's text, by the accessible name the editor gives it, and its bar's one field.
 	editor: ["Text of README.md", "edit-field"],
 	compare: ["compared-attempt"],
-	// The Dispatch screen's choosers, a workflow's once its issue is ticked (issue 1094).
-	dispatch: ["dispatch-tracker", "dispatch-workflow"],
+	// The Dispatch screen's choosers, a workflow's and an effort once its issue is ticked (issues 1094 and 1237).
+	dispatch: ["dispatch-tracker", "dispatch-workflow", "dispatch-effort"],
 };
 
 /** Fields their own packages make, which no tag in src/phone names: xterm's textarea and CodeMirror's editable text. */

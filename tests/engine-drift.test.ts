@@ -49,6 +49,8 @@ function recordingParts(): { parts: EngineCoreParts; calls: Call[] } {
 		"dispatches.read": async () => ({ repository: REPOSITORY, starting: [], failures: [], workers: [], queue: [], limit: 3, taken: 0, notOffered: [] }),
 		"terminals.locateAgents": async () => [],
 		"terminals.list": async () => [],
+		// Read, so a phone's dispatch has workflows to compare with (issue 1237).
+		"reads.listWorkflows": async () => ({ ok: true, workflows: [] }),
 		"find.known": async () => listed,
 		"files.stamp": async () => "stamp",
 		"reads.listIssues": async () => ({ ok: true, outcome: "found", issues: [{ ...ISSUE, url: "https://example.atlassian.net/browse/PROJ-1" }], truncated: false, sprint: null }),
@@ -95,7 +97,7 @@ const CASES: { [Method in PhoneEngineMethod]: Parameters<Engine[Method]> } = {
 	readCommitHistory: [request()], readCommitFiles: [request()], readCommitFileDiff: [request()],
 	readTerminal: ["s1"], writeTerminal: ["s1", "ls\r"], answerTerminal: [request({ id: "s1", seq: 1, question: "q", key: "1" })], readPullSetting: [],
 	stageFiles: [request()], unstageFiles: [request()], commitStaged: [request()], runSyncAction: [request()],
-	resolveConflict: [request()], finishOperation: [request()], listStartableAgents: [], listSessionStarts: [],
+	resolveConflict: [request()], finishOperation: [request()], listStartableAgents: [], readDispatchAgents: [], listArenaModels: [request({ tool: "codex" })], listSessionStarts: [],
 	readSetupWait: [REPOSITORY], readHeadSubject: [request()], newWorktree: [request()], setWorktreeTag: [request({ tag: "work" })],
 	setHeaderColor: [{ kind: "repository", path: REPOSITORY }, 2], openTerminal: [request({ cols: 80, rows: 24 })], closeTerminal: ["s1"],
 	rebaseWorktree: [request()], createPullRequest: [request()], previewDone: [request()], applyDone: [request()], discardFiles: [request()],
@@ -166,7 +168,9 @@ describe("a phone's methods answer as the window's on a listed repository (issue
 			const phone = await ask("phone", method);
 			expect(phone.answer).toEqual(window.answer);
 			const asked = (calls: Call[], checks: Set<string>) => calls.filter(([part]) => !checks.has(part));
-			expect(asked(phone.calls.map(asWindowWould), new Set([...PHONE_CHECKS, ...WINDOW_CHECKS]))).toEqual(asked(window.calls, WINDOW_CHECKS));
+			// A phone's dispatch also reads the workflows, to compare what it showed with what would start (issue 1237).
+			const compared = method === "dispatchIssues" ? ["reads.listWorkflows"] : [];
+			expect(asked(phone.calls.map(asWindowWould), new Set([...PHONE_CHECKS, ...WINDOW_CHECKS, ...compared]))).toEqual(asked(window.calls, WINDOW_CHECKS));
 		});
 	}
 });

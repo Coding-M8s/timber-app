@@ -197,6 +197,8 @@ function phoneRules(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRulePar
 			const state = await shared.readShowOrchestration() ? await shared.readDispatches(repository) : null;
 			return state === null ? null : dispatchesForPhone(state);
 		},
+		// Issue 1237. The saved agents' commands are for the Dispatch screen alone, so only while Orchestration is on.
+		readDispatchAgents: async () => await shared.readShowOrchestration() ? shared.readDispatchAgents() : [],
 		// Issue 1094. The window's own Dispatch and queue; what a phone's call must pass first is in ./phone-dispatch.ts.
 		...dispatchHandlers(shared, { repositories: parts.repositories, listed: listedIssues }),
 		// Issue 920. A phone's pick is run by the window's own pick, so the winner's sessions sleep and wake as they do there.

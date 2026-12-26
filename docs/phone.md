@@ -405,6 +405,12 @@ list, so a phone cannot start an arena or an attempt's agent.
 Issue 1093 adds the reads `readShowOrchestration`, with no arguments, and
 `readDispatches`, exactly one repository (see
 [Orchestration](#issue-1093-the-orchestration-row-and-board)).
+Issue 1237 adds the reads `readDispatchAgents`, each saved agent's name,
+command, and whether it was found (never where), so Dispatch shows what starts
+before it runs, answered only while Orchestration is on at the desktop, and
+`listArenaModels`, a tool's models for a repository in the list. A command can
+hold tokens: it goes only over the encrypted connection, and is never logged or
+kept.
 Issue 1094 adds the writes `dispatchIssues` and `changeDispatchQueue`, taken
 only in the shapes of `src/shared/phone/dispatch-params.ts` (see
 [Dispatch](#issue-1094-dispatch-from-the-phone)). The queue's other changes,
@@ -1011,7 +1017,8 @@ No command text is written in `src/phone/`. The pure plan is
   `tests/phone-action-params.test.ts` goes through every other key.
 - **What the phone learns.** `listStartableAgents` answers the names of the
   saved agents whose executable was found, and nothing else: the phone never
-  gets `loadPreferences` or `locateAgents`, which carry commands.
+  gets `loadPreferences` or `locateAgents`, which carry commands. The one call
+  that answers saved agents' commands is `readDispatchAgents` (issue 1237).
   `listSleepingSessions` (issue 1164) carries the command line of each sleeping
   session, and only while its permission is on.
   `readSetupWait` answers only the `wait_for_setup` rule of the repository's
@@ -4642,25 +4649,28 @@ Orchestration is on on this phone and at the desktop.
 - The notes ("Starts now", "Waits for #51"), what can be ticked, and the
   commands come from the desktop dialog's own functions
   (`src/phone/dispatch-plan.ts` over `src/mainview/dispatch-format.ts`).
-- A ticked issue shows its workflow and its agent. A workflow that sets an agent
-  names it. Otherwise the desktop's agents are chips, on the repository's
-  default agent. When there is no default agent, none is chosen, the desktop's
+- With a crew saved, "Crew" is over the list, as in the desktop's dialog (issue
+  1237). Crews are made and edited on the desktop.
+- A ticked issue shows its workflow, its agent, and, for an agent that takes
+  them, Model and Effort, as the desktop's dialog has them, or "Model fixed by
+  the command: opus". The model list is Timber's, read through
+  `listArenaModels`. The desktop's saved agents are chips, on the repository's
+  default agent. One that is not found or cannot start is off, and a line says
+  why. A workflow that sets an agent names it, and "The workflow's agent" is a
+  chip before the others: any of them may take its place, and then gets the
+  workflow's prompt. When there is no default agent, none is chosen, the desktop's
   reason shows, and Dispatch is off until one is picked. A workflow that turns
   its agent off offers the chips with none chosen, as the desktop's dialog does.
-- With an implementer in the repository's crew (issue 1231), a row starts on
-  it, with its model and effort. Over a workflow that sets its agent, the
-  chips are the implementer and "The workflow's agent", on the implementer.
+- With an implementer in the picked crew (issue 1231), a row starts on it,
+  with its model and effort, over a workflow that sets its agent too.
 - With a label rule of that crew for the issue (issue 1240), a row starts on
-  the rule's agent, model, and effort, and says which label chose it. Over a
-  workflow that sets its agent, the chips are the rule's agent, the
-  implementer, and "The workflow's agent". Until the desktop's agents are
-  read, the row waits.
-- A phone knows a saved agent by name only, so what starts after the worktrees
-  names it without its command.
+  the rule's agent, model, and effort, and says which label chose it. Until the
+  desktop's agents are read, the row waits.
+- Under "Runs on the desktop" are each issue's `timber new`, then setup, each
+  agent's command with the model and effort chosen, and any prompt sent to it.
 - A saved agent Dispatch does not offer (issue 1232, Cursor) has no chip, and
-  one line says why. A row on it as the default agent says why and "Pick
-  another agent."; one on a workflow's own command says "Pick another
-  workflow.", since a phone cannot put an agent in its place.
+  one line says why. A row on it, as the default agent or as a workflow's own
+  command, says why and "Pick another agent.".
 - The issues are read when the screen opens and again for a new connection,
   apart from the Issues screen's own list. The limit is sent only when it was
   picked here, so one changed at the desktop meanwhile stays.
@@ -4668,23 +4678,24 @@ Orchestration is on on this phone and at the desktop.
 ### What the desktop runs
 
 - The phone sends names: each issue's tracker and key, a workflow or none, an
-  agent or none, and perhaps the limit. Any other key is refused, so there is no
-  command, prompt, base, or branch to send. Since issue 1226 an issue may also
-  name a model and an effort level; a request without them works as before, and
-  one that cannot be read is refused. The phone screen has no fields for them
-  yet (issue 1237), but its queued lines show the ones chosen at the desktop.
+  agent or none, perhaps a model and an effort level, and perhaps the limit.
+  Any other key is refused, so there is no command, prompt, base, or branch to
+  send. A model or level that cannot be read is refused.
+- With each issue goes `shown`, a digest of the command and prompt the phone
+  showed for it (`src/shared/phone/dispatch-shown.ts`; a digest, so the largest
+  dispatch still fits one message). The desktop computes it again from its
+  saved agents and the workflows as they are now. When they differ it starts
+  nothing, says what changed, and the phone reads both again. It is only
+  compared, never run or kept. A queued issue that starts later uses the
+  settings of that moment, as one dispatched at the desktop does.
 - The desktop runs its own Dispatch, on the one queue it keeps, so closing the
   phone changes nothing, each issue is assigned, and two devices that dispatch
   the same issue make one worktree.
 - `src/bun/phone-dispatch.ts` refuses the whole request, and starts nothing,
   while Orchestration is off at the desktop, for an issue that no list answered
   to a phone held (as for the issues board), for an agent the desktop does not
-  offer, and for an agent in place of one the workflow sets, except the
-  implementer of the repository's crew (issue 1231) and the agents of its
-  label rules (issue 1240), which were chosen for that at the desktop. A
-  request carries no labels, so a phone may name any usable rule's agent for
-  any listed issue. The desktop's own check refuses a workflow Timber does not
-  list.
+  offer or cannot start, and for one whose start is not what the phone showed.
+  The desktop's own check refuses a workflow Timber does not list.
 - Those reads can take a while, so the desktop asks again right before it
   dispatches: a phone removed meanwhile, or Orchestration turned off, starts
   nothing. A phone that only disconnected, as a locked one does, still
@@ -4711,7 +4722,9 @@ says why.
 
 ### Not checked on a real phone
 
-- The phone's own pickers for the tracker, a workflow, and Workers at once.
+- The phone's own pickers for the tracker, the crew, a workflow, the effort,
+  and Workers at once.
+- Typing a model with a phone keyboard open over the list of models.
 - Scrolling a long list of issues over the buttons at the foot, with the
   phone's safe areas, and turning the phone with issues ticked.
 - Locking the phone, or losing Wi-Fi, right after Dispatch.

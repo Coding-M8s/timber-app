@@ -4,10 +4,10 @@ import { CrewsGroup } from "../src/mainview/components/settings/CrewsGroup";
 import { type CrewSources, addCrew, addRule, barredFromRoles, crewsDraftOf, crewsModel, editRule, moveRule, removeRule, toolsOf } from "../src/mainview/crews-format";
 import { type DispatchSources, type RowChoice, dispatchCommands, dispatchRows, dispatchedIssues, plannedStart, withChoice } from "../src/mainview/dispatch-format";
 import { type PhoneDispatchReads, phoneDispatchRows, phoneDispatchSources } from "../src/phone/dispatch-plan";
-import { IssueChoice } from "../src/phone/screens/DispatchScreen";
+import { IssueChoice, agentChips } from "../src/phone/screens/DispatchScreen";
 import type { AgentLocation } from "../src/shared/agent-lookup";
 import { type CrewSettings, RULE_LIMIT, readCrewSettings, renameRoleAgents, ruleFor, salvageCrewSettings, sameCrewSettings, writeCrewSettings } from "../src/shared/crews";
-import type { DispatchState, ImplementerRule } from "../src/shared/dispatch";
+import type { DispatchAgent, DispatchState, ImplementerRule } from "../src/shared/dispatch";
 import type { SuggestedIssue } from "../src/shared/issue-search";
 import { defaultPreferences, readPreferences, writePreferences } from "../src/shared/preferences";
 import type { Workflow } from "../src/shared/workflows";
@@ -217,36 +217,40 @@ describe("Dispatch", () => {
 	});
 });
 
-const state: DispatchState = { repository: "/work/timber", starting: [], failures: [], workers: [], queue: [], limit: 3, taken: 0, notOffered: [], implementer, labelRules: [PHONE] };
-const { implementer: _named, ...withoutImplementer } = state;
+const saved = (...names: string[]): DispatchAgent[] => AGENTS.filter(({ name }) => names.includes(name)).map(agent => ({ ...agent, lookup: { state: "found", path: "" } }));
+const state: DispatchState = { repository: "/work/timber", starting: [], failures: [], workers: [], queue: [], limit: 3, taken: 0, notOffered: [], crews: [{ name: "Duo", implementer, labelRules: [PHONE] }], crew: "Duo" };
 const reads = (change: Partial<PhoneDispatchReads> = {}): PhoneDispatchReads => ({
-	repository: { worktrees: [] },
+	repository: { path: "/work/timber", worktrees: [] },
 	trackers: { ok: true, defaultTracker: "github", available: ["github"], githubRepository: HERE, githubProject: null },
 	dispatches: state,
-	agents: { agents: ["Claude Code", "Codex"], read: true },
+	agents: { saved: saved("Claude Code", "Codex"), read: true },
 	workflows: { result: { list: { ok: true, workflows }, fallback: { name: "Codex" } }, problem: null },
 	...change,
 });
 const phoneRow = (from = reads(), choice: Partial<RowChoice> = {}) => phoneDispatchRows([issue(["area: phone"])], withChoice({}, "github:51", { ticked: true, ...choice }), from, phoneDispatchSources(from, 3))[0]!;
 
 describe("the phone", () => {
-	const chips = (from: PhoneDispatchReads, choice: Partial<RowChoice> = {}, barred = false, named: string | null = "Codex") => {
-		const markup = renderToStaticMarkup(<IssueChoice row={phoneRow(from, { workflow: "implement", ...choice })} workflows={workflows} agents={["Claude Code", "Codex"]} {...(named === null ? {} : { implementer: named })} implementerBarred={barred} disabled={false} onChange={() => undefined} onWorkflow={() => undefined} />);
-		return [...markup.matchAll(/data-agent="([^"]+)" aria-pressed="(true|false)"/g)].map(([, name, pressed]) => `${name}${pressed === "true" ? "*" : ""}`);
+	const chips = (choice: Partial<RowChoice> = {}) => {
+		const from = reads();
+		const { agents, locations } = phoneDispatchSources(from, 3);
+		const markup = renderToStaticMarkup(<IssueChoice row={phoneRow(from, { workflow: "implement", ...choice })} workflows={workflows} agents={agentChips(agents, locations)} disabled={false} onChange={() => undefined} onWorkflow={() => undefined} />);
+		return [...markup.matchAll(/data-agent="([^"]*)" aria-pressed="(true|false)"/g)].map(([, name, pressed]) => `${name}${pressed === "true" ? "*" : ""}`);
 	};
-	const OWN = "The workflow&#x27;s agent";
 
-	test("starts the rule's agent, and offers it, the implementer, and the workflow's own", () => {
+	test("starts the rule's agent, over a workflow's own too, with every agent and the workflow's own to pick", () => {
 		expect(dispatchedIssues([phoneRow()])).toEqual([{ tracker: "github", key: "51", workflow: null, agent: "Claude Code", model: "opus", effort: "high" }]);
-		expect(chips(reads())).toEqual(["Claude Code*", "Codex", OWN]);
-		expect(chips(reads(), { agent: "Codex" })).toEqual(["Claude Code", "Codex*", OWN]);
-		expect(chips(reads(), {}, true)).toEqual(["Claude Code*", OWN]);
-		expect(chips(reads(), {}, false, null)).toEqual(["Claude Code*", OWN]);
-		expect(chips(reads({ dispatches: { ...state, implementer: { agent: "Claude Code" } } }), {}, false, "Claude Code")).toEqual(["Claude Code*", OWN]);
+		expect(chips()).toEqual(["", "Claude Code*", "Codex"]);
+		expect(chips({ agent: "Codex" })).toEqual(["", "Claude Code", "Codex*"]);
+	});
+
+	test("the rules are those of the crew picked for this Dispatch (issue 1237)", () => {
+		const from = reads({ dispatches: { ...state, crews: [...state.crews!, { name: "Plain" }] } });
+		const agentOf = (crew: string | undefined) => phoneDispatchRows([issue(["area: phone"])], withChoice({}, "github:51", { ticked: true }), from, phoneDispatchSources(from, 3, crew))[0]!.ruleAgent;
+		expect([agentOf(undefined), agentOf("Plain"), agentOf("")]).toEqual(["Claude Code", null, null]);
 	});
 
 	test("waits for the agents to be read, over a workflow's own agent too, and never sends it without the rule", () => {
-		const unread = reads({ agents: { agents: [], read: false }, dispatches: withoutImplementer });
+		const unread = reads({ agents: { saved: [], read: false }, dispatches: { ...state, crews: [{ name: "Duo", labelRules: [PHONE] }] } });
 		expect(phoneRow(unread, { workflow: "implement" }).problem).toBe("The desktop's agents are not read yet.");
 		expect(phoneRow(unread).problem).toBe("The desktop's agents are not read yet.");
 	});

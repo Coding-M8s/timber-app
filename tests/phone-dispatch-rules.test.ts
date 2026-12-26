@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { shownStart } from "../src/shared/phone/dispatch-shown";
 import { NOT_LISTED_TO_DISPATCH, ORCHESTRATION_OFF, dispatchHandlers } from "../src/bun/phone-dispatch";
 import { createListedIssues } from "../src/bun/phone-issues";
-import type { DispatchIssue, DispatchRequest } from "../src/shared/dispatch";
+import { type DispatchIssue, type DispatchRequest, dispatchAgentsOf } from "../src/shared/dispatch";
 import { QUEUE_LIMIT } from "../src/shared/dispatch-queue";
 import type { SuggestedIssue } from "../src/shared/issue-search";
 import type { IssueTracker } from "../src/shared/model";
@@ -14,6 +15,9 @@ import type { Workflow } from "../src/shared/workflows";
 const R = "/work/timber";
 const one = (change: Partial<DispatchIssue> = {}): DispatchIssue => ({ tracker: "github", key: "51", workflow: null, agent: "Codex", ...change });
 
+/** An issue as a phone sends it, whatever it showed. */
+const sent = (change: Partial<DispatchIssue> = {}) => ({ ...one(change), shown: "0123456789abcdef" });
+
 describe("what a phone sends", () => {
 	const dispatch = (params: unknown) => PHONE_METHODS.dispatchIssues.params(params);
 	const change = (params: unknown) => PHONE_METHODS.changeDispatchQueue.params(params);
@@ -23,21 +27,21 @@ describe("what a phone sends", () => {
 	});
 
 	test("a dispatch is names of issues, workflows, and agents, and perhaps the limit", () => {
-		const request = { repository: R, issues: [one(), one({ tracker: "jira", key: "TIM-91", workflow: "implement", agent: null })] };
+		const request = { repository: R, issues: [sent(), sent({ tracker: "jira", key: "TIM-91", workflow: "implement", agent: null })] };
 		expect(dispatch(request)).toEqual({ ok: true, value: request });
 		expect(dispatch({ ...request, limit: 2 })).toEqual({ ok: true, value: { ...request, limit: 2 } });
 	});
 
 	test("a dispatch with any other key, a command among them, is refused", () => {
 		for (const key of ["command", "prompt", "base", "branch", "assign", "worktree"]) {
-			expect(dispatch({ repository: R, issues: [{ ...one(), [key]: "x" }] })).toMatchObject({ ok: false, reason: expect.stringContaining(key) });
-			expect(dispatch({ repository: R, issues: [one()], [key]: "x" })).toMatchObject({ ok: false, reason: expect.stringContaining(key) });
+			expect(dispatch({ repository: R, issues: [{ ...sent(), [key]: "x" }] })).toMatchObject({ ok: false, reason: expect.stringContaining(key) });
+			expect(dispatch({ repository: R, issues: [sent()], [key]: "x" })).toMatchObject({ ok: false, reason: expect.stringContaining(key) });
 		}
 	});
 
 	test("a phone cannot dispatch a quick fix (issue 1233)", () => {
 		const fix = { branch: "fix-typo", brief: "Fix it.", agent: "Codex", workflow: null };
-		for (const issues of [[], [one()]]) expect(dispatch({ repository: R, issues, fixes: [fix] })).toMatchObject({ ok: false, reason: expect.stringContaining("fixes") });
+		for (const issues of [[], [sent()]]) expect(dispatch({ repository: R, issues, fixes: [fix] })).toMatchObject({ ok: false, reason: expect.stringContaining("fixes") });
 		expect(dispatch({ repository: R, issues: [fix] })).toMatchObject({ ok: false });
 	});
 
@@ -47,13 +51,17 @@ describe("what a phone sends", () => {
 		for (const bad of [{ ...issue, brief: "x" }, { ...issue, key: "51" }, { branch: "12" }, { branch: "" }]) expect(change({ repository: R, change: { kind: "start", issue: bad } })).toMatchObject({ ok: false });
 	});
 
+	test("a dispatch that does not say what was shown is refused", () => {
+		for (const shown of [undefined, "", 7, "x".repeat(17)]) expect(dispatch({ repository: R, issues: [{ ...sent(), shown }] })).toMatchObject({ ok: false });
+	});
+
 	test("a dispatch that is not whole, names an issue twice, or is too long is refused", () => {
-		const many = Array.from({ length: QUEUE_LIMIT + 1 }, (_, index) => one({ key: String(index + 1) }));
-		for (const issues of [undefined, null, {}, [], [null], [one(), one()], [one({ key: "TIM-91" })], [one({ key: "" })], [{ ...one(), tracker: "gitlab" }], [one({ workflow: "--no-agent" })], [one({ workflow: "" })], [one({ agent: " " })], [one({ agent: "x".repeat(MAX_NAME_LENGTH + 1) })], [{ tracker: "github", key: "51" }], many]) {
+		const many = Array.from({ length: QUEUE_LIMIT + 1 }, (_, index) => sent({ key: String(index + 1) }));
+		for (const issues of [undefined, null, {}, [], [null], [sent(), sent()], [sent({ key: "TIM-91" })], [sent({ key: "" })], [{ ...sent(), tracker: "gitlab" }], [sent({ workflow: "--no-agent" })], [sent({ workflow: "" })], [sent({ agent: " " })], [sent({ agent: "x".repeat(MAX_NAME_LENGTH + 1) })], [{ tracker: "github", key: "51" }], many]) {
 			expect(dispatch({ repository: R, issues })).toMatchObject({ ok: false });
 		}
-		for (const limit of [0, 21, 1.5, "2", null, undefined]) expect(dispatch({ repository: R, issues: [one()], limit })).toMatchObject({ ok: false });
-		for (const repository of [undefined, "", 4, "/".repeat(MAX_PATH_LENGTH + 1)]) expect(dispatch({ repository, issues: [one()] })).toMatchObject({ ok: false });
+		for (const limit of [0, 21, 1.5, "2", null, undefined]) expect(dispatch({ repository: R, issues: [sent()], limit })).toMatchObject({ ok: false });
+		for (const repository of [undefined, "", 4, "/".repeat(MAX_PATH_LENGTH + 1)]) expect(dispatch({ repository, issues: [sent()] })).toMatchObject({ ok: false });
 		for (const bad of [null, "x", []]) expect(dispatch(bad)).toMatchObject({ ok: false });
 	});
 
@@ -73,9 +81,15 @@ const listedIssue = (tracker: IssueTracker, key: string, url = `https://github.c
 });
 const workflow = (name: string, agent: Workflow["agent"]): Workflow => ({ name, description: null, agent }) as Workflow;
 
+const workflows = (prompt: string) => [workflow("implement", { kind: "command", command: "claude", args: [prompt] }), workflow("explore", { kind: "not-set" })];
+/** The issues as a phone that shows the desktop's settings as they are at first sends them. */
+const shown = (issues: DispatchIssue[]) => issues.map(issue => ({
+	...issue, shown: shownStart(issue, [{ name: "Codex", command: "codex" }], workflows("/implement").find(({ name }) => name === issue.workflow) ?? null) ?? "none",
+}));
+
 /** The desktop's side, with 51 and 52 of the repository, 60 of another one, and TIM-91 listed to a phone. */
 function setUp(on = true) {
-	const now = { on, gone: null as string | null, duringReads: () => {}, implementer: null as string | null, judged: {} as { why?: string; deleted?: true }, labelRules: [] as { label: string; agent: string; why?: string; deleted?: true }[] };
+	const now = { on, gone: null as string | null, duringReads: () => {}, command: "codex", prompt: "/implement", unread: null as string | null };
 	const ran: unknown[] = [];
 	let trackerReads = 0;
 	const listed = createListedIssues(async () => {
@@ -85,15 +99,17 @@ function setUp(on = true) {
 	listed.add(R, { ok: true, outcome: "found", truncated: false, sprint: null, issues: [listedIssue("github", "51"), listedIssue("github", "52"), listedIssue("github", "60", "https://github.com/other/place/issues/60"), listedIssue("jira", "TIM-91")] });
 	const rules = dispatchHandlers({
 		readShowOrchestration: async () => now.on,
-		listStartableAgents: async () => (now.duringReads(), ["Codex"]),
-		listWorkflows: async () => ({ ok: true, workflows: [workflow("implement", { kind: "command", command: "claude", args: [] }), workflow("explore", { kind: "not-set" })] }) as never,
+		readDispatchAgents: async () => (now.duringReads(), [
+			{ name: "Codex", command: now.command, lookup: { state: "found" as const, path: "" } },
+			{ name: "Gone", command: "gone", lookup: { state: "not-found" as const } },
+		]),
+		listWorkflows: async () => (now.unread === null ? { ok: true, workflows: workflows(now.prompt) } : { ok: false, message: now.unread }) as never,
 		dispatchIssues: async request => (ran.push(request), { outcome: "started" }),
 		changeDispatchQueue: async request => (ran.push(request), { outcome: "changed" }),
-		readDispatches: async () => ({ implementer: now.implementer === null ? undefined : { agent: now.implementer, ...now.judged }, labelRules: now.labelRules }) as never,
 	}, { repositories: { includes: async path => path === R }, listed });
 	const handlers = { ...rules, dispatchIssues: (request: DispatchRequest) => rules.dispatchIssues(request, () => now.gone) };
 	const refused = async (issues: DispatchIssue[], repository = R) => {
-		const answer = await handlers.dispatchIssues({ repository, issues });
+		const answer = await handlers.dispatchIssues({ repository, issues: shown(issues) });
 		expect(ran).toEqual([]);
 		return answer.outcome === "refused" ? answer.message : answer.outcome;
 	};
@@ -103,7 +119,7 @@ function setUp(on = true) {
 describe("what the desktop runs for a phone", () => {
 	test("a dispatch of listed issues is the window's own, as the phone sent it, with one read of the trackers", async () => {
 		const { handlers, ran, trackerReads } = setUp();
-		const request = { repository: R, issues: [one(), one({ key: "52", workflow: "implement", agent: null }), one({ tracker: "jira", key: "TIM-91", workflow: "explore" })], limit: 2 };
+		const request = { repository: R, issues: shown([one(), one({ key: "52", workflow: "implement", agent: null }), one({ tracker: "jira", key: "TIM-91", workflow: "explore" })]), limit: 2 };
 		expect(await handlers.dispatchIssues(request)).toEqual({ outcome: "started" });
 		expect(ran).toEqual([request]);
 		expect(trackerReads()).toBe(1);
@@ -115,39 +131,39 @@ describe("what the desktop runs for a phone", () => {
 		expect(await refused([one()], "/work/other")).toBe(NOT_LISTED_TO_DISPATCH);
 	});
 
-	test("an agent the desktop does not offer, and one in place of a workflow's own, start nothing", async () => {
+	test("an agent that is not there to start, or not saved, starts nothing", async () => {
 		const { refused } = setUp();
-		expect(await refused([one(), one({ key: "52", agent: "Nobody" })])).toBe("Nobody is not an agent the desktop can start. Nothing was started.");
-		expect(await refused([one({ workflow: "implement" })])).toContain("The implement workflow sets its own agent.");
+		for (const agent of ["Nobody", "Gone"]) expect(await refused([one(), one({ key: "52", agent })])).toBe(`${agent} is not an agent the desktop can start. Nothing was started.`);
 	});
 
-	test("the crew's implementer may take a workflow's own agent's place", async () => {
-		const { handlers, now, ran } = setUp();
-		now.implementer = "Codex";
-		const request = { repository: R, issues: [one({ workflow: "implement" })] };
+	test("any agent that can start may take a workflow's own agent's place (issue 1237)", async () => {
+		const { handlers, ran } = setUp();
+		const request = { repository: R, issues: shown([one({ workflow: "implement" })]) };
 		expect(await handlers.dispatchIssues(request)).toEqual({ outcome: "started" });
 		expect(ran).toEqual([request]);
 	});
 
-	test("no other agent may, nor an implementer the desktop judged barred or deleted", async () => {
-		for (const [implementer, judged] of [["Claude Code", {}], ["Codex", { why: "No." }], ["Codex", { deleted: true }]] as const) {
-			const { now, refused } = setUp();
-			Object.assign(now, { implementer, judged });
-			expect(await refused([one({ workflow: "implement" })])).toContain("The implement workflow sets its own agent.");
-		}
+	test("a command or a prompt that changed since the phone showed it starts nothing", async () => {
+		const changed = (name: string) => `What ${name} starts changed at the desktop. Read the commands again. Nothing was started.`;
+		const command = setUp();
+		command.now.command = "codex --search";
+		expect(await command.refused([one()])).toBe(changed("Codex"));
+		const prompt = setUp();
+		prompt.now.prompt = "/implement again";
+		expect(await prompt.refused([one({ key: "52", workflow: "implement", agent: null })])).toBe(changed("the implement workflow's agent"));
+		expect(await prompt.refused([one({ workflow: "implement" })])).toBe(changed("Codex"));
 	});
 
-	test("so may the agent of a usable label rule of the crew, for any listed issue (issue 1240)", async () => {
-		const { handlers, now, ran } = setUp();
-		now.labelRules = [{ label: "docs", agent: "Codex" }];
-		const request = { repository: R, issues: [one({ workflow: "implement" })] };
-		expect(await handlers.dispatchIssues(request)).toEqual({ outcome: "started" });
-		expect(ran).toEqual([request]);
-		for (const rule of [{ agent: "Codex", why: "No." }, { agent: "Codex", deleted: true as const }, { agent: "Claude Code" }]) {
-			const other = setUp();
-			other.now.labelRules = [{ label: "docs", ...rule }];
-			expect(await other.refused([one({ workflow: "implement" })])).toContain("The implement workflow sets its own agent.");
-		}
+	test("workflows that cannot be read to compare start nothing, with the reason (issue 1237)", async () => {
+		const { now, refused } = setUp();
+		now.unread = "Timber did not answer.";
+		for (const agent of [null, "Codex"]) expect(await refused([one({ workflow: "implement", agent })])).toBe("Timber did not answer. Nothing was started.");
+	});
+
+	test("a phone is told a saved agent's name, command, kind, and whether it is found, and nothing else (issue 1237)", () => {
+		const setting = { name: "Claude work", command: "claude-work", agent: "claude" as const, configFolder: "~/work", planLimits: false as const };
+		const told = dispatchAgentsOf([setting], [{ name: "Claude work", command: "claude-work", lookup: { state: "found", path: "/home/someone/bin/claude-work" } }]);
+		expect(told).toStrictEqual([{ name: "Claude work", command: "claude-work", agent: "claude", lookup: { state: "found", path: "" } }]);
 	});
 
 	test("Start now and Remove are the window's own", async () => {
@@ -178,17 +194,17 @@ describe("a phone's model and effort", () => {
 	const dispatch = (params: unknown) => PHONE_METHODS.dispatchIssues.params(params);
 
 	test("a request without them is read as before, and one with them keeps them", () => {
-		const request = { repository: R, issues: [one()] };
+		const request = { repository: R, issues: [sent()] };
 		const read = dispatch(request);
 		expect(read).toEqual({ ok: true, value: request });
-		expect(read.ok && Object.keys((read.value as DispatchRequest).issues[0]!).sort()).toEqual(["agent", "key", "tracker", "workflow"]);
-		const chosen = { repository: R, issues: [one({ model: "gpt-6.2-sol", effort: "high" })] };
+		expect(read.ok && Object.keys((read.value as DispatchRequest).issues[0]!).sort()).toEqual(["agent", "key", "shown", "tracker", "workflow"]);
+		const chosen = { repository: R, issues: [sent({ model: "gpt-6.2-sol", effort: "high" })] };
 		expect(dispatch(chosen)).toEqual({ ok: true, value: chosen });
 	});
 
 	test("one that cannot be read is refused, never dropped", () => {
 		for (const bad of [{ model: "--yolo" }, { model: "" }, { model: 7 }, { model: null }, { effort: "High" }, { effort: 'x"; y' }, { effort: undefined }]) {
-			expect(dispatch({ repository: R, issues: [{ ...one(), ...bad }] })).toMatchObject({ ok: false });
+			expect(dispatch({ repository: R, issues: [{ ...sent(), ...bad }] })).toMatchObject({ ok: false });
 		}
 	});
 });

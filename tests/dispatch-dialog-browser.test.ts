@@ -85,6 +85,30 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Dispatch 
 		await page.until(`${DIALOG} === null`, "the dialog closed");
 	});
 
+	test("another crew picked for this Dispatch starts its implementer, and changes no setting (issue 1237)", async () => {
+		const crews = { list: [{ name: "Duo", implementer: { agent: "Claude Code", model: "opus" } }, { name: "Other", implementer: { agent: "Codex", model: "gpt-5" } }], default: "Duo", repositories: {} };
+		await page.evaluate(`${STORE}.savePreferences({ crews: ${JSON.stringify(crews)} })`);
+		await pickJira();
+		const crew = `${DIALOG}.querySelector("#dispatch-crew")`;
+		await page.until(`${crew}?.value === "Duo"`, "the repository's crew");
+		await page.evaluate(`${row("TIM-91")}.querySelector("input").click()`);
+		await page.until(`${DIALOG}.textContent.includes("claude --model opus")`, "its implementer");
+		// A typed task follows the crew too, and a model typed on the last one's implementer is dropped.
+		await page.evaluate(`${button("Add a task")}.click()`);
+		const model = `${DIALOG}.querySelector('input[aria-label="Model for task 1"]')`;
+		await page.until(`${model}?.value === "opus"`, "the task's model");
+		await page.evaluate(`${model}.focus()`);
+		await page.type("x");
+		await page.until(`${model}.value !== "opus"`, "the model typed");
+		await page.evaluate(`(() => { const field = ${crew}; field.value = "Other"; field.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+		await page.until(`${DIALOG}.textContent.includes("codex --model gpt-5")`, "the other crew's implementer");
+		await page.until(`${model}.value === "gpt-5"`, "the task on it too");
+		expect(await page.evaluate<string>(`${STORE}.getState().preferences.crews.default`)).toBe("Duo");
+		await page.evaluate(`${button("Cancel")}.click()`);
+		await page.until(`${DIALOG} === null`, "the dialog closed");
+		await page.evaluate(`${STORE}.savePreferences({ crews: { list: [], default: "", repositories: {} } })`);
+	});
+
 	test("three ticked issues, one with another agent, become three tiles", async () => {
 		await pickJira();
 		for (const key of KEYS) await page.evaluate(`${row(key)}.querySelector("input").click()`);

@@ -1,13 +1,17 @@
+import type { AgentSetting } from "../../shared/agent";
+import { type AgentLocation, lookupOf } from "../../shared/agent-lookup";
 import type { IssueTracker } from "../../shared/model";
 import type { Workflow } from "../../shared/workflows";
-import { DISPATCH_TEXT, type DispatchRow, type RowChoice, describeNotOffered, dispatchCommands, dispatchSubmitLabel, fieldOf, openIssuesHeading } from "../../mainview/dispatch-format";
+import { DEFAULT_EFFORT, DISPATCH_TEXT, type DispatchRow, type RowChoice, describeFixedEffort, describeFixedModel, describeNotOffered, describeUnlisted, dispatchCommands, dispatchSubmitLabel, fieldOf, openIssuesHeading } from "../../mainview/dispatch-format";
+import type { ModelFields } from "../../mainview/dispatch-models";
 import { boardTrackerChoices, boardTrackerOption, describeTruncated } from "../../mainview/issue-board-format";
-import { DispatchLimitField, DispatchWorkflowOptions } from "../../mainview/components/DispatchFields";
+import { DispatchCrewField, DispatchLimitField, DispatchWorkflowOptions } from "../../mainview/components/DispatchFields";
+import { agentOptionLabel } from "../../mainview/components/worktree-modes/agent-choice";
+import { ModelField } from "../../mainview/components/worktree-modes/model-field";
 import { workflowOfOption } from "../../mainview/components/worktree-modes/workflow-choice";
 import { describeWorkflowAgent } from "../../mainview/workflows-panel-format";
 import { TICK_FOR_COMMAND, offeredWorkflows } from "../dispatch-plan";
 import { type DispatchForm, type DispatchFormInput, useDispatchForm } from "../use-dispatch";
-import type { RunStep } from "../workflow-plan";
 import { Quiet } from "./IssuesScreen";
 import { Chevron, ConnectionStatus, FormScroller, type Status } from "./parts";
 
@@ -18,7 +22,8 @@ export interface DispatchScreenProps extends Omit<DispatchFormInput, "connected"
 
 /**
  * Dispatch issues from the phone (issue 1094), opened from a repository's Orchestration board: the desktop dialog's
- * issues, notes, and commands, in New worktree's parts. Only names are sent, and the desktop does the work.
+ * issues, notes, and commands, in New worktree's parts. Names are sent, with a digest of what was
+ * shown, and the desktop does the work.
  */
 export function DispatchScreen({ status, onBack, ...input }: DispatchScreenProps) {
 	const form = useDispatchForm({ ...input, connected: status !== "not-connected" });
@@ -36,6 +41,7 @@ export function DispatchScreen({ status, onBack, ...input }: DispatchScreenProps
 			<FormScroller>
 				<p className="sheet-note">{DISPATCH_TEXT}</p>
 				<TrackerPick form={form} />
+				<DispatchCrewField state={form.dispatches} pick={form.crew} disabled={form.running} onPick={form.pickCrew} />
 				<OpenIssues form={form} />
 				{form.rows.length > 0 && <DispatchLimitField limit={form.limit} disabled={form.running} onLimit={form.setLimit} />}
 				<Commands commands={dispatchCommands(repository.path, form.issues)} steps={form.followUps} />
@@ -76,17 +82,36 @@ function OpenIssues({ form }: { form: DispatchForm }) {
 	);
 }
 
+/** An agent the phone offers for a row: its name, its label, marked when it cannot start, and why then. */
+export interface AgentChip {
+	name: string;
+	label: string;
+	why: string | null;
+}
+
+/** Each saved agent Dispatch offers, one that is not there to start off and saying why. */
+export function agentChips(agents: readonly AgentSetting[], locations: readonly AgentLocation[] | null): AgentChip[] {
+	return agents.map(agent => {
+		const lookup = lookupOf(locations, agent);
+		const why = lookup === null || lookup.state === "found" ? null : lookup.state === "unusable" ? lookup.message : `${agent.name} was not found on the desktop.`;
+		return { name: agent.name, label: agentOptionLabel(agent, locations), why };
+	});
+}
+
+type RowsForm = Pick<DispatchForm, "found" | "rows" | "tracker" | "workflows" | "agents" | "locations" | "notOffered" | "running" | "change" | "pickWorkflow">;
+
 /** One row for each issue read. Holds no state. */
-export function IssueRows({ form: { found, rows, tracker, workflows, agents, notOffered, implementer, implementerBarred, running, change, pickWorkflow } }: { form: Pick<DispatchForm, "found" | "rows" | "tracker" | "workflows" | "agents" | "notOffered" | "implementer" | "implementerBarred" | "running" | "change" | "pickWorkflow"> }) {
+export function IssueRows({ form: { found, rows, tracker, workflows, agents, locations, notOffered, running, change, pickWorkflow } }: { form: RowsForm }) {
 	const offered = offeredWorkflows(workflows.read);
-	const startable = agents.agents.filter(name => !notOffered.some(agent => agent.name === name));
+	const chips = agentChips(agents.filter(({ name }) => !notOffered.some(agent => agent.name === name)), locations);
 	return (
 		<section aria-labelledby="dispatch-issues">
 			<h2 id="dispatch-issues" className="commit-label dispatch-heading">{openIssuesHeading(rows.length)}</h2>
 			<ul className="dispatch-issues">
-				{rows.map(row => <IssueChoice key={row.key} row={row} workflows={offered.workflows} agents={startable} implementer={implementer} implementerBarred={implementerBarred} disabled={running} onChange={next => change(row.key, next)} onWorkflow={workflow => pickWorkflow(row.key, workflow)} />)}
+				{rows.map(row => <IssueChoice key={row.key} row={row} workflows={offered.workflows} agents={chips} disabled={running} onChange={next => change(row.key, next)} onWorkflow={workflow => pickWorkflow(row.key, workflow)} />)}
 			</ul>
 			{describeNotOffered(notOffered).map(line => <p key={line} className="field-hint">{line}</p>)}
+			{chips.flatMap(({ name, why }) => why === null ? [] : [<p key={name} className="field-hint" data-unusable={name}>{why}</p>])}
 			{found?.truncated === true && tracker !== null && <p className="field-hint">{describeTruncated("open", tracker)}</p>}
 			{offered.unread !== null && <p className="field-hint" role="status">Workflows could not be read, so none can be picked. {offered.unread}</p>}
 		</section>
@@ -96,18 +121,13 @@ export function IssueRows({ form: { found, rows, tracker, workflows, agents, not
 export interface IssueChoiceProps {
 	row: DispatchRow;
 	workflows: readonly Workflow[];
-	/** The agents the desktop offers, by name. */
-	agents: readonly string[];
-	/** The implementer of the repository's crew (issue 1231), by name. */
-	implementer?: string | undefined;
-	/** Whether its provider's rules keep that implementer out of the role. */
-	implementerBarred?: boolean;
+	agents: readonly AgentChip[];
 	disabled: boolean;
 	onChange: (change: Partial<RowChoice>) => void;
 	onWorkflow: (workflow: string | null) => void;
 }
 
-/** One issue: its tick, key, title, and note, and once ticked, its workflow and its agent. Holds no state. */
+/** One issue: its tick, key, title, and note, and once ticked, its workflow, agent, model, and effort. Holds no state. */
 export function IssueChoice(props: IssueChoiceProps) {
 	const { row, disabled, onChange } = props;
 	return (
@@ -122,6 +142,7 @@ export function IssueChoice(props: IssueChoiceProps) {
 			</label>
 			{row.ticked && <WorkflowPick {...props} />}
 			{row.ticked && <AgentPick {...props} />}
+			{row.ticked && <ModelPicks {...props} />}
 			{row.problem !== null && <p className="field-error" role="status" data-problem="agent">{row.problem}</p>}
 		</li>
 	);
@@ -139,49 +160,55 @@ function WorkflowPick({ row: { issue, workflow }, workflows, disabled, onWorkflo
 	);
 }
 
-const WORKFLOWS_AGENT = "The workflow's agent";
-
-/**
- * Over a workflow's own agent the desktop takes the crew's agents alone: the
- * label rule's for this issue (issue 1240) and the implementer. Those and the
- * workflow's own are what there is to pick. Null where any agent can be.
- */
-function crewPick({ row: { plan, problem, ruleAgent }, agents, implementer, implementerBarred, disabled, onChange }: IssueChoiceProps) {
-	const overWorkflow = plan.source !== "pick" && (plan.source === "workflow" ? plan.kind : plan.decided.kind) === "command";
-	// The one an untouched row starts.
-	const first = ruleAgent ?? implementer;
-	if (first === undefined || !overWorkflow) return null;
-	// A barred implementer is offered only while the row starts on it, to say why.
-	const names = new Set([first, ...implementer === undefined || implementerBarred ? [] : [implementer]]);
-	const chosen = plan.source === "override" ? plan.agent?.name : undefined;
-	const chip = (name: string, pressed: boolean, agent: string | null | undefined) => (
-		<button key={name} type="button" className="chip chip-start" data-agent={name} aria-pressed={pressed} disabled={disabled} onClick={() => onChange({ agent })}>{name}</button>
-	);
+/** What a workflow that sets the agent comes to, as a chip beside the saved agents, or null where none sets it. */
+function workflowChip({ row: { plan }, disabled, onChange }: IssueChoiceProps) {
+	const own = plan.source === "workflow" ? plan : plan.source === "override" ? plan.decided : null;
+	if (own === null) return null;
 	return (
-		<div className="chips">
-			{[...names].filter(name => agents.includes(name)).map(name => chip(name, name === chosen, name === first ? undefined : name))}
-			{chip(WORKFLOWS_AGENT, plan.source === "workflow" && problem === null, null)}
-		</div>
+		<button type="button" className="chip chip-start" data-agent="" aria-pressed={plan.source === "workflow"} disabled={disabled} onClick={() => onChange({ agent: null })}>{own.kind === "command" ? "The workflow's agent" : "None, as the workflow says"}</button>
 	);
 }
 
-/** The workflow's own agent by name, or the desktop's agents to pick from, on the crew's agent or the repository's default at first. */
+/** The desktop's agents to pick from, on the crew's implementer or the repository's default at first, and the workflow's own where it sets one. */
 function AgentPick(props: IssueChoiceProps) {
 	const { row: { issue, plan }, workflows, agents, disabled, onChange } = props;
 	const own = plan.source === "workflow" && plan.kind === "command" ? workflows.find(({ name }) => name === plan.workflow) : undefined;
 	const chosen = plan.source === "workflow" ? null : plan.agent?.name ?? null;
-	const crew = crewPick(props);
 	return (
 		<div className="field" role="group" aria-label={fieldOf("Agent", issue.tracker, issue.key)} data-field="agent">
 			<div className="commit-label">Agent</div>
 			{own !== undefined && <p className="sheet-note" data-note="workflow-agent">{describeWorkflowAgent(own.agent, null)}</p>}
-			{crew ?? (own === undefined && <div className="chips">{agents.map(name => <button key={name} type="button" className="chip chip-start" data-agent={name} aria-pressed={name === chosen} disabled={disabled} onClick={() => onChange({ agent: name })}>{name}</button>)}</div>)}
+			<div className="chips">
+				{workflowChip(props)}
+				{agents.map(({ name, label, why }) => <button key={name} type="button" className="chip chip-start" data-agent={name} aria-pressed={name === chosen} disabled={disabled || why !== null} onClick={() => onChange({ agent: name })}>{label}</button>)}
+			</div>
+		</div>
+	);
+}
+
+/** The Model and Effort of a row whose agent takes them, or what its command fixes (the desktop dialog's own fields). */
+function ModelPicks({ row: { key, issue, model: pick }, disabled, onChange }: IssueChoiceProps) {
+	if (pick === null) return null;
+	const set = (next: Partial<ModelFields>) => onChange({ fields: { ...pick.fields, ...next } });
+	return (
+		<div className="dispatch-model" data-model={key}>
+			<div className="commit-label">Model</div>
+			{pick.fixedModel === null
+				? <ModelField value={pick.fields.model} onChange={model => set({ model, effort: "" })} suggestions={pick.suggestions} toolName={pick.name} disabled={disabled} placeholder={pick.placeholder} ariaLabel={fieldOf("Model", issue.tracker, issue.key)} unmatched={describeUnlisted(pick.name)} />
+				: <p className="sheet-note" data-note="fixed-model">{describeFixedModel(pick.fixedModel)}</p>}
+			{pick.fixedEffort !== null && <p className="sheet-note" data-note="fixed-effort">{describeFixedEffort(pick.fixedEffort)}</p>}
+			{pick.levels.length > 0 && (
+				<select name="dispatch-effort" className="field-input dispatch-effort" aria-label={fieldOf("Effort", issue.tracker, issue.key)} value={pick.level} disabled={disabled} onChange={event => set({ effort: event.target.value })}>
+					{pick.defaultLevel && <option value="">{DEFAULT_EFFORT}</option>}
+					{pick.levels.map(level => <option key={level} value={level}>{level}</option>)}
+				</select>
+			)}
 		</div>
 	);
 }
 
 /** Runs on the desktop: each ticked issue's `timber new`, in the order they start, then setup and the agents. */
-function Commands({ commands, steps }: { commands: readonly string[]; steps: readonly RunStep[] }) {
+function Commands({ commands, steps }: { commands: readonly string[]; steps: ReadonlyArray<{ note: string; command: string }> }) {
 	return (
 		<>
 			<div className="commit-label">Runs on the desktop</div>
@@ -190,7 +217,7 @@ function Commands({ commands, steps }: { commands: readonly string[]; steps: rea
 			{steps.map(({ note, command }) => (
 				<div key={`${note}\n${command}`} className="dispatch-step">
 					<p className="sheet-note">{note}</p>
-					{command !== null && <pre className="commands">{command}</pre>}
+					<pre className="commands" data-commands="then">{command}</pre>
 				</div>
 			))}
 		</>
