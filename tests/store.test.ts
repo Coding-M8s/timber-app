@@ -218,6 +218,8 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		// Dispatch has its own tests, in dispatch-dialog.test.tsx.
 		dispatchIssues: async () => ({ outcome: "started" }),
 		readDispatches: async () => null,
+		readCrewQuestions: async () => [],
+		answerCrewQuestion: async () => ({ outcome: "sent" }),
 		changeDispatchQueue: async () => ({ outcome: "changed" }),
 		// Speech to text has its own tests, in speech-service.test.ts and speech-section.test.tsx.
 		speechStatus: async () => ({ kind: "off", model: false }),

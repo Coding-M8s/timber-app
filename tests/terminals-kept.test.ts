@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentSetting } from "../src/shared/agent";
@@ -18,6 +18,7 @@ import { startBunTerminal } from "../src/bun/pseudo-terminal";
 import { type SessionHost, createSessionHost } from "../src/bun/session-host-core";
 import { createWakes } from "../src/bun/engine-parts";
 import { createSessionLayout } from "../src/bun/session-layout";
+import { createCrewAsks } from "../src/bun/crew";
 import { type RunningSession, type TerminalDependencies, type TerminalSessions, createTerminalSessions } from "../src/bun/terminals";
 import type { ProgramStatus } from "../src/shared/program-status";
 import { until } from "./support/runtime";
@@ -1160,6 +1161,34 @@ describe.skipIf(!linux)("kept sessions through a real session host", () => {
 		expect(await until(() => made.read(id)!.data.includes("reviews:on:auto:end"))).toBe(true);
 		await made.stopAll();
 		expect(await until(() => host?.count() === 0)).toBe(true);
+	});
+
+	// The app makes the folder, so the host needs to know nothing of it: any version passes the variable on (issue 1235).
+	test("a kept session keeps its crew folder over a quit, and the next launch takes it up", async () => {
+		const crews = () => createCrewAsks({ root: folder, mapFile: join(folder, "crew-folders.json"), session: () => ({ repository: worktree, worktree: "id:work", name: "Shell" }), enabled: () => true, onChange: () => {}, beatMilliseconds: 0 });
+		const before = crews();
+		await before.beat();
+		const first = run(client(), { crew: before });
+		const opened = await first.open({ repository: worktree, worktree, cols: 200, rows: 24 });
+		if (opened.outcome !== "opened") throw new Error(JSON.stringify(opened));
+		const id = opened.session.id;
+		first.write(id, 'echo "crew:$TIMBER_APP_CREW:end"\n');
+		const told = () => /crew:(\/[^:$]+):end/.exec(first.read(id)!.data)?.[1];
+		expect(await until(() => told() !== undefined)).toBe(true);
+		const crewFolder = told()!;
+		writeFileSync(join(crewFolder, "ask-a.request.json"), JSON.stringify({ schemaVersion: 1, id: "a".repeat(32), command: "ask", session: id, text: "Which port?" }));
+		await first.closeAll();
+		expect(readdirSync(crewFolder)).toEqual(["ask-a.request.json"]);
+		const second = client();
+		const attached = await second.attach();
+		const after = crews();
+		const next = run(second, { crew: after });
+		next.adopt(attached!.sessions, () => ({ restored: { worktree: "id:work", index: 0 }, agent: null, conversation: null, name: null }));
+		await after.beat();
+		expect(after.questions().map(question => [question.session, question.text])).toEqual([[id, "Which port?"]]);
+		await next.stopAll();
+		expect(existsSync(crewFolder)).toBe(false);
+		expect(after.questions()).toEqual([]);
 	});
 
 	test("an ended kept session is dismissed when the app lets go, so the host does not outlive the app for nothing", async () => {

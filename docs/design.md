@@ -2155,7 +2155,9 @@ worker is a worktree Timber lists as linked to an issue, however it was
 made (Start work, a bot, or the command line), the primary checkout too,
 or a worktree Dispatch made for a quick fix (issue 1233), unless it is an
 arena's attempt, or the orchestrator's tile holds the primary checkout's
-conversation. A worktree made by hand and linked to no issue is not one.
+conversation. A worktree made by hand and linked to no issue is not one,
+but while its agent asks a question with `timber crew ask` it has a card too
+(see Crew questions, below).
 
 - **The switch.** Settings, Orchestration, in the Workflow group after
   Agents, has the group "Orchestration board", with one switch, "Show
@@ -2163,8 +2165,9 @@ conversation. A worktree made by hand and linked to no issue is not one.
   each repository." Under it, "Orchestration row" chooses where the row
   sits: "Under Issues", the default, or "Beside Issues", off while the
   switch is off. Both save with the section's Save. The group says that
-  turning it off only hides the row and the board: it stops no agent and
-  removes no worktree. With issues queued, the switch's hint says how many,
+  turning it off hides the row and the board, and that agents can then not
+  ask you questions with `timber crew ask`; it stops no agent and removes no
+  worktree. With issues queued, the switch's hint says how many,
   and that none starts by itself while this is off. It is off on a new install and after an update, and
   nothing asks about it at start. The Settings search finds it.
 - **The row.** With the switch on, an "Orchestration" row sits under the
@@ -2245,8 +2248,31 @@ conversation. A worktree made by hand and linked to no issue is not one.
   card that was answered leaves Needs you and another slides into its place.
   Any other question, another agent's, or a subagent's, shows nothing more
   than "Needs you", and Open answers it. There is no switch for it.
-- **Files another worker changes** (issue 1234), the second add-on, under the
-  question. When two workers change the same file, both cards say "Also
+- **Crew questions** (issue 1235), the second add-on. An agent in one of the
+  app's terminals asks with `timber crew ask`; the app answers that command
+  only while Settings shows Orchestration. The card shows the question's text
+  as it was written, in a box of its own that scrolls when it is long, then a
+  field "Your answer" and "Send". A question that ends in a numbered list of
+  two to six lines also has a button for each, which sends exactly the words
+  it shows; the request carries only text, so nothing else gives choices.
+  Enter sends and Shift+Enter breaks the line. What you wrote is kept while
+  the card is away. The buttons take no press in their first half second, nor
+  just after they moved, as an agent's question above. Several questions show
+  oldest first, and one asked by another session than the card's screen says
+  "Asked by" and its name. A card with a question is in Needs you, says "Asks
+  a question", and counts in the sidebar; the orchestrator's tile is in no
+  count, with a question or not. A worktree that is no worker, or an
+  arena's attempt, has a card while it asks, named by the worktree; a quick
+  fix keeps its own name. The orchestrator's questions are on its tile. While no command waits for the
+  answer the card says "The agent is not waiting right now. It gets your
+  answer when it asks again." The first answer wins, and the card says why
+  when one was not taken. Ending the command in the terminal takes the
+  question off the card about half a minute later, or at once when the agent
+  itself ended; a session that ends or closes takes its questions with it. A
+  question of a kept session is there again after the app restarts; other
+  sessions end with the app. The phone shows no crew question.
+- **Files another worker changes** (issue 1234), the third add-on, under the
+  questions. When two workers change the same file, both cards say "Also
   changed by fix/other", the other worker's worktree name, in amber 12px, and
   under it the files, in 12px mono `text2`: five, then the rest under a line
   that opens ("7 more files"), up to 50, then how many are not listed. One

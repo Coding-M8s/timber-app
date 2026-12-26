@@ -1,4 +1,5 @@
 import type { KeyPlaces } from "../../shared/key-places";
+import type { CrewAnswerRequest, CrewAnswerResult, CrewQuestion } from "../../shared/crew";
 import { type AgentSkillAction, type AgentSkillResult, agentSkillCommand } from "../../shared/agent-skill";
 import type { SaveRecordingResult } from "../../shared/terminal-recording";
 import type { BaseFetchRequest, BaseFetchResult, BaseRead, BaseReadRequest, SyncBaseRequest, SyncBaseResult, UndoSyncBaseRequest, UndoSyncBaseResult } from "../../shared/base-ref";
@@ -412,6 +413,14 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	changeDispatchQueue(repository: string, change: DispatchQueueChange): Promise<void>;
 	/** Read where Dispatch stands in every repository, for Settings to say how many issues are queued. Never throws. */
 	readEveryDispatch(): Promise<void>;
+	/**
+	 * Answer a question an agent waits on (issue 1235). A refusal says why,
+	 * and the text written for it is kept. Never throws.
+	 */
+	answerCrewQuestion(request: CrewAnswerRequest): Promise<CrewAnswerResult>;
+	/** What was written for a question and not sent, kept while the card is not on screen. */
+	crewDraft(question: string): string;
+	keepCrewDraft(question: string, text: string): void;
 	/** Take a failure of Dispatch off the board, in this window, until it happens again. */
 	dismissDispatchFailure(repository: string, failure: DispatchFailure): void;
 	/**
@@ -4879,6 +4888,28 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		changeBoard(repository, board => withRead(board, key, { result, at: Date.now() }));
 	}
 
+	// How many times the questions were heard, so the first answer never takes the place of a later one.
+	let crewHeard = 0;
+	// What was written for each question and not sent. Not state: nothing but the field it is typed in shows it.
+	const crewDrafts = new Map<string, string>();
+	function crewQuestionsChanged(crewQuestions: readonly CrewQuestion[]): void {
+		crewHeard += 1;
+		update({ crewQuestions });
+	}
+
+	async function readCrewQuestions(): Promise<void> {
+		const heard = crewHeard;
+		const answer = await engine.readCrewQuestions().catch(() => null);
+		if (answer !== null && heard === crewHeard) update({ crewQuestions: answer });
+	}
+
+	async function answerCrewQuestion(request: CrewAnswerRequest): Promise<CrewAnswerResult> {
+		const result = await engine.answerCrewQuestion(request)
+			.catch((): CrewAnswerResult => ({ outcome: "refused", message: "Timber did not hear whether the answer arrived." }));
+		if (result.outcome === "sent") crewDrafts.delete(request.id);
+		return result;
+	}
+
 	// How many times where Dispatch stands was heard, so an answer asked for before the latest never takes its place.
 	let dispatchesHeard = 0;
 	// The failures dismissed in this window, until it reloads. One the main process no longer has is forgotten, so it shows when it happens again.
@@ -6298,6 +6329,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				}),
 				engine.onRepositoryChanged(repositoryChanged),
 				engine.onDispatchesChanged(dispatchesChanged),
+				engine.onCrewQuestionsChanged(crewQuestionsChanged),
 				// A folder the file explorer shows changed: read it again, if it still shows.
 				engine.onWorktreeFolderChanged(change => fileTree.heard(change)),
 				// A file a file tab shows changed on disk: check the shown files (issues 923 and 1041).
@@ -6363,6 +6395,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			// Entries an earlier version left for Gemini CLI, whose hook the app no longer offers: a banner offers to take them out (issue 1061).
 			void loadRetiredHook();
 			readAppVersion();
+			// Questions asked before this window loaded, as after a reload or a restart.
+			void readCrewQuestions();
 			// Sessions outlive the window, for example when it reloads. Changes heard meanwhile are newer than this answer.
 			const settle = (listed: readonly TerminalSession[]) => {
 				const changes = heard ?? [];
@@ -6476,6 +6510,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		changeDispatchQueue,
 		readEveryDispatch: async () => void await Promise.all(state.repositories.map(({ path }) => readDispatches(path))),
 		dismissDispatchFailure,
+		answerCrewQuestion,
+		crewDraft: question => crewDrafts.get(question) ?? "",
+		keepCrewDraft: (question, text) => void (text === "" ? crewDrafts.delete(question) : crewDrafts.set(question, text)),
 		readBoardTrackers: trackersOnBoard,
 		readOpenIssues: openIssuesOnBoard,
 		refreshBoard,

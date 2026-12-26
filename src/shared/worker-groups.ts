@@ -18,18 +18,20 @@ export interface WorkerStanding {
 	agent: ShownStatusKind | null;
 	/** The state of the worker's pull request, or null when it has none or it could not be read. */
 	pullRequest: PullRequestState | null;
+	/** Whether an agent in the worktree waits for an answer to `timber crew ask` (issue 1235). */
+	asks?: boolean;
 }
 
 /**
  * The one group a worker is in. The first rule that fits decides: its agent
- * needs you, whatever its pull request says; its pull request is merged; it
+ * needs you or asks a question, whatever its pull request says; its pull request is merged; it
  * has an open or draft pull request; its agent works, or runs without
  * reporting a status; and otherwise it is idle, as when its agent is done,
  * ended, asleep, or not started. A pull request closed without merging puts
  * it in neither pull request group.
  */
-export function workerGroup({ agent, pullRequest }: WorkerStanding): WorkerGroup {
-	if (agent === "needs-you") return "needs-you";
+export function workerGroup({ agent, pullRequest, asks }: WorkerStanding): WorkerGroup {
+	if (agent === "needs-you" || asks === true) return "needs-you";
 	if (pullRequest === "merged") return "merged";
 	if (pullRequest === "open" || pullRequest === "draft") return "pull-request";
 	if (agent === "working" || agent === "unknown") return "working";

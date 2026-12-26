@@ -6,6 +6,7 @@ import type { BranchSuggestion, Repository, SavePreferencesResult } from "../sha
 import type { PhoneEngineMethod } from "../shared/phone/methods";
 import type { Preferences } from "../shared/preferences";
 import type { SessionWakes } from "../shared/session-wakes";
+import type { CrewAsks } from "./crew";
 import type { TerminalChange } from "../shared/terminal";
 import type { ArenaCommands } from "./arenas";
 import type { BackupCommands } from "./backups";
@@ -43,7 +44,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "readFileOverlaps" | "planWithOrchestrator";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "readFileOverlaps" | "planWithOrchestrator" | "readCrewQuestions" | "answerCrewQuestion";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
@@ -105,6 +106,8 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	worktrees: Pick<WorktreeCommands, "create" | "open" | "rebase" | "headSubject">;
 	/** Dispatch (issue 1091), which also hears every terminal change (see ../shared/dispatch-runner.ts). */
 	dispatches: Pick<DispatchRunner, "dispatch" | "read" | "changeQueue" | "terminalChanged">;
+	/** The questions agents ask with `timber crew ask` (issue 1235, ./crew.ts). The window's alone. */
+	crew: Pick<CrewAsks, "questions" | "answer">;
 	/** Turning a clip into words (issue 922, ../shared/speech-service.ts). */
 	speech: Pick<SpeechService, "status" | "download" | "cancelDownload" | "remove" | "transcribe" | "cancel">;
 	/** The window's own pull request and Pull or Push, which tell who did it (see ./pull-request-changes.ts). */
@@ -241,6 +244,8 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 		shareBotOverview: (repository, overview) => parts.botOverviews.share(repository, overview),
 		readBotOverview: repository => parts.botOverviews.read(repository),
 		setBotEnabled: (repository, name, on) => parts.botSwitch.byWindow(repository, name, on),
+		readCrewQuestions: async () => parts.crew.questions(),
+		answerCrewQuestion: request => parts.crew.answer(request),
 	};
 }
 

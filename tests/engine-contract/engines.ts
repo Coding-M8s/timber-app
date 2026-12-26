@@ -46,7 +46,7 @@ export type ContractEngine = Pick<Engine,
 	| "readTrialSections" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "saveTerminalRecording" | "closeTerminal" | "answerTerminal" | "planWithOrchestrator" | "listSleepingSessions" | "wakeSession"
 	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "changeDispatchQueue"
 	| "savePreferences" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys"
-	| "readBackups" | "deleteBackup"
+	| "readBackups" | "deleteBackup" | "readCrewQuestions" | "answerCrewQuestion"
 >;
 
 /** The name of the shell that sleeps in the linked worktree. */
@@ -284,6 +284,8 @@ function bunEngineBy(by: By): EngineFactory {
 		const bin = contractClaude(scene);
 		const heard: HeardTerminalChanges = { layoutSaves: 0, phoneAlerts: [] };
 		let window: WindowCore | undefined;
+		const crewRoot = join(scene.root, "crew");
+		mkdirSync(crewRoot);
 		const sessionParts = createSessionParts(listParts, {
 			// A shell of its own, so nothing of this machine's shell setup runs (as tests/editor-session.test.ts does).
 			terminals: {
@@ -295,6 +297,8 @@ function bunEngineBy(by: By): EngineFactory {
 				multiplexers: async () => CONTRACT_MULTIPLEXERS,
 				workflows: async () => CONTRACT_WORKFLOWS,
 			},
+			// Folders of the scene's own, read only when asked: what they hold is tests/crew.test.ts's.
+			crew: { root: crewRoot, mapFile: join(scene.app, "crew-folders.json"), enabled: () => true, onChange: () => {}, beatMilliseconds: 0 },
 		});
 		const speech = contractSpeech(scene, async () => (await preferences.load()).speechToText);
 		// Where a delete's result file is made.
@@ -378,7 +382,7 @@ const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
 const noTracker = async () => ({ ok: false as const, unsupported: false as const, message: "The scene has no tracker." });
 
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "readFileOverlaps", "planWithOrchestrator"] as const;
+const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "readFileOverlaps", "planWithOrchestrator", "readCrewQuestions", "answerCrewQuestion"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;

@@ -26,6 +26,8 @@ import { createFetcher } from "./fetcher";
 import { createSyncActions } from "./sync-actions";
 import { createBaseRefs } from "./base-refs";
 import { forgetInheritedHandoff, openHandoffFolder } from "./handoffs";
+import { CREW_VARIABLE } from "../shared/crew";
+import { knowsKeptSessions } from "./crew";
 import { type StatusFolder, openStatusFolder } from "./status-files";
 import { type QuitEvent, createShutdown } from "./shutdown";
 import { createStatusHookFiles } from "./status-hook-files";
@@ -163,6 +165,8 @@ import { TEST_CONTROL_VARIABLE, startTestControlFor } from "./test-control";
 
 // A handoff folder inherited from the terminal the app was started in belongs to another run: no command the app runs gets it.
 forgetInheritedHandoff(process.env);
+// As is the crew folder of a session of another run.
+delete process.env[CREW_VARIABLE];
 
 // A clicked timber:// review link (issue 676; Electrobun hands these over on macOS only) can arrive as the app starts,
 // so it is heard before anything else, and waits until the window takes it (see ./review-link-inbox.ts).
@@ -996,11 +1000,17 @@ const quitAfterTakeover = createTakeoverQuit({
  * reads the repository again (see ./git-writes.ts). The Changes view's commit graph and its trial sections (issue 836),
  * and the search in files box, read Git with the last listing; the phones have their own history and search (issues 818 and 915).
  */
-const { fileChanges, terminals, commitHistory, trialSections, textSearch: worktreeTextSearch, fileOverlaps, phone: phoneParts } = createSessionParts({ repositories }, {
+const { fileChanges, terminals, crew, commitHistory, trialSections, textSearch: worktreeTextSearch, fileOverlaps, phone: phoneParts } = createSessionParts({ repositories }, {
 	turns,
 	onWritten: heard,
 	// An attempt has no base saved: it is compared with its arena's, from the arenas last read (issue 920).
 	attemptBase: (repository, path) => arenas.attemptBase(repository, path),
+	// The questions agents ask with `timber crew ask`, shown on the Orchestration board (issue 1235).
+	crew: {
+		mapFile: join(dirname(settingsFile), "crew-folders.json"),
+		enabled: async () => (await preferences.load()).showOrchestration,
+		onChange: questions => events.tell("crewQuestionsChanged", questions),
+	},
 	terminals: {
 		host: hostClient,
 		// Another window took the kept sessions, which run on there: this one shows why, then quits without ending them (see ./terminals.ts),
@@ -1127,7 +1137,7 @@ const wakes = createWakes(sessionLayout, terminals, listedFinders);
 const keyPlaces = createKeyPlaces(dirname(settingsFile), keyFiles);
 const engineParts: EngineCoreParts = {
 	wakes,
-	repositories, preferences, fileChanges, terminals, recordings, commitHistory, trialSections, botOverviews, botSwitch, sidebarTags, done, windowPick, sessionLayout, events, alerts, phoneAlerts, phoneBells, watching, worktreeEdits,
+	repositories, preferences, fileChanges, terminals, crew, recordings, commitHistory, trialSections, botOverviews, botSwitch, sidebarTags, done, windowPick, sessionLayout, events, alerts, phoneAlerts, phoneBells, watching, worktreeEdits,
 	shown: { list: () => listMarkedRepositories(), reload: path => loadMarkedRepository(path) },
 	readBranches,
 	baseRefs,
@@ -1850,6 +1860,9 @@ if (hostClient !== null) {
 	}
 	// A host slow to answer has its sessions taken over first; with no host there is nothing to wait for.
 	void hostClient.slow().finally(() => {
+		// The crew folders of kept sessions that are gone. Only where the host's sessions are all known: it answered, or none listens.
+		const seen = { elsewhere: queuesElsewhere, attached: attached !== null, hostListens: existsSync(hostFolderPaths.socket), otherVersion: hostClient.otherVersion(), foreign: hostClient.foreign() };
+		if (knowsKeptSessions(seen)) crew.cleanup(new Set(terminals.list().map(session => session.id)));
 		keptSessionsKnown = true;
 		dispatches.resume(true);
 	});
@@ -1859,6 +1872,7 @@ if (hostClient !== null) {
 		pushHostSettings();
 	});
 } else {
+	if (!queuesElsewhere) crew.cleanup(new Set());
 	keptSessionsKnown = true;
 	dispatches.resume(true);
 }

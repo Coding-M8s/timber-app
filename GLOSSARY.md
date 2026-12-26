@@ -240,7 +240,14 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Card, card add-on.** A card is a worker's tile on the Orchestration board.
   A card add-on is a part under it, in a file of its own in
   src/mainview/components/card-addons, such as the agent's question with a
-  button for each choice (issue 1228) and the file overlaps.
+  button for each choice (issue 1228), a crew question, and the file
+  overlaps.
+- **Crew question.** What an agent asks with `timber crew ask` in one of the
+  app's terminals, answered on its card or on the orchestrator's tile (issue
+  1235). It waits in the session's **crew folder**, which `TIMBER_APP_CREW`
+  names. Not the agent's question (issue 1228), a dialog on its screen that
+  one key answers. Named for Timber's `crew` commands, not a saved
+  **Crew**. src/shared/crew.ts.
 - **File overlap.** A file two workers both change, committed since each one's
   saved base or not (issue 1234): a likely merge conflict. Both cards name the
   file and the other worker, until one of them no longer changes it or its pull
@@ -453,7 +460,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Worker.** A worktree Timber lists as linked to an issue, however it was
   made (Dispatch, Start work, a bot, or the command line), the primary
   checkout too, or one Dispatch made for a quick fix, unless it is an arena's attempt, or the orchestrator's tile
-  holds its conversation. What the Orchestration board shows. A **dispatched worker** is one Dispatch made, whose workflow and
+  holds its conversation. What the Orchestration board shows, along with a
+  card for any other worktree while it has a crew question. A **dispatched worker** is one Dispatch made, whose workflow and
   agent the app remembers.
   `workersOf` in src/mainview/orchestration-format.ts. Not an agent: a worker
   may have no agent session, or several.

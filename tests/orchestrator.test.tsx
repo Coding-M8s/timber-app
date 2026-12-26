@@ -9,6 +9,7 @@ import { type WorkerSources, workersOf } from "../src/mainview/orchestration-for
 import { phoneWorkers } from "../src/phone/orchestration";
 import { ORCHESTRATOR_TEXT, type OrchestratorSources, orchestratorTile } from "../src/mainview/orchestrator-format";
 import type { SavedChip } from "../src/mainview/store/state";
+import { StoreProvider } from "../src/mainview/store/react";
 import { createAppStore } from "../src/mainview/store/store";
 import type { AgentLocation } from "../src/shared/agent-lookup";
 import type { Repository, Worktree } from "../src/shared/model";
@@ -143,6 +144,17 @@ function view(fields: Partial<OrchestratorViewProps>) {
 }
 
 describe("the tile", () => {
+	// Its worktree has no worker's card while the tile holds it, so the question is answered here (issue 1235).
+	test("a question of the orchestrator shows on it, and it needs you", () => {
+		const question = { session: "s1", id: "a".repeat(32), repository: TIMBER, worktree: `id:${TIMBER}`, name: "Claude Code", text: "Approve the plan?", askedAt: 1, waiting: true };
+		const store = createAppStore(createMockEngine(sampleRepositories));
+		const markup = renderToStaticMarkup(<StoreProvider store={store}><OrchestratorView tile={orchestratorTile(sources())} busy={false} failure={null} screen={null} onStart={() => {}} onOpen={() => {}} onStop={() => {}} onPlan={() => {}} questions={[question]} /></StoreProvider>);
+		expect(markup).toContain("Asks a question");
+		expect(markup).toContain("Approve the plan?");
+		expect(markup).toContain("Asked by Claude Code");
+		expect(markup).toContain("screen-tile highlighted");
+	});
+
 	test("before it starts it shows the command, the starting prompt, Start, and Plan", () => {
 		const markup = view({});
 		expect(markup).toContain('aria-label="Command that Start runs">claude</pre>');

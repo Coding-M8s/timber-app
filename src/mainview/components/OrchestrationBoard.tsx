@@ -34,6 +34,7 @@ function workersIn(state: AppState, repository: string): WorkerTile[] {
 		sessionsOf: worktree => sessionsOf(state, worktree.id),
 		asleep: worktree => sleepsAnAgent(state, worktree.id),
 		seen: state.seenStatuses,
+		questions: state.crewQuestions,
 	});
 }
 

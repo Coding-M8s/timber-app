@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { type AgentSetting, conversationsOf, expandConfigFolder } from "../shared/agent";
 import type { AgentDefinition } from "../shared/agent-registry";
 import { createOutputCapture } from "../shared/captured-output";
+import { CREW_VARIABLE } from "../shared/crew";
 import { messageOf } from "../shared/error-message";
 import { HANDOFF_VARIABLES } from "../shared/handoff";
 import type { CapturedOutput } from "../shared/model";
@@ -121,6 +122,7 @@ export function agentRunEnvironment(environment: Record<string, string | undefin
 	const env: Record<string, string | undefined> = { ...environment };
 	for (const name of HANDOFF_VARIABLES) delete env[name];
 	delete env[STATUS_VARIABLE];
+	delete env[CREW_VARIABLE];
 	const kept = conversationsOf(agent);
 	const own = kept === null ? null : expandConfigFolder(configFolder, environment.HOME || homedir());
 	if (kept !== null && own !== null) env[kept.folderVariable] = own;

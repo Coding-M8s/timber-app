@@ -34,6 +34,11 @@ describe("the group of a worker on the Orchestration board (issue 1090)", () => 
 		}
 	});
 
+	test("a worker whose agent asks a crew question is in Needs you, merged or working (issue 1235)", () => {
+		expect(workerGroup({ agent: "working", pullRequest: "merged", asks: true })).toBe("needs-you");
+		expect(workerGroup({ agent: null, pullRequest: null, asks: true })).toBe("needs-you");
+	});
+
 	test("the board draws Needs you first and Merged last", () => {
 		expect(WORKER_GROUP_ORDER).toEqual(["needs-you", "pull-request", "working", "queued", "idle", "merged"]);
 	});

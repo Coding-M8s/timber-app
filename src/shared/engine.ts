@@ -73,6 +73,7 @@ import type { ExportThemeResult, ImportThemeResult } from "./theme-file";
 import type { RestoreTag, SavedSessions } from "./saved-sessions";
 import type { SleepOutcome, SleepRequest } from "./sleep";
 import type { PlanResult, PlanSessionRequest } from "./orchestrator";
+import type { CrewAnswerRequest, CrewAnswerResult, CrewQuestion } from "./crew";
 import type { SleepingSession, SleepingSessionsRequest, WakeSessionRequest } from "./sleeping-sessions";
 import type { RetiredHookRequest, RetiredHookResult, RetiredHookView, StatusHookRequest, StatusHookResult, StatusHookView } from "./status-hooks";
 import type { AgentSkillAction, AgentSkillResult, AgentSkillView } from "./agent-skill";
@@ -397,6 +398,18 @@ export interface Engine extends EngineEventSubscriptions {
 	 * once the change was made; `onDispatchesChanged` tells what follows.
 	 */
 	changeDispatchQueue(request: DispatchQueueRequest): Promise<DispatchQueueAnswer>;
+	/**
+	 * The questions agents asked with `timber crew ask` in the app's sessions
+	 * that wait for an answer, oldest first (issue 1235, ./crew.ts).
+	 * `onCrewQuestionsChanged` tells the whole list again when it changes.
+	 */
+	readCrewQuestions(): Promise<CrewQuestion[]>;
+	/**
+	 * Answer a waiting question as the person. The first answer wins: one
+	 * already answered, or one its agent no longer asks, is refused with why,
+	 * and nothing is written.
+	 */
+	answerCrewQuestion(request: CrewAnswerRequest): Promise<CrewAnswerResult>;
 	/**
 	 * Open a branch or an existing worktree by running `timber open` in a
 	 * repository from the list, with setup run again when asked. The command is
