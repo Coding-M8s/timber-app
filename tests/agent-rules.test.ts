@@ -26,7 +26,7 @@ describe("why an agent may not", () => {
 
 	test("says why in plain words", () => {
 		expect(whyAgentMayNot(ask("grok", { name: "Grok Build" }), chosen)).toBe("Timber cannot start Grok Build by itself. xAI's terms are not read, and no full run is tested.");
-		expect(whyAgentMayNot(ask("cursor", { name: "Cursor CLI", act: "follow-up" }), chosen)).toBe('Timber cannot send Cursor CLI a follow-up by itself. Cursor\'s policy bars access "through automated or non-human means", so it gets no role.');
+		expect(whyAgentMayNot(ask("cursor", { name: "Cursor CLI", act: "follow-up" }), chosen)).toBe('Timber cannot send Cursor CLI a follow-up by itself. Cursor\'s policy bars access "through automated or non-human means", so it gets no role and no place in Dispatch.');
 		expect(whyAgentMayNot(ask("qwen", { name: "Qwen Code" }), chosen)).toBe("Timber cannot start Qwen Code by itself. No terms are recorded for it.");
 		expect(whyAgentMayNot(ask(null, { name: "My wrapper" }), chosen)).toBe("Timber cannot start My wrapper by itself. No terms are recorded for it.");
 	});
@@ -72,5 +72,19 @@ describe("the choices Settings changes", () => {
 		const off: AgentRuleChoices = { agentFollowUpsOff: ["opencode"], agentSignInKinds: {} };
 		expect(agentRuleCards(off).find(card => card.agent === "opencode")).toMatchObject({ mayStart: false, followUps: false });
 		expect(agentRuleCards({ ...off, agentSignInKinds: { opencode: "own" } }).find(card => card.agent === "opencode")).toMatchObject({ mayStart: true, followUps: false });
+	});
+});
+
+describe("a pick in Dispatch (issue 1232)", () => {
+	test("is refused for an agent that is not offered, with its provider's reason", () => {
+		expect(whyAgentMayNot(ask("cursor", { name: "Cursor", by: "dispatch" }), chosen)).toBe('Dispatch does not start Cursor. Cursor\'s policy bars access "through automated or non-human means", so it gets no role and no place in Dispatch.');
+	});
+
+	test("works for every other agent, by hand only too, and for a command no row knows", () => {
+		for (const agent of [...AGENTS.filter(({ id }) => id !== "cursor").map(({ id }) => id), null]) expect(whyAgentMayNot(ask(agent, { by: "dispatch" }), chosen)).toBeNull();
+	});
+
+	test("opening it by hand is never refused", () => {
+		expect(whyAgentMayNot(ask("cursor", { by: "person" }), chosen)).toBeNull();
 	});
 });

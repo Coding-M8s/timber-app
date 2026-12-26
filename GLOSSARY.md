@@ -24,9 +24,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Bot overview.** The rows of the Bots view in their finished words, as a
   phone is shown them: no file, instruction, or token of a bot.
   src/shared/bot-overview.ts, src/bun/bot-overviews.ts.
-- **By hand.** What only a person does with an agent: start it, picking it in
-  Dispatch too, or send it a follow-up. An agent by hand only gets neither
-  from the app by itself. `AgentAllowance` in src/shared/agent-registry.ts.
+- **By hand.** What only a person does with an agent: start it, picking it
+  in Dispatch too unless its rule keeps it out of there, or send it a
+  follow-up. An agent by hand only gets neither from the app by itself.
+  `AgentAllowance` in src/shared/agent-registry.ts.
 - **Chop.** A saved, named thing to run in a worktree: a command (shell text)
   or a prompt (text for an agent). Chops are the person's own or come from
   the repository's `.timber/chops.json`. `Chop` in src/shared/chops.ts.
@@ -262,6 +263,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   Settings, Orchestration (which follow-ups are off, how OpenCode signs in),
   and the one check, `whyAgentMayNot` in src/shared/agent-rules.ts. A bot's
   level is not one of them.
+- **Held.** A queued issue whose agent Dispatch does not start (issue 1232):
+  it stays in the queue with the reason, takes no place, and waits for another
+  agent. So does one on a workflow's own agent while the workflows cannot be
+  read. src/shared/dispatch-offer.ts. Not held back by setup, which is an
+  agent that waits for a setup that did not succeed.
 - **Queue.** The dispatched issues of a repository that have no worktree yet
   (issue 1092), in the order they were ticked, kept over a restart. Each
   starts when a place is free and the tracker lists no open issue blocking

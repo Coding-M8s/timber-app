@@ -30,7 +30,7 @@ const linkedTo = (key: string) => ({ path: `/w/${key}`, branch: `GH-${key}`, iss
 const AGENTS = [{ name: "Claude Code", command: "claude" }, { name: "Codex", command: "codex" }];
 const found = AGENTS.map(({ name, command }) => ({ name, command, lookup: { state: "found" as const, path: `/bin/${command}` } }));
 const sources = (change: Partial<DispatchSources> = {}): DispatchSources => ({
-	githubRepository: HERE, worktrees: [], starting: [], queue: [], free: 3, agents: AGENTS, locations: found, repositoryAgent: null,
+	githubRepository: HERE, worktrees: [], starting: [], queue: [], free: 3, agents: AGENTS, locations: found, repositoryAgent: null, notOffered: [],
 	workflows: { ok: true, workflows: [
 		{ name: "implement", description: null, agent: { kind: "command", command: "claude", args: ["/implement"] } },
 		{ name: "explore", description: null, agent: { kind: "not-set" } },
@@ -151,7 +151,7 @@ describe("the commands", () => {
 describe("the list", () => {
 	const list = (workflows: DispatchSources["workflows"], truncated = false) => {
 		const from = sources({ workflows });
-		return renderToStaticMarkup(<DispatchList rows={dispatchRows([issue("51"), issue("52")], tick("github:51"), from)} tracker="github" truncated={truncated} workflows={workflows} agents={AGENTS} locations={found} signIns={null} onChange={() => {}} onWorkflow={() => {}} />);
+		return renderToStaticMarkup(<DispatchList rows={dispatchRows([issue("51"), issue("52")], tick("github:51"), from)} tracker="github" truncated={truncated} workflows={workflows} agents={AGENTS} locations={found} signIns={null} notOffered={from.notOffered} onChange={() => {}} onWorkflow={() => {}} />);
 	};
 	test("heads the issues with their count, and a row left out has its fields off", () => {
 		const markup = list(sources().workflows);
@@ -176,6 +176,35 @@ describe("the list", () => {
 		expect(dispatchBody(board as never, "github", 5, null)).toMatchObject({ kind: "quiet", detail: "gh auth login" });
 		expect(dispatchBody(board as never, "github", 6, null)).toEqual({ kind: "loading" });
 		expect(dispatchBody({ ...emptyBoard(), trackers: { ok: false, message: "no Timber" } }, null, 0, null)).toMatchObject({ kind: "quiet", detail: "no Timber" });
+	});
+});
+
+describe("an agent Dispatch does not offer (issue 1232)", () => {
+	const notOffered = [{ name: "Cursor", why: "Cursor's policy bars it." }];
+	const agents = [...AGENTS, { name: "Cursor", command: "cursor-agent" }];
+	const locations = [...found, { name: "Cursor", command: "cursor-agent", lookup: { state: "found" as const, path: "/bin/cursor-agent" } }];
+	const draw = (from: DispatchSources, rows = dispatchRows([issue("51")], tick("github:51"), from)) =>
+		renderToStaticMarkup(<DispatchList rows={rows} tracker="github" truncated={false} workflows={from.workflows} agents={agents} locations={from.locations} signIns={null} notOffered={from.notOffered} onChange={() => {}} onWorkflow={() => {}} />);
+
+	test("is left out of the list, which says why in one line", () => {
+		const markup = draw(sources({ agents, locations, notOffered }));
+		expect(markup).not.toContain('<option value="Cursor"');
+		expect(markup.match(/Dispatch does not start Cursor\. Cursor/g)).toHaveLength(1);
+	});
+
+	test("as the repository's default it stays shown and off, the row says why, and nothing takes its place", () => {
+		const from = sources({ agents, locations, notOffered, repositoryAgent: "Cursor" });
+		const [row] = dispatchRows([issue("51")], tick("github:51"), from);
+		expect(row!.problem).toBe("Dispatch does not start Cursor. Cursor's policy bars it. Pick another agent.");
+		expect(draw(from)).toMatch(/<option value="Cursor" disabled="" selected="">/);
+		expect(dispatchFollowUps([row!], undefined).map(step => step.command).join()).not.toContain("cursor-agent");
+	});
+
+	test("a workflow whose own command is Cursor's says so", () => {
+		const from = sources({ workflows: { ok: true, workflows: [{ name: "ship", description: null, agent: { kind: "command", command: "cursor-agent", args: ["/ship"] } }] } });
+		const [row] = dispatchRows([issue("51")], withChoice(tick("github:51"), "github:51", { workflow: "ship" }), from);
+		expect(row!.problem).toStartWith("Dispatch does not start the ship workflow's agent. Cursor's policy");
+		expect(row!.problem).toEndWith("Pick another agent.");
 	});
 });
 

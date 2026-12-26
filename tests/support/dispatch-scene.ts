@@ -1,3 +1,4 @@
+import { programByName } from "../../src/shared/dispatch-offer";
 import { type DispatchIssue, type DispatchState } from "../../src/shared/dispatch";
 import type { DispatchQueueChange, SavedDispatches } from "../../src/shared/dispatch-queue";
 import { type DispatchParts, createDispatchRunner } from "../../src/shared/dispatch-runner";
@@ -57,6 +58,8 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 	// The agents in Settings, changed by a test.
 	const agents = [{ name: "Codex", command: "codex" }, { name: "Claude Code", command: "claude" }];
 	const state = { enabled: true, ready: true, elsewhere: null as string | null };
+	// What `timber workflows` answers, changed by a test.
+	const workflows = { list: WORKFLOWS };
 	let saved: SavedDispatches = { workers: [], queue: [], limit: options.limit ?? 20 };
 	/** The keys of every issue asked for, open with nothing in the way, unless a test says otherwise. */
 	const openIssues = () => tracker.open ?? saved.queue.filter(({ key }) => !tracker.closed.has(key)).map(({ key }) => listedIssue(key));
@@ -65,7 +68,9 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 		includes: async path => path === REPOSITORY,
 		find: async () => ({ path: REPOSITORY, worktrees: [...worktrees] }) as unknown as Repository,
 		agents: async () => agents,
-		workflows: async () => WORKFLOWS,
+		programOf: programByName,
+		signInKinds: async () => ({}),
+		workflows: async () => workflows.list,
 		setupWait: async () => options.wait ?? null,
 		async create(request) {
 			created.push(request);
@@ -111,7 +116,7 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 	let runner = createDispatchRunner(parts);
 	return {
 		get runner() { return runner; },
-		agents, tracker, sleeping, reads, switches: state, saved: () => saved,
+		agents, workflows, tracker, sleeping, reads, switches: state, saved: () => saved,
 		/** Quit and open the app again: only what was saved stays, and each agent that ran sleeps. */
 		restart(sleeps = true) {
 			if (sleeps) for (const session of sessions) if (session.kind === "agent" && session.state.kind === "running") sleeping.add(session.path);

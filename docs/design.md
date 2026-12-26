@@ -2240,10 +2240,10 @@ in [the architecture](architecture.md#provider-rules).
 
 - **The group** says "What Timber may do by itself with each agent as it
   orchestrates work. Bots have their own switches." Under "What these rules
-  cover", closed at first: starting an agent yourself, Dispatch too, works
-  whatever its rule says; Timber does not change an agent's program, and
-  never reads, stores or passes on a sign-in; and an agent not listed is by
-  hand only.
+  cover", closed at first: opening an agent yourself works whatever its rule
+  says, and picking it in Dispatch does too, unless the rule says not from
+  Dispatch; Timber does not change an agent's program, and never reads,
+  stores or passes on a sign-in; and an agent not listed is by hand only.
 - **A card for each agent the app knows**, in the registry's order: its mark
   and name, then the switch "Automatic follow-ups for Claude Code". Below the
   line, the rule in a few words, why, and the provider's page, a link, with
@@ -2251,9 +2251,10 @@ in [the architecture](architecture.md#provider-rules).
   be).
 - **The rule** reads "May start and follow up by itself, inside a plan you
   approve", "May start by itself inside a plan you approve. No automatic
-  follow-ups." with the switch off, "By hand only", or "Never by itself with
-  this sign-in". It says "May": the card says what Timber is allowed, not
-  that something does it now.
+  follow-ups." with the switch off, "By hand only", "By hand only, not from
+  Dispatch" (Cursor, issue 1232), or "Never by itself with this sign-in". It
+  says "May": the card says what Timber is allowed, not that something does
+  it now.
 - **The switch** is on by default where Timber may start the agent, and off
   and disabled where it may not. It stops follow-ups only, never a start.
 - **OpenCode** asks "How OpenCode signs in", a list that begins at "Not
@@ -2296,6 +2297,13 @@ issues with one press (issue 1091).
   shows what was chosen. Another model typed or picked begins at its own
   level. The fields belong to the agent's program: they show empty for another
   program, and two saved agents of one program share them.
+- **Cursor is not offered** (issue 1232). A saved agent whose provider rule
+  keeps it out of Dispatch is not in the Agent list, and one line under the
+  issues says why: "Dispatch does not start Cursor." and its provider's
+  reason. A row that would start one anyway, the repository's default agent or
+  a workflow's own command, says why and "Pick another agent.", and no other
+  agent takes its place by itself. A default agent stays shown in its row's
+  list, off.
 - **What cannot be ticked** says why in its note: "Has a worktree", "Being
   dispatched", "Queued", or "Assigned to jo-park". Start work on the issues board still offers an issue
   someone else has, and asks first.
@@ -2322,6 +2330,12 @@ issues with one press (issue 1091).
   "Starting in a new worktree, before #51 and #52" and its buttons are off.
   One that was closed or got a worktree some other way leaves the group, and
   the board says why over the groups.
+- **A held issue** (issue 1232), queued for an agent Dispatch does not start,
+  stays in the group. Its note gives the reason, Start now is off, and Remove
+  works. Below it are "Pick an agent" and "Give it another agent", which keeps
+  its place in the queue and drops a chosen model and effort. Picking in the
+  list alone changes nothing. With no saved agent that can take it, the line
+  says so.
 
 ## Workspace
 

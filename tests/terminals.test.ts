@@ -1265,6 +1265,17 @@ sleep 5
 			if (!found) throw new Error(`Did not see ${text}. Printed: ${JSON.stringify(printed(id))}`);
 		};
 
+		test("a command's program follows the file a shared name leads to, through env too (issue 1232)", () => {
+			startWithAgents();
+			const bin = agentsBin();
+			symlinkSync(join(bin, "cursor-agent"), join(bin, "agent"));
+			writeFileSync(join(bin, "cursor-agent"), "#!/bin/sh\n", { mode: 0o755 });
+			expect(sessions.commandProgram("agent", [], null)).toBe("cursor");
+			expect(sessions.commandProgram("env", ["A=1", "agent"], null)).toBe("cursor");
+			expect(sessions.commandProgram("agent", [], "claude")).toBe("claude");
+			expect(sessions.commandProgram("no-such-agent", [], null)).toBeNull();
+		});
+
 		test("each saved agent's program is the one picked for its row, else the one its executable is by name, and nothing starts", async () => {
 			startWithAgents({
 				agents: async () => [

@@ -127,7 +127,7 @@ export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
 
 /** A Workspace list state as the desktop sends it with sidebarChanged. */
 const sidebarState = { repositories: ["/r"], worktreeOrders: {}, groups: { groups: [], membership: {} }, sidebarTags: { worktrees: {}, repositories: {}, groups: {}, arenas: {} }, tags: [{ id: "work", name: "Work", color: 1 }] };
-const dispatched = { repository: "/work/sample", starting: [], failures: [], workers: [], queue: [], limit: 3, taken: 0 };
+const dispatched = { repository: "/work/sample", starting: [], failures: [], workers: [], queue: [], limit: 3, taken: 0, notOffered: [] };
 const fetchFailure = { kind: "offline", message: "no route", at: 9 };
 const fetched = { repository: "/work/sample", fetching: false, lastFetched: null, failure: null };
 
@@ -177,7 +177,7 @@ export const PHONE_EVENT_SAMPLES: Record<PhoneEventName, PhoneEventSample> = {
 	dispatchesTold: {
 		reads: [[dispatched, dispatched]],
 		heard: [dispatched],
-		bad: [{ ...dispatched, repository: "" }, { ...dispatched, queue: null }, { ...dispatched, limit: "3" }, { ...dispatched, taken: -1 }, null],
+		bad: [{ ...dispatched, repository: "" }, { ...dispatched, queue: null }, { ...dispatched, limit: "3" }, { ...dispatched, taken: -1 }, { ...dispatched, notOffered: undefined }, null],
 	},
 	pushChanged: { reads: [[{ enabled: false }, { enabled: false }]], heard: [false], bad: [{ enabled: "yes" }, null] },
 	permissionsChanged: {

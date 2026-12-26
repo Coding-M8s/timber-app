@@ -1,5 +1,6 @@
-import { type AgentSetting, agentCommand, findAgent } from "./agent";
+import { type AgentSetting, findAgent } from "./agent";
 import { type ModelChoice, applyModelChoice, choiceOf, hasChoice, readModelChoice } from "./agent-model";
+import { type NotOffered, dispatchedCommand } from "./dispatch-offer";
 import { ISSUE_TRACKERS, issueLinkSelector } from "./issue-trackers";
 import type { IssueTracker, NewWorktreeRequest, Worktree } from "./model";
 import type { QueuedIssue } from "./dispatch-queue";
@@ -90,14 +91,17 @@ export interface DispatchState {
 	limit: number;
 	/** How many places are taken, by workers and by the worktree being made. */
 	taken: number;
+	/** The saved agents Dispatch does not offer, and why (issue 1232). */
+	notOffered: NotOffered[];
 }
 
 /** Where Dispatch stands as a phone is told it (issue 1093): without what went wrong, which holds what commands printed and the phone's board does not show. */
 export const dispatchesForPhone = (state: DispatchState): DispatchState => ({ ...state, failures: [] });
 
-/** A queued issue as the board shows it. `now` is set once Start now was pressed. */
+/** A queued issue as the board shows it. `now` is set once Start now was pressed, and `held` is why it does not start with its agent (issue 1232). */
 export interface QueueLine extends QueuedIssue {
 	now: boolean;
+	held?: string;
 }
 
 /** Whether two name the same issue. A Jira or Linear key is the same in any case, as Timber reads it. */
@@ -177,11 +181,7 @@ export function readDispatchRequest(value: unknown): DispatchRequest | null {
 function whyNotChosen(issue: DispatchIssue, agents: readonly AgentSetting[], workflow: Workflow | null): string | null {
 	if (!hasChoice(issue)) return null;
 	const setting = issue.agent === null ? null : findAgent(agents, issue.agent);
-	const saved = setting === null ? null : agentCommand(setting);
-	const own = workflow?.agent.kind === "command" ? workflow.agent : null;
-	// A saved command that cannot be read is refused when it starts, in its own words.
-	const command = setting !== null ? (saved?.ok ? { executable: saved.executable, arguments: saved.arguments, chosen: setting.agent } : null)
-		: own === null ? null : { executable: own.command, arguments: own.args, chosen: undefined };
+	const command = dispatchedCommand(issue, agents, workflow);
 	if (command === null) return null;
 	const { problem } = applyModelChoice(command.executable, command.arguments, command.chosen, issue);
 	return problem === null ? null : `${setting?.name ?? "The workflow's agent"} cannot start as chosen: ${problem}.`;

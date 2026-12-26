@@ -104,7 +104,7 @@ export function useDispatchForm({ engine, repository, board, pullRequests, conne
 		onDone();
 	};
 	return {
-		...open, agents, workflows, rows, issues, limit, setLimit, running, refused, change,
+		...open, agents, workflows, rows, issues, notOffered: sources.notOffered, limit, setLimit, running, refused, change,
 		followUps: phoneFollowUps(rows, wait),
 		pickWorkflow: (key: string, workflow: string | null) => change(key, workflowPicked(workflow, sources)),
 		ready: connected && !running && issues.length > 0 && rows.every(row => row.problem === null),

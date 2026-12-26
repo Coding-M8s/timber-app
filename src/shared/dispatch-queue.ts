@@ -42,10 +42,11 @@ export interface SavedDispatches {
 	limit: number;
 }
 
-/** One change to a repository's queue. `recheck` reads again what the waiting issues wait for. */
+/** One change to a repository's queue. `recheck` reads again what the waiting issues wait for. `agent` gives an issue Dispatch holds back another saved agent (issue 1232). */
 export type DispatchQueueChange =
 	| { kind: "limit"; limit: number }
 	| { kind: "start" | "remove"; issue: IssueRef }
+	| { kind: "agent"; issue: IssueRef; agent: string }
 	| { kind: "recheck" };
 
 export interface DispatchQueueRequest {
@@ -61,13 +62,15 @@ const isFields = (value: unknown): value is Record<string, unknown> => typeof va
 
 function readChange(value: unknown): DispatchQueueChange | null {
 	if (!isFields(value)) return null;
-	const { kind, limit, issue } = value;
+	const { kind, limit, issue, agent } = value;
 	if (kind === "recheck") return { kind };
 	if (kind === "limit") return isWorkerLimit(limit) ? { kind, limit } : null;
-	if ((kind !== "start" && kind !== "remove") || !isFields(issue)) return null;
+	if ((kind !== "start" && kind !== "remove" && kind !== "agent") || !isFields(issue)) return null;
 	const { tracker, key } = issue;
 	if (typeof key !== "string" || !(ISSUE_TRACKERS as readonly unknown[]).includes(tracker) || issueLinkSelector(tracker as IssueTracker, key) === null) return null;
-	return { kind, issue: { tracker: tracker as IssueTracker, key } };
+	const ref = { tracker: tracker as IssueTracker, key };
+	if (kind !== "agent") return { kind, issue: ref };
+	return typeof agent === "string" && agent.trim() !== "" ? { kind, issue: ref, agent } : null;
 }
 
 /** The request as it crossed the bridge, checked, or null. */
