@@ -1,0 +1,182 @@
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CrewPlanBoard, CrewPlanCard, type CrewPlanViewProps } from "../src/mainview/components/CrewPlanCard";
+import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
+import { orchestratorIn } from "../src/mainview/components/Orchestrator";
+import { StoreProvider } from "../src/mainview/store/react";
+import { createAppStore } from "../src/mainview/store/store";
+import { PLAN_TEXT, briefLine, changedIssue, describeRowState, editedRow, hasPlanToShow, movedRow, rowCommands, workerCommands } from "../src/mainview/crew-plan-format";
+import { type CrewPlanView, type CrewRow, matchDelegation, parsePlanFile, parseWorker, readCrewPlanSaved, sameWorker } from "../src/shared/crew-plan";
+import { type DispatchState, readDispatchRequest } from "../src/shared/dispatch";
+import { manualClock } from "./support/clock";
+
+/** The orchestrator's plan (issue 1238): how it is read, and what its card says. The runner is tests/crew-plan-runner.test.ts's. */
+
+const REPOSITORY = "/work/timber";
+const row = (change: Partial<CrewRow> = {}): CrewRow => ({ id: 1, title: "Fix the port", brief: "Make the port 8080.", issue: { kind: "use", tracker: "github", key: "12" }, agent: "Codex", ...change });
+const fresh = row({ id: 2, title: "Document it", issue: { kind: "new", tracker: "github", title: "Document the port", body: "Say which." } });
+const typo = row({ id: 3, title: "Fix a typo", issue: { kind: "none", branch: "fix-typo" } });
+const view = (change: Partial<CrewPlanView> = {}): CrewPlanView => ({ repository: REPOSITORY, paused: false, deciding: false, proposed: null, approved: null, asks: [], ...change });
+const proposed = (rows: CrewRow[], heard = true) => ({ id: "p", session: "s", goal: "Tidy up.", rows, revision: 0, heard });
+const dispatches = (change: Partial<Record<keyof DispatchState, unknown>>) => ({ repository: REPOSITORY, starting: [], failures: [], workers: [], queue: [], limit: 2, taken: 0, notOffered: [], ...change }) as DispatchState;
+
+function card(change: Partial<CrewPlanViewProps> & { view: CrewPlanView }): string {
+	const nothing = () => {};
+	return renderToStaticMarkup(
+		<CrewPlanBoard
+			dispatches={undefined} draft={{ rows: change.view.proposed?.rows ?? [], comment: "" }} busy={false} failure={null}
+			agents={[{ name: "Codex", command: "codex" }]} locations={null} signIns={null} kinds={{}} lists={{}}
+			onDraft={nothing} onApprove={nothing} onSendBack={nothing} onClear={nothing} onAsk={nothing} onPause={nothing}
+			{...change}
+		/>,
+	);
+}
+
+describe("reading a plan and a worker", () => {
+	test("each kind of task, with the choices it names", () => {
+		const read = parsePlanFile(JSON.stringify({ tasks: [{ title: "A", brief: "B", issue: "linear:ENG-12", agent: "Codex", model: "m", effort: "high" }] }));
+		expect(read).toMatchObject({ ok: true, value: { goal: "", tasks: [{ issue: { kind: "use", tracker: "linear", key: "ENG-12" }, agent: "Codex", model: "m", effort: "high" }] } });
+		expect(parsePlanFile('{"tasks": []}')).toMatchObject({ ok: false });
+		expect(parsePlanFile(JSON.stringify({ tasks: [{ title: "A", brief: "", issue: "GH-1" }] }))).toMatchObject({ ok: false });
+	});
+
+	test("one worker however it is typed", () => {
+		expect(parseWorker("github:12")).toEqual({ tracker: "github", key: "12" });
+		expect(parseWorker("worker:../x")).toBeNull();
+		expect(sameWorker("GH-12", "github:12")).toBe(true);
+		expect(sameWorker("ENG-1", "linear:eng-1")).toBe(true);
+		expect(sameWorker("jira:ENG-1", "linear:ENG-1")).toBe(false);
+	});
+
+	test("a delegation is outside the plan by its model, and once its row was handed out", () => {
+		const plan = { id: "a", goal: "", rows: [row({ model: "opus" })] };
+		const asked = { worker: "GH-12", brief: "Make the port 8080." };
+		expect(matchDelegation(plan, asked).outside).toBeNull();
+		expect(matchDelegation(plan, { ...asked, model: "haiku" }).outside).toBe("The plan does not set the model haiku for GH-12.");
+		expect(matchDelegation({ ...plan, rows: [row({ delegatedBy: "x" })] }, asked).outside).toBe("GH-12 was handed out once already.");
+	});
+
+	test("what was saved is read, and what cannot be is left out", () => {
+		const saved = { proposed: { id: "p", session: "s", goal: "", rows: [fresh], revision: 3 }, approved: { id: "a", goal: "", rows: [row({ delegatedBy: "x" })] }, asks: [{ id: "q" }], replies: [], events: [{ type: "finished", worker: "GH-1", text: "Done." }, { type: "asked", worker: "GH-2", text: "?" }], running: ["GH-12"], reported: [], paused: true };
+		expect(readCrewPlanSaved(saved)).toMatchObject({ proposed: saved.proposed, approved: saved.approved, asks: [], events: [saved.events[0]], running: ["GH-12"], paused: true });
+		expect(readCrewPlanSaved({ ...saved, approved: { id: "a", goal: "", rows: [{ id: 1 }] } })!.approved).toBeUndefined();
+		expect(readCrewPlanSaved("x")).toBeNull();
+	});
+
+	test("a dispatch request cannot set what only the orchestrator's plan sets", () => {
+		const read = readDispatchRequest({ repository: REPOSITORY, issues: [{ tracker: "github", key: "1", workflow: null, agent: "Codex", brief: "x", delegated: "GH-1" }], fixes: [{ branch: "b", brief: "y", agent: "Codex", workflow: null, delegated: "worker:b" }] })!;
+		expect(read.issues[0]).not.toHaveProperty("brief");
+		expect(read.issues[0]).not.toHaveProperty("delegated");
+		expect(read.fixes![0]).not.toHaveProperty("delegated");
+	});
+});
+
+describe("what the plan card shows", () => {
+	test("the commands each choice runs", () => {
+		expect(rowCommands(REPOSITORY, row().issue)).toEqual(["timber new --assign --no-setup --result-file <temporary file> --no-editor --no-agent -- github:12"]);
+		expect(rowCommands(REPOSITORY, typo.issue)).toEqual(["timber new --no-setup --result-file <temporary file> --no-editor --no-agent -- fix-typo"]);
+		const [create, after] = rowCommands(REPOSITORY, fresh.issue);
+		expect(create).toContain("<title>");
+		expect(after).toEndWith("--no-agent -- github:<the new issue>");
+		for (const tracker of ["linear", "jira"] as const) expect(rowCommands(REPOSITORY, { kind: "new", tracker, title: "t", body: "" })[1]).toEndWith(`-- ${tracker}:<the new issue>`);
+		expect(rowCommands(REPOSITORY, { kind: "new", tracker: null, title: "t", body: "" })).toHaveLength(1);
+		expect(workerCommands(REPOSITORY, "worker:fix-typo")).toEqual(rowCommands(REPOSITORY, typo.issue));
+		expect(workerCommands(REPOSITORY, "GH-12")).toEqual(rowCommands(REPOSITORY, row().issue));
+		expect([workerCommands(REPOSITORY, "ENG-1"), workerCommands(REPOSITORY, "nonsense")]).toEqual([[], []]);
+	});
+
+	test("the line above a brief", () => {
+		expect(briefLine(row().issue)).toEndWith("It is for issue GH-12.");
+		expect(briefLine(fresh.issue)).toEndWith("It is for issue <the new issue>.");
+		expect(briefLine(typo.issue)).toEndWith("approved in the Timber app.");
+	});
+
+	test("the person's changes to a row", () => {
+		expect(changedIssue(row().issue, "new", "T")).toEqual({ kind: "new", tracker: "github", title: "T", body: "" });
+		expect(changedIssue(typo.issue, "use", "T")).toEqual({ kind: "use", tracker: "github", key: "" });
+		expect(changedIssue(row().issue, "none", "T")).toEqual({ kind: "none", branch: "" });
+		const unsure = row({ model: "m", unsure: "Look first." });
+		expect(editedRow(unsure, { title: "New" })).toMatchObject({ title: "New", model: "m", unsure: "Look first." });
+		expect(editedRow(unsure, { agent: "Claude Code" })).not.toHaveProperty("model");
+		expect(editedRow(unsure, { unsure: undefined })).not.toHaveProperty("unsure");
+		expect(editedRow(unsure, { issue: { kind: "none", branch: "b" } })).not.toHaveProperty("unsure");
+		expect(movedRow([row(), typo], 0, 1).map(one => one.id)).toEqual([3, 1]);
+		expect(movedRow([row(), typo], 0, -1).map(one => one.id)).toEqual([1, 3]);
+	});
+
+	test("where an approved task stands", () => {
+		const handed = row({ delegatedBy: "x" });
+		const task = { tracker: "github" as const, key: "12", workflow: null, agent: "Codex", delegated: "GH-12" };
+		expect(describeRowState(row(), undefined)).toBe("Not handed out yet");
+		expect(describeRowState(handed, undefined)).toBe("Not queued or running");
+		// Said while an agent starts all the same.
+		expect(describeRowState(handed, dispatches({ workers: [{ ...task, worktree: "/w", place: true }], failures: [{ ...task, kind: "setup", message: "no", worktree: "/w" }] }))).toBe("Running");
+		expect(describeRowState(handed, dispatches({ queue: [task] }))).toBe("Queued");
+		expect(describeRowState(handed, dispatches({ queue: [{ ...task, held: "The orchestrator is paused." }] }))).toBe("The orchestrator is paused.");
+		expect(describeRowState(handed, dispatches({ failures: [{ ...task, kind: "not-created", message: "no" }] }))).toBe("Did not start");
+		expect(describeRowState(handed, dispatches({ workers: [{ ...task, worktree: "/w", place: true }] }))).toBe("Running");
+		expect(describeRowState(handed, dispatches({ workers: [{ ...task, worktree: "/w" }] }))).toBe("Finished");
+	});
+
+	test("is there only with something to show", () => {
+		expect(hasPlanToShow(undefined, undefined)).toBe(false);
+		expect(hasPlanToShow(view(), undefined)).toBe(false);
+		expect(hasPlanToShow(view({ paused: true }), undefined)).toBe(true);
+		expect(hasPlanToShow(view(), dispatches({ queue: [{ tracker: "github", key: "1", workflow: null, agent: "Codex", delegated: "GH-1" }] }))).toBe(true);
+	});
+
+	test("a proposed plan: why a task holds approval, and what was not confirmed", () => {
+		const shown = card({ view: view({ proposed: proposed([row({ agent: "Gone" }), { ...fresh, unsure: "Look in the tracker." }, typo]) }) });
+		expect(shown).toContain(PLAN_TEXT.nothingYet);
+		expect(shown).toContain("There is no agent named Gone in Settings, Agents.");
+		expect(shown).toContain("Gone (not saved)");
+		expect(shown).toContain("Look in the tracker.");
+		expect(shown).toContain(PLAN_TEXT.createAgain);
+		expect(shown).toMatch(new RegExp(`<button type="button" class="button primary" disabled="">${PLAN_TEXT.approve}<`));
+	});
+
+	test("says when the orchestrator will not hear, and when a decision is on its way", () => {
+		expect(card({ view: view({ proposed: proposed([row()], false) }) })).toContain("will not hear your decision");
+		expect(card({ view: view({ deciding: true, proposed: proposed([row()]) }) })).toContain(PLAN_TEXT.approving);
+	});
+
+	test("an approved plan, a task outside it, and Pause", () => {
+		const shown = card({
+			view: view({
+				paused: true, approved: { id: "a", goal: "Tidy up.", rows: [row(), typo] },
+				asks: [{ id: "q", session: "s", worker: "GH-99", brief: "More work.", agent: "Codex", reason: "GH-99 is not in the approved plan." }],
+			}),
+			failure: "Not now.",
+		});
+		for (const words of [PLAN_TEXT.paused, PLAN_TEXT.resume, PLAN_TEXT.clear, "Not handed out yet", "GH-99 is not in the approved plan.", "More work.", "-- github:99", "Not now."]) expect(shown).toContain(words);
+	});
+});
+
+describe("the card over the app's store", () => {
+	const settle = async () => {
+		for (let round = 0; round < 12; round++) await Bun.sleep(0);
+	};
+
+	test("shows the plan the orchestrator proposed through the mock engine", async () => {
+		const engine = createMockEngine(sampleRepositories);
+		const store = createAppStore(engine, manualClock().schedule);
+		store.start();
+		await settle();
+		await store.savePreferences({ showOrchestration: true });
+		await store.locateAgents();
+		await settle();
+		await store.runOrchestrator(REPOSITORY, orchestratorIn(store.getState(), REPOSITORY).target!, null);
+		await settle();
+		const session = store.getState().terminals.find(one => one.orchestrator)!.id;
+		const request = (await engine.crewCommand(session, { command: "propose", text: JSON.stringify({ tasks: [{ title: "Fix a typo", brief: "Fix it.", branch: "fix-typo" }] }) }))!;
+		expect(await engine.crewReply(request)).toBeNull();
+		await settle();
+		const shown = () => renderToStaticMarkup(<StoreProvider store={store}><CrewPlanCard repository={REPOSITORY} /></StoreProvider>);
+		expect(shown()).toContain("-- fix-typo");
+		const { proposed } = store.getState().crewPlans[REPOSITORY]!;
+		expect(await store.decideCrewPlan({ repository: REPOSITORY, planId: proposed!.id, revision: proposed!.revision, decision: "send-back", comment: "Later." })).toEqual({ outcome: "done" });
+		expect(await engine.crewReply(request)).toMatchObject({ decision: "rejected", text: "Later." });
+		await settle();
+		expect(shown()).toBe("");
+	});
+});

@@ -75,6 +75,7 @@ import type { RestoreTag, SavedSessions } from "./saved-sessions";
 import type { SleepOutcome, SleepRequest } from "./sleep";
 import type { PlanResult, PlanSessionRequest } from "./orchestrator";
 import type { CrewAnswerRequest, CrewAnswerResult, CrewQuestion } from "./crew";
+import type { CrewAskDecision, CrewDecisionAnswer, CrewPauseRequest, CrewPlanDecision, CrewPlanView } from "./crew-plan";
 import type { SleepingSession, SleepingSessionsRequest, WakeSessionRequest } from "./sleeping-sessions";
 import type { RetiredHookRequest, RetiredHookResult, RetiredHookView, StatusHookRequest, StatusHookResult, StatusHookView } from "./status-hooks";
 import type { AgentSkillAction, AgentSkillResult, AgentSkillView } from "./agent-skill";
@@ -417,6 +418,30 @@ export interface Engine extends EngineEventSubscriptions {
 	 * and nothing is written.
 	 */
 	answerCrewQuestion(request: CrewAnswerRequest): Promise<CrewAnswerResult>;
+	/**
+	 * The orchestrator's plan for a repository (issue 1238, ./crew-plan.ts): what
+	 * waits for the person, what is approved, the tasks outside it that wait,
+	 * and Pause. Null for a repository not in the list. `onCrewPlanChanged`
+	 * tells the whole view again when it changes. Read-only.
+	 */
+	readCrewPlan(repository: string): Promise<CrewPlanView | null>;
+	/**
+	 * Approve the proposed plan as edited, send it back with a comment, or clear
+	 * the approved one, always naming the plan the person saw: another one by
+	 * then is refused. Approving first creates the issues the plan asks for,
+	 * each with `createIssue`'s command; one that is not confirmed stops it, with
+	 * nothing approved. Approving starts no worker: the orchestrator hands out
+	 * each task with `timber crew delegate`. Not safe to call again blindly.
+	 */
+	decideCrewPlan(decision: CrewPlanDecision): Promise<CrewDecisionAnswer>;
+	/** Start, or refuse, a task the orchestrator handed out that is outside the approved plan (issue 1238). */
+	decideCrewTask(decision: CrewAskDecision): Promise<CrewDecisionAnswer>;
+	/**
+	 * Pause or resume the orchestrator in a repository (issue 1238). Paused, no
+	 * task it handed out starts; workers that run go on, and what the person
+	 * dispatched is not held.
+	 */
+	pauseCrew(request: CrewPauseRequest): Promise<CrewDecisionAnswer>;
 	/**
 	 * Open a branch or an existing worktree by running `timber open` in a
 	 * repository from the list, with setup run again when asked. The command is

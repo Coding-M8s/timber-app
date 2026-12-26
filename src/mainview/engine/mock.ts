@@ -9,7 +9,9 @@ import { type AlertSettings, type StatusNotice, createAlertRunner } from "../../
 import { type ChooseSoundResult, type SoundChoice, type SoundOutcome, readSoundChoice } from "../../shared/sound-setting";
 import { type SavedDispatches, WORKERS_AT_ONCE } from "../../shared/dispatch-queue";
 import { programByName, resumeAfterSave } from "../../shared/dispatch-offer";
-import { forgetCrewRepository } from "../../shared/crews";
+import { forgetCrewRepository, roleFor } from "../../shared/crews";
+import { defaultAgent } from "../../shared/agent-lookup";
+import { createCrewPlanRunner } from "../../shared/crew-plan-runner";
 import { createDispatchRunner } from "../../shared/dispatch-runner";
 import { foundNames, readSetupWaitWith } from "../../shared/setup-wait";
 import { sessionStartsOf } from "../../shared/session-starts";
@@ -1735,7 +1737,8 @@ export function createMockEngine(
 		},
 	});
 	subscriptions.onTerminalChanged(change => alerts.changed(change));
-	const { sessionChanged: crewSessionChanged, ...crew } = createMockCrew(() => terminals.listTerminals(), questions => emit("crewQuestionsChanged", questions));
+	const mockCrew = createMockCrew(() => terminals.listTerminals(), questions => emit("crewQuestionsChanged", questions));
+	const { sessionChanged: crewSessionChanged, questions: _questions, has: _has, answers: _answers, ...crew } = mockCrew;
 	subscriptions.onTerminalChanged(crewSessionChanged);
 	const timberConfig = createMockTimberConfig(path => current.some(repository => repository.path === path), () => currentTimber(), saveSetup);
 	const { workflowNames, ...workflows } = createMockWorkflows(path => current.some(repository => repository.path === path), () => currentTimber(), repository => timberConfig.effectiveWorkflows(repository));
@@ -1907,9 +1910,36 @@ export function createMockEngine(
 		listIssues: request => engine.listIssues(request),
 		readIssueDetails: request => engine.readIssueDetails(request),
 		searchIssues: request => engine.searchIssues(request),
-		tell: next => emit("dispatchesChanged", next),
+		tell: next => {
+			crewPlans.dispatchTold(next);
+			emit("dispatchesChanged", next);
+		},
 		changed: announce,
 	});
+	// The orchestrator's plan, with the main process's runner (issue 1238).
+	const crewPlans = createCrewPlanRunner({
+		saved: {
+			read: async repository => dispatchesOf(repository),
+			change: async (repository, next) => void savedDispatches.set(repository, next(dispatchesOf(repository))),
+		},
+		dispatch: dispatches,
+		includes: async path => current.some(repository => repository.path === path),
+		find: async path => structuredClone(current.find(repository => repository.path === path) ?? null),
+		elsewhere: () => null,
+		agents: async () => preferences.agents,
+		programOf: programByName,
+		signInKinds: async () => preferences.agentSignInKinds,
+		implementer: async repository => roleFor(preferences.crews, repository, "implementer"),
+		defaultAgent: async repository => defaultAgent(preferences.agents, await terminals.locateAgents(), pickOf(repositoryAgents, repository))?.name ?? null,
+		trackers: repository => engine.readIssueTrackers(repository),
+		createIssue: (repository, request) => engine.createIssue(repository, request),
+		planFor: row => plans.planFor(row),
+		questions: () => mockCrew.questions(),
+		has: session => mockCrew.has(session),
+		tell: view => emit("crewPlanChanged", view),
+	});
+	mockCrew.answers(crewPlans, () => preferences.showOrchestration);
+	subscriptions.onTerminalChanged(change => crewPlans.terminalChanged(change));
 	subscriptions.onTerminalChanged(change => dispatches.terminalChanged(change));
 	subscriptions.onFetchChanged(status => {
 		if (!status.fetching) dispatches.fetched(status.repository);
@@ -1919,6 +1949,10 @@ export function createMockEngine(
 	const engine: MockEngine = {
 		...subscriptions,
 		...crew,
+		readCrewPlan: repository => crewPlans.read(repository),
+		decideCrewPlan: decision => crewPlans.decide(decision),
+		decideCrewTask: decision => crewPlans.decideAsk(decision),
+		pauseCrew: request => crewPlans.pause(request),
 		// As the main process does, from the latest listing: what the transcripts of the sample would say.
 		agentWorktreeParents: async repository => {
 			const listed = current.find(candidate => candidate.path === repository);
@@ -1994,6 +2028,7 @@ export function createMockEngine(
 		// As the main process: every read tells Dispatch which workers have a pull request.
 		async readPullRequests(repository) {
 			const list = await pullRequests.readPullRequests(repository);
+			crewPlans.pullRequestsRead(repository, list);
 			dispatches.pullRequestsRead(repository, list);
 			return list;
 		},

@@ -1,5 +1,6 @@
 import { choiceOf } from "./agent-model";
-import { type DispatchFix, type DispatchIssue, type DispatchTask, type DispatchedWorker, type TaskRef, isFix, isWorkerLimit, readDispatchTask, sameTask } from "./dispatch";
+import type { CrewPlanSaved } from "./crew-plan";
+import { type DispatchFix, type DispatchIssue, type DispatchTask, type DispatchedWorker, type TaskRef, isFix, isWorkerLimit, plannedOf, readSavedTask, sameTask } from "./dispatch";
 import { ISSUE_TRACKERS, issueLinkSelector } from "./issue-trackers";
 import type { Blocker, SuggestedIssue } from "./issue-search";
 import type { IssueTracker } from "./model";
@@ -38,7 +39,7 @@ export interface QueuedIssue extends DispatchIssue {
 }
 
 /** A quick fix in the queue (issue 1233). No tracker is read for it, so it waits for nothing but a place. */
-export type QueuedFix = DispatchFix & Pick<QueuedIssue, "title" | "url" | "wait" | "unread">;
+export type QueuedFix = DispatchFix & Pick<QueuedIssue, "delegated" | "title" | "url" | "wait" | "unread">;
 
 export type QueuedTask = QueuedIssue | QueuedFix;
 
@@ -47,6 +48,8 @@ export interface SavedDispatches {
 	workers: DispatchedWorker[];
 	queue: QueuedTask[];
 	limit: number;
+	/** The orchestrator's plan (issue 1238), kept with the queue so a task is handed out and queued in one write. Left out with none. */
+	crewPlan?: CrewPlanSaved;
 }
 
 /** One change to a repository's queue. `recheck` reads again what the waiting issues wait for. `agent` gives an issue Dispatch holds back another saved agent (issue 1232). */
@@ -132,10 +135,10 @@ export function asQueued(task: DispatchFix): QueuedFix;
 export function asQueued(task: DispatchTask): QueuedTask;
 export function asQueued(task: DispatchTask): QueuedTask {
 	const { agent } = task;
-	const choice = choiceOf(task);
+	const own = { ...choiceOf(task), ...plannedOf(task) };
 	return isFix(task)
-		? { branch: task.branch, brief: task.brief, agent: task.agent, workflow: null, ...choice, ...UNREAD }
-		: { tracker: task.tracker, key: task.key, workflow: task.workflow, agent, ...choice, ...(task.from === undefined ? {} : { from: task.from }), ...UNREAD };
+		? { branch: task.branch, brief: task.brief, agent: task.agent, workflow: null, ...own, ...UNREAD }
+		: { tracker: task.tracker, key: task.key, workflow: task.workflow, agent, ...own, ...(task.from === undefined ? {} : { from: task.from }), ...UNREAD };
 }
 
 /** The most issues kept in one queue. */
@@ -161,7 +164,7 @@ const textOrNull = (value: unknown) => typeof value === "string" ? value : null;
 export function readDispatchQueue(value: unknown): QueuedTask[] {
 	if (!Array.isArray(value)) return [];
 	return value.reduce<QueuedTask[]>((queue, entry) => {
-		const task = readDispatchTask(entry);
+		const task = readSavedTask(entry);
 		if (task === null || queue.some(other => sameTask(other, task))) return queue;
 		if (isFix(task)) return [...queue, asQueued(task)];
 		const { title, url, wait, unread } = entry as Record<string, unknown>;

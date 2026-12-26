@@ -1,0 +1,329 @@
+import { useEffect, useState } from "react";
+import type { AgentSetting } from "../../shared/agent";
+import { findAgent } from "../../shared/agent";
+import type { AgentLocation } from "../../shared/agent-lookup";
+import { choiceOf } from "../../shared/agent-model";
+import type { AgentSignInKinds } from "../../shared/agent-rules";
+import type { AgentSignIn } from "../../shared/agent-sign-in";
+import type { ArenaModelSuggestions } from "../arena-models-format";
+import { CREW_BODY_LIMIT, CREW_COMMENT_LIMIT, CREW_TITLE_LIMIT, type CrewAsk, type CrewPlanView, type CrewRow, type RowIssue, readRows, rowProblem } from "../../shared/crew-plan";
+import type { DispatchState } from "../../shared/dispatch";
+import { programByName } from "../../shared/dispatch-offer";
+import { ISSUE_TRACKERS } from "../../shared/issue-trackers";
+import type { IssueTracker } from "../../shared/model";
+import { PLAN_TEXT, type PlanDraft, type RowChange, briefLine, changedIssue, describeRowState, editedRow, hasPlanToShow, movedRow, rowCommands, workerCommands } from "../crew-plan-format";
+import { modelAsked } from "../dispatch-models";
+import { TRACKER_NAMES } from "../issue-format";
+import { useAppState, useStore } from "../store/react";
+import { useModelLists } from "../use-model-lists";
+import { ModelEffortFields } from "./DispatchFields";
+import { agentOptionLabel } from "./worktree-modes/agent-choice";
+
+/** What the card needs to know of the agents. */
+export interface PlanAgents {
+	agents: readonly AgentSetting[];
+	locations: readonly AgentLocation[] | null;
+	signIns: readonly AgentSignIn[] | null;
+	kinds: AgentSignInKinds;
+	lists: Readonly<Record<string, ArenaModelSuggestions>>;
+}
+
+export interface CrewPlanViewProps extends PlanAgents {
+	view: CrewPlanView;
+	dispatches: DispatchState | undefined;
+	draft: PlanDraft;
+	/** A decision is on its way. */
+	busy: boolean;
+	/** Why the last press did nothing, or null. */
+	failure: string | null;
+	onDraft: (draft: PlanDraft) => void;
+	onApprove: (rows: CrewRow[]) => void;
+	onSendBack: (comment: string) => void;
+	onClear: () => void;
+	onAsk: (ask: CrewAsk, approve: boolean) => void;
+	onPause: (paused: boolean) => void;
+}
+
+/** The model and effort a row starts with, as its fields show them and as they are sent. */
+function askedModel(row: CrewRow, { agents, lists }: PlanAgents) {
+	const setting = findAgent(agents, row.agent);
+	return setting === null ? null : modelAsked({ source: "pick", agent: setting, workflow: null, unread: false }, undefined, lists, choiceOf(row));
+}
+
+/** A row as approving sends it: a model whose level is part of its name is sent by that name. */
+function sentRow(row: CrewRow, from: PlanAgents): CrewRow {
+	const asked = askedModel(row, from);
+	if (asked === null || asked.pick === null) return row;
+	const { model: _model, effort: _effort, unsure, ...rest } = row;
+	return { ...rest, ...choiceOf(asked.choice), ...(unsure === undefined ? {} : { unsure }) };
+}
+
+/** Why a row holds approval back: what cannot be read of it, then what its agent or issue cannot do. */
+function problemOf(row: CrewRow, from: PlanAgents): string | null {
+	const read = readRows([row]);
+	return read.ok ? rowProblem(row, { agents: from.agents, programOf: programByName, kinds: from.kinds }) : read.reason;
+}
+
+type Edit = (change: RowChange) => void;
+
+function TrackerSelect({ value, label, onPick }: { value: IssueTracker | null; label: string; onPick: (tracker: IssueTracker) => void }) {
+	return (
+		<select className="field-input" aria-label={label} value={value ?? ""} onChange={event => onPick(event.target.value as IssueTracker)}>
+			{value === null && <option value="">{PLAN_TEXT.pickTracker}</option>}
+			{ISSUE_TRACKERS.map(tracker => <option key={tracker} value={tracker}>{TRACKER_NAMES[tracker]}</option>)}
+		</select>
+	);
+}
+
+function issueFields(issue: RowIssue, of: string, edit: Edit) {
+	if (issue.kind === "none") {
+		return <input className="field-input" aria-label={`Branch for ${of}`} value={issue.branch} onChange={event => edit({ issue: { ...issue, branch: event.target.value } })} />;
+	}
+	const tracker = <TrackerSelect value={issue.tracker} label={`Tracker for ${of}`} onPick={picked => edit({ issue: { ...issue, tracker: picked } })} />;
+	if (issue.kind === "use") {
+		return <>{tracker}<input className="field-input" aria-label={`Issue for ${of}`} placeholder="Number or key" value={issue.key} onChange={event => edit({ issue: { ...issue, key: event.target.value.trim() } })} /></>;
+	}
+	return (
+		<>
+			{tracker}
+			<input className="field-input crew-plan-wide" aria-label={`Issue title for ${of}`} maxLength={CREW_TITLE_LIMIT} value={issue.title} onChange={event => edit({ issue: { ...issue, title: event.target.value } })} />
+			<textarea className="field-input crew-plan-wide" rows={3} maxLength={CREW_BODY_LIMIT} aria-label={`Issue body for ${of}`} placeholder="Issue body" value={issue.body} onChange={event => edit({ issue: { ...issue, body: event.target.value } })} />
+		</>
+	);
+}
+
+function agentFields(row: CrewRow, of: string, edit: Edit, from: PlanAgents) {
+	const { agents, locations, signIns } = from;
+	const pick = askedModel(row, from)?.pick ?? null;
+	return (
+		<div className="crew-plan-fields">
+			<select className="field-input" aria-label={`Agent for ${of}`} value={row.agent} onChange={event => edit({ agent: event.target.value })}>
+				{row.agent === "" && <option value="">Pick an agent</option>}
+				{agents.map(agent => <option key={agent.name} value={agent.name}>{agentOptionLabel(agent, locations, signIns)}</option>)}
+				{row.agent !== "" && !agents.some(agent => agent.name === row.agent) && <option value={row.agent}>{`${row.agent} (not saved)`}</option>}
+			</select>
+			{pick !== null && (
+				<ModelEffortFields
+					pick={pick} model={row.model ?? ""} modelLabel={`Model for ${of}`} effortLabel={`Effort for ${of}`} noteClass="field-hint" effortClass="field-input"
+					onModel={model => edit({ model: model === "" ? undefined : model, effort: undefined })} onEffort={effort => edit({ effort: effort === "" ? undefined : effort })}
+				/>
+			)}
+		</div>
+	);
+}
+
+interface RowProps {
+	repository: string;
+	row: CrewRow;
+	at: number;
+	count: number;
+	busy: boolean;
+	from: PlanAgents;
+	edit: Edit;
+	move: (by: -1 | 1) => void;
+	remove: () => void;
+}
+
+/** The commands a row runs and the line its agent is sent first. */
+function RowShown({ repository, issue }: { repository: string; issue: RowIssue }) {
+	return (
+		<>
+			{rowCommands(repository, issue).map(command => <code key={command} className="crew-plan-command">{command}</code>)}
+			{issue.kind === "new" && <p className="crew-plan-note">{PLAN_TEXT.unmade}</p>}
+			<p className="crew-plan-note">{PLAN_TEXT.briefLine} <span className="crew-plan-line">{briefLine(issue)}</span></p>
+		</>
+	);
+}
+
+/** One task of the proposed plan, every part of it editable. */
+function ProposedRow({ repository, row, at, count, busy, from, edit, move, remove }: RowProps) {
+	const of = `task ${at + 1}`;
+	const problem = problemOf(row, from);
+	const choices = [["use", PLAN_TEXT.use], ["new", PLAN_TEXT.create], ["none", PLAN_TEXT.none]] as const;
+	return (
+		<li className="crew-plan-row">
+			<div className="crew-plan-row-head">
+				<span className="crew-plan-number">{at + 1}</span>
+				<input className="field-input crew-plan-title" aria-label={`Title of ${of}`} maxLength={CREW_TITLE_LIMIT} value={row.title} onChange={event => edit({ title: event.target.value })} />
+				<button type="button" className="text-button" aria-label={`${PLAN_TEXT.up}: ${of}`} disabled={busy || at === 0} onClick={() => move(-1)}>{PLAN_TEXT.up}</button>
+				<button type="button" className="text-button" aria-label={`${PLAN_TEXT.down}: ${of}`} disabled={busy || at === count - 1} onClick={() => move(1)}>{PLAN_TEXT.down}</button>
+				<button type="button" className="text-button" aria-label={`${PLAN_TEXT.remove} ${of}`} disabled={busy || count === 1} onClick={remove}>{PLAN_TEXT.remove}</button>
+			</div>
+			<textarea className="field-input crew-plan-brief" rows={3} aria-label={`Brief for ${of}`} value={row.brief} onChange={event => edit({ brief: event.target.value })} />
+			<div className="crew-plan-fields">
+				<select className="field-input" aria-label={`Issue choice for ${of}`} value={row.issue.kind} onChange={event => edit({ issue: changedIssue(row.issue, event.target.value as RowIssue["kind"], row.title) })}>
+					{choices.map(([kind, words]) => <option key={kind} value={kind}>{words}</option>)}
+				</select>
+				{issueFields(row.issue, of, edit)}
+			</div>
+			{agentFields(row, of, edit, from)}
+			<RowShown repository={repository} issue={row.issue} />
+			{problem !== null && <p className="crew-plan-problem" role="alert">{problem}</p>}
+			{row.unsure !== undefined && <button type="button" className="text-button" aria-label={`${PLAN_TEXT.createAgain}: ${of}`} onClick={() => edit({ unsure: undefined })}>{PLAN_TEXT.createAgain}</button>}
+		</li>
+	);
+}
+
+/** The plan that waits for the person, with Approve and Send back. */
+function proposedPlan(props: CrewPlanViewProps) {
+	const { view, draft, busy, onDraft, onApprove, onSendBack } = props;
+	const proposed = view.proposed!;
+	const rows = draft.rows;
+	const waiting = busy || view.deciding;
+	const change = (next: CrewRow[]) => onDraft({ ...draft, rows: next });
+	const blocked = rows.some(row => problemOf(row, props) !== null);
+	return (
+		<div className="crew-plan-part" role="group" aria-label={PLAN_TEXT.proposed}>
+			<h4 className="crew-plan-heading">{PLAN_TEXT.proposed}</h4>
+			{proposed.goal !== "" && <p className="crew-plan-goal">{proposed.goal}</p>}
+			<p className="crew-plan-note">{proposed.heard ? PLAN_TEXT.nothingYet : PLAN_TEXT.unheard}</p>
+			<ol className="crew-plan-rows">
+				{rows.map((row, at) => (
+					<ProposedRow
+						key={row.id} repository={view.repository} row={row} at={at} count={rows.length} busy={waiting} from={props}
+						edit={next => change(rows.map(other => other.id === row.id ? editedRow(other, next) : other))}
+						move={by => change(movedRow(rows, at, by))}
+						remove={() => change(rows.filter(other => other.id !== row.id))}
+					/>
+				))}
+			</ol>
+			<div className="crew-plan-actions">
+				<button type="button" className="button primary" disabled={waiting || blocked} onClick={() => onApprove(rows.map(row => sentRow(row, props)))}>{waiting ? PLAN_TEXT.approving : PLAN_TEXT.approve}</button>
+				<textarea className="field-input crew-plan-comment" rows={1} maxLength={CREW_COMMENT_LIMIT} aria-label={PLAN_TEXT.comment} placeholder={PLAN_TEXT.comment} value={draft.comment} onChange={event => onDraft({ ...draft, comment: event.target.value })} />
+				<button type="button" className="button" disabled={waiting} onClick={() => onSendBack(draft.comment)}>{PLAN_TEXT.sendBack}</button>
+			</div>
+		</div>
+	);
+}
+
+function approvedPlan({ view, dispatches, busy, onClear }: CrewPlanViewProps) {
+	const { rows, goal } = view.approved!;
+	return (
+		<div className="crew-plan-part" role="group" aria-label={PLAN_TEXT.approved}>
+			<div className="crew-plan-row-head">
+				<h4 className="crew-plan-heading">{PLAN_TEXT.approved}</h4>
+				<button type="button" className="text-button" disabled={busy} onClick={onClear}>{PLAN_TEXT.clear}</button>
+			</div>
+			{goal !== "" && <p className="crew-plan-goal">{goal}</p>}
+			<ol className="crew-plan-rows">
+				{rows.map((row, at) => (
+					<li key={row.id} className="crew-plan-row">
+						<div className="crew-plan-row-head">
+							<span className="crew-plan-number">{at + 1}</span>
+							<span className="crew-plan-title">{row.title}</span>
+							<span className="crew-plan-note">{[row.agent, row.model, row.effort].filter(Boolean).join(" \u00b7 ")}</span>
+							<span className="crew-plan-state">{describeRowState(row, dispatches)}</span>
+						</div>
+						{rowCommands(view.repository, row.issue).map(command => <code key={command} className="crew-plan-command">{command}</code>)}
+						<details className="crew-plan-note"><summary>Brief</summary><p className="crew-plan-text">{row.brief}</p></details>
+					</li>
+				))}
+			</ol>
+		</div>
+	);
+}
+
+/** The tasks outside the approved plan, which the orchestrator waits on. */
+function askedTasks({ view, busy, onAsk }: CrewPlanViewProps) {
+	return (
+		<div className="crew-plan-part" role="group" aria-label={PLAN_TEXT.asks}>
+			<h4 className="crew-plan-heading">{PLAN_TEXT.asks}</h4>
+			<ul className="crew-plan-rows">
+				{view.asks.map(ask => (
+					<li key={ask.id} className="crew-plan-row">
+						<div className="crew-plan-row-head">
+							<span className="crew-plan-title">{ask.worker}</span>
+							<span className="crew-plan-note">{[ask.agent, ask.model, ask.effort].filter(Boolean).join(" \u00b7 ")}</span>
+						</div>
+						<p className="crew-plan-note">{ask.reason}</p>
+						<p className="crew-plan-text" tabIndex={0}>{ask.brief}</p>
+						{workerCommands(view.repository, ask.worker).map(command => <code key={command} className="crew-plan-command">{command}</code>)}
+						<div className="crew-plan-actions">
+							<button type="button" className="button primary" aria-label={`${PLAN_TEXT.start}: ${ask.worker}`} disabled={busy} onClick={() => onAsk(ask, true)}>{PLAN_TEXT.start}</button>
+							<button type="button" className="button" aria-label={`${PLAN_TEXT.refuse}: ${ask.worker}`} disabled={busy} onClick={() => onAsk(ask, false)}>{PLAN_TEXT.refuse}</button>
+						</div>
+					</li>
+				))}
+			</ul>
+		</div>
+	);
+}
+
+/** The orchestrator's plan on the board (issue 1238). Holds no state; `CrewPlanCard` gives it what the store has. */
+export function CrewPlanBoard(props: CrewPlanViewProps) {
+	const { view, busy, failure, onPause } = props;
+	return (
+		<section className="orchestration-group crew-plan" aria-label="Orchestrator's plan">
+			<div className="crew-plan-row-head">
+				<h3 className="orchestration-group-title">Plan</h3>
+				<button type="button" className="text-button" disabled={busy} onClick={() => onPause(!view.paused)}>{view.paused ? PLAN_TEXT.resume : PLAN_TEXT.pause}</button>
+			</div>
+			{view.paused && <p className="crew-plan-note" role="status">{PLAN_TEXT.paused}</p>}
+			{view.asks.length > 0 && askedTasks(props)}
+			{view.proposed !== null && proposedPlan(props)}
+			{view.approved !== null && approvedPlan(props)}
+			{failure !== null && <p className="crew-plan-problem" role="alert">{failure}</p>}
+		</section>
+	);
+}
+
+/** The draft of the proposed plan: the person's edits while the plan they were made to is the one shown. */
+function useDraft(repository: string, rows: readonly CrewRow[]) {
+	const store = useStore();
+	const base = JSON.stringify(rows);
+	const [, redraw] = useState(0);
+	const kept = store.crewPlanDraft(repository);
+	const draft: PlanDraft = kept?.base === base ? kept.draft : { rows: structuredClone([...rows]), comment: "" };
+	const write = (next: PlanDraft) => {
+		store.keepCrewPlanDraft(repository, { base, draft: next });
+		redraw(count => count + 1);
+	};
+	return { draft, write };
+}
+
+function ShownPlan({ view }: { view: CrewPlanView }) {
+	const store = useStore();
+	const state = useAppState();
+	const [busy, setBusy] = useState(false);
+	const [failure, setFailure] = useState<string | null>(null);
+	const { repository } = view;
+	const { lists, read } = useModelLists(repository);
+	const { draft, write } = useDraft(repository, view.proposed?.rows ?? []);
+	const { agents } = state.preferences;
+	// Each agent in the plan needs its tool's models.
+	const tools = [...new Set(draft.rows.flatMap(row => askedModel(row, { agents, lists, locations: null, signIns: null, kinds: {} })?.pick?.tool ?? []))].join(" ");
+	useEffect(() => {
+		for (const tool of tools.split(" ")) if (tool !== "") read(tool);
+	}, [tools, read]);
+	const press = async (run: () => ReturnType<typeof store.pauseCrew>) => {
+		setBusy(true);
+		setFailure(null);
+		const answer = await run();
+		setBusy(false);
+		if (answer.outcome === "refused") setFailure(answer.message);
+	};
+	const seen = { planId: view.proposed?.id ?? "", revision: view.proposed?.revision ?? 0 };
+	return (
+		<CrewPlanBoard
+			view={view} dispatches={state.dispatches[repository]} draft={draft} busy={busy} failure={failure}
+			agents={agents} locations={state.agentLocations} signIns={state.agentSignIns} kinds={state.preferences.agentSignInKinds} lists={lists}
+			onDraft={write}
+			onApprove={rows => void press(() => store.decideCrewPlan({ repository, ...seen, decision: "approve", rows }))}
+			onSendBack={comment => void press(() => store.decideCrewPlan({ repository, ...seen, decision: "send-back", comment }))}
+			onClear={() => void press(() => store.decideCrewPlan({ repository, planId: view.approved!.id, decision: "clear" }))}
+			onAsk={(ask, approve) => void press(() => store.decideCrewTask({ repository, id: ask.id, approve }))}
+			onPause={paused => void press(() => store.pauseCrew({ repository, paused }))}
+		/>
+	);
+}
+
+/** A repository's plan on its Orchestration board, once there is one. */
+export function CrewPlanCard({ repository }: { repository: string }) {
+	const store = useStore();
+	const state = useAppState();
+	useEffect(() => {
+		void store.readCrewPlan(repository);
+	}, [store, repository]);
+	const view = state.crewPlans[repository];
+	return hasPlanToShow(view, state.dispatches[repository]) ? <ShownPlan key={repository} view={view} /> : null;
+}

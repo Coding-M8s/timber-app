@@ -8,6 +8,7 @@ import type { PhoneEngineMethod } from "../shared/phone/methods";
 import type { Preferences } from "../shared/preferences";
 import type { SessionWakes } from "../shared/session-wakes";
 import type { CrewAsks } from "./crew";
+import type { CrewPlanRunner } from "../shared/crew-plan-runner";
 import type { TerminalChange } from "../shared/terminal";
 import type { ArenaCommands } from "./arenas";
 import type { BackupCommands } from "./backups";
@@ -45,7 +46,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "readFileOverlaps" | "planWithOrchestrator";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "readFileOverlaps" | "planWithOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "pauseCrew";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
@@ -109,6 +110,8 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	dispatches: Pick<DispatchRunner, "dispatch" | "read" | "changeQueue" | "terminalChanged">;
 	/** The questions agents ask with `timber crew ask` (issue 1235, ./crew.ts). */
 	crew: Pick<CrewAsks, "questions" | "answer">;
+	/** The orchestrator's plan (issue 1238, ../shared/crew-plan-runner.ts), which also hears every terminal change. */
+	crewPlans: Pick<CrewPlanRunner, "read" | "decide" | "decideAsk" | "pause" | "terminalChanged">;
 	/** Turning a clip into words (issue 922, ../shared/speech-service.ts). */
 	speech: Pick<SpeechService, "status" | "download" | "cancelDownload" | "remove" | "transcribe" | "cancel">;
 	/** The window's own pull request and Pull or Push, which tell who did it (see ./pull-request-changes.ts). */
@@ -254,6 +257,10 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 		setBotEnabled: (repository, name, on) => parts.botSwitch.byWindow(repository, name, on),
 		readCrewQuestions: async () => parts.crew.questions(),
 		answerCrewQuestion: request => parts.crew.answer(request),
+		readCrewPlan: repository => parts.crewPlans.read(repository),
+		decideCrewPlan: decision => parts.crewPlans.decide(decision),
+		decideCrewTask: decision => parts.crewPlans.decideAsk(decision),
+		pauseCrew: request => parts.crewPlans.pause(request),
 	};
 }
 
@@ -312,6 +319,7 @@ export function createEngineCore(parts: EngineCoreParts, { by }: { by: By }): Wi
 			parts.phoneBells.changed(change);
 			// Setup that ended lets a dispatched agent that waits for it start.
 			parts.dispatches.terminalChanged(change);
+			parts.crewPlans.terminalChanged(change);
 		},
 	};
 }

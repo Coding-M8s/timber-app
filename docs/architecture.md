@@ -1756,7 +1756,7 @@ Nothing that depends on Timber is offered until a usable one is found.
   `__app-pr`'s `mergeable` and its `viewerIsAuthor` on Bitbucket, the
   workflow named in the app handoff, a review deduction's `finding`,
   removing an interrupted backup's leftover, and `timber crew`, of which the
-  app answers `ask` only (issue 1235) (0.1.1
+  app answers all but `send` (issues 1235 and 1238) (0.1.1
   had only the first; 0.1.2 had no `__app-pr`; 0.1.3 read only uppercase
   keys; 0.1.4 had no `--branch` or `--assign`; 0.2.0 had no
   `__app-reviewers` and refused `--reviewer` on Bitbucket; 0.4.0 had no
@@ -6174,7 +6174,8 @@ done issue 7 drops out and the board says the list may be incomplete
 A repository's workers on one screen (issue 1090; docs/design.md,
 Orchestration board). Its tiles show state the window already holds; only
 Dispatch, below, the file overlaps, and the orchestrator's
-`planWithOrchestrator` add requests, and Dispatch an event.
+`planWithOrchestrator` and [its plan](#the-orchestrators-plan) add requests,
+and Dispatch and the plan an event each.
 
 - **The preference.** `showOrchestration` in `Preferences`
   (`src/shared/preferences.ts`), false by default and for a file saved
@@ -7256,7 +7257,7 @@ checks the merge, and marks the issue done (#376).
   names the setup hooks. Once the agent started, the link says so.
 - **What holds a bot back** (issue 1254). A start without `byPerson` is the
   bot's own, so it asks the one check before anything opens
-  (`whyBotStartsNoAgent` in `src/shared/dispatch-offer.ts`, then
+  (`whyAppStartsNoAgent` in `src/shared/dispatch-offer.ts`, then
   `whyAgentMayNot`, with the bot's approval as the approved plan). It is
   refused for an agent that is by hand only, not offered, barred with its
   sign-in, or has no record, and for an issue a teammate asked for in Slack
@@ -12477,6 +12478,39 @@ orchestrator). Its words and the checks of a request are in
   tile, leaves out the marked orchestrator, and the primary checkout while an
   agent sleeps there and none runs.
 
+### The orchestrator's plan
+
+The crew commands but `ask` are the orchestrator's (issue 1238;
+docs/design.md, The orchestrator's plan). `src/shared/crew-plan.ts` (pure)
+reads the plan file and says what a plan, a row, and a delegation are, and
+`src/shared/crew-plan-runner.ts` acts on them, the same in both engines.
+
+- **Who may ask.** `src/bun/crew.ts` refuses a command of any session but the
+  running orchestrator of the primary checkout, so a worker cannot propose or
+  delegate. A command is acted on beside the folder's beat, never awaited by
+  it, and tried again at the next beat while it has no reply. The `app` file
+  lists the commands the app answers.
+- **What is saved.** `crewPlan` in the repository's settings entry, beside the
+  queue (`SavedDispatches`): the proposed and approved plan, tasks outside it,
+  replies not yet read (dropped once their request left the folder), events
+  for `wait`, and Pause. The proposed plan has a `revision` that every change of
+  its saved rows raises, and a decision names it. Handing out a task
+  writes the queue, the row's mark, and the reply in one change, so a quit in
+  between cannot start a task twice.
+- **One change at a time** per repository; `status` and Pause do not wait
+  their turn. An issue being created is marked `unsure` in the saved row
+  before the request, and only the person takes the mark off.
+- **Starting** is Dispatch's (`DispatchRunner.delegate`). A delegated task
+  carries its brief and `delegated`, the worker's name, which no Dispatch
+  request can set. The runner asks the provider rules as the app's own start,
+  holds it while the plan is paused, and pastes the brief once the agent is
+  ready, as a quick fix's.
+- **`wait`** delivers one event, and drops it once its request left the crew
+  folder, which is how the app knows the command read it.
+- **The card** is `components/CrewPlanCard.tsx`, with its words and commands in
+  `src/mainview/crew-plan-format.ts` (pure). The commands come from
+  `dispatchWorktreeRequest`, which the runner creates the worktree with.
+
 ### Roles and crews
 
 A role is a saved agent with a model and an effort level, and a crew names one
@@ -12522,8 +12556,8 @@ none), and how the saved value is read.
 
 ### Provider rules
 
-The orchestrator will, once it hands out work, start agents and send
-follow-ups with no key pressed, and each provider has its own terms for that
+The orchestrator hands out work, and the app then starts agents with no key
+pressed (it sends no follow-ups yet), and each provider has its own terms for that
 (issue 1227). Each row of the agent registry has `terms`: what Timber may do
 with it, why, the provider's page, and the date it was read, or null.
 `whyAgentMayNot` (`src/shared/agent-rules.ts`) is the one check: given an
@@ -12536,8 +12570,10 @@ queue ask it (issue 1232, see [Dispatch](#dispatch)). It is also asked with
 the act `role` before an agent holds a role of a crew, by
 `whyNotOrchestrator` before an agent is made or messaged as the orchestrator
 among others: only a rule of never, or an agent not offered, refuses that,
-since a person starts it and types to it. The orchestrator must ask it
-before it starts or messages an agent of its own. Bots do not (below).
+since a person starts it and types to it. A task the orchestrator hands out
+is asked as the app's own start in an approved plan, when the plan is
+approved, when it is delegated, and again when the queue starts it. Bots do
+not (below).
 
 - A person can always open and message an agent by hand. Holding a role is
   the exception above.

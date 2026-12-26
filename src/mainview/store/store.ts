@@ -1,5 +1,7 @@
 import type { KeyPlaces } from "../../shared/key-places";
 import type { CrewAnswerRequest, CrewAnswerResult, CrewQuestion } from "../../shared/crew";
+import type { CrewAskDecision, CrewDecisionAnswer, CrewPauseRequest, CrewPlanDecision, CrewPlanView } from "../../shared/crew-plan";
+import type { KeptPlanDraft } from "../crew-plan-format";
 import { type AgentSkillAction, type AgentSkillResult, agentSkillCommand } from "../../shared/agent-skill";
 import type { SaveRecordingResult } from "../../shared/terminal-recording";
 import type { BaseFetchRequest, BaseFetchResult, BaseRead, BaseReadRequest, SyncBaseRequest, SyncBaseResult, UndoSyncBaseRequest, UndoSyncBaseResult } from "../../shared/base-ref";
@@ -418,6 +420,17 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 * and the text written for it is kept. Never throws.
 	 */
 	answerCrewQuestion(request: CrewAnswerRequest): Promise<CrewAnswerResult>;
+	/** Read a repository's orchestrator plan (issue 1238). Never throws. */
+	readCrewPlan(repository: string): Promise<void>;
+	/** Approve, send back, or clear the plan. A refusal says why, and the draft stays. */
+	decideCrewPlan(decision: CrewPlanDecision): Promise<CrewDecisionAnswer>;
+	/** Start or refuse a task outside the approved plan. */
+	decideCrewTask(decision: CrewAskDecision): Promise<CrewDecisionAnswer>;
+	/** Pause or resume what the orchestrator hands out. */
+	pauseCrew(request: CrewPauseRequest): Promise<CrewDecisionAnswer>;
+	/** The person's edits to a proposed plan, kept while its card is not on screen. */
+	crewPlanDraft(repository: string): KeptPlanDraft | undefined;
+	keepCrewPlanDraft(repository: string, kept: KeptPlanDraft): void;
 	/** What was written for a question and not sent, kept while the card is not on screen. */
 	crewDraft(question: string): string;
 	keepCrewDraft(question: string, text: string): void;
@@ -4893,6 +4906,30 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	let crewHeard = 0;
 	// What was written for each question and not sent. Not state: nothing but the field it is typed in shows it.
 	const crewDrafts = new Map<string, string>();
+	let plansHeard = 0;
+	const planDrafts = new Map<string, KeptPlanDraft>();
+
+	function crewPlanChanged(view: CrewPlanView): void {
+		plansHeard += 1;
+		update({ crewPlans: { ...state.crewPlans, [view.repository]: view } });
+	}
+
+	async function readCrewPlan(repository: string): Promise<void> {
+		const heard = plansHeard;
+		const view = await engine.readCrewPlan(repository).catch(() => null);
+		if (view !== null && heard === plansHeard) update({ crewPlans: { ...state.crewPlans, [repository]: view } });
+	}
+
+	/** A decision nobody heard back from is refused with why, so the card asks the person to look before pressing again. */
+	const decided = (answer: Promise<CrewDecisionAnswer>): Promise<CrewDecisionAnswer> =>
+		answer.catch((error: unknown): CrewDecisionAnswer => ({ outcome: "refused", message: `${unheard("the decision", error)}. Look at the board before trying again.` }));
+
+	async function decideCrewPlan(decision: CrewPlanDecision): Promise<CrewDecisionAnswer> {
+		const answer = await decided(engine.decideCrewPlan(decision));
+		if (answer.outcome === "done") planDrafts.delete(decision.repository);
+		return answer;
+	}
+
 	function crewQuestionsChanged(crewQuestions: readonly CrewQuestion[]): void {
 		crewHeard += 1;
 		update({ crewQuestions });
@@ -6331,6 +6368,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				engine.onRepositoryChanged(repositoryChanged),
 				engine.onDispatchesChanged(dispatchesChanged),
 				engine.onCrewQuestionsChanged(crewQuestionsChanged),
+				engine.onCrewPlanChanged(crewPlanChanged),
 				// A folder the file explorer shows changed: read it again, if it still shows.
 				engine.onWorktreeFolderChanged(change => fileTree.heard(change)),
 				// A file a file tab shows changed on disk: check the shown files (issues 923 and 1041).
@@ -6512,6 +6550,12 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		readEveryDispatch: async () => void await Promise.all(state.repositories.map(({ path }) => readDispatches(path))),
 		dismissDispatchFailure,
 		answerCrewQuestion,
+		readCrewPlan,
+		decideCrewPlan,
+		decideCrewTask: decision => decided(engine.decideCrewTask(decision)),
+		pauseCrew: request => decided(engine.pauseCrew(request)),
+		crewPlanDraft: repository => planDrafts.get(repository),
+		keepCrewPlanDraft: (repository, kept) => void planDrafts.set(repository, kept),
 		crewDraft: question => crewDrafts.get(question) ?? "",
 		keepCrewDraft: (question, text) => void (text === "" ? crewDrafts.delete(question) : crewDrafts.set(question, text)),
 		readBoardTrackers: trackersOnBoard,

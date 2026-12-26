@@ -2,7 +2,7 @@
  * Words and the draft of Settings, Timber, Executable: which Timber the app
  * runs. Pure, so it can be tested without a window.
  */
-import { type TimberChoice, isFullPath, readTimberChoice, sameTimberChoice } from "../shared/timber-choice";
+import { type TimberChoice, isFullFilePath, readTimberChoice, sameTimberChoice } from "../shared/timber-choice";
 import { TIMBER_PIN } from "../shared/timber-pin";
 import { TIMBER_SOURCE_LABELS } from "./about-format";
 import type { TimberState } from "./store/state";
@@ -55,7 +55,7 @@ export function timberDraftModel(draft: TimberChoiceDraft, saved: TimberChoice):
 	if (path === "") return { choice: null, canSave: false, error: null };
 	const choice = readTimberChoice({ kind: "file", path });
 	if (choice === undefined) {
-		return { choice: null, canSave: false, error: isFullPath(path) ? "This path cannot be saved." : "Use a full path, such as /usr/local/bin/timber or C:\\Tools\\timber.exe." };
+		return { choice: null, canSave: false, error: isFullFilePath(path) ? "This path cannot be saved." : "Use a full path, such as /usr/local/bin/timber or C:\\Tools\\timber.exe." };
 	}
 	return { choice, canSave: !sameTimberChoice(choice, saved), error: null };
 }

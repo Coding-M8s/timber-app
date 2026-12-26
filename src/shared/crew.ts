@@ -2,7 +2,8 @@ import { isFields } from "./timber-record";
 
 /**
  * The questions an agent asks with `timber crew ask` in one of the app's
- * terminals (issue 1235; Timber's docs/ide-contract.md, "Crew commands").
+ * terminals (issue 1235), and the orchestrator's `propose`, `delegate`, `wait`
+ * and `status` (issue 1238; Timber's docs/ide-contract.md, "Crew commands").
  * Each session has a private folder, named to it by `CREW_VARIABLE`: Timber
  * leaves a request there and the app writes the reply beside it. Pure: the
  * main process (src/bun/crew.ts) reads and writes the files.
@@ -59,9 +60,22 @@ export type CrewAnswerResult = { outcome: "sent" } | { outcome: "refused"; messa
 /** Who answered, as Timber reads it. The orchestrator's answers come with issue 1242. */
 export type CrewAnswerer = "person" | "orchestrator";
 
-/** What the app does with a request: show its question, refuse it, or leave a file that names no request. */
+/** The commands this app answers, as the `app` file lists them. `send` comes with issue 1239. */
+export const CREW_COMMANDS = ["ask", "propose", "delegate", "wait", "status"] as const;
+
+/** One of the orchestrator's requests, its shape checked. Every field is only text from some program of this user. */
+export type CrewCommandRequest =
+	| { id: string; command: "propose"; text: string }
+	| { id: string; command: "delegate"; text: string; worker: string; role?: string; agent?: string; model?: string }
+	| { id: string; command: "wait" | "status" };
+
+/** Said to a session that is not the orchestrator. */
+export const NOT_ORCHESTRATOR = "Only the orchestrator the app started may do this. Start it from its tile on the repository's Orchestration board, then ask again from there.";
+
+/** What the app does with a request: show its question, act on the orchestrator's command, refuse it, or leave a file that names no request. */
 export type CrewRequestReading =
 	| { kind: "question"; id: string; text: string }
+	| { kind: "command"; id: string; request: CrewCommandRequest }
 	| { kind: "refused"; id: string; reason: string }
 	| { kind: "ignored" };
 
@@ -78,14 +92,42 @@ export function parseCrewRequest(raw: string, session: string): CrewRequestReadi
 		return { kind: "ignored" };
 	}
 	if (!isFields(value) || typeof value.id !== "string" || !REQUEST_ID.test(value.id)) return { kind: "ignored" };
-	const { id, text } = value;
+	const { id } = value;
 	const refused = (reason: string): CrewRequestReading => ({ kind: "refused", id, reason });
 	if (value.schemaVersion !== 1) return refused("This version of the app reads version 1 requests only.");
 	if (value.session !== session) return refused("The request names another session.");
-	if (value.command !== "ask") return refused("The Timber app answers timber crew ask only.");
-	if (typeof text !== "string" || text.trim() === "") return refused("The question is empty.");
-	if (bytes(text) > CREW_TEXT_LIMIT) return refused("The question is over 16 KiB.");
-	return { kind: "question", id, text };
+	return readCommand(value, id, refused);
+}
+
+/** What a sentence calls the file each command sends. */
+const SENT = { ask: "question", propose: "plan", delegate: "brief" } as const;
+
+/** What a request whose header holds asks for. */
+function readCommand(value: Record<string, unknown>, id: string, refused: (reason: string) => CrewRequestReading): CrewRequestReading {
+	const { command, text } = value;
+	if (!(CREW_COMMANDS as readonly unknown[]).includes(command)) return refused("The Timber app does not answer this command yet.");
+	if (command === "wait" || command === "status") return { kind: "command", id, request: { id, command } };
+	const what = SENT[command as keyof typeof SENT];
+	if (typeof text !== "string" || text.trim() === "") return refused(`The ${what} is empty.`);
+	if (bytes(text) > CREW_TEXT_LIMIT) return refused(`The ${what} is over 16 KiB.`);
+	if (command === "ask") return { kind: "question", id, text };
+	return command === "propose" ? { kind: "command", id, request: { id, command, text } } : readDelegate(value, id, text, refused);
+}
+
+function readDelegate(value: Record<string, unknown>, id: string, text: string, refused: (reason: string) => CrewRequestReading): CrewRequestReading {
+	const delegation = readDelegation(value);
+	return delegation === null ? refused("The request names no worker, or a role, agent or model that cannot be read.") : { kind: "command", id, request: { id, command: "delegate", text, ...delegation } };
+}
+
+const isArgument = (value: unknown): value is string => typeof value === "string" && value.trim() !== "" && value.length <= 128 && !/[\u0000-\u001f\u007f]/.test(value);
+
+/** Who a `delegate` is for, and as what. */
+function readDelegation(value: Record<string, unknown>): { worker: string; role?: string; agent?: string; model?: string } | null {
+	const { worker, role, agent, model } = value;
+	if (!isArgument(worker)) return null;
+	const optional = { role, agent, model };
+	const given = Object.entries(optional).filter(([, each]) => each !== undefined);
+	return given.every(([, each]) => isArgument(each)) ? { worker, ...Object.fromEntries(given) } : null;
 }
 
 /** The id near the start of a request too large to read, so that it can be refused; null without one. */
@@ -95,7 +137,12 @@ export function crewRequestId(head: string): string | null {
 
 /** The `app` file: which session the folder is, and what this app answers. */
 export function crewAppFile(session: string): string {
-	return `${JSON.stringify({ schemaVersion: 1, session, commands: ["ask"] })}\n`;
+	return `${JSON.stringify({ schemaVersion: 1, session, commands: CREW_COMMANDS })}\n`;
+}
+
+/** An `answered` reply to one of the orchestrator's commands, with that command's own fields. */
+export function crewReplyFile(id: string, fields: { decision: "approved" | "changed" | "rejected"; text: string } | { event: object } | { status: object } | Record<string, never>): string {
+	return `${JSON.stringify({ schemaVersion: 1, id, outcome: "answered", ...fields })}\n`;
 }
 
 export function crewAnswerFile(id: string, from: CrewAnswerer, text: string): string {

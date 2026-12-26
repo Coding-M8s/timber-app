@@ -60,7 +60,7 @@ export const settle = async () => {
 	for (let round = 0; round < 60; round++) await Bun.sleep(0);
 };
 
-export function setUp(options: { results?: Record<string, WorktreeCommandResult | Promise<WorktreeCommandResult>>; wait?: SetupWait; open?: (request: OpenTerminalRequest) => OpenTerminalResult | undefined; worktrees?: Worktree[]; save?: (next: SavedDispatches) => void; limit?: number } = {}) {
+export function setUp(options: { results?: Record<string, WorktreeCommandResult | Promise<WorktreeCommandResult>>; wait?: SetupWait; open?: (request: OpenTerminalRequest) => OpenTerminalResult | undefined; worktrees?: Worktree[]; save?: (next: SavedDispatches) => void; limit?: number; tell?: (state: DispatchState) => void } = {}) {
 	const created: NewWorktreeRequest[] = [];
 	const opened: OpenTerminalRequest[] = [];
 	// The quick fixes' briefs, with the worktree each was sent in.
@@ -79,7 +79,7 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 	const sleeping = new Set<string>();
 	// The agents in Settings, changed by a test.
 	const agents = [{ name: "Codex", command: "codex" }, { name: "Claude Code", command: "claude" }];
-	const state = { enabled: true, ready: true, elsewhere: null as string | null, implementer: null as Role | null, rules: [] as LabelRule[] };
+	const state = { enabled: true, ready: true, elsewhere: null as string | null, implementer: null as Role | null, rules: [] as LabelRule[], signInKinds: {} as Record<string, string> };
 	// The plan limits each command's account answers, changed by a test: none at first, so no issue is held.
 	const plans = new Map<string, PlanReading | null | Promise<PlanReading | null> | "fails">();
 	/** The commands whose plan was asked, in order. */
@@ -109,7 +109,7 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 			const crew = { name: "Duo", ...(state.implementer === null ? {} : { implementer: state.implementer }), ...(state.rules.length === 0 ? {} : { rules: state.rules }) };
 			const none = state.implementer === null && state.rules.length === 0;
 			return {
-				agents, agentSignInKinds: {}, showOrchestration: state.enabled, planHoldPercent: amounts.floor, orchestratorReservePercent: amounts.reserve,
+				agents, agentSignInKinds: state.signInKinds, showOrchestration: state.enabled, planHoldPercent: amounts.floor, orchestratorReservePercent: amounts.reserve,
 				crews: { list: none ? [] : [crew], default: none ? "" : "Duo", repositories: {} },
 			};
 		},
@@ -155,7 +155,10 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 				saved = after;
 			},
 		},
-		tell: state => void told.push(state),
+		tell: state => {
+			told.push(state);
+			options.tell?.(state);
+		},
 		async setMergeBase(_repository, branch, next, onlyIf) {
 			mergeBaseAsks.push([branch, next, onlyIf]);
 			if (config.fails !== null) throw new Error(config.fails);
@@ -187,6 +190,8 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 	let runner = createDispatchRunner(parts);
 	return {
 		get runner() { return runner; },
+		/** What the runner was made over, for another part that shares its saved queue. */
+		parts,
 		agents, workflows, tracker, sleeping, hooks, reads, switches: state, saved: () => saved, plans, asked, orchestrators, amounts,
 		/** How long until each timer the runner set runs. */
 		timers: () => [...clock.timers].map(timer => timer.at - clock.time),

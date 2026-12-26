@@ -125,8 +125,9 @@ import { createDispatchedWorkers } from "./dispatched-workers";
 import { dispatchesForPhone } from "../shared/dispatch";
 import { resumeAfterSave } from "../shared/dispatch-offer";
 import type { DispatchRunner } from "../shared/dispatch-runner";
+import type { CrewPlanRunner } from "../shared/crew-plan-runner";
 import { type EngineCoreParts, createEngineCore, windowRequests } from "./engine-core";
-import { createDispatches, createListParts, createSessionParts, createWakes } from "./engine-parts";
+import { createCrewPlans, createDispatches, createListParts, createSessionParts, createWakes } from "./engine-parts";
 import { createBackupCommands } from "./backups";
 import { createArenaCommands } from "./arenas";
 import { createAgentWorktreeParents, createAgentWorktreeReader } from "./agent-worktrees";
@@ -316,6 +317,8 @@ const events = createEventHub({
 const sessionsFile = sessionsFilePath(settingsFile);
 /** Dispatch, made further down (issue 1092). What is heard before then needs no look: every queue is looked at once the kept sessions are known. */
 let madeDispatches: DispatchRunner | null = null;
+/** The orchestrator's plan (issue 1238), made with Dispatch. A crew command heard before then is asked again at the next beat. */
+let madeCrewPlans: CrewPlanRunner | null = null;
 const sessionLayout = createSessionLayout({
 	file: sessionsFile,
 	owner: createSessionsOwner({ file: sessionsFile }),
@@ -1010,6 +1013,8 @@ const { fileChanges, terminals, crew, commitHistory, trialSections, textSearch: 
 	crew: {
 		mapFile: join(dirname(settingsFile), "crew-folders.json"),
 		enabled: async () => (await preferences.load()).showOrchestration,
+		command: async (caller, request) => madeCrewPlans === null ? null : madeCrewPlans.command(caller, request),
+		present: (caller, ids) => madeCrewPlans?.present(caller, ids),
 		onChange: questions => {
 			events.tellWindow("crewQuestionsChanged", questions);
 			// As for Dispatch: a phone hears only while Orchestration is on (issue 1236).
@@ -1088,6 +1093,11 @@ const usage = createUsageReader({
 	signIn: setting => signIns.readOne(setting),
 	key: agent => agentKeys.key(agent),
 });
+/** Why another running copy of the app has the queue, or null when this one does. */
+function dispatchElsewhere(): string | null {
+	if (hostTaken || sessionLayout.elsewhere()) return "Another running copy of the app has the queue. Use that one, or close it and open this one again.";
+	return queuesElsewhere ? "This copy of the app opened while another one had the queue. Quit it and open it again to go on with the queue." : null;
+}
 // The workers Dispatch made, on their repository's entry in the settings file, and what makes them (issue 1091).
 const dispatchedWorkers = createDispatchedWorkers(settings);
 /** Whether Orchestration is on, as last saved: only then a phone hears where Dispatch stands (issue 1093), and the crew questions. */
@@ -1099,6 +1109,7 @@ const dispatches = createDispatches({ repositories, preferences, terminals }, {
 	workflows: repository => workflows.list(repository),
 	setupWait: repository => readSetupWait(repository),
 	tell: state => {
+		madeCrewPlans?.dispatchTold(state);
 		events.tell("dispatchesChanged", state);
 		if (orchestrationShown) events.tellPhone("dispatchesTold", dispatchesForPhone(state));
 	},
@@ -1106,10 +1117,7 @@ const dispatches = createDispatches({ repositories, preferences, terminals }, {
 	setMergeBase: createMergeBaseWriter(gitRunner),
 	// The kept sessions are known before anything is counted as ended.
 	ready: () => keptSessionsKnown && !quitting && !hostTaken && !queuesElsewhere,
-	elsewhere: () => {
-		if (hostTaken || sessionLayout.elsewhere()) return "Another running copy of the app has the queue. Use that one, or close it and open this one again.";
-		return queuesElsewhere ? "This copy of the app opened while another one had the queue. Quit it and open it again to go on with the queue." : null;
-	},
+	elsewhere: () => dispatchElsewhere(),
 	sleeping: () => sessionLayout.sleepingAgents(),
 	sleepingOrchestrators: () => sessionLayout.sleepingOrchestrators(),
 	usage,
@@ -1120,9 +1128,21 @@ const dispatches = createDispatches({ repositories, preferences, terminals }, {
 /** Every read of the pull requests, a phone's too, also tells Dispatch which workers have one (issue 1092). */
 async function readPullRequestsHeard(repository: string) {
 	const list = await pullRequests.read(repository);
+	crewPlans.pullRequestsRead(repository, list);
 	dispatches.pullRequestsRead(repository, list);
 	return list;
 }
+// The orchestrator's plan, which hands its tasks to Dispatch's queue (issue 1238).
+const crewPlans = createCrewPlans({ repositories, preferences, terminals, crew }, {
+	saved: dispatchedWorkers,
+	dispatch: dispatches,
+	elsewhere: () => dispatchElsewhere(),
+	createIssue: (repository, request) => issueCreator.create(repository, request),
+	trackers: repository => issueTrackers.read(repository),
+	usage,
+	tell: view => events.tell("crewPlanChanged", view),
+});
+madeCrewPlans = crewPlans;
 madeDispatches = dispatches;
 // Turning a recorded clip into words on this computer (issue 922), off until the person turns it on in Settings, Speech.
 // Neither the audio nor the words are ever logged.
@@ -1153,6 +1173,7 @@ const engineParts: EngineCoreParts = {
 	phone: phoneParts,
 	worktrees,
 	dispatches,
+	crewPlans,
 	speech,
 	keyPlaces,
 	unlockKeys: createKeyUnlock(Object.values(keyFiles), keyPlaces, () => followLateKeys()),

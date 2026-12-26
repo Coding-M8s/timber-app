@@ -17,7 +17,7 @@ export function defaultTimberChoice(): TimberChoice {
 }
 
 /** Whether `path` is a full path on Windows or elsewhere, which is all a chosen file may be. */
-export function isFullPath(path: string): boolean {
+export function isFullFilePath(path: string): boolean {
 	return path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\");
 }
 
@@ -26,7 +26,7 @@ export function readTimberChoice(value: unknown): TimberChoice | undefined {
 	if (typeof value !== "object" || value === null) return undefined;
 	const { kind, path } = value as { kind?: unknown; path?: unknown };
 	if (kind === "bundled" || kind === "path") return { kind };
-	if (kind === "file" && typeof path === "string" && path.trim() === path && isFullPath(path) && !/[\0\r\n]/.test(path)) {
+	if (kind === "file" && typeof path === "string" && path.trim() === path && isFullFilePath(path) && !/[\0\r\n]/.test(path)) {
 		return { kind, path };
 	}
 	return undefined;

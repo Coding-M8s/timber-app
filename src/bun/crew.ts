@@ -13,6 +13,8 @@
  *   only kept ones are recorded, in `mapFile`, for the next run to take up.
  * - A request is only a request from some program of this user. Its text is
  *   shown as plain text and nothing in it is run.
+ * - The orchestrator's commands (issue 1238) go to `command`, which is never
+ *   waited for: a beat must keep touching the `app` files while it works.
  */
 import { randomBytes } from "node:crypto";
 import { chmodSync, constants, linkSync, lstatSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -20,7 +22,7 @@ import { lstat, open, readdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import {
 	CREW_FOLDER_PREFIX, CREW_QUESTION_LIMIT, CREW_RECORD_LIMIT, type CrewAnswerRequest, type CrewAnswerResult, type CrewAnswerer, type CrewQuestion,
-	type CrewRequestReading, crewAnswerFile, crewAppFile, crewRefusalFile, crewRequestId, parseCrewRequest, whyNotAnswer,
+	type CrewCommandRequest, type CrewRequestReading, NOT_ORCHESTRATOR, crewAnswerFile, crewAppFile, crewRefusalFile, crewRequestId, parseCrewRequest, whyNotAnswer,
 } from "../shared/crew";
 import { messageOf } from "../shared/error-message";
 import { isFields } from "../shared/timber-record";
@@ -41,6 +43,8 @@ export interface CrewSession {
 	repository: string;
 	worktree: string;
 	name: string;
+	/** It is the repository's orchestrator, and its agent runs (issue 1238). */
+	orchestrator?: boolean;
 }
 
 export interface CrewAsksDependencies {
@@ -50,6 +54,14 @@ export interface CrewAsksDependencies {
 	mapFile: string;
 	/** A running session by its id, or null. */
 	session(id: string): CrewSession | null;
+	/**
+	 * Act on one of the orchestrator's commands: the reply file's text, or null
+	 * while there is none yet, to be asked again at the next beat. Left out,
+	 * only questions are answered.
+	 */
+	command?(caller: CrewCaller, request: CrewCommandRequest): Promise<string | null>;
+	/** The requests a session's folder holds now, answered or not. One gone was received. */
+	present?(caller: CrewCaller, ids: ReadonlySet<string>): void;
 	/** Whether the app can show a question now: Orchestration is on. */
 	enabled(): boolean | Promise<boolean>;
 	/** The questions that wait changed. */
@@ -61,7 +73,15 @@ export interface CrewAsksDependencies {
 	beatMilliseconds?: number;
 }
 
+/** The session that sent a command: the orchestrator of its repository. */
+export interface CrewCaller {
+	session: string;
+	repository: string;
+}
+
 export interface CrewAsks {
+	/** Whether the app holds a session's folder: it runs, or is kept. */
+	has(session: string): boolean;
 	/** Make a session's folder, before its program starts, and answer its path; null where there is none. */
 	add(session: string): string | null;
 	/** The session is kept by the session host: record its folder for the next run. */
@@ -104,6 +124,10 @@ interface Tracked {
 	answered: Set<string>;
 	/** The questions a command waits for now, or null when that cannot be told. */
 	waiting: Set<string> | null;
+	/** Whether this run wrote the `app` file, so one an older run left, which may list fewer commands, is written over. */
+	announced: boolean;
+	/** The commands being acted on, by id. */
+	acting: Set<string>;
 }
 
 /** What the map file holds of one kept session. */
@@ -113,7 +137,7 @@ interface Recorded {
 }
 
 const tracked = (folder: string, kept: boolean, cleared: readonly string[] = []): Tracked => ({
-	folder, kept, agentGone: false, open: new Map(), seen: new Map(), cleared: new Set(cleared), answered: new Set(), waiting: null,
+	folder, kept, agentGone: false, open: new Map(), seen: new Map(), cleared: new Set(cleared), answered: new Set(), waiting: null, announced: false, acting: new Set(),
 });
 
 const appOf = (folder: string) => join(folder, "app");
@@ -265,9 +289,11 @@ export function createCrewAsks(dependencies: CrewAsksDependencies): CrewAsks {
 			}
 			const at = new Date();
 			try {
+				if (!known.announced) throw new Error("not written by this run");
 				utimesSync(path, at, at);
 			} catch {
 				writeWhole(path, crewAppFile(id));
+				known.announced = true;
 			}
 		} catch {
 			// The folder is gone, or cannot be written: Timber then says the app is not running.
@@ -309,23 +335,54 @@ export function createCrewAsks(dependencies: CrewAsksDependencies): CrewAsks {
 
 	const hasReply = (folder: string, id: string) => lstat(replyOf(folder, id)).then(() => true, () => false);
 
+	/** The requests a session's folder holds. One that cannot be read may be any of them. */
+	async function listRequests(id: string, known: Tracked) {
+		const names = await readdir(known.folder).catch(() => null);
+		if (names === null) return null;
+		const files = names.filter(each => !each.startsWith(".") && each.endsWith(".request.json")).map(name => join(known.folder, name));
+		const read = await Promise.all(files.map(async file => ({ file, request: await readRequest(file, id) })));
+		const held = read.flatMap(({ file, request }) => request === null || request.reading.kind === "ignored" ? [] : [{ file, reading: request.reading, askedAt: request.askedAt }]);
+		return { held, present: new Set(held.map(each => each.reading.id)), unreadable: read.some(each => each.request === null) };
+	}
+
 	/** Read a session's requests: refuse what the app will not take, and keep the questions with no reply. */
 	async function readRequests(id: string, known: Tracked): Promise<void> {
-		const names = await readdir(known.folder).catch(() => null);
-		if (names === null) return;
+		const listed = await listRequests(id, known);
+		if (listed === null) return;
 		const found: (Asked & { id: string })[] = [];
-		for (const name of names.filter(each => !each.startsWith(".") && each.endsWith(".request.json"))) {
-			const file = join(known.folder, name);
-			const request = await readRequest(file, id);
-			if (request === null || request.reading.kind === "ignored" || await hasReply(known.folder, request.reading.id)) continue;
-			const { reading, askedAt } = request;
+		for (const { file, reading, askedAt } of listed.held) {
+			if (await hasReply(known.folder, reading.id)) continue;
 			// A session that ended or is not there yet is not answered: its folder goes, or the next beat looks again.
 			if (sessions.get(id) !== known || sessionOf(id) === null) return;
 			if (reading.kind === "refused") refuse(known.folder, reading.id, reading.reason);
+			else if (reading.kind === "command") act(id, known, reading.request);
 			else found.push({ id: reading.id, text: reading.text, askedAt, file });
 		}
+		// A request that could not be read may be any of them, so none is told gone.
+		if (!listed.unreadable) tellPresent(id, listed.present);
 		found.sort((one, other) => one.askedAt - other.askedAt);
 		known.open = new Map(withinLimit(known, found).map(({ id: request, ...asked }) => [request, asked]));
+	}
+
+	function tellPresent(id: string, ids: ReadonlySet<string>): void {
+		const record = sessionOf(id);
+		if (record?.orchestrator === true) dependencies.present?.({ session: id, repository: record.repository }, ids);
+	}
+
+	/** Act on a command unless that is under way, and write its reply once there is one. */
+	function act(id: string, known: Tracked, request: CrewCommandRequest): void {
+		const record = sessionOf(id);
+		if (record === null || known.acting.has(request.id) || !shows) return;
+		if (record.orchestrator !== true) return refuse(known.folder, request.id, NOT_ORCHESTRATOR);
+		if (dependencies.command === undefined) return refuse(known.folder, request.id, "This app does not answer this command yet.");
+		known.acting.add(request.id);
+		void dependencies.command({ session: id, repository: record.repository }, request)
+			.then(reply => {
+				if (reply !== null && sessions.get(id) === known) writeReply(known.folder, request.id, reply);
+			})
+			// The command keeps waiting; the next beat tries again.
+			.catch(warnOnce)
+			.finally(() => known.acting.delete(request.id));
 	}
 
 	/**
@@ -437,6 +494,7 @@ export function createCrewAsks(dependencies: CrewAsksDependencies): CrewAsks {
 
 	return {
 		add,
+		has: id => sessions.has(id),
 		keep(id) {
 			const known = sessions.get(id);
 			if (!known) return;

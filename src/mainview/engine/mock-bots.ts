@@ -1,6 +1,6 @@
 import type { AgentSetting } from "../../shared/agent";
 import type { AgentRuleChoices } from "../../shared/agent-rules";
-import { programByName, whyBotStartsNoAgent } from "../../shared/dispatch-offer";
+import { programByName, whyAppStartsNoAgent } from "../../shared/dispatch-offer";
 import type { AgentLocation, RepositoryPick } from "../../shared/agent-lookup";
 import {
 	BOT_TEMPLATES, FIELD_PARTS_NOT_ASKED, type BotApprovals, type BotTracker, type BotCheck, type BotEntry, type BotIssue, type BotLevel, type BotRecordList, type BotSettings, type BotSkips, type BotTake, type BotVerify,
@@ -456,7 +456,7 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 			const agent = botAgent(link.bot, entry.settings.agent, agents, locations, pick);
 			if (!agent.ok) return { outcome: "not-configured", message: agent.message };
 			if (request.byPerson !== true) {
-				const why = whyBotStartsNoAgent(agent.agent, programByName, options.agentRules?.() ?? { agentFollowUpsOff: [], agentSignInKinds: {} }, await options.askedByTeammate?.(repository, link.bot, link.key) ?? false);
+				const why = whyAppStartsNoAgent(agent.agent, programByName, options.agentRules?.() ?? { agentFollowUpsOff: [], agentSignInKinds: {} }, await options.askedByTeammate?.(repository, link.bot, link.key) ?? false);
 				if (why !== null) return { outcome: "failed", message: why };
 			}
 			const text = botPrompt(entry.settings, { key: link.key, title: link.title, url: link.url });

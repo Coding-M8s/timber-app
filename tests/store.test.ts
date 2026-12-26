@@ -99,6 +99,11 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 	const engine: Engine = {
 		// Every event's subscription, heard from nobody unless a test below hears one itself.
 		...createEngineEventHub().subscriptions,
+		// No orchestrator plan. Its own tests are in crew-plan.test.tsx.
+		readCrewPlan: async () => null,
+		decideCrewPlan: async () => ({ outcome: "done" }),
+		decideCrewTask: async () => ({ outcome: "done" }),
+		pauseCrew: async () => ({ outcome: "done" }),
 		// Theme files as the mock acts them out. Their own tests are in theme-files.test.ts.
 		...createMockThemeFiles(),
 		// Slack as the mock acts it out. Its own tests are in slack-setup.test.ts.

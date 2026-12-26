@@ -1,0 +1,110 @@
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { PLAN_TEXT } from "../src/mainview/crew-plan-format";
+import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
+
+/*
+ * The orchestrator's plan on the Orchestration board (issue 1238), in a real browser over the mock engine: the
+ * commands `timber crew` would send, the person's edits and approval, Pause, and the window that does not scroll.
+ */
+
+setDefaultTimeout(60_000);
+
+const STORE = "window.timberTestStore";
+const ENGINE = "window.timberTestEngine";
+const REPOSITORY = "/work/timber";
+const CARD = ".crew-plan";
+const field = (label: string) => `${CARD} [aria-label=${JSON.stringify(label)}]`;
+const button = (words: string) => `[...document.querySelectorAll("${CARD} button")].find(one => one.textContent === ${JSON.stringify(words)})`;
+
+describe.skipIf(browserPath === null || process.platform === "win32")("the orchestrator's plan on the board", () => {
+	let page: BrowserPage;
+	let session = "";
+
+	const run = (command: object) => page.evaluate<string>(`${ENGINE}.crewCommand(${JSON.stringify(session)}, ${JSON.stringify(command)})`);
+	const reply = (id: string) => page.evaluate<Record<string, unknown> | null>(`${ENGINE}.crewReply(${JSON.stringify(id)})`);
+	const text = () => page.evaluate<string>(`document.querySelector("${CARD}").textContent`);
+	const made = () => page.evaluate<number>(`(${STORE}.getState().dispatches[${JSON.stringify(REPOSITORY)}]?.workers ?? []).length`);
+	const windowHeight = () => page.evaluate<number[]>(`[document.documentElement.scrollHeight, innerHeight]`);
+	async function press(words: string): Promise<void> {
+		await page.until(`${button(words)} && !${button(words)}.disabled`, `the button ${words}`);
+		await page.evaluate(`${button(words)}.click()`);
+	}
+
+	const tasks = [
+		{ title: "Fix the port", brief: "Make the port 8080.", issue: "GH-77" },
+		{ title: "Fix a typo", brief: Array.from({ length: 80 }, (_, line) => `Line ${line}`).join("\n"), branch: "fix-typo" },
+		...Array.from({ length: 6 }, (_, index) => ({ title: `Task ${index}`, brief: "Do it.", branch: `tidy-part-${"abcdef"[index]}` })),
+	];
+	let proposal = "";
+
+	beforeAll(async () => {
+		page = await openSidebarPage();
+		await page.resize(1100, 800);
+		await page.evaluate(`(async () => {
+			await ${STORE}.savePreferences({ showOrchestration: true });
+			await ${STORE}.runOrchestrator(${JSON.stringify(REPOSITORY)}, { kind: "new", agent: "Claude Code" }, null);
+			await ${STORE}.openOrchestration(${JSON.stringify(REPOSITORY)});
+		})()`);
+		await page.until(`${STORE}.getState().terminals.some(one => one.orchestrator)`, "the orchestrator");
+		session = await page.evaluate<string>(`${STORE}.getState().terminals.find(one => one.orchestrator).id`);
+	});
+
+	afterAll(async () => {
+		await page?.close();
+	});
+
+	test("a proposed plan shows each task with its command, and nothing is made", async () => {
+		proposal = await run({ command: "propose", text: JSON.stringify({ goal: "Tidy up.", tasks }) });
+		expect(await reply(proposal)).toBeNull();
+		await page.until(`document.querySelector("${CARD} .crew-plan-row")`, "the plan");
+		expect(await text()).toContain("--no-agent -- github:77");
+		expect(await text()).toContain("--no-agent -- fix-typo");
+		expect(await made()).toBe(0);
+	});
+
+	test("a long plan scrolls in the board, and the window keeps its height", async () => {
+		const [box, content] = await page.evaluate<number[]>(`(groups => [groups.clientHeight, groups.scrollHeight])(document.querySelector(".orchestration-groups"))`);
+		expect(content!).toBeGreaterThan(box!);
+		expect(await windowHeight()).toEqual([800, 800]);
+	});
+
+	test("the person's edits are kept while the board is away, and approving sends them back", async () => {
+		await page.click(field("Title of task 1"));
+		await page.press("End");
+		await page.type(" today");
+		await page.evaluate(`${STORE}.select(${STORE}.getState().repositories.find(one => one.path === ${JSON.stringify(REPOSITORY)}).worktrees[0].id)`);
+		await page.until(`!document.querySelector("${CARD}")`, "the board is away");
+		await page.evaluate(`${STORE}.openOrchestration(${JSON.stringify(REPOSITORY)})`);
+		await page.until(`document.querySelector(${JSON.stringify(field("Title of task 1"))})?.value === "Fix the port today"`, "the kept edit");
+		await page.evaluate(`document.querySelector(${JSON.stringify(field("Remove task 8"))}).click()`);
+		await press(PLAN_TEXT.approve);
+		await page.until(`document.querySelector(${JSON.stringify(`${CARD} [aria-label="${PLAN_TEXT.approved}"]`)})`, "the approved plan");
+		const answered = (await reply(proposal))!;
+		expect(answered.decision).toBe("changed");
+		const approved = JSON.parse(answered.text as string) as { tasks: { title: string }[] };
+		expect(approved.tasks).toHaveLength(7);
+		expect(approved.tasks[0]!.title).toBe("Fix the port today");
+		expect(await made()).toBe(0);
+	});
+
+	test("Pause holds what is handed out, and Resume starts it", async () => {
+		await press(PLAN_TEXT.pause);
+		await page.until(`${button(PLAN_TEXT.resume)}`, "paused");
+		expect(await text()).toContain(PLAN_TEXT.paused);
+		expect(await reply(await run({ command: "delegate", worker: "worker:fix-typo", text: tasks[1]!.brief }))).toMatchObject({ outcome: "answered" });
+		expect(await made()).toBe(0);
+		await press(PLAN_TEXT.resume);
+		await page.until(`(${STORE}.getState().dispatches[${JSON.stringify(REPOSITORY)}]?.workers ?? []).length === 1`, "the worker");
+	});
+
+	test("a task outside the plan asks, and is refused", async () => {
+		const asked = await run({ command: "delegate", worker: "GH-99", text: "More work." });
+		expect(await reply(asked)).toBeNull();
+		await page.until(`document.querySelector(${JSON.stringify(`${CARD} [aria-label="${PLAN_TEXT.asks}"]`)})`, "the question");
+		expect(await text()).toContain("GH-99 is not in the approved plan.");
+		await page.evaluate(`document.querySelector(${JSON.stringify(field("Refuse: GH-99"))}).click()`);
+		await page.until(`!document.querySelector(${JSON.stringify(`${CARD} [aria-label="${PLAN_TEXT.asks}"]`)})`, "the question went");
+		expect(await reply(asked)).toMatchObject({ outcome: "refused" });
+		expect(await windowHeight()).toEqual([800, 800]);
+	});
+});

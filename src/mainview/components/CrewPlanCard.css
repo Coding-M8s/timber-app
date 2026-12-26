@@ -1,0 +1,133 @@
+/*
+ * The orchestrator's plan on the Orchestration board (CrewPlanCard.tsx, issue
+ * 1238): under the orchestrator's tile, inside the groups, which alone scroll.
+ */
+.crew-plan {
+	flex: none;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 10px 12px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	font-size: 12.5px;
+}
+
+.crew-plan .orchestration-group-title {
+	margin: 0;
+}
+
+.crew-plan-part {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.crew-plan-heading {
+	margin: 0;
+	font-size: 12.5px;
+	font-weight: 600;
+}
+
+.crew-plan-goal,
+.crew-plan-note,
+.crew-plan-problem,
+.crew-plan-text {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.crew-plan-note {
+	color: var(--text-2);
+}
+
+.crew-plan-line {
+	color: var(--text-3);
+}
+
+.crew-plan-problem {
+	color: var(--behind);
+}
+
+/* A long brief scrolls here; the board and the window keep their height. */
+.crew-plan-text {
+	position: relative;
+	max-height: 10em;
+	overflow: auto;
+	white-space: pre-wrap;
+	color: var(--text);
+}
+
+.crew-plan-rows {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.crew-plan-row {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+	padding: 8px 10px;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+}
+
+.crew-plan-row-head,
+.crew-plan-fields,
+.crew-plan-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 10px;
+}
+
+.crew-plan-number {
+	color: var(--text-3);
+	font-variant-numeric: tabular-nums;
+}
+
+.crew-plan-title {
+	flex: 1 1 200px;
+	min-width: 0;
+	font-weight: 600;
+}
+
+.crew-plan-state {
+	margin-left: auto;
+}
+
+.crew-plan .field-input {
+	font-size: 12.5px;
+}
+
+.crew-plan-fields .field-input {
+	width: auto;
+	max-width: 100%;
+}
+
+.crew-plan-fields .crew-plan-wide,
+.crew-plan-brief {
+	width: 100%;
+}
+
+.crew-plan textarea {
+	font-family: inherit;
+	max-height: 12em;
+	resize: vertical;
+}
+
+.crew-plan-comment {
+	flex: 1 1 220px;
+	min-width: 0;
+}
+
+.crew-plan-command {
+	color: var(--text-3);
+	font-size: 12px;
+	overflow-wrap: anywhere;
+}

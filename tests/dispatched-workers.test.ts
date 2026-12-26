@@ -58,6 +58,13 @@ describe("the saved dispatched workers", () => {
 		expect(await open().load(REPOSITORY)).toEqual([worker("51")]);
 	});
 
+	test("the orchestrator's plan and Pause are there after a restart (issue 1238)", async () => {
+		const rows = [{ id: 1, title: "Fix the port", brief: "Make it 8080.", issue: { kind: "use" as const, tracker: "github" as const, key: "12" }, agent: "Codex", delegatedBy: "request" }];
+		const crewPlan = { approved: { id: "plan", goal: "Fix it.", rows }, asks: [], replies: [{ id: "request", session: "orchestrator", text: "{}" }], events: [], running: [], reported: [], paused: true as const };
+		await open().change(REPOSITORY, kept => ({ ...kept, crewPlan }));
+		expect((await open().read(REPOSITORY)).crewPlan).toEqual(crewPlan);
+	});
+
 	test("the queue, in order, and the limit are there after a restart, and nothing is written of them before", async () => {
 		await open().add(REPOSITORY, worker("51", { place: true }));
 		expect(saved()).toEqual({ path: REPOSITORY, commonDir: `${REPOSITORY}/.git`, dispatched: [worker("51", { place: true })] });
