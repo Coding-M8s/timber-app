@@ -49,9 +49,26 @@ on every pull request and on main.
 On a pull request, CI also runs
 `bunx --no-install fallow audit --base origin/main`, which checks only the
 code the change touches, complexity and duplication included, so a pull
-request fails on what it adds. The pre-push hook (below) runs it before you
-push. It too estimates coverage locally unless `coverage/coverage-final.json` is there,
-so a function only the browser tests run can pass locally and fail in CI.
+request fails on what it adds. Run by itself, that command estimates coverage
+(unless `coverage/coverage-final.json` is there) and passes functions CI then
+fails. `bun run check:audit` is the same audit with measured coverage, and the
+pre-push hook (below) runs it:
+
+- It runs the test files that import what the branch touched
+  (`bun test --changed`, from where the branch left `origin/main`), without the
+  browser tests, and audits with their coverage. A change with no TypeScript or
+  JavaScript file runs no test.
+- It takes seconds for a change few tests import, and one to two minutes for a
+  change to a widely imported file such as the store or the `Engine` contract,
+  which most changes here are. Every push pays it, an amend or a rebase too.
+- It can report a function that only tests it did not run cover: a browser
+  test, or a test that reaches the function by another way than an import. Then
+  run `bun run coverage` and `bun run check:fallow`; if they pass, push with
+  `git push --no-verify`.
+- It does not see everything CI does. CI also checks the whole repository, so a
+  change can fail there on a function in a file it does not touch, and CI
+  audits the branch merged with `main`, not the branch as it is.
+
 When CI fails on CRAP, test the function or split it. How coverage reaches
 Fallow, and what it leaves out, is in
 [the architecture](docs/architecture.md#test-coverage-for-fallow).
@@ -71,10 +88,12 @@ git config core.hooksPath .githooks
 - `commit-msg` refuses a commit message with AI attribution.
 - `pre-push` fetches `origin/main`, then runs `bun run typecheck`,
   `bun run check:fallow:quick`,
-  `bunx --no-install fallow audit --base origin/main`, and
   `bun run test tests/webkit-tests.test.ts` (every browser test is listed for
-  [WebKit](docs/decisions/0003-webkit-browser-tests.md) or says why not) in
-  that order. It stops at the first that fails, names it, and refuses the push.
+  [WebKit](docs/decisions/0003-webkit-browser-tests.md) or says why not), and
+  `bun run check:audit` (above, last because it takes longest) in that order.
+  It stops at the first that fails, names it, and refuses the push. It clears
+  the variables Git gives a hook, such as `GIT_DIR`, so that a test's own
+  temporary repository never acts on yours.
   It checks the working tree, not only the commits being pushed, and refuses to
   run without `node_modules`. A push that only deletes branches runs no check.
   `git push --no-verify` skips it. It always audits against `origin/main`, so
@@ -199,7 +218,7 @@ most bugs:
   `docs/verification/<issue>-<short-name>.md`; see
   [what a record holds](docs/verification/README.md). Do not add to
   `docs/verification.md`: it is closed to new records.
-- `bun run typecheck`, `bun run check:fallow:quick`, the audit above, and
-  `bun run test tests/webkit-tests.test.ts` must pass before you push; the
-  pre-push hook runs them. CI runs `bun run test` and `bun run check:fallow`
+- `bun run typecheck`, `bun run check:fallow:quick`,
+  `bun run test tests/webkit-tests.test.ts`, and `bun run check:audit` must
+  pass before you push; the pre-push hook runs them. CI runs `bun run test` and `bun run check:fallow`
   in full.
