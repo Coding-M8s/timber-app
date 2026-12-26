@@ -43,7 +43,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "readFileOverlaps";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "readFileOverlaps" | "planWithOrchestrator";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
@@ -88,7 +88,7 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	baseRefs: BaseRefs;
 	preferences: Pick<SavedPreferences, "load" | "save">;
 	fileChanges: Pick<FileChanges, "read" | "diff" | "readChangedFile" | "stage" | "unstage" | "commit" | "resolveConflict" | "finishOperation" | "discard">;
-	terminals: Pick<TerminalSessions, "list" | "read" | "write" | "answer" | "rename" | "close" | "sessionStarts" | "locateAgents">;
+	terminals: Pick<TerminalSessions, "list" | "read" | "write" | "answer" | "rename" | "close" | "sessionStarts" | "locateAgents" | "plan">;
 	/** The window's own instances; the phones' are in `phone` (see ./engine-parts.ts). */
 	commitHistory: CommitHistory;
 	textSearch: Pick<WorktreeTextSearch, "search">;
@@ -200,6 +200,7 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 		readTerminal: async id => terminals.read(id),
 		writeTerminal: (id, data) => terminals.write(id, data),
 		answerTerminal: async request => terminals.answer(request),
+		planWithOrchestrator: request => terminals.plan(request),
 		saveTerminalRecording: async id => parts.recordings.save(id),
 		renameTerminal: async (id, name) => terminals.rename(id, name),
 		closeTerminal: id => terminals.close(id),

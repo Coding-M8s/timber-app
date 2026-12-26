@@ -8,12 +8,14 @@ import {
 import { GIVE_AGENT, LIMIT_CHOICES, LIMIT_LABEL, NO_OTHER_AGENT, PICK_AGENT, type QueuedRow, REMOVE_FROM_QUEUE, START_NOW, limitOf, limitWords, queuedRows } from "../dispatch-queue-format";
 import { DISPATCH_LABEL, describeDispatchFailure, describeStarting, standingFailures } from "../dispatch-format";
 import { onScreen, orchestrationShown } from "../on-screen";
+import { orchestratorHolds } from "../orchestrator-format";
 import { useAppState, useStore } from "../store/react";
 import { type AppState, sessionsOf, sleepsAnAgent } from "../store/state";
 import type { AppStore } from "../store/store";
 import { CardAddOns } from "./card-addons";
 import type { CardScreen } from "./card-addons/card-addon";
 import { OrchestrationIcon } from "./OrchestrationIcon";
+import { OrchestratorSection } from "./Orchestrator";
 import { agentOptionLabel } from "./worktree-modes/agent-choice";
 import { ScreenTile, SessionScreen } from "./ScreenTile";
 
@@ -22,6 +24,7 @@ function workersIn(state: AppState, repository: string): WorkerTile[] {
 	const listed = state.repositories.find(candidate => candidate.path === repository);
 	if (listed === undefined) return [];
 	return workersOf(listed, {
+		held: orchestratorHolds(state, repository),
 		arenas: state.arenas[repository],
 		pullRequests: state.pullRequests[repository],
 		issues: state.issues,
@@ -91,6 +94,8 @@ export interface OrchestrationBoardViewProps {
 	screen?: (worker: WorkerTile, onDrawing: (drawing: CardScreen | null) => void) => ReactNode;
 	/** The add-ons under a worker's tile, given what its screen shows. */
 	addOns?: (worker: WorkerTile, screen: CardScreen | null) => ReactNode;
+	/** The orchestrator's tile (issue 1229), the first on the board. */
+	orchestrator?: ReactNode;
 }
 
 /** The changes under a worker's tile, then its open pull request's flags. */
@@ -240,6 +245,7 @@ export function OrchestrationBoardView(props: OrchestrationBoardViewProps) {
 				{limitLine(props)}
 			</header>
 			<div className="orchestration-groups">
+				{props.orchestrator}
 				{starting !== null && <p className="orchestration-starting" role="status">{starting}</p>}
 				{failures.length > 0 && <ul className="orchestration-failures" role="alert">{failures.map(({ text, dismiss }) => (
 					<li key={text}>
@@ -299,6 +305,7 @@ export function OrchestrationBoard({ repository }: { repository: string }) {
 			onOpenPullRequest={url => void store.openLink(url)}
 			screen={(worker, onDrawing) => worker.session && <SessionScreen key={worker.session.id} store={store} id={worker.session.id} onDrawing={onDrawing} />}
 			addOns={(worker, screen) => <CardAddOns repository={repository} worker={worker} screen={screen} />}
+			orchestrator={<OrchestratorSection repository={repository} />}
 		/>
 	);
 }

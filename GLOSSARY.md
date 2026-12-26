@@ -225,6 +225,14 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   does. src/mainview/components/OrchestrationBoard.tsx. A phone has it too, as
   square cards, while its own switch is also on (issue 1093). Not the issues board,
   which lists a tracker's issues, linked or not.
+- **Orchestrator.** A repository's planning agent (issue 1229): an ordinary
+  agent session in the primary checkout, shown in the first tile of the
+  Orchestration board, which you type to like any other. It is not a worker.
+  With none started, that tile holds an agent conversation already running or
+  kept in the primary checkout. It writes plans in its session; until the
+  `timber crew` commands exist it starts nothing. src/shared/orchestrator.ts.
+- **Plan box.** The dialog that sends the orchestrator ticked issues, a typed
+  goal, or both. src/mainview/components/PlanDialog.tsx.
 - **Card, card add-on.** A card is a worker's tile on the Orchestration board.
   A card add-on is a part under it, in a file of its own in
   src/mainview/components/card-addons, such as the agent's question with a
@@ -422,8 +430,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   Not the Workflow group of Settings, Shortcuts.
 - **Worker.** A worktree Timber lists as linked to an issue, however it was
   made (Dispatch, Start work, a bot, or the command line), the primary
-  checkout too, unless it is an arena's attempt. What the Orchestration board
-  shows. A **dispatched worker** is one Dispatch made, whose workflow and
+  checkout too, unless it is an arena's attempt, or the orchestrator's tile
+  holds its conversation. What the Orchestration board shows. A **dispatched worker** is one Dispatch made, whose workflow and
   agent the app remembers.
   `workersOf` in src/mainview/orchestration-format.ts. Not an agent: a worker
   may have no agent session, or several.

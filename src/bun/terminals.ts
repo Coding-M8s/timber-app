@@ -22,7 +22,9 @@ import { ANSWER_GONE, type AnswerTerminalRequest, type AnswerTerminalResult, NOT
 import { type PaneSizes, createPaneSizes, redrawsAfter } from "../shared/terminal-redraw";
 import { shellQuote } from "../shared/shell-quote";
 import { type ShownStatusKind, recordsForWindow, shownStatus, withRecordChange, withSeen } from "../shared/session-status";
-import { PROMPT_BUSY_MILLISECONDS, PROMPT_ENTER_MILLISECONDS, PROMPT_QUIET_MILLISECONDS, PROMPT_STILL_STARTING, PROMPT_WAIT_MILLISECONDS, type DeliveredText, isReadyForPrompt, promptEndedMessage, promptNotReadyMessage, waitsForReport } from "../shared/agent-prompt";
+import { PROMPT_BUSY_MILLISECONDS, PROMPT_ENTER_MILLISECONDS, PROMPT_QUIET_MILLISECONDS, PROMPT_STILL_STARTING, PROMPT_WAIT_MILLISECONDS, type DeliveredText, isReadyForPrompt, promptEndedMessage, promptQuitMessage, promptNotReadyMessage, waitsForReport } from "../shared/agent-prompt";
+import type { AgentRuleChoices } from "../shared/agent-rules";
+import { ORCHESTRATOR_NAME, type PlanResult, type PlanSessionRequest, checkPlanSession, isRunningOrchestrator, orchestratorPrompt, orchestratorStart, plannedRecord, readPlan, whyNotOrchestrator, withoutLostPlan } from "../shared/orchestrator";
 import { PROBE_ANSWER, type StatusEvent, type StatusRecords, type StatusScanner, createStatusRecords, createStatusScanner } from "../shared/program-status";
 import { type AgentReviewSetting, AGENT_REVIEWS_VARIABLE, REVIEW_PUBLISH_VARIABLE, agentReviewVariables, defaultAgentReviewSetting } from "../shared/agent-review-setting";
 import { HANDOFF_SETUP_VARIABLE, HANDOFF_VARIABLE, HANDOFF_VARIABLES } from "../shared/handoff";
@@ -129,6 +131,8 @@ export interface TerminalDependencies {
 	 * cannot be read.
 	 */
 	agentReviews?: () => Promise<AgentReviewSetting>;
+	/** The provider rule choices in Settings, read as an orchestrator starts or is sent a plan (issue 1229). */
+	agentRules?: () => Promise<AgentRuleChoices>;
 	/** Where Timber is, for worktree setup sessions. Setup never starts while it is not ready. */
 	timber?: () => Promise<TimberStatus>;
 	/**
@@ -346,6 +350,14 @@ export interface TerminalSessions {
 	 */
 	sendPrompt(id: string, repository: string, worktreePath: string, text: string): PasteResult;
 	/**
+	 * Send the orchestrator's prompt and a plan to a running agent of the
+	 * main checkout (issue 1229), and mark it as the orchestrator. It is sent
+	 * with Enter, except to an agent typed into a terminal, which the person
+	 * sends. Nothing is written while the agent asks something, or waits for
+	 * the text it was started with.
+	 */
+	plan(request: PlanSessionRequest): Promise<PlanResult>;
+	/**
 	 * Type the paths of files a phone attached, and its text, into a running
 	 * session (issue 866). Everything is checked before anything is written,
 	 * so a refusal writes nothing: the session is gone, still waiting for the
@@ -482,6 +494,8 @@ export interface RunningSession extends ModelChoice {
 	label: string | null;
 	/** The workflow whose own agent command it runs, as Timber reported it (issue 640); null for any other session, a workflow's Settings agent included. */
 	workflow: string | null;
+	/** It is the repository's orchestrator (`TerminalSession.orchestrator`). */
+	orchestrator?: true;
 }
 
 /** A typed agent the app started again: which agent, the row it started from, the name it was typed as, and its own conversation folder (`SavedTyped.folder`). `cwd` only in what a save read (`SavedTyped.cwd`). */
@@ -717,6 +731,11 @@ function withChanges(base: Record<string, string | undefined>, set: Record<strin
 
 const running = (child: PseudoTerminal) => child.ended() === null;
 
+/** The rule choices while Settings says none. */
+const NO_RULE_CHOICES: AgentRuleChoices = { agentFollowUpsOff: [], agentSignInKinds: {} };
+/** Said when the choices the provider rules read cannot be: nothing is allowed on a guess. */
+const RULES_UNREAD = "The provider rules could not be read from Settings.";
+
 /** The mark a prompt delivery carries when the text is a review. */
 const reviewTag = (what: DeliveredText) => what === "review" ? { what: "review" as const } : {};
 
@@ -914,7 +933,7 @@ export function sessionEnvironment(
  */
 export function createTerminalSessions(dependencies: TerminalDependencies): TerminalSessions {
 	const {
-		findRepository, findKnownRepository, multiplexers = async () => [], onOutput, onPart, onSize, onChange, onBell, onActive, agents: readSavedAgents = async () => [], typedAt = () => null, sessionNaming = async (): Promise<SessionNaming> => "plain", agentReviews = async () => defaultAgentReviewSetting(), timber = async (): Promise<TimberStatus> => ({ state: "not-found", source: "path", path: null }), rebasePaused = rebasePausedIn, environment = process.env, handoffFolder = async () => null, statusFolder = async () => null, platform = process.platform,
+		findRepository, findKnownRepository, multiplexers = async () => [], onOutput, onPart, onSize, onChange, onBell, onActive, agents: readSavedAgents = async () => [], typedAt = () => null, sessionNaming = async (): Promise<SessionNaming> => "plain", agentReviews = async () => defaultAgentReviewSetting(), agentRules = async () => NO_RULE_CHOICES, timber = async (): Promise<TimberStatus> => ({ state: "not-found", source: "path", path: null }), rebasePaused = rebasePausedIn, environment = process.env, handoffFolder = async () => null, statusFolder = async () => null, platform = process.platform,
 		arenaLaunch = async () => ({ outcome: "failed", message: "Arena attempts cannot start here. Nothing was started." }),
 		workflows = async (): Promise<WorkflowList> => ({ ok: false, message: "Workflows cannot be read here." }),
 		startTerminal = startPseudoTerminal(platform),
@@ -959,7 +978,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	const inWorktree = (worktreeId: string) => [...sessions.values()].filter(live => live.session.worktree === worktreeId);
 
 	/** Kept sessions that wait for the host to start them: their names are taken already, so two that open at once are named apart. */
-	const starting = new Set<{ worktree: string; name: string }>();
+	const starting = new Set<{ worktree: string; name: string; orchestrator: string | null }>();
 	/** The names a new session of a worktree must differ from: its sessions' and the ones starting. */
 	const namesIn = (worktreeId: string) => [...inWorktree(worktreeId).map(live => live.session.name), ...[...starting].filter(entry => entry.worktree === worktreeId).map(entry => entry.name)];
 
@@ -1559,6 +1578,10 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 
 	/** What a session that may open is made of, once every lookup and wait is done: a plan with what the session itself is given as it starts. */
 	interface OpenPlan extends StartPlan {
+		/** It starts as the repository's orchestrator (issue 1229). */
+		orchestrator?: boolean;
+		/** The provider rule choices, read for the orchestrator only. Null when Settings could not be read. */
+		rules: AgentRuleChoices | null;
 		naming: SessionNaming;
 		/** Whether a terminal or agent session starts in the session host. */
 		keep: boolean;
@@ -1813,14 +1836,14 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		if (startTerminal === null) return { outcome: "unsupported", message: TERMINAL_UNSUPPORTED_REASON };
 		// A saved session the host kept was taken over at launch: its chip is that session, so nothing starts again.
 		const taken = keptHolding(request.restore);
-		if (taken !== null) return { outcome: "opened", session: { ...taken.session } };
+		if (taken !== null) return withoutLostPlan(request, { outcome: "opened", session: { ...taken.session } });
 		const looked = await lookUp(request, chop, editor);
 		if (!looked.ok) return looked.result;
 		const prepared = await place(looked.plan);
 		if (!prepared.ok) return prepared.result;
 		// A host that missed the launch attach can answer while the request waited, its sessions taken over meanwhile: asked again, so none starts twice.
 		const takenSince = keptHolding(request.restore);
-		if (takenSince !== null) return { outcome: "opened", session: { ...takenSince.session } };
+		if (takenSince !== null) return withoutLostPlan(request, { outcome: "opened", session: { ...takenSince.session } });
 		// From here to the new session being kept nothing waits, so two sessions that start at once get different names.
 		return startSession(prepared.plan, gate);
 	}
@@ -1913,9 +1936,10 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		// The locator keeps its last answer, so this does not ask Timber again.
 		const timberOfSession = await timber().then(sessionTimberOf, () => null);
 		const folder = await statusFolder().catch(() => null);
+		const rules = plan.request.orchestrator === undefined ? NO_RULE_CHOICES : await agentRules().catch(() => null);
 		const listed = await listedPlace(plan);
 		if (!listed.ok) return listed;
-		return { ok: true, plan: { ...plan, naming, keep, reviews, handoff, timberOfSession, folder, worktree: listed.worktree } };
+		return { ok: true, plan: { ...plan, naming, keep, reviews, handoff, timberOfSession, folder, rules, worktree: listed.worktree } };
 	}
 
 	/** The worktree of a plan in the app's list, or why nothing may start there. */
@@ -2036,10 +2060,15 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 
 	/** Start the session the plan is for and keep it. A session in the app starts at once; one in the host waits for it, with its name taken meanwhile. */
 	function startSession(plan: OpenPlan, gate?: StartGate): OpenTerminalResult | Promise<OpenTerminalResult> {
-		const { chop, run } = plan;
+		const { run } = plan;
 		const planned = plannedStart(plan);
 		if (!planned.ok) return planned.result;
 		const { launch, start, typed, saved } = planned;
+		// After the plan, so a chop added here never drops the saved name.
+		const orchestrated = asOrchestrator(plan, start.program);
+		if (!orchestrated.ok) return orchestrated.result;
+		const ready = orchestrated.plan;
+		const { chop } = ready;
 		if (chop?.kind === "prompt" && start.kind !== "agent") return { outcome: "failed", message: "A prompt goes to an agent only. Nothing was started." };
 		// Asked once, right before the program starts, so a start it let through is this one's own: here in the app, where nothing waits from here on, and after the wait for the host in `spawnKept`.
 		const ask = gate === undefined ? () => null : () => gate(previewOf(plan, start, saved.resume));
@@ -2047,9 +2076,10 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const refusal = inHost ? null : ask();
 		if (refusal !== null) return { outcome: "failed", message: refusal };
 		// A name saved from before comes back as it was, never numbered: names may repeat.
-		const name = saved.name ?? defaultSessionName(sessionBaseOf({ chop, timberRun: run !== null, launched: launch !== null, fixedName: launch?.fixedName === true, naming: plan.naming, base: start.base, branch: plan.worktree.branch }), namesIn(plan.worktree.id));
-		if (inHost) return spawnKept(plan, start, name, { ...saved, typed }, ask);
-		return spawn(plan, start, name, { ...saved, typed });
+		const base = ready.orchestrator ? ORCHESTRATOR_NAME : sessionBaseOf({ chop, timberRun: run !== null, launched: launch !== null, fixedName: launch?.fixedName === true, naming: plan.naming, base: start.base, branch: plan.worktree.branch });
+		const name = saved.name ?? defaultSessionName(base, namesIn(plan.worktree.id));
+		if (inHost) return spawnKept(ready, start, name, { ...saved, typed }, ask);
+		return spawn(ready, start, name, { ...saved, typed });
 	}
 
 	/** What a plan starts, and what it takes along from before a restart. */
@@ -2168,7 +2198,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const { request } = plan;
 		const port = host!;
 		const shell = start.argv[0]!;
-		const reservation = { worktree: plan.worktree.id, name };
+		const reservation = { worktree: plan.worktree.id, name, orchestrator: plan.orchestrator ? request.repository : null };
 		starting.add(reservation);
 		try {
 			try {
@@ -2178,7 +2208,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			}
 			// This connect can be the one the host answers, its sessions taken over meanwhile: the saved chip may be one of them.
 			const taken = keptHolding(request.restore);
-			if (taken !== null) return { outcome: "opened", session: { ...taken.session } };
+			if (taken !== null) return withoutLostPlan(request, { outcome: "opened", session: { ...taken.session } });
 			const refusal = ask();
 			if (refusal !== null) return { outcome: "failed", message: refusal };
 			const { cols, rows } = clampTerminalSize(request.cols, request.rows);
@@ -2336,6 +2366,41 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		onHostTaken?.();
 	}
 
+	/** Whether a repository has an orchestrator running or starting, other than the session `except`. */
+	function orchestratorRuns(repository: string, except?: string): boolean {
+		if ([...starting].some(reservation => reservation.orchestrator === repository)) return true;
+		return [...sessions.values()].some(({ session }) => session.id !== except && isRunningOrchestrator(session) && session.repository === repository);
+	}
+
+	/** A plan to start, as the orchestrator it asks to be (issue 1229, `orchestratorStart`): its prompt goes as a chop's does. */
+	function asOrchestrator(plan: OpenPlan, program: ResumableAgent | null): { ok: true; plan: OpenPlan } | OpenRefusal {
+		const { request, agent, rules } = plan;
+		if (request.orchestrator === undefined || agent === null) return { ok: true, plan };
+		const start = orchestratorStart(request, orchestratorRuns(request.repository), () => rules === null ? RULES_UNREAD : whyNotOrchestrator(program, agent.name, rules));
+		if (!start.ok) return start;
+		const chop = start.prompt === null ? {} : { chop: { kind: "prompt" as const, text: start.prompt, orchestrator: true as const } };
+		return { ok: true, plan: { ...plan, orchestrator: start.marked, ...chop } };
+	}
+
+	/** Send a plan to a running session (`TerminalSessions.plan`). */
+	async function sendPlan(request: PlanSessionRequest): Promise<PlanResult> {
+		const read = readPlan(request);
+		if (!read.ok) return { outcome: "refused", message: read.message };
+		const choices = await agentRules().catch(() => null);
+		if (choices === null) return { outcome: "refused", message: RULES_UNREAD };
+		// From here to the paste nothing waits.
+		const live = takingText(request.session);
+		if ("outcome" in live) return live;
+		const checked = checkPlanSession({ session: live.session, program: live.program, name: live.launchName, otherRuns: orchestratorRuns(request.repository, request.session), asking: asks(live) }, request.repository, choices);
+		if (!checked.ok) return checked.refusal;
+		// An agent typed into a shell may have just ended: with no Enter, nothing of the plan can run there.
+		const sent = deliver(live, orchestratorPrompt(read.plan), !checked.typed);
+		if (sent.outcome !== "pasted") return sent;
+		const record = plannedRecord(live.session, checked.typed);
+		if (record !== live.session) changed(live, record);
+		return checked.typed ? { outcome: "pasted", waitsForEnter: true } : { outcome: "pasted" };
+	}
+
 	/** The kept session a saved session's restore tag was taken over by, or null. */
 	function keptHolding(tag: unknown): Live | null {
 		if (!isRestoreTag(tag)) return null;
@@ -2358,6 +2423,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			status: null,
 			children: [],
 			...(restored === null ? {} : { restored }),
+			...(plan.orchestrator ? { orchestrator: true as const } : {}),
 			...(kept ? { kept: true as const } : {}),
 			...(start.program !== null ? { program: start.program } : {}),
 			...(chop?.kind === "prompt" ? { prompt: { state: "pending" as const, ...(chop.review ? { what: "review" as const } : {}) } } : {}),
@@ -2484,7 +2550,13 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	function adoptedRecord({ session: record, carry, seen }: KeptSession, from: AdoptedSession | null): TerminalSession {
 		const { restored: _earlier, phoneColumns: _lent, phoneFits: _fits, seen: _unvouched, ...rest } = record;
 		const name = typeof carry?.renamed === "boolean" ? null : from?.name;
-		return { ...rest, kept: true, ...(from === null ? {} : { restored: from.restored }), ...(name ? { name } : {}), ...(seen ? { seen } : {}) };
+		return { ...rest, ...unsentAtQuit(rest), kept: true, ...(from === null ? {} : { restored: from.restored }), ...(name ? { name } : {}), ...(seen ? { seen } : {}) };
+	}
+
+	/** A prompt still waited for when the app quit was dropped with it, though the host's record says it waits: it was not sent. */
+	function unsentAtQuit({ name, prompt }: TerminalSession): Pick<TerminalSession, "prompt"> {
+		if (prompt?.state !== "pending") return {};
+		return { prompt: { state: "not-sent", message: promptQuitMessage(name), ...(prompt.what === undefined ? {} : { what: prompt.what }) } };
 	}
 
 	/** The record of a session the host held, as far as the app knows it: what the host carried, and what the saved session it takes the place of knew. */
@@ -2682,6 +2754,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			const taking = takingText(id);
 			return "outcome" in taking ? taking : deliver(taking, text, false);
 		},
+		plan: sendPlan,
 		sendPrompt(id, repository, worktreePath, text) {
 			const live = sessions.get(id);
 			if (!live || live.session.state.kind !== "running") return { outcome: "gone", message: "The session has ended." };
@@ -2760,6 +2833,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 				conversation: live.conversation, conversationFolder: live.conversationFolder, startedAt: live.startedAt, name: live.renamed || live.workflow !== null ? session.name : null, restored: live.restored,
 				pid: live.process.pid, typed: live.typed, attempt: live.attempt, label: live.attempt ? session.name : null, workflow: live.workflow,
 				...(live.kept ? { kept: session.id } : {}),
+				...(session.orchestrator ? { orchestrator: true as const } : {}),
 				// Launched under its name in Settings, whatever the chip is called now.
 				...(session.kind === "multiplexer" ? { multiplexer: live.launchName } : {}),
 			}];

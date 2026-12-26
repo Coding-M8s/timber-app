@@ -265,3 +265,35 @@
 	flex: none;
 	margin-left: auto;
 }
+
+/* The orchestrator's tile (Orchestrator.tsx, issue 1229): the groups above it keep their height, so the board scrolls instead. */
+.group-orchestrator {
+	flex: none;
+}
+
+/* Under the tile's foot, inside its border and padded as the foot is. */
+.orchestrator-command,
+.orchestrator-prompt pre {
+	margin: 0 12px 8px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	font-family: var(--font-mono);
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.orchestrator-prompt pre {
+	margin: 6px 0 0;
+}
+
+.orchestrator-prompt,
+.orchestrator-note,
+.orchestrator-problem {
+	margin: 0 12px 8px;
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.orchestrator-problem {
+	color: var(--behind);
+}

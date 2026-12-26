@@ -16,6 +16,7 @@ import { describeCommandLine } from "./command-line";
 import type { TimberStatus } from "./model";
 import { type OpenTerminalRequest, type OpenTerminalResult, cleanSessionName, pasteProblem, sessionKindName, typedCommandProblem } from "./terminal";
 import { hasChoice, readModelChoice } from "./agent-model";
+import { readPlan } from "./orchestrator";
 import { type WorkflowAgent, type WorkflowList, isWorkflowName, withWorkflowPrompt } from "./workflows";
 import { worktreeSetupArguments } from "./worktree-commands";
 import { RESOLVE_NOTE_LIMIT, rebaseResolveArguments, resolveNoteOf } from "./timber-rebase";
@@ -107,7 +108,7 @@ export type ChopInput =
 	 * agent's. With `review`, the text is a review from the window
 	 * (`OpenTerminalRequest.review`), pasted with no Enter.
 	 */
-	| { kind: "prompt"; text: string; review?: boolean };
+	| { kind: "prompt"; text: string; review?: boolean; orchestrator?: true };
 
 const failed = (message: string): OpenRefusal => ({ ok: false, result: { outcome: "failed", message } });
 
@@ -133,6 +134,24 @@ function promptChopProblem(request: OpenTerminalRequest, chop: Extract<ChopInput
 	return null;
 }
 
+/** Whether the request also asks for something an orchestrator does not start with. */
+function asksMoreThanAgent(request: OpenTerminalRequest, chop: ChopInput | undefined, editor: unknown): boolean {
+	return chop !== undefined || editor !== undefined || startsOther(request) || request.multiplexer !== undefined
+		|| request.command !== undefined || request.review !== undefined || request.signIn !== undefined;
+}
+
+/** Why a session cannot start as the orchestrator it asks to be (issue 1229), or null when it can or asks for none. */
+function orchestratorRequestProblem(request: OpenTerminalRequest, chop: ChopInput | undefined, editor: unknown): string | null {
+	const { orchestrator } = request;
+	if (orchestrator === undefined) return null;
+	if (typeof orchestrator !== "object" || orchestrator === null || typeof request.agent !== "string" || request.worktree !== request.repository || asksMoreThanAgent(request, chop, editor)) {
+		return "The orchestrator is an agent from Settings in the main checkout, on its own. Nothing was started.";
+	}
+	if (orchestrator.plan === undefined) return null;
+	const read = readPlan(orchestrator.plan);
+	return read.ok ? null : `${read.message} Nothing was started.`;
+}
+
 /** Why a session cannot start with this editor or chop, or null when it can. */
 export function chopRequestProblem(request: OpenTerminalRequest, chop: ChopInput | undefined, editor: unknown): string | null {
 	// An editor starts as itself: no agent, setup, workflow, attempt, chop, review, name, or earlier session goes with it.
@@ -152,7 +171,7 @@ function choiceReadable(request: OpenTerminalRequest): boolean {
 
 /** The checks of a request made before anything is looked up, in order. Answers the chop to start with, a review becoming a prompt chop. */
 export function checkOpenRequest(request: OpenTerminalRequest, chop: ChopInput | undefined, editor: unknown): { ok: true; chop: ChopInput | undefined } | OpenRefusal {
-	const problem = chopRequestProblem(request, chop, editor);
+	const problem = chopRequestProblem(request, chop, editor) ?? orchestratorRequestProblem(request, chop, editor);
 	if (problem !== null) return failed(problem);
 	const reviewed = reviewChopOf(request, chop);
 	if (!reviewed.ok) return reviewed;

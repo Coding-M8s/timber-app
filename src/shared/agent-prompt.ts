@@ -74,15 +74,17 @@ export const PROMPT_STILL_STARTING = "The agent is still starting, and has not h
 
 /**
  * Which text a new agent waits for: a prompt chop's or a bot's, or a review,
- * decisions, or rebase conflicts, which are pasted with no Enter.
+ * decisions, or rebase conflicts, which are pasted with no Enter, or the
+ * orchestrator's prompt (issue 1229), sent as a chop's is.
  */
-export type DeliveredText = "prompt" | "review";
+export type DeliveredText = "prompt" | "review" | "orchestrator";
 
 /** Why a new agent's prompt or review was not sent: it was not ready in time. */
 export function promptNotReadyMessage(agent: string, milliseconds: number, what: DeliveredText = "prompt"): string {
 	const seconds = Math.round(milliseconds / 1000);
 	// A review, decisions, or rebase conflicts (issue 779), pasted with no Enter: what is kept is the sender's to say.
 	if (what === "review") return `${agent} was not ready for the text within ${seconds} seconds, so it was not pasted. Send it again.`;
+	if (what === "orchestrator") return `${agent} was not ready for the prompt within ${seconds} seconds, so it was not sent. Press Plan on the Orchestration board to send it.`;
 	return `${agent} was not ready for the prompt within ${seconds} seconds, so it was not sent. Run the chop again, or copy the prompt from Settings, Chops.`;
 }
 
@@ -91,4 +93,9 @@ export function promptEndedMessage(agent: string, what: DeliveredText = "prompt"
 	return what === "review"
 		? `${agent} ended before it was ready for the text, so it was not pasted.`
 		: `${agent} ended before it was ready for the prompt, so it was not sent.`;
+}
+
+/** Why it was not sent to an agent the session host kept: the app quit before the agent was ready. */
+export function promptQuitMessage(agent: string): string {
+	return `Timber closed before ${agent} was ready for its text, so it was not sent.`;
 }

@@ -229,6 +229,18 @@ describe("waking a session", () => {
 		expect(await wake(key)).toMatchObject({ outcome: "opened" });
 	});
 
+	test("a plan asked with a session that another started, or that runs, is refused rather than dropped (issue 1229)", async () => {
+		const { state, wakes } = desktop();
+		const planned: OpenTerminalRequest = { ...restore, orchestrator: { plan: { issues: [], goal: "Ship it" } } };
+		const refused = { outcome: "failed", message: expect.stringContaining("the plan was not sent") };
+		const [, joined] = await Promise.all([wakes.open(restore), wakes.open(planned)]);
+		expect(joined).toMatchObject(refused);
+		expect(await wakes.open(planned)).toMatchObject(refused);
+		// With no plan, the running session is the answer, as before.
+		expect(await wakes.open({ ...restore, orchestrator: {} })).toMatchObject({ outcome: "opened" });
+		expect(state.starts).toBe(1);
+	});
+
 	test("the window still starts a chip whose saved session was dropped, and a session with no tag passes through", async () => {
 		const { state, wakes } = desktop([]);
 		expect(await wakes.open(restore)).toMatchObject({ outcome: "opened" });

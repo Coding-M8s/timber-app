@@ -110,7 +110,8 @@ export const noFileChanges: Pick<FileChanges, "read" | "diff" | "readChangedFile
 };
 
 /** A stand-in for the terminal sessions, for a test that never opens a terminal: none to read, and typing goes nowhere. */
-export const noTerminals: Pick<TerminalSessions, "read" | "write" | "answer" | "open" | "close"> = {
+export const noTerminals: Pick<TerminalSessions, "read" | "write" | "answer" | "open" | "close" | "plan"> = {
+	plan: async () => ({ outcome: "gone", message: "not used" }),
 	answer: () => ({ outcome: "gone", message: "not used" }),
 	read: () => null,
 	close: async () => undefined,

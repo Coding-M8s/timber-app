@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { ORCHESTRATOR_RUNS } from "../../../src/shared/orchestrator";
 import { RECORDING_OFF } from "../../../src/shared/terminal-recording";
 import type { OpenTerminalRequest } from "../../../src/shared/terminal";
 import { ANSWER_GONE, NOT_ASKING } from "../../../src/shared/terminal-answer";
@@ -90,6 +91,21 @@ export function terminalSuite(engineName: string, factory: EngineFactory, { skip
 			const opened = await engine().openTerminal(request(scene().unlisted, scene().unlisted));
 			expect(opened.outcome).toBe("not-listed");
 			expect(await ids()).toEqual(before);
+		});
+
+		test("the orchestrator starts in the primary checkout, marked, no second one starts, and a plan is checked before it goes (issue 1229)", async () => {
+			const start = { ...request(scene().primary), agent: "Plain", orchestrator: {} };
+			const opened = await engine().openTerminal(start);
+			if (opened.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(opened)}`);
+			expect([opened.session.name, opened.session.orchestrator, opened.session.path]).toEqual(["Orchestrator", true, scene().primary]);
+			const before = await ids();
+			expect(await engine().openTerminal(start)).toEqual({ outcome: "failed", message: `${ORCHESTRATOR_RUNS} Nothing was started.` });
+			expect(await engine().openTerminal({ ...start, worktree: scene().linked })).toMatchObject({ outcome: "failed" });
+			expect(await ids()).toEqual(before);
+			const send = (session: string, goal: string) => engine().planWithOrchestrator({ repository: scene().primary, session, issues: [], goal });
+			expect((await send(opened.session.id, " ")).outcome).toBe("refused");
+			expect((await send("no-such-session", "Ship it")).outcome).toBe("gone");
+			await closeAndWait(opened.session.id);
 		});
 
 		test("a sleeping session is listed with its command, wakes once as it was shown, and leaves the list (issue 1164)", async () => {

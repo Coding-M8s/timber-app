@@ -4,6 +4,7 @@
  * interface only draws what it prints and passes on what is typed.
  */
 
+import type { OrchestratorPlan } from "./orchestrator";
 import { createModeTracker } from "./terminal-modes";
 import { sequenceEnd, unfinishedSequence } from "./terminal-sequences";
 import type { AgentId } from "./agent-registry";
@@ -73,6 +74,13 @@ export interface TerminalSession {
 	 * every other session.
 	 */
 	restored?: RestoreTag;
+	/**
+	 * Set on the repository's orchestrator (issue 1229), an agent session in
+	 * the primary checkout (see ./orchestrator.ts). It stays on the shell an
+	 * agent that ended goes on as, and on the saved session, so it comes back
+	 * as the orchestrator. Left out for every other session.
+	 */
+	orchestrator?: true;
 	state: TerminalState;
 	/**
 	 * What the program in the session last reported about itself through the
@@ -346,6 +354,16 @@ export interface OpenTerminalRequest {
 	 * stands, with `what: "review"`.
 	 */
 	review?: string;
+	/**
+	 * Start the agent as the repository's orchestrator (issue 1229): only with
+	 * `agent`, in the primary checkout. A new one gets the starting prompt
+	 * (`orchestratorPrompt` in ./orchestrator.ts) once it is ready, with
+	 * Enter, and with `plan`, the plan after it. A saved one (`restore`) comes
+	 * back marked, and is sent them only with a `plan`. The request never
+	 * holds the prompt. Refused for an agent its provider's rules bar, and, for
+	 * a new one, while the repository's orchestrator runs.
+	 */
+	orchestrator?: { plan?: OrchestratorPlan };
 }
 
 export type OpenTerminalResult =

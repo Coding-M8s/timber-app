@@ -22,6 +22,7 @@ import { agentBrand } from "../src/shared/session-status";
 import { defaultStateSounds } from "../src/shared/sound-setting";
 import { createStatusAlerts } from "../src/shared/status-notices";
 import { PROMPT_STILL_STARTING } from "../src/shared/agent-prompt";
+import { ORCHESTRATOR_ASKS, ORCHESTRATOR_RUNS, orchestratorPrompt } from "../src/shared/orchestrator";
 import { CHOP_NOT_TYPED, type OpenTerminalRequest, PASTE_NOT_READY, SCROLLBACK_LIMIT, type SessionNaming, type TerminalChange, type TerminalOutput, type TerminalSession, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, bracketedPaste } from "../src/shared/terminal";
 import { REDRAW_LIMIT_MILLISECONDS } from "../src/shared/terminal-redraw";
 import type { WorkflowList } from "../src/shared/workflows";
@@ -1573,6 +1574,161 @@ sleep 5
 				await sessions.close(paster.id);
 				expect(sessions.paste(paster.id, PASTED).outcome).toBe("gone");
 				expect(sessions.paste("no-such-session", PASTED).outcome).toBe("gone");
+			});
+		});
+
+		describe("the orchestrator (issue 1229)", () => {
+			const PLAN = { issues: [{ tracker: "github" as const, key: "41" }], goal: "Fix the login" };
+			const recorded = () => existsSync(join(root, "recorded")) ? readFileSync(join(root, "recorded"), "utf8") : "";
+			const entered = (text: string) => `${bracketedPaste(text)}\r`;
+			const startsAt = () => ({ repository, worktree: repository, cols: 80, rows: 24 });
+
+			function startOrchestrators(overrides: Partial<TerminalDependencies> = {}) {
+				rmSync(join(root, "recorded"), { force: true });
+				const recorder = join(agentsBin(), "fake-recorder");
+				// Asks for bracketed paste, then keeps every byte it is given in a file.
+				writeFileSync(recorder, `#!/bin/sh\nstty raw -echo\nprintf '\\033[?2004hrecorder ready\\r\\n'\nexec cat > "$HOME/recorded"\n`);
+				chmodSync(recorder, 0o755);
+				return startWithAgents({
+					promptQuietMilliseconds: 50,
+					promptEnterMilliseconds: 20,
+					agents: async () => [...AGENTS, { name: "Recorder", command: "fake-recorder" }, { name: "Cursor", command: "fake-recorder", agent: "cursor" }],
+					...overrides,
+				});
+			}
+
+			async function orchestrator(more: Partial<OpenTerminalRequest> = {}) {
+				const result = await sessions.open({ ...startsAt(), agent: "Recorder", orchestrator: {}, ...more });
+				if (result.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(result)}`);
+				return result.session;
+			}
+
+			test("a new one is marked, named, and sent the starting prompt with Enter, and no second one starts", async () => {
+				startOrchestrators();
+				const session = await orchestrator();
+				expect(session).toMatchObject({ orchestrator: true, name: "Orchestrator", prompt: { state: "pending" } });
+				expect(await until(() => recorded() === entered(orchestratorPrompt(null)))).toBe(true);
+				expect(await sessions.open({ ...startsAt(), agent: "Recorder", orchestrator: {} })).toEqual({ outcome: "failed", message: `${ORCHESTRATOR_RUNS} Nothing was started.` });
+				expect(sessions.list()).toHaveLength(1);
+			});
+
+			test("a plan goes after the starting prompt", async () => {
+				startOrchestrators();
+				await orchestrator({ orchestrator: { plan: PLAN } });
+				expect(await until(() => recorded() === entered(orchestratorPrompt(PLAN)))).toBe(true);
+			});
+
+			test("it starts only in the main checkout, on its own, and only for an agent its provider's rules allow", async () => {
+				startOrchestrators();
+				for (const more of [{ worktree }, { command: "ls" }, { orchestrator: { plan: { issues: [], goal: " " } } }]) {
+					expect(await sessions.open({ ...startsAt(), agent: "Recorder", orchestrator: {}, ...more })).toMatchObject({ outcome: "failed" });
+				}
+				expect(await sessions.open({ ...startsAt(), orchestrator: {} })).toMatchObject({ outcome: "failed" });
+				expect(await sessions.open({ ...startsAt(), agent: "Cursor", orchestrator: {} })).toMatchObject({ outcome: "failed", message: expect.stringContaining("Cursor cannot be the orchestrator.") });
+				expect(sessions.list()).toEqual([]);
+			});
+
+			test("a saved one comes back marked and is sent nothing, and beside a running one comes back unmarked", async () => {
+				startOrchestrators();
+				const restore = { worktree: `id:${repository}`, index: 0 };
+				const session = await orchestrator({ restore });
+				expect(session.orchestrator).toBe(true);
+				expect(session.prompt).toBeUndefined();
+				await seen(session.id, "recorder ready");
+				await Bun.sleep(200);
+				expect(recorded()).toBe("");
+				const second = await orchestrator({ restore: { ...restore, index: 1 } });
+				expect(second.orchestrator).toBeUndefined();
+			});
+
+			test("a saved one woken with a plan is sent the prompt and the plan, unless the rules or a running one bar it", async () => {
+				startOrchestrators();
+				const restore = { worktree: `id:${repository}`, index: 0 };
+				const wake = (agent: string, index = 0) => sessions.open({ ...startsAt(), agent, restore: { ...restore, index }, orchestrator: { plan: PLAN } });
+				expect(await wake("Cursor")).toMatchObject({ outcome: "failed", message: expect.stringContaining("Cursor cannot be the orchestrator.") });
+				expect(await wake("Recorder")).toMatchObject({ outcome: "opened", session: { orchestrator: true, prompt: { state: "pending" } } });
+				expect(await until(() => recorded() === entered(orchestratorPrompt(PLAN)))).toBe(true);
+				expect(await wake("Recorder", 1)).toEqual({ outcome: "failed", message: `${ORCHESTRATOR_RUNS} Nothing was started.` });
+			});
+
+			test("rules that cannot be read allow nothing", async () => {
+				startOrchestrators({ agentRules: async () => Promise.reject(new Error("unreadable")) });
+				expect(await sessions.open({ ...startsAt(), agent: "Recorder", orchestrator: {} })).toMatchObject({ outcome: "failed", message: expect.stringContaining("could not be read") });
+				const agent = await openedAgent("Recorder", repository);
+				await seen(agent.id, "recorder ready");
+				expect(await sessions.plan({ repository, session: agent.id, ...PLAN })).toMatchObject({ outcome: "refused" });
+				expect(recorded()).toBe("");
+			});
+
+			test("a plan that arrives takes back the word that the starting prompt did not", async () => {
+				startOrchestrators({ promptWaitMilliseconds: 40, promptQuietMilliseconds: 5_000 });
+				const session = await orchestrator();
+				expect(await until(() => sessions.list()[0]?.prompt?.state === "not-sent")).toBe(true);
+				await seen(session.id, "recorder ready");
+				expect(await sessions.plan({ repository, session: session.id, ...PLAN })).toEqual({ outcome: "pasted" });
+				expect(sessions.list()[0]!.prompt).toBeUndefined();
+			});
+
+			test("a plan to a running agent of the main checkout sends it the prompt and the plan, and marks it", async () => {
+				startOrchestrators();
+				const agent = await openedAgent("Recorder", repository);
+				expect(agent.orchestrator).toBeUndefined();
+				await seen(agent.id, "recorder ready");
+				expect(await sessions.plan({ repository, session: agent.id, ...PLAN })).toEqual({ outcome: "pasted" });
+				expect(await until(() => recorded() === entered(orchestratorPrompt(PLAN)))).toBe(true);
+				expect(sessions.list()[0]).toMatchObject({ orchestrator: true });
+				// Another agent there is not the orchestrator while this one runs.
+				const other = await openedAgent("Claude Code", repository);
+				expect(await sessions.plan({ repository, session: other.id, ...PLAN })).toEqual({ outcome: "refused", message: ORCHESTRATOR_RUNS });
+			});
+
+			test("no plan is written to an agent that asks something, waits for its prompt, or is not of the main checkout, nor to a shell", async () => {
+				startOrchestrators();
+				const asking = await openedAgent("Reporter", repository);
+				await seen(asking.id, "trust this folder?");
+				expect(await sessions.plan({ repository, session: asking.id, ...PLAN })).toEqual({ outcome: "not-ready", message: ORCHESTRATOR_ASKS });
+				expect(printed(asking.id)).not.toContain("done");
+				await sessions.close(asking.id);
+				const starting = await orchestrator();
+				expect(await sessions.plan({ repository, session: starting.id, ...PLAN })).toEqual({ outcome: "not-ready", message: PROMPT_STILL_STARTING });
+				await sessions.close(starting.id);
+				const elsewhere = await openedAgent("Recorder", worktree);
+				expect(await sessions.plan({ repository, session: elsewhere.id, ...PLAN })).toMatchObject({ outcome: "not-agent" });
+				const shell = await opened(repository);
+				expect(await sessions.plan({ repository, session: shell.session.id, ...PLAN })).toMatchObject({ outcome: "not-agent" });
+				expect(await sessions.plan({ repository, session: "no-such-session", ...PLAN })).toMatchObject({ outcome: "gone" });
+				expect(await sessions.plan({ repository, session: shell.session.id, issues: [], goal: "" })).toMatchObject({ outcome: "refused" });
+			});
+
+			test("an agent typed into a terminal gets the plan with no Enter, and a shell it left gets nothing", async () => {
+				startOrchestrators();
+				const { session } = await opened(repository);
+				sessions.markTyped(session.id, { program: "claude", executable: "claude" });
+				// The test's shell never asks for bracketed paste: a line break would act as Enter.
+				expect(await sessions.plan({ repository, session: session.id, ...PLAN })).toEqual({ outcome: "not-ready", message: PASTE_NOT_READY });
+				sessions.write(session.id, "fake-recorder\n");
+				await seen(session.id, "recorder ready");
+				expect(await sessions.plan({ repository, session: session.id, ...PLAN })).toEqual({ outcome: "pasted", waitsForEnter: true });
+				expect(await until(() => recorded() === bracketedPaste(orchestratorPrompt(PLAN)))).toBe(true);
+				await Bun.sleep(100);
+				expect(recorded()).toBe(bracketedPaste(orchestratorPrompt(PLAN)));
+				expect(sessions.list()[0]!.orchestrator).toBeUndefined();
+			});
+
+			test("one that ended goes on as a shell that keeps the mark, and another can start", async () => {
+				startOrchestrators();
+				const leaving = await openedAgent("Leaver", repository);
+				await seen(leaving.id, "leaver ready");
+				expect(await sessions.plan({ repository, session: leaving.id, ...PLAN })).toMatchObject({ outcome: "not-ready" });
+				await sessions.close(leaving.id);
+				const first = await orchestrator({ agent: "Claude Leaves" });
+				await seen(first.id, "claude args");
+				sessions.write(first.id, "\n");
+				expect(await until(() => sessions.list().find(session => session.id === first.id)?.kind === "terminal")).toBe(true);
+				const shell = sessions.list().find(session => session.id === first.id)!;
+				expect(shell.orchestrator).toBe(true);
+				expect(shell.name).not.toBe("Orchestrator");
+				expect((await orchestrator()).orchestrator).toBe(true);
 			});
 		});
 

@@ -144,6 +144,8 @@ import { createFileViewer } from "./file-viewer";
 import { createFileOverlapReads } from "./file-overlaps";
 import { type NewArenaOutcome, createArenaSessions } from "./arena-sessions";
 import { createTerminalSessions, timberSessionStopped } from "./terminal-sessions";
+import type { OrchestratorPlan } from "../../shared/orchestrator";
+import { ORCHESTRATOR_TEXT, type OrchestratorTarget } from "../orchestrator-format";
 import { repositoryReads as sharedRepositoryReads, spacedAsks as sharedSpacedAsks } from "./repository-reads";
 import { closedDocIn, closedDocsIn, withoutDocIn } from "./doc-tabs";
 import { focusedTabs, visibleTabs as visiblePaneTabs } from "./panes";
@@ -410,6 +412,14 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	readEveryDispatch(): Promise<void>;
 	/** Take a failure of Dispatch off the board, in this window, until it happens again. */
 	dismissDispatchFailure(repository: string, failure: DispatchFailure): void;
+	/**
+	 * Start a repository's orchestrator, wake it, or send it a plan (issue
+	 * 1229): `target` is the one the person saw, and no other. With no plan, a
+	 * new or sleeping one only starts. The board stays on screen, except for
+	 * an agent typed into a terminal, which is shown so the person can press
+	 * Enter. Answers why it did not happen, or null. Never throws.
+	 */
+	runOrchestrator(repository: string, target: OrchestratorTarget, plan: OrchestratorPlan | null): Promise<string | null>;
 	/** Read which trackers a repository has onto its issues board, for the Dispatch dialog. A failed read keeps the ones read before. Never throws. */
 	readBoardTrackers(repository: string): Promise<void>;
 	/** Read a tracker's open issues, with no filters, onto the repository's issues board, for the Dispatch dialog. Never throws. */
@@ -4909,6 +4919,41 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 	}
 
+	/** Hold the plan being sent, for the Plan box; a plain Start sends none, so an earlier one is let go. */
+	function keepPlan(repository: string, plan: OrchestratorPlan | null): void {
+		const { [repository]: _earlier, ...others } = state.orchestratorPlans;
+		update({ orchestratorPlans: plan === null ? others : { ...others, [repository]: plan } });
+	}
+
+	async function runOrchestrator(repository: string, target: OrchestratorTarget, plan: OrchestratorPlan | null): Promise<string | null> {
+		keepPlan(repository, plan);
+		if (target.kind === "running") return plan === null ? null : sendPlan(repository, target.session.id, plan);
+		return startOrchestrator(repository, target, plan);
+	}
+
+	/** Start a new orchestrator, or wake its sleeping chip. */
+	async function startOrchestrator(repository: string, target: Exclude<OrchestratorTarget, { kind: "running" }>, plan: OrchestratorPlan | null): Promise<string | null> {
+		const orchestrator = plan === null ? {} : { plan };
+		const before = state.terminalProblem;
+		const opened = target.kind === "new"
+			? await openTerminalInTurn({ repository, worktree: repository, cols: 80, rows: 24, agent: target.agent, orchestrator })
+			: await terminalSessions.wakeFromBoard(target.chip.id, plan === null ? {} : { orchestrator });
+		if (opened !== null) return null;
+		return state.terminalProblem !== null && state.terminalProblem !== before ? state.terminalProblem.message : ORCHESTRATOR_TEXT.failed;
+	}
+
+	async function sendPlan(repository: string, session: string, plan: OrchestratorPlan): Promise<string | null> {
+		try {
+			const sent = await engine.planWithOrchestrator({ repository, session, ...plan });
+			if (sent.outcome !== "pasted") return sent.message;
+			// The Plan box says to press Enter; the session is shown for it.
+			if (sent.waitsForEnter) revealSession(session);
+			return null;
+		} catch (error) {
+			return `${unheard("the plan", error)}. Look at the orchestrator before sending it again.`;
+		}
+	}
+
 	async function changeDispatchQueue(repository: string, change: DispatchQueueChange): Promise<void> {
 		const refusal = await engine.changeDispatchQueue({ repository, change }).then(
 			answer => answer.outcome === "refused" ? answer.message : null,
@@ -6413,6 +6458,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			void engine.changeDispatchQueue({ repository, change: { kind: "recheck" } }).catch(() => {});
 		},
 		dispatchIssues,
+		runOrchestrator,
 		changeDispatchQueue,
 		readEveryDispatch: async () => void await Promise.all(state.repositories.map(({ path }) => readDispatches(path))),
 		dismissDispatchFailure,

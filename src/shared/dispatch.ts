@@ -150,14 +150,22 @@ function namedAgentRequest(issue: Pick<DispatchIssue, "workflow" | "agent">, wor
 
 const isName = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
 
+/** A tracker's issue, its shape checked, or null. */
+export function readIssueRef(value: unknown): IssueRef | null {
+	if (typeof value !== "object" || value === null) return null;
+	const { tracker, key } = value as Record<string, unknown>;
+	if (typeof key !== "string" || !(ISSUE_TRACKERS as readonly unknown[]).includes(tracker) || issueLinkSelector(tracker as IssueTracker, key) === null) return null;
+	return { tracker: tracker as IssueTracker, key };
+}
+
 /** One dispatched issue, its shape checked, or null. */
 export function readDispatchIssue(value: unknown): DispatchIssue | null {
-	if (typeof value !== "object" || value === null) return null;
-	const { tracker, key, workflow, agent } = value as Record<string, unknown>;
-	if (typeof key !== "string" || !(ISSUE_TRACKERS as readonly unknown[]).includes(tracker) || issueLinkSelector(tracker as IssueTracker, key) === null) return null;
-	const choice = readModelChoice(value);
+	const issue = readIssueRef(value);
+	if (issue === null) return null;
+	const { workflow, agent } = value as Record<string, unknown>;
+	const choice = readModelChoice(value as Record<string, unknown>);
 	if ((workflow !== null && !isWorkflowName(workflow)) || (agent !== null && !isName(agent)) || choice === null) return null;
-	return { tracker: tracker as IssueTracker, key, workflow, agent, ...choice };
+	return { ...issue, workflow, agent, ...choice };
 }
 
 /** The most workers at once that can be chosen. */

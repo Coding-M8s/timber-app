@@ -5,6 +5,7 @@ import type { Schedule } from "../../shared/schedule";
 import { alertStatus } from "../../shared/session-status";
 import { onScreen, orchestrationShown } from "../on-screen";
 import { comparedWorktrees } from "../orchestration-format";
+import { orchestratorHolds } from "../orchestrator-format";
 import { mergeOverlapping } from "./merge";
 import { type AppState, sessionsOf } from "./state";
 
@@ -39,7 +40,7 @@ function boardNow(state: AppState): { listed: Repository; worktrees: string[]; k
 	const repository = orchestrationShown(onScreen(state));
 	const listed = state.repositories.find(candidate => candidate.path === repository);
 	if (listed === undefined) return null;
-	const compared = comparedWorktrees(listed, state.arenas[listed.path], state.pullRequests[listed.path]);
+	const compared = comparedWorktrees(listed, state.arenas[listed.path], state.pullRequests[listed.path], orchestratorHolds(state, listed.path));
 	if (compared.length < 2) return null;
 	const statuses = compared.map(worktree => [worktree.path, sessionsOf(state, worktree.id).map(session => alertStatus(session).status.kind)]);
 	return { listed, worktrees: compared.map(worktree => worktree.path), key: JSON.stringify(statuses) };

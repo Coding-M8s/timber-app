@@ -1014,6 +1014,10 @@ const { fileChanges, terminals, commitHistory, trialSections, textSearch: worktr
 		sessionNaming: async () => (await preferences.load()).sessionNames,
 		// How agents review, told to each new session in variables (issue 775).
 		agentReviews: async () => (await preferences.load()).agentReviews,
+		agentRules: async () => {
+			const { agentFollowUpsOff, agentSignInKinds } = await preferences.load();
+			return { agentFollowUpsOff, agentSignInKinds };
+		},
 		// `timber rebase` runs the Timber that was found, never a command from the window.
 		timber: () => timber.current(),
 		// An arena attempt's command comes from Timber only (see ./arenas.ts).

@@ -3,6 +3,7 @@ import { SLEEPING_NOTE, asleepNote, describeSleepingChip, savedRequest, sleeping
 import { conversationMissingText, typedShellText } from "./agent-resume";
 import { agentById } from "./agent-registry";
 import type { OpenRefusal } from "./open-request";
+import { withoutLostPlan } from "./orchestrator";
 import { type RestoreTag, type SavedSession, isRestoreTag } from "./saved-sessions";
 import type { SleepOutcome, SleepRequest } from "./sleep";
 import type { OpenTerminalRequest, OpenTerminalResult, TerminalSession } from "./terminal";
@@ -167,11 +168,11 @@ export function createSessionWakes({ saved, terminals, start, preview, find, dig
 		for (let going = starting.get(key); going !== undefined; going = starting.get(key)) {
 			const ended = await going;
 			// One called off was refused to the one who asked for it only: this one makes its own.
-			if (!ended.calledOff) return ended.result;
+			if (!ended.calledOff) return withoutLostPlan(request, ended.result);
 		}
 		if (entryAt(tag) === null) {
 			const already = running(tag);
-			if (already !== null) return { outcome: "opened", session: { ...already } };
+			if (already !== null) return withoutLostPlan(request, { outcome: "opened", session: { ...already } });
 			// The window still has a chip for one dropped after too many misses, and Start there tries again.
 			if (gate !== undefined) return failed(NOT_ASLEEP);
 		}

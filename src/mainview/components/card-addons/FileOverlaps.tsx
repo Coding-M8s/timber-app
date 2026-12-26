@@ -1,6 +1,7 @@
 import { type SharedWith, overlapsOf } from "../../../shared/file-overlaps";
 import { worktreeLabel } from "../../format";
 import { comparedWorktrees } from "../../orchestration-format";
+import { orchestratorHolds } from "../../orchestrator-format";
 import { useAppState } from "../../store/react";
 import type { CardAddOnProps } from "./card-addon";
 
@@ -21,7 +22,7 @@ export type NamedOverlap = SharedWith & { name: string };
 export function FileOverlapsAddOn({ repository, worker }: CardAddOnProps) {
 	const state = useAppState();
 	const listed = state.repositories.find(candidate => candidate.path === repository);
-	const compared = listed === undefined ? [] : comparedWorktrees(listed, state.arenas[repository], state.pullRequests[repository]);
+	const compared = listed === undefined ? [] : comparedWorktrees(listed, state.arenas[repository], state.pullRequests[repository], orchestratorHolds(state, repository));
 	// Filtered as drawn, so a worker that was just merged leaves the other cards at once.
 	const shared = overlapsOf(worker.worktree.path, state.fileOverlaps[repository] ?? [], compared.map(worktree => worktree.path));
 	return <CardFileOverlaps others={shared.map(other => ({ ...other, name: worktreeLabel(compared.find(worktree => worktree.path === other.worktree)!) }))} />;

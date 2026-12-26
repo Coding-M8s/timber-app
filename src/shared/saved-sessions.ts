@@ -1,6 +1,7 @@
 import { isFullPath } from "./agent-lookup";
 import { type ModelChoice, choiceOf, isEffortLevel, isModelName } from "./agent-model";
 import { AGENTS, type AgentId } from "./agent-registry";
+import { orchestratorMark } from "./orchestrator";
 import { type PaneRef, type SavedPanes, type SavedTab, isDocRef, mapPanes, readDocRef, readPanes, savedTabKey, withDocLimit, withoutDocs } from "./saved-panes";
 import { cleanSessionName } from "./terminal";
 
@@ -108,8 +109,9 @@ export type SavedSession = SleepMarks & KeptMark & (
 	 * An agent by its name in Settings. `conversation` is a UUID, only when one is known.
 	 * `missed`: how many launches in a row it failed to open, from 1 up to `SAVED_MISS_LIMIT` - 1.
 	 * `model` and `effort` (issue 1226) are what was chosen for it in place of its command's own.
+	 * `orchestrator` (issue 1229): it was the repository's orchestrator. An older version reads none.
 	 */
-	| ({ kind: "agent"; agent: string; conversation?: string; name?: string; missed?: number } & ModelChoice)
+	| ({ kind: "agent"; agent: string; conversation?: string; name?: string; missed?: number; orchestrator?: true } & ModelChoice)
 	/** A multiplexer by its name in Settings (issue 1115), which gives its command when it starts again. An older version leaves it out. */
 	| { kind: "multiplexer"; multiplexer: string; name?: string; missed?: number }
 );
@@ -240,7 +242,7 @@ function readSession(value: unknown): SavedSession | null {
 	if (value.kind !== "agent") return null;
 	const agent = value.agent;
 	if (!isSettingsName(agent)) return null;
-	return { kind: "agent", agent, ...(isConversationId(value.conversation) ? { conversation: value.conversation } : {}), ...readSavedChoice(value), ...extra };
+	return { kind: "agent", agent, ...(isConversationId(value.conversation) ? { conversation: value.conversation } : {}), ...readSavedChoice(value), ...orchestratorMark(value.orchestrator), ...extra };
 }
 
 /**
@@ -364,6 +366,8 @@ export interface LiveSession extends ModelChoice {
 	name: string | null;
 	/** The saved session it opened again, when it did. */
 	restored?: RestoreTag | null;
+	/** It is the repository's orchestrator (`TerminalSession.orchestrator`). */
+	orchestrator?: true;
 	/** Set when the session runs in the session host (`RunningSession.kept`): its id there, saved so the next launch finds it. */
 	kept?: string | null;
 	/** For a terminal: the agent typed into it, when it can come back in its conversation (`conversation`), and its folder when not the app's (`SavedTyped.folder`). */
@@ -598,7 +602,7 @@ function copySaved(saved: SavedSessions): SavedSessions {
 /** What is saved of one running session: its kind, a name the person gave, and an agent's name and conversation, a multiplexer's name, or a typed agent with its conversation. */
 export function savedSessionOf(session: LiveSession): SavedSession {
 	const named = session.name === null ? {} : { name: session.name };
-	if (session.kind === "agent") return { kind: "agent", agent: session.agent!, ...(session.conversation === null ? {} : { conversation: session.conversation }), ...choiceOf(session), ...named };
+	if (session.kind === "agent") return { kind: "agent", agent: session.agent!, ...(session.conversation === null ? {} : { conversation: session.conversation }), ...choiceOf(session), ...(session.orchestrator ? { orchestrator: true as const } : {}), ...named };
 	if (session.kind === "multiplexer") return { kind: "multiplexer", multiplexer: session.multiplexer!, ...named };
 	if (!session.typed || session.conversation === null) return { kind: "terminal", ...named };
 	const { program, row, executable, folder, cwd } = session.typed;

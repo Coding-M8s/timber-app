@@ -1,3 +1,4 @@
+import { isRunningOrchestrator } from "../shared/orchestrator";
 import { agentById } from "../shared/agent-registry";
 import type { ArenaList } from "../shared/arenas";
 import type { DispatchState } from "../shared/dispatch";
@@ -20,7 +21,8 @@ import type { IssueEntry } from "./store/state";
 /**
  * What the Orchestration board (issue 1090) shows of each worker, in words.
  * Pure, so it is tested without a window. A worker is a worktree Timber
- * lists as linked to an issue, unless it is an arena's attempt. Everything
+ * lists as linked to an issue, unless it is an arena's attempt, or the
+ * primary checkout while the orchestrator's tile holds its conversation. Everything
  * here comes from what the window already reads: the worktree list, the
  * linked issues' titles, the pull requests, and the sessions.
  */
@@ -103,6 +105,8 @@ export interface WorkerSources {
 	/** Whether an agent's chip sleeps in the worktree. */
 	asleep: (worktree: Worktree) => boolean;
 	seen: SeenStatuses;
+	/** Whether the orchestrator's tile (issue 1229) holds the worktree's conversation, so it is no worker. */
+	held?: (worktree: Worktree) => boolean;
 }
 
 /** The issue title Timber read for the worktree's link, while it still links that issue. */
@@ -139,7 +143,8 @@ function agentName(session: TerminalSession): string {
 
 /** The agent part of a tile: its session, status, words, and why it shows no screen. */
 function agentPart(worktree: Worktree, sources: WorkerSources): Pick<WorkerTile, "session" | "status" | "seen" | "words" | "agent" | "note"> {
-	const session = newestAgent(sources.sessionsOf(worktree));
+	// An orchestrator that ended and went on as a shell (issue 1229) is no worker's agent either.
+	const session = newestAgent(sources.sessionsOf(worktree).filter(candidate => !candidate.orchestrator));
 	if (session !== null) {
 		// As the sidebar and the title bar count it: a subagent that needs you makes the session need you.
 		const { status } = alertStatus(session);
@@ -177,17 +182,23 @@ export function workerTile(worktree: Worktree, sources: WorkerSources, remotes?:
  * arena, matched as the sidebar matches them (`groupArenaRows`).
  */
 export function workersOf(repository: Pick<Repository, "worktrees" | "remotes">, sources: WorkerSources): WorkerTile[] {
-	return groupArenaRows(repository.worktrees, sources.arenas).plain.flatMap(worktree => workerTile(worktree, sources, repository.remotes) ?? []);
+	return groupArenaRows(repository.worktrees, sources.arenas).plain.flatMap(worktree => orchestrates(worktree, sources) ? [] : workerTile(worktree, sources, repository.remotes) ?? []);
+}
+
+/** Whether a worktree is the orchestrator's (issue 1229): its orchestrator runs there, or the board's first tile holds it. */
+function orchestrates(worktree: Worktree, sources: WorkerSources): boolean {
+	return sources.sessionsOf(worktree).some(isRunningOrchestrator) || sources.held?.(worktree) === true;
 }
 
 /**
  * The workers whose changes are compared with each other's (issue 1234):
  * those whose folder is there and whose pull request is not merged. A merged
- * one can still have a card, while its agent needs you.
+ * one can still have a card, while its agent needs you. What the
+ * orchestrator's tile holds (`held`, issue 1229) is no worker.
  */
-export function comparedWorktrees(repository: Pick<Repository, "worktrees">, arenas: ArenaList | undefined, pullRequests: PullRequestList | undefined): Worktree[] {
+export function comparedWorktrees(repository: Pick<Repository, "worktrees">, arenas: ArenaList | undefined, pullRequests: PullRequestList | undefined, held: (worktree: Worktree) => boolean = () => false): Worktree[] {
 	return groupArenaRows(repository.worktrees, arenas).plain.filter(worktree =>
-		worktree.issue?.kind === "linked" && worktree.pathExists && workerPullRequest(worktree, pullRequests)?.state !== "merged");
+		worktree.issue?.kind === "linked" && worktree.pathExists && workerPullRequest(worktree, pullRequests)?.state !== "merged" && !held(worktree));
 }
 
 /** How many workers need you: the count on the Orchestration row, and the tiles in Needs you. */

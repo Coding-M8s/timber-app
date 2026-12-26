@@ -2141,10 +2141,12 @@ logins. The app never reads a tracker login and never signs in.
 ## Orchestration board
 
 A repository's workers on one screen (issue 1090): every worktree linked to
-an issue, with its agent's live screen, the ones that need you first. A
+an issue, with its agent's live screen, the ones that need you first, under
+the orchestrator's tile (see [The orchestrator](#the-orchestrator)). A
 worker is a worktree Timber lists as linked to an issue, however it was
 made (Start work, a bot, or the command line), the primary checkout too,
-unless it is an arena's attempt.
+unless it is an arena's attempt, or the orchestrator's tile holds the
+primary checkout's conversation.
 
 - **The switch.** Settings, Orchestration, in the Workflow group after
   Agents, has the group "Orchestration board", with one switch, "Show
@@ -2175,8 +2177,10 @@ unless it is an arena's attempt.
   every dispatched worker runs one workflow, and the number is a list to
   change it in. Under it, the groups, each with its name and count, in the
   order Needs you, Pull request open, Working, Queued, Idle, Merged; an
-  empty group is not drawn. Only the
-  groups scroll, never the window. With no workers, the board says "No
+  empty group is not drawn. The
+  orchestrator's tile is above them all. Only the
+  groups scroll, never the window. With no workers, under the orchestrator's
+  tile the board says "No
   workers yet" and "A worker is a worktree linked to an issue. Use Dispatch
   to start several, or Start work on an issue on the Issues board to start
   one." At the header's right is "Dispatch…" (see Dispatch, below). Over the
@@ -2243,6 +2247,55 @@ unless it is an arena's attempt.
   sidebar already has, the sessions, where Dispatch stands, and, while the
   board shows, the files each worker changes.
 
+### The orchestrator
+
+The first tile on the board, under the heading "Orchestrator", is the
+repository's orchestrator (issue 1229): an ordinary agent session in the
+primary checkout, which you can open and type to like any other. It is not a
+worker, and is in no group or count. With none started, the board works as it
+does without it.
+
+- **Which agent.** The repository's default agent. Until roles exist (issue
+  1231) there is no other choice, and no provider is built in. An agent whose
+  provider rule is "Never" or not offered cannot be it, and the tile says so.
+  With no default agent, the tile says why, and Start is off.
+- **What the tile holds.** The orchestrator, running or asleep. With none,
+  an agent conversation already running or kept in the primary checkout,
+  so you can open it and type to it without starting a second one. With
+  neither, what Start would run. A session in a multiplexer is not looked
+  into.
+- **The tile** is the workers' tile: the state, the agent's name and "Main
+  checkout", and the live screen. Running, it has "Open", "Stop" and
+  "Plan…"; asleep, "Start", "Stop" and "Plan…"; else "Start" and "Plan…".
+  "Stop" closes the session, as closing its chip does. Before anything runs,
+  the tile shows the command Start runs and, closed at first, "Starting
+  prompt", the exact text it sends.
+- **The starting prompt** says the job: propose a plan, wait for approval,
+  hand out work with the `timber crew` commands, and bring anything outside
+  the plan back to the person. It says those commands and the plan card do
+  not exist yet, so it writes its plan in its own session and starts
+  nothing. It says what it may not do: merge, force-push, remove a worktree,
+  or answer another agent's permission prompt. It is pasted and sent with
+  Enter once the agent is ready, as a prompt chop is, and never put on the
+  command line.
+- **Plan** opens the Plan box: a goal to type, the tracker's open issues
+  with a tick each, or both. It shows the command (or that nothing starts)
+  and the exact message before "Plan" sends it. A new or sleeping
+  orchestrator starts and gets the starting prompt with the plan; a running
+  one gets them in its session. The board stays on screen. An issue goes as
+  its number and tracker, never its title.
+- **Nothing is sent** while the agent asks something (as far as the app can
+  tell: an agent that does not report it may still be asking, and the box
+  says to answer first), while its starting prompt is on the way, or when it
+  no longer runs. The box stays open and says why. An agent typed into a
+  terminal gets the message pasted with no Enter, its session is shown, and
+  you press Enter.
+- **After a restart** it comes back as other kept sessions do, and is sent
+  nothing. Only one session of a repository is the orchestrator at a time.
+- **On the phone** there is no orchestrator tile yet. The orchestrator is
+  not one of its workers there either, nor is an agent asleep in the primary
+  checkout.
+
 ### Provider rules
 
 Settings, Orchestration has a second group, "Provider rules": what Timber may
@@ -2253,8 +2306,10 @@ in [the architecture](architecture.md#provider-rules).
   orchestrates work. Bots have their own switches." Under "What these rules
   cover", closed at first: opening an agent yourself works whatever its rule
   says, and picking it in Dispatch does too, unless the rule says not from
-  Dispatch; Timber does not change an agent's program, and never reads,
-  stores or passes on a sign-in; and an agent not listed is by hand only.
+  Dispatch, except that one signed in as never by itself, or not offered,
+  cannot be the orchestrator; Timber does not change an agent's program, and
+  never reads, stores or passes on a sign-in; and an agent not listed is by
+  hand only.
 - **A card for each agent the app knows**, in the registry's order: its mark
   and name, then the switch "Automatic follow-ups for Claude Code". Below the
   line, the rule in a few words, why, and the provider's page, a link, with
