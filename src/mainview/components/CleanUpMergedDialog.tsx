@@ -2,8 +2,8 @@ import { type ReactNode, useEffect, useId, useState, useSyncExternalStore } from
 import type { DialogKind } from "../../shared/dialog-frames";
 import type { Repository, Worktree } from "../../shared/model";
 import type { AppStore } from "../store/store";
-import { DONE_PREVIEW_MINUTES, describeDonePreview } from "../../shared/timber-done";
-import { describeCleanUpCommands, describeCleanUpSessionsTotal, describeCleanUpSubmit, describeCleanUpTitle, describeReadyEffect, describeReadySessions, mergedCandidates } from "../clean-up-format";
+import { describeDonePreview } from "../../shared/timber-done";
+import { CLEAN_UP_EXPIRY_NOTE, CLEAN_UP_IGNORED_NOTE, describeCleanUpCommands, describeCleanUpSessionsTotal, describeCleanUpSubmit, describeCleanUpTitle, describeReadyEffect, describeReadySessions, mergedCandidates } from "../clean-up-format";
 import { BEING_REMOVED_REASON, CLEAN_UP_DELETES_REVIEWS_NOTE, CLEAN_UP_REVIEWS_NOTE, CLEAN_UP_REVIEW_SWITCH_HINT, CLEAN_UP_REVIEW_SWITCH_LABEL, DONE_REMOTE_NOTE, describeReviewEffect } from "../done-format";
 import { worktreeLabel } from "../format";
 import { useAppState, useStore } from "../store/react";
@@ -180,13 +180,13 @@ export function CleanUpSkippedList({ session, label, beingRemoved, onOpenDone }:
 export function CleanUpFoot({ sessionsTotal, ticked, previewed, loading, onRefresh }: { sessionsTotal: string | null; ticked: ReturnType<typeof tickedRows>; previewed: readonly CleanUpRow[]; loading: boolean; onRefresh: () => void }) {
 	return (
 		<>
-			<p className="done-line">Ignored files in each folder are deleted with it, as Done does by default.</p>
+			<p className="done-line">{CLEAN_UP_IGNORED_NOTE}</p>
 			{ticked.some(row => row.preview.review !== null)
 				? <p className="done-line">{CLEAN_UP_DELETES_REVIEWS_NOTE}</p>
 				: <><p className="done-line">{DONE_REMOTE_NOTE}</p><p className="done-line">{CLEAN_UP_REVIEWS_NOTE}</p></>}
 			<p className="done-line">Remove starts the removals in the background, one at a time, and closes this dialog. Each row in the sidebar shows how its removal ends.</p>
 			{sessionsTotal && <p className="done-warning" role="note">{sessionsTotal}</p>}
-			<p className="done-hint">Timber accepts each preview for {DONE_PREVIEW_MINUTES} minutes from now. A worktree whose turn comes later than that is not removed, and its row says so.</p>
+			<p className="done-hint">{CLEAN_UP_EXPIRY_NOTE}</p>
 			<div className="done-preview-foot">
 				<pre className="dialog-command" aria-label="Preview commands">{previewed.map(row => describeDonePreview(row.worktree.path, cleanUpOptions(row.review))).join("\n")}</pre>
 				{!loading && <button type="button" className="button quiet done-refresh" onClick={onRefresh}>Preview again</button>}

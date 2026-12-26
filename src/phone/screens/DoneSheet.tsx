@@ -160,7 +160,7 @@ function Remove({ drawnFor, applying, ending, edits, onDiscardEdits, onApply }: 
 }
 
 /** A button in the error color, which ignores a press in the first moments after it drew, such as the rest of the tap on the Done row. */
-function DangerButton({ action, label, disabled, onPress }: { action: string; label: string; disabled: boolean; onPress: () => void }) {
+export function DangerButton({ action, label, disabled, onPress }: { action: string; label: string; disabled: boolean; onPress: () => void }) {
 	const [drawnAt] = useState(() => performance.now());
 	const press = () => {
 		if (!runTooSoon(drawnAt, performance.now())) onPress();

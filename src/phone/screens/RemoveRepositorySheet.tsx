@@ -5,7 +5,7 @@ import type { TerminalSession } from "../../shared/terminal";
 import { REMOVE_NOTE, removeOff, removeProblem, removeTitle, removeWarning, runningCount } from "../repository-words";
 import { runTooSoon } from "../run-guard";
 import { useBackCloses } from "../use-back-closes";
-import { usePermissions } from "../use-permissions";
+import type { PhonePermissions } from "../../shared/phone/settings";
 
 /** Remove the repository once: whether it runs, why it did not remove, and the press that starts it. Removed closes the sheet. */
 function useRemove(engine: PhoneEngine, path: string, onClose: () => void) {
@@ -55,8 +55,8 @@ export function RemoveRepositoryHost({ engine, repository, sessions, onClose }: 
  * The last row of a repository's sheet (issue 914), in the error color. While phones may not remove a repository, or the
  * desktop cannot be asked, it is off and says why. `aria-disabled`, not `disabled`, as the move rows above it.
  */
-export function RemoveRow({ engine, connected, busy, onRemove }: { engine: PhoneEngine; connected: boolean; busy: boolean; onRemove: () => void }) {
-	const off = removeOff(usePermissions(engine, connected), connected);
+export function RemoveRow({ permissions, connected, busy, onRemove }: { permissions: PhonePermissions | null; connected: boolean; busy: boolean; onRemove: () => void }) {
+	const off = removeOff(permissions, connected);
 	const on = off === null && !busy;
 	return (
 		<div className="sheet-rows">

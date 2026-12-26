@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ArenaList } from "../../shared/arenas";
 import type { HomeHint } from "../home-screen";
+import type { HeldDrafts } from "../use-held-edits";
 import type { RepositoryFetch } from "../../shared/git-fetch";
 import type { Repository, Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
@@ -35,6 +36,8 @@ export interface WorkspaceScreenProps {
 	tags: readonly Tag[];
 	sidebarTags: SidebarTags;
 	pullRequests: Record<string, PullRequestList>;
+	/** This phone's edits not saved yet, which Clean up merged does not remove (issue 1263). */
+	drafts: HeldDrafts;
 	fetches: Record<string, RepositoryFetch>;
 	/** Each repository's arenas (issue 920). */
 	arenas: Record<string, ArenaList>;
@@ -78,7 +81,7 @@ export interface WorkspaceScreenProps {
 	reveal: string | null;
 	/** The row for `reveal` was scrolled into view. */
 	onRevealed: () => void;
-	/** A Push ran, or tried to: read that repository and its pull requests again. */
+	/** A Push or a Clean up merged ran, or tried to: read that repository and its pull requests again. */
 	onSynced: (path: string) => void;
 	/** Open Add repository (issue 914). */
 	onAddRepository: () => void;
@@ -103,7 +106,7 @@ export interface HomeView {
 }
 
 export function WorkspaceScreen(props: WorkspaceScreenProps) {
-	const { repositories, sessions, tags, sidebarTags, pullRequests, fetches, arenas, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenArena, keepNotice, onDismissKeepNotice, onOpenPullRequest, onFetch, onNewWorktree, onIssues, onOrchestration, onReadAgain, vibrate, folded, onToggleFold, reveal, onRevealed, onSynced, onAddRepository, onSettings, spot, appearance, onChangeAppearance, home = null, colors } = props;
+	const { repositories, sessions, tags, sidebarTags, pullRequests, drafts, fetches, arenas, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenArena, keepNotice, onDismissKeepNotice, onOpenPullRequest, onFetch, onNewWorktree, onIssues, onOrchestration, onReadAgain, vibrate, folded, onToggleFold, reveal, onRevealed, onSynced, onAddRepository, onSettings, spot, appearance, onChangeAppearance, home = null, colors } = props;
 	const scroller = useRef<HTMLDivElement>(null);
 	const [fetchAsked, setFetchAsked] = useState<ReadonlySet<string>>(new Set());
 	const [pushing, setPushing] = useState<Pushing | null>(null);
@@ -168,7 +171,7 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 				/>
 				<AddRepositoryButton listed={repositories !== null} connected={connected} onAdd={onAddRepository} />
 			</div>
-			<ColorSheetHost press={press} tags={tags} sidebarTags={sidebarTags} engine={engine} connected={connected} sessions={sessions} />
+			<ColorSheetHost press={press} tags={tags} sidebarTags={sidebarTags} engine={engine} connected={connected} sessions={sessions} pullRequests={pullRequests} drafts={drafts} onReadAgain={onSynced} />
 			{engine !== null && pushing !== null && <PushSheetHost key={pushing.key} engine={engine} pushing={pushing} onSynced={onSynced} onClose={() => setPushing(null)} />}
 		</main>
 	);

@@ -5378,7 +5378,22 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   one a press and hold opens, below) is "Remove repository", in the `error`
   color (a 56px row, as Move up and Move down). While the phone is not connected
   or the desktop does not allow it, the row is off and says why under its name.
-  It replaces the sheet in place with the confirm
+  Above it is "Clean up merged" (issue 1263), a row of the same height, off
+  with its reason under its name while the phone is not connected, the desktop
+  does not allow Done, the folder is missing, pull requests are not read, or
+  nothing merged. It replaces the sheet in place with "Clean up merged
+  worktrees in <name>": "Ready (n)" with Select all and Select none; each
+  Ready worktree with a 44px checkbox row, its path in mono, what goes, and
+  in the `behind` color what else to know (commits only on the branch, running
+  sessions, this phone's unsaved edits, which turn its box off); "Skipped
+  (n)" with each reason; what stays on the remote and how long previews hold;
+  the preview commands, "Preview again", the `apply` commands, the total of
+  sessions that end, "Remove n worktrees" outlined in `error`, and Cancel.
+  The whole sheet scrolls, not a list inside it. While removals run it shows
+  "Removing 2 of 3." and each worktree with its state, and nothing closes it.
+  At the end: "Removed 2 of 3 merged worktrees from name.", each failure's
+  reason in `error`, and Close.
+  "Remove repository" replaces the sheet in place with the confirm
   sheet, which is the Close session sheet's shape: the title "Remove name?",
   the repository's path in mono (wrapping anywhere, so it never widens the
   sheet), "Only Timber's list changes. No file is deleted.", then, while sessions run in

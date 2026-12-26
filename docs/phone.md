@@ -615,6 +615,7 @@ The phone keeps one live connection and does not wait for a refresh. This table 
 | Conflict choices, Continue, and Abort on the Changes tab | `permissionsChanged` | Shown or hidden at once, with no read. |
 | Edit on the File screen, and Save in the editor (issue 823) | `permissionsChanged` | Allowed or stopped at once, with no read. |
 | Add repository's folders, and Remove repository in a repository's sheet (issue 914) | `permissionsChanged` | Offered or refused at once. A folder that does not show yet is read once allowed. |
+| Clean up merged in a repository's sheet (issue 1263) | `permissionsChanged`, `pullRequestsChanged`, `repositoryChanged` | The row turns on or off at once. An open sheet keeps the rows it previewed, and a worktree that left the list is not removed. |
 | New issue, Assign to, and the comment box of the issues board (issue 1166) | `permissionsChanged` | Shown or hidden at once, with no read. |
 | The sleeping sessions of a worktree's Sessions tab (issue 1164) | `permissionsChanged`, `terminalChanged`, `sleepingSessionsChanged`, `agentsChanged` | Shown or hidden with the permission. One that a session heard now runs from goes at once; the last two read the list again quietly. |
 | An open file, on the File screen and in the editor (issue 823) | None: its stamp is asked for | Read again when its stamp changes, looked at every 2.5 seconds while it shows. |
@@ -3172,6 +3173,60 @@ permission off, and a removed phone), `tests/phone-pairing.test.ts`,
 (the flows on the mock engine).
 
 The back gesture over the two sheets is checked only in headless Chrome.
+
+## Issue 1263: Clean up merged
+
+After several pull requests merge, the phone can remove their worktrees
+together, as the desktop's Clean up merged does. Press and hold a repository's
+header in the Workspace list: "Clean up merged" is in its sheet, above "Remove
+repository". No new permission or setting: it is "Allow Done and Discard from
+phones", and every removal is the phone's Done.
+
+- **Off with the reason** while the phone is not connected, while the
+  permission is off, when the repository's folder is missing, when its pull
+  requests have not been read, or when no linked worktree has a merged one.
+- **The rows are the desktop's** (`createCleanUpSession` in
+  `src/mainview/store/clean-up-session.ts`): the same candidates, the same four
+  previews at a time and 32 at most, and the same Ready and Skipped with the
+  same reasons. So a worktree that would lose files or commits is Skipped. There
+  is no "Open Done" on a Skipped row: the worktree's Done is in its Branch
+  sheet. Every preview keeps the review, and the bridge refuses any other
+  choice.
+- **Before anything is removed** the sheet shows each preview command and, for
+  the ticked rows, each `apply` command. Ready rows are ticked at first, with
+  Select all and Select none. A Ready row says how many sessions end with it,
+  and the sheet says the total. "Remove 3 worktrees" is off while a preview is
+  still asked for, and ignores a press in the first 400ms after it drew.
+- **This phone's unsaved edits.** A worktree with some stays Ready, but its box
+  is off, its row names the files, and it is not removed. One kept between the
+  press and the worktree's turn refuses it then.
+- **One at a time.** The phone sends one `applyDone`, waits for its answer, and
+  sends the next. Each ticked row uses its own preview, and an expired one is
+  never applied. The desktop refuses text its window has not saved, and closes
+  a worktree's sessions only once that worktree is removed. One failure does
+  not stop the others. At the end the sheet says how many were removed, and
+  each row why it was not. The repository and its pull requests are read again.
+  While it runs, the back gesture, the backdrop, and Close do nothing.
+- **A lost connection, a removal with no answer, a locked phone, or another app
+  in front** stops the run:
+  the removal already sent finishes on the desktop, and no other starts. A page
+  cannot tell a lock from a switch to another app, so both stop it. The one
+  with no answer says that it may still have run, and the rest say "Not
+  started". The sheet then asks for new previews, after a new connection only
+  once the list and the pull requests were both read again, and Remove must be
+  pressed again. Rows that were unticked stay unticked.
+- **A tapped notification** that takes the page off Workspace takes the sheet
+  with it: no further removal starts, and there is no report to come back to.
+  The list shows what was removed.
+- **The phone's clock** decides when a preview's row turns to Skipped, as the
+  desktop's clock does there. A phone more than ten minutes ahead would show
+  every row as expired. The desktop checks each preview against its own clock
+  in any case.
+
+The tests are `tests/phone-clean-up.test.tsx`, `tests/phone-removal.test.ts`
+(a removal on a real temporary repository), and
+`tests/phone-clean-up-browser.test.ts` (320 pixels upright and sideways, and
+the back gesture, in headless Chrome). Not checked on a real phone.
 
 ## Issue 822: the file browser
 

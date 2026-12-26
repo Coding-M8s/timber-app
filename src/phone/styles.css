@@ -3389,6 +3389,85 @@ select.field-input {
 	flex-shrink: 0;
 }
 
+/* Clean up merged (issue 1263): the sheet itself scrolls its rows, its commands, and Remove, so each keeps its height. */
+[data-sheet="clean-up"] .sheet > * {
+	flex-shrink: 0;
+}
+
+.clean-up-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.clean-up-head .commit-label {
+	flex: 1;
+}
+
+.clean-up-head .text-button {
+	min-height: 44px;
+	margin-left: 0;
+	font-size: 13px;
+}
+
+.clean-up-rows {
+	display: flex;
+	flex-direction: column;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.clean-up-rows:empty {
+	display: none;
+}
+
+.clean-up-item {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 8px 0;
+	border-bottom: 1px solid var(--line);
+	overflow-wrap: anywhere;
+}
+
+.clean-up-check {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-height: 44px;
+}
+
+.clean-up-check input {
+	flex: none;
+	width: 18px;
+	height: 18px;
+	margin: 0;
+	accent-color: var(--ahead);
+}
+
+.clean-up-name {
+	min-width: 0;
+	font-size: 14px;
+	font-weight: 500;
+}
+
+.clean-up-detail,
+.clean-up-warning,
+.clean-up-error {
+	font-size: 12px;
+	line-height: 1.5;
+	color: var(--text-2);
+}
+
+.clean-up-warning {
+	color: var(--behind);
+}
+
+.clean-up-error {
+	color: var(--error);
+}
+
 .removal-name {
 	min-width: 0;
 	overflow-wrap: anywhere;
