@@ -5438,15 +5438,21 @@ Each repository's board lists issues that Timber reads with its own logins.
 - **The module (issue 1288).** `createIssueBoardSession` in
   `src/mainview/store/issue-board-session.ts` owns the order in which the
   boards read and change things, and the rule that a change made during a
-  list read is read once more. Nothing in it needs the window. It gets three
+  list read is read once more. Nothing in it needs the window, and the
+  phone's board runs on it too (issue 1289). It gets three
   things: `engine()`, the engine to ask now or null; `boards`, the board of a
   repository to read and write; and `choices`, the layout to read and save.
   The store gives it `state.issueBoards` and the layout, and keeps what
   belongs to the window: which board is on screen, the Board or List view,
   and the toasts. `assignIssue` and `changeIssueField` return the result as
   soon as the tracker answered, with `settled`, the re-read that follows, so
-  the store says how it went before the lists are back. The other methods of
-  the same names on the store are the module's own. An engine other than the
+  the store says how it went before the lists are back. `moveIssue` answers
+  how the move went, or null when nothing was sent, and the store keeps only
+  whether it moved; the other methods of the same names on the store are the
+  module's own. Custom filters, saved filters, milestones, and New issue are
+  the window's alone: an engine without those requests is never asked for
+  them. A host may set `listsFirst`, so that the open issue is read after the
+  lists and not beside them. An engine other than the
   one asked before is a connection made again: the reads of the one before
   land nowhere and what waited for them stops, while a write's outcome is
   still returned, and nothing is read by itself. With no engine, nothing is
@@ -14867,12 +14873,15 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   the handler and the socket stays open. The page's engine runs at most `PAGE_READS_AT_ONCE` (6) of those
   reads, keeps the rest in order, and asks a busy bridge again (`src/phone/read-turns.ts`, issue 1287).
 - **The issues board (issue 919).** `src/phone/issue-board.ts` holds one
-  repository's board with no React: the window's own `IssueBoard` and its
-  functions, filled by the phone's calls one after another, since most need
-  the answer before. `App.tsx` keeps one for each
-  repository opened, until the desktop or the demo is left. An engine replaced
-  while a read runs drops that answer, and the refresh for the new engine reads
-  everything again. `boardBodyOf`, `boardColumnsOf`, and `boardHints`
+  repository's board with no React: the window's own `IssueBoard`, read and
+  changed by the window's own `createIssueBoardSession` (issue 1289). It gives
+  the module an engine of the phone's requests alone, so custom filters, saved
+  filters, and milestones are never asked for, with what the socket throws
+  answered as a result; the choices, in memory; and `listsFirst`, since the
+  desktop answers for an issue only once it listed it. `App.tsx` keeps one for
+  each repository opened, until the desktop or the demo is left. An engine
+  replaced while a read runs drops that answer, and the refresh for the new
+  engine reads everything again. `boardBodyOf`, `boardColumnsOf`, and `boardHints`
   (`src/mainview/issue-board-body.ts`) decide what both boards show.
   `readMoveSupport` and `readIssueStatuses` are reads and `updateIssue` is a
   write, answered by the window's own functions; `readIssueMoveParams` takes a

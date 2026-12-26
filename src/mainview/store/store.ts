@@ -5906,7 +5906,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		openIssueDetails: issueBoard.openIssueDetails,
 		closeIssueDetails: issueBoard.closeIssueDetails,
 		postIssueComment: issueBoard.postIssueComment,
-		readIssuePeople: issueBoard.readIssuePeople,
+		readIssuePeople: (repository, tracker) => issueBoard.readIssuePeople(repository, tracker),
 		async assignIssue(repository, issue, choice) {
 			const written = await issueBoard.assignIssue(repository, issue, choice);
 			if (written === null) return;
@@ -5924,7 +5924,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		createBoardIssue: issueBoard.createBoardIssue,
 		prepareMove: issueBoard.prepareMove,
 		refuseMove: issueBoard.refuseMove,
-		moveIssue: issueBoard.moveIssue,
+		moveIssue: async (repository, issue, target) => (await issueBoard.moveIssue(repository, issue, target))?.moved === true,
 		pickBoardList: issueBoard.pickBoardList,
 		pickBoardTracker: issueBoard.pickBoardTracker,
 		pickBoardView(repository, view) {

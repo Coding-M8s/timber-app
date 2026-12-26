@@ -5,6 +5,7 @@ import { assigneeMenu } from "../src/mainview/issue-assign-format";
 import { boardView, labelRead, shownIssues } from "../src/mainview/store/issue-board";
 import { moveStatusKey } from "../src/mainview/store/issue-moves";
 import { type BoardEngine, createPhoneIssueBoard } from "../src/phone/issue-board";
+import { ISSUES_TEXT } from "../src/phone/issue-screen-format";
 import { writeUnknown } from "../src/phone/socket-engine";
 import type { IssueListResult } from "../src/shared/issue-lists";
 import type { SuggestedIssue } from "../src/shared/issue-search";
@@ -36,19 +37,10 @@ async function jira(board = open()) {
 }
 
 describe("reading the board", () => {
-	test("reads the trackers, then the list, then where its issues can move, one at a time", async () => {
+	test("reads the trackers, then the list, then where its issues can move", async () => {
 		const engine = createMockEngine();
 		const asked: string[] = [];
-		let running = 0;
-		let most = 0;
-		const noted = <Arguments extends unknown[], Result>(name: string, call: (...parts: Arguments) => Promise<Result>) => async (...parts: Arguments) => {
-			asked.push(name);
-			running += 1;
-			most = Math.max(most, running);
-			const result = await call(...parts);
-			running -= 1;
-			return result;
-		};
+		const noted = <Arguments extends unknown[], Result>(name: string, call: (...parts: Arguments) => Promise<Result>) => (...parts: Arguments) => (asked.push(name), call(...parts));
 		const board = open(engine, {
 			readIssueTrackers: noted("trackers", engine.readIssueTrackers), listIssues: noted("list", engine.listIssues),
 			readMoveSupport: noted("support", engine.readMoveSupport), readIssueStatuses: noted("statuses", engine.readIssueStatuses),
@@ -60,17 +52,17 @@ describe("reading the board", () => {
 		asked.length = 0;
 		await board.issues.pickTracker("jira");
 		expect(asked).toEqual(["list", "support", "statuses"]);
-		expect(most).toBe(1);
 		expect(board.issues.getState().board.reading).toEqual([]);
 		expect(board.view().good?.result.outcome).toBe("found");
 	});
 
-	test("a refresh asked while one runs is that one, and with no engine nothing is read", async () => {
+	test("two refreshes at once read each list once, and with no engine nothing is read", async () => {
+		const alone = open();
+		await alone.issues.refresh();
 		const board = open();
-		const first = board.issues.refresh();
-		expect(board.issues.refresh()).toBe(first);
-		await first;
+		await Promise.all([board.issues.refresh(), board.issues.refresh()]);
 		const reads = board.engine.issueListReads().length;
+		expect(reads).toBe(alone.engine.issueListReads().length);
 		board.replace(null);
 		await board.issues.refresh();
 		expect(board.engine.issueListReads()).toHaveLength(reads);
@@ -104,6 +96,20 @@ describe("reading the board", () => {
 	});
 });
 
+describe("what the phone has none of", () => {
+	test("custom filters, saved filters, and milestones are never asked for, also on Jira, whatever the engine holds", async () => {
+		const engine = createMockEngine();
+		const asked: string[] = [];
+		for (const name of ["listBoardFilters", "listSavedFilters", "listMilestones"] as const) {
+			Object.assign(engine, { [name]: async () => { asked.push(name); throw new Error("not for phones"); } });
+		}
+		const board = await jira(open(engine));
+		await board.issues.refresh();
+		expect(board.view().good?.result.outcome).toBe("found");
+		expect(asked).toEqual([]);
+	});
+});
+
 describe("choosing what shows", () => {
 	test("a toggle turned to a list that is not set up goes back to the list before, also while the board is read again", async () => {
 		const board = open();
@@ -134,6 +140,24 @@ describe("choosing what shows", () => {
 		expect(shownIssues(view.good!, labelRead(held, view, quick), quick).issues.every(issue => issue.labels?.includes("ui"))).toBe(true);
 	});
 
+	test("another list, or another tracker, starts at no chosen column", async () => {
+		const board = open();
+		await board.issues.refresh();
+		board.issues.pickColumn("closed");
+		await board.issues.pickList("open");
+		expect(board.issues.getState().column).toBeNull();
+		board.issues.pickColumn("closed");
+		await board.issues.pickTracker("jira");
+		expect(board.issues.getState().column).toBeNull();
+	});
+
+	test("a search of only spaces stays as typed", async () => {
+		const board = open();
+		await board.issues.refresh();
+		await board.issues.setQuick({ ...noQuickFilters(), text: " " });
+		expect(board.issues.getState().quick.text).toBe(" ");
+	});
+
 	test("an issue opens at once with its title, then with its text, and is read again by a refresh until it is closed", async () => {
 		const board = open();
 		await board.issues.refresh();
@@ -150,36 +174,64 @@ describe("choosing what shows", () => {
 	});
 });
 
+test("a board read again after a change asks a list that is being read once more", async () => {
+	const engine = createMockEngine();
+	let asked = 0;
+	const held = Promise.withResolvers<void>();
+	const board = open(engine, { listIssues: async request => (asked += 1, await held.promise, engine.listIssues(request)) });
+	const first = board.issues.refresh();
+	for (let round = 0; round < 8; round++) await Bun.sleep(0);
+	const before = asked;
+	const again = Promise.all([board.issues.readAgain(), board.issues.readAgain()]);
+	held.resolve();
+	await Promise.all([first, again]);
+	expect(asked).toBe(before * 2);
+});
+
+/** The desktop's side, as after the bridge started: no issue listed yet. */
+function desktop(engine: ReturnType<typeof createMockEngine>, reads: Partial<ReturnType<typeof createMockEngine>> = {}): BoardEngine {
+	const handlers = phoneTable({
+		// Only whether a repository is listed is asked of the list here.
+		repositories: { includes: async (path: string) => path === TIMBER } as Partial<EngineCoreParts["repositories"]> as EngineCoreParts["repositories"],
+		shown: { list: () => engine.listRepositories(), reload: path => engine.loadRepository(path) },
+		reads: { ...engine, ...reads },
+	});
+	return {
+		readIssueTrackers: handlers.readIssueTrackers, listIssues: handlers.listIssues, readIssueDetails: handlers.readIssueDetails, readIssueStatuses: handlers.readIssueStatuses,
+		readMoveSupport: (repository, tracker) => handlers.readMoveSupport({ repository, tracker }),
+		updateIssue: (repository, key, update) => handlers.updateIssue({ repository, key, update: update as Parameters<typeof handlers.updateIssue>[0]["update"] }, () => null),
+		listIssuePeople: handlers.listIssuePeople,
+	};
+}
+
 describe("over the desktop's own handlers, which answer only for issues a phone listed", () => {
 	test("what a board reads, opens, and moves is always listed first, also by a new connection after the desktop forgot", async () => {
 		const engine = createMockEngine();
-		/** The desktop's side, as after the bridge started: no issue listed yet. */
-		const desktop = (): BoardEngine => {
-			const handlers = phoneTable({
-				// Only whether a repository is listed is asked of the list here.
-				repositories: { includes: async (path: string) => path === TIMBER } as Partial<EngineCoreParts["repositories"]> as EngineCoreParts["repositories"],
-				shown: { list: () => engine.listRepositories(), reload: path => engine.loadRepository(path) },
-				reads: engine,
-			});
-			return {
-				readIssueTrackers: handlers.readIssueTrackers, listIssues: handlers.listIssues, readIssueDetails: handlers.readIssueDetails, readIssueStatuses: handlers.readIssueStatuses,
-				readMoveSupport: (repository, tracker) => handlers.readMoveSupport({ repository, tracker }),
-				updateIssue: (repository, key, update) => handlers.updateIssue({ repository, key, update: update as Parameters<typeof handlers.updateIssue>[0]["update"] }, () => null),
-				listIssuePeople: handlers.listIssuePeople,
-			};
-		};
-		const board = await jira(open(engine, desktop()));
+		const board = await jira(open(engine, desktop(engine)));
 		const issue = listed(board, "TIM-88");
 		const read = () => board.issues.getState().board;
 		await board.issues.openIssue({ tracker: "jira", key: issue.key, url: issue.url, title: issue.title });
 		await board.issues.prepareMove(issue);
 		expect(read().moveStatuses[moveStatusKey("jira", "TIM-88")]).toMatchObject({ ok: true });
-		board.replace(desktop());
+		board.replace(desktop(engine));
 		await board.issues.refresh();
 		expect(read().details?.latest).toMatchObject({ ok: true, outcome: "found" });
 		expect(read().moveStatuses[moveStatusKey("jira", "TIM-88")]).toMatchObject({ ok: true });
 		expect(await board.issues.move(issue, DONE)).toBeNull();
 		expect(engine.issueMoves()).toHaveLength(1);
+	});
+
+	test("an open issue no worktree links to is read only after the new connection's lists", async () => {
+		const engine = createMockEngine();
+		// A list takes a while, so an issue asked beside it would be asked before it was listed.
+		const slow = () => desktop(engine, { listIssues: async request => (await Bun.sleep(5), engine.listIssues(request)) });
+		const board = await jira(open(engine, slow()));
+		const result = board.view().good?.result;
+		const issue = result?.outcome === "found" ? result.issues.find(each => each.worktree === null) : undefined;
+		await board.issues.openIssue({ tracker: "jira", key: issue!.key, url: issue!.url, title: issue!.title });
+		board.replace(slow());
+		await board.issues.refresh();
+		expect(board.issues.getState().board.details?.latest).toMatchObject({ ok: true, outcome: "found" });
 	});
 });
 
@@ -213,6 +265,10 @@ describe("assigning an issue (issue 1166)", () => {
 		board.replace({ ...board.engine, updateIssue: () => answer.promise });
 		const first = board.issues.assign(issue, SAM);
 		expect(await board.issues.assign(issue, SAM)).toBe("TIM-88 is being assigned.");
+		// A refused second tap leaves the note as it was.
+		const note = board.issues.getState().board.moveNote;
+		expect(await board.issues.assign(issue, SAM)).toBe("TIM-88 is being assigned.");
+		expect(board.issues.getState().board.moveNote).toBe(note);
 		answer.reject(new Error("Off."));
 		expect(await first).toBe("Off.");
 		board.replace(null);
@@ -247,6 +303,40 @@ describe("moving an issue", () => {
 		board.issues.endMove();
 		await board.issues.refresh();
 		expect(after()).toBe(before + 1);
+	});
+
+	test("the note of how it went goes when an issue is opened", async () => {
+		const board = await jira();
+		const issue = listed(board, "TIM-88");
+		await board.issues.prepareMove(issue);
+		await board.issues.move(issue, DONE);
+		expect(board.issues.getState().board.moveNote).not.toBeNull();
+		await board.issues.openIssue({ tracker: "jira", key: issue.key, url: issue.url, title: issue.title });
+		expect(board.issues.getState().board.moveNote).toBeNull();
+	});
+
+	test("one whose connection is made again before the answer is still said, and the board is read from the new one", async () => {
+		const answer = Promise.withResolvers<void>();
+		const engine = createMockEngine();
+		const board = await jira(open(engine, { updateIssue: async (repository, key, update) => (await answer.promise, engine.updateIssue(repository, key, update)) }));
+		const issue = listed(board, "TIM-88");
+		await board.issues.prepareMove(issue);
+		const moved = board.issues.move(issue, DONE);
+		const next = createMockEngine();
+		board.replace({ ...next });
+		answer.resolve();
+		expect(await moved).toBeNull();
+		expect(board.issues.getState().board.moveNote).toEqual({ text: "Moved TIM-88 to Done.", failed: false });
+		expect(next.issueListReads().length).toBeGreaterThan(0);
+	});
+
+	test("one of another tracker than the board shows is not sent, and says so", async () => {
+		const board = await jira();
+		const issue = listed(board, "TIM-88");
+		await board.issues.prepareMove(issue);
+		await board.issues.pickTracker("github");
+		expect(await board.issues.move(issue, DONE)).toBe(ISSUES_TEXT.gone);
+		expect(board.engine.issueMoves()).toEqual([]);
 	});
 
 	test("a call that breaks off is a failure, a second move of one that runs is refused, and one is refused before Timber said which moves it makes", async () => {
