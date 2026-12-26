@@ -138,7 +138,7 @@ starts Git, Timber, or a browser can be slow on a machine busy with other
 files. Bun ignores a `timeout` key in `bunfig.toml`, so the flag is in
 `package.json`. A file that calls `setDefaultTimeout` sets its own.
 
-CI runs the Linux tests as five shards (`bun run test --shard=N/5`) on
+CI runs the Linux tests as eight shards (`bun run test --shard=N/8`) on
 separate runners, with the build in a job of its own, and the desktop test
 (`bun run test:desktop`, [the desktop test](docs/architecture.md#the-desktop-test))
 in another, which builds the app and needs WebKitGTK and xvfb. `tests/timings.json`
@@ -157,16 +157,16 @@ Delete that folder to build them again regardless. A browser a test file left
 open, such as after a failed test, is closed when the file ends
 (`tests/support/cleanup.ts`).
 
-When the shards drift apart, such as after many new files that run with the
-median, refresh every duration from a CI run on a pull request or on main.
-Each shard uploads its own files' measured durations as `timings-<shard>`;
-join them:
-
-```bash
-gh run download <run-id> --pattern 'timings-*' --dir timings
-jq -s '{version: 1, files: (map(.files) | add)}' timings/*/timings.json > tests/timings.json
-rm -r timings
-```
+Once a week the [Refresh test timings](.github/workflows/timings.yml)
+workflow joins the `timings-<shard>` artifacts of the last green CI runs on
+main and, when the durations changed enough to matter
+(`scripts/refresh-timings.ts`), opens a pull request with the new
+`tests/timings.json`. CI does not start on a pull request that a workflow
+opened: select **Approve workflows to run** on it, then review and merge it.
+The workflow can also be run by hand, from the Actions tab or with
+`gh workflow run timings.yml`. It needs "Allow GitHub Actions to create and
+approve pull requests" (Settings, Actions, General) on in the organization and
+in the repository.
 
 ### Screenshot tests
 

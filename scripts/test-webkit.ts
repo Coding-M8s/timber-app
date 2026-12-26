@@ -2,7 +2,7 @@
 // with on Linux, through WebKitWebDriver (issue 930; docs/decisions/0003-webkit-browser-tests.md). Linux only.
 //   bun scripts/test-webkit.ts [--shard=N/M] [test files...]
 // With no files, every listed one; any browser test file can be named. Options go to `bun test`: CI splits the
-// listed files across two runners with --shard.
+// listed files across three runners with --shard.
 // Needs the webkit2gtk-driver package. The tests run under `xvfb-run` when it is installed, so no window shows;
 // without it they need an X display (DISPLAY). One file at a time: the WebKit windows share one display, which
 // has a single keyboard focus, and four files at once failed focus and drag tests that pass one at a time.

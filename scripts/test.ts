@@ -143,7 +143,7 @@ export function testFiles(root: string, folder = ""): string[] {
 export type Timings = Record<string, number>;
 
 /** The middle of these durations, rounded, or null for none. */
-function median(durations: number[]): number | null {
+export function median(durations: number[]): number | null {
 	if (durations.length === 0) return null;
 	const sorted = [...durations].sort((a, b) => a - b);
 	const middle = Math.floor(sorted.length / 2);
@@ -180,7 +180,7 @@ export function measuredTimings(written: Timings, guessed: string[], result: Tim
 }
 
 /** Read a timings file's durations, skipping any that is not a number: none when it does not exist, and an error naming it when it cannot be read. */
-function readTimings(path: string): Timings {
+export function readTimings(path: string): Timings {
 	if (!existsSync(path)) return {};
 	let files: unknown;
 	try {
@@ -193,7 +193,7 @@ function readTimings(path: string): Timings {
 }
 
 /** Write durations in the form `bun test` writes them. */
-function writeTimings(path: string, timings: Timings): void {
+export function writeTimings(path: string, timings: Timings): void {
 	writeFileSync(path, `${JSON.stringify({ version: 1, files: timings }, null, 2)}\n`);
 }
 

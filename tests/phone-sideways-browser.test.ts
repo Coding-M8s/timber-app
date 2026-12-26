@@ -13,7 +13,7 @@ import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
  * Issue 862: every screen of the phone page turned sideways (844 by 390, a notch's 47 pixels on each side and a home
  * bar's 21 below), in the demo on sample data and in headless Chrome. Nothing may sit under the notch or the home
  * bar, the page itself never scrolls, and turning keeps the screen, what was typed, and the place in a list. The
- * lent columns of a Terminal over the real bridge are in ./phone-terminal-browser.test.ts.
+ * lent columns of a Terminal over the real bridge are in ./phone-terminal-size-browser.test.ts.
  */
 
 setDefaultTimeout(90_000);
