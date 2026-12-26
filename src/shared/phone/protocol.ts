@@ -25,7 +25,10 @@ export const MAX_MESSAGE_BYTES = 64 * 1024;
 /** How many phone reads may run at once, over every socket, since a read runs on after its socket closes. One over it is answered with an error, and the socket stays open. */
 export const MAX_READS_IN_FLIGHT = 8;
 
-/** The error for a read past `MAX_READS_IN_FLIGHT`. The issues board asks again after it. */
+/** How many reads the phone page runs at once, the rest waiting their turn: under `MAX_READS_IN_FLIGHT`, which leaves room for a second phone. */
+export const PAGE_READS_AT_ONCE = 6;
+
+/** The error for a read past `MAX_READS_IN_FLIGHT`. The page's engine asks again after it. */
 export const READS_BUSY = "Timber is busy with this phone's other reads. Try again in a moment.";
 
 /** The path of the WebSocket, beside the page. */

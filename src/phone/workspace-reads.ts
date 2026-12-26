@@ -24,7 +24,8 @@ import { messageOf } from "../shared/error-message";
  * requests, read after the list has answered and again after a fetch of it
  * ended, as the window's store does; its fetch status, which the desktop
  * passes on; and the groups. Pull requests are read one or two at a time and
- * never in one burst, since the bridge answers "busy" past 8 reads in flight,
+ * never in one burst, so a long list cannot fill the page's turns for reads
+ * (./read-turns.ts) and hold up the screen just opened,
  * and one repository's read that fails is that repository's problem text, not
  * the list's.
  *
@@ -445,7 +446,7 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		const heardBefore = heardStates;
 		update(before => ({ ...before, refreshing: before.repositories !== null }));
 		void sleeping.read(current);
-		// One after the other: a phone may have only so many reads in flight, and the reads that start here fill that.
+		// One after the other, so they do not take the turns that the reads started below want.
 		void orchestration.read(current).then(() => mergedName.read(current));
 		let answer: Awaited<ReturnType<typeof readWhole>>;
 		try {

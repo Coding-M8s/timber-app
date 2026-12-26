@@ -45,7 +45,9 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * that changes something on the desktop: since secure pairing (#451) every
  * paired connection is encrypted, and the bridge answers a writing call only
  * on one (issue 450). A write is never shared with another call in flight,
- * and never counts against the reads in flight. That is all `writes` means.
+ * and never counts against the reads in flight, and the page sends it at
+ * once, while its reads take turns (issue 1287, src/phone/read-turns.ts).
+ * That is all `writes` means.
  * `asksAgain` marks an engine write that waits for a turn behind other work,
  * so the bridge hands its handler `whyGone` to ask right before it changes
  * anything whether the phone is still connected and the entry's `permission`
@@ -340,7 +342,8 @@ function lentColumns(params: unknown): { ok: true; value: LentColumns } | { ok: 
 
 /**
  * How long the page waits for an answer, by class: `answer` the short wait (15 seconds), `read` as long as a
- * Changes read (60 seconds), and `write` as long as a Pull may take (25 minutes). A `write` that got no answer
+ * Changes read (60 seconds), and `write` as long as a Pull may take (25 minutes), each counted from when the
+ * request is sent, which for a read is when its turn comes. A `write` that got no answer
  * says it may still have run on the desktop (`writeUnknown` in src/phone/socket-engine.ts); the others say only
  * that no answer came.
  */

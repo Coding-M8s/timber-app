@@ -7,7 +7,7 @@ import type { ServerWebSocket } from "bun";
 import nacl from "tweetnacl";
 import { type Connection, NOT_CONNECTED, type SocketEngine, createSocketEngine, writeUnknown } from "../src/phone/socket-engine";
 import type { FileChangesResult } from "../src/shared/file-changes";
-import { PHONE_CLOSE, parseRequest } from "../src/shared/phone/protocol";
+import { PAGE_READS_AT_ONCE, PHONE_CLOSE, READS_BUSY, parseRequest } from "../src/shared/phone/protocol";
 import {
 	type Channel, type HelloInner, createChannel, makeRefusal, makeWelcome, openHello, readHelloFrame,
 } from "../src/shared/phone/secure-channel";
@@ -36,6 +36,8 @@ interface Fake {
 	/** While true, an answer to a request is kept until `release`. */
 	holding: boolean;
 	held: (() => void)[];
+	/** The errors the next requests are answered with, in turn, in place of their answer. */
+	errors: string[];
 	/** Send the answers kept so far. */
 	release(): void;
 	stop(): void;
@@ -117,7 +119,8 @@ function answerSession(socket: ServerWebSocket<State>, text: string, channel: Ch
 	}
 	asked.push(request.params);
 	methodsAsked.push(request.method);
-	const sealed = channel.seal(answerTo(request));
+	const error = fake.errors.shift();
+	const sealed = channel.seal(error === undefined ? answerTo(request) : { id: request.id, error });
 	const send = () => void socket.send(sealed);
 	if (fake.holding) fake.held.push(send);
 	else send();
@@ -137,7 +140,7 @@ function fakeDesktop(outcome: Outcome, signWith: nacl.BoxKeyPair = desktop, hold
 	const hellos: HelloInner[] = [];
 	const sockets: ServerWebSocket<State>[] = [];
 	const fake: Fake = {
-		origin: "", hellos, sockets, frames: 0, holding, held: [],
+		origin: "", hellos, sockets, frames: 0, holding, held: [], errors: [],
 		release: () => { for (const send of fake.held.splice(0)) send(); },
 		stop: () => undefined,
 	};
@@ -861,5 +864,141 @@ describe("what each request sends, and what it gives back (issue 1083)", () => {
 			expect({ method, error }).toEqual({ method, error: NOT_CONNECTED });
 		}
 		expect(methodsAsked).toEqual([]);
+	});
+});
+
+describe("reads take turns (issue 1287)", () => {
+	const paths = (count: number) => Array.from({ length: count }, (_, at) => `/work/r${at + 1}`);
+	/** A connected engine against a desktop that holds its answers, with `count` reads asked for and the turns taken. */
+	async function reading(count: number) {
+		const fake = fakeDesktop("pair", desktop, true);
+		const engine = engineFor(fake.origin);
+		await engine.connect();
+		asked.length = 0;
+		methodsAsked.length = 0;
+		const reads = paths(count).map(path => watch(engine.loadRepository(path)));
+		await until(() => fake.held.length === Math.min(count, PAGE_READS_AT_ONCE));
+		return { fake, engine, clock: clockOf(engine), reads };
+	}
+	/** Send the oldest answer kept. */
+	const answerOne = (fake: Fake) => fake.held.shift()!();
+	const failure = (read: { promise: Promise<unknown> }) => read.promise.then(() => null, (error: unknown) => (error as Error).message);
+
+	test("at most six are sent at once, the rest in order as each is answered, and a read's time limit starts when it is sent", async () => {
+		const { fake, engine, clock, reads } = await reading(9);
+		await flush();
+		expect(asked).toEqual(paths(6));
+		expect(clock.waits()).toEqual(Array(6).fill(500));
+		clock.advance(400);
+		answerOne(fake);
+		await until(() => asked.length === 7);
+		expect(asked).toEqual(paths(7));
+		expect(clock.waits()).toEqual([...Array(5).fill(100), 500]);
+		for (let answered = 1; answered < 9; answered += 1) {
+			await until(() => fake.held.length > 0);
+			answerOne(fake);
+		}
+		expect(await Promise.all(reads.map(read => read.promise))).toEqual(paths(9).map(path => ({ asked: path })) as never);
+		expect(asked).toEqual(paths(9));
+		engine.close();
+	});
+
+	test("a read the desktop is too busy for is sent again, each time later, and gives up after six with the desktop's words", async () => {
+		const { fake, engine, clock } = await reading(0);
+		fake.errors.push(...Array<string>(6).fill(READS_BUSY));
+		const read = watch(engine.loadRepository("/work/busy"));
+		for (let attempt = 1; attempt < 6; attempt += 1) {
+			await until(() => fake.held.length === 1);
+			expect(clock.waits()).toEqual([500]);
+			answerOne(fake);
+			await until(() => clock.waits()[0] === 400 * attempt);
+			clock.advance(400 * attempt - 1);
+			expect(clock.waits()).toEqual([1]);
+			expect(read.seen.state).toBe("pending");
+			clock.advance(1);
+		}
+		await until(() => fake.held.length === 1);
+		answerOne(fake);
+		expect(await failure(read)).toBe(READS_BUSY);
+		expect(methodsAsked).toHaveLength(6);
+		expect(clock.waits()).toEqual([]);
+		engine.close();
+	});
+
+	test("a busy desktop's later answer is the read's, and any other error is not asked again", async () => {
+		const { fake, engine, clock } = await reading(0);
+		fake.errors.push(READS_BUSY);
+		const read = engine.loadRepository("/work/once");
+		await until(() => fake.held.length === 1);
+		answerOne(fake);
+		await until(() => clock.waits()[0] === 400);
+		clock.advance(400);
+		await until(() => fake.held.length === 1);
+		answerOne(fake);
+		expect(await read).toEqual({ asked: "/work/once" } as never);
+		fake.errors.push("gone");
+		const failed = watch(engine.loadRepository("/work/gone"));
+		await until(() => fake.held.length === 1);
+		answerOne(fake);
+		expect(await failure(failed)).toBe("gone");
+		expect(methodsAsked).toHaveLength(3);
+		engine.close();
+	});
+
+	test("a read that waits to be sent again keeps its turn", async () => {
+		const { fake, engine, clock } = await reading(0);
+		fake.errors.push(READS_BUSY);
+		const reads = paths(7).map(path => engine.loadRepository(path).catch(() => null));
+		await until(() => fake.held.length === 6);
+		answerOne(fake);
+		await until(() => clock.waits()[0] === 400);
+		expect(methodsAsked).toHaveLength(6);
+		expect(clock.waits()).toHaveLength(6);
+		engine.close();
+		await Promise.all(reads);
+	});
+
+	const losses: [string, (engine: SocketEngine, fake: Fake) => void][] = [
+		["a lost connection", (_, fake) => fake.sockets[0]!.close()],
+		["closing the engine", engine => engine.close()],
+	];
+	test.each(losses)("%s fails at once the reads that wait for a turn or to be sent again, and sends none of them", async (_, lose) => {
+		const fake = fakeDesktop("pair", desktop, true);
+		const engine = engineFor(fake.origin);
+		const clock = clockOf(engine);
+		await engine.connect();
+		methodsAsked.length = 0;
+		fake.errors.push(READS_BUSY);
+		const reads = paths(9).map(path => watch(engine.loadRepository(path)));
+		await until(() => fake.held.length === 6);
+		answerOne(fake);
+		await until(() => clock.waits()[0] === 400);
+		lose(engine, fake);
+		expect(await Promise.all(reads.map(failure))).toEqual(Array(9).fill(NOT_CONNECTED));
+		expect(clock.waits()).toEqual([]);
+		expect(methodsAsked).toHaveLength(6);
+		// Every turn is free again.
+		fake.held.length = 0;
+		await engine.connect();
+		const again = paths(6).map(path => engine.loadRepository(path).catch(() => null));
+		expect(clock.waits()).toEqual(Array(6).fill(500));
+		engine.close();
+		await Promise.all(again);
+	});
+
+	test("with every turn taken, only the calls the bridge counts as reads wait: a write and the bridge's own calls go at once", async () => {
+		const { engine, clock, reads } = await reading(PAGE_READS_AT_ONCE);
+		const calls = engine as unknown as Record<string, (...given: unknown[]) => unknown>;
+		const methods = (Object.keys(PHONE_METHODS) as (keyof typeof PHONE_METHODS)[]).filter(each => each !== "hello" && !SAVE.includes(each) && !CLIP.includes(each));
+		const sent: Promise<unknown>[] = [];
+		for (const method of methods) {
+			const entry: { kind: string; writes: boolean } = PHONE_METHODS[method];
+			const before = clock.waits().length;
+			// A call the page does not wait on answers no promise, or one that never rejects.
+			sent.push(Promise.resolve(calls[method]!("a", "b", "c")).catch(() => null));
+			expect({ method, sent: clock.waits().length - before }).toEqual({ method, sent: entry.kind === "engine" && !entry.writes ? 0 : 1 });
+		}
+		engine.close();
+		await Promise.all([...sent, ...reads.map(failure)]);
 	});
 });

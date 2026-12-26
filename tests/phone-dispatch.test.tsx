@@ -10,11 +10,9 @@ import { LOOK_BEFORE_AGAIN, sendDispatch, sendQueueChange } from "../src/phone/d
 import { createPhoneOrchestration } from "../src/phone/orchestration-reads";
 import { DispatchScreen, IssueChoice, IssueRows, agentChips } from "../src/phone/screens/DispatchScreen";
 import { NOT_CONNECTED, writeUnknown } from "../src/phone/socket-engine";
-import { askedAgainWhenBusy } from "../src/phone/when-busy";
 import type { DispatchAgent, DispatchCrew, DispatchState } from "../src/shared/dispatch";
 import { shownStart, startedWords } from "../src/shared/phone/dispatch-shown";
 import type { SuggestedIssue } from "../src/shared/issue-search";
-import { READS_BUSY } from "../src/shared/phone/protocol";
 import type { Workflow } from "../src/shared/workflows";
 
 /** The phone's Dispatch screen (issue 1094) without a page: its rows and commands, its one send, and what it draws. */
@@ -140,24 +138,6 @@ describe("sending", () => {
 		const unknown = writeUnknown("the connection was lost");
 		expect(await sendDispatch(failing(unknown), request)).toEqual({ outcome: "unknown", message: `${unknown} ${LOOK_BEFORE_AGAIN}` });
 		expect(sent).toBe(1);
-	});
-
-	test("a read is asked again only while the desktop is busy", async () => {
-		let asked = 0;
-		const read = (busy: number, then: string | null) => async (name: string) => {
-			asked += 1;
-			if (asked <= busy) throw new Error(READS_BUSY);
-			if (then !== null) throw new Error(then);
-			return name;
-		};
-		expect(await askedAgainWhenBusy(read(2, null), 0)("x")).toBe("x");
-		expect(asked).toBe(3);
-		asked = 0;
-		await expect(askedAgainWhenBusy(read(0, "gone"), 0)("x")).rejects.toThrow("gone");
-		expect(asked).toBe(1);
-		asked = 0;
-		await expect(askedAgainWhenBusy(read(99, null), 0)("x")).rejects.toThrow(READS_BUSY);
-		expect(asked).toBe(6);
 	});
 });
 

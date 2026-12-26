@@ -8,7 +8,6 @@ import { type BoardEngine, createPhoneIssueBoard } from "../src/phone/issue-boar
 import { writeUnknown } from "../src/phone/socket-engine";
 import type { IssueListResult } from "../src/shared/issue-lists";
 import type { SuggestedIssue } from "../src/shared/issue-search";
-import { READS_BUSY } from "../src/shared/phone/protocol";
 import { noQuickFilters } from "../src/shared/quick-filters";
 import { phoneTable } from "./support/engine-parts";
 
@@ -18,7 +17,7 @@ const DONE = { name: "Done", category: "closed" } as const;
 
 function open(engine = createMockEngine(), over: Partial<BoardEngine> = {}) {
 	let now: BoardEngine | null = { ...engine, ...over };
-	const issues = createPhoneIssueBoard(TIMBER, () => now, 0);
+	const issues = createPhoneIssueBoard(TIMBER, () => now);
 	const view = () => boardView(issues.getState().board, issues.getState().list);
 	return { engine, issues, view, replace: (next: BoardEngine | null) => { now = next; } };
 }
@@ -75,22 +74,6 @@ describe("reading the board", () => {
 		board.replace(null);
 		await board.issues.refresh();
 		expect(board.engine.issueListReads()).toHaveLength(reads);
-	});
-
-	test("a read the desktop was too busy for is asked again, and gives up with its words", async () => {
-		const engine = createMockEngine();
-		let tries = 0;
-		const twice = open(engine, { listIssues: async request => {
-			tries += 1;
-			if (tries < 3) throw new Error(READS_BUSY);
-			return engine.listIssues(request);
-		} });
-		await twice.issues.refresh();
-		expect(tries).toBeGreaterThanOrEqual(3);
-		expect(twice.view().good?.result.outcome).toBe("found");
-		const never = open(engine, { listIssues: async () => { throw new Error(READS_BUSY); } });
-		await never.issues.refresh();
-		expect(never.view().latest?.result).toEqual({ ok: false, unsupported: false, message: READS_BUSY });
 	});
 
 	test("a failed read keeps the last list on screen, with the trackers read before", async () => {

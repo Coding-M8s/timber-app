@@ -8,6 +8,7 @@ import { type Clock, realClock } from "../shared/clock";
 import { readSidebarState } from "../shared/sidebar-state";
 import { PHONE_PERMISSIONS, type PhonePermission, type PhonePermissions } from "../shared/phone/settings";
 import { UPLOAD_PART_BYTES } from "../shared/phone/uploads";
+import { createReadTurns } from "./read-turns";
 import { type Channel, type SessionKeys, b64, createChannel, makeHello, openWelcome } from "../shared/phone/secure-channel";
 
 /**
@@ -18,7 +19,8 @@ import { type Channel, type SessionKeys, b64, createChannel, makeHello, openWelc
  * `onTerminalChanged` and `onRepositoryChanged`. Screens take a
  * `PhoneEngine` and never see the socket. Request ids are a
  * counter, so nothing here needs crypto.randomUUID or crypto.subtle, which a
- * phone's plain http page lacks.
+ * phone's plain http page lacks. Its reads take turns (./read-turns.ts),
+ * so a screen only asks.
  *
  * Only an answer the pinned desktop key opens, or an encrypted frame, tells
  * the phone it was refused or removed. A bare close never does.
@@ -130,6 +132,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 	let channel: Channel | null = null;
 	let lastId = 0;
 	const waiting = new Map<number, Waiting>();
+	const turns = createReadTurns(clock);
 	const listeners = new Set<(connection: Connection) => void>();
 	const typingLost = new Set<(id: string) => void>();
 	const heard = new Map<PhoneEventName, Set<(data: unknown) => void>>();
@@ -154,6 +157,8 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 	}
 
 	function failAll(): void {
+		// First, so that no read is sent as the ones before it fail.
+		turns.fail(NOT_CONNECTED);
 		for (const [id, entry] of waiting) {
 			clock.clear(entry.timer);
 			entry.failed(new Lost(NOT_CONNECTED));
@@ -177,13 +182,17 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 	const waits: Record<PhoneMethodEntry["wait"], number> = { answer: timeoutMs, read: readTimeoutMs, write: writeTimeoutMs };
 
 	/**
-	 * Ask the desktop, waiting as the method's entry in PHONE_METHODS says. A `write` that was sent and got no answer
-	 * says it may still have run, since the desktop runs on without the phone.
+	 * Ask the desktop, waiting as the method's entry in PHONE_METHODS says, from when the request is sent. A read the
+	 * bridge counts (an engine call that writes nothing) takes its turn first; every other request is sent at once. A
+	 * `write` that was sent and got no answer says it may still have run, since the desktop runs on without the phone.
 	 */
 	function request(method: PhoneMethod, params?: unknown): Promise<unknown> {
 		if (connection.state !== "connected" || socket === null || channel === null) return Promise.reject(new Error(NOT_CONNECTED));
-		const { wait, waitMs = waits[wait] } = METHODS[method];
-		const sent = send(socket, channel, method, params, waitMs);
+		const { kind, writes, wait, waitMs = waits[wait] } = METHODS[method];
+		const on = socket;
+		const sealed = channel;
+		const ask = () => send(on, sealed, method, params, waitMs);
+		const sent = kind === "engine" && !writes ? turns.read(ask) : ask();
 		if (wait !== "write") return sent;
 		return sent.catch((error: unknown) => {
 			throw error instanceof TimedOut || error instanceof Lost ? new Error(writeUnknown(error.message)) : error;

@@ -14752,11 +14752,12 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   it. The bridge counts the reads asked for and not
   answered yet, shared ones included, over every socket, since a read runs on
   after its socket closes; one over `MAX_READS_IN_FLIGHT` (8) is answered with an error without calling
-  the handler and the socket stays open.
+  the handler and the socket stays open. The page's engine runs at most `PAGE_READS_AT_ONCE` (6) of those
+  reads, keeps the rest in order, and asks a busy bridge again (`src/phone/read-turns.ts`, issue 1287).
 - **The issues board (issue 919).** `src/phone/issue-board.ts` holds one
   repository's board with no React: the window's own `IssueBoard` and its
-  functions, filled by the phone's calls one after another, since the bridge
-  answers `READS_BUSY` past its reads in flight. `App.tsx` keeps one for each
+  functions, filled by the phone's calls one after another, since most need
+  the answer before. `App.tsx` keeps one for each
   repository opened, until the desktop or the demo is left. An engine replaced
   while a read runs drops that answer, and the refresh for the new engine reads
   everything again. `boardBodyOf`, `boardColumnsOf`, and `boardHints`

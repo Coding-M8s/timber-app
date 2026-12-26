@@ -307,8 +307,9 @@ interface FilesInput {
  * of files it reads, the text search, and the file that is open.
  *
  * The tab reads the Show ignored files setting, then the worktree's own
- * folder and every open one, one after another (the bridge answers few reads
- * at once), each time it shows and each time the workspace is read again.
+ * folder and every open one, one after another (so many open folders do not
+ * fill the page's turns for reads), each time it shows and each time the
+ * workspace is read again.
  */
 export function useFiles({ engine, repository, worktree, active, reloadTick, recents, place: keeper, start }: FilesInput): Files {
 	const ignored = useRef(false);
