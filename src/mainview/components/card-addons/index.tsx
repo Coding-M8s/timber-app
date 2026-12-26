@@ -3,10 +3,11 @@ import { AgentQuestionAddOn } from "./AgentQuestion";
 import type { CardAddOnProps } from "./card-addon";
 import { CrewQuestionAddOn } from "./CrewQuestion";
 import { FileOverlapsAddOn } from "./FileOverlaps";
+import { FollowUpAddOn } from "./FollowUp";
 import { StackedStartAddOn } from "./StackedStart";
 
 /** The parts a worker's card has under its tile, in the order they are drawn. Each is a component in a file of its own in this folder. */
-const CARD_ADDONS: readonly ComponentType<CardAddOnProps>[] = [AgentQuestionAddOn, CrewQuestionAddOn, StackedStartAddOn, FileOverlapsAddOn];
+const CARD_ADDONS: readonly ComponentType<CardAddOnProps>[] = [AgentQuestionAddOn, CrewQuestionAddOn, FollowUpAddOn, StackedStartAddOn, FileOverlapsAddOn];
 
 export function CardAddOns(props: CardAddOnProps) {
 	// Another agent session in the worktree starts every part afresh.

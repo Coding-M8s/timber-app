@@ -2,9 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { type EngineFactory, onScene } from "../engines";
 
 /**
- * The questions agents ask (`readCrewQuestions`, `answerCrewQuestion`) and the
- * orchestrator's plan. An asked question is tests/crew.test.ts's, and a
- * proposed plan tests/crew-plan-runner.test.ts's.
+ * The questions agents ask (`readCrewQuestions`, `answerCrewQuestion`), the
+ * orchestrator's plan, and the follow-ups for workers. An asked question is
+ * tests/crew.test.ts's, a proposed plan tests/crew-plan-runner.test.ts's, and
+ * when a follow-up is typed tests/follow-up-runner.test.ts's.
  */
 export function crewSuite(engineName: string, factory: EngineFactory): void {
 	describe(`${engineName}: questions agents ask`, () => {
@@ -35,6 +36,31 @@ export function crewSuite(engineName: string, factory: EngineFactory): void {
 				.toEqual({ outcome: "refused", message: "The plan changed. Look at it again before you decide." });
 			expect(await readOnly(() => engine().decideCrewTask({ repository, id: "gone", approve: true }))).toEqual({ outcome: "refused", message: "This request is gone." });
 			expect(await readOnly(() => engine().pauseCrew({ repository: "/not/listed", paused: true }))).toEqual({ outcome: "refused", message: "That repository is not in this app's list." });
+		});
+
+		test("a follow-up for a worker with no agent is kept, says why it waits, and can be edited and removed", async () => {
+			const { primary: repository, linked: worktree } = scene();
+			const read = async () => (await engine().readFollowUps(repository))!.followUps;
+			expect(await readOnly(() => engine().readFollowUps(repository))).toEqual({ repository, followUps: [] });
+			expect(await engine().readFollowUps("/not/listed")).toBeNull();
+			expect(await engine().changeFollowUp({ repository, change: { kind: "add", worktree, session: null, text: "Fix it." } })).toEqual({ outcome: "done" });
+			const [waiting] = await read();
+			expect(waiting).toMatchObject({ worktree, from: "person", text: "Fix it.", reason: "Its agent has ended. The message is kept.", send: null });
+			expect(await engine().changeFollowUp({ repository, change: { kind: "edit", id: waiting!.id, text: "Fix the check." } })).toEqual({ outcome: "done" });
+			expect(await read()).toMatchObject([{ text: "Fix the check." }]);
+			expect(await engine().changeFollowUp({ repository, change: { kind: "remove", id: waiting!.id } })).toEqual({ outcome: "done" });
+			expect(await read()).toEqual([]);
+		});
+
+		test("a follow-up for no worker is refused, and says why", async () => {
+			const repository = scene().primary;
+			const add = { kind: "add", session: null, text: "Fix it." } as const;
+			expect(await readOnly(() => engine().changeFollowUp({ repository, change: { ...add, worktree: repository } })))
+				.toEqual({ outcome: "refused", message: "That worker's worktree is not there any more." });
+			expect(await readOnly(() => engine().changeFollowUp({ repository: "/not/listed", change: { ...add, worktree: "/w" } })))
+				.toEqual({ outcome: "refused", message: "That repository is not in this app's list." });
+			expect(await readOnly(() => engine().changeFollowUp({ repository, change: { kind: "remove", id: "gone" } })))
+				.toEqual({ outcome: "refused", message: "That message is gone. It may have been sent." });
 		});
 	});
 }

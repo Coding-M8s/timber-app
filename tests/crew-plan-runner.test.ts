@@ -6,7 +6,10 @@ import type { Role } from "../src/shared/crews";
 import { dispatchWorktreeRequest } from "../src/shared/dispatch";
 import type { IssueCreateRequest, IssueCreateResult } from "../src/shared/issue-create";
 import type { WorktreeCommandResult } from "../src/shared/model";
-import { REPOSITORY, linked, made, madeFix, pathOf, setUp, settle } from "./support/dispatch-scene";
+import { REPOSITORY, issue, linked, made, madeFix, pathOf, setUp, settle, unlinked } from "./support/dispatch-scene";
+import type { AgentId } from "../src/shared/agent-registry";
+import type { FollowUpSession } from "../src/shared/follow-up";
+import type { OrchestratorFollowUp } from "../src/shared/follow-up-runner";
 
 /** What the orchestrator's commands and the person's decisions do (issue 1238), with Dispatch's own runner under them. */
 
@@ -31,6 +34,9 @@ function scene(options: SceneOptions = {}) {
 	const questions: CrewQuestion[] = [];
 	const alive = new Set(["orchestrator"]);
 	const state = { implementer: options.implementer ?? null, defaultAgent: "Codex" as string | null, defaultTracker: "github" as const };
+	// Where each `send` went, and the agents it is judged by, changed by a test.
+	const sent: OrchestratorFollowUp[] = [];
+	const running = { sessions: new Map<string, FollowUpSession[]>(), asleep: false, followUpsOff: [] as AgentId[], fails: null as string | null };
 	const parts: CrewPlanParts = {
 		saved: dispatch.parts.saved,
 		get dispatch() { return dispatch.runner; },
@@ -50,6 +56,18 @@ function scene(options: SceneOptions = {}) {
 		planFor: async () => null,
 		questions: () => questions,
 		has: session => alive.has(session),
+		followUpsOff: async () => running.followUpsOff,
+		followUps: {
+			// Kept as the real one keeps it, so a request read again at the next beat is known.
+			async fromOrchestrator(repository, send) {
+				if (running.fails !== null) return running.fails;
+				sent.push(send);
+				await dispatch.parts.saved.change(repository, saved => ({ ...saved, followUps: [...saved.followUps ?? [], { id: send.id, worktree: send.worktree, from: "orchestrator", text: send.text }] }));
+				return null;
+			},
+		},
+		sessions: worktree => running.sessions.get(worktree) ?? [],
+		asleep: async () => running.asleep,
 		tell: view => void views.push(view),
 	};
 	crew = createCrewPlanRunner(parts);
@@ -66,7 +84,7 @@ function scene(options: SceneOptions = {}) {
 	};
 	const view = async () => (await crew.read(REPOSITORY))!;
 	return {
-		dispatch, issues, views, questions, alive, state, ask, view,
+		dispatch, issues, views, questions, alive, state, ask, view, sent, running,
 		get crew() { return crew; },
 		/** Quit and open the app again: the plan and the queue are what was saved. */
 		restart() {
@@ -515,5 +533,67 @@ describe("wait and status", () => {
 			plan: [{ worker: "GH-12", title: "Fix the port", brief: "Make the port 8080.", agent: "Codex", handedOut: true }],
 			paused: false,
 		});
+	});
+});
+
+describe("a follow-up the orchestrator sends (issue 1239)", () => {
+	const session = (name: string): FollowUpSession => ({ id: name, agent: "codex", name, conversation: null, block: null });
+
+	/** An approved plan with issue 12 handed out to Codex, which runs there beside another agent. */
+	async function working() {
+		const one = await approved([{ ...TASK, agent: "Codex" }]);
+		await one.delegate("GH-12", TASK.brief).run();
+		one.running.sessions.set(pathOf("12"), [session("Claude Code"), session("Codex")]);
+		return one;
+	}
+
+	const send = (one: Awaited<ReturnType<typeof working>>, more: object = {}) => one.ask({ command: "send", worker: "GH-12", text: "Fix the check.", ...more });
+	const reason = async (request: ReturnType<typeof send>) => (await request.run())!.reason;
+
+	test("to a worker of the approved plan is queued once for the plan's agent and answered", async () => {
+		const one = await working();
+		const request = send(one);
+		expect(await request.run()).toMatchObject({ outcome: "answered" });
+		await request.run();
+		expect(one.sent).toEqual([{ id: request.id, session: "orchestrator", worktree: pathOf("12"), agent: "Codex", text: "Fix the check.", why: null }]);
+	});
+
+	test("outside the plan is queued with why and not answered until the person says", async () => {
+		const one = await working();
+		one.running.followUpsOff = ["codex"];
+		expect(await send(one).run()).toBeNull();
+		expect(one.sent.at(-1)!.why).toContain("follow-ups");
+		one.running.sessions.set(pathOf("12"), [session("Claude Code")]);
+		expect(await send(one).run()).toBeNull();
+		expect(one.sent.at(-1)!.why).toBe("The plan gives this worker to Codex.");
+	});
+
+	test("finds a worker the plan did not hand out by its branch or issue, asleep too, never the primary checkout", async () => {
+		const one = scene();
+		one.dispatch.worktrees.push(linked("12"), unlinked("fix-typo"), { ...linked("77"), path: REPOSITORY });
+		one.running.asleep = true;
+		for (const worker of ["GH-12", "worker:fix-typo"]) expect(await one.ask({ command: "send", worker, text: "Go on." }).run()).toBeNull();
+		expect(one.sent.map(each => [each.worktree, each.agent, each.why])).toEqual([[pathOf("12"), null, "No plan is approved."], ["/w/fix-typo", null, "No plan is approved."]]);
+		expect((await one.ask({ command: "send", worker: "GH-77", text: "Go on." }).run())!.reason).toBe("GH-77 has no worker here.");
+	});
+
+	test("that reaches no worker is refused with why, and nothing is queued", async () => {
+		const one = await working();
+		expect(await reason(send(one, { worker: "nobody" }))).toContain("is not a worker");
+		expect(await reason(send(one, { worker: "GH-99" }))).toBe("GH-99 has no worker here.");
+		expect(await reason(send(one, { questionId: "0".repeat(32) }))).toContain("does not take the orchestrator's answers");
+		one.running.fails = "Too many wait.";
+		expect(await reason(send(one))).toBe("Too many wait.");
+		one.running.sessions.clear();
+		expect(await reason(send(one))).toContain("has ended");
+		expect(one.sent).toEqual([]);
+	});
+
+	test("to a worker still queued is refused", async () => {
+		const one = scene();
+		await one.dispatch.change({ kind: "limit", limit: 1 });
+		await one.dispatch.dispatch(issue("13"), issue("14"));
+		await settle();
+		expect((await one.ask({ command: "send", worker: "GH-14", text: "Go on." }).run())!.reason).toContain("has not started yet");
 	});
 });

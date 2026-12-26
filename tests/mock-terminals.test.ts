@@ -493,3 +493,27 @@ describe("a worktree's setup that ends by itself goes on as a shell (issue 885)"
 		expect(printed.indexOf("Timber exited with code 1. Its message is above.")).toBeGreaterThan(printed.indexOf(MOCK_RESOLVE_FAILURE));
 	});
 });
+
+describe("the mock's follow-ups go by the same rules as the main process's (issue 1239)", () => {
+	const report = (state: string) => `\x1b]7501;state=${state}\x1b\\`;
+
+	test("nothing while it asks, only a press while nothing is known, and with Enter once it is ready", async () => {
+		const mock = createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), agents);
+		const opened = await mock.openTerminal(asked({ agent: "Claude" }));
+		if (opened.outcome !== "opened") throw new Error("not opened");
+		const { id } = opened.session;
+		const block = () => mock.followUpSessions(worktree.path)[0]!.block;
+		expect(block()).toBe("unknown");
+		expect(mock.followUp(id, "Fix it.", true)).toEqual({ outcome: "waits", block: "unknown" });
+		mock.printInto(id, report("blocked:kind=permission"));
+		expect(block()).toBe("asking");
+		expect(mock.followUp(id, "Fix it.", false)).toEqual({ outcome: "waits", block: "asking" });
+		mock.printInto(id, report("done"));
+		expect(block()).toBeNull();
+		const settled: string[] = [];
+		expect(mock.followUp(id, "Fix it.", true, outcome => void settled.push(outcome))).toEqual({ outcome: "typed" });
+		await Bun.sleep(5);
+		expect([mock.pastedInto(id), settled]).toEqual([["Fix it."], ["entered"]]);
+		expect(mock.followUp("gone", "Fix it.", true)).toEqual({ outcome: "waits", block: "gone" });
+	});
+});

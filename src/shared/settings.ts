@@ -1,4 +1,5 @@
 import { type CrewPlanSaved, isEmptyCrewPlan, readCrewPlanSaved } from "./crew-plan";
+import { type FollowUp, readFollowUps } from "./follow-up";
 import { type BotApprovals, type BotSkips, type BotWorktrees, readBotApprovals, readBotSkips, readBotWorktrees } from "./bots";
 import { type ChopApprovals, readChopApprovals } from "./chops";
 import { type ForcePushMarks, readForcePushMarks } from "./git-fetch";
@@ -71,6 +72,8 @@ export interface SavedRepository {
 	workersAtOnce?: number;
 	/** The orchestrator's plan, its approval, and Pause (issue 1238). Absent while there are none, and in older files. */
 	crewPlan?: CrewPlanSaved;
+	/** The follow-ups that wait for a worker (issue 1239). Absent while there are none, and in older files. */
+	followUps?: FollowUp[];
 }
 
 export interface Settings {
@@ -243,7 +246,7 @@ function readRepositoryLinks(repository: SavedRepository, entry: Record<string, 
 
 /** Set a repository's worktree tags, color, worktree order, and what Dispatch keeps from its entry, each dropped on its own when it cannot be read. */
 function readRepositoryLook(repository: SavedRepository, entry: Record<string, unknown>): void {
-	const { worktreeTags, color, arenaColors, worktreeOrder, dispatched, dispatchQueue, workersAtOnce, crewPlan } = entry;
+	const { worktreeTags, color, arenaColors, worktreeOrder, dispatched, dispatchQueue, workersAtOnce, crewPlan, followUps } = entry;
 	// Tags and a color that cannot be read cost only themselves.
 	const tags = readWorktreeTags(worktreeTags);
 	if (Object.keys(tags).length > 0) repository.worktreeTags = tags;
@@ -263,6 +266,8 @@ function readRepositoryLook(repository: SavedRepository, entry: Record<string, u
 	if (isWorkerLimit(workersAtOnce)) repository.workersAtOnce = workersAtOnce;
 	const plan = readCrewPlanSaved(crewPlan);
 	if (plan !== null) repository.crewPlan = plan;
+	const waiting = readFollowUps(followUps);
+	if (waiting.length > 0) repository.followUps = waiting;
 }
 
 /** A saved repository's arena colors, read: each key an arena's name in Timber's form, each value a color. Anything else is dropped on its own. */
@@ -341,7 +346,7 @@ function writeRepository({ path, commonDir, group, agent, ...look }: SavedReposi
 }
 
 /** A repository's worktree tags, colors, worktree order, and what Dispatch keeps as written, each only once set, so an older file stays as it was. */
-function writeRepositoryLook({ worktreeTags, color, arenaColors, worktreeOrder, dispatched, dispatchQueue, workersAtOnce, crewPlan }: Omit<SavedRepository, "path" | "commonDir" | "group" | "agent">) {
+function writeRepositoryLook({ worktreeTags, color, arenaColors, worktreeOrder, dispatched, dispatchQueue, workersAtOnce, crewPlan, followUps }: Omit<SavedRepository, "path" | "commonDir" | "group" | "agent">) {
 	return {
 		// Written only once a worktree has a tag other than Work, or the header a color.
 		...(worktreeTags && Object.keys(worktreeTags).length > 0 ? { worktreeTags: readWorktreeTags(worktreeTags) } : {}),
@@ -354,7 +359,15 @@ function writeRepositoryLook({ worktreeTags, color, arenaColors, worktreeOrder, 
 		...(dispatched && dispatched.length > 0 ? { dispatched: readDispatchedWorkers(dispatched) } : {}),
 		...(dispatchQueue && dispatchQueue.length > 0 ? { dispatchQueue: readDispatchQueue(dispatchQueue) } : {}),
 		...(isWorkerLimit(workersAtOnce) ? { workersAtOnce } : {}),
+		...writeWaiting(crewPlan, followUps),
+	};
+}
+
+/** The orchestrator's plan and the follow-ups that wait, each only once there is one. */
+function writeWaiting(crewPlan: CrewPlanSaved | undefined, followUps: FollowUp[] | undefined) {
+	return {
 		...(crewPlan && !isEmptyCrewPlan(crewPlan) ? { crewPlan } : {}),
+		...(followUps && followUps.length > 0 ? { followUps } : {}),
 	};
 }
 

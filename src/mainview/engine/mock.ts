@@ -13,7 +13,8 @@ import { launchOfEditor } from "../../shared/agent-launch";
 import { forgetCrewRepository, roleFor } from "../../shared/crews";
 import { defaultAgent } from "../../shared/agent-lookup";
 import { createCrewPlanRunner } from "../../shared/crew-plan-runner";
-import { createDispatchRunner } from "../../shared/dispatch-runner";
+import { createFollowUpRunner } from "../../shared/follow-up-runner";
+import { type DispatchParts, createDispatchRunner } from "../../shared/dispatch-runner";
 import { foundNames, readSetupWaitWith } from "../../shared/setup-wait";
 import { sessionStartsOf } from "../../shared/session-starts";
 import { type AgentSetting, agentCommand } from "../../shared/agent";
@@ -1675,7 +1676,7 @@ export function createMockEngine(
 		for (const [key, repository] of onDisk) onDisk.set(key, saved(repository));
 	};
 	// As the main process does: only a worktree listed right now, whose folder is there.
-	const { attendSessions, orchestratorAgents, openSessions, sleepingAgents, ...terminals } = createMockTerminals((path, worktreePath) => {
+	const { attendSessions, orchestratorAgents, openSessions, sleepingAgents, followUpSessions, followUp, ...terminals } = createMockTerminals((path, worktreePath) => {
 		const repository = current.find(candidate => candidate.path === path && candidate.available);
 		const worktree = timberFailures.has(path) ? undefined : repository?.worktrees.find(candidate => candidate.path === worktreePath);
 		return worktree && worktree.pathExists ? worktree : null;
@@ -1687,6 +1688,11 @@ export function createMockEngine(
 		emit,
 		// As the main process does when where agents sleep changes: a sleeping chip that was closed frees its worker's place.
 		sleepingLetGo: () => void dispatches.resume(false),
+		// As the main process hears it: a worker sent back gives its place up with its turn, and what waits for it goes (issue 1239).
+		onTurn: (session, turn) => {
+			dispatches.turn(session.repository, session.path, turn);
+			void followUps.look(session.repository);
+		},
 		unsavedFiles: () => unsaved,
 		multiplexers: () => preferences.multiplexers,
 		// Told to each new session as it starts, as the main process tells it (issue 775).
@@ -1879,6 +1885,11 @@ export function createMockEngine(
 		const listed = current.find(candidate => candidate.path === repository)?.worktrees.map(worktree => worktree.path) ?? [];
 		return structuredClone({ ...saved, workers: saved.workers.filter(worker => listed.includes(worker.worktree)) });
 	};
+	const dispatchStore: DispatchParts["saved"] = {
+		read: async repository => dispatchesOf(repository),
+		change: async (repository, next) => void savedDispatches.set(repository, next(dispatchesOf(repository))),
+	};
+	let followUpCount = 0;
 	/** `gh-merge-base` of each branch, by repository and branch: what the main process keeps in Git's config (issue 1241). */
 	const mergeBases = new Map<string, string>();
 	const dispatches = createDispatchRunner({
@@ -1905,10 +1916,7 @@ export function createMockEngine(
 			else mergeBases.set(key, next);
 			return true;
 		},
-		saved: {
-			read: async repository => dispatchesOf(repository),
-			change: async (repository, next) => void savedDispatches.set(repository, next(dispatchesOf(repository))),
-		},
+		saved: dispatchStore,
 		repositories: async () => current.map(repository => repository.path),
 		ready: () => true,
 		elsewhere: () => null,
@@ -1917,16 +1925,37 @@ export function createMockEngine(
 		searchIssues: request => engine.searchIssues(request),
 		tell: next => {
 			crewPlans.dispatchTold(next);
+			void followUps.look(next.repository);
 			emit("dispatchesChanged", next);
 		},
 		changed: announce,
+		sendBacks: repository => followUps.look(repository),
+	});
+	/** Whether an agent sleeps in a worktree, by its path. */
+	const asleepIn = async (repository: string, path: string) => {
+		const worktree = current.find(candidate => candidate.path === repository)?.worktrees.find(candidate => candidate.path === path);
+		return worktree !== undefined && sleepingAgents().includes(worktree.id);
+	};
+	// What waits to be typed into a worker, with the main process's runner (issue 1239).
+	const followUps = createFollowUpRunner({
+		saved: dispatchStore,
+		dispatch: dispatches,
+		repositories: async () => current.map(repository => repository.path),
+		includes: async path => current.some(repository => repository.path === path),
+		find: async path => structuredClone(current.find(repository => repository.path === path) ?? null),
+		sessions: followUpSessions,
+		type: followUp,
+		asleep: asleepIn,
+		ready: () => true,
+		elsewhere: () => null,
+		enabled: async () => preferences.showOrchestration,
+		rules: async () => ({ agentSignInKinds: preferences.agentSignInKinds, agentFollowUpsOff: preferences.agentFollowUpsOff }),
+		newId: () => `follow-up-${(followUpCount += 1)}`,
+		tell: list => emit("followUpsChanged", list),
 	});
 	// The orchestrator's plan, with the main process's runner (issue 1238).
 	const crewPlans = createCrewPlanRunner({
-		saved: {
-			read: async repository => dispatchesOf(repository),
-			change: async (repository, next) => void savedDispatches.set(repository, next(dispatchesOf(repository))),
-		},
+		saved: dispatchStore,
 		dispatch: dispatches,
 		includes: async path => current.some(repository => repository.path === path),
 		find: async path => structuredClone(current.find(repository => repository.path === path) ?? null),
@@ -1941,11 +1970,19 @@ export function createMockEngine(
 		planFor: row => plans.planFor(row),
 		questions: () => mockCrew.questions(),
 		has: session => mockCrew.has(session),
-		tell: view => emit("crewPlanChanged", view),
+		followUpsOff: async () => preferences.agentFollowUpsOff,
+		followUps,
+		sessions: followUpSessions,
+		asleep: asleepIn,
+		tell: view => {
+			void followUps.look(view.repository);
+			emit("crewPlanChanged", view);
+		},
 	});
 	mockCrew.answers(crewPlans, () => preferences.showOrchestration);
 	subscriptions.onTerminalChanged(change => crewPlans.terminalChanged(change));
 	subscriptions.onTerminalChanged(change => dispatches.terminalChanged(change));
+	subscriptions.onTerminalChanged(change => void (change.session === null ? followUps.lookAll() : followUps.look(change.session.repository)));
 	subscriptions.onFetchChanged(status => {
 		if (!status.fetching) dispatches.fetched(status.repository);
 	});
@@ -1958,6 +1995,8 @@ export function createMockEngine(
 		decideCrewPlan: decision => crewPlans.decide(decision),
 		decideCrewTask: decision => crewPlans.decideAsk(decision),
 		pauseCrew: request => crewPlans.pause(request),
+		readFollowUps: repository => followUps.read(repository),
+		changeFollowUp: request => followUps.change(request),
 		// As the main process does, from the latest listing: what the transcripts of the sample would say.
 		agentWorktreeParents: async repository => {
 			const listed = current.find(candidate => candidate.path === repository);
@@ -2312,6 +2351,7 @@ export function createMockEngine(
 			if (timberChanged) emit("timberChanged");
 			const resumed = resumeAfterSave(before, next);
 			if (resumed !== null) dispatches.resume(resumed.reread);
+			followUps.lookAll();
 			return { outcome: "saved", preferences: structuredClone(preferences), ...(change.agents !== undefined || repositoryPicks !== undefined ? { repositoryAgents: structuredClone(repositoryAgents) } : {}) };
 		},
 		failPreferenceSaves(message) {

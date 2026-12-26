@@ -79,6 +79,8 @@ export type DispatchedWorker = DispatchTask & {
 	worktree: string;
 	/** Set while the worker was given a place (issue 1092) that nothing ended yet. Left out once its agent ended or it has a pull request, and for one made before places. `starting` until its agent started, so a place no agent ever took is freed at the next launch. */
 	place?: true | "starting";
+	/** Set while a worker sent back with a follow-up (issue 1239) holds a place, pull request or not: `sent` until its agent starts on it. */
+	back?: "sent" | "working";
 	/** Set for one that started from its blocker's branch (issue 1241), with what was heard of it since. */
 	from?: WorkerStack;
 };
@@ -374,10 +376,16 @@ export function readSavedTask(value: unknown): DispatchTask | null {
 	return { ...task, delegated, ...(typeof brief === "string" && briefProblem(brief) === null ? { brief } : {}) };
 }
 
+/** A worker's place as it is kept: `back` only beside one. */
+function placeOf(place: unknown, back: unknown): Pick<DispatchedWorker, "place" | "back"> {
+	if (!isPlace(place)) return {};
+	return { place, ...(back === "sent" || back === "working" ? { back } : {}) };
+}
+
 /** The workers with one more, in place of an earlier one of the same worktree. */
 export function withDispatchedWorker(workers: readonly DispatchedWorker[], added: DispatchedWorker): DispatchedWorker[] {
-	const { worktree, place, from } = added;
-	return [...workers.filter(worker => worker.worktree !== worktree), { worktree, ...taskOf(added), ...(isPlace(place) ? { place } : {}), ...(from === undefined ? {} : { from }) }].slice(-WORKER_LIMIT);
+	const { worktree, place, back, from } = added;
+	return [...workers.filter(worker => worker.worktree !== worktree), { worktree, ...taskOf(added), ...placeOf(place, back), ...(from === undefined ? {} : { from }) }].slice(-WORKER_LIMIT);
 }
 
 /** A repository's dispatched workers from the settings file. One that cannot be read is dropped on its own. */
@@ -385,8 +393,8 @@ export function readDispatchedWorkers(value: unknown): DispatchedWorker[] {
 	if (!Array.isArray(value)) return [];
 	return value.reduce<DispatchedWorker[]>((workers, entry) => {
 		const task = readSavedTask(entry);
-		const { worktree, place, from } = (task === null ? {} : entry) as { worktree?: unknown; place?: unknown; from?: unknown };
+		const { worktree, place, back, from } = (task === null ? {} : entry) as { worktree?: unknown; place?: unknown; back?: unknown; from?: unknown };
 		const stack = readWorkerStack(from);
-		return task !== null && isTaggablePath(worktree) ? withDispatchedWorker(workers, { ...task, worktree, ...(isPlace(place) ? { place } : {}), ...(stack === null ? {} : { from: stack }) }) : workers;
+		return task !== null && isTaggablePath(worktree) ? withDispatchedWorker(workers, { ...task, worktree, ...placeOf(place, back), ...(stack === null ? {} : { from: stack }) }) : workers;
 	}, []);
 }

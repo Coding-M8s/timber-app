@@ -387,6 +387,61 @@ describe.skipIf(!posix)("terminal sessions with the setting on or off", () => {
 		expect(bells).toEqual([id, id, held.id]);
 	});
 
+	describe("what a follow-up may do after a restart (issue 1239)", () => {
+		const ID = "11111111-2222-4333-8444-666666666666";
+		/** An agent the host held at its prompt, in the worktree, with what the app knew of its input. */
+		const heldAgent = (state: "done" | "working", input: KeptCarry["input"]): KeptSession => ({
+			id: ID, pid: 6, status: { root: { state, app: "claude" } as ProgramStatus, children: [], native: true }, pasteMode: true, exit: null, leftovers: null, bytes: 0, replay: "",
+			session: { id: ID, kind: "agent", name: "Claude Code", repository, worktree: `id:${worktree}`, path: worktree, shell: "/bin/sh", command: "claude", program: "claude", state: { kind: "running" }, status: null, children: [], kept: true },
+			cols: 80, rows: 24,
+			carry: { agent: "Claude Code", resumable: "claude", conversation: null, conversationFolder: null, typed: null, startedAt: 5, ...(input === undefined ? {} : { input }) },
+		});
+
+		function adopted(state: "done" | "working", input: KeptCarry["input"]) {
+			const host = fakeHost();
+			const turns: string[] = [];
+			const run = start({ host: host.port, onTurn: (_session, turn) => void turns.push(turn) });
+			run.adopt([heldAgent(state, input)], () => null);
+			return { run, turns, host, block: () => run.followUpSessions(worktree)[0]!.block };
+		}
+
+		const clean = { draft: false, touched: false, awaiting: false, worked: true };
+
+		test("what was typed and not sent still holds it", () => {
+			expect(adopted("done", clean).block()).toBeNull();
+			expect(adopted("done", { ...clean, draft: true, touched: true }).block()).toBe("typing");
+		});
+
+		test("with no word of its input, nothing is known until it reports ready", async () => {
+			const { block, host } = adopted("done", undefined);
+			expect(block()).toBe("unknown");
+			host.datas.get(ID)!("\x1b]7501;state=working\x1b\\\x1b]7501;state=done\x1b\\");
+			expect(await until(() => block() === null)).toBe(true);
+		});
+
+		test("a turn that ended while the app was closed is told of, and one still running is not", () => {
+			expect(adopted("done", clean).turns).toEqual(["restored"]);
+			expect(adopted("working", clean).turns).toEqual([]);
+			// Text the app typed and the agent never started on is no ended turn.
+			expect(adopted("done", { ...clean, awaiting: true }).turns).toEqual([]);
+		});
+
+		test("what was entered to start a turn holds nothing after a restart in the middle of it", () => {
+			const first = adopted("done", clean);
+			first.run.write(ID, "go");
+			first.run.write(ID, "\r");
+			first.host.datas.get(ID)!("\x1b]7501;state=working\x1b\\");
+			// What the host was last told, which the next app is given: the turn ended while none ran.
+			expect(adopted("done", first.host.carries.at(-1)!.input).block()).toBeNull();
+		});
+
+		test("what is typed is told to the host, so it holds over the next restart", () => {
+			const { run, host } = adopted("done", clean);
+			run.write(ID, "hi");
+			expect(host.carries.at(-1)!.input).toEqual({ draft: true, touched: true, awaiting: false, worked: true });
+		});
+	});
+
 	test("an orchestrator the host held comes back as the orchestrator (issue 1229)", () => {
 		const { port } = fakeHost();
 		const run = start({ host: port, keepSessions: async () => true });

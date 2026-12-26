@@ -1,18 +1,22 @@
 import { type AgentSetting, findAgent } from "./agent";
 import { choiceOf } from "./agent-model";
-import type { AgentSignInKinds } from "./agent-rules";
+import { type AgentSignInKinds, whyAgentMayNot } from "./agent-rules";
+import type { AgentId } from "./agent-registry";
 import { type CrewCommandRequest, type CrewQuestion, crewRefusalFile, crewReplyFile } from "./crew";
 import {
 	CREW_ASK_LIMIT, CREW_FAILED_KINDS, CREW_PLAN_BYTE_LIMIT, type CrewAsk, type CrewAskDecision, type CrewDecisionAnswer, type CrewEvent, type CrewPauseRequest, type CrewPlanSaved, type CrewPlanView, type CrewRow, type Delegation,
 	type PlanTask, type ProposedPlan, type RowRules, type WorkerSelector,
-	rowAgentProblem, approvedPlanText, crewBranchProblem, issueWorker, matchDelegation, noCrewPlan, parsePlanFile, parseWorker, readPlanDecision, readRows, rowProblem, rowTask, rowWorker, rowsChanged, sameWorker, keptLast, withCrewEvent,
+	rowAgentProblem, approvedPlanText, crewBranchProblem, issueWorker, matchDelegation, noCrewPlan, parsePlanFile, parseWorker, readPlanDecision, readRows, rowProblem, rowTask, rowWorker, rowsChanged, sameWorker, keptLast, withCrewEvent, withCrewReply, withWorkerAgain,
 } from "./crew-plan";
+import { handedOutRow, whyOutsidePlan, workerOfTask } from "./crew-outside-plan";
 import type { Role } from "./crews";
-import { type DispatchFailure, type DispatchState, type DispatchTask, isFix, worktreeOfIssue } from "./dispatch";
-import type { ProgramOf } from "./dispatch-offer";
+import { type DispatchFailure, type DispatchState, type DispatchTask, worktreeOfIssue } from "./dispatch";
+import { type ProgramOf, savedCommand } from "./dispatch-offer";
 import type { DispatchRunner, DispatchParts } from "./dispatch-runner";
 import type { SavedDispatches } from "./dispatch-queue";
 import { messageOf } from "./error-message";
+import { type FollowUpSession, followUpTextProblem } from "./follow-up";
+import type { FollowUpRunner } from "./follow-up-runner";
 import type { IssueCreateFailureReason, IssueCreateRequest, IssueCreateResult } from "./issue-create";
 import type { IssueTrackers } from "./issue-trackers";
 import type { IssueTracker, Repository } from "./model";
@@ -20,6 +24,7 @@ import type { TerminalChange } from "./terminal";
 import type { PlanReading } from "./plan-hold";
 import type { PullRequest, PullRequestList } from "./pull-requests";
 import { briefProblem } from "./quick-fix";
+import { createTurns } from "./turns";
 
 /**
  * What the orchestrator's commands and the person's decisions do (issue 1238).
@@ -44,6 +49,8 @@ export interface CrewPlanParts {
 	agents(): Promise<readonly AgentSetting[]>;
 	programOf: ProgramOf;
 	signInKinds(): Promise<AgentSignInKinds>;
+	/** The agents with automatic follow-ups off. */
+	followUpsOff(): Promise<readonly AgentId[]>;
 	/** The repository's crew's implementer, or null. */
 	implementer(repository: string): Promise<Role | null>;
 	/** The name of the repository's default agent, or null when there is none. */
@@ -52,6 +59,12 @@ export interface CrewPlanParts {
 	createIssue(repository: string, request: IssueCreateRequest): Promise<IssueCreateResult>;
 	planFor(row: AgentSetting): Promise<PlanReading | null>;
 	questions(): readonly CrewQuestion[];
+	/** Where a `send` goes (issue 1239, ./follow-up-runner.ts). */
+	followUps: Pick<FollowUpRunner, "fromOrchestrator">;
+	/** The agents running in a worktree, the newest first. */
+	sessions(worktree: string): FollowUpSession[];
+	/** Whether an agent sleeps in the worktree. */
+	asleep(repository: string, worktree: string): Promise<boolean>;
 	/** Whether the app still holds a session, so a reply can reach it. */
 	has(session: string): boolean;
 	tell(view: CrewPlanView): void;
@@ -87,13 +100,12 @@ const PLAN_CHANGED = "The plan changed. Look at it again before you decide.";
 /** The tracker's answers that say it made no issue. After any other the issue may exist. */
 const NOTHING_MADE: readonly IssueCreateFailureReason[] = ["refused", "sign-in-needed", "not-configured", "not-found", "forbidden"];
 
+type SendRequest = Extract<CrewCommandRequest, { command: "send" }>;
+
 /** A request's worker as the app writes it. */
 type DelegateRequest = Extract<CrewCommandRequest, { command: "delegate" }>;
 
 const written = (selector: WorkerSelector, tracker: "linear" | "jira" | "github") => "name" in selector ? `worker:${selector.name}` : issueWorker(selector.tracker ?? tracker, selector.key);
-
-/** The worker a queued task or a worker of Dispatch's is, whoever started it. */
-const workerOfTask = (task: DispatchTask) => task.delegated ?? (isFix(task) ? `worker:${task.branch}` : issueWorker(task.tracker, task.key));
 
 const failureText = (failure: DispatchFailure) => {
 	if (failure.kind === "closed") return "The issue was closed before it started.";
@@ -101,12 +113,7 @@ const failureText = (failure: DispatchFailure) => {
 	return failure.message;
 };
 
-const without = (list: readonly string[], value: string) => list.filter(each => each !== value);
-
-const reply = (plan: CrewPlanSaved, { id, session }: { id: string; session: string }, text: string): CrewPlanSaved => ({ ...plan, replies: keptLast(plan.replies.filter(each => each.id !== id), { id, session, text }) });
 const accepted = (id: string) => crewReplyFile(id, {});
-/** A task handed out again is told of again. */
-const handedOut = (plan: CrewPlanSaved, worker: string): CrewPlanSaved => ({ ...plan, reported: without(plan.reported, worker), running: without(plan.running, worker) });
 const usedRows = (rows: readonly CrewRow[], id: number, request: string) => rows.map(row => row.id === id ? { ...row, delegatedBy: request } : row);
 
 /** The task an outside-plan `delegate` comes to. */
@@ -119,16 +126,9 @@ function askTask({ worker, brief, agent, ...ask }: CrewAsk): DispatchTask | null
 }
 
 export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
-	const turns = new Map<string, Promise<unknown>>();
+	const turn = createTurns();
 	const deciding = new Set<string>();
 	const pulls = new Map<string, Map<string, PullRequest>>();
-
-	/** Run one change of a repository's plan after every one asked for before. */
-	function turn<Value>(repository: string, run: () => Promise<Value>): Promise<Value> {
-		const next = (turns.get(repository) ?? Promise.resolve()).then(run, run);
-		turns.set(repository, next.catch(() => {}));
-		return next;
-	}
 
 	const planOf = (saved: SavedDispatches) => saved.crewPlan ?? noCrewPlan();
 	const readPlan = async (repository: string) => planOf(await parts.saved.read(repository));
@@ -192,7 +192,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		const proposed: ProposedPlan = { id, session: caller.session, goal: read.value.goal, rows, revision: 0 };
 		await change(caller.repository, saved => {
 			const old = saved.proposed;
-			const next = old === undefined ? saved : reply(saved, old, crewRefusalFile(old.id, "A newer plan replaced this one."));
+			const next = old === undefined ? saved : withCrewReply(saved, old, crewRefusalFile(old.id, "A newer plan replaced this one."));
 			return { ...next, proposed };
 		});
 		await tell(caller.repository);
@@ -253,9 +253,9 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		if (problem !== null) return no(problem);
 		const task = rowTask(row)!;
 		const why = await parts.dispatch.delegate(repository, task, saved => {
-			const current = handedOut(planOf(saved), task.delegated!);
+			const current = withWorkerAgain(planOf(saved), task.delegated!);
 			const approved = current.approved === undefined ? undefined : { ...current.approved, rows: usedRows(current.approved.rows, row.id, id) };
-			return { ...saved, crewPlan: reply({ ...current, ...(approved === undefined ? {} : { approved }) }, { id, session }, accepted(id)) };
+			return { ...saved, crewPlan: withCrewReply({ ...current, ...(approved === undefined ? {} : { approved }) }, { id, session }, accepted(id)) };
 		});
 		if (why !== null) return no(why);
 		await tell(repository);
@@ -289,6 +289,68 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		if (outside === null) return handOut(caller, id, row!, from);
 		if (plan.asks.length >= CREW_ASK_LIMIT) return crewRefusalFile(id, "Too many tasks outside the plan wait for the person already.");
 		return askPerson(caller, id, asked, row, outside, from);
+	}
+
+	/** The worktree of a worker: Dispatch's, else a listed one with its issue or branch. Never the primary checkout, where the orchestrator itself runs. */
+	async function worktreeOf(repository: string, worker: string): Promise<string | null> {
+		const [saved, listed] = await Promise.all([parts.saved.read(repository), parts.find(repository).catch(() => null)]);
+		const dispatched = saved.workers.find(task => sameWorker(workerOfTask(task), worker));
+		if (dispatched !== undefined) return dispatched.worktree;
+		const selector = parseWorker(worker)!;
+		const found = (listed?.worktrees ?? []).find(worktree => "name" in selector
+			? worktree.branch === selector.name
+			: (selector.tracker === null ? ["linear", "jira"] as const : [selector.tracker]).some(tracker => worktreeOfIssue([worktree], { tracker, key: selector.key }) !== undefined));
+		return found === undefined || found.path === repository ? null : found.path;
+	}
+
+	/** Why a `send` is refused whatever the worker does, or null. */
+	function whyNotSend({ worker, text, questionId }: SendRequest): string | null {
+		const other = parts.elsewhere();
+		if (other !== null) return other;
+		if (questionId !== undefined) return "This app does not take the orchestrator's answers yet. The person answers on the card.";
+		if (parseWorker(worker) === null) return `${worker} is not a worker. Write GH-12, linear:ENG-12, jira:ENG-12 or worker:<name>.`;
+		return followUpTextProblem(text);
+	}
+
+	/** Where a `send` goes, or why it goes nowhere. */
+	async function sendTarget(repository: string, { worker }: SendRequest): Promise<{ worktree: string; agent: string | null } | { reason: string }> {
+		const saved = await parts.saved.read(repository);
+		if (saved.queue.some(task => sameWorker(workerOfTask(task), worker))) return { reason: `${worker} has not started yet. Send it once it runs.` };
+		const worktree = await worktreeOf(repository, worker);
+		if (worktree === null) return { reason: `${worker} has no worker here.` };
+		const sessions = parts.sessions(worktree);
+		if (sessions.length === 0 && !await parts.asleep(repository, worktree)) return { reason: `${worker}'s agent has ended. Ask the person to start it again, then send.` };
+		// Where two agents run there, the plan's is the one meant.
+		const planned = handedOutRow(saved, worktree)?.agent;
+		return { worktree, agent: (sessions.find(each => each.name === planned) ?? sessions[0])?.name ?? null };
+	}
+
+	/** Queue a follow-up. Inside the approved plan it is accepted at once; outside it, the reply waits for the person. */
+	async function send(caller: Caller, request: SendRequest): Promise<string | null> {
+		const { id, text } = request;
+		const { repository, session } = caller;
+		const saved = await parts.saved.read(repository);
+		if (saved.followUps?.some(entry => entry.id === id)) return null;
+		const no = (reason: string) => crewRefusalFile(id, reason);
+		const refusal = whyNotSend(request);
+		if (refusal !== null) return no(refusal);
+		const target = await sendTarget(repository, request);
+		if ("reason" in target) return no(target.reason);
+		const why = whyOutsidePlan(saved, target.worktree, target.agent) ?? await whyFollowUpNeedsPress(target.agent);
+		const failed = await parts.followUps.fromOrchestrator(repository, { id, session, worktree: target.worktree, agent: target.agent, text, why });
+		if (failed !== null) return no(failed);
+		return why === null ? accepted(id) : null;
+	}
+
+	/** Why the provider rules keep a follow-up to this agent from going by itself, or null. */
+	async function whyFollowUpNeedsPress(name: string | null): Promise<string | null> {
+		const [agents, kinds, off] = await Promise.all([parts.agents(), parts.signInKinds(), parts.followUpsOff()]);
+		const setting = name === null ? null : findAgent(agents, name);
+		// One with no saved agent is judged when it is typed, by the program that runs.
+		if (setting === null) return null;
+		const command = savedCommand(setting);
+		const agent = command === null ? null : parts.programOf(command.executable, command.arguments, command.chosen ?? null);
+		return whyAgentMayNot({ agent, name: setting.name, act: "follow-up", by: "app", inApprovedPlan: true }, { agentSignInKinds: kinds, agentFollowUpsOff: off });
 	}
 
 	const eventReply = (id: string, event: CrewEvent) => crewReplyFile(id, { event });
@@ -355,6 +417,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		if (stored !== undefined) return stored.text;
 		if (request.command === "propose") return propose(caller, request.id, request.text);
 		if (request.command === "delegate") return delegate(caller, request);
+		if (request.command === "send") return send(caller, request);
 		if (request.command === "wait") return waitFor(caller, request.id);
 		return crewReplyFile(request.id, { status: await statusOf(caller.repository) });
 	}
@@ -416,7 +479,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		const text = crewReplyFile(proposed.id, { decision: changed || made ? "changed" : "approved", text: approvedPlanText(approved) });
 		await change(repository, plan => {
 			const { proposed: _done, ...rest } = plan;
-			return reply({ ...rest, approved }, proposed, text);
+			return withCrewReply({ ...rest, approved }, proposed, text);
 		});
 		return DONE;
 	}
@@ -436,7 +499,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		if (proposed?.id !== planId || proposed.revision !== decision.revision) return refused(PLAN_CHANGED);
 		if (decision.decision === "approve") return approve(proposed, repository, decision.rows);
 		const text = crewReplyFile(planId, { decision: "rejected", text: decision.comment });
-		await change(repository, ({ proposed: _done, ...rest }) => reply(rest, proposed, text));
+		await change(repository, ({ proposed: _done, ...rest }) => withCrewReply(rest, proposed, text));
 		return DONE;
 	}
 
@@ -444,7 +507,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		const plan = await readPlan(repository);
 		const ask = plan.asks.find(each => each.id === id);
 		if (ask === undefined) return refused("This request is gone.");
-		const settled = (current: CrewPlanSaved, text: string) => reply({ ...current, asks: current.asks.filter(each => each.id !== id) }, ask, text);
+		const settled = (current: CrewPlanSaved, text: string) => withCrewReply({ ...current, asks: current.asks.filter(each => each.id !== id) }, ask, text);
 		if (!yes) {
 			await change(repository, current => settled(current, crewRefusalFile(id, "The person refused it.")));
 			return DONE;
@@ -454,7 +517,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		const task = askTask(ask);
 		if (task === null) return refused("The request cannot be read.");
 		const failed = await parts.dispatch.delegate(repository, task, saved => {
-			const current = handedOut(planOf(saved), ask.worker);
+			const current = withWorkerAgain(planOf(saved), ask.worker);
 			const row = current.approved?.rows.find(each => rowWorker(each) !== null && sameWorker(rowWorker(each)!, ask.worker));
 			const approved = row === undefined ? undefined : { ...current.approved!, rows: usedRows(current.approved!.rows, row.id, id) };
 			return { ...saved, crewPlan: settled({ ...current, ...(approved === undefined ? {} : { approved }) }, accepted(id)) };

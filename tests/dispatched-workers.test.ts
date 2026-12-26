@@ -7,6 +7,8 @@ import { createSettingsHolder } from "../src/bun/settings";
 import { type DispatchedWorker, withDispatchedWorker } from "../src/shared/dispatch";
 import { asQueued } from "../src/shared/dispatch-queue";
 import type { Repository } from "../src/shared/model";
+import { crewRefusalFile } from "../src/shared/crew";
+import type { FollowUp } from "../src/shared/follow-up";
 
 /** The dispatched workers in the settings file (issue 1091), over a real file. */
 
@@ -51,6 +53,23 @@ describe("the saved dispatched workers", () => {
 		expect(await workers.load(REPOSITORY)).toHaveLength(2);
 		expect(await workers.forgetRemoved(listing([]), workers.mark())).toEqual([listing([])[0]!.path]);
 		expect(saved()).toEqual({ path: REPOSITORY, commonDir: `${REPOSITORY}/.git` });
+	});
+
+	test("a follow-up goes with its worktree, with a refusal for a send not answered, but not one added since the listing began (issue 1239)", async () => {
+		const workers = open();
+		const waiting = (id: string, path: string, more: Partial<FollowUp> = {}): FollowUp => ({ id, worktree: path, from: "person", text: "Fix it.", ...more });
+		const add = (followUp: FollowUp) => workers.change(REPOSITORY, kept => ({ ...kept, followUps: [...kept.followUps ?? [], followUp] }));
+		await add(waiting("kept", "/w/51"));
+		await add(waiting("asked", "/w/52", { from: "orchestrator", ask: { session: "orchestrator", why: "No plan is approved." } }));
+		expect(saved().followUps).toHaveLength(2);
+		const mark = workers.mark();
+		await add(waiting("late", "/w/53"));
+		// No worker is lost, and the repository is still told of.
+		expect(await workers.forgetRemoved(listing(["/w/51"]), mark)).toEqual([REPOSITORY]);
+		const after = await workers.read(REPOSITORY);
+		expect(after.followUps!.map(each => each.id)).toEqual(["kept", "late"]);
+		expect(after.crewPlan!.replies).toEqual([{ id: "asked", session: "orchestrator", text: crewRefusalFile("asked", "The worker's worktree was removed.") }]);
+		expect((await open().read(REPOSITORY)).followUps).toEqual(after.followUps);
 	});
 
 	test("one that cannot be read is dropped on its own", async () => {

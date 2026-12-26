@@ -205,7 +205,7 @@ describe("the agent registry", () => {
 
 	test("GitHub Copilot CLI's reports name it copilot, which gives its mark in a shell and under a wrapper, and no other agent's", () => {
 		const copilot = { state: "working" as const, kind: null, progress: null, app: "copilot", title: null, message: null };
-		expect(agentById("copilot").status).toEqual({ source: "osc-7501", app: "copilot", reports: ["working", "blocked", "done"] });
+		expect(agentById("copilot").status).toEqual({ source: "osc-7501", app: "copilot", reports: ["working", "blocked", "done"], idleMayAsk: true });
 		expect(agentBrand({ kind: "terminal", shell: "/bin/bash", status: copilot })).toBe("copilot");
 		expect(agentBrand({ kind: "agent", shell: "/home/me/bin/copilot-work", status: null })).toBeNull();
 		expect(agentBrand({ kind: "agent", shell: "/home/me/bin/copilot-work", status: copilot })).toBe("copilot");

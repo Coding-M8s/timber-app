@@ -258,14 +258,20 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Card, card add-on.** A card is a worker's tile on the Orchestration board.
   A card add-on is a part under it, in a file of its own in
   src/mainview/components/card-addons, such as the agent's question with a
-  button for each choice (issue 1228), a crew question, and the file
-  overlaps.
+  button for each choice (issue 1228), a crew question, follow-ups, and the
+  file overlaps.
 - **Crew question.** What an agent asks with `timber crew ask` in one of the
   app's terminals, answered on its card or on the orchestrator's tile (issue
   1235), on the desktop or on a phone (issue 1236). It waits in the session's **crew folder**, which `TIMBER_APP_CREW`
   names. Not the agent's question (issue 1228), a dialog on its screen that
   one key answers. Named for Timber's `crew` commands, not a saved
   **Crew**. src/shared/crew.ts.
+- **Follow-up.** More to do for a worker that already started (issue 1239),
+  written on its card or sent by the orchestrator with `timber crew send`. It
+  waits until the agent can read it, and is never typed into a question.
+  src/shared/follow-up.ts. A worker **sent back** with one takes a place
+  again until its turn ends. Not the one follow-up run the window makes after
+  a reload.
 - **File overlap.** A file two workers both change, committed since each one's
   saved base or not (issue 1234): a likely merge conflict. Both cards name the
   file and the other worker, until one of them no longer changes it or its pull
@@ -298,7 +304,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Place.** One of the workers at once a repository allows (issue 1092). A
   dispatched worker holds one from when its worktree is made until it has a
   pull request, its agent's session ended, or its worktree is gone. One that
-  needs you, is done, or sleeps keeps it. src/shared/dispatch-runner.ts. Not
+  needs you, is done, or sleeps keeps it. One sent back with a follow-up
+  holds one until that turn ends. src/shared/dispatch-runner.ts. Not
   where the Orchestration row sits, which Settings also calls its place.
 - **Provider rules.** What each agent's provider allows Timber to do with it
   by itself (issue 1227): the registry's `terms`, the person's choices in

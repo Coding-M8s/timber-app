@@ -104,6 +104,8 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		decideCrewPlan: async () => ({ outcome: "done" }),
 		decideCrewTask: async () => ({ outcome: "done" }),
 		pauseCrew: async () => ({ outcome: "done" }),
+		readFollowUps: async () => null,
+		changeFollowUp: async () => ({ outcome: "done" }),
 		// Theme files as the mock acts them out. Their own tests are in theme-files.test.ts.
 		...createMockThemeFiles(),
 		// Slack as the mock acts it out. Its own tests are in slack-setup.test.ts.

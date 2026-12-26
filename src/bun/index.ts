@@ -125,9 +125,10 @@ import { createDispatchedWorkers } from "./dispatched-workers";
 import { dispatchesForPhone } from "../shared/dispatch";
 import { resumeAfterSave } from "../shared/dispatch-offer";
 import type { DispatchRunner } from "../shared/dispatch-runner";
+import type { FollowUpRunner } from "../shared/follow-up-runner";
 import type { CrewPlanRunner } from "../shared/crew-plan-runner";
 import { type EngineCoreParts, createEngineCore, windowRequests } from "./engine-core";
-import { createCrewPlans, createDispatches, createListParts, createSessionParts, createWakes } from "./engine-parts";
+import { createCrewPlans, createDispatches, createFollowUps, createListParts, createSessionParts, createWakes } from "./engine-parts";
 import { createBackupCommands } from "./backups";
 import { createArenaCommands } from "./arenas";
 import { createAgentWorktreeParents, createAgentWorktreeReader } from "./agent-worktrees";
@@ -361,6 +362,8 @@ const sessionsFile = sessionsFilePath(settingsFile);
 let madeDispatches: DispatchRunner | null = null;
 /** The orchestrator's plan (issue 1238), made with Dispatch. A crew command heard before then is asked again at the next beat. */
 let madeCrewPlans: CrewPlanRunner | null = null;
+/** The follow-ups that wait for workers (issue 1239), made with Dispatch. What is heard before then is looked at once the kept sessions are known. */
+let madeFollowUps: FollowUpRunner | null = null;
 const sessionLayout = createSessionLayout({
 	file: sessionsFile,
 	owner: createSessionsOwner({ file: sessionsFile }),
@@ -1117,6 +1120,11 @@ const { fileChanges, terminals, crew, commitHistory, trialSections, textSearch: 
 		onActive: session => {
 			if (session.kind === "terminal") typedWatch.active(session.id);
 		},
+		// A worker sent back gives its place up with its turn, and what waits for it goes (issue 1239).
+		onTurn: (session, turn) => {
+			madeDispatches?.turn(session.repository, session.path, turn);
+			void madeFollowUps?.look(session.repository);
+		},
 		// A bell pushes phones on its own switch, for any session, a plain shell too, and also with the desktop in front (issue 825).
 		onBell: session => {
 			const notice = phoneBells.rang(session, phonePairing.enabled() && phonePairing.notifyBell(), Date.now());
@@ -1153,6 +1161,7 @@ const dispatches = createDispatches({ repositories, preferences, terminals }, {
 	setupWait: repository => readSetupWait(repository),
 	tell: state => {
 		madeCrewPlans?.dispatchTold(state);
+		void madeFollowUps?.look(state.repository);
 		events.tell("dispatchesChanged", state);
 		if (orchestrationShown) events.tellPhone("dispatchesTold", dispatchesForPhone(state));
 	},
@@ -1167,6 +1176,7 @@ const dispatches = createDispatches({ repositories, preferences, terminals }, {
 	listIssues: request => issueLists.list(request),
 	readIssueDetails: request => issueDetails.read(request),
 	searchIssues: request => issueSearch.search(request),
+	sendBacks: async repository => madeFollowUps?.look(repository),
 });
 /** Every read of the pull requests, a phone's too, also tells Dispatch which workers have one (issue 1092). */
 async function readPullRequestsHeard(repository: string) {
@@ -1175,6 +1185,15 @@ async function readPullRequestsHeard(repository: string) {
 	dispatches.pullRequestsRead(repository, list);
 	return list;
 }
+// What waits to be typed into a worker, by the person or the orchestrator (issue 1239).
+const followUps = createFollowUps({ repositories, preferences, terminals }, {
+	saved: dispatchedWorkers,
+	dispatch: dispatches,
+	ready: () => keptSessionsKnown && !quitting && !hostTaken && !queuesElsewhere,
+	elsewhere: () => dispatchElsewhere(),
+	sleeping: () => sessionLayout.sleepingAgents(),
+	tell: list => events.tell("followUpsChanged", list),
+});
 // The orchestrator's plan, which hands its tasks to Dispatch's queue (issue 1238).
 const crewPlans = createCrewPlans({ repositories, preferences, terminals, crew }, {
 	saved: dispatchedWorkers,
@@ -1183,9 +1202,16 @@ const crewPlans = createCrewPlans({ repositories, preferences, terminals, crew }
 	createIssue: (repository, request) => issueCreator.create(repository, request),
 	trackers: repository => issueTrackers.read(repository),
 	usage,
-	tell: view => events.tell("crewPlanChanged", view),
+	followUps,
+	sleeping: () => sessionLayout.sleepingAgents(),
+	tell: view => {
+		// An approval or Pause decides which of the orchestrator's messages go.
+		void madeFollowUps?.look(view.repository);
+		events.tell("crewPlanChanged", view);
+	},
 });
 madeCrewPlans = crewPlans;
+madeFollowUps = followUps;
 madeDispatches = dispatches;
 // Turning a recorded clip into words on this computer (issue 922), off until the person turns it on in Settings, Speech.
 // Neither the audio nor the words are ever logged.
@@ -1217,6 +1243,7 @@ const engineParts: EngineCoreParts = {
 	worktrees,
 	dispatches,
 	crewPlans,
+	followUps,
 	speech,
 	keyPlaces,
 	unlockKeys: createKeyUnlock(Object.values(keyFiles), keyPlaces, () => followLateKeys()),
@@ -1282,6 +1309,8 @@ const engineParts: EngineCoreParts = {
 		// Turned on again, Orchestration lets the queues go on; the saved agents and their sign-ins decide what Dispatch holds back.
 		const resumed = resumeAfterSave(before, after);
 		if (resumed !== null) dispatches.resume(resumed.reread);
+		// The provider rules and Orchestration's switch decide what may be typed.
+		followUps.lookAll();
 		followSpeechSwitch(speech, before, after);
 		recordings.turn(after.recordTerminals);
 		graphemes = after.terminalGraphemes;

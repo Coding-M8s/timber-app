@@ -319,13 +319,15 @@ export interface AgentDefinition {
 	 * reports it. `silentUntilInput`, for an agent that probes but reports
 	 * nothing, not even `idle`, until it gets its first input (Amp), lets a
 	 * prompt wait for its bracketed paste, as for an agent that never probed,
-	 * until it has reported once. Any program may
+	 * until it has reported once. `idleMayAsk` marks an agent that also
+	 * reports `idle` while it shows a question (Copilot), so its `idle` holds a
+	 * follow-up until it has reported working. Any program may
 	 * still report through OSC 7501, whatever `source` says. `reports` lists
 	 * the states it can report, for Settings to say; with a hook, they are
 	 * the states of `hook.events`.
 	 */
 	status:
-		| { source: "osc-7501"; app: string; reports: readonly ReportedState[]; silentUntilInput?: true }
+		| { source: "osc-7501"; app: string; reports: readonly ReportedState[]; silentUntilInput?: true; idleMayAsk?: true }
 		| { source: "hook"; app: string; hook: AgentHook }
 		| { source: "none"; app: null };
 }
@@ -1026,7 +1028,7 @@ const ROWS = [
 		usage: null,
 		answer: null,
 		terms: null,
-		status: { source: "osc-7501", app: "copilot", reports: ["working", "blocked", "done"] },
+		status: { source: "osc-7501", app: "copilot", reports: ["working", "blocked", "done"], idleMayAsk: true },
 	},
 	{
 		id: "qwen",

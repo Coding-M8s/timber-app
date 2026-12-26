@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createEngineCore } from "../src/bun/engine-core";
 import type { Attention } from "../src/shared/attention";
 import { type Preferences, defaultPreferences } from "../src/shared/preferences";
-import type { TerminalChange } from "../src/shared/terminal";
+import type { TerminalChange, TerminalSession } from "../src/shared/terminal";
 import { fakeEngineParts } from "./support/engine-parts";
 
 /*
@@ -24,6 +24,7 @@ function listening() {
 		phoneBells: { changed: tell("bells changed") },
 		dispatches: { terminalChanged: tell("dispatches changed") },
 		crewPlans: { terminalChanged: tell("plans changed") },
+		followUps: { lookAll: tell("follow-ups looked at"), look: async repository => void heard.push(`follow-ups of ${repository}`) },
 		seeSession: id => void heard.push(`seen ${id}`),
 		watching: { window: tell("watching") },
 		worktreeEdits: { want: async (owner, place) => void heard.push(`edits ${owner} ${place?.worktree ?? "none"}`) },
@@ -32,11 +33,14 @@ function listening() {
 }
 
 describe("the window's build of the one handler set (issue 1036)", () => {
-	test("a terminal change reaches the window, the save of the sessions, the alerts of the desktop and the phones, Dispatch, and the orchestrator's plan", () => {
+	test("a terminal change reaches the window, the save of the sessions, the alerts of the desktop and the phones, Dispatch, the orchestrator's plan, and the follow-ups", () => {
 		const { heard, core } = listening();
 		const change: TerminalChange = { id: "s1", session: null };
 		core.terminalChanged(change);
-		expect(heard).toEqual(["window terminalChanged", "layout save", "alerts changed", "phone alerts changed none", "bells changed", "dispatches changed", "plans changed"]);
+		expect(heard).toEqual(["window terminalChanged", "layout save", "alerts changed", "phone alerts changed none", "bells changed", "dispatches changed", "plans changed", "follow-ups looked at"]);
+		heard.length = 0;
+		core.terminalChanged({ id: "s1", session: { id: "s1", repository: "/r", status: null, children: [] } as unknown as TerminalSession });
+		expect(heard).toContain("follow-ups of /r");
 	});
 
 	test("the window's attention is kept, followed by the saved sessions, the alerts, what is watched, and its edits, and a session coming forward is seen", () => {

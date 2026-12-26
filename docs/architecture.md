@@ -1781,8 +1781,8 @@ Nothing that depends on Timber is offered until a usable one is found.
   fetching a remote base, arena attempts keeping their base and issue,
   `__app-pr`'s `mergeable` and its `viewerIsAuthor` on Bitbucket, the
   workflow named in the app handoff, a review deduction's `finding`,
-  removing an interrupted backup's leftover, and `timber crew`, of which the
-  app answers all but `send` (issues 1235 and 1238) (0.1.1
+  removing an interrupted backup's leftover, and `timber crew` (issues 1235,
+  1238, and 1239) (0.1.1
   had only the first; 0.1.2 had no `__app-pr`; 0.1.3 read only uppercase
   keys; 0.1.4 had no `--branch` or `--assign`; 0.2.0 had no
   `__app-reviewers` and refused `--reviewer` on Bitbucket; 0.4.0 had no
@@ -6480,7 +6480,9 @@ so it goes on when the window reloads, and a phone can ask for it later
   until a pull request is found for it, in any state, its agent's session
   ended, or its worktree is gone. `place` on the saved worker says it was
   given one that nothing ended yet; a worker whose agent runs or sleeps
-  holds one too, so an agent started again counts again. The mark goes only
+  holds one too, so an agent started again counts again. A worker sent back
+  with a follow-up holds one beside its pull request (see
+  [Follow-ups](#follow-ups)). The mark goes only
   when an agent this run of the app has seen neither runs nor sleeps any
   more, or none started. `place` is `starting` until the agent started, so
   a quit during setup frees the place at the next launch, where the board
@@ -6494,7 +6496,8 @@ so it goes on when the window reloads, and a phone can ask for it later
   was closed, a listing without a worker's worktree, a read of the pull
   requests, and every press do. The window reads the pull requests after each
   fetch, so a place is freed when that read shows one. An agent's status
-  never does. The only timer is the one of a plan nearly used up, below.
+  does only for a worker sent back: the end of its turn frees its place. The
+  only timer is the one of a plan nearly used up, below.
 - **A plan nearly used up (issue 1230).** No worker starts on an account with
   less than `planHoldPercent` left of a limit (10), or, on an account an
   orchestrator is on, less than that and `orchestratorReservePercent` (10
@@ -12590,6 +12593,62 @@ reads the plan file and says what a plan, a row, and a delegation are, and
   `src/mainview/crew-plan-format.ts` (pure). The commands come from
   `dispatchWorktreeRequest`, which the runner creates the worktree with.
 
+### Follow-ups
+
+A message for a running worker (issue 1239; docs/design.md, Follow-ups).
+`src/shared/follow-up.ts` (pure) says what one holds, when an agent can take
+it, and the card's words. `src/shared/follow-up-runner.ts` queues and types
+them, the same in both engines, one change at a time per repository.
+`Engine.readFollowUps` and `changeFollowUp` are the window's requests, and
+`followUpsChanged` tells the list.
+
+- **What is saved.** `followUps` in the repository's settings entry, beside
+  the queue (`SavedDispatches`), so a place, a reply to the orchestrator, and
+  a message each change in one write. A worktree that is gone takes its
+  messages with it, and an unanswered `send` is refused.
+- **Whether an agent can read it** is `inputBlock`, judged by `terminals.ts`
+  from the status record and its children, bracketed paste, a waiting first
+  prompt, and the session's **input marks**: text typed and not sent, anything
+  typed since the agent last reported ready, text the app typed that no turn
+  has started on, and whether it ever reported Working. Keys that answer a
+  question are not counted. Idle, Done, and Error are ready; no record is
+  unknown, and so is Copilot's Idle before a first turn, since its trust
+  question reports Idle (`idleMayAsk` in the registry).
+- **Marks over a restart.** A kept session's marks go to the host in
+  `KeptCarry.input`. A session with none is unknown until it reports ready.
+- **Turns.** Each applied report that changes the root record's state is
+  looked at (`noteTurn`), not the flushed change, so a whole turn told in one
+  write is still heard. `onTurn` tells Dispatch and the follow-ups.
+- **Typed once.** The message is saved as `sending`, then `followUp` checks
+  and pastes in one turn of the event loop. A failed save types nothing. It
+  is removed once Enter went. One found `sending` at launch waits for a
+  press.
+- **The Enter** goes a moment after the paste, only to the same program and
+  only while it does not ask. Every other typing by the app goes through the
+  same `deliver`, which refuses while the agent or a child of it asks. A
+  person's own keys are never held back.
+- **Which session.** A message keeps the session, agent, and conversation it
+  was written for. The person's is the card's session; the orchestrator's is
+  the one that runs the plan's agent.
+- **Places.** `DispatchRunner.sendBack` claims a place with nothing awaited
+  between counting and claiming, marks the saved worker `back`, and drops a
+  delegated worker from the plan's `reported` and `running`, so `wait` tells
+  of its second finish. The claim is undone when nothing was typed. `back`
+  ends with the turn, with the agent, or at launch for an agent found at its
+  prompt. One whose agent never reports Working keeps its place until a
+  later turn or its end. Each pass of the queue's loop offers free places to
+  waiting follow-ups first (`sendBacks`).
+- **The orchestrator's `send`** is read in `crew-plan-runner.ts`.
+  `whyOutsidePlan` (`src/shared/crew-outside-plan.ts`) and `whyAgentMayNot`
+  say whether it may go by itself, both judged again when it is typed. Inside
+  the plan it is queued and answered in one write; outside, the request stays
+  unanswered until the person presses Send or Remove. `--question` is refused
+  until issue 1242.
+- **Nothing is typed** before the kept sessions are known, while the app
+  quits, while another copy has the queue, or with Orchestration off.
+- **The card** is `components/card-addons/FollowUp.tsx`. A phone has no
+  follow-up yet.
+
 ### Roles and crews
 
 A role is a saved agent with a model and an effort level, and a crew names one
@@ -12635,8 +12694,8 @@ none), and how the saved value is read.
 
 ### Provider rules
 
-The orchestrator hands out work, and the app then starts agents with no key
-pressed (it sends no follow-ups yet), and each provider has its own terms for that
+The orchestrator hands out work, and the app then starts agents and types
+follow-ups with no key pressed, and each provider has its own terms for that
 (issue 1227). Each row of the agent registry has `terms`: what Timber may do
 with it, why, the provider's page, and the date it was read, or null.
 `whyAgentMayNot` (`src/shared/agent-rules.ts`) is the one check: given an

@@ -1,3 +1,4 @@
+import type { FollowUpAnswer, FollowUpList, FollowUpRequest } from "./follow-up";
 import type { MergedNameColor } from "./merged-name";
 import type { SessionStarts } from "./session-starts";
 import type { DispatchAgent, DispatchAnswer, DispatchRequest, DispatchState } from "./dispatch";
@@ -442,6 +443,19 @@ export interface Engine extends EngineEventSubscriptions {
 	 * dispatched is not held.
 	 */
 	pauseCrew(request: CrewPauseRequest): Promise<CrewDecisionAnswer>;
+	/**
+	 * The follow-ups that wait for a repository's workers (issue 1239,
+	 * ./follow-up.ts), with why each waits. Null for a repository not in the
+	 * list. `onFollowUpsChanged` tells the whole list again when it changes.
+	 * Read-only.
+	 */
+	readFollowUps(repository: string): Promise<FollowUpList | null>;
+	/**
+	 * Write a follow-up for a worker, or edit, hold, send, or remove one that
+	 * waits. One is typed into the worker's agent only when it can read it,
+	 * never while it shows a question. Not safe to call again blindly.
+	 */
+	changeFollowUp(request: FollowUpRequest): Promise<FollowUpAnswer>;
 	/**
 	 * Open a branch or an existing worktree by running `timber open` in a
 	 * repository from the list, with setup run again when asked. The command is
