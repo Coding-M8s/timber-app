@@ -56,7 +56,7 @@ export interface UnfinishedDeletion {
 export interface UnusableBackup {
 	name: string;
 	reason: string;
-	/** Whether Timber offers to remove it: the leftover of an interrupted backup. False from a Timber that cannot. */
+	/** Whether Timber offers to remove it: the leftover of an interrupted backup. */
 	removable: boolean;
 }
 
@@ -128,7 +128,7 @@ function readUnfinished(value: unknown): UnfinishedDeletion | null {
 
 function readUnusable(value: unknown): UnusableBackup | null {
 	if (!isFields(value) || typeof value.name !== "string" || typeof value.reason !== "string") return null;
-	// An added field of version 1: a Timber that cannot remove leftovers leaves it out.
+	// An added field of version 1: an entry that does not say is not offered for removal.
 	const { removable = false } = value;
 	if (typeof removable !== "boolean") return null;
 	return { name: value.name, reason: value.reason, removable };
@@ -307,17 +307,8 @@ export type BackupCreateResult =
 	| { outcome: "created"; id: string; branch: string | null; commit: string; warning: TimberFailure | null }
 	/** Nothing was made. */
 	| { outcome: "refused"; failure: TimberFailure }
-	/** The Timber found has no `backup create --paused-rebase`. Nothing was made. */
-	| { outcome: "unsupported"; failure: TimberFailure }
 	/** `ran` is false only when the app refused before it ran anything. Otherwise whether a backup was made is unknown. */
 	| { outcome: "failed"; ran: boolean; failure: TimberFailure };
-
-/**
- * What Commander says about an option it does not know. A Timber before
- * `backup create --paused-rebase` prints this, exits with 1, and writes no
- * result file.
- */
-const UNKNOWN_PAUSED_REBASE = /^error: unknown option '--paused-rebase'/m;
 
 /**
  * What one run of `timber backup create --paused-rebase --result-file` came
@@ -328,10 +319,7 @@ const UNKNOWN_PAUSED_REBASE = /^error: unknown option '--paused-rebase'/m;
 export function readBackupCreateResult(run: TimberRun, worktree: string): BackupCreateResult {
 	const name = "timber backup create";
 	const { result } = run;
-	if (result.record === null) {
-		const failure = failureOf(run)!;
-		return UNKNOWN_PAUSED_REBASE.test(run.output.text) ? { outcome: "unsupported", failure } : { outcome: "failed", ran: true, failure };
-	}
+	if (result.record === null) return { outcome: "failed", ran: true, failure: failureOf(run)! };
 	if (result.outcome === "cancelled") return unknown(run, name, "it says it was cancelled, which this command never is without a terminal");
 	const fields = result.record.fields.backupCreate;
 	if (!isFields(fields)) return unknown(run, name, "it has no backupCreate object");

@@ -87,7 +87,7 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   stale, or a refused pairing), and when it is forgotten (refused, removed, or
   Disconnect). `createCurrentDesktop` in src/phone/current-desktop.ts.
 - **Deduction.** Points a Timber review took off its score, with the reason
-  and, from the Timber after 0.5.5, the finding it is for. `ReviewDeduction`
+  and, from Timber 0.5.6, the finding it is for. `ReviewDeduction`
   in src/shared/review-artifact.ts.
 - **Default agent.** The agent that starts when nothing picked or named one:
   the repository's agent from Settings, Agents, else the first saved agent

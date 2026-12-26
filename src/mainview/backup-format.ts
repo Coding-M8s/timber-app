@@ -20,11 +20,11 @@ export const BACKUPS_MANAGE_NOTE = "Finish or review these with timber backup li
 
 /** The tooltip of an entry that is not usable and that Timber can remove. */
 export const LEFTOVER_NOTE = "Left by an interrupted backup. It cannot be restored.";
-/** The tooltip of an entry that is not usable and that Timber does not remove: damaged, too new a leftover, or an older Timber. `timber backup done` never offers it. */
+/** The tooltip of an entry that is not usable and that Timber does not remove: damaged, or too new a leftover. `timber backup done` never offers it. */
 export const UNUSABLE_NOTE = "Timber offers no way to remove this now. If it stays, inspect it by hand.";
 
 export const RESTORE_NOTE = "Timber restores the backup into a new folder on a new branch. The worktree it came from and the backup stay as they are. No setup script, editor, or agent runs.";
-export const RESTORE_CHANGES_NOTE = "Changes come back unstaged or untracked, and ignored files such as .env come back too.";
+export const RESTORE_CHANGES_NOTE = "Changes come back unstaged or untracked. Ignored files such as .env come back too, except from a backup of a paused rebase, which holds none.";
 export const RESTORE_FOLDER_HINT = "A new folder, as a whole path. Its parent folder must exist.";
 export const RESTORE_FOLDER_NOT_ABSOLUTE = "Give the whole path, such as /home/me/recovered.";
 

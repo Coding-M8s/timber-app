@@ -323,8 +323,6 @@ export function describeBackupWarning(backup: string): string {
 /** Why nothing was sent: Timber did not make the backup, or it is not known whether it did. */
 export function backupNotMade(result: Exclude<BackupCreateResult, { outcome: "created" }>): string {
 	switch (result.outcome) {
-		case "unsupported":
-			return "This Timber has no timber backup create --paused-rebase, so the worktree was not backed up and nothing was sent. Update Timber to a release that has it, or set a resolve handoff in Settings, Agents, to use Timber's own resolve.";
 		case "refused":
 			return "Timber did not back up the worktree, so nothing was sent.";
 		case "failed":

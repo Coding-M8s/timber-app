@@ -43,15 +43,17 @@ describe("compareTimberVersions", () => {
 });
 
 describe("satisfiesTimberVersion", () => {
-	test("requires 0.5.0, the first with done --keep-review, by default", () => {
-		expect(REQUIRED_TIMBER_VERSION).toBe("0.5.0");
+	test("requires 0.5.7, the first with timber crew and removing a backup's leftover, by default", () => {
+		expect(REQUIRED_TIMBER_VERSION).toBe("0.5.7");
+		expect(satisfiesTimberVersion("0.5.6")).toBe(false);
+		expect(satisfiesTimberVersion("0.5.0")).toBe(false);
 		expect(satisfiesTimberVersion("0.4.0")).toBe(false);
 		expect(satisfiesTimberVersion("0.3.0")).toBe(false);
 		expect(satisfiesTimberVersion("0.2.0")).toBe(false);
 		expect(satisfiesTimberVersion("0.1.1")).toBe(false);
-		expect(satisfiesTimberVersion("0.5.0")).toBe(true);
+		expect(satisfiesTimberVersion("0.5.7")).toBe(true);
 		expect(satisfiesTimberVersion("1.0.0")).toBe(true);
-		expect(satisfiesTimberVersion("0.5.0-rc.1")).toBe(false);
+		expect(satisfiesTimberVersion("0.5.7-rc.1")).toBe(false);
 	});
 
 	test("never accepts a version it cannot read", () => {

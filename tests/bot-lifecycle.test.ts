@@ -476,7 +476,7 @@ describe("a pr bot on Bitbucket over the mock engine (issue 763)", () => {
 		stop();
 	});
 
-	test("an older Timber's refusal of Bitbucket is logged once, tried again less often, and marks nothing done until Timber verifies", async () => {
+	test("a failed Bitbucket verify is logged once, tried again less often, and marks nothing done until Timber verifies", async () => {
 		const { engine, store, clock, worktree, url, stop } = await openedOnBitbucket();
 		const writes = callsOf(engine, "updateIssue").length;
 		engine.setBotVerify(BILLING, worktree, { outcome: "failed", reason: "refused", message: OLD_TIMBER_REFUSAL, pullRequest: null });

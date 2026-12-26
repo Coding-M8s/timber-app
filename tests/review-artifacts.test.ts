@@ -14,7 +14,7 @@ import { git, makeRepository, readyAt, standIn } from "./support/timber";
  */
 
 const fixture = (name: string) => readFileSync(join(import.meta.dir, "fixtures", "timber-app-review", name), "utf8");
-const ready = readyAt("0.5.0");
+const ready = readyAt("0.5.7");
 /** A recorded record about this test's worktree, whichever recorded path it named. */
 const about = (name: string) => fixture(name).replaceAll(/"\/home\/me\/code\/machine [ab]"/g, () => JSON.stringify(worktree));
 /** A one-pixel PNG. */

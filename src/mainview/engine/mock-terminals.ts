@@ -18,7 +18,7 @@ import type { EmitEngineEvent } from "../../shared/engine-events";
 import type { TimberStatus, Worktree } from "../../shared/model";
 import {
 	type EndedAgent, type OpenTerminalResult, type PromptDelivery, type QuitRequest, type Scrollback, type TerminalChange, type TerminalSession, type TypedMark, cleanSessionName, createScrollback,
-	agentEndedNote, resolveStartNote, timberEndedNote, defaultSessionName, isWebLink, type SessionNaming, sessionNameBase, REBASE_RESOLVE_SESSION_NAME, WORKTREE_SETUP_SESSION_NAME, type PasteModeScanner, PASTE_NOT_READY, CHOP_NOT_TYPED,
+	agentEndedNote, timberEndedNote, defaultSessionName, isWebLink, type SessionNaming, sessionNameBase, REBASE_RESOLVE_SESSION_NAME, WORKTREE_SETUP_SESSION_NAME, type PasteModeScanner, PASTE_NOT_READY, CHOP_NOT_TYPED,
 	type OpenTerminalRequest, type PasteResult, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes, quitGroupsOf, withPhoneColumns,
 } from "../../shared/terminal";
 import { type ShownStatusKind, recordsForWindow, withRecordChange, withSeen } from "../../shared/session-status";
@@ -1310,7 +1310,8 @@ export function createMockTerminals(
 		if (request.timberRebaseResolve) {
 			// Timber backs the worktree up before its agent starts, so the backup is listed from now on.
 			options.resolveStarted?.(session.repository, session.path);
-			print(acted, resolveStartNote(session.path));
+			// What Timber prints before its backup of a paused rebase, which holds no ignored files.
+			print(acted, `Backing up ${session.path}, tracked and untracked files (ignored files are not included)...\r\n`);
 			const exitCode = rebaseResolveExit;
 			print(acted, `A pretend Timber resolving the paused rebase in ${session.path}, started as ${session.command}. Timber made a recovery backup of the worktree, and would start its agent here and ask before continuing. Nothing runs in the browser.\r\n${exitCode ? MOCK_RESOLVE_FAILURE : ""}`);
 			if (exitCode !== null) later(() => end(acted, exitCode));

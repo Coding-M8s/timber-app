@@ -16,7 +16,7 @@ import type { TimberStatus, Worktree } from "../shared/model";
 import {
 	type EndedAgent, type OpenTerminalRequest, type OpenTerminalResult, type PasteModeScanner, type PasteResult, type PromptDelivery, type Scrollback, type SessionNaming, type TerminalChange, type TerminalOutput, type TerminalSession,
 	type StopKeptResult, type TerminalReading, type TypedMark, REBASE_RESOLVE_SESSION_NAME, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, SCROLLBACK_LIMIT, clampTerminalSize, withPhoneColumns, cleanSessionName, createScrollback, defaultSessionName, pickShell, sessionNameBase,
-	pickWindowsShell, agentEndedNote, resolveStartNote, timberEndedNote, PASTE_NOT_READY, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes, sameTypedMark, bracketedPaste, pasteBytes,
+	pickWindowsShell, agentEndedNote, timberEndedNote, PASTE_NOT_READY, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes, sameTypedMark, bracketedPaste, pasteBytes,
 } from "../shared/terminal";
 import { ANSWER_GONE, type AnswerTerminalRequest, type AnswerTerminalResult, NOTHING_TYPED, type TypedState, onlyReports, whyNoAnswer } from "../shared/terminal-answer";
 import { type PaneSizes, createPaneSizes, redrawsAfter } from "../shared/terminal-redraw";
@@ -2166,11 +2166,6 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		live = liveOf(plan, start, saved, { session, child: started.child, ended: started.ended, environment: baseEnvironment, cols, rows, kept: false });
 		keep(live, plan, start.missing, start.shellInstead === true);
 		noteFolderGone(live, place.gone);
-		// Timber can print nothing while it makes its backup: the note goes now, before anything the program prints (issue 1004).
-		if (start.kind === "timber" && start.base === REBASE_RESOLVE_SESSION_NAME) {
-			live.pending = resolveStartNote(request.worktree) + live.pending;
-			flush(live);
-		}
 		return { outcome: "opened", session: { ...session } };
 	}
 

@@ -102,7 +102,7 @@ describe("readReviewDelete", () => {
 describe("createReviews with a stand-in Timber", () => {
 	let root: string;
 	let folder: string;
-	const ready = readyAt("0.5.0");
+	const ready = readyAt("0.5.7");
 	const listed = (paths: string[]) => async (path: string) => paths.includes(path);
 
 	beforeAll(() => {

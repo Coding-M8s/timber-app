@@ -308,9 +308,7 @@ its own scene, since some cases write.
   stopped, a shell
   session's records (`openTerminal`, `listTerminals`, `readTerminal`,
   `renameTerminal`, `closeTerminal`), and recovery backups (`readBackups`,
-  `deleteBackup`) on a scene with the leftover of an interrupted backup. The
-  cases that remove it are skipped for a Timber that cannot (see
-  [open decisions](#open-decisions)).
+  `deleteBackup`) on a scene with the leftover of an interrupted backup.
 - **Where they run.** In CI, on whichever shard gets each file. The main
   process's side needs the installed Timber, which the Windows job does not
   have, so it is skipped wherever Timber is not found; off Windows a test
@@ -1392,12 +1390,7 @@ capabilities of the `Engine` contract.
   once, read that repository again after every outcome, including a request
   that threw, and select the reported worktree when the list has it, by its
   identity or else by its registered path in that repository. Nothing is
-  retried, but for one case in the main process: `timber open --base` on a
-  Timber without `open --base`, such as 0.5.0, which Commander refuses
-  before anything is done (`isOpenBaseUnknown`), runs once more, in the same
-  turn, without `--base`. The answer then has `baseLeftOut`, and the toast
-  or the failure says the base was not saved and how to save one.
-  Sessions start afterwards through `startSessionsIn`, never from
+  retried. Sessions start afterwards through `startSessionsIn`, never from
   these two.
 
 The New worktree dialog (`src/mainview/components/NewWorktreeDialog.tsx`)
@@ -1477,10 +1470,7 @@ key, or a worktree path. The Timber command always has `--no-setup`.
   saves. Timber refuses `--base` for a worktree that is already there, with
   a message naming `timber base --set`; the app does not guess what the
   selector names. While the fields name a kept worktree, the field is
-  hidden and no base is passed. Check out PR passes no base. Saving a base
-  on open needs a Timber with `open --base` (Timber PR 300, after 0.5.0):
-  0.5.0 saves none, so its rows are flagged "not from Timber" until a base
-  is saved with Set up with Timber.
+  hidden and no base is passed. Check out PR passes no base.
 - **The selector.** Typed, or picked from the list under the field. The
   spaces around it are left off, as for the name in "New branch", and nothing
   else about it is changed or checked: Timber alone decides what it means,
@@ -1735,17 +1725,25 @@ Nothing that depends on Timber is offered until a usable one is found.
   the window (`timberChanged`), with no restart.
 - The app requires the newest Timber release (see
   [the newest Timber release is required](#the-newest-timber-release-is-required)),
-  and never less than 0.5.0, the first release with the machine interface,
+  and never less than 0.5.7, the first release with the machine interface,
   `__app-config`, one-off workflows, `__app-pr` with each pull request's
   reviewers, Jira and Linear keys in any case, `new --branch` and
   `--assign`, which starting work on an issue runs, and `__app-reviewers`
   with Bitbucket account IDs for `pr --reviewer`, which the Reviewers field
   builds on, and `done --keep-review`, `review list` and `review delete`,
-  which Done and Settings, Repository, Reviews pass and run (0.1.1
+  which Done and Settings, Repository, Reviews pass and run; and with
+  `open --base`, `__app-pr comments`, `__app-bot verify` on Bitbucket, the
+  Antigravity CLI arena tool, `backup create --paused-rebase`, `new --base`
+  fetching a remote base, arena attempts keeping their base and issue,
+  `__app-pr`'s `mergeable` and its `viewerIsAuthor` on Bitbucket, the
+  workflow named in the app handoff, a review deduction's `finding`,
+  removing an interrupted backup's leftover, and `timber crew`, which the
+  app does not use yet (0.1.1
   had only the first; 0.1.2 had no `__app-pr`; 0.1.3 read only uppercase
   keys; 0.1.4 had no `--branch` or `--assign`; 0.2.0 had no
   `__app-reviewers` and refused `--reviewer` on Bitbucket; 0.4.0 had no
-  `--keep-review`, so every Done would be refused). The
+  `--keep-review`, so every Done would be refused; 0.5.0 to 0.5.6 lacked
+  one or more of those added after 0.5.0). The
   number and the comparison live in `src/shared/timber-version.ts`. A
   pre-release sorts before its release.
 - The `Engine` contract reports one of three states: ready (path and version),
@@ -2877,10 +2875,9 @@ engine call, one dialog, and one kind of row control.
 
 The "Start from" field of New branch and Start work (issue 847) takes any
 ref: a local branch, a remote branch, a tag, or a commit. Timber's
-`new --base` takes only a branch or a full commit hash, refuses a tag and an
-abbreviated hash, and does not fetch a remote base
-(Coding-M8s/timber#337), so the app reads the text first and gives Timber
-an exact name.
+`new --base` takes a branch, a tag, or a full commit hash, fetches a remote
+branch, and refuses an abbreviated hash (Coding-M8s/timber#337). The app
+reads the text first, to say what it names, and gives Timber an exact name.
 
 - **The words (`src/shared/base-ref.ts`).** Pure. `readBaseText` reads typed
   text against the refs (`parseBaseRefs` of `baseRefArguments`) and the
@@ -2920,9 +2917,9 @@ an exact name.
   their runs are tested on real repositories with a bare remote in
   tests/base-refs.test.ts. A move that fails after the backup was made
   deletes the backup again (`update-ref -d`, only at the branch's commit).
-  A fetch of a remote base that fails for a branch fetched before lets the
-  window go on from that fetch, as offline; `missing` says the remote has
-  no such branch. Each of the three waits without a time limit
+  A fetch of a remote base that fails creates no worktree, offline too,
+  since `timber new` fetches a remote base itself and stops when it cannot.
+  Each of the three waits without a time limit
   (`REQUEST_TIME_LIMITS`). The mock acts all four out
   (`src/mainview/engine/mock-base-refs.ts`), with one tag, `v1.0.0`.
 - **The list (issue 1203).** `StartFromBranches`, in the same file as
@@ -4616,10 +4613,9 @@ its Bitbucket pull requests.
   fail, and are pending, each run with its name, status, and link, its
   review decision, its reviewers, whether that list is complete, and its
   description. Whether it conflicts with its base (`mergeable`:
-  `mergeable`, `conflicting`, or `unknown`, from the first Timber after
-  0.5.4) is kept when it is one of those; null, a missing field, or any
-  other value leaves it out and never makes the entry unreadable (issue
-  1027). A run's link is kept only when it
+  `mergeable`, `conflicting`, or `unknown`) is kept when it is one of
+  those; null, a missing field, or any other value leaves it out and never
+  makes the entry unreadable (issue 1027). A run's link is kept only when it
   is `https`, since a commit status may point anywhere. The description
   keeps its line breaks and tabs and is otherwise made safe like any text
   from GitHub (`descriptionText`), cut at 20000 characters, and never
@@ -4776,9 +4772,8 @@ its Bitbucket pull requests.
   the only one with its key.
   A deduction's `finding` (issue 1176) is the slug of the finding it is
   for, or null. `readReviewDocument` refuses a slug that is not a finding of
-  the same document, as Timber's publish does. Timber writes the field from
-  the release after 0.5.5; 0.5.5 and older refuse a round that has it, and
-  answer a read with `review: null` and a `problem`, which the tab shows.
+  the same document, as Timber's publish does. Timber writes the field since
+  0.5.6, so a round from an older one names none.
   `linksDeductions` and `findingPoints` in `review-artifact-format.ts`
   decide what the cards say. The score bar (`ScoreBar` in `ReviewPanel`)
   lies over the tab in `.report-frame`, outside `.report-tab`, which
@@ -4862,7 +4857,7 @@ form that runs `timber pr --result-file`. Timber publishes the branch with the
 rules of `timber publish` and opens the pull request on github.com, or
 since Timber 0.1.4 on bitbucket.org, with its own login; the form's note
 names the host the pull requests were read from. The app never pushes and
-never calls GitHub or Bitbucket. The release the app requires, 0.5.0, has
+never calls GitHub or Bitbucket. The release the app requires has
 `timber pr --reviewer` with the record's `reviewers` field
 (Coding-M8s/timber#174), takes a Bitbucket account ID there, and has
 `timber __app-reviewers` (Coding-M8s/timber#240), so none of this has a
@@ -6446,8 +6441,7 @@ none of them, and never deletes a file of backup storage itself.
   from, the digest of its record, and whether Timber protects it, with the
   reason), the unfinished deletions, and the entries that are not usable,
   each with Timber's reason and whether Timber marks it `removable` (false
-  when the record does not say, as from a Timber that cannot remove
-  leftovers). Values are kept exactly: IDs, digests, and names become
+  when the record does not say). Values are kept exactly: IDs, digests, and names become
   arguments, and paths are shown whole. `expiry` and fields the app does not
   use are ignored. A failed record, another schema version, or anything that
   cannot be read is a failure with a message, never an empty list.
@@ -6594,10 +6588,8 @@ run from `src/bun/arenas.ts`.
   three without a word. A run that was stopped, or a record that cannot be read, is
   a failure. `offeredArenaTools` offers, in Timber's order, each agent of the
   registry whose `arenaTool` the list has, and a tool Timber lists without a
-  row is not offered. Timber 0.5.2 lists `antigravity` last, with effort,
-  and the bundled Timber (0.5.0) does not, so Antigravity CLI is offered
-  only with a newer Timber picked in Settings, Timber, Executable. One that
-  ends after its task (`interactive: false`, Amp in Timber 0.5.0 to 0.5.2)
+  row is not offered. Timber lists `antigravity` last, with effort. One that
+  ends after its task (`interactive: false`, such as Amp)
   is offered too, as "Amp (one turn, no replies)",
   since its session goes on as a shell with its output: an agent that ends
   by itself always does, its mark kept through `endedAgent`, and Compare
@@ -7037,8 +7029,7 @@ checks the merge, and marks the issue done (#376).
   `/work/billing`, whose pull requests are on Bitbucket, has the `pr` bot
   `invoice-fixer` with Jira events, which takes an issue, opens a
   bitbucket.org pull request, and reaches done once `setBotVerify` says its
-  merge holds (issue 763); a `failed` verify with an older Timber's words
-  acts out that Timber's refusal.
+  merge holds (issue 763); a `failed` verify shows Timber's words.
   `setSlackSupport(false)` acts out a Timber older than `slack` blocks: each
   file with a `slack` block, answer bots too, listed as invalid with Timber
   0.4.0's error (`Unknown key "slack" in the settings. Use level, ...`, from
@@ -7223,12 +7214,11 @@ checks the merge, and marks the issue done (#376).
     further along is logged, never an item.
   - Two calls for one worktree never run at once in the main process.
     `verify` runs for a pull request on any host, with no version check
-    (issue 763). A Timber with Coding-M8s/timber#305 (after 0.5.1) checks
-    Bitbucket merges as it does GitHub's; an older one refuses a worktree
-    on Bitbucket, and that refusal, like a missing Bitbucket login, is a
-    failure: logged once in Timber's words while it stays the same, and
+    (issue 763). Timber checks Bitbucket merges as it does GitHub's
+    (Coding-M8s/timber#305). A refusal, such as for a missing Bitbucket
+    login, is a failure: logged once in Timber's words while it stays the same, and
     tried again after the backoff above, each try logging its `verify`
-    command first, so a Timber updated later marks the work done. A Bitbucket verify may fetch twice, so the main process
+    command first, so a later check that works marks the work done. A Bitbucket verify may fetch twice, so the main process
     waits five minutes for it (`BOT_TIMEOUTS_MS`), longer than Timber's
     own limit of about four and a half.
   - Not done: `done` at the `start` level for a pull request the person
@@ -9878,9 +9868,8 @@ web.
   __app-pr comments --branch <branch> --json` in the primary checkout, as
   an executable plus arguments, with standard input closed and a 30 second
   limit (Timber's own network limit is 15). Timber reads GitHub or
-  Bitbucket Cloud with its own login, so the app holds no token. The
-  command needs Timber 0.5.2; an older one refuses it, and that is shown
-  as a failed read. Read-only: no file, ref, or pull request changes, which
+  Bitbucket Cloud with its own login, so the app holds no token. Read-only:
+  no file, ref, or pull request changes, which
   `tests/pull-request-comments.test.ts` checks against a real Timber and a
   real repository.
 - **The record** (`src/shared/pull-request-comments.ts`). Version 1 of
@@ -11620,12 +11609,9 @@ notice instead.
   another backup and agent. The session
   is a `timber` session named Resolve, never saved at quit, and the
   repositories are read again when it stops, as after setup. Timber makes
-  its recovery backup first, ignored files included, and prints nothing until
-  it is made: with a 283 MB `node_modules` that was 48 seconds of an empty
-  pane (issue 1004). So the main process writes one dim line into the session
-  as it starts, before anything Timber prints (`resolveStartNote` in
-  `src/shared/terminal.ts`), saying that Timber backs up first and can print
-  nothing until then. When the session ends, Timber's own message stays above,
+  its recovery backup first, a Git snapshot of the tracked and untracked
+  files without the ignored ones, and says so in the terminal as it starts.
+  When the session ends, Timber's own message stays above,
   and the main process writes how Timber ended below it (`timberEndedNote`:
   first a reset of the input and cursor modes an agent may have left on,
   then "Timber exited with code 1. Its message is above."). Unlike
@@ -11645,7 +11631,7 @@ notice instead.
   handoff field, tied to it with `aria-describedby`, from the scope's own
   `[agent]` command and the handoff as chosen. The mock engine acts it out
   (`setupOf` in `src/mainview/engine/mock-terminals.ts`): only while its
-  pretend rebase is paused, printing the start note and what would run and
+  pretend rebase is paused, printing Timber's backup line and what would run and
   adding Timber's protected recovery backup to the pretend backups.
   `endRebaseResolves(1)` makes it end at once with Timber's message and the
   end note. Its sample machine `[agent]` has `resolve_handoff = "claude"`,
@@ -11675,12 +11661,10 @@ notice instead.
   (`backupPausedRebaseArguments` in `src/shared/backups.ts`), and reads the
   record with `readBackupCreateResult`: `created` needs `pausedRebase:
   true`, the same worktree, an ID, and a commit, and exit 1 after it is a
-  warning (expired backups not cleaned up); `refused` is Timber's refusal;
-  a run with no record whose output is `error: unknown option
-  '--paused-rebase'` is `unsupported`, a Timber released before that
-  option. The mock engine acts it out in
+  warning (expired backups not cleaned up); `refused` is Timber's refusal.
+  The mock engine acts it out in
   `src/mainview/engine/mock-backups.ts` (`endPausedRebaseBackups` picks
-  `works`, `refused`, `unsupported`, or `cleanup-partial`), and its sample
+  `works`, `refused`, or `cleanup-partial`), and its sample
   `/work/storefront` has its own `[agent]` with no handoff.
 - **Afterwards.** The store reads the repository again before it answers,
   whatever the outcome, even when the engine does not answer.
@@ -14267,10 +14251,6 @@ could find another `timber` on PATH than the one the app runs.
   shared `~/.agents/skills` folder whatever `CODEX_HOME` or `GROK_HOME`
   says, so only Claude Code's folder varies. The mock gives each Claude Code
   row's folder a target of its own, from the mock's saved preferences.
-- **Pin.** `timber-pin.json` names Timber 0.5.0, the first release with
-  `skills`. The required version stays 0.3.0: a Timber without `skills`
-  only hides the group.
-
 ## Phone bridge
 
 A phone on the same Wi-Fi can see and, in later issues, drive the workspace
@@ -15792,65 +15772,8 @@ Electrobun's updater (`src/bun/app-updates.ts`, issue 32).
   `timber` executable and reads version 1 of its JSON records, which keeps the
   two releasable apart. Timber calls that interface experimental, so a new
   schema version means a change here.
-- **The Timber that `listWorkflows` needs.** The app requires Timber 0.1.2,
-  taken to be the next release, because `__app-config` and one-off workflows
-  are on Timber's main branch but in no release yet. Until 0.1.2 is out, the
-  app finds no Timber new enough, CI cannot install it, and a build of
-  Timber's main branch still calls itself 0.1.1. If that release gets
-  another number, change `REQUIRED_TIMBER_VERSION` in
-  `src/shared/timber-version.ts`, its test, the line in
-  [Finding Timber](#finding-timber), the README, and `TIMBER_VERSION` in the CI and release
-  workflows together.
-- **The Timber that pull requests need.** `__app-pr` is on Timber's main
-  branch only. With Timber 0.1.2 every repository says "PRs unknown", with
-  Timber's "unknown command" in the tooltip. The required version is not
-  raised for it, because nothing else depends on it; raise it with the next
-  Timber release, as for `listWorkflows` above.
-- **The Timber that linked issues need.** The `issue` field of `ls --json`
-  and `__app-issue` are on Timber's main branch only. With Timber 0.1.2 no
-  issue shows at all, since its records have no `issue` field. Raise the
-  required version with the next Timber release, as for pull requests.
-- **The Timber that issue suggestions need.** `__app-issues` is on Timber's
-  main branch only. With Timber 0.1.3 the New worktree dialog shows no
-  suggestions, no opening list of the sprint's issues, and a quiet hint that
-  they need a Timber built from its main branch, and the issues board says
-  the same. Raise the required version
-  with the next Timber release, and name it in the board's message.
-- **The Timber that Start work needs.** `timber new --branch` and
-  `--assign`, the record's `assignment`, and `assignedToMe` in
-  `__app-issues` are on Timber's main branch only (Timber's issues 214 and
-  215). With Timber 0.1.4, Start work fails with "This Timber does not know
-  --assign" and creates nothing, and no card can tell whose an issue is,
-  so every card keeps Start work and only Timber's refusal says whose
-  the issue is.
-  Raise `REQUIRED_TIMBER_VERSION` to the first release that has them, as
-  for `listWorkflows` above.
-- **The Timber that backups need.** `backup list --json`, `backup restore
-  --result-file`, and `__app-backup delete` are on Timber's main branch
-  only, which still calls itself 0.1.2. With released Timber 0.1.2 the
-  section never shows (see [recovery backups](#recovery-backups)). When a
-  Timber release has them, check for its version instead of reading the
-  "unknown command" text.
-- **The Timber that removing a leftover needs.** `removable` in `backup list
-  --json` and `__app-backup delete --name` are on Timber's main branch only
-  (Timber's issue 350, PR 351), after 0.5.6. With 0.5.6 or earlier, the
-  bundled Timber included, no entry is marked removable, so there is no
-  Remove. CI's Timber skips the contract cases and the test in
-  `tests/backups.test.ts` that remove a real one; run them with a Timber
-  built from main and named in `TIMBER_APP_TIMBER_PATH`. Nothing else
-  depends on it: raise `timber-pin.json` with the next Timber release.
-- **The Timber that the Workflows group needs.** Saving named workflows
-  through `__app-config apply` (Timber's issue 251, PR 252, commit 41e543c)
-  is on Timber's main branch only, which still calls itself 0.2.0. The
-  released 0.2.0, which `timber-pin.json` bundles and CI installs, refuses a
-  draft that sets `workflows` ("workflows cannot be changed here"), and the
-  group says a newer Timber is needed; every other group saves as before.
-  The tests that save workflows through a real Timber skip with it. When a
-  Timber release has it, raise `REQUIRED_TIMBER_VERSION` and
-  `timber-pin.json` to it together, as for `listWorkflows` above.
-- **Backups made by a rebase.** Timber makes backups only with `timber
-  backup create`. An assisted rebase that makes one first is planned in
-  Timber's issue 59. The section is called "Backups" until then.
+- **Backups made by a rebase.** `timber rebase --resolve` makes a backup
+  too, not only `timber backup create`. The section is called "Backups".
 - **Linux desktop shortcut.** Electrobun's installer adds one to `~/Desktop`
   without asking, and offers no way to turn that off (see
   [installing the Linux build](#installing-the-linux-build)). Accepted for

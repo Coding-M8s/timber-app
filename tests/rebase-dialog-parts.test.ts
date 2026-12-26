@@ -6,7 +6,7 @@ import {
 import { handoffSettingsRequest } from "../src/mainview/rebase-format";
 import type { RebaseWorktreeRequest } from "../src/mainview/store/state";
 import { handoffMismatch } from "../src/mainview/timber-settings-format";
-import { resolveStartNote, timberEndedNote } from "../src/shared/terminal";
+import { timberEndedNote } from "../src/shared/terminal";
 import type { TimberSettingsReadResult, TimberValues } from "../src/shared/timber-config";
 import { RESOLVE_NOTE_LIMIT, rebaseResolveArguments, resolveNoteOf } from "../src/shared/timber-rebase";
 
@@ -95,10 +95,6 @@ describe("a handoff that does not match the coding assistant (issue 1004)", () =
 });
 
 describe("what the Resolve session says in its terminal (issue 1004)", () => {
-	test("at the start, that Timber backs up first and can print nothing until then, dim, on its own line", () => {
-		expect(resolveStartNote("/work/feat")).toBe("\x1b[2mTimber backs up /work/feat first, ignored files too, then starts the coding assistant here. It can print nothing until the backup is made, which can take a while in a big worktree.\x1b[0m\r\n");
-	});
-
 	test("at the end, how Timber ended after a reset of the input modes its agent may have left on, pointing to its message only when it failed", () => {
 		const failed = timberEndedNote({ exitCode: 1, signal: null });
 		expect(failed.startsWith("\x1b[?1000l")).toBe(true);

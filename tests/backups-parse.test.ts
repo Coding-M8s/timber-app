@@ -269,9 +269,7 @@ describe("readBackupCreateResult (issue 779)", () => {
 		expect(readBackupCreateResult(refused, WORKTREE)).toMatchObject({ outcome: "refused", failure: { diagnostic: "No rebase is paused in this worktree." } });
 	});
 
-	test("a Timber without --paused-rebase is unsupported, and any other run with no record failed", () => {
-		const old = { command: "timber backup create", result: readTimberResult("backup-create", null, 1), output: { text: "error: unknown option '--paused-rebase'\n", truncated: false } };
-		expect(readBackupCreateResult(old, WORKTREE).outcome).toBe("unsupported");
+	test("a run with no record failed", () => {
 		expect(readBackupCreateResult(runOf("backup-create", null, 1), WORKTREE)).toMatchObject({ outcome: "failed", ran: true });
 	});
 

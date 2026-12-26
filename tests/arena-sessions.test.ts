@@ -83,7 +83,7 @@ function setup() {
 	const settings = createMockEngine();
 	const state: ArenaSessionsState & Pick<AppState, "tab" | "selection"> = {
 		...initialState,
-		timber: { known: true, status: { state: "ready", source: "bundled", path: "/usr/bin/timber", version: "0.5.0" } },
+		timber: { known: true, status: { state: "ready", source: "bundled", path: "/usr/bin/timber", version: "0.5.7" } },
 		repositories: [repository([ONE, TWO])],
 		arenas: { [REPO]: listOf(BOTH) },
 	};

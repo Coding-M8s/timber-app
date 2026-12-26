@@ -477,26 +477,6 @@ export function makeLeftover(repository: string): string {
 }
 
 /**
- * Whether a Timber can remove the leftover of an interrupted backup: its list
- * says for every entry that is not usable whether it is removable. Asked by
- * that field, not by the version, which Timber's main branch shares with a
- * release that has no such field.
- */
-export function removesLeftovers(timber: string | null): boolean {
-	if (timber === null) return false;
-	const probe = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-probe-")));
-	try {
-		git(probe, "init", "-q");
-		privateStorage(probe, "stray");
-		const listed = Bun.spawnSync([timber, "backup", "list", "--json"], { cwd: probe, stdin: "ignore", stdout: "pipe", stderr: "pipe", env: isolatedEnvironment(probe), timeout: 10_000 });
-		const entry = listed.stdout.toString().startsWith("{") ? JSON.parse(listed.stdout.toString()).notUsable?.[0] : undefined;
-		return entry !== undefined && "removable" in entry;
-	} finally {
-		rmSync(probe, { recursive: true, force: true });
-	}
-}
-
-/**
  * Run Git in a real temporary repository, with a fixed identity and no user
  * configuration. Automatic maintenance is off so that no background job
  * changes `.git` while a test compares it before and after.
@@ -538,12 +518,13 @@ export const gitIdentity = { GIT_AUTHOR_NAME: "Timber Test", GIT_AUTHOR_EMAIL: "
 /**
  * An environment for running the real Timber: this process's, with a new home
  * `root/home` of its own and no user or system Git configuration, so Timber's
- * first-use marker and any user configuration stay out of the test.
+ * first-use marker and any user configuration stay out of the test. Nor does
+ * it reach the system keyring, where Timber keeps logins.
  */
 export function isolatedEnvironment(root: string): Record<string, string | undefined> {
 	const home = join(root, "home");
 	mkdirSync(home);
-	return { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, ".config"), XDG_STATE_HOME: join(home, ".local", "state"), GIT_CONFIG_GLOBAL: "", GIT_CONFIG_NOSYSTEM: "1" };
+	return { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, ".config"), XDG_STATE_HOME: join(home, ".local", "state"), GIT_CONFIG_GLOBAL: "", GIT_CONFIG_NOSYSTEM: "1", TIMBER_KEYRING: "off" };
 }
 
 /** A Timber of `version` found ready: `ready(path)`, or `ready(path, otherVersion)`. */

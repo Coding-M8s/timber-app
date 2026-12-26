@@ -481,15 +481,13 @@ export interface ReportedWorktree {
  * `worktree`, never to start over. A failure with `worktree` null says
  * nothing about what exists, so read the list again. `assignment` is there
  * only when `timber new` ran with `--assign` and its record
- * says what it did about the assignee. `baseLeftOut` is there only when
- * `timber open` was asked for a base, this Timber has no `open --base`, and
- * the command ran again without it, so no base was saved.
+ * says what it did about the assignee.
  */
 export type WorktreeCommandResult =
-	| { outcome: "succeeded"; worktree: ReportedWorktree; created: boolean; setupSkipped: boolean; assignment?: Assignment; baseLeftOut?: true }
+	| { outcome: "succeeded"; worktree: ReportedWorktree; created: boolean; setupSkipped: boolean; assignment?: Assignment }
 	/** The person closed Timber's own chooser before anything was changed. */
 	| { outcome: "cancelled" }
-	| { outcome: "failed"; failure: TimberFailure; worktree: ReportedWorktree | null; created: boolean; setupSkipped: boolean; assignment?: Assignment; baseLeftOut?: true };
+	| { outcome: "failed"; failure: TimberFailure; worktree: ReportedWorktree | null; created: boolean; setupSkipped: boolean; assignment?: Assignment };
 
 /** A branch offered for picking wherever a branch is typed. Only a suggestion: any text may be typed instead. */
 export interface BranchSuggestion {

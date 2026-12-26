@@ -2144,7 +2144,7 @@ sleep 5
 				const timber = join(bin, "timber");
 				writeFileSync(timber, "#!/bin/sh\necho setup-out\nexit 2\n");
 				chmodSync(timber, 0o755);
-				return async () => ({ state: "ready", source: "path", path: timber, version: "0.5.0" });
+				return async () => ({ state: "ready", source: "path", path: timber, version: "0.5.7" });
 			}
 
 			test("happens to a worktree's setup too, which keeps its name and how it ended, not an agent's mark (issue 885)", async () => {
@@ -2205,7 +2205,7 @@ sleep 5
 
 			test("runs the Timber found, by its arguments, with a hostile note as one argument no shell reads", async () => {
 				const timber = argvTimber();
-				startWithAgents({ timber: async () => ({ state: "ready", source: "path", path: timber.path, version: "0.5.0" }), rebasePaused: async () => true });
+				startWithAgents({ timber: async () => ({ state: "ready", source: "path", path: timber.path, version: "0.5.7" }), rebasePaused: async () => true });
 				const note = "Keep \"both\" sides; don't run $(touch pwned) or `touch pwned2`\n-x --base main";
 				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, timberRebaseResolve: { note } });
 				if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
@@ -2217,7 +2217,7 @@ sleep 5
 
 			test("a blank note leaves --resolve-note out", async () => {
 				const timber = argvTimber();
-				startWithAgents({ timber: async () => ({ state: "ready", source: "path", path: timber.path, version: "0.5.0" }), rebasePaused: async () => true });
+				startWithAgents({ timber: async () => ({ state: "ready", source: "path", path: timber.path, version: "0.5.7" }), rebasePaused: async () => true });
 				expect((await sessions.open({ repository, worktree, cols: 80, rows: 24, timberRebaseResolve: {} })).outcome).toBe("opened");
 				expect(await until(() => timber.args().length > 0)).toBe(true);
 				expect(timber.args()).toEqual(["rebase", "--resolve", "--", worktree]);
@@ -2225,7 +2225,7 @@ sleep 5
 
 			test("with no rebase paused, as Git says in the worktree, Timber is not started, since it would start a new rebase", async () => {
 				const timber = argvTimber();
-				startWithAgents({ timber: async () => ({ state: "ready", source: "path", path: timber.path, version: "0.5.0" }) });
+				startWithAgents({ timber: async () => ({ state: "ready", source: "path", path: timber.path, version: "0.5.7" }) });
 				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, timberRebaseResolve: {} });
 				expect(result).toEqual({ outcome: "failed", message: `No rebase is paused in ${worktree} now, so Timber was not asked to resolve one. Nothing was started.` });
 				expect(sessions.list()).toEqual([]);
@@ -2235,7 +2235,7 @@ sleep 5
 				const timber = argvTimber();
 				startWithAgents({ rebasePaused: async () => true });
 				expect(await sessions.open({ repository, worktree, cols: 80, rows: 24, timberRebaseResolve: {} })).toMatchObject({ outcome: "not-configured" });
-				startWithAgents({ timber: async () => ({ state: "ready", source: "path", path: timber.path, version: "0.5.0" }), rebasePaused: async () => true });
+				startWithAgents({ timber: async () => ({ state: "ready", source: "path", path: timber.path, version: "0.5.7" }), rebasePaused: async () => true });
 				for (const extra of [{ agent: "Claude Code" }, { timberWorktreeSetup: {} }, { name: "mine" }, { timberRebaseResolve: { note: "x".repeat(4001) } }, { timberRebaseResolve: { note: 7 as never } }]) {
 					expect(await sessions.open({ repository, worktree, cols: 80, rows: 24, timberRebaseResolve: {}, ...extra })).toMatchObject({ outcome: "failed" });
 				}
@@ -2251,25 +2251,14 @@ sleep 5
 				return path;
 			}
 
-			test("says at once that Timber backs up first, while Timber has printed nothing yet (issue 1004)", async () => {
-				const path = scriptedTimber("sleep 30");
-				startWithAgents({ timber: async () => ({ state: "ready", source: "path", path, version: "0.5.3" }), rebasePaused: async () => true });
-				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, timberRebaseResolve: {} });
-				if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
-				await seen(result.session.id, `Timber backs up ${worktree} first, ignored files too`);
-				expect(printed(result.session.id)).toContain("It can print nothing until the backup is made");
-				expect(sessions.list()[0]!.state.kind).toBe("running");
-			});
-
 			test("one that ends keeps Timber's message and says how it ended below it, and stays ended (issue 1004)", async () => {
 				const path = scriptedTimber("echo 'error: The rebase is still paused with unmerged paths' >&2\nexit 1");
-				startWithAgents({ timber: async () => ({ state: "ready", source: "path", path, version: "0.5.3" }), rebasePaused: async () => true });
+				startWithAgents({ timber: async () => ({ state: "ready", source: "path", path, version: "0.5.7" }), rebasePaused: async () => true });
 				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, timberRebaseResolve: {} });
 				if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
 				expect(await until(() => sessions.list()[0]?.state.kind === "exited")).toBe(true);
 				const text = printed(result.session.id);
 				expect(text).toContain("Timber exited with code 1. Its message is above.");
-				expect(text.indexOf("error: The rebase is still paused")).toBeGreaterThan(text.indexOf("Timber backs up"));
 				expect(text.indexOf("Timber exited with code 1")).toBeGreaterThan(text.indexOf("error: The rebase is still paused"));
 				expect(sessions.list()[0]).toMatchObject({ kind: "timber", name: "Resolve", state: { kind: "exited", exitCode: 1 } });
 			});

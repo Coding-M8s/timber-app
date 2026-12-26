@@ -82,16 +82,14 @@ describe("Send to agent", () => {
 		expect(after.at(-1)).toMatchObject({ id: sent.backup, worktreePath: FEATURE });
 	});
 
-	test("when the backup is refused or this Timber cannot make it, nothing is sent", async () => {
-		for (const ending of ["refused", "unsupported"] as const) {
-			const { engine, store, agent, message } = await paused();
-			engine.endPausedRebaseBackups(ending);
-			const sent = await store.sendRebaseConflicts({ worktree: feature.id, session: agent.id, message, backup: null, size: SIZE });
-			expect(sent.backup).toBeNull();
-			expect(sent.failure).not.toBeNull();
-			expect(sent.problem).toBe(backupNotMade({ outcome: ending, failure: sent.failure! }));
-			expect(engine.pastedInto(agent.id)).toEqual([]);
-		}
+	test("when the backup is refused, nothing is sent", async () => {
+		const { engine, store, agent, message } = await paused();
+		engine.endPausedRebaseBackups("refused");
+		const sent = await store.sendRebaseConflicts({ worktree: feature.id, session: agent.id, message, backup: null, size: SIZE });
+		expect(sent.backup).toBeNull();
+		expect(sent.failure).not.toBeNull();
+		expect(sent.problem).toBe(backupNotMade({ outcome: "refused", failure: sent.failure! }));
+		expect(engine.pastedInto(agent.id)).toEqual([]);
 	});
 
 	test("sending again after the backup was made reuses it rather than backing up twice", async () => {

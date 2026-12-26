@@ -9,10 +9,11 @@ import { syncTargetOf } from "./sync-actions";
  * and Sync base, which brings a local base up to its upstream. Pure: the main
  * process runs Git and hands its answers here (see src/bun/base-refs.ts).
  *
- * Timber's `new --base` takes a branch or a full commit hash. It refuses a tag
- * and an abbreviated hash, and it does not fetch a remote base. So the app
- * reads what was typed first and gives Timber only an exact name: a branch's
- * full ref, or a commit's full hash. Timber then judges it as it always does.
+ * Timber's `new --base` takes a branch, a tag, or a full commit hash, fetches
+ * a remote branch first, and refuses an abbreviated hash. The app reads what
+ * was typed first, to say what it names and why it names nothing, and gives
+ * Timber only an exact name: a branch's full ref, or a commit's full hash.
+ * Timber then judges it as it always does.
  */
 
 /** Ask what a typed base names in a repository in the app's list. Read-only. */
@@ -178,12 +179,8 @@ export interface BaseFetchRequest {
 	branch: string;
 }
 
-/**
- * How the fetch of a remote base ended. `missing` is true when the remote
- * said it has no such branch. Otherwise, as offline, a branch fetched before
- * is used as of that fetch, and one never fetched is not.
- */
-export type BaseFetchResult = { outcome: "fetched"; commit: string } | { outcome: "failed"; message: string; missing?: boolean };
+/** How the fetch of a remote base ended. A failed one creates no worktree. */
+export type BaseFetchResult = { outcome: "fetched"; commit: string } | { outcome: "failed"; message: string };
 
 /**
  * Whether Sync base is offered for a base read: a local branch behind its

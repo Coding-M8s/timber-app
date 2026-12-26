@@ -99,13 +99,13 @@ export const samplePullRequests: Readonly<Record<string, PullRequest>> = {
 		description: "Sends `RateLimit-Remaining` and `RateLimit-Reset` on every answer.",
 	}),
 	// billing is on Bitbucket, beside its Jira issue (see samplePullRequestHosts). Timber
-	// says who opened each pull request there as on GitHub, from the first Timber after
-	// 0.5.2 (Coding-M8s/timber#321): this one is the signed-in account's own.
+	// says who opened each pull request there as on GitHub (Coding-M8s/timber#321):
+	// this one is the signed-in account's own.
 	"feat/invoices": pullRequest(8, "billing", "Draft invoices", {
 		url: "https://bitbucket.org/example/billing/pull-requests/8",
 		viewerIsAuthor: true,
 		state: "draft",
-		// Bitbucket says it conflicts with main, as the first Timber after 0.5.4 reports (issue 1027).
+		// Bitbucket says it conflicts with main (issue 1027).
 		mergeable: "conflicting",
 		summary: "pending",
 		reviewers: [bitbucketReviewer("Erin Example", "requested", "erin-example")],
@@ -115,7 +115,7 @@ export const samplePullRequests: Readonly<Record<string, PullRequest>> = {
 	// The head branches of pull requests the sample trackers link to issues (./mock-issue-lists.ts), once checked out from the board.
 	"feat/linked-issue-header": pullRequest(48, "timber", "Show the linked issue in the header", { description: "Closes #42." }),
 	"fix/explain-arena": pullRequest(50, "timber", "Explain why New arena is disabled", { state: "draft", summary: "pending" }),
-	// Who opened it is not known, as from a Timber before Coding-M8s/timber#321 or one whose
+	// Who opened it is not known, as with a
 	// Bitbucket token cannot read the signed-in account (no read:user:bitbucket scope).
 	"release/2.4": pullRequest(5, "billing", "Release 2.4", { url: "https://bitbucket.org/example/billing/pull-requests/5", state: "closed", summary: "none", runs: [], review: "none", viewerIsAuthor: null }),
 	// Someone else's pull request on Bitbucket.

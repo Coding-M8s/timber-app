@@ -170,14 +170,15 @@ describe("the Start from field", () => {
 		expect(calls).toEqual(["fetch", "new refs/remotes/origin/new-work"]);
 	});
 
-	test("offline, a remote branch fetched before is used as of that fetch", async () => {
+	test("offline, no worktree is made even from a remote branch fetched before, since Timber fetches it too", async () => {
 		const remote: BaseRead = { kind: "remote", remote: "origin", branch: "main", argument: "refs/remotes/origin/main", commit: A };
-		const made: (string | null)[] = [];
-		await newWorktreeFrom({ fetchBaseBranch: async () => ({ outcome: "failed", missing: false, message: "Could not fetch origin/main: offline." }) }, { ...request, base: "origin/main" }, remote, async chosen => {
-			made.push(chosen.base);
+		let made = false;
+		const result = await newWorktreeFrom({ fetchBaseBranch: async () => ({ outcome: "failed", message: "Could not fetch origin/main: offline." }) }, { ...request, base: "origin/main" }, remote, async () => {
+			made = true;
 			return { outcome: "cancelled" } as WorktreeCommandResult;
 		});
-		expect(made).toEqual(["refs/remotes/origin/main"]);
+		expect(made).toBe(false);
+		expect(result).toMatchObject({ outcome: "failed", created: false, failure: { diagnostic: "Could not fetch origin/main: offline. No worktree was made." } });
 	});
 
 	test("Create waits for a base not read yet, and not for an empty one", () => {

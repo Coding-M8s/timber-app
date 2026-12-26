@@ -151,7 +151,7 @@ describe.skipIf(process.platform === "win32")("the main process side, with a sta
 			"",
 		].join("\n"));
 		chmodSync(path, 0o755);
-		return { state: "ready", source: "bundled", path, version: "0.5.0" };
+		return { state: "ready", source: "bundled", path, version: "0.5.7" };
 	}
 	const ran = () => readFileSync(join(root, "bin", "arguments"), "utf8").trim().split("\n");
 	const ranIn = () => readFileSync(join(root, "bin", "folders"), "utf8").split("\n").slice(0, -1);
@@ -329,7 +329,7 @@ describe.skipIf(!hasSkills(realTimber))("with the real Timber", () => {
 
 	test("install writes each stub, status says so, and remove takes them out", async () => {
 		const environment = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), XDG_CONFIG_HOME: join(home, ".config") };
-		const skill = createAgentSkill({ timber: async () => ({ state: "ready", source: "path", path: realTimber!, version: "0.5.0" }), environment, folder: home });
+		const skill = createAgentSkill({ timber: async () => ({ state: "ready", source: "path", path: realTimber!, version: "0.5.7" }), environment, folder: home });
 		const before = await skill.read();
 		if (before.kind !== "status") throw new Error(`Not read: ${JSON.stringify(before)}`);
 		expect(before.status.targets.every(target => target.state === "missing")).toBe(true);
@@ -353,7 +353,7 @@ describe.skipIf(!hasSkills(realTimber))("with the real Timber", () => {
 		mkdirSync(join(home, ".claude-personal"));
 		const environment = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), XDG_CONFIG_HOME: join(home, ".config") };
 		const agents: AgentSetting[] = [{ name: "Personal", command: "claude", configFolder: "~/.claude-personal" }];
-		const skill = createAgentSkill({ timber: async () => ({ state: "ready", source: "path", path: realTimber!, version: "0.5.0" }), agents: async () => agents, environment, folder: home });
+		const skill = createAgentSkill({ timber: async () => ({ state: "ready", source: "path", path: realTimber!, version: "0.5.7" }), agents: async () => agents, environment, folder: home });
 		const stubs = [join(home, ".claude", "skills", "timber", "SKILL.md"), join(home, ".claude-personal", "skills", "timber", "SKILL.md")];
 
 		const installed = await skill.change("install");

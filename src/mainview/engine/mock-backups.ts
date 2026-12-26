@@ -21,12 +21,11 @@ export type BackupEnding = typeof BACKUP_ENDINGS[number];
 /**
  * How an acted `timber backup create --paused-rebase` ends where a rebase is
  * paused: the backup is made ("works"), Timber refuses ("refused", as its
- * storage warning does without a terminal), the Timber found has no such
- * option ("unsupported"), or the backup is made but removing expired ones
- * before it did not finish ("cleanup-partial", exit 1). Where no rebase is
+ * storage warning does without a terminal), or the backup is made but
+ * removing expired ones before it did not finish ("cleanup-partial", exit 1). Where no rebase is
  * paused, Timber refuses whatever the ending.
  */
-export const PAUSED_BACKUP_ENDINGS = ["works", "refused", "unsupported", "cleanup-partial"] as const;
+export const PAUSED_BACKUP_ENDINGS = ["works", "refused", "cleanup-partial"] as const;
 export type PausedBackupEnding = typeof PAUSED_BACKUP_ENDINGS[number];
 
 export interface BackupControls {
@@ -186,9 +185,6 @@ export function createMockBackups(options: MockBackupOptions): BackupCapabilitie
 		pausedBackups += 1;
 		await wait();
 		const command = describeTimberCommand(backupPausedRebaseArguments(worktree, RESULT_FILE_PLACEHOLDER));
-		if (pausedEnding === "unsupported") {
-			return readBackupCreateResult({ command, result: readTimberResult("backup-create", null, 1), output: { text: "error: unknown option '--paused-rebase'\n", truncated: false } }, worktree);
-		}
 		const { fields, diagnostic } = pausedBackupMade(repository, worktree);
 		const text = record("backup-create", repository, diagnostic, fields);
 		const printed = fields.id === null ? "" : `Backup created: ${fields.id}\n`;
