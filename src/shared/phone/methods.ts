@@ -15,7 +15,7 @@ import { ISSUE_CREATE_WAIT_MS, type PhoneIssueWrites, issueUpdatePermission, rea
 import type { AppCode } from "./offer";
 import { readAddFolderParams, readHostFoldersParams, readRemovePathParams } from "./repository-params";
 import { readBotSwitchParams } from "./bot-params";
-import { readDispatchParams, readQueueChangeParams } from "./dispatch-params";
+import { readArenaModelsParams, readDispatchParams, readQueueChangeParams } from "./dispatch-params";
 import { readDoneApplyParams, readDonePreviewParams } from "./done-params";
 import { type PushState, type PushSubscriptionData, readPushParams } from "./push";
 import { type PhoneFileEditing, type PhoneFileSaveCalls, readFileSavePartParams, readFileSaveStartParams } from "./file-saves";
@@ -138,12 +138,20 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  *
  * Issue 1094 (dispatch from the phone): dispatchIssues and changeDispatchQueue
  * are the window's own Dispatch and its one queue, taken only in the shapes of
- * ./dispatch-params.ts: names of issues, workflows, and agents and the limit,
- * never a command, and for the queue only Start now and Remove. Both are
+ * ./dispatch-params.ts: names of issues, workflows, agents, models, and effort
+ * levels, the limit, and a digest of what the phone showed, never a command,
+ * and for the queue only Start now and Remove. Both are
  * refused while Orchestration is off, and dispatchIssues for an issue that
- * listIssues did not answer to a phone or an agent the desktop does not offer
- * (src/bun/phone-dispatch.ts), which asks again right before it dispatches
+ * listIssues did not answer to a phone, an agent the desktop does not offer, or
+ * a command that is not what the phone showed (src/bun/phone-dispatch.ts), which asks again right before it dispatches
  * whether Orchestration is on and the phone is still paired.
+ *
+ * Issue 1237 (model, effort, and crew on the phone): readDispatchAgents
+ * answers each saved agent's name, command, and whether it was found, so the
+ * phone shows what starts before it runs, and only while Orchestration is on
+ * (src/bun/phone-handlers.ts). A command can hold tokens: it is never logged or
+ * kept. listArenaModels is the window's own read of a tool's models, for a
+ * repository in the list.
  *
  * Issue 818 (commit history): readCommitHistory, readCommitFiles, and
  * readCommitFileDiff are the window's own reads (issue 836), taken only in the
@@ -400,6 +408,9 @@ export const PHONE_METHODS = {
 	finishOperation: { kind: "engine", writes: true, wait: "write", permission: "conflicts", params: (params: unknown) => checked(readFinishParams, params) },
 	// Issue 455: the Actions of a worktree.
 	listStartableAgents: { kind: "engine", writes: false, wait: "answer", params: none },
+	// Issue 1237: the saved agents with their commands, and a tool's models, for the Dispatch screen.
+	readDispatchAgents: { kind: "engine", writes: false, wait: "answer", params: none },
+	listArenaModels: { kind: "engine", writes: false, wait: "read", waitMs: 60_000, params: (params: unknown) => checked(readArenaModelsParams, params) },
 	// Issue 950: what the start sheet offers, by name only: the found agents with their registry id for the icon, and the saved multiplexers.
 	listSessionStarts: { kind: "engine", writes: false, wait: "answer", params: none },
 	readSetupWait: { kind: "engine", writes: false, wait: "answer", params: (params: unknown) => checked(readRepositoryParam, params) },

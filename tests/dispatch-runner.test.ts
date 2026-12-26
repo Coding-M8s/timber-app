@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { crewRolesOf } from "../src/shared/dispatch";
 import { dispatchWorktreeRequest } from "../src/shared/dispatch";
 import type { WorktreeCommandResult } from "../src/shared/model";
 import type { SetupWait } from "../src/shared/setup-wait";
@@ -227,7 +228,8 @@ describe("a crew (issue 1231)", () => {
 		scene.runner.resume(false);
 		await settle();
 		const state = await scene.state();
-		expect(state.implementer).toEqual({ agent: "Claude Code", model: "opus" });
+		expect(state.crews).toEqual([{ name: "Duo", implementer: { agent: "Claude Code", model: "opus" } }]);
+		expect(state.crew).toBe("Duo");
 		expect(state.workers).toMatchObject([{ key: "51", ...chosen }]);
 		expect(state.queue).toMatchObject([{ key: "52", ...chosen }]);
 		expect(scene.opened.map(({ agent, model, effort }) => ({ agent, model, effort }))).toEqual([{ agent: "Codex", model: "gpt-5", effort: "high" }]);
@@ -237,9 +239,9 @@ describe("a crew (issue 1231)", () => {
 		const scene = setUp();
 		const judged = async (agent: string) => {
 			scene.switches.implementer = { agent };
-			return (await scene.state()).implementer;
+			return crewRolesOf(await scene.state(), undefined).implementer;
 		};
-		expect((await scene.state()).implementer).toBeUndefined();
+		expect(await scene.state()).not.toHaveProperty("crews");
 		expect(await judged("Codex")).toEqual({ agent: "Codex" });
 		expect(await judged("Helium")).toEqual({ agent: "Helium", deleted: true });
 		scene.agents.push({ name: "Mine", command: "cursor-agent" });
@@ -248,10 +250,10 @@ describe("a crew (issue 1231)", () => {
 
 	test("its label rules are told in their order, each judged as the implementer is (issue 1240)", async () => {
 		const scene = setUp();
-		expect((await scene.state()).labelRules).toBeUndefined();
+		expect(crewRolesOf(await scene.state(), undefined).labelRules).toBeUndefined();
 		scene.agents.push({ name: "Mine", command: "cursor-agent" });
 		scene.switches.rules = [{ label: "docs", agent: "Mine" }, { label: "bug", agent: "Helium" }, { label: "ui", agent: "Codex", model: "gpt-5" }];
-		expect((await scene.state()).labelRules).toEqual([
+		expect(crewRolesOf(await scene.state(), undefined).labelRules).toEqual([
 			{ label: "docs", agent: "Mine", why: expect.stringContaining("Mine cannot be the implementer.") },
 			{ label: "bug", agent: "Helium", deleted: true },
 			{ label: "ui", agent: "Codex", model: "gpt-5" },

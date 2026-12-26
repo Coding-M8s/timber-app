@@ -1,4 +1,5 @@
 import { memorySessionStorage } from "../../src/mainview/engine/mock-session-storage";
+import { createArenaCommands } from "../../src/bun/arenas";
 import { isRestoreTag } from "../../src/shared/saved-sessions";
 import { createTerminalRecordings } from "../../src/bun/terminal-recordings";
 import { afterAll, beforeAll, expect } from "bun:test";
@@ -45,7 +46,7 @@ export type ContractEngine = Pick<Engine,
 	| "resolveConflict" | "finishOperation" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff"
 	| "readTrialSections" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "saveTerminalRecording" | "closeTerminal" | "answerTerminal" | "planWithOrchestrator" | "listSleepingSessions" | "wakeSession"
 	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "changeDispatchQueue"
-	| "savePreferences" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys"
+	| "savePreferences" | "readDispatchAgents" | "listArenaModels" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys"
 	| "readBackups" | "deleteBackup" | "readCrewQuestions" | "answerCrewQuestion"
 >;
 
@@ -335,7 +336,10 @@ function bunEngineBy(by: By): EngineFactory {
 			readBranches,
 			// The scene has no remote, so nothing here fetches: the suites check only the refusals of Sync base and the fetch; their runs are tests/base-refs.test.ts's.
 			baseRefs: createBaseRefs({ includes: path => repositories.includes(path), runGit: createGitRunner(), turns: createRepositoryTurns(), fetch: async () => null }),
-			preferences,
+			// The saved agents as the terminals have them, so what each runs is answered beside whether it was found.
+			preferences: { ...preferences, load: async () => ({ ...await preferences.load(), agents: CONTRACT_AGENTS }) },
+			// For the model lists alone: no suite runs an arena.
+			arenas: createArenaCommands({ timber: async () => timber, isListed: path => repositories.includes(path), endSessionsIn: async () => [], runningIn: async () => [], environment }),
 			speech: speech.service,
 			afterPreferencesSaved: (before, after) => followSpeechSwitch(speech.service, before, after),
 			recordings,

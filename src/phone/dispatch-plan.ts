@@ -1,20 +1,18 @@
-import type { DispatchState } from "../shared/dispatch";
+import { type DispatchAgent, type DispatchState, crewRolesOf } from "../shared/dispatch";
 import type { SuggestedIssue } from "../shared/issue-search";
 import type { IssueTrackers } from "../shared/issue-trackers";
 import type { Repository } from "../shared/model";
-import type { SetupWait } from "../shared/setup-wait";
 import type { Workflow } from "../shared/workflows";
-import { type DispatchRow, type DispatchSources, type RowChoice, type RowChoices, PICK_ANOTHER_WORKFLOW, UNTOUCHED, dispatchFollowUps, dispatchRows } from "../mainview/dispatch-format";
+import { startingAgent } from "../mainview/components/worktree-modes/agent-choice";
+import { type DispatchRow, type DispatchSources, type RowChoice, type RowChoices, UNTOUCHED, dispatchRows } from "../mainview/dispatch-format";
 import { freePlaces } from "../mainview/dispatch-queue-format";
-import type { Agents } from "./use-agents";
-import { type RepositoryWorkflows, type RunStep, pickProblem, workflowOptions } from "./workflow-plan";
+import { type RepositoryWorkflows, pickProblem, workflowOptions } from "./workflow-plan";
 
 /**
- * The Dispatch screen's rows and commands (issue 1094): the desktop dialog's
- * own (src/mainview/dispatch-format.ts), over what a phone knows. A phone has
- * the saved agents that were found by name alone, never their commands, and
- * the repository's default agent or the desktop's reason that there is none.
- * Pure.
+ * The Dispatch screen's rows (issues 1094 and 1237): the desktop dialog's own
+ * (src/mainview/dispatch-format.ts), over what a phone reads: the saved agents
+ * with their commands, and the repository's default agent or the desktop's
+ * reason that there is none. Pure.
  */
 
 /** Where the commands go while no issue is ticked. */
@@ -22,15 +20,17 @@ export const TICK_FOR_COMMAND = "Tick an issue to see its command.";
 
 /** What the phone read for the screen. */
 export interface PhoneDispatchReads {
-	repository: Pick<Repository, "worktrees">;
+	repository: Pick<Repository, "path" | "worktrees">;
 	trackers: IssueTrackers | undefined;
 	/** Undefined until read, and null when it could not be. */
 	dispatches: DispatchState | null | undefined;
-	agents: Agents;
+	/** The saved agents, and whether the newest read of them worked. */
+	agents: { saved: readonly DispatchAgent[]; read: boolean };
 	workflows: { result: RepositoryWorkflows | null; problem: string | null };
 }
 
-export function phoneDispatchSources({ repository, trackers, dispatches, agents, workflows }: PhoneDispatchReads, limit: number): DispatchSources {
+/** `crew` is the one picked for this Dispatch, or undefined for the repository's own. */
+export function phoneDispatchSources({ repository, trackers, dispatches, agents, workflows }: PhoneDispatchReads, limit: number, crew?: string, models?: DispatchSources["models"]): DispatchSources {
 	const fallback = workflows.result?.fallback;
 	return {
 		githubRepository: trackers?.ok ? trackers.githubRepository : null,
@@ -38,15 +38,15 @@ export function phoneDispatchSources({ repository, trackers, dispatches, agents,
 		starting: dispatches?.starting ?? [],
 		queue: dispatches?.queue ?? [],
 		free: freePlaces(dispatches ?? undefined, limit),
-		agents: agents.agents.map(name => ({ name, command: "" })),
+		agents: agents.saved.map(({ name, command, agent }) => ({ name, command, ...(agent === undefined ? {} : { agent }) })),
 		// Null until read, so a label rule's agent is not taken for one that is missing.
-		locations: agents.read ? agents.agents.map(name => ({ name, command: "", lookup: { state: "found", path: "" } })) : null,
+		locations: agents.read ? agents.saved.map(({ name, command, lookup }) => ({ name, command, lookup })) : null,
 		// Not known, and not "names none": with no default agent, none of the others takes its place.
 		repositoryAgent: fallback !== undefined && "name" in fallback ? fallback.name : undefined,
 		workflows: workflowOptions(workflows),
 		notOffered: dispatches?.notOffered ?? [],
-		implementer: dispatches?.implementer,
-		labelRules: dispatches?.labelRules,
+		...crewRolesOf(dispatches, crew),
+		...(models === undefined ? {} : { models }),
 	};
 }
 
@@ -61,14 +61,15 @@ function whyNoDefault({ agents, workflows }: PhoneDispatchReads): string {
 	if (!agents.read) return "The desktop's agents are not read yet.";
 	const fallback = workflows.result?.fallback;
 	const why = fallback !== undefined && "reason" in fallback ? `${fallback.reason} ` : "";
-	return agents.agents.length === 0 ? why.trim() || "The desktop found no agent." : `${why}Pick an agent.`;
+	return !agents.saved.some(({ lookup }) => lookup.state === "found") ? why.trim() || "The desktop found no agent." : `${why}Pick an agent.`;
 }
 
 /** A row's problem, in the phone's words where it is about the default agent or about agents not read yet. */
 function saidOnPhone(row: DispatchRow, reads: PhoneDispatchReads): string | null {
 	if (row.problem === null) return null;
 	// The crew's agent has its own reason.
-	return !reads.agents.read || (row.plan.source === "pick" && !row.fromCrew) ? whyNoDefault(reads) : row.problem;
+	const noDefault = row.plan.source === "pick" && startingAgent(row.plan) === null && !row.fromCrew;
+	return !reads.agents.read || noDefault ? whyNoDefault(reads) : row.problem;
 }
 
 /** Why a ticked issue cannot be dispatched as it is chosen, or null. A picked workflow that left the list is never dropped without a word. */
@@ -76,15 +77,10 @@ function problemOf(row: DispatchRow, choice: RowChoice, reads: PhoneDispatchRead
 	if (!row.ticked) return null;
 	const gone = pickProblem(workflowOptions(reads.workflows), choice.workflow);
 	if (gone !== null) return gone;
-	// The provider's reason stands. A phone cannot put an agent in place of a workflow's own, so it picks another workflow there.
-	if (row.barred !== null) return row.plan.source === "workflow" ? `${row.barred} ${PICK_ANOTHER_WORKFLOW}` : row.problem;
-	return saidOnPhone(row, reads);
+	// The provider's reason stands.
+	return row.barred !== null ? row.problem : saidOnPhone(row, reads);
 }
 
 /** The desktop dialog's rows, each problem in words that fit what a phone knows. */
 export const phoneDispatchRows = (issues: readonly SuggestedIssue[], choices: RowChoices, reads: PhoneDispatchReads, sources: DispatchSources): DispatchRow[] =>
 	dispatchRows(issues, choices, sources).map(row => ({ ...row, problem: problemOf(row, choices[row.key] ?? UNTOUCHED, reads) }));
-
-/** What starts after the worktrees, as the desktop's dialog says it. A saved agent is named, without the command a phone does not have. */
-export const phoneFollowUps = (rows: readonly DispatchRow[], wait: SetupWait | null): RunStep[] =>
-	dispatchFollowUps(rows, wait ?? undefined).map(({ note, command }) => command === "" ? { note: note.replace(/:$/, "."), command: null } : { note, command });

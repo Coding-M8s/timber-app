@@ -175,7 +175,10 @@ export function createDispatches(
 		agents: async () => (await preferences.load()).agents,
 		programOf: (executable, args, chosen) => terminals.commandProgram(executable, args, chosen),
 		signInKinds: async () => (await preferences.load()).agentSignInKinds,
-		crew: async repository => crewFor((await preferences.load()).crews, repository),
+		async crews(repository) {
+			const { crews } = await preferences.load();
+			return { list: crews.list, own: crewFor(crews, repository)?.name ?? null };
+		},
 		open: (request, brief) => terminals.open(request, brief === undefined ? undefined : { kind: "prompt", text: brief, brief: true }),
 		sessions: async () => terminals.list(),
 		planFor: row => usage.planFor(row),

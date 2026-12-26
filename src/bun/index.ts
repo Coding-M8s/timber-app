@@ -1426,8 +1426,6 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			// Only names and tools leave the main process, never a preset's command (see ./arenas.ts).
 			listArenaPresets: ([repository]) => arenas.presets(repository),
 			listArenaTools: ([repository]) => arenas.tools(repository),
-			// Timber may run the tool to ask it; it never starts a task (see ./arenas.ts).
-			listArenaModels: ([request]) => arenas.models(request),
 			// The request holds the task: never log it (see ./arenas.ts).
 			newArena: ([request]) => coloredArenas.create(request),
 			// Bots (see ./bots.ts). Records, instructions, comments, and field values are never logged.

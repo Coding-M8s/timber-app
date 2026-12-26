@@ -91,7 +91,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   in src/shared/review-artifact.ts.
 - **Crew.** A named set of roles, with its label rules, saved in Settings,
   Orchestration (issue 1231). One may be the default, and a repository may use
-  its own. `Crew` and `crewFor` in src/shared/crews.ts.
+  its own; a Dispatch may pick another for itself alone (issue 1237). `Crew`
+  and `crewFor` in src/shared/crews.ts.
 - **Default agent.** The agent that starts when nothing picked or named one:
   the repository's agent from Settings, Agents, else the first saved agent
   whose executable was found, else none. `defaultAgent` and

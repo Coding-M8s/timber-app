@@ -62,6 +62,10 @@ export function draftOf(id: number, { brief, branch, agent, model, effort }: Dis
 	return { ...newDraft(id), text: brief, branch, agent, ...fields };
 }
 
+/** The drafts once another crew is picked (issue 1237), as `withCrewPicked` has the rows: one that follows the crew drops the model and effort touched on the last one's implementer. */
+export const withCrewPickedDrafts = (drafts: readonly TaskDraft[]): TaskDraft[] =>
+	drafts.map(({ fields, ...draft }) => draft.agent === undefined || fields === undefined ? draft : { ...draft, fields });
+
 /** The most characters of a suggested issue title. */
 const TITLE_LIMIT = 100;
 

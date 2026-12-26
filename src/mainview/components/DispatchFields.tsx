@@ -1,5 +1,7 @@
+import { type DispatchState, crewOfDispatch } from "../../shared/dispatch";
 import type { Workflow } from "../../shared/workflows";
-import { DEFAULT_EFFORT, describeFixedEffort, describeFixedModel, describeUnlisted } from "../dispatch-format";
+import { CREWS_TEXT } from "../crews-format";
+import { CREW_HINT, CREW_LABEL, DEFAULT_EFFORT, describeFixedEffort, describeFixedModel, describeUnlisted } from "../dispatch-format";
 import type { ModelPick } from "../dispatch-models";
 import { LIMIT_CHOICES, LIMIT_HINT, LIMIT_LABEL, QUEUE_RUNS_TEXT } from "../dispatch-queue-format";
 import { ModelField } from "./worktree-modes/model-field";
@@ -46,6 +48,22 @@ export function DispatchLimitField({ limit, disabled, onLimit }: { limit: number
 				{LIMIT_CHOICES.map(choice => <option key={choice} value={choice}>{choice}</option>)}
 			</select>
 			<span id="dispatch-limit-hint" className="field-hint">{LIMIT_HINT} {QUEUE_RUNS_TEXT}</span>
+		</div>
+	);
+}
+
+/** The crew a Dispatch starts on (issue 1237), only with a crew saved. `pick` is undefined for the repository's own. */
+export function DispatchCrewField({ state, pick, disabled, onPick }: { state: Pick<DispatchState, "crews" | "crew"> | null | undefined; pick: string | undefined; disabled?: boolean; onPick: (crew: string) => void }) {
+	const crews = state?.crews ?? [];
+	if (crews.length === 0) return null;
+	return (
+		<div className="field dispatch-crew">
+			<label className="field-label" htmlFor="dispatch-crew">{CREW_LABEL}</label>
+			<select id="dispatch-crew" className="field-input" aria-describedby="dispatch-crew-hint" value={crewOfDispatch(state, pick)} disabled={disabled} onChange={event => onPick(event.target.value)}>
+				<option value="">{CREWS_TEXT.noCrew}</option>
+				{crews.map(({ name }) => <option key={name} value={name}>{name}</option>)}
+			</select>
+			<span id="dispatch-crew-hint" className="field-hint">{CREW_HINT}</span>
 		</div>
 	);
 }

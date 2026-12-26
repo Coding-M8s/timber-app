@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { NOT_LISTED_TO_DISPATCH } from "../../../src/bun/phone-dispatch";
-import type { DispatchIssue, DispatchRequest } from "../../../src/shared/dispatch";
+import { type DispatchIssue, type DispatchRequest, crewRolesOf } from "../../../src/shared/dispatch";
 import type { DispatchQueueRequest } from "../../../src/shared/dispatch-queue";
 import { type EngineFactory, onScene } from "../engines";
 
@@ -28,7 +28,7 @@ export function dispatchesSuite(engineName: string, factory: EngineFactory): voi
 			const withImplementer = async (agent: string | null, repositories: Record<string, string> = {}) => {
 				const list = [{ name: "Duo", ...(agent === null ? {} : { implementer: { agent, model: "opus" } }) }];
 				expect(await engine().savePreferences({ crews: { list, default: "Duo", repositories } })).toMatchObject({ outcome: "saved" });
-				return (await engine().readDispatches(repository))?.implementer;
+				return crewRolesOf(await engine().readDispatches(repository), undefined).implementer;
 			};
 			expect(await withImplementer("Plain")).toEqual({ agent: "Plain", model: "opus" });
 			expect(await withImplementer("Helium")).toEqual({ agent: "Helium", model: "opus", deleted: true });
@@ -40,11 +40,35 @@ export function dispatchesSuite(engineName: string, factory: EngineFactory): voi
 			const repository = scene().primary;
 			const rules = [{ label: "docs", agent: "Cursor" }, { label: "bug", agent: "Helium" }, { label: "area: phone", agent: "Plain", model: "opus" }];
 			expect(await engine().savePreferences({ crews: { list: [{ name: "Duo", rules }], default: "Duo", repositories: {} } })).toMatchObject({ outcome: "saved" });
-			expect((await engine().readDispatches(repository))?.labelRules).toEqual([
+			expect((await engine().readDispatches(repository))?.crews?.[0]?.labelRules).toEqual([
 				{ label: "docs", agent: "Cursor", why: `Cursor cannot be the implementer. ${CURSOR_WHY}` },
 				{ label: "bug", agent: "Helium", deleted: true },
 				{ label: "area: phone", agent: "Plain", model: "opus" },
 			]);
+		});
+
+		test("every crew is answered, with the repository's own (issue 1237)", async () => {
+			const repository = scene().primary;
+			const list = [{ name: "Duo", implementer: { agent: "Plain" } }, { name: "Lead" }];
+			const crewsOf = async (fallback: string) => {
+				expect(await engine().savePreferences({ crews: { list, default: fallback, repositories: {} } })).toMatchObject({ outcome: "saved" });
+				const { crews, crew } = (await engine().readDispatches(repository))!;
+				return { crews, crew };
+			};
+			expect(await crewsOf("Lead")).toEqual({ crews: list, crew: "Lead" });
+			expect(await crewsOf("")).toEqual({ crews: list, crew: undefined });
+		});
+
+		test("the saved agents are answered with their commands and whether each was found, and nothing else of them (issue 1237)", async () => {
+			const agents = await readOnly(() => engine().readDispatchAgents());
+			const plain = agents.find(({ name }) => name === "Plain")!;
+			expect(plain.command).not.toBe("");
+			expect(plain.lookup).toEqual({ state: "found", path: "" });
+			for (const agent of agents) expect(Object.keys(agent).filter(key => !["name", "command", "agent", "lookup"].includes(key))).toEqual([]);
+		});
+
+		test("models are listed only for a repository in the list (issue 1237)", async () => {
+			expect(await readOnly(() => engine().listArenaModels({ repository: "/not/listed", tool: "codex" }))).toMatchObject({ state: "failed" });
 		});
 
 		test("whether Orchestration is on is answered from the settings", async () => {

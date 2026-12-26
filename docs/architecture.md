@@ -12440,23 +12440,21 @@ none), and how the saved value is read.
   `whyRoleAgentMissing` (`src/mainview/crew-role-format.ts`) says that it is
   not installed, or not looked for yet. Neither puts another agent in its
   place. Only an agent that is no longer saved counts as no role.
-- **The implementer** reaches Dispatch in `DispatchState.implementer`, which
-  the runner reads from the crew and judges (`DispatchParts.crew`), so the window and
-  a phone show the same. Nothing is filled in by the main process: a dispatch
-  names the agent, model, and effort of each issue, so a queued issue and a
-  worker keep them when the crew changes. A phone may name the crew's
-  implementer, or a label rule's agent, in place of a workflow's own agent,
-  and no other (`phone-dispatch.ts`).
+- **The implementer** reaches Dispatch in `DispatchState.crews`, every saved
+  crew with its implementer as the runner judged it (`DispatchParts.crews`),
+  with `crew` naming the repository's own, so the window and a phone show the
+  same. `crewRolesOf` in `src/shared/dispatch.ts` takes the ones of the crew
+  picked in a Dispatch (issue 1237), which is kept nowhere. Nothing is filled
+  in by the main process: a dispatch names the agent, model, and effort of each
+  issue, so a queued issue and a worker keep them when the crew changes.
 - **Label rules** (issue 1240) are a crew's `rules`, each a role with a
   `label`, in the order they are tried. `ruleFor` gives the first whose label
   an issue has, in any case (`sameLabel`); a rule's label is cleaned as a
-  listed issue's is (`cleanLabel`). They reach Dispatch in
-  `DispatchState.labelRules`, judged as the implementer is, and the window
-  and a phone pick by the issue's labels (`src/mainview/label-rules-format.ts`,
+  listed issue's is (`cleanLabel`). They reach Dispatch with their crew, in
+  `DispatchState.crews`, judged as the implementer is, and the window and a
+  phone pick by the issue's labels (`src/mainview/label-rules-format.ts`,
   pure). The runner reads no labels: a request names each issue's agent, so a
-  queued issue keeps it when a label or a rule changes. A phone may name a
-  usable rule's agent in place of a workflow's own for any listed issue, since
-  its request carries no labels.
+  queued issue keeps it when a label or a rule changes.
 - **The orchestrator** reaches the board's tile through `orchestratorTile`,
   whose start carries the role's model and effort on `openTerminal`.
 - **The reviewer** is kept, and nothing reads it yet.
@@ -14669,9 +14667,13 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   failures. `src/phone/screen-pool.ts` decides which sessions are followed, and
   `src/phone/follow-lines.ts` follows one with an xterm that is never opened.
   Rules are in [docs/phone.md](phone.md#issue-1093-the-orchestration-row-and-board).
-- **Dispatch on the phone (issue 1094).** `src/phone/dispatch-plan.ts` is the
-  desktop dialog's rows and commands over what a phone knows: agents by name, and
-  the default agent or the desktop's reason that there is none.
+- **Dispatch on the phone (issues 1094 and 1237).** `src/phone/dispatch-plan.ts`
+  is the desktop dialog's rows over what a phone reads: the saved agents with
+  their commands (`readDispatchAgents`), Timber's model lists
+  (`listArenaModels`, through `useModelReads`, which the window uses too), and
+  the default agent or the desktop's reason that there is none. A dispatch
+  carries a digest of what the phone showed for each issue
+  (`src/shared/phone/dispatch-shown.ts`), which `phone-dispatch.ts` compares.
   `src/phone/use-dispatch.ts` reads it with the phone's own issue board, made for
   the screen, and holds the choices. `src/phone/dispatch-send.ts` sends a dispatch
   or a queue change once and tells a refusal from a write that got no answer,

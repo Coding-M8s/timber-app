@@ -456,6 +456,16 @@ describe("the phone's handlers", () => {
 		expect(botsAsked).toEqual([["read", listed.path], ["switch", listed.path, "bug-fixer", false, "gone"]]);
 	});
 
+	test("the saved agents' commands are answered only while Orchestration is on (issue 1237)", async () => {
+		const table = (showOrchestration: boolean) => phoneTable({
+			...sources,
+			preferences: { load: async () => ({ ...defaultPreferences(), showOrchestration, agents: [{ name: "Codex", command: "codex --search" }] }) },
+			terminals: { locateAgents: async () => [] },
+		});
+		expect(await table(true).readDispatchAgents(undefined)).toEqual([{ name: "Codex", command: "codex --search", lookup: { state: "not-found" } }]);
+		expect(await table(false).readDispatchAgents(undefined)).toEqual([]);
+	});
+
 	test("where Dispatch stands is answered without its failures, only while Orchestration is on, and never for a repository not listed (issue 1093)", async () => {
 		const state: DispatchState = { repository: listed.path, starting: [], failures: [{ tracker: "github", key: "51", kind: "not-created", message: "what a command printed" }], workers: [], queue: [], limit: 3, taken: 0, notOffered: [] };
 		const table = (showOrchestration: boolean) => phoneTable({

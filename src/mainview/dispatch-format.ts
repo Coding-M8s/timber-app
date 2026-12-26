@@ -35,7 +35,6 @@ export const dispatchTitle = (repository: string) => `Dispatch in ${repository}`
 /** Beside a quick fix that started nothing: Dispatch opens with it typed in. */
 export const DISPATCH_AGAIN = "Edit and dispatch again";
 export const PICK_ANOTHER_AGENT = "Pick another agent.";
-export const PICK_ANOTHER_WORKFLOW = "Pick another workflow.";
 export const DISPATCH_TEXT = "Each issue gets its own worktree and one agent, which runs the workflow you choose.";
 /** Said after it at the desktop, where a task can be typed (issue 1233). */
 export const QUICK_FIX_TEXT = "A quick fix needs no issue: its agent is sent what you type.";
@@ -89,11 +88,11 @@ export interface DispatchSources {
 	workflows: WorkflowOptions;
 	/** The saved agents Dispatch does not offer (issue 1232), as the desktop judged them. */
 	notOffered: readonly NotOffered[];
-	/** The implementer of the repository's crew (issue 1231), as the desktop judged it. */
+	/** The implementer of the crew this Dispatch starts on (issues 1231 and 1237), as the desktop judged it. */
 	implementer?: Implementer | undefined;
 	/** That crew's label rules in order (issue 1240), as the desktop judged them. */
 	labelRules?: readonly ImplementerRule[] | undefined;
-	/** Each arena tool's models as read so far, by `--tool` value. A phone reads none. */
+	/** Each arena tool's models as read so far, by `--tool` value. */
 	models?: Readonly<Record<string, ArenaModelSuggestions>>;
 }
 
@@ -281,6 +280,18 @@ export function dispatchRows(issues: readonly SuggestedIssue[], choices: RowChoi
 	// Only the ticked ones that wait for nothing take the free places, in the order they were ticked.
 	const ready = tickedRows(rows).filter(row => waitOf(row.issue) === null);
 	return rows.map(row => row.ticked ? { ...row, note: waitOf(row.issue) ?? (ready.indexOf(row) < sources.free ? STARTS_NOW : STARTS_WITH_PLACE) } : row);
+}
+
+export const CREW_LABEL = "Crew";
+export const CREW_HINT = "For this Dispatch. Crews are made and changed in Settings, Orchestration.";
+
+/**
+ * The choices once another crew is picked: a row that follows the crew drops
+ * the model and effort touched on the last one's implementer. A row whose
+ * agent was picked keeps its own.
+ */
+export function withCrewPicked(choices: RowChoices): RowChoices {
+	return Object.fromEntries(Object.entries(choices).map(([key, { fields, ...choice }]) => [key, choice.agent === undefined || fields === undefined ? choice : { ...choice, fields }]));
 }
 
 /** The ticked rows, in the order they were ticked. */

@@ -96,7 +96,8 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 		agents: async () => agents,
 		programOf: programByName,
 		signInKinds: async () => ({}),
-		crew: async () => ({ name: "Duo", ...(state.implementer === null ? {} : { implementer: state.implementer }), ...(state.rules.length === 0 ? {} : { rules: state.rules }) }),
+		crews: async () => state.implementer === null && state.rules.length === 0 ? { list: [], own: null }
+			: { list: [{ name: "Duo", ...(state.implementer === null ? {} : { implementer: state.implementer }), ...(state.rules.length === 0 ? {} : { rules: state.rules }) }], own: "Duo" },
 		workflows: async () => workflows.list,
 		setupWait: async () => options.wait ?? null,
 		async create(request) {

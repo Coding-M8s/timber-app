@@ -1,5 +1,5 @@
 import type { SessionStarts } from "./session-starts";
-import type { DispatchAnswer, DispatchRequest, DispatchState } from "./dispatch";
+import type { DispatchAgent, DispatchAnswer, DispatchRequest, DispatchState } from "./dispatch";
 import type { DispatchQueueAnswer, DispatchQueueRequest } from "./dispatch-queue";
 import type { EngineEventSubscriptions } from "./engine-events";
 import type { AgentLocation } from "./agent-lookup";
@@ -632,6 +632,13 @@ export interface Engine extends EngineEventSubscriptions {
 	 * carry commands (least exposure, as `listTags` and `readPullSetting`).
 	 */
 	listStartableAgents(): Promise<string[]>;
+	/**
+	 * The saved agents as the phone's Dispatch screen reads them (issue 1237):
+	 * each with its command, so it can show what starts, and whether it is
+	 * there to start. A command can hold tokens: it is never logged or kept. A
+	 * phone is answered none while Orchestration is off.
+	 */
+	readDispatchAgents(): Promise<DispatchAgent[]>;
 	/**
 	 * What a new session can start with besides a plain shell, by name only,
 	 * as the window's "+" offers it (issue 950): the agents of

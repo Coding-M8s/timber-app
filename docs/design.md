@@ -2427,6 +2427,12 @@ issues with one press (issue 1091).
   than are listed. With two or more trackers set up, a Tracker field
   chooses one. While there is no list, it shows the issues board's words for
   why, and Refresh.
+- **Crew** (issue 1237), over the list, shows once a crew is saved: "No crew"
+  and every crew, starting on the repository's own. The pick is for this
+  Dispatch alone and changes no setting. "For this Dispatch. Crews are made and
+  changed in Settings, Orchestration." Rows and typed tasks not changed follow
+  it, with its label rules, and drop the model and effort touched on the last
+  crew's agent; one whose agent was picked keeps its own.
 - **With a crew's implementer** (see [Crews](#crews)), each row starts on it,
   with its model and effort, in place of a workflow's own agent too, keeping
   the workflow's prompt. The row's Agent can be changed for one issue,

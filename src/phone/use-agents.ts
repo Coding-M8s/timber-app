@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import type { DispatchAgent } from "../shared/dispatch";
 import type { PhoneEngine } from "../shared/phone/methods";
 import type { SessionStarts } from "../shared/session-starts";
 
@@ -20,6 +21,7 @@ export interface Starts {
 
 const NO_AGENTS: string[] = [];
 const NO_STARTS: SessionStarts = { agents: [], multiplexers: [] };
+const NO_SAVED: DispatchAgent[] = [];
 
 /**
  * Reads something of the desktop's Settings, Agents and Multiplexers, and again when the desktop says they changed
@@ -50,6 +52,13 @@ function useSavedRead<Value>(onChanged: PhoneEngine["onAgentsChanged"], read: ()
 export function useAgents(engine: Pick<PhoneEngine, "listStartableAgents" | "onAgentsChanged">): Agents {
 	const { value, read } = useSavedRead(engine.onAgentsChanged, engine.listStartableAgents, NO_AGENTS);
 	return { agents: value, read };
+}
+
+/** The saved agents as the Dispatch screen reads them (issue 1237). Another `again` reads them again. */
+export function useDispatchAgents(engine: Pick<PhoneEngine, "readDispatchAgents" | "onAgentsChanged">, again: number): { saved: DispatchAgent[]; read: boolean } {
+	const read = useCallback(() => engine.readDispatchAgents(), [engine.readDispatchAgents, again]);
+	const { value, read: known } = useSavedRead(engine.onAgentsChanged, read, NO_SAVED);
+	return { saved: value, read: known };
 }
 
 /** The found agents with their registry agent, and the saved multiplexers, that the start sheet offers (issue 950). */

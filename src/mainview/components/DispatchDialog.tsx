@@ -2,15 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import type { AgentSetting } from "../../shared/agent";
 import type { AgentLocation } from "../../shared/agent-lookup";
 import type { AgentSignIn } from "../../shared/agent-sign-in";
-import { type DispatchFailure, type DispatchFix, type DispatchRequest, type DispatchState, sameIssue } from "../../shared/dispatch";
+import { type DispatchFailure, type DispatchFix, type DispatchRequest, type DispatchState, crewRolesOf, sameIssue } from "../../shared/dispatch";
 import type { SuggestedIssue } from "../../shared/issue-search";
 import type { IssueTracker, Repository } from "../../shared/model";
 import {
 	type DispatchRow, type DispatchSources, type RowChoice, type RowChoices, DISPATCH_TEXT, NOTHING_TICKED,
-	QUICK_FIX_TEXT, STARTS_NOW, describeDispatching, describeNotOffered, dispatchCommands, dispatchFollowUps, dispatchRows, dispatchSubmitLabel, dispatchTitle, dispatchedIssues, fieldOf, openIssuesHeading, rowKey, withChoice, workflowPicked,
+	QUICK_FIX_TEXT, STARTS_NOW, describeDispatching, describeNotOffered, dispatchCommands, dispatchFollowUps, dispatchRows, dispatchSubmitLabel, dispatchTitle, dispatchedIssues, fieldOf, openIssuesHeading, rowKey, workflowPicked,
 } from "../dispatch-format";
 import { useModelLists } from "../use-model-lists";
-import { type TaskDraft, type TaskRow, createdIssue, draftOf, newDraft, replacesFailed, taskIssueRequest, taskRows } from "../dispatch-task-format";
+import { type TaskDraft, type TaskRow, createdIssue, draftOf, newDraft, replacesFailed, taskIssueRequest, taskRows, withCrewPickedDrafts } from "../dispatch-task-format";
+import { useRowPicks } from "../use-row-picks";
 import { freePlaces, limitOf } from "../dispatch-queue-format";
 import { describeNewIssue, describeNewIssueFailure } from "../new-issue-format";
 import { type BoardBody, boardBodyOf } from "../issue-board-body";
@@ -21,7 +22,7 @@ import { type AppState, repositoryPick } from "../store/state";
 import type { SubmissionOutcome } from "../store/submission";
 import type { NotOffered } from "../../shared/dispatch-offer";
 import { DispatchAgentFields } from "./DispatchAgentFields";
-import { DispatchLimitField, DispatchWorkflowOptions } from "./DispatchFields";
+import { DispatchCrewField, DispatchLimitField, DispatchWorkflowOptions } from "./DispatchFields";
 import { DispatchTasks } from "./DispatchTasks";
 import { Quiet } from "./IssuesBoard";
 import { OperationDialog } from "./OperationDialog";
@@ -112,11 +113,15 @@ export function DispatchList(props: DispatchListProps) {
 	);
 }
 
-/** The dialog's rows with what was chosen in each. */
-function useDispatchRows(issues: readonly SuggestedIssue[], sources: DispatchSources) {
-	const [choices, setChoices] = useState<RowChoices>({});
-	const rows = dispatchRows(issues, choices, sources);
-	return { rows, choose: (key: string, next: Partial<RowChoice>) => setChoices(current => withChoice(current, key, next)) };
+/** The dialog's rows and typed tasks, with Timber's models for the tool of each agent they come to. */
+function useStarts(repository: string, issues: readonly SuggestedIssue[], sources: DispatchSources, choices: RowChoices, drafts: readonly TaskDraft[]) {
+	const { lists, read } = useModelLists(repository);
+	const listed = { ...sources, models: lists };
+	const rows = dispatchRows(issues, choices, listed);
+	const typed = taskRows(drafts, listed, rows.filter(row => row.note === STARTS_NOW).length);
+	const tools = [...rows, ...typed.map(row => row.start)].flatMap(row => row.model?.tool ?? []).join(" ");
+	useEffect(() => read(tools), [read, tools]);
+	return { rows, typed };
 }
 
 /** The typed tasks (issue 1233), and the issues made from them while the dialog is open. */
@@ -140,7 +145,8 @@ function useTasks(repository: string, again: DispatchFix | undefined, agents: re
 		remove(draft.id);
 		onMade(issue);
 	}
-	return { drafts, made, change, remove, create, add: () => setDrafts(current => [...current, newDraft(++next.current)]) };
+	const followCrew = () => setDrafts(withCrewPickedDrafts);
+	return { drafts, made, change, remove, create, followCrew, add: () => setDrafts(current => [...current, newDraft(++next.current)]) };
 }
 
 /** The tracker's list with the issues made here that it does not have yet. */
@@ -148,20 +154,19 @@ const withMade = (listed: readonly SuggestedIssue[], made: readonly SuggestedIss
 	[...listed, ...made.filter(issue => issue.tracker === tracker && !listed.some(other => sameIssue(other, issue)))];
 
 /** What the desktop answers of a repository's dispatches, as the dialog's rows read it. */
-function dispatchedOf(dispatches: AppState["dispatches"][string] | undefined, limit: number) {
+function dispatchedOf(dispatches: AppState["dispatches"][string] | undefined, limit: number, crew: string | undefined) {
 	return {
 		starting: dispatches?.starting ?? [],
 		queue: dispatches?.queue ?? [],
 		free: freePlaces(dispatches, limit),
 		notOffered: dispatches?.notOffered ?? [],
-		implementer: dispatches?.implementer,
-		labelRules: dispatches?.labelRules,
+		...crewRolesOf(dispatches, crew),
 	};
 }
 
-function sourcesOf(state: AppState, repository: Repository, board: IssueBoard, workflows: WorkflowOptions, limit: number): DispatchSources {
+function sourcesOf(state: AppState, repository: Repository, board: IssueBoard, workflows: WorkflowOptions, limit: number, crew: string | undefined): DispatchSources {
 	return {
-		...dispatchedOf(state.dispatches[repository.path], limit),
+		...dispatchedOf(state.dispatches[repository.path], limit, crew),
 		githubRepository: board.trackers?.ok ? board.trackers.githubRepository : null,
 		worktrees: repository.worktrees,
 		agents: state.preferences.agents,
@@ -229,27 +234,25 @@ function useDispatchForm(repository: Repository, again: (DispatchFailure & Dispa
 	const [picked, setPicked] = useState<IssueTracker | null>(board.picked);
 	const { limit, chosen, setLimit } = useLimit(state.dispatches[path]);
 	const { submission, state: submitted } = useSubmission(() => store.closeDialog());
+	const picks = useRowPicks(() => submission.clearFailure());
+	const { change, crew } = picks;
 	const tracker = boardTracker(board.trackers, picked);
 	const workflows = useDispatchReads(path, tracker);
-	const { lists, read } = useModelLists(path);
-	const sources = { ...sourcesOf(state, repository, board, workflows, limit), models: lists };
+	const sources = sourcesOf(state, repository, board, workflows, limit, crew);
 	const version = readyVersion(state);
 	const body = dispatchBody(board, tracker, since, version);
 	const found = foundIn(body);
 	const tasks = useTasks(path, again, state.preferences.agents, issue => change(rowKey(issue), { ticked: true }));
-	const { rows, choose } = useDispatchRows(withMade(found?.issues ?? [], tasks.made, tracker), sources);
-	const typed = taskRows(tasks.drafts, sources, rows.filter(row => row.note === STARTS_NOW).length);
-	const tools = [...rows, ...typed.map(row => row.start)].flatMap(row => row.model?.tool ?? []).join(" ");
-	useEffect(() => read(tools), [read, tools]);
+	const { rows, typed } = useStarts(path, withMade(found?.issues ?? [], tasks.made, tracker), sources, picks.choices, tasks.drafts);
 	const issues = dispatchedIssues(rows);
 	const fixes = typed.flatMap(row => row.fix ?? []);
-	function change(key: string, next: Partial<RowChoice>) {
-		choose(key, next);
-		submission.clearFailure();
-	}
+	const pickCrew = (next: string) => {
+		picks.pickCrew(next);
+		tasks.followCrew();
+	};
 	const run = () => forgetting(store, path, again, typed, dispatchOutcome(store, requestOf(path, issues, fixes, chosen)));
 	return {
-		notOffered: sources.notOffered, state, board, tracker, workflows, body, rows, issues, fixes, typed, tasks, submitted, limit, setLimit, setPicked, change,
+		notOffered: sources.notOffered, state, board, tracker, workflows, body, rows, issues, fixes, typed, tasks, submitted, limit, setLimit, setPicked, change, crew, pickCrew,
 		truncated: found?.truncated ?? false,
 		/** Whether every ticked row and typed task can start. */
 		ready: allReady(issues.length + fixes.length, rows, typed),
@@ -361,6 +364,7 @@ export function DispatchDialog({ repository, again }: { repository: Repository; 
 		>
 			<p className="dialog-note">{DISPATCH_TEXT} {QUICK_FIX_TEXT}</p>
 			{trackerField(form.board.trackers, form.tracker, form.setPicked)}
+			<DispatchCrewField state={form.state.dispatches[path]} pick={form.crew} onPick={form.pickCrew} />
 			{issuesPart(form, () => store.openDialog({ kind: "settings", section: "repository", repository: path, group: "tracking" }))}
 			{tasksPart(form)}
 			{rows.length + typed.length > 0 && <DispatchLimitField limit={form.limit} onLimit={form.setLimit} />}

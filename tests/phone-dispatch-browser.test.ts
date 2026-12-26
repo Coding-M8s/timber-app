@@ -139,7 +139,7 @@ async function openDispatch(): Promise<void> {
 /** Whether the page itself moves, and what can be tapped on the screen under 44px: a tick by its whole row. */
 const layout = (name: string) => phone!.evaluate<{ page: boolean; small: string[] }>(`(() => {
 	const page = document.scrollingElement;
-	const touched = [...document.querySelectorAll("[data-screen=${name}] :is(button:not(.status), select, .dispatch-tick)")];
+	const touched = [...document.querySelectorAll("[data-screen=${name}] :is(button:not(.status), select, input:not([type=checkbox]), .dispatch-tick)")];
 	return {
 		page: page.scrollWidth <= innerWidth && page.scrollHeight <= innerHeight,
 		small: touched.filter(each => { const { width, height } = each.getBoundingClientRect(); return width < 43.5 || height < 43.5; }).map(each => each.className + " " + each.textContent),
@@ -166,7 +166,7 @@ describe.skipIf(browserPath === null)("Dispatch on a phone", () => {
 		await phone!.until(`document.querySelectorAll("[data-queued]").length === 2 && document.querySelector("[data-worker-limit]")?.textContent === "At most 2 at once"`, "the phone's board has the queue");
 		expect(asked).toHaveLength(1);
 		expect(Object.keys(asked[0]!).sort()).toEqual(["issues", "limit", "repository"]);
-		for (const issue of asked[0]!.issues) expect(Object.keys(issue).sort()).toEqual(["agent", "key", "tracker", "workflow"]);
+		for (const issue of asked[0]!.issues) expect(Object.keys(issue).sort()).toEqual(["agent", "key", "shown", "tracker", "workflow"]);
 		expect(await texts("[data-commands=queued]")).toEqual([commands[1]!, commands[2]!]);
 		await phone!.until(`[...document.querySelectorAll("[data-worker] .worker-issue")].some(each => each.textContent.startsWith("#42"))`, "the worker of 42");
 
@@ -185,6 +185,48 @@ describe.skipIf(browserPath === null)("Dispatch on a phone", () => {
 		await desktop(now => now.queue.length === 0 && now.failures.some(failure => failure.kind === "linked" && taskName(failure) === "42"));
 		expect(made.map(request => newWorktreeCommand(request, null))).toEqual([commands[0]!, commands[1]!]);
 		expect(made.map(request => request.assign)).toEqual(["assign", "assign"]);
+	});
+
+	test("another crew is picked and one issue changed, the phone follows the desktop's changes, and each starts as shown (issue 1237)", async () => {
+		const { engine, state, desktop } = await pairedDesktop();
+		const crews = (model: string) => ({
+			list: [{ name: "Duo", implementer: { agent: "Claude Code", model: "opus" } }, { name: "Other", implementer: { agent: "Codex", model, effort: "high" } }],
+			default: "Duo", repositories: {},
+		});
+		const save = async (change: Parameters<typeof engine.savePreferences>[0]) => expect(await engine.savePreferences(change)).toMatchObject({ outcome: "saved" });
+		await save({ crews: crews("gpt-5") });
+		await openDispatch();
+		const then = () => texts("[data-commands=then]");
+		const shows = (command: string) => phone!.until(`[...document.querySelectorAll("[data-commands=then]")].some(each => each.textContent === ${JSON.stringify(command)})`, `${command} is shown`);
+		await phone!.until(`document.querySelector("#dispatch-crew")?.value === "Duo"`, "the repository's crew");
+		for (const key of ["github:42", "github:46"]) await tick(key);
+		await shows("claude --model opus");
+		await pick("#dispatch-crew", "Other");
+		await phone!.until(`[...document.querySelectorAll("[data-commands=then]")].some(each => each.textContent.startsWith("codex --model gpt-5 ") && each.textContent.includes("high"))`, "the other crew's implementer");
+		// One issue changed, with a typed model.
+		await tap(`${rowOf("github:46")} [data-agent="Claude Code"]`);
+		await phone!.evaluate(`(() => { const field = document.querySelector(${JSON.stringify(`${rowOf("github:46")} [role=combobox]`)}); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, "sonnet"); field.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+		await shows("claude --model sonnet");
+		// The crew edited at the desktop reaches the open screen.
+		await save({ crews: crews("gpt-6") });
+		await phone!.until(`[...document.querySelectorAll("[data-commands=then]")].some(each => each.textContent.startsWith("codex --model gpt-6 "))`, "the crew as it is now");
+		expect((await then()).join("\n")).not.toContain("gpt-5");
+		expect(await layout("dispatch")).toEqual({ page: true, small: [] });
+
+		// A command the phone was not told of yet: nothing starts, and the phone reads it again.
+		const { agents } = await engine.loadPreferences();
+		await save({ agents: agents.map(agent => agent.name === "Claude Code" ? { ...agent, command: "claude --verbose" } : agent) });
+		await tap("[data-action=dispatch]");
+		await shown("[data-problem=dispatch]", "the reason");
+		expect(await text("[data-problem=dispatch]")).toBe("What Claude Code starts changed at the desktop. Read the commands again. Nothing was started.");
+		expect((await state()).queue).toEqual([]);
+		await shows("claude --verbose --model sonnet");
+		await tap("[data-action=dispatch]");
+		await screen("orchestration");
+		await desktop(now => now.workers.length === 1 && now.queue.length === 1 && now.starting.length === 0);
+		const { workers, queue } = await state();
+		expect(workers).toMatchObject([{ key: "42", agent: "Codex", model: "gpt-6", effort: "high" }]);
+		expect(queue).toMatchObject([{ key: "46", agent: "Claude Code", model: "sonnet" }]);
 	});
 
 	test("a connection lost during Dispatch: the board says the result is not known, shows what started once connected, and nothing is sent again", async () => {

@@ -1,4 +1,5 @@
 import { type AgentSetting, findAgent } from "./agent";
+import { type AgentLocation, type AgentLookup, lookupOf } from "./agent-lookup";
 import { type ModelChoice, applyModelChoice, choiceOf, hasChoice, readModelChoice } from "./agent-model";
 import { type NotOffered, dispatchedCommand } from "./dispatch-offer";
 import type { LabelRule, Role } from "./crews";
@@ -48,7 +49,10 @@ export interface DispatchRequest {
 	/** The path of the repository's primary checkout. */
 	repository: string;
 	/** In the order they were ticked, which is the order they start in. */
-	issues: DispatchIssue[];
+	issues: (DispatchIssue & {
+		/** A phone alone: the digest of what it showed this issue starting (./phone/dispatch-shown.ts). Compared, never run or kept. */
+		shown?: string;
+	})[];
 	/** Quick fixes (issue 1233), which start after the issues. Left out with none, and a phone sends none. */
 	fixes?: DispatchFix[];
 	/** Workers at once from now on (issue 1092). Left out, the repository's limit stays. */
@@ -109,10 +113,35 @@ export interface DispatchState {
 	taken: number;
 	/** The saved agents Dispatch does not offer, and why (issue 1232). */
 	notOffered: NotOffered[];
-	/** The implementer of the repository's crew (issue 1231), left out when it sets none. */
+	/** Every saved crew (issues 1231 and 1237), left out when there is none. */
+	crews?: DispatchCrew[];
+	/** The name of the repository's own crew, left out when it uses none. */
+	crew?: string;
+}
+
+/** A saved crew, with its implementer and label rules as the desktop judged them. */
+export interface DispatchCrew {
+	name: string;
 	implementer?: Implementer;
 	/** That crew's label rules in order (issue 1240), judged as the implementer is, left out when it has none. */
 	labelRules?: ImplementerRule[];
+}
+
+/**
+ * The crew a Dispatch starts on: the one picked for it, "" for none, else the
+ * repository's own, which also stands for a picked one that is no longer
+ * saved. "" when it is on none.
+ */
+export function crewOfDispatch(state: Pick<DispatchState, "crews" | "crew"> | null | undefined, pick: string | undefined): string {
+	const own = state?.crew ?? "";
+	if (pick === undefined) return own;
+	return pick === "" || state?.crews?.some(crew => crew.name === pick) ? pick : own;
+}
+
+/** The implementer and label rules of the crew a Dispatch starts on, each left out when it sets none. */
+export function crewRolesOf(state: Pick<DispatchState, "crews" | "crew"> | null | undefined, pick: string | undefined): Omit<DispatchCrew, "name"> {
+	const name = crewOfDispatch(state, pick);
+	return state?.crews?.find(crew => crew.name === name) ?? {};
 }
 
 /** A crew's implementer as the desktop judged it. */
@@ -125,6 +154,23 @@ export interface Implementer extends Role {
 
 /** A label rule of the crew as the desktop judged it: who builds the issues with its label. */
 export type ImplementerRule = LabelRule & Implementer;
+
+/**
+ * A saved agent as the Dispatch screen reads it (issue 1237): what it runs,
+ * and whether it is there to start. Where it was found is left out.
+ */
+export interface DispatchAgent extends Pick<AgentSetting, "name" | "command" | "agent"> {
+	lookup: AgentLookup;
+}
+
+/** The saved agents for the Dispatch screen, each built by name, so no other setting of an agent goes along. */
+export function dispatchAgentsOf(agents: readonly AgentSetting[], locations: readonly AgentLocation[]): DispatchAgent[] {
+	return agents.map(setting => {
+		const { name, command, agent } = setting;
+		const found = lookupOf(locations, setting) ?? { state: "not-found" as const };
+		return { name, command, ...(agent === undefined ? {} : { agent }), lookup: found.state === "found" ? { state: "found" as const, path: "" } : found };
+	});
+}
 
 /** Where Dispatch stands as a phone is told it (issue 1093): without what went wrong, which holds what commands printed and the phone's board does not show. */
 export const dispatchesForPhone = (state: DispatchState): DispatchState => ({ ...state, failures: [] });

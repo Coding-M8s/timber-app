@@ -105,7 +105,7 @@ export interface ModelAsked {
 
 const NOTHING_ASKED: ModelAsked = { pick: null, choice: {}, problem: null, command: null };
 
-/** The command of the agent a plan starts, or null without one, as for a phone, which has no saved command. */
+/** The command of the agent a plan starts, or null without one, as while the agents are not read. */
 function commandOfPlan(plan: AgentPlan): { executable: string; arguments: readonly string[]; chosen: AgentId | undefined } | null {
 	if (plan.source === "workflow") return plan.kind === "command" ? { executable: plan.executable, arguments: plan.args, chosen: undefined } : null;
 	const built = plan.agent === null ? null : agentCommand(plan.agent);
@@ -183,7 +183,7 @@ export function whyChoiceDropped(plan: AgentPlan, wanted: ModelChoice, sent: Mod
 /** `initial` is what the fields start at, such as a crew role's model and effort (issue 1231). */
 export function modelAsked(plan: AgentPlan, fields: ModelFields | undefined, lists: Readonly<Record<string, ArenaModelSuggestions>>, initial: ModelChoice = {}): ModelAsked {
 	const command = commandOfPlan(plan);
-	// A phone has no saved command: what was wanted goes as it is, for the desktop to add.
+	// With no command to read: what was wanted goes as it is, for the desktop to add.
 	if (command === null) return { ...NOTHING_ASKED, choice: initial };
 	const takes = commandModels(command.executable, command.arguments, command.chosen);
 	if (takes === null) return NOTHING_ASKED;
