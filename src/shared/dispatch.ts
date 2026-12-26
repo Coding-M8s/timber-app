@@ -83,7 +83,41 @@ export type DispatchedWorker = DispatchTask & {
 	back?: "sent" | "working";
 	/** Set for one that started from its blocker's branch (issue 1241), with what was heard of it since. */
 	from?: WorkerStack;
+	/** The worker's own report (issue 1242), as it last wrote it. */
+	report?: string;
+	/** The last question of its that was answered, and by whom (issue 1242). */
+	lastAnswer?: WorkerAnswer;
 };
+
+/** An answered question as its card says it, each part cut short. */
+export interface WorkerAnswer {
+	/** The question's id. */
+	id: string;
+	by: "person" | "orchestrator";
+	question: string;
+	text: string;
+}
+
+/** The most of a question and of its answer a worker keeps, in characters. */
+const ANSWER_KEPT = 300;
+
+const short = (text: string) => text.length <= ANSWER_KEPT ? text : `${text.slice(0, ANSWER_KEPT)}…`;
+
+export const workerAnswer = ({ id, by, question, text }: WorkerAnswer): WorkerAnswer => ({ id, by, question: short(question), text: short(text) });
+
+/** A saved answer, or null. */
+function readWorkerAnswer(value: unknown): WorkerAnswer | null {
+	if (typeof value !== "object" || value === null) return null;
+	const { id, by, question, text } = value as Record<string, unknown>;
+	if (typeof id !== "string" || (by !== "person" && by !== "orchestrator") || typeof question !== "string" || typeof text !== "string") return null;
+	return workerAnswer({ id, by, question, text });
+}
+
+/** What a worker said, each part left out when it said nothing. */
+const saidBy = ({ report, lastAnswer }: Pick<DispatchedWorker, "report" | "lastAnswer">) => ({
+	...(report === undefined ? {} : { report }),
+	...(lastAnswer === undefined ? {} : { lastAnswer }),
+});
 
 /**
  * What went wrong for one issue. `message` is Timber's or the app's own
@@ -187,8 +221,12 @@ export function dispatchAgentsOf(agents: readonly AgentSetting[], locations: rea
 	});
 }
 
-/** Where Dispatch stands as a phone is told it (issue 1093): without what went wrong, which holds what commands printed and the phone's board does not show. */
-export const dispatchesForPhone = (state: DispatchState): DispatchState => ({ ...state, failures: [] });
+/**
+ * Where Dispatch stands as a phone is told it (issue 1093): without what went
+ * wrong, which holds what commands printed, and without what workers reported
+ * and were answered (issue 1242), none of which the phone's board shows.
+ */
+export const dispatchesForPhone = (state: DispatchState): DispatchState => ({ ...state, failures: [], workers: state.workers.map(({ report: _report, lastAnswer: _answer, ...worker }) => worker) });
 
 /** The plan limit that keeps a queued task from starting (issue 1230): why, and when it resets, or null when the client did not say. */
 export interface PlanLimit {
@@ -385,7 +423,7 @@ function placeOf(place: unknown, back: unknown): Pick<DispatchedWorker, "place" 
 /** The workers with one more, in place of an earlier one of the same worktree. */
 export function withDispatchedWorker(workers: readonly DispatchedWorker[], added: DispatchedWorker): DispatchedWorker[] {
 	const { worktree, place, back, from } = added;
-	return [...workers.filter(worker => worker.worktree !== worktree), { worktree, ...taskOf(added), ...placeOf(place, back), ...(from === undefined ? {} : { from }) }].slice(-WORKER_LIMIT);
+	return [...workers.filter(worker => worker.worktree !== worktree), { worktree, ...taskOf(added), ...placeOf(place, back), ...(from === undefined ? {} : { from }), ...saidBy(added) }].slice(-WORKER_LIMIT);
 }
 
 /** A repository's dispatched workers from the settings file. One that cannot be read is dropped on its own. */
@@ -393,8 +431,10 @@ export function readDispatchedWorkers(value: unknown): DispatchedWorker[] {
 	if (!Array.isArray(value)) return [];
 	return value.reduce<DispatchedWorker[]>((workers, entry) => {
 		const task = readSavedTask(entry);
-		const { worktree, place, back, from } = (task === null ? {} : entry) as { worktree?: unknown; place?: unknown; back?: unknown; from?: unknown };
+		const { worktree, place, back, from, report, lastAnswer } = (task === null ? {} : entry) as { worktree?: unknown; place?: unknown; back?: unknown; from?: unknown; report?: unknown; lastAnswer?: unknown };
 		const stack = readWorkerStack(from);
-		return task !== null && isTaggablePath(worktree) ? withDispatchedWorker(workers, { ...task, worktree, ...placeOf(place, back), ...(stack === null ? {} : { from: stack }) }) : workers;
+		const answer = readWorkerAnswer(lastAnswer);
+		const said = saidBy({ ...(typeof report === "string" ? { report } : {}), ...(answer === null ? {} : { lastAnswer: answer }) });
+		return task !== null && isTaggablePath(worktree) ? withDispatchedWorker(workers, { ...task, worktree, ...placeOf(place, back), ...(stack === null ? {} : { from: stack }), ...said }) : workers;
 	}, []);
 }

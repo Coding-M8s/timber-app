@@ -178,6 +178,8 @@ export interface DispatchRunner {
 	resume(reread: boolean): void;
 	/** The saved workers changed outside a dispatch, as when a worktree was removed. */
 	workersChanged(repository: string): void;
+	/** Keep on the worker of a worktree what it reported, or the answer it got (issue 1242). Nothing for a worktree with no worker. */
+	said(repository: string, worktree: string, said: Pick<DispatchedWorker, "report" | "lastAnswer">): Promise<void>;
 	/**
 	 * Give the worker of a worktree a place for a follow-up (issue 1239), when
 	 * it gave its own up with its pull request or its agent's end. Answers
@@ -790,6 +792,17 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		pump(repository);
 	}
 
+	async function said(repository: string, worktree: string, told: Pick<DispatchedWorker, "report" | "lastAnswer">): Promise<void> {
+		// Another running copy has what is saved: this one would put an old list back.
+		if (parts.elsewhere() !== null) return;
+		const next = (worker: DispatchedWorker): DispatchedWorker => ({ ...worker, ...told });
+		const { workers } = await parts.saved.read(repository);
+		const worker = [...workers, ...lineOf(repository).unsaved].find(candidate => candidate.worktree === worktree);
+		if (worker === undefined || JSON.stringify(next(worker)) === JSON.stringify(worker)) return;
+		await changeWorker(repository, worktree, next);
+		void tell(repository);
+	}
+
 	/** Read what the queued issues wait for, keep it, and drop those that were closed. Answers the issues read. */
 	async function readWaits(repository: string): Promise<readonly IssueRef[]> {
 		const { queue } = await parts.saved.read(repository);
@@ -1072,6 +1085,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		},
 		read: async repository => await parts.includes(repository) ? stateOf(repository) : null,
 		workersChanged: repository => pump(repository),
+		said,
 		sendBack,
 		turn(repository, worktree, turn) {
 			// What could not be saved is put right when the agent ends.

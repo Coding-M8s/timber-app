@@ -1,5 +1,5 @@
 import { type KeyboardEvent, type Ref, useRef, useState } from "react";
-import { type CrewQuestion, NOT_WAITING, crewChoices } from "../../../shared/crew";
+import { type CrewQuestion, HELD_FOR_ORCHESTRATOR, NOT_WAITING, PASSED_TO_YOU, crewChoices } from "../../../shared/crew";
 import { useStore } from "../../store/react";
 import type { CardAddOnProps } from "./card-addon";
 import { useStillPress } from "./still";
@@ -70,8 +70,9 @@ export function CrewQuestionView({ question, asker, draft, sending, failure, con
 		<div className="card-question crew-question" role="group" aria-label={`Question from ${question.name}`}>
 			{asker !== null && <p className="card-question-note">Asked by {asker}</p>}
 			<div className="crew-question-text" tabIndex={0}>{question.text}</div>
-			{question.waiting === false && <p className="card-question-note">{NOT_WAITING}</p>}
-			<div className="crew-question-answer" ref={controls}>
+			{question.waiting === false && !question.held && <p className="card-question-note">{NOT_WAITING}</p>}
+			{question.passed && <p className="card-question-note">{PASSED_TO_YOU}</p>}
+			{question.held ? <p className="card-question-note">{HELD_FOR_ORCHESTRATOR}</p> : <div className="crew-question-answer" ref={controls}>
 				<div className="card-question-choices">
 					{crewChoices(question.text).map((choice, index) => (
 						<button key={`${index} ${choice}`} type="button" className="card-answer" disabled={sending} onClick={() => onPress(choice)}>
@@ -81,7 +82,7 @@ export function CrewQuestionView({ question, asker, draft, sending, failure, con
 				</div>
 				<textarea className="field-input" rows={2} aria-label="Your answer" placeholder="Your answer" value={draft} disabled={sending} onChange={event => onDraft(event.target.value)} onKeyDown={typed} />
 				<button type="button" className="button crew-question-send" disabled={sending || draft.trim() === ""} onClick={() => onPress(draft)}>Send</button>
-			</div>
+			</div>}
 			{failure !== null && <p className="card-question-note" role="alert">{failure}</p>}
 		</div>
 	);

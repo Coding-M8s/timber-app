@@ -248,6 +248,7 @@ test("the review screen shows the proposed plan, or says it is not there", () =>
 	expect(shownPlan).toContain("Ship the port");
 	expect(shownPlan).toContain(PLAN_REVIEW_TEXT.reading);
 	expect(shownPlan).toContain('data-action="approve" disabled=""');
+	expect(shownPlan).toContain(PLAN_TEXT.briefEnd);
 });
 
 test("an approval is kept back until the desktop is read, allows its issues, and fits one message", () => {
@@ -278,6 +279,9 @@ test("the plan's card shows what waits, and what was approved", () => {
 	expect(waiting).toContain(PLAN_TEXT.paused);
 	expect(waiting).toContain("data-plan-review");
 	expect(waiting).toContain("One more.");
+	// What is added under the brief is there to read before "Start it" (issue 1242).
+	expect(waiting).toContain(PLAN_TEXT.briefEnd);
+	expect(draw(planView({ proposed }))).not.toContain(PLAN_TEXT.briefEnd);
 	expect(draw(planView({ proposed: { ...proposed, heard: false } }))).toContain(renderToStaticMarkup(<>{PLAN_TEXT.unheard}</>));
 	const approved = draw(planView({ approved: { goal: "Ship the port", rows: [row] } as never }));
 	expect(approved).toContain(PLAN_TEXT.approved);

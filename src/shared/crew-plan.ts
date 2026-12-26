@@ -3,6 +3,7 @@ import { type ModelChoice, applyModelChoice, choiceOf, readModelChoice } from ".
 import type { AgentSignInKinds } from "./agent-rules";
 import type { DispatchFailure, DispatchTask } from "./dispatch";
 import { type ProgramOf, savedCommand, whyAppStartsNoAgent } from "./dispatch-offer";
+import { CREW_VARIABLE, REPORT_FILE } from "./crew";
 import { ISSUE_TRACKERS, issueLinkSelector } from "./issue-trackers";
 import type { IssueTracker } from "./model";
 import { briefProblem, fixBranchProblem } from "./quick-fix";
@@ -83,11 +84,26 @@ export interface CrewAsk extends ModelChoice {
 	reason: string;
 }
 
+/** How a worker's work stands beside what it said (issue 1242). Each is null when there is none, or it is not known. */
+export interface CrewResult {
+	/** The worker's own report. */
+	report: string | null;
+	branch: string | null;
+	pullRequest: { number: number; url: string; state: string } | null;
+	checks: "passed" | "failed" | "pending" | null;
+}
+
+export const NO_RESULT: CrewResult = { report: null, branch: null, pullRequest: null, checks: null };
+
 /** What `timber crew wait` returns about one worker. */
-export interface CrewEvent {
-	type: "finished" | "failed";
-	worker: string;
-	text: string;
+export type CrewEvent =
+	| ({ type: "finished" | "failed"; worker: string; text: string } & Partial<CrewResult>)
+	| { type: "question"; worker: string; questionId: string; text: string };
+
+/** A question `wait` was given, and the orchestrator's session it went to. */
+export interface AskedQuestion {
+	id: string;
+	session: string;
 }
 
 export interface CrewReply {
@@ -111,17 +127,21 @@ export interface CrewPlanSaved {
 	running: string[];
 	/** Workers already told of, until delegated again. */
 	reported: string[];
+	/** The questions `wait` was given (issue 1242), so each goes once to one orchestrator. */
+	asked: AskedQuestion[];
+	/** The questions the orchestrator left to the person. */
+	passed: string[];
 	paused?: true;
 }
 
-export const noCrewPlan = (): CrewPlanSaved => ({ asks: [], replies: [], events: [], running: [], reported: [] });
+export const noCrewPlan = (): CrewPlanSaved => ({ asks: [], replies: [], events: [], running: [], reported: [], asked: [], passed: [] });
 
 /** The most replies and events kept. */
 export const CREW_KEPT = 50;
 
 /** Whether nothing of a plan is left to keep. */
 export const isEmptyCrewPlan = (plan: CrewPlanSaved) => plan.proposed === undefined && plan.approved === undefined && plan.paused === undefined
-	&& [plan.asks, plan.replies, plan.events, plan.running, plan.reported].every(list => list.length === 0);
+	&& [plan.asks, plan.replies, plan.events, plan.running, plan.reported, plan.asked, plan.passed].every(list => list.length === 0);
 
 /** A worker's name under Timber's rule for one with no issue. */
 const WORKER_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -172,9 +192,17 @@ export const sameBrief = (one: string, other: string) => one.split(/\s+/).filter
  * read as a shell or slash command by an agent's program.
  */
 export function delegatedBrief(issue: { tracker: IssueTracker; key: string } | null, brief: string): string {
-	const about = issue === null ? "" : ` It is for issue ${issueWorker(issue.tracker, issue.key)}.`;
-	return `Task from the orchestrator, approved in the Timber app.${about}\n\n${brief}`;
+	return `${delegatedLine(issue)}\n\n${brief}\n\n${REPORT_BRIEF}`;
 }
+
+/** The app's line above the brief. */
+export function delegatedLine(issue: { tracker: IssueTracker; key: string } | null): string {
+	const about = issue === null ? "" : ` It is for issue ${issueWorker(issue.tracker, issue.key)}.`;
+	return `Task from the orchestrator, approved in the Timber app.${about}`;
+}
+
+/** What a delegated task's brief ends with (issue 1242): how to ask, and how to leave the report. The app reads nothing an agent prints. */
+export const REPORT_BRIEF = `If you need an answer to go on, write the question to a file and run \`timber crew ask <file>\`. Before you open a pull request, or before you stop without one, write a short report of what you did and what is left, under 4 KB, to the file \`${REPORT_FILE}\` in the folder the ${CREW_VARIABLE} variable names, such as with \`cat > "$${CREW_VARIABLE}/${REPORT_FILE}"\`, and write it again after more work. Without that variable, skip the report.`;
 
 /** The task Dispatch starts for a row that has its issue or its branch. */
 export function rowTask(row: CrewRow): DispatchTask | null {
@@ -418,9 +446,26 @@ function readProposed(value: unknown): ProposedPlan | null {
 const readReply = (value: unknown) => isFields(value) && typeof value.id === "string" && typeof value.session === "string" && typeof value.text === "string"
 	? { id: value.id, session: value.session, text: value.text }
 	: null;
-const readEvent = (value: unknown): CrewEvent | null => isFields(value) && (value.type === "finished" || value.type === "failed") && typeof value.worker === "string" && typeof value.text === "string"
-	? { type: value.type, worker: value.worker, text: value.text }
-	: null;
+function readPull(value: unknown): CrewResult["pullRequest"] {
+	if (!isFields(value)) return null;
+	const { number, url, state } = value;
+	return typeof number === "number" && typeof url === "string" && typeof state === "string" ? { number, url, state } : null;
+}
+
+const readResult = ({ report, branch, pullRequest, checks }: Fields): CrewResult => ({
+	report: readText(report), branch: readText(branch), pullRequest: readPull(pullRequest),
+	checks: checks === "passed" || checks === "failed" || checks === "pending" ? checks : null,
+});
+
+function readEvent(value: unknown): CrewEvent | null {
+	if (!isFields(value) || typeof value.worker !== "string" || typeof value.text !== "string") return null;
+	const { type, worker, text, questionId } = value;
+	if (type === "question") return typeof questionId === "string" ? { type, worker, questionId, text } : null;
+	if (type === "finished") return { type, worker, text, ...readResult(value) };
+	return type === "failed" ? { type, worker, text } : null;
+}
+
+const readAsked = (value: unknown): AskedQuestion | null => isFields(value) && typeof value.id === "string" && typeof value.session === "string" ? { id: value.id, session: value.session } : null;
 
 /** A repository's plan from the settings file. A part that cannot be read is dropped on its own. Null with nothing left. */
 export function readCrewPlanSaved(value: unknown): CrewPlanSaved | null {
@@ -437,6 +482,8 @@ export function readCrewPlanSaved(value: unknown): CrewPlanSaved | null {
 		...(isFields(sent) && typeof sent.session === "string" && typeof sent.id === "string" ? { sent: { session: sent.session, id: sent.id } } : {}),
 		running: listOf(value.running, readText),
 		reported: listOf(value.reported, readText),
+		asked: listOf(value.asked, readAsked),
+		passed: listOf(value.passed, readText),
 		...(value.paused === true ? { paused: true as const } : {}),
 	};
 	return isEmptyCrewPlan(plan) ? null : plan;
@@ -503,7 +550,7 @@ export const withCrewReply = (plan: CrewPlanSaved, { id, session }: { id: string
 export const withWorkerAgain = (plan: CrewPlanSaved, worker: string): CrewPlanSaved =>
 	({ ...plan, reported: plan.reported.filter(each => each !== worker), running: plan.running.filter(each => each !== worker) });
 
-/** A plan with one more event for `wait`, and its worker told of. */
-export const withCrewEvent = (plan: CrewPlanSaved, event: CrewEvent): CrewPlanSaved => ({
+/** A plan with one more event of a worker's end for `wait`, and the worker told of. */
+export const withCrewEvent = (plan: CrewPlanSaved, event: Exclude<CrewEvent, { type: "question" }>): CrewPlanSaved => ({
 	...plan, events: keptLast(plan.events, event), reported: keptLast(plan.reported, event.worker), running: plan.running.filter(worker => worker !== event.worker),
 });

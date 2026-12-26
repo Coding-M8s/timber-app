@@ -14,6 +14,7 @@ import { boardShown, onScreen, orchestrationShown, sessionShown, worktreeShown }
 import { type WorkerSources, type WorkerTile, describeWorkerChanges, describeWorkerDetail, needsYouCount, workersOf } from "../src/mainview/orchestration-format";
 import type { IssueEntry } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
+import { settingsSearch } from "../src/mainview/settings-search-format";
 import { AGENTS } from "../src/shared/agent-registry";
 import type { ArenaList } from "../src/shared/arenas";
 import type { CrewQuestion } from "../src/shared/crew";
@@ -168,7 +169,7 @@ describe("a worker's tile in words", () => {
 
 describe("a worktree whose agent asks (issue 1235)", () => {
 	const question = (path: string, fields: Partial<CrewQuestion> = {}): CrewQuestion => ({
-		session: "s1", id: "a".repeat(32), repository: TIMBER, worktree: `id:${path}`, name: "Codex", text: "Which port?\n1. 8080\n2. 3000", askedAt: 1, waiting: true, ...fields,
+		session: "s1", id: "a".repeat(32), repository: TIMBER, worktree: `id:${path}`, path, name: "Codex", text: "Which port?\n1. 8080\n2. 3000", askedAt: 1, waiting: true, ...fields,
 	});
 	const working = { status: { state: "working" } as TerminalSession["status"] };
 
@@ -358,7 +359,7 @@ describe("the board's view", () => {
 });
 
 describe("Settings, Orchestration", () => {
-	const below: OrchestrationDraft = { shown: false, place: "below", agentFollowUpsOff: [], agentSignInKinds: {}, floor: 10, reserve: 10, crews: { crews: [], default: "", repositories: {} } };
+	const below: OrchestrationDraft = { shown: false, place: "below", answerers: "both", agentFollowUpsOff: [], agentSignInKinds: {}, floor: 10, reserve: 10, crews: { crews: [], default: "", repositories: {} } };
 	const section = (change: Partial<OrchestrationDraft> = {}, saved: OrchestrationDraft = below) => renderToStaticMarkup(<OrchestrationSectionView draft={{ ...below, ...change }} saved={saved} save={{ state: "idle" }} onEdit={() => {}} onSave={() => {}} onOpenLink={() => {}} />);
 	/** One agent's card. */
 	const card = (markup: string, name: string) => markup.split('<li class="settings-card">').slice(1).find(one => one.includes(`>${name}</h5>`))!;
@@ -378,6 +379,16 @@ describe("Settings, Orchestration", () => {
 	test("where the row sits is off while the switch is off", () => {
 		expect(section()).toMatch(/<fieldset[^>]*disabled/);
 		expect(section({ shown: true })).not.toMatch(/<fieldset[^>]*disabled/);
+	});
+
+	test("says who answers workers' questions, and keeps the only ticked box", () => {
+		const boxes = (answerers: OrchestrationDraft["answerers"]) => section({ answerers }).split("Who answers workers&#x27; questions")[1]!.split("</fieldset>")[0]!.match(/<input type="checkbox"[^>]*>/g)!
+			.map(box => [box.includes('checked=""'), box.includes('disabled=""')]);
+		expect(boxes("both")).toEqual([[true, false], [true, false]]);
+		expect(boxes("orchestrator")).toEqual([[true, true], [false, false]]);
+		expect(boxes("person")).toEqual([[false, false], [true, true]]);
+		expect(section({ answerers: "person" })).not.toContain('aria-disabled="true"');
+		expect(settingsSearch("who answers")!.map(result => result.label)).toContain("Who answers workers' questions");
 	});
 
 	test("Save waits for a change from what is saved, of any choice", () => {

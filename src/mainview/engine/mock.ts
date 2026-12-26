@@ -13,6 +13,7 @@ import { launchOfEditor } from "../../shared/agent-launch";
 import { forgetCrewRepository, roleFor } from "../../shared/crews";
 import { defaultAgent } from "../../shared/agent-lookup";
 import { createCrewPlanRunner } from "../../shared/crew-plan-runner";
+import { isRunningOrchestrator } from "../../shared/orchestrator";
 import { createFollowUpRunner } from "../../shared/follow-up-runner";
 import { orchestratorOffer } from "../../shared/orchestrator-start";
 import { type DispatchParts, createDispatchRunner } from "../../shared/dispatch-runner";
@@ -1750,7 +1751,7 @@ export function createMockEngine(
 	});
 	subscriptions.onTerminalChanged(change => alerts.changed(change));
 	const mockCrew = createMockCrew(() => terminals.listTerminals(), questions => emit("crewQuestionsChanged", questions));
-	const { sessionChanged: crewSessionChanged, questions: _questions, has: _has, answers: _answers, ...crew } = mockCrew;
+	const { sessionChanged: crewSessionChanged, questions: _questions, has: _has, answers: _answers, answer: _answer, retell: retellCrew, ...crew } = mockCrew;
 	subscriptions.onTerminalChanged(crewSessionChanged);
 	const timberConfig = createMockTimberConfig(path => current.some(repository => repository.path === path), () => currentTimber(), saveSetup);
 	const { workflowNames, ...workflows } = createMockWorkflows(path => current.some(repository => repository.path === path), () => currentTimber(), repository => timberConfig.effectiveWorkflows(repository));
@@ -1971,16 +1972,20 @@ export function createMockEngine(
 		planFor: row => plans.planFor(row),
 		questions: () => mockCrew.questions(),
 		has: session => mockCrew.has(session),
+		answerers: async () => preferences.crewAnswerers,
+		orchestratorRuns: async repository => (await terminals.listTerminals()).some(session => session.repository === repository && session.path === repository && isRunningOrchestrator(session)),
+		answer: (request, from) => mockCrew.answer(request, from),
 		followUpsOff: async () => preferences.agentFollowUpsOff,
 		followUps,
 		sessions: followUpSessions,
 		asleep: asleepIn,
 		tell: view => {
 			void followUps.look(view.repository);
+			retellCrew();
 			emit("crewPlanChanged", view);
 		},
 	});
-	mockCrew.answers(crewPlans, () => preferences.showOrchestration);
+	mockCrew.answers(crewPlans, () => preferences.showOrchestration, (repository, worktree, said) => dispatches.said(repository, worktree, said));
 	subscriptions.onTerminalChanged(change => crewPlans.terminalChanged(change));
 	subscriptions.onTerminalChanged(change => dispatches.terminalChanged(change));
 	subscriptions.onTerminalChanged(change => void (change.session === null ? followUps.lookAll() : followUps.look(change.session.repository)));
@@ -2363,6 +2368,8 @@ export function createMockEngine(
 			const resumed = resumeAfterSave(before, next);
 			if (resumed !== null) dispatches.resume(resumed.reread);
 			followUps.lookAll();
+			// As the main process does at its next beat: who may answer is asked again.
+			retellCrew();
 			return { outcome: "saved", preferences: structuredClone(preferences), ...(change.agents !== undefined || repositoryPicks !== undefined ? { repositoryAgents: structuredClone(repositoryAgents) } : {}) };
 		},
 		failPreferenceSaves(message) {

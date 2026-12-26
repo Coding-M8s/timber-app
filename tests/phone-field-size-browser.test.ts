@@ -338,7 +338,7 @@ test.skipIf(browserPath === null)("the viewport still lets a pinch zoom", async 
 
 test.skipIf(browserPath === null)("the box on a card that asks is 16px (issue 1236)", async () => {
 	// The demo asks no question, so this page is paired with a desktop that does.
-	const question = { session: "s1", id: "a".repeat(32), repository: timber.path, worktree: timber.worktrees[0]!.id, name: "Claude Code", text: "What name?", askedAt: 1, waiting: null };
+	const question = { session: "s1", id: "a".repeat(32), repository: timber.path, worktree: timber.worktrees[0]!.id, path: timber.worktrees[0]!.path, name: "Claude Code", text: "What name?", askedAt: 1, waiting: null };
 	bridge = startPhoneBridge({
 		host: "127.0.0.1", port: 0, pageFolder, log: () => {},
 		handlers: { ...handlers, listRepositories: async () => sampleRepositories, readShowOrchestration: async () => true, readCrewQuestions: async () => [question] },

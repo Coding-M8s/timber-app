@@ -228,7 +228,7 @@ describe("reading the whole workspace", () => {
 });
 
 describe("the crew questions (issue 1236)", () => {
-	const asked = (id: string) => ({ session: "s1", id, repository: "/a", worktree: "w", name: "Claude Code", text: "Go on?", askedAt: 1, waiting: null }) satisfies CrewQuestion;
+	const asked = (id: string) => ({ session: "s1", id, repository: "/a", worktree: "w", path: "/a/w", name: "Claude Code", text: "Go on?", askedAt: 1, waiting: null }) satisfies CrewQuestion;
 
 	test("are read after the list, so a load never asks for more at once than the bridge takes, and one told meanwhile is newer", async () => {
 		const page = reading();

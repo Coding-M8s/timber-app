@@ -1,0 +1,27 @@
+/*
+ * What a worker reported and who answered its last question (issue 1242),
+ * under its tile. Muted notes are an agent's question's (./AgentQuestion.css).
+ */
+
+.card-report {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 8px 10px 10px;
+	border-top: 1px solid var(--line);
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+
+.card-report p {
+	margin: 0;
+	white-space: pre-wrap;
+}
+
+/* A long report scrolls here; the board and the window keep their height. */
+.card-report-text {
+	position: relative;
+	max-height: 12em;
+	overflow: auto;
+	white-space: pre-wrap;
+}

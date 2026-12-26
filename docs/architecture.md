@@ -6325,8 +6325,10 @@ and Dispatch and the plan an event each.
   following links, refuses one from another session, over 128 KiB, of another
   command, or past 32 waiting, and tells `crewQuestionsChanged`.
   `answerCrewQuestion` writes `<id>.reply.json` with a link, so a reply there
-  is never written over, and only while the request is still there; issue
-  1242 passes `from: "orchestrator"`. Only kept sessions are recorded, in
+  is never written over, and only while the request is still there; the
+  orchestrator's passes `from: "orchestrator"` (issue 1242; see The
+  orchestrator's plan). Only kept sessions are recorded, with their repository
+  and path, in
   `crew-folders.json` beside the settings: a quit keeps their folders without
   `app`, the next launch takes them up and removes those of sessions that are
   gone, and only when the host's sessions are all known. Sessions another copy
@@ -12594,6 +12596,25 @@ reads the plan file and says what a plan, a row, and a delegation are, and
   ready, as a quick fix's.
 - **`wait`** delivers one event, and drops it once its request left the crew
   folder, which is how the app knows the command read it.
+- **Results** (issue 1242). A worker writes `report.md` in its crew folder.
+  `src/bun/crew.ts` reads at most 4 KB of it, never through a link, at each
+  beat once it changed, and before the folder goes, so a kept session that
+  ended while the app was closed is heard at the next launch.
+  `DispatchRunner.said` keeps it on the saved worker. A `finished` event
+  stores the report, branch, pull request, and checks as they are known then,
+  and `wait` prints what is newer at delivery. `dispatchesForPhone` leaves the
+  report and the last answer out.
+- **A worker's question** reaches `wait` from the live questions, not from a
+  change notice, so one left while no orchestrator ran is not lost. `asked`
+  holds the ids given and to which session; one is given again when that
+  session ended. `src/shared/crew-answers.ts` (pure) says who may answer
+  (`whyOrchestratorMayNotAnswer`, the follow-up rules plus the `crewAnswerers`
+  preference). `CrewPlanRunner.judge` is asked for each question at each beat
+  and again before the person's answer is written: `held` hides the answer
+  controls, `passed` says the orchestrator left it. A question not judged yet
+  is not shown, and one that could not be judged is the person's. The
+  orchestrator's `send --question` answers through `CrewAsks.answer`, the same
+  path as the card's, so the first answer wins.
 - **The card** is `components/CrewPlanCard.tsx`, with its words and commands in
   `src/mainview/crew-plan-format.ts` (pure). The commands come from
   `dispatchWorktreeRequest`, which the runner creates the worktree with.
@@ -12647,8 +12668,9 @@ them, the same in both engines, one change at a time per repository.
   `whyOutsidePlan` (`src/shared/crew-outside-plan.ts`) and `whyAgentMayNot`
   say whether it may go by itself, both judged again when it is typed. Inside
   the plan it is queued and answered in one write; outside, the request stays
-  unanswered until the person presses Send or Remove. `--question` is refused
-  until issue 1242.
+  unanswered until the person presses Send or Remove. With `--question` it is
+  no follow-up but the answer to a worker's question (see The orchestrator's
+  plan).
 - **Nothing is typed** before the kept sessions are known, while the app
   quits, while another copy has the queue, or with Orchestration off.
 - **The card** is `components/card-addons/FollowUp.tsx`. A phone has no

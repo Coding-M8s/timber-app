@@ -124,6 +124,21 @@ describe.skipIf(browserPath === null || process.platform === "win32")("answering
 		expect(await page.evaluate<number[]>(`[document.documentElement.scrollHeight, innerHeight]`)).toEqual([800, 800]);
 	});
 
+	test("a long report scrolls in its own box, and the page stays the window's height", async () => {
+		await page.evaluate(`${STORE}.dispatchIssues({ repository: ${JSON.stringify(REPOSITORY)}, issues: [{ tracker: "github", key: "42", workflow: null, agent: "Claude Code" }] })`);
+		await page.until(`(${STORE}.getState().dispatches[${JSON.stringify(REPOSITORY)}]?.workers ?? []).some(worker => ${STORE}.getState().terminals.some(session => session.path === worker.worktree && session.kind === "agent"))`, "the worker's agent");
+		const report = Array.from({ length: 200 }, (_, line) => `Line ${line}`).join("\n");
+		expect(await page.evaluate<boolean>(`(async () => {
+			const [worker] = ${STORE}.getState().dispatches[${JSON.stringify(REPOSITORY)}].workers;
+			const session = ${STORE}.getState().terminals.find(one => one.path === worker.worktree && one.kind === "agent");
+			return ${ENGINE}.reportCrew(session.id, ${JSON.stringify(report)});
+		})()`)).toBe(true);
+		await page.until(`document.querySelector(".card-report-text")`, "the report on its card");
+		const [box, content] = await page.evaluate<number[]>(`(text => [text.clientHeight, text.scrollHeight])(document.querySelector(".card-report-text"))`);
+		expect(content!).toBeGreaterThan(box! * 3);
+		expect(await page.evaluate<number[]>(`[document.documentElement.scrollHeight, innerHeight]`)).toEqual([800, 800]);
+	});
+
 	test("a follow-up written on the card waits with its reason, scrolls when long, and is typed once the agent is done", async () => {
 		const report = (state: string) => page.evaluate(`${ENGINE}.printInto(${JSON.stringify(ids.asker)}, "\\x1b]7501;state=${state}\\x1b\\\\")`);
 		const card = `${tileOf("asker")}?.querySelector(".follow-ups")`;

@@ -269,7 +269,14 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   1235), on the desktop or on a phone (issue 1236). It waits in the session's **crew folder**, which `TIMBER_APP_CREW`
   names. Not the agent's question (issue 1228), a dialog on its screen that
   one key answers. Named for Timber's `crew` commands, not a saved
-  **Crew**. src/shared/crew.ts.
+  **Crew**. src/shared/crew.ts. The setting "Who answers workers' questions"
+  lets you, the orchestrator, or both answer a worker's (issue 1242). One the
+  orchestrator alone may answer is **held**: its card shows no answer
+  controls. One it leaves to you is **passed**. src/shared/crew-answers.ts.
+- **Report.** What a delegated worker writes to `report.md` in its crew folder
+  before it stops (issue 1242): what it did and what is left. Its card shows
+  it, and `timber crew wait` gives it to the orchestrator with the worker's
+  branch, pull request, and checks, together its **result**.
 - **Follow-up.** More to do for a worker that already started (issue 1239),
   written on its card or sent by the orchestrator with `timber crew send`. It
   waits until the agent can read it, and is never typed into a question.

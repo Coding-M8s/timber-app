@@ -154,7 +154,7 @@ export interface PhoneEventSample {
 	bad: unknown[];
 }
 
-const crewQuestion = { session: "s1", id: "0".repeat(32), repository: "/r", worktree: "/w", name: "Claude Code", text: "Go on?", askedAt: 1, waiting: null };
+const crewQuestion = { session: "s1", id: "0".repeat(32), repository: "/r", worktree: "/w", path: "/w", name: "Claude Code", text: "Go on?", askedAt: 1, waiting: null };
 
 /**
  * Every event the page hears (issue 1083), keyed by its name so a new event does not compile without its samples.

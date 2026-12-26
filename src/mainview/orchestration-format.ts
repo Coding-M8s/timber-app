@@ -59,6 +59,16 @@ export const ORCHESTRATION_SETTINGS_TEXT = {
 	placeHint: "Beside Issues puts the two rows on one line, each as wide as its name. Off while Show Orchestration is off.",
 } as const;
 
+/** Settings, Orchestration: who answers workers' questions (issue 1242). */
+export const CREW_ANSWERERS_TEXT = {
+	group: "Workers' questions",
+	description: "A worker asks with timber crew ask. The orchestrator can never answer a permission prompt: only you can.",
+	legend: "Who answers workers' questions",
+	orchestrator: "Orchestrator",
+	person: "You",
+	hint: "With both, the first answer wins. With the orchestrator only, a question still comes to you when no orchestrator is running, when it is outside the approved plan, and when the orchestrator leaves it to you.",
+} as const;
+
 /** The choices of where the Orchestration row sits. */
 export const ORCHESTRATION_PLACE_LABELS: Readonly<Record<OrchestrationPlace, string>> = {
 	below: "Under Issues",
@@ -211,7 +221,9 @@ export function workerTile(worktree: Worktree, sources: WorkerSources, remotes?:
 	const named = workerName(worktree, sources, dispatched) ?? (questions.length > 0 ? { key: worktreeLabel(worktree), title: null, brief: null } : null);
 	if (named === null) return null;
 	const own = agentPart(worktree, sources);
-	const agent = questions.length === 0 ? own : asking(own);
+	// One only the orchestrator answers (issue 1242) does not need you.
+	const asks = questions.some(question => !question.held);
+	const agent = asks ? asking(own) : own;
 	const found = workerPullRequest(worktree, sources.pullRequests);
 	return {
 		worktree,
@@ -223,7 +235,7 @@ export function workerTile(worktree: Worktree, sources: WorkerSources, remotes?:
 		name: worktreeLabel(worktree),
 		changes: describeWorkerChanges(worktree, remotes),
 		pull: found?.pull ?? null,
-		group: workerGroup({ agent: agent.status?.kind ?? null, pullRequest: found?.state ?? null, asks: questions.length > 0 }),
+		group: workerGroup({ agent: agent.status?.kind ?? null, pullRequest: found?.state ?? null, asks }),
 	};
 }
 

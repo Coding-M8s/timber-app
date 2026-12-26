@@ -147,7 +147,7 @@ function view(fields: Partial<OrchestratorViewProps>) {
 describe("the tile", () => {
 	// Its worktree has no worker's card while the tile holds it, so the question is answered here (issue 1235).
 	test("a question of the orchestrator shows on it, and it needs you", () => {
-		const question = { session: "s1", id: "a".repeat(32), repository: TIMBER, worktree: `id:${TIMBER}`, name: "Claude Code", text: "Approve the plan?", askedAt: 1, waiting: true };
+		const question = { session: "s1", id: "a".repeat(32), repository: TIMBER, worktree: `id:${TIMBER}`, path: TIMBER, name: "Claude Code", text: "Approve the plan?", askedAt: 1, waiting: true };
 		const store = createAppStore(createMockEngine(sampleRepositories));
 		const markup = renderToStaticMarkup(<StoreProvider store={store}><OrchestratorView tile={orchestratorTile(sources())} busy={false} failure={null} screen={null} onStart={() => {}} onOpen={() => {}} onStop={() => {}} onPlan={() => {}} questions={[question]} /></StoreProvider>);
 		expect(markup).toContain("Asks a question");

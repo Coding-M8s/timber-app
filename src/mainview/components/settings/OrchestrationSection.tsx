@@ -6,16 +6,18 @@ import { type CrewsDraft, barredFromRoles, crewsDraftOf, crewsModel, toolsOf } f
 import { useModelLists } from "../../use-model-lists";
 import { CrewsGroup, type CrewsGroupProps } from "./CrewsGroup";
 import { ORCHESTRATION_PLACES, type OrchestrationPlace } from "../../../shared/preferences";
-import { ORCHESTRATION_PLACE_LABELS, ORCHESTRATION_SETTINGS_TEXT, PLAN_HOLD_TEXT, planAmountLabel } from "../../orchestration-format";
+import { type CrewAnswerers, answererBoxes, withAnswerer } from "../../../shared/crew-answers";
+import { CREW_ANSWERERS_TEXT, ORCHESTRATION_PLACE_LABELS, ORCHESTRATION_SETTINGS_TEXT, PLAN_HOLD_TEXT, planAmountLabel } from "../../orchestration-format";
 import { describeQueuedCount } from "../../dispatch-queue-format";
 import { useAppState, useStore } from "../../store/react";
 import { ProviderRulesGroup } from "./ProviderRulesGroup";
 import { type SectionSave, SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from "./SettingsSection";
 
-/** What the section saves: whether the row shows, where it sits, what is kept of a plan, the crews, and the provider rules' two choices. */
+/** What the section saves: whether the row shows, where it sits, who answers workers, what is kept of a plan, the crews, and the provider rules' two choices. */
 export interface OrchestrationDraft extends AgentRuleChoices, PlanAmounts {
 	shown: boolean;
 	place: OrchestrationPlace;
+	answerers: CrewAnswerers;
 	crews: CrewsDraft;
 }
 
@@ -36,7 +38,7 @@ export interface OrchestrationSectionViewProps {
 export function OrchestrationSectionView({ draft, queued = null, saved, crews, save, onEdit, onSave, onOpenLink }: OrchestrationSectionViewProps) {
 	const hintId = useId();
 	const placeHintId = useId();
-	const changed = draft.shown !== saved.shown || draft.place !== saved.place || draft.floor !== saved.floor || draft.reserve !== saved.reserve
+	const changed = draft.shown !== saved.shown || draft.place !== saved.place || draft.answerers !== saved.answerers || draft.floor !== saved.floor || draft.reserve !== saved.reserve
 		|| !sameFollowUpsOff(draft.agentFollowUpsOff, saved.agentFollowUpsOff) || !sameSignInKinds(draft.agentSignInKinds, saved.agentSignInKinds)
 		|| crews?.changed === true;
 	return (
@@ -64,6 +66,7 @@ export function OrchestrationSectionView({ draft, queued = null, saved, crews, s
 					</div>
 				</SettingsRows>
 			</SettingsGroup>
+			<QuestionAnswerers value={draft.answerers} onPick={answerers => onEdit({ answerers })} />
 			<SettingsGroup title={PLAN_HOLD_TEXT.group} description={PLAN_HOLD_TEXT.description}>
 				<SettingsRows>
 					<PlanAmount label={PLAN_HOLD_TEXT.floor} hint={PLAN_HOLD_TEXT.floorHint} value={draft.floor} onPick={floor => onEdit({ floor })} />
@@ -73,6 +76,30 @@ export function OrchestrationSectionView({ draft, queued = null, saved, crews, s
 			{crews !== undefined && <CrewsGroup {...crews.group} onChange={next => onEdit({ crews: next })} />}
 			<ProviderRulesGroup choices={draft} onChange={onEdit} onOpenLink={onOpenLink} />
 		</SettingsSection>
+	);
+}
+
+/** Who answers workers' questions (issue 1242). The only ticked box cannot be unticked. */
+function QuestionAnswerers({ value, onPick }: { value: CrewAnswerers; onPick: (answerers: CrewAnswerers) => void }) {
+	const hintId = useId();
+	const boxes = answererBoxes(value);
+	return (
+		<SettingsGroup title={CREW_ANSWERERS_TEXT.group} description={CREW_ANSWERERS_TEXT.description}>
+			<SettingsRows>
+				<div className="field">
+					<fieldset className="settings-choice" aria-describedby={hintId}>
+						<legend className="field-label">{CREW_ANSWERERS_TEXT.legend}</legend>
+						{(["orchestrator", "person"] as const).map(box => (
+							<label key={box} className="check">
+								<input type="checkbox" checked={boxes[box]} disabled={boxes[box] && value !== "both"} onChange={event => onPick(withAnswerer(value, box, event.target.checked))} />
+								<span className="check-text">{CREW_ANSWERERS_TEXT[box]}</span>
+							</label>
+						))}
+					</fieldset>
+					<span id={hintId} className="field-hint">{CREW_ANSWERERS_TEXT.hint}</span>
+				</div>
+			</SettingsRows>
+		</SettingsGroup>
 	);
 }
 
@@ -115,7 +142,8 @@ function useCrews(draft: OrchestrationDraft, saved: CrewSettings) {
  * first, and where the row sits, under Issues or beside it, saved with the
  * section's Save. They show, hide, or move the Orchestration row of each
  * repository at once. What is kept of a plan (issue 1230), the crews (issue
- * 1231), and the provider rules (issue 1227) save with them.
+ * 1231), the provider rules (issue 1227), and who answers workers' questions
+ * (issue 1242) save with them.
  */
 export function OrchestrationSection() {
 	const store = useStore();
@@ -124,7 +152,7 @@ export function OrchestrationSection() {
 	const { agentFollowUpsOff, agentSignInKinds } = preferences;
 	const savedCrews = useMemo(() => crewsDraftOf(preferences.crews), [preferences.crews]);
 	const saved: OrchestrationDraft = {
-		shown: preferences.showOrchestration, place: preferences.orchestrationPlace, agentFollowUpsOff, agentSignInKinds,
+		shown: preferences.showOrchestration, place: preferences.orchestrationPlace, answerers: preferences.crewAnswerers, agentFollowUpsOff, agentSignInKinds,
 		floor: preferences.planHoldPercent, reserve: preferences.orchestratorReservePercent, crews: savedCrews,
 	};
 	const { draft, save, change, commit } = useDraftSection(saved);
@@ -138,7 +166,7 @@ export function OrchestrationSection() {
 			save={save}
 			onEdit={edit => change(current => ({ ...current, ...edit }))}
 			onSave={() => void commit({
-				showOrchestration: draft.shown, orchestrationPlace: draft.place, agentFollowUpsOff: draft.agentFollowUpsOff, agentSignInKinds: draft.agentSignInKinds,
+				showOrchestration: draft.shown, orchestrationPlace: draft.place, crewAnswerers: draft.answerers, agentFollowUpsOff: draft.agentFollowUpsOff, agentSignInKinds: draft.agentSignInKinds,
 				planHoldPercent: draft.floor, orchestratorReservePercent: draft.reserve, ...(crews.changed ? { crews: crews.group.model.settings } : {}),
 			})}
 			onOpenLink={url => void store.openLink(url)}

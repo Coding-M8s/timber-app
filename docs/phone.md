@@ -4726,8 +4726,11 @@ looks.
 - A connection lost after an answer was sent is told as not known, never as not
   sent (`answerCrewQuestion` waits as a write does). What was typed is kept
   while the page is open.
-- Who may answer is the setting of issue 1242, which is not built yet. Until it
-  is, whoever has the phone paired may answer, as they may type into a session.
+- Who may answer a `timber crew ask` question is the desktop's setting (issue
+  1242). One held for the orchestrator shows no answer controls on the phone
+  either, and the desktop refuses an answer sent for it from an older page.
+  Otherwise whoever has the phone paired may answer, as they may type into a
+  session. A worker's report is not sent to a phone.
 
 ### Not checked on a real phone
 

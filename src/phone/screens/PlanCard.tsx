@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { PLAN_TEXT, briefLine, describeRowState, rowCommands, workerCommands } from "../../mainview/crew-plan-format";
 import { TRACKER_NAMES } from "../../mainview/issue-format";
 import { useStillPress } from "../../mainview/components/card-addons/still";
-import type { CrewAsk, CrewPlanView, CrewRow, RowIssue } from "../../shared/crew-plan";
+import { type CrewAsk, type CrewPlanView, type CrewRow, REPORT_BRIEF, type RowIssue } from "../../shared/crew-plan";
 import type { DispatchState } from "../../shared/dispatch";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import type { Sent } from "../dispatch-send";
@@ -22,6 +22,9 @@ export function describeIssueChoice(issue: RowIssue): string {
 const choiceWords = ({ agent, model, effort }: Pick<CrewRow, "agent" | "model" | "effort">) => [agent, model, effort].filter(Boolean).join(" \u00b7 ");
 
 const Commands = ({ commands }: { commands: readonly string[] }) => commands.map(command => <pre key={command} className="worker-command" data-commands="plan">{command}</pre>);
+
+/** How to ask and report, which the app adds under each brief (issue 1242): shown wherever a task can be let go. */
+export const BriefEnd = () => <details className="plan-note"><summary>{PLAN_TEXT.briefEnd}</summary><p className="plan-brief">{REPORT_BRIEF}</p></details>;
 
 /** One task as the card shows it: its place in the order, its title, agent and model, issue choice, brief, and commands. */
 function Row({ repository, row, at, state }: { repository: string; row: CrewRow; at: number; state?: string | undefined }) {
@@ -85,6 +88,7 @@ function AsksPart({ repository, asks, off, onAsk }: AsksProps) {
 		<div role="group" aria-label={PLAN_TEXT.asks}>
 			<h3 className="plan-heading">{PLAN_TEXT.asks}</h3>
 			<ul className="plan-rows">{asks.map(ask => <Asked key={ask.id} repository={repository} ask={ask} off={off} onAsk={onAsk} />)}</ul>
+			<BriefEnd />
 		</div>
 	);
 }
