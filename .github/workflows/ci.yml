@@ -42,6 +42,11 @@ jobs:
       # the app bundles (timber-pin.json), checked against its SHA-256.
       - name: Install Timber
         run: bun scripts/fetch-timber.ts --add-to-path
+      # On a new runner Chrome is read from a cold disk, which with several
+      # starting at once took up to the 20 seconds a browser test gives it
+      # (tests/support/browser.ts). Started once alone, it is in memory.
+      - name: Start Chrome once
+        run: timeout 120 google-chrome --headless=new --no-sandbox --no-first-run --disable-extensions --dump-dom about:blank
       # Each shard writes its line coverage as lcov for the fallow job, which
       # merges the five (docs/architecture.md, "Test coverage for Fallow"),
       # and rewrites tests/timings.json with its own files' durations.

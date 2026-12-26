@@ -183,6 +183,19 @@ test("CI and the release test with the Timber the app bundles", () => {
 	}
 });
 
+test("CI and the release start Chrome once, alone, before the tests start several at a time", () => {
+	const warmUp = "timeout 120 google-chrome --headless=new --no-sandbox --no-first-run --disable-extensions --dump-dom about:blank";
+	for (const [name, job] of [["ci.yml", "test"], ["release.yml", "build-linux"]] as const) {
+		const steps = workflow(name).jobs[job]!.steps;
+		const chrome = steps.findIndex(step => step.name === "Start Chrome once");
+		const tests = steps.findIndex(step => step.run?.trim().startsWith("bun run test") === true);
+		expect(steps[chrome]?.run?.trim()).toBe(warmUp);
+		expect(chrome).toBeLessThan(tests);
+		// Skipped only when the tests are.
+		expect(steps[chrome]!.if).toBe(steps[tests]!.if);
+	}
+});
+
 test("CI runs the tests in five parallel shards with Timber installed, and check passes only when every shard, the build, Fallow, the desktop test, and the WebKit browser tests did", () => {
 	const ci = workflow("ci.yml");
 	const scripts = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
