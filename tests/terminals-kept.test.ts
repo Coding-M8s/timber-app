@@ -1220,7 +1220,7 @@ describe.skipIf(!linux)("kept sessions through a real session host", () => {
 
 	// The app makes the folder, so the host needs to know nothing of it: any version passes the variable on (issue 1235).
 	test("a kept session keeps its crew folder over a quit, and the next launch takes it up", async () => {
-		const crews = () => createCrewAsks({ root: folder, mapFile: join(folder, "crew-folders.json"), session: () => ({ repository: worktree, worktree: "id:work", name: "Shell" }), enabled: () => true, onChange: () => {}, beatMilliseconds: 0 });
+		const crews = () => createCrewAsks({ root: folder, mapFile: join(folder, "crew-folders.json"), session: () => ({ repository: worktree, worktree: "id:work", path: worktree, name: "Shell" }), enabled: () => true, onChange: () => {}, beatMilliseconds: 0 });
 		const before = crews();
 		await before.beat();
 		const first = run(client(), { crew: before });

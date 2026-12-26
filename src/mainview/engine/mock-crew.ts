@@ -1,5 +1,7 @@
-import { type CrewCommandRequest, type CrewQuestion, NOT_ORCHESTRATOR, crewRefusalFile, whyNotAnswer } from "../../shared/crew";
+import { type CrewAnswerRequest, type CrewAnswerResult, type CrewAnswerer, type CrewCommandRequest, type CrewQuestion, HELD_FOR_ORCHESTRATOR, NOT_ORCHESTRATOR, answeredAlready, crewRefusalFile, whyNotAnswer } from "../../shared/crew";
 import type { CrewPlanRunner } from "../../shared/crew-plan-runner";
+import { workerAnswer } from "../../shared/dispatch";
+import type { DispatchRunner } from "../../shared/dispatch-runner";
 import { isRunningOrchestrator } from "../../shared/orchestrator";
 import type { Engine } from "../../shared/engine";
 import type { TerminalChange, TerminalSession } from "../../shared/terminal";
@@ -22,7 +24,12 @@ export interface CrewControls {
 	crewCommand(session: string, command: MockCrewCommand): Promise<string | null>;
 	/** The reply to a command, as its reply file holds it, or null while there is none. Once read, the request is gone, as Timber removes it. */
 	crewReply(id: string): Promise<Record<string, unknown> | null>;
+	/** Write a report as the agent of a running session does; false without such a session. */
+	reportCrew(session: string, text: string): Promise<boolean>;
 }
+
+type Runner = Pick<CrewPlanRunner, "command" | "present" | "judge">;
+type Said = DispatchRunner["said"];
 
 /** A command without the id the app's side of it gets. */
 export type MockCrewCommand = CrewCommandRequest extends infer Each ? Each extends CrewCommandRequest ? Omit<Each, "id"> : never : never;
@@ -35,10 +42,16 @@ export function createMockCrew(
 	sessionChanged(change: TerminalChange): void;
 	questions(): CrewQuestion[];
 	has(session: string): boolean;
-	/** What answers the commands, once it is made, and whether Orchestration is on. */
-	answers(runner: Pick<CrewPlanRunner, "command" | "present">, enabled: () => boolean): void;
+	/** Answer a question as the person or the orchestrator. */
+	answer(request: CrewAnswerRequest, from: CrewAnswerer): Promise<CrewAnswerResult>;
+	/** Tell the questions again, as a change of who may answer them needs. */
+	retell(): void;
+	/** What answers the commands, once it is made, whether Orchestration is on, and what keeps a worker's words. */
+	answers(runner: Runner, enabled: () => boolean, said: Said): void;
 } {
-	let runner: Pick<CrewPlanRunner, "command" | "present"> | null = null;
+	let runner: Runner | null = null;
+	let said: Said | null = null;
+	const answeredBy = new Map<string, CrewAnswerer>();
 	let shows = () => false;
 	const commands = new Map<string, { session: string; repository: string; request: CrewCommandRequest; orchestrator: boolean }>();
 	const ended = new Set<string>();
@@ -46,39 +59,59 @@ export function createMockCrew(
 	let questions: CrewQuestion[] = [];
 	const answers: { session: string; id: string; text: string }[] = [];
 	let asked = 0;
-	const changed = () => tell(structuredClone(questions));
+	const judged = async (question: CrewQuestion) => ({ ...question, ...await runner?.judge(question) });
+	const shown = async () => structuredClone(await Promise.all(questions.map(judged)));
+	const changed = async () => tell(await shown());
 	const running = async (id: string) => (await sessions()).find(session => session.id === id && session.state.kind === "running") ?? null;
 
+	async function answer({ session, id, text }: CrewAnswerRequest, from: CrewAnswerer): Promise<CrewAnswerResult> {
+		const refused = (message: string): CrewAnswerResult => ({ outcome: "refused", message });
+		const why = whyNotAnswer(text) ?? (await running(session) === null ? "The session has ended, so nobody waits for this answer." : null);
+		if (why !== null) return refused(why);
+		const asked = questions.find(question => question.session === session && question.id === id);
+		if (asked && from === "person" && (await judged(asked)).held) return refused(HELD_FOR_ORCHESTRATOR);
+		const open = questions.find(question => question.session === session && question.id === id);
+		if (!open) return refused(answeredBy.has(id) ? answeredAlready(answeredBy.get(id)) : "The agent no longer asks this question.");
+		answers.push({ session, id, text: text.trim() });
+		answeredBy.set(id, from);
+		questions = questions.filter(question => question !== open);
+		await changed();
+		await said?.(open.repository, open.path, { lastAnswer: workerAnswer({ id, by: from, question: open.text, text: text.trim() }) });
+		return { outcome: "sent" };
+	}
+
 	return {
-		readCrewQuestions: async () => structuredClone(questions),
-		async answerCrewQuestion({ session, id, text }) {
-			const why = whyNotAnswer(text) ?? (await running(session) === null ? "The session has ended, so nobody waits for this answer." : null);
-			if (why !== null) return { outcome: "refused", message: why };
-			const open = questions.find(question => question.session === session && question.id === id);
-			if (!open) return { outcome: "refused", message: answers.some(answer => answer.id === id) ? "This question was answered already." : "The agent no longer asks this question." };
-			answers.push({ session, id, text: text.trim() });
-			questions = questions.filter(question => question !== open);
-			changed();
-			return { outcome: "sent" };
+		readCrewQuestions: shown,
+		answerCrewQuestion: request => answer(request, "person"),
+		answer,
+		retell() {
+			if (questions.length > 0) void changed();
+		},
+		async reportCrew(id, text) {
+			const session = await running(id);
+			if (session === null || said === null) return false;
+			await said(session.repository, session.path, { report: text });
+			return true;
 		},
 		async askCrew(id, text, waiting = true) {
 			const session = await running(id);
 			if (session === null) return null;
 			asked += 1;
 			const question: CrewQuestion = {
-				session: id, id: asked.toString(16).padStart(32, "0"), repository: session.repository, worktree: session.worktree, name: session.name,
+				session: id, id: asked.toString(16).padStart(32, "0"), repository: session.repository, worktree: session.worktree, path: session.path, name: session.name,
 				text, askedAt: asked, waiting,
 			};
 			questions = [...questions, question];
-			changed();
-			return structuredClone(question);
+			await changed();
+			return judged(structuredClone(question));
 		},
 		crewAnswers: () => structuredClone(answers),
 		questions: () => structuredClone(questions),
 		has: session => seen.has(session) && !ended.has(session),
-		answers(made, enabled) {
+		answers(made, enabled, keep) {
 			runner = made;
 			shows = enabled;
+			said = keep;
 		},
 		async crewCommand(id, command) {
 			const session = await running(id);
@@ -101,12 +134,14 @@ export function createMockCrew(
 		},
 		// A session that ended or closed takes its questions with it, as its folder goes.
 		sessionChanged({ id, session }) {
-			if (session !== null && session.state.kind === "running") return;
-			ended.add(id);
-			const left = questions.filter(question => question.session !== id);
-			if (left.length === questions.length) return;
-			questions = left;
-			changed();
+			const gone = session === null || session.state.kind !== "running";
+			const had = questions.length;
+			if (gone) {
+				ended.add(id);
+				questions = questions.filter(question => question.session !== id);
+			}
+			// An orchestrator that ended, closed, or left a shell changes who may answer the rest.
+			if (had > 0 && (gone || session.orchestrator)) void changed();
 		},
 	};
 }

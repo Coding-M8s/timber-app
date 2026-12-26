@@ -2280,6 +2280,30 @@ but while its agent asks a question with `timber crew ask` it has a card too
   question of a kept session is there again after the app restarts; other
   sessions end with the app. A phone's board shows them too (issue 1236; see
   Phone orchestration below).
+- **Who answers** (issue 1242). Settings, Orchestration has "Who answers
+  workers' questions", with a box for "Orchestrator" and one for "You", both
+  ticked at first. The only ticked box cannot be unticked. With both, either
+  may answer and the first answer wins. With only "You", the orchestrator sees
+  that the worker waits and the app refuses its answer. With only
+  "Orchestrator", the card shows the question, no answer controls, and "The
+  orchestrator answers this. Settings, Orchestration changes who may."; it
+  also stays out of Needs you. You answer all the same while the orchestrator
+  may not: none runs, it is paused, the question is from a worker outside the
+  approved plan or from an agent with automatic follow-ups off or no recorded
+  terms, or the orchestrator passed it on ("The orchestrator left this one to
+  you."). A change applies to questions already waiting. A permission prompt
+  is no crew question, so the orchestrator can never answer one. The card
+  keeps the last answered question with "Answered by the orchestrator" or
+  "Answered by you".
+- **Reports** (issue 1242). The brief of a task the orchestrator hands out ends
+  by telling the worker to ask with `timber crew ask` and to write a short
+  report, under 4 KB, to `report.md` in its crew folder. The plan card shows
+  those words under its tasks, before you approve. The worker's card shows the
+  report, in a box of its own that scrolls when it is long. A handed-out
+  worker that ended without one says "It left no report." The app reads
+  nothing an agent prints to find a report. Writing it can ask for your
+  permission, as Claude Code does in its default and acceptEdits modes: the
+  card then shows Needs you before the worker ends.
 - **Files another worker changes** (issue 1234), the third add-on, under the
   questions. When two workers change the same file, both cards say "Also
   changed by fix/other", the other worker's worktree name, in amber 12px, and
@@ -2392,10 +2416,17 @@ started before you approve.
   restart, and Resume lets it go. Running workers go on, a worktree already
   being made gets its agent, and what you dispatch yourself still starts.
 - **`timber crew wait`** answers when a worker it handed out finished (its
-  agent ended, or it has a pull request) or did not start, which includes a
-  queued one whose issue was closed or that you removed. A worker that sits
-  idle with no pull request is not reported, so the orchestrator also reads
-  `timber crew status`, which also gives the approved plan with its briefs.
+  agent ended, or it has a pull request), did not start, which includes a
+  queued one whose issue was closed or that you removed, or asks a question
+  (issue 1242). A finished one comes with its report, branch, pull request,
+  and checks, and says when it left no report. Each is given once, and what
+  happens while the orchestrator is busy or closed is kept until it asks. A
+  worker that sits idle with no pull request is not reported, even with its
+  report written, so the orchestrator also reads `timber crew status`, which
+  also gives the approved plan with its briefs. The questions of workers you
+  dispatched yourself do not reach it.
+- **Its answer** is `timber crew send --question`. It may answer inside the
+  approved plan, and sends "ASK THE PERSON" alone to leave a question to you.
 - **Turning Orchestration off** answers no crew command and starts nothing
   from the queue. The plan is kept.
 - **On the phone** the plan is a card under the orchestrator's, and is edited
@@ -2431,8 +2462,8 @@ line. The orchestrator does the same with `timber crew send`.
   out and the agent the plan names, it goes by itself. Otherwise, while the
   orchestrator is paused, or for an agent with automatic follow-ups off, it
   waits for your press. The orchestrator is answered when the message is
-  accepted, sent by you, or removed. It cannot answer a worker's question
-  with it.
+  accepted, sent by you, or removed. A follow-up never answers a worker's
+  question; `timber crew send --question` does (see Crew questions).
 - **A worker sent back** takes a place of Workers at once again, also with a
   pull request, and gives it up when its turn ends. With no place free the
   message waits, and it gets the next one before a queued issue does. Typing
@@ -5983,7 +6014,9 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   outside it, or Pause: "Pause" or "Resume" and "Review" 44px high, then the
   tasks outside the plan with "Start it" and "Refuse", the proposed plan, and
   the approved one. Each task shows its place in the order, title, agent and
-  model, issue choice, commands, and its brief behind "Brief". Upright the
+  model, issue choice, commands, and its brief behind "Brief". What the app
+  adds under every brief (issue 1242) is behind "What every agent is sent
+  after its brief", under the tasks outside the plan and on Review plan. Upright the
   card is as tall as its tasks; sideways it is a square of the row that
   scrolls inside.
   **Review plan** has New worktree's header, one column, and foot, with "Send

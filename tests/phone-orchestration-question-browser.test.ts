@@ -94,7 +94,7 @@ async function desktop() {
 		root: run, mapFile: join(run, "crew-folders.json"), enabled: () => true, beatMilliseconds: 0, waiting: async () => null,
 		session: id => {
 			const session = terminals?.list().find(each => each.id === id);
-			return session === undefined ? null : { repository: repository.path, worktree: `id:${linked}`, name: session.name };
+			return session === undefined ? null : { repository: repository.path, worktree: `id:${linked}`, path: linked, name: session.name };
 		},
 		onChange: questions => bridge?.send("crewQuestionsChanged", questions),
 	});

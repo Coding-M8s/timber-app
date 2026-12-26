@@ -12,6 +12,7 @@ import { DEFAULT_AGENTS, type AgentSetting, readAgentSettings, sameAgentList, wr
 import { type ChopArrangements, readChopArrangements, salvageChopArrangements, sameChopArrangements, writeChopArrangements } from "./chop-order";
 import { type FileChopSounds, readFileChopSounds, salvageFileChopSounds, sameFileChopSounds, writeFileChopSounds } from "./chop-sounds";
 import { type PersonalChop, readPersonalChops, salvagePersonalChops, samePersonalChops, writePersonalChops } from "./chops";
+import { CREW_ANSWERERS, type CrewAnswerers } from "./crew-answers";
 import { type CrewSettings, noCrews, readCrewSettings, salvageCrewSettings, sameCrewSettings, writeCrewSettings } from "./crews";
 import type { SidePanelView } from "./layout";
 import { readSidePanelOrder, salvageSidePanelOrder, sameSidePanelOrder } from "./side-panel-order";
@@ -212,6 +213,8 @@ export interface Preferences {
 	 * the registry's record.
 	 */
 	agentFollowUpsOff: readonly AgentId[];
+	/** Who answers the questions workers ask with `timber crew ask` (issue 1242, ./crew-answers.ts): both, by default. */
+	crewAnswerers: CrewAnswerers;
 	/** How each agent whose rule differs by sign-in is signed in, as the person said (issue 1227). */
 	agentSignInKinds: AgentSignInKinds;
 	/**
@@ -617,6 +620,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 	orchestrationPlace: {
 		fallback: () => "below",
 		read: value => ORCHESTRATION_PLACES.includes(value as OrchestrationPlace) ? value as OrchestrationPlace : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	crewAnswerers: {
+		fallback: () => "both",
+		read: value => CREW_ANSWERERS.includes(value as CrewAnswerers) ? value as CrewAnswerers : undefined,
 		same: (one, other) => one === other,
 		write: value => value,
 	},

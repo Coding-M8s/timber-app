@@ -20,7 +20,7 @@ import { quietTable } from "./support/phone-page";
 
 const R = "/work/timber";
 const ID = "a".repeat(32);
-const question = (over: Partial<CrewQuestion> = {}): CrewQuestion => ({ session: "s1", id: ID, repository: R, worktree: "id:primary", name: "Claude Code", text: "Which port?", askedAt: 1, waiting: null, ...over });
+const question = (over: Partial<CrewQuestion> = {}): CrewQuestion => ({ session: "s1", id: ID, repository: R, worktree: "id:primary", path: R, name: "Claude Code", text: "Which port?", askedAt: 1, waiting: null, ...over });
 
 const primary: Worktree = {
 	id: "id:primary", path: R, canonicalPath: R, branch: "main", head: "abc", primary: true, detached: false, locked: false, prunable: false, pathExists: true,

@@ -114,7 +114,7 @@ describe("the board", () => {
 		const tiles = workersOf(repository, read(state([worker])));
 		expect(tiles.map(tile => [tile.key, tile.title, tile.brief, tile.agent, tile.group])).toEqual([[QUICK_FIX_LABEL, "Fix the typo in the README", "Fix the typo\nin the README", "Codex", "idle"]]);
 		// Its agent asking (issue 1235) puts it in Needs you, still named as the quick fix it is.
-		const question = { session: "s1", id: "a".repeat(32), repository: "/work/timber", worktree: repository.worktrees[0]!.id, name: "Codex", text: "Which port?", askedAt: 1, waiting: true };
+		const question = { session: "s1", id: "a".repeat(32), repository: "/work/timber", worktree: repository.worktrees[0]!.id, path: repository.worktrees[0]!.path, name: "Codex", text: "Which port?", askedAt: 1, waiting: true };
 		expect(workersOf(repository, { ...read(state([worker])), questions: [question] }).map(tile => [tile.key, tile.title, tile.group])).toEqual([[QUICK_FIX_LABEL, "Fix the typo in the README", "needs-you"]]);
 		expect(comparedWorktrees(repository, undefined, undefined, undefined, state([worker])).map(one => one.path)).toEqual([fixPath("fix-typo")]);
 		expect(workersOf(repository, read(state([])))).toEqual([]);

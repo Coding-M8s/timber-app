@@ -4,7 +4,7 @@ import { useStill, useStillPress } from "../../mainview/components/card-addons/s
 import { type WorkerTile, describeWorkerIssue } from "../../mainview/orchestration-format";
 import { useAgentQuestion } from "../../mainview/use-agent-question";
 import { takesAnswers } from "../../shared/answer-question";
-import { type CrewQuestion, NOT_WAITING, crewChoices } from "../../shared/crew";
+import { type CrewQuestion, HELD_FOR_ORCHESTRATOR, NOT_WAITING, PASSED_TO_YOU, crewChoices } from "../../shared/crew";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import type { TerminalSession } from "../../shared/terminal";
 import { sendCrewAnswer } from "../crew-answer";
@@ -145,8 +145,9 @@ export function CrewQuestionCard({ question, asker, draft, sending, connected, c
 		<div className="card-crew" role="group" aria-label={`Question from ${question.name}`}>
 			{asker !== null && <p className="card-asks-note">Asked by {asker}</p>}
 			<p className="card-asked">{question.text}</p>
-			{question.waiting === false && <p className="card-asks-note">{NOT_WAITING}</p>}
-			<div className="card-crew-answer" ref={controls}>
+			{question.waiting === false && !question.held && <p className="card-asks-note">{NOT_WAITING}</p>}
+			{question.passed && <p className="card-asks-note">{PASSED_TO_YOU}</p>}
+			{question.held ? <p className="card-asks-note">{HELD_FOR_ORCHESTRATOR}</p> : <div className="card-crew-answer" ref={controls}>
 				{crewChoices(question.text).map((choice, index) => (
 					<button key={`${index} ${choice}`} type="button" className="answer" disabled={off} onPointerDown={keepFocus} onClick={() => onPress(choice)}>
 						<span className="answer-words">{choice}</span>
@@ -156,7 +157,7 @@ export function CrewQuestionCard({ question, asker, draft, sending, connected, c
 					<textarea rows={2} aria-label="Your answer" placeholder="Your answer" value={draft} disabled={sending} onChange={event => onDraft(event.target.value)} />
 					<button type="button" className="button-small" data-crew-send="true" disabled={off || draft.trim() === ""} onPointerDown={keepFocus} onClick={() => onPress(draft)}>Send</button>
 				</div>
-			</div>
+			</div>}
 		</div>
 	);
 }

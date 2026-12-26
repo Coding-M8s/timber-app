@@ -122,7 +122,7 @@ import { connectToastHost } from "./windows-toasts";
 import { createWindowReveal } from "./window-reveal";
 import { createWorktreeCommands } from "./worktree-commands";
 import { createDispatchedWorkers } from "./dispatched-workers";
-import { dispatchesForPhone } from "../shared/dispatch";
+import { dispatchesForPhone, workerAnswer } from "../shared/dispatch";
 import { resumeAfterSave } from "../shared/dispatch-offer";
 import type { DispatchRunner } from "../shared/dispatch-runner";
 import type { FollowUpRunner } from "../shared/follow-up-runner";
@@ -1061,6 +1061,10 @@ const { fileChanges, terminals, crew, commitHistory, trialSections, textSearch: 
 		enabled: async () => (await preferences.load()).showOrchestration,
 		command: async (caller, request) => madeCrewPlans === null ? null : madeCrewPlans.command(caller, request),
 		present: (caller, ids) => madeCrewPlans?.present(caller, ids),
+		// Who may answer each question, the answers given, and the workers' reports (issue 1242).
+		judge: async question => madeCrewPlans === null ? {} : madeCrewPlans.judge(question),
+		answered: async ({ repository, path, id, text: question }, by, text) => madeDispatches?.said(repository, path, { lastAnswer: workerAnswer({ id, by, question, text }) }),
+		report: async ({ repository, path }, report) => madeDispatches?.said(repository, path, { report }),
 		onChange: questions => {
 			events.tellWindow("crewQuestionsChanged", questions);
 			// As for Dispatch: a phone hears only while Orchestration is on (issue 1236).

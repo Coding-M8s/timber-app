@@ -1,15 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import type { CrewCommandRequest, CrewQuestion } from "../src/shared/crew";
-import { type CrewPlanView, type CrewRow, PAUSED, approvedPlanText } from "../src/shared/crew-plan";
+import { type CrewPlanView, type CrewRow, PAUSED, REPORT_BRIEF, approvedPlanText } from "../src/shared/crew-plan";
 import { type CrewPlanParts, createCrewPlanRunner } from "../src/shared/crew-plan-runner";
 import type { Role } from "../src/shared/crews";
 import { dispatchWorktreeRequest } from "../src/shared/dispatch";
 import type { IssueCreateRequest, IssueCreateResult } from "../src/shared/issue-create";
 import type { WorktreeCommandResult } from "../src/shared/model";
-import { REPOSITORY, issue, linked, made, madeFix, pathOf, setUp, settle, unlinked } from "./support/dispatch-scene";
+import { REPOSITORY, issue, linked, listedIssue, made, madeFix, pathOf, setUp, settle, unlinked } from "./support/dispatch-scene";
 import type { AgentId } from "../src/shared/agent-registry";
 import type { FollowUpSession } from "../src/shared/follow-up";
 import type { OrchestratorFollowUp } from "../src/shared/follow-up-runner";
+import { type CrewAnswerers, PASS_WORDS } from "../src/shared/crew-answers";
 
 /** What the orchestrator's commands and the person's decisions do (issue 1238), with Dispatch's own runner under them. */
 
@@ -33,6 +34,8 @@ function scene(options: SceneOptions = {}) {
 	const views: CrewPlanView[] = [];
 	const questions: CrewQuestion[] = [];
 	const alive = new Set(["orchestrator"]);
+	// Who may answer the questions, whether the orchestrator runs, and what it answered.
+	const asking = { answerers: "both" as CrewAnswerers, runs: true, answers: [] as [string, string, string][] };
 	const state = { implementer: options.implementer ?? null, defaultAgent: "Codex" as string | null, defaultTracker: "github" as const };
 	// Where each `send` went, and the agents it is judged by, changed by a test.
 	const sent: OrchestratorFollowUp[] = [];
@@ -57,6 +60,16 @@ function scene(options: SceneOptions = {}) {
 		questions: () => questions,
 		has: session => alive.has(session),
 		followUpsOff: async () => running.followUpsOff,
+		answerers: async () => asking.answerers,
+		orchestratorRuns: async () => asking.runs,
+		async answer({ session, id, text }, from) {
+			const open = questions.findIndex(question => question.session === session && question.id === id);
+			if (open < 0) return { outcome: "refused", message: "This question was answered already." };
+			const [question] = questions.splice(open, 1);
+			asking.answers.push([id, from, text]);
+			await dispatch.runner.said(REPOSITORY, question!.path, { lastAnswer: { id, by: from, question: question!.text, text } });
+			return { outcome: "sent" };
+		},
 		followUps: {
 			// Kept as the real one keeps it, so a request read again at the next beat is known.
 			async fromOrchestrator(repository, send) {
@@ -84,7 +97,7 @@ function scene(options: SceneOptions = {}) {
 	};
 	const view = async () => (await crew.read(REPOSITORY))!;
 	return {
-		dispatch, issues, views, questions, alive, state, ask, view, sent, running,
+		dispatch, issues, views, questions, alive, asking, state, ask, view, sent, running,
 		get crew() { return crew; },
 		/** Quit and open the app again: the plan and the queue are what was saved. */
 		restart() {
@@ -274,7 +287,7 @@ describe("a delegation inside the approved plan", () => {
 		const shown = dispatchWorktreeRequest(REPOSITORY, { tracker: "github", key: "12", workflow: null })!;
 		expect(one.dispatch.created).toEqual([shown]);
 		expect(one.dispatch.opened).toMatchObject([{ agent: "Codex" }]);
-		expect(one.dispatch.briefs).toEqual([[pathOf("12"), "Task from the orchestrator, approved in the Timber app. It is for issue GH-12.\n\nMake the port 8080."]]);
+		expect(one.dispatch.briefs).toEqual([[pathOf("12"), `Task from the orchestrator, approved in the Timber app. It is for issue GH-12.\n\nMake the port 8080.\n\n${REPORT_BRIEF}`]]);
 		expect(one.dispatch.saved().workers).toMatchObject([{ key: "12", delegated: "GH-12", brief: "Make the port 8080." }]);
 		expect((await one.view()).approved!.rows[0]!.delegatedBy).toBe(request.id);
 		// Asked again, as after a quit before the reply was written.
@@ -581,7 +594,8 @@ describe("a follow-up the orchestrator sends (issue 1239)", () => {
 		const one = await working();
 		expect(await reason(send(one, { worker: "nobody" }))).toContain("is not a worker");
 		expect(await reason(send(one, { worker: "GH-99" }))).toBe("GH-99 has no worker here.");
-		expect(await reason(send(one, { questionId: "0".repeat(32) }))).toContain("does not take the orchestrator's answers");
+		// A permission prompt is no `crew ask` question, so nothing the orchestrator names reaches one.
+		expect(await reason(send(one, { questionId: "0".repeat(32) }))).toBe("The agent no longer asks this question.");
 		one.running.fails = "Too many wait.";
 		expect(await reason(send(one))).toBe("Too many wait.");
 		one.running.sessions.clear();
@@ -625,5 +639,225 @@ describe("a decision from a phone", () => {
 		expect(one.issues).toHaveLength(1);
 		// The issue made is kept on its task, so approving again makes no second one.
 		expect((await one.view()).proposed!.rows.map(row => row.issue.kind)).toEqual(["use", "new"]);
+	});
+});
+
+describe("a worker's question (issue 1242)", () => {
+	const question = (digit: number, worktree: string, text = "Which port?"): CrewQuestion => ({ session: "Codex", id: id(900 + digit), repository: REPOSITORY, worktree: `id:${worktree}`, path: worktree, name: "Codex", text, askedAt: digit, waiting: true });
+
+	/** An approved plan with issue 12 handed out to Codex, which asks. */
+	async function asked() {
+		const one = await approved([{ ...TASK, agent: "Codex" }]);
+		await one.delegate("GH-12", TASK.brief).run();
+		one.running.sessions.set(pathOf("12"), [{ id: "Codex", agent: "codex", name: "Codex", conversation: null, block: null }]);
+		const first = question(1, pathOf("12"));
+		one.questions.push(first);
+		return { one, first };
+	}
+
+	const wait = async (one: ReturnType<typeof scene>) => {
+		const request = one.ask({ command: "wait" });
+		return { request, event: (await request.run())?.event ?? null };
+	};
+	const received = async (one: ReturnType<typeof scene>) => {
+		one.crew.present(ORCHESTRATOR, new Set());
+		await settle();
+	};
+	const answer = (one: ReturnType<typeof scene>, questionId: string, text = "8080.", worker = "GH-12") => one.ask({ command: "send", worker, text, questionId });
+
+	test("reaches wait once, also over a restart", async () => {
+		const { one, first } = await asked();
+		const event = { type: "question", worker: "GH-12", questionId: first.id, text: "Which port?" };
+		const given = await wait(one);
+		expect(given.event).toEqual(event);
+		one.restart();
+		await settle();
+		expect((await given.request.run())!.event).toEqual(event);
+		await received(one);
+		expect((await wait(one)).event).toBeNull();
+		expect(one.dispatch.saved().crewPlan!.asked).toEqual([{ id: first.id, session: "orchestrator" }]);
+	});
+
+	test("is told again to the next orchestrator once the one that got it ended", async () => {
+		const { one, first } = await asked();
+		await wait(one);
+		await received(one);
+		one.alive.clear();
+		one.alive.add("next");
+		const request = one.ask({ command: "wait" }, { session: "next", repository: REPOSITORY });
+		expect((await request.run())!.event).toMatchObject({ questionId: first.id });
+		one.crew.present({ session: "next", repository: REPOSITORY }, new Set());
+		await settle();
+		expect(await one.ask({ command: "wait" }, { session: "next", repository: REPOSITORY }).run()).toBeNull();
+	});
+
+	test("is told to the next orchestrator while the first one's shell is still open", async () => {
+		const { one, first } = await asked();
+		await wait(one);
+		await received(one);
+		one.alive.add("next");
+		expect((await one.ask({ command: "wait" }, { session: "next", repository: REPOSITORY }).run())!.event).toMatchObject({ questionId: first.id });
+	});
+
+	test("that stopped waiting before the answer is told again once it is asked again", async () => {
+		const { one, first } = await asked();
+		await wait(one);
+		await received(one);
+		one.questions.splice(0);
+		expect(await answer(one, first.id).run()).toMatchObject({ reason: "The agent no longer asks this question." });
+		one.questions.push(first);
+		expect((await wait(one)).event).toMatchObject({ questionId: first.id });
+	});
+
+	test("answered while it waited to be read is not given to a new wait", async () => {
+		const { one, first } = await asked();
+		await wait(one);
+		one.questions.splice(0);
+		expect(await one.ask({ command: "wait" }, { session: "next", repository: REPOSITORY }).run()).toBeNull();
+		expect(one.dispatch.saved().crewPlan).toMatchObject({ events: [] });
+		expect(first.id).toBeDefined();
+	});
+
+	test("of a worker the orchestrator did not hand out is the person's", async () => {
+		const one = await approved();
+		one.questions.push(question(2, "/w/elsewhere"));
+		expect((await wait(one)).event).toBeNull();
+	});
+
+	test("is answered by the orchestrator once, and the same request read again is accepted", async () => {
+		const { one, first } = await asked();
+		const request = answer(one, first.id);
+		expect(await request.run()).toMatchObject({ outcome: "answered" });
+		expect(one.asking.answers).toEqual([[first.id, "orchestrator", "8080."]]);
+		expect(one.dispatch.saved().workers[0]!.lastAnswer).toEqual({ id: first.id, by: "orchestrator", question: "Which port?", text: "8080." });
+		// The app quit before the reply was written.
+		expect(await request.run()).toMatchObject({ outcome: "answered" });
+		expect(await answer(one, first.id, "3000.").run()).toMatchObject({ reason: "The orchestrator answered this question first." });
+		expect(one.asking.answers).toHaveLength(1);
+	});
+
+	test("the person answered first is not written over", async () => {
+		const { one, first } = await asked();
+		one.questions.splice(0);
+		await one.dispatch.runner.said(REPOSITORY, pathOf("12"), { lastAnswer: { id: first.id, by: "person", question: first.text, text: "3000." } });
+		expect(await answer(one, first.id).run()).toMatchObject({ outcome: "refused", reason: "This question was answered already." });
+		expect(one.asking.answers).toEqual([]);
+	});
+
+	test("is held from the person only while the orchestrator alone may answer it and runs, as the setting stands now", async () => {
+		const { one, first } = await asked();
+		const judged = () => one.crew.judge(first);
+		expect(await judged()).toEqual({});
+		one.asking.answerers = "orchestrator";
+		expect(await judged()).toEqual({ held: true });
+		one.asking.runs = false;
+		expect(await judged()).toEqual({});
+		one.asking.runs = true;
+		await one.crew.pause({ repository: REPOSITORY, paused: true });
+		expect(await judged()).toEqual({});
+		await one.crew.pause({ repository: REPOSITORY, paused: false });
+		one.running.followUpsOff = ["codex"];
+		expect(await judged()).toEqual({});
+		one.running.followUpsOff = [];
+		expect(await one.crew.judge(question(3, "/w/elsewhere"))).toEqual({});
+		one.asking.answerers = "person";
+		expect(await judged()).toEqual({});
+	});
+
+	test("is refused to the orchestrator for each thing that leaves it to the person", async () => {
+		const { one, first } = await asked();
+		const reason = async (more: { worker?: string; text?: string } = {}) => (await answer(one, first.id, more.text, more.worker).run())!.reason;
+		expect(await reason({ worker: "GH-99" })).toBe("That question is not from GH-99.");
+		one.asking.answerers = "person";
+		expect(await reason()).toBe("Settings, Orchestration lets only the person answer workers' questions.");
+		one.asking.answerers = "both";
+		await one.crew.pause({ repository: REPOSITORY, paused: true });
+		expect(await reason()).toBe(PAUSED);
+		await one.crew.pause({ repository: REPOSITORY, paused: false });
+		one.running.followUpsOff = ["codex"];
+		expect(await reason()).toContain("follow-ups");
+		one.running.followUpsOff = [];
+		await one.crew.decide({ repository: REPOSITORY, planId: (await one.view()).approved!.id, decision: "clear" });
+		expect(await reason()).toBe("No plan is approved. The person answers on the card.");
+		expect(one.asking.answers).toEqual([]);
+	});
+
+	test("the orchestrator passes on goes to the person, and it cannot answer it after", async () => {
+		const { one, first } = await asked();
+		one.asking.answerers = "orchestrator";
+		expect(await answer(one, first.id, "ask the person: it is not in the plan").run()).toMatchObject({ outcome: "refused", reason: `To leave it to the person, send ${PASS_WORDS} and nothing else.` });
+		expect(await answer(one, first.id, "Ask the person.\n").run()).toMatchObject({ outcome: "answered" });
+		expect(await one.crew.judge(first)).toEqual({ passed: true });
+		expect(await answer(one, first.id).run()).toMatchObject({ reason: "You left this question to the person." });
+		expect(one.asking.answers).toEqual([]);
+		one.restart();
+		await settle();
+		expect(await one.crew.judge(first)).toEqual({ passed: true });
+	});
+});
+
+describe("what wait says of a worker's end (issue 1242)", () => {
+	const PULL = { number: 7, url: "https://example.test/7", state: "open", checks: { summary: "passing" } };
+
+	async function started() {
+		const one = await approved();
+		await one.delegate("GH-12", "Make the port 8080.").run();
+		return one;
+	}
+
+	const finish = async (one: Awaited<ReturnType<typeof started>>) => {
+		one.crew.pullRequestsRead(REPOSITORY, { ok: true, worktrees: [{ outcome: "found", path: pathOf("12"), branch: "gh-12", pullRequest: PULL }] } as unknown as Parameters<typeof one.crew.pullRequestsRead>[1]);
+		one.dispatch.pulls({ 12: "open" });
+		await settle();
+	};
+	const event = async (one: Awaited<ReturnType<typeof started>>) => (await one.ask({ command: "wait" }).run())!.event as Record<string, unknown>;
+
+	test("is its report, branch, pull request and checks, kept over a restart", async () => {
+		const one = await started();
+		await one.dispatch.runner.said(REPOSITORY, pathOf("12"), { report: "Port is 8080. Tests pass." });
+		await finish(one);
+		one.restart();
+		await settle();
+		expect(await event(one)).toMatchObject({
+			type: "finished", worker: "GH-12", report: "Port is 8080. Tests pass.",
+			pullRequest: { number: 7, url: "https://example.test/7", state: "open" }, checks: "passed",
+		});
+		expect((await one.view()).approved).not.toBeNull();
+	});
+
+	test("is not lost when another ends while a wait is answered", async () => {
+		const one = await approved([TASK, { ...TASK, title: "Other", issue: "GH-13" }]);
+		for (const worker of ["GH-12", "GH-13"]) await one.delegate(worker, "Make the port 8080.").run();
+		await finish(one);
+		// Dispatch tells of the second one while the first wait reads and writes.
+		const [first] = await Promise.all([event(one), (async () => {
+			one.dispatch.pulls({ 12: "open", 13: "open" });
+			await settle();
+		})()]);
+		expect(first.worker).toBe("GH-12");
+		one.crew.present(ORCHESTRATOR, new Set());
+		await settle();
+		expect((await event(one)).worker).toBe("GH-13");
+	});
+
+	test("says there is no report, and sends the rest", async () => {
+		const one = await started();
+		await finish(one);
+		const told = await event(one);
+		expect(told).toMatchObject({ report: null, checks: "passed" });
+		expect(told.text).toEndWith(" It left no report.");
+	});
+
+	test("the next issue of the plan starts once the one that blocks it is closed", async () => {
+		const one = await approved([TASK, { ...TASK, title: "Then", issue: "GH-13" }]);
+		one.dispatch.tracker.open = [listedIssue("12"), listedIssue("13", ["12"])];
+		await one.delegate("GH-12", "Make the port 8080.").run();
+		await one.delegate("GH-13", "Make the port 8080.").run();
+		expect(one.dispatch.created.map(request => request.name)).toEqual(["github:12"]);
+		one.dispatch.tracker.open = [listedIssue("13")];
+		one.dispatch.tracker.closed.add("12");
+		one.dispatch.runner.fetched(REPOSITORY);
+		await settle();
+		expect(one.dispatch.created.map(request => request.name)).toEqual(["github:12", "github:13"]);
 	});
 });

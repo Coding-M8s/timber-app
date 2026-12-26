@@ -8,7 +8,7 @@ import { type TerminalDependencies, type TerminalSessions, createTerminalSession
 import type { Repository } from "../src/shared/model";
 import { crewSessionOf } from "../src/bun/engine-parts";
 import type { TerminalSession } from "../src/shared/terminal";
-import { type CrewQuestion, CREW_QUESTION_LIMIT, CREW_TEXT_LIMIT, CREW_VARIABLE, crewChoices, crewReplyFile, NOT_ORCHESTRATOR, parseCrewRequest, whyNotAnswer } from "../src/shared/crew";
+import { type CrewQuestion, CREW_QUESTION_LIMIT, CREW_TEXT_LIMIT, CREW_VARIABLE, crewChoices, crewReplyFile, HELD_FOR_ORCHESTRATOR, NOT_ORCHESTRATOR, parseCrewRequest, whyNotAnswer } from "../src/shared/crew";
 import { TIMBER_PIN, vendorFolder } from "../src/shared/timber-pin";
 import { until } from "./support/runtime";
 
@@ -132,7 +132,7 @@ describe.skipIf(!posix)("the sessions' crew folders", () => {
 		rmSync(root, { recursive: true, force: true });
 	});
 
-	const running = { repository: "/work/repo", worktree: "/work/repo-worktrees/feat", name: "Claude Code" };
+	const running = { repository: "/work/repo", worktree: "/work/repo-worktrees/feat", path: "/work/repo-worktrees/feat", name: "Claude Code" };
 	const start = (more: Partial<CrewAsksDependencies> = {}): CrewAsks => {
 		const findWaiting: FindWaitingAsks = async () => waiting;
 		const crew = createCrewAsks({
@@ -470,7 +470,7 @@ describe.skipIf(!posix)("the sessions' crew folders", () => {
 		first.keep("alive");
 		start().cleanup(new Set(["alive"]));
 		expect([existsSync(gone), existsSync(alive)]).toEqual([false, true]);
-		expect(json(mapFile)).toEqual({ sessions: { alive: { folder: alive, cleared: [] } } });
+		expect(json(mapFile)).toEqual({ sessions: { alive: { folder: alive, cleared: [], repository: running.repository, path: running.path } } });
 	});
 
 	test("a session another copy of the app took is not touched again", async () => {
@@ -545,7 +545,7 @@ describe.skipIf(!linux || !existsSync(TIMBER))("timber crew ask in a session", (
 	let crew: CrewAsks;
 	let clock: number;
 	const children: ReturnType<typeof Bun.spawn>[] = [];
-	const running = { repository: "/work/repo", worktree: "/work/repo", name: "Codex" };
+	const running = { repository: "/work/repo", worktree: "/work/repo", path: "/work/repo", name: "Codex" };
 
 	const start = () => createCrewAsks({
 		root, mapFile: join(root, "crew-folders.json"), session: () => running, enabled: () => true, onChange: () => {}, waiting: createWaitingAsks(), now: () => clock, beatMilliseconds: 0,
@@ -715,5 +715,153 @@ describe.skipIf(!posix)("terminal sessions and their crew folders", () => {
 		await open();
 		await sessions.closeAll();
 		expect(folders()).toEqual([]);
+	});
+});
+
+describe.skipIf(!posix)("a worker's report and its answered questions (issue 1242)", () => {
+	let root: string;
+	let mapFile: string;
+	let heard: [string, string][];
+	const made: CrewAsks[] = [];
+	const running = { repository: "/work/repo", worktree: "id:feat", path: "/work/repo-worktrees/feat", name: "Codex" };
+
+	beforeEach(() => {
+		root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-crew-report-")));
+		mapFile = join(root, "crew-folders.json");
+		heard = [];
+	});
+
+	afterEach(() => {
+		for (const crew of made.splice(0)) crew.stop();
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	const start = (more: Partial<CrewAsksDependencies> = {}) => {
+		const crew = createCrewAsks({
+			root, mapFile, session: () => running, enabled: () => true, onChange: () => {}, waiting: async () => null, beatMilliseconds: 0,
+			report: async (place, text) => void heard.push([place.path, text]), ...more,
+		});
+		made.push(crew);
+		return crew;
+	};
+	const report = (folder: string, text: string) => writeFileSync(join(folder, "report.md"), text);
+	const ask = (folder: string) => writeFileSync(join(folder, `ask-${id("a")}.request.json`), JSON.stringify(record()), { mode: 0o600 });
+	const answer = (crew: CrewAsks, text: string, from: "person" | "orchestrator") => crew.answer({ session: SESSION, id: id("a"), text }, from);
+
+	test("is saved once, again once it changed, and cut when it is too long", async () => {
+		const crew = start();
+		const folder = crew.add(SESSION)!;
+		await crew.beat();
+		report(folder, "Done.\n");
+		await crew.beat();
+		await crew.beat();
+		expect(heard).toEqual([[running.path, "Done."]]);
+		report(folder, "x".repeat(5000));
+		await crew.beat();
+		expect(heard[1]![1]).toEndWith("[The report was cut here: it is over 4 KB.]");
+		expect(heard[1]![1].length).toBeLessThan(4200);
+	});
+
+	test("of an older session in the same worktree does not replace a newer one", async () => {
+		const crew = start();
+		const older = crew.add(SESSION)!;
+		const newer = crew.add("newer")!;
+		report(newer, "New.");
+		await crew.beat();
+		report(older, "Old.");
+		const past = new Date(Date.now() - 60_000);
+		utimesSync(join(older, "report.md"), past, past);
+		await crew.beat();
+		expect(heard).toEqual([[running.path, "New."]]);
+	});
+
+	test("is not read through a link", async () => {
+		const crew = start();
+		const folder = crew.add(SESSION)!;
+		writeFileSync(join(root, "secret"), "secret");
+		symlinkSync(join(root, "secret"), join(folder, "report.md"));
+		await crew.beat();
+		expect(heard).toEqual([]);
+	});
+
+	test("that could not be saved is read again at the next beat", async () => {
+		let fails = true;
+		const crew = start({ report: async (place, text) => {
+			if (fails) throw new Error("disk full");
+			heard.push([place.path, text]);
+		} });
+		const warn = spyOn(console, "warn").mockImplementation(() => {});
+		report(crew.add(SESSION)!, "Done.");
+		await crew.beat();
+		fails = false;
+		await crew.beat();
+		expect(heard).toEqual([[running.path, "Done."]]);
+		warn.mockRestore();
+	});
+
+	test("is read before the folder of a session that ended goes", async () => {
+		const crew = start();
+		const folder = crew.add(SESSION)!;
+		await crew.beat();
+		report(folder, "Last words.");
+		crew.remove(SESSION);
+		await Bun.sleep(0);
+		expect(heard).toEqual([[running.path, "Last words."]]);
+		expect(existsSync(folder)).toBe(false);
+	});
+
+	test("of a kept worker that ended while the app was closed is read at the next launch", async () => {
+		const first = start();
+		const folder = first.add(SESSION)!;
+		first.keep(SESSION);
+		first.stop();
+		report(folder, "Ended alone.");
+		start().cleanup(new Set());
+		await Bun.sleep(0);
+		expect(heard).toEqual([[running.path, "Ended alone."]]);
+		expect(existsSync(folder)).toBe(false);
+	});
+
+	test("a question shows once it is judged, and a held one takes no answer from the person", async () => {
+		const answered: [string, string][] = [];
+		const crew = start({ judge: async () => ({ held: true }), answered: async (_question, from, text) => void answered.push([from, text]) });
+		const folder = crew.add(SESSION)!;
+		ask(folder);
+		await crew.beat();
+		expect(crew.questions()).toMatchObject([{ held: true, path: running.path }]);
+		expect(await answer(crew, "3000", "person")).toEqual({ outcome: "refused", message: HELD_FOR_ORCHESTRATOR });
+		expect(await answer(crew, "8080", "orchestrator")).toEqual({ outcome: "sent" });
+		expect(answered).toEqual([["orchestrator", "8080"]]);
+		expect(crew.questions()).toEqual([]);
+	});
+
+	test("whose judging fails is the person's to answer", async () => {
+		const warn = spyOn(console, "warn").mockImplementation(() => {});
+		const crew = start({ judge: async () => { throw new Error("no settings"); } });
+		ask(crew.add(SESSION)!);
+		await crew.beat();
+		expect(await answer(crew, "3000", "person")).toEqual({ outcome: "sent" });
+		warn.mockRestore();
+	});
+
+	test("answered by both at once takes the first one only", async () => {
+		// The person's answer waits for the judgment; the orchestrator's is written meanwhile.
+		const crew = start({ judge: async () => (await Bun.sleep(20), {}) });
+		const folder = crew.add(SESSION)!;
+		ask(folder);
+		await crew.beat();
+		const [person, orchestrator] = await Promise.all([answer(crew, "3000", "person"), answer(crew, "8080", "orchestrator")]);
+		expect(orchestrator).toEqual({ outcome: "sent" });
+		expect(person).toEqual({ outcome: "refused", message: "The orchestrator answered this question first." });
+		expect(json(join(folder, `${id("a")}.reply.json`))).toMatchObject({ text: "8080" });
+	});
+
+	test("an answer is sent even when the card cannot keep it", async () => {
+		const warn = spyOn(console, "warn").mockImplementation(() => {});
+		const crew = start({ answered: async () => { throw new Error("disk full"); } });
+		ask(crew.add(SESSION)!);
+		await crew.beat();
+		expect(await answer(crew, "3000", "person")).toEqual({ outcome: "sent" });
+		warn.mockRestore();
 	});
 });

@@ -15,6 +15,29 @@ export const CREW_VARIABLE = "TIMBER_APP_CREW";
 /** How a crew folder's name starts. `mkdtemp` adds the rest. */
 export const CREW_FOLDER_PREFIX = "timber-app-crew-";
 
+/** Said when the person answers a question only the orchestrator may. */
+export const HELD_FOR_ORCHESTRATOR = "The orchestrator answers this. Settings, Orchestration changes who may.";
+
+/** Said on a question the orchestrator left to the person. */
+export const PASSED_TO_YOU = "The orchestrator left this one to you.";
+
+/** Why a second answer is not taken, naming who gave the first when the app knows. */
+export const answeredAlready = (by: CrewAnswerer | undefined) => by === "orchestrator" ? "The orchestrator answered this question first." : "This question was answered already.";
+
+/** The file in its crew folder a worker leaves its report in (issue 1242). */
+export const REPORT_FILE = "report.md";
+/** The most of a report that is kept, in bytes. */
+export const REPORT_LIMIT = 4 * 1024;
+const REPORT_CUT = "\n\n[The report was cut here: it is over 4 KB.]";
+
+/** A report as it is kept, from the first bytes of its file and the file's whole size; null for an empty one. */
+export function reportText(head: Uint8Array, size: number): string | null {
+	// A character the cut split in two is left out.
+	const text = new TextDecoder().decode(head.subarray(0, REPORT_LIMIT), { stream: size > REPORT_LIMIT }).replaceAll("\0", "").trim();
+	if (text === "") return null;
+	return size > REPORT_LIMIT ? `${text}${REPORT_CUT}` : text;
+}
+
 /** Said under a question whose `timber crew ask` gave up waiting, or was not seen. */
 export const NOT_WAITING = "The agent is not waiting right now. It gets your answer when it asks again.";
 
@@ -40,6 +63,8 @@ export interface CrewQuestion {
 	repository: string;
 	/** The asking session's worktree (`Worktree.id`). */
 	worktree: string;
+	/** The same worktree by its path. */
+	path: string;
 	/** The asking session's name, as its chip has it. */
 	name: string;
 	text: string;
@@ -47,7 +72,14 @@ export interface CrewQuestion {
 	askedAt: number;
 	/** Whether the command waits for the answer now; null when the app cannot tell. */
 	waiting: boolean | null;
+	/** Only the orchestrator answers it (issue 1242), so the card has no answer controls. */
+	held?: true;
+	/** The orchestrator left it to the person. */
+	passed?: true;
 }
+
+/** How the setting and the plan stand for one question (issue 1242). */
+export type CrewQuestionJudgment = Pick<CrewQuestion, "held" | "passed">;
 
 export interface CrewAnswerRequest {
 	session: string;
@@ -57,7 +89,7 @@ export interface CrewAnswerRequest {
 
 export type CrewAnswerResult = { outcome: "sent" } | { outcome: "refused"; message: string };
 
-/** Who answered, as Timber reads it. The orchestrator's answers come with issue 1242. */
+/** Who answered, as Timber reads it. */
 export type CrewAnswerer = "person" | "orchestrator";
 
 /** The commands this app answers, as the `app` file lists them. */

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CREW_BODY_LIMIT, CREW_COMMENT_LIMIT, CREW_TITLE_LIMIT, type CrewAsk, type CrewPlanView, type CrewRow, type RowIssue } from "../../shared/crew-plan";
+import { CREW_BODY_LIMIT, CREW_COMMENT_LIMIT, CREW_TITLE_LIMIT, type CrewAsk, type CrewPlanView, type CrewRow, REPORT_BRIEF, type RowIssue } from "../../shared/crew-plan";
 import type { DispatchState } from "../../shared/dispatch";
 import { ISSUE_TRACKERS } from "../../shared/issue-trackers";
 import type { IssueTracker } from "../../shared/model";
@@ -77,6 +77,11 @@ function RowShown({ repository, issue }: { repository: string; issue: RowIssue }
 	);
 }
 
+/** How to ask and report, which the app adds under each brief (see `delegatedBrief`). */
+function BriefEnd() {
+	return <details className="crew-plan-note"><summary>{PLAN_TEXT.briefEnd}</summary><p className="crew-plan-text">{REPORT_BRIEF}</p></details>;
+}
+
 /** One task of the proposed plan, every part of it editable. */
 function ProposedRow({ repository, row, at, count, busy, from, edit, move, remove }: RowProps) {
 	const of = `task ${at + 1}`;
@@ -127,6 +132,7 @@ function proposedPlan(props: CrewPlanViewProps) {
 					/>
 				))}
 			</ol>
+			<BriefEnd />
 			<div className="crew-plan-actions">
 				<button type="button" className="button primary" disabled={waiting || blocked} onClick={() => onApprove(rows.map(row => sentRow(row, props)))}>{waiting ? PLAN_TEXT.approving : PLAN_TEXT.approve}</button>
 				<textarea className="field-input crew-plan-comment" rows={1} maxLength={CREW_COMMENT_LIMIT} aria-label={PLAN_TEXT.comment} placeholder={PLAN_TEXT.comment} value={draft.comment} onChange={event => onDraft({ ...draft, comment: event.target.value })} />
@@ -185,6 +191,7 @@ function askedTasks({ view, busy, onAsk }: CrewPlanViewProps) {
 					</li>
 				))}
 			</ul>
+			<BriefEnd />
 		</div>
 	);
 }

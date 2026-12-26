@@ -58,7 +58,8 @@ const SHOWN_ELSEWHEN: Partial<Record<string, readonly string[]>> = {
  * the person's own data (repositories, agents' cards), the command a Save
  * runs, and words that only lead to another field.
  */
-const NOT_SEARCHED = new Set(["timber", "api-server", "Save runs", "Presets", "The app's editor", "Name", "Command", "Agent", "Config folder", "Repository"]);
+// "Orchestrator" and "You" are the two boxes of one choice, "Who answers workers' questions".
+const NOT_SEARCHED = new Set(["Orchestrator", "You", "timber", "api-server", "Save runs", "Presets", "The app's editor", "Name", "Command", "Agent", "Config folder", "Repository"]);
 
 describe.skipIf(browserPath === null || process.platform === "win32")("the Settings search", () => {
 	let page: BrowserPage;

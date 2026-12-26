@@ -108,7 +108,7 @@ export interface SessionParts {
 /** A session as the crew folder knows it. Only the orchestrator the app started, at work in the primary checkout, may hand out work. */
 export function crewSessionOf(session: TerminalSession): CrewSession {
 	const orchestrator = isRunningOrchestrator(session) && session.path === session.repository;
-	return { repository: session.repository, worktree: session.worktree, name: session.name, orchestrator };
+	return { repository: session.repository, worktree: session.worktree, path: session.path, name: session.name, orchestrator };
 }
 
 export function createSessionParts({ repositories }: Pick<ListParts, "repositories">, options: SessionPartsOptions): SessionParts {
@@ -250,5 +250,8 @@ export function createCrewPlans(
 		planFor: row => usage.planFor(row),
 		questions: () => crew.questions(),
 		has: session => crew.has(session),
+		answerers: async () => (await preferences.load()).crewAnswerers,
+		orchestratorRuns: async repository => terminals.list().some(session => session.repository === repository && crewSessionOf(session).orchestrator === true),
+		answer: (request, from) => crew.answer(request, from),
 	});
 }

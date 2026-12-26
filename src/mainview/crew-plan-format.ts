@@ -1,5 +1,5 @@
 import { choiceOf } from "../shared/agent-model";
-import { CREW_FAILED_KINDS, type CrewPlanView, type CrewRow, type RowIssue, delegatedBrief, issueWorker, parseWorker, rowWorker } from "../shared/crew-plan";
+import { CREW_FAILED_KINDS, type CrewPlanView, type CrewRow, type RowIssue, delegatedLine, issueWorker, parseWorker, rowWorker } from "../shared/crew-plan";
 import { type DispatchState, type DispatchTask, dispatchWorktreeRequest, isFix } from "../shared/dispatch";
 import { issueCreateCommand } from "../shared/issue-create";
 import { newWorktreeCommand } from "./base-read-format";
@@ -44,11 +44,12 @@ export const PLAN_TEXT = {
 	start: "Start it",
 	refuse: "Refuse",
 	briefLine: "The agent is sent this line first, then the brief:",
+	briefEnd: "What every agent is sent after its brief",
 } as const;
 
-/** The line the app puts above a row's brief (see `delegatedBrief`). A new issue has no number yet. */
+/** The line the app puts above a row's brief (see `delegatedLine`). A new issue has no number yet. */
 export function briefLine(issue: RowIssue): string {
-	const line = delegatedBrief(issue.kind === "use" ? issue : null, "").trim();
+	const line = delegatedLine(issue.kind === "use" ? issue : null);
 	return issue.kind === "new" ? `${line} It is for issue <the new issue>.` : line;
 }
 

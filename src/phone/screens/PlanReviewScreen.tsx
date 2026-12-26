@@ -17,7 +17,7 @@ import { useDispatchAgents } from "../use-agents";
 import { useConnectedEngine } from "../use-dispatch";
 import { useOrchestration } from "../use-orchestration";
 import { usePermissions } from "../use-permissions";
-import { PLAN_CARD_TEXT } from "./PlanCard";
+import { BriefEnd, PLAN_CARD_TEXT } from "./PlanCard";
 import { FormScroller, ScreenHeader, type Status } from "./parts";
 
 export const PLAN_REVIEW_TEXT = {
@@ -237,6 +237,7 @@ function PlanForm({ repository, proposed, draft, write, from, read, off }: PlanF
 			<ol className="plan-rows">
 				{rows.map((row, at) => <ProposedRow key={row.id} repository={repository} row={row} at={at} count={rows.length} off={off} from={from} read={read} {...rowControls(rows, at, change)} />)}
 			</ol>
+			<BriefEnd />
 			<textarea className="field-input plan-field" rows={2} maxLength={CREW_COMMENT_LIMIT} name="plan-comment" aria-label={PLAN_TEXT.comment} placeholder={PLAN_TEXT.comment} value={comment} disabled={off} onChange={event => write({ ...draft, comment: event.target.value })} />
 		</>
 	);
