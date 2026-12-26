@@ -282,7 +282,38 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the worki
 		}
 	});
 
+	test("every working mark steps on the same beat, whenever it started (issue 1210)", async () => {
+		// Each step can redraw the whole window on Linux, so marks on beats of their own would multiply the frames.
+		const marks = `document.querySelectorAll(".status-glyph.status-working").length`;
+		const onBeat = `(() => {
+			const turns = document.getAnimations().filter(one => one.animationName === "status-turn");
+			return turns.length > 4 && turns.length === ${marks} && turns.every(one => one.startTime === 0);
+		})()`;
+		for (const id of Object.values(ids)) await say(id, "state=done");
+		await page.until(`${marks} === 0`, "no mark is left working");
+		// Each starts apart by less than one step of the turn, so no two would share a beat by themselves.
+		for (const id of Object.values(ids)) {
+			await say(id, "state=working");
+			await Bun.sleep(70);
+		}
+		await page.until(onBeat, "marks started apart step together");
+		await page.evaluate(`document.documentElement.toggleAttribute("data-away", true)`);
+		await page.until(`document.getAnimations().every(one => one.animationName !== "status-turn")`, "the marks stood still");
+		await page.evaluate(`document.documentElement.toggleAttribute("data-away", false)`);
+		await page.until(onBeat, "marks turning again step together");
+		await say(ids.api, "state=done");
+		await page.until(`${ITEM(API)}.querySelector(".row-agent.status-done") !== null`, "the agent finished");
+		await Bun.sleep(70);
+		await say(ids.api, "state=working");
+		await page.until(`${ITEM(API)}.querySelector(".row-agent.status-working") !== null`, "the agent started again");
+		await page.until(onBeat, "a mark started later steps with the others");
+		// As the tests before left it: the api-server agent is done.
+		await say(ids.api, "state=done");
+		await page.until(`${ITEM(API)}.querySelector(".row-agent.status-done") !== null`, "the agent finished");
+	});
+
 	test("the rings stand still while the window is away, and turn again once it is back", async () => {
+		await follow();
 		await page.evaluate(`document.documentElement.toggleAttribute("data-away", true)`);
 		expect(await page.evaluate<unknown>(RINGS)).toEqual({ [AGENT]: ["still", "still"], [API]: [], [TIMBER]: ["still"] });
 		await page.evaluate(`document.documentElement.toggleAttribute("data-away", false)`);

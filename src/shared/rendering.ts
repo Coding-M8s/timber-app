@@ -70,7 +70,9 @@ function decideCompositing(environment: Record<string, string | undefined>, choi
 /**
  * What Auto picks for these graphics devices, given by PCI vendor id. Off
  * only when every device is Intel: there the DMA-BUF renderer lagged, and
- * copying was smooth. With any other device, or none found, WebKitGTK's own
+ * copying was smooth, while the working mark still turned every frame. A
+ * later measurement was mixed, and the rule stayed (issue 1210;
+ * docs/architecture.md). With any other device, or none found, WebKitGTK's own
  * default stays, which was smooth on a machine with Intel and NVIDIA graphics.
  */
 export function autoDmabuf(vendors: readonly string[]): boolean {
