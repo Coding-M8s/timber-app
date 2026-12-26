@@ -1,9 +1,10 @@
-import type { AnswerTerminalResult } from "../shared/terminal-answer";
 import type { AgentQuestion } from "./agent-question";
+import type { AnswerTerminalResult } from "./terminal-answer";
 
 /**
- * Answering an agent's question with a tap (issue 1163, see docs/phone.md). Pure, so it is tested without a page:
- * one tap, from the button to the desktop's answer.
+ * Answering an agent's question with a tap or a click (issue 1163, see docs/phone.md), on a phone or on a card of the
+ * Orchestration board (issue 1228). Pure, so it is tested without a page: one press, from the button to the main
+ * process's answer.
  */
 
 export const ANSWER_TEXT = {

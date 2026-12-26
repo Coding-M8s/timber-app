@@ -1,10 +1,11 @@
 import { type ClipboardEvent, type CompositionEvent, type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { agentRuns } from "../../shared/terminal";
 import type { BrowserClipboard } from "../clipboard";
 import { hardwareKey, interrupts } from "../direct-typing";
 import { showKeyboard } from "../keyboard";
 import type { TextSizeStore } from "../platform";
 import { FILLER } from "../typing-field";
-import { type FootKey, type RowKey, agentRuns } from "../terminal-keys";
+import type { FootKey, RowKey } from "../terminal-keys";
 import { type DirectInputProps, type DirectInputView, useDirectInput } from "../use-direct-input";
 import { ArrangedKeyBar } from "./ArrangedKeyBar";
 import { AttachButton, AttachmentPicker, AttachmentTray } from "./Attachments";

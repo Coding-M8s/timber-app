@@ -1,5 +1,5 @@
-import { type TerminalSession, bracketedPaste } from "../shared/terminal";
-import { type Held, type RowKey, agentRuns, ctrlBytes, fieldChange } from "./terminal-keys";
+import { type TerminalSession, agentRuns, bracketedPaste } from "../shared/terminal";
+import { type Held, type RowKey, ctrlBytes, fieldChange } from "./terminal-keys";
 
 /**
  * Typing straight into the phone's terminal (issue 949, see docs/phone.md), as plain decisions so they are tested

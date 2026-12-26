@@ -12,6 +12,16 @@ import type { RestoreTag } from "./saved-sessions";
 import type { ChildStatus, ProgramStatus } from "./program-status";
 import { isSafeText } from "./safe-text";
 
+/** Whether an agent runs in the session: it was started as one and did not end, or the person typed one in its shell. */
+export function agentRuns(session: Pick<TerminalSession, "kind" | "endedAgent" | "typed">): boolean {
+	return (session.kind === "agent" && session.endedAgent === undefined) || session.typed !== undefined;
+}
+
+/** Which agent of the registry runs in the session, or undefined for none or one it does not know. */
+export function runningAgent(session: Pick<TerminalSession, "kind" | "endedAgent" | "typed" | "program">): AgentId | undefined {
+	return agentRuns(session) ? session.typed?.program ?? session.program : undefined;
+}
+
 /** Whether a session's process still runs, or how it ended. */
 export type TerminalState =
 	| { kind: "running" }

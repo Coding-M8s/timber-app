@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentQuestion } from "../src/phone/agent-question";
-import { ANSWER_TEXT, ANSWER_TRY_MILLISECONDS, type AnswerParts, answerQuestion, isOver, takesTap } from "../src/phone/answer-buttons";
+import type { AgentQuestion } from "../src/shared/agent-question";
+import { ANSWER_TEXT, ANSWER_TRY_MILLISECONDS, type AnswerParts, answerQuestion, isOver, takesTap } from "../src/shared/answer-question";
 import type { AnswerTerminalResult } from "../src/shared/terminal-answer";
 
-const question = (id: string): AgentQuestion => ({ id, choices: [{ key: "1", label: "Yes", detail: "" }] });
+const question = (id: string): AgentQuestion => ({ id, asked: "", choices: [{ key: "1", label: "Yes", detail: "" }] });
 
 /** A screen whose steps come one for each wait, with a clock that only the waits move. */
 function screen(results: AnswerTerminalResult[], steps: Partial<{ shown: AgentQuestion | null | undefined; seq: number | null; gone: boolean }>[] = []) {

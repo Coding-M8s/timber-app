@@ -7,7 +7,7 @@ import { type PhoneBridge, startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import type { PseudoTerminal } from "../src/bun/pseudo-terminal";
 import { type TerminalSessions, createTerminalSessions } from "../src/bun/terminals";
-import { ANSWER_NEW_MILLISECONDS } from "../src/phone/answer-buttons";
+import { ANSWER_NEW_MILLISECONDS } from "../src/shared/answer-question";
 import type { Repository, Worktree } from "../src/shared/model";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { quietTable } from "./support/phone-page";

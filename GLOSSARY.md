@@ -224,6 +224,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   does. src/mainview/components/OrchestrationBoard.tsx. A phone has it too, as
   square cards, while its own switch is also on (issue 1093). Not the issues board,
   which lists a tracker's issues, linked or not.
+- **Card, card add-on.** A card is a worker's tile on the Orchestration board.
+  A card add-on is a part under it, in a file of its own in
+  src/mainview/components/card-addons, such as the agent's question with a
+  button for each choice (issue 1228).
 - **Phone permission.** Something a paired phone may do only once Settings,
   Phone allows it, off at the start, such as resolving merge conflicts,
   editing files (`edit`, issue 823), adding and removing repositories

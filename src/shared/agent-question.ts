@@ -1,11 +1,12 @@
 import type { Terminal } from "@xterm/xterm";
 import nacl from "tweetnacl";
-import type { AgentId } from "../shared/agent-registry";
-import { b64url } from "../shared/phone/secure-channel";
-import type { StatusKind } from "../shared/program-status";
+import type { AgentId } from "./agent-registry";
+import type { StatusKind } from "./program-status";
+import { type TerminalSession, runningAgent } from "./terminal";
 
 /**
- * Reads the choices of the question an agent waits on from the rows its terminal shows (issue 1163, see docs/phone.md).
+ * Reads the question an agent waits on, and its choices, from the rows its terminal shows (issue 1163, see
+ * docs/phone.md). The phone's answer buttons and the Orchestration board's cards (issue 1228) read with this one.
  * Claude Code and Codex say over the Program Status Protocol that they wait, and for what, but not what the choices
  * are: those are only on the screen. The forms here are the ones Claude Code 2.1.355 and Codex CLI 0.179.0 drew on
  * 2026-12-22 (tests/fixtures/agent-questions). In each, the choice's digit answers at once, with no Enter.
@@ -16,6 +17,8 @@ import type { StatusKind } from "../shared/program-status";
  */
 export interface AgentQuestion {
 	choices: AgentChoice[];
+	/** The dialog's words over its choices, such as the command it asks about, a line each as the terminal has them. */
+	asked: string;
 	/** Which question it is, by every row of its dialog: the same choices under another command are another question. However it is wrapped, and whichever choice is marked, it stays the same. */
 	id: string;
 }
@@ -24,6 +27,14 @@ export interface AgentQuestion {
 export interface TerminalScreenRows {
 	rows: readonly string[];
 	cursor: { x: number; y: number };
+}
+
+/** A terminal that draws a session, as far as a question is read from it. */
+export interface QuestionScreen {
+	/** Null while it is not to be read: something is still being drawn. */
+	screen(): TerminalScreenRows | null;
+	/** Hears each time it drew. Returns the function that stops. */
+	onDrawn(listener: () => void): () => void;
 }
 
 export interface AgentChoice {
@@ -115,6 +126,13 @@ const FORMS: Partial<Record<AgentId, Partial<Record<StatusKind, Form>>>> = {
 /** Whether an agent's questions are read at all, so nothing looks at the screen of any other. */
 export const readsQuestionsOf = (agent: AgentId | undefined): boolean => agent !== undefined && FORMS[agent] !== undefined;
 
+/** What the session's agent waits for, or null while its question is not to be read: it does not say that it waits, or the terminal takes nothing. */
+export function askedOf(session: TerminalSession, takes: boolean): { agent: AgentId; kind: StatusKind } | null {
+	const agent = runningAgent(session);
+	const kind = session.status?.state === "blocked" ? session.status.kind : null;
+	return takes && kind !== null && agent !== undefined && readsQuestionsOf(agent) ? { agent, kind } : null;
+}
+
 /** The question on the screen, or null when it is not read with certainty. */
 export function readAgentQuestion(agent: AgentId, kind: StatusKind | null, screen: TerminalScreenRows): AgentQuestion | null {
 	const form = kind === null ? undefined : FORMS[agent]?.[kind];
@@ -126,7 +144,8 @@ export function readAgentQuestion(agent: AgentId, kind: StatusKind | null, scree
 	if (list === null || (form.cursorOnMark && (screen.cursor.y !== list.mark.y || screen.cursor.x !== list.mark.x))) return null;
 	const top = rows.slice(0, list.start).findLastIndex(row => form.top.test(row));
 	const offered = top === -1 ? null : form.offered(list.choices);
-	return offered === null || offered.length === 0 ? null : { choices: offered, id: questionId(rows.slice(top, foot.start), form.marker) };
+	if (offered === null || offered.length === 0) return null;
+	return { choices: offered, asked: askedWords(rows.slice(top, list.start)), id: questionId(rows.slice(top, foot.start), form.marker) };
 }
 
 /** The same from a terminal that may still be drawing: undefined then, and while no agent waits. */
@@ -134,10 +153,18 @@ export function readShown(agent: AgentId | undefined, kind: StatusKind | undefin
 	return screen === null || agent === undefined || kind === undefined ? undefined : readAgentQuestion(agent, kind, screen);
 }
 
+/** A dialog's rows without its rules, the bar beside a quoted question, and their common indent, and with one blank row where there were several. */
+function askedWords(rows: readonly string[]): string {
+	const words = rows.filter(row => !/^\s*[─▔╌]+$/.test(row)).map(row => row.replace(/^(\s*)│ ?/, "$1").trimEnd());
+	const indent = Math.min(...words.filter(row => row !== "").map(row => row.length - row.trimStart().length));
+	return words.map(row => row.slice(indent)).join("\n").replace(/\n{3,}/g, "\n\n").replace(/^\n+|\n+$/g, "");
+}
+
 /** A short name for a dialog's rows, without its rules, its mark, and where its lines break. Not its foot, which says more in a wide terminal. */
 function questionId(rows: readonly string[], marker: string): string {
 	const said = rows.map(row => row.trimStart().startsWith(`${marker} `) ? row.replace(marker, " ") : row).join(" ").replace(/[─▔╌│]/g, " ").replace(/\s+/g, " ").trim();
-	return b64url(nacl.hash(new TextEncoder().encode(said)).slice(0, 16));
+	// As base64url writes it, which the phone's own channel has a helper for: nothing of the phone's is brought in here.
+	return btoa(String.fromCharCode(...nacl.hash(new TextEncoder().encode(said)).slice(0, 16))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
 /** The rows of the program's own screen in xterm, whatever part of its history is in view. */

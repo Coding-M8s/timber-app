@@ -1,8 +1,8 @@
 import { useState } from "react";
-import type { AgentQuestion } from "../agent-question";
+import { type AgentQuestionProps, useAgentQuestion } from "../../mainview/use-agent-question";
+import type { AgentQuestion } from "../../shared/agent-question";
 import type { TextSizeStore } from "../platform";
 import { readSwitch } from "../terminal-switches";
-import { type AgentQuestionProps, useAgentQuestion } from "../use-agent-question";
 import { keepFocus } from "./KeyBar";
 
 /** The choices of the question an agent waits on, over the key row (issue 1163, see docs/phone.md). Nothing while the switch in Settings is off. */

@@ -1893,8 +1893,9 @@ export interface Engine extends EngineEventSubscriptions {
 	drawnTerminal(id: string, seq: number): void;
 	/**
 	 * Answer the question an agent waits on with the one key that picks a choice, once (issue 1163). The key goes in
-	 * only while the session is as it was seen (`whyNoAnswer` in ./terminal-answer.ts). The window types into its
-	 * terminal instead; this is for a phone, whose buttons may be behind.
+	 * only while the session is as it was seen (`whyNoAnswer` in ./terminal-answer.ts). For buttons that may be behind,
+	 * on a phone or on a card of the Orchestration board (issue 1228); what is typed in a terminal goes through
+	 * `writeTerminal`.
 	 */
 	answerTerminal(request: AnswerTerminalRequest): Promise<AnswerTerminalResult>;
 	/** Pass what was typed or pasted on to a running session. Nothing comes back. */

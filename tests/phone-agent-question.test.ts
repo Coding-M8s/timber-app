@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { Terminal } from "@xterm/xterm";
-import { readAgentQuestion, readsQuestionsOf, screenRows } from "../src/phone/agent-question";
+import { readAgentQuestion, readsQuestionsOf, screenRows } from "../src/shared/agent-question";
 import type { AgentId } from "../src/shared/agent-registry";
 import type { StatusKind } from "../src/shared/program-status";
 
@@ -66,6 +66,26 @@ describe("a recorded question's choices, each with the digit that picks it", () 
 		expect(labels("codex-question-moved")).toEqual(color);
 		expect(labels("codex-questions-first")).toEqual(color);
 		expect(labels("codex-questions-second")?.[0]).toBe("1 Small | 32px");
+	});
+});
+
+describe("a recorded question's words, for a card that shows them without the terminal (issue 1228)", () => {
+	const asked = (name: string) => read(name)?.asked.split("\n");
+
+	test("Claude Code: the dialog under its rule, with no rules and no indent of its own", () => {
+		expect(asked("claude-permission")).toEqual(["Bash command", "Try a command", "", "touch /tmp/orders-export-file && curl http://127.0.0.1:9/x", "", "Do you want to proceed?"]);
+		expect(asked("claude-edit")).toEqual(["Create file", "b.txt", "", " 1 hello", "", "Do you want to create b.txt?"]);
+		expect(asked("claude-plan")).toEqual(["Ready to code?", "Here is Claude's plan:", "", "Plan", "", "1. Do this", "", "Would you like to proceed?"]);
+		expect(asked("claude-question")).toEqual(["Ask · Color", "", "Which color should the button be?"]);
+	});
+
+	test("the bar beside a quoted question is no part of it", () => {
+		expect(asked("claude-question-narrow")).toEqual(["Ask · Settings", "", "The settings file has two places for", "this value and they do not agree with", "each other. Which of them should the app", "read from now on?"]);
+	});
+
+	test("Codex: from its first line down to the choices", () => {
+		expect(asked("codex-permission")).toEqual(["Would you like to run the following command?", "", "Environment: local", "", "Reason: Do you want to make a file outside the folder?", "", "$ touch /tmp/order-export-file"]);
+		expect(asked("codex-question")).toEqual(["Question 1/1 (1 unanswered)", "Which color should the button be?"]);
 	});
 });
 

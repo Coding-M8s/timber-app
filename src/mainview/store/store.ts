@@ -257,7 +257,7 @@ type PassedReads = "listWorkflows" | "searchIssues" | "listIssues" | "readTimber
  * A failed phone call throws, with the reason.
  */
 
-export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | "setPhonePermission" | "testPhoneNotify" | "newPhoneOffer" | "revokePhone" | "onPhonesChanged" | "onPhoneStatusChanged">, CommitGraphStore {
+export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | "setPhoneNotify" | "setPhonePermission" | "testPhoneNotify" | "newPhoneOffer" | "revokePhone" | "onPhonesChanged" | "onPhoneStatusChanged">, CommitGraphStore {
 	getState(): AppState;
 	/** Hear about every change of state. Returns a function that stops listening. */
 	subscribe(listener: () => void): () => void;
@@ -6925,6 +6925,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		closeTerminal,
 		watchTerminal,
 		writeTerminal: (id, data) => engine.writeTerminal(id, data),
+		// Not `terminalUsed`: taking a phone's columns back here could resize the session while the answer is on its way.
+		answerTerminal: request => engine.answerTerminal(request),
 		resizeTerminal: (id, cols, rows) => engine.resizeTerminal(id, cols, rows),
 		useTerminal(id) {
 			// Once more after a phone's width went: that phone may be away, and must not take it back as it connects.

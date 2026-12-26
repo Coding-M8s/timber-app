@@ -6,7 +6,7 @@ import { phoneTerminalColors } from "../appearance";
 import { watchFingers } from "../fingers";
 import { fittingColumns } from "../sideways";
 import { createHold } from "../terminal-hold";
-import { type TerminalScreenRows, screenRows } from "../agent-question";
+import { type TerminalScreenRows, screenRows } from "../../shared/agent-question";
 import type { TappedLink } from "../terminal-select";
 import { type TerminalSelection, watchSelecting } from "../terminal-selecting";
 import { type SpotKeeper, spotOf, unkeptSpot } from "../places";

@@ -1,13 +1,13 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
 import type { PhoneEngine } from "../shared/phone/methods";
 import { afterTimeout } from "../shared/speech-service";
-import type { TerminalSession } from "../shared/terminal";
+import { type TerminalSession, agentRuns } from "../shared/terminal";
 import { clearBytes } from "./direct-typing";
 import { type DirectInput, type DirectInputParts, createDirectInput } from "./direct-input";
 import type { Arrows } from "./cursor-move";
 import type { BrowserDictation } from "./platform";
 import type { TerminalDrawing } from "./screens/TerminalView";
-import { type Held, agentRuns } from "./terminal-keys";
+import type { Held } from "./terminal-keys";
 import type { TypedOutput } from "./terminal-output";
 import type { Attachments } from "./use-attachments";
 import { type Voice, useVoice } from "./use-voice";
