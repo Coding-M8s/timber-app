@@ -89,7 +89,7 @@ const NUMBER_FIELD = "input[type=number]";
  * zoom that is not whole, a box that fits can measure a pixel taller than it
  * shows, and would otherwise keep the wheel from the panel around it.
  */
-const ROUNDING_PIXELS = 1;
+export const ROUNDING_PIXELS = 1;
 
 /** Whether the box scrolls in the axis and has more than it shows. */
 function scrolls<Box extends WheelBox>(scene: WheelScene<Box>, box: Box, axis: Axis): boolean {

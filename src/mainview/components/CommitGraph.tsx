@@ -3,7 +3,7 @@ import { type CommitFile, type CommitFilesResult, type CommitSummary, HISTORY_LI
 import { sectionFolded } from "../../shared/layout";
 import type { Repository, Worktree } from "../../shared/model";
 import { splitPath } from "../changes-format";
-import { type GraphContext, GRAPH_TITLE, HISTORY_LIMIT_NOTE, MAX_DRAWN_LANES, SCOPE_LABELS, badgeText, commitBadges, commitTooltip, describeBadge, describeCommitRow, describeOpenedCommit, graphReadKey, laneColorValue, messageBody, refColorFor, shortAgo, shortAuthor, type CommitBadge } from "../commit-graph-format";
+import { type GraphContext, GRAPH_TITLE, HISTORY_LIMIT_NOTE, MAX_DRAWN_LANES, SCOPE_LABELS, SCOPE_NOTES, badgeText, commitBadges, commitTooltip, describeBadge, describeCommitRow, describeOpenedCommit, graphReadKey, laneColorValue, messageBody, refColorFor, shortAgo, shortAuthor, type CommitBadge } from "../commit-graph-format";
 import type { GraphRow } from "../commit-graph-lanes";
 import { NO_PAGES, type Pages, pagesAfter, pagesReading, wantsMore } from "../commit-graph-pages";
 import { iconFor } from "../file-icons";
@@ -13,6 +13,7 @@ import type { AppStore } from "../store/store";
 import { currentAppearance, onAppearanceChange } from "../theme-apply";
 import { WORKTREE_MENU_SHORTCUTS } from "../worktree-menu-format";
 import type { SectionHeadProps } from "./ChangesSectionMenu";
+import { CommitCard, type CommitCardParts, useCommitCard } from "./CommitCard";
 import { LineCounts } from "./LineCounts";
 import { FileIcon } from "./FileIcon";
 import { KindLetter } from "./KindLetter";
@@ -45,25 +46,30 @@ function Lanes({ row, lanes, colorOf, merge }: { row: GraphRow; lanes: number; c
 	);
 }
 
-function Badge({ badge }: { badge: CommitBadge }) {
+/** `named` gives the badge its words as a tooltip, which the commit card says instead when it is on. */
+function Badge({ badge, named }: { badge: CommitBadge; named: boolean }) {
 	const style = badge.kind === "worktree" ? { borderColor: badge.color, color: badge.color } : undefined;
 	return (
-		<span className={`graph-badge ${badge.kind}${badge.kind === "branch" && badge.current ? " current" : ""}`} style={style} title={describeBadge(badge)}>
+		<span className={`graph-badge ${badge.kind}${badge.kind === "branch" && badge.current ? " current" : ""}`} style={style} title={named ? describeBadge(badge) : undefined}>
 			{badgeText(badge)}
 		</span>
 	);
 }
 
-/** An opened commit, under its row: who and when, the rest of its message, and its files, each opening its diff in a commit's diff tab. */
-function OpenedCommit({ store, worktree, commit, files }: { store: AppStore; worktree: Worktree; commit: CommitSummary; files: CommitFilesResult | null }) {
+/**
+ * An opened commit, under its row: its files, each opening its diff in a
+ * commit's diff tab. With `details`, as while the commit card is off, who and
+ * when and the rest of its message come first.
+ */
+function OpenedCommit({ store, worktree, commit, files, details }: { store: AppStore; worktree: Worktree; commit: CommitSummary; files: CommitFilesResult | null; details: boolean }) {
 	const appearance = useSyncExternalStore(onAppearanceChange, currentAppearance, currentAppearance);
 	if (files === null) return <p className="graph-opened-note" role="status">Reading the commit</p>;
 	if (files.outcome !== "read") return <p className="graph-opened-note problem" role="alert">{files.message}</p>;
-	const body = messageBody(files.message);
+	const body = details ? messageBody(files.message) : "";
 	const open = (file: CommitFile, sticky: boolean) => void store.openCommitFile(worktree.id, commit, files.files, file, sticky);
 	return (
 		<div className="graph-opened">
-			<p className="graph-opened-head">{describeOpenedCommit(commit)}</p>
+			{details && <p className="graph-opened-head">{describeOpenedCommit(commit)}</p>}
 			{body !== "" && <p className="graph-opened-body">{body}</p>}
 			{files.files.length === 0 && <p className="graph-opened-note">No files changed.</p>}
 			<ul className="graph-files" aria-label={`Files of ${commit.subject}`}>
@@ -110,6 +116,18 @@ export function graphNote(pages: Pages, retry: () => void): ReactNode {
 	if (pages.problem !== null) return problemNote(pages.problem, retry);
 	if (pages.empty) return <p className="graph-note">No commits to show.</p>;
 	return pages.reading ? <p className="graph-note" role="status">Reading the history</p> : null;
+}
+
+/** What the graph says under its rows: that it stops reading here, or why a later page failed. */
+function graphFoot(pages: Pages, retry: () => void): ReactNode {
+	const count = pages.commits.length;
+	if (count === 0) return null;
+	return (
+		<>
+			{count >= HISTORY_LIMIT && pages.more && <p className="graph-note">{HISTORY_LIMIT_NOTE}</p>}
+			{pages.problem !== null && problemNote(pages.problem, retry)}
+		</>
+	);
 }
 
 /**
@@ -183,30 +201,44 @@ export interface RowParts {
 	setFocused: (index: number) => void;
 	focus: (index: number) => void;
 	onOpen: (commit: CommitSummary) => void;
+	/** The commit card, or null while Show commit details on hover is off. */
+	card: CommitCardParts | null;
 }
 
 /** One commit's row: its lanes, badges, subject, and who and when. */
 function CommitRow({ commit, row, index, open, parts }: { commit: CommitSummary; row: GraphRow; index: number; open: boolean; parts: RowParts }) {
 	const { context, now } = parts;
 	const badges = commitBadges(commit, context);
+	const { card } = parts;
+	const hover = card?.row(commit.hash);
 	return (
 		<button
 			type="button"
 			className="graph-row"
 			aria-expanded={open}
 			aria-label={describeCommitRow(commit, badges, now)}
-			title={commitTooltip(commit, badges)}
+			aria-describedby={card?.shown === commit.hash ? card.messageId : undefined}
+			title={card ? undefined : commitTooltip(commit, badges)}
 			tabIndex={index === parts.tabStop ? 0 : -1}
 			ref={element => {
 				if (element) parts.rows.set(index, element);
 				else parts.rows.delete(index);
 			}}
-			onFocus={() => parts.setFocused(index)}
+			onFocus={event => {
+				parts.setFocused(index);
+				hover?.onFocus(event);
+			}}
+			onBlur={hover?.onBlur}
+			onPointerMove={hover?.onPointerMove}
+			onPointerLeave={hover?.onPointerLeave}
 			onKeyDown={event => moveFocus(event, index, parts.count, parts.focus)}
-			onClick={() => parts.onOpen(commit)}
+			onClick={() => {
+				card?.close();
+				parts.onOpen(commit);
+			}}
 		>
 			<Lanes row={row} lanes={parts.drawn} colorOf={color => laneColorValue(color, context)} merge={commit.parents.length > 1} />
-			{badges.map((badge, at) => <Badge key={at} badge={badge} />)}
+			{badges.map((badge, at) => <Badge key={at} badge={badge} named={card === null} />)}
 			<span className="graph-subject">{commit.subject}</span>
 			<span className="graph-who">{shortAuthor(commit.author)} · {shortAgo(commit.at, now)}</span>
 		</button>
@@ -252,7 +284,8 @@ export function GraphList({ store, worktree, pages, opened, parts }: { store: Ap
 				return (
 					<li key={commit.hash} className={files === undefined ? "graph-item" : "graph-item opened"}>
 						<CommitRow commit={commit} row={pages.rows[index]!} index={index} open={files !== undefined} parts={parts} />
-						{files !== undefined && <OpenedCommit store={store} worktree={worktree} commit={commit} files={files} />}
+						{parts.card?.shown === commit.hash && <CommitCard store={store} worktree={worktree} commit={commit} badges={commitBadges(commit, parts.context)} parts={parts.card} />}
+						{files !== undefined && <OpenedCommit store={store} worktree={worktree} commit={commit} files={files} details={parts.card === null} />}
 					</li>
 				);
 			})}
@@ -269,6 +302,7 @@ function GraphBody({ repository, worktree, context, refreshed }: { repository: R
 	const { pages, more, retry } = useGraphPages(store, worktree, key, context);
 	const { opened, toggle } = useOpenedCommit(store, worktree);
 	const { focused, setFocused, rows, focus } = useRowFocus(key);
+	const card = useCommitCard(state.preferences.commitDetailsOnHover, key);
 	const scroller = useRef<HTMLDivElement>(null);
 	const sentinel = useRef<HTMLParagraphElement>(null);
 	const count = pages.commits.length;
@@ -283,13 +317,13 @@ function GraphBody({ repository, worktree, context, refreshed }: { repository: R
 		setFocused,
 		focus,
 		onOpen: commit => void toggle(commit),
+		card: card.parts,
 	};
 	return (
-		<div ref={scroller} className="graph-scroll" aria-busy={pages.reading}>
+		<div ref={scroller} className="graph-scroll" aria-busy={pages.reading} onScroll={card.scrolled}>
 			{graphNote(pages, retry)}
 			{count > 0 && <GraphList store={store} worktree={worktree} pages={pages} opened={opened} parts={parts} />}
-			{count >= HISTORY_LIMIT && pages.more && <p className="graph-note">{HISTORY_LIMIT_NOTE}</p>}
-			{count > 0 && pages.problem !== null && problemNote(pages.problem, retry)}
+			{graphFoot(pages, retry)}
 			<p ref={sentinel} className="graph-more" role="status">
 				{pages.reading && count > 0 ? "Reading more commits" : ""}
 			</p>
@@ -321,6 +355,7 @@ function GraphHead({ store, worktree, open, bodyId, head }: { store: AppStore; w
 				<ModeSwitch
 					label="Commits to show"
 					labels={SCOPES.map(scope => SCOPE_LABELS[scope])}
+					notes={SCOPES.map(scope => SCOPE_NOTES[scope])}
 					selected={SCOPES.indexOf(choice.scope as (typeof SCOPES)[number])}
 					disabled={false}
 					onSelect={index => store.setGraphChoice(worktree.id, { scope: SCOPES[index]!, ref: null })}
@@ -333,7 +368,8 @@ function GraphHead({ store, worktree, open, bodyId, head }: { store: AppStore; w
 /**
  * The commit graph at the foot of the Changes view (issue 836): the
  * worktree's commits with their lanes, badges, author, and time, read 50 at
- * a time as the list scrolls. A click opens a commit's files; a click on a
+ * a time as the list scrolls. Resting on a row shows its commit card (issue
+ * 1214). A click opens a commit's files; a click on a
  * file opens its diff in a commit's diff tab. Read-only. Folded, it reads
  * nothing. `refreshed` counts the Changes view's refreshes, each of which
  * reads it again. `head` opens the menu that hides it (issue 1110).

@@ -20,6 +20,15 @@ export const TRIAL_SECTIONS_LABEL = "Show trial sections under the graph";
 
 export const SCOPE_LABELS: Record<Exclude<HistoryScope, "ref">, string> = { branch: "This branch", all: "All" };
 
+/** The tooltip of each choice of the switch: what it shows. */
+export const SCOPE_NOTES: Record<Exclude<HistoryScope, "ref">, string> = {
+	branch: "Every commit the current branch contains.",
+	all: "Also the commits of every other local branch, remote branch, tag, and worktree.",
+};
+
+/** The setting of the commit card (issue 1214), in Settings, Layout, "Changes". */
+export const COMMIT_DETAILS_LABEL = "Show commit details on hover";
+
 /** Said where the graph stops reading, at `HISTORY_LIMIT` commits. */
 export const HISTORY_LIMIT_NOTE = `The graph shows the newest ${HISTORY_LIMIT} commits. Older history is in a terminal: git log.`;
 

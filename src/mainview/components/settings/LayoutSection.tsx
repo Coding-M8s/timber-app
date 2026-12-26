@@ -5,7 +5,7 @@ import { zoomChoices, zoomLabel } from "../../../shared/zoom";
 import { REMEMBER_DIALOGS_TEXT } from "../../dialog-memory-format";
 import { FILES_IGNORED_LABEL } from "../../files-panel-format";
 import { CHANGES_SECTIONS, CHANGES_SECTION_ORDER } from "../../changes-sections-format";
-import { TRIAL_SECTIONS_LABEL } from "../../commit-graph-format";
+import { COMMIT_DETAILS_LABEL, TRIAL_SECTIONS_LABEL } from "../../commit-graph-format";
 import { AGENT_STATUS_LABEL, SIDEBAR_SIDE_LABELS } from "../../shell";
 import { useAppState, useStore } from "../../store/react";
 import { SidePanelOrderField } from "./SidePanelOrderField";
@@ -114,6 +114,23 @@ function ChangesSectionSwitches() {
 			</label>
 		);
 	});
+}
+
+/** Changes: the commit card's switch (issue 1214), saved at once, as the sections' switches are. */
+function CommitDetailsSwitch() {
+	const store = useStore();
+	const { commitDetailsOnHover } = useAppState().preferences;
+	return (
+		<label className="check">
+			<input type="checkbox" checked={commitDetailsOnHover} onChange={event => void store.setCommitDetailsOnHover(event.target.checked)} />
+			<span className="check-text">
+				{COMMIT_DETAILS_LABEL}
+				<span className="check-hint">
+					Resting on a commit of the graph, or moving to it with the keyboard, shows its message, author, date, and branches and tags in a card, and a click lists only its files. Off, a click shows the details above the files. Applied at once.
+				</span>
+			</span>
+		</label>
+	);
 }
 
 /**
@@ -263,6 +280,7 @@ export function LayoutSection() {
 			<SettingsGroup title="Changes">
 				<SettingsRows>
 					<ChangesSectionSwitches />
+					<CommitDetailsSwitch />
 					<label className="check">
 						<input type="checkbox" checked={trialSections} onChange={event => choose({ changesTrialSections: event.target.checked })} />
 						<span className="check-text">

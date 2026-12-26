@@ -35,14 +35,20 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   mono samples. It is in memory only and gone once its words are answered.
   `transcribeClip` in src/shared/engine.ts; a phone's comes in parts,
   src/bun/phone-clips.ts.
+- **Commit card.** What resting on a row of the commit graph shows, or moving
+  to it with the keyboard: the commit's short hash, author, date, whole
+  message, and branches and tags (issue 1214). The setting "Show commit
+  details on hover" turns it off.
+  src/mainview/components/CommitCard.tsx.
 - **Commit graph.** The Changes view's list of the worktree's commits, in its
   footer above Review, with their lanes, badges, author, and time; interface
   text calls it "Graph". It can be hidden, as Review can (issue 1110).
   "This branch" reads from the worktree's HEAD, "All"
   from every branch, and a branch chosen in the trial sections from that
-  branch. Read-only. A click on one of a commit's files opens it in a
-  commit's diff tab (`CommitDiffTab` in src/mainview/store/state.ts). The
-  phone shows the same commits as a plain list, "Commit history" (issue 818).
+  branch. Read-only. Resting on a commit shows its commit card. A click on
+  one of a commit's files opens it in a commit's diff tab (`CommitDiffTab` in
+  src/mainview/store/state.ts). The phone shows the same commits as a plain
+  list, "Commit history" (issue 818).
   `readCommitHistory` on the `Engine`; src/mainview/components/CommitGraph.tsx.
 - **Connection log.** The phone page's list of what happened to its
   connection to the desktop: each line a time, an event (connect, lost,

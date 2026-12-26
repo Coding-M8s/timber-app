@@ -623,6 +623,8 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	savePreferences(change: Partial<Preferences>, repositoryAgents?: RepositoryAgentChange): Promise<SavePreferencesResult>;
 	/** Show or hide a section at the foot of the Changes view, for every worktree (issue 1110). A choice that was not saved changes nothing and says so in a toast. */
 	setChangesSectionShown(section: ChangesSection, shown: boolean): Promise<void>;
+	/** Turn the commit graph's card on or off (issue 1214). A choice that was not saved changes nothing and says so in a toast. */
+	setCommitDetailsOnHover(on: boolean): Promise<void>;
 	/** Preview the plan limit colors immediately and save the latest choice. */
 	setPlanLimitsColors(colors: Preferences["planLimitsColors"]): Promise<void>;
 	/**
@@ -2946,6 +2948,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const { title, preference } = CHANGES_SECTIONS[section];
 		const result = await savePreferences({ [preference]: shown });
 		if (result.outcome === "failed") showToast(`Could not ${shown ? "show" : "hide"} ${title}. ${result.message}`, true);
+	}
+
+	async function setCommitDetailsOnHover(on: boolean): Promise<void> {
+		const result = await savePreferences({ commitDetailsOnHover: on });
+		if (result.outcome === "failed") showToast(`Could not turn commit details on hover ${on ? "on" : "off"}. ${result.message}`, true);
 	}
 
 	const arrangeSidePanel = (views: readonly SidePanelView[]) => saveSidePanelOrder(reorderShownViews(shownSidePanelOrder(state), views));
@@ -6666,6 +6673,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		},
 		savePreferences,
 		setChangesSectionShown,
+		setCommitDetailsOnHover,
 		setPlanLimitsColors,
 		locateAgents,
 		loadAgentSignIns,

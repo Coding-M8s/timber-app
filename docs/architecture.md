@@ -3660,7 +3660,9 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   `"after-name"`), where the plan limits show, "Show ignored files" (`showIgnoredFiles`, on
   by default; see [the file explorer](#the-file-explorer)), whether the
   Changes view shows Graph and Review (`changesGraph` and `changesReview`,
-  on by default, issue 1110; see [the commit graph](#the-commit-graph)), the zoom
+  on by default, issue 1110; see [the commit graph](#the-commit-graph)), "Show
+  commit details on hover" (`commitDetailsOnHover`, on by default, issue
+  1214; see the same), the zoom
   (see [interface zoom](#interface-zoom)), "Review text size"
   (`reviewTextSize`, issue 663; see "The Review tab" under
   [pull requests](#pull-requests)), "Show the new worktree after
@@ -8783,6 +8785,21 @@ they were.
   line under the rows comes within ten rows of sight
   (`IntersectionObserver`), and only the newest read counts. Rows off
   screen are not laid out (`content-visibility: auto`).
+- **The commit card** (issue 1214), while the `commitDetailsOnHover`
+  preference is on (`CommitCard.tsx`). One card per graph. When it opens and
+  closes is in `commitCardTiming` in `src/mainview/commit-card.ts` (350 ms of
+  rest, 200 ms to cross to it, held open while the keyboard is in it), and
+  where it goes in `placeCommitCard`, both without React. It has no
+  capability of its own: once shown it calls `readCommitFiles` and takes the
+  message, so a row passed over reads nothing and a message longer than
+  `MAX_MESSAGE_LENGTH` ends in an ellipsis. It is a `popover="manual"` that
+  stays after its row in the page: the top layer keeps the panel and the
+  row's `content-visibility` from clipping it, Tab reaches it, and a press
+  in it is a press in the panel. A card with nothing to scroll cancels the
+  wheel, so [the window's wheel routing](decision-wheel-routing.md) does not
+  scroll the rows under it. Pointer events at the place they were last are
+  ignored, as rows that scroll or move under a resting pointer are not
+  hovered.
 - **Commits' diff tabs.** A click on a file of an opened commit opens it in
   a commit's diff tab, `DocTab` kind "commit", kept in `state.commitDiffs`
   beside file and diff tabs (see [File and diff tabs](#file-and-diff-tabs)).
