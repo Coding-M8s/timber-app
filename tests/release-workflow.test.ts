@@ -214,6 +214,9 @@ test("CI runs the tests in five parallel shards with Timber installed, and check
 	const [lcov, timings, screens] = shards.steps.slice(-3);
 	for (const upload of [lcov!, timings!, screens!]) expect(upload.uses).toStartWith("actions/upload-artifact@");
 	expect(lcov!.with).toMatchObject({ name: "lcov-${{ matrix.shard }}", path: "coverage/lcov.info", "if-no-files-found": "error" });
+	// After a failed test too, so that Fallow reports in the same run (issue 1268). The durations of such a run are not kept.
+	expect(lcov!.if).toBe("${{ !cancelled() }}");
+	expect(timings!.if).toBeUndefined();
 	expect(timings!.with).toMatchObject({ name: "timings-${{ matrix.shard }}", path: "tests/timings.json", "if-no-files-found": "error" });
 	// A failed screenshot test's kept, current, and difference images (issue 928), from the shard that ran it.
 	expect(screens!.if).toBe("failure()");
@@ -276,6 +279,13 @@ test("CI's fallow job audits a pull request against main and checks the whole re
 	expect(job.steps[download]!.with).toEqual({ pattern: "lcov-*", path: "lcov" });
 	const merge = job.steps.findIndex(candidate => candidate.run?.trim() === "bun scripts/lcov-to-istanbul.ts lcov/lcov-1/lcov.info lcov/lcov-2/lcov.info lcov/lcov-3/lcov.info lcov/lcov-4/lcov.info lcov/lcov-5/lcov.info");
 	expect(merge).toBeGreaterThan(download);
+	// It runs after a failed shard too, unless the run is cancelled, and says then that the scores may be short. Said
+	// before the merge, which fails the job when a shard left no coverage (issue 1268).
+	expect(job.if).toBe("${{ !cancelled() }}");
+	const warning = job.steps.findIndex(candidate => candidate.run?.startsWith("echo \"::warning::"));
+	expect(job.steps[warning]!.if).toBe("needs.test.result != 'success'");
+	expect(job.steps[warning]!.run).toContain("too low");
+	expect(warning).toBeLessThan(merge);
 	expect(step("bunx --no-install fallow audit --base origin/main --coverage coverage/coverage-final.json")?.if).toBe("github.event_name == 'pull_request'");
 	// The full check runs on every event: a change can lower the coverage of a function in a file it does not touch.
 	expect(step("bun run check:fallow --coverage coverage/coverage-final.json")).toBeDefined();

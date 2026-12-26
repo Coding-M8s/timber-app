@@ -670,14 +670,17 @@ JavaScriptCore and writes neither: `bun test --coverage` writes text or lcov.
   run `bun run coverage` again.
 - **In CI.** Each of the five `test` shards runs with
   `--coverage --coverage-reporter=lcov` and uploads its `lcov.info` as the
-  artifact `lcov-<shard>`, failing when there is none. The `fallow` job waits
-  for the shards (`needs: test`), downloads the five, merges them, and
+  artifact `lcov-<shard>`, after a failed test too, failing when there is
+  none. The `fallow` job waits for the shards (`needs: test`), runs unless the
+  run is cancelled, downloads the five, merges them, and
   passes `--coverage coverage/coverage-final.json` to both the audit and the
   full check. The merge names each shard's file, so a missing one fails the
   job instead of leaving the scores estimated. The paths are already
-  relative, so no `--coverage-root` is needed. Fallow now starts only after
-  every shard passed, so `check` finishes later than the shards by the
-  fallow job's run, and a failed shard skips Fallow until the tests pass.
+  relative, so no `--coverage-root` is needed. Fallow starts only after
+  every shard finished, so `check` finishes later than the shards by the
+  fallow job's run. A failed test can leave code unrun, so after a failed
+  shard the scores may be too low, and the job says so; `check` fails all the
+  same.
   The full check runs on pull requests as well as on main, since a change
   can lower the coverage of a function in a file it does not touch, which
   the audit, looking only at changed files, would miss.

@@ -243,6 +243,15 @@ describe.skipIf(browserPath === null || process.platform === "win32")("finding t
 	const marked = (rows: number[], current: number[]) => page.until(`window.timberTestMarks.rows() === ${JSON.stringify(JSON.stringify({ marked: rows, current }))}`, `rows ${rows} were marked, ${current} as the current match`);
 	const wrong = () => page.evaluate<unknown[]>(`window.timberTestMarks.wrong`);
 	const selected = () => page.evaluate<string>(view("terminal.getSelection()"));
+	/**
+	 * Type "Needle" over the bar's "needle" and wait for the marks of its search: three matches and the one stepped
+	 * to. Typing what the field already holds starts no search, and the count on screen does not tell the two apart.
+	 */
+	const searchAnew = async () => {
+		const before = await page.evaluate<number>(`window.timberTestMarks.registered`);
+		await search("Needle");
+		await page.until(`window.timberTestMarks.registered >= ${before + 4}`, "the text was searched anew");
+	};
 
 	/** Print, and answer `then` as soon as the terminal has parsed it and the find has heard: before any timer and any frame. */
 	const parsed = <Value>(data: string, then: string) => page.evaluate<Value>(view(`new Promise(resolve => {
@@ -329,9 +338,11 @@ describe.skipIf(browserPath === null || process.platform === "win32")("finding t
 		await turn(true);
 		await watchMarks();
 		await openWithKey();
+		await search("needle");
+		await count("3 of 3");
 		// A timer after such a search would wait 20 seconds.
 		await withClock(2000, async () => {
-			await search("needle");
+			await searchAnew();
 			await count("3 of 3");
 		});
 		await alternate([3]);
@@ -432,7 +443,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("finding t
 		};
 		// So slow a search that the next one waits far longer than this test.
 		await withClock(2000, async () => {
-			await search("needle");
+			await searchAnew();
 			await count("2 of 3");
 			await parsed(moved(false), "true");
 			expect(await step("next")).toEqual({ line: "line 290 a Needle here", selected: "Needle", registered: 1 });
@@ -480,6 +491,20 @@ describe.skipIf(browserPath === null || process.platform === "win32")("finding t
 			await page.press("F", "ctrl");
 			await page.until(`${FIELD} !== null && document.activeElement === ${FIELD}`, "the bar's field had the keyboard");
 		};
+		// The split gives a tab shown there the keyboard late (focusShownLater's 80 ms, held here), later still on a busy
+		// machine: a bar opened meanwhile keeps it.
+		await page.until(`document.activeElement === ${textarea(other)}`, "its terminal had the keyboard");
+		await page.evaluate(`window.timberTestLate = [], window.timberTestTimeout = window.setTimeout, window.setTimeout = (run, wait, ...rest) => wait === 80 ? window.timberTestLate.push(run) : window.timberTestTimeout(run, wait, ...rest)`);
+		await page.evaluate(`${STORE}.showSession(${JSON.stringify(split)})`);
+		await page.until(`window.timberTestLate.length > 0 && ${textarea(split)} !== null`, "the pane showed it, and owed it the keyboard");
+		await page.evaluate(`window.setTimeout = window.timberTestTimeout, ${textarea(split)}.focus()`);
+		await page.press("F", "ctrl");
+		await page.until(`${FIELD} !== null && document.activeElement === ${FIELD}`, "the bar's field had the keyboard");
+		await page.evaluate(`window.timberTestLate.forEach(run => run())`);
+		await Bun.sleep(100);
+		expect(await page.evaluate<boolean>(`document.activeElement === ${FIELD}`)).toBe(true);
+		await page.press("Escape");
+		await page.evaluate(`${STORE}.showSession(${JSON.stringify(other)})`);
 		await openIn(other);
 		await page.type("error");
 		await page.evaluate(`${STORE}.showSession(${JSON.stringify(split)})`);

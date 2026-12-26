@@ -49,9 +49,13 @@ jobs:
         run: timeout 120 google-chrome --headless=new --no-sandbox --no-first-run --disable-extensions --dump-dom about:blank
       # Each shard writes its line coverage as lcov for the fallow job, which
       # merges the five (docs/architecture.md, "Test coverage for Fallow"),
-      # and rewrites tests/timings.json with its own files' durations.
+      # and rewrites tests/timings.json with its own files' durations. The
+      # coverage is uploaded after a failed test too, so that Fallow reports
+      # in the same run; the durations only when every test passed, since
+      # those of a failed file would skew the balance.
       - run: bun run test --shard=${{ matrix.shard }}/5 --update-timings --coverage --coverage-reporter=lcov --coverage-dir=coverage
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lcov-${{ matrix.shard }}
           path: coverage/lcov.info
@@ -155,9 +159,10 @@ jobs:
   # main, which needs the full history, for the duplication the change adds.
   # Both score CRAP from the test shards' measured coverage, so this job waits
   # for them, and a shard whose lcov is missing fails it rather than leaving
-  # estimates.
+  # estimates. It runs after a failed shard too, so one run shows both.
   fallow:
     needs: test
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -168,6 +173,9 @@ jobs:
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
+      - name: Say that coverage may be short
+        if: needs.test.result != 'success'
+        run: echo "::warning::A test shard did not pass, so the coverage scores below may be too low and CRAP findings may go away once it does."
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: lcov-*

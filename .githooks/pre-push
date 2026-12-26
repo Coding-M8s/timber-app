@@ -1,6 +1,7 @@
 #!/bin/sh
 # Run the checks CI most often fails on before a push leaves the machine:
-# the typecheck, Fallow's quick check, and Fallow's audit of the change.
+# the typecheck, Fallow's quick check, Fallow's audit of the change, and the
+# test that every browser test is in a WebKit list.
 # They check the working tree, not only the commits being pushed.
 # `git push --no-verify` skips this hook.
 
@@ -34,3 +35,4 @@ check() {
 check bun run typecheck
 check bun run check:fallow:quick
 check bunx --no-install fallow audit --base origin/main
+check bun run test tests/webkit-tests.test.ts
