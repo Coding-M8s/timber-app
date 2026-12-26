@@ -2,7 +2,7 @@ import { type AgentSetting, findAgent } from "../shared/agent";
 import { type ModelChoice, choiceOf } from "../shared/agent-model";
 import { type AgentLocation, type RepositoryPick, describeNoDefaultAgent, whyNoDefaultAgent } from "../shared/agent-lookup";
 import {
-	type DispatchFailure, type DispatchIssue, type DispatchState, type DispatchTask, type DispatchedWorker, type Implementer, type IssueRef, type TaskRef,
+	type DispatchFailure, type DispatchIssue, type DispatchState, type DispatchTask, type DispatchedWorker, type Implementer, type ImplementerRule, type IssueRef, type TaskRef,
 	dispatchWorktreeRequest, isFix, sameIssue, sameTask, worktreeOfIssue,
 } from "../shared/dispatch";
 import { type NotOffered, programByName, whyCommandNotOffered } from "../shared/dispatch-offer";
@@ -15,11 +15,12 @@ import type { ArenaModelSuggestions } from "./arena-models-format";
 import { newWorktreeCommand } from "./base-read-format";
 import { type AgentPlan, plannedAgent, setupCommand, startingAgent } from "./components/worktree-modes/agent-choice";
 import { type WorkflowOptions, chosenWorkflow } from "./components/worktree-modes/workflow-choice";
-import { deletedRole, whyRoleAgentMissing } from "./crew-role-format";
+import { deletedRole, roleHolder, ruleHolder, whyCrewAgentMissing } from "./crew-role-format";
 import { type ModelFields, type ModelPick, modelAsked, whyChoiceDropped } from "./dispatch-models";
 import { PLAN_UNKNOWN, STARTS_WITH_PLACE, describeWait } from "./dispatch-queue-format";
 import { worktreeLabel } from "./format";
 import { TRACKER_NAMES, issueKeyLabel } from "./issue-format";
+import { type LabelMatch, NO_LABEL_MATCH, describeLabelMatch, matchLabelRule } from "./label-rules-format";
 import { agentAfterSetupNote, describeAgentHeldBack } from "./setup-format";
 import { describeBlock, joinNames, otherAssignee, startWorkChoice } from "./start-work-format";
 
@@ -49,8 +50,9 @@ export const dispatchSubmitLabel = (count: number) => count === 0 ? "Dispatch" :
 
 /**
  * What the person chose for one issue. `agent` is a saved agent's name, null
- * for the workflow's own, or undefined while untouched: the crew's
- * implementer (issue 1231), else the workflow's own or the default agent.
+ * for the workflow's own, or undefined while untouched: the agent of the
+ * crew's label rule for the issue (issue 1240), else the crew's implementer
+ * (issue 1231), else the workflow's own or the default agent.
  */
 export interface RowChoice {
 	ticked: boolean;
@@ -89,6 +91,8 @@ export interface DispatchSources {
 	notOffered: readonly NotOffered[];
 	/** The implementer of the repository's crew (issue 1231), as the desktop judged it. */
 	implementer?: Implementer | undefined;
+	/** That crew's label rules in order (issue 1240), as the desktop judged them. */
+	labelRules?: readonly ImplementerRule[] | undefined;
 	/** Each arena tool's models as read so far, by `--tool` value. A phone reads none. */
 	models?: Readonly<Record<string, ArenaModelSuggestions>>;
 }
@@ -105,6 +109,8 @@ export interface DispatchRow {
 	turn: number;
 	note: string;
 	workflow: string | null;
+	/** The agent of the label rule the issue follows (issue 1240), or null. */
+	ruleAgent: string | null;
 	plan: AgentPlan;
 	/** The Model and Effort fields of a ticked row whose agent takes a model, or null (issue 1226). */
 	model: ModelPick | null;
@@ -114,7 +120,9 @@ export interface DispatchRow {
 	command: string | null;
 	/** Why Dispatch does not start the agent a ticked row would start, or null (issue 1232). */
 	barred: string | null;
-	/** What a ticked row says of the crew's implementer when it is not used as the crew has it, or null. */
+	/** Whether the row's agent is the crew's, by a label rule or as the implementer. */
+	fromCrew: boolean;
+	/** What a ticked row says of the crew: the label that chose its agent, and what is not used as the crew has it. Null for nothing. */
 	crewNote: string | null;
 	/** Why a ticked row has no agent to start as chosen, or null when it has one. Dispatch is off meanwhile. */
 	problem: string | null;
@@ -146,39 +154,63 @@ const planOf = ({ workflow, agent }: { workflow: string | null; agent: string | 
 /** What was chosen for a row, or for a typed task, apart from its workflow. */
 type Chosen = Pick<RowChoice, "agent"> & { fields?: ModelFields | undefined };
 
-/**
- * What a row starts. A pick wins, then the workflow's own agent when it was
- * asked for. `crew` is the implementer when the agent comes from it
- * untouched, and `filled` whenever the row starts that agent, picked by name
- * too, at the role's model and effort. A deleted implementer counts as none.
- */
-function rowPlan({ agent }: Chosen, workflow: string | null, sources: DispatchSources): { plan: AgentPlan; crew: Implementer | null; filled: Implementer | null } {
-	const own = planOf({ workflow, agent: undefined }, sources);
-	if (agent === null && own.source === "workflow") return { plan: own, crew: null, filled: null };
-	const implementer = sources.implementer === undefined || sources.implementer.deleted ? null : sources.implementer;
-	const picked = agent ?? undefined;
-	const crew = picked === undefined ? implementer : null;
-	const name = picked ?? implementer?.agent;
-	return { plan: name === undefined ? own : planOf({ workflow, agent: name }, sources), crew, filled: name === implementer?.agent ? implementer : null };
+/** What a row starts, and the crew's part in it. */
+interface RowPlan {
+	plan: AgentPlan;
+	/** The role the agent comes from untouched. */
+	crew: Implementer | ImplementerRule | null;
+	/** The role whose model and effort the row's agent starts at, picked by name too. */
+	filled: Implementer | ImplementerRule | null;
+	/** Whether no agent was picked for the row, the workflow's own included, so the crew decides. */
+	untouched: boolean;
 }
 
-/** Why the crew's implementer cannot start as it is, as a sentence, or null. Another agent never takes its place by itself. */
-function whyNotImplementer({ agent, why }: Implementer, { agents, locations }: DispatchSources): string | null {
+/**
+ * What a row starts. A pick wins, then the workflow's own agent when it was
+ * asked for, then the agent of the label rule the issue follows, then the
+ * crew's implementer. A deleted implementer counts as none.
+ */
+function rowPlan({ agent }: Chosen, workflow: string | null, sources: DispatchSources, rule: ImplementerRule | null): RowPlan {
+	const own = planOf({ workflow, agent: undefined }, sources);
+	if (agent === null && own.source === "workflow") return { plan: own, crew: null, filled: null, untouched: false };
+	const implementer = sources.implementer === undefined || sources.implementer.deleted ? null : sources.implementer;
+	const picked = agent ?? undefined;
+	const first = rule ?? implementer;
+	const crew = picked === undefined ? first : null;
+	const name = picked ?? first?.agent;
+	return { plan: name === undefined ? own : planOf({ workflow, agent: name }, sources), crew, filled: [rule, implementer].find(role => role !== null && role.agent === name) ?? null, untouched: picked === undefined };
+}
+
+/** Why the crew's agent for a row cannot start as it is, as a sentence, or null. Another agent never takes its place by itself. */
+function whyNotCrewAgent(role: Implementer | ImplementerRule, { agents, locations }: DispatchSources): string | null {
+	const { agent, why } = role;
 	if (why !== undefined) return `${why} ${PICK_ANOTHER_AGENT}`;
+	const holder = "label" in role ? ruleHolder(role.label) : roleHolder("implementer");
 	const saved = findAgent(agents, agent);
-	if (saved === null) return `${agent}, the crew's implementer, is not an agent the desktop can start. ${PICK_ANOTHER_AGENT}`;
-	const missing = whyRoleAgentMissing("implementer", saved, locations);
+	if (saved === null) return `${agent}, ${holder}, is not an agent the desktop can start. ${PICK_ANOTHER_AGENT}`;
+	const missing = whyCrewAgentMissing(holder, saved, locations);
 	return missing === null ? null : `${missing} ${PICK_ANOTHER_AGENT}`;
 }
 
-/** That the crew's implementer is deleted, or that its model or effort is left out, for a ticked row. */
-function crewNote(choice: Chosen, plan: AgentPlan, filled: Implementer | null, sent: ModelChoice, { implementer }: DispatchSources): string | null {
-	if (implementer?.deleted && choice.agent === undefined) {
-		return `${deletedRole("implementer", implementer.agent)}, so ${plan.source === "workflow" ? "the workflow's choice stands" : "the default agent is used"}.`;
-	}
+/** That the implementer a row would have started on is deleted, or null. */
+function deletedImplementerNote({ plan, crew, untouched }: RowPlan, { implementer }: DispatchSources): string | null {
+	if (!implementer?.deleted || !untouched || crew !== null) return null;
+	return `${deletedRole("implementer", implementer.agent)}, so ${plan.source === "workflow" ? "the workflow's choice stands" : "the default agent is used"}.`;
+}
+
+/** That the model or effort of the role a row's agent starts at is left out, or null. */
+function droppedNote(choice: Chosen, { plan, filled }: RowPlan, sent: ModelChoice): string | null {
 	if (filled === null || choice.fields !== undefined) return null;
 	const dropped = whyChoiceDropped(plan, choiceOf(filled), sent);
-	return dropped === null ? null : `The crew's model or effort is left out for ${filled.agent}: ${dropped}.`;
+	return dropped === null ? null : `The ${"label" in filled ? "label rule" : "crew"}'s model or effort is left out for ${filled.agent}: ${dropped}.`;
+}
+
+/** What a ticked row says of the crew, each sentence that applies. */
+function crewNote(choice: Chosen, planned: RowPlan, match: LabelMatch, sent: ModelChoice, sources: DispatchSources): string | null {
+	// Once an agent is picked for the row, the label chose nothing.
+	const label = planned.untouched ? describeLabelMatch(match, planned.crew !== null ? "implementer" : planned.plan.source === "workflow" ? "workflow" : "default") : null;
+	const notes = [label, deletedImplementerNote(planned, sources), droppedNote(choice, planned, sent)].filter(note => note !== null);
+	return notes.length === 0 ? null : notes.join(" ");
 }
 
 /** Why Dispatch does not start a plan's agent, or null: the saved agent picked, or the workflow's own command, judged here by its name. */
@@ -204,29 +236,31 @@ export interface PlannedStart {
 	choice: ModelChoice;
 	command: string | null;
 	barred: string | null;
+	fromCrew: boolean;
 	crewNote: string | null;
 	problem: string | null;
 }
 
-type AskedOfRow = Omit<PlannedStart, "plan">;
+type AskedOfRow = Omit<PlannedStart, "plan" | "fromCrew">;
 
 /** A row that is not ticked asks for nothing. */
 const NOT_ASKED: AskedOfRow = { model: null, choice: {}, command: null, barred: null, crewNote: null, problem: null };
 
 /** What a ticked row asks of its agent, and what stands in its way. */
-function askedOfRow(choice: Chosen, { plan, crew, filled }: ReturnType<typeof rowPlan>, sources: DispatchSources): AskedOfRow {
+function askedOfRow(choice: Chosen, planned: RowPlan, match: LabelMatch, sources: DispatchSources): AskedOfRow {
+	const { plan, crew, filled } = planned;
 	const asked = modelAsked(plan, choice.fields, sources.models ?? {}, filled === null ? {} : choiceOf(filled));
 	const barred = whyBarred(plan, sources.notOffered);
 	const problem = barred !== null
 		? `${barred} ${PICK_ANOTHER_AGENT}`
-		: (crew === null ? null : whyNotImplementer(crew, sources)) ?? whyNoAgent(plan, sources) ?? asked.problem;
-	return { model: asked.pick, choice: asked.choice, command: asked.command, barred, crewNote: crewNote(choice, plan, filled, asked.choice, sources), problem };
+		: (crew === null ? null : whyNotCrewAgent(crew, sources)) ?? whyNoAgent(plan, sources) ?? asked.problem;
+	return { model: asked.pick, choice: asked.choice, command: asked.command, barred, crewNote: crewNote(choice, planned, match, asked.choice, sources), problem };
 }
 
-/** `ticked` is false for a row that starts nothing: its plan shows, with no model and no problem. */
-export function plannedStart(choice: Chosen & Pick<RowChoice, "workflow">, ticked: boolean, sources: DispatchSources): PlannedStart {
-	const planned = rowPlan(choice, choice.workflow, sources);
-	return { plan: planned.plan, ...(ticked ? askedOfRow(choice, planned, sources) : NOT_ASKED) };
+/** `ticked` is false for a row that starts nothing: its plan shows, with no model and no problem. A typed task has no labels, so no `match`. */
+export function plannedStart(choice: Chosen & Pick<RowChoice, "workflow">, ticked: boolean, sources: DispatchSources, match: LabelMatch = NO_LABEL_MATCH): PlannedStart {
+	const planned = rowPlan(choice, choice.workflow, sources, match.why === null ? match.rule : null);
+	return { plan: planned.plan, fromCrew: planned.crew !== null, ...(ticked ? askedOfRow(choice, planned, match, sources) : NOT_ASKED) };
 }
 
 /** The dialog's rows, in the tracker's order. */
@@ -239,8 +273,10 @@ export function dispatchRows(issues: readonly SuggestedIssue[], choices: RowChoi
 		const closed = whyNotTickable(issue, sources);
 		const ticked = closed === null && choice.ticked;
 		const workflow = chosenWorkflow(sources.workflows, choice.workflow);
-		const start = plannedStart({ workflow, agent: choice.agent, fields: choice.fields }, ticked, sources);
-		return { key, issue, label: issueKeyLabel(issue.tracker, issue.key), open: closed === null, ticked, turn: choice.turn ?? 0, note: closed ?? describeBlock(issue)?.mark ?? LEFT_OUT, workflow, ...start };
+		const match = matchLabelRule(issue.labels, sources);
+		const start = plannedStart({ workflow, agent: choice.agent, fields: choice.fields }, ticked, sources, match);
+		const ruleAgent = match.why === null ? match.rule?.agent ?? null : null;
+		return { key, issue, label: issueKeyLabel(issue.tracker, issue.key), open: closed === null, ticked, turn: choice.turn ?? 0, note: closed ?? describeBlock(issue)?.mark ?? LEFT_OUT, workflow, ruleAgent, ...start };
 	});
 	// Only the ticked ones that wait for nothing take the free places, in the order they were ticked.
 	const ready = tickedRows(rows).filter(row => waitOf(row.issue) === null);

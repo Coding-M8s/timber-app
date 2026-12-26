@@ -12441,11 +12441,22 @@ none), and how the saved value is read.
   not installed, or not looked for yet. Neither puts another agent in its
   place. Only an agent that is no longer saved counts as no role.
 - **The implementer** reaches Dispatch in `DispatchState.implementer`, which
-  the runner reads and judges (`DispatchParts.implementer`), so the window and
+  the runner reads from the crew and judges (`DispatchParts.crew`), so the window and
   a phone show the same. Nothing is filled in by the main process: a dispatch
   names the agent, model, and effort of each issue, so a queued issue and a
-  worker keep them when the crew changes. A phone may name the implementer in
-  place of a workflow's own agent, and no other (`phone-dispatch.ts`).
+  worker keep them when the crew changes. A phone may name the crew's
+  implementer, or a label rule's agent, in place of a workflow's own agent,
+  and no other (`phone-dispatch.ts`).
+- **Label rules** (issue 1240) are a crew's `rules`, each a role with a
+  `label`, in the order they are tried. `ruleFor` gives the first whose label
+  an issue has, in any case (`sameLabel`); a rule's label is cleaned as a
+  listed issue's is (`cleanLabel`). They reach Dispatch in
+  `DispatchState.labelRules`, judged as the implementer is, and the window
+  and a phone pick by the issue's labels (`src/mainview/label-rules-format.ts`,
+  pure). The runner reads no labels: a request names each issue's agent, so a
+  queued issue keeps it when a label or a rule changes. A phone may name a
+  usable rule's agent in place of a workflow's own for any listed issue, since
+  its request carries no labels.
 - **The orchestrator** reaches the board's tile through `orchestratorTile`,
   whose start carries the role's model and effort on `openTerminal`.
 - **The reviewer** is kept, and nothing reads it yet.

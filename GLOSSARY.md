@@ -89,9 +89,9 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Deduction.** Points a Timber review took off its score, with the reason
   and, from Timber 0.5.6, the finding it is for. `ReviewDeduction`
   in src/shared/review-artifact.ts.
-- **Crew.** A named set of roles, saved in Settings, Orchestration (issue
-  1231). One may be the default, and a repository may use its own. `Crew` and
-  `crewFor` in src/shared/crews.ts.
+- **Crew.** A named set of roles, with its label rules, saved in Settings,
+  Orchestration (issue 1231). One may be the default, and a repository may use
+  its own. `Crew` and `crewFor` in src/shared/crews.ts.
 - **Default agent.** The agent that starts when nothing picked or named one:
   the repository's agent from Settings, Agents, else the first saved agent
   whose executable was found, else none. `defaultAgent` and
@@ -326,6 +326,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Review round.** One round of a Timber review of a branch, kept on
   `refs/timber/reviews/<branch>`. A round not seen yet shows a `review 3` chip
   on the worktree's row. src/shared/review-rounds.ts.
+- **Label rule.** In a crew, a tracker's label with the agent, model, and
+  effort that build an issue that has it, in place of the implementer (issue
+  1240). The first that matches wins. `LabelRule` and `ruleFor` in
+  src/shared/crews.ts.
 - **Role.** What a crew gives an agent to do: orchestrator (leads),
   implementer (builds, as Dispatch starts it), or reviewer. Each is a saved
   agent with a model and effort level. `Role` in src/shared/crews.ts.

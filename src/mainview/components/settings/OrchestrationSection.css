@@ -31,3 +31,25 @@
 	flex: 1 1 140px;
 	min-width: 0;
 }
+
+/* A crew's rules by label, each with its fields and its buttons. */
+.crew-rules {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.crew-rule {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.crew-rule-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}

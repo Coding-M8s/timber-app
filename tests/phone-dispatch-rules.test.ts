@@ -75,7 +75,7 @@ const workflow = (name: string, agent: Workflow["agent"]): Workflow => ({ name, 
 
 /** The desktop's side, with 51 and 52 of the repository, 60 of another one, and TIM-91 listed to a phone. */
 function setUp(on = true) {
-	const now = { on, gone: null as string | null, duringReads: () => {}, implementer: null as string | null, judged: {} as { why?: string; deleted?: true } };
+	const now = { on, gone: null as string | null, duringReads: () => {}, implementer: null as string | null, judged: {} as { why?: string; deleted?: true }, labelRules: [] as { label: string; agent: string; why?: string; deleted?: true }[] };
 	const ran: unknown[] = [];
 	let trackerReads = 0;
 	const listed = createListedIssues(async () => {
@@ -89,7 +89,7 @@ function setUp(on = true) {
 		listWorkflows: async () => ({ ok: true, workflows: [workflow("implement", { kind: "command", command: "claude", args: [] }), workflow("explore", { kind: "not-set" })] }) as never,
 		dispatchIssues: async request => (ran.push(request), { outcome: "started" }),
 		changeDispatchQueue: async request => (ran.push(request), { outcome: "changed" }),
-		readDispatches: async () => ({ implementer: now.implementer === null ? undefined : { agent: now.implementer, ...now.judged } }) as never,
+		readDispatches: async () => ({ implementer: now.implementer === null ? undefined : { agent: now.implementer, ...now.judged }, labelRules: now.labelRules }) as never,
 	}, { repositories: { includes: async path => path === R }, listed });
 	const handlers = { ...rules, dispatchIssues: (request: DispatchRequest) => rules.dispatchIssues(request, () => now.gone) };
 	const refused = async (issues: DispatchIssue[], repository = R) => {
@@ -134,6 +134,19 @@ describe("what the desktop runs for a phone", () => {
 			const { now, refused } = setUp();
 			Object.assign(now, { implementer, judged });
 			expect(await refused([one({ workflow: "implement" })])).toContain("The implement workflow sets its own agent.");
+		}
+	});
+
+	test("so may the agent of a usable label rule of the crew, for any listed issue (issue 1240)", async () => {
+		const { handlers, now, ran } = setUp();
+		now.labelRules = [{ label: "docs", agent: "Codex" }];
+		const request = { repository: R, issues: [one({ workflow: "implement" })] };
+		expect(await handlers.dispatchIssues(request)).toEqual({ outcome: "started" });
+		expect(ran).toEqual([request]);
+		for (const rule of [{ agent: "Codex", why: "No." }, { agent: "Codex", deleted: true as const }, { agent: "Claude Code" }]) {
+			const other = setUp();
+			other.now.labelRules = [{ label: "docs", ...rule }];
+			expect(await other.refused([one({ workflow: "implement" })])).toContain("The implement workflow sets its own agent.");
 		}
 	});
 

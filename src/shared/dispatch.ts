@@ -1,7 +1,7 @@
 import { type AgentSetting, findAgent } from "./agent";
 import { type ModelChoice, applyModelChoice, choiceOf, hasChoice, readModelChoice } from "./agent-model";
 import { type NotOffered, dispatchedCommand } from "./dispatch-offer";
-import type { Role } from "./crews";
+import type { LabelRule, Role } from "./crews";
 import { ISSUE_TRACKERS, issueLinkSelector } from "./issue-trackers";
 import { type DispatchFix, type FixRef, readDispatchFix } from "./quick-fix";
 import type { IssueTracker, NewWorktreeRequest, Worktree } from "./model";
@@ -111,6 +111,8 @@ export interface DispatchState {
 	notOffered: NotOffered[];
 	/** The implementer of the repository's crew (issue 1231), left out when it sets none. */
 	implementer?: Implementer;
+	/** That crew's label rules in order (issue 1240), judged as the implementer is, left out when it has none. */
+	labelRules?: ImplementerRule[];
 }
 
 /** A crew's implementer as the desktop judged it. */
@@ -120,6 +122,9 @@ export interface Implementer extends Role {
 	/** Why its provider's rules keep it out of the role. */
 	why?: string;
 }
+
+/** A label rule of the crew as the desktop judged it: who builds the issues with its label. */
+export type ImplementerRule = LabelRule & Implementer;
 
 /** Where Dispatch stands as a phone is told it (issue 1093): without what went wrong, which holds what commands printed and the phone's board does not show. */
 export const dispatchesForPhone = (state: DispatchState): DispatchState => ({ ...state, failures: [] });

@@ -10,7 +10,7 @@ import { alertStatus, describeShownStatus, type ShownStatus } from "../shared/se
 import { isSavedAgent } from "../shared/saved-sessions";
 import type { Worktree } from "../shared/model";
 import type { TerminalSession } from "../shared/terminal";
-import { deletedRole, whyRoleAgentMissing } from "./crew-role-format";
+import { deletedRole, roleHolder, whyCrewAgentMissing } from "./crew-role-format";
 import { type SeenStatuses, isSeen } from "./seen-status";
 import { type AppState, type SavedChip, sessionsOf, sleepingOf } from "./store/state";
 
@@ -189,7 +189,7 @@ type Starter = { gone: string } & ({ row: AgentSetting; choice: ModelChoice; not
 function starter({ agents, locations, pick, role }: OrchestratorSources): Starter {
 	const saved = role === null ? null : findAgent(agents, role.agent);
 	if (role !== null && saved !== null) {
-		const missing = whyRoleAgentMissing("orchestrator", saved, locations);
+		const missing = whyCrewAgentMissing(roleHolder("orchestrator"), saved, locations);
 		return missing === null ? { gone: "", row: saved, choice: choiceOf(role), note: null } : { gone: "", row: null, agent: saved.name, why: missing };
 	}
 	const deleted = role === null ? null : deletedRole("orchestrator", role.agent);
