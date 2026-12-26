@@ -390,6 +390,8 @@ function writeLayout(layout: Layout) {
 		...(layout.diffLayout !== "unified" ? { diffLayout: layout.diffLayout } : {}),
 		// Written only once a review decision named the person's login, so an older file stays as it was.
 		...recordWhenAny("reviewLogins", layout.reviewLogins),
+		// Written only once a part of the Changes view was folded or opened, so an older file stays as it was.
+		...recordWhenAny("foldedSections", layout.foldedSections),
 	};
 }
 

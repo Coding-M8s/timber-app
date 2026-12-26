@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { HISTORY_PAGE } from "../src/shared/commit-history";
+import { sectionFolded } from "../src/shared/layout";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
-import { BRANCH_GRAPH, docsOf, sectionFolded, shownDoc } from "../src/mainview/store/state";
+import { BRANCH_GRAPH, docsOf, shownDoc } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 
 const settle = () => Bun.sleep(0);
@@ -31,18 +32,43 @@ describe("the commit graph in the store (issue 836)", () => {
 	test("the graph starts open on This branch, and the trial sections folded; both are kept as chosen", async () => {
 		const { store } = await started();
 		expect(store.getState().graphChoices[FEATURE.id]).toBeUndefined();
-		expect(sectionFolded(store.getState(), "graph")).toBe(false);
-		expect(sectionFolded(store.getState(), "branches")).toBe(true);
+		expect(sectionFolded(store.getState().layout, "graph")).toBe(false);
+		expect(sectionFolded(store.getState().layout, "branches")).toBe(true);
 		store.setSectionFolded("graph", true);
 		store.setSectionFolded("stashes", false);
-		expect(sectionFolded(store.getState(), "graph")).toBe(true);
-		expect(sectionFolded(store.getState(), "stashes")).toBe(false);
+		expect(sectionFolded(store.getState().layout, "graph")).toBe(true);
+		expect(sectionFolded(store.getState().layout, "stashes")).toBe(false);
 		store.setGraphChoice(FEATURE.id, { scope: "ref", ref: "spare" });
 		const before = store.getState();
 		// The same choice again changes nothing.
 		store.setGraphChoice(FEATURE.id, { scope: "ref", ref: "spare" });
 		expect(store.getState()).toBe(before);
 		expect(store.getState().graphChoices[FEATURE.id]).toEqual({ scope: "ref", ref: "spare" });
+	});
+
+	test("a restarted store has the parts as they were folded, and the defaults for the ones never touched", async () => {
+		const { engine, store } = await started();
+		store.setSectionFolded("graph", true);
+		store.setSectionFolded("branches", false);
+		store.setSectionFolded("remotes", false);
+		store.setSectionFolded("remotes", true);
+		await settle();
+		const again = createAppStore(engine, () => () => {});
+		again.start();
+		await settle();
+		const folded = (["graph", "branches", "stashes", "remotes", "repository"] as const).map(section => sectionFolded(again.getState().layout, section));
+		expect(folded).toEqual([true, false, true, true, true]);
+		again.setSectionFolded("graph", false);
+		await settle();
+		expect((await engine.loadLayout()).foldedSections).toEqual({ graph: false, branches: false, remotes: true });
+	});
+
+	test("choosing what a part already shows saves nothing", async () => {
+		const { store } = await started();
+		const before = store.getState();
+		store.setSectionFolded("graph", false);
+		store.setSectionFolded("stashes", true);
+		expect(store.getState()).toBe(before);
 	});
 
 	test("the history is read a page at a time from the tips the first page pinned", async () => {

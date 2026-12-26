@@ -1,5 +1,6 @@
 import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type CommitFile, type CommitFilesResult, type CommitSummary, HISTORY_LIMIT } from "../../shared/commit-history";
+import { sectionFolded } from "../../shared/layout";
 import type { Repository, Worktree } from "../../shared/model";
 import { splitPath } from "../changes-format";
 import { type GraphContext, GRAPH_TITLE, HISTORY_LIMIT_NOTE, MAX_DRAWN_LANES, SCOPE_LABELS, badgeText, commitBadges, commitTooltip, describeBadge, describeCommitRow, describeOpenedCommit, graphReadKey, laneColorValue, messageBody, refColorFor, shortAgo, shortAuthor, type CommitBadge } from "../commit-graph-format";
@@ -7,7 +8,7 @@ import type { GraphRow } from "../commit-graph-lanes";
 import { NO_PAGES, type Pages, pagesAfter, pagesReading, wantsMore } from "../commit-graph-pages";
 import { iconFor } from "../file-icons";
 import { useAppState, useStore } from "../store/react";
-import { BRANCH_GRAPH, sectionFolded } from "../store/state";
+import { BRANCH_GRAPH } from "../store/state";
 import type { AppStore } from "../store/store";
 import { currentAppearance, onAppearanceChange } from "../theme-apply";
 import { WORKTREE_MENU_SHORTCUTS } from "../worktree-menu-format";
@@ -340,7 +341,7 @@ function GraphHead({ store, worktree, open, bodyId, head }: { store: AppStore; w
 export function CommitGraph({ repository, worktree, refreshed, head }: { repository: Repository; worktree: Worktree; refreshed: number; head: SectionHeadProps }) {
 	const store = useStore();
 	const state = useAppState();
-	const open = !sectionFolded(state, "graph");
+	const open = !sectionFolded(state.layout, "graph");
 	const bodyId = `graph-body-${worktree.id}`;
 	const context: GraphContext = {
 		worktree,

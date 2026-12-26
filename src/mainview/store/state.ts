@@ -28,7 +28,6 @@ import type { BotsView } from "./bots-state";
 import type { PortClash, PortsResult } from "../../shared/ports";
 import type { BaseComparison, Comparison, FileChange, FileChangeTarget, FileDiffResult } from "../../shared/file-changes";
 import type { CommitFile, CommitFileDiffResult, CommitSummary, HistoryScope } from "../../shared/commit-history";
-import type { TrialSection } from "../../shared/trial-sections";
 import type { GenerateKind, GeneratedText, WorktreePart } from "../../shared/generate-text";
 import type { WorktreeFileResult } from "../../shared/worktree-files";
 import type { ListedFile } from "../../shared/worktree-file-list";
@@ -341,16 +340,8 @@ export interface GraphChoice {
 	ref: string | null;
 }
 
-/** A part of the Changes view that folds: the graph or a trial section. */
-export type FoldingSection = "graph" | TrialSection;
-
 /** Where each worktree's graph reads from before one is chosen: the worktree's own branch. */
 export const BRANCH_GRAPH: GraphChoice = { scope: "branch", ref: null };
-
-/** Whether a part of the Changes view shows only its heading: the graph starts open, and the trial sections folded, so they read nothing until opened. */
-export function sectionFolded(state: Pick<AppState, "foldedSections">, section: FoldingSection): boolean {
-	return state.foldedSections[section] ?? section !== "graph";
-}
 
 /** A diff tab of a worktree's panes (issue 746): the changed file whose diff it shows. */
 export interface DiffTab {
@@ -1041,8 +1032,6 @@ export interface AppState {
 	commitDiffs: Readonly<Record<string, CommitDiffTab>>;
 	/** Where each worktree's graph reads from, by its identity; "This branch" when it has none. Kept while the window is open. */
 	graphChoices: Readonly<Record<string, GraphChoice>>;
-	/** The parts of the Changes view folded to their heading or not, for every worktree; `sectionFolded` says it with the defaults. Kept while the window is open. */
-	foldedSections: Readonly<Partial<Record<FoldingSection, boolean>>>;
 	/**
 	 * The changed files marked Viewed in each worktree, by its identity: each
 	 * by `viewedKey`, with the version the file had when it was marked. A file
@@ -1329,7 +1318,6 @@ export const initialState: AppState = {
 	diffs: {},
 	commitDiffs: {},
 	graphChoices: {},
-	foldedSections: {},
 	viewed: {},
 	changeFilters: {},
 	commitMessages: {},
