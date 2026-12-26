@@ -6,6 +6,8 @@
  */
 import { type IdleSleepMinutes, readIdleSleep } from "./idle-sleep";
 import { MULTIPLEXER_PRESETS, type MultiplexerSetting, readMultiplexerSettings, sameMultiplexerSettings, writeMultiplexerSettings } from "./multiplexer";
+import type { AgentId } from "./agent-registry";
+import { type AgentSignInKinds, readFollowUpsOff, readSignInKinds, salvageFollowUpsOff, sameFollowUpsOff, sameSignInKinds } from "./agent-rules";
 import { DEFAULT_AGENTS, type AgentSetting, readAgentSettings, sameAgentList, writeAgentSettings } from "./agent";
 import { type ChopArrangements, readChopArrangements, salvageChopArrangements, sameChopArrangements, writeChopArrangements } from "./chop-order";
 import { type FileChopSounds, readFileChopSounds, salvageFileChopSounds, sameFileChopSounds, writeFileChopSounds } from "./chop-sounds";
@@ -196,6 +198,14 @@ export interface Preferences {
 	showOrchestration: boolean;
 	/** Where the Orchestration row sits: under the Issues row (the default), or beside it on one line. */
 	orchestrationPlace: OrchestrationPlace;
+	/**
+	 * The agents whose automatic follow-ups the person turned off (issue 1227,
+	 * ./agent-rules.ts). None by default. Which agent may have any at all is
+	 * the registry's record.
+	 */
+	agentFollowUpsOff: readonly AgentId[];
+	/** How each agent whose rule differs by sign-in is signed in, as the person said (issue 1227). */
+	agentSignInKinds: AgentSignInKinds;
 	/**
 	 * Whether recorded clips may be turned into words on this computer (issue
 	 * 922, ./speech-service.ts). Off by default, and so is a file saved before
@@ -575,6 +585,19 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		read: value => ORCHESTRATION_PLACES.includes(value as OrchestrationPlace) ? value as OrchestrationPlace : undefined,
 		same: (one, other) => one === other,
 		write: value => value,
+	},
+	agentFollowUpsOff: {
+		fallback: () => [],
+		read: readFollowUpsOff,
+		same: sameFollowUpsOff,
+		write: value => [...value],
+		salvage: salvageFollowUpsOff,
+	},
+	agentSignInKinds: {
+		fallback: () => ({}),
+		read: readSignInKinds,
+		same: sameSignInKinds,
+		write: value => ({ ...value }),
 	},
 	speechToText: {
 		fallback: () => false,

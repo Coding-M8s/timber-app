@@ -171,6 +171,50 @@ export interface ArenaModelExample {
 	required: boolean;
 }
 
+/**
+ * What Timber may do with an agent with no key pressed (issue 1227), as
+ * ./agent-rules.ts checks it. A person can always start it themselves,
+ * picking it in Dispatch too.
+ *
+ * - `automatic`: start it and send it follow-ups, inside a plan the person
+ *   approved.
+ * - `by-hand`: neither.
+ * - `not-offered`: neither, and it is to get no role and no place in the
+ *   queue: a person opens it themselves. Issue 1232 takes it out of the queue.
+ * - `never`: neither, as the provider's terms bar it with this sign-in.
+ */
+export type AgentAllowance = "automatic" | "by-hand" | "not-offered" | "never";
+
+/** One rule of an agent's provider, and where it is written. */
+export interface AgentRule {
+	allows: AgentAllowance;
+	/** Why, in plain words, as Settings says it. */
+	why: string;
+	/** The provider's own page. */
+	source: string;
+}
+
+/** The rule for one way of signing an agent in, for an agent whose rule differs by it. */
+export interface AgentSignInKind extends AgentRule {
+	id: string;
+	/** Its words in Settings. */
+	label: string;
+}
+
+/** An agent's record of what its provider's terms allow. Read each source again before changing it. */
+export interface AgentTerms extends AgentRule {
+	/** When the sources were read, or tried, as YYYY-MM-DD. */
+	date: string;
+	/** False when `source` could not be read. */
+	read: boolean;
+	/**
+	 * Rules that differ by how the agent is signed in. The app reads no
+	 * credential to find out: the person says which, and until then the rule
+	 * above holds.
+	 */
+	signInKinds?: readonly AgentSignInKind[];
+}
+
 /** One shape of an agent's mark. */
 export interface AgentMarkPath {
 	d: string;
@@ -261,6 +305,11 @@ export interface AgentDefinition {
 	 * mode is known. Given only after running it by hand.
 	 */
 	answer: AgentAnswer | null;
+	/**
+	 * What its provider's terms allow Timber to do with it (issue 1227), or
+	 * null when none are recorded: then only a person starts it.
+	 */
+	terms: AgentTerms | null;
 	/**
 	 * How it reports its status: the Program Status Protocol (OSC 7501), a
 	 * status hook the person turns on in Settings, Agents, or not at all, and
@@ -421,6 +470,20 @@ const ROWS = [
 			arguments: ["-p", "--tools", "Read,Grep,Glob", "--restricted", "--strict-mcp-config", "--no-session-persistence"],
 			checked: "Claude Code 2.1.337 on Linux on 2026-12-06",
 		},
+		/*
+		 * Anthropic's Claude Code legal page lets an end user sign in to the
+		 * unmodified binary with their own subscription, also where a platform
+		 * runs it. Its consumer terms (section 3) bar automated access to a plan
+		 * unless Anthropic permits it, and nothing settles unattended follow-ups,
+		 * so the person can turn them off.
+		 */
+		terms: {
+			allows: "automatic",
+			why: "Timber runs the unmodified Claude Code with your own sign-in, which Anthropic allows. Anthropic has not confirmed unattended follow-ups.",
+			source: "https://code.claude.com/docs/en/legal-and-compliance",
+			date: "2026-12-26",
+			read: true,
+		},
 		status: { source: "osc-7501", app: "claude", reports: ["working", "blocked", "done"] },
 	},
 	{
@@ -497,6 +560,14 @@ const ROWS = [
 		 * 674).
 		 */
 		answer: null,
+		// OpenAI's terms say nothing about an unattended Codex CLI; its docs point automation to API keys.
+		terms: {
+			allows: "automatic",
+			why: "Timber runs the unmodified Codex with your own sign-in. OpenAI has not confirmed unattended follow-ups.",
+			source: "https://openai.com/policies/terms-of-use/",
+			date: "2026-12-26",
+			read: true,
+		},
 		status: { source: "osc-7501", app: "codex", reports: ["working", "done"] },
 	},
 	{
@@ -596,6 +667,14 @@ const ROWS = [
 		 * written into the repository, so it is null (issue 674).
 		 */
 		answer: null,
+		// Its CLI has no exception. Support replies in Cursor's forum do not change the policy.
+		terms: {
+			allows: "not-offered",
+			why: 'Cursor\'s policy bars access "through automated or non-human means", so it gets no role.',
+			source: "https://cursor.com/acceptable-use-policy",
+			date: "2026-12-26",
+			read: true,
+		},
 		status: {
 			source: "hook",
 			app: "cursor",
@@ -708,6 +787,23 @@ const ROWS = [
 		// No read-only mode was run by hand with a write refused.
 		answer: null,
 		/*
+		 * Section 6 of the terms permits running the unmodified `agy` through
+		 * its supported interfaces: in another app's window, as a tool or
+		 * subagent of another harness, or headless. It bars making it a raw
+		 * model proxy for an external agent loop, which an orchestrator is not,
+		 * as it runs its own loop: so it may be the orchestrator too (the terms
+		 * do not name that case). It is handed whole tasks only, so a follow-up
+		 * must itself be a whole task: whatever sends one keeps to that, since
+		 * the check cannot tell.
+		 */
+		terms: {
+			allows: "automatic",
+			why: "Google permits running the unmodified agy from another app. It is handed whole tasks only. It may be the orchestrator too.",
+			source: "https://antigravity.google/terms",
+			date: "2026-12-26",
+			read: true,
+		},
+		/*
 		 * Run with Antigravity CLI 1.6.1 on 2026-12-21 on Linux x64, through
 		 * the app's own sessions (see docs/architecture.md, "Agent status"): it
 		 * reports an approval, a question, and the end of a turn itself, once
@@ -773,6 +869,14 @@ const ROWS = [
 		 */
 		usage: null,
 		answer: null,
+		// xAI's site refused the read (HTTP 403). By hand until its terms are read and recorded, and one full run is tested.
+		terms: {
+			allows: "by-hand",
+			why: "xAI's terms are not read, and no full run is tested.",
+			source: "https://x.ai/legal/terms-of-service",
+			date: "2026-12-26",
+			read: false,
+		},
 		status: { source: "osc-7501", app: "grok", reports: ["working", "blocked", "done"] },
 	},
 	{
@@ -832,6 +936,27 @@ const ROWS = [
 			checked: "OpenCode Go's documented usage endpoint (opencode.ai/docs/go), read on 2026-12-20; its 401 run without a key that day, its 200 and 403 from the docs, not run",
 		},
 		answer: null,
+		/*
+		 * Its rule depends on the sign-in, and the person says which:
+		 * `opencode auth list` of 2.4.1 lists saved credentials, not the one a
+		 * session uses (see docs/architecture.md, "Provider rules"). OpenCode's
+		 * own terms for its hosted models, read on 2026-12-26, do not name
+		 * another program driving it, though they bar automatic extraction and
+		 * processes run while not logged in, in general words.
+		 */
+		terms: {
+			allows: "by-hand",
+			why: "Timber cannot tell how it signs in.",
+			source: "https://opencode.ai/docs/providers/",
+			date: "2026-12-26",
+			read: true,
+			signInKinds: [
+				{ id: "own", label: "An API key, a local model, or OpenCode's own models", allows: "automatic", why: "It uses no ChatGPT, Copilot or Claude plan. An API key's own provider may set further terms.", source: "https://opencode.ai/docs/providers/" },
+				{ id: "chatgpt", label: "A ChatGPT plan", allows: "by-hand", why: "OpenAI's terms do not address a ChatGPT plan in OpenCode.", source: "https://openai.com/policies/terms-of-use/" },
+				{ id: "copilot", label: "GitHub Copilot", allows: "by-hand", why: "GitHub supports Copilot in OpenCode and says nothing about unattended use.", source: "https://github.blog/changelog/2026-01-16-github-copilot-now-supports-opencode/" },
+				{ id: "claude", label: "Claude Pro or Max", allows: "never", why: "Anthropic bars a Claude Pro or Max login in other tools.", source: "https://code.claude.com/docs/en/legal-and-compliance" },
+			],
+		},
 		status: {
 			source: "hook",
 			app: "opencode",
@@ -899,6 +1024,7 @@ const ROWS = [
 		 */
 		usage: null,
 		answer: null,
+		terms: null,
 		status: { source: "osc-7501", app: "copilot", reports: ["working", "blocked", "done"] },
 	},
 	{
@@ -961,6 +1087,7 @@ const ROWS = [
 		 */
 		usage: null,
 		answer: null,
+		terms: null,
 		status: { source: "osc-7501", app: "qwen", reports: ["working", "blocked", "done"] },
 	},
 	{
@@ -1014,6 +1141,7 @@ const ROWS = [
 		 */
 		usage: null,
 		answer: null,
+		terms: null,
 		status: { source: "osc-7501", app: "amp", reports: ["working", "blocked", "done"], silentUntilInput: true },
 	},
 	{
@@ -1080,6 +1208,7 @@ const ROWS = [
 		 */
 		usage: null,
 		answer: null,
+		terms: null,
 		status: { source: "osc-7501", app: "pi", reports: ["working", "done"] },
 	},
 ] as const satisfies readonly AgentDefinition[];

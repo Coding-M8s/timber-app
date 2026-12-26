@@ -1,0 +1,89 @@
+import { AGENTS, type AgentId, type AgentRule, agentById, isAgentId } from "./agent-registry";
+
+/**
+ * What Timber may do by itself with each agent (issue 1227): the registry's
+ * record of its provider's terms (./agent-registry.ts, `terms`), what the
+ * person chose in Settings, Orchestration, and the one check that says why an
+ * agent may not be started or sent a follow-up. Pure.
+ */
+
+/** How each agent whose rule differs by sign-in is signed in, as the person said: an id of its `signInKinds`. */
+export type AgentSignInKinds = Readonly<Partial<Record<AgentId, string>>>;
+
+/** The two preferences the check reads. */
+export interface AgentRuleChoices {
+	agentFollowUpsOff: readonly AgentId[];
+	agentSignInKinds: AgentSignInKinds;
+}
+
+export interface AgentAsk {
+	/** The registry's id, or null for a command no row of it knows. */
+	agent: AgentId | null;
+	/** The name the reason says, such as the saved agent's. */
+	name: string;
+	act: "start" | "follow-up";
+	/**
+	 * Who does it: `person` is a key press, Dispatch and its queue included,
+	 * and `app` is the orchestrator, or the app by itself. Issue 1232 splits
+	 * opening a session from picking in Dispatch, for an agent that is
+	 * `not-offered`.
+	 */
+	by: "person" | "app";
+	/** Whether it is part of a plan the person approved. Read only when `by` is `app`. */
+	inApprovedPlan: boolean;
+}
+
+/** The rule for an agent as it is signed in, or null when no terms are recorded for it. */
+export function ruleInForce(agent: AgentId | null, kinds: AgentSignInKinds): AgentRule | null {
+	const terms = agent === null ? null : agentById(agent).terms;
+	if (agent === null || terms === null) return null;
+	return terms.signInKinds?.find(kind => kind.id === kinds[agent]) ?? terms;
+}
+
+/**
+ * Why the agent may not be started, or sent a follow-up, in plain words, or
+ * null when it may. Every reason belongs here: what else holds an agent back
+ * is added to this check, not to one of its own.
+ */
+export function whyAgentMayNot(ask: AgentAsk, choices: AgentRuleChoices): string | null {
+	if (ask.by === "person") return null;
+	const what = ask.act === "start" ? `start ${ask.name}` : `send ${ask.name} a follow-up`;
+	const rule = ruleInForce(ask.agent, choices.agentSignInKinds);
+	if (rule === null) return `Timber cannot ${what} by itself. No terms are recorded for it.`;
+	if (rule.allows !== "automatic") return `Timber cannot ${what} by itself. ${rule.why}`;
+	if (!ask.inApprovedPlan) return `Timber can ${what} by itself only inside a plan you approve.`;
+	if (ask.act === "follow-up" && choices.agentFollowUpsOff.includes(ask.agent!)) return `Automatic follow-ups for ${ask.name} are off in Settings, Orchestration.`;
+	return null;
+}
+
+/** The agents with follow-ups off, as saved, each once, or undefined when the value is not a list of the registry's ids. */
+export function readFollowUpsOff(value: unknown): AgentId[] | undefined {
+	return Array.isArray(value) && value.every(isAgentId) ? [...new Set(value)] : undefined;
+}
+
+/**
+ * What is kept of a list that cannot be read whole: the ids it knows. A value
+ * that is no list turns every agent off, so it never turns follow-ups back on.
+ */
+export function salvageFollowUpsOff(value: unknown): AgentId[] {
+	return Array.isArray(value) ? [...new Set(value.filter(isAgentId))] : AGENTS.map(agent => agent.id);
+}
+
+export function sameFollowUpsOff(one: readonly AgentId[], other: readonly AgentId[]): boolean {
+	return one.length === other.length && one.every(agent => other.includes(agent));
+}
+
+/**
+ * The sign-ins as saved, or undefined when one of them is not a sign-in of its
+ * agent. Nothing needs salvaging: not said is by hand.
+ */
+export function readSignInKinds(value: unknown): AgentSignInKinds | undefined {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+	const entries = Object.entries(value);
+	const known = entries.every(([agent, kind]) => isAgentId(agent) && (agentById(agent).terms?.signInKinds?.some(one => one.id === kind) ?? false));
+	return known ? Object.fromEntries(entries) as AgentSignInKinds : undefined;
+}
+
+export function sameSignInKinds(one: AgentSignInKinds, other: AgentSignInKinds): boolean {
+	return AGENTS.every(agent => one[agent.id] === other[agent.id]);
+}

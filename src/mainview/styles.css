@@ -70,6 +70,7 @@
 @import "./components/settings/AgentUsageKeyField.css" layer(components);
 @import "./components/settings/AgentSkillGroup.css" layer(components);
 @import "./components/settings/AgentsSection.css" layer(components);
+@import "./components/settings/OrchestrationSection.css" layer(components);
 @import "./components/settings/ChopsSection.css" layer(components);
 @import "./components/settings/TimberSections.css" layer(components);
 @import "./components/settings/ShortcutsSection.css" layer(components);

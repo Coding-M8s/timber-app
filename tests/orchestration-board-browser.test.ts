@@ -118,4 +118,28 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Orche
 		await page.until(`document.querySelector("${BOARD}") === null && document.querySelector(${JSON.stringify(ROW)}) === null`, "the board and the row gone");
 		expect(await page.evaluate<number>(`${STORE}.getState().terminals.filter(session => session.state.kind === "running").length`)).toBeGreaterThanOrEqual(WORKERS);
 	});
+
+	test("the provider rules scroll inside Settings, save the sign-in and a switch, and open a provider's page (issue 1227)", async () => {
+		const PANEL = `document.querySelector(".settings-panel:not([hidden])")`;
+		const card = (name: string) => `[...${PANEL}.querySelectorAll(".settings-card")].find(card => card.querySelector(".settings-card-title")?.textContent === ${JSON.stringify(name)})`;
+		const followUps = (name: string) => `${card(name)}.querySelector('input[role="switch"]')`;
+		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "orchestration" })`);
+		await page.until(`${PANEL}?.querySelector(".settings-card") != null`, "the provider rules");
+		expect(await page.evaluate<{ page: number; window: number; scrolls: boolean }>(`({ page: document.documentElement.scrollHeight, window: innerHeight, scrolls: ${PANEL}.scrollHeight > ${PANEL}.clientHeight })`))
+			.toEqual({ page: 640, window: 640, scrolls: true });
+		expect(await page.evaluate<boolean>(`${followUps("OpenCode")}.disabled`)).toBe(true);
+		await page.evaluate(`(() => {
+			const select = ${card("OpenCode")}.querySelector("select");
+			Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(select, "own");
+			select.dispatchEvent(new Event("change", { bubbles: true }));
+		})()`);
+		await page.until(`!${followUps("OpenCode")}.disabled && ${followUps("OpenCode")}.checked`, "OpenCode's switch followed the sign-in before Save");
+		await page.evaluate(`${followUps("Codex")}.click()`);
+		await page.evaluate(`[...${PANEL}.querySelectorAll("button")].find(button => button.textContent === "Save").click()`);
+		await page.until(`${STORE}.getState().preferences.agentSignInKinds.opencode === "own" && ${STORE}.getState().preferences.agentFollowUpsOff.join() === "codex"`, "both choices were saved");
+		await page.evaluate(`${card("Claude Code")}.querySelector(".provider-rule-source").click()`);
+		await page.until(`${ENGINE}.openedLinks().includes("https://code.claude.com/docs/en/legal-and-compliance")`, "the provider's page was opened");
+		expect(await page.evaluate<number>(`document.documentElement.scrollHeight`)).toBe(640);
+		await page.evaluate(`${STORE}.closeDialog()`);
+	}, 30_000);
 });

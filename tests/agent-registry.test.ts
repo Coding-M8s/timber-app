@@ -74,6 +74,33 @@ describe("the agent registry", () => {
 		}
 	});
 
+	test("every record names an https source and a real date, and every other agent has none (issue 1227)", () => {
+		for (const agent of AGENTS) {
+			const { terms } = agent;
+			if (terms === null) continue;
+			expect(new Date(`${terms.date}T00:00:00Z`).toISOString().slice(0, 10)).toBe(terms.date);
+			const rules = [terms, ...terms.signInKinds ?? []];
+			for (const rule of rules) {
+				expect(new URL(rule.source).protocol).toBe("https:");
+				expect(rule.why.trim()).toEndWith(".");
+			}
+			const kinds = (terms.signInKinds ?? []).map(kind => kind.id);
+			expect(new Set(kinds).size).toBe(kinds.length);
+		}
+		expect(AGENTS.filter(agent => agent.terms === null).map(agent => agent.id)).toEqual(["copilot", "qwen", "amp", "pi"]);
+	});
+
+	test("records the rules to start with (issue 1227)", () => {
+		expect(Object.fromEntries(AGENTS.flatMap(agent => agent.terms === null ? [] : [[agent.id, agent.terms.allows]]))).toEqual({
+			claude: "automatic", codex: "automatic", cursor: "not-offered", antigravity: "automatic", grok: "by-hand", opencode: "by-hand",
+		});
+		expect(agentById("opencode").terms?.signInKinds?.map(kind => [kind.id, kind.allows])).toEqual([["own", "automatic"], ["chatgpt", "by-hand"], ["copilot", "by-hand"], ["claude", "never"]]);
+		// Grok Build's source could not be read.
+		expect(AGENTS.filter(agent => agent.terms?.read === false).map(agent => agent.id)).toEqual(["grok"]);
+		// The answer for Antigravity as the orchestrator.
+		expect(agentById("antigravity").terms?.why).toContain("It may be the orchestrator too.");
+	});
+
 	test("ids and executables are unique, and executables are bare lower case names", () => {
 		const ids = AGENTS.map(agent => agent.id);
 		expect(new Set(ids).size).toBe(ids.length);

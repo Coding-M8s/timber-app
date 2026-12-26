@@ -1,0 +1,20 @@
+/* Settings, Orchestration, "Provider rules": an agent's mark beside its name, and its provider's page as a link. */
+.settings-section .provider-rule-name {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+}
+
+.provider-rule-source {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	text-align: left;
+	text-decoration: underline;
+	overflow-wrap: anywhere;
+}
+
+.provider-rule-source:hover {
+	color: var(--text);
+}
