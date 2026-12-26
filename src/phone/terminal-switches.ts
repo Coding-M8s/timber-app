@@ -15,6 +15,12 @@ export const ANSWERS = {
 	note: "When Claude Code or Codex asks a question, show its choices as buttons under the terminal. The phone reads them from the terminal, and one tap types that answer.",
 } as const;
 
+/** Issue 1192: the gear in the header of every screen. Kept like the switches above. */
+export const SETTINGS_EVERYWHERE = {
+	title: "Settings on every screen",
+	note: "Show the gear in the header of every screen, not only Workspace's. This choice stays on this phone.",
+} as const;
+
 /** Off until the person turns it on: only the kept "on" counts. */
 export const readSwitch = (value: string | null | undefined): boolean => value === "on";
 /** The choice as it is kept. */

@@ -13,6 +13,8 @@ import type { Reports } from "../use-reports";
 import { ReportRows } from "./ReportRows";
 import { TerminalSwitches, type TerminalSwitchStores } from "./TerminalSwitches";
 import { TurnRow } from "./TurnRow";
+import { SwitchRow } from "./SwitchRow";
+import { SETTINGS_EVERYWHERE } from "../terminal-switches";
 
 export interface SettingsScreenProps {
 	status: Status;
@@ -27,6 +29,8 @@ export interface SettingsScreenProps {
 	/** How the Workspace list draws tags and header colors (issue 912), and its change. */
 	colors: WorktreeColors;
 	onChangeColors: (colors: WorktreeColors) => void;
+	/** "Settings on every screen" (issue 1192), and its change. Absent means no row for it. */
+	everywhere?: { on: boolean; change: () => void } | undefined;
 	/** Where this phone keeps its key row (issue 1158). Absent means no row for it. */
 	keyRow?: TextSizeStore | undefined;
 	/** What to do when the screen does not turn (issue 1159). Absent or null means no row: this is no iPhone or iPad. */
@@ -37,10 +41,27 @@ export interface SettingsScreenProps {
 	onDisconnect: () => void;
 }
 
+/** "Settings on every screen" (issue 1192), where the screen is given its switch. */
+function EverywhereRow({ everywhere }: { everywhere: SettingsScreenProps["everywhere"] }) {
+	return everywhere === undefined ? null : <SwitchRow name="settings-everywhere" words={SETTINGS_EVERYWHERE} on={everywhere.on} change={everywhere.change} />;
+}
+
+/** The last row: leave the desktop, or the demo. */
+function DisconnectRow({ demo, onDisconnect }: { demo: boolean; onDisconnect: () => void }) {
+	return (
+		<section className="push-row">
+			<div className="push-line">
+				<span className="push-title">{demo ? "Leave the demo" : "Disconnect this phone from the desktop"}</span>
+				<button type="button" className="button-small" data-action="disconnect" onClick={onDisconnect}>Disconnect</button>
+			</div>
+		</section>
+	);
+}
+
 /**
- * The phone's Settings screen (issue 808): Orchestration (issue 1093), Notify this phone, the only place notifications are turned on, the worktree colors (issue 912), the key row (issue 1158), the terminal's width and cursor (issue 1161), the answer buttons (issue 1163), the dictation settings, what to do when the screen does not turn (issue 1159), Report a problem (issue 1188), and Disconnect.
+ * The phone's Settings screen (issue 808): Orchestration (issue 1093), Notify this phone, the only place notifications are turned on, the worktree colors (issue 912), "Settings on every screen" (issue 1192), the key row (issue 1158), the terminal's width and cursor (issue 1161), the answer buttons (issue 1163), the dictation settings, what to do when the screen does not turn (issue 1159), Report a problem (issue 1188), and Disconnect.
  */
-export function SettingsScreen({ status, push, terminals, dictation, orchestration, colors, onChangeColors, keyRow, turning, reports, onBack, onDisconnect }: SettingsScreenProps) {
+export function SettingsScreen({ status, push, terminals, dictation, orchestration, colors, onChangeColors, everywhere, keyRow, turning, reports, onBack, onDisconnect }: SettingsScreenProps) {
 	const scroller = useRef<HTMLDivElement>(null);
 	useKeepPlace(scroller);
 	return (
@@ -56,17 +77,13 @@ export function SettingsScreen({ status, push, terminals, dictation, orchestrati
 				<OrchestrationSwitch on={orchestration.on} desktop={orchestration.desktop} onChange={orchestration.change} />
 				{push !== null && <PushRow row={push.row} busy={push.busy} error={push.error} onToggle={push.onToggle} />}
 				<ColorsRow colors={colors} onChange={onChangeColors} />
+				<EverywhereRow everywhere={everywhere} />
 				{keyRow !== undefined && <KeyRowRow store={keyRow} />}
 				{terminals !== undefined && <TerminalSwitches stores={terminals} />}
 				<DictationRows dictation={dictation} />
 				{turning != null && <TurnRow words={turning} />}
 				<ReportRows reports={reports} />
-				<section className="push-row">
-					<div className="push-line">
-						<span className="push-title">{status === "demo" ? "Leave the demo" : "Disconnect this phone from the desktop"}</span>
-						<button type="button" className="button-small" data-action="disconnect" onClick={onDisconnect}>Disconnect</button>
-					</div>
-				</section>
+				<DisconnectRow demo={status === "demo"} onDisconnect={onDisconnect} />
 			</div>
 		</main>
 	);

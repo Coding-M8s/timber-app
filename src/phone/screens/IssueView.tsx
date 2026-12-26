@@ -13,7 +13,7 @@ import type { Writing } from "../use-issue-writes";
 import { useKeepPlace } from "../use-keep-place";
 import { webLink } from "../../shared/terminal";
 import { IssueCommentBox } from "./IssueCommentBox";
-import { Chevron, ConnectionStatus, type Status } from "./parts";
+import { Chevron, ConnectionStatus, SettingsGear, type Status } from "./parts";
 import { OutArrow } from "../../mainview/components/WorktreeRow";
 
 export interface IssueViewProps {
@@ -54,6 +54,7 @@ export function IssueView(props: IssueViewProps) {
 			<header className="header diff-header">
 				<button type="button" className="back" aria-label="Back" onClick={onBack}><Chevron back size={20} /></button>
 				<div className="worktree-title"><h1>{label}</h1>{reading && <span className="row-detail" role="status">{DETAILS_TEXT.reading}</span>}</div>
+				<SettingsGear />
 				<ConnectionStatus status={status} />
 			</header>
 			<div ref={body} className="scroller issue-body">

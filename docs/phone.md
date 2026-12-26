@@ -1613,12 +1613,15 @@ list also shows while the current screen cannot be drawn.
 
 | Screen | Back goes to |
 | --- | --- |
-| Settings, Add repository, an arena, the issues, the Orchestration board | Workspace |
+| Settings (from Workspace), Add repository, an arena, the issues, the Orchestration board | Workspace |
 | A worktree | The arena or the board it was opened from, else Workspace |
 | The comparison of an arena's attempts | That arena |
 | Dispatch, Plan work, and Review plan | The repository's board |
 | New worktree | The worktree it came from (its Workflows view, or the session that was open), the issues for Start work, else Workspace |
 | Welcome, Confirm, Workspace | No Back |
+
+Settings opened from any other screen is not one of these screens: it lies over
+the screen, and Back closes it (issue 1192).
 
 As Workspace is left, the page marks its setup notice seen, except for
 Settings and Add repository. It also shows a repository's issues as their
@@ -2828,13 +2831,15 @@ The phone's own settings, which the Workspace screen no longer holds: the
 notification row, the dictation rows, and Disconnect took half of Workspace.
 Notifications are turned on only here.
 A gear button in Workspace's header, beside the sun button, opens it (in the
-demo too); Back returns to Workspace. It holds, in order:
+demo too); Back returns to Workspace. Other screens open it over themselves (see
+[Issue 1192](#issue-1192-settings-from-every-screen-and-a-settings-key)). It holds, in order:
 
 - "Notify this phone", always except in the demo: the switch where notifications
   can work, else the reason and the steps. While the desktop
   has not answered, the switch cannot be tapped and says "Waiting for the
   desktop to say whether it is on."
 - "Worktree colors" (issue 912): Full color or Left edge only, kept on the phone.
+- "Settings on every screen" (issue 1192), off at first, kept on the phone.
 - "Rearrange the key row" (issue 1158), off at first, and while it is on the Terminal's
   keys as a list. See [Issue 1158](#issue-1158-arranging-the-key-row).
 - "Answer buttons" (issue 1163), off at first, kept on the phone. See
@@ -5244,6 +5249,8 @@ File, Enter, voice, and the keyboard button too. It is off at first. "Rearrange 
 key row" on the phone's Settings screen turns it on; while it is off the row is the
 default one and a hold on a key does nothing, also when a row was arranged before.
 
+- **The Settings key** (issue 1192) is not in the default row. It is among the keys
+  to add.
 - **Where it is kept.** On this phone only (`timber-phone-key-row`, through
   `PhonePlatform.keyRow`), saved at each change, and never sent to the desktop.
   Disconnect does not forget it, as it does not forget the text size.
@@ -5495,6 +5502,50 @@ switch is on.
 
 - Turn on "Answer buttons" in the phone's Settings, open a session whose agent asks, and
   tap an answer: it is answered once, and the buttons go. Upright and sideways.
+
+## Issue 1192: Settings from every screen, and a Settings key
+
+- **The switch.** "Settings on every screen" on the phone's Settings screen, off at
+  first. It is kept on this phone only (`timber-phone-settings-everywhere`), in the
+  demo too, and Disconnect does not forget it. With it on, every header has the gear:
+  a worktree and its tabs, the Terminal, a diff, Commit, the commit history and a
+  commit, a file and its editor, New worktree, the issues and an issue, the
+  Orchestration board, its plan screens, and Dispatch, an arena and its comparison, and
+  Add repository.
+  Workspace keeps its gear either way. Welcome and Confirm, before pairing, have none.
+- **Over the screen.** From those screens Settings opens over the screen, which stays
+  as it was and takes no tap or focus meanwhile (`src/phone/use-settings-over.ts`).
+  Back, by the button or the phone's gesture, closes it, with the place, the typed
+  text, the open terminal and its text size kept. The keyboard closes, dictation
+  stops, and a selection in the terminal is let go as it opens. A change of screen,
+  such as a tapped notification or Disconnect, closes it. The back gesture closes
+  only what is on top: Settings, and then the issue or sheet under it
+  (`src/phone/use-back-closes.ts`).
+- **At once.** A change shows on the screen when Settings closes. A change of "Fit
+  terminals to this phone" or "Tap to move the cursor" draws the terminal anew, at
+  the same place.
+- **What goes.** Turning Orchestration off over the Orchestration board, Dispatch, Plan
+  work, or Review plan leaves Workspace underneath, since that screen is gone then, and
+  what was chosen or typed on it with it.
+- **The terminal underneath** is still followed, so the desktop counts its session as
+  shown and seen, as under the connection log.
+- **The Settings key.** It can be added to the key row (issue 1158) and is not in the
+  default one. It shows the gear, and opens Settings over the Terminal whether or not
+  the switch is on, also while the terminal takes no input. While text is selected the
+  whole row is off, this key too.
+- **Narrow phones.** At 360px wide or less, a header with the gear takes the room from
+  its gaps and padding, and "Not connected" takes two lines.
+
+### Not checked on a real phone
+
+Checked in headless Chrome at 320px (`tests/phone-settings-gear-browser.test.ts`). No
+iPhone was used. A person with an iPhone still has to check, in Safari and in the
+home-screen app:
+
+- That the gear is in every header, upright and sideways, and clear of the notch.
+- That closing Settings returns to the same screen with what was typed.
+- That the back swipe closes Settings and nothing under it.
+- That the Settings key works, and the keyboard goes as Settings opens.
 
 ## Not yet
 

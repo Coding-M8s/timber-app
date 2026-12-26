@@ -2,6 +2,7 @@ import { Fragment, type ReactNode, useRef } from "react";
 import logo from "../../mainview/assets/logo.png";
 import { type Mark, pullHeight, pullLabel } from "../phone-format";
 import { useConnectionLogView } from "../use-connection-log";
+import { useSettingsOpener } from "../use-settings-over";
 import { useHoldPlace } from "../use-hold-place";
 import { useKeepPlace } from "../use-keep-place";
 import { PULL_TO_REFRESH } from "../use-pull";
@@ -79,6 +80,23 @@ export function GearIcon() {
 			<circle cx="12" cy="12" r="3" />
 			<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
 		</svg>
+	);
+}
+
+/**
+ * The gear in the header of every screen but Workspace (issue 1192), where "Settings on every screen" is on: it opens
+ * Settings over the screen. `before` is what the screen ends first.
+ */
+export function SettingsGear({ before }: { before?: () => void }) {
+	const opener = useSettingsOpener();
+	if (opener?.everywhere !== true) return null;
+	return (
+		<button type="button" className="settings-open settings-gear" aria-label="Settings" title="Settings" data-open="settings" onClick={event => {
+			before?.();
+			opener.open(event.currentTarget);
+		}}>
+			<GearIcon />
+		</button>
 	);
 }
 
@@ -166,6 +184,7 @@ export function ScreenHeader({ title, detail, status, back = "Back", disabled = 
 				<h1>{title}</h1>
 				<span className="row-detail">{detail}</span>
 			</div>
+			<SettingsGear />
 			<ConnectionStatus status={status} />
 			{children}
 		</header>

@@ -10,7 +10,8 @@ export const keepFocus = (event: PointerEvent) => event.preventDefault();
 
 interface KeyButtonProps {
 	id: string;
-	label: string;
+	/** The word or sign on it. */
+	label: ReactNode;
 	/** What a screen reader says. */
 	name: string;
 	disabled: boolean;

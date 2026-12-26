@@ -5454,7 +5454,15 @@ for text and Geist Mono for branches, paths, and commands, and the Timber
 logo. The page fills the screen (`viewport-fit=cover`) and keeps clear of
 the status bar and home indicator with the safe-area insets. Tap targets are
 at least 44px, except the 36px Disconnect button in Settings the design asks
-for (issue 808) and the 36px Fetch and + in a repository's header.
+for (issue 808), the 36px Fetch and + in a repository's header, and the gear of
+a header other than Workspace's.
+With "Settings on every screen" on (issue 1192, off at first), every header
+after pairing has that gear, 36px wide, before the connection, or last in the
+Terminal's header; Workspace keeps its own. It opens Settings over the screen,
+which stays as it was. At 320px each such header keeps at least 48px for its
+title with room for one more 36px button: at 360px or less the gaps and padding
+shrink and "Not connected" takes two lines. The key row can have a Settings key,
+drawn as the gear; it is not in the default row.
 Every text field on the phone is 16px (the page's one rule for `input`,
 `textarea`, and `select`, including xterm's own hidden textarea), because
 iPhone zooms the page when a field with smaller text takes focus (issue 859);

@@ -6,6 +6,7 @@ import { type DesktopDictation, type DesktopDictationState, createDesktopDictati
 import { type DictationEngine, type DictationSettings, dictationEngine, listeningLine, readDictationSettings } from "./dictation";
 import type { BrowserDictation } from "./platform";
 import { type DictationField, useDictation } from "./use-dictation";
+import { useStored } from "./use-stored";
 
 /** The microphone button and its line, whoever turns the speech into words. */
 export interface Voice {
@@ -93,8 +94,8 @@ function useDesktopDictation(field: VoiceField, on: boolean): { state: DesktopDi
 
 /** The Terminal screen's microphone button: this browser's own dictation (issue 461), or the desktop's (issue 829) when the phone is set so. */
 export function useVoice(field: VoiceField): Voice {
-	// Read once: the setting is changed on another screen.
-	const [engine] = useState(() => engineOf(field.dictation));
+	// Read again when the setting changes, which it may in Settings over this screen (issue 1192).
+	const [engine] = useStored(field.dictation?.settings, () => engineOf(field.dictation));
 	const browser = useDictation(field);
 	const { state, dictation } = useDesktopDictation(field, engine === "desktop");
 	const offered = engine !== null;

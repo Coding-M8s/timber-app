@@ -56,9 +56,18 @@ describe("changing the row", () => {
 	});
 
 	test("offers the keys the row does not have, in the default order", () => {
-		expect(addableKeys(FOOT_KEYS)).toEqual([]);
-		expect(addableKeys(FOOT_KEYS.filter(key => !["paste", "attach"].includes(key)))).toEqual(["attach", "paste"]);
+		// Settings (issue 1192) is never in the default row, so the default row can always take it.
+		expect(addableKeys(FOOT_KEYS)).toEqual(["settings"]);
+		expect(addableKeys(FOOT_KEYS.filter(key => !["paste", "attach"].includes(key)))).toEqual(["attach", "paste", "settings"]);
 	});
+});
+
+test("the Settings key (issue 1192) is added before the keyboard button, kept, and gone after Reset", () => {
+	expect(FOOT_KEYS).not.toContain("settings");
+	const keys = addKey(FOOT_KEYS, "settings");
+	expect(keys.slice(-2)).toEqual(["settings", "keyboard"]);
+	expect(readKeyRow(writeKeyRow({ on: true, keys }))).toEqual({ on: true, keys });
+	expect([footKeyName("settings"), footKeySign("settings")]).toEqual(["Settings", null]);
 });
 
 test("a page that cannot dictate leaves voice out, and has the default row when that leaves none", () => {

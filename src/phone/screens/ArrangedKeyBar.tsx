@@ -8,7 +8,7 @@ import { type KeyRowChanges, useFocusAfter, useKeyRow } from "../use-key-row";
 import { PaperclipIcon } from "./Attachments";
 import { KeyBar, keepFocus } from "./KeyBar";
 import { KEY_ROW_TEXT, KeyChips } from "./KeyRowRow";
-import { KeyboardIcon, MicrophoneIcon } from "./parts";
+import { GearIcon, KeyboardIcon, MicrophoneIcon } from "./parts";
 
 export interface ArrangedKeyBarProps {
 	store: TextSizeStore | undefined;
@@ -136,7 +136,7 @@ function useOutside(act: () => void): void {
 	useEffect(() => onOutside(() => latest.current()), []);
 }
 
-const ICONS: Partial<Record<FootKey, ReactNode>> = { attach: <PaperclipIcon />, voice: <MicrophoneIcon />, keyboard: <KeyboardIcon open={false} /> };
+const ICONS: Partial<Record<FootKey, ReactNode>> = { attach: <PaperclipIcon />, voice: <MicrophoneIcon />, keyboard: <KeyboardIcon open={false} />, settings: <GearIcon /> };
 
 /** A tap on a key does nothing here. It is heard all the same, or a phone gives a tap near the minus to the minus. */
 const nothing = () => {};
