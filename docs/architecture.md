@@ -7300,43 +7300,58 @@ checks the merge, and marks the issue done (#376).
   `isBotNotice` accepts: short text without control characters. The words
   are `describeBotNotice`'s. One check raises at most `BOT_NOTICE_LIMIT`
   (3) one by one, then one for the rest.
-- **The runner.** `src/mainview/store/bot-runner.ts`, started by the
-  store's `start()` and stopped with it, runs in the window, which has the
-  repositories, whether Timber is ready, the sessions, and the Bots state.
-  Every wait goes through the store's `Schedule`, so tests move the clock
-  by hand. It reads each listed repository's bots once, and again on a
-  sweep every minute for a read that failed, or when the repositories or
-  Timber change, through the store's `readBots`, which hands every answer
-  to it, also the Bots view's. A bot runs while it is listed valid, on,
-  and approved; any other answer stops its timer, and `unsupported` stops
-  the repository's. Each bot has one timer: it checks at once, then every
-  `everyMs` from the start of the last check, and the next is set only
-  once a check and its takes ended, so two never overlap. A failed check
-  waits its interval, then twice as long for each failure after, at most
-  an hour. While Timber is not ready a tick checks nothing, and the log
-  says so once. Each check and take is logged with its command
-  (`botCommand`) before it runs. A check that says the bot is off or not
-  approved stops it and reads the list again, so the row shows needs
-  approval; new digests that are approved read the list for the new
-  settings. A notify bot remembers its matches in memory and raises an
+- **Bots that run by themselves** have one module,
+  `src/mainview/store/bot-work.ts`: checking, taking, staging, starting,
+  finishing, and telling Slack. The runner, what follows a `pr` bot's agent,
+  and issue mode's items (below) are its insides, and it remembers for the
+  window's life what is known of each bot worktree's agent. The store gives
+  it the window's state and the few things it does there (change a
+  repository's `bots`, read its bots, reload it, read its pull requests,
+  open a session), so it is tested without the store
+  (`tests/bot-work.test.ts`). The approval dialog, connecting Slack, and
+  opening a bot's file stay in the store, which has the dialogs, toasts, and
+  tabs. Every end of a take's step goes through one function there: the log
+  line, then the item, then the Slack thread. A take that was claimed by
+  someone else, or refused until the bot is approved again, only settles the
+  Slack queue.
+- **The runner.** `src/mainview/store/bot-runner.ts`, started when the
+  store's `start()` starts the bots and stopped with it, runs in the
+  window, which has the repositories, whether Timber is ready, the
+  sessions, and the Bots state. Every wait goes through the store's
+  `Schedule`, so tests move the clock by hand. It reads each listed
+  repository's bots once, and again on a sweep every minute for a read that
+  failed, or when the repositories or Timber change, through the store's
+  `readBots`, which hands every answer to it, also the Bots view's. A bot
+  runs while it is listed valid, on, and approved; any other answer stops
+  its timer, and `unsupported` stops the repository's. Each bot has one
+  timer: it checks at once, then every `everyMs` from the start of the last
+  check, and the next is set only once a check and its takes ended, so two
+  never overlap. A failed check waits its interval, then twice as long for
+  each failure after, at most an hour. While Timber is not ready a tick
+  checks nothing, and the log says so once. Each check and take is logged
+  with its command (`botCommand`) before it runs. A check that says the bot
+  is off or not approved stops it and reads the list again, so the row
+  shows needs approval; new digests that are approved read the list for the
+  new settings. A notify bot remembers its matches in memory and raises an
   item for each new one; a truncated check keeps the keys it remembered.
-  Other levels take the bot's Slack queue first (issue mode, below), then the
-  candidates, newest first, up to the cap less the bot's running worktrees; `stale-digest` or `not-approved` stops the
-  rest and reads the list again. After `taken` the store reloads the
+  Other levels take the bot's Slack queue first (issue mode, below), then
+  the candidates, newest first, up to the cap less the bot's running
+  worktrees; `stale-digest` or `not-approved` stops the rest and reads the
+  list again. After `taken` `bot-work.ts` has the store reload the
   repository and the records, runs setup in a visible session first when
   Timber skipped it (`timberWorktreeSetup` with the bot's workflow, one
   request at a time per worktree, as New worktree does: the agent is asked
   for once the setup session is there), then at `stage` adds a `staged`
   item, and at `start` and `pr` starts the agent through `startBotAgent`;
   when that fails, or is refused (above), the worktree is staged with the
-  reason, and counts against the cap like any other. A failed take
-  adds a `take-failed` item. A bot worktree counts against the cap while
-  it is listed and its agent is not finished: done status, the agent
-  ended, or its session gone, whichever comes first, remembered for the
-  window's life. After a restart no agent is known, so a bot worktree
-  counts until it is removed or a pull request is open for it (a merged
-  or closed one found for its branch may be older than the work, so it
-  does not count), and each listed worktree whose agent never started gets its staged item
+  reason, and counts against the cap like any other. A failed take adds a
+  `take-failed` item. A bot worktree counts against the cap while it is
+  listed and its agent is not finished: done status, the agent ended, or
+  its session gone, whichever comes first, remembered for the window's
+  life. After a restart no agent is known, so a bot worktree counts until
+  it is removed or a pull request is open for it (a merged or closed one
+  found for its branch may be older than the work, so it does not count),
+  and each listed worktree whose agent never started gets its staged item
   back, also one dismissed before. The notify memory and the log start
   empty, so each match alerts once more after a restart. The runner never
   selects a worktree or takes the keyboard. It runs while the window is
@@ -7613,7 +7628,7 @@ controls; issue 673 issue mode; issue 674 answer mode.
     for <key>; it waits for someone to start the agent." (`stage`), "Agent
     started on <key>." (`start` and `pr`, also when the person starts it
     from a staged item after no agent started by itself), "Pull request:
-    <url>" (`pr`, from `bot-lifecycle.ts`'s `stepped`), "Done: <key> merged
+    <url>" (`pr`, from `bot-lifecycle.ts`), "Done: <key> merged
     and checked.", and "Needs a person: <reason>" once per reason (no agent
     started, no commits, a merge that does not hold, a closed pull request,
     a take claimed by someone else, which lets the item go). An item that
@@ -7633,7 +7648,7 @@ controls; issue 673 issue mode; issue 674 answer mode.
     (`slackItems`, by primary checkout, at most 200 each), one change at a
     time in the file's turn, through `slackItems`, `putSlackItem`, and
     `removeSlackItem`; the window changes them one at a time per repository,
-    so they are kept in order. After a restart the store reads them again
+    so they are kept in order. After a restart the window reads them again
     and the runner takes the queue at the bot's first check. An item left
     `taking` whose take Timber's records show ran (a worktree or a skip for
     it) is not taken again: it says "Needs a person: The app stopped while it

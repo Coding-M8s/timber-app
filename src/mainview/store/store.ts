@@ -38,17 +38,14 @@ import type { RestartPlan, RestartResult } from "../../shared/restart";
 import type { AppUpdateInstallRequest, AppUpdateInstallResult, AppUpdateState } from "../../shared/app-update";
 import { readableEditorSetting } from "../../shared/editor";
 import type { Engine } from "../../shared/engine";
-import type { BotIssue, BotItem as SharedBotItem, BotList, BotNewResult, BotRecords, BotSettingResult, BotSettings, BotTake, BotWorktree, IssueUpdateResult, ListedBot } from "../../shared/bots";
-import { BOT_NOTICE_LIMIT, describeBotNotice, describeBotNoticeRest } from "../../shared/status-notices";
+import type { BotList, BotNewResult, BotSettingResult, IssueUpdateResult, ListedBot } from "../../shared/bots";
 import type { SpeechStatus } from "../../shared/speech";
-import { type ShownStatusKind, agentTurnEnded, shownStatus } from "../../shared/session-status";
+import { type ShownStatusKind, agentTurnEnded } from "../../shared/session-status";
 import { pushSeen } from "../../shared/push-seen";
-import { BOT_CHECKING, type BotRunner, startBotRunner } from "./bot-runner";
-import { botWorktreeCounts, createBotLifecycle } from "./bot-lifecycle";
 import { createBotOverviewShares } from "./bot-overviews";
-import { createSlackItems } from "./slack-items";
+import { createBotWork } from "./bot-work";
 import { createReviewRuns } from "./review-runs";
-import { type BotItem, type BotsView, withBotItem, withBotList, withBotLog, withBotRecords, withSkippedKey, withSlackStates, withoutBotItem, withoutSkippedKey } from "./bots-state";
+import { type BotItem, type BotsView, listedBot, withBotItem, withBotList, withBotLog, withSkippedKey, withSlackStates } from "./bots-state";
 import type { SlackAddCallersResult, SlackConfigTokens, SlackConnectFinishResult, SlackConnectStartResult, SlackMembersResult, SlackState } from "../../shared/slack";
 import { describeSlackActivity, slackBotsOf } from "../slack-format";
 import { botFileInCheckout, describeBotFileUnread } from "../bots-format";
@@ -176,7 +173,7 @@ import { unsavedReview, unsavedReviewCount, unsavedWorktrees } from "../review-a
 import { describePathCopied, describePathNotCopied } from "../folder-actions-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_ACTION_MILLISECONDS, TOAST_MILLISECONDS, type Toast, type ToastAction, initialState, isBeingRemoved, keepLastGood, syncOptionsOf,
-	reconcileRemovals, removalAt, reconcileSelection, keptMain, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, shownNow, workingSessions, shownSession, timberReady, chipId, chipOverDocs, chipsOf, docById, docId, shownDoc, docsOf, fileTabsOf, type DiffTab, type SavedChip, staysAsleep, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
+	reconcileRemovals, removalAt, reconcileSelection, keptMain, botsPanelShown, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, shownNow, workingSessions, shownSession, timberReady, chipId, chipOverDocs, chipsOf, docById, docId, shownDoc, docsOf, fileTabsOf, type DiffTab, type SavedChip, staysAsleep, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 import { messageOf, notHeard as notHeardMessage } from "../../shared/error-message";
 import type { DispatchFailure, DispatchRequest, DispatchState } from "../../shared/dispatch";
@@ -2019,11 +2016,20 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	/** How many files with unsaved edits the main process was last told of by this page, and in which worktrees. Empty before the first time, when it may still hold what the page before a reload told. */
 	let reportedUnsaved = "";
 
-	/** The bot runner while the store runs (see ./bot-runner.ts). */
-	let botRunner: BotRunner | null = null;
-	/** A repository added, or Timber found: the bot runner reads the bots of what it has not read yet. */
+	/** The bots that run by themselves (see ./bot-work.ts). */
+	const botWork = createBotWork({
+		engine,
+		schedule,
+		state: () => state,
+		change: (repositoryPath, change) => changeBots(repositoryPath, change),
+		readBots: repositoryPath => readBots(repositoryPath),
+		reloadRepository: path => reloadOne(path),
+		refreshPullRequests: repositoryPath => refreshPullRequests(repositoryPath),
+		openSession: (request, ask) => openTerminalInTurn(request, ask),
+	});
+	/** A repository added, or Timber found: the bots of what was not read yet are read. */
 	function botsHear(change: Partial<AppState>): void {
-		if (change.repositories !== undefined || change.timber !== undefined) botRunner?.look(change.timber !== undefined);
+		if (change.repositories !== undefined || change.timber !== undefined) botWork.look(change.timber !== undefined);
 	}
 
 	/** The File and diff tabs never show empty, and open files and diffs leave with their worktree. */
@@ -3474,8 +3480,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (!reading.latest()) return botsReads.get(repositoryPath)!;
 			update({ bots: { ...state.bots, [repositoryPath]: withBotList(state.bots[repositoryPath], answer) } });
 			// The worktrees bots took and the skip lists are read with every list, so badges and Retry stay current; so are the Slack states.
-			await Promise.all([readBotRecords(repositoryPath), readSlackStates(repositoryPath)]);
-			botRunner?.listed(repositoryPath, answer);
+			await Promise.all([botWork.readRecords(repositoryPath), readSlackStates(repositoryPath)]);
+			botWork.listed(repositoryPath, answer);
 			return answer;
 		})();
 		botsReads.set(repositoryPath, read);
@@ -3501,206 +3507,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		changeBots(repositoryPath, view => withSlackStates(view, bots.map(bot => bot.name), Object.fromEntries(read.flat())));
 	}
 
-	/** Repositories whose staged items were brought back from the records, once for the window's life. */
-	const stagedRestored = new Set<string>();
-
-	/**
-	 * Read the worktrees bots took and their skip lists into `bots`. The first
-	 * read of a repository with its worktrees listed brings back a staged item
-	 * for each worktree whose agent never started, such as after a restart; a
-	 * worktree left by a failed take, whose key is skipped, is not one. Never
-	 * throws.
-	 */
-	async function readBotRecords(repositoryPath: string): Promise<void> {
-		let records: BotRecords;
-		try {
-			records = await engine.botRecords(repositoryPath);
-		} catch {
-			return;
-		}
-		const restore = !stagedRestored.has(repositoryPath) && state.repositories.some(candidate => candidate.path === repositoryPath && candidate.worktrees.length > 0);
-		if (restore) stagedRestored.add(repositoryPath);
-		changeBots(repositoryPath, view => {
-			let next = withBotRecords(view, records);
-			if (!restore) return next;
-			for (const link of listedBotWorktrees(repositoryPath, records.worktrees)) {
-				if (link.started || (records.skip[link.bot] ?? []).includes(link.key) || next.needsYou.some(item => item.bot === link.bot && item.key === link.key)) continue;
-				next = withBotItem(next, { bot: link.bot, key: link.key, kind: "staged", detail: link.title, worktree: link.worktree, url: link.url });
-			}
-			return next;
-		});
-	}
-
-	const listedBotWorktrees = (repositoryPath: string, links?: readonly BotWorktree[]) => listedBotWorktreesOf(state, repositoryPath, links);
-
-	/** Bot worktrees whose agent is finished, which count against no cap from then on, even if the person talks to it again. */
-	const finishedBotWorktrees = new Set<string>();
-	/** The agent session each bot worktree's agent started in, while the window knows it. */
-	const botAgentSessions = new Map<string, string>();
-
-	/**
-	 * Whether a bot worktree's agent is finished: its status turned done, or
-	 * the agent ended or was closed, whichever came first. A worktree whose
-	 * agent never started, or whose session was not seen since a restart,
-	 * counts until it is removed.
-	 */
-	function botWorktreeFinished(repositoryPath: string, link: BotWorktree): boolean {
-		if (finishedBotWorktrees.has(link.worktree)) return true;
-		const id = state.repositories.find(candidate => candidate.path === repositoryPath)?.worktrees.find(worktree => worktree.path === link.worktree)?.id;
-		const sessions = state.terminals.filter(session => session.worktree === id);
-		const tracked = botAgentSessions.get(link.worktree);
-		const gone = tracked !== undefined && !sessions.some(session => session.id === tracked);
-		const ended = sessions.some(session => (session.kind === "agent" || session.endedAgent !== undefined) && (session.state.kind === "exited" || session.endedAgent !== undefined || shownStatus(session).kind === "done"));
-		if (gone || ended) finishedBotWorktrees.add(link.worktree);
-		return gone || ended;
-	}
-
-	/**
-	 * How many of a bot's worktrees count against its cap: listed, their agent
-	 * not finished, no pull request opened or open for them, and not left by a
-	 * failed take (whose claim Timber released).
-	 */
-	function botRunning(repositoryPath: string, bot: string): number {
-		const skipped = state.bots[repositoryPath]?.skip[bot] ?? [];
-		return listedBotWorktrees(repositoryPath).filter(link => link.bot === bot && !skipped.includes(link.key)
-			&& botWorktreeCounts(link, botWorktreeFinished(repositoryPath, link), state.pullRequests[repositoryPath])).length;
-	}
-
-	/** A `pr` bot's worktrees after the agent: the pull request, the merge check, and done (see ./bot-lifecycle.ts). */
-	const botLifecycle = createBotLifecycle({
-		openBotPullRequest: request => engine.openBotPullRequest(request),
-		finishBot: request => engine.finishBot(request),
-		links: (repositoryPath, bot) => listedBotWorktrees(repositoryPath).filter(link => link.bot === bot),
-		agent: (repositoryPath, link) => botWorktreeFinished(repositoryPath, link) ? "finished" : botAgentSessions.has(link.worktree) ? "running" : "unknown",
-		pullRequests: repositoryPath => state.pullRequests[repositoryPath],
-		head: (repositoryPath, path) => state.repositories.find(candidate => candidate.path === repositoryPath)?.worktrees.find(worktree => worktree.path === path)?.head ?? null,
-		refreshPullRequests: repositoryPath => refreshPullRequests(repositoryPath),
-		readRecords: readBotRecords,
-		log: (repositoryPath, bot, text) => noteBot(repositoryPath, bot, text),
-		items: (repositoryPath, items) => addBotItems(repositoryPath, items),
-		settled: (repositoryPath, bot, key) => changeBots(repositoryPath, view => withoutBotItem(view, bot, key)),
-		stepped(repositoryPath, link, step) {
-			void slackItems.step(repositoryPath, link.bot, link.key, step);
-			// An opened pull request frees its worktree's slot: the Slack queue need not wait for the next check.
-			if (step.kind === "pr") botRunner?.slack(repositoryPath, link.bot);
-		},
-	});
-
-	/** Issue mode: the issues Slack calls made, their queue, and what their threads hear (see ./slack-items.ts). */
-	const slackItems = createSlackItems({
-		engine,
-		bot: runnableBot,
-		links: (repositoryPath, bot) => (state.bots[repositoryPath]?.worktrees ?? []).filter(link => link.bot === bot),
-		skipped: (repositoryPath, bot) => state.bots[repositoryPath]?.skip[bot] ?? [],
-		log: (repositoryPath, bot, text) => noteBot(repositoryPath, bot, text),
-		drain: (repositoryPath, bot) => botRunner?.slack(repositoryPath, bot),
-	});
-
-	/** The settings of a bot that may run now: listed valid, on, and approved here. */
-	function runnableBot(repositoryPath: string, name: string): BotSettings | null {
-		const bot = listedBot(state.bots[repositoryPath]?.list, name);
-		return bot?.settings != null && bot.on && bot.approval === "approved" ? bot.settings : null;
-	}
-
-	/** Bot worktrees whose finished agent already took them a step further, so later session changes leave retries to the checks. */
-	const botFinishSeen = new Set<string>();
-
-	/** A session changed in a worktree a `pr` bot took: once its agent finished, its pull request opens without waiting for the next check. */
-	function botSessionChanged(session: TerminalSession | undefined): void {
-		if (session === undefined) return;
-		const worktreeId = session.worktree;
-		const repository = state.repositories.find(candidate => candidate.worktrees.some(worktree => worktree.id === worktreeId));
-		const path = repository?.worktrees.find(worktree => worktree.id === worktreeId)?.path;
-		if (repository === undefined || path === undefined) return;
-		const link = listedBotWorktrees(repository.path).find(each => each.worktree === path);
-		// A bot's agent that finished frees a slot for its Slack queue at once, not at the next check.
-		if (link !== undefined && botWorktreeFinished(repository.path, link)) botRunner?.slack(repository.path, link.bot);
-		const bot = link === undefined ? null : runnableBot(repository.path, link.bot);
-		if (link === undefined || bot === null || bot.level !== "pr" || botFinishSeen.has(path) || !botWorktreeFinished(repository.path, link)) return;
-		botFinishSeen.add(path);
-		void botLifecycle.advance(repository.path, bot, path);
-	}
-
-	/** Keep items that need the person and tell about them on the desktop: the first few one by one, then one notice for the rest. */
-	function addBotItems(repositoryPath: string, items: readonly SharedBotItem[]): void {
-		if (items.length === 0) return;
-		changeBots(repositoryPath, view => items.reduce((next, item) => withBotItem(next, item), view ?? withBotList(undefined, null)));
-		const notices = items.slice(0, BOT_NOTICE_LIMIT).map(item => describeBotNotice(repositoryPath, item));
-		if (items.length > BOT_NOTICE_LIMIT) notices.push(describeBotNoticeRest(repositoryPath, items[0]!.bot, items.length - BOT_NOTICE_LIMIT));
-		for (const notice of notices) {
-			engine.notifyBot(notice).catch(() => {
-				// The item is in the Bots view either way.
-			});
-		}
-	}
-
-	/** Add a line to a bot's log. A check that found nothing to do replaces the check line before it, so idle checks do not push out what happened. */
-	const noteBot = (repositoryPath: string, bot: string, text: string) => changeBots(repositoryPath, view => {
-		const last = view?.log[bot]?.at(-1);
-		const idle = last !== undefined && text.startsWith(BOT_CHECKING) && last.text.startsWith(BOT_CHECKING);
-		const kept = idle ? { ...view!, log: { ...view!.log, [bot]: view!.log[bot]!.slice(0, -1) } } : view;
-		return withBotLog(kept, bot, { at: Date.now(), text });
-	});
-
-	/**
-	 * Start the agent of the bot that took a worktree, with its prompt, as
-	 * `openTerminal` starts a session: after any request already being
-	 * answered there. Answers the session that started, or why none did.
-	 */
-	async function startBotAgentIn(repositoryPath: string, worktreePath: string, agent: string | null, byPerson = false): Promise<{ ok: true; session: string } | { ok: false; message: string }> {
-		const request: OpenTerminalRequest = { repository: repositoryPath, worktree: worktreePath, cols: 80, rows: 24, ...(agent === null ? {} : { agent }) };
-		let answer: OpenTerminalResult | null = null;
-		await openTerminalInTurn(request, async () => answer = await engine.startBotAgent({ repository: repositoryPath, worktree: worktreePath, cols: 80, rows: 24, ...(byPerson ? { byPerson } : {}) }));
-		const result = answer as OpenTerminalResult | null;
-		if (result?.outcome === "opened") {
-			botAgentSessions.set(worktreePath, result.session.id);
-			// The engine kept that the agent started, which a phone shows the session by (issue 917).
-			void readBotRecords(repositoryPath);
-			return { ok: true, session: result.session.id };
-		}
-		return { ok: false, message: result === null ? "Another session was starting there, so no agent started." : result.message };
-	}
-
-	/** A bot took an issue: the repository is read again, setup runs when Timber skipped it, and the agent starts, or the worktree is staged. */
-	async function botTaken(repositoryPath: string, bot: BotSettings, take: Extract<BotTake, { outcome: "taken" }>, issue: BotIssue): Promise<void> {
-		const path = take.worktree.path;
-		// A worktree at this path before, such as one removed and taken again, was another run: its agent is not this one's.
-		finishedBotWorktrees.delete(path);
-		botFinishSeen.delete(path);
-		botAgentSessions.delete(path);
-		await reloadOne(repositoryPath);
-		await readBotRecords(repositoryPath);
-		const listed = state.repositories.find(candidate => candidate.path === repositoryPath)?.worktrees.some(worktree => worktree.path === path) ?? false;
-		const staged = (detail: string): SharedBotItem => ({ bot: bot.name, key: take.key, kind: "staged", detail, worktree: path, url: issue.url });
-		if (!listed) {
-			noteBot(repositoryPath, bot.name, `${take.worktree.branch} is not listed after the take, so nothing started in it.`);
-			await slackItems.step(repositoryPath, bot.name, take.key, { kind: "needs-person", reason: `${take.worktree.branch} is not listed after the take, so nothing started in it.` });
-			return;
-		}
-		// Setup runs first, in a session the person can see, as New worktree runs it; the agent is asked for once it is there.
-		if (take.setupSkipped) await openTerminalInTurn({ repository: repositoryPath, worktree: path, cols: 80, rows: 24, timberWorktreeSetup: bot.workflow === null ? {} : { workflow: bot.workflow } });
-		if (bot.level === "stage") {
-			addBotItems(repositoryPath, [staged(issue.title)]);
-			await slackItems.step(repositoryPath, bot.name, take.key, { kind: "staged" });
-			return;
-		}
-		const started = await startBotAgentIn(repositoryPath, path, bot.agent);
-		if (started.ok) {
-			noteBot(repositoryPath, bot.name, `Started the agent for ${take.key}.`);
-			changeBots(repositoryPath, view => withoutBotItem(view, bot.name, take.key));
-			await slackItems.step(repositoryPath, bot.name, take.key, { kind: "started" });
-			return;
-		}
-		noteBot(repositoryPath, bot.name, `No agent started for ${take.key}: ${started.message}`);
-		addBotItems(repositoryPath, [staged(started.message)]);
-		await slackItems.step(repositoryPath, bot.name, take.key, { kind: "needs-person", reason: `No agent started for ${take.key}: ${started.message}` });
-	}
-
 	function changeBots(repositoryPath: string, change: (view: BotsView | undefined) => BotsView): void {
 		update({ bots: { ...state.bots, [repositoryPath]: change(state.bots[repositoryPath]) } });
 	}
-
-	const listedBot = (list: BotList | null | undefined, name: string): ListedBot | null => list?.state === "listed" ? list.bots.find(bot => bot.name === name) ?? null : null;
 
 	/**
 	 * Read a bot's file for the approval dialog, between two reads of the
@@ -5991,7 +5800,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		else update(withoutSession(state, change.id));
 		settleSetupEnding(change);
 		signInEnded(sessionBefore, change);
-		botSessionChanged(change.session ?? sessionBefore);
+		botWork.sessionChanged(change.session ?? sessionBefore);
 		// A new agent's prompt went, or could not: say so, since the person may be looking elsewhere.
 		const prompt = change.session?.prompt;
 		if (change.session === null) forgetReviewOf(change.id);
@@ -6080,32 +5889,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		// A Timber session that stopped before the sessions were listed may have changed things after the repositories were read.
 		if (stopped) void reloadAll("all");
 		terminalSessions.listed();
-	}
-
-	function startBots(): BotRunner {
-		return startBotRunner({
-			schedule,
-			now: Date.now,
-			repositories: () => state.repositories.filter(repository => repository.available).map(repository => repository.path),
-			timberReady: () => timberReady(state),
-			readBots,
-			checkBot: (repository, name, skip) => engine.checkBot(repository, name, skip),
-			takeBot: (repository, name, key, options) => options === undefined ? engine.takeBot(repository, name, key) : engine.takeBot(repository, name, key, options),
-			slackQueue: slackItems,
-			skip: (repository, bot) => [...(state.bots[repository]?.skip[bot] ?? [])],
-			running: botRunning,
-			log: noteBot,
-			items: addBotItems,
-			taken: botTaken,
-			failed(repository, bot, issue, take) {
-				changeBots(repository, view => withSkippedKey(view, bot, issue.key));
-				addBotItems(repository, [{ bot, key: issue.key, kind: "take-failed", detail: take.message, worktree: take.worktree?.path ?? null, url: issue.url }]);
-				void slackItems.step(repository, bot, issue.key, { kind: "failed", reason: take.message });
-				// The engine kept the skip list, and the worktree a failed take left: read them again.
-				void readBotRecords(repository);
-			},
-			advance: (repository, bot) => botLifecycle.advance(repository, bot),
-		});
 	}
 
 	/** Start a new agent with a review of a worktree, given the notes it holds, and show it. Why it did not start, or null. */
@@ -6398,7 +6181,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				engine.onShowSession(id => revealSession(id)),
 				engine.onReviewLinkArrived(() => void reviewLinks.arrived()),
 				// What a Slack bot did goes in its log: who called it or was refused, and its replies. Never a message's text.
-				engine.onSlackActivity(activity => noteBot(activity.repository, activity.bot, describeSlackActivity(activity))),
+				engine.onSlackActivity(activity => botWork.note(activity.repository, activity.bot, describeSlackActivity(activity))),
 				// A Slack bot lost or found Slack: read the states again (issue 921).
 				engine.onSlackStateChanged(repository => void readSlackStates(repository)),
 				engine.onWorktreeHandedOff(handoff => void takeHandoff(handoff)),
@@ -6407,7 +6190,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				engine.onAppUpdateChanged(appUpdateChanged),
 				engine.onSpeechChanged(speechChanged),
 				// A Slack message called an issue-mode bot: make its issue and take it (issue 673).
-				engine.onSlackCall(call => void slackItems.called(call)),
+				engine.onSlackCall(call => void botWork.slackCall(call)),
 				engine.onFetchChanged(status => {
 					heardFetches.add(status.repository);
 					showFetch(status);
@@ -6455,7 +6238,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			prefetchSuggestionsSettled();
 			attend();
 			// Bots run while the app is open, also hidden; each list read, by the runner or the Bots view, starts or stops them.
-			botRunner = startBots();
+			botWork.start();
 			fetchTriggersOn = true;
 			let stopSuggestions = () => {};
 			const readSuggestions = () => {
@@ -6477,8 +6260,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				stopSettling?.();
 				attending = false;
 				fetchTriggersOn = false;
-				botRunner?.stop();
-				botRunner = null;
+				botWork.stop();
 				for (const stop of stops) stop();
 				fileViewer.stop();
 			};
@@ -6837,17 +6619,12 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			else openBotPath(repository, bot.path);
 		},
 		retryBotKey(repository, bot, key) {
-			changeBots(repository, view => withoutSkippedKey(view, bot, key));
-			// An issue a Slack call made matches no check, so its take is asked for again here, and its thread hears how it went.
-			slackItems.retry(repository, bot, key);
-			// The engine keeps the skip list, so a restart does not bring the key back.
-			void engine.retryBotKey(repository, bot, key).then(result => {
+			void botWork.retry(repository, bot, key).then(result => {
 				if (!result.ok) showToast(result.message, true);
 			}, error => showToast(notHeard(`back about retrying ${key}`, error, "."), true));
 		},
 		dismissBotItem(repository, bot, key) {
-			changeBots(repository, view => withoutBotItem(view, bot, key));
-			slackItems.dismiss(repository, bot, key);
+			botWork.dismiss(repository, bot, key);
 		},
 		async startBotItem(repository, item, _size) {
 			const listed = state.repositories.find(candidate => candidate.path === repository);
@@ -6864,17 +6641,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			// The person asked for it: the worktree shows. The agent and its prompt are the main process's to find.
 			const selection = selectionFor(state.repositories, worktree.id);
 			if (selection) update({ selection, main: null, tab: "workspace" });
-			const started = await startBotAgentIn(repository, worktree.path, bot.settings.agent, true);
-			if (!started.ok) {
-				showToast(started.message, true);
-				return;
-			}
-			// Put away only once an agent started: a refusal leaves the item to try again.
-			changeBots(repository, view => withoutBotItem(view, item.bot, item.key));
-			noteBot(repository, item.bot, `Started the agent for ${item.key}.`);
-			// A start or pr bot's Slack thread hears it; a stage bot's item was let go once its worktree was ready.
-			void slackItems.step(repository, item.bot, item.key, { kind: "started" });
-			void readBotRecords(repository);
+			const started = await botWork.startAgent(repository, item, worktree.path, bot.settings.agent);
+			if (!started.ok) showToast(started.message, true);
 		},
 		readSlackStates,
 		async startSlackConnect(repository, bot, config) {

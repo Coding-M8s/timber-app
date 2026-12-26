@@ -106,7 +106,7 @@ export type SlackReplyResult =
 	| { outcome: "stopped" }
 	| { outcome: "failed"; message: string };
 
-/** A step an item takes once it was taken, as the runner, the store, and the lifecycle see it. */
+/** A step an item takes once it was taken, as the window's bot code sees it. */
 export type SlackItemStep =
 	| { kind: "staged" }
 	| { kind: "started" }

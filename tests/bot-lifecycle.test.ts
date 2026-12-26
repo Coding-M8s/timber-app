@@ -56,9 +56,10 @@ describe("the steps a Slack thread hears (issue 673)", () => {
 			refreshPullRequests: async () => {},
 			readRecords: async () => {},
 			log: () => {},
-			items: () => {},
-			settled: () => {},
-			stepped: (_repository, each, step: SlackItemStep) => void stepped.push(`${each.key} ${step.kind}${"url" in step ? ` ${step.url}` : ""}${"reason" in step ? `: ${step.reason}` : ""}`),
+			end: (_repository, each, end) => {
+				const step: SlackItemStep = end.slack!;
+				stepped.push(`${each.key} ${step.kind}${"url" in step ? ` ${step.url}` : ""}${"reason" in step ? `: ${step.reason}` : ""}`);
+			},
 		});
 		return {
 			stepped,
