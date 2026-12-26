@@ -1,7 +1,41 @@
 import type { Workflow } from "../../shared/workflows";
+import { DEFAULT_EFFORT, describeFixedEffort, describeFixedModel, describeUnlisted } from "../dispatch-format";
+import type { ModelPick } from "../dispatch-models";
 import { LIMIT_CHOICES, LIMIT_HINT, LIMIT_LABEL, QUEUE_RUNS_TEXT } from "../dispatch-queue-format";
+import { ModelField } from "./worktree-modes/model-field";
 
-/** The parts that the desktop's Dispatch dialog and the phone's Dispatch screen share. */
+/** The parts that the desktop's Dispatch dialog shares with the phone's Dispatch screen, and with Settings' crews. */
+
+export interface ModelEffortFieldsProps {
+	pick: ModelPick;
+	/** The Model field's text. */
+	model: string;
+	modelLabel: string;
+	effortLabel: string;
+	/** The class of a line that says what the command fixes. */
+	noteClass: string;
+	effortClass: string;
+	onModel: (model: string) => void;
+	onEffort: (effort: string) => void;
+}
+
+/** An agent's Model and Effort fields, or what its command fixes in their place. */
+export function ModelEffortFields({ pick, model, modelLabel, effortLabel, noteClass, effortClass, onModel, onEffort }: ModelEffortFieldsProps) {
+	return (
+		<>
+			{pick.fixedModel === null
+				? <ModelField value={model} onChange={onModel} suggestions={pick.suggestions} toolName={pick.name} disabled={false} placeholder={pick.placeholder} ariaLabel={modelLabel} unmatched={describeUnlisted(pick.name)} />
+				: <span className={noteClass}>{describeFixedModel(pick.fixedModel)}</span>}
+			{pick.fixedEffort !== null && <span className={noteClass}>{describeFixedEffort(pick.fixedEffort)}</span>}
+			{pick.levels.length > 0 && (
+				<select className={effortClass} aria-label={effortLabel} value={pick.level} onChange={event => onEffort(event.target.value)}>
+					{pick.defaultLevel && <option value="">{DEFAULT_EFFORT}</option>}
+					{pick.levels.map(level => <option key={level} value={level}>{level}</option>)}
+				</select>
+			)}
+		</>
+	);
+}
 
 /** Workers at once, with its hint. */
 export function DispatchLimitField({ limit, disabled, onLimit }: { limit: number; disabled?: boolean; onLimit: (limit: number) => void }) {

@@ -36,6 +36,17 @@ export function dispatchesSuite(engineName: string, factory: EngineFactory): voi
 			expect(await withImplementer(null)).toBeUndefined();
 		});
 
+		test("the crew's label rules are answered in their order, judged the same way (issue 1240)", async () => {
+			const repository = scene().primary;
+			const rules = [{ label: "docs", agent: "Cursor" }, { label: "bug", agent: "Helium" }, { label: "area: phone", agent: "Plain", model: "opus" }];
+			expect(await engine().savePreferences({ crews: { list: [{ name: "Duo", rules }], default: "Duo", repositories: {} } })).toMatchObject({ outcome: "saved" });
+			expect((await engine().readDispatches(repository))?.labelRules).toEqual([
+				{ label: "docs", agent: "Cursor", why: `Cursor cannot be the implementer. ${CURSOR_WHY}` },
+				{ label: "bug", agent: "Helium", deleted: true },
+				{ label: "area: phone", agent: "Plain", model: "opus" },
+			]);
+		});
+
 		test("whether Orchestration is on is answered from the settings", async () => {
 			expect(await readOnly(() => engine().readShowOrchestration())).toBe(true);
 		});

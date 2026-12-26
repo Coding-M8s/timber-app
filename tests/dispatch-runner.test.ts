@@ -245,4 +245,16 @@ describe("a crew (issue 1231)", () => {
 		scene.agents.push({ name: "Mine", command: "cursor-agent" });
 		expect(await judged("Mine")).toMatchObject({ why: expect.stringContaining("Mine cannot be the implementer.") });
 	});
+
+	test("its label rules are told in their order, each judged as the implementer is (issue 1240)", async () => {
+		const scene = setUp();
+		expect((await scene.state()).labelRules).toBeUndefined();
+		scene.agents.push({ name: "Mine", command: "cursor-agent" });
+		scene.switches.rules = [{ label: "docs", agent: "Mine" }, { label: "bug", agent: "Helium" }, { label: "ui", agent: "Codex", model: "gpt-5" }];
+		expect((await scene.state()).labelRules).toEqual([
+			{ label: "docs", agent: "Mine", why: expect.stringContaining("Mine cannot be the implementer.") },
+			{ label: "bug", agent: "Helium", deleted: true },
+			{ label: "ui", agent: "Codex", model: "gpt-5" },
+		]);
+	});
 });

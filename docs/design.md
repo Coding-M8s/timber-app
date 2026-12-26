@@ -2373,6 +2373,14 @@ a "Crews" group between "Plan limits" and "Provider rules".
 - **A role whose agent was deleted** keeps the name, marked "(not saved)", and
   says that the default agent is used.
 - **The reviewer** says "Nothing in the app starts a reviewer yet."
+- **Rules by label** (issue 1240), under a card's roles: "Dispatch builds an
+  issue with the agent of the first rule whose label it has, in place of the
+  implementer." Each rule has a Label field, an Agent list that begins at
+  "Pick an agent", the Model and Effort fields of a role, "Move up", "Move
+  down", and "Remove". "Add rule" adds one at the end. A rule needs a label
+  and an agent, or Save is off. One whose label an earlier rule has says that
+  it is never used. A crew holds 20. A label is the text the repository's
+  tracker lists, in any case.
 - **With a crew**, "Default crew" picks one or "No crew", and "Crew by
   repository" gives each repository "Use the default", or a crew. A repository
   removed from the app is forgotten, and a deleted crew leaves what used it on
@@ -2401,7 +2409,18 @@ issues with one press (issue 1091).
   no longer saved counts as none set, and the row says so. A model or effort
   its command cannot take, since the command sets its own, is left out, and
   the row says that.
-  A quick fix starts on it the same way.
+  A quick fix starts on it the same way. It has no labels, so no label
+  rule applies.
+- **With a crew's label rules** (issue 1240), an issue starts on the agent,
+  model, and effort of the first rule whose label it has, as it would on the
+  implementer, and the row says "Label "area: phone" chose Codex." With no
+  match it starts on the implementer. A rule whose agent is deleted, barred,
+  not found, or cannot start says why and what is used instead: the
+  implementer, else what starts with no crew. No later rule takes its place.
+  Unlike the implementer, such a rule blocks nothing. An agent picked for one
+  issue wins, the note goes, and the rule stays as it is. Labels that could
+  not be read match no rule, and the row says that. Like the crew's other
+  notes, these show on a ticked row.
 - **A row** has a tick, the issue's key and title, a note, and its Workflow and
   Agent. A ticked one says "Starts now". Over the
   free places it says "Starts when a place is free", and a blocked one "Waits

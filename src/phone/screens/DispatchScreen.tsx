@@ -77,14 +77,14 @@ function OpenIssues({ form }: { form: DispatchForm }) {
 }
 
 /** One row for each issue read. Holds no state. */
-export function IssueRows({ form: { found, rows, tracker, workflows, agents, notOffered, implementer, running, change, pickWorkflow } }: { form: Pick<DispatchForm, "found" | "rows" | "tracker" | "workflows" | "agents" | "notOffered" | "implementer" | "running" | "change" | "pickWorkflow"> }) {
+export function IssueRows({ form: { found, rows, tracker, workflows, agents, notOffered, implementer, implementerBarred, running, change, pickWorkflow } }: { form: Pick<DispatchForm, "found" | "rows" | "tracker" | "workflows" | "agents" | "notOffered" | "implementer" | "implementerBarred" | "running" | "change" | "pickWorkflow"> }) {
 	const offered = offeredWorkflows(workflows.read);
 	const startable = agents.agents.filter(name => !notOffered.some(agent => agent.name === name));
 	return (
 		<section aria-labelledby="dispatch-issues">
 			<h2 id="dispatch-issues" className="commit-label dispatch-heading">{openIssuesHeading(rows.length)}</h2>
 			<ul className="dispatch-issues">
-				{rows.map(row => <IssueChoice key={row.key} row={row} workflows={offered.workflows} agents={startable} implementer={implementer} disabled={running} onChange={next => change(row.key, next)} onWorkflow={workflow => pickWorkflow(row.key, workflow)} />)}
+				{rows.map(row => <IssueChoice key={row.key} row={row} workflows={offered.workflows} agents={startable} implementer={implementer} implementerBarred={implementerBarred} disabled={running} onChange={next => change(row.key, next)} onWorkflow={workflow => pickWorkflow(row.key, workflow)} />)}
 			</ul>
 			{describeNotOffered(notOffered).map(line => <p key={line} className="field-hint">{line}</p>)}
 			{found?.truncated === true && tracker !== null && <p className="field-hint">{describeTruncated("open", tracker)}</p>}
@@ -100,6 +100,8 @@ export interface IssueChoiceProps {
 	agents: readonly string[];
 	/** The implementer of the repository's crew (issue 1231), by name. */
 	implementer?: string | undefined;
+	/** Whether its provider's rules keep that implementer out of the role. */
+	implementerBarred?: boolean;
 	disabled: boolean;
 	onChange: (change: Partial<RowChoice>) => void;
 	onWorkflow: (workflow: string | null) => void;
@@ -140,24 +142,30 @@ function WorkflowPick({ row: { issue, workflow }, workflows, disabled, onWorkflo
 const WORKFLOWS_AGENT = "The workflow's agent";
 
 /**
- * Over a workflow's own agent the desktop takes the crew's implementer
- * alone, so those two are what there is to pick. Null where any agent can be.
+ * Over a workflow's own agent the desktop takes the crew's agents alone: the
+ * label rule's for this issue (issue 1240) and the implementer. Those and the
+ * workflow's own are what there is to pick. Null where any agent can be.
  */
-function crewPick({ row: { plan, problem }, agents, implementer, disabled, onChange }: IssueChoiceProps) {
+function crewPick({ row: { plan, problem, ruleAgent }, agents, implementer, implementerBarred, disabled, onChange }: IssueChoiceProps) {
 	const overWorkflow = plan.source !== "pick" && (plan.source === "workflow" ? plan.kind : plan.decided.kind) === "command";
-	if (implementer === undefined || !overWorkflow) return null;
-	const chip = (name: string, pressed: boolean, agent: null | undefined) => (
+	// The one an untouched row starts.
+	const first = ruleAgent ?? implementer;
+	if (first === undefined || !overWorkflow) return null;
+	// A barred implementer is offered only while the row starts on it, to say why.
+	const names = new Set([first, ...implementer === undefined || implementerBarred ? [] : [implementer]]);
+	const chosen = plan.source === "override" ? plan.agent?.name : undefined;
+	const chip = (name: string, pressed: boolean, agent: string | null | undefined) => (
 		<button key={name} type="button" className="chip chip-start" data-agent={name} aria-pressed={pressed} disabled={disabled} onClick={() => onChange({ agent })}>{name}</button>
 	);
 	return (
 		<div className="chips">
-			{agents.includes(implementer) && chip(implementer, plan.source === "override", undefined)}
+			{[...names].filter(name => agents.includes(name)).map(name => chip(name, name === chosen, name === first ? undefined : name))}
 			{chip(WORKFLOWS_AGENT, plan.source === "workflow" && problem === null, null)}
 		</div>
 	);
 }
 
-/** The workflow's own agent by name, or the desktop's agents to pick from, on the crew's implementer or the repository's default at first. */
+/** The workflow's own agent by name, or the desktop's agents to pick from, on the crew's agent or the repository's default at first. */
 function AgentPick(props: IssueChoiceProps) {
 	const { row: { issue, plan }, workflows, agents, disabled, onChange } = props;
 	const own = plan.source === "workflow" && plan.kind === "command" ? workflows.find(({ name }) => name === plan.workflow) : undefined;

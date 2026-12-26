@@ -107,6 +107,7 @@ export function useDispatchForm({ engine, repository, board, pullRequests, conne
 		...open, agents, workflows, rows, issues, notOffered: sources.notOffered,
 		// A deleted implementer is none.
 		implementer: sources.implementer?.deleted ? undefined : sources.implementer?.agent,
+		implementerBarred: sources.implementer?.why !== undefined,
 		limit, setLimit, running, refused, change,
 		followUps: phoneFollowUps(rows, wait),
 		pickWorkflow: (key: string, workflow: string | null) => change(key, workflowPicked(workflow, sources)),

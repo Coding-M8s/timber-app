@@ -3,7 +3,7 @@ import { choiceOf, commandModels } from "./agent-model";
 import { type AgentSignInKinds, whyAgentMayNot } from "./agent-rules";
 import { modelsApart } from "./agent-usage";
 import { describeCommandLine } from "./command-line";
-import type { Role } from "./crews";
+import type { Crew, Role } from "./crews";
 import {
 	type DispatchAnswer, type DispatchFailure, type DispatchFix, type DispatchRequest, type DispatchState, type DispatchTask, type DispatchedWorker, type Implementer, type IssueRef, type PlanLimit, type QueueLine, type TaskRef,
 	dispatchAgentRequest, dispatchWorktreeRequest, isFix, readDispatchRequest, sameTask, taskKey, taskName, taskRef, whyNotDispatched, withDispatchedWorker, worktreeOfIssue,
@@ -55,8 +55,8 @@ export interface DispatchParts extends QueueReadParts {
 	programOf: ProgramOf;
 	/** How the person said each agent is signed in, which its provider rule may depend on. */
 	signInKinds(): Promise<AgentSignInKinds>;
-	/** The implementer of the repository's crew, or null when it sets none. */
-	implementer(repository: string): Promise<Role | null>;
+	/** The repository's crew, whose implementer and label rules Dispatch is told of, or null when it uses none. */
+	crew(repository: string): Promise<Crew | null>;
 	workflows(repository: string): Promise<WorkflowList>;
 	/** What Timber's settings say about waiting for setup, or null when they cannot be read. */
 	setupWait(repository: string): Promise<SetupWait | null>;
@@ -272,12 +272,21 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		return whyNotOffered(issue, agents, workflowNamed(workflows, issue.workflow), parts.programOf, kinds);
 	}
 
-	/** A crew's implementer, with whether its agent is still saved and may hold the role. */
-	function judgedImplementer(role: Role, agents: readonly AgentSetting[], kinds: AgentSignInKinds): Implementer {
+	/** A crew's implementer, or a label rule's agent, with whether it is still saved and may hold the role. */
+	function judgedImplementer<Held extends Role>(role: Held, agents: readonly AgentSetting[], kinds: AgentSignInKinds): Held & Implementer {
 		const setting = findAgent(agents, role.agent);
 		if (setting === null) return { ...role, deleted: true };
 		const why = whySettingNotInRole("implementer", setting, parts.programOf, kinds);
 		return why === null ? role : { ...role, why };
+	}
+
+	/** What Dispatch is told of a crew: its implementer and its label rules, each judged. */
+	function judgedCrew(crew: Crew | null, agents: readonly AgentSetting[], kinds: AgentSignInKinds): Pick<DispatchState, "implementer" | "labelRules"> {
+		const judged = <Held extends Role>(role: Held) => judgedImplementer(role, agents, kinds);
+		return {
+			...(crew?.implementer === undefined ? {} : { implementer: judged(crew.implementer) }),
+			...(crew?.rules === undefined ? {} : { labelRules: crew.rules.map(judged) }),
+		};
 	}
 
 	/** Why Dispatch does not start each of these issues, from the agents and workflows as they are now. */
@@ -406,7 +415,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	}
 
 	async function stateOf(repository: string): Promise<DispatchState> {
-		const [agents, kinds, role] = await Promise.all([parts.agents(), parts.signInKinds(), parts.implementer(repository)]);
+		const [agents, kinds, crew] = await Promise.all([parts.agents(), parts.signInKinds(), parts.crew(repository)]);
 		const notOffered = notOfferedAgents(agents, parts.programOf, kinds);
 		const { workers, queue, limit, taken, next, held } = await look(repository);
 		const line = lineOf(repository);
@@ -416,7 +425,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		return structuredClone({
 			repository, starting: current === null ? [] : [current, ...next].map(taskRef), failures, workers: [...workers, ...unsaved],
 			queue: queue.map(issue => lineFor(line, issue, held, has(now, issue))), limit, taken, notOffered,
-			...(role === null ? {} : { implementer: judgedImplementer(role, agents, kinds) }),
+			...judgedCrew(crew, agents, kinds),
 		});
 	}
 

@@ -8,7 +8,7 @@ import { type AlertSettings, type StatusNotice, createAlertRunner } from "../../
 import { type ChooseSoundResult, type SoundChoice, type SoundOutcome, readSoundChoice } from "../../shared/sound-setting";
 import { type SavedDispatches, WORKERS_AT_ONCE } from "../../shared/dispatch-queue";
 import { programByName, resumeAfterSave } from "../../shared/dispatch-offer";
-import { forgetCrewRepository, roleFor } from "../../shared/crews";
+import { crewFor, forgetCrewRepository } from "../../shared/crews";
 import { createDispatchRunner } from "../../shared/dispatch-runner";
 import { foundNames, readSetupWaitWith } from "../../shared/setup-wait";
 import { sessionStartsOf } from "../../shared/session-starts";
@@ -1871,7 +1871,7 @@ export function createMockEngine(
 		// As `mockProgramOf`: the picked agent, else the one the executable is by name.
 		programOf: programByName,
 		signInKinds: async () => preferences.agentSignInKinds,
-		implementer: async repository => roleFor(preferences.crews, repository, "implementer"),
+		crew: async repository => crewFor(preferences.crews, repository),
 		workflows: repository => workflows.listWorkflows(repository),
 		setupWait: repository => engine.readSetupWait(repository),
 		create: request => engine.newWorktree(request),

@@ -4650,6 +4650,11 @@ Orchestration is on on this phone and at the desktop.
 - With an implementer in the repository's crew (issue 1231), a row starts on
   it, with its model and effort. Over a workflow that sets its agent, the
   chips are the implementer and "The workflow's agent", on the implementer.
+- With a label rule of that crew for the issue (issue 1240), a row starts on
+  the rule's agent, model, and effort, and says which label chose it. Over a
+  workflow that sets its agent, the chips are the rule's agent, the
+  implementer, and "The workflow's agent". Until the desktop's agents are
+  read, the row waits.
 - A phone knows a saved agent by name only, so what starts after the worktrees
   names it without its command.
 - A saved agent Dispatch does not offer (issue 1232, Cursor) has no chip, and
@@ -4675,8 +4680,10 @@ Orchestration is on on this phone and at the desktop.
   while Orchestration is off at the desktop, for an issue that no list answered
   to a phone held (as for the issues board), for an agent the desktop does not
   offer, and for an agent in place of one the workflow sets, except the
-  implementer of the repository's crew (issue 1231), which was chosen for that
-  at the desktop. The desktop's own check refuses a workflow Timber does not
+  implementer of the repository's crew (issue 1231) and the agents of its
+  label rules (issue 1240), which were chosen for that at the desktop. A
+  request carries no labels, so a phone may name any usable rule's agent for
+  any listed issue. The desktop's own check refuses a workflow Timber does not
   list.
 - Those reads can take a while, so the desktop asks again right before it
   dispatches: a phone removed meanwhile, or Orchestration turned off, starts

@@ -2,11 +2,11 @@ import type { AgentSetting } from "../../shared/agent";
 import type { AgentLocation } from "../../shared/agent-lookup";
 import type { AgentSignIn } from "../../shared/agent-sign-in";
 import type { NotOffered } from "../../shared/dispatch-offer";
-import { DEFAULT_EFFORT, type PlannedStart, describeFixedEffort, describeFixedModel, describeUnlisted } from "../dispatch-format";
+import type { PlannedStart } from "../dispatch-format";
 import type { ModelFields } from "../dispatch-models";
+import { ModelEffortFields } from "./DispatchFields";
 import { agentOptionLabel } from "./worktree-modes/agent-choice";
 import { WORKFLOW_AGENT_OPTION, pickOfOption } from "./worktree-modes/dialog-controller";
-import { ModelField } from "./worktree-modes/model-field";
 
 /** A Dispatch row's Agent, Model, and Effort fields, for an issue (DispatchDialog.tsx) and a typed task (DispatchTasks.tsx). */
 
@@ -53,18 +53,10 @@ function modelFields({ start: { model: pick }, label, onFields }: DispatchAgentF
 	if (pick === null) return null;
 	const set = (next: Partial<ModelFields>) => onFields({ ...pick.fields, ...next });
 	return (
-		<>
-			{pick.fixedModel === null
-				? <ModelField value={pick.fields.model} onChange={model => set({ model, effort: "" })} suggestions={pick.suggestions} toolName={pick.name} disabled={false} placeholder={pick.placeholder} ariaLabel={label("Model")} unmatched={describeUnlisted(pick.name)} />
-				: <span className="dispatch-note">{describeFixedModel(pick.fixedModel)}</span>}
-			{pick.fixedEffort !== null && <span className="dispatch-note">{describeFixedEffort(pick.fixedEffort)}</span>}
-			{pick.levels.length > 0 && (
-				<select className="field-input dispatch-effort" aria-label={label("Effort")} value={pick.level} onChange={event => set({ effort: event.target.value })}>
-					{pick.defaultLevel && <option value="">{DEFAULT_EFFORT}</option>}
-					{pick.levels.map(level => <option key={level} value={level}>{level}</option>)}
-				</select>
-			)}
-		</>
+		<ModelEffortFields
+			pick={pick} model={pick.fields.model} modelLabel={label("Model")} effortLabel={label("Effort")}
+			noteClass="dispatch-note" effortClass="field-input dispatch-effort" onModel={model => set({ model, effort: "" })} onEffort={effort => set({ effort })}
+		/>
 	);
 }
 

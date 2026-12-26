@@ -162,7 +162,7 @@ describe("an agent the desktop does not offer (issue 1232)", () => {
 	test("its chip is gone, one line says why, and a held queued issue says what to do", () => {
 		const rows = rowsOf([issue("51")], ticked(["51"]), from);
 		const markup = renderToStaticMarkup(<IssueRows form={{
-			rows, tracker: "github", agents: from.agents, notOffered, implementer: undefined, running: false, workflows: { read: from.workflows } as Parameters<typeof IssueRows>[0]["form"]["workflows"],
+			rows, tracker: "github", agents: from.agents, notOffered, implementer: undefined, implementerBarred: false, running: false, workflows: { read: from.workflows } as Parameters<typeof IssueRows>[0]["form"]["workflows"],
 			found: { ok: true, outcome: "found", issues: rows.map(row => row.issue), truncated: false, sprint: null }, change: () => undefined, pickWorkflow: () => undefined,
 		}} />);
 		expect(markup).not.toContain('data-agent="Cursor"');
@@ -201,7 +201,7 @@ describe("what is drawn", () => {
 		const from = reads({ workflows: { result: null, problem: "Timber did not answer." } });
 		const rows = rowsOf([issue("51"), issue("52")], ticked(["51"]), from);
 		const list = (truncated: boolean, workflows = from.workflows) => renderToStaticMarkup(<IssueRows form={{
-			rows, tracker: "github", agents: from.agents, notOffered: [], implementer: undefined, running: false, workflows: { read: workflows } as Parameters<typeof IssueRows>[0]["form"]["workflows"],
+			rows, tracker: "github", agents: from.agents, notOffered: [], implementer: undefined, implementerBarred: false, running: false, workflows: { read: workflows } as Parameters<typeof IssueRows>[0]["form"]["workflows"],
 			found: { ok: true, outcome: "found", issues: rows.map(row => row.issue), truncated, sprint: null }, change: () => undefined, pickWorkflow: () => undefined,
 		}} />);
 		expect(list(true)).toContain("Open issues, 2");

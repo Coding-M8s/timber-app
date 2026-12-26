@@ -155,6 +155,7 @@ function dispatchedOf(dispatches: AppState["dispatches"][string] | undefined, li
 		free: freePlaces(dispatches, limit),
 		notOffered: dispatches?.notOffered ?? [],
 		implementer: dispatches?.implementer,
+		labelRules: dispatches?.labelRules,
 	};
 }
 

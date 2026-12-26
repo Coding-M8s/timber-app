@@ -1,5 +1,5 @@
 import type { PlanReading } from "../../src/shared/plan-hold";
-import type { Role } from "../../src/shared/crews";
+import type { LabelRule, Role } from "../../src/shared/crews";
 import { programByName } from "../../src/shared/dispatch-offer";
 import { type DispatchFix, type DispatchIssue, type DispatchState, isFix } from "../../src/shared/dispatch";
 import type { DispatchQueueChange, SavedDispatches } from "../../src/shared/dispatch-queue";
@@ -75,7 +75,7 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 	const sleeping = new Set<string>();
 	// The agents in Settings, changed by a test.
 	const agents = [{ name: "Codex", command: "codex" }, { name: "Claude Code", command: "claude" }];
-	const state = { enabled: true, ready: true, elsewhere: null as string | null, implementer: null as Role | null };
+	const state = { enabled: true, ready: true, elsewhere: null as string | null, implementer: null as Role | null, rules: [] as LabelRule[] };
 	// The plan limits each command's account answers, changed by a test: none at first, so no issue is held.
 	const plans = new Map<string, PlanReading | null | Promise<PlanReading | null> | "fails">();
 	/** The commands whose plan was asked, in order. */
@@ -96,7 +96,7 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 		agents: async () => agents,
 		programOf: programByName,
 		signInKinds: async () => ({}),
-		implementer: async () => state.implementer,
+		crew: async () => ({ name: "Duo", ...(state.implementer === null ? {} : { implementer: state.implementer }), ...(state.rules.length === 0 ? {} : { rules: state.rules }) }),
 		workflows: async () => workflows.list,
 		setupWait: async () => options.wait ?? null,
 		async create(request) {
