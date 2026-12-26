@@ -1,4 +1,6 @@
 import { createPhoneFileSaves } from "../../src/bun/phone-file-saves";
+import type { PhoneReportStore } from "../../src/bun/phone-reports";
+import type { PhoneUploadStore } from "../../src/bun/phone-uploads";
 import type { WorktreeFileRequest } from "../../src/shared/worktree-files";
 import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -271,7 +273,7 @@ export const realHandlers = () => quietTable({
 export const EMPTY: PhoneHandlers = { listRepositories: async () => [], listTerminals: async () => [], ...otherReads };
 
 /** The bridge as the main process starts it, on 127.0.0.1 as TIMBER_PHONE_HOST=127.0.0.1 makes it, over a real pairing store of its own. */
-export function startBridge(options: { handlers?: PhoneHandlers; build?: string; port?: number; pairing?: PhonePairing; edit?: boolean; onSaved?: (file: WorktreeFileRequest) => void } = {}) {
+export function startBridge(options: { handlers?: PhoneHandlers; build?: string; port?: number; pairing?: PhonePairing; edit?: boolean; onSaved?: (file: WorktreeFileRequest) => void; uploads?: PhoneUploadStore; reports?: PhoneReportStore } = {}) {
 	const logged: string[] = [];
 	const pairing = options.pairing ?? createPhonePairing({ file: join(root, `store-${stores += 1}`, "phone.json"), desktopName: "Test desktop" });
 	if (options.pairing === undefined) mkdirSync(join(root, `store-${stores}`));
@@ -280,6 +282,8 @@ export function startBridge(options: { handlers?: PhoneHandlers; build?: string;
 	const fileSaves = createPhoneFileSaves({ allowed: () => pairing.permissions().edit, files: worktreeFiles, onSaved: options.onSaved ?? (() => {}) });
 	const bridge = startPhoneBridge({
 		fileSaves,
+		...(options.uploads === undefined ? {} : { uploads: options.uploads }),
+		...(options.reports === undefined ? {} : { reports: options.reports }),
 		host: "127.0.0.1",
 		port: options.port ?? 0,
 		pageFolder,

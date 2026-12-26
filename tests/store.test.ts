@@ -147,6 +147,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		testPhoneNotify: async () => {},
 		newPhoneOffer: async () => { throw new Error("Not acted out here."); },
 		listPhones: async () => [],
+		listPhoneReports: async () => [],
 		revokePhone: async () => [],
 		onPhonesChanged: () => () => {},
 		onPhoneStatusChanged: () => () => {},

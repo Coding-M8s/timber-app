@@ -82,6 +82,8 @@ export interface PhoneUploadStore {
 	drop(deviceId: string, id: string): void;
 	/** Type the files into a session. Refused, with nothing typed, unless every id is this phone's and whole. */
 	send(deviceId: string, request: UploadSend): PasteResult;
+	/** Move a whole file of this phone's to `destination`, and forget it (issue 1188). Throws when it is not there or not whole. */
+	take(deviceId: string, id: string, destination: string): void;
 	/** A socket closed: drop the files it began that are not whole. */
 	closed(owner: object): void;
 	/** A phone was removed: drop everything of it not sent. */
@@ -256,7 +258,17 @@ export function createPhoneUploads(options: PhoneUploadsOptions): PhoneUploadSto
 		return result;
 	}
 
+	function take(deviceId: string, id: string, destination: string): void {
+		const batch = uploads.whole([id], of(deviceId));
+		if (typeof batch === "string") throw new Error(batch);
+		const upload = batch[0]!;
+		renameSync(join(upload.directory, upload.name), destination);
+		uploads.usedUp(batch);
+		rmSync(upload.directory, { recursive: true, force: true });
+	}
+
 	return {
+		take,
 		start,
 		part,
 		drop: (deviceId, id) => {

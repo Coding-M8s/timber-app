@@ -9,6 +9,7 @@ import { removeWithSessions } from "../shared/phone/remove-with-sessions";
 import { b64 } from "../shared/phone/secure-channel";
 import { createUploadLedger } from "../shared/phone/upload-ledger";
 import { demoBots } from "./demo-bots";
+import type { PhoneReporting } from "../shared/phone/reports";
 import { type PhoneUploads, readUploadPartParams, readUploadSendParams, readUploadStartParams } from "../shared/phone/uploads";
 import { addSampleArena, demoPick } from "./demo-arena";
 
@@ -59,7 +60,7 @@ export async function createDemoEngine(answers: () => boolean = () => false): Pr
 	const removing: Pick<Engine, "removeRepository"> = {
 		removeRepository: path => removeWithSessions({ removeRepository, listTerminals, closeTerminal }, path),
 	};
-	return Object.assign(engine, removing, bots, demoTerminals({ readTerminal: demoQuestion({ readTerminal, printInto: engine.printInto }, asking, answers), terminalSize, widenTerminal, see }), demoPush(), demoUploads(), demoFileEditing(engine), await demoDictation(engine), demoLive(engine), demoAttempts(), { pickArena: demoPick(engine) });
+	return Object.assign(engine, removing, bots, demoTerminals({ readTerminal: demoQuestion({ readTerminal, printInto: engine.printInto }, asking, answers), terminalSize, widenTerminal, see }), demoPush(), demoUploads(), demoReporting(), demoFileEditing(engine), await demoDictation(engine), demoLive(engine), demoAttempts(), { pickArena: demoPick(engine) });
 }
 
 /** A conversation the demo's desktop no longer has. */
@@ -197,6 +198,11 @@ export function demoPush(): PhonePush & PhoneHandover {
 		onNoticeCleared: () => () => undefined,
 		newAppCode: () => Promise.reject(new Error("The demo has no desktop to pair an app with.")),
 	};
+}
+
+/** The demo has no desktop to save a report, and the page never sends it one. */
+function demoReporting(): PhoneReporting {
+	return { sendProblemReport: async () => undefined };
 }
 
 /**

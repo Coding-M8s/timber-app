@@ -152,6 +152,7 @@ import { createPhoneFileSaves } from "./phone-file-saves";
 import { createPhoneAttempts } from "./phone-attempts";
 import { createPhoneClips } from "./phone-clips";
 import { createPhoneUploads, phoneUploadsFolder } from "./phone-uploads";
+import { createPhoneReports, phoneReportsFolder } from "./phone-reports";
 import { type PhoneBridge, phoneHost, startPhoneBridge } from "./phone-bridge";
 import { createPhonePairing, phoneFilePath, phonesNotified, setNotifyFor, setPermissionFor } from "./phone-pairing";
 import { createBellLimiter, createPhonePush, phoneAlertSettings } from "./phone-push";
@@ -248,6 +249,13 @@ const phoneUploads = createPhoneUploads({
 	deliver: (session, paths, text, enter) => terminals.sendAttachments(session, paths, text, enter),
 	warn: text => console.warn(text),
 });
+// The problem reports phones send (issue 1188, see ./phone-reports.ts), which Settings, Phone lists.
+const phoneReports = createPhoneReports({
+	folder: phoneReportsFolder(settingsFile),
+	version: APP_VERSION,
+	warn: text => console.warn(text),
+	changed: reports => events.tell("phoneReportsChanged", { reports }),
+});
 /*
  * Files edited on a phone, saved through the window's own write while Settings, Phone lets phones edit files (issue
  * 823, see ./phone-file-saves.ts). A file tab that shows the file hears the save through the watch of the shown files
@@ -322,6 +330,7 @@ const phoneSwitch = createPhoneSwitch({
 		},
 		held: () => keptSessionsKnown ? [...new Set([...phoneAlerts.held(), ...phoneBells.held()])] : null,
 		uploads: phoneUploads,
+		reports: phoneReports,
 		fileSaves: phoneFileSaves,
 		clips: createPhoneClips(speech),
 		attempts: phoneAttempts,
@@ -1242,6 +1251,7 @@ const engineParts: EngineCoreParts = {
 	readBranches,
 	baseRefs,
 	backups,
+	phoneReports,
 	textSearch: worktreeTextSearch,
 	fileOverlaps,
 	phone: phoneParts,
@@ -1390,6 +1400,7 @@ const uninstaller = createUninstaller({
 		phoneSwitch.stop();
 		rmSync(phoneTlsFolder(settingsFile), { recursive: true, force: true });
 		rmSync(phoneUploadsFolder(settingsFile), { recursive: true, force: true });
+		rmSync(phoneReportsFolder(settingsFile), { recursive: true, force: true });
 		await speech.remove();
 		// The key files and their keyring entries, before the settings folder, which goes only when nothing else is in it.
 		let keysLeft: unknown = null;

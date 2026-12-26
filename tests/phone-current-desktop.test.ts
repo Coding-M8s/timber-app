@@ -164,6 +164,21 @@ describe("the current desktop", () => {
 		expect(parts.platform.left.get()).toBe(LEFT_NOTE);
 	});
 
+	test("says which desktop the held socket was made for, also while another is being paired (issue 1188)", async () => {
+		const saved = desktopAt(ORIGIN);
+		const other = desktopAt("http://192.168.1.30:7420", "phone-2");
+		const parts = setUp({ saved, pending: other });
+		expect(parts.desktop.desktopKey()).toBeNull();
+		await connectWith(parts, saved, { state: "connected" });
+		expect(parts.desktop.desktopKey()).toBe(saved.desktopKey);
+		const pairing = parts.desktop.connect(other, true);
+		expect(parts.desktop.desktopKey()).toBe(other.desktopKey);
+		parts.sockets.at(-1)!.answer({ state: "connected" });
+		await pairing;
+		await parts.desktop.startDemo();
+		expect(parts.desktop.desktopKey()).toBeNull();
+	});
+
 	test("an unregistered thing is no longer cleared", () => {
 		const parts = setUp();
 		const exits: string[] = [];

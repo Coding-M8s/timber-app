@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 import { App, showAppearance } from "./App";
 import { readAppearance } from "./appearance";
 import { browserPlatform } from "./platform";
+import { type ReportRecorder, browserReportPage, createReportRecorder } from "./report-watch";
 import { parseSavedDesktop } from "./saved-desktop";
 import { watchFingers } from "./fingers";
 import { hasTextFocus } from "./keyboard";
@@ -19,10 +20,14 @@ showAppearance(readAppearance(platform.appearance.get()), __PHONE_DEMO__ || plat
 // Safari reads a page's manifest once. A paired tab on an iPhone waits for the one with its app's code (use-home-screen.ts).
 if (!platform.homeScreen.separateApp() || parseSavedDesktop(platform.secret.get()) === null) platform.homeScreen.linkPlain();
 
+// The last minute of the page, held for a problem report (issue 1188).
+// A browser that lacks something it asks for goes without reports, never without the page.
+const recorder = startRecorder();
 const tag = document.querySelector<HTMLMetaElement>("meta[name=viewport]");
 if (tag !== null && platform.homeScreen.ownApp()) {
 	watchTurns({
 		window, document, tag,
+		rewrote: () => recorder?.note("viewport tag written again"),
 		size: () => pageSize(window),
 		typing: () => hasTextFocus(window),
 		touched: watchFingers(document.documentElement, () => undefined).down,
@@ -33,4 +38,13 @@ if (tag !== null && platform.homeScreen.ownApp()) {
 	});
 }
 
-createRoot(document.getElementById("root")!).render(<App platform={platform} build={__PHONE_BUILD__} startInDemo={__PHONE_DEMO__} />);
+createRoot(document.getElementById("root")!).render(<App platform={platform} build={__PHONE_BUILD__} startInDemo={__PHONE_DEMO__} {...(recorder === undefined ? {} : { recorder })} />);
+
+function startRecorder(): ReportRecorder | undefined {
+	try {
+		return createReportRecorder(browserReportPage(window));
+	} catch (error) {
+		console.warn("Timber cannot record this page for problem reports.", error);
+		return undefined;
+	}
+}

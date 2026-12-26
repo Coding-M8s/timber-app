@@ -58,6 +58,8 @@ export interface TurnPage {
 	touched(): boolean;
 	/** The viewport tag. */
 	tag: { content: string };
+	/** The tag was written again, which a problem report tells of. */
+	rewrote?(): void;
 	/** Run `act` after `ms`. Answers how to stop it. */
 	after(ms: number, act: () => void): () => void;
 }
@@ -84,6 +86,7 @@ export function watchTurns(page: TurnPage): () => void {
 	};
 	const rewrite = () => {
 		page.tag.content = withoutFit(content);
+		page.rewrote?.();
 		stopRewrite = page.after(REWRITE_MS, restore);
 	};
 	const start = () => {

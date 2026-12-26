@@ -95,6 +95,7 @@ import type { UninstallPlan, UninstallRequest, UninstallResult } from "./uninsta
 import type { WorkflowList } from "./workflows";
 import type { IssueTrackers } from "./issue-trackers";
 import type { FinishOperationRequest, FinishOperationResult, ResolveConflictRequest, ResolveConflictResult } from "./conflicts";
+import type { SavedPhoneReport } from "./phone/reports";
 import type { PairedPhone, PhoneBridgeStatus, PhoneOffer, PhonePermission, PhoneTrigger } from "./phone/settings";
 import type { AddHostRepositoryResult, HostFoldersResult } from "./host-folders";
 
@@ -2175,6 +2176,8 @@ export interface Engine extends EngineEventSubscriptions {
 	newPhoneOffer(): Promise<PhoneOffer>;
 	/** The phones paired with this desktop, and which are connected now. Read-only and safe to call again. */
 	listPhones(): Promise<PairedPhone[]>;
+	/** The problem reports paired phones sent (issue 1188), the newest first, each with the path of its file. Read-only and safe to call again. */
+	listPhoneReports(): Promise<SavedPhoneReport[]>;
 	/** Remove a phone: a connected one is told and let go at once, and it can pair again only with a new code. Answers with the phones left. */
 	revokePhone(request: { id: string }): Promise<PairedPhone[]>;
 }

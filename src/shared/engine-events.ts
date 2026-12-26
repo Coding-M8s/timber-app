@@ -5,6 +5,7 @@ import type { CrewPlanView } from "./crew-plan";
 import type { DispatchState } from "./dispatch";
 import type { RepositoryFetch } from "./git-fetch";
 import type { WorktreeHandoff } from "./handoff";
+import type { SavedPhoneReport } from "./phone/reports";
 import type { PairedPhone, PhoneBridgeStatus } from "./phone/settings";
 import type { ShownFileNews } from "./shown-files";
 import type { SidebarState } from "./sidebar-state";
@@ -170,6 +171,8 @@ export const ENGINE_EVENTS = {
 	speechChanged: { audience: "window", open: asIs<SpeechStatus>() },
 	/** The paired phones, each time one pairs, connects, disconnects, or is removed. */
 	phonesChanged: { audience: "window", open: ({ phones }: { phones: PairedPhone[] }) => phones },
+	/** The problem reports paired phones sent, each time one is saved (issue 1188), the newest first. */
+	phoneReportsChanged: { audience: "window", open: ({ reports }: { reports: SavedPhoneReport[] }) => reports },
 	/** The phone bridge's status, each time it changes without being asked, for example when the https address comes up. */
 	phoneStatusChanged: { audience: "window", open: asIs<PhoneBridgeStatus>() },
 } as const satisfies Record<string, EngineEvent<never, unknown>>;

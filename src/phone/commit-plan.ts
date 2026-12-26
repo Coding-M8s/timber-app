@@ -4,7 +4,7 @@ import { type GitCommand, type IndexWriteRequest, describeGitCommand, indexActio
 import { messageOf } from "../shared/error-message";
 import type { Worktree } from "../shared/model";
 import type { PhoneEngine } from "../shared/phone/methods";
-import { MAX_MESSAGE_BYTES } from "../shared/phone/protocol";
+import { fitsOneMessage } from "../shared/phone/protocol";
 import { confirmsPull, type PullConfirmSetting } from "../shared/pull-confirm-setting";
 import { type SyncActionKind, type SyncActionRequest, type SyncActionResult, SYNC_ACTION_KINDS, actionTargetOf, describeSyncStep, isPublishable, syncActionApplies, syncActionSteps } from "../shared/sync-actions";
 import { AREA_TITLES, fileKey, groupFileChanges } from "../mainview/changes-format";
@@ -115,16 +115,6 @@ export function commitPlan(place: CommitPlace, read: ReadChanges, toggled: Reado
 
 /** Why Commit is off when one of its requests would not fit in one message to the desktop. */
 export const TOO_LARGE = "Too many boxes were changed, or the message is too long, to send in one request. Change fewer boxes, or commit on the desktop.";
-
-/**
- * Whether a request fits in one message the bridge takes (`MAX_MESSAGE_BYTES`).
- * The sealed frame carries the JSON as base64, so it grows by a third; the
- * rest is room for the request's id and method, the box's tag, and the frame.
- */
-export function fitsOneMessage(params: unknown): boolean {
-	const bytes = new TextEncoder().encode(JSON.stringify(params)).length;
-	return bytes <= Math.floor(MAX_MESSAGE_BYTES * 3 / 4) - 1024;
-}
 
 /** How the Commit button ended: a commit, with the line Changes shows, or what stopped it. */
 export type CommitRun = { outcome: "committed"; note: string } | { outcome: "stopped"; problem: string };

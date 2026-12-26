@@ -15321,6 +15321,16 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `src/phone/screens/Attachments.tsx` draws the button, the sheet, and the
   tray. The store takes its browser (the photo and the thumbnail addresses)
   as an argument, so its tests run without a page and without React.
+- **Problem reports (issue 1188).** `src/shared/phone/reports.ts` holds the
+  request's reader and limits, `src/bun/phone-reports.ts`
+  (`createPhoneReports`) owns `phone-reports/` beside the settings file and takes
+  a screenshot from the upload store (`take`), and the bridge answers
+  `sendProblemReport` for the phone's live socket. The window reads them with
+  `listPhoneReports` and hears `phoneReportsChanged`. On the page,
+  `src/phone/report-log.ts` and `report-watch.ts` keep the last minute,
+  `report-format.ts` writes the text, `report-queue.ts` keeps reports until the
+  desktop has them, and `use-reports.ts` puts them in React. See
+  [docs/phone.md](phone.md#issue-1188-report-a-problem).
 - **Messages.** `src/shared/phone/protocol.ts`: a request is
   `{ id, method, params }`, answered `{ id, result }` or `{ id, error }`; an
   event is `{ event, data }`. The parsers are pure and shared by both ends.

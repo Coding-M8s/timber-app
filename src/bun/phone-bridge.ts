@@ -28,6 +28,8 @@ import type { PhoneFileSaves } from "./phone-file-saves";
 import type { PhoneAttempts } from "./phone-attempts";
 import type { PhoneClipStore } from "./phone-clips";
 import type { PhoneUploadStore } from "./phone-uploads";
+import type { PhoneReportStore } from "./phone-reports";
+import type { ProblemReport } from "../shared/phone/reports";
 
 /**
  * The phone bridge (see docs/phone.md): an http server for the built phone
@@ -161,6 +163,8 @@ export interface PhoneBridgeOptions {
 	terminals?: PhoneTerminalSource;
 	/** The files phones attach (issue 866). Without it, every upload call answers that attaching is not available. */
 	uploads?: PhoneUploadStore;
+	/** Where phones' problem reports are saved (issue 1188). Without it, sending one answers that reports are not available. */
+	reports?: PhoneReportStore;
 	/** Saves of files edited on a phone (issue 823). Without it, every save is refused. */
 	fileSaves?: PhoneFileSaves;
 	/** The clips phones record for the desktop to turn into words (issue 829). Without it, every clip call answers that dictation is not available. */
@@ -709,6 +713,14 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		return options.uploads;
 	}
 
+	/** Save a phone's problem report, when this socket is the phone's live one and the phone is still paired. Throws the plain reason otherwise. */
+	function saveReport(socket: Socket, report: ProblemReport): void {
+		if (options.reports === undefined) throw new Error("Problem reports are not available on this desktop.");
+		if (!stillConnected(socket)) throw new Error("This phone is not connected. Connect again to send the report.");
+		const { deviceId } = socket.data;
+		options.reports.save({ deviceId, name: pairing.device(deviceId)?.name ?? "Phone", ...(options.uploads && { uploads: options.uploads }) }, report);
+	}
+
 	/** The store for a phone's saves, when this socket is the phone's live one and the phone is still paired. Throws the plain reason otherwise. */
 	function savesFor(socket: Socket): PhoneFileSaves {
 		if (options.fileSaves === undefined) throw new Error("Saving files is not available on this desktop.");
@@ -755,6 +767,9 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			if (setPush(socket, subscription)) onChange?.();
 		},
 		newAppCode,
+		sendProblemReport: (socket, report) => {
+			saveReport(socket, report);
+		},
 		startFileSave: (socket, start) => savesFor(socket).start(socket, start),
 		fileSavePart: (socket, part) => {
 			savesFor(socket).part(socket, part);

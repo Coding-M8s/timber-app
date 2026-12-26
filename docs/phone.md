@@ -478,6 +478,9 @@ on its own live, paired socket. They change the desktop only in the folder
 `phone-uploads/` (see "Issue 866" below), and `sendUploads` types into a
 session, as `writeTerminal` does. Issue 949 lets it carry `enter: false`, which
 types the files without Enter. No other value is taken.
+Issue 1188 adds `sendProblemReport`, a write the bridge answers for the asking
+phone only. It saves a file beside the settings and runs and types nothing. See
+[Issue 1188](#issue-1188-report-a-problem).
 Issue 916 adds the reads `listChops` and `readChopOptions` and the write
 `runChop`, each in one exact shape (see "Issue 916" below). A phone never sends
 the text to run as its own: it says which chop, and what it showed of it.
@@ -545,8 +548,8 @@ about one method:
   `answer` calls on the page, which never says they may have run.
 - `waitMs`: a wait of its own, in place of its class's, keeping the class's
   words: 15 seconds for `setWorktreeTag`, `setHeaderColor`, and
-  `closeTerminal`; 30 seconds for the four moves of the Workspace list and
-  `sendUploads`; 60 seconds for `previewDone` and `finishFileSave`; 100 seconds for
+  `closeTerminal`; 30 seconds for the four moves of the Workspace list,
+  `sendUploads`, and `sendProblemReport`; 60 seconds for `previewDone` and `finishFileSave`; 100 seconds for
   `finishClip`. These do not
   follow the page's `timeoutMs`, `readTimeoutMs`, or `writeTimeoutMs` options,
   which the page itself never sets.
@@ -1594,6 +1597,8 @@ browser (`tests/phone-current-desktop.test.ts`).
 | The demo's folds, recent files, and drafts | Leaving the demo |
 | Saved folds, recent files, drafts, the icon's number, and, for a removed phone, its notifications | Forget |
 | Where the person left off | Forget, and another desktop's pairing kept |
+| Waiting problem reports | Forget, and another desktop's pairing kept |
+| A problem report being written | Forget, another desktop's pairing kept, and leaving the demo |
 
 ## Screens and Back (issue 1290)
 
@@ -1666,6 +1671,70 @@ into a bug report.
   one line each with its time in UTC, its event, and its reason. Where the
   browser does not let the page copy, the text shows in a box to copy by
   hand. Copy is off while the log is empty.
+
+## Issue 1188: report a problem
+
+Faults only a real phone has could not be looked into: the tests run in
+Chrome. "Report a problem" sends the paired desktop what the page saw, and the
+desktop keeps it as a file an agent can read.
+
+- **Where it is.** On the Settings screen, "Report a problem". The switch "Report
+  button on every screen" under it, off at first and kept on the phone, puts a
+  44px flag button at the right edge, halfway down, on every screen but Welcome
+  and Confirm, which have no desktop, and over any sheet. A tap on it does not
+  take the focus, so the report tells of the keyboard as it stood.
+- **What is sent.** One line of what went wrong (at most 500 characters), a text,
+  and optionally a screenshot picked from the phone's photos, which the page
+  draws again as a JPEG with a longest side of 1600 pixels. The screen shows the
+  whole text and the screenshot before Send, word for word.
+- **The text.** The time, the page's build (which starts with Timber's version),
+  the screen's name, `http` or `https` and nothing more of the address,
+  home-screen app or browser tab, the user agent with what can be told of the iOS
+  version (from iOS 26 the user agent keeps saying 18.6), the phone's switches,
+  the page's sizes now, and the last minute.
+- **The last minute.** The page always keeps it, in memory only, so a page that
+  loads again starts with none (`src/phone/report-log.ts` and
+  `report-watch.ts`). Window and visual viewport sizes, the viewport's offset and
+  zoom, the orientation, the safe areas, `100dvh`, `100lvh` and `100svh`, turns,
+  the keyboard, focus, screen changes, going out of sight, touches, scrolls, and
+  each time the turn repair writes the viewport tag again (issue 1159). After a
+  turn it looks again at 250, 750, 1500 and 4500 ms. A turn's line says the
+  sizes from before it and the sizes now.
+- **What it never holds.** No key or input event is listened to, and nothing is
+  read of a value, a text, a label, an address, or a data attribute. A focus or a
+  touch is the element's tag, input type and classes, and a touch's place. On the
+  key row and the answer buttons not even the place is kept, since which one was
+  touched is what was typed: it says "key row" or "answers". The note and the
+  screenshot are what the person chose to send; a screenshot may show anything
+  on the screen.
+- **Where it goes.** Only to the paired desktop, over the same connection as
+  everything else: encrypted over https or the sealed channel. The screenshot
+  goes first, in parts, as an attached file does, and `sendProblemReport` names
+  its upload.
+- **On the desktop.** `phone-reports/<id>/` beside the settings file
+  (`src/bun/phone-reports.ts`), folders 0700 and files 0600: `report.md`,
+  `screenshot.jpg`, and `meta.json` for the list. The newest 20 are kept, and
+  forgetting the app's settings on uninstall removes them. Settings, Phone lists
+  them under "Problem reports", each with Copy path.
+- **With the connection lost.** A report is kept on the phone
+  (`timber-phone-reports`) before it is sent, and sent on the next connect to the
+  same desktop, told by its long-term key, so pairing it again still sends it.
+  Each has an id of its own, and the desktop saves an id once, so a lost answer
+  makes no second copy. At most 3 wait, each with Discard and the reason the
+  desktop gave. A screenshot the phone has no room for is left out, and the page
+  says so.
+- **The demo** shows the same screens and sends nothing.
+- **Back.** The report lies over the screen it was opened from and stays when that
+  screen changes. The phone's back gesture closes it alone: since this issue the
+  gesture is the one's opened last of several shown sheets
+  (`src/phone/use-back-closes.ts`).
+
+### Not checked on a real phone
+
+Nothing here was run on an iPhone. Still to be tried, in Safari and in the
+home-screen app: a turn with the keyboard open and closed, a screenshot picked
+from Photos (and whether the page survives the picker), the button's place
+beside the notch, and a report made while the desktop is off.
 
 ## The demo
 
@@ -2774,6 +2843,8 @@ demo too); Back returns to Workspace. It holds, in order:
   "Dictate through the desktop" (issue 829) where the page can record.
 - "If the screen does not turn" (issue 1159), on an iPhone or iPad only: what to do. See
   [Issue 1159](#issue-1159-an-iphone-that-does-not-turn).
+- "Report a problem" (issue 1188), with Report, and the switch "Report button on
+  every screen". See [Issue 1188](#issue-1188-report-a-problem).
 - "Disconnect this phone from the desktop" ("Leave the demo" in the demo),
   with Disconnect, which forgets the desktop and goes to Welcome, or leaves
   the demo.

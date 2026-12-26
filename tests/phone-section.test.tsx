@@ -13,7 +13,7 @@ const SECURE_OFFER = { ...OFFER, link: "https://desk.tail1234.ts.net:7420/#offer
 
 const noop = () => {};
 const props = (more: Partial<PhoneSectionViewProps> = {}): PhoneSectionViewProps => ({
-	status: OFF, offer: null, phones: [], now: NOW, problem: null, onToggle: noop, onCopyLink: noop, onNewCode: noop, onRevoke: noop, onNotify: noop, onPermission: noop, onTest: noop, ...more,
+	status: OFF, offer: null, phones: [], reports: [], onCopyPath: noop, now: NOW, problem: null, onToggle: noop, onCopyLink: noop, onNewCode: noop, onRevoke: noop, onNotify: noop, onPermission: noop, onTest: noop, ...more,
 });
 const view = (more: Partial<PhoneSectionViewProps> = {}) => renderToStaticMarkup(<PhoneSectionView {...props(more)} />);
 
@@ -44,8 +44,8 @@ describe("Settings, Phone", () => {
 		expect(view()).toContain('<header class="settings-section-head"><h3');
 		expect(view()).not.toContain("<form");
 		expect(view()).not.toContain(">Save<");
-		expect(titles(view())).toEqual(["Connection", "Paired phones", "Phone notifications", "What phones may do"]);
-		expect(titles(view({ status: ON, offer: OFFER }))).toEqual(["Connection", "Pair a phone", "Paired phones", "Phone notifications", "What phones may do"]);
+		expect(titles(view())).toEqual(["Connection", "Paired phones", "Problem reports", "Phone notifications", "What phones may do"]);
+		expect(titles(view({ status: ON, offer: OFFER }))).toEqual(["Connection", "Pair a phone", "Paired phones", "Problem reports", "Phone notifications", "What phones may do"]);
 	});
 
 	test("every setting is the shared switch, and the addresses sit outside the switch's label (issue 597)", () => {
@@ -272,4 +272,17 @@ describe("Settings, Phone", () => {
 	test("no em dash in the section", () => {
 		expect(view({ status: ON, offer: OFFER, phones: [{ id: "a", name: "iPhone", connected: false, lastSeen: null, push: false }] })).not.toContain(String.fromCharCode(0x2014));
 	});
+});
+
+test("Problem reports say who sent each and what went wrong, with its path and Copy path (issue 1188)", () => {
+	expect(view()).toContain("No reports yet.");
+	const html = view({ reports: [
+		{ id: "b", at: NOW, phone: "Aphone", note: "The screen did not turn", path: "/config/phone-reports/b/report.md", screenshot: true },
+		{ id: "a", at: NOW - 60_000, phone: "Aphone", note: "", path: "/config/phone-reports/a/report.md", screenshot: false },
+	] });
+	expect(html).toContain("The screen did not turn");
+	expect(html).toContain("No description");
+	expect(html).toContain("/config/phone-reports/b/report.md");
+	expect(html).toContain("· Screenshot");
+	expect(html.match(/>Copy path</g)).toHaveLength(2);
 });

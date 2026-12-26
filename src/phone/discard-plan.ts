@@ -5,7 +5,8 @@ import { type IndexWriteRequest, describeGitCommand } from "../shared/index-writ
 import type { PhoneEngine } from "../shared/phone/methods";
 import { PERMISSION_REFUSED } from "../shared/phone/settings";
 import { AREA_TITLES, KIND_LABELS, groupFileChanges } from "../mainview/changes-format";
-import { type ReadChanges, fitsOneMessage } from "./commit-plan";
+import { type ReadChanges } from "./commit-plan";
+import { fitsOneMessage } from "../shared/phone/protocol";
 
 /**
  * The phone's Discard sheet (issue 458), as pure functions. The command is the desktop's own (`discardCommand`), and the

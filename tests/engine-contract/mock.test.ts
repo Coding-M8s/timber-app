@@ -9,6 +9,7 @@ import { dispatchesSuite } from "./suites/dispatches";
 import { speechSuite } from "./suites/speech";
 import { eventsSuite } from "./suites/events";
 import { historySuite } from "./suites/history";
+import { reportsSuite } from "./suites/reports";
 import { repositorySuite } from "./suites/repositories";
 import { terminalSuite } from "./suites/terminals";
 
@@ -16,6 +17,7 @@ import { terminalSuite } from "./suites/terminals";
 // and ./desktop.test.ts the events suite over the desktop engine's side of the events.
 repositorySuite("mock engine", mockEngine);
 backupsSuite("mock engine", mockEngine);
+reportsSuite("mock engine", mockEngine);
 changesSuite("mock engine", mockEngine);
 overlapsSuite("mock engine", mockEngine);
 crewSuite("mock engine", mockEngine);

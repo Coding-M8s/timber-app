@@ -114,6 +114,12 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   (issue 1094). It also takes typed tasks: a quick fix, or an issue made
   first (issue 1233). Not Start work, which starts one issue from
   the issues board and can also take over one someone else has.
+- **Problem report.** What a phone sends with "Report a problem": a line of
+  what went wrong, what its page saw (sizes, switches, and its last minute of
+  turns, keyboard, focus and touches), and maybe a screenshot. It holds no typed
+  text, terminal output, file contents, keys, or tokens beyond what the person
+  writes or shows in it. The desktop keeps each as a file for an agent.
+  src/shared/phone/reports.ts, src/bun/phone-reports.ts.
 - **Stacked start.** A blocked issue dispatched from its blocker's branch
   rather than after the blocker (issue 1241): chosen in Dispatch, off until
   picked. src/shared/stacked-start.ts.

@@ -38,6 +38,8 @@ const FIELDS = {
 	pasteByHand: ["paste-box"],
 	copyByHand: ["copy-box"],
 	settings: ["dictation-seconds"],
+	// "Report a problem", opened from Settings (issue 1188).
+	report: ["report-note"],
 	// The issues board's search, and its Filters sheet's Tracker (the sample repository has two) and Label (issue 919).
 	issues: ["issue-search"],
 	issueFilters: ["issue-tracker", "issue-label"],
@@ -284,6 +286,9 @@ test.skipIf(browserPath === null)("Settings' dictation box is 16px", async () =>
 	await screen("settings");
 	await phone!.until(`document.querySelector("[data-dictation=settings]")`, "the dictation rows showed");
 	await expectFields(FIELDS.settings);
+	await page.tap("[data-action=report-problem]");
+	await screen("report");
+	await expectFields(FIELDS.report);
 });
 
 test.skipIf(browserPath === null)("the editor's text, and its Find and Go to line field, are 16px (issue 823)", async () => {

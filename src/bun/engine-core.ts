@@ -14,6 +14,7 @@ import type { CrewPlanRunner } from "../shared/crew-plan-runner";
 import type { TerminalChange } from "../shared/terminal";
 import type { ArenaCommands } from "./arenas";
 import type { BackupCommands } from "./backups";
+import type { PhoneReportStore } from "./phone-reports";
 import type { BaseRefs } from "./base-refs";
 import type { BotOverviews } from "./bot-overviews";
 import type { CommitHistory } from "./commit-history";
@@ -49,7 +50,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "pauseCrew" | "readFollowUps" | "changeFollowUp";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "pauseCrew" | "readFollowUps" | "changeFollowUp";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
@@ -90,6 +91,8 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	readBranches(path: string): Promise<BranchSuggestion[] | null>;
 	/** Timber's recovery backups: the list, and deleting one or a leftover (see ./backups.ts). The window's alone. */
 	backups: Pick<BackupCommands, "list" | "remove">;
+	/** The problem reports phones sent (issue 1188, see ./phone-reports.ts). The window's alone. */
+	phoneReports: Pick<PhoneReportStore, "list">;
 	/** What a typed "Start from" base names, its fetch, and Sync base (see ./base-refs.ts). */
 	baseRefs: BaseRefs;
 	preferences: Pick<SavedPreferences, "load" | "save">;
@@ -170,6 +173,7 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 		// Only a repository in the list, so a request cannot read Git, or run Timber, anywhere else.
 		loadRepository: async path => await repositories.includes(path) ? parts.shown.reload(path) : null,
 		listBranches: async repository => await repositories.includes(repository) ? parts.readBranches(repository) : null,
+		listPhoneReports: async () => parts.phoneReports.list(),
 		readBackups: repository => parts.backups.list(repository),
 		// Deletes only as the person confirmed it: Timber checks the digest, or that the leftover is still one.
 		deleteBackup: request => parts.backups.remove(request),
