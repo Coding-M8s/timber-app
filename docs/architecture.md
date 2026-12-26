@@ -14586,6 +14586,16 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   bridge at launch when it is on. `TIMBER_PHONE_BRIDGE` does nothing now;
   `TIMBER_PHONE_HOST` still picks the address. The window reads the state
   through `phoneBridgeStatus` and `setPhoneBridge`.
+- **The switch (`src/bun/phone-switch.ts`, issue 1291).** `createPhoneSwitch`
+  holds the running bridge and does on, off, the status, the start at launch
+  or after late keys, and the secure check, dropping one from a bridge that
+  was since replaced. It imports nothing of Electrobun, so
+  `tests/phone-switch.test.ts` runs it over stand-ins, and the live phone
+  tests over a real bridge. `src/bun/index.ts` gives it `start`, which builds
+  the bridge's options for an address, so a new option never touches the
+  switch, and the app's own steps around a change: reviewing the phones'
+  alerts, telling the window the phones and the status, and what is watched.
+  Reading the bots and usage again after late keys stays in `index.ts`.
 - **`src/bun/phone-bridge.ts`.** `startPhoneBridge` starts one `Bun.serve`
   on one address (`phoneHost`: `TIMBER_PHONE_HOST` when it is exactly one
   of this computer's addresses, or the first IPv4 address of an interface
@@ -14606,7 +14616,7 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   issue 459).** `bridge.secure({ host, name, cert, key })` starts a second
   listener, with TLS, on the Tailscale IPv4, sharing the pages, sockets,
   and state of the http one; `secure(null)` stops it. After the http
-  listener is up, `startSecureKeeper` asks `tailscale status --json` (3
+  listener is up, the switch's `startSecureKeeper` asks `tailscale status --json` (3
   seconds), and when the tailnet offers certificates for this machine's
   name, runs `tailscale cert` (up to 2 minutes) into `phone-tls/` beside
   phone.json (folder 0700, files 0600), starts the listener, and pushes
@@ -15237,7 +15247,7 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   and one for the phones, still paced by `./listing-pace.ts`. Desktop
   notifications, ports, and the session save at quit keep the window's own
   attention, so a phone never counts as someone looking at the desktop.
-- **Wiring.** `src/bun/index.ts` starts the bridge only when phone.json says
+- **Wiring.** The switch starts the bridge only when phone.json says
   phones may connect. Its handlers are the phone's build of the one handler
   set, `phoneHandlers(createEngineCore(engineParts, { by: "phone" }))`, so
   its `listRepositories` and `loadRepository` are the window's own, with
@@ -15245,8 +15255,8 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   so are `listTerminals`, `listSidebarTags`, and `listTags`. A phone's
   `loadRepository` answers null for a path that is not a repository in the
   app's list, without reading it, so a phone never makes Timber or Git read
-  any other folder. `phoneBridge` is declared before the terminal sessions,
-  whose changes it passes on.
+  any other folder. `src/bun/index.ts` makes the switch before the terminal
+  sessions, whose changes the bridge passes on.
   The Engine calls for the phone section are `phoneBridgeStatus`,
   `setPhoneBridge`, `setPhoneNotify`, `newPhoneOffer`, `listPhones`, and `revokePhone`, with
   the `phonesChanged` rpc message sent on pair, connect, disconnect, and

@@ -9,6 +9,7 @@ import { type FileChanges, createFileChanges } from "../../src/bun/file-changes"
 import { createCommitHistory } from "../../src/bun/commit-history";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../../src/bun/phone-bridge";
 import { type PhonePairing, createPhonePairing } from "../../src/bun/phone-pairing";
+import type { PhoneSwitchOptions } from "../../src/bun/phone-switch";
 import { noFileChanges, noSyncSources, noTerminals, otherReads } from "./phone";
 import type { EngineCoreParts } from "../../src/bun/engine-core";
 import { type PartsOverrides, phoneTable } from "./engine-parts";
@@ -335,3 +336,12 @@ export async function pairWith(link: string): Promise<void> {
 	await onScreen("confirm");
 	await phone.tap(".button-main");
 }
+
+/** What a live test gives the phone switch beside its own bridge: no Tailscale, and nothing more of the app's to tell. */
+export const quietSwitch: Pick<PhoneSwitchOptions, "tailscale" | "warn" | "onSwitch" | "onOff" | "onCheck"> = {
+	tailscale: { status: async () => ({ problem: null }), certificate: async () => ({ ok: false, problem: "Tests have no Tailscale." }) },
+	warn: () => {},
+	onSwitch: () => {},
+	onOff: () => {},
+	onCheck: () => {},
+};

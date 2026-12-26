@@ -5,8 +5,9 @@ import { join, resolve } from "node:path";
 import { build } from "vite";
 import { createEventHub } from "../src/bun/event-hub";
 import { createFileChanges } from "../src/bun/file-changes";
-import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
+import { type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
+import { type PhoneSwitch, createPhoneSwitch } from "../src/bun/phone-switch";
 import { type RecentListings, createRecentListings } from "../src/bun/recent-listings";
 import { type RefreshPolicy, createRefreshPolicy } from "../src/bun/refresh-policy";
 import { type RepositoryList, createRepositoryList } from "../src/bun/repository-list";
@@ -21,7 +22,7 @@ import { serializeSettings } from "../src/shared/settings";
 import { type SidebarState, sameSidebarState, sidebarStateOf } from "../src/shared/sidebar-state";
 import type { WatchedWorktree } from "../src/shared/phone/watch-params";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
-import { quietTable } from "./support/phone-page";
+import { quietSwitch, quietTable } from "./support/phone-page";
 import { pressAndHold } from "./support/phone-press";
 import { REAL_TIMBER_TIMEOUT_MS, git, isolatedEnvironment, makeRepository, realTimber } from "./support/timber";
 
@@ -47,7 +48,8 @@ let sidebarTags: SidebarTagStore;
 let edits: WorktreeEdits;
 let handlers: PhoneHandlers;
 let policy: RefreshPolicy | null = null;
-let bridge: PhoneBridge | null = null;
+/** The desktop's on and off switch, over the bridge of this test. */
+let desktop: PhoneSwitch | null = null;
 let phone: PhonePage | null = null;
 let made = 0;
 
@@ -89,7 +91,7 @@ beforeAll(async () => {
 		// As src/bun/index.ts: the phones that watch the worktree, and the refresh policy's own pace.
 		onEdited: place => {
 			seen.reports.push(place.worktree);
-			bridge?.edited(place);
+			desktop?.bridge()?.edited(place);
 			policy?.changed(place.repository);
 		},
 		warn: () => {},
@@ -107,7 +109,7 @@ beforeAll(async () => {
 		window: (name, wire) => {
 			if (name === "sidebarChanged") seen.windowStates.push(wire as SidebarState);
 		},
-		phones: (name, data) => bridge?.send(name, data),
+		phones: (name, data) => desktop?.bridge()?.send(name, data),
 	});
 	settings.onSaved((before, after) => {
 		const state = sidebarStateOf(after);
@@ -136,7 +138,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
 	await phone?.close();
-	bridge?.stop();
+	desktop?.stop();
 	policy?.stop();
 	edits?.stop();
 	rmSync(root, { recursive: true, force: true });
@@ -145,8 +147,8 @@ afterAll(async () => {
 afterEach(async () => {
 	await phone?.close();
 	phone = null;
-	bridge?.stop();
-	bridge = null;
+	desktop?.stop();
+	desktop = null;
 	policy?.stop();
 	policy = null;
 	edits.stop();
@@ -157,26 +159,39 @@ afterEach(async () => {
 	seen.listReads = 0;
 });
 
-/** The bridge as src/bun/index.ts starts it for a phone, over the pairing file of this test, on `port` (0 for a free one). */
-function startDesktop(port = 0): PhoneBridge {
+/** The switch and its bridge as src/bun/index.ts makes them for a phone, over the pairing file of this test, on `port` (0 for a free one). */
+function makeDesktop(port = 0): PhoneSwitch {
 	const folder = join(root, "store");
 	mkdirSync(folder, { recursive: true });
-	policy ??= createRefreshPolicy({ announce: path => bridge?.send("repositoryChanged", { path }), readStamp: async () => null });
+	policy ??= createRefreshPolicy({ announce: path => desktop?.bridge()?.send("repositoryChanged", { path }), readStamp: async () => null });
 	const watching = createWatching({ attend: next => policy!.attend(next), setVisible: () => {} });
 	watching.window(hiddenWindow);
-	const started: PhoneBridge = startPhoneBridge({
-		host: "127.0.0.1",
-		port,
-		pageFolder,
-		handlers,
-		log: () => {},
-		pairing: createPhonePairing({ file: join(folder, "phone.json"), desktopName: "Test desktop" }),
-		edits,
-		onChange: () => watching.phone(started.connectedIds().size > 0),
+	const pairing = createPhonePairing({ file: join(folder, "phone.json"), desktopName: "Test desktop" });
+	const desk: PhoneSwitch = createPhoneSwitch({
+		pairing,
+		host: () => ({ ok: true, host: "127.0.0.1" }),
+		start: host => startPhoneBridge({
+			host,
+			port,
+			pageFolder,
+			handlers,
+			log: () => {},
+			pairing,
+			edits,
+			onChange: watchPhones,
+		}),
+		onStop: watchPhones,
+		...quietSwitch,
 	});
-	bridge = started;
-	return started;
+	function watchPhones(): void {
+		watching.phone((desk.bridge()?.connectedIds().size ?? 0) > 0);
+	}
+	desktop = desk;
+	return desk;
 }
+
+/** The desktop with Let phones connect turned on. */
+const startDesktop = () => makeDesktop().set(true);
 
 /** A new linked worktree of `sample` holding these committed files, and the list read again so the phone finds it. */
 async function makeWorktree(files: Record<string, string> = {}): Promise<string> {
@@ -211,7 +226,7 @@ const worktreeRow = (path: string) => `button[data-path=${JSON.stringify(path)}]
 
 /** Pair the page with the desktop and wait for the Workspace list. */
 async function openWorkspace(): Promise<void> {
-	phone = await openPhonePage(bridge!.newOffer().link);
+	phone = await openPhonePage(desktop!.bridge()!.newOffer().link);
 	await phone.until(`document.querySelector("[data-screen=confirm]")`, "the Confirm screen showed");
 	await phone.tap(".button-main");
 	// A tab on an iPhone loads once more after pairing (issue 860), which `until` waits through.
@@ -409,7 +424,7 @@ describe.skipIf(browserPath === null || realTimber === null)("the phone page hea
 
 	test("the bridge stopped and started again on the same port: the page goes back to Live by itself, shows what changed meanwhile, and hears edits again", async () => {
 		const worktree = await makeWorktree({ "a.txt": "one\n" });
-		const first = startDesktop();
+		startDesktop();
 		await openWorkspace();
 		await openChanges(worktree);
 		writeFileSync(join(worktree, "a.txt"), "two\n");
@@ -420,14 +435,15 @@ describe.skipIf(browserPath === null || realTimber === null)("the phone page hea
 		await phone!.tap("#commit-message");
 		await phone!.type("Kept through a lost connection");
 
-		const port = first.port;
-		first.stop();
+		// As a quit, and then a launch over the pairing read back from disk.
+		const port = desktop!.bridge()!.port;
+		desktop!.stop();
 		await arrives(`document.querySelector("[data-connection]")?.textContent !== "Live"`, "the page noticed the connection was lost");
 		// A change made while the desktop is away.
 		writeFileSync(join(worktree, "b.txt"), "meanwhile\n");
 		await Bun.sleep(1500);
 		seen.wanted.clear();
-		startDesktop(port);
+		makeDesktop(port).startIfOn();
 		const started = performance.now();
 		await arrives(`document.querySelector("[data-connection]")?.textContent === "Live"`, "the page went back to Live by itself", started, 40_000);
 		console.log(`desktop back to the page Live again: ${Math.round(performance.now() - started)} ms`);
