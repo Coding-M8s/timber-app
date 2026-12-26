@@ -397,8 +397,9 @@ starts WebKitWebDriver and its MiniBrowser and drives it over W3C WebDriver.
 when WebKitWebDriver (`WEBKIT_WEBDRIVER_BIN` names another) or MiniBrowser
 (`MINIBROWSER_BIN`) is missing. `bun run test:webkit` runs the files in
 `WEBKIT_TESTS` (`tests/support/webkit-tests.ts`), the tests of the wheel
-and of the window that never scrolls, that way under xvfb, one at a time,
-as the CI job `webkit` does; given files, it runs those.
+and of the window that never scrolls, that way under xvfb, one at a time;
+given files, it runs those. The CI job `webkit` splits them across two runners
+with `--shard`, balanced by Chrome's durations in `tests/timings.json`.
 `NOT_ON_WEBKIT_YET` lists every other browser test with why. A new browser
 test goes on one of the two lists, or `tests/webkit-tests.test.ts` fails.
 The phone page's tests run on Chrome only.

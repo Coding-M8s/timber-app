@@ -123,10 +123,16 @@ jobs:
   # the engine the desktop app draws with on Linux, through WebKitWebDriver
   # (issue 930; docs/decisions/0003-webkit-browser-tests.md). webkit2gtk-driver
   # brings WebKitWebDriver; libwebkit2gtk-4.1-0 brings the MiniBrowser it
-  # starts. Under xvfb, one file at a time (scripts/test-webkit.ts).
+  # starts. Under xvfb, one file at a time (scripts/test-webkit.ts), so the
+  # files are split across two runners, each with a display of its own.
   # Timber is installed as for the shards, so a listed test of a real
   # repository runs here too instead of being skipped.
   webkit:
+    name: webkit (${{ matrix.shard }}/2)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -141,7 +147,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 webkit2gtk-driver libgl1-mesa-dri xvfb
-      - run: bun run test:webkit
+      - run: bun run test:webkit --shard=${{ matrix.shard }}/2
 
   # Fallow: unused files, exports, and dependencies, import cycles, and the
   # complexity and CRAP of every function (package.json, check:fallow), on a

@@ -244,11 +244,12 @@ test("CI's desktop job builds the app and starts it under xvfb on ubuntu-24.04, 
 	expect(scripts["test:desktop"]).toBe("bun scripts/test-desktop.ts");
 });
 
-test("CI's webkit job runs the listed browser tests on WebKitGTK through WebKitWebDriver under xvfb on ubuntu-24.04, with Timber (issue 930)", () => {
+test("CI's webkit job runs the listed browser tests, split across two runners, on WebKitGTK through WebKitWebDriver under xvfb on ubuntu-24.04, with Timber (issue 930)", () => {
 	const job = workflow("ci.yml").jobs.webkit!;
 	expect(job["runs-on"]).toBe("ubuntu-24.04");
 	const steps = runs(job);
-	expect(steps.at(-1)).toBe("bun run test:webkit");
+	expect(job.strategy).toEqual({ "fail-fast": false, matrix: { shard: [1, 2] } });
+	expect(steps.at(-1)).toBe("bun run test:webkit --shard=${{ matrix.shard }}/2");
 	expect(steps).toContain("bun scripts/fetch-timber.ts --add-to-path");
 	const install = steps.find(run => run.includes("apt-get install"))!;
 	for (const name of ["libwebkit2gtk-4.1-0", "webkit2gtk-driver", "libgl1-mesa-dri", "xvfb"]) expect(install).toContain(name);
