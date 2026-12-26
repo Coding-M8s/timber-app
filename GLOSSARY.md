@@ -372,6 +372,12 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   the session as people see it. `TerminalSession` and `SessionKind` in
   src/shared/terminal.ts. "Chip" also names small labels, such as the review
   chip.
+- **Session start.** What a request to open a session may start: the checks on
+  it and their order, the same for the app and the mock engine. It answers a
+  plan or a refusal; launching the plan is not part of it. Not the "session
+  starts" (`SessionStarts`), the list of agents and multiplexers a phone's "+"
+  shows. `readSessionStart` and `resolveSessionStart` in
+  src/shared/session-start-rules.ts.
 - **Settle.** A stage, unstage, or discard in the Changes view settles at the
   first read of the list that began after it ended; that read says which
   paths the write moved. src/mainview/store/changes-view.ts.

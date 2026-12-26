@@ -5,6 +5,9 @@ Status: decided, no (issue 800). A spike of one working session on
 written or run for it; every finding below comes from reading the code and
 its Git history.
 
+Since issue 1285 the order of the checks on an open request is one module too:
+[decision 0005](0005-session-start.md).
+
 ## The question
 
 Two files carry the lifecycle of a terminal session:
@@ -97,14 +100,14 @@ the rule. Rows marked "not compared line by line" were read but not diffed.
 
 | Rule | Main process | Mock | Today |
 |---|---|---|---|
-| Checks on an open request, before anything is looked up | `lookUp` in terminals.ts | `open` | Shared: `checkOpenRequest` and the rest of `src/shared/open-request.ts` |
-| Arena attempt, agent from Settings, setup, rebase resolve, workflow's agent | `attemptOf`, `requestedAgent`, `timberRunOf`, `workflowOf` | `attemptOf`, `agentOf`, `setupOf`, `workflowLaunchOf` | Shared decisions; the reading around them is twice |
-| A multiplexer never starts with anything else | `lookUp`, `requestedMultiplexer` | `multiplexerOf`, `multiplexerSetupOf` | Twice, not compared line by line |
+| Checks on an open request, before anything is looked up | `lookUp` in terminals.ts | `look` | Shared: `readSessionStart` in `src/shared/session-start-rules.ts` (decision 0005) |
+| Arena attempt, agent from Settings, setup, rebase resolve, workflow's agent | `factsFor` | `mockFactsFor` | Shared: `resolveSessionStart` (decision 0005); only the looking up is twice |
+| A multiplexer never starts with anything else | `lookUp` | `look` | Shared: `readSessionStart` (decision 0005) |
 | Worktree must be listed | `findListedWorktree` (reads again) | `findWorktree` | Twice on purpose (docs/architecture.md says why) |
 | Session name: base, then first free number | `sessionBaseOf`, `defaultSessionName` | `sessionBaseNameOf`, `defaultSessionName` | Numbering shared (`src/shared/terminal.ts`); base twice |
 | Saved name and restore tag only for a shell, or an agent or a multiplexer from Settings; a conversation only for an agent | `savedPartsOf` (terminals-parts.ts) | `restoredNamesOf` | Twice |
 | Resume a conversation, or start fresh with a note | `settingsConversation`, `conversationPick` | `agentStartOf`, `resumeNoteOf` | Shared: `resumableAgent`, `agentStartArguments`, `conversationMissingNote`; the pick is twice |
-| A typed agent comes back in its conversation or as a shell | `startOf`, `typedOrPlanned` | `agentTyped`, `typeToAgent` mark it while it runs; `sleepingOf` saves it | Main only at start: the mock has no `typedAt`. Telling the agent is shared (`typedAgent`) |
+| A typed agent comes back in its conversation or as a shell | `startOf`, `typedOrPlanned` | `typedStartFor`, `typedStartOf`; `agentTyped`, `typeToAgent` mark it while it runs | Whether it may come back is shared (`typedAgentMayReturn`, decision 0005); the start is twice. Telling the agent is shared (`typedAgent`) |
 | Only terminal and agent sessions are kept in the host | `startSession`, `adopt` | `keptIfWanted` | Twice |
 | Status: probe answer, reports, prompts, resets | `takeEvent`, `answerProbe` | `print` | Shared scanner and records (`src/shared/program-status.ts`); the probe's rate limit is in terminals.ts and again in session-host-alerts.ts, not in the mock |
 | When a session became Working | `changed` | `print`, `end`, `goOnAsShell` | Shared: `withWorkingSince`, `recordsForWindow` |

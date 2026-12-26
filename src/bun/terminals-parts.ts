@@ -3,7 +3,7 @@
  * ./terminals.ts) that only the main process makes: what a session is named
  * after, and when a waiting prompt is looked at again. Which requests are
  * turned down, and what a refusal says was not started, the mock engine
- * decides alike, so they are in ../shared/open-request.ts. Nothing here
+ * decides alike, so they are in ../shared/session-start-rules.ts. Nothing here
  * starts, reads, or waits for anything.
  */
 import type { DeliveredText } from "../shared/agent-prompt";

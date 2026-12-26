@@ -5,7 +5,7 @@ import { SLEEP_REFUSALS, type SessionsSlept, type SleepOutcome, readsAsTyped, wo
 import { agentWrappedPath, currentFolderReport, terminalSample, testFailures } from "../terminal-sample";
 import { MOCK_SCREENSHOT } from "./mock-worktree-files";
 import { type AgentSetting, agentCommand, rowAgent } from "../../shared/agent";
-import { type MultiplexerSetting, findMultiplexer, multiplexerCommand, multiplexerSessionName } from "../../shared/multiplexer";
+import { type MultiplexerSetting, multiplexerCommand, multiplexerSessionName } from "../../shared/multiplexer";
 import type { ArenaLaunch } from "../../shared/arenas";
 import type { AgentLookup } from "../../shared/agent-lookup";
 import { type ModelChoice, applyModelChoice, choiceOf, hasChoice } from "../../shared/agent-model";
@@ -31,9 +31,8 @@ import {
 } from "../../shared/saved-sessions";
 import { notFoundOnPath } from "../../shared/search-path";
 import type { WorkflowList } from "../../shared/workflows";
-import {
-	type ChopInput, type OpenRefusal, attemptLaunchOf, checkOpenRequest, noPausedRebase, notStartedWords, overridesWorkflow, requestedAgentName, requestedAttemptOf, requestedResolveOf, requestedSetupOf, requestedSignInOf, resolveCommandOf, savedAgentCalled, setupCommandOf, signInLaunchOf, workflowAgentOf,
-} from "../../shared/open-request";
+import { type ChopInput, type OpenRefusal, overridesWorkflow } from "../../shared/open-request";
+import { type Fact, type SessionStartPlan, type SignInRow, type StartFacts, type StartWants, readSessionStart, resolveSessionStart } from "../../shared/session-start-rules";
 import { createSessionWakes } from "../../shared/session-wakes";
 import { NEW_CONVERSATION_ID, type StartGate, type StartPreview } from "../../shared/sleeping-sessions";
 import { mockHash } from "./mock-history";
@@ -358,127 +357,61 @@ export interface MockAttempt {
 /** A pretend executable's full path: as given when it is one, else as found on the pretend PATH. */
 const onPath = (program: string) => program.startsWith("/") ? program : `/usr/local/bin/${program}`;
 
-/** The arena attempt a request asks for, from Timber's pretend answer, decided as the main process decides it (`requestedAttemptOf`, `attemptLaunchOf`). Null when the request asks for none. */
-export function attemptOf(
-	request: OpenTerminalRequest,
-	arenaLaunch: (repository: string, worktree: string, arena: string, attempt: string) => ArenaLaunch,
-): { ok: true; attempt: MockAttempt | null } | OpenRefusal {
-	const wanted = requestedAttemptOf(request);
-	if (!wanted.ok || wanted.attempt === null) return wanted.ok ? { ok: true, attempt: null } : wanted;
-	const { arena, attempt } = wanted.attempt;
-	const started = attemptLaunchOf(attempt, request.worktree, arenaLaunch(request.repository, request.worktree, arena, attempt));
-	return started.ok ? { ok: true, attempt: { label: attempt, argv: started.launch.argv } } : started;
+/** The pretend answers a start is resolved with. */
+export interface MockStartSources {
+	agents: () => readonly AgentSetting[];
+	multiplexers: () => readonly MultiplexerSetting[];
+	timber: () => TimberStatus;
+	arenaLaunch: (repository: string, worktree: string, arena: string, attempt: string) => ArenaLaunch;
+	workflows: (repository: string) => Promise<WorkflowList>;
+	/** Whether a pretend rebase is paused in a worktree now. */
+	paused: (worktree: string) => boolean;
+	/** The agent executables acted out as not found on the PATH. */
+	missing: readonly string[];
 }
 
-/** The agent from Settings the request names, or null when it names none, decided as the main process decides it (`requestedAgentName`, `savedAgentCalled`). */
-export function agentOf(request: OpenTerminalRequest, agents: () => readonly AgentSetting[]): { ok: true; agent: AgentSetting | null } | OpenRefusal {
-	const asked = requestedAgentName(request);
-	if (!asked.ok || asked.name === null) return asked.ok ? { ok: true, agent: null } : asked;
-	return savedAgentCalled(agents(), asked.name);
-}
+const fact = <Value>(value: Value): Fact<Value> => ({ ok: true, value });
 
 /**
- * The login Sign in asks for (issue 348), decided as the main process
- * decides it (`requestedSignInOf`, `signInLaunchOf`), or null when it asks
- * for none. No file is followed in the browser: the executable's own name
- * says whether it is the agent's, and one acted out as `missing` is not found.
+ * A saved agent's row as Sign in needs it. No file is followed in the
+ * browser: the executable's own name says whether it is the agent's, and one
+ * acted out as `missing` is not found.
  */
-export function signInOf(
-	request: OpenTerminalRequest, chop: ChopInput | undefined, editor: unknown, agents: () => readonly AgentSetting[], missing: readonly string[],
-): { ok: true; launch: MockLaunch | null } | OpenRefusal {
-	const asked = requestedSignInOf(request, chop, editor);
-	if (!asked.ok || asked.signIn === null) return asked.ok ? { ok: true, launch: null } : asked;
-	const saved = savedAgentCalled(agents(), asked.signIn.agent);
-	if (!saved.ok) return saved;
-	const { agent } = saved;
+export function mockSignInRow(agent: AgentSetting, missing: readonly string[]): SignInRow {
 	const built = agentCommand(agent);
 	const known = built.ok && !missing.includes(built.executable) ? rowAgent(agent, built.executable) : null;
-	const row = built.ok && known !== null ? { executable: built.executable, agent: known, own: agentByExecutable(built.executable)?.id === known.id } : null;
-	const login = signInLaunchOf(agent.name, row, asked.signIn.shown);
-	if (!login.ok) return login;
-	return { ok: true, launch: { name: `Sign in to ${agent.name}`, executable: login.executable, arguments: login.arguments, command: `The command of ${agent.name}`, section: "Settings, Agents" } };
+	return built.ok && known !== null ? { executable: built.executable, agent: known, own: agentByExecutable(built.executable)?.id === known.id } : null;
 }
 
-/** The multiplexer from Settings the request names, or null when it names none, decided as the main process decides it. */
-export function multiplexerOf(request: OpenTerminalRequest, agent: AgentSetting | null, multiplexers: () => readonly MultiplexerSetting[]): { ok: true; multiplexer: MultiplexerSetting | null } | OpenRefusal {
-	if (request.multiplexer === undefined) return { ok: true, multiplexer: null };
-	if (typeof request.multiplexer !== "string" || agent !== null || request.agent !== undefined) {
-		return refusal("not-configured", "The request names no multiplexer, or an agent as well. Nothing was started.");
-	}
-	if (request.timberWorktreeSetup !== undefined || request.timberRebaseResolve !== undefined) return refusal("failed", "A multiplexer cannot start together with a Timber command. Nothing was started.");
-	const found = findMultiplexer(multiplexers(), request.multiplexer);
-	return found === null ? refusal("not-configured", `No multiplexer called "${request.multiplexer}" is set in Settings, Multiplexers. Nothing was started.`) : { ok: true, multiplexer: found };
-}
-
-/** The multiplexer the request names, then the Timber setup it asks for, which an agent or the multiplexer may not be started with (`multiplexerOf`, `setupOf`). */
-export function multiplexerSetupOf(
-	request: OpenTerminalRequest, agent: AgentSetting | null, multiplexers: () => readonly MultiplexerSetting[], timber: () => TimberStatus,
-	chop?: ChopInput, paused: (worktree: string) => boolean = () => false,
-): { ok: true; multiplexer: MultiplexerSetting | null; setup: string[] | null } | OpenRefusal {
-	const mux = multiplexerOf(request, agent, multiplexers);
-	if (!mux.ok) return mux;
-	const setup = setupOf(request, agent ?? mux.multiplexer, timber, chop, paused);
-	return setup.ok ? { ok: true, multiplexer: mux.multiplexer, setup: setup.setup } : setup;
+/** The repository's workflows as they are now, and the saved agents, read after them, when the request names a picked one. */
+async function workflowFacts(repository: string, workflowAgent: NonNullable<OpenTerminalRequest["workflowAgent"]>, sources: MockStartSources): Promise<StartFacts> {
+	const list = overridesWorkflow(workflowAgent) ? null : await sources.workflows(repository).catch((error): WorkflowList => ({ ok: false, message: `${error instanceof Error ? error.message : String(error)}.` }));
+	return { kind: "workflow", list, agents: fact(workflowAgent.agent === undefined ? [] : sources.agents()) };
 }
 
 /**
- * The Timber command the request asks for, from the Timber found now, or null
- * when it asks for none, decided as the main process decides it
- * (`timberRunOf`): a worktree's setup, or resolving its paused rebase, only
- * while one is paused there (`paused`).
+ * Look up the one thing a request wants to be resolved with, from the
+ * pretend data. A promise only for a workflow's agent, so any other session
+ * is there as soon as it was asked for.
  */
-export function setupOf(
-	request: OpenTerminalRequest, agent: AgentSetting | null, timber: () => TimberStatus, chop?: ChopInput, paused: (worktree: string) => boolean = () => false,
-): { ok: true; setup: string[] | null } | OpenRefusal {
-	const resolve = requestedResolveOf(request, chop);
-	if (!resolve.ok) return resolve;
-	const asked = requestedSetupOf(request, agent !== null);
-	if (!asked.ok) return asked;
-	if (resolve.resolve !== null) {
-		const command = resolveCommandOf(timber(), request.worktree, resolve.resolve);
-		if (!command.ok) return command;
-		return paused(request.worktree) ? { ok: true, setup: [command.timber, ...command.arguments] } : noPausedRebase(request.worktree);
+export function mockFactsFor({ repository, worktree, workflowAgent }: OpenTerminalRequest, wants: StartWants, sources: MockStartSources): StartFacts | Promise<StartFacts> {
+	switch (wants.kind) {
+		case "none": return { kind: "none" };
+		case "attempt": return { kind: "attempt", launch: fact(sources.arenaLaunch(repository, worktree, wants.arena, wants.attempt)) };
+		case "agent": return { kind: "agent", agents: fact(sources.agents()) };
+		case "multiplexer": return { kind: "multiplexer", multiplexers: fact(sources.multiplexers()) };
+		case "sign-in": return { kind: "sign-in", agents: fact(sources.agents()), row: agent => mockSignInRow(agent, sources.missing) };
+		case "setup": return { kind: "setup", timber: fact(sources.timber()) };
+		case "resolve": return { kind: "resolve", timber: fact(sources.timber()), paused: sources.paused(worktree) };
+		case "workflow": return workflowFacts(repository, workflowAgent!, sources);
 	}
-	if (asked.setup === null) return { ok: true, setup: null };
-	const command = setupCommandOf(timber(), request.worktree, asked.setup);
-	return command.ok ? { ok: true, setup: [command.timber, ...command.arguments] } : command;
 }
 
-/**
- * The agent a workflow's agent request starts: what the workflow sets now,
- * never what the window saw, or else the one the person picked, decided as
- * the main process decides it (`workflowAgentOf`). Answers the agent from
- * Settings to start, which is `agent` unless the pick is used.
- */
-export async function workflowLaunchOf(
-	request: OpenTerminalRequest & { workflowAgent: NonNullable<OpenTerminalRequest["workflowAgent"]> },
-	agents: () => readonly AgentSetting[],
-	workflows: (repository: string) => Promise<WorkflowList>,
-): Promise<{ ok: true; launch: MockLaunch | null; agent: AgentSetting | null } | OpenRefusal> {
-	const { workflowAgent } = request;
-	const name = workflowAgent.workflow;
-	// An override (issue 769) starts the picked agent, and the workflow is not read.
-	const list = overridesWorkflow(workflowAgent) ? null : await workflows(request.repository).catch((error): WorkflowList => ({ ok: false, message: `${error instanceof Error ? error.message : String(error)}.` }));
-	const chosen = workflowAgentOf(request, list);
-	if (!chosen.ok) return chosen;
-	if (chosen.command !== null) {
-		const launch = { name, executable: chosen.command.command, arguments: [...chosen.command.args], command: `The agent command of the ${name} workflow`, section: "Timber's settings" };
-		return { ok: true, launch, agent: null };
-	}
-	const picked = savedAgentCalled(agents(), chosen.picked);
-	return picked.ok ? { ok: true, launch: null, agent: picked.agent } : picked;
-}
-
-
-/** What did not start, for the answer that the worktree is not listed, in the main process's words (`notStartedWords`). */
-export function notStartedOf(
-	request: OpenTerminalRequest,
-	started: { chop: ChopInput | undefined; editor: MockEditorLaunch | undefined; attempt: MockAttempt | null; agent: AgentSetting | null; setup: string[] | null },
-): string {
-	const { chop, editor, attempt, agent, setup } = started;
-	return notStartedWords({
-		attempt: attempt?.label ?? null, agent: agent?.name ?? null, workflow: request.workflowAgent?.workflow ?? null, editor: editor !== undefined, setup: setup === null ? null : request.timberRebaseResolve !== undefined ? "Resolve" : "Setup", chop,
-	});
+/** What the plan launches besides an agent from Settings, an editor, or a multiplexer: a login, or a workflow's own command. */
+export function plannedLaunchOf({ signIn, workflow }: Pick<SessionStartPlan, "signIn" | "workflow">, workflowName: string | undefined): MockLaunch | null {
+	if (signIn !== null) return { name: signIn.name, executable: signIn.executable, arguments: signIn.arguments, command: `The command of ${signIn.agent.name}`, section: "Settings, Agents" };
+	if (workflow === null) return null;
+	return { name: workflowName!, executable: workflow.command, arguments: [...workflow.args], command: `The agent command of the ${workflowName} workflow`, section: "Timber's settings" };
 }
 
 /**
@@ -1152,54 +1085,47 @@ export function createMockTerminals(
 		return (opened.kind === "terminal" || opened.kind === "agent") && options.keepSessions?.() === true ? { ...opened, kept: true } : opened;
 	}
 
-	/** What a request would start, or why it cannot. Starts nothing. Waits only for a workflow's agent, so any other session is there as soon as it was asked for. */
+	/** What a request would start, or why it cannot, by the main process's rules (../../shared/session-start-rules.ts). Starts nothing. Waits only for a workflow's agent, so any other session is there as soon as it was asked for. */
 	function look(request: OpenTerminalRequest, chop?: ChopInput, editor?: MockEditorLaunch) {
-		const refuse = (result: OpenTerminalResult): OpenRefusal => ({ ok: false, result });
-		if (failing) return refuse(structuredClone(failing));
-		const checked = checkOpenRequest(request, chop, editor);
-		if (!checked.ok) return checked;
-		chop = checked.chop;
-		const arena = attemptOf(request, arenaLaunch);
-		if (!arena.ok) return refuse(arena.result);
-		const picked = agentOf(request, agents);
-		if (!picked.ok) return refuse(picked.result);
-		const setupRead = multiplexerSetupOf(request, picked.agent, multiplexers, timber, chop, options.rebasePaused);
-		if (!setupRead.ok) return refuse(setupRead.result);
-		// The agent to start: from Settings, or what the workflow sets now, never what the window saw. Timber is asked only for a workflow's agent.
-		const { workflowAgent } = request;
-		const chosen = workflowAgent === undefined ? { ok: true as const, launch: null, agent: picked.agent } : workflowLaunchOf({ ...request, workflowAgent }, agents, workflows);
-		const picks = { chop, editor, attempt: arena.attempt, setup: setupRead.setup, multiplexer: setupRead.multiplexer };
-		return chosen instanceof Promise ? chosen.then(found => lookChosen(request, found, picks)) : lookChosen(request, chosen, picks);
+		if (failing) return { ok: false, result: structuredClone(failing) } as const;
+		const asked = readSessionStart(request, chop, editor);
+		if (!asked.ok) return asked;
+		const { read } = asked;
+		const planned = (facts: StartFacts) => {
+			const resolved = resolveSessionStart(read, facts);
+			return resolved.ok ? lookPlanned(request, resolved.plan, editor) : resolved;
+		};
+		const facts = mockFactsFor(request, read.wants, { agents, multiplexers, timber, arenaLaunch, workflows, paused: options.rebasePaused ?? (() => false), missing });
+		return facts instanceof Promise ? facts.then(planned) : planned(facts);
 	}
 
 	/** How the agent typed into the saved Terminal chip a request opens again starts, from the saved sessions only, never from the request, as the main process has it. Null for any other request. */
-	function typedStartFor({ restore, resume }: OpenTerminalRequest): MockTypedStart | null {
-		if (!isRestoreTag(restore) || resume !== undefined) return null;
+	function typedStartFor({ restore }: OpenTerminalRequest): MockTypedStart | null {
+		if (!isRestoreTag(restore)) return null;
 		const session = carry.pending().get(restore.worktree)?.find(entry => entry.index === restore.index)?.session;
 		return session?.kind === "terminal" && session.typed !== undefined ? typedStartOf(session.typed, agents(), missing, goneConversations) : null;
 	}
 
-	/** The rest of `look`, once the agent to start is known. */
-	function lookChosen(request: OpenTerminalRequest, chosen: Awaited<ReturnType<typeof workflowLaunchOf>>, { chop, editor, attempt, setup, multiplexer }: Pick<MockSessionParts, "chop" | "editor" | "attempt" | "setup"> & { multiplexer: MultiplexerSetting | null }) {
+	/** The rest of `look`, once the plan says what may start: find the worktree, then act out its launch. */
+	function lookPlanned(request: OpenTerminalRequest, plan: SessionStartPlan, editor: MockEditorLaunch | undefined) {
 		const refuse = (result: OpenTerminalResult): OpenRefusal => ({ ok: false, result });
-		if (!chosen.ok) return refuse(chosen.result);
-		const { agent } = chosen;
-		const signIn = signInOf(request, chop, editor, agents, missing);
-		if (!signIn.ok) return refuse(signIn.result);
+		const { chop, agent, multiplexer } = plan;
+		const attempt = plan.attempt === null ? null : { label: plan.attempt.label, argv: plan.attempt.launch.argv };
+		const setup = plan.run === null ? null : [plan.run.timber, ...plan.run.arguments];
+		const signIn = plan.signIn !== null;
 		const starter = agent ?? multiplexer;
 		const worktree = findWorktree(request.repository, request.worktree);
-		if (!worktree) return refuse({ outcome: "not-listed", message: `Timber lists no worktree at ${request.worktree} in ${request.repository}. ${notStartedOf(request, { chop, editor, attempt, agent: starter, setup })} Refresh the list.` });
-		const { resume, savedName, restored } = restoredNamesOf(request, chop, agent, setup, attempt, editor !== undefined || signIn.launch !== null);
+		if (!worktree) return refuse({ outcome: "not-listed", message: `Timber lists no worktree at ${request.worktree} in ${request.repository}. ${plan.notStarted} Refresh the list.` });
+		const { resume, savedName, restored } = restoredNamesOf(request, chop, agent, setup, attempt, editor !== undefined || signIn);
 		const launched = multiplexer ? multiplexerLaunchOf(multiplexer, multiplexerSessionName(request.repository, worktree.branch, request.worktree))
-			: signIn.launch !== null ? { ok: true as const, launch: signIn.launch } : launchOf(editor, agent, chosen.launch);
+			: launchOf(editor, agent, plannedLaunchOf(plan, request.workflowAgent?.workflow));
 		if (!launched.ok) return refuse(launched.result);
-		// Only what would be a plain shell.
-		const typed = [launched.launch, attempt, setup, chop ?? null].every(part => part === null) ? typedStartFor(request) : null;
+		const typed = plan.typedAgentMayReturn ? typedStartFor(request) : null;
 		const shelled = chosenShellOf(request, typed === null ? launched.launch : typed.launch, editor, agent, starter, missing);
 		if (!shelled.ok) return refuse(shelled.result);
 		const { launch } = shelled;
-		const { started, shell, args } = startedOf({ agent, launch, editor, multiplexer, setup, attempt, signIn: signIn.launch !== null, typed }, shelled, resume, goneConversations);
-		const parts: MockSessionParts = { chop, editor, launch, attempt, agent, multiplexer, signIn: signIn.launch !== null, typed, setup, savedName, shell, args };
+		const { started, shell, args } = startedOf({ agent, launch, editor, multiplexer, setup, attempt, signIn, typed }, shelled, resume, goneConversations);
+		const parts: MockSessionParts = { chop, editor, launch, attempt, agent, multiplexer, signIn, typed, setup, savedName, shell, args };
 		return { ok: true as const, worktree, parts, started, resume: typed?.conversation ?? resume, restored };
 	}
 

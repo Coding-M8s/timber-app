@@ -1,12 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
-	type MockLaunch, type MockSessionParts, actedOf, agentOf, agentStartOf, attemptOf, commandOf, greetingOf, launchOf, launchWhat,
-	MOCK_RESOLVE_FAILURE, createMockTerminals, launchedShell, notStartedOf, restoredNamesOf, resumeNoteOf, sessionBaseNameOf, sessionKindOf, sessionOf, setupOf, workflowLaunchOf,
+	type MockLaunch, type MockSessionParts, actedOf, agentStartOf, commandOf, greetingOf, launchOf, launchWhat,
+	MOCK_RESOLVE_FAILURE, createMockTerminals, launchedShell, restoredNamesOf, resumeNoteOf, sessionBaseNameOf, sessionKindOf, sessionOf,
 } from "../src/mainview/engine/mock-terminals";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import { createEngineEventHub } from "../src/shared/engine-events";
 import type { AgentSetting } from "../src/shared/agent";
-import type { ArenaLaunch } from "../src/shared/arenas";
 import { SLEEP_REFUSALS } from "../src/shared/sleep";
 import type { OpenTerminalRequest, OpenTerminalResult } from "../src/shared/terminal";
 import type { WorkflowList } from "../src/shared/workflows";
@@ -26,31 +25,6 @@ const parts = (extra: Partial<MockSessionParts> = {}): MockSessionParts => ({
 });
 const failedWith = (answer: { ok: true } | { ok: false; result: OpenTerminalResult }) => (answer.ok || !("message" in answer.result) ? null : answer.result.message);
 
-describe("attemptOf", () => {
-	const ready: ArenaLaunch = { outcome: "ready", argv: ["codex", "go"], cwd: worktree.path, environment: {}, unset: [] };
-	const arena = (answer: ArenaLaunch) => () => answer;
-	const wanted = { arenaAttempt: { arena: "speed", attempt: "a1" } };
-
-	test("no attempt asked for", () => {
-		expect(attemptOf(base, arena(ready))).toEqual({ ok: true, attempt: null });
-	});
-
-	test("Timber says what the attempt runs", () => {
-		expect(attemptOf(asked(wanted), arena(ready))).toEqual({ ok: true, attempt: { label: "a1", argv: ["codex", "go"] } });
-	});
-
-	test("a request with anything else, or bad names, cannot be read", () => {
-		expect(failedWith(attemptOf(asked({ ...wanted, agent: "Claude" }), arena(ready)))).toBe("The request for an arena attempt cannot be read. Nothing was started.");
-		expect(failedWith(attemptOf(asked({ arenaAttempt: { arena: "../x", attempt: "a1" } }), arena(ready)))).toBe("The request for an arena attempt cannot be read. Nothing was started.");
-	});
-
-	test("Timber's answers that start nothing", () => {
-		expect(attemptOf(asked(wanted), arena({ outcome: "failed", message: "no arena" }))).toEqual({ ok: false, result: { outcome: "failed", message: "no arena" } });
-		expect(attemptOf(asked(wanted), arena({ outcome: "no-agent" }))).toMatchObject({ ok: false, result: { outcome: "not-configured" } });
-		expect(failedWith(attemptOf(asked(wanted), arena({ ...ready, cwd: "/elsewhere" })))).toBe(`Timber gives /elsewhere as the folder of a1, not ${worktree.path}. Nothing was started.`);
-	});
-});
-
 describe("the mock's open decides as the main process", () => {
 	const terminals = () => createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), agents);
 
@@ -61,6 +35,20 @@ describe("the mock's open decides as the main process", () => {
 		expect(await mock.openChopTerminal(base, { ...command, text: "a\rb" })).toEqual(cannot);
 		expect(await mock.openChopTerminal(asked({ agent: "Claude" }), { kind: "prompt", text: "  " })).toEqual({ outcome: "failed", message: "The prompt cannot be sent to an agent. Nothing was started." });
 		expect(await mock.listTerminals()).toEqual([]);
+	});
+
+	test("a multiplexer starts nothing with a chop or an editor, which the mock once opened (issue 1285)", async () => {
+		const mock = createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), agents, undefined, undefined, undefined, undefined, { multiplexers: () => [{ name: "tmux", command: "tmux attach" }] });
+		const together = { outcome: "failed", message: "A multiplexer cannot start together with an agent, a workflow, an arena attempt, an editor, or a chop. Nothing was started." } as const;
+		expect(await mock.openChopTerminal(asked({ multiplexer: "tmux" }), command)).toEqual(together);
+		expect(await mock.openEditorTerminal(asked({ multiplexer: "tmux" }), editor)).toEqual(together);
+		expect(await mock.listTerminals()).toEqual([]);
+	});
+
+	test("Sign in on a worktree that is not listed names the login that did not start (issue 1285)", async () => {
+		const shown = "claude auth login";
+		const result = await createMockTerminals(() => null, agents).openTerminal(asked({ signIn: { agent: "Claude", shown } }));
+		expect(result).toEqual({ outcome: "not-listed", message: `Timber lists no worktree at ${worktree.path} in /work/timber. Sign in to Claude was not started. Refresh the list.` });
 	});
 
 	test("an arena attempt that is no record cannot be read, rather than failing to read it", async () => {
@@ -270,97 +258,6 @@ describe("columns a phone lends (issue 862)", () => {
 	});
 });
 
-describe("notStartedOf", () => {
-	const none = { chop: undefined, editor: undefined, attempt: null, agent: null, setup: null };
-
-	test("names what did not start in the main process's words", () => {
-		expect(notStartedOf(base, { ...none, editor })).toBe("The editor was not started.");
-		expect(notStartedOf(base, { ...none, attempt: { label: "a1", argv: [] } })).toBe("a1 was not started.");
-		expect(notStartedOf(base, { ...none, agent: claude })).toBe("Claude was not started.");
-		expect(notStartedOf(asked({ workflowAgent: { workflow: "review" } }), none)).toBe("The agent of the review workflow was not started.");
-		expect(notStartedOf(asked({ timberWorktreeSetup: {} }), { ...none, setup: ["setup"] })).toBe("Setup was not started.");
-		expect(notStartedOf(base, { ...none, chop: command })).toBe("Build was not started.");
-		expect(notStartedOf(base, none)).toBe("No terminal was started.");
-	});
-});
-
-describe("agentOf", () => {
-	test("the agent the request names", () => {
-		expect(agentOf(base, agents)).toEqual({ ok: true, agent: null });
-		expect(agentOf(asked({ agent: "Claude" }), agents)).toEqual({ ok: true, agent: claude });
-		expect(agentOf(asked({ agent: 3 as never }), agents)).toEqual({ ok: false, result: { outcome: "not-configured", message: "The request names no agent. Nothing was started." } });
-		expect(failedWith(agentOf(asked({ agent: "Grok" }), agents))).toBe(`No agent called "Grok" is set in Settings, Agents. Nothing was started.`);
-	});
-});
-
-describe("setupOf", () => {
-	const ready = () => ({ state: "ready", source: "path", path: "/bin/timber", version: "1" }) as never;
-
-	test("no setup asked for", () => {
-		expect(setupOf(base, null, ready)).toEqual({ ok: true, setup: null });
-	});
-
-	test("the setup command from the Timber found now", () => {
-		const setup = setupOf(asked({ timberWorktreeSetup: {} }), null, ready);
-		expect(setup.ok && setup.setup?.[0]).toBe("/bin/timber");
-	});
-
-	test("resolving a paused rebase runs timber rebase --resolve, only while the rebase is paused there", () => {
-		const paused = () => true;
-		expect(setupOf(asked({ timberRebaseResolve: { note: "keep $(x)" } }), null, ready, undefined, paused))
-			.toEqual({ ok: true, setup: ["/bin/timber", "rebase", "--resolve", "--resolve-note=keep $(x)", "--", worktree.path] });
-		expect(setupOf(asked({ timberRebaseResolve: {} }), null, ready, undefined, paused)).toEqual({ ok: true, setup: ["/bin/timber", "rebase", "--resolve", "--", worktree.path] });
-		expect(failedWith(setupOf(asked({ timberRebaseResolve: {} }), null, ready))).toStartWith("No rebase is paused in");
-		expect(failedWith(setupOf(asked({ timberRebaseResolve: {}, agent: "Claude" }), claude, ready, undefined, paused))).toBe("The request to resolve the rebase with Timber cannot be read. Nothing was started.");
-		expect(sessionBaseNameOf(asked({ timberRebaseResolve: {} }), parts(), "main", () => "plain")).toBe("Resolve");
-	});
-
-	test("a request that cannot be read, or no Timber", () => {
-		expect(failedWith(setupOf(asked({ timberWorktreeSetup: {} }), claude, ready))).toBe("The request for Timber setup cannot be read. Nothing was started.");
-		expect(failedWith(setupOf(asked({ timberWorktreeSetup: { workflow: "../x" } }), null, ready))).toBe("The request for Timber setup cannot be read. Nothing was started.");
-		expect(failedWith(setupOf(asked({ timberWorktreeSetup: {} }), null, () => ({ state: "not-found", source: "path", path: null })))).toStartWith("No usable Timber was found");
-	});
-});
-
-describe("workflowLaunchOf", () => {
-	const listing = (list: WorkflowList) => async () => list;
-	const of = (agent?: string) => ({ ...base, workflowAgent: { workflow: "review", ...(agent === undefined ? {} : { agent }) } });
-	const workflow = (agent: unknown) => ({ ok: true, workflows: [{ name: "review", description: null, agent }] }) as WorkflowList;
-
-	test("the agent command the workflow sets now", async () => {
-		expect(await workflowLaunchOf(of("Claude"), agents, listing(workflow({ kind: "command", command: "codex", args: ["-q"] })))).toEqual({
-			ok: true, agent: null,
-			launch: { name: "review", executable: "codex", arguments: ["-q"], command: "The agent command of the review workflow", section: "Timber's settings" },
-		});
-	});
-
-	test("a workflow that starts no agent", async () => {
-		expect(failedWith(await workflowLaunchOf(of(), agents, listing(workflow({ kind: "none" }))))).toBe("The review workflow now starts no agent (agent = false). Nothing was started.");
-	});
-
-	test("the pick starts when the workflow sets no agent", async () => {
-		expect(await workflowLaunchOf(of("Claude"), agents, listing(workflow({ kind: "not-set" })))).toEqual({ ok: true, launch: null, agent: claude });
-		expect(failedWith(await workflowLaunchOf(of("Grok"), agents, listing(workflow({ kind: "not-set" }))))).toStartWith(`No agent called "Grok"`);
-	});
-
-	test("an override starts the picked agent and never reads the workflow (issue 769)", async () => {
-		let reads = 0;
-		const counted = async () => (reads += 1, workflow({ kind: "command", command: "codex", args: ["-q"] }));
-		expect(await workflowLaunchOf({ ...base, workflowAgent: { workflow: "review", agent: "Claude", override: true } }, agents, counted)).toEqual({ ok: true, launch: null, agent: claude });
-		expect(reads).toBe(0);
-		// An override naming an agent no longer saved starts nothing, never the workflow's command.
-		expect(failedWith(await workflowLaunchOf({ ...base, workflowAgent: { workflow: "review", agent: "Grok", override: true } }, agents, counted))).toStartWith(`No agent called "Grok"`);
-		expect(reads).toBe(0);
-	});
-
-	test("without a pick: the list cannot be read, the workflow is gone, or it sets no agent", async () => {
-		expect(failedWith(await workflowLaunchOf(of(), agents, async () => { throw new Error("boom"); }))).toBe("Could not read the agent of the review workflow: boom. Nothing was started.");
-		expect(failedWith(await workflowLaunchOf(of(), agents, async () => { throw "odd"; }))).toBe("Could not read the agent of the review workflow: odd. Nothing was started.");
-		expect(failedWith(await workflowLaunchOf(of(), agents, listing({ ok: true, workflows: [] })))).toBe(`Timber lists no workflow called "review" for /work/timber now. Nothing was started.`);
-		expect(failedWith(await workflowLaunchOf(of(), agents, listing(workflow({ kind: "not-set" }))))).toStartWith("The review workflow no longer sets an agent.");
-	});
-});
-
 describe("restoredNamesOf", () => {
 	const restore = { worktree: "w", index: 0 };
 
@@ -473,6 +370,10 @@ describe("commandOf", () => {
 });
 
 describe("sessionKindOf and sessionBaseNameOf", () => {
+	test("a paused rebase's session is Resolve", () => {
+		expect(sessionBaseNameOf(asked({ timberRebaseResolve: {} }), parts(), "main", () => "plain")).toBe("Resolve");
+	});
+
 	test("the kind", () => {
 		expect(sessionKindOf(parts({ editor }))).toBe("editor");
 		expect(sessionKindOf(parts({ launch: launch() }))).toBe("agent");
