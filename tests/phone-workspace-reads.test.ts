@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ArenaList } from "../src/shared/arenas";
+import type { DispatchState } from "../src/shared/dispatch";
 import type { FetchResult, RepositoryFetch } from "../src/shared/git-fetch";
 import type { Repository } from "../src/shared/model";
 import type { PullRequestList } from "../src/shared/pull-requests";
@@ -62,6 +63,9 @@ function heldEngine() {
 		/** Whether Orchestration is on at the desktop: each read waits for the test when `holdOrchestration` is set. */
 		orchestrationReads: [] as ReturnType<typeof held<boolean>>[],
 		holdOrchestration: false,
+		/** Every repository whose dispatches were asked, and what each answers: null as a desktop with Orchestration off does. */
+		dispatchAsks: [] as string[],
+		dispatchAnswer: null as DispatchState | null,
 	};
 	const engine: ReadingEngine = {
 		listRepositories: () => {
@@ -134,6 +138,10 @@ function heldEngine() {
 			const read = held<boolean>();
 			asked.orchestrationReads.push(read);
 			return read.promise;
+		},
+		readDispatches: path => {
+			asked.dispatchAsks.push(path);
+			return Promise.resolve(asked.dispatchAnswer === null ? null : { ...asked.dispatchAnswer, repository: path });
 		},
 	};
 	return { engine, asked };
@@ -782,5 +790,18 @@ describe("the arenas and the sleeping agents (issue 920)", () => {
 		next.asked.orchestrationReads[0]!.answer(false);
 		await settle();
 		expect(page.workspace().orchestration).toBe(false);
+	});
+
+	test("reads each available repository's dispatches, again when Orchestration is turned on, and keeps what is told (issue 1233)", async () => {
+		const told = (limit: number): DispatchState => ({ repository: "/a", starting: [], failures: [], workers: [], queue: [], limit, taken: 0, notOffered: [] });
+		const page = await listed(["/a"]);
+		expect(page.asked.dispatchAsks).toEqual(["/a"]);
+		expect(page.workspace().dispatches).toEqual({});
+		page.asked.dispatchAnswer = told(2);
+		page.reads.orchestrationChanged(page.engine, true);
+		await settle();
+		expect(page.workspace().dispatches["/a"]?.limit).toBe(2);
+		page.reads.dispatchesTold(page.engine, told(5));
+		expect(page.workspace().dispatches["/a"]?.limit).toBe(5);
 	});
 });

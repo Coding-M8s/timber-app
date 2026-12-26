@@ -1,3 +1,4 @@
+import { taskName } from "../src/shared/dispatch";
 import { describe, expect, test } from "bun:test";
 import { describeQueued, freePlaces } from "../src/mainview/dispatch-queue-format";
 import type { AgentSetting } from "../src/shared/agent";
@@ -136,7 +137,7 @@ describe("Dispatch and the queue", () => {
 		expect(await change(scene, "start", "52")).toEqual({ outcome: "refused", message: refusal("Later") });
 		expect(made(scene)).toEqual(["51"]);
 		expect(await change(scene, "remove", "52")).toEqual({ outcome: "changed" });
-		expect((await lines(scene)).map(line => line.key)).toEqual(["53"]);
+		expect((await lines(scene)).map(taskName)).toEqual(["53"]);
 	});
 
 	test("given another agent, it keeps its place, loses the model, and starts", async () => {
@@ -214,9 +215,9 @@ describe("Dispatch and the queue", () => {
 		scene.agents.push({ ...LATER });
 		await dispatch(scene, issue("51"), issue("52", { agent: "Later" }));
 		expect(await change(scene, "start", "52")).toEqual({ outcome: "changed" });
-		expect((await lines(scene)).find(line => line.key === "52")).toMatchObject({ now: true });
+		expect((await lines(scene)).find(line => taskName(line) === "52")).toMatchObject({ now: true });
 		await setCommand(scene, "Later", "cursor-agent");
-		expect((await lines(scene)).find(line => line.key === "52")).toMatchObject({ now: false, held: refusal("Later") });
+		expect((await lines(scene)).find(line => taskName(line) === "52")).toMatchObject({ now: false, held: refusal("Later") });
 		expect(await give(scene, "52", "Claude Code")).toEqual({ outcome: "changed" });
 		finish();
 		await settle();

@@ -106,9 +106,10 @@ export type ChopInput =
 	/**
 	 * `text` is as `pasteProblem` accepts it. The session is named as any
 	 * agent's. With `review`, the text is a review from the window
-	 * (`OpenTerminalRequest.review`), pasted with no Enter.
+	 * (`OpenTerminalRequest.review`), pasted with no Enter. With `brief`, it is
+	 * a quick fix's brief from Dispatch (issue 1233).
 	 */
-	| { kind: "prompt"; text: string; review?: boolean; orchestrator?: true };
+	| { kind: "prompt"; text: string; review?: boolean; orchestrator?: true; brief?: true };
 
 const failed = (message: string): OpenRefusal => ({ ok: false, result: { outcome: "failed", message } });
 

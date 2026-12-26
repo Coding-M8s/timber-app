@@ -1,3 +1,4 @@
+import { taskName } from "../src/shared/dispatch";
 import { expect, test } from "bun:test";
 import { DEMO_CONFLICT_WORKTREE, createDemoEngine } from "../src/phone/demo-engine";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -410,8 +411,8 @@ test("the demo says Orchestration is on and has two issues queued, both blocked,
 	await engine.readPullRequests(REPOSITORY);
 	for (let turn = 0; turn < 20; turn += 1) await new Promise(resolve => setTimeout(resolve, 0));
 	const state = await engine.readDispatches(REPOSITORY);
-	expect([state?.limit, state?.starting, state?.queue.map(line => [line.key, line.wait])]).toEqual([3, [], [["TIM-95", { on: "tracker" }], ["TIM-96", { on: "blockers", blockers: [{ key: "TIM-91", url: "https://example.atlassian.net/browse/TIM-91" }] }]]]);
-	expect(state?.workers.map(worker => [worker.key, worker.workflow])).toEqual([["41", "implement"]]);
+	expect([state?.limit, state?.starting, state?.queue.map(line => [taskName(line), line.wait])]).toEqual([3, [], [["TIM-95", { on: "tracker" }], ["TIM-96", { on: "blockers", blockers: [{ key: "TIM-91", url: "https://example.atlassian.net/browse/TIM-91" }] }]]]);
+	expect(state?.workers.map(worker => [taskName(worker), worker.workflow])).toEqual([["41", "implement"]]);
 });
 
 test("the demo's desktop turns a recording into its sample words, and gives one up (issue 829)", async () => {
@@ -432,12 +433,12 @@ test("the demo dispatches and starts a queued issue as a desktop does, and remov
 	};
 	const at = (key: string) => ({ tracker: "jira" as const, key });
 	expect(await engine.changeDispatchQueue({ repository: REPOSITORY, change: { kind: "start", issue: at("TIM-96") } })).toEqual({ outcome: "changed" });
-	await settle(now => now.workers.some(worker => worker.key === "TIM-96"));
+	await settle(now => now.workers.some(worker => taskName(worker) === "TIM-96"));
 	expect(await engine.dispatchIssues({ repository: REPOSITORY, issues: [{ tracker: "github", key: "42", workflow: null, agent: "Claude Code" }] })).toEqual({ outcome: "started" });
 	expect(await engine.changeDispatchQueue({ repository: REPOSITORY, change: { kind: "remove", issue: at("TIM-95") } })).toEqual({ outcome: "changed" });
-	await settle(now => now.workers.some(worker => worker.key === "42") && now.queue.every(line => line.key !== "TIM-95"));
+	await settle(now => now.workers.some(worker => taskName(worker) === "42") && now.queue.every(line => taskName(line) !== "TIM-95"));
 	expect((await state()).queue).toEqual([]);
-	expect((await state()).workers.map(worker => worker.key)).toEqual(["41", "TIM-96", "42"]);
+	expect((await state()).workers.map(taskName)).toEqual(["41", "TIM-96", "42"]);
 });
 
 test("one worktree of the demo has sleeping sessions: an agent in its conversation, one whose conversation is gone, and a shell, and one wakes (issue 1164)", async () => {

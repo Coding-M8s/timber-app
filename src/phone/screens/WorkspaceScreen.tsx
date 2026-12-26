@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ArenaList } from "../../shared/arenas";
+import type { DispatchState } from "../../shared/dispatch";
 import type { HomeHint } from "../home-screen";
 import type { HeldDrafts } from "../use-held-edits";
 import type { RepositoryFetch } from "../../shared/git-fetch";
@@ -41,6 +42,8 @@ export interface WorkspaceScreenProps {
 	fetches: Record<string, RepositoryFetch>;
 	/** Each repository's arenas (issue 920). */
 	arenas: Record<string, ArenaList>;
+	/** Where Dispatch stands in each repository (issue 1233). */
+	dispatches: Record<string, DispatchState>;
 	groups: RepositoryGroups;
 	/** The engine asked for Fetch and Push, or null while there is none. */
 	engine: PhoneEngine | null;
@@ -106,7 +109,7 @@ export interface HomeView {
 }
 
 export function WorkspaceScreen(props: WorkspaceScreenProps) {
-	const { repositories, sessions, tags, sidebarTags, pullRequests, drafts, fetches, arenas, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenArena, keepNotice, onDismissKeepNotice, onOpenPullRequest, onFetch, onNewWorktree, onIssues, onOrchestration, onReadAgain, vibrate, folded, onToggleFold, reveal, onRevealed, onSynced, onAddRepository, onSettings, spot, appearance, onChangeAppearance, home = null, colors } = props;
+	const { repositories, sessions, tags, sidebarTags, pullRequests, drafts, fetches, arenas, dispatches, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenArena, keepNotice, onDismissKeepNotice, onOpenPullRequest, onFetch, onNewWorktree, onIssues, onOrchestration, onReadAgain, vibrate, folded, onToggleFold, reveal, onRevealed, onSynced, onAddRepository, onSettings, spot, appearance, onChangeAppearance, home = null, colors } = props;
 	const scroller = useRef<HTMLDivElement>(null);
 	const [fetchAsked, setFetchAsked] = useState<ReadonlySet<string>>(new Set());
 	const [pushing, setPushing] = useState<Pushing | null>(null);
@@ -165,7 +168,7 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 				<KeepNotice outcome={keepNotice} onDismiss={onDismissKeepNotice} />
 				{notice.map((line, index) => <p key={index} className="note" role="status" data-note="new-worktree">{line}</p>)}
 				<Repositories
-					repositories={repositories} problem={problem} sessions={sessions} tags={tags} sidebarTags={sidebarTags} pullRequests={pullRequests} fetches={fetches} arenas={arenas} groups={groups}
+					repositories={repositories} problem={problem} sessions={sessions} tags={tags} sidebarTags={sidebarTags} pullRequests={pullRequests} fetches={fetches} arenas={arenas} dispatches={dispatches} groups={groups}
 					fetchAsked={fetchAsked} fetchNotes={fetchNotes} connected={connected} theme={theme} look={press.look} onPress={press.open} onOpen={onOpen} onOpenArena={onOpenArena} onOpenPullRequest={onOpenPullRequest} onFetch={fetchPressed} onNewWorktree={onNewWorktree} onIssues={onIssues} onOrchestration={onOrchestration} folded={folded} onToggleFold={onToggleFold}
 					onPush={(repository, worktree) => setPushing(before => ({ key: (before?.key ?? 0) + 1, repository, worktree }))}
 				/>

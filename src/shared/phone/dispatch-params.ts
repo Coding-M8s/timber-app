@@ -42,8 +42,11 @@ export function readQueueChangeParams(params: unknown): DispatchQueueRequest {
 	const change = asRecord(record.change, "a change to the queue");
 	only(change, ["kind", "issue"], "a change to the queue");
 	const issue = asRecord(change.issue, "a queued issue");
-	only(issue, ["tracker", "key"], "a queued issue");
-	const request = readDispatchQueueRequest({ repository: path(record, "repository"), change: { kind: change.kind, issue: { tracker: issue.tracker, key: limited(issue, "key", MAX_NAME_LENGTH) } } });
-	if (request === null || (request.change.kind !== "start" && request.change.kind !== "remove")) throw new Error("The request needs a change of start or remove, with the issue's tracker and key.");
+	// A quick fix is named by its branch alone (issue 1233). A phone can start or remove one, never make one.
+	const fix = Object.hasOwn(issue, "branch");
+	only(issue, fix ? ["branch"] : ["tracker", "key"], "a queued issue");
+	const named = fix ? { branch: limited(issue, "branch", MAX_NAME_LENGTH) } : { tracker: issue.tracker, key: limited(issue, "key", MAX_NAME_LENGTH) };
+	const request = readDispatchQueueRequest({ repository: path(record, "repository"), change: { kind: change.kind, issue: named } });
+	if (request === null || (request.change.kind !== "start" && request.change.kind !== "remove")) throw new Error("The request needs a change of start or remove, with the issue's tracker and key, or the quick fix's branch.");
 	return request;
 }

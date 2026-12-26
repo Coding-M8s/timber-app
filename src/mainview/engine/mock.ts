@@ -1875,7 +1875,7 @@ export function createMockEngine(
 		workflows: repository => workflows.listWorkflows(repository),
 		setupWait: repository => engine.readSetupWait(repository),
 		create: request => engine.newWorktree(request),
-		open: request => terminals.openTerminal(request),
+		open: (request, brief) => brief === undefined ? terminals.openTerminal(request) : terminals.openChopTerminal(request, { kind: "prompt", text: brief, brief: true }),
 		sessions: () => terminals.listTerminals(),
 		...plans,
 		orchestrators: orchestratorAgents,

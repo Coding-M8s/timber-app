@@ -91,3 +91,66 @@
 .dispatch-left-out {
 	opacity: 0.5;
 }
+
+/* The typed tasks under the issues (issue 1233). */
+.dispatch-tasks ul {
+	margin: 0 0 8px;
+	padding: 0;
+	list-style: none;
+}
+
+.dispatch-task {
+	min-width: 0;
+	margin: 0;
+	padding: 8px;
+	border: 0;
+	border-top: 1px solid var(--line);
+	font-size: 12.5px;
+}
+
+/* Three lines, over the one-line height of a field. */
+.dispatch-task textarea {
+	height: auto;
+	padding: 6px 9px;
+	resize: vertical;
+}
+
+.dispatch-task-kind {
+	display: flex;
+	align-items: center;
+	gap: 16px;
+}
+
+.dispatch-task-kind .text-button {
+	margin-left: auto;
+}
+
+.dispatch-task-fields {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+}
+
+.dispatch-task-fields > .field {
+	flex: 1;
+	min-width: 0;
+}
+
+.dispatch-task-agent select,
+.dispatch-task-agent [role="combobox"] {
+	width: 100%;
+	min-width: 0;
+}
+
+.dispatch-task-agent .model-field {
+	margin: 6px 0 0;
+}
+
+.dispatch-task-agent .dispatch-effort {
+	margin-top: 6px;
+}
+
+.dispatch-task-failure {
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}

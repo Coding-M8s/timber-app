@@ -73,6 +73,10 @@ describe("when a new agent is ready for its prompt", () => {
 		expect(promptEndedMessage("Codex", "review")).toBe("Codex ended before it was ready for the text, so it was not pasted.");
 		expect(promptEndedMessage("Codex")).toBe("Codex ended before it was ready for the prompt, so it was not sent.");
 	});
+
+	test("for a quick fix's brief, the message says where to copy it from (issue 1233)", () => {
+		expect(promptNotReadyMessage("Codex", 120_000, "brief")).toContain("Copy it from the worker's card on the Orchestration board and paste it.");
+	});
 });
 
 describe("the bytes that send a prompt", () => {

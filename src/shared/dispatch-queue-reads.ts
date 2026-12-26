@@ -1,5 +1,5 @@
-import { type IssueRef, sameIssue } from "./dispatch";
-import { type QueuedIssue, issueWait, saysBlocked } from "./dispatch-queue";
+import { type IssueRef, isFix, sameIssue } from "./dispatch";
+import { type QueuedIssue, type QueuedTask, issueWait, saysBlocked } from "./dispatch-queue";
 import { messageOf } from "./error-message";
 import type { IssueDetailsRequest, IssueDetailsResult } from "./issue-details";
 import type { IssueListRequest, IssueListResult } from "./issue-lists";
@@ -50,9 +50,10 @@ async function readMissing(parts: QueueReadParts, repository: string, issue: Que
 	return same === undefined ? unreadOf(issue, "It is not among the open issues Timber lists.") : readingOf(issue, same, saysBlocked(found));
 }
 
-/** Read every queued issue, one list for each tracker. Never throws: what could not be read says why. */
-export async function readQueue(parts: QueueReadParts, repository: string, queue: readonly QueuedIssue[]): Promise<QueueReading[]> {
+/** Read every queued issue, one list for each tracker; a quick fix has none. Never throws: what could not be read says why. */
+export async function readQueue(parts: QueueReadParts, repository: string, tasks: readonly QueuedTask[]): Promise<QueueReading[]> {
 	const readings: QueueReading[] = [];
+	const queue = tasks.filter((task): task is QueuedIssue => !isFix(task));
 	for (const tracker of new Set(queue.map(issue => issue.tracker))) {
 		const open = await parts.listIssues({ repository, list: "open", tracker }).then(foundIn, messageOf);
 		for (const issue of queue.filter(one => one.tracker === tracker)) {
@@ -66,8 +67,9 @@ export async function readQueue(parts: QueueReadParts, repository: string, queue
 }
 
 /** The queue with what was read, in its own order. An issue that joined since then stays as it is. */
-export function withReadings(queue: readonly QueuedIssue[], readings: readonly QueueReading[]): QueuedIssue[] {
+export function withReadings(queue: readonly QueuedTask[], readings: readonly QueueReading[]): QueuedTask[] {
 	return queue.map(issue => {
+		if (isFix(issue)) return issue;
 		const reading = readings.find(other => sameIssue(other, issue));
 		return reading === undefined ? issue : { ...issue, title: reading.title, url: reading.url, wait: reading.wait, unread: reading.unread };
 	});

@@ -1,7 +1,7 @@
 import type { PlanReading } from "../../src/shared/plan-hold";
 import type { Role } from "../../src/shared/crews";
 import { programByName } from "../../src/shared/dispatch-offer";
-import { type DispatchIssue, type DispatchState } from "../../src/shared/dispatch";
+import { type DispatchFix, type DispatchIssue, type DispatchState, isFix } from "../../src/shared/dispatch";
 import type { DispatchQueueChange, SavedDispatches } from "../../src/shared/dispatch-queue";
 import { type DispatchParts, createDispatchRunner } from "../../src/shared/dispatch-runner";
 import type { IssueDetails } from "../../src/shared/issue-details";
@@ -38,6 +38,10 @@ export const made = (key: string, change: Partial<Extract<WorktreeCommandResult,
 	outcome: "succeeded", worktree: { id: pathOf(key), path: pathOf(key), branch: `GH-${key}` }, created: true, setupSkipped: false,
 	assignment: { result: "assigned", me: "octo-sam", previous: [], diagnostic: null }, ...change,
 });
+export const fix = (branch: string, change: Partial<DispatchFix> = {}): DispatchFix => ({ branch, brief: `Do ${branch}`, agent: "Codex", workflow: null, ...change });
+export const fixPath = (branch: string) => `/w/${branch}`;
+export const unlinked = (branch: string): Worktree => ({ ...linked("0"), id: fixPath(branch), path: fixPath(branch), canonicalPath: fixPath(branch), branch, issue: null });
+export const madeFix = (branch: string): WorktreeCommandResult => ({ outcome: "succeeded", worktree: { id: fixPath(branch), path: fixPath(branch), branch }, created: true, setupSkipped: false });
 export const failed = (diagnostic: string, change: Partial<Extract<WorktreeCommandResult, { outcome: "failed" }>> = {}): WorktreeCommandResult => ({
 	outcome: "failed", failure: { command: null, diagnostic, output: null }, worktree: null, created: false, setupSkipped: false, ...change,
 });
@@ -59,6 +63,8 @@ export const settle = async () => {
 export function setUp(options: { results?: Record<string, WorktreeCommandResult | Promise<WorktreeCommandResult>>; wait?: SetupWait; open?: (request: OpenTerminalRequest) => OpenTerminalResult | undefined; worktrees?: Worktree[]; save?: (next: SavedDispatches) => void; limit?: number } = {}) {
 	const created: NewWorktreeRequest[] = [];
 	const opened: OpenTerminalRequest[] = [];
+	// The quick fixes' briefs, with the worktree each was sent in.
+	const briefs: [string, string][] = [];
 	const told: DispatchState[] = [];
 	const sessions: TerminalSession[] = [];
 	const worktrees = options.worktrees ?? [];
@@ -82,7 +88,7 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 	const workflows = { list: WORKFLOWS };
 	let saved: SavedDispatches = { workers: [], queue: [], limit: options.limit ?? 20 };
 	/** The keys of every issue asked for, open with nothing in the way, unless a test says otherwise. */
-	const openIssues = () => tracker.open ?? saved.queue.filter(({ key }) => !tracker.closed.has(key)).map(({ key }) => listedIssue(key));
+	const openIssues = () => tracker.open ?? saved.queue.flatMap(task => isFix(task) || tracker.closed.has(task.key) ? [] : [listedIssue(task.key)]);
 	const parts: DispatchParts = {
 		repositories: async () => [REPOSITORY],
 		includes: async path => path === REPOSITORY,
@@ -95,13 +101,15 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 		setupWait: async () => options.wait ?? null,
 		async create(request) {
 			created.push(request);
-			const key = request.name.split(":")[1]!;
-			const result = await (options.results?.[key] ?? made(key));
-			if (result.outcome !== "cancelled" && result.created) worktrees.push(linked(key));
+			// A quick fix is asked for by its branch, an issue by its selector.
+			const key = request.name.split(":")[1];
+			const result = await (options.results?.[key ?? request.name] ?? (key === undefined ? madeFix(request.name) : made(key)));
+			if (result.outcome !== "cancelled" && result.created) worktrees.push(key === undefined ? unlinked(request.name) : linked(key));
 			return result;
 		},
-		async open(request) {
+		async open(request, brief) {
 			opened.push(request);
+			if (brief !== undefined) briefs.push([request.worktree, brief]);
 			const answer = options.open?.(request);
 			if (answer !== undefined) return answer;
 			const session = { id: `s${opened.length}`, repository: REPOSITORY, path: request.worktree, kind: request.timberWorktreeSetup ? "timber" : "agent", name: request.timberWorktreeSetup ? WORKTREE_SETUP_SESSION_NAME : "Codex", state: { kind: "running" } } as unknown as TerminalSession;
@@ -185,7 +193,8 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 			ok: true, worktrees: Object.entries(states).map(([key, pull]) => ({ path: pathOf(key), branch: `GH-${key}`, outcome: "found", pullRequest: { state: pull } })),
 		} as unknown as PullRequestList),
 		change: (change: DispatchQueueChange) => runner.changeQueue({ repository: REPOSITORY, change }),
-		created, opened, told, sessions, worktrees, changes: () => changed,
+		created, opened, briefs, told, sessions, worktrees, changes: () => changed,
+		dispatchFixes: (fixes: DispatchFix[], issues: DispatchIssue[] = []) => runner.dispatch({ repository: REPOSITORY, issues, fixes }),
 		dispatch: (...issues: DispatchIssue[]) => runner.dispatch({ repository: REPOSITORY, issues }),
 		state: async () => (await runner.read(REPOSITORY))!,
 	};

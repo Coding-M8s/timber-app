@@ -1,5 +1,6 @@
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import type { ArenaList } from "../../shared/arenas";
+import type { DispatchState } from "../../shared/dispatch";
 import type { RepositoryFetch } from "../../shared/git-fetch";
 import type { Repository, Worktree } from "../../shared/model";
 import type { PullRequestList } from "../../shared/pull-requests";
@@ -47,6 +48,8 @@ export interface WorkspaceListProps {
 	fetches: Record<string, RepositoryFetch>;
 	/** Each repository's arenas (issue 920): an arena's attempts are drawn together under its header. */
 	arenas: Record<string, ArenaList>;
+	/** Where Dispatch stands in each repository (issue 1233), so the Orchestration row counts its quick fixes. */
+	dispatches: Record<string, DispatchState>;
 	groups: RepositoryGroups;
 	/** The repositories Fetch was pressed for, whose answer has not come. */
 	fetchAsked: ReadonlySet<string>;
@@ -342,13 +345,13 @@ interface RepositoryRow {
 	open: (path: string) => void;
 }
 
-type RowSources = Pick<WorkspaceListProps, "onIssues" | "onOrchestration" | "arenas" | "pullRequests" | "sessions">;
+type RowSources = Pick<WorkspaceListProps, "onIssues" | "onOrchestration" | "arenas" | "pullRequests" | "sessions" | "dispatches">;
 
 /** The rows an open repository shows before its worktrees, as the sidebar shows them: Issues (issue 919), then Orchestration (issue 1093) while it is on. */
-function repositoryRows(repository: Repository, { onIssues, onOrchestration, arenas, pullRequests, sessions }: RowSources): RepositoryRow[] {
+function repositoryRows(repository: Repository, { onIssues, onOrchestration, arenas, pullRequests, sessions, dispatches }: RowSources): RepositoryRow[] {
 	const issues: RepositoryRow = { id: "issues", name: ISSUES_ROW_LABEL, label: describeIssuesButton(repository.name), icon: <IssuesIcon />, count: "", off: ISSUES_TEXT.notConnected, open: onIssues };
 	if (onOrchestration === undefined) return [issues];
-	const count = describeRowCount(repository, { arenas: arenas[repository.path], pullRequests: pullRequests[repository.path], sessions });
+	const count = describeRowCount(repository, { arenas: arenas[repository.path], pullRequests: pullRequests[repository.path], sessions, dispatches: dispatches[repository.path] });
 	const label = `${ORCHESTRATION_LABEL} of ${repository.name}${count === "" ? "" : `, ${count}`}`;
 	return [issues, { id: "orchestration", name: ORCHESTRATION_LABEL, label, icon: <OrchestrationIcon className="repository-row-icon" />, count, off: ORCHESTRATION_SWITCH_TEXT.notConnected, open: onOrchestration }];
 }

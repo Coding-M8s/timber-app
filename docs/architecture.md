@@ -6179,7 +6179,7 @@ Dispatch, below, the file overlaps, and the orchestrator's
   and `focusFirstWorktree` skips both rows.
 - **Workers and groups.** `workersOf` in `src/mainview/orchestration-format.ts`
   (pure) takes a repository's worktrees with `issue.kind === "linked"`, the
-  primary checkout too, from `groupArenaRows(...).plain`, so an arena's
+  primary checkout too, and Dispatch's quick fixes (see Dispatch), from `groupArenaRows(...).plain`, so an arena's
   attempts are left out exactly as the sidebar matches them, and so is the
   orchestrator (see below). Each tile's
   session is the newest agent session (`newestAgent` from
@@ -6281,6 +6281,33 @@ so it goes on when the window reloads, and a phone can ask for it later
   contract suite (`suites/dispatches.ts`) checks the
   refusals and the empty state; a dispatch that runs needs a tracker's
   issue, so what it does is `tests/dispatch-runner.test.ts`'s.
+- **Quick fixes (issue 1233).** The request may also hold `fixes`, each a
+  `branch`, a `brief`, a saved agent's name, a null `workflow`, and perhaps a
+  model and effort (`DispatchFix`, `src/shared/quick-fix.ts`); `issues` may
+  then be empty. A `DispatchTask` is one or the other, told apart by `isFix`,
+  and named by `tracker:KEY` or `fix <branch>` (`taskKey`). The runner takes a
+  fix through the same queue, places, and agent rules as an issue, in the
+  order issues then fixes, but reads no tracker for it, and runs `timber new
+  -- <branch>` with no assignee or workflow. A branch that a worktree or a
+  queued fix has is refused. The brief is delivered as a prompt chop
+  (`brief: true`), pasted once the agent is ready, and a delivery that fails
+  says to copy it from the card. It is kept on the queued entry, then on the
+  dispatched worker, and on a `not-created` or `linked` failure, which the
+  window leaves standing although a worktree may have the branch. A phone
+  cannot send one.
+- **A worker before any board opens.** The sidebar's count needs the saved
+  workers, so the window reads each repository's dispatches once its list and
+  preferences have answered (`catchUpDispatches` in the store), and the phone
+  reads them with its list (`workspace-reads.ts`).
+- **A quick fix's worker** has no issue to match, so it is the worktree at the
+  saved path (`dispatchedWorkerOf`), whatever branch it is on by then. Once
+  Timber links that worktree to an issue, it shows as the issue's worker.
+- **An issue made first** is the dialog's own step, with no change to the
+  runner: it calls `createIssue` (the issues board's request), shows the made
+  issue as a ticked row, and keeps it while the dialog is open. The row is
+  blocked-unknown only where the list says `blocked` of its issues. If
+  `timber new` then fails, the issue is in the tracker's list and can be
+  dispatched again.
 - **The runner.** `createDispatchRunner` in `src/shared/dispatch-runner.ts`
   has no Bun or Node import: `createDispatches` in `src/bun/engine-parts.ts`
   runs it over the app's parts, and the mock engine over its own. Every
@@ -6443,7 +6470,8 @@ so it goes on when the window reloads, and a phone can ask for it later
   queued too. The queue goes with the repository's entry. While
   Orchestration is off, nothing in it starts; turning it on looks at every queue again.
 - **The dialog.** `DispatchDialog.tsx`, with its words, rows, and commands in
-  `src/mainview/dispatch-format.ts` (pure). It reads the trackers and the
+  `src/mainview/dispatch-format.ts` (pure), and the typed tasks' in
+  `src/mainview/dispatch-task-format.ts`. It reads the trackers and the
   `open` list, with no filters, onto the repository's issues board state, and
   shows only an answer that came after it opened. `boardBodyOf` gives the
   words when there is no list, and `plannedAgent` each row's agent. Its body

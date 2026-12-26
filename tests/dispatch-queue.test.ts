@@ -1,9 +1,10 @@
+import { isFix, taskName, type QueueLine } from "../src/shared/dispatch";
 import { describe, expect, test } from "bun:test";
 import { resetText } from "../src/mainview/agent-usage-format";
 import { describeStarting } from "../src/mainview/dispatch-format";
 import { describeQueued, describeQueuedCount, describeWait, freePlaces, limitWords, startLabel } from "../src/mainview/dispatch-queue-format";
-import type { DispatchIssue, QueueLine } from "../src/shared/dispatch";
-import { asQueued, issueWait, readDispatchQueue } from "../src/shared/dispatch-queue";
+import type { DispatchIssue } from "../src/shared/dispatch";
+import { asQueued, issueWait, readDispatchQueue, type QueuedIssue } from "../src/shared/dispatch-queue";
 import type { WorktreeCommandResult } from "../src/shared/model";
 import { REPOSITORY, failed, issue, linked, listedIssue, made, setUp, settle } from "./support/dispatch-scene";
 
@@ -15,8 +16,8 @@ import { REPOSITORY, failed, issue, linked, listedIssue, made, setUp, settle } f
 
 type Scene = ReturnType<typeof setUp>;
 const keys = (scene: Scene) => scene.created.map(request => request.name.split(":")[1]);
-const queued = async (scene: Scene) => (await scene.state()).queue.map(line => line.key);
-const notes = async (scene: Scene) => Object.fromEntries((await scene.state()).queue.map(line => [line.key, describeWait(line)]));
+const queued = async (scene: Scene) => (await scene.state()).queue.map(taskName);
+const notes = async (scene: Scene) => Object.fromEntries((await scene.state()).queue.map(line => [taskName(line), isFix(line) ? null : describeWait(line)]));
 const dispatch = async (scene: Scene, ...issues: (string | DispatchIssue)[]) => {
 	expect(await scene.dispatch(...issues.map(one => typeof one === "string" ? issue(one) : one))).toEqual({ outcome: "started" });
 	await settle();
@@ -400,7 +401,7 @@ describe("quitting, starting again, and the switch", () => {
 	test("more issues than a queue holds are refused", async () => {
 		const scene = setUp();
 		const many = Array.from({ length: 501 }, (_, index) => issue(String(index + 1)));
-		expect(await scene.dispatch(...many)).toEqual({ outcome: "refused", message: "A queue holds at most 500 issues. Nothing was started." });
+		expect(await scene.dispatch(...many)).toEqual({ outcome: "refused", message: "A queue holds at most 500 issues and quick fixes. Nothing was started." });
 		expect(await queued(scene)).toEqual([]);
 	});
 
@@ -420,7 +421,7 @@ describe("quitting, starting again, and the switch", () => {
 });
 
 describe("the queue in words", () => {
-	const line = (change: Partial<QueueLine> = {}): QueueLine => ({ ...asQueued(issue("51")), now: false, ...change });
+	const line = (change: Partial<QueuedIssue> & Partial<Pick<QueueLine, "now" | "limit" | "limitUnknown">> = {}) => ({ ...asQueued(issue("51")), now: false, ...change });
 
 	test("a line names its agent and workflow", () => {
 		expect(describeQueued(line({ workflow: "implement" }))).toBe("Codex, implement, when a place is free");
@@ -480,7 +481,7 @@ describe("the model and effort of a queued issue", () => {
 	});
 
 	test("one that cannot be read drops the entry, rather than start it with another model", () => {
-		expect(readDispatchQueue([{ ...saved, model: "--yolo" }, { ...saved, key: "52", effort: 3 }, { ...saved, key: "53" }]).map(one => one.key)).toEqual(["53"]);
+		expect(readDispatchQueue([{ ...saved, model: "--yolo" }, { ...saved, key: "52", effort: 3 }, { ...saved, key: "53" }]).map(taskName)).toEqual(["53"]);
 	});
 
 	test("the board's line says them beside the agent", () => {

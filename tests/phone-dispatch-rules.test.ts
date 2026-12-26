@@ -35,6 +35,18 @@ describe("what a phone sends", () => {
 		}
 	});
 
+	test("a phone cannot dispatch a quick fix (issue 1233)", () => {
+		const fix = { branch: "fix-typo", brief: "Fix it.", agent: "Codex", workflow: null };
+		for (const issues of [[], [one()]]) expect(dispatch({ repository: R, issues, fixes: [fix] })).toMatchObject({ ok: false, reason: expect.stringContaining("fixes") });
+		expect(dispatch({ repository: R, issues: [fix] })).toMatchObject({ ok: false });
+	});
+
+	test("a queued quick fix is started or removed by its branch alone", () => {
+		const issue = { branch: "fix-typo" };
+		for (const kind of ["start", "remove"]) expect(change({ repository: R, change: { kind, issue } })).toEqual({ ok: true, value: { repository: R, change: { kind, issue } } } as never);
+		for (const bad of [{ ...issue, brief: "x" }, { ...issue, key: "51" }, { branch: "12" }, { branch: "" }]) expect(change({ repository: R, change: { kind: "start", issue: bad } })).toMatchObject({ ok: false });
+	});
+
 	test("a dispatch that is not whole, names an issue twice, or is too long is refused", () => {
 		const many = Array.from({ length: QUEUE_LIMIT + 1 }, (_, index) => one({ key: String(index + 1) }));
 		for (const issues of [undefined, null, {}, [], [null], [one(), one()], [one({ key: "TIM-91" })], [one({ key: "" })], [{ ...one(), tracker: "gitlab" }], [one({ workflow: "--no-agent" })], [one({ workflow: "" })], [one({ agent: " " })], [one({ agent: "x".repeat(MAX_NAME_LENGTH + 1) })], [{ tracker: "github", key: "51" }], many]) {

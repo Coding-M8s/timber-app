@@ -1,3 +1,4 @@
+import { taskName } from "../src/shared/dispatch";
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -170,18 +171,18 @@ describe.skipIf(browserPath === null)("Dispatch on a phone", () => {
 		await phone!.until(`[...document.querySelectorAll("[data-worker] .worker-issue")].some(each => each.textContent.startsWith("#42"))`, "the worker of 42");
 
 		await tap("[data-queue-start='#46']");
-		await desktop(now => now.workers.some(worker => worker.key === "46"));
+		await desktop(now => now.workers.some(worker => taskName(worker) === "46"));
 		await gone("[data-queued='#46']", "46 left the phone's queue");
 		await tap("[data-queue-remove='#45']");
 		await desktop(now => now.queue.length === 0);
 		await gone("[data-queued='#45']", "45 left the phone's queue");
-		expect((await state()).workers.map(worker => worker.key)).toEqual(["42", "46"]);
+		expect((await state()).workers.map(taskName)).toEqual(["42", "46"]);
 		// The desktop dispatches one of the phone's issues as well: it has its worktree, so no second one is made.
 		const [again] = asked[0]!.issues;
 		expect(await engine.dispatchIssues({ repository: TIMBER, issues: [again!] })).toEqual({ outcome: "started" });
 		// Both places are taken, so its turn is asked for.
 		await engine.changeDispatchQueue({ repository: TIMBER, change: { kind: "start", issue: { tracker: "github", key: "42" } } });
-		await desktop(now => now.queue.length === 0 && now.failures.some(failure => failure.kind === "linked" && failure.key === "42"));
+		await desktop(now => now.queue.length === 0 && now.failures.some(failure => failure.kind === "linked" && taskName(failure) === "42"));
 		expect(made.map(request => newWorktreeCommand(request, null))).toEqual([commands[0]!, commands[1]!]);
 		expect(made.map(request => request.assign)).toEqual(["assign", "assign"]);
 	});

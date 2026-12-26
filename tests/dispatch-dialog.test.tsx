@@ -10,7 +10,7 @@ import { createMockEngine } from "../src/mainview/engine/mock";
 import { startWorkRequest } from "../src/mainview/start-work-format";
 import { boardKey, emptyBoard } from "../src/mainview/store/issue-board";
 import { createAppStore } from "../src/mainview/store/store";
-import { type DispatchFailure, type DispatchIssue, dispatchWorktreeRequest } from "../src/shared/dispatch";
+import { type DispatchFailure, type DispatchIssue, dispatchWorktreeRequest, taskName } from "../src/shared/dispatch";
 import type { SuggestedIssue } from "../src/shared/issue-search";
 import type { Worktree } from "../src/shared/model";
 import { newWorktreeArguments } from "../src/shared/worktree-commands";
@@ -257,7 +257,7 @@ describe("the store, over the mock engine", () => {
 		const state = store.getState();
 		expect(state.main).toEqual({ kind: "orchestration", repository: TIMBER });
 		expect(state.selection?.worktree).toBe(before);
-		expect(state.dispatches[TIMBER]!.workers.map(worker => worker.key)).toEqual(expect.arrayContaining(["TIM-91", "42"]));
+		expect(state.dispatches[TIMBER]!.workers.map(taskName)).toEqual(expect.arrayContaining(["TIM-91", "42"]));
 		for (const worker of state.dispatches[TIMBER]!.workers) expect(state.terminals.some(session => session.path === worker.worktree && session.kind === "agent")).toBe(true);
 	});
 
@@ -310,7 +310,7 @@ describe("the store, over the mock engine", () => {
 			await store.dispatchIssues({ repository: TIMBER, issues: [{ tracker, key, workflow: null, agent }] });
 			await settle();
 		};
-		const failed = () => store.getState().dispatches[TIMBER]!.failures.map(failure => failure.key);
+		const failed = () => store.getState().dispatches[TIMBER]!.failures.map(taskName);
 		engine.endCommands("refused");
 		await dispatch("42");
 		store.dismissDispatchFailure(TIMBER, store.getState().dispatches[TIMBER]!.failures[0]!);
@@ -335,7 +335,7 @@ describe("the store, over the mock engine", () => {
 		const before = listedIssues(store);
 		expect(renderToStaticMarkup(<App store={store} />)).toContain("Dispatch\u2026");
 		store.openDialog({ kind: "dispatch-issues", repository: TIMBER });
-		expect(renderToStaticMarkup(<App store={store} />)).toContain("Dispatch issues in timber");
+		expect(renderToStaticMarkup(<App store={store} />)).toContain("Dispatch in timber");
 		store.closeDialog();
 		await settle();
 		expect(listedIssues(store)).toEqual(before);
