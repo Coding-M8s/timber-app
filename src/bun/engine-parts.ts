@@ -1,3 +1,4 @@
+import { roleFor } from "../shared/crews";
 import { type DispatchParts, type DispatchRunner, createDispatchRunner } from "../shared/dispatch-runner";
 import type { UsageReader } from "./agent-usage";
 import type { TimberStatus } from "../shared/model";
@@ -160,6 +161,7 @@ export function createDispatches(
 		agents: async () => (await preferences.load()).agents,
 		programOf: (executable, args, chosen) => terminals.commandProgram(executable, args, chosen),
 		signInKinds: async () => (await preferences.load()).agentSignInKinds,
+		implementer: async repository => roleFor((await preferences.load()).crews, repository, "implementer"),
 		open: request => terminals.open(request),
 		sessions: async () => terminals.list(),
 		planFor: row => usage.planFor(row),

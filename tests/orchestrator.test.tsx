@@ -73,7 +73,7 @@ const chip = (id: string, orchestrator?: true): SavedChip => ({
 } as SavedChip);
 const sources = (fields: Partial<OrchestratorSources> = {}): OrchestratorSources => ({
 	listed: true, sessions: [], sleeping: [], agents: AGENTS, locations: LOCATIONS,
-	pick: "Claude Code", signInKinds: {}, seen: {}, ...fields,
+	pick: "Claude Code", signInKinds: {}, role: null, seen: {}, ...fields,
 });
 
 describe("what the first tile stands for", () => {
@@ -197,6 +197,19 @@ describe("the store starts, plans, and wakes it", () => {
 		expect(tile().target?.kind).toBe("new");
 	});
 
+	test("Start passes the crew's orchestrator with its model and effort (issue 1231)", async () => {
+		const { engine, store, tile } = await started();
+		await store.savePreferences({ crews: { list: [{ name: "Duo", orchestrator: { agent: "Claude Code", model: "opus", effort: "high" } }], default: "Duo", repositories: {} } });
+		const open = engine.openTerminal.bind(engine);
+		const asked: unknown[] = [];
+		engine.openTerminal = async request => {
+			asked.push(request);
+			return open(request);
+		};
+		expect(await store.runOrchestrator(TIMBER, tile().target!, null)).toBeNull();
+		expect(asked).toMatchObject([{ agent: "Claude Code", model: "opus", effort: "high" }]);
+	});
+
 	test("an agent already running in the main checkout stands in the tile, and Plan goes to it", async () => {
 		const { engine, store, tile } = await started();
 		await store.openTerminal({ repository: TIMBER, worktree: TIMBER, cols: 80, rows: 24, agent: "Claude Code" });
@@ -267,5 +280,41 @@ describe("the store starts, plans, and wakes it", () => {
 		expect(await second.store.runOrchestrator(TIMBER, target!, null)).toBeNull();
 		await settle();
 		expect(second.tile().target).toMatchObject({ kind: "running", session: { orchestrator: true } });
+	});
+});
+
+describe("the crew's orchestrator (issue 1231)", () => {
+	const tile = (role: OrchestratorSources["role"], fields: Partial<OrchestratorSources> = {}) => orchestratorTile(sources({ role, ...fields }));
+	const two = [{ name: "Claude Code", command: "claude" }, { name: "Codex", command: "codex" }];
+	const located: AgentLocation[] = two.map(({ name, command }) => ({ name, command, lookup: { state: "found", path: `/bin/${command}` } }));
+
+	test("starts with its model and effort, and shows the command that runs", () => {
+		const found = tile({ agent: "Codex", model: "gpt-5", effort: "high" }, { agents: two, locations: located });
+		expect(found.target).toEqual({ kind: "new", agent: "Codex", model: "gpt-5", effort: "high" });
+		expect(found.command).toBe(`codex --model gpt-5 --config 'model_reasoning_effort="high"'`);
+		expect(found.note).toBeNull();
+	});
+
+	test("one deleted gives way to the default agent and says so; one barred or not found starts nothing", () => {
+		const deleted = tile({ agent: "Helium" });
+		expect(deleted.target).toEqual({ kind: "new", agent: "Claude Code" });
+		expect(deleted.note).toBe("The crew's orchestrator, Helium, is not saved in Settings, Agents, so the default agent is used.");
+		expect(tile({ agent: "Cursor" }).target).toBeNull();
+		expect(tile({ agent: "Cursor" }).note).toStartWith("Cursor cannot be the orchestrator.");
+		// With no default agent either, the deleted one is still said first.
+		expect(tile({ agent: "Helium" }, { agents: [], locations: [] }).note).toStartWith("The crew's orchestrator, Helium, is not saved in Settings, Agents. ");
+		const gone = tile({ agent: "Codex" }, { agents: two, locations: [located[0]!, { name: "Codex", command: "codex", lookup: { state: "not-found" } }] });
+		expect(gone.target).toBeNull();
+		expect(gone.note).toBe("Codex, the crew's orchestrator, was not found.");
+	});
+
+	test("a sleeping one shows the command with what it was started with", () => {
+		const asleep = chip("kept", true);
+		const kept = { ...asleep, saved: { ...asleep.saved, model: "opus" } } as SavedChip;
+		expect(tile(null, { sleeping: [kept] }).command).toBe("claude --model opus");
+		// Of a choice that no longer fits whole, the part that does is shown, as a wake runs it.
+		const both = { ...asleep, saved: { ...asleep.saved, model: "opus", effort: "high" } } as SavedChip;
+		const fixed = [{ name: "Claude Code", command: "claude --model haiku" }];
+		expect(tile(null, { sleeping: [both], agents: fixed }).command).toBe("claude --model haiku --effort high");
 	});
 });

@@ -86,7 +86,7 @@ export function readPlan(value: unknown): { ok: true; plan: OrchestratorPlan } |
 
 /** Why the agent may not be the orchestrator by its provider's rules, or null when it may (see ./agent-rules.ts). */
 export function whyNotOrchestrator(agent: AgentId | null, name: string, choices: AgentRuleChoices): string | null {
-	return whyAgentMayNot({ agent, name, act: "orchestrate", by: "person", inApprovedPlan: false }, choices);
+	return whyAgentMayNot({ agent, name, act: "role", role: "orchestrator", by: "person", inApprovedPlan: false }, choices);
 }
 
 /** Said when a repository's orchestrator already runs. */

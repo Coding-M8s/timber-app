@@ -23,6 +23,19 @@ export function dispatchesSuite(engineName: string, factory: EngineFactory): voi
 			expect(await engine().readDispatches("/not/listed")).toBeNull();
 		});
 
+		test("the crew's implementer is answered with whether it is saved and may hold the role (issue 1231)", async () => {
+			const repository = scene().primary;
+			const withImplementer = async (agent: string | null, repositories: Record<string, string> = {}) => {
+				const list = [{ name: "Duo", ...(agent === null ? {} : { implementer: { agent, model: "opus" } }) }];
+				expect(await engine().savePreferences({ crews: { list, default: "Duo", repositories } })).toMatchObject({ outcome: "saved" });
+				return (await engine().readDispatches(repository))?.implementer;
+			};
+			expect(await withImplementer("Plain")).toEqual({ agent: "Plain", model: "opus" });
+			expect(await withImplementer("Helium")).toEqual({ agent: "Helium", model: "opus", deleted: true });
+			expect(await withImplementer("Cursor")).toEqual({ agent: "Cursor", model: "opus", why: `Cursor cannot be the implementer. ${CURSOR_WHY}` });
+			expect(await withImplementer(null)).toBeUndefined();
+		});
+
 		test("whether Orchestration is on is answered from the settings", async () => {
 			expect(await readOnly(() => engine().readShowOrchestration())).toBe(true);
 		});

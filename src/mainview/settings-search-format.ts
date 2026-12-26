@@ -14,6 +14,7 @@ import { SHORTCUT_LABELS, shortcutGroups } from "../shared/shortcuts";
 import { AGENT_STATUS_LABEL, SETTINGS_NAV_FOOT, SETTINGS_NAV_GROUPS, SETTINGS_SECTION_LABELS } from "./shell";
 import type { SettingsSection } from "./store/state";
 import { FILE_OPENS_LABELS, FILE_OPENS_TEXT } from "./file-opens-format";
+import { CREWS_TEXT } from "./crews-format";
 import { LINE_BLAME_TEXT } from "./line-blame-format";
 import { AGENT_RULES_TEXT, followUpsLabel, signInLabel } from "./agent-rules-format";
 import { ORCHESTRATION_SETTINGS_TEXT, PLAN_HOLD_TEXT } from "./orchestration-format";
@@ -129,6 +130,7 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 		{ label: PLAN_HOLD_TEXT.group, keywords: ["usage", "queue", "hold"] },
 		{ label: PLAN_HOLD_TEXT.floor, group: PLAN_HOLD_TEXT.group, keywords: ["usage", "queue", "percent"] },
 		{ label: PLAN_HOLD_TEXT.reserve, group: PLAN_HOLD_TEXT.group, keywords: ["reserve", "percent"] },
+		{ label: CREWS_TEXT.group, keywords: ["crew", "role", "roles", "orchestrator", "implementer", "reviewer", "default crew", "model", "effort"] },
 		{ label: AGENT_RULES_TEXT.group, keywords: ["automatic", "follow-ups", "terms"] },
 		...AGENTS.flatMap(agent => [
 			...agent.terms?.signInKinds === undefined ? [] : [{ label: signInLabel(agent.name), group: AGENT_RULES_TEXT.group, keywords: ["login", "plan", "api key"] }],

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { AgentSetting } from "../../shared/agent";
 import type { AgentLocation } from "../../shared/agent-lookup";
 import type { AgentSignIn } from "../../shared/agent-sign-in";
@@ -9,8 +9,8 @@ import {
 	type DispatchRow, type DispatchSources, type RowChoice, type RowChoices, DISPATCH_TEXT, NOTHING_TICKED,
 	DEFAULT_EFFORT, describeDispatching, describeFixedEffort, describeFixedModel, describeNotOffered, describeUnlisted, dispatchCommands, dispatchFollowUps, dispatchRows, dispatchSubmitLabel, dispatchTitle, dispatchedIssues, fieldOf, openIssuesHeading, withChoice, workflowPicked,
 } from "../dispatch-format";
-import type { ArenaModelSuggestions } from "../arena-models-format";
 import type { ModelFields } from "../dispatch-models";
+import { useModelLists } from "../use-model-lists";
 import { freePlaces, limitOf } from "../dispatch-queue-format";
 import { type BoardBody, boardBodyOf } from "../issue-board-body";
 import { boardTracker, boardTrackerChoices, boardTrackerOption, describeTruncated } from "../issue-board-format";
@@ -65,7 +65,7 @@ function agentField({ agents, locations, signIns, notOffered, onChange }: Dispat
 	const listed = agents.filter(agent => !barred.has(agent.name) || agent.name === agentValue(row));
 	const own = plan.source === "workflow" ? plan : plan.source === "override" ? plan.decided : null;
 	return (
-		<select className="field-input" aria-label={fieldOf("Agent", issue.tracker, issue.key)} value={agentValue(row)} disabled={!row.ticked} onChange={event => onChange(row.key, { agent: pickOfOption(event.target.value) ?? undefined })}>
+		<select className="field-input" aria-label={fieldOf("Agent", issue.tracker, issue.key)} value={agentValue(row)} disabled={!row.ticked} onChange={event => onChange(row.key, { agent: event.target.value === WORKFLOW_AGENT_OPTION ? null : pickOfOption(event.target.value) ?? undefined })}>
 			{own !== null && <option value={WORKFLOW_AGENT_OPTION}>{own.kind === "command" ? "The workflow's agent" : "None, as the workflow says"}</option>}
 			{agentValue(row) === "" && <option value="">None</option>}
 			{listed.map(agent => <option key={agent.name} value={agent.name} disabled={barred.has(agent.name)}>{agentOptionLabel(agent, locations, signIns)}</option>)}
@@ -109,6 +109,7 @@ function issueRow(props: DispatchListProps, row: DispatchRow, workflows: readonl
 					<span className="dispatch-issue-text">
 						<span className="dispatch-key">{row.label}</span> {issue.title}
 						<span className="dispatch-note">{row.note}</span>
+						{row.crewNote !== null && <span className="dispatch-note">{row.crewNote}</span>}
 						{row.problem !== null && <span className="dispatch-note" role="status">{row.problem}</span>}
 					</span>
 				</label>
@@ -148,42 +149,36 @@ export function DispatchList(props: DispatchListProps) {
 	);
 }
 
-/**
- * The dialog's rows with what was chosen in each, and Timber's models read
- * once for each tool a ticked row's agent has, as the Arena mode reads them.
- * Typing never waits for them.
- */
+/** The dialog's rows with what was chosen in each, and Timber's models for the tool of each ticked row's agent. */
 function useDispatchRows(repository: string, issues: readonly SuggestedIssue[], sources: DispatchSources) {
-	const store = useStore();
 	const [choices, setChoices] = useState<RowChoices>({});
-	const [lists, setLists] = useState<Record<string, ArenaModelSuggestions>>({});
-	const asked = useRef(new Set<string>());
+	const { lists, read } = useModelLists(repository);
 	const rows = dispatchRows(issues, choices, { ...sources, models: lists });
 	const tools = rows.flatMap(row => row.model?.tool ?? []).join(" ");
-	useEffect(() => {
-		for (const tool of tools.split(" ")) {
-			if (tool === "" || asked.current.has(tool)) continue;
-			asked.current.add(tool);
-			setLists(current => ({ ...current, [tool]: { state: "reading" } }));
-			void store.listArenaModels({ repository, tool }).then(list => setLists(current => ({ ...current, [tool]: list })));
-		}
-	}, [store, repository, tools]);
+	useEffect(() => read(tools), [read, tools]);
 	return { rows, choose: (key: string, next: Partial<RowChoice>) => setChoices(current => withChoice(current, key, next)) };
 }
 
-function sourcesOf(state: AppState, repository: Repository, board: IssueBoard, workflows: WorkflowOptions, limit: number): DispatchSources {
-	const dispatches = state.dispatches[repository.path];
+/** What the desktop answers of a repository's dispatches, as the dialog's rows read it. */
+function dispatchedOf(dispatches: AppState["dispatches"][string] | undefined, limit: number) {
 	return {
-		githubRepository: board.trackers?.ok ? board.trackers.githubRepository : null,
-		worktrees: repository.worktrees,
 		starting: dispatches?.starting ?? [],
 		queue: dispatches?.queue ?? [],
 		free: freePlaces(dispatches, limit),
+		notOffered: dispatches?.notOffered ?? [],
+		implementer: dispatches?.implementer,
+	};
+}
+
+function sourcesOf(state: AppState, repository: Repository, board: IssueBoard, workflows: WorkflowOptions, limit: number): DispatchSources {
+	return {
+		...dispatchedOf(state.dispatches[repository.path], limit),
+		githubRepository: board.trackers?.ok ? board.trackers.githubRepository : null,
+		worktrees: repository.worktrees,
 		agents: state.preferences.agents,
 		locations: state.agentLocations,
 		repositoryAgent: repositoryPick(state, repository.path),
 		workflows,
-		notOffered: dispatches?.notOffered ?? [],
 	};
 }
 

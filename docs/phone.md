@@ -4586,6 +4586,9 @@ Orchestration is on on this phone and at the desktop.
   default agent. When there is no default agent, none is chosen, the desktop's
   reason shows, and Dispatch is off until one is picked. A workflow that turns
   its agent off offers the chips with none chosen, as the desktop's dialog does.
+- With an implementer in the repository's crew (issue 1231), a row starts on
+  it, with its model and effort. Over a workflow that sets its agent, the
+  chips are the implementer and "The workflow's agent", on the implementer.
 - A phone knows a saved agent by name only, so what starts after the worktrees
   names it without its command.
 - A saved agent Dispatch does not offer (issue 1232, Cursor) has no chip, and
@@ -4610,8 +4613,10 @@ Orchestration is on on this phone and at the desktop.
 - `src/bun/phone-dispatch.ts` refuses the whole request, and starts nothing,
   while Orchestration is off at the desktop, for an issue that no list answered
   to a phone held (as for the issues board), for an agent the desktop does not
-  offer, and for an agent in place of one the workflow sets. The desktop's own
-  check refuses a workflow Timber does not list.
+  offer, and for an agent in place of one the workflow sets, except the
+  implementer of the repository's crew (issue 1231), which was chosen for that
+  at the desktop. The desktop's own check refuses a workflow Timber does not
+  list.
 - Those reads can take a while, so the desktop asks again right before it
   dispatches: a phone removed meanwhile, or Orchestration turned off, starts
   nothing. A phone that only disconnected, as a locked one does, still

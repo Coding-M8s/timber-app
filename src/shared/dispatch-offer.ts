@@ -1,8 +1,10 @@
 import { type AgentSetting, agentCommand, findAgent, sameAgentSettings } from "./agent";
 import type { AgentId } from "./agent-registry";
+import type { RoleName } from "./crews";
 import { agentProgram } from "./agent-resume";
-import { type AgentRuleChoices, type AgentSignInKinds, describeNotDispatched, ruleInForce, sameSignInKinds, whyAgentMayNot } from "./agent-rules";
+import { type AgentRuleChoices, type AgentSignInKinds, describeNotDispatched, describeNotInRole, ruleInForce, sameSignInKinds, whyAgentMayNot } from "./agent-rules";
 import type { DispatchIssue } from "./dispatch";
+import { sameCrewSettings } from "./crews";
 import { agentWordsOf } from "./env-command";
 import type { Preferences } from "./preferences";
 import type { Workflow } from "./workflows";
@@ -67,6 +69,25 @@ export function whyBotStartsNoAgent(setting: AgentSetting, programOf: ProgramOf,
 	return null;
 }
 
+/**
+ * Why a saved agent's provider rules keep it out of every role (issue 1231),
+ * or null. Both the agent picked for its row and what its executable is are
+ * asked, as for Dispatch.
+ */
+export function whyNoRole(setting: AgentSetting, programOf: ProgramOf, kinds: AgentSignInKinds): string | null {
+	const command = savedCommand(setting);
+	if (command === null) return null;
+	const barred = commandAgents(command, programOf)
+		.find(agent => whyAgentMayNot({ agent, name: "", act: "role", role: "implementer", by: "person", inApprovedPlan: false }, { agentFollowUpsOff: [], agentSignInKinds: kinds }) !== null);
+	return barred === undefined ? null : ruleInForce(barred, kinds)!.why;
+}
+
+/** `whyNoRole` as a sentence about one role. */
+export function whySettingNotInRole(role: RoleName, setting: AgentSetting, programOf: ProgramOf, kinds: AgentSignInKinds): string | null {
+	const why = whyNoRole(setting, programOf, kinds);
+	return why === null ? null : describeNotInRole(setting.name, role, why);
+}
+
 /** A saved agent's command, or null when it cannot be read: it is refused when it starts, in its own words. */
 export function savedCommand(setting: AgentSetting): DispatchCommand | null {
 	const read = agentCommand(setting);
@@ -101,7 +122,7 @@ export function notOfferedAgents(agents: readonly AgentSetting[], programOf: Pro
 	});
 }
 
-type Judged = Pick<Preferences, "showOrchestration" | "agents" | "agentSignInKinds" | "planHoldPercent" | "orchestratorReservePercent">;
+type Judged = Pick<Preferences, "showOrchestration" | "agents" | "agentSignInKinds" | "planHoldPercent" | "orchestratorReservePercent" | "crews">;
 
 /**
  * How Dispatch looks at its queues again after a save of the preferences:
@@ -110,7 +131,7 @@ type Judged = Pick<Preferences, "showOrchestration" | "agents" | "agentSignInKin
  */
 export function resumeAfterSave(before: Judged, after: Judged): { reread: boolean } | null {
 	if (after.showOrchestration && !before.showOrchestration) return { reread: true };
-	const same = sameAgentSettings(before.agents, after.agents) && sameSignInKinds(before.agentSignInKinds, after.agentSignInKinds)
+	const same = sameAgentSettings(before.agents, after.agents) && sameSignInKinds(before.agentSignInKinds, after.agentSignInKinds) && sameCrewSettings(before.crews, after.crews)
 		&& before.planHoldPercent === after.planHoldPercent && before.orchestratorReservePercent === after.orchestratorReservePercent;
 	return same ? null : { reread: false };
 }

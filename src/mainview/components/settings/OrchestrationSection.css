@@ -18,3 +18,16 @@
 .provider-rule-source:hover {
 	color: var(--text);
 }
+
+/* Settings, Orchestration, "Crews": a role's agent, model and effort side by side, wrapping where the dialog is narrow. */
+.crew-role-fields {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: 8px;
+}
+
+.crew-role-fields > * {
+	flex: 1 1 140px;
+	min-width: 0;
+}

@@ -215,3 +215,34 @@ describe("setup, then the agent", () => {
 		expect((await scene.state()).failures).toMatchObject([{ kind: "agent", message: "Codex is gone.", worktree: pathOf("51") }]);
 	});
 });
+
+describe("a crew (issue 1231)", () => {
+	test("changing it changes no running worker and no queued issue", async () => {
+		const scene = setUp({ limit: 1 });
+		scene.switches.implementer = { agent: "Codex", model: "gpt-5", effort: "high" };
+		const chosen = { ...scene.switches.implementer };
+		await scene.dispatch(issue("51", chosen), issue("52", chosen));
+		await settle();
+		scene.switches.implementer = { agent: "Claude Code", model: "opus" };
+		scene.runner.resume(false);
+		await settle();
+		const state = await scene.state();
+		expect(state.implementer).toEqual({ agent: "Claude Code", model: "opus" });
+		expect(state.workers).toMatchObject([{ key: "51", ...chosen }]);
+		expect(state.queue).toMatchObject([{ key: "52", ...chosen }]);
+		expect(scene.opened.map(({ agent, model, effort }) => ({ agent, model, effort }))).toEqual([{ agent: "Codex", model: "gpt-5", effort: "high" }]);
+	});
+
+	test("its implementer is judged: deleted, barred by its provider's rules, or neither", async () => {
+		const scene = setUp();
+		const judged = async (agent: string) => {
+			scene.switches.implementer = { agent };
+			return (await scene.state()).implementer;
+		};
+		expect((await scene.state()).implementer).toBeUndefined();
+		expect(await judged("Codex")).toEqual({ agent: "Codex" });
+		expect(await judged("Helium")).toEqual({ agent: "Helium", deleted: true });
+		scene.agents.push({ name: "Mine", command: "cursor-agent" });
+		expect(await judged("Mine")).toMatchObject({ why: expect.stringContaining("Mine cannot be the implementer.") });
+	});
+});

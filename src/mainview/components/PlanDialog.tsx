@@ -32,7 +32,7 @@ export const PLAN_TEXT = {
 /** One word for where a plan goes, so another target is told apart. */
 function targetKey(target: OrchestratorTarget | null): string {
 	if (target === null) return "";
-	if (target.kind === "new") return `new ${target.agent}`;
+	if (target.kind === "new") return `new ${JSON.stringify([target.agent, target.model, target.effort])}`;
 	return target.kind === "running" ? `running ${target.session.id}` : `asleep ${target.chip.id}`;
 }
 
@@ -117,6 +117,8 @@ function notes(tile: OrchestratorTile, changed: boolean) {
 	const { target } = tile;
 	const typed = target?.kind === "running" && target.typed;
 	return [
+		// A new one's agent may not be the crew's, or not as the crew has it.
+		...(target?.kind === "new" && tile.note !== null ? [tile.note] : []),
 		...(typed ? [PLAN_TEXT.typed] : []),
 		...(target?.kind === "running" && !typed ? [PLAN_TEXT.asking] : []),
 		...(changed ? [PLAN_TEXT.changed] : tile.planBlocked === null ? [] : [tile.planBlocked]),

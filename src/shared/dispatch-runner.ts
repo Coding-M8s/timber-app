@@ -3,11 +3,12 @@ import { choiceOf, commandModels } from "./agent-model";
 import { type AgentSignInKinds, whyAgentMayNot } from "./agent-rules";
 import { modelsApart } from "./agent-usage";
 import { describeCommandLine } from "./command-line";
+import type { Role } from "./crews";
 import {
-	type DispatchAnswer, type DispatchFailure, type DispatchIssue, type DispatchRequest, type DispatchState, type DispatchedWorker, type IssueRef, type PlanLimit, type QueueLine,
+	type DispatchAnswer, type DispatchFailure, type DispatchIssue, type DispatchRequest, type DispatchState, type DispatchedWorker, type Implementer, type IssueRef, type PlanLimit, type QueueLine,
 	dispatchAgentRequest, dispatchWorktreeRequest, readDispatchRequest, sameIssue, whyNotDispatched, withDispatchedWorker, worktreeOfIssue,
 } from "./dispatch";
-import { type DispatchCommand, type ProgramOf, dispatchedCommand, dispatchedName, notOfferedAgents, whyNotOffered } from "./dispatch-offer";
+import { type DispatchCommand, type ProgramOf, dispatchedCommand, dispatchedName, notOfferedAgents, whyNotOffered, whySettingNotInRole } from "./dispatch-offer";
 import {
 	type DispatchQueueAnswer, type DispatchQueueChange, type DispatchQueueRequest, type QueuedIssue, type SavedDispatches,
 	QUEUE_LIMIT, readDispatchQueueRequest, waitsForNothing, withQueued,
@@ -54,6 +55,8 @@ export interface DispatchParts extends QueueReadParts {
 	programOf: ProgramOf;
 	/** How the person said each agent is signed in, which its provider rule may depend on. */
 	signInKinds(): Promise<AgentSignInKinds>;
+	/** The implementer of the repository's crew, or null when it sets none. */
+	implementer(repository: string): Promise<Role | null>;
 	workflows(repository: string): Promise<WorkflowList>;
 	/** What Timber's settings say about waiting for setup, or null when they cannot be read. */
 	setupWait(repository: string): Promise<SetupWait | null>;
@@ -257,6 +260,14 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		return whyNotOffered(issue, agents, workflowNamed(workflows, issue.workflow), parts.programOf, kinds);
 	}
 
+	/** A crew's implementer, with whether its agent is still saved and may hold the role. */
+	function judgedImplementer(role: Role, agents: readonly AgentSetting[], kinds: AgentSignInKinds): Implementer {
+		const setting = findAgent(agents, role.agent);
+		if (setting === null) return { ...role, deleted: true };
+		const why = whySettingNotInRole("implementer", setting, parts.programOf, kinds);
+		return why === null ? role : { ...role, why };
+	}
+
 	/** Why Dispatch does not start each of these issues, from the agents and workflows as they are now. */
 	async function judge(repository: string, issues: readonly DispatchIssue[]): Promise<(string | null)[]> {
 		// Workflows run Timber to be listed: only an issue with a workflow's own agent needs them.
@@ -383,7 +394,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	}
 
 	async function stateOf(repository: string): Promise<DispatchState> {
-		const [agents, kinds] = await Promise.all([parts.agents(), parts.signInKinds()]);
+		const [agents, kinds, role] = await Promise.all([parts.agents(), parts.signInKinds(), parts.implementer(repository)]);
 		const notOffered = notOfferedAgents(agents, parts.programOf, kinds);
 		const { workers, queue, limit, taken, next, held } = await look(repository);
 		const line = lineOf(repository);
@@ -391,6 +402,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		return structuredClone({
 			repository, starting: current === null ? [] : [current, ...next].map(refOf), failures, workers,
 			queue: queue.map(issue => lineFor(line, issue, held, has(now, issue))), limit, taken, notOffered,
+			...(role === null ? {} : { implementer: judgedImplementer(role, agents, kinds) }),
 		});
 	}
 

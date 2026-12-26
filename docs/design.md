@@ -2263,10 +2263,14 @@ primary checkout, which you can open and type to like any other. It is not a
 worker, and is in no group or count. With none started, the board works as it
 does without it.
 
-- **Which agent.** The repository's default agent. Until roles exist (issue
-  1231) there is no other choice, and no provider is built in. An agent whose
-  provider rule is "Never" or not offered cannot be it, and the tile says so.
-  With no default agent, the tile says why, and Start is off.
+- **Which agent.** The orchestrator of the repository's crew (issue 1231, see
+  [Crews](#crews)), with its model and effort, else the repository's default
+  agent. No provider is built in. An agent whose provider rule is "Never" or
+  not offered cannot be it, and the tile says so. With no default agent, the
+  tile says why, and Start is off. A crew's orchestrator that is not
+  installed, or not looked for yet, starts nothing, and the tile says which;
+  one no longer saved in Settings, Agents gives way to the default agent, and
+  the tile says so.
 - **What the tile holds.** The orchestrator, running or asleep. With none,
   an agent conversation already running or kept in the primary checkout,
   so you can open it and type to it without starting a second one. With
@@ -2322,10 +2326,10 @@ in [the architecture](architecture.md#provider-rules).
   orchestrates work and as your bots start agents." Under "What these rules
   cover", closed at first: opening an agent yourself works whatever its rule
   says, and picking it in Dispatch does too, unless the rule says not from
-  Dispatch, except that one signed in as never by itself, or not offered,
-  cannot be the orchestrator; Timber does not change an agent's program, and
-  never reads, stores or passes on a sign-in; and an agent not listed is by
-  hand only.
+  Dispatch, except that one signed in as never by itself, or not offered, can
+  hold no role of a crew, the orchestrator's included; Timber does not change
+  an agent's program, and never reads, stores or passes on a sign-in; and an
+  agent not listed is by hand only.
 - **A card for each agent the app knows**, in the registry's order: its mark
   and name, then the switch "Automatic follow-ups for Claude Code". Below the
   line, the rule in a few words, why, and the provider's page, a link, with
@@ -2345,6 +2349,31 @@ in [the architecture](architecture.md#provider-rules).
 - Both save with the section's Save, and the Settings search finds the group,
   each switch, and the sign-in list.
 
+### Crews
+
+A crew says which saved agent leads, which one builds, and which one reviews,
+each with a model and effort level (issue 1231). Settings, Orchestration has
+a "Crews" group between "Plan limits" and "Provider rules".
+
+- **A card for each crew**: its name, then "Orchestrator", "Implementer", and
+  "Reviewer", each with an Agent list, and for an agent that takes them a
+  Model field and an Effort list. The list begins at "Default agent", which
+  names none. "Delete" removes the card, and "Add crew" adds one. A crew needs
+  a name no other crew has, or Save is off. There can be 20.
+- **An agent that can hold no role** stays in the lists, marked "(not
+  allowed)" and off, and a line above the cards says why in its provider's
+  words. One by hand can hold a role: a person starts it.
+- **A role whose agent was deleted** keeps the name, marked "(not saved)", and
+  says that the default agent is used.
+- **The reviewer** says "Nothing in the app starts a reviewer yet."
+- **With a crew**, "Default crew" picks one or "No crew", and "Crew by
+  repository" gives each repository "Use the default", or a crew. A repository
+  removed from the app is forgotten, and a deleted crew leaves what used it on
+  the default, or on no crew.
+- **Renaming an agent** in Settings, Agents renames it in every role.
+- **What a change reaches.** Only what starts after Save. A worker that runs,
+  and an issue already queued, keep their agent, model, and effort.
+
 ### Dispatch
 
 "Dispatch…" on the Orchestration board starts an agent on each of several
@@ -2356,6 +2385,14 @@ issues with one press (issue 1091).
   than are listed. With two or more trackers set up, a Tracker field
   chooses one. While there is no list, it shows the issues board's words for
   why, and Refresh.
+- **With a crew's implementer** (see [Crews](#crews)), each row starts on it,
+  with its model and effort, in place of a workflow's own agent too, keeping
+  the workflow's prompt. The row's Agent can be changed for one issue,
+  "The workflow's agent" included. An implementer that is barred or not found
+  takes no other agent's place: the row says why, until another is picked. One
+  no longer saved counts as none set, and the row says so. A model or effort
+  its command cannot take, since the command sets its own, is left out, and
+  the row says that.
 - **A row** has a tick, the issue's key and title, a note, and its Workflow and
   Agent. A ticked one says "Starts now". Over the
   free places it says "Starts when a place is free", and a blocked one "Waits

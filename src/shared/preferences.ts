@@ -12,6 +12,7 @@ import { DEFAULT_AGENTS, type AgentSetting, readAgentSettings, sameAgentList, wr
 import { type ChopArrangements, readChopArrangements, salvageChopArrangements, sameChopArrangements, writeChopArrangements } from "./chop-order";
 import { type FileChopSounds, readFileChopSounds, salvageFileChopSounds, sameFileChopSounds, writeFileChopSounds } from "./chop-sounds";
 import { type PersonalChop, readPersonalChops, salvagePersonalChops, samePersonalChops, writePersonalChops } from "./chops";
+import { type CrewSettings, noCrews, readCrewSettings, salvageCrewSettings, sameCrewSettings, writeCrewSettings } from "./crews";
 import type { SidePanelView } from "./layout";
 import { readSidePanelOrder, salvageSidePanelOrder, sameSidePanelOrder } from "./side-panel-order";
 import { type DialogFrames, readDialogFrames, salvageDialogFrames, sameDialogFrames, writeDialogFrames } from "./dialog-frames";
@@ -214,6 +215,11 @@ export interface Preferences {
 	planHoldPercent: number;
 	/** How much more, in percent, is kept of a plan an orchestrator is on (issue 1230). 10 by default. */
 	orchestratorReservePercent: number;
+	/**
+	 * The saved crews, which is the default, and which a repository uses
+	 * instead (issue 1231, ./crews.ts). None until one is saved.
+	 */
+	crews: CrewSettings;
 	/**
 	 * Whether recorded clips may be turned into words on this computer (issue
 	 * 922, ./speech-service.ts). Off by default, and so is a file saved before
@@ -617,6 +623,13 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 	},
 	planHoldPercent: PLAN_AMOUNT_PART,
 	orchestratorReservePercent: PLAN_AMOUNT_PART,
+	crews: {
+		fallback: noCrews,
+		read: readCrewSettings,
+		same: sameCrewSettings,
+		write: writeCrewSettings,
+		salvage: salvageCrewSettings,
+	},
 	speechToText: {
 		fallback: () => false,
 		read: value => typeof value === "boolean" ? value : undefined,
