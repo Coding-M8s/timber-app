@@ -1,13 +1,14 @@
 import { statSync } from "node:fs";
 import { describeCommandLine } from "../shared/command-line";
-import { type EditorCommand, editorCommand, editorSessionName, editorStartedResult, editorTarget, otherExecutableNames } from "../shared/editor";
+import { type EditorCommand, editorCommand, editorStartedResult, editorTarget, otherExecutableNames } from "../shared/editor";
 import type { OpenInEditorRequest, OpenInEditorResult } from "../shared/model";
 import type { Preferences } from "../shared/preferences";
 import type { OpenTerminalRequest, OpenTerminalResult } from "../shared/terminal";
-import { type ExecutableWords, findExecutable, isWindowsBatch } from "./find-executable";
+import { findExecutable } from "./find-executable";
 import { type FindRepository, findListedWorktree } from "./listed-worktree";
 import { signalName } from "./signal-name";
-import type { AgentLaunch } from "./terminals";
+import { type AgentLaunch, launchOfEditor } from "../shared/agent-launch";
+import { type ExecutableWords, isWindowsBatch } from "../shared/executable-lookup";
 import { messageOf } from "../shared/error-message";
 
 /**
@@ -133,17 +134,14 @@ export function createEditorLauncher(dependencies: EditorDependencies): EditorLa
 		if (!built.ok) return { outcome: "failed", command: null, message: `${built.message} Change it in Settings, Editor.` };
 		const asSet = describeCommandLine([built.executable, ...built.arguments]);
 		const words = { what: "the editor", command: "The editor command", section: "Settings, Editor" };
-		if (editor.terminal) return openInTerminal(request, built, words, asSet);
+		if (editor.terminal) return openInTerminal(request, built, asSet);
 		return openDetached(request, built, words, asSet);
 	}
 
 	/** Start an editor that runs in a terminal in a new session of the worktree. */
-	async function openInTerminal(request: OpenInEditorRequest, built: BuiltCommand, words: ExecutableWords, asSet: string): Promise<OpenInEditorResult> {
-		const { executable } = built;
+	async function openInTerminal(request: OpenInEditorRequest, built: BuiltCommand, asSet: string): Promise<OpenInEditorResult> {
 		if (openSession === undefined) return { outcome: "failed", command: asSet, message: "Terminals cannot run here, so an editor that runs in a terminal is not started." };
-		const launch: AgentLaunch = {
-			name: editorSessionName(executable), executable, arguments: built.arguments, words, section: words.section, otherNames: otherExecutableNames(executable), kind: "editor",
-		};
+		const launch = launchOfEditor(built.executable, built.arguments);
 		const started = await openSession({ repository: request.repository, worktree: request.worktree, cols: 80, rows: 24 }, launch);
 		return editorStartedResult(started, asSet);
 	}

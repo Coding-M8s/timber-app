@@ -5,41 +5,39 @@ import { SLEEP_REFUSALS, type SessionsSlept, type SleepOutcome, readsAsTyped, wo
 import { agentWrappedPath, currentFolderReport, terminalSample, testFailures } from "../terminal-sample";
 import { MOCK_SCREENSHOT } from "./mock-worktree-files";
 import { type AgentSetting, agentCommand, rowAgent } from "../../shared/agent";
-import { type MultiplexerSetting, multiplexerCommand, multiplexerSessionName } from "../../shared/multiplexer";
+import { type MultiplexerSetting } from "../../shared/multiplexer";
 import type { ArenaLaunch } from "../../shared/arenas";
-import type { AgentLookup } from "../../shared/agent-lookup";
-import { type ModelChoice, applyModelChoice, choiceOf, hasChoice } from "../../shared/agent-model";
-import { type ResumableAgent, agentProgram, agentStartArguments, conversationMissingNote, resumableAgent, typedShellNote } from "../../shared/agent-resume";
-import { agentWordsOf, startsWithEnv } from "../../shared/env-command";
+import { type ModelChoice, choiceOf } from "../../shared/agent-model";
+import { type ResumableAgent, conversationMissingNote, typedShellNote } from "../../shared/agent-resume";
 import type { Attention } from "../../shared/attention";
 import { describeCommandLine } from "../../shared/command-line";
 import type { Engine } from "../../shared/engine";
 import type { EmitEngineEvent } from "../../shared/engine-events";
 import type { TimberStatus, Worktree } from "../../shared/model";
 import {
-	type EndedAgent, type OpenTerminalResult, type PromptDelivery, type QuitRequest, type Scrollback, type TerminalChange, type TerminalSession, type TypedMark, cleanSessionName, createScrollback,
-	agentEndedNote, timberEndedNote, defaultSessionName, isWebLink, type SessionNaming, sessionNameBase, REBASE_RESOLVE_SESSION_NAME, WORKTREE_SETUP_SESSION_NAME, type PasteModeScanner, PASTE_NOT_READY, CHOP_NOT_TYPED,
-	type OpenTerminalRequest, type PasteResult, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes, quitGroupsOf, withPhoneColumns,
+	type EndedAgent, type OpenTerminalResult, type PromptDelivery, type QuitRequest, type Scrollback, type TerminalChange, type TerminalSession, type TypedMark, cleanSessionName, createScrollback, agentEndedNote, timberEndedNote, defaultSessionName, isWebLink, type SessionNaming, sessionNameBase, WORKTREE_SETUP_SESSION_NAME, type PasteModeScanner, PASTE_NOT_READY, CHOP_NOT_TYPED, type OpenTerminalRequest, type PasteResult, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes, quitGroupsOf, withPhoneColumns,
 } from "../../shared/terminal";
 import { type ShownStatusKind, recordsForWindow, withRecordChange, withSeen } from "../../shared/session-status";
-import { type AgentId, agentByExecutable, agentById } from "../../shared/agent-registry";
-import { typedAgent, typedRowOf } from "../../shared/typed-agent";
+import { agentByExecutable, agentById } from "../../shared/agent-registry";
+import { typedAgent } from "../../shared/typed-agent";
 import { PROMPT_STILL_STARTING, promptEndedMessage } from "../../shared/agent-prompt";
 import { PROBE_ANSWER, type StatusRecords, type StatusScanner, createStatusRecords, createStatusScanner } from "../../shared/program-status";
 import {
-	type LiveSession, type RestoreTag, type SavedSessions, type SavedTyped, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag, isSavedAgent, parseSavedSessions, savedSessionOf, savedSessionsText,
+	type LiveSession, type RestoreTag, type SavedSessions, type SavedTyped, buildSavedSessions, createSavedCarry, isRestoreTag, isSavedAgent, parseSavedSessions, savedSessionOf, savedSessionsText,
 } from "../../shared/saved-sessions";
-import { notFoundOnPath } from "../../shared/search-path";
 import type { WorkflowList } from "../../shared/workflows";
 import { type ChopInput, type OpenRefusal, overridesWorkflow } from "../../shared/open-request";
 import { type Fact, type SessionStartPlan, type SignInRow, type StartFacts, type StartWants, readSessionStart, resolveSessionStart } from "../../shared/session-start-rules";
 import { createSessionWakes } from "../../shared/session-wakes";
-import { NEW_CONVERSATION_ID, type StartGate, type StartPreview } from "../../shared/sleeping-sessions";
+import { type StartGate, type StartPreview } from "../../shared/sleeping-sessions";
 import { mockHash } from "./mock-history";
 import { type MockSessionStorage, memorySessionStorage } from "./mock-session-storage";
 import { createPaneReports } from "../../shared/pane-reports";
 import type { AgentRuleChoices } from "../../shared/agent-rules";
 import { ORCHESTRATOR_NAME, type PlanResult, type PlanSessionRequest, checkPlanSession, isRunningOrchestrator, orchestratorMark, orchestratorPrompt, orchestratorStart, plannedRecord, readPlan, whyNotOrchestrator } from "../../shared/orchestrator";
+import type { AgentLaunch } from "../../shared/agent-launch";
+import { locateAgentOn } from "../../shared/executable-lookup";
+import { type LaunchComputer, type LaunchedStart, type TypedRun, launchSessionStart, sessionBaseOf, startPreviewOf } from "../../shared/session-launch";
 
 /** The part of the engine about terminals, and how they are acted out. */
 export type TerminalCapabilities = Pick<Engine,
@@ -50,13 +48,6 @@ export type TerminalCapabilities = Pick<Engine,
 >;
 
 
-/** A terminal editor to start in a session: its session name and command, as the main process's editor launch. */
-export interface MockEditorLaunch {
-	name: string;
-	executable: string;
-	arguments: string[];
-}
-
 /**
  * What `runChop` uses, as the main process's `TerminalSessions` does: start a
  * shell with a command chop typed into it, or an agent with a prompt to
@@ -65,7 +56,7 @@ export interface MockEditorLaunch {
 export interface ChopTerminals {
 	openChopTerminal(request: OpenTerminalRequest, chop: ChopInput): Promise<OpenTerminalResult>;
 	/** Start the saved terminal editor in a session, as "Open in editor" does in the main process. */
-	openEditorTerminal(request: OpenTerminalRequest, editor: MockEditorLaunch): Promise<OpenTerminalResult>;
+	openEditorTerminal(request: OpenTerminalRequest, editor: AgentLaunch): Promise<OpenTerminalResult>;
 	sendPrompt(id: string, repository: string, worktreePath: string, text: string): PasteResult;
 	sessionById(id: string): TerminalSession | null;
 }
@@ -273,16 +264,9 @@ interface Acted {
 	/** The workflow whose own agent command it runs (issue 640), until it ends; null for any other session. */
 	workflow: string | null;
 	/** The agent typed into this Terminal chip, or the saved typed one it was started as (issue 1195), until that ends; null for any other session. */
-	typedRun: MockTypedRun | null;
+	typedRun: TypedRun | null;
 	/** The variables the app told it as it started, as the main process sets them (`sessionEnvironment`): how agents review. */
 	environment: Readonly<Record<string, string>>;
-}
-
-/** An agent typed into a Terminal chip, as it is saved: which agent, its row in Settings, and the name it was typed as. */
-interface MockTypedRun {
-	program: AgentId;
-	row: string | null;
-	executable: string;
 }
 
 /** A new id for a conversation. A phone's plain http page has no crypto.randomUUID, so the demo falls back to random bytes. */
@@ -337,25 +321,28 @@ const SUBAGENT_REPORTS = [
 /** `subagents clear`: a clear without an id removes every record, the program's own too. */
 const SUBAGENT_CLEAR = osc7501("state=clear");
 
-const refusal = (outcome: "failed" | "not-configured", message: string): OpenRefusal => ({ ok: false, result: { outcome, message } });
+/** The home folder the mock acts out. */
+const MOCK_HOME = "/home/dev";
 
-/** The program a session is launched as, and the words for where it is set. */
-export interface MockLaunch {
-	name: string;
-	executable: string;
-	arguments: string[];
-	command: string;
-	section: string;
+/**
+ * The pretend computer a launch asks (../../shared/session-launch.ts): every
+ * name is on the pretend PATH unless acted out as `missing`, a full path is
+ * an executable, no file is a link, and a conversation is there unless acted
+ * out as `gone`.
+ */
+export function mockLaunchComputer(missing: readonly string[], gone: readonly string[] = []): LaunchComputer {
+	return {
+		windows: false,
+		environment: { PATH: MOCK_PATH, HOME: MOCK_HOME },
+		home: MOCK_HOME,
+		shell: () => "/bin/mock-shell",
+		which: name => missing.includes(name) ? null : name.startsWith("/") ? name : `/usr/local/bin/${name}`,
+		realPath: () => null,
+		conversationFolder: (conversations, _environment, home) => `${home}/${conversations.folder}`,
+		conversationExists: (_store, id) => !gone.includes(id),
+		newId: conversationId,
+	};
 }
-
-/** An arena attempt to start, as Timber says to run it. */
-export interface MockAttempt {
-	label: string;
-	argv: string[];
-}
-
-/** A pretend executable's full path: as given when it is one, else as found on the pretend PATH. */
-const onPath = (program: string) => program.startsWith("/") ? program : `/usr/local/bin/${program}`;
 
 /** The pretend answers a start is resolved with. */
 export interface MockStartSources {
@@ -407,323 +394,82 @@ export function mockFactsFor({ repository, worktree, workflowAgent }: OpenTermin
 	}
 }
 
-/** What the plan launches besides an agent from Settings, an editor, or a multiplexer: a login, or a workflow's own command. */
-export function plannedLaunchOf({ signIn, workflow }: Pick<SessionStartPlan, "signIn" | "workflow">, workflowName: string | undefined): MockLaunch | null {
-	if (signIn !== null) return { name: signIn.name, executable: signIn.executable, arguments: signIn.arguments, command: `The command of ${signIn.agent.name}`, section: "Settings, Agents" };
-	if (workflow === null) return null;
-	return { name: workflowName!, executable: workflow.command, arguments: [...workflow.args], command: `The agent command of the ${workflowName} workflow`, section: "Timber's settings" };
-}
-
-/**
- * As the main process reads them: a conversation only as a UUID and for an
- * agent from Settings, a name only cleaned, and neither for a Timber command,
- * an arena attempt, a workflow's own agent, an editor, or a login (`other`).
- */
-export function restoredNamesOf(
-	request: OpenTerminalRequest, chop: ChopInput | undefined, agent: AgentSetting | null, setup: string[] | null, attempt: MockAttempt | null, other = false,
-): { resume: string | null; savedName: string | null; restored: RestoreTag | null } {
-	const resume = agent !== null && isConversationId(request.resume) ? request.resume : null;
-	const ownNamed = !other && setup === null && attempt === null && (agent !== null || request.workflowAgent === undefined);
-	const savedName = chop === undefined && ownNamed ? cleanSessionName(request.name) : null;
-	const restored = ownNamed && isRestoreTag(request.restore) ? { worktree: request.restore.worktree, index: request.restore.index } : null;
-	return { resume, savedName, restored };
-}
-
-/** The program to start: the agent from Settings, the editor, or else the workflow's own agent, or null for a shell. */
-export function launchOf(editor: MockEditorLaunch | undefined, agent: AgentSetting | null, workflowLaunch: MockLaunch | null): { ok: true; launch: MockLaunch | null } | OpenRefusal {
-	if (agent) {
-		const built = agentCommand(agent);
-		if (!built.ok) return refusal("failed", `${built.message} Change it in Settings, Agents. Nothing was started.`);
-		return { ok: true, launch: { name: agent.name, executable: built.executable, arguments: built.arguments, command: `The command of ${agent.name}`, section: "Settings, Agents" } };
-	}
-	if (editor) return { ok: true, launch: { name: editor.name, executable: editor.executable, arguments: editor.arguments, command: "The editor command", section: "Settings, Editor" } };
-	return { ok: true, launch: workflowLaunch };
-}
-
-/** A multiplexer's launch, with `{session}` replaced by the worktree's session name. */
-export function multiplexerLaunchOf(multiplexer: MultiplexerSetting, sessionName: string): { ok: true; launch: MockLaunch } | OpenRefusal {
-	const built = multiplexerCommand(multiplexer, sessionName);
-	if (!built.ok) return refusal("failed", `${built.message} Change it in Settings, Multiplexers. Nothing was started.`);
-	return { ok: true, launch: { name: multiplexer.name, executable: built.executable, arguments: built.arguments, command: `The command of ${multiplexer.name}`, section: "Settings, Multiplexers" } };
-}
-
-/** How a launch is named when it cannot start: the editor, the agent from Settings, or the workflow's agent. */
-export const launchWhat = (launch: MockLaunch, editor: MockEditorLaunch | undefined, agent: AgentSetting | null): string =>
-	editor ? "the editor" : agent ? launch.name : `the agent of the ${launch.name} workflow`;
-
-/**
- * The shell and arguments a launch starts as, or why it cannot start: a
- * relative path, or an executable acted out as `missing` from the PATH.
- * A plain pretend shell without a launch.
- */
-export function launchedShell(
-	launch: MockLaunch | null, editor: MockEditorLaunch | undefined, agent: AgentSetting | null, missing: readonly string[],
-): { ok: true; shell: string; args: string[] } | { ok: false; result: OpenTerminalResult } {
-	if (launch === null) return { ok: true, shell: "/bin/mock-shell", args: [] };
-	const command = describeCommandLine([launch.executable, ...launch.arguments]);
-	if (!launch.executable.startsWith("/") && /[\\/]/.test(launch.executable)) {
-		return {
-			ok: false,
-			result: {
-				outcome: "failed",
-				command,
-				message: `${launch.command} starts with the relative path ${launch.executable}. Use a command found on the PATH, or a full path, in ${launch.section}.`,
-			},
-		};
-	}
-	if (missing.includes(launch.executable)) {
-		return {
-			ok: false,
-			result: {
-				outcome: "not-found",
-				command,
-				executable: launch.executable,
-				message: `Could not start ${launchWhat(launch, editor, agent)}. ${notFoundOnPath([launch.executable], MOCK_PATH, ":")} A change to PATH needs a restart of the app, or use the full path in ${launch.section}.`,
-			},
-		};
-	}
-	return { ok: true, shell: onPath(launch.executable), args: launch.arguments };
-}
-
-/**
- * The arguments an agent from Settings starts with, and the conversation it
- * is in: the one asked for, when it is still there, or a new one.
- */
-export function agentStartOf(
-	agent: AgentSetting, launch: MockLaunch, args: string[], resume: string | null, gone: readonly string[],
-): { resumable: ResumableAgent | null; conversation: string | null; args: string[] } {
-	// An agent picked for the row in Settings takes the place of the name, as in the main process. Its config folder changes nothing here: there are no folders in the browser.
-	const words = mockAgentWords(launch.executable, args, agent.agent);
-	// An `env` command not read through (`env -i claude`) starts as typed, as in the main process.
-	const resumable = startsWithEnv(words.executable) ? null : resumableAgent(words.executable, words.arguments, null, agent.agent);
-	if (resumable === null) return { resumable, conversation: null, args };
-	// What the app adds goes right after the agent's own executable: after `env` and its variables, when it starts the agent (issue 659).
-	const before = words.env === null ? [] : [...words.env.assignments, words.env.program];
-	if (resume !== null && !gone.includes(resume)) return { resumable, conversation: resume, args: [...before, ...agentStartArguments(resumable, words.arguments, { resume })] };
-	// A fresh Codex or Cursor CLI has no id of the app's choosing; this one stands in for what the main process reads from its files at quit.
-	const conversation = conversationId();
-	return { resumable, conversation, args: [...before, ...agentStartArguments(resumable, words.arguments, { fresh: conversation })] };
-}
-
-/** A command read through `env` when its program is an agent, by the agent picked for the row or by its name, as in the main process. */
-function mockAgentWords(executable: string, args: readonly string[], chosen: AgentSetting["agent"] | null) {
-	return agentWordsOf(executable, args, program => agentProgram(program, null, chosen) !== null);
-}
-
-/** What opening a saved Terminal chip an agent was typed into starts: that agent (`launch`) in its conversation, or a shell in its place when `launch` is null. */
-export interface MockTypedStart {
-	run: MockTypedRun;
-	conversation: string;
-	launch: MockLaunch | null;
-}
-
-/**
- * How a saved typed agent starts again, as the main process decides it: from
- * its row in Settings while that still runs it alone, else by the name it was
- * typed as; and a shell when its conversation or its executable is gone.
- */
-export function typedStartOf(saved: SavedTyped, rows: readonly AgentSetting[], missing: readonly string[], gone: readonly string[]): MockTypedStart {
-	const { program, conversation } = saved;
-	const row = typedRowOf(saved, rows);
-	// Such a row is its executable alone.
-	const built = row === null ? null : agentCommand(row);
-	const executable = built?.ok ? built.executable : saved.executable;
-	const run = { program, row: row === null ? null : row.name, executable: saved.executable };
-	const name = run.row ?? agentById(program).name;
-	const back = !gone.includes(conversation) && !missing.includes(executable);
-	return {
-		run, conversation,
-		launch: back ? { name, executable, arguments: [], command: `The name ${name} was typed as`, section: "the terminal it was typed into" } : null,
-	};
-}
-
-/**
- * The arguments and conversation of an agent from Timber's own command, a
- * workflow's or an arena attempt's, as the main process starts it (issue
- * 1043): the id of a new conversation first, when the agent it is by its
- * name takes one and the arguments leave room; else as Timber gave it.
- */
-export function ownStartOf(executable: string, args: string[]): { resumable: ResumableAgent | null; conversation: string | null; args: string[] } {
-	const resumable = resumableAgent(executable, args);
-	if (resumable === null || agentById(resumable).resume!.fresh === null) return { resumable: null, conversation: null, args };
-	const conversation = conversationId();
-	return { resumable, conversation, args: agentStartArguments(resumable, args, { fresh: conversation }) };
-}
-
-/** What a saved typed agent starts as: its executable with the words that go back to its conversation. */
-function typedStartedOf({ run: { program }, conversation }: MockTypedStart, { shell, args }: { shell: string; args: string[] }): ReturnType<typeof startedOf> {
-	return { started: { resumable: program, conversation }, shell, args: agentStartArguments(program, args, { resume: conversation }) };
-}
-
-/**
- * What a session starts as, and the conversation its agent is in: a saved
- * typed agent's own (issue 1195), else an agent from Settings's, else a
- * workflow's own agent's or an attempt's, which gets only a new one, else
- * none, for an editor, a multiplexer, setup, or a shell.
- */
-export function startedOf(
-	parts: { agent: AgentSetting | null; launch: MockLaunch | null; editor: MockEditorLaunch | undefined; multiplexer: MultiplexerSetting | null; setup: string[] | null; attempt: MockAttempt | null; signIn?: boolean; typed?: MockTypedStart | null },
-	shelled: { shell: string; args: string[] }, resume: string | null, gone: readonly string[],
-): { started: { resumable: ResumableAgent | null; conversation: string | null }; shell: string; args: string[] } {
-	const { agent, launch, setup, attempt } = parts;
-	if (parts.typed && launch !== null) return typedStartedOf(parts.typed, shelled);
-	if (agent !== null) {
-		const started = agentStartOf(agent, launch!, shelled.args, resume, gone);
-		return { started, ...commandOf({ shell: shelled.shell, args: started.args }, setup, attempt) };
-	}
-	const commanded = commandOf(shelled, setup, attempt);
-	// A login runs as the registry gives it, with no conversation added.
-	const own = parts.editor === undefined && parts.multiplexer === null && parts.signIn !== true && setup === null && (attempt !== null || launch !== null);
-	const started = own ? ownStartOf(commanded.shell, commanded.args) : { resumable: null, conversation: null, args: commanded.args };
-	return { started, shell: commanded.shell, args: started.args };
-}
-
-/** The shell and arguments of a session: Timber's setup command or the arena attempt's take the place of the launch's. */
-export function commandOf(launched: { shell: string; args: string[] }, setup: string[] | null, attempt: MockAttempt | null): { shell: string; args: string[] } {
-	if (attempt) {
-		const [program, ...rest] = attempt.argv as [string, ...string[]];
-		return { shell: onPath(program), args: rest };
-	}
-	if (setup) {
-		const [shell, ...args] = setup as [string, ...string[]];
-		return { shell, args };
-	}
-	return launched;
-}
-
-/**
- * The launch with the model and effort the request chose (issue 1226), as
- * `withChosenModel` in ../../bun/terminals.ts has it, and the shell and
- * arguments it starts as (`launchedShell`), or why it cannot start.
- */
-export function chosenShellOf(
-	request: OpenTerminalRequest, launch: MockLaunch | null, editor: MockEditorLaunch | undefined, agent: AgentSetting | null, starter: AgentSetting | MultiplexerSetting | null, missing: readonly string[],
-): { ok: true; launch: MockLaunch | null; shell: string; args: string[] } | { ok: false; result: OpenTerminalResult } {
-	let chosen = launch;
-	if (launch !== null && hasChoice(request)) {
-		const applied = applyModelChoice(launch.executable, launch.arguments, agent?.agent, request);
-		if (applied.problem !== null && request.restore === undefined) return refusal("failed", `${launch.name} cannot start as chosen: ${applied.problem}. Nothing was started.`);
-		chosen = { ...launch, arguments: applied.arguments };
-	}
-	const shelled = launchedShell(chosen, editor, starter as AgentSetting | null, missing);
-	return shelled.ok ? { ...shelled, launch: chosen } : shelled;
-}
-
 /** What a new session is made from, once the request is read. */
 export interface MockSessionParts {
 	chop: ChopInput | undefined;
-	editor: MockEditorLaunch | undefined;
-	launch: MockLaunch | null;
-	attempt: MockAttempt | null;
+	/** The agent from Settings that starts. */
 	agent: AgentSetting | null;
-	/** The multiplexer that starts, whose launch is `launch`. */
-	multiplexer?: MultiplexerSetting | null;
-	/** Whether `launch` is an agent's own login, which Sign in starts (issue 348). */
-	signIn?: boolean;
+	/** What gets launched, as the main process works it out. */
+	launched: LaunchedStart;
 	/** The saved typed agent this starts again, or opens a shell in place of. */
-	typed?: MockTypedStart | null;
-	setup: string[] | null;
-	savedName: string | null;
-	shell: string;
-	args: string[];
+	typed?: SavedTyped | null;
 	/** It starts as the repository's orchestrator (issue 1229). */
 	orchestrator?: boolean;
 }
 
-/** The kind of session the parts start. */
-export function sessionKindOf(parts: Pick<MockSessionParts, "editor" | "launch" | "attempt" | "setup" | "multiplexer" | "signIn">): TerminalSession["kind"] {
-	if (parts.signIn) return "sign-in";
-	if (parts.editor) return "editor";
-	if (parts.multiplexer) return "multiplexer";
-	if (parts.launch || parts.attempt) return "agent";
-	return parts.setup ? "timber" : "terminal";
-}
-
-/** The name a new session is given before it is made unique: the chop's, the attempt's, setup's, or as the preferences name it. */
-export function sessionBaseNameOf(request: OpenTerminalRequest, parts: MockSessionParts, branch: string | null, naming: () => SessionNaming): string {
-	const { chop, attempt, launch } = parts;
-	if (chop?.kind === "command") return chop.name;
-	if (attempt) return attempt.label;
-	if (request.timberWorktreeSetup) return WORKTREE_SETUP_SESSION_NAME;
-	if (request.timberRebaseResolve) return REBASE_RESOLVE_SESSION_NAME;
-	// A login is named as it is, not by the naming setting, as the main process names it.
-	if (parts.signIn && launch) return launch.name;
-	if (parts.orchestrator) return ORCHESTRATOR_NAME;
-	return sessionNameBase(naming(), launch ? launch.name : "Terminal", branch, launch !== null);
-}
-
 /** A new running session in `worktree`, named apart from the names `taken` there, or as it was named before. */
 export function sessionOf(id: string, request: OpenTerminalRequest, worktree: Worktree, parts: MockSessionParts, taken: string[], naming: () => SessionNaming): TerminalSession {
-	const { chop, shell, args } = parts;
-	// No file is followed in the browser: the pretend executable's own name gives its agent, and through `env`, the program it runs, which also names the chip's shell.
-	// Only a row from Settings is read through env, as in the main process.
-	// A login is no agent session: it has no program of its own.
-	const launched = (parts.launch !== null || parts.attempt !== null) && parts.signIn !== true;
-	const words = launched && parts.agent !== null && parts.attempt === null ? mockAgentWords(shell, args, parts.agent.agent ?? null) : null;
-	const program = launched ? agentProgram(words?.executable ?? shell, null, parts.typed?.run.program ?? parts.agent?.agent) : null;
+	const { chop, launched: { launch, start, saved } } = parts;
+	// As the main process names it: naming is read only where it is used.
+	const base = parts.orchestrator ? ORCHESTRATOR_NAME : sessionBaseOf({
+		chop, timberRun: start.kind === "timber", launched: launch !== null, fixedName: launch?.fixedName === true,
+		naming: start.kind === "timber" || chop?.kind === "command" ? "plain" : naming(), base: start.base, branch: worktree.branch,
+	});
 	return {
 		id,
-		kind: sessionKindOf(parts),
-		name: parts.savedName ?? defaultSessionName(sessionBaseNameOf(request, parts, worktree.branch, naming), taken),
+		kind: start.kind,
+		name: saved.name ?? defaultSessionName(base, taken),
 		repository: request.repository,
 		worktree: worktree.id,
 		path: worktree.path,
-		shell: words?.env ? onPath(words.executable) : shell,
-		command: describeCommandLine([shell, ...args]),
+		shell: start.shell ?? start.argv[0]!,
+		command: start.command,
 		state: { kind: "running" },
 		status: null,
 		children: [],
-		...(program !== null ? { program } : {}),
+		...(start.program !== null ? { program: start.program } : {}),
 		...(chop?.kind === "prompt" ? { prompt: { state: "pending" as const, ...(chop.review ? { what: "review" as const } : {}) } } : {}),
 		...(parts.orchestrator ? { orchestrator: true as const } : {}),
 	};
 }
 
-/** The note that the conversation asked for is gone, when an agent from Settings starts a new one instead. */
-export const resumeNoteOf = (agent: AgentSetting | null, resume: string | null, conversation: string | null): string =>
-	agent !== null && resume !== null && conversation !== resume ? conversationMissingNote(agent.name) : "";
+/** The note a session starts with: a typed agent that is a shell instead, or a conversation asked for that is gone. */
+export function startNoteOf({ agent, typed, launched: { start } }: Pick<MockSessionParts, "agent" | "typed" | "launched">): string {
+	if (start.shellInstead === true && typed) return typedShellNote(agentById(typed.program).name);
+	return start.missing && agent !== null ? conversationMissingNote(agent.name) : "";
+}
 
 /** What a new agent or shell session first prints, before its prompt. */
-export function greetingOf(session: TerminalSession, parts: Pick<MockSessionParts, "launch" | "attempt">, note: string): string {
-	const greeting = parts.launch || parts.attempt
+export function greetingOf(session: TerminalSession, { start, attempt }: Pick<LaunchedStart, "start" | "attempt">, note: string): string {
+	const program = start.kind !== "terminal" && start.kind !== "timber";
+	const greeting = program
 		? `A pretend ${session.name} in ${session.path}, started as ${session.command}. Nothing runs in the browser. Try exit.\r\n`
 		: `A pretend shell in ${session.path}. Try pwd, clear, or exit.\r\n`;
 	// A pretend agent asks for bracketed paste, as Claude Code and Codex do, so a pasted review keeps its line breaks.
-	return `${note}${greeting}${parts.launch ? "\x1b[?2004h" : ""}`;
+	return `${note}${greeting}${program && !attempt ? "\x1b[?2004h" : ""}`;
 }
 
 /** The acted state of a new session, as it starts. */
 export function actedOf(
-	session: TerminalSession, request: OpenTerminalRequest, parts: Pick<MockSessionParts, "chop" | "launch" | "attempt" | "agent" | "savedName" | "typed">,
-	started: { resumable: ResumableAgent | null; conversation: string | null }, restored: RestoreTag | null, terminalBase: string,
+	session: TerminalSession, request: OpenTerminalRequest, parts: Pick<MockSessionParts, "chop" | "agent" | "launched">, terminalBase: string,
 	reviews: AgentReviewSetting = defaultAgentReviewSetting(),
 ): Acted {
-	const { chop, launch, attempt } = parts;
+	const { chop, agent, launched: { start, typed, saved, attempt, workflow } } = parts;
+	// A new Codex or Cursor CLI conversation has no id of the app's choosing; this one stands in for what the main process reads from the agent's files at quit.
+	const conversation = start.conversation ?? (start.resumable === null ? null : conversationId());
 	return {
-		session: restored === null ? session : { ...session, restored }, scrollback: createScrollback(), line: "", typed: "", typedLast: NOTHING_TYPED, answered: null, size: { cols: request.cols, rows: request.rows }, lent: null, fits: false, drawn: 0,
+		session: saved.restored === null ? session : { ...session, restored: saved.restored }, scrollback: createScrollback(), line: "", typed: "", typedLast: NOTHING_TYPED, answered: null, size: { cols: request.cols, rows: request.rows }, lent: null, fits: false, drawn: 0,
 		scanner: createStatusScanner(), records: createStatusRecords(), answers: [], pasteMode: createPasteModeScanner(), pasted: [], prompts: [],
-		agent: parts.agent?.name ?? null, choice: parts.agent === null ? {} : choiceOf(request), launchName: attempt ? attempt.label : launch ? launch.name : request.timberWorktreeSetup ? WORKTREE_SETUP_SESSION_NAME : "", resumable: started.resumable, conversation: started.conversation,
-		renamed: parts.savedName !== null, terminalBase, restored,
+		agent: agent?.name ?? null, choice: agent === null ? {} : choiceOf(request), launchName: start.base, resumable: start.resumable, conversation,
+		renamed: saved.name !== null, terminalBase, restored: saved.restored,
 		waiting: chop?.kind === "prompt" ? { text: chop.text, review: chop.review === true } : null,
-		attempt: attempt != null && session.kind === "agent",
-		typedRun: launch === null ? null : parts.typed?.run ?? null,
-		// A workflow's own command, as the main process marks it: no agent from Settings or attempt started; an editor is no agent.
-		workflow: request.workflowAgent !== undefined && launch !== null && parts.agent === null && attempt == null && session.kind === "agent" ? request.workflowAgent.workflow : null,
+		attempt, typedRun: typed, workflow,
 		environment: { ...agentReviewVariables(reviews) },
 	};
 }
 
 /** Where the mock says a saved recording is. Nothing is written. */
 const MOCK_RECORDING_PATH = "/home/dev/.config/timber-app/terminal-recordings/2026-01-05T09-00-00-000Z.cast";
-
-/** What the pretend start is, as the main process shows it before it runs. A new conversation's id is masked, since every look makes another. */
-function previewOf({ parts, started, resume }: { parts: MockSessionParts; started: { resumable: ResumableAgent | null; conversation: string | null }; resume: string | null }): StartPreview {
-	const line = describeCommandLine([parts.shell, ...parts.args]);
-	const fresh = started.conversation !== null && started.conversation !== resume ? started.conversation : null;
-	const command = fresh === null ? line : line.replaceAll(fresh, NEW_CONVERSATION_ID);
-	const loss = parts.typed && parts.launch === null ? "shell" : resume !== null && fresh !== null ? "lost" : null;
-	return { command, program: started.resumable, loss, identity: command };
-}
 
 export function createMockTerminals(
 	findWorktree: (repository: string, path: string) => Worktree | null,
@@ -781,7 +527,7 @@ export function createMockTerminals(
 	}
 
 	/** A session that runs a typed agent as the save keeps it: that agent while its conversation is there, else a shell. */
-	function typedLiveOf(live: LiveSession, run: MockTypedRun): LiveSession {
+	function typedLiveOf(live: LiveSession, run: TypedRun): LiveSession {
 		const there = live.conversation !== null && !goneConversations.includes(live.conversation);
 		return { ...live, kind: "terminal", agent: null, conversation: there ? live.conversation : null, typed: there ? run : null };
 	}
@@ -810,7 +556,7 @@ export function createMockTerminals(
 		const own = { kind: acted.session.kind, program, attempt: acted.attempt, workflow: acted.workflow };
 		if (live === null || program === null || !readsAsTyped(own, { attempts, workflows: true })) return live;
 		acted.conversation ??= conversationId();
-		return { ...live, kind: "terminal", agent: null, conversation: acted.conversation, typed: { program, row: null, executable: program } };
+		return { ...live, kind: "terminal", agent: null, conversation: acted.conversation, typed: { program, row: null, executable: agentById(program).executables[0]! } };
 	}
 
 	/** Why a session that runs a typed agent could not sleep, or null when it is found in its conversation: one the app started again says that it is not, and one in a Terminal chip is a program that would be lost. */
@@ -989,7 +735,7 @@ export function createMockTerminals(
 	}
 
 	/** The agent a command starts in a Terminal chip, found by the same rule as the real one, so agent rows count too. */
-	function agentTyped(acted: Acted, command: string): MockTypedRun | null {
+	function agentTyped(acted: Acted, command: string): TypedRun | null {
 		const argv = command.trim().split(/\s+/).filter(Boolean);
 		if (argv.length === 0) return null;
 		const process = { pid: 1, parent: 0, argv, realPath: null, cwd: acted.session.path, environment: null, startedAt: null, startTicks: null };
@@ -1086,7 +832,7 @@ export function createMockTerminals(
 	}
 
 	/** What a request would start, or why it cannot, by the main process's rules (../../shared/session-start-rules.ts). Starts nothing. Waits only for a workflow's agent, so any other session is there as soon as it was asked for. */
-	function look(request: OpenTerminalRequest, chop?: ChopInput, editor?: MockEditorLaunch) {
+	function look(request: OpenTerminalRequest, chop?: ChopInput, editor?: AgentLaunch) {
 		if (failing) return { ok: false, result: structuredClone(failing) } as const;
 		const asked = readSessionStart(request, chop, editor);
 		if (!asked.ok) return asked;
@@ -1099,62 +845,51 @@ export function createMockTerminals(
 		return facts instanceof Promise ? facts.then(planned) : planned(facts);
 	}
 
-	/** How the agent typed into the saved Terminal chip a request opens again starts, from the saved sessions only, never from the request, as the main process has it. Null for any other request. */
-	function typedStartFor({ restore }: OpenTerminalRequest): MockTypedStart | null {
+	/** The agent typed into the saved Terminal chip a request opens again, from the saved sessions only, never from the request, as the main process has it. Null for any other request. */
+	function typedSavedFor({ restore }: OpenTerminalRequest): SavedTyped | null {
 		if (!isRestoreTag(restore)) return null;
 		const session = carry.pending().get(restore.worktree)?.find(entry => entry.index === restore.index)?.session;
-		return session?.kind === "terminal" && session.typed !== undefined ? typedStartOf(session.typed, agents(), missing, goneConversations) : null;
+		return session?.kind === "terminal" && session.typed !== undefined ? session.typed : null;
 	}
 
-	/** The rest of `look`, once the plan says what may start: find the worktree, then act out its launch. */
-	function lookPlanned(request: OpenTerminalRequest, plan: SessionStartPlan, editor: MockEditorLaunch | undefined) {
-		const refuse = (result: OpenTerminalResult): OpenRefusal => ({ ok: false, result });
-		const { chop, agent, multiplexer } = plan;
-		const attempt = plan.attempt === null ? null : { label: plan.attempt.label, argv: plan.attempt.launch.argv };
-		const setup = plan.run === null ? null : [plan.run.timber, ...plan.run.arguments];
-		const signIn = plan.signIn !== null;
-		const starter = agent ?? multiplexer;
+	/** The rest of `look`, once the plan says what may start: find the worktree, then what gets launched, as the main process works it out. */
+	function lookPlanned(request: OpenTerminalRequest, plan: SessionStartPlan, editor: AgentLaunch | undefined) {
 		const worktree = findWorktree(request.repository, request.worktree);
-		if (!worktree) return refuse({ outcome: "not-listed", message: `Timber lists no worktree at ${request.worktree} in ${request.repository}. ${plan.notStarted} Refresh the list.` });
-		const { resume, savedName, restored } = restoredNamesOf(request, chop, agent, setup, attempt, editor !== undefined || signIn);
-		const launched = multiplexer ? multiplexerLaunchOf(multiplexer, multiplexerSessionName(request.repository, worktree.branch, request.worktree))
-			: launchOf(editor, agent, plannedLaunchOf(plan, request.workflowAgent?.workflow));
-		if (!launched.ok) return refuse(launched.result);
-		const typed = plan.typedAgentMayReturn ? typedStartFor(request) : null;
-		const shelled = chosenShellOf(request, typed === null ? launched.launch : typed.launch, editor, agent, starter, missing);
-		if (!shelled.ok) return refuse(shelled.result);
-		const { launch } = shelled;
-		const { started, shell, args } = startedOf({ agent, launch, editor, multiplexer, setup, attempt, signIn, typed }, shelled, resume, goneConversations);
-		const parts: MockSessionParts = { chop, editor, launch, attempt, agent, multiplexer, signIn, typed, setup, savedName, shell, args };
-		return { ok: true as const, worktree, parts, started, resume: typed?.conversation ?? resume, restored };
+		if (!worktree) return { ok: false, result: { outcome: "not-listed", message: `Timber lists no worktree at ${request.worktree} in ${request.repository}. ${plan.notStarted} Refresh the list.` } } satisfies OpenRefusal;
+		const typed = plan.typedAgentMayReturn ? typedSavedFor(request) : null;
+		const launched = launchSessionStart(plan, { request, editor, branch: worktree.branch, typed, typedRows: agents() }, mockLaunchComputer(missing, goneConversations));
+		if (!launched.ok) return launched;
+		const parts: MockSessionParts = { chop: plan.chop, agent: plan.agent, typed, launched };
+		return { ok: true as const, worktree, parts };
 	}
+
+	/** A start as `StartGate` and a phone's list see it, as the main process's. */
+	const previewOf = (request: OpenTerminalRequest, parts: MockSessionParts): StartPreview => startPreviewOf(parts.launched, request.worktree);
 
 	/** What a request would start, as the main process's `preview` answers it. */
 	async function preview(request: OpenTerminalRequest): Promise<{ ok: true; start: StartPreview } | OpenRefusal> {
 		const looked = await look(request);
-		return looked.ok ? { ok: true, start: previewOf(looked) } : looked;
+		return looked.ok ? { ok: true, start: previewOf(request, looked.parts) } : looked;
 	}
 
 	/** Start a session as the main process would. With `chop`, a pretend shell named after the chop, with the chop's text typed in. `gate` is asked right before. */
-	async function open(request: OpenTerminalRequest, chop?: ChopInput, editor?: MockEditorLaunch, gate?: StartGate): Promise<OpenTerminalResult> {
+	async function open(request: OpenTerminalRequest, chop?: ChopInput, editor?: AgentLaunch, gate?: StartGate): Promise<OpenTerminalResult> {
 		const looking = look(request, chop, editor);
 		const looked = looking instanceof Promise ? await looking : looking;
 		if (!looked.ok) return looked.result;
-		const refusal = gate?.(previewOf(looked)) ?? null;
+		const refusal = gate?.(previewOf(request, looked.parts)) ?? null;
 		if (refusal !== null) return { outcome: "failed", message: refusal };
-		const { worktree, started, resume, restored } = looked;
+		const { worktree } = looked;
 		const orchestrated = asOrchestrator(request, looked.parts);
 		if (!orchestrated.ok) return orchestrated.result;
 		const { parts } = orchestrated;
-		const { agent } = parts;
 		const taken = [...sessions.values()].filter(acted => acted.session.worktree === worktree.id).map(acted => acted.session.name);
 		const opened = sessionOf(`mock-terminal-${++lastId}`, request, worktree, parts, taken, sessionNaming);
 		const session = keptIfWanted(opened);
-		const acted = actedOf(session, request, parts, started, restored, sessionNameBase(sessionNaming(), "Terminal", worktree.branch, false), agentReviews());
+		const acted = actedOf(session, request, parts, sessionNameBase(sessionNaming(), "Terminal", worktree.branch, false), agentReviews());
 		sessions.set(session.id, acted);
 		announce({ id: session.id, session: acted.session });
-		const shellInstead = parts.typed && parts.launch === null;
-		greet(acted, request, parts, shellInstead ? typedShellNote(agentById(parts.typed!.run.program).name) : resumeNoteOf(agent, resume, started.conversation));
+		greet(acted, request, parts, startNoteOf(parts));
 		return { outcome: "opened", session: structuredClone(acted.session) };
 	}
 
@@ -1167,7 +902,7 @@ export function createMockTerminals(
 	function asOrchestrator(request: OpenTerminalRequest, parts: MockSessionParts): { ok: true; parts: MockSessionParts } | OpenRefusal {
 		const { agent } = parts;
 		if (request.orchestrator === undefined || agent === null) return { ok: true, parts };
-		const start = orchestratorStart(request, orchestratorRuns(request.repository), () => whyNotOrchestrator(agentProgram(parts.shell, null, agent.agent), agent.name, agentRules()));
+		const start = orchestratorStart(request, orchestratorRuns(request.repository), () => whyNotOrchestrator(parts.launched.start.program, agent.name, agentRules()));
 		if (!start.ok) return start;
 		const chop = start.prompt === null ? {} : { chop: { kind: "prompt" as const, text: start.prompt, orchestrator: true as const } };
 		return { ok: true, parts: { ...parts, orchestrator: start.marked, ...chop } };
@@ -1253,11 +988,11 @@ export function createMockTerminals(
 			if (exitCode !== null) later(() => end(acted, exitCode));
 			return;
 		}
-		if (parts.editor) {
-			print(acted, `A pretend ${parts.editor.name} in ${session.path}, started as ${session.command}. Nothing runs in the browser. Try exit.\r\n`);
+		if (parts.launched.start.kind === "editor") {
+			print(acted, `A pretend ${parts.launched.start.base} in ${session.path}, started as ${session.command}. Nothing runs in the browser. Try exit.\r\n`);
 			return;
 		}
-		print(acted, `${greetingOf(session, parts, note)}${prompt(acted)}`);
+		print(acted, `${greetingOf(session, parts.launched, note)}${prompt(acted)}`);
 		startChop(acted, parts.chop);
 	}
 
@@ -1525,16 +1260,10 @@ export function createMockTerminals(
 			}
 			return { outcome: "stopped" as const, count: ids.length };
 		},
-		// As the main process looks: a relative path cannot start, a missing executable is not found, the rest is on MOCK_PATH.
-		locateAgents: async () => agents().map(agent => {
-			const built = agentCommand(agent);
-			const lookup: AgentLookup = !built.ok ? { state: "unusable", message: built.message }
-				: !built.executable.startsWith("/") && /[\\/]/.test(built.executable)
-					? { state: "unusable", message: `Starts with the relative path ${built.executable}, which the app does not start. Use a command found on the PATH, or a full path.` }
-					: missing.includes(built.executable) ? { state: "not-found" }
-					: { state: "found", path: built.executable.startsWith("/") ? built.executable : `/usr/local/bin/${built.executable}` };
-			return { name: agent.name, command: agent.command, lookup };
-		}),
+		locateAgents: async () => {
+			const { which } = mockLaunchComputer(missing);
+			return agents().map(agent => ({ name: agent.name, command: agent.command, lookup: locateAgentOn(which, false, agent, MOCK_PATH) }));
+		},
 		writeClipboard: async text => {
 			clipboard = text;
 		},
