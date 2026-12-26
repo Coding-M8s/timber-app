@@ -1147,6 +1147,7 @@ function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, c
 			tags={workspace.tags}
 			sidebarTags={workspace.sidebarTags}
 			pullRequests={workspace.pullRequests}
+			drafts={phone.fileDrafts}
 			fetches={workspace.fetches}
 			arenas={workspace.arenas}
 			groups={workspace.groups}
@@ -1211,7 +1212,7 @@ function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, c
 			reveal={reveal}
 			onRevealed={() => setReveal(null)}
 			onFetch={path => engine === null ? Promise.resolve(null) : fetchNow(engine, path)}
-			// A Push moved the branch and its remote-tracking ref: the repository and its pull requests are read again, as the window does after a sync action.
+			// A Push moved the branch and its remote-tracking ref, and Clean up merged took worktrees away: the repository and its pull requests are read again, as the window does after a sync action.
 			onSynced={path => {
 				if (engine === null) return;
 				void reload(engine, path);

@@ -11,10 +11,14 @@ import { whyNoRemoval } from "../src/bun/phone-removal";
 import { createRepositoryList } from "../src/bun/repository-list";
 import { createRepositoryReader } from "../src/bun/repository-reader";
 import { createRepositoryTurns } from "../src/bun/repository-turns";
+import { createMockEngine, sampleMergedRepository } from "../src/mainview/engine/mock";
+import { createPhoneCleanUp } from "../src/phone/clean-up";
+import { createFileDrafts, memoryDrafts } from "../src/phone/file-drafts";
 import type { FileChange, FileChangeTarget } from "../src/shared/file-changes";
 import { discardCommand } from "../src/shared/discard-files";
 import type { Repository } from "../src/shared/model";
 import { PHONE_METHODS, type PhoneEngineMethod } from "../src/shared/phone/methods";
+import type { PullRequestList } from "../src/shared/pull-requests";
 import type { TerminalSession } from "../src/shared/terminal";
 import type { DoneApplyResult, DonePreviewResult } from "../src/shared/timber-done";
 import type { EngineCoreParts } from "../src/bun/engine-core";
@@ -36,6 +40,12 @@ const unsavedIn = (folder: string) => `The desktop has edits in ${folder} that a
  */
 
 const here = () => null;
+/** A pull request's fields, from the mock's sample, for a list the test gives the phone. */
+const samplePull = await createMockEngine([sampleMergedRepository]).readPullRequests(sampleMergedRepository.path).then(list => {
+	const found = list.ok ? list.worktrees.find(entry => entry.outcome === "found") : undefined;
+	if (found?.outcome !== "found") throw new Error("The sample has no pull request.");
+	return found.pullRequest;
+});
 const CHOICES = { base: null, review: "keep" };
 
 /** Sends a request as the bridge does: its params must be taken first, then the handler answers, with the question whether the phone is gone. */
@@ -293,6 +303,7 @@ describe.skipIf(windows || realTimber === null)("the phone's Done removes what i
 	let scratch: string;
 	let environment: Record<string, string | undefined>;
 	let done: Done;
+	let listed: (path: string) => Promise<Repository | null>;
 	let count = 0;
 	const closed: string[] = [];
 	const told: string[] = [];
@@ -317,6 +328,7 @@ describe.skipIf(windows || realTimber === null)("the phone's Done removes what i
 			warn: () => {},
 		});
 		expect((await list.addFolder(primary)).outcome).toBe("added");
+		listed = path => list.find(path);
 		done = createDone({ timber, findRepository: path => (held.onLookUp(), list.find(path)), previewFinders: { known: path => list.findKnown(path), fresh: path => list.findRecent(path) }, environment, temporaryRoot: scratch });
 		handlers = phoneTable({
 			...removalParts,
@@ -372,6 +384,65 @@ describe.skipIf(windows || realTimber === null)("the phone's Done removes what i
 		expect(hasBranch(bystander.branch)).toBe(true);
 		expect(closed).toEqual(["t1"]);
 		expect(told).toEqual([primary]);
+	});
+
+	test("Clean up merged from a phone removes the ticked merged worktrees and leaves the unticked and the skipped ones", async () => {
+		const remote = join(work, "remote.git");
+		git(work, "init", "--bare", remote);
+		git(primary, "remote", "add", "origin", remote);
+		/** A worktree whose branch is on the remote, so nothing on it is unpublished. */
+		const published = (name: string) => {
+			const made = tree(name);
+			git(made.path, "push", "--set-upstream", "origin", made.branch);
+			return made;
+		};
+		const first = published("merged");
+		const second = published("also-merged");
+		const unticked = published("unticked");
+		const dirty = published("dirty");
+		writeFileSync(join(dirty.path, "untracked.txt"), "u\n");
+		const open = published("open");
+		const all = [first, second, unticked, dirty, open];
+
+		const repository = (await listed(primary))!;
+		const merged = [first, second, unticked, dirty].map(made => made.path);
+		const pullRequests: PullRequestList = {
+			ok: true,
+			worktrees: repository.worktrees.map(worktree => ({
+				path: worktree.path, branch: worktree.branch, outcome: "found",
+				pullRequest: { ...samplePull, state: merged.includes(worktree.path) ? "merged" : "open" },
+			})),
+		};
+		sessions = [session("t1", primary, first.path), session("t2", primary, unticked.path)];
+		let ran = 0;
+		const phone = createPhoneCleanUp({ drafts: createFileDrafts(memoryDrafts()), changed: () => {}, hidden: () => false, onRan: () => void ran++, schedule: () => () => {} });
+		phone.look({
+			engine: {
+				previewDone: async request => await send(handlers, "previewDone", request) as DonePreviewResult,
+				applyDone: async request => await send(handlers, "applyDone", request) as DoneApplyResult,
+			},
+			repository,
+			pullRequests,
+		});
+		const until = async (done: () => boolean) => {
+			while (!done()) await Bun.sleep(20);
+		};
+		const rows = () => {
+			const { standing } = phone.read();
+			return standing.kind === "choosing" ? standing.session.rows : [];
+		};
+		await until(() => rows().length === 4 && rows().every(row => row.kind !== "loading"));
+		expect(Object.fromEntries(rows().map(row => [row.worktree.path, row.kind]))).toEqual({ [first.path]: "ready", [second.path]: "ready", [unticked.path]: "ready", [dirty.path]: "skipped" });
+		expect(all.every(made => existsSync(made.path))).toBe(true);
+		phone.tick(unticked.path, false);
+		phone.remove(new Set());
+		await until(() => phone.read().run?.running === false);
+		expect(phone.read().run!.rows.map(row => [row.worktree.path, row.status.kind]).sort()).toEqual([[first.path, "removed"], [second.path, "removed"]].sort());
+		for (const made of [first, second]) expect([existsSync(made.path), hasBranch(made.branch)]).toEqual([false, false]);
+		for (const made of [unticked, dirty, open]) expect([existsSync(made.path), hasBranch(made.branch)]).toEqual([true, true]);
+		expect(closed).toEqual(["t1"]);
+		expect(ran).toBe(1);
+		git(primary, "remote", "remove", "origin");
 	});
 
 	test("keepBranch removes the folder and keeps the branch", async () => {

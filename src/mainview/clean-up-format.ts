@@ -1,6 +1,6 @@
 import type { Repository, Worktree } from "../shared/model";
 import { type PullRequestList, pullRequestOf } from "../shared/pull-requests";
-import { type DonePreview, describeDoneApply } from "../shared/timber-done";
+import { DONE_PREVIEW_MINUTES, type DonePreview, describeDoneApply } from "../shared/timber-done";
 import { describeUnpublishedCommits, filesLost } from "./done-format";
 import { worktreeLabel } from "./format";
 
@@ -153,13 +153,23 @@ export function describeCleanUpSubmit(ticked: number): string {
 	return ticked === 0 ? "Remove" : `Remove ${counted(ticked, "worktree")}`;
 }
 
+/** How many of the `total` worktrees sent to Remove went. */
+export function describeCleanUpCount(repository: string, removed: number, total: number): string {
+	if (removed === total) return `Removed ${counted(removed, "merged worktree")} from ${repository}.`;
+	return removed === 0 ? `No merged worktree was removed from ${repository}.` : `Removed ${removed} of ${counted(total, "merged worktree")} from ${repository}.`;
+}
+
 /** The toast once a run ended. `failed` counts the worktrees that were not removed, each of which the sidebar shows. */
 export function describeCleanUpEnded(repository: string, removed: number, failed: number): string {
-	const total = removed + failed;
-	if (failed === 0) return `Removed ${counted(removed, "merged worktree")} from ${repository}.`;
-	const head = removed === 0 ? `No merged worktree was removed from ${repository}.` : `Removed ${removed} of ${counted(total, "merged worktree")} from ${repository}.`;
-	return `${head} ${failed === 1 ? "1 did" : `${failed} did`} not finish: the sidebar shows what Timber said.`;
+	const head = describeCleanUpCount(repository, removed, removed + failed);
+	return failed === 0 ? head : `${head} ${failed === 1 ? "1 did" : `${failed} did`} not finish: the sidebar shows what Timber said.`;
 }
+
+/** What Remove does with each folder's ignored files. */
+export const CLEAN_UP_IGNORED_NOTE = "Ignored files in each folder are deleted with it, as Done does by default.";
+
+/** How long the previews on screen hold. */
+export const CLEAN_UP_EXPIRY_NOTE = `Timber accepts each preview for ${DONE_PREVIEW_MINUTES} minutes from now. A worktree whose turn comes later than that is not removed, and its row says so.`;
 
 /**
  * The words of the header button that opens Clean up merged, for the

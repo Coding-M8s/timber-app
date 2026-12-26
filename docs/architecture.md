@@ -1147,7 +1147,8 @@ decides, both when it previews and again when it removes.
 Clean up merged removes every linked worktree of one repository whose pull
 request merged, with the same preview and approval as Done, one worktree at
 a time. It adds no Engine capability: it is `previewDone` and `applyDone`
-once per worktree.
+once per worktree. The phone runs the same session and words (issue 1263), with
+its own runner in `src/phone/clean-up.ts`; see [phone.md](phone.md).
 
 - **Reviews** (issue 1183). `cleanUpReviewOf`
   (`src/mainview/components/done-dialog-parts.ts`) gives each worktree the
