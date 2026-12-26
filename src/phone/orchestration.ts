@@ -1,12 +1,13 @@
 import type { ArenaList } from "../shared/arenas";
+import type { CrewQuestion } from "../shared/crew";
 import { type DispatchState, isFix, taskKey } from "../shared/dispatch";
-import type { Repository } from "../shared/model";
+import type { Repository, Worktree } from "../shared/model";
 import type { PullRequestList } from "../shared/pull-requests";
 import type { TerminalSession } from "../shared/terminal";
 import { type BoardGroup, WORKER_GROUP_ORDER, describeWorkerSummary } from "../shared/worker-groups";
 import { describeStarting } from "../mainview/dispatch-format";
 import { HELD_ON_PHONE, PLAN_UNKNOWN, type QueuedRow, STARTS_WITH_PLACE, describeLimit, describeWait, limitOf, limitWords, queuedRows } from "../mainview/dispatch-queue-format";
-import { type WorkerTile, needsYouCount, workersOf } from "../mainview/orchestration-format";
+import { type WorkerTile, needsYouCount, orchestrates, questionsIn, workersOf } from "../mainview/orchestration-format";
 import { seenIn } from "../mainview/seen-status";
 import { describeWaiting } from "../mainview/waiting";
 import type { OrchestrationReads } from "./orchestration-reads";
@@ -16,8 +17,7 @@ import { lastLinesRow } from "./terminal-place";
 /**
  * The phone's Orchestration row and board (issue 1093), as plain decisions so they are tested without a page. Who is
  * a worker, its group, and its words are the desktop's own (src/mainview/orchestration-format.ts and
- * src/shared/worker-groups.ts), from what the phone reads, so the two boards show the same groups and counts, but
- * for crew questions (issue 1235), which only the desktop shows.
+ * src/shared/worker-groups.ts), from what the phone reads, so the two boards show the same groups and counts.
  */
 
 /** The switch on the Settings screen. It is this phone's own: nothing is sent to the desktop. */
@@ -46,29 +46,38 @@ export interface PhoneWorkerSources {
 	pullRequests: PullRequestList | undefined;
 	sessions: readonly TerminalSession[];
 	/** The worktrees (`Worktree.id`) where an agent sleeps. */
-	sleeping?: readonly string[];
+	sleeping?: readonly string[] | undefined;
 	issues?: OrchestrationReads["issues"];
 	/** Null when it could not be read, undefined before. */
 	dispatches?: DispatchState | null | undefined;
+	/** The questions that wait for an answer (issue 1236). */
+	questions?: readonly CrewQuestion[] | undefined;
 }
 
 const isRunningAgent = (session: TerminalSession) => session.kind === "agent" && session.state.kind === "running";
 
-/**
- * The workers of a repository, as the desktop's board has them, but for the
- * questions of `timber crew ask` (issue 1235): the phone does not show those,
- * so a worktree asking one is grouped by its agent's status here.
- */
-export function phoneWorkers(repository: Repository, { arenas, pullRequests, sessions, sleeping = [], issues = {}, dispatches: read }: PhoneWorkerSources): WorkerTile[] {
-	const dispatches = read ?? undefined;
-	return workersOf(repository, {
-		arenas, pullRequests, issues, dispatches,
-		sessionsOf: worktree => sessionsIn(sessions, worktree),
-		asleep: worktree => sleeping.includes(worktree.id),
+/** What `workersOf` reads, from what the phone has. */
+function workerSources(repository: Repository, { arenas, pullRequests, sessions, sleeping = [], issues = {}, dispatches: read, questions }: PhoneWorkerSources) {
+	return {
+		arenas, pullRequests, issues, questions, dispatches: read ?? undefined,
+		sessionsOf: (worktree: Worktree) => sessionsIn(sessions, worktree),
+		asleep: (worktree: Worktree) => sleeping.includes(worktree.id),
 		// An orchestrator asleep in the primary checkout cannot be told from another agent here, so neither is a worker (issue 1229).
-		held: worktree => worktree.path === repository.path && sleeping.includes(worktree.id) && !sessionsIn(sessions, worktree).some(isRunningAgent),
+		held: (worktree: Worktree) => worktree.path === repository.path && sleeping.includes(worktree.id) && !sessionsIn(sessions, worktree).some(isRunningAgent),
 		seen: seenIn(sessions),
-	});
+	};
+}
+
+/** The workers of a repository, as the desktop's board has them. */
+export const phoneWorkers = (repository: Repository, sources: PhoneWorkerSources): WorkerTile[] => workersOf(repository, workerSources(repository, sources));
+
+/**
+ * The crew questions of the primary checkout while the orchestrator holds it, so that it has no worker's card (issue
+ * 1236), as the desktop's orchestrator tile shows them.
+ */
+export function orchestratorQuestions(repository: Repository, sources: PhoneWorkerSources): readonly CrewQuestion[] {
+	const primary = repository.worktrees.find(worktree => worktree.path === repository.path);
+	return primary !== undefined && orchestrates(primary, workerSources(repository, sources)) ? questionsIn(primary, sources.questions) : [];
 }
 
 /**
@@ -92,6 +101,8 @@ export interface PhoneBoardView {
 	notes: string[];
 	/** The groups with something in them, in the desktop's order. */
 	groups: PhoneBoardGroup[];
+	/** The questions that wait on the orchestrator's card, over the groups (issue 1236). Counted in no group, as on the desktop. */
+	orchestrator: readonly CrewQuestion[];
 }
 
 /** What the board says under its summary. An issue whose worktree is being made is in no group yet, so it is named here, as on the desktop. */
@@ -104,10 +115,14 @@ function boardNotes({ dispatches, pullRequests }: PhoneWorkerSources): string[] 
 export const workerCardKey = ({ group, worktree }: Pick<WorkerTile, "group" | "worktree">): string => `${group}\0${worktree.id}`;
 export const queuedCardKey = ({ line }: Pick<QueuedRow, "line">): string => `queued\0${taskKey(line)}`;
 
+/** What the orchestrator's card is found by. */
+export const ORCHESTRATOR_CARD_KEY = "orchestrator";
+
 /** Changes whenever a card was added, moved, or removed, or shows another session. */
-export const boardLayout = (groups: readonly PhoneBoardGroup[]): string => groups
-	.flatMap(each => each.group === "queued" ? each.queued.map(queuedCardKey) : each.workers.map(worker => `${workerCardKey(worker)}\0${worker.session?.id ?? ""}`))
-	.join("\n");
+export const boardLayout = (groups: readonly PhoneBoardGroup[], orchestrator: readonly CrewQuestion[] = []): string => [
+	...(orchestrator.length > 0 ? [ORCHESTRATOR_CARD_KEY] : []),
+	...groups.flatMap(each => each.group === "queued" ? each.queued.map(queuedCardKey) : each.workers.map(worker => `${workerCardKey(worker)}\0${worker.session?.id ?? ""}`)),
+].join("\n");
 
 /** The whole board: its lines, and its groups in the desktop's order without the empty ones. */
 export function phoneBoard(repository: Repository, sources: PhoneWorkerSources): PhoneBoardView {
@@ -124,6 +139,7 @@ export function phoneBoard(repository: Repository, sources: PhoneWorkerSources):
 		limit: dispatches === undefined ? null : { ...limitWords(dispatches), count: limitOf(dispatches) },
 		notes: boardNotes(sources),
 		groups,
+		orchestrator: orchestratorQuestions(repository, sources),
 	};
 }
 

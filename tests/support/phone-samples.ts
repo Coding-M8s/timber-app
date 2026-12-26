@@ -96,6 +96,8 @@ export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
 	finishFileSave: "f1",
 	readShowIgnoredFiles: undefined,
 	readShowOrchestration: undefined,
+	readCrewQuestions: undefined,
+	answerCrewQuestion: { session: "s1", id: "0".repeat(32), text: "yes" },
 	readDispatches: "/work/sample",
 	dispatchIssues: { repository: "/work/sample", issues: [{ tracker: "github", key: "51", workflow: "implement", agent: null, shown: "0123456789abcdef" }], limit: 2 },
 	changeDispatchQueue: { repository: "/work/sample", change: { kind: "start", issue: { tracker: "github", key: "51" } } },
@@ -143,6 +145,8 @@ export interface PhoneEventSample {
 	bad: unknown[];
 }
 
+const crewQuestion = { session: "s1", id: "0".repeat(32), repository: "/r", worktree: "/w", name: "Claude Code", text: "Go on?", askedAt: 1, waiting: null };
+
 /**
  * Every event the page hears (issue 1083), keyed by its name so a new event does not compile without its samples.
  * `EVENT_READERS` in src/phone/socket-engine.ts reads each; tests/phone-samples.test.ts checks them as a pure table and
@@ -180,6 +184,11 @@ export const PHONE_EVENT_SAMPLES: Record<PhoneEventName, PhoneEventSample> = {
 		reads: [[dispatched, dispatched]],
 		heard: [dispatched],
 		bad: [{ ...dispatched, repository: "" }, { ...dispatched, queue: null }, { ...dispatched, limit: "3" }, { ...dispatched, taken: -1 }, { ...dispatched, notOffered: undefined }, null],
+	},
+	crewQuestionsChanged: {
+		reads: [[[crewQuestion], [crewQuestion]], [[], []]],
+		heard: [[crewQuestion]],
+		bad: [[{ ...crewQuestion, id: 7 }], [{ ...crewQuestion, waiting: "yes" }], [null], { questions: [] }, null],
 	},
 	pushChanged: { reads: [[{ enabled: false }, { enabled: false }]], heard: [false], bad: [{ enabled: "yes" }, null] },
 	permissionsChanged: {

@@ -82,9 +82,10 @@ export const ENGINE_EVENTS = {
 	dispatchesChanged: { audience: "window", open: asIs<DispatchState>() },
 	/**
 	 * The questions agents wait on with `timber crew ask` changed (issue 1235):
-	 * it carries the whole list, as `Engine.readCrewQuestions` answers it.
+	 * it carries the whole list, as `Engine.readCrewQuestions` answers it. A
+	 * phone hears it only while Orchestration is on at the desktop (issue 1236).
 	 */
-	crewQuestionsChanged: { audience: "window", open: asIs<CrewQuestion[]>() },
+	crewQuestionsChanged: { audience: "both", open: asIs<CrewQuestion[]>() },
 	/**
 	 * What a Slack bot did on this machine, for its log (issue 672): who
 	 * called it or was refused, by name, and whether a reply was posted or

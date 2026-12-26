@@ -1,5 +1,6 @@
 import { type Ref, useRef } from "react";
 import type { AgentQuestion } from "../../../shared/agent-question";
+import { takesAnswers } from "../../../shared/answer-question";
 import type { TerminalSession } from "../../../shared/terminal";
 import { useStore } from "../../store/react";
 import { useAgentQuestion } from "../../use-agent-question";
@@ -8,13 +9,6 @@ import { useStill } from "./still";
 
 /** Said when no word came back after a press: the answer may have gone in. */
 const LOST = "Timber did not hear whether the answer arrived. Open the session to check.";
-
-/**
- * Whether the session takes an answer: it runs, and the app has no prompt of
- * its own still to type into it, while which the main process refuses one
- * (`whyNoAnswer` in ../../../shared/terminal-answer.ts).
- */
-export const takesAnswers = (session: Pick<TerminalSession, "state" | "prompt">) => session.state.kind === "running" && session.prompt?.state !== "pending";
 
 /** The question a worker's agent waits on, on its card, with a button for each choice (issue 1228). */
 export function AgentQuestionAddOn({ worker, screen }: CardAddOnProps) {

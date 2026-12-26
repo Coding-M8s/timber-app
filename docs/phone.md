@@ -415,6 +415,11 @@ Issue 1094 adds the writes `dispatchIssues` and `changeDispatchQueue`, taken
 only in the shapes of `src/shared/phone/dispatch-params.ts` (see
 [Dispatch](#issue-1094-dispatch-from-the-phone)). The queue's other changes,
 the limit alone and a new look at what waits, stay the window's.
+Issue 1236 adds the read `readCrewQuestions`, with no arguments, and the write
+`answerCrewQuestion`, exactly a session, a question's id, and the words
+(`src/shared/phone/crew-params.ts`; see
+[Answering on a card](#issue-1236-answering-on-a-card)). A phone never says who
+answers: an answer from it is a person's.
 Issue 862 adds the write `widenTerminal`, which lends a followed terminal
 columns while the phone is sideways (see
 [Turned sideways](#turned-sideways-issue-862)).
@@ -588,7 +593,7 @@ the table came, and by its own entry for one added later.
 
 ## Live updates (issue 452)
 
-The desktop passes on its events to every connected phone, inside its encrypted session, through the main-process event hub (`src/bun/event-hub.ts`, issue 1034). The events shared with the window (`terminalChanged`, `repositoryChanged`, `fetchChanged`, `sidebarChanged`, `pullRequestsChanged`, `chopsChanged`, and `botsChanged`) derive in `src/shared/phone/methods.ts` from the `ENGINE_EVENTS` entries whose audience includes phones, and `src/phone/socket-engine.ts` requires a reader in `EVENT_READERS` for every phone event. Phone-only broadcasts (`agentsChanged`, `pushChanged`, `permissionsChanged` from issue 817, `sleepingChanged` from issue 920, `chopOptionsChanged` from issue 916, `orchestrationChanged` and `dispatchesTold` from issue 1093, and `noticeCleared`) go through the hub's `tellPhone`, while `worktreeEdited` goes only to the phone that watches that worktree. The page reads a changed repository again. Only to a phone that follows that terminal does the desktop send `shownAsked` (issue 826), which says a session's id and a counter and is answered with `answerShown`. A connected phone counts as someone watching:
+The desktop passes on its events to every connected phone, inside its encrypted session, through the main-process event hub (`src/bun/event-hub.ts`, issue 1034). The events shared with the window (`terminalChanged`, `repositoryChanged`, `fetchChanged`, `sidebarChanged`, `pullRequestsChanged`, `chopsChanged`, `botsChanged`, and `crewQuestionsChanged`, which the desktop sends a phone only while Orchestration is on) derive in `src/shared/phone/methods.ts` from the `ENGINE_EVENTS` entries whose audience includes phones, and `src/phone/socket-engine.ts` requires a reader in `EVENT_READERS` for every phone event. Phone-only broadcasts (`agentsChanged`, `pushChanged`, `permissionsChanged` from issue 817, `sleepingChanged` from issue 920, `chopOptionsChanged` from issue 916, `orchestrationChanged` and `dispatchesTold` from issue 1093, and `noticeCleared`) go through the hub's `tellPhone`, while `worktreeEdited` goes only to the phone that watches that worktree. The page reads a changed repository again. Only to a phone that follows that terminal does the desktop send `shownAsked` (issue 826), which says a session's id and a counter and is answered with `answerShown`. A connected phone counts as someone watching:
 with the desktop window hidden, the
 desktop still passes changes on, checks the selected worktree, and fetches
 in the background, as if the window showed. It costs a second listing per
@@ -638,6 +643,8 @@ The phone keeps one live connection and does not wait for a refresh. This table 
 | Orchestration row and board: which group a worker is in, its state, and its counts | `terminalChanged`, `sleepingChanged`, `repositoryChanged`, `pullRequestsChanged` | As the same thing on the Workspace list. |
 | Orchestration board: the queue, the limit, and what is being made | `dispatchesTold` for that repository | At once, with no read. Sent only while Orchestration is on at the desktop. |
 | Orchestration board: the last lines of the agents in view | the terminal's output | As it comes, at most once per frame. |
+| Orchestration board: `timber crew ask` questions, and "needs you" on the Workspace row | `crewQuestionsChanged` | At once, with no read. Sent only while Orchestration is on at the desktop. |
+| Orchestration board: the question an agent waits on | the terminal's output and state | As the lines do. |
 | Compare changes: the files and the open diff | `repositoryChanged` | Read again quietly. |
 | Settings: the "Notify this phone" switch | `pushChanged` | At once. |
 
@@ -4565,8 +4572,9 @@ restart, can be started again from the phone, by the desktop's own way of doing 
 ## Issue 1093: the Orchestration row and board
 
 A repository's Orchestration board, as the desktop has it (issue 1090), on the
-phone. It is for looking, for getting to a worker, and for
-[Dispatch](#issue-1094-dispatch-from-the-phone). Nothing on it changes a worker.
+phone. It is for looking, for getting to a worker, for
+[answering](#issue-1236-answering-on-a-card) what waits, and for
+[Dispatch](#issue-1094-dispatch-from-the-phone).
 
 ### The switch
 
@@ -4633,6 +4641,45 @@ list and told after (`src/phone/workspace-reads.ts`).
 - Turning the phone with the board open: the home-screen app has been seen not
   to turn at all (issue 954). The board was turned in headless Chrome only.
 - How smooth the board scrolls with four agents printing.
+
+## Issue 1236: answering on a card
+
+What waits to be answered shows on the board's cards, so the person clears it
+without opening a terminal. See docs/design.md, Phone orchestration, for how it
+looks.
+
+### The two kinds
+
+- **The agent's own question** (issue 1163's reader and `answerTerminal`). The
+  card reads it from the rows of the terminal it already follows for its last
+  lines (`src/phone/follow-lines.ts` gives the pool a screen to read), so it
+  shows only on a followed card: the first four in view. Needs you is the first
+  group. A tap sends the choice's digit with the number of the last output the
+  phone drew, so the desktop refuses it once anything else was printed, and the
+  reader asks again only while the same question is there.
+- **A `timber crew ask` question** (`src/shared/crew.ts`). The desktop's list of
+  them is read after the workspace list and told on each change. An answer names
+  the session and the question's id, so it cannot land on another question, and
+  the first answer wins. It shows on a card with no session too.
+
+### Rules
+
+- Either shows only while Orchestration is on at the desktop. The phone's
+  "Answer buttons" switch does not gate the board.
+- An answer from anywhere takes the question off the card: the terminal's
+  output and state for the agent's, `crewQuestionsChanged` for a crew one. A
+  command ended in the terminal takes its crew question off about half a minute
+  later, as on the desktop.
+- A connection lost after an answer was sent is told as not known, never as not
+  sent (`answerCrewQuestion` waits as a write does). What was typed is kept
+  while the page is open.
+- Who may answer is the setting of issue 1242, which is not built yet. Until it
+  is, whoever has the phone paired may answer, as they may type into a session.
+
+### Not checked on a real phone
+
+- The keyboard over a card held sideways. The layout was measured in headless
+  Chrome, which shows no keyboard.
 
 ## Issue 1094: Dispatch from the phone
 
@@ -5202,8 +5249,10 @@ the home-screen app, with both switches on:
 With "Answer buttons" on in the phone's Settings, the choices of the question an agent
 waits on show as buttons between the terminal and the key row, and a tap types that
 choice's digit. The switch is off at first and stays on the phone, also after Disconnect,
-as the key row does. With it off nothing is read and nothing shows. The desktop has no
-switch for it: a paired phone may type into a session already.
+as the key row does. With it off the Terminal screen reads no question and shows no
+button. The Orchestration board's cards do not follow it
+([Answering on a card](#issue-1236-answering-on-a-card)). The desktop has no switch for
+it: a paired phone may type into a session already.
 
 **Where the choices come from.** Claude Code 2.1.355 and Codex CLI 0.179.0 were run on
 2026-12-22 and what they print was recorded (`tests/fixtures/agent-questions`). Both

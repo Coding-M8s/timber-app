@@ -130,6 +130,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/phone-new-worktree-browser.test.ts": PHONE,
 	"tests/phone-new-worktree-sources-browser.test.ts": PHONE,
 	"tests/phone-orchestration-browser.test.ts": PHONE,
+	"tests/phone-orchestration-question-browser.test.ts": PHONE,
 	"tests/phone-pinch-browser.test.ts": PHONE,
 	"tests/phone-terminal-width-browser.test.ts": PHONE,
 	"tests/phone-page-browser.test.ts": PHONE,

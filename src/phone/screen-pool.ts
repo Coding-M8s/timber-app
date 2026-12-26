@@ -1,3 +1,5 @@
+import type { QuestionScreen } from "../shared/agent-question";
+
 /**
  * Which sessions the Orchestration board follows (issue 1093). A phone may follow only a few terminals at once
  * (`MAX_SUBSCRIPTIONS`), and more cards than that can be in view, so the first ones in view are followed and the
@@ -9,13 +11,21 @@
 /** How long the cards in view stay the same before they are followed: a board scrolled past asks for nothing. */
 export const REST_MS = 300;
 
-/** Follow one session, telling `draw` its last lines and calling `begun` once its first answer came, whatever it was. Answers how to stop. */
-export type FollowSession = (id: string, draw: (text: string) => void, begun: () => void) => () => void;
+/** A followed session's screen, as far as its agent's question is read from it (issue 1236): the terminal, and the last part drawn on it. */
+export type LineScreen = QuestionScreen & { seq(): number | null };
+
+/**
+ * Follow one session, telling `draw` its last lines and calling `begun` once its first answer came, whatever it was.
+ * `offer` gets its screen once there is one. Answers how to stop.
+ */
+export type FollowSession = (id: string, draw: (text: string) => void, begun: () => void, offer?: (screen: LineScreen) => void) => () => void;
 
 export interface ScreenPoolOptions {
 	limit: number;
 	follow: FollowSession;
 	draw: (id: string, text: string) => void;
+	/** A followed session's screen, and null once it is not followed. */
+	screen?: (id: string, screen: LineScreen | null) => void;
 	/** Run `act` after a wait. Answers how to call it off. */
 	later?: (act: () => void, milliseconds: number) => () => void;
 }
@@ -32,7 +42,7 @@ const laterByTimer = (act: () => void, milliseconds: number) => {
 	return () => clearTimeout(timer);
 };
 
-export function createScreenPool({ limit, follow, draw, later = laterByTimer }: ScreenPoolOptions): ScreenPool {
+export function createScreenPool({ limit, follow, draw, screen = () => {}, later = laterByTimer }: ScreenPoolOptions): ScreenPool {
 	const followed = new Map<string, () => void>();
 	let wanted: readonly string[] = [];
 	/** The session whose first answer has not come. */
@@ -42,6 +52,7 @@ export function createScreenPool({ limit, follow, draw, later = laterByTimer }: 
 	const end = (id: string) => {
 		followed.get(id)?.();
 		followed.delete(id);
+		screen(id, null);
 		if (starting === id) starting = null;
 	};
 	const startNext = () => {
@@ -53,7 +64,7 @@ export function createScreenPool({ limit, follow, draw, later = laterByTimer }: 
 			if (starting !== next) return;
 			starting = null;
 			startNext();
-		}));
+		}, offered => screen(next, offered)));
 	};
 	return {
 		show(ids) {

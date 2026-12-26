@@ -1,4 +1,5 @@
 import type { AgentQuestion } from "./agent-question";
+import type { TerminalSession } from "./terminal";
 import type { AnswerTerminalResult } from "./terminal-answer";
 
 /**
@@ -59,6 +60,12 @@ function partShowing(parts: AnswerParts, question: string): number | null | "cha
 	if (shown === undefined) return null;
 	return shown?.id === question ? parts.seq() : "changed";
 }
+
+/**
+ * Whether the session takes an answer from a card: it runs, and the app has no prompt of its own still to type into
+ * it, while which the main process refuses one (`whyNoAnswer` in ./terminal-answer.ts).
+ */
+export const takesAnswers = (session: Pick<TerminalSession, "state" | "prompt">) => session.state.kind === "running" && session.prompt?.state !== "pending";
 
 /** A question, and since when it shows. */
 export interface ShownQuestion {

@@ -1035,7 +1035,7 @@ function orchestrationScreen({ phone }: ScreenView, screen: Extract<Screen, { na
 			engine={engineOf(phone)}
 			repository={repository}
 			board={orchestrationBoardOf(phone, path)}
-			workspace={{ arenas: workspace.arenas[path], pullRequests: workspace.pullRequests[path], sessions: workspace.sessions, sleeping: workspace.sleeping }}
+			workspace={{ arenas: workspace.arenas[path], pullRequests: workspace.pullRequests[path], sessions: workspace.sessions, sleeping: workspace.sleeping, questions: workspace.crewQuestions }}
 			status={statusOf(phone)}
 			onBack={() => setScreen({ name: "workspace" })}
 			onOpen={(id, to) => setScreen({ name: "worktree", id, ...to, from: { repository: path } })}
@@ -1151,6 +1151,8 @@ function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, c
 			fetches={workspace.fetches}
 			arenas={workspace.arenas}
 			dispatches={workspace.dispatches}
+			sleeping={workspace.sleeping}
+			crewQuestions={workspace.crewQuestions}
 			groups={workspace.groups}
 			engine={engine}
 			waitingOrder={phone.waitingOrder}

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ArenaList } from "../src/shared/arenas";
+import type { CrewQuestion } from "../src/shared/crew";
 import type { DispatchState } from "../src/shared/dispatch";
 import type { FetchResult, RepositoryFetch } from "../src/shared/git-fetch";
 import type { Repository } from "../src/shared/model";
@@ -63,6 +64,9 @@ function heldEngine() {
 		/** Whether Orchestration is on at the desktop: each read waits for the test when `holdOrchestration` is set. */
 		orchestrationReads: [] as ReturnType<typeof held<boolean>>[],
 		holdOrchestration: false,
+		/** The crew questions' reads, held when `holdQuestions` is set; they answer none at once otherwise. */
+		questionReads: [] as ReturnType<typeof held<CrewQuestion[]>>[],
+		holdQuestions: false,
 		/** Every repository whose dispatches were asked, and what each answers: null as a desktop with Orchestration off does. */
 		dispatchAsks: [] as string[],
 		dispatchAnswer: null as DispatchState | null,
@@ -139,6 +143,12 @@ function heldEngine() {
 			asked.orchestrationReads.push(read);
 			return read.promise;
 		},
+		readCrewQuestions: () => {
+			const read = held<CrewQuestion[]>();
+			asked.questionReads.push(read);
+			if (!asked.holdQuestions) read.answer([]);
+			return read.promise;
+		},
 		readDispatches: path => {
 			asked.dispatchAsks.push(path);
 			return Promise.resolve(asked.dispatchAnswer === null ? null : { ...asked.dispatchAnswer, repository: path });
@@ -201,6 +211,39 @@ describe("reading the whole workspace", () => {
 		const reads = createWorkspaceReads({ engine: () => null, update: change => void (workspace = change(workspace)), shown: () => null });
 		await reads.load();
 		expect(workspace).toBe(EMPTY);
+	});
+});
+
+describe("the crew questions (issue 1236)", () => {
+	const asked = (id: string) => ({ session: "s1", id, repository: "/a", worktree: "w", name: "Claude Code", text: "Go on?", askedAt: 1, waiting: null }) satisfies CrewQuestion;
+
+	test("are read after the list, so a load never asks for more at once than the bridge takes, and one told meanwhile is newer", async () => {
+		const page = reading();
+		page.asked.holdQuestions = true;
+		const loaded = page.reads.load();
+		await settle();
+		expect(page.asked.questionReads).toHaveLength(0);
+		page.asked.terminals[0]!.answer([]);
+		page.asked.repositories[0]!.answer([]);
+		await loaded;
+		await settle();
+		expect(page.asked.questionReads).toHaveLength(1);
+		page.reads.crewQuestionsChanged(page.engine, [asked("told")]);
+		page.asked.questionReads[0]!.answer([asked("older")]);
+		await settle();
+		expect(page.workspace().crewQuestions.map(each => each.id)).toEqual(["told"]);
+	});
+
+	test("leave when Orchestration is turned off, and are read again when it comes on", async () => {
+		const page = reading({ ...EMPTY, repositories: [], crewQuestions: [asked("before")] });
+		page.reads.orchestrationChanged(page.engine, false);
+		expect(page.workspace().crewQuestions).toEqual([]);
+		page.asked.holdQuestions = true;
+		page.reads.orchestrationChanged(page.engine, true);
+		await settle();
+		page.asked.questionReads[0]!.answer([asked("again")]);
+		await settle();
+		expect(page.workspace().crewQuestions.map(each => each.id)).toEqual(["again"]);
 	});
 });
 

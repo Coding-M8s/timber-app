@@ -14,6 +14,9 @@ export const CREW_VARIABLE = "TIMBER_APP_CREW";
 /** How a crew folder's name starts. `mkdtemp` adds the rest. */
 export const CREW_FOLDER_PREFIX = "timber-app-crew-";
 
+/** Said under a question whose `timber crew ask` gave up waiting, or was not seen. */
+export const NOT_WAITING = "The agent is not waiting right now. It gets your answer when it asks again.";
+
 /** The most a request file may hold, as the contract says. */
 export const CREW_RECORD_LIMIT = 128 * 1024;
 

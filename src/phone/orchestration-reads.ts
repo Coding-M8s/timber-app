@@ -22,7 +22,7 @@ export interface OrchestrationReads {
 	pullRequests: PullRequestList | undefined;
 	/** What Timber answered for each worktree's linked issue, by `Worktree.id`. */
 	issues: Readonly<Record<string, IssueEntry>>;
-	/** Why the last Dispatch, Start now, or Remove did nothing, or that nobody said how it ended (issue 1094). Null when there is nothing to say. */
+	/** Why the last Dispatch, Start now, Remove (issue 1094), or answer (issue 1236) did nothing, or that nobody said how it ended. Null when there is nothing to say. */
 	notice: string | null;
 }
 
@@ -35,8 +35,11 @@ export interface PhoneOrchestration {
 	open: (engine: OrchestrationEngine) => () => void;
 	/** The repository and its pull requests as they are now: the titles of issues linked meanwhile are read too. */
 	listed: (repository: Repository, pullRequests: PullRequestList | undefined) => void;
-	/** Say how a Dispatch or a change to the queue went, over the cards, or null to take it away. */
+	/** Say how a Dispatch, a change to the queue, or an answer went, over the cards, or null to take it away. */
 	tell: (notice: string | null) => void;
+	/** What is written for a crew question and not sent (issue 1236), kept while cards are drawn anew. */
+	draft: (question: string) => string;
+	keepDraft: (question: string, text: string) => void;
 	/** Where the board was scrolled, or null for its start. */
 	place: { current: CardPlace | null };
 }
@@ -62,6 +65,7 @@ export function createPhoneOrchestration(repository: string): PhoneOrchestration
 	/** The opening that reads now, and the issues it asked for. Null while the board is closed. */
 	let opened: { engine: OrchestrationEngine; asked: Set<string>; reading: boolean } | null = null;
 	let worktrees: readonly Worktree[] = [];
+	const drafts = new Map<string, string>();
 
 	const askKey = ({ id, issue }: Linked) => `${id}\0${issue.tracker}\0${issue.key}`;
 
@@ -115,6 +119,8 @@ export function createPhoneOrchestration(repository: string): PhoneOrchestration
 			void readTitles();
 		},
 		tell: notice => set({ notice }),
+		draft: question => drafts.get(question) ?? "",
+		keepDraft: (question, text) => void (text === "" ? drafts.delete(question) : drafts.set(question, text)),
 		place: { current: null },
 	};
 }

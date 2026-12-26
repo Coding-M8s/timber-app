@@ -46,3 +46,11 @@ export function useStill(element: RefObject<HTMLElement | null>, showing: boolea
 		return heldStill(spot.current, performance.now());
 	}, [look]);
 }
+
+/** A press of one of the element's controls, which sends its words only once the element has kept its place. */
+export function useStillPress(element: RefObject<HTMLElement | null>, send: (text: string) => unknown): (text: string) => void {
+	const still = useStill(element, true);
+	return text => {
+		if (still()) void send(text);
+	};
+}
