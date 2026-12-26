@@ -3,7 +3,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { SETTINGS_SECTIONS, type SettingsSection } from "../../src/mainview/store/state";
-import { browserPath } from "./browser";
+import { stillChromePath } from "./browser";
+import { screensProblem, screensStateFor } from "./pinned-chrome";
 import { decodePng, encodePng } from "./png";
 import { type CompareTolerance, compareImages } from "./screen-compare";
 
@@ -41,10 +42,10 @@ export type ScreenName = "sidebar" | "workspace-sessions" | "changes" | "diff" |
 /**
  * How far a screenshot may differ from its kept image: no pixel may change by
  * more than 2 of 255 in any channel, which leaves room for rounding and no
- * more. A move of a hairline or a small change of a color shows. The same
- * Chrome on a developer's Linux machine and on CI's runner has drawn the
- * screens the same; when a new Chrome does not, update the kept images from
- * CI (docs/architecture.md, "Screenshot tests") rather than loosen this.
+ * more. A move of a hairline or a small change of a color shows. The pinned
+ * Chrome draws the screens the same on a developer's Linux machine and on CI's
+ * runner; when another version does not, update the kept images with it
+ * (docs/architecture.md, "Screenshot tests") rather than loosen this.
  */
 export const SCREEN_TOLERANCE: CompareTolerance = { channel: 2, pixels: 0 };
 
@@ -52,24 +53,25 @@ export const SCREEN_TOLERANCE: CompareTolerance = { channel: 2, pixels: 0 };
 export const updatingScreens = process.env.TIMBER_UPDATE_SCREENS === "1";
 
 /**
- * Whether the screenshot tests run here: with a browser, on Linux. Text is
- * drawn differently on each system, so the kept images, made on Linux as CI
- * runs, would not match elsewhere.
+ * Whether the screenshot tests run here: on Linux x64, with the pinned Chrome
+ * fetched (./pinned-chrome.ts). Text is drawn differently on each system, so
+ * the kept images, made on Linux as CI runs, would not match elsewhere.
  */
-export const screensRun = browserPath !== null && process.platform === "linux";
+const screensState = screensStateFor(process.platform, process.arch, stillChromePath !== null);
 
 /**
- * A describe of screenshot tests, skipped where they cannot run. Updating the
- * kept images where they cannot run fails instead, so the update never ends
- * green having written nothing.
+ * A describe of screenshot tests, skipped where they cannot run. It has a
+ * failing test instead where the pinned Chrome is not fetched, and where
+ * updating the kept images cannot run.
  */
 export function describeScreens(name: string, body: () => void): void {
-	if (updatingScreens && !screensRun) {
-		test(`${name}: the kept images cannot be updated here`, () => {
-			throw new Error("The screenshot tests need Chrome or Chromium on Linux. Update the kept images on Linux, or copy them from CI's screen-diffs artifact.");
+	const problem = screensProblem(screensState, updatingScreens);
+	if (problem !== null) {
+		test(`${name}: cannot run`, () => {
+			throw new Error(problem);
 		});
 	}
-	describe.skipIf(!screensRun)(name, body);
+	describe.skipIf(screensState !== "run")(name, body);
 }
 
 /**
@@ -88,10 +90,10 @@ interface Shown {
 	screenshot(): Promise<Uint8Array>;
 }
 
-/** The browser's version, for a failure message: a newer Chrome on CI's runner can change how text is drawn. */
+/** The version of the Chrome that took the screen, for a failure message. */
 function browserVersion(): string {
-	if (browserPath === null) return "no browser";
-	return spawnSync(browserPath, ["--version"], { encoding: "utf8" }).stdout?.trim() || browserPath;
+	if (stillChromePath === null) return "no browser";
+	return spawnSync(stillChromePath, ["--version"], { encoding: "utf8" }).stdout?.trim() || stillChromePath;
 }
 
 /** Wait for the fonts, the images, and two frames, so what is drawn has settled, then cover each element `mask` matches with one gray. */
@@ -198,5 +200,5 @@ export async function expectScreen(page: Shown, name: ScreenName, options: { mas
 	}
 	writeFileSync(diffFile("kept"), kept);
 	writeFileSync(diffFile("diff"), encodePng(comparison.difference));
-	throw new Error(`The screen ${name} does not match its kept image: ${comparison.reason}. Taken with ${browserVersion()}. Its kept, current (now), and difference (diff) images are in ${places.diffs}. When the change is meant, run bun run test:screens:update, or copy ${name}.now.png from CI's screen-diffs artifact into tests/screens/${name}.png.`);
+	throw new Error(`The screen ${name} does not match its kept image: ${comparison.reason}. Taken with ${browserVersion()}. Its kept, current (now), and difference (diff) images are in ${places.diffs}. When the change is meant, run bun run test:screens:update, or, where that cannot run, copy ${name}.now.png from CI's screen-diffs artifact into tests/screens/${name}.png.`);
 }

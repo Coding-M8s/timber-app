@@ -100,7 +100,7 @@ Without a usable Timber the app shows install guidance instead; see
 | `bun run start` | Desktop app, built once; ends when the window closes |
 | `bun run dev` | Desktop app, rebuilt and relaunched on change. [Keeps watching](docs/architecture.md#desktop-development-commands) after the window closes (Ctrl+C stops it) |
 | `bun run dev:hmr` | Desktop app with interface hot reload; ends when the window closes |
-| `bun run test` | Unit tests in parallel ([running tests](CONTRIBUTING.md#running-tests)), including Git tests in temporary repositories. The ones that list real repositories need Timber and are skipped without it. A few drive an installed Chrome or Chromium (`CHROME_BIN` names another) and are skipped without one |
+| `bun run test` | Unit tests in parallel ([running tests](CONTRIBUTING.md#running-tests)), including Git tests in temporary repositories. The ones that list real repositories need Timber and are skipped without it. A few drive an installed Chrome or Chromium (`CHROME_BIN` names another) and are skipped without one. On Linux x64 the screenshot tests need `bun run fetch:chrome` first |
 | `bun run test:desktop` | Build the app and test it under xvfb: quit and start again, pane Copy and Paste, and tab drag, Linux only ([the desktop test](docs/architecture.md#the-desktop-test)) |
 | `bun run test:webkit` | The browser tests listed for WebKit, in WebKitGTK through WebKitWebDriver under xvfb, Linux only ([browser tests](docs/architecture.md#browser-tests)) |
 | `bun run typecheck` | Type check without the Electrobun toolchain |

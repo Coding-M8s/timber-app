@@ -6,6 +6,7 @@ import { dirname, join, normalize, resolve } from "node:path";
 import type { Readable } from "node:stream";
 import { KEYS, MODIFIERS, type Key, type Modifier, type Point, type PointerStep } from "./browser-input";
 import { openBrowsers } from "./open-browsers";
+import { fetchedChrome, screensProblem } from "./pinned-chrome";
 import { STILL_FLAGS, holdStill } from "./still";
 import { testPages } from "./test-pages";
 import { findWebKit, startWebKit } from "./webkit-driver";
@@ -16,7 +17,9 @@ import { findWebKit, startWebKit } from "./webkit-driver";
  * can run them, chosen by TIMBER_APP_TEST_BROWSER (docs/decisions/0003-webkit-browser-tests.md):
  *
  * - `chrome`, the default: the Chrome or Chromium that is installed, over its
- *   debugging protocol, so the project needs no browser package.
+ *   debugging protocol, so the project needs no browser package. A page held
+ *   still for a screenshot runs on the pinned Chrome instead
+ *   (./pinned-chrome.ts), whatever is installed or CHROME_BIN names.
  * - `webkit`: WebKitGTK, the engine the desktop app draws with on Linux,
  *   through WebKitWebDriver (./webkit-driver.ts). `bun run test:webkit` runs
  *   the files listed in ./webkit-tests.ts this way.
@@ -43,6 +46,9 @@ const chromePath: string | null = (() => {
 	}
 	return null;
 })();
+
+/** The pinned Chrome the screenshot tests run on, or null where it has not been fetched. */
+export const stillChromePath: string | null = fetchedChrome();
 
 /**
  * WebKitWebDriver and its MiniBrowser, when WebKit is chosen. Chosen but not
@@ -163,7 +169,7 @@ async function startDriver(still: boolean): Promise<BrowserDriver> {
 		if (still) throw new Error("The screenshot tests run on Chrome only: their kept images are Chrome's.");
 		return startWebKit(webKit.driver, webKit.miniBrowser);
 	}
-	const chrome = await startBrowser(still ? STILL_FLAGS : []);
+	const chrome = await startBrowser([], still);
 	try {
 		await chrome.send("Page.enable");
 		await chrome.send("Runtime.enable");
@@ -214,7 +220,6 @@ export async function untilTrue(driver: Pick<BrowserDriver, "evaluate" | "naviga
  * another page in this folder, with `routes` for it to call.
  */
 export async function openSidebarPage(page = "sidebar-page.tsx", routes: TestPageRoutes = {}, options: { still?: boolean } = {}): Promise<BrowserPage> {
-	if (browserPath === null) throw new Error("No browser is installed.");
 	const server = await servePage(page, routes);
 	const url = `http://127.0.0.1:${server.port}/timber-test.html`;
 
@@ -450,14 +455,19 @@ interface StartedBrowser {
 	close(): Promise<void>;
 }
 
-/** A headless browser with one blank tab, over its debugging protocol. It is ended and its folders removed when starting it fails. */
-async function startBrowser(flags: string[] = []): Promise<StartedBrowser> {
-	if (chromePath === null) throw new Error("Chrome is not installed.");
+/**
+ * A headless browser with one blank tab, over its debugging protocol. It is
+ * ended and its folders removed when starting it fails. `still` starts the
+ * pinned Chrome with the flags of a page held still.
+ */
+async function startBrowser(flags: string[], still: boolean): Promise<StartedBrowser> {
+	const executable = still ? stillChromePath : chromePath;
+	if (executable === null) throw new Error(still ? screensProblem("missing", false)! : "Chrome is not installed.");
 	const profile = await mkdtemp(join(tmpdir(), "timber-app-browser-"));
-	const browser = spawn(chromePath, [
+	const browser = spawn(executable, [
 		"--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--window-size=1300,900",
 		"--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-component-update",
-		"--disable-sync", "--disable-extensions", "--no-sandbox", ...flags, "about:blank",
+		"--disable-sync", "--disable-extensions", "--no-sandbox", ...still ? STILL_FLAGS : [], ...flags, "about:blank",
 	], { stdio: ["ignore", "ignore", "pipe"] });
 	const stop = () => stopBrowser(browser, profile, resolve(tmpdir()));
 	try {
@@ -763,7 +773,7 @@ export async function openPhoneTestPage(page: string, options: Omit<PhoneOptions
  * http page. (A test's 127.0.0.1 counts as secure, so they are there otherwise.)
  */
 export async function openPhonePage(url: string, options: PhoneOptions = {}): Promise<PhonePage> {
-	const { send, evaluate, until, navigate, close: closeBrowser } = await startBrowser([...options.flags ?? [], ...options.still ? STILL_FLAGS : []]);
+	const { send, evaluate, until, navigate, close: closeBrowser } = await startBrowser(options.flags ?? [], options.still === true);
 	const close = async () => {
 		await closeBrowser();
 		await options.onClose?.();

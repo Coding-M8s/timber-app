@@ -183,6 +183,18 @@ test("CI and the release test with the Timber the app bundles", () => {
 	}
 });
 
+test("CI and the release fetch the pinned Chrome before the screenshot tests run", () => {
+	for (const [name, job] of [["ci.yml", "test"], ["release.yml", "build-linux"]] as const) {
+		const steps = workflow(name).jobs[job]!.steps;
+		const fetched = steps.findIndex(step => step.name === "Fetch the pinned Chrome");
+		const tests = steps.findIndex(step => step.run?.trim().startsWith("bun run test") === true);
+		expect(steps[fetched]?.run?.trim()).toBe("bun scripts/fetch-chrome.ts");
+		expect(fetched).toBeLessThan(tests);
+		// Skipped only when the tests are.
+		expect(steps[fetched]!.if).toBe(steps[tests]!.if);
+	}
+});
+
 test("CI and the release start Chrome once, alone, before the tests start several at a time", () => {
 	const warmUp = "timeout 120 google-chrome --headless=new --no-sandbox --no-first-run --disable-extensions --dump-dom about:blank";
 	for (const [name, job] of [["ci.yml", "test"], ["release.yml", "build-linux"]] as const) {
