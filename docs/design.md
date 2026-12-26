@@ -2145,7 +2145,7 @@ made (Start work, a bot, or the command line), the primary checkout too,
 unless it is an arena's attempt.
 
 - **The switch.** Settings, Orchestration, in the Workflow group after
-  Agents, has one group, "Orchestration board", with one switch, "Show
+  Agents, has the group "Orchestration board", with one switch, "Show
   Orchestration", and the hint "Adds an Orchestration row next to Issues in
   each repository." Under it, "Orchestration row" chooses where the row
   sits: "Under Issues", the default, or "Beside Issues", off while the
@@ -2212,6 +2212,36 @@ unless it is an arena's attempt.
 - **What it reads.** The worktree list and its links, the linked issues'
   titles the window already reads, the pull requests and changes the
   sidebar already has, the sessions, and where Dispatch stands.
+
+### Provider rules
+
+Settings, Orchestration has a second group, "Provider rules": what Timber may
+do by itself with each agent, and why (issue 1227). The rules themselves are
+in [the architecture](architecture.md#provider-rules).
+
+- **The group** says "What Timber may do by itself with each agent as it
+  orchestrates work. Bots have their own switches." Under "What these rules
+  cover", closed at first: starting an agent yourself, Dispatch too, works
+  whatever its rule says; Timber does not change an agent's program, and
+  never reads, stores or passes on a sign-in; and an agent not listed is by
+  hand only.
+- **A card for each agent the app knows**, in the registry's order: its mark
+  and name, then the switch "Automatic follow-ups for Claude Code". Below the
+  line, the rule in a few words, why, and the provider's page, a link, with
+  the date it was read ("not read, tried 2026-12-26" for one that could not
+  be).
+- **The rule** reads "May start and follow up by itself, inside a plan you
+  approve", "May start by itself inside a plan you approve. No automatic
+  follow-ups." with the switch off, "By hand only", or "Never by itself with
+  this sign-in". It says "May": the card says what Timber is allowed, not
+  that something does it now.
+- **The switch** is on by default where Timber may start the agent, and off
+  and disabled where it may not. It stops follow-ups only, never a start.
+- **OpenCode** asks "How OpenCode signs in", a list that begins at "Not
+  said", with "With more than one, pick the strictest one you use." Its rule,
+  its link and its switch follow what is chosen before Save.
+- Both save with the section's Save, and the Settings search finds the group,
+  each switch, and the sign-in list.
 
 ### Dispatch
 

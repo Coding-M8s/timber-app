@@ -15,6 +15,7 @@ import { AGENT_STATUS_LABEL, SETTINGS_NAV_FOOT, SETTINGS_NAV_GROUPS, SETTINGS_SE
 import type { SettingsSection } from "./store/state";
 import { FILE_OPENS_LABELS, FILE_OPENS_TEXT } from "./file-opens-format";
 import { LINE_BLAME_TEXT } from "./line-blame-format";
+import { AGENT_RULES_TEXT, followUpsLabel, signInLabel } from "./agent-rules-format";
 import { ORCHESTRATION_SETTINGS_TEXT } from "./orchestration-format";
 import { PHONE_GROUPS } from "./phone-settings-format";
 import { SPEECH_TEXT } from "./speech-format";
@@ -125,6 +126,11 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 	orchestration: [
 		...inGroup(ORCHESTRATION_SETTINGS_TEXT.group, [ORCHESTRATION_SETTINGS_TEXT.label]),
 		{ label: ORCHESTRATION_SETTINGS_TEXT.place, group: ORCHESTRATION_SETTINGS_TEXT.group, keywords: ["side by side", "beside", "under"] },
+		{ label: AGENT_RULES_TEXT.group, keywords: ["automatic", "follow-ups", "terms"] },
+		...AGENTS.flatMap(agent => [
+			...agent.terms?.signInKinds === undefined ? [] : [{ label: signInLabel(agent.name), group: AGENT_RULES_TEXT.group, keywords: ["login", "plan", "api key"] }],
+			{ label: followUpsLabel(agent.name), group: AGENT_RULES_TEXT.group },
+		]),
 	],
 	speech: [
 		{ label: SPEECH_TEXT.group },

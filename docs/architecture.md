@@ -12114,8 +12114,84 @@ after a restart, with letters for its mark. Each row has:
    Give it a `signIn.login` only after running the installed version's
    login `--help`, and add it to the table under
    [signing in](#signing-in).
-7. Add it to the tests in `tests/agent-registry.test.ts`, which check that
+7. Give it `terms` only after reading its provider's own terms: what they
+   allow, why in plain words, the page's address, and the date (see [provider
+   rules](#provider-rules)). With `terms: null` it is by hand only.
+8. Add it to the tests in `tests/agent-registry.test.ts`, which check that
    ids and executables are unique.
+
+### Provider rules
+
+The orchestrator (issue 1229, not built yet) will start agents and send
+follow-ups with no key pressed, and each provider has its own terms for that
+(issue 1227). Each row of the agent registry has `terms`: what Timber may do
+with it, why, the provider's page, and the date it was read, or null.
+`whyAgentMayNot` (`src/shared/agent-rules.ts`) is the one check: given an
+agent, whether it is a start or a follow-up, whether a person or the app does
+it, and whether it is part of a plan the person approved, it says why not in
+plain words, or null.
+Whatever else comes to hold an agent back is another reason in it, not a check
+of its own. Only Settings calls it so far, to show its answers. The
+orchestrator must ask it before it starts or messages an agent. Bots do not
+(below).
+
+- A person can always start and message an agent, picking it in Dispatch too.
+- The app needs a rule that says `automatic`, and a plan the person approved.
+  It does not send a follow-up to an agent whose follow-ups are off in
+  Settings, Orchestration (`agentFollowUpsOff`).
+- An agent with no record, or a command no row knows, is by hand only.
+- OpenCode's rule is that of how it is signed in, which the person says
+  (`agentSignInKinds`); until then it is by hand.
+
+| Agent | By itself | Read | Source |
+| --- | --- | --- | --- |
+| Claude Code | yes, inside an approved plan | 2026-12-26 | [legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) |
+| Codex | yes, inside an approved plan | 2026-12-26 | [terms of use](https://openai.com/policies/terms-of-use/) |
+| Antigravity | yes, inside an approved plan, whole tasks only | 2026-12-26 | [terms](https://antigravity.google/terms) |
+| Grok Build | no: by hand | not read, tried 2026-12-26 | [xAI terms](https://x.ai/legal/terms-of-service) |
+| Cursor CLI | no: not offered for roles or the queue | 2026-12-26 | [acceptable use](https://cursor.com/acceptable-use-policy) |
+| OpenCode, an API key, a local model, or its own models | yes, inside an approved plan | 2026-12-26 | [providers](https://opencode.ai/docs/providers/) |
+| OpenCode, a ChatGPT plan | no: by hand | 2026-12-26 | [terms of use](https://openai.com/policies/terms-of-use/) |
+| OpenCode, GitHub Copilot | no: by hand | 2026-12-26 | [GitHub's changelog](https://github.blog/changelog/2026-01-16-github-copilot-now-supports-opencode/) |
+| OpenCode, a Claude Pro or Max login | never | 2026-12-26 | [legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) |
+| GitHub Copilot, Qwen Code, Amp, Pi | no record: by hand | | |
+
+- **Claude Code.** An end user may sign in to the unmodified program with
+  their own subscription, also where a platform runs it. Anthropic's consumer
+  terms bar automated access to a plan unless it permits it, and nothing
+  settles unattended follow-ups.
+- **Codex.** OpenAI's terms say nothing about an unattended Codex CLI, and its
+  docs point automation to API keys.
+- **Antigravity, also as the orchestrator: allowed.** Section 6 of its terms
+  permits running the unmodified `agy` through its supported interfaces, in
+  another app's window, as a tool of another harness, or headless, and bars
+  making it a raw model proxy for an external agent loop. An orchestrator
+  runs its own loop, so it is no such proxy. The terms do not name the case,
+  so this is a reading of them. It is handed whole tasks only, so whatever
+  sends it a follow-up sends a whole task.
+- **OpenCode's sign-in is asked, not found.** OpenCode 2.4.1 has
+  `opencode auth list --format json`. Run on 2026-12-26 in an empty home
+  folder, it printed `[]`, also with a made-up `ANTHROPIC_API_KEY` set, and
+  left a background `opencode serve --service` running. It lists saved
+  logins, not which one a session uses. OpenCode's "Claude Agent" provider
+  runs Claude Code with the person's Claude login, which falls under their
+  Claude choice.
+- **OpenCode's own models.** OpenCode's [terms of
+  use](https://opencode.ai/legal/terms-of-service) (effective 2026-11-25) for
+  its hosted models do not name another program driving OpenCode. They do bar
+  extracting output automatically and processes that run while you are not
+  logged in, in general words, so allowing it is a reading of them.
+
+Rules for every agent, which whatever starts or messages one keeps:
+
+- Timber runs the unmodified program and never reads, stores or passes on a
+  sign-in.
+- A fallback never uses a second account of the same provider.
+- Nothing is used to train a model.
+
+Bots do not ask the check. A bot starts agents by its own level, and a bot
+that answers in Slack runs its agent when a listed person asks; both are
+approved and switched on in the side panel's Bots view.
 
 ### Signed in or not
 
@@ -12134,9 +12210,10 @@ Claude Code, Codex, and Cursor CLI were checked on Linux on 2026-11-25,
 signed in and in an empty home folder. Codex
 also exits 1 for a `config.toml` it cannot read, so its exit code alone says
 nothing. Grok Build and GitHub Copilot CLI have no status
-command that is known of. OpenCode 1.19.6 has `opencode auth list`, but from
-its source it prints a drawn list with no `--format`; it was not run. All
-three are not known.
+command that is known of. OpenCode 2.4.1 has `opencode auth list --format
+json`, which starts a background server and lists saved logins only (see
+[provider rules](#provider-rules)), so it is not asked. All three are not
+known.
 
 Qwen Code 0.28.4, Amp 0.0.1795809628-g8ae72c, and Pi 1.7.0 are not known
 either, checked on Linux on 2026-11-27. Qwen Code's `qwen auth` is listed as

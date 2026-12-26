@@ -11,6 +11,7 @@ import { boardShown, onScreen, orchestrationShown, sessionShown, worktreeShown }
 import { type WorkerSources, type WorkerTile, describeWorkerChanges, describeWorkerDetail, needsYouCount, workersOf } from "../src/mainview/orchestration-format";
 import type { IssueEntry } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
+import { AGENTS } from "../src/shared/agent-registry";
 import type { ArenaList } from "../src/shared/arenas";
 import type { IssueLink, Repository, Worktree } from "../src/shared/model";
 import type { PullRequest, PullRequestList } from "../src/shared/pull-requests";
@@ -213,12 +214,14 @@ describe("the board's view", () => {
 });
 
 describe("Settings, Orchestration", () => {
-	const below = { shown: false, place: "below" } as const;
-	const section = (draft: OrchestrationDraft, saved: OrchestrationDraft = below) => renderToStaticMarkup(<OrchestrationSectionView draft={draft} saved={saved} save={{ state: "idle" }} onEdit={() => {}} onSave={() => {}} />);
+	const below: OrchestrationDraft = { shown: false, place: "below", agentFollowUpsOff: [], agentSignInKinds: {} };
+	const section = (change: Partial<OrchestrationDraft> = {}, saved: OrchestrationDraft = below) => renderToStaticMarkup(<OrchestrationSectionView draft={{ ...below, ...change }} saved={saved} save={{ state: "idle" }} onEdit={() => {}} onSave={() => {}} onOpenLink={() => {}} />);
+	/** One agent's card. */
+	const card = (markup: string, name: string) => markup.split('<li class="settings-card">').slice(1).find(one => one.includes(`>${name}</h5>`))!;
+	const switchOf = (markup: string, name: string) => card(markup, name).match(/<input type="checkbox" role="switch"[^>]*>/)![0];
 
-	test("has one group with the switch, where the row sits, their hints, and what turning it off does not do", () => {
-		const markup = section(below);
-		expect(markup.match(/role="switch"/g)).toHaveLength(1);
+	test("has the board's group with the switch, where the row sits, their hints, and what turning it off does not do", () => {
+		const markup = section();
 		expect(markup.match(/type="radio"/g)).toHaveLength(2);
 		expect(markup).toContain("Orchestration board");
 		expect(markup).toContain("Show Orchestration");
@@ -229,14 +232,61 @@ describe("Settings, Orchestration", () => {
 	});
 
 	test("where the row sits is off while the switch is off", () => {
-		expect(section(below)).toMatch(/<fieldset[^>]*disabled/);
-		expect(section({ shown: true, place: "below" })).not.toMatch(/<fieldset[^>]*disabled/);
+		expect(section()).toMatch(/<fieldset[^>]*disabled/);
+		expect(section({ shown: true })).not.toMatch(/<fieldset[^>]*disabled/);
 	});
 
-	test("Save waits for a change from what is saved, of either choice", () => {
-		expect(section(below)).toContain('aria-disabled="true"');
-		expect(section({ shown: true, place: "below" })).toContain('aria-disabled="false"');
-		expect(section({ shown: false, place: "beside" })).toContain('aria-disabled="false"');
+	test("Save waits for a change from what is saved, of any choice", () => {
+		expect(section()).toContain('aria-disabled="true"');
+		for (const change of [{ shown: true }, { place: "beside" }, { agentFollowUpsOff: ["codex"] }, { agentSignInKinds: { opencode: "own" } }] as const) {
+			expect(section(change)).toContain('aria-disabled="false"');
+		}
+	});
+
+	test("lists every agent the app knows with its rule, why, source and date (issue 1227)", () => {
+		const markup = section();
+		expect(markup).toContain("Provider rules");
+		expect(markup).toContain("Bots have their own switches.");
+		for (const agent of AGENTS) {
+			expect(switchOf(markup, agent.name)).toBeDefined();
+			expect(card(markup, agent.name)).toContain(`Automatic follow-ups for ${agent.name}`);
+			expect(card(markup, agent.name)).toContain(renderToStaticMarkup(<p>{agent.terms?.why ?? "No terms are recorded for it."}</p>).slice("<p>".length, -"</p>".length));
+			if (agent.terms !== null) expect(card(markup, agent.name)).toContain(`>${agent.terms.source.replace("https://", "").replace(/\/$/, "")}</button> \u00b7 `);
+			// A screen reader hears the rule and why with the switch, such as why it is disabled.
+			const described = switchOf(markup, agent.name).match(/aria-describedby="([^"]*)"/)![1]!.split(" ");
+			for (const id of described) expect(card(markup, agent.name)).toContain(`<p id="${id}"`);
+		}
+		expect(card(markup, "Claude Code")).toContain("May start and follow up by itself, inside a plan you approve");
+		expect(card(markup, "Claude Code")).toContain(">code.claude.com/docs/en/legal-and-compliance</button> \u00b7 read 2026-12-26");
+		expect(card(markup, "Grok Build")).toContain("By hand only");
+		expect(card(markup, "Grok Build")).toContain("not read, tried 2026-12-26");
+		expect(card(markup, "Qwen Code")).toContain("No terms are recorded for it.");
+		expect(card(markup, "Qwen Code")).not.toContain("<button");
+	});
+
+	test("the switch is on where Timber may start the agent, and off and disabled where it may not", () => {
+		const markup = section();
+		const may = AGENTS.filter(agent => !switchOf(markup, agent.name).includes("disabled")).map(agent => agent.id);
+		expect(may).toEqual(["claude", "codex", "antigravity"]);
+		expect(AGENTS.filter(agent => switchOf(markup, agent.name).includes("checked")).map(agent => agent.id)).toEqual(may);
+	});
+
+	test("a switch turned off says the agent still starts, with no follow-ups", () => {
+		const markup = section({ agentFollowUpsOff: ["codex"] });
+		expect(switchOf(markup, "Codex")).not.toContain("checked");
+		expect(switchOf(markup, "Codex")).not.toContain("disabled");
+		expect(card(markup, "Codex")).toContain("May start by itself inside a plan you approve. No automatic follow-ups.");
+	});
+
+	test("OpenCode asks how it signs in, and its rule follows what is chosen before Save", () => {
+		expect(card(section(), "OpenCode")).toContain("How OpenCode signs in");
+		expect(card(section(), "OpenCode")).toContain("Timber cannot tell how it signs in.");
+		const own = section({ agentSignInKinds: { opencode: "own" } });
+		expect(switchOf(own, "OpenCode")).toContain("checked");
+		expect(switchOf(own, "OpenCode")).not.toContain("disabled");
+		const claude = section({ agentSignInKinds: { opencode: "claude" } });
+		expect(card(claude, "OpenCode")).toContain("Never by itself with this sign-in");
+		expect(switchOf(claude, "OpenCode")).toContain("disabled");
 	});
 });
 
