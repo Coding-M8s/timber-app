@@ -9,7 +9,7 @@ import { type NotOffered, programByName, whyCommandNotOffered } from "../shared/
 import { describeNotDispatched } from "../shared/agent-rules";
 import { issueWait, saysBlocked } from "../shared/dispatch-queue";
 import type { SuggestedIssue } from "../shared/issue-search";
-import type { IssueTracker, Worktree } from "../shared/model";
+import type { IssueTracker, Repository, Worktree } from "../shared/model";
 import { type SetupWait, waitsForSetup } from "../shared/setup-wait";
 import type { ArenaModelSuggestions } from "./arena-models-format";
 import { newWorktreeCommand } from "./base-read-format";
@@ -17,7 +17,8 @@ import { type AgentPlan, plannedAgent, setupCommand, startingAgent } from "./com
 import { type WorkflowOptions, chosenWorkflow } from "./components/worktree-modes/workflow-choice";
 import { deletedRole, roleHolder, ruleHolder, whyCrewAgentMissing } from "./crew-role-format";
 import { type ModelFields, type ModelPick, modelAsked, whyChoiceDropped } from "./dispatch-models";
-import { PLAN_UNKNOWN, STARTS_WITH_PLACE, describeWait } from "./dispatch-queue-format";
+import { PLAN_UNKNOWN, STARTS_WITH_PLACE, describeWait, mergeBaseCommand } from "./dispatch-queue-format";
+import { type StackFrom, type StartListing, isLocalStart, offeredStart } from "../shared/stacked-start";
 import { worktreeLabel } from "./format";
 import { TRACKER_NAMES, issueKeyLabel } from "./issue-format";
 import { type LabelMatch, NO_LABEL_MATCH, describeLabelMatch, matchLabelRule } from "./label-rules-format";
@@ -61,6 +62,8 @@ export interface RowChoice {
 	agent: string | null | undefined;
 	/** The Model and Effort fields, once one was touched. */
 	fields?: ModelFields;
+	/** Set once the person chose to start it from its blocker's branch (issue 1241). */
+	stacked?: boolean;
 }
 
 /** A row nobody touched: not ticked, and, as Start work begins, no workflow. */
@@ -76,6 +79,8 @@ export interface DispatchSources {
 	/** This repository's github.com "owner/name", or null. */
 	githubRepository: string | null;
 	worktrees: readonly Worktree[];
+	/** The repository's primary checkout and remotes, which a start from a blocker's branch reads (issue 1241). */
+	repository?: Pick<Repository, "path" | "remotes">;
 	/** The tasks whose worktree is being made or comes next. */
 	starting: readonly TaskRef[];
 	/** The tasks already in the queue, those in `starting` too. */
@@ -110,6 +115,10 @@ export interface DispatchRow {
 	workflow: string | null;
 	/** The agent of the label rule the issue follows (issue 1240), or null. */
 	ruleAgent: string | null;
+	/** The blocker's branch it can start from (issue 1241), or null. */
+	offer: StackFrom | null;
+	/** The offer, once chosen. */
+	from: StackFrom | null;
 	plan: AgentPlan;
 	/** The Model and Effort fields of a ticked row whose agent takes a model, or null (issue 1226). */
 	model: ModelPick | null;
@@ -262,10 +271,17 @@ export function plannedStart(choice: Chosen & Pick<RowChoice, "workflow">, ticke
 	return { plan: planned.plan, fromCrew: planned.crew !== null, ...(ticked ? askedOfRow(choice, planned, match, sources) : NOT_ASKED) };
 }
 
+/** The blocker's branch a row can start from (issue 1241), and the same once it is chosen. A row that cannot be ticked has none. */
+function startFrom(issue: SuggestedIssue, listing: StartListing | null, ticked: boolean, stacked: boolean | undefined): Pick<DispatchRow, "offer" | "from"> {
+	const offer = listing === null ? null : offeredStart(issue, listing);
+	return { offer, from: ticked && stacked === true ? offer : null };
+}
+
 /** The dialog's rows, in the tracker's order. */
 export function dispatchRows(issues: readonly SuggestedIssue[], choices: RowChoices, sources: DispatchSources): DispatchRow[] {
 	const listSays = saysBlocked(issues);
-	const waitOf = (issue: SuggestedIssue) => describeWait({ ...issue, ...issueWait(issue, listSays) });
+	const waitOf = ({ issue, from }: DispatchRow) => describeWait({ ...issue, ...issueWait(issue, listSays), ...(from === null ? {} : { from }) });
+	const listing = sources.repository === undefined ? null : { issues, truncated: false, repository: { ...sources.repository, worktrees: sources.worktrees as Worktree[] } };
 	const rows = issues.map((issue): DispatchRow => {
 		const key = rowKey(issue);
 		const choice = choices[key] ?? UNTOUCHED;
@@ -275,14 +291,19 @@ export function dispatchRows(issues: readonly SuggestedIssue[], choices: RowChoi
 		const match = matchLabelRule(issue.labels, sources);
 		const start = plannedStart({ workflow, agent: choice.agent, fields: choice.fields }, ticked, sources, match);
 		const ruleAgent = match.why === null ? match.rule?.agent ?? null : null;
-		return { key, issue, label: issueKeyLabel(issue.tracker, issue.key), open: closed === null, ticked, turn: choice.turn ?? 0, note: closed ?? describeBlock(issue)?.mark ?? LEFT_OUT, workflow, ruleAgent, ...start };
+		return { key, issue, label: issueKeyLabel(issue.tracker, issue.key), open: closed === null, ticked, turn: choice.turn ?? 0, note: closed ?? describeBlock(issue)?.mark ?? LEFT_OUT, workflow, ruleAgent, ...startFrom(issue, closed === null ? listing : null, ticked, choice.stacked), ...start };
 	});
 	// Only the ticked ones that wait for nothing take the free places, in the order they were ticked.
-	const ready = tickedRows(rows).filter(row => waitOf(row.issue) === null);
-	return rows.map(row => row.ticked ? { ...row, note: waitOf(row.issue) ?? (ready.indexOf(row) < sources.free ? STARTS_NOW : STARTS_WITH_PLACE) } : row);
+	const ready = tickedRows(rows).filter(row => waitOf(row) === null);
+	return rows.map(row => row.ticked ? { ...row, note: waitOf(row) ?? (ready.indexOf(row) < sources.free ? STARTS_NOW : STARTS_WITH_PLACE) } : row);
 }
 
 export const CREW_LABEL = "Crew";
+
+/** The "Start from" choice of a blocked issue (issue 1241): waiting, which is how it starts, or the blocker's branch. */
+export const START_FROM_LABEL = "Start from";
+export const waitForBlocker = (blocker: string) => `Wait for ${blocker}`;
+export const startFromBranch = (from: StackFrom) => isLocalStart(from) ? `${from.branch} (not published yet)` : from.branch;
 export const CREW_HINT = "For this Dispatch. Crews are made and changed in Settings, Orchestration.";
 
 /**
@@ -310,14 +331,15 @@ export function workflowPicked(workflow: string | null, sources: DispatchSources
 
 /** The ticked rows, as the request names them: only names, and the model and effort chosen, what the row shows. */
 export function dispatchedIssues(rows: readonly DispatchRow[]): DispatchIssue[] {
-	return tickedRows(rows).map(({ issue: { tracker, key }, workflow, plan, choice }) => ({ tracker, key, workflow, agent: plan.source === "workflow" ? null : plan.agent?.name ?? null, ...choice }));
+	return tickedRows(rows).map(({ issue: { tracker, key }, workflow, plan, choice, from }) => ({ tracker, key, workflow, agent: plan.source === "workflow" ? null : plan.agent?.name ?? null, ...choice, ...(from === null ? {} : { from }) }));
 }
 
 /** The commands Dispatch runs, one line per task in the order they run, from the same request and argument builder the runner uses. */
 export function dispatchCommands(repository: string, tasks: readonly DispatchTask[]): string[] {
 	return tasks.flatMap(task => {
 		const request = dispatchWorktreeRequest(repository, task);
-		return request === null ? [] : [newWorktreeCommand(request, null)];
+		if (request === null) return [];
+		return [newWorktreeCommand(request, null), ...(isFix(task) || task.from === undefined ? [] : [mergeBaseCommand(task.from)])];
 	});
 }
 
@@ -419,6 +441,7 @@ export function describeDispatchFailure(failure: DispatchFailure, worktrees: rea
 		case "agent": return `${label}: the agent did not start in ${name}: ${failure.message}`;
 		case "held-back": return `${label}: ${describeAgentHeldBack("the agent", name, failure.message)}`;
 		case "not-saved": return `${label}: the app could not save the ${isFix(failure) ? "quick fix, so its card may go at the next launch" : "workflow and agent it was dispatched with, so its tile may not name them"}: ${failure.message}`;
+		case "merge-base": return `${label}: gh was not told to open its pull request against the blocker's branch in ${name}: ${failure.message}`;
 		case "not-assigned": return `${label} was not assigned to you, but its agent starts in ${name}: ${failure.message}`;
 	}
 }
@@ -433,7 +456,7 @@ export function dispatchedWorkerOf(state: Pick<DispatchState, "workers"> | undef
 export const openIssuesHeading = (count: number) => `Open issues, ${count}`;
 
 /** A field's name for a screen reader, with its issue or quick fix. */
-export const fieldOf = (field: "Workflow" | "Agent" | "Model" | "Effort", tracker: IssueTracker, key: string) => `${field} for ${issueKeyLabel(tracker, key)}`;
+export const fieldOf = (field: "Workflow" | "Agent" | "Model" | "Effort" | typeof START_FROM_LABEL, tracker: IssueTracker, key: string) => `${field} for ${issueKeyLabel(tracker, key)}`;
 
 export const DEFAULT_EFFORT = "Default effort";
 export const describeFixedModel = (model: string) => `Model fixed by the command: ${model}`;

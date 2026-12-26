@@ -105,6 +105,9 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   (issue 1094). It also takes typed tasks: a quick fix, or an issue made
   first (issue 1233). Not Start work, which starts one issue from
   the issues board and can also take over one someone else has.
+- **Stacked start.** A blocked issue dispatched from its blocker's branch
+  rather than after the blocker (issue 1241): chosen in Dispatch, off until
+  picked. src/shared/stacked-start.ts.
 - **Engine event.** Something the main process tells the window without
   being asked, such as a repository changing or a session printing, heard
   through an `on*` subscription of `Engine`. Each is one entry of the

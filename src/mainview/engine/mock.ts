@@ -1868,6 +1868,8 @@ export function createMockEngine(
 		const listed = current.find(candidate => candidate.path === repository)?.worktrees.map(worktree => worktree.path) ?? [];
 		return structuredClone({ ...saved, workers: saved.workers.filter(worker => listed.includes(worker.worktree)) });
 	};
+	/** `gh-merge-base` of each branch, by repository and branch: what the main process keeps in Git's config (issue 1241). */
+	const mergeBases = new Map<string, string>();
 	const dispatches = createDispatchRunner({
 		includes: async path => current.some(repository => repository.path === path),
 		find: async path => structuredClone(current.find(repository => repository.path === path) ?? null),
@@ -1884,6 +1886,15 @@ export function createMockEngine(
 		...plans,
 		orchestrators: orchestratorAgents,
 		planAmounts: async () => ({ floor: preferences.planHoldPercent, reserve: preferences.orchestratorReservePercent }),
+		async setMergeBase(repository, branch, next, onlyIf) {
+			const key = `${repository}\0${branch}`;
+			const current = mergeBases.get(key) ?? null;
+			if (current === next) return true;
+			if (current !== onlyIf) return false;
+			if (next === null) mergeBases.delete(key);
+			else mergeBases.set(key, next);
+			return true;
+		},
 		saved: {
 			read: async repository => dispatchesOf(repository),
 			change: async (repository, next) => void savedDispatches.set(repository, next(dispatchesOf(repository))),

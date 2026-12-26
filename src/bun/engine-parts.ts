@@ -153,7 +153,7 @@ export function createWakes(saved: SessionWakesDependencies["saved"], terminals:
  */
 export function createDispatches(
 	{ repositories, preferences, terminals }: Pick<ListParts, "repositories" | "preferences"> & Pick<SessionParts, "terminals">,
-	{ sleeping, sleepingOrchestrators, usage, ...options }: Pick<DispatchParts, "saved" | "create" | "workflows" | "setupWait" | "tell" | "changed" | "ready" | "elsewhere" | "listIssues" | "readIssueDetails" | "searchIssues"> & {
+	{ sleeping, sleepingOrchestrators, usage, ...options }: Pick<DispatchParts, "saved" | "create" | "workflows" | "setupWait" | "tell" | "changed" | "setMergeBase" | "ready" | "elsewhere" | "listIssues" | "readIssueDetails" | "searchIssues"> & {
 		sleeping: () => readonly string[];
 		sleepingOrchestrators: () => readonly string[];
 		usage: Pick<UsageReader, "planFor" | "accountFor">;

@@ -15,6 +15,7 @@ import {
 } from "./dispatch-queue";
 import { type QueueReadParts, type QueueReading, readQueue, withReadings } from "./dispatch-queue-reads";
 import { messageOf } from "./error-message";
+import { type WorkerStack, heardIssue, heardPulls, mergeBaseFor, sameAddress, savedOnBlocker, workerStack } from "./stacked-start";
 import type { NewWorktreeRequest, ReportedWorktree, Repository, WorktreeCommandResult } from "./model";
 import { type PlanAmounts, type PlanReading, judgePlan } from "./plan-hold";
 import type { PullRequestList, PullRequestState } from "./pull-requests";
@@ -83,6 +84,13 @@ export interface DispatchParts extends QueueReadParts {
 	tell(state: DispatchState): void;
 	/** `timber new` ended, so the repository should be read again. */
 	changed(repository: string): void;
+	/**
+	 * Set the branch `gh pr create` opens a branch's pull request into
+	 * (`gh-merge-base`, issue 1241), or unset it with null, only where it is
+	 * `onlyIf` (null for unset) or `next` already. Answers false where it is
+	 * another value, which stays.
+	 */
+	setMergeBase(repository: string, branch: string, next: string | null, onlyIf: string | null): Promise<boolean>;
 	/** The plan limits of the account a saved row, or a workflow's command as a row, runs on, or null when they are not read. */
 	planFor(row: AgentSetting): Promise<PlanReading | null>;
 	/** The account a row runs on, or null when it cannot be told. */
@@ -605,11 +613,31 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		}));
 		// Read again after every outcome, because even a failure can leave a worktree behind.
 		parts.changed(repository);
-		if (!lineOf(repository).gone) await made(repository, issue, workflow, result);
+		if (!lineOf(repository).gone) await made(repository, issue, workflow, result, listed);
+	}
+
+	/** Tell `gh` the blocker's branch to open the new branch's pull request into. A failure says the command, and the agent still starts. */
+	async function writeMergeBase(repository: string, task: QueuedTask, { path, branch }: ReportedWorktree): Promise<void> {
+		if (branch === null || isFix(task) || task.from === undefined) return;
+		const base = task.from.branch;
+		try {
+			await parts.setMergeBase(repository, branch, base, null);
+		} catch (error) {
+			const command = describeCommandLine(["git", "config", `branch.${branch}.gh-merge-base`, base]);
+			fail(repository, { ...about(task), kind: "merge-base", message: `${messageOf(error)} Run ${command} there.`, worktree: path });
+		}
+	}
+
+	/** The worker of a worktree just made, with what `gh` is told saved on it first, so a quit in between leaves nothing to guess. */
+	function workerOf(issue: QueuedTask, worktree: ReportedWorktree, listed: Repository | null, stopped: boolean): DispatchedWorker {
+		// A quick fix is kept by the branch Timber made.
+		const task = isFix(issue) ? { ...issue, branch: worktree.branch ?? issue.branch } : issue;
+		const from = isFix(issue) || issue.from === undefined ? undefined : { ...workerStack(issue.from, listed), mergeBase: issue.from.branch };
+		return { ...task, worktree: worktree.path, ...(stopped ? {} : { place: "starting" }), ...(from === undefined ? {} : { from }) };
 	}
 
 	/** What follows an issue's `timber new`: the worker is saved and its sessions start, or the board says what went wrong. */
-	async function made(repository: string, issue: QueuedTask, workflow: Workflow | null, result: WorktreeCommandResult): Promise<void> {
+	async function made(repository: string, issue: QueuedTask, workflow: Workflow | null, result: WorktreeCommandResult, listed: Repository | null): Promise<void> {
 		const line = lineOf(repository);
 		if (result.outcome !== "succeeded" && (result.outcome === "cancelled" || !result.created || result.worktree === null)) {
 			// A quit can end `timber new` too: the issue stays queued, for the next launch.
@@ -624,11 +652,10 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		line.pulls.delete(worktree.path);
 		line.seen.delete(worktree.path);
 		const stopped = result.outcome === "failed";
-		// A quick fix is kept by the branch Timber made.
-		const task = isFix(issue) ? { ...issue, branch: worktree.branch ?? issue.branch } : issue;
-		const { unsaved } = await leave(repository, issue, { ...task, worktree: worktree.path, ...(stopped ? {} : { place: "starting" }) });
+		const { unsaved } = await leave(repository, issue, workerOf(issue, worktree, listed, stopped));
 		// The worker's tile only loses its workflow then, so its setup and agent still start.
 		if (unsaved !== null) fail(repository, { ...about(issue), kind: "not-saved", message: unsaved, worktree: worktree.path });
+		await writeMergeBase(repository, issue, worktree);
 		if (stopped) return fail(repository, { ...about(issue), kind: "stopped", message: result.failure.diagnostic, worktree: worktree.path });
 		const unassigned = notAssigned(issue, result);
 		if (unassigned !== null) fail(repository, unassigned);
@@ -661,7 +688,9 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	/** Read what the queued issues wait for, keep it, and drop those that were closed. Answers the issues read. */
 	async function readWaits(repository: string): Promise<readonly IssueRef[]> {
 		const { queue } = await parts.saved.read(repository);
-		const readings: QueueReading[] = await readQueue(parts, repository, queue);
+		// Only a start from a blocker's branch is judged against the worktrees.
+		const stacked = queue.some(issue => !isFix(issue) && issue.from !== undefined);
+		const readings: QueueReading[] = await readQueue(parts, repository, queue, stacked ? await parts.find(repository).catch(() => null) : null);
 		const { current } = lineOf(repository);
 		let closed: IssueRef[] = readings.filter(reading => reading.closed && (current === null || !sameTask(reading, current)));
 		const next = (saved: readonly QueuedTask[]) => withReadings(saved, readings).filter(issue => !has(closed, issue));
@@ -674,17 +703,69 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 			});
 		}
 		const line = lineOf(repository);
-		line.now = line.now.filter(issue => !has(closed, issue));
+		// Start now was pressed on the command with the blocker's branch. While the blocker is open, no other one starts in its place.
+		const waits = readings.filter(reading => reading.dropped === "unoffered");
+		line.now = line.now.filter(issue => !has(closed, issue) && !has(waits, issue));
 		for (const issue of closed) forgetPlan(line, issue);
 		for (const { tracker, key } of closed) fail(repository, { tracker, key, kind: "closed" });
-		void tell(repository);
+		// Told before anything starts, so the command shown is the one that runs.
+		await tell(repository);
 		return readings;
+	}
+
+	/** Change what the workers that started from a blocker's branch are known by, and tell it. */
+	async function changeStacks(repository: string, next: (stack: WorkerStack, worktree: string) => WorkerStack): Promise<void> {
+		const change = (workers: readonly DispatchedWorker[]) => workers.map(worker => worker.from === undefined ? worker : { ...worker, from: next(worker.from, worker.worktree) });
+		// Another running copy has what is saved: this one would put an old list back.
+		if (parts.elsewhere() !== null) return;
+		const { workers } = await parts.saved.read(repository);
+		if (JSON.stringify(change(workers)) === JSON.stringify(workers)) return;
+		lineOf(repository).unsaved = change(lineOf(repository).unsaved);
+		await parts.saved.change(repository, saved => ({ ...saved, workers: change(saved.workers) }));
+		await tell(repository);
+	}
+
+	/** Ask the tracker whether the blockers were closed, for the workers still on a blocker's branch whose pull request said nothing. */
+	async function readBlockers(repository: string): Promise<void> {
+		const { workers } = await parts.saved.read(repository);
+		const stacked = workers.filter(({ from }) => from !== undefined && from.state !== "merged" && from.state !== "unmerged");
+		if (stacked.length === 0) return;
+		const listed = await parts.find(repository);
+		const waiting = stacked.filter(({ worktree, from }) => savedOnBlocker(listed?.worktrees.find(candidate => candidate.path === worktree)?.base ?? null, from!));
+		for (const worker of new Map(waiting.map(one => [one.from!.url, one])).values()) {
+			const { tracker, from } = worker as DispatchedWorker & IssueRef & { from: WorkerStack };
+			const read = await parts.readIssueDetails({ repository, tracker, key: from.key });
+			if (!read.ok || read.outcome !== "found" || !sameAddress(read.details.url, from.url)) continue;
+			const closed = read.details.status.category === "closed";
+			await changeStacks(repository, stack => sameAddress(stack.url, from.url) ? heardIssue(stack, closed) : stack);
+		}
+	}
+
+	/** Keep `gh-merge-base` as the saved base of each worker that started from a blocker's branch, also after a rebase in a terminal. */
+	async function followBases({ path, worktrees, failure }: Repository): Promise<void> {
+		if (failure !== null || parts.elsewhere() !== null) return;
+		const { workers } = await parts.saved.read(path);
+		for (const { worktree, from } of workers) {
+			const listed = worktrees.find(candidate => candidate.path === worktree);
+			// A rebase paused on conflicts leaves no branch: a later listing does it.
+			if (from?.mergeBase === undefined || !listed?.branch) continue;
+			const next = mergeBaseFor(listed.base, from);
+			if (next === undefined || next === from.mergeBase) continue;
+			const ours = await parts.setMergeBase(path, listed.branch, next, from.mergeBase);
+			// One someone else set, or one unset, is not touched again.
+			await changeStacks(path, ({ mergeBase, ...stack }, other) => {
+				const kept = other !== worktree ? mergeBase : ours ? next : null;
+				return { ...stack, ...(kept == null ? {} : { mergeBase: kept }) };
+			});
+		}
 	}
 
 	/** Once something made it due, read what the queued issues wait for. Answers those read, or null for none. */
 	async function readDue(repository: string, line: Line): Promise<readonly TaskRef[] | null> {
 		if (!line.due || !await parts.enabled()) return null;
 		line.due = false;
+		// Beside the queue, which waits for none of it.
+		void readBlockers(repository).catch(() => {});
 		const { queue } = await look(repository);
 		// A held issue is never read right before it starts, so one closed leaves here.
 		const held = await heldIn(repository);
@@ -899,6 +980,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 				pulls.set(entry.path, entry.pullRequest.state);
 			}
 			if (merged) lineOf(repository).due = true;
+			void changeStacks(repository, (stack, worktree) => heardPulls(stack, worktree, list.worktrees)).catch(() => {});
 			pump(repository);
 		},
 		fetched(repository) {
@@ -906,7 +988,10 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 			pump(repository);
 		},
 		listed(repositories) {
-			for (const { path, worktrees } of repositories) {
+			for (const repository of repositories) {
+				const { path, worktrees } = repository;
+				// What could not be written is tried again at the next listing.
+				void followBases(repository).catch(() => {});
 				void (async () => {
 					const { queue } = await look(path);
 					const { current } = lineOf(path);

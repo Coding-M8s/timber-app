@@ -60,6 +60,14 @@
 	color: var(--text-3);
 }
 
+/* A blocked issue's "Start from" choice (issue 1241), under its row. */
+.dispatch-start-from {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-top: 4px;
+}
+
 .dispatch-limit select {
 	width: 90px;
 }

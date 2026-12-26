@@ -6478,6 +6478,37 @@ so it goes on when the window reloads, and a phone can ask for it later
   whose sessions another window took, refuses Dispatch and says why. One
   that opened beside another copy never takes the queues over, as it read
   the settings before that copy changed them: it says to open it again.
+- **Starting from a blocker's branch (issue 1241).** A desktop's dialog offers
+  it for an issue with exactly one open blocker, off until picked
+  (`offeredStart` in `src/shared/stacked-start.ts`, pure). The branch is that
+  of the blocker's linked worktree, as published when it is
+  (`<remote>/<branch>`), else `refs/heads/<branch>`; without a worktree, that
+  of its one open pull request from this repository, and only with one remote.
+  The blocker is matched by its address, since a key alone can be another
+  repository's. The request carries `from`, and `timber new` gets it as
+  `--base`, which Timber saves. A phone cannot send it.
+  - In the queue, the issue no longer waits for that blocker; another one it
+    still waits for. Each read of the queue judges it again (`judgeStart`):
+    once the blocker no longer blocks, it starts from the default base; with
+    the blocker open and the branch gone, `from` goes and it waits, and a
+    Start now pressed on it is over. An answer that does not say keeps it.
+  - `gh pr create` ignores Timber's saved base, so the app sets
+    `branch.<new branch>.gh-merge-base` to the blocker's branch in Git's
+    config before the agent starts (`src/bun/merge-base.ts`), the one write it
+    makes itself here. It then follows the saved base on each listing, also
+    after a rebase from a terminal, and replaces only the value it wrote.
+    Nothing is sent to the agent, so one told to open its pull request into
+    the default branch still does: the card says so.
+  - The worker keeps `from`, with what was heard since: the blocker's pull
+    request merged or closed without merging (from the pull request reads,
+    by its branch), or its issue closed, asked when the queue is read again.
+    One whose pull request merged while it had no worktree here and whose
+    issue stays open is not seen.
+  - The card's part is `card-addons/StackedStart.tsx` over `stackCard`
+    (`src/mainview/stacked-start-format.ts`). It offers Timber's Rebase or Set
+    base dialog with the ref filled in, and nothing runs until pressed there.
+    Timber rebases with no `--onto`, so after a squash merge or an amended
+    blocker Git may stop on the blocker's old commits.
 - **What goes wrong.** `DispatchFailure`: `not-created` with Timber's reason, or
   whoever else has the issue; the other kinds name the worktree that is there.
   `closed` and `linked` say that an issue left the queue because it was closed

@@ -217,7 +217,7 @@ export function RebaseDialog({ request }: { request: Extract<DialogRequest, { ki
 	const state = useAppState();
 	const { repository, worktree, path, never } = useListedWorktree(store, state, request);
 	// Starts from the base Timber saved, as the list had it when the dialog opened. What is typed after that stays.
-	const [onto, setOnto] = useState(() => initialOnto(worktree?.base ?? null, repository?.remotes));
+	const [onto, setOnto] = useState(() => initialOnto(request.onto === undefined ? worktree?.base ?? null : { kind: "assigned", ref: request.onto }, repository?.remotes));
 	const [failureKind, setFailureKind] = useState<RebaseFailureKind | null>(null);
 	// Given back by Send to agent or Settings (issue 779): the paused rebase as this dialog had it.
 	const [start] = useState(() => pausedStart(request));

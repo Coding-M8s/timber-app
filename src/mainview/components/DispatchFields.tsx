@@ -1,7 +1,8 @@
 import { type DispatchState, crewOfDispatch } from "../../shared/dispatch";
+import type { StackFrom } from "../../shared/stacked-start";
 import type { Workflow } from "../../shared/workflows";
 import { CREWS_TEXT } from "../crews-format";
-import { CREW_HINT, CREW_LABEL, DEFAULT_EFFORT, describeFixedEffort, describeFixedModel, describeUnlisted } from "../dispatch-format";
+import { CREW_HINT, CREW_LABEL, DEFAULT_EFFORT, START_FROM_LABEL, describeFixedEffort, describeFixedModel, describeUnlisted, startFromBranch, waitForBlocker } from "../dispatch-format";
 import type { ModelPick } from "../dispatch-models";
 import { LIMIT_CHOICES, LIMIT_HINT, LIMIT_LABEL, QUEUE_RUNS_TEXT } from "../dispatch-queue-format";
 import { ModelField } from "./worktree-modes/model-field";
@@ -65,6 +66,19 @@ export function DispatchCrewField({ state, pick, disabled, onPick }: { state: Pi
 			</select>
 			<span id="dispatch-crew-hint" className="field-hint">{CREW_HINT}</span>
 		</div>
+	);
+}
+
+/** Where a blocked issue starts (issue 1241): after its blocker, or now from the blocker's branch. */
+export function DispatchStartField({ offer, blocker, label, chosen, onChoose }: { offer: StackFrom; blocker: string; label: string; chosen: boolean; onChoose: (stacked: boolean) => void }) {
+	return (
+		<label className="dispatch-note dispatch-start-from">
+			{START_FROM_LABEL}
+			<select className="field-input" aria-label={label} value={chosen ? "branch" : ""} onChange={event => onChoose(event.target.value !== "")}>
+				<option value="">{waitForBlocker(blocker)}</option>
+				<option value="branch">{startFromBranch(offer)}</option>
+			</select>
+		</label>
 	);
 }
 

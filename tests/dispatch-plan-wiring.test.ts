@@ -24,6 +24,7 @@ test("the plan limits come from the reader, the orchestrators from the sessions 
 		setupWait: async () => null,
 		tell: () => {},
 		changed: () => {},
+		setMergeBase: async () => true,
 		ready: () => true,
 		elsewhere: () => null,
 		listIssues: async () => ({ ok: true, outcome: "found", issues: [listedIssue("51")], truncated: false, sprint: null }),

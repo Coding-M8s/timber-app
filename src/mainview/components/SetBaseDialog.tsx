@@ -95,7 +95,7 @@ export function SetBaseDialog({ request }: { request: Extract<DialogRequest, { k
 	const state = useAppState();
 	const { repository, worktree, path, never } = useListedWorktree(store, state, request);
 	// Starts from the base Timber saved, as the list had it when the dialog opened. What is typed after that stays.
-	const [base, setBase] = useState(() => initialOnto(worktree?.base ?? null, repository?.remotes));
+	const [base, setBase] = useState(() => initialOnto(request.base === undefined ? worktree?.base ?? null : { kind: "assigned", ref: request.base }, repository?.remotes));
 	const [failureKind, setFailureKind] = useState<BaseFailureKind | null>(null);
 	const bases = useBaseSuggestions(store, request.repository, repository);
 	const { submission, state: submissionState } = useSubmission(() => store.closeDialog());
