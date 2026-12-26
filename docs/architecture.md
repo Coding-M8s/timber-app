@@ -15401,11 +15401,11 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
 - **Where the person left off (issue 911).** `src/phone/places.ts` holds it and
   reads and writes it through `PhonePlatform.places`; it is pure but for that
   store. `App.tsx` starts on the remembered worktree with `restored: true`.
-  `insteadOfRestored` (`src/phone/app-parts.ts`) gives it up for Workspace when
-  the worktree is gone or a notification was tapped, and it does not show
-  before `useOpenedSession` has looked for one. `WorktreeScreen` takes a
-  `PlaceKeeper`, reads what to start with once (`worktreeStart`), and writes to it as
-  the person moves; without one, as in the demo, nothing is kept.
+  The navigation's `settleRestored` (`src/phone/navigation.ts`) gives it up for
+  Workspace when the worktree is gone or a notification was tapped, and it does
+  not show before `useOpenedSession` has looked for one. `WorktreeScreen` takes a
+  `PlaceKeeper`, reads what to start with once (`worktreeStart`), and writes to
+  it as the person moves; without one, as in the demo, nothing is kept.
   `src/phone/use-spot.ts` puts a list or a pane back once, when what it shows
   has been read, before `useHoldPlace` and `useKeepPlace` take over. The Files
   tab and the File screen keep their own refs instead (`places` and `fileTop`
@@ -15415,7 +15415,7 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `TerminalView` keeps its own spot, since xterm's scrollback is not an
   element that scrolls. What is remembered is in
   [phone.md](phone.md#issue-911-reopen-where-you-left-off).
-- **The live page (`src/phone/App.tsx`, `src/phone/workspace-reads.ts`, `src/phone/current-desktop.ts`).**
+- **The live page (`src/phone/App.tsx`, `src/phone/navigation.ts`, `src/phone/workspace-reads.ts`, `src/phone/current-desktop.ts`).**
   A `terminalChanged` replaces,
   adds, or removes that session at once (`withTerminalChange`). A
   `repositoryChanged` reads that repository again with `loadRepository` and

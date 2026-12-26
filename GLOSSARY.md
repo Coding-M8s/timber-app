@@ -92,6 +92,9 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   it does when the demo is left, when the desktop is dropped (lost for good,
   stale, or a refused pairing), and when it is forgotten (refused, removed, or
   Disconnect). `createCurrentDesktop` in src/phone/current-desktop.ts.
+- **Navigation.** Which screen the phone page is on, what that screen was
+  opened from (where Back goes), and the row Workspace scrolls into view.
+  `createNavigation` in src/phone/navigation.ts.
 - **Deduction.** Points a Timber review took off its score, with the reason
   and, from Timber 0.5.6, the finding it is for. `ReviewDeduction`
   in src/shared/review-artifact.ts.

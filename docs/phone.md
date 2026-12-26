@@ -1589,6 +1589,30 @@ browser (`tests/phone-current-desktop.test.ts`).
 | Saved folds, recent files, drafts, the icon's number, and, for a removed phone, its notifications | Forget |
 | Where the person left off | Forget, and another desktop's pairing kept |
 
+## Screens and Back (issue 1290)
+
+One plain module holds which screen the page is on, what it was opened from,
+and the row Workspace scrolls into view: `src/phone/navigation.ts`, tested
+without a browser (`tests/phone-navigation.test.ts`). `App.tsx` draws its
+snapshot and reads the data.
+
+A screen is opened by naming it. What it was opened from is worked out from
+the screen it was opened on. A row tapped on Workspace says so, since that
+list also shows while the current screen cannot be drawn.
+
+| Screen | Back goes to |
+| --- | --- |
+| Settings, Add repository, an arena, the issues, the Orchestration board | Workspace |
+| A worktree | The arena or the board it was opened from, else Workspace |
+| The comparison of an arena's attempts | That arena |
+| Dispatch | The repository's board |
+| New worktree | The worktree it came from (its Workflows view, or the session that was open), the issues for Start work, else Workspace |
+| Welcome, Confirm, Workspace | No Back |
+
+As Workspace is left, the page marks its setup notice seen, except for
+Settings and Add repository. It also shows a repository's issues as their
+list and starts its board at the start. Back does neither.
+
 ## The connection log (issue 824)
 
 One status line cannot tell a dropped Wi-Fi, a Tailscale address that does
