@@ -5435,6 +5435,23 @@ every search answer `result` (`null` for the samples).
 
 Each repository's board lists issues that Timber reads with its own logins.
 
+- **The module (issue 1288).** `createIssueBoardSession` in
+  `src/mainview/store/issue-board-session.ts` owns the order in which the
+  boards read and change things, and the rule that a change made during a
+  list read is read once more. Nothing in it needs the window. It gets three
+  things: `engine()`, the engine to ask now or null; `boards`, the board of a
+  repository to read and write; and `choices`, the layout to read and save.
+  The store gives it `state.issueBoards` and the layout, and keeps what
+  belongs to the window: which board is on screen, the Board or List view,
+  and the toasts. `assignIssue` and `changeIssueField` return the result as
+  soon as the tracker answered, with `settled`, the re-read that follows, so
+  the store says how it went before the lists are back. The other methods of
+  the same names on the store are the module's own. An engine other than the
+  one asked before is a connection made again: the reads of the one before
+  land nowhere and what waited for them stops, while a write's outcome is
+  still returned, and nothing is read by itself. With no engine, nothing is
+  read and a write says it was not sent. The window has one engine for its
+  whole run. `tests/issue-board-session.test.ts` tests it without the store.
 - **Asking.** `listIssues` on the `Engine`, answered by
   `src/bun/issue-lists.ts`, with a repository in the list, a list, and a
   tracker. The board's two toggles, Current sprint and Assigned to me, make
@@ -5527,7 +5544,7 @@ Each repository's board lists issues that Timber reads with its own logins.
   outcome, fields, and exit code agree; at most 100, each a name that is
   not blank and a known category. A Timber without `--details` (0.4.0)
   exits 1 with "unknown option '--details'" and no record: `unsupported`.
-  The store reads them after a list is read (`statusesOnBoard`), only for
+  The module reads them after a list is read (`statusesOnBoard`), only for
   GitHub with `githubProject` set, a found list, and an issue of the
   selected remote's repository with a Project Status (`projectIssueKey`,
   since Timber looks a number up there); once, until a Refresh marks them
@@ -5570,7 +5587,7 @@ Each repository's board lists issues that Timber reads with its own logins.
   repository (`githubRepository`), titles and blockers alike, since
   Timber reads a bare number there; any other opens in the browser, and a
   found record whose address names another repository is refused
-  (`checkedAnswer`). The store's
+  (`checkedAnswer`). The module's
   `openIssueDetails` reads it, `refreshBoard` reads it again with the
   lists, and `closeIssueDetails` drops it. `postIssueComment` runs the
   existing `updateIssue` with `{ tracker, comment }` once, never retried,
@@ -5602,12 +5619,12 @@ Each repository's board lists issues that Timber reads with its own logins.
   The board keeps the people by tracker (`people` in
   `src/mainview/store/issue-board.ts`, `withPeople`, a failed read keeping
   a list found before) and the issues being assigned (`assigning`, by
-  `assignKey`). The store's `readIssuePeople` reads a tracker's people the
+  `assignKey`). The module's `readIssuePeople` reads a tracker's people the
   first time a menu opens, and `refreshBoard` reads those read before again;
-  `assignIssue` runs one update of an issue at a time, never retried, says
-  how it went in a toast (`describeAssigned`), and then reads the board's
-  lists and, when it shows the issue, the panel again, whatever happened.
-  `assigneeMenu` in `src/mainview/issue-assign-format.ts` makes the menu:
+  `assignIssue` runs one update of an issue at a time, never retried, the
+  store says how it went in a toast (`describeAssigned`), and the board's
+  lists and, when it shows the issue, the panel are read again, whatever
+  happened. `assigneeMenu` in `src/mainview/issue-assign-format.ts` makes the menu:
   each person, then Unassigned, the current assignee checked when exactly
   one person has the board's name for them (without case), "Me" first when
   no one is marked as the account, and only Me and Unassigned, with why,
@@ -5657,10 +5674,10 @@ Each repository's board lists issues that Timber reads with its own logins.
   `FieldMenu.tsx` draws a chip's button and menu, sharing
   `useChoiceMenu` (`ChoiceMenu.tsx`) with Assign to, so the keys and focus
   are one implementation. The board keeps the fields being set
-  (`changing`, by `fieldKey`: issue and field), and the store's
+  (`changing`, by `fieldKey`: issue and field), and the module's
   `changeIssueField` runs one change of a field of an issue at a time,
-  never retried, says how it went, and reads the lists and the panel
-  again. The mock engine acts the changes out in
+  never retried; the store says how it went, and the lists and the panel
+  are read again. The mock engine acts the changes out in
   `src/mainview/engine/mock-issue-fields.ts`: Jira's default and Linear's
   priorities, the sample milestones, a sprint taken out of the sprint
   list, and labels on the next read, a value it does not have refused with
@@ -5708,7 +5725,7 @@ Each repository's board lists issues that Timber reads with its own logins.
   (`withMovesForgotten`), so a newer Timber is noticed without a restart;
   `trackerStatuses`; `moving`, the cards whose move runs, which
   `withMovesShown` draws in their new place; and `moveNote`, the line
-  about the last move or a refused drop (`withMoveRefused`). The store's
+  about the last move or a refused drop (`withMoveRefused`). The module's
   `movesOnBoard` runs after each list read: it learns the list's
   statuses and reads which moves Timber makes and, until a read gave the
   board's statuses, where the first issue listed can move, so a card
@@ -5802,7 +5819,7 @@ Each repository's board lists issues that Timber reads with its own logins.
   offers: the filters found, else the ticked ones alone while reading or
   after a failed read, so they can be unticked; the last filters found
   stay while a later read fails. `toggleBoardFilter` computes the new ticks
-  in the store from the layout (`toggledFilters`: board order, at most 20),
+  in the module from the layout (`toggledFilters`: board order, at most 20),
   never from what a render saw. Only ticked filters not among a found read
   (`goneFilters`) are unticked, and their names are kept on the board for
   the hint (`goneFilters`, replaced by a later read, cleared by the next
@@ -5840,7 +5857,7 @@ Each repository's board lists issues that Timber reads with its own logins.
   `my-sprint` never falls back to two runs. `readIssueListRecord` wants a
   found record's `filters` to name exactly the saved IDs asked for (read
   by `readAllApplied` beside `boardFilters`) onto `savedFilters`; without
-  saved filters asked for, the field is not read. The store carries both
+  saved filters asked for, the field is not read. The module carries both
   kinds as one `ListFilters` value (`{ board, saved }`) through
   `boardKey` (`filters:<ids>` then `saved:<ids>`, each sorted),
   `labelKey`, `BoardListRead`, `listsToRead`, and `listOnBoard`, so no
@@ -5896,7 +5913,7 @@ Each repository's board lists issues that Timber reads with its own logins.
   and `readQuickFilters`, which reads the layout leniently. The layout's
   `quickFilters` keeps them per repository, written to the settings file
   only once one is set, and `chooseQuickFilters` forgets a repository's
-  entry when nothing is set. The store's `setQuickFilters` remembers them
+  entry when nothing is set. The module's `setQuickFilters` remembers them
   and saves the layout; it reads nothing, except for a label on Open
   issues that were cut off (`truncated`): `askedLabel` then names the
   label, when Timber takes the name (`isLabelName`: 1 to 100 code points,
@@ -7183,7 +7200,7 @@ checks the merge, and marks the issue done (#376).
   tracker: the people (read as the dialog opens, as Assign to does), the
   labels and priorities of the issues in the list shown, the open
   milestones, and the current sprint where the details panel offers it.
-  The store's `createBoardIssue` runs the create once and never again by
+  The board module's `createBoardIssue` runs the create once and never again by
   itself; after an issue was made it reads the board's lists again, which
   is the only way the issue reaches the board. The mock engine lists an
   issue it made in the next reads of its tracker's lists that would hold
