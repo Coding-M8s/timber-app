@@ -46,6 +46,14 @@ describe("the commit graph in the store (issue 836)", () => {
 		expect(store.getState().graphChoices[FEATURE.id]).toEqual({ scope: "ref", ref: "spare" });
 	});
 
+	test("commit details on hover that could not be turned off stay on, and a toast says why (issue 1214)", async () => {
+		const { engine, store } = await started();
+		engine.failPreferenceSaves("The disk is full.");
+		await store.setCommitDetailsOnHover(false);
+		expect(store.getState().preferences.commitDetailsOnHover).toBe(true);
+		expect(store.getState().toasts.at(-1)?.text).toBe("Could not turn commit details on hover off. The disk is full.");
+	});
+
 	test("a restarted store has the parts as they were folded, and the defaults for the ones never touched", async () => {
 		const { engine, store } = await started();
 		store.setSectionFolded("graph", true);

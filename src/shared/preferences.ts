@@ -172,6 +172,12 @@ export interface Preferences {
 	/** Whether the Changes view shows the Review section at its foot (issue 1110). On by default. Hiding it keeps the notes. */
 	changesReview: boolean;
 	/**
+	 * Whether hovering a commit of the graph shows its details in a card, and a
+	 * click shows only its files (issue 1214). On by default. Off, the details
+	 * show above the files.
+	 */
+	commitDetailsOnHover: boolean;
+	/**
 	 * The tags a worktree can have (issue 409), Work first: it is the default
 	 * and cannot be removed. Work and Review until a list is saved.
 	 */
@@ -560,6 +566,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		write: value => value,
 	},
 	changesReview: {
+		fallback: () => true,
+		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	commitDetailsOnHover: {
 		fallback: () => true,
 		read: value => typeof value === "boolean" ? value : undefined,
 		same: (one, other) => one === other,

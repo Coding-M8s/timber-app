@@ -3428,10 +3428,12 @@ issues with one press (issue 1091).
   merged-in lines. Badges, in order: HEAD when detached, each branch (the
   worktree's own outlined blue), that branch's pull request ("#42"), remote
   branches, tags, and the other worktrees whose HEAD is on that commit, each
-  in its tag color, so a glance shows where every worktree stands. The
-  row's tooltip says the full hash, author, date, subject, and every badge
-  in words, and a screen reader hears the subject, the author and time, the
-  badges, and "merge". It reads 50 commits at a time, the next 50 as the
+  in its tag color, so a glance shows where every worktree stands. A screen
+  reader hears a row's subject, the author and time, the badges, and
+  "merge". Each choice of the switch has a tooltip: This branch, "Every
+  commit the current branch contains."; All, "Also the commits of every
+  other local branch, remote branch, tag, and worktree." It reads 50 commits
+  at a time, the next 50 as the
   rows scroll near their end ("Reading more commits" while it reads), and
   stops at 1,000 with a note that older history is in a terminal (`git
   log`). A commit, a checkout, a push, a fetch, Refresh, or a switch reads
@@ -3440,10 +3442,25 @@ issues with one press (issue 1091).
   while it is still listed. A later page that
   fails says so under the rows, with Try again. Up, Down, Home,
   and End move between rows, and the rows are one stop for Tab.
-- A click or Enter on a row opens it under the row: its short hash, author,
-  and date, the rest of its message, and its files as the Changes list
-  draws them (icon, name, folder, counts, kind letter), against its first
-  parent. Another click closes it. A click on a file opens its diff in a
+- Resting the pointer on a row, or moving to it with the keyboard, shows the
+  commit's card (issue 1214) after a short delay: its short hash, author,
+  and date, its whole message, and every badge in words, which replaces the
+  row's and the badges' tooltips. The card sits beside the side panel, or
+  under or over the row in a window too narrow for that, always inside the
+  window. It stays while the pointer is on it, or the keyboard is in it, as
+  after a press in it to select text; a card the keyboard asked for also
+  stays while its row has the keyboard, wherever the pointer goes. A long
+  message scrolls inside it. Escape closes it (a panel lying on top stays),
+  as do a click on a row, a scroll of the graph, a resize, and the window
+  losing the focus. Tab goes from a row into its card, to read or scroll it with the
+  keyboard. The message is read only when a card shows.
+- A click or Enter on a row opens it under the row: its files as the Changes
+  list draws them (icon, name, folder, counts, kind letter), against its
+  first parent. Another click closes it. Settings, Layout, Changes, "Show
+  commit details on hover" is on by default. Turned off, there is no card: a
+  row's tooltip says the full hash, author, date, subject, and every badge,
+  and an opened commit says its short hash, author, date, and the rest of
+  its message above its files. A click on a file opens its diff in a
   preview commit's diff tab of the Workspace panes, named after the file
   with "diff" before it as a diff tab is; a double click, or Settings'
   Opening a file, opens a kept one.
@@ -4948,7 +4965,9 @@ issues with one press (issue 1091).
   show": in the title bar or at the foot of the sidebar, and "Usage colors", with one picker for each
   range and "Restore default colors"), "Files" (Show ignored files),
   "Changes" (Show Graph and Show Review, issue 1110, both on by default and
-  saved as they are clicked, then Show trial sections under the graph),
+  saved as they are clicked, then Show commit details on hover, issue 1214,
+  on by default and saved the same way, then Show trial sections under the
+  graph),
   "Issues board" (Show the new worktree after Start work, issue 701),
   "Workspace" (Copy text when it is selected, issue 415, on by default,
   then Copy text when it is selected in file tabs, issue 997, off by

@@ -34,18 +34,18 @@ type Store = Awaited<ReturnType<typeof started>>;
 
 const context: GraphContext = { worktree: FEATURE, worktrees: REPOSITORY.worktrees, pullRequests: undefined, tags: [], sidebarTags: emptySidebarTags(), repository: REPOSITORY.path };
 
-function parts(count: number): RowParts {
-	return { context, now: Date.now(), drawn: 2, count, tabStop: 0, rows: new Map(), setFocused: () => {}, focus: () => {}, onOpen: () => {} };
+function parts(count: number, card: RowParts["card"] = null): RowParts {
+	return { context, now: Date.now(), drawn: 2, count, tabStop: 0, rows: new Map(), setFocused: () => {}, focus: () => {}, onOpen: () => {}, card };
 }
 
-async function rowsWith(store: Store, opened: (hash: string) => Opened) {
+async function rowsWith(store: Store, opened: (hash: string) => Opened, card: RowParts["card"] = null) {
 	const page = await store.readHistory(FEATURE.id, BRANCH_GRAPH, null, 0);
 	if (page.outcome !== "read") throw new Error(`No history: ${page.outcome}`);
 	const pages = pagesAfter(NO_PAGES, page, refColorFor(context));
 	const hash = page.commits[0]!.hash;
 	const markup = renderToStaticMarkup(
 		<StoreProvider store={store}>
-			<GraphList store={store} worktree={FEATURE} pages={pages} opened={opened(hash)} parts={parts(pages.commits.length)} />
+			<GraphList store={store} worktree={FEATURE} pages={pages} opened={opened(hash)} parts={parts(pages.commits.length, card)} />
 		</StoreProvider>,
 	);
 	return { markup, page };
@@ -71,6 +71,47 @@ describe("the commit graph's rows, drawn", () => {
 		expect(cut.markup).toContain("old/b.ts → b.ts");
 		expect((await rowsWith(store, hash => ({ hash, files: { outcome: "failed", message: "Git stopped" } }))).markup).toContain("Git stopped");
 		expect((await rowsWith(store, () => null)).markup).not.toContain('class="graph-opened"');
+	});
+});
+
+/** The card's parts as the rows see them while the setting is on, showing `shown`. */
+const cardOn = (shown: string | null): RowParts["card"] => ({
+	shown,
+	messageId: "commit-message",
+	row: () => ({ onPointerMove: () => {}, onPointerLeave: () => {}, onFocus: () => {}, onBlur: () => {} }),
+	card: { onPointerEnter: () => {}, onPointerLeave: () => {}, onFocus: () => {}, onBlur: () => {} },
+	close: () => {},
+});
+
+describe("the commit graph's rows with Show commit details on hover (issue 1214)", () => {
+	const files: Opened = { hash: "", files: { outcome: "read", message: "Subject\n\nThe body of it", files: [{ kind: "modified", path: "src/a.ts", previousPath: null, added: 1, removed: 0 }], more: false } };
+
+	test("off, a row has its tooltip and an opened commit its details and message above the files", async () => {
+		const { markup } = await rowsWith(await started(), hash => ({ ...files, hash }));
+		expect(markup).toMatch(/class="graph-row"[^>]* title="/);
+		expect(markup).toContain('class="graph-opened-head"');
+		expect(markup).toContain("The body of it");
+		expect(markup).not.toContain('class="commit-card"');
+	});
+
+	test("on, a row and its badges have no tooltip, and an opened commit shows only its files and notes", async () => {
+		const { markup } = await rowsWith(await started(), hash => ({ ...files, hash }), cardOn(null));
+		expect(markup).not.toMatch(/class="graph-row"[^>]* title="/);
+		expect(markup).not.toMatch(/class="graph-badge[^>]* title="/);
+		expect(markup).toContain("graph-file");
+		expect(markup).not.toContain('class="graph-opened-head"');
+		expect(markup).not.toContain("The body of it");
+	});
+
+	test("on, the shown card follows its row, says it reads the message, and describes the row", async () => {
+		const store = await started();
+		const page = await store.readHistory(FEATURE.id, BRANCH_GRAPH, null, 0) as { commits: { hash: string; subject: string }[] };
+		const { markup } = await rowsWith(store, () => null, cardOn(page.commits[0]!.hash));
+		expect(markup).toMatch(/aria-describedby="commit-message"[^>]*>.*?<\/button><div class="commit-card" popover="manual" role="group"/);
+		expect(markup).toContain('id="commit-message"');
+		expect(markup).toContain("Reading the message");
+		expect(markup).toContain("checked out here");
+		expect(markup.match(/class="commit-card"/g)).toHaveLength(1);
 	});
 });
 

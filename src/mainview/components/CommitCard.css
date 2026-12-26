@@ -1,0 +1,68 @@
+/*
+ * The commit graph's card (CommitCard.tsx, issue 1214): a popover placed
+ * beside the side panel. The whole card scrolls a long message, and keeps the
+ * wheel at its end.
+ */
+.commit-card {
+	position: fixed;
+	inset: auto;
+	margin: 0;
+	box-sizing: border-box;
+	width: 360px;
+	max-width: calc(100vw - 16px);
+	max-height: min(360px, calc(100vh - 16px));
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding: 8px 12px;
+	border: 1px solid var(--line-raised);
+	border-radius: 8px;
+	background: var(--bg-raised);
+	color: var(--text);
+	box-shadow: 0 8px 28px var(--shadow-strong);
+	font-size: 12px;
+	line-height: 1.45;
+	text-align: left;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.commit-card:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: -2px;
+}
+
+.commit-card p {
+	margin: 0;
+}
+
+.commit-card .commit-card-head,
+.commit-card-note,
+.commit-card-refs {
+	color: var(--text-3);
+}
+
+.commit-card .commit-card-subject {
+	margin-top: 4px;
+	font-weight: 600;
+}
+
+.commit-card .commit-card-body {
+	margin-top: 6px;
+	white-space: pre-wrap;
+	color: var(--text-2);
+}
+
+.commit-card .commit-card-note {
+	margin-top: 4px;
+}
+
+.commit-card .commit-card-note.problem {
+	color: var(--error);
+}
+
+.commit-card-refs {
+	margin: 8px 0 0;
+	padding: 6px 0 0;
+	border-top: 1px solid var(--line);
+	list-style: none;
+}

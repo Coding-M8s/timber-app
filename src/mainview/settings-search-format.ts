@@ -3,7 +3,7 @@ import { COPY_PASTE_GROUP_TITLE, CTRL_COPY_PASTE_LABEL, EMOJI_GROUP_TITLE, EMOJI
 import { TERMINAL_FIND_GROUP_TITLE, TERMINAL_FIND_LABEL } from "./terminal-find-format";
 import { REMEMBER_DIALOGS_TEXT } from "./dialog-memory-format";
 import { CHANGES_SECTIONS, CHANGES_SECTION_ORDER } from "./changes-sections-format";
-import { TRIAL_SECTIONS_LABEL } from "./commit-graph-format";
+import { COMMIT_DETAILS_LABEL, TRIAL_SECTIONS_LABEL } from "./commit-graph-format";
 import { AGENT_REVIEWS_TEXT } from "./components/settings/agent-reviews-text";
 import { SIDE_PANEL_SIDE_LABEL } from "./side-panel-format";
 import { SIDE_PANEL_ORDER_LABEL } from "./rail-order";
@@ -84,6 +84,7 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 		...inGroup("Files", ["Show ignored files"]),
 		{ label: "Changes" },
 		...CHANGES_SECTION_ORDER.map(section => ({ label: CHANGES_SECTIONS[section].label, group: "Changes", keywords: CHANGES_SECTIONS[section].keywords })),
+		{ label: COMMIT_DETAILS_LABEL, group: "Changes", keywords: ["tooltip", "message", "card", "graph"] },
 		{ label: TRIAL_SECTIONS_LABEL, group: "Changes" },
 		...inGroup("Issues board", ["Show the new worktree after Start work"]),
 		...inGroup("Workspace", ["Copy text when it is selected", "Copy text when it is selected in file tabs"]),
