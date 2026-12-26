@@ -1,20 +1,24 @@
 import type { CommitFile, CommitFilesResult, CommitHistoryResult, CommitSummary } from "../../shared/commit-history";
 import type { Engine, RepositoryRemote } from "../../shared/engine";
 import { messageOf } from "../../shared/error-message";
+import { type FoldingSection, type Layout, chooseSectionFolded } from "../../shared/layout";
 import type { TrialSectionsResult } from "../../shared/trial-sections";
 import { changesSectionShown } from "../changes-sections-format";
-import { type AppState, type CommitDiffTab, type FoldingSection, type GraphChoice, sectionFolded } from "./state";
+import type { AppState, CommitDiffTab, GraphChoice } from "./state";
 
 /**
  * The Changes view's commit graph and trial sections in the store (issue
- * 836): where each worktree's graph reads from, which parts are folded, the
- * reads themselves, and the commits' diff tabs. The pages of the graph are
- * the component's own: only what should outlast it is kept here.
+ * 836): where each worktree's graph reads from, which parts are folded (kept
+ * in the saved layout), the reads themselves, and the commits' diff tabs.
+ * The pages of the graph are the component's own: only what should outlast
+ * it is kept here.
  */
 export interface CommitGraphDeps {
 	engine: Pick<Engine, "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff" | "readTrialSections" | "listRemotes">;
 	state: () => AppState;
 	update: (patch: Partial<AppState>) => void;
+	/** Show this layout and save it, unless it is the one shown. */
+	showLayout: (layout: Layout) => void;
 	/** A worktree of the list, by its identity, with its repository's path. */
 	worktreeOf: (worktreeId: string) => { repository: string; path: string } | null;
 	newDocId: () => string;
@@ -35,7 +39,7 @@ export interface CommitGraphDeps {
 export interface CommitGraphStore {
 	/** Read the graph of a worktree from somewhere else: This branch, All, or one branch. */
 	setGraphChoice(worktreeId: string, choice: GraphChoice): void;
-	/** Read one branch into a worktree's graph, as a click in the trial sections does. A hidden graph shows again, unfolded, so the branch is seen. */
+	/** Read one branch into a worktree's graph, as a click in the trial sections does. The graph unfolds, and a hidden one shows again, so the branch is seen. */
 	showBranchInGraph(worktreeId: string, ref: string): void;
 	/** Fold or unfold a part of the Changes view, for every worktree. */
 	setSectionFolded(section: FoldingSection, folded: boolean): void;
@@ -62,7 +66,7 @@ const sameFile = (one: Pick<CommitFile, "path" | "previousPath">, other: Pick<Co
 /** Why nothing was read: the worktree left the list. */
 const GONE = "The worktree is no longer in the list.";
 
-export function createCommitGraph({ engine, state, update, worktreeOf, newDocId, showGraph, docShown, previewToReplace, keepsTab, withoutDoc, closedDoc }: CommitGraphDeps): CommitGraphStore {
+export function createCommitGraph({ engine, state, update, showLayout, worktreeOf, newDocId, showGraph, docShown, previewToReplace, keepsTab, withoutDoc, closedDoc }: CommitGraphDeps): CommitGraphStore {
 	/** Runs a read, turning a throw into a failure with its reason. */
 	async function guarded<Result>(read: () => Promise<Result>, failed: (message: string) => Result): Promise<Result> {
 		try {
@@ -108,16 +112,15 @@ export function createCommitGraph({ engine, state, update, worktreeOf, newDocId,
 	}
 
 	function setSectionFolded(section: FoldingSection, folded: boolean): void {
-		if (sectionFolded(state(), section) !== folded) update({ foldedSections: { ...state().foldedSections, [section]: folded } });
+		showLayout(chooseSectionFolded(state().layout, section, folded));
 	}
 
 	return {
 		setGraphChoice,
 		showBranchInGraph(worktreeId, ref) {
 			setGraphChoice(worktreeId, { scope: "ref", ref });
-			if (changesSectionShown(state(), "graph")) return;
 			setSectionFolded("graph", false);
-			showGraph();
+			if (!changesSectionShown(state(), "graph")) showGraph();
 		},
 		setSectionFolded,
 		async readHistory(worktreeId, choice, tips, skip) {

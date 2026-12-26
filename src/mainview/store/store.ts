@@ -3187,6 +3187,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		engine,
 		state: () => state,
 		update: patch => update(patch),
+		showLayout,
 		worktreeOf: worktreeId => {
 			const selection = selectionFor(state.repositories, worktreeId);
 			const worktree = selection && state.repositories.find(candidate => candidate.path === selection.repository)?.worktrees.find(candidate => candidate.id === worktreeId);

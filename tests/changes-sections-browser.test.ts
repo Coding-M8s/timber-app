@@ -209,3 +209,53 @@ describe.skipIf(browserPath === null || process.platform === "win32")("hiding Gr
 		}
 	}, 30_000);
 });
+
+describe.skipIf(browserPath === null || process.platform === "win32")("folding the parts of the Changes view, across a restart", () => {
+	let page: BrowserPage;
+	const savedFolds = `JSON.stringify(JSON.parse(localStorage.getItem("timber-app.test.layout") ?? "{}").foldedSections)`;
+	const branches = `[...document.querySelectorAll(".trial-head .section-fold")].find(button => button.textContent === "Branches")`;
+
+	/** A reload is a restart here: the layout is read back, the side panel with it. The preferences are not kept. */
+	async function restart() {
+		await page.reload();
+		await page.until(`${STORE}.getState().repositories.length > 0`, "the repositories were listed");
+		await page.evaluate(`(async () => {
+			${STORE}.select(${STORE}.getState().repositories[0].worktrees[1].id);
+			await ${STORE}.savePreferences({ changesTrialSections: true });
+		})()`);
+		await page.until(`${shown(".change-file")} && ${shown(".graph-head")} && ${shown(".trial-sections")}`, "the Changes view showed, as it was left");
+	}
+
+	beforeAll(async () => {
+		page = await openSidebarPage("saved-layout-page.tsx");
+	}, 60_000);
+
+	afterAll(async () => {
+		await page?.close();
+	});
+
+	test("a folded Graph stays folded and reads nothing, an opened trial section stays open, and an opened Graph stays open", async () => {
+		await page.resize(1400, 900);
+		await page.evaluate(`(() => {
+			${STORE}.select(${STORE}.getState().repositories[0].worktrees[1].id);
+			${STORE}.showSidePanel("changes");
+			return ${STORE}.savePreferences({ changesTrialSections: true });
+		})()`);
+		await page.until(`${shown(".graph-row")} && ${shown(".trial-sections")}`, "the graph and the trial sections showed");
+		await page.evaluate(`document.querySelector(".graph-head .section-fold").click()`);
+		await page.evaluate(`${branches}.click()`);
+		await page.until(`${savedFolds} === '{"graph":true,"branches":false}'`, "the folds were saved");
+
+		await restart();
+		await page.until(shown(".trial-row"), "Branches stayed open");
+		expect(await page.evaluate<boolean>(shown(".graph-row"))).toBe(false);
+		expect(await page.evaluate<number>(`${ENGINE}.historyRequests().length`)).toBe(0);
+
+		await page.evaluate(`document.querySelector(".graph-head .section-fold").click()`);
+		await page.until(shown(".graph-row"), "the graph opened and read");
+		await page.until(`${savedFolds} === '{"graph":false,"branches":false}'`, "the open graph was saved");
+
+		await restart();
+		await page.until(shown(".graph-row"), "the graph stayed open");
+	}, 60_000);
+});

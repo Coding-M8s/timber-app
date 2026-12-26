@@ -7,6 +7,7 @@ import { ISSUE_TRACKERS } from "./issue-trackers";
 import { type SidebarFilters, noSidebarFilters, readSidebarFilters, sameSidebarFilters } from "./sidebar-filters";
 import { isMilestoneFilter } from "./issue-milestones";
 import type { IssueTracker } from "./model";
+import { TRIAL_SECTIONS, type TrialSection } from "./trial-sections";
 
 /**
  * How the person arranged the window: the part of the layout that is
@@ -109,7 +110,17 @@ export interface Layout {
 	 * tells the person's own decisions from everyone else's after a restart.
 	 */
 	reviewLogins: Record<string, string>;
+	/**
+	 * The parts of the Changes view that the person folded to their heading or
+	 * opened, for every worktree (issue 1211). A part not named here was never
+	 * chosen; `sectionFolded` says how it shows.
+	 */
+	foldedSections: Partial<Record<FoldingSection, boolean>>;
 }
+
+/** A part of the Changes view that folds: the graph or a trial section. */
+export type FoldingSection = "graph" | TrialSection;
+const FOLDING_SECTIONS: readonly FoldingSection[] = ["graph", ...TRIAL_SECTIONS];
 
 /**
  * A milestone picked on the issues board: its tracker, Timber's ID for
@@ -177,6 +188,7 @@ export function defaultLayout(): Layout {
 		sidePanel: "chops",
 		diffLayout: "unified",
 		reviewLogins: {},
+		foldedSections: {},
 	};
 }
 
@@ -204,7 +216,7 @@ export function clampChopsWidth(width: number): number {
 export function readLayout(value: unknown): Layout {
 	const layout = defaultLayout();
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return layout;
-	const { sidebarWidth, collapsed, setupDismissed, baseChanges, issueLists, issueFilters, savedIssueFilters, issueMilestones, issueViews, quickFilters, collapsedGroups, openAgentLists, pinnedWorktrees, sidebarFilters, chopsOpen, chopsWidth, sidePanel, diffLayout, reviewLogins } = value as Record<string, unknown>;
+	const { sidebarWidth, collapsed, setupDismissed, baseChanges, issueLists, issueFilters, savedIssueFilters, issueMilestones, issueViews, quickFilters, collapsedGroups, openAgentLists, pinnedWorktrees, sidebarFilters, chopsOpen, chopsWidth, sidePanel, diffLayout, reviewLogins, foldedSections } = value as Record<string, unknown>;
 	if (typeof sidebarWidth === "number") layout.sidebarWidth = clampSidebarWidth(sidebarWidth);
 	if (typeof chopsOpen === "boolean") layout.chopsOpen = chopsOpen;
 	if (typeof chopsWidth === "number") layout.chopsWidth = clampChopsWidth(chopsWidth);
@@ -224,6 +236,7 @@ export function readLayout(value: unknown): Layout {
 	layout.pinnedWorktrees = readPathsByPath(pinnedWorktrees);
 	layout.sidebarFilters = readSidebarFilters(sidebarFilters);
 	layout.reviewLogins = readReviewLogins(reviewLogins);
+	layout.foldedSections = readFoldedSections(foldedSections);
 	return layout;
 }
 
@@ -235,6 +248,17 @@ function readReviewLogins(value: unknown): Record<string, string> {
 		if (path !== "" && typeof login === "string" && /^[^\s\p{C}]{1,128}$/u.test(login)) logins[path] = login;
 	}
 	return logins;
+}
+
+/** The folds chosen for the parts of the Changes view. A part this app does not know, or a value that is not yes or no, is left out. */
+function readFoldedSections(value: unknown): Layout["foldedSections"] {
+	const folded: Layout["foldedSections"] = {};
+	if (typeof value !== "object" || value === null) return folded;
+	for (const section of FOLDING_SECTIONS) {
+		const chosen = (value as Record<string, unknown>)[section];
+		if (typeof chosen === "boolean") folded[section] = chosen;
+	}
+	return folded;
 }
 
 /** The lists remembered for each repository. A path that is empty, or a list this app does not know, is left out. */
@@ -380,7 +404,18 @@ export function sameLayout(one: Layout, other: Layout): boolean {
 		&& one.chopsWidth === other.chopsWidth
 		&& one.sidePanel === other.sidePanel
 		&& one.diffLayout === other.diffLayout
-		&& sameByPath(one.reviewLogins, other.reviewLogins);
+		&& sameByPath(one.reviewLogins, other.reviewLogins)
+		&& sameByPath<boolean>(one.foldedSections, other.foldedSections);
+}
+
+/** Whether a part of the Changes view shows only its heading: the graph starts open, and the trial sections folded, so they read nothing until opened. */
+export function sectionFolded(layout: Pick<Layout, "foldedSections">, section: FoldingSection): boolean {
+	return layout.foldedSections[section] ?? section !== "graph";
+}
+
+/** The layout with this part of the Changes view folded or open; the same layout when it already shows that way. */
+export function chooseSectionFolded(layout: Layout, section: FoldingSection, folded: boolean): Layout {
+	return sectionFolded(layout, section) === folded ? layout : { ...layout, foldedSections: { ...layout.foldedSections, [section]: folded } };
 }
 
 /** What the Changes view of a worktree asks to compare with: the last commit, unless it was set to Base there. */

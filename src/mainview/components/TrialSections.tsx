@@ -1,11 +1,11 @@
 import { type ReactNode, useEffect, useState } from "react";
 import type { RepositoryRemote } from "../../shared/engine";
+import { sectionFolded } from "../../shared/layout";
 import type { Repository, Worktree } from "../../shared/model";
 import { TRIAL_SECTIONS, TRIAL_SECTION_TITLES, type TrialSection, type TrialSectionsResult } from "../../shared/trial-sections";
 import { commitDate, describeSize, graphReadKey, shortAgo, shortSync } from "../commit-graph-format";
 import { describeSync } from "../format";
 import { useAppState, useStore } from "../store/react";
-import { sectionFolded } from "../store/state";
 import { FoldIcon } from "./CommitGraph";
 
 export type Read = { sections: TrialSectionsResult; remotes: RepositoryRemote[] } | null;
@@ -116,7 +116,7 @@ export function TrialSections({ repository, worktree, refreshed }: { repository:
 	const store = useStore();
 	const state = useAppState();
 	const [read, setRead] = useState<Read>(null);
-	const anyOpen = TRIAL_SECTIONS.some(section => !sectionFolded(state, section));
+	const anyOpen = TRIAL_SECTIONS.some(section => !sectionFolded(state.layout, section));
 	// The branches, their sync, and the counts change with the same things the graph's first page does.
 	const key = graphReadKey({ scope: "all", ref: null }, repository.worktrees, state.fetches[repository.path]?.lastFetched ?? null, refreshed);
 
@@ -134,7 +134,7 @@ export function TrialSections({ repository, worktree, refreshed }: { repository:
 	return (
 		<div className="trial-sections">
 			{TRIAL_SECTIONS.map(section => {
-				const open = !sectionFolded(state, section);
+				const open = !sectionFolded(state.layout, section);
 				const bodyId = `trial-${section}-${worktree.id}`;
 				return (
 					<section key={section} className="trial-section" aria-label={TRIAL_SECTION_TITLES[section]}>

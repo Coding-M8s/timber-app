@@ -9,9 +9,9 @@ import { PanelMenuEntry } from "../src/mainview/components/SidePanelStates";
 import { WorktreeMenuView } from "../src/mainview/components/WorktreeMenu";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { settingsSearch } from "../src/mainview/settings-search-format";
-import { sectionFolded } from "../src/mainview/store/state";
 import { StoreProvider } from "../src/mainview/store/react";
 import { createAppStore } from "../src/mainview/store/store";
+import { sectionFolded } from "../src/shared/layout";
 import { defaultPreferences } from "../src/shared/preferences";
 
 /**
@@ -95,17 +95,29 @@ describe("the choice in the store", () => {
 		expect(store.getState().preferences.changesGraph).toBe(false);
 	});
 
-	test("a branch of the trial sections shows a hidden graph again, unfolded, also the branch it read last; a graph that shows stays folded", async () => {
-		const { store } = await started();
+	test("a branch of the trial sections unfolds the graph and keeps it open, and shows a hidden one again, also on the branch it read last", async () => {
+		const { engine, store } = await started();
 		store.setSectionFolded("graph", true);
 		store.showBranchInGraph(FEATURE.id, "spare");
+		await settle();
 		expect(store.getState().graphChoices[FEATURE.id]).toEqual({ scope: "ref", ref: "spare" });
-		expect(sectionFolded(store.getState(), "graph")).toBe(true);
+		expect(sectionFolded(store.getState().layout, "graph")).toBe(false);
+		expect((await engine.loadLayout()).foldedSections).toEqual({ graph: false });
+		store.setSectionFolded("graph", true);
 		await store.setChangesSectionShown("graph", false);
 		store.showBranchInGraph(FEATURE.id, "spare");
 		await settle();
 		expect(store.getState().preferences.changesGraph).toBe(true);
-		expect(sectionFolded(store.getState(), "graph")).toBe(false);
+		expect(sectionFolded(store.getState().layout, "graph")).toBe(false);
+	});
+
+	test("hiding the graph leaves its fold as it was, for when it shows again", async () => {
+		const { engine, store } = await started();
+		store.setSectionFolded("graph", true);
+		await store.setChangesSectionShown("graph", false);
+		await store.setChangesSectionShown("graph", true);
+		expect(sectionFolded(store.getState().layout, "graph")).toBe(true);
+		expect((await engine.loadLayout()).foldedSections).toEqual({ graph: true });
 	});
 });
 

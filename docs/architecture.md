@@ -3480,12 +3480,13 @@ cancels the event it used and is left alone.
   opens its list again), the pinned worktrees (`pinnedWorktrees`, by the
   path of each repository's primary checkout, each worktree by its path,
   written only once one is pinned; issue 848), the sidebar's Filters menu
-  (`sidebarFilters`, written only while one is on), and whether the side panel shows, its width, and whether it shows
+  (`sidebarFilters`, written only while one is on), whether the side panel shows, its width, and whether it shows
   the chops or the files (`chopsOpen`, `chopsWidth`, and `sidePanel`, each
-  written only once it differs from its default), are
-  the `layout` part of the
-  settings file (`Layout` in `src/shared/layout.ts`). The interface never
-  keeps them itself: it reads them once through `loadLayout` and hands the
+  written only once it differs from its default), and the parts of the
+  Changes view folded or opened, the graph and the trial sections, for every
+  worktree (`foldedSections`, written only once one is chosen; issue 1211),
+  are the `layout` part of the settings file (`Layout` in
+  `src/shared/layout.ts`). The interface never keeps them itself: it reads them once through `loadLayout` and hands the
   whole layout to `saveLayout`. A file without a `layout` part is valid and
   means the defaults. A `layout` part that cannot be read falls back to the
   defaults part by part and never makes the file count as damaged, so it
@@ -3494,8 +3495,9 @@ cancels the event it used and is left alone.
   the same `SettingsHolder` (`src/bun/settings.ts`), one change at a time,
   each building on what the last one saved. Removing a repository also
   forgets its collapsed group and its dismissed setup prompt.
-- **When it is saved.** Collapsing or opening a group, and showing or
-  hiding the chops panel, save at once. A resize
+- **When it is saved.** Collapsing or opening a group, folding or opening a
+  part of the Changes view, and showing or hiding the chops panel, save at
+  once. A resize
   shows at once and saves when the drag ends or the key is let go, never
   while it moves. One save runs at a time, and saves asked for meanwhile share
   one follow-up save of whatever is on screen by then.
@@ -8747,8 +8749,10 @@ they were.
 - **In the window.** `CommitGraph.tsx` keeps its pages and the opened commit
   in its own state; the store keeps only what outlasts it, in
   `src/mainview/store/commit-graph.ts`: where each worktree's graph reads
-  from (`graphChoices`) and which parts are folded (`foldedSections`, see
-  `sectionFolded`). The first page is read again when `graphReadKey`
+  from (`graphChoices`, kept while the window is open) and which parts are
+  folded (`foldedSections` of the [saved layout](#the-shell-and-the-saved-layout),
+  so kept across restarts; `sectionFolded` in `src/shared/layout.ts` says it
+  with the defaults: the graph open). The first page is read again when `graphReadKey`
   changes: the choice, any worktree's branch, `HEAD`, or sync, the
   repository's last fetch, or the count of the view's refreshes
   (`useRefreshCount` in `ChangesList.tsx`), so a commit, a checkout, a push,
@@ -8764,8 +8768,9 @@ they were.
   commit's files, and is not kept across a restart.
 - **Trial sections.** Branches, Stashes, Remotes, and Repository, under the
   graph when the `changesTrialSections` preference is on (off by default).
-  Each folds and starts folded, and nothing is read until one is open. A
-  click on a branch reads it into the graph (scope "ref").
+  Each folds and starts folded until the person opens it, which is kept
+  across restarts, and nothing is read until one is open. A click on a branch
+  reads it into the graph (scope "ref").
 - **Showing and hiding Graph and Review** (issue 1110). The preferences
   `changesGraph` and `changesReview`, both on by default, for every
   worktree. They are two switches, not one list, so each save changes one
@@ -8782,8 +8787,9 @@ they were.
     a hidden graph reads nothing. `changesSectionShown` answers no until the
     saved preferences were read, so it does not read as the app starts
     either. With nothing to show there is no footer.
-  - `showBranchInGraph`, a click on a branch of the trial sections, shows a
-    hidden graph again, unfolded. A graph that shows but is folded stays so.
+  - `showBranchInGraph`, a click on a branch of the trial sections, unfolds
+    the graph, which is then kept open, and shows a hidden one again. Hiding
+    and showing the graph leave its fold as it was.
   - Hiding Review only stops drawing it: the notes are in the store's
     `reviews`. The entry of a hidden Review counts them, and the diff tab's
     Review button (`showReviewSection` in `DiffTab.tsx`) shows whenever the
