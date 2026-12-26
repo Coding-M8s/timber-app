@@ -60,7 +60,8 @@ the place, one at a time.
   checks that every browser test is on one of the two lists.
 - `bun run test:webkit` (`scripts/test-webkit.ts`) runs the listed files on
   WebKit under xvfb, one at a time, or the files it is given. The `webkit`
-  job in CI runs it on ubuntu-24.04, and `check` needs it.
+  job in CI runs it on two ubuntu-24.04 runners, the files split between them,
+  and `check` needs both.
 - The phone page's tests stay on Chrome: they emulate a phone through
   Chrome's protocol, and the phone runs Safari, not WebKitGTK.
 

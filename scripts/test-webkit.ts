@@ -1,7 +1,8 @@
 // Runs the browser tests listed in tests/support/webkit-tests.ts on WebKitGTK, the engine the desktop app draws
 // with on Linux, through WebKitWebDriver (issue 930; docs/decisions/0003-webkit-browser-tests.md). Linux only.
-//   bun scripts/test-webkit.ts [test files...]
-// With no files, every listed one; any browser test file can be named.
+//   bun scripts/test-webkit.ts [--shard=N/M] [test files...]
+// With no files, every listed one; any browser test file can be named. Options go to `bun test`: CI splits the
+// listed files across two runners with --shard.
 // Needs the webkit2gtk-driver package. The tests run under `xvfb-run` when it is installed, so no window shows;
 // without it they need an X display (DISPLAY). One file at a time: the WebKit windows share one display, which
 // has a single keyboard focus, and four files at once failed focus and drag tests that pass one at a time.
@@ -22,10 +23,12 @@ if (xvfb === null && !process.env.DISPLAY) {
 	process.exit(2);
 }
 
-const named = process.argv.slice(2);
+const given = process.argv.slice(2);
+const options = given.filter(arg => arg.startsWith("--"));
+const named = given.filter(arg => !arg.startsWith("--"));
 const files = named.length > 0 ? named : WEBKIT_TESTS;
-// No --timings: WebKit's durations are not the shards' (tests/timings.json).
-const test = ["bun", "scripts/test.ts", "--timeout=30000", ...files];
+// The durations are Chrome's, close enough to balance --shard by. Never --update-timings here: WebKit's would replace them.
+const test = ["bun", "scripts/test.ts", "--timeout=30000", "--timings", "tests/timings.json", ...options, ...files];
 // WebKitGTK picks Wayland when it can; the display here is X.
 const { WAYLAND_DISPLAY: _wayland, ...environment } = { ...process.env, TIMBER_APP_TEST_BROWSER: "webkit" };
 // The screen fits the largest page the tests lay out, 1300 by 900, and the window around it.
