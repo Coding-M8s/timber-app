@@ -1,4 +1,5 @@
 import type { DispatchState } from "../../shared/dispatch";
+import type { FileOverlap } from "../../shared/file-overlaps";
 import type { AgentSkillView } from "../../shared/agent-skill";
 import type { CommentsRead } from "../review-comments-format";
 import type { ReportDecision, ReviewDocument, ReviewRecord } from "../../shared/review-artifact";
@@ -1155,6 +1156,12 @@ export interface AppState {
 	 */
 	arenas: Readonly<Record<string, ArenaList>>;
 	/**
+	 * The files each repository's workers both change, by the path of its
+	 * primary checkout, as last read while its Orchestration board showed
+	 * (issue 1234, see ./file-overlaps.ts).
+	 */
+	fileOverlaps: Readonly<Record<string, readonly FileOverlap[]>>;
+	/**
 	 * Which worktrees an agent made, and from which worktree, by repository
 	 * path, as the engine's `agentWorktreeParents` last answered (issue 503).
 	 * A repository missing here was not read yet, and its rows all show at
@@ -1337,6 +1344,7 @@ export const initialState: AppState = {
 	dispatches: {},
 	backups: {},
 	arenas: {},
+	fileOverlaps: {},
 	agentParents: {},
 	pullRequestForms: {},
 };

@@ -24,6 +24,7 @@ import type { ShownStatusKind } from "./session-status";
 import type { FetchResult, ForcePushSeen, RepositoryFetch } from "./git-fetch";
 import type { ReviewSeen } from "./review-rounds";
 import type { ChangedFileTextResult, FileChangesRequest, FileChangesResult, FileDiffRequest, FileDiffResult } from "./file-changes";
+import type { FileOverlapsRequest, FileOverlapsResult } from "./file-overlaps";
 import type { IndexWriteRequest, IndexWriteResult } from "./index-writes";
 import type { CommitRequest, CommitResult } from "./commit-staged";
 import type { GenerateTextRequest, GenerateTextResult } from "./generate-text";
@@ -1396,6 +1397,15 @@ export interface Engine extends EngineEventSubscriptions {
 	 * why not. Read-only and safe to call again.
 	 */
 	readFileChanges(request: FileChangesRequest): Promise<FileChangesResult>;
+	/**
+	 * Which files worktrees of a repository in the list both change (issue
+	 * 1234), committed since each one's saved base or not, untracked files
+	 * too, for each pair of them that shares one. A worktree with no base to
+	 * compare with counts its uncommitted changes only. One that Timber does
+	 * not list is left out, and one Git could not say about is named in
+	 * `unread`. Read-only and safe to call again.
+	 */
+	readFileOverlaps(request: FileOverlapsRequest): Promise<FileOverlapsResult>;
 	/**
 	 * The diff of one file from `readFileChanges`, in the same comparison:
 	 * `git diff <branch point>` for a change since the base, `git diff

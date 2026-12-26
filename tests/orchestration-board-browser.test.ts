@@ -76,6 +76,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Orche
 	test("with twelve workers, a tile scrolled out of view draws no screen until it comes into view", async () => {
 		const first = branchOf(0);
 		const last = branchOf(WORKERS - 1);
+		// The sample workers above share files with each other, which makes their cards tall (issue 1234).
+		await page.evaluate(`${tileOf(first)}.scrollIntoView({ block: "center" })`);
 		await page.until(`${screenText(first)}.trim() !== ""`, "the first tile's screen drawn");
 		expect((await page.evaluate<string>(screenText(last))).trim()).toBe("");
 		await page.evaluate(`${tileOf(last)}.scrollIntoView()`);
@@ -92,6 +94,20 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Orche
 		expect(await page.evaluate<string | undefined>(`${STORE}.getState().terminals.find(session => session.id === ${STORE}.getState().shownSessions[${STORE}.getState().selection.worktree])?.path`))
 			.toBe(`/work/timber-worktrees/${branch}`);
 	});
+
+	test("two workers that change the same file both say so, naming the other, until one no longer does (issue 1234)", async () => {
+		await page.click(ROW);
+		await page.until(`document.querySelector("${BOARD}") !== null`, "the board again");
+		const [one, two] = [branchOf(0), branchOf(1)];
+		const changes = (branch: string, files: string[]) => `${ENGINE}.setFileChanges("/work/timber-worktrees/${branch}", ${JSON.stringify(files.map(path => ({ change: { area: "unstaged", kind: "modified", path, previousPath: null, added: null, removed: null, version: "" }, patch: "" })))})`;
+		const warning = (branch: string, other: string) => `(${tileOf(branch)}?.querySelector('.card-overlaps [aria-label="Also changed by ${other}"]')?.textContent ?? "")`;
+		for (let index = 0; index < WORKERS; index++) await page.evaluate(changes(branchOf(index), index < 2 ? ["src/both.ts"] : []));
+		await page.evaluate(`${STORE}.reloadRepository(${JSON.stringify(REPOSITORY)})`);
+		await page.until(`${warning(one, two)}.includes("src/both.ts") && ${warning(two, one)}.includes("src/both.ts")`, "both cards to name the file and the other worker");
+		await page.evaluate(changes(two, []));
+		await page.evaluate(`${STORE}.reloadRepository(${JSON.stringify(REPOSITORY)})`);
+		await page.until(`${warning(one, two)} === "" && ${warning(two, one)} === ""`, "the warning gone");
+	}, 30_000);
 
 	test("beside Issues, the two rows share one line, each name whole, in the sidebar's width", async () => {
 		await page.evaluate(`${STORE}.savePreferences({ orchestrationPlace: "beside" })`);

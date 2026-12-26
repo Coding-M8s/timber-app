@@ -281,6 +281,15 @@ export function baseContentArguments(commit: string, paths: readonly string[] = 
 }
 
 /**
+ * The files whose content differs from the branch point `commit`, committed
+ * or not, each at its own path: `baseContentArguments` without rename
+ * detection.
+ */
+export function contentSinceArguments(commit: string): string[] {
+	return [...NO_INDEX_REFRESH, ...LITERAL, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--numstat", "-z", "--no-renames", commit, "--"];
+}
+
+/**
  * The files the commits since the branch point `commit` changed, from tree to
  * tree, so neither the index nor the files on disk are read. Renames are not
  * looked for, so each file is named at its own path.

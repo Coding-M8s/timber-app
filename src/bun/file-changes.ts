@@ -128,10 +128,10 @@ const DISK_BATCH = 32;
 
 const NO_COUNTS: LineCounts = { added: null, removed: null };
 
-/** Each item through `work`, `DISK_BATCH` at a time, in order. */
-async function inBatches<T, R>(items: readonly T[], work: (item: T) => Promise<R>): Promise<R[]> {
+/** Each item through `work`, `size` at a time, in order. */
+export async function inBatches<T, R>(items: readonly T[], work: (item: T) => Promise<R>, size = DISK_BATCH): Promise<R[]> {
 	const done: R[] = [];
-	for (let index = 0; index < items.length; index += DISK_BATCH) done.push(...await Promise.all(items.slice(index, index + DISK_BATCH).map(work)));
+	for (let index = 0; index < items.length; index += size) done.push(...await Promise.all(items.slice(index, index + size).map(work)));
 	return done;
 }
 

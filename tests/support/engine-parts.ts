@@ -13,7 +13,7 @@ import type { PhoneHandlers } from "../../src/bun/phone-bridge";
  * the others throw as one not given does.
  */
 const OBJECT_PARTS = [
-	"repositories", "shown", "preferences", "fileChanges", "terminals", "commitHistory", "textSearch", "trialSections", "botOverviews",
+	"repositories", "shown", "preferences", "fileChanges", "terminals", "commitHistory", "textSearch", "fileOverlaps", "trialSections", "botOverviews",
 	"botSwitch", "sidebarTags", "worktrees", "files", "find", "folders", "fileList", "arenas", "windowPick", "done", "reads", "dispatches", "speech", "backups",
 ] as const;
 type ObjectPart = typeof OBJECT_PARTS[number];

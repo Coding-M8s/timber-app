@@ -276,6 +276,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		openInEditor: async () => ({ outcome: "not-configured" }),
 		showInFileManager: async () => ({ outcome: "shown" }),
 		// The Changes tab has its own tests in file-changes-store.test.ts.
+		readFileOverlaps: async () => ({ ok: true, overlaps: [], unread: [] }),
 		readFileChanges: async () => ({ outcome: "read", files: [], more: false, compared: "uncommitted", base: { usable: false, reason: "No base." }, hasCommit: true, operation: null, detached: false }),
 		readFileDiff: async () => ({ outcome: "read", file: null, diff: { kind: "unchanged" } }),
 		readChangedFile: async () => ({ outcome: "unavailable", message: "Nothing was read." }),

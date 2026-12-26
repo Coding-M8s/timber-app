@@ -180,6 +180,16 @@ export function workersOf(repository: Pick<Repository, "worktrees" | "remotes">,
 	return groupArenaRows(repository.worktrees, sources.arenas).plain.flatMap(worktree => workerTile(worktree, sources, repository.remotes) ?? []);
 }
 
+/**
+ * The workers whose changes are compared with each other's (issue 1234):
+ * those whose folder is there and whose pull request is not merged. A merged
+ * one can still have a card, while its agent needs you.
+ */
+export function comparedWorktrees(repository: Pick<Repository, "worktrees">, arenas: ArenaList | undefined, pullRequests: PullRequestList | undefined): Worktree[] {
+	return groupArenaRows(repository.worktrees, arenas).plain.filter(worktree =>
+		worktree.issue?.kind === "linked" && worktree.pathExists && workerPullRequest(worktree, pullRequests)?.state !== "merged");
+}
+
 /** How many workers need you: the count on the Orchestration row, and the tiles in Needs you. */
 export function needsYouCount(workers: readonly Pick<WorkerTile, "group">[]): number {
 	return workers.filter(worker => worker.group === "needs-you").length;

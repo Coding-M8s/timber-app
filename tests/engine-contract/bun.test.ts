@@ -4,6 +4,7 @@ import { REAL_TIMBER_TIMEOUT_MS, realTimber, removesLeftovers } from "../support
 import { bunEngine, phoneEngine } from "./engines";
 import { backupsSuite } from "./suites/backups";
 import { changesSuite } from "./suites/changes";
+import { overlapsSuite } from "./suites/overlaps";
 import { conflictsSuite } from "./suites/conflicts";
 import { dispatchesSuite, phoneDispatchesSuite } from "./suites/dispatches";
 import { speechSuite } from "./suites/speech";
@@ -26,6 +27,7 @@ if (realTimber !== null) {
 	repositorySuite("main process's engine", bunEngine);
 	backupsSuite("main process's engine", bunEngine, { removesLeftovers: removesLeftovers(realTimber) });
 	changesSuite("main process's engine", bunEngine);
+	overlapsSuite("main process's engine", bunEngine);
 	conflictsSuite("main process's engine", bunEngine);
 	dispatchesSuite("main process's engine", bunEngine);
 	speechSuite("main process's engine", bunEngine);

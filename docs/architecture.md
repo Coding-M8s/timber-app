@@ -6157,7 +6157,7 @@ done issue 7 drops out and the board says the list may be incomplete
 
 A repository's workers on one screen (issue 1090; docs/design.md,
 Orchestration board). Its tiles show state the window already holds; only
-Dispatch, below, adds requests and an event.
+Dispatch, below, and the file overlaps add requests, and Dispatch an event.
 
 - **The preference.** `showOrchestration` in `Preferences`
   (`src/shared/preferences.ts`), false by default and for a file saved
@@ -6213,6 +6213,28 @@ Dispatch, below, adds requests and an event.
   `ScreenTile`'s `after` slot. Each gets `CardAddOnProps` (`card-addon.ts`):
   the repository, the worker's tile, and what the card's screen shows. A new
   one is a file and a line in the list.
+- **File overlaps** (issue 1234). The window asks `readFileOverlaps` with the
+  workers it compares (`comparedWorktrees` in `orchestration-format.ts`:
+  linked, its folder there, its pull request not merged), and gets each pair
+  that shares a file, with at most 50 paths and the count of all
+  (`src/shared/file-overlaps.ts`). The main process (`src/bun/file-overlaps.ts`)
+  takes each base from Timber's list, never from the window, and only reads:
+  what the commits since `git merge-base <base> HEAD` changed, tree to tree,
+  and what `git status` lists, four worktrees at a time, each run stopped
+  after 20 seconds. A path both name whose file is as at the branch point, a
+  change undone and not committed yet, is left out
+  (`contentSinceArguments`). With no base, as on the primary checkout, only
+  the status counts. A worker based on another worker's branch is compared
+  from that branch, so it warns only for what both change after it.
+- **When they are read.** `src/mainview/store/file-overlaps.ts` reads once for
+  the whole board, only while it shows: again when the repository was read
+  again, the compared workers changed, or an agent's status did. One read
+  runs at a time, and the next waits three times as long as the last took,
+  from 2 to 30 seconds, so busy workers do not keep Git running. A worktree
+  Git did not answer for keeps what it shared before. So a card is as fresh
+  as its own change counts: the background check covers the selected worktree
+  and those with a running turn, and a hand edit in another shows at the next
+  read of that repository.
 - **Answering on a card** (issue 1228). The question is read from the card's
   own preview terminal: `TerminalPreview` says what it drew (`screen`,
   `seq`, `onDrawn`), `SessionScreen` hands it up (`onDrawing`), and

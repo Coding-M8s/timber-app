@@ -42,6 +42,7 @@ export const UNANSWERED_READS = {
 	listArenas: message => ({ state: "failed", message: notHeard("the answer", message) }),
 	listWorktreeFolder: (message, request) => ({ outcome: "failed", message: notHeard(`back about the files in ${request.folder === "" ? request.worktree : request.folder}`, message) }),
 	readFileChanges: message => ({ outcome: "failed", message: notHeard("back about the changed files", message) }),
+	readFileOverlaps: message => ({ ok: false, message: notHeard("back about the shared files", message) }),
 	readFileDiff: (message, request) => ({ outcome: "failed", message: notHeard(`back about the changes of ${request.file.path}`, message) }),
 	listWorktreeFiles: message => ({ outcome: "failed", message: notHeard("back about the files", message, ". The files were not listed.") }),
 	searchWorktreeText: message => ({ outcome: "failed", message: notHeard("back about the search", message, ". The files were not searched.") }),
