@@ -173,14 +173,15 @@ export interface ArenaModelExample {
 
 /**
  * What Timber may do with an agent with no key pressed (issue 1227), as
- * ./agent-rules.ts checks it. A person can always start it themselves,
- * picking it in Dispatch too.
+ * ./agent-rules.ts checks it. A person can always open it themselves, and,
+ * unless it is `not-offered`, pick it in Dispatch.
  *
  * - `automatic`: start it and send it follow-ups, inside a plan the person
  *   approved.
  * - `by-hand`: neither.
  * - `not-offered`: neither, and it is to get no role and no place in the
- *   queue: a person opens it themselves. Issue 1232 takes it out of the queue.
+ *   queue, a person's pick in Dispatch too (issue 1232): a person opens it
+ *   themselves.
  * - `never`: neither, as the provider's terms bar it with this sign-in.
  */
 export type AgentAllowance = "automatic" | "by-hand" | "not-offered" | "never";
@@ -670,7 +671,7 @@ const ROWS = [
 		// Its CLI has no exception. Support replies in Cursor's forum do not change the policy.
 		terms: {
 			allows: "not-offered",
-			why: 'Cursor\'s policy bars access "through automated or non-human means", so it gets no role.',
+			why: 'Cursor\'s policy bars access "through automated or non-human means", so it gets no role and no place in Dispatch.',
 			source: "https://cursor.com/acceptable-use-policy",
 			date: "2026-12-26",
 			read: true,

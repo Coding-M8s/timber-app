@@ -117,6 +117,8 @@ export const CONTRACT_AGENTS: AgentSetting[] = [
 	{ name: "Plain", command: "/bin/sh" },
 	{ name: "Gone", command: "/no/such/agent-executable" },
 	{ name: "Codex", command: "codex --full-auto" },
+	// One Dispatch does not offer (issue 1232), not on disk, so no list of the agents that can start holds it.
+	{ name: "Cursor", command: "/no/such/cursor-agent" },
 ];
 export const CONTRACT_MULTIPLEXERS: MultiplexerSetting[] = [{ name: "tmux", command: "tmux new-session -A -s {session}" }];
 
@@ -194,7 +196,7 @@ export const mockEngine: EngineFactory = async scene => {
 	// No keys are saved yet, as in the main process's engine's scene.
 	engine.setKeyPlaces({ phone: "none", agents: "none", slack: "none" });
 	// The mock finds every full path; the one that is not on disk is acted out as missing.
-	engine.missingExecutables([CONTRACT_AGENTS[1]!.command]);
+	engine.missingExecutables([CONTRACT_AGENTS[1]!.command, CONTRACT_AGENTS[3]!.command]);
 	return {
 		engine,
 		speech: engine,

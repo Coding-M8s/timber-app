@@ -5,7 +5,7 @@ import {
 	NO_WORKERS_TEXT, ORCHESTRATION_LABEL, type WorkerTile,
 	describeWorkerDetail, describeWorkerIssue, needsYouCount, openPullRequestLabel, workersOf,
 } from "../orchestration-format";
-import { LIMIT_CHOICES, LIMIT_LABEL, type QueuedRow, REMOVE_FROM_QUEUE, START_NOW, limitOf, limitWords, queuedRows } from "../dispatch-queue-format";
+import { GIVE_AGENT, LIMIT_CHOICES, LIMIT_LABEL, NO_OTHER_AGENT, PICK_AGENT, type QueuedRow, REMOVE_FROM_QUEUE, START_NOW, limitOf, limitWords, queuedRows } from "../dispatch-queue-format";
 import { DISPATCH_LABEL, describeDispatchFailure, describeStarting, standingFailures } from "../dispatch-format";
 import { onScreen, orchestrationShown } from "../on-screen";
 import { useAppState, useStore } from "../store/react";
@@ -14,6 +14,7 @@ import type { AppStore } from "../store/store";
 import { CardAddOns } from "./card-addons";
 import type { CardScreen } from "./card-addons/card-addon";
 import { OrchestrationIcon } from "./OrchestrationIcon";
+import { agentOptionLabel } from "./worktree-modes/agent-choice";
 import { ScreenTile, SessionScreen } from "./ScreenTile";
 
 /** The workers of one repository, as the store holds them now. */
@@ -58,6 +59,12 @@ export function OrchestrationRow({ repository }: { repository: string }) {
 	);
 }
 
+/** A saved agent in a held issue's list: its name, and the words the Dispatch dialog shows for it. */
+export interface OfferedAgent {
+	name: string;
+	label: string;
+}
+
 export interface OrchestrationBoardViewProps {
 	/** The repository's name. */
 	name: string;
@@ -74,6 +81,9 @@ export interface OrchestrationBoardViewProps {
 	onLimit: (limit: number) => void;
 	onStart: (row: QueuedRow) => void;
 	onRemove: (row: QueuedRow) => void;
+	/** The saved agents Dispatch offers, for an issue that is held. */
+	agents?: readonly OfferedAgent[];
+	onAgent: (row: QueuedRow, agent: string) => void;
 	onDispatch: () => void;
 	onOpen: (worker: WorkerTile) => void;
 	onOpenPullRequest: (url: string) => void;
@@ -134,8 +144,28 @@ function mergedLine(props: OrchestrationBoardViewProps, worker: WorkerTile) {
 	);
 }
 
+/**
+ * A held issue's other agent (issue 1232). Picking changes nothing until the
+ * button is pressed: arrow keys change a list, and with a place free the
+ * issue starts at once.
+ */
+function HeldAgent({ row, agents, onAgent }: { row: QueuedRow; agents: readonly OfferedAgent[]; onAgent: (row: QueuedRow, agent: string) => void }) {
+	const [picked, setPicked] = useState("");
+	if (agents.length === 0) return <span className="orchestration-queued-note">{NO_OTHER_AGENT}</span>;
+	const agent = agents.some(({ name }) => name === picked) ? picked : "";
+	return (
+		<span className="orchestration-queued-agent">
+			<select className="field-input" aria-label={`${PICK_AGENT} for ${row.label}`} value={agent} onChange={event => setPicked(event.target.value)}>
+				<option value="">{PICK_AGENT}</option>
+				{agents.map(({ name, label }) => <option key={name} value={name}>{label}</option>)}
+			</select>
+			<button type="button" className="text-button" aria-label={`${GIVE_AGENT}: ${row.label}`} disabled={agent === ""} onClick={() => onAgent(row, agent)}>{GIVE_AGENT}</button>
+		</span>
+	);
+}
+
 /** A queued issue: its key and title, what it waits for, the command it will run, and its two buttons. */
-function queuedLine({ onStart, onRemove }: OrchestrationBoardViewProps, row: QueuedRow) {
+function queuedLine({ onStart, onRemove, onAgent, agents = [] }: OrchestrationBoardViewProps, row: QueuedRow) {
 	return (
 		<li key={`${row.line.tracker}:${row.line.key}`} className="orchestration-queued">
 			<span className="orchestration-merged-key">{row.label}</span>
@@ -143,8 +173,9 @@ function queuedLine({ onStart, onRemove }: OrchestrationBoardViewProps, row: Que
 				{row.title !== null && <span className="orchestration-queued-title">{row.title}</span>}
 				<span className="orchestration-queued-note" role="status">{row.note}</span>
 				<code className="orchestration-queued-command">{row.command}</code>
+				{row.line.held !== undefined && <HeldAgent row={row} agents={agents} onAgent={onAgent} />}
 			</span>
-			<button type="button" className="text-button" aria-label={`${START_NOW} ${row.label}`} disabled={row.starting} onClick={() => onStart(row)}>{START_NOW}</button>
+			<button type="button" className="text-button" aria-label={`${START_NOW} ${row.label}`} disabled={row.starting || row.line.held !== undefined} onClick={() => onStart(row)}>{START_NOW}</button>
 			<button type="button" className="text-button" aria-label={`${REMOVE_FROM_QUEUE} ${row.label} from the queue`} disabled={row.starting} onClick={() => onRemove(row)}>{REMOVE_FROM_QUEUE}</button>
 		</li>
 	);
@@ -248,8 +279,11 @@ export function OrchestrationBoard({ repository }: { repository: string }) {
 	const store = useStore();
 	const state = useAppState();
 	const listed = state.repositories.find(candidate => candidate.path === repository);
+	const barred = new Set(state.dispatches[repository]?.notOffered.map(agent => agent.name));
 	return (
 		<OrchestrationBoardView
+			agents={state.preferences.agents.filter(({ name }) => !barred.has(name)).map(agent => ({ name: agent.name, label: agentOptionLabel(agent, state.agentLocations, state.agentSignIns) }))}
+			onAgent={({ line: { tracker, key } }, agent) => void store.changeDispatchQueue(repository, { kind: "agent", issue: { tracker, key }, agent })}
 			name={listed?.name ?? repository}
 			workers={workersIn(state, repository)}
 			starting={describeStarting(state.dispatches[repository])}

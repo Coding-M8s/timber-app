@@ -23,12 +23,11 @@ export interface AgentAsk {
 	name: string;
 	act: "start" | "follow-up";
 	/**
-	 * Who does it: `person` is a key press, Dispatch and its queue included,
-	 * and `app` is the orchestrator, or the app by itself. Issue 1232 splits
-	 * opening a session from picking in Dispatch, for an agent that is
-	 * `not-offered`.
+	 * Who does it: `person` opens a session by hand, `dispatch` is a person's
+	 * pick in Dispatch or its queue, which an agent that is `not-offered`
+	 * gets no place in, and `app` is the orchestrator, or the app by itself.
 	 */
-	by: "person" | "app";
+	by: "person" | "dispatch" | "app";
 	/** Whether it is part of a plan the person approved. Read only when `by` is `app`. */
 	inApprovedPlan: boolean;
 }
@@ -40,6 +39,9 @@ export function ruleInForce(agent: AgentId | null, kinds: AgentSignInKinds): Age
 	return terms.signInKinds?.find(kind => kind.id === kinds[agent]) ?? terms;
 }
 
+/** That Dispatch and its queue do not start an agent, with its provider's reason. */
+export const describeNotDispatched = (names: string, why: string) => `Dispatch does not start ${names}. ${why}`;
+
 /**
  * Why the agent may not be started, or sent a follow-up, in plain words, or
  * null when it may. Every reason belongs here: what else holds an agent back
@@ -49,6 +51,7 @@ export function whyAgentMayNot(ask: AgentAsk, choices: AgentRuleChoices): string
 	if (ask.by === "person") return null;
 	const what = ask.act === "start" ? `start ${ask.name}` : `send ${ask.name} a follow-up`;
 	const rule = ruleInForce(ask.agent, choices.agentSignInKinds);
+	if (ask.by === "dispatch") return rule?.allows === "not-offered" ? describeNotDispatched(ask.name, rule.why) : null;
 	if (rule === null) return `Timber cannot ${what} by itself. No terms are recorded for it.`;
 	if (rule.allows !== "automatic") return `Timber cannot ${what} by itself. ${rule.why}`;
 	if (!ask.inApprovedPlan) return `Timber can ${what} by itself only inside a plan you approve.`;

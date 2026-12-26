@@ -4,7 +4,8 @@ import { existsSync, rmSync } from "node:fs";
 import { homedir, hostname, networkInterfaces, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import Electrobun, { BrowserView, BrowserWindow, Screen, Updater, Utils } from "electrobun/main";
-import type { AgentSetting } from "../shared/agent";
+import { type AgentSetting, sameAgentSettings } from "../shared/agent";
+import { sameSignInKinds } from "../shared/agent-rules";
 import { APP_IDENTIFIER, APP_NAME, APP_VERSION } from "../shared/app-info";
 import { type ForcePushMarks, type RepositoryFetch, fetchEnded, withForcePushes } from "../shared/git-fetch";
 import type { RemoveRepositoryResult, Repository } from "../shared/model";
@@ -1174,6 +1175,8 @@ const engineParts: EngineCoreParts = {
 		applyAlertPreferences(after);
 		// Turned on again, Orchestration lets the queues go on.
 		if (after.showOrchestration && !before.showOrchestration) dispatches.resume(true);
+		// Which queued issues Dispatch holds back depends on the saved agents and how they are signed in.
+		else if (!sameAgentSettings(before.agents, after.agents) || !sameSignInKinds(before.agentSignInKinds, after.agentSignInKinds)) dispatches.resume(false);
 		followSpeechSwitch(speech, before, after);
 		recordings.turn(after.recordTerminals);
 		graphemes = after.terminalGraphemes;

@@ -146,6 +146,8 @@ export function createDispatches(
 			return [...running, ...asleep, ...listed.filter(worktree => asleep.has(worktree.id)).map(worktree => worktree.path)];
 		},
 		agents: async () => (await preferences.load()).agents,
+		programOf: (executable, args, chosen) => terminals.commandProgram(executable, args, chosen),
+		signInKinds: async () => (await preferences.load()).agentSignInKinds,
 		open: request => terminals.open(request),
 		sessions: async () => terminals.list(),
 	});

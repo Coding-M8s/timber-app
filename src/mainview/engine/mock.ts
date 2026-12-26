@@ -7,10 +7,12 @@ import { type Attention, assumedAttention } from "../../shared/attention";
 import { type AlertSettings, type StatusNotice, createAlertRunner } from "../../shared/status-notices";
 import { type ChooseSoundResult, type SoundChoice, type SoundOutcome, readSoundChoice } from "../../shared/sound-setting";
 import { type SavedDispatches, WORKERS_AT_ONCE } from "../../shared/dispatch-queue";
+import { programByName } from "../../shared/dispatch-offer";
 import { createDispatchRunner } from "../../shared/dispatch-runner";
 import { foundNames, readSetupWaitWith } from "../../shared/setup-wait";
 import { sessionStartsOf } from "../../shared/session-starts";
-import { type AgentSetting, agentCommand } from "../../shared/agent";
+import { type AgentSetting, agentCommand, sameAgentSettings } from "../../shared/agent";
+import { sameSignInKinds } from "../../shared/agent-rules";
 import { type AgentId, agentByExecutable } from "../../shared/agent-registry";
 import { createEngineEventHub } from "../../shared/engine-events";
 import type { Engine } from "../../shared/engine";
@@ -1862,6 +1864,9 @@ export function createMockEngine(
 		includes: async path => current.some(repository => repository.path === path),
 		find: async path => structuredClone(current.find(repository => repository.path === path) ?? null),
 		agents: async () => preferences.agents,
+		// As `mockProgramOf`: the picked agent, else the one the executable is by name.
+		programOf: programByName,
+		signInKinds: async () => preferences.agentSignInKinds,
 		workflows: repository => workflows.listWorkflows(repository),
 		setupWait: repository => engine.readSetupWait(repository),
 		create: request => engine.newWorktree(request),
@@ -2240,6 +2245,7 @@ export function createMockEngine(
 			// As the main process does: another Timber is looked for at once, and the window told.
 			if (timberChanged) emit("timberChanged");
 			if (change.showOrchestration === true) dispatches.resume(true);
+			else if (!sameAgentSettings(before.agents, next.agents) || !sameSignInKinds(before.agentSignInKinds, next.agentSignInKinds)) dispatches.resume(false);
 			return { outcome: "saved", preferences: structuredClone(preferences), ...(change.agents !== undefined || repositoryPicks !== undefined ? { repositoryAgents: structuredClone(repositoryAgents) } : {}) };
 		},
 		failPreferenceSaves(message) {

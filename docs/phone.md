@@ -4588,6 +4588,10 @@ Orchestration is on on this phone and at the desktop.
   its agent off offers the chips with none chosen, as the desktop's dialog does.
 - A phone knows a saved agent by name only, so what starts after the worktrees
   names it without its command.
+- A saved agent Dispatch does not offer (issue 1232, Cursor) has no chip, and
+  one line says why. A row on it as the default agent says why and "Pick
+  another agent."; one on a workflow's own command says "Pick another
+  workflow.", since a phone cannot put an agent in its place.
 - The issues are read when the screen opens and again for a new connection,
   apart from the Issues screen's own list. The limit is sent only when it was
   picked here, so one changed at the desktop meanwhile stays.
@@ -4612,7 +4616,10 @@ Orchestration is on on this phone and at the desktop.
   dispatches: a phone removed meanwhile, or Orchestration turned off, starts
   nothing. A phone that only disconnected, as a locked one does, still
   dispatches.
-- Start now and Remove take one issue that is in the queue now.
+- Start now and Remove take one issue that is in the queue now. A held one
+  (issue 1232) says why on its card and has Start now off. Giving it another
+  agent in place is the desktop's alone: the phone can remove it and dispatch
+  it again.
 - A phone needs no permission of its own for this, as for New worktree.
 
 ### When the connection drops

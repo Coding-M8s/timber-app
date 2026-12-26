@@ -17,6 +17,11 @@ export const QUEUE_RUNS_TEXT = "The queue goes on only while the app is open. Af
 export const START_NOW = "Start now";
 export const REMOVE_FROM_QUEUE = "Remove";
 export const STARTS_WITH_PLACE = "Starts when a place is free";
+/** A held issue's way on (issue 1232): another saved agent, picked at the desktop. */
+export const GIVE_AGENT = "Give it another agent";
+export const PICK_AGENT = "Pick an agent";
+export const NO_OTHER_AGENT = "No other agent in Settings, Agents can take it.";
+export const HELD_ON_PHONE = "Give it another agent at the desktop, or remove it and dispatch it again.";
 
 /** The limits that can be chosen. */
 export const LIMIT_CHOICES: readonly number[] = Array.from({ length: WORKERS_AT_ONCE_MOST }, (_, index) => index + 1);
@@ -63,6 +68,7 @@ export function describeQueued(line: QueueLine): string {
 	const asked = [line.model, line.effort].filter(part => part !== undefined).join(", ");
 	const agent = `${line.agent ?? "The workflow's agent"}${asked === "" ? "" : ` (${asked})`}`;
 	const chosen = [agent, ...(line.workflow === null ? [] : [line.workflow])].join(", ");
+	if (line.held !== undefined) return [`${chosen}. ${line.held}`, describeWait(line)].filter(part => part !== null).join(" ");
 	return waitsForNothing(line) ? `${chosen}, when a place is free` : `${chosen}. ${describeWait(line)}`;
 }
 
@@ -94,7 +100,7 @@ export function queuedRows(state: Pick<DispatchState, "repository" | "queue" | "
 /** How many more issues can start at once with a limit: not those the places taken and the ready ones in the queue use. */
 export function freePlaces(state: Pick<DispatchState, "queue" | "taken" | "starting"> | undefined, limit: number): number {
 	if (state === undefined) return limit;
-	const ahead = state.queue.filter(line => (line.now || waitsForNothing(line)) && !(state.starting[0] !== undefined && sameIssue(state.starting[0], line)));
+	const ahead = state.queue.filter(line => line.held === undefined && (line.now || waitsForNothing(line)) && !(state.starting[0] !== undefined && sameIssue(state.starting[0], line)));
 	return Math.max(0, limit - state.taken - ahead.length);
 }
 

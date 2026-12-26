@@ -181,7 +181,7 @@ function QueuedCard({ row, changeQueue }: { row: QueuedRow; changeQueue: ChangeQ
 			</div>
 			<pre className="worker-command" data-commands="queued">{row.command}</pre>
 			<div className="worker-foot">
-				<button type="button" className="button-small" data-queue-start={row.label} aria-label={`${START_NOW}: ${row.label}`} disabled={off} onClick={() => changeQueue?.("start", row)}>{START_NOW}</button>
+				<button type="button" className="button-small" data-queue-start={row.label} aria-label={`${START_NOW}: ${row.label}`} disabled={off || row.line.held !== undefined} onClick={() => changeQueue?.("start", row)}>{START_NOW}</button>
 				<button type="button" className="button-small" data-queue-remove={row.label} aria-label={`${REMOVE_FROM_QUEUE} ${row.label} from the queue`} disabled={off} onClick={() => changeQueue?.("remove", row)}>{REMOVE_FROM_QUEUE}</button>
 			</div>
 		</li>

@@ -7,7 +7,7 @@ import type { SuggestedIssue } from "../../shared/issue-search";
 import type { IssueTracker, Repository } from "../../shared/model";
 import {
 	type DispatchRow, type DispatchSources, type RowChoice, type RowChoices, DISPATCH_TEXT, NOTHING_TICKED,
-	DEFAULT_EFFORT, describeDispatching, describeFixedEffort, describeFixedModel, describeUnlisted, dispatchCommands, dispatchFollowUps, dispatchRows, dispatchSubmitLabel, dispatchTitle, dispatchedIssues, fieldOf, openIssuesHeading, withChoice, workflowPicked,
+	DEFAULT_EFFORT, describeDispatching, describeFixedEffort, describeFixedModel, describeNotOffered, describeUnlisted, dispatchCommands, dispatchFollowUps, dispatchRows, dispatchSubmitLabel, dispatchTitle, dispatchedIssues, fieldOf, openIssuesHeading, withChoice, workflowPicked,
 } from "../dispatch-format";
 import type { ArenaModelSuggestions } from "../arena-models-format";
 import type { ModelFields } from "../dispatch-models";
@@ -18,6 +18,7 @@ import { type IssueBoard, boardKey, emptyBoard } from "../store/issue-board";
 import { useAppState, useStore, useSubmission } from "../store/react";
 import { type AppState, repositoryPick } from "../store/state";
 import type { SubmissionOutcome } from "../store/submission";
+import type { NotOffered } from "../../shared/dispatch-offer";
 import { DispatchLimitField, DispatchWorkflowOptions } from "./DispatchFields";
 import { Quiet } from "./IssuesBoard";
 import { OperationDialog } from "./OperationDialog";
@@ -47,6 +48,8 @@ export interface DispatchListProps {
 	agents: readonly AgentSetting[];
 	locations: readonly AgentLocation[] | null;
 	signIns: readonly AgentSignIn[] | null;
+	/** The saved agents Dispatch does not offer (issue 1232). */
+	notOffered: readonly NotOffered[];
 	onChange: (key: string, change: Partial<RowChoice>) => void;
 	onWorkflow: (key: string, workflow: string | null) => void;
 }
@@ -55,14 +58,17 @@ export interface DispatchListProps {
 const agentValue = ({ plan }: DispatchRow) => plan.source === "workflow" ? WORKFLOW_AGENT_OPTION : plan.agent?.name ?? "";
 
 /** A row's Agent field. The workflow's own agent is offered while the workflow sets one. */
-function agentField({ agents, locations, signIns, onChange }: DispatchListProps, row: DispatchRow) {
+function agentField({ agents, locations, signIns, notOffered, onChange }: DispatchListProps, row: DispatchRow) {
 	const { plan, issue } = row;
+	const barred = new Set(notOffered.map(agent => agent.name));
+	// One the row already comes to, the repository's default, stays in the list, so no other shows as chosen.
+	const listed = agents.filter(agent => !barred.has(agent.name) || agent.name === agentValue(row));
 	const own = plan.source === "workflow" ? plan : plan.source === "override" ? plan.decided : null;
 	return (
 		<select className="field-input" aria-label={fieldOf("Agent", issue.tracker, issue.key)} value={agentValue(row)} disabled={!row.ticked} onChange={event => onChange(row.key, { agent: pickOfOption(event.target.value) ?? undefined })}>
 			{own !== null && <option value={WORKFLOW_AGENT_OPTION}>{own.kind === "command" ? "The workflow's agent" : "None, as the workflow says"}</option>}
 			{agentValue(row) === "" && <option value="">None</option>}
-			{agents.map(agent => <option key={agent.name} value={agent.name}>{agentOptionLabel(agent, locations, signIns)}</option>)}
+			{listed.map(agent => <option key={agent.name} value={agent.name} disabled={barred.has(agent.name)}>{agentOptionLabel(agent, locations, signIns)}</option>)}
 		</select>
 	);
 }
@@ -135,6 +141,7 @@ export function DispatchList(props: DispatchListProps) {
 				</thead>
 				<tbody>{rows.map(row => issueRow(props, row, offered))}</tbody>
 			</table>
+			{describeNotOffered(props.notOffered).map(line => <p key={line} className="field-hint">{line}</p>)}
 			{truncated && <p className="field-hint">{describeTruncated("open", tracker)}</p>}
 			{workflows?.ok === false && <p className="field-hint" role="status">Workflows could not be read, so none can be picked. {workflows.message}</p>}
 		</>
@@ -176,6 +183,7 @@ function sourcesOf(state: AppState, repository: Repository, board: IssueBoard, w
 		locations: state.agentLocations,
 		repositoryAgent: repositoryPick(state, repository.path),
 		workflows,
+		notOffered: dispatches?.notOffered ?? [],
 	};
 }
 
@@ -231,7 +239,7 @@ function useDispatchForm(repository: Repository) {
 	};
 	const run = () => dispatchOutcome(store, { repository: path, issues, ...chosen });
 	return {
-		state, board, tracker, workflows, body, rows, issues, submitted, limit, setLimit, setPicked, change,
+		repository: path, state, board, tracker, workflows, body, rows, issues, submitted, limit, setLimit, setPicked, change,
 		truncated: found?.truncated ?? false,
 		pickWorkflow: (key: string, workflow: string | null) => change(key, workflowPicked(workflow, sources)),
 		submit: () => void submission.submit(run),
@@ -272,7 +280,7 @@ function issuesPart(form: DispatchForm, openTrackingSettings: () => void) {
 	return tracker !== null && (
 		<DispatchList
 			rows={form.rows} tracker={tracker} truncated={form.truncated} workflows={form.workflows}
-			agents={state.preferences.agents} locations={state.agentLocations} signIns={state.agentSignIns}
+			agents={state.preferences.agents} locations={state.agentLocations} signIns={state.agentSignIns} notOffered={state.dispatches[form.repository]?.notOffered ?? []}
 			onChange={form.change} onWorkflow={form.pickWorkflow}
 		/>
 	);

@@ -4,7 +4,7 @@ import type { IssueTrackers } from "../shared/issue-trackers";
 import type { Repository } from "../shared/model";
 import type { SetupWait } from "../shared/setup-wait";
 import type { Workflow } from "../shared/workflows";
-import { type DispatchRow, type DispatchSources, type RowChoices, UNTOUCHED, dispatchFollowUps, dispatchRows } from "../mainview/dispatch-format";
+import { type DispatchRow, type DispatchSources, type RowChoices, PICK_ANOTHER_WORKFLOW, UNTOUCHED, dispatchFollowUps, dispatchRows } from "../mainview/dispatch-format";
 import { freePlaces } from "../mainview/dispatch-queue-format";
 import type { Agents } from "./use-agents";
 import { type RepositoryWorkflows, type RunStep, pickProblem, workflowOptions } from "./workflow-plan";
@@ -43,6 +43,7 @@ export function phoneDispatchSources({ repository, trackers, dispatches, agents,
 		// Not known, and not "names none": with no default agent, none of the others takes its place.
 		repositoryAgent: fallback !== undefined && "name" in fallback ? fallback.name : undefined,
 		workflows: workflowOptions(workflows),
+		notOffered: dispatches?.notOffered ?? [],
 	};
 }
 
@@ -65,6 +66,8 @@ function problemOf(row: DispatchRow, workflow: string | null, reads: PhoneDispat
 	if (!row.ticked) return null;
 	const gone = pickProblem(workflowOptions(reads.workflows), workflow);
 	if (gone !== null) return gone;
+	// The provider's reason stands. A phone cannot put an agent in place of a workflow's own, so it picks another workflow there.
+	if (row.barred !== null) return row.plan.source === "workflow" ? `${row.barred} ${PICK_ANOTHER_WORKFLOW}` : row.problem;
 	return row.problem !== null && row.plan.source === "pick" ? whyNoDefault(reads) : row.problem;
 }
 

@@ -5,6 +5,8 @@ import {
 	type DispatchFailure, type DispatchIssue, type DispatchState, type DispatchedWorker, type IssueRef,
 	dispatchWorktreeRequest, sameIssue, worktreeOfIssue,
 } from "../shared/dispatch";
+import { type NotOffered, programByName, whyCommandNotOffered } from "../shared/dispatch-offer";
+import { describeNotDispatched } from "../shared/agent-rules";
 import { issueWait, saysBlocked } from "../shared/dispatch-queue";
 import type { SuggestedIssue } from "../shared/issue-search";
 import type { IssueTracker, Worktree } from "../shared/model";
@@ -28,6 +30,8 @@ import { describeBlock, joinNames, otherAssignee, startWorkChoice } from "./star
 
 export const DISPATCH_LABEL = "Dispatch\u2026";
 export const dispatchTitle = (repository: string) => `Dispatch issues in ${repository}`;
+export const PICK_ANOTHER_AGENT = "Pick another agent.";
+export const PICK_ANOTHER_WORKFLOW = "Pick another workflow.";
 export const DISPATCH_TEXT = "Each issue gets its own worktree and one agent, which runs the workflow you choose.";
 export const STARTS_NOW = "Starts now";
 export const LEFT_OUT = "Left out";
@@ -72,6 +76,8 @@ export interface DispatchSources {
 	locations: readonly AgentLocation[] | null;
 	repositoryAgent: RepositoryPick;
 	workflows: WorkflowOptions;
+	/** The saved agents Dispatch does not offer (issue 1232), as the desktop judged them. */
+	notOffered: readonly NotOffered[];
 	/** Each arena tool's models as read so far, by `--tool` value. A phone reads none. */
 	models?: Readonly<Record<string, ArenaModelSuggestions>>;
 }
@@ -95,6 +101,8 @@ export interface DispatchRow {
 	choice: ModelChoice;
 	/** The agent's command with the choice, or null without one. */
 	command: string | null;
+	/** Why Dispatch does not start the agent a ticked row would start, or null (issue 1232). */
+	barred: string | null;
 	/** Why a ticked row has no agent to start as chosen, or null when it has one. Dispatch is off meanwhile. */
 	problem: string | null;
 }
@@ -122,6 +130,22 @@ function whyNoAgent(plan: AgentPlan, sources: Pick<DispatchSources, "agents" | "
 const planOf = ({ workflow, agent }: Pick<RowChoice, "workflow" | "agent">, sources: DispatchSources) =>
 	plannedAgent(sources.agents, sources.locations, agent, sources.workflows, workflow, sources.repositoryAgent, [], agent);
 
+/** Why Dispatch does not start a plan's agent, or null: the saved agent picked, or the workflow's own command, judged here by its name. */
+function whyBarred(plan: AgentPlan, notOffered: readonly NotOffered[]): string | null {
+	if (plan.source !== "workflow") {
+		const found = notOffered.find(({ name }) => name === plan.agent?.name);
+		return found === undefined ? null : describeNotDispatched(found.name, found.why);
+	}
+	if (plan.kind !== "command") return null;
+	const why = whyCommandNotOffered({ executable: plan.executable, arguments: plan.args, chosen: undefined }, programByName, {});
+	return why === null ? null : describeNotDispatched(`the ${plan.workflow} workflow's agent`, why);
+}
+
+/** One line for each reason, naming the saved agents it keeps out of the list. */
+export function describeNotOffered(notOffered: readonly NotOffered[]): string[] {
+	return [...new Set(notOffered.map(({ why }) => why))].map(why => describeNotDispatched(joinNames(notOffered.filter(agent => agent.why === why).map(agent => agent.name)), why));
+}
+
 /** The dialog's rows, in the tracker's order. */
 export function dispatchRows(issues: readonly SuggestedIssue[], choices: RowChoices, sources: DispatchSources): DispatchRow[] {
 	const listSays = saysBlocked(issues);
@@ -135,8 +159,9 @@ export function dispatchRows(issues: readonly SuggestedIssue[], choices: RowChoi
 		const plan = planOf({ workflow, agent: choice.agent }, sources);
 		const asked = modelAsked(plan, ticked ? choice.fields : undefined, sources.models ?? {});
 		const model = ticked ? asked.pick : null;
-		const problem = ticked ? whyNoAgent(plan, sources) ?? asked.problem : null;
-		return { key, issue, label: issueKeyLabel(issue.tracker, issue.key), open: closed === null, ticked, turn: choice.turn ?? 0, note: closed ?? describeBlock(issue)?.mark ?? LEFT_OUT, workflow, plan, model, choice: ticked ? asked.choice : {}, command: ticked ? asked.command : null, problem };
+		const barred = ticked ? whyBarred(plan, sources.notOffered) : null;
+		const problem = barred !== null ? `${barred} ${PICK_ANOTHER_AGENT}` : ticked ? whyNoAgent(plan, sources) ?? asked.problem : null;
+		return { key, issue, label: issueKeyLabel(issue.tracker, issue.key), open: closed === null, ticked, turn: choice.turn ?? 0, note: closed ?? describeBlock(issue)?.mark ?? LEFT_OUT, workflow, plan, model, choice: ticked ? asked.choice : {}, command: ticked ? asked.command : null, barred, problem };
 	});
 	// Only the ticked ones that wait for nothing take the free places, in the order they were ticked.
 	const ready = tickedRows(rows).filter(row => waitOf(row.issue) === null);
@@ -182,8 +207,8 @@ export function dispatchFollowUps(rows: readonly DispatchRow[], wait: SetupWait 
 	for (const { label, workflow } of ticked) {
 		add(`setup ${workflow ?? ""}`, label, setupCommand(null, workflow), issues => `Then, if Timber left setup scripts to run, runs them in a terminal in the worktree of ${issues}:`);
 	}
-	for (const { label, workflow, plan, command: chosen } of ticked) {
-		const agent = startingAgent(plan);
+	for (const { label, workflow, plan, command: chosen, barred } of ticked) {
+		const agent = barred === null ? startingAgent(plan) : null;
 		if (agent === null) continue;
 		const waits = wait === undefined ? null : waitsForSetup(wait, workflow);
 		const command = chosen ?? agent.command;
