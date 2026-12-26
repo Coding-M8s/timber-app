@@ -6,7 +6,8 @@ written or run for it; every finding below comes from reading the code and
 its Git history.
 
 Since issue 1285 the order of the checks on an open request is one module too:
-[decision 0005](0005-session-start.md).
+[decision 0005](0005-session-start.md), and since issue 1286 so is what gets
+launched.
 
 ## The question
 
@@ -104,10 +105,10 @@ the rule. Rows marked "not compared line by line" were read but not diffed.
 | Arena attempt, agent from Settings, setup, rebase resolve, workflow's agent | `factsFor` | `mockFactsFor` | Shared: `resolveSessionStart` (decision 0005); only the looking up is twice |
 | A multiplexer never starts with anything else | `lookUp` | `look` | Shared: `readSessionStart` (decision 0005) |
 | Worktree must be listed | `findListedWorktree` (reads again) | `findWorktree` | Twice on purpose (docs/architecture.md says why) |
-| Session name: base, then first free number | `sessionBaseOf`, `defaultSessionName` | `sessionBaseNameOf`, `defaultSessionName` | Numbering shared (`src/shared/terminal.ts`); base twice |
-| Saved name and restore tag only for a shell, or an agent or a multiplexer from Settings; a conversation only for an agent | `savedPartsOf` (terminals-parts.ts) | `restoredNamesOf` | Twice |
-| Resume a conversation, or start fresh with a note | `settingsConversation`, `conversationPick` | `agentStartOf`, `resumeNoteOf` | Shared: `resumableAgent`, `agentStartArguments`, `conversationMissingNote`; the pick is twice |
-| A typed agent comes back in its conversation or as a shell | `startOf`, `typedOrPlanned` | `typedStartFor`, `typedStartOf`; `agentTyped`, `typeToAgent` mark it while it runs | Whether it may come back is shared (`typedAgentMayReturn`, decision 0005); the start is twice. Telling the agent is shared (`typedAgent`) |
+| Session name: base, then first free number | `sessionBaseOf`, `defaultSessionName` | `sessionOf` | Shared: `sessionBaseOf` (`src/shared/session-launch.ts`), numbering in `src/shared/terminal.ts` |
+| Saved name and restore tag only for a shell, or an agent or a multiplexer from Settings; a conversation only for an agent | `launchSessionStart` | `launchSessionStart` | Shared: `savedPartsOf` (decision 0005) |
+| Resume a conversation, or start fresh with a note | `plannedStart`, `keep` | `lookPlanned`, `startNoteOf` | Shared: `launchSessionStart` (decision 0005) |
+| A typed agent comes back in its conversation or as a shell | `lookUp` reads the saved agent | `typedSavedFor`; `agentTyped`, `typeToAgent` mark it while it runs | Shared: `typedAgentMayReturn` and `launchSessionStart` (decision 0005). Telling the agent is shared (`typedAgent`) |
 | Only terminal and agent sessions are kept in the host | `startSession`, `adopt` | `keptIfWanted` | Twice |
 | Status: probe answer, reports, prompts, resets | `takeEvent`, `answerProbe` | `print` | Shared scanner and records (`src/shared/program-status.ts`); the probe's rate limit is in terminals.ts and again in session-host-alerts.ts, not in the mock |
 | When a session became Working | `changed` | `print`, `end`, `goOnAsShell` | Shared: `withWorkingSince`, `recordsForWindow` |
@@ -165,7 +166,8 @@ take as options:
   (`asWin32KeyEvents(PROBE_ANSWER)`).
 - No SIGHUP on Windows; closing the pseudo console hangs up (`hangUp`).
 - A `.cmd` or `.bat` agent, or a Timber batch file for a rebase note, is
-  refused on Windows (`batchRefusal`, `startOfLaunch`).
+  refused on Windows. Since issue 1286 this is in
+  `src/shared/session-launch.ts`, which takes `windows` as an option.
 - `PATH` or `Path`.
 
 The machine, which stays in the main process whatever is decided:
@@ -175,9 +177,9 @@ The machine, which stays in the main process whatever is decided:
   other terminals taken out.
 - Finding the shell (`shellOf` with `Bun.which` and `isExecutable`; the
   choice itself, `pickShell` and `pickWindowsShell`, is pure and in
-  `src/shared/terminal.ts`), executables on the PATH,
-  links followed, `env VAR=... program` read through (issue 659), and a
-  config folder expanded against `HOME`.
+  `src/shared/terminal.ts`), executables on the PATH, and
+  links followed. How `env VAR=... program` is read through (issue 659) and
+  a config folder expanded is shared since issue 1286, over these.
 - Process sessions: what a shell leaves, signalled by group, and killed
   after a moment (`process-session.ts`).
 - The session host's protocol (docs/decision-kept-sessions.md).

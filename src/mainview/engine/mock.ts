@@ -9,6 +9,7 @@ import { type AlertSettings, type StatusNotice, createAlertRunner } from "../../
 import { type ChooseSoundResult, type SoundChoice, type SoundOutcome, readSoundChoice } from "../../shared/sound-setting";
 import { type SavedDispatches, WORKERS_AT_ONCE } from "../../shared/dispatch-queue";
 import { programByName, resumeAfterSave } from "../../shared/dispatch-offer";
+import { launchOfEditor } from "../../shared/agent-launch";
 import { forgetCrewRepository, roleFor } from "../../shared/crews";
 import { defaultAgent } from "../../shared/agent-lookup";
 import { createCrewPlanRunner } from "../../shared/crew-plan-runner";
@@ -16,7 +17,7 @@ import { createDispatchRunner } from "../../shared/dispatch-runner";
 import { foundNames, readSetupWaitWith } from "../../shared/setup-wait";
 import { sessionStartsOf } from "../../shared/session-starts";
 import { type AgentSetting, agentCommand } from "../../shared/agent";
-import { type AgentId, agentByExecutable } from "../../shared/agent-registry";
+import type { AgentId } from "../../shared/agent-registry";
 import { createEngineEventHub } from "../../shared/engine-events";
 import { type CrewControls, createMockCrew } from "./mock-crew";
 import type { Engine } from "../../shared/engine";
@@ -41,7 +42,7 @@ import {
 	renameGroupIn,
 } from "../../shared/repository-groups";
 import { describeCommandLine } from "../../shared/command-line";
-import { type EditorSetting, editorCommand, editorSessionName, editorStartedResult, editorTarget, otherExecutableNames } from "../../shared/editor";
+import { type EditorSetting, editorCommand, editorStartedResult, editorTarget, otherExecutableNames } from "../../shared/editor";
 import { notFoundOnPath } from "../../shared/search-path";
 import { type Preferences, applyPreferenceChange, defaultPreferences } from "../../shared/preferences";
 import { type RepositoryAgents, forgetRepositoryAgent, pickOf, readRepositoryAgentChange, repositoryAgentsOf, withRepositoryAgents } from "../../shared/repository-agents";
@@ -1065,10 +1066,14 @@ export function mockTimberFor(choice: TimberChoice): TimberStatus {
  * the answer between looks, for example to act out an install before Retry.
  * Without it, the answer follows the saved Timber choice (`mockTimberFor`).
  */
-/** The agent of the registry a saved agent runs, as the main process tells it for the simple commands the mock has: the one picked for its row, else the one its executable is by name. */
+/**
+ * The agent of the registry a saved agent runs, as the main process names it
+ * (`commandProgramOf`): the one picked for its row, else the one its
+ * executable is by name, through `env` too. No file is followed in the browser.
+ */
 function mockProgramOf(agent: AgentSetting): { name: string; agent: AgentId | null } {
 	const built = agentCommand(agent);
-	return { name: agent.name, agent: agent.agent ?? (built.ok ? agentByExecutable(built.executable)?.id ?? null : null) };
+	return { name: agent.name, agent: built.ok ? programByName(built.executable, built.arguments, agent.agent ?? null) : agent.agent ?? null };
 }
 
 export function createMockEngine(
@@ -1388,7 +1393,7 @@ export function createMockEngine(
 				// As the main process does: a terminal editor starts in a new session of the worktree.
 				const started = await terminals.openEditorTerminal(
 					{ repository: request.repository, worktree: request.worktree, cols: 80, rows: 24 },
-					{ name: editorSessionName(built.executable), executable: built.executable, arguments: built.arguments },
+					launchOfEditor(built.executable, built.arguments),
 				);
 				return editorStartedResult(started, command);
 			}

@@ -10,7 +10,8 @@ import { FOLDER_VARIABLES, createSessionLayout, endedKey, sessionsFilePath } fro
 import { type SavedTyped, parseSavedSessions } from "../src/shared/saved-sessions";
 import { typedAgent } from "../src/shared/typed-agent";
 import type { ConversationStore } from "../src/shared/agent-registry";
-import { type AgentLaunch, OTHER_TERMINAL_VARIABLES, PART_LIMIT, type TerminalDependencies, type TerminalSessions, createTerminalSessions, sessionEnvironment } from "../src/bun/terminals";
+import type { AgentLaunch } from "../src/shared/agent-launch";
+import { OTHER_TERMINAL_VARIABLES, PART_LIMIT, type TerminalDependencies, type TerminalSessions, createTerminalSessions, sessionEnvironment } from "../src/bun/terminals";
 import { startPseudoTerminal } from "../src/bun/pseudo-terminal";
 import { type AgentReviewSetting, AGENT_REVIEWS_VARIABLE, REVIEW_PUBLISH_VARIABLE } from "../src/shared/agent-review-setting";
 import type { AgentSetting } from "../src/shared/agent";

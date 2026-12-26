@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type EditorDependencies, createEditorLauncher } from "../src/bun/editor";
-import type { AgentLaunch } from "../src/bun/terminals";
+import type { AgentLaunch } from "../src/shared/agent-launch";
 import { type EditorSetting } from "../src/shared/editor";
 import type { Repository } from "../src/shared/model";
 import type { OpenTerminalRequest, OpenTerminalResult, TerminalSession } from "../src/shared/terminal";

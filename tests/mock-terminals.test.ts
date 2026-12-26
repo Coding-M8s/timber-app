@@ -1,13 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import {
-	type MockLaunch, type MockSessionParts, actedOf, agentStartOf, commandOf, greetingOf, launchOf, launchWhat,
-	MOCK_RESOLVE_FAILURE, createMockTerminals, launchedShell, restoredNamesOf, resumeNoteOf, sessionBaseNameOf, sessionKindOf, sessionOf,
+	type MockSessionParts, actedOf, greetingOf, MOCK_RESOLVE_FAILURE, createMockTerminals, mockLaunchComputer, sessionOf, startNoteOf,
 } from "../src/mainview/engine/mock-terminals";
-import { sampleRepositories } from "../src/mainview/engine/mock";
+import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
+import { launchOfEditor } from "../src/shared/agent-launch";
+import type { ArenaLaunch } from "../src/shared/arenas";
+import { type LaunchPlace, type LaunchPlan, launchSessionStart } from "../src/shared/session-launch";
 import { createEngineEventHub } from "../src/shared/engine-events";
 import type { AgentSetting } from "../src/shared/agent";
 import { SLEEP_REFUSALS } from "../src/shared/sleep";
-import type { OpenTerminalRequest, OpenTerminalResult } from "../src/shared/terminal";
+import type { OpenTerminalRequest } from "../src/shared/terminal";
 import type { WorkflowList } from "../src/shared/workflows";
 
 const worktree = sampleRepositories[0]!.worktrees[1]!;
@@ -15,15 +17,18 @@ const base: OpenTerminalRequest = { repository: "/work/timber", worktree: worktr
 const asked = (extra: Partial<OpenTerminalRequest> = {}): OpenTerminalRequest => ({ ...base, ...extra });
 const claude: AgentSetting = { name: "Claude", command: "claude" };
 const agents = () => [claude];
-const editor = { name: "nvim", executable: "nvim", arguments: ["."] };
+const editor = launchOfEditor("nvim", ["."]);
 const command = { kind: "command" as const, name: "Build", text: "bun run build" };
 const promptChop = { kind: "prompt" as const, text: "hi" };
 const CONVERSATION = "0b7a1c2e-3d4f-4a5b-8c6d-7e8f9a0b1c2d";
-const launch = (extra: Partial<MockLaunch> = {}): MockLaunch => ({ name: "Claude", executable: "claude", arguments: [], command: "The command of Claude", section: "Settings, Agents", ...extra });
-const parts = (extra: Partial<MockSessionParts> = {}): MockSessionParts => ({
-	chop: undefined, editor: undefined, launch: null, attempt: null, agent: null, setup: null, savedName: null, shell: "/bin/mock-shell", args: [], ...extra,
-});
-const failedWith = (answer: { ok: true } | { ok: false; result: OpenTerminalResult }) => (answer.ok || !("message" in answer.result) ? null : answer.result.message);
+/** What a new mock session is made from, for a plan of `more` in the worktree. */
+function parts(more: Partial<LaunchPlan> = {}, extra: Partial<LaunchPlace> = {}): MockSessionParts {
+	const plan: LaunchPlan = { chop: undefined, attempt: null, agent: null, multiplexer: null, signIn: null, run: null, workflow: null, ...more };
+	const launched = launchSessionStart(plan, { request: base, editor: undefined, branch: "main", typed: null, typedRows: [], ...extra }, mockLaunchComputer([]));
+	if (!launched.ok) throw new Error(JSON.stringify(launched.result));
+	return { chop: plan.chop, agent: plan.agent, launched };
+}
+const attempt = (argv: string[]) => ({ label: "a1", launch: { outcome: "ready" as const, argv, cwd: "/work", environment: {}, unset: [] } });
 
 describe("the mock's open decides as the main process", () => {
 	const terminals = () => createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), agents);
@@ -178,8 +183,17 @@ describe("an agent typed into a Terminal chip in the mock sleeps again after eac
 		expect(fromRow).toMatchObject({ name: "Claude work", kind: "agent", program: "claude" });
 		await mock.sleepSessions({ sessions: [fromRow.id] });
 		rows = [{ ...row, command: "claude-work --model opus" }];
+		// The wrapper's own name is no agent's, so without its row it is a shell, as in the app (issue 1286).
+		expect(await open(mock, { restore: tag })).toMatchObject({ kind: "terminal", shell: "/bin/mock-shell" });
+	});
+
+	test("one whose row no longer runs it alone comes back by the name it was typed as, with nothing of the row's", async () => {
+		let rows: AgentSetting[] = [{ name: "Mine", command: "claude" }];
+		const mock = terminals(() => rows);
+		await mock.sleepSessions({ sessions: [await typing(mock)] });
+		rows = [{ name: "Mine", command: "claude --model opus" }];
 		const byName = await open(mock, { restore: tag });
-		expect(byName.name).toBe("Claude Code");
+		expect(byName).toMatchObject({ name: "Claude Code", kind: "agent" });
 		expect(byName.command).not.toContain("--model");
 	});
 });
@@ -258,146 +272,9 @@ describe("columns a phone lends (issue 862)", () => {
 	});
 });
 
-describe("restoredNamesOf", () => {
-	const restore = { worktree: "w", index: 0 };
-
-	test("an agent from Settings keeps its conversation, name, and place", () => {
-		expect(restoredNamesOf(asked({ resume: CONVERSATION, name: " Mine ", restore }), undefined, claude, null, null)).toEqual({ resume: CONVERSATION, savedName: "Mine", restored: restore });
-	});
-
-	test("a conversation only for an agent from Settings, and only as a UUID", () => {
-		expect(restoredNamesOf(asked({ resume: CONVERSATION }), undefined, null, null, null).resume).toBeNull();
-		expect(restoredNamesOf(asked({ resume: "nope" }), undefined, claude, null, null).resume).toBeNull();
-	});
-
-	test("no name or place for setup, an attempt, a workflow's own agent; no name for a chop", () => {
-		const request = asked({ name: "Mine", restore });
-		expect(restoredNamesOf(request, undefined, null, ["/bin/timber"], null)).toEqual({ resume: null, savedName: null, restored: null });
-		expect(restoredNamesOf(request, undefined, null, null, { label: "a1", argv: [] })).toEqual({ resume: null, savedName: null, restored: null });
-		expect(restoredNamesOf(asked({ name: "Mine", restore, workflowAgent: { workflow: "w" } }), undefined, null, null, null)).toEqual({ resume: null, savedName: null, restored: null });
-		expect(restoredNamesOf(request, command, null, null, null)).toEqual({ resume: null, savedName: null, restored: restore });
-		// Nor for an editor or a login, as the main process has it.
-		expect(restoredNamesOf(request, undefined, null, null, null, true)).toEqual({ resume: null, savedName: null, restored: null });
-	});
-});
-
-describe("launchOf", () => {
-	test("the agent from Settings, then the editor, then the workflow's", () => {
-		expect(launchOf(editor, claude, launch({ name: "w" }))).toEqual({ ok: true, launch: launch() });
-		expect(launchOf(editor, null, launch({ name: "w" }))).toEqual({ ok: true, launch: { name: "nvim", executable: "nvim", arguments: ["."], command: "The editor command", section: "Settings, Editor" } });
-		expect(launchOf(undefined, null, launch({ name: "w" }))).toEqual({ ok: true, launch: launch({ name: "w" }) });
-		expect(launchOf(undefined, null, null)).toEqual({ ok: true, launch: null });
-	});
-
-	test("an agent command that cannot be split", () => {
-		expect(failedWith(launchOf(undefined, { name: "Bad", command: "" }, null))).toEndWith("Change it in Settings, Agents. Nothing was started.");
-	});
-});
-
-describe("launchWhat and launchedShell", () => {
-	test("names the launch", () => {
-		expect(launchWhat(launch(), editor, null)).toBe("the editor");
-		expect(launchWhat(launch(), undefined, claude)).toBe("Claude");
-		expect(launchWhat(launch({ name: "review" }), undefined, null)).toBe("the agent of the review workflow");
-	});
-
-	test("a plain shell without a launch", () => {
-		expect(launchedShell(null, undefined, null, [])).toEqual({ ok: true, shell: "/bin/mock-shell", args: [] });
-	});
-
-	test("found on the PATH, or a full path", () => {
-		expect(launchedShell(launch({ arguments: ["-c"] }), undefined, claude, [])).toEqual({ ok: true, shell: "/usr/local/bin/claude", args: ["-c"] });
-		expect(launchedShell(launch({ executable: "/opt/claude" }), undefined, claude, ["claude"])).toEqual({ ok: true, shell: "/opt/claude", args: [] });
-	});
-
-	test("a relative path, or a missing executable", () => {
-		expect(launchedShell(launch({ executable: "bin/claude" }), undefined, claude, [])).toMatchObject({ ok: false, result: { outcome: "failed", command: "bin/claude" } });
-		expect(launchedShell(launch(), undefined, claude, ["claude"])).toMatchObject({ ok: false, result: { outcome: "not-found", executable: "claude", command: "claude" } });
-	});
-});
-
-describe("agentStartOf", () => {
-	test("an agent that cannot go back to a conversation starts as it is", () => {
-		expect(agentStartOf({ name: "Shell", command: "bash" }, launch({ executable: "bash" }), ["-l"], CONVERSATION, [])).toEqual({ resumable: null, conversation: null, args: ["-l"] });
-	});
-
-	test("the conversation asked for, when it is still there", () => {
-		const started = agentStartOf(claude, launch(), [], CONVERSATION, []);
-		expect(started.resumable).toBe("claude");
-		expect(started.conversation).toBe(CONVERSATION);
-		expect(started.args).toContain(CONVERSATION);
-	});
-
-	test("a new conversation when none is asked for or it is gone", () => {
-		for (const [resume, gone] of [[null, []], [CONVERSATION, [CONVERSATION]]] as const) {
-			const started = agentStartOf(claude, launch(), [], resume, gone);
-			expect(started.conversation).not.toBeNull();
-			expect(started.conversation).not.toBe(CONVERSATION);
-			expect(started.args).toContain(started.conversation!);
-		}
-	});
-});
-
-describe("an agent from Settings whose command starts with env (issue 659)", () => {
-	const envClaude: AgentSetting = { name: "Personal", command: "env CLAUDE_CONFIG_DIR=/x claude -c" };
-	const envLaunch = launch({ name: "Personal", executable: "env", arguments: ["CLAUDE_CONFIG_DIR=/x", "claude", "--model", "m"] });
-
-	test("its words go right after the program, and the session's shell is the agent", () => {
-		const started = agentStartOf(envClaude, envLaunch, envLaunch.arguments, CONVERSATION, []);
-		expect(started).toEqual({ resumable: "claude", conversation: CONVERSATION, args: ["CLAUDE_CONFIG_DIR=/x", "claude", "--resume", CONVERSATION, "--model", "m"] });
-		const session = sessionOf("t", base, worktree, parts({ launch: envLaunch, agent: envClaude, shell: "/usr/local/bin/env", args: started.args }), [], () => "plain");
-		expect(session).toMatchObject({ shell: "/usr/local/bin/claude", program: "claude", command: `/usr/local/bin/env CLAUDE_CONFIG_DIR=/x claude --resume ${CONVERSATION} --model m` });
-	});
-
-	test("another program, or an env option, starts as typed", () => {
-		const plain = launch({ executable: "env", arguments: ["A=1", "sh"] });
-		expect(agentStartOf({ name: "Plain", command: "env A=1 sh" }, plain, plain.arguments, CONVERSATION, [])).toEqual({ resumable: null, conversation: null, args: ["A=1", "sh"] });
-		const optioned = launch({ executable: "env", arguments: ["-i", "claude"] });
-		expect(agentStartOf({ name: "Opt", command: "env -i claude", agent: "claude" }, optioned, optioned.arguments, CONVERSATION, [])).toEqual({ resumable: null, conversation: null, args: ["-i", "claude"] });
-		expect(sessionOf("t", base, worktree, parts({ launch: plain, agent: { name: "Plain", command: "env A=1 sh" }, shell: "/usr/local/bin/env", args: ["A=1", "sh"] }), [], () => "plain").shell).toBe("/usr/local/bin/env");
-	});
-});
-
-describe("commandOf", () => {
-	const launched = { shell: "/usr/local/bin/claude", args: ["-c"] };
-
-	test("the attempt's command, then setup's, then the launch's", () => {
-		expect(commandOf(launched, null, { label: "a1", argv: ["codex", "go"] })).toEqual({ shell: "/usr/local/bin/codex", args: ["go"] });
-		expect(commandOf(launched, null, { label: "a1", argv: ["/opt/codex"] })).toEqual({ shell: "/opt/codex", args: [] });
-		expect(commandOf(launched, ["/bin/timber", "open"], null)).toEqual({ shell: "/bin/timber", args: ["open"] });
-		expect(commandOf(launched, null, null)).toBe(launched);
-	});
-});
-
-describe("sessionKindOf and sessionBaseNameOf", () => {
-	test("a paused rebase's session is Resolve", () => {
-		expect(sessionBaseNameOf(asked({ timberRebaseResolve: {} }), parts(), "main", () => "plain")).toBe("Resolve");
-	});
-
-	test("the kind", () => {
-		expect(sessionKindOf(parts({ editor }))).toBe("editor");
-		expect(sessionKindOf(parts({ launch: launch() }))).toBe("agent");
-		expect(sessionKindOf(parts({ attempt: { label: "a1", argv: [] } }))).toBe("agent");
-		expect(sessionKindOf(parts({ setup: ["/bin/timber"] }))).toBe("timber");
-		expect(sessionKindOf(parts())).toBe("terminal");
-	});
-
-	test("the name before it is made unique", () => {
-		const plain = () => "plain" as const;
-		let asks = 0;
-		const counted = () => (asks++, "branch" as const);
-		expect(sessionBaseNameOf(base, parts({ chop: command }), "main", counted)).toBe("Build");
-		expect(sessionBaseNameOf(base, parts({ attempt: { label: "a1", argv: [] } }), "main", counted)).toBe("a1");
-		expect(sessionBaseNameOf(asked({ timberWorktreeSetup: {} }), parts(), "main", counted)).toBe("Setup");
-		expect(asks).toBe(0);
-		expect(sessionBaseNameOf(base, parts({ launch: launch() }), "main", plain)).toBe("Claude");
-		expect(sessionBaseNameOf(base, parts(), "main", plain)).toBe("Terminal");
-	});
-});
-
 describe("sessionOf", () => {
 	test("a running session in the worktree, named apart", () => {
-		const session = sessionOf("mock-terminal-9", base, worktree, parts({ launch: launch(), agent: claude, shell: "/usr/local/bin/claude", args: ["-c"] }), ["Claude"], () => "plain");
+		const session = sessionOf("mock-terminal-9", base, worktree, parts({ agent: { name: "Claude", command: "claude -c" } }), ["Claude"], () => "plain");
 		expect(session).toMatchObject({
 			id: "mock-terminal-9", kind: "agent", name: "Claude 2", worktree: worktree.id, path: worktree.path, shell: "/usr/local/bin/claude",
 			command: "/usr/local/bin/claude -c", state: { kind: "running" }, program: "claude",
@@ -408,44 +285,148 @@ describe("sessionOf", () => {
 	test("a shell has no program; a prompt chop is pending", () => {
 		expect("program" in sessionOf("t", base, worktree, parts(), [], () => "plain")).toBe(false);
 		// A name saved from before is not numbered, though it is taken.
-		expect(sessionOf("t", base, worktree, parts({ savedName: "Mine" }), ["Mine"], () => "plain").name).toBe("Mine");
-		expect(sessionOf("t", base, worktree, parts({ chop: promptChop, launch: launch() }), [], () => "plain").prompt).toEqual({ state: "pending" });
-		expect(sessionOf("t", base, worktree, parts({ chop: { ...promptChop, review: true }, launch: launch() }), [], () => "plain").prompt).toEqual({ state: "pending", what: "review" });
+		expect(sessionOf("t", base, worktree, parts({}, { request: asked({ name: "Mine" }) }), ["Mine"], () => "plain").name).toBe("Mine");
+		expect(sessionOf("t", base, worktree, parts({ chop: promptChop, agent: claude }), [], () => "plain").prompt).toEqual({ state: "pending" });
+		expect(sessionOf("t", base, worktree, parts({ chop: { ...promptChop, review: true }, agent: claude }), [], () => "plain").prompt).toEqual({ state: "pending", what: "review" });
+	});
+
+	test("the name before it is made unique, naming read only where it is used", () => {
+		let asks = 0;
+		const counted = () => (asks++, "branch" as const);
+		const named = (made: MockSessionParts, naming: () => "plain" | "branch" = counted) => sessionOf("t", base, worktree, made, [], naming).name;
+		expect(named(parts({ chop: command }))).toBe("Build");
+		expect(named(parts({ run: { timber: "/bin/timber", arguments: [], name: "Setup", what: "Setup" } }))).toBe("Setup");
+		expect(asks).toBe(0);
+		expect(named(parts({ attempt: attempt(["codex"]) }))).toBe("a1");
+		expect(named(parts({ agent: claude }), () => "plain")).toBe("Claude");
+		expect(named(parts(), () => "plain")).toBe("Terminal");
+	});
+
+	test("through env, the session's shell and program are the agent's (issue 659)", () => {
+		const session = sessionOf("t", base, worktree, parts({ agent: { name: "Personal", command: "env CLAUDE_CONFIG_DIR=/x claude --model m" } }), [], () => "plain");
+		expect(session).toMatchObject({ shell: "/usr/local/bin/claude", program: "claude" });
+		expect(session.command).toStartWith("/usr/local/bin/env CLAUDE_CONFIG_DIR=/x claude --session-id ");
 	});
 });
 
-describe("resumeNoteOf and greetingOf", () => {
+describe("startNoteOf and greetingOf", () => {
 	const session = sessionOf("t", base, worktree, parts(), [], () => "plain");
+	const resumed = (gone: boolean) => {
+		const made = parts({ agent: claude }, { request: asked({ resume: CONVERSATION }) });
+		return { ...made, launched: { ...made.launched, start: { ...made.launched.start, missing: gone } } };
+	};
 
 	test("the note shows only when the conversation asked for was not used", () => {
-		expect(resumeNoteOf(claude, CONVERSATION, "other")).toContain("Claude started fresh");
-		expect(resumeNoteOf(claude, CONVERSATION, CONVERSATION)).toBe("");
-		expect(resumeNoteOf(claude, null, "other")).toBe("");
-		expect(resumeNoteOf(null, CONVERSATION, "other")).toBe("");
+		expect(startNoteOf(resumed(true))).toContain("Claude started fresh");
+		expect(startNoteOf(resumed(false))).toBe("");
+		expect(startNoteOf(parts())).toBe("");
 	});
 
 	test("an agent greets with bracketed paste on; an attempt without; a shell as a shell", () => {
-		expect(greetingOf(session, { launch: launch(), attempt: null }, "N")).toBe(`NA pretend Terminal in ${worktree.path}, started as /bin/mock-shell. Nothing runs in the browser. Try exit.\r\n\x1b[?2004h`);
-		expect(greetingOf(session, { launch: null, attempt: { label: "a1", argv: [] } }, "")).toEndWith("Try exit.\r\n");
-		expect(greetingOf(session, { launch: null, attempt: null }, "")).toBe(`A pretend shell in ${worktree.path}. Try pwd, clear, or exit.\r\n`);
+		expect(greetingOf(session, parts({ agent: claude }).launched, "N")).toBe(`NA pretend Terminal in ${worktree.path}, started as /bin/mock-shell. Nothing runs in the browser. Try exit.\r\n\x1b[?2004h`);
+		expect(greetingOf(session, parts({ attempt: attempt(["codex"]) }).launched, "")).toEndWith("Try exit.\r\n");
+		expect(greetingOf(session, parts().launched, "")).toBe(`A pretend shell in ${worktree.path}. Try pwd, clear, or exit.\r\n`);
 	});
 });
 
 describe("actedOf", () => {
 	const session = sessionOf("t", base, worktree, parts(), [], () => "plain");
-	const none = { resumable: null, conversation: null };
 
 	test("an agent's acted state", () => {
-		const acted = actedOf(session, asked({ cols: 100, rows: 30 }), parts({ launch: launch(), agent: claude, savedName: "Mine", chop: promptChop }), { resumable: "claude", conversation: CONVERSATION }, { worktree: "w", index: 1 }, "Terminal");
+		const restore = { worktree: "w", index: 1 };
+		const made = parts({ agent: claude }, { request: asked({ resume: CONVERSATION, name: "Mine", restore }) });
+		const acted = actedOf(session, asked({ cols: 100, rows: 30 }), { ...made, chop: promptChop }, "Terminal");
 		expect(acted).toMatchObject({
 			size: { cols: 100, rows: 30 }, agent: "Claude", launchName: "Claude", resumable: "claude", conversation: CONVERSATION, renamed: true,
-			restored: { worktree: "w", index: 1 }, waiting: { text: "hi", review: false },
+			restored: restore, waiting: { text: "hi", review: false },
 		});
 	});
 
 	test("an attempt, and a plain shell", () => {
-		expect(actedOf(session, base, parts({ attempt: { label: "a1", argv: [] } }), none, null, "Terminal")).toMatchObject({ agent: null, launchName: "a1", renamed: false, waiting: null });
-		expect(actedOf(session, base, parts({ chop: command }), none, null, "Terminal")).toMatchObject({ launchName: "", waiting: null });
+		expect(actedOf(session, base, parts({ attempt: attempt(["codex"]) }), "Terminal")).toMatchObject({ agent: null, launchName: "a1", attempt: true, renamed: false, waiting: null });
+		expect(actedOf(session, base, parts({ chop: command }), "Terminal")).toMatchObject({ launchName: "Terminal", conversation: null, waiting: null });
+	});
+});
+
+describe("the mock launches as the main process does (issue 1286)", () => {
+	const ready = () => ({ state: "ready" as const, source: "path" as const, path: "/usr/local/bin/timber", version: "0.5.7" });
+	const listing = (args: string[], name = "claude") => async () => ({ ok: true, workflows: [{ name: "implement", description: null, agent: { kind: "command", command: name, args } }] }) as WorkflowList;
+	const terminals = (rows: readonly AgentSetting[] = [claude], workflows?: () => Promise<WorkflowList>, launches?: () => ArenaLaunch) =>
+		createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), () => rows, ready, undefined, launches, workflows);
+
+	async function opened(mock: ReturnType<typeof terminals>, extra: Partial<OpenTerminalRequest>) {
+		const result = await mock.openTerminal(asked(extra));
+		if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
+		return result.session;
+	}
+	const CODEX: AgentSetting = { name: "Codex", command: "codex" };
+	const wake = async (mock: ReturnType<typeof terminals>, index: number) => (await mock.listSleepingSessions({ repository: base.repository, worktree: worktree.path }))[index];
+
+	test("a sleeping chip's preview names the program of a command that picks its own conversation, and says the saved one is lost", async () => {
+		let rows = [claude];
+		const mock = createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), () => rows);
+		const session = await opened(mock, { agent: "Claude" });
+		await mock.sleepSessions({ sessions: [session.id] });
+		rows = [{ name: "Claude", command: "claude --continue" }];
+		expect(await wake(mock, 0)).toMatchObject({ program: "claude", command: "/usr/local/bin/claude --continue", note: "The saved conversation was not found, so Claude started fresh." });
+	});
+
+	test("an arena attempt whose executable is not found, or is a relative path, starts nothing", async () => {
+		for (const [argv, missing, message] of [[["codex"], ["codex"], "Could not start a1. \"codex\" was not found"], [["bin/codex"], [], "The command Timber gives for a1 starts with the relative path bin/codex."]] as const) {
+			const mock = terminals([], undefined, () => ({ outcome: "ready", argv: [...argv], cwd: worktree.path, environment: {}, unset: [] }));
+			mock.missingExecutables(missing);
+			const result = await mock.openTerminal(asked({ arenaAttempt: { arena: "x", attempt: "a1" } }));
+			expect("message" in result ? result.message : result.outcome).toContain(message);
+		}
+	});
+
+	test("an executable not found by its full path is said as the app says it", async () => {
+		const full = terminals([{ name: "Claude", command: "/opt/claude" }]);
+		full.missingExecutables(["/opt/claude"]);
+		expect(await full.openTerminal(asked({ agent: "Claude" }))).toMatchObject({ outcome: "not-found", message: "Could not start Claude. There is no executable file at /opt/claude." });
+	});
+
+	test("a Cursor CLI a workflow started wakes in its conversation", async () => {
+		const mock = terminals([], listing([], "cursor-agent"));
+		const session = await opened(mock, { workflowAgent: { workflow: "implement" } });
+		await mock.sleepSessions({ sessions: [session.id] });
+		const woken = await opened(mock, { restore: { worktree: worktree.id, index: 0 } });
+		expect(woken).toMatchObject({ kind: "agent", program: "cursor" });
+		expect(woken.command).toStartWith("/usr/local/bin/cursor-agent --resume ");
+	});
+
+	test("Codex's pretend conversation is the session's, never the preview's, and a gone one is noted", async () => {
+		const gone = "0b7a1c2e-3d4f-4a5b-8c6d-7e8f9a0b1c2e";
+		const mock = terminals([CODEX]);
+		mock.missingConversations([gone]);
+		const session = await opened(mock, { agent: "Codex", resume: gone });
+		expect(mock.conversationOf(session.id)).not.toBeNull();
+		expect(session.command).toBe("/usr/local/bin/codex");
+		expect((await mock.readTerminal(session.id))!.data).toContain("Codex started fresh");
+		await mock.sleepSessions({ sessions: [session.id] });
+		expect(await wake(mock, 0)).toMatchObject({ program: "codex" });
+	});
+
+	test("the phone's starts name the program an agent behind env runs", async () => {
+		const engine = createMockEngine();
+		const preferences = await engine.loadPreferences();
+		await engine.savePreferences({ ...preferences, agents: [{ name: "Behind", command: "env A=1 codex" }] });
+		expect((await engine.listSessionStarts()).agents).toEqual([{ name: "Behind", program: "codex" }]);
+	});
+
+	test("a typed agent's shell in its place is named as the app names a shell", async () => {
+		const mock = createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), () => [], undefined, () => "branch");
+		const typed = await opened(mock, {});
+		mock.writeTerminal(typed.id, "claude\r");
+		const conversation = mock.conversationOf(typed.id)!;
+		await mock.sleepSessions({ sessions: [typed.id] });
+		mock.missingConversations([conversation]);
+		expect(await opened(mock, { restore: { worktree: worktree.id, index: 0 } })).toMatchObject({ kind: "terminal", name: `Terminal: ${worktree.branch}` });
+	});
+
+	test("an editor's session is an editor's", async () => {
+		const result = await terminals().openEditorTerminal(asked(), editor);
+		expect(result).toMatchObject({ outcome: "opened", session: { kind: "editor", name: "nvim", command: "/usr/local/bin/nvim ." } });
 	});
 });
 

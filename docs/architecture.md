@@ -50,6 +50,13 @@ shared:
   words for what did not start (`resolveSessionStart`), see
   [decision 0005](decisions/0005-session-start.md). The checks of one part of
   a request are in `src/shared/open-request.ts`.
+- What that session launches, in `src/shared/session-launch.ts`: the
+  executable, an agent read through `env`, the conversation it goes back to,
+  a typed agent's way back, the refusals of a Windows batch file, and the
+  preview (`launchSessionStart`, `startPreviewOf`). The command before it is
+  looked up is in `src/shared/agent-launch.ts`, and the lookup's rules in
+  `src/shared/executable-lookup.ts`. It asks the computer through
+  `LaunchComputer`, which the mock pretends.
 - Running `timber rebase --resolve` in a session: `requestedResolveOf`,
   `resolveCommandOf`, and `noPausedRebase` in `src/shared/open-request.ts`,
   with the arguments from `rebaseResolveArguments` in
@@ -11160,7 +11167,7 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
       name, as a wrapper such as `claude-personal` that sets
       `CLAUDE_CONFIG_DIR` and runs `claude` leaves it; started by its name,
       it gets its folder variable set to it (`typedLaunchOf` in
-      `src/bun/terminals.ts`), and its conversation is looked for there.
+      `src/shared/session-launch.ts`), and its conversation is looked for there.
       A folder beside a row, or one that is not a full path on one line, is
       not read (`readTyped`).
       The window opens it as the shell it was, with its restore tag; the
@@ -11426,7 +11433,7 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     daemon does with `setsid` on Linux, goes on.
   - *Agents* must be their own executables. One that resolves to a `.cmd` or
     `.bat` file, such as an npm launcher, is refused with a message, as
-    "Open in editor" does (`isWindowsBatch` in `src/bun/find-executable.ts`):
+    "Open in editor" does (`isWindowsBatch` in `src/shared/executable-lookup.ts`):
     cmd.exe would read `&`, `%`, and `^` in its arguments again. Claude
     Code's and Codex's own installers put a `.exe` on the PATH.
   - *The status probe's answer* goes in as win32-input-mode key events,

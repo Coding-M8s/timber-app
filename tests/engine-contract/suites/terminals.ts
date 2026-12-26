@@ -154,6 +154,16 @@ export function terminalSuite(engineName: string, factory: EngineFactory, { skip
 			expect(await ids()).toEqual(before);
 		});
 
+		test("an agent from Settings launches its own executable with its own words, and names its program (issue 1286)", async () => {
+			const opened = await engine().openTerminal({ ...request(scene().linked), agent: "Codex" });
+			if (opened.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(opened)}`);
+			expect(opened.session).toMatchObject({ kind: "agent", name: "Codex", program: "codex" });
+			// The mock's pretend PATH and the scene's own folder find it in different places.
+			expect(opened.session.command).toMatch(/\/codex --full-auto$/);
+			expect(opened.session.shell).toMatch(/\/codex$/);
+			await closeAndWait(opened.session.id);
+		});
+
 		test("Sign in runs only the saved row's executable and the registry's login, as shown, in a session of its own (issue 348)", async () => {
 			const opened = await engine().openTerminal({ ...request(scene().linked), signIn: { agent: "Codex", shown: "codex login" } });
 			if (opened.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(opened)}`);
