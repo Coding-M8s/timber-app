@@ -17,6 +17,7 @@ import type { KeyPlaces } from "../shared/key-places";
 import type { SpeechService } from "../shared/speech-service";
 import type { EventHub } from "./event-hub";
 import type { FileChanges } from "./file-changes";
+import type { FileOverlaps } from "./file-overlaps";
 import { type PhoneCore, type PhoneRuleParts, phoneCore } from "./phone-handlers";
 import { withoutDoneMessage } from "./phone-push";
 import type { SavedPreferences } from "./preferences";
@@ -42,7 +43,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "readFileOverlaps";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
@@ -91,6 +92,7 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	/** The window's own instances; the phones' are in `phone` (see ./engine-parts.ts). */
 	commitHistory: CommitHistory;
 	textSearch: Pick<WorktreeTextSearch, "search">;
+	fileOverlaps: Pick<FileOverlaps, "read">;
 	phone: { commitHistory: CommitHistory; textSearch: Pick<WorktreeTextSearch, "search"> };
 	trialSections: TrialSections;
 	botOverviews: Pick<BotOverviews, "share" | "read">;
@@ -177,6 +179,7 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 		setWorktreeTag: request => parts.sidebarTags.setWorktreeTag(request),
 		setHeaderColor: (target, color) => parts.sidebarTags.setHeaderColor(target, color),
 		readFileChanges: request => fileChanges.read(request),
+		readFileOverlaps: request => parts.fileOverlaps.read(request),
 		readFileDiff: request => fileChanges.diff(request),
 		readChangedFile: request => fileChanges.readChangedFile(request),
 		stageFiles: request => fileChanges.stage(request),

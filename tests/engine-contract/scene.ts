@@ -31,9 +31,14 @@ export const SCENE = {
  */
 export const MERGING = { operation: "merge", conflicted: "tracked.txt" } as const;
 
+/** What the scene has modified in the primary checkout too, for the suite of files two worktrees both change. */
+export const OVERLAPPING = "tracked.txt";
+
 export interface Scene {
 	/** Whether the linked worktree is in the merge `MERGING` describes, in place of its modified and untracked files. */
 	merging: boolean;
+	/** Whether the primary checkout has `OVERLAPPING` modified, as the linked worktree does. */
+	overlapping: boolean;
 	/** The temporary folder that holds everything below. Removed by `removeScene`. */
 	root: string;
 	/** The primary checkout, as Git reports it (links resolved). */
@@ -47,7 +52,7 @@ export interface Scene {
 }
 
 /** Make the scene in a new temporary folder. Each suite makes its own, so a write in one never reaches another. */
-export function makeScene(merging = false): Scene {
+export function makeScene({ merging = false, overlapping = false } = {}): Scene {
 	// Git reports real paths, so resolve the temporary folder once (it is a link on macOS).
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-contract-")));
 	const primary = makeRepository(root, SCENE.name);
@@ -59,10 +64,11 @@ export function makeScene(merging = false): Scene {
 		writeFileSync(join(linked, "tracked.txt"), "two\n");
 		writeFileSync(join(linked, "new.txt"), "new\n");
 	}
+	if (overlapping) writeFileSync(join(primary, OVERLAPPING), "three\n");
 	const unlisted = makeRepository(root, "unlisted");
 	const app = join(root, "app");
 	mkdirSync(app);
-	return { merging, root, primary, linked, app, unlisted };
+	return { merging, overlapping, root, primary, linked, app, unlisted };
 }
 
 /** Commit another `tracked.txt` on each branch, and merge `main` into `feat/x`, which stops on it. */

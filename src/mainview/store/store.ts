@@ -141,6 +141,7 @@ import type { ReviewLinkPlace, ReviewLinkResolution } from "../review-link-forma
 import type { ReviewPlace } from "../review-place";
 import { createFileTree } from "./file-tree";
 import { createFileViewer } from "./file-viewer";
+import { createFileOverlapReads } from "./file-overlaps";
 import { type NewArenaOutcome, createArenaSessions } from "./arena-sessions";
 import { createTerminalSessions, timberSessionStopped } from "./terminal-sessions";
 import { repositoryReads as sharedRepositoryReads, spacedAsks as sharedSpacedAsks } from "./repository-reads";
@@ -2178,6 +2179,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		fetchOpenedReview(reviewBefore);
 		fileTree.follow();
 		fileViewer.follow();
+		fileOverlaps.follow();
 	}
 
 	function toggleSidePanel(view: SidePanelView): boolean {
@@ -3041,6 +3043,14 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (state.repositories.some(repository => repository.path === path)) void reloadOne(path);
 		},
 		unheard,
+	});
+
+	const fileOverlaps = createFileOverlapReads({
+		engine,
+		state: () => state,
+		keep: (repository, overlaps) => update({ fileOverlaps: { ...state.fileOverlaps, [repository]: overlaps } }),
+		schedule,
+		attending: () => attending,
 	});
 
 	/**
