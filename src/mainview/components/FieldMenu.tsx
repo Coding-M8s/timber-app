@@ -8,7 +8,8 @@ import { type ChoiceMenuState, useChoiceMenu } from "./ChoiceMenu";
  * shows the exact command of the entry with the keyboard or the pointer
  * before it runs; what the issue has now runs nothing, except a label,
  * which is taken off. While a change of the field runs, the chip says so
- * and opens nothing. Keys as in Assign to (./ChoiceMenu.tsx).
+ * and opens nothing, and keeps the keyboard (`aria-disabled`, as Assign to's
+ * button). Keys as in Assign to (./ChoiceMenu.tsx).
  */
 export function FieldMenuButton({ tracker, issueKey, menu, value, busy, onPick, children }: {
 	tracker: IssueTracker;
@@ -36,7 +37,7 @@ export function FieldMenuButton({ tracker, issueKey, menu, value, busy, onPick, 
 				aria-controls={state.open ? state.menuId : undefined}
 				aria-label={words.label}
 				title={words.title}
-				disabled={busy}
+				aria-disabled={busy}
 				onClick={state.toggle}
 				onKeyDown={state.onButtonKey}
 			>

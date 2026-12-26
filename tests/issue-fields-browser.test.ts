@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
+import { hasKeyboardAfterFrames, withHeldUpdate } from "./support/held-update";
 
 /**
  * Setting an issue's milestone and labels from the details panel (issue
@@ -51,9 +52,15 @@ describe.skipIf(browserPath === null || process.platform === "win32")("setting f
 		await page.press("ArrowDown");
 		await page.until(`document.activeElement.textContent.startsWith("v0.4")`, "v0.4 has the keyboard");
 		expect(await page.evaluate(`${MENU}.querySelector(".assignee-menu-command").textContent`)).toBe("Runs timber __app-issue-update --tracker=github --milestone=4 -- 41");
-		await page.press("Enter");
-		await page.until(`${MENU} == null`, "the menu closed");
-		await page.until(`${PANEL}.querySelector('[aria-label="Milestone: v0.4. Change it"]') != null`, "the chip shows v0.4");
+		const chip = `document.querySelector('[data-test="milestone"]')`;
+		await withHeldUpdate(page, async held => {
+			await page.press("Enter");
+			await page.until(`${MENU} == null && ${chip}.textContent.includes("Setting")`, "the menu closed and the chip said it sets");
+			expect(await hasKeyboardAfterFrames(page, chip)).toBe(true);
+			await held.release();
+			await page.until(`${PANEL}.querySelector('[aria-label="Milestone: v0.4. Change it"]') != null`, "the chip shows v0.4");
+			expect(await hasKeyboardAfterFrames(page, chip)).toBe(true);
+		});
 		expect(await page.evaluate(updates)).toEqual([["41", { tracker: "github", milestone: "4" }]]);
 	}, 30_000);
 
