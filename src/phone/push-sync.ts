@@ -87,6 +87,25 @@ export async function syncPush(engine: PushEngine, push: BrowserPush): Promise<P
 	return { state: step === "send" || step === "remake" ? { ...state, subscribed: after !== null } : { ...state, subscribed: step === "drop" ? false : state.subscribed }, held: after !== null };
 }
 
+/**
+ * While connected: read the push state (syncPush), and take the desktop's switch changing (issue 867). `update` changes
+ * what the page knows. A change heard before the answer is in (issue 1283) is kept and put over it, since it is as new
+ * or newer; it is this call's own, so the next connection starts without it. The function answered ends both: a late answer changes nothing.
+ */
+export function followPush(engine: PushEngine & Pick<PhoneEngine, "onPushChanged">, push: BrowserPush, update: (change: (before: PushSync) => PushSync) => void): () => void {
+	let live = true;
+	let heard: boolean | null = null;
+	void syncPush(engine, push).then(next => live && update(() => heard === null ? next : desktopSwitched(next, heard)));
+	const stop = engine.onPushChanged(enabled => {
+		heard = enabled;
+		update(before => desktopSwitched(before, enabled));
+	});
+	return () => {
+		live = false;
+		stop();
+	};
+}
+
 /** Turn on: permission first, inside the tap, then the desktop keeps what the phone made. A subscription the desktop did not take is dropped. */
 export async function enablePush(engine: PushEngine, push: BrowserPush, key: string): Promise<void> {
 	const data = await push.enable(key);

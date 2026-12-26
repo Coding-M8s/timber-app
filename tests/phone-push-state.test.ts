@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { BrowserPush } from "../src/phone/platform";
 import { DESKTOP_OFF_REASON, NEEDS_HOME_SCREEN, NEEDS_HTTPS, NO_PUSH, PUSH_BLOCKED, type PushFacts, closeNotices, pushAvailabilityOf, pushRow, resubscribeStep, takesClears } from "../src/phone/push-state";
-import { closeNotice, closeUnheld, desktopSwitched, disablePush, enablePush, stopPush, syncPush, toggleAction, toggled } from "../src/phone/push-sync";
+import { type PushSync, closeNotice, closeUnheld, desktopSwitched, disablePush, enablePush, followPush, stopPush, syncPush, toggleAction, toggled } from "../src/phone/push-sync";
 import type { PushState, PushSubscriptionData } from "../src/shared/phone/push";
 
 const state = (change: Partial<PushState> = {}): PushState => ({ key: "K1", enabled: true, subscribed: false, held: [], ...change });
@@ -170,6 +170,87 @@ describe("syncing on connect", () => {
 		expect(await syncPush(silent, push)).toEqual({ state: null, held: true });
 		const refusing = fakeEngine(state(), true);
 		expect((await syncPush(refusing, push)).held).toBe(true);
+	});
+});
+
+/** A desktop whose answer to readPush waits for the test, and which can say its switch changed. */
+function slowDesktop() {
+	const read = Promise.withResolvers<PushState>();
+	const listeners = new Set<(enabled: boolean) => void>();
+	const engine = {
+		readPush: () => read.promise,
+		setPush: async () => undefined,
+		onPushChanged: (listener: (enabled: boolean) => void) => {
+			listeners.add(listener);
+			return () => void listeners.delete(listener);
+		},
+	};
+	const say = (enabled: boolean) => listeners.forEach(listener => listener(enabled));
+	return { engine, read, say, listeners };
+}
+
+/** What the Settings screen knows while following the desktop, starting from nothing. */
+function followed(desktop: ReturnType<typeof slowDesktop>, push: BrowserPush, page: { known: PushSync } = { known: { state: null, held: false } }) {
+	const stop = followPush(desktop.engine, push, change => void (page.known = change(page.known)));
+	const row = () => pushRow(push.availability(), page.known.state, page.known.held);
+	return { page, row, stop };
+}
+
+/** Let every step of syncPush that can run, run. */
+const settled = () => new Promise(done => setTimeout(done, 0));
+
+describe("following the desktop while connected (issue 1283)", () => {
+	const off = { kind: "desktop-off" as const, reason: DESKTOP_OFF_REASON, steps: [] };
+	const usable = { kind: "switch" as const, on: false, ready: true };
+
+	test.each([[false, off], [true, usable]])("a switch to %p heard while the read is open shows over the older answer", async (enabled, row) => {
+		const desktop = slowDesktop();
+		const page = followed(desktop, fakePush(null).push);
+		desktop.say(enabled);
+		desktop.read.resolve(state({ enabled: !enabled }));
+		await settled();
+		expect(page.row()).toEqual(row);
+	});
+
+	test("one heard after the answer, while the connect is still mending, shows too, and the latest of two wins", async () => {
+		const desktop = slowDesktop();
+		const subscription = Promise.withResolvers<null>();
+		const page = followed(desktop, { ...fakePush(null).push, subscription: () => subscription.promise });
+		desktop.say(true);
+		desktop.read.resolve(state());
+		await settled();
+		desktop.say(false);
+		subscription.resolve(null);
+		await settled();
+		expect(page.row()).toEqual(off);
+		desktop.say(true);
+		expect(page.row()).toEqual(usable);
+	});
+
+	test("one heard before a read that fails invents no answer", async () => {
+		const desktop = slowDesktop();
+		const page = followed(desktop, fakePush(null).push);
+		desktop.say(true);
+		desktop.read.reject(new Error("no"));
+		await settled();
+		expect(page.page.known.state).toBeNull();
+		expect(page.row()).toEqual({ kind: "switch", on: false, ready: false });
+	});
+
+	test("a new connection forgets what the last one heard, and the last one changes nothing more", async () => {
+		const first = slowDesktop();
+		const before = followed(first, fakePush(null).push);
+		first.say(false);
+		before.stop();
+		expect(first.listeners.size).toBe(0);
+		const second = slowDesktop();
+		const after = followed(second, fakePush(null).push, before.page);
+		second.read.resolve(state({ enabled: true }));
+		await settled();
+		expect(after.row()).toEqual(usable);
+		first.read.resolve(state({ enabled: false }));
+		await settled();
+		expect(after.row()).toEqual(usable);
 	});
 });
 

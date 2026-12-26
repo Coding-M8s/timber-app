@@ -651,7 +651,7 @@ The phone keeps one live connection and does not wait for a refresh. This table 
 | Orchestration board: `timber crew ask` questions, and "needs you" on the Workspace row | `crewQuestionsChanged` | At once, with no read. Sent only while Orchestration is on at the desktop. |
 | Orchestration board: the question an agent waits on | the terminal's output and state | As the lines do. |
 | Compare changes: the files and the open diff | `repositoryChanged` | Read again quietly. |
-| Settings: the "Notify this phone" switch | `pushChanged` | At once. |
+| Settings: the "Notify this phone" switch | `pushChanged` | At once. A change heard while the page still reads the switch on connect shows over that answer (issue 1283). |
 
 ### Not instant, on purpose
 
