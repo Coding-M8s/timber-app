@@ -45,7 +45,7 @@ export type ContractEngine = Pick<Engine,
 	| "listRepositories" | "loadRepository" | "listBranches" | "readFileChanges" | "readFileOverlaps" | "stageFiles" | "unstageFiles"
 	| "resolveConflict" | "finishOperation" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff"
 	| "readTrialSections" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "saveTerminalRecording" | "closeTerminal" | "answerTerminal" | "planWithOrchestrator" | "listSleepingSessions" | "wakeSession"
-	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "changeDispatchQueue"
+	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "readMergedName" | "changeDispatchQueue"
 	| "savePreferences" | "readDispatchAgents" | "listArenaModels" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys"
 	| "readBackups" | "deleteBackup" | "readCrewQuestions" | "answerCrewQuestion"
 >;

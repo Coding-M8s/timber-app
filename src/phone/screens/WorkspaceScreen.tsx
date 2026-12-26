@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import type { ArenaList } from "../../shared/arenas";
 import type { CrewQuestion } from "../../shared/crew";
 import type { DispatchState } from "../../shared/dispatch";
+import { MERGED_NAME_PROPERTY, type MergedNameColor, mergedNameValue } from "../../shared/merged-name";
 import type { HomeHint } from "../home-screen";
 import type { HeldDrafts } from "../use-held-edits";
 import type { RepositoryFetch } from "../../shared/git-fetch";
@@ -103,6 +104,8 @@ export interface WorkspaceScreenProps {
 	home?: HomeView | null;
 	/** How the list draws tags and header colors, as chosen on the Settings screen (issue 912). */
 	colors: WorktreeColors;
+	/** The color of a merged worktree's name, as chosen on the desktop (issue 1190). */
+	mergedName: MergedNameColor;
 }
 
 /** The hint, and what its buttons do. */
@@ -113,7 +116,7 @@ export interface HomeView {
 }
 
 export function WorkspaceScreen(props: WorkspaceScreenProps) {
-	const { repositories, sessions, tags, sidebarTags, pullRequests, drafts, fetches, arenas, dispatches, sleeping, crewQuestions, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenArena, keepNotice, onDismissKeepNotice, onOpenPullRequest, onFetch, onNewWorktree, onIssues, onOrchestration, onReadAgain, vibrate, folded, onToggleFold, reveal, onRevealed, onSynced, onAddRepository, onSettings, spot, appearance, onChangeAppearance, home = null, colors } = props;
+	const { repositories, sessions, tags, sidebarTags, pullRequests, drafts, fetches, arenas, dispatches, sleeping, crewQuestions, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenArena, keepNotice, onDismissKeepNotice, onOpenPullRequest, onFetch, onNewWorktree, onIssues, onOrchestration, onReadAgain, vibrate, folded, onToggleFold, reveal, onRevealed, onSynced, onAddRepository, onSettings, spot, appearance, onChangeAppearance, home = null, colors, mergedName } = props;
 	const scroller = useRef<HTMLDivElement>(null);
 	const [fetchAsked, setFetchAsked] = useState<ReadonlySet<string>>(new Set());
 	const [pushing, setPushing] = useState<Pushing | null>(null);
@@ -161,7 +164,7 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 				</button>
 				<ConnectionStatus status={status} />
 			</header>
-			<div ref={scroller} className="scroller workspace-list" data-colors={colors} {...touch}>
+			<div ref={scroller} className="scroller workspace-list" data-colors={colors} style={{ [MERGED_NAME_PROPERTY]: mergedNameValue(mergedName) } as CSSProperties} {...touch}>
 				<PullStrip refreshing={refreshing} pull={pull} />
 				<AgentsSummaryLine summary={summary} connected={connected} onOpen={onOpen} onMarkAllRead={() => {
 					for (const id of summary?.unread ?? []) engine?.seeTerminal(id);

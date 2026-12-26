@@ -500,6 +500,8 @@ export const PHONE_METHODS = {
 	pickArena: { kind: "engine", writes: true, wait: "write", asksAgain: true, params: (params: unknown) => checked(readPickArenaParams, params) },
 	// Issue 1093: the Orchestration board's reads: whether it is on at the desktop, and where Dispatch stands in a listed repository.
 	readShowOrchestration: { kind: "engine", writes: false, wait: "answer", params: none },
+	// Issue 1190: the color of a merged worktree's name, the one setting alone. A change of it arrives with `sidebarChanged`.
+	readMergedName: { kind: "engine", writes: false, wait: "answer", params: none },
 	// Issue 1236: the questions agents wait on with `timber crew ask`, and the person's answer to one (./crew-params.ts). Answering needs no permission, as typing does not.
 	readCrewQuestions: { kind: "engine", writes: false, wait: "answer", params: none },
 	// An answer waits as a write does, so a lost one says it may have arrived, and not that nothing was sent.

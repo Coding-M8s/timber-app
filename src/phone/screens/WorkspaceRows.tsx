@@ -470,12 +470,15 @@ function WorktreeItem({ repository, worktree, label, ...props }: WorkspaceListPr
 				</span>
 			</button>
 			<div className="row-line row-meta" onClick={open}>
-				{look.progress !== null && <ProgressMark progress={look.progress} />}
-				<Lead row={row} onOpenPullRequest={() => onOpenPullRequest(worktree.id)} />
-				{drawMarkers(look, "review", row.host, undefined, replaced)}
-				<RowFlags row={row} problem={problem?.text ?? null} problemTooltip={problem?.tooltip} onOpenPullRequest={() => onOpenPullRequest(worktree.id)} />
-				<RowSessions row={row} worktree={worktree} onOpen={onOpen} />
-				{drawMarkers(look, "changes", row.host, undefined, replaced)}
+				{/* The parts in a box of their own, which cuts off the dot of a part that starts a line (issue 1190), while the line around it still takes a tap at its edge. */}
+				<div className="row-parts">
+					{look.progress !== null && <ProgressMark progress={look.progress} />}
+					<Lead row={row} onOpenPullRequest={() => onOpenPullRequest(worktree.id)} />
+					{drawMarkers(look, "review", row.host, undefined, replaced)}
+					<RowFlags row={row} problem={problem?.text ?? null} problemTooltip={problem?.tooltip} onOpenPullRequest={() => onOpenPullRequest(worktree.id)} />
+					<RowSessions row={row} worktree={worktree} onOpen={onOpen} />
+					{drawMarkers(look, "changes", row.host, undefined, replaced)}
+				</div>
 			</div>
 			<MoreButton target={{ kind: "worktree", repository: repository.path, worktree: worktree.path }} name={`${worktreeName(worktree)} in ${repository.name}`} onPress={onPress} />
 			{push !== null && (

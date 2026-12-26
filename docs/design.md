@@ -5505,7 +5505,19 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   uncommitted counts, one mark per agent session (opening its Terminal
   screen), and the Push box in place of the ahead count when a branch can be
   pushed or published. The Push box opens the Push sheet over the list; a
-  failed or finished Push leaves a line with Dismiss. "Loading your
+  failed or finished Push leaves a line with Dismiss. Issue 1190: the tag's
+  stripe runs the whole height of the row, and the name starts in line with
+  the second line. A merged worktree's name has the
+  color chosen on the desktop (Settings, Tags), as in the sidebar, and changes
+  at once with it; "upstream gone" beside it, never cut short (a long name is),
+  tells a deleted remote branch. The second line is one flow of parts, 14px
+  apart, that wraps: a marker has the desktop's dot in the middle of the gap
+  before it, and a line never starts with one. The progress mark stays 6px
+  before the words it stands for. The agents and the counts stand at the far
+  end, on a line of their own too. Every line is 18px high, so rows with the
+  same number of lines are equally high with an agent's mark or without; a
+  mark is still 32px to touch. The Push box is 32px high and ends above the
+  second line. "Loading your
   workspace…", "No repositories", and a repository's failure in its place.
   Under the last row, and under "No repositories", sits "Add repository"
   (issue 914): a full-width `button-second` at least 44px tall with 16px

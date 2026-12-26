@@ -318,6 +318,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		readPullSetting: async () => ({ ask: true, skip: [] }),
 		readShowIgnoredFiles: async () => false,
 		readShowOrchestration: async () => false,
+		readMergedName: async () => "purple",
 		listStartableAgents: async () => [],
 		readDispatchAgents: async () => [],
 		listSessionStarts: async () => ({ agents: [], multiplexers: [] }),
@@ -1779,7 +1780,7 @@ describe("a sidebar state heard from the engine (issue 913)", () => {
 	const WORK: RepositoryGroups = { groups: [{ id: "group-1", name: "Work" }], membership: { [API_SERVER]: "group-1" } };
 	const OTHER: RepositoryGroups = { groups: [{ id: "group-2", name: "Home" }], membership: { [TIMBER]: "group-2" } };
 	const stateOf = (change: Partial<SidebarState>): SidebarState => ({
-		repositories: [TIMBER, API_SERVER], worktreeOrders: {}, groups: { groups: [], membership: {} }, sidebarTags: emptySidebarTags(), tags: [], ...change,
+		repositories: [TIMBER, API_SERVER], worktreeOrders: {}, groups: { groups: [], membership: {} }, sidebarTags: emptySidebarTags(), tags: [], mergedName: "purple", ...change,
 	});
 
 	test("changes the list order, a repository's worktree order, and the groups at once", async () => {

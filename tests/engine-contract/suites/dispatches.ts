@@ -75,6 +75,10 @@ export function dispatchesSuite(engineName: string, factory: EngineFactory): voi
 			expect(await readOnly(() => engine().readShowOrchestration())).toBe(true);
 		});
 
+		test("the color of a merged worktree's name is answered from the settings (issue 1190)", async () => {
+			expect(await readOnly(() => engine().readMergedName())).toBe("purple");
+		});
+
 		test("a request that cannot start whole is refused with why, and starts nothing", async () => {
 			const repository = scene().primary;
 			const ask = (issues: unknown[], path = repository) => readOnly(() => engine().dispatchIssues({ repository: path, issues } as DispatchRequest));

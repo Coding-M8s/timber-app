@@ -99,6 +99,7 @@ describe("the allowlist", () => {
 			"readIssueDetails",
 			"readIssueStatuses",
 			"readIssueTrackers",
+			"readMergedName",
 			"readMoveSupport",
 			"readPermissions",
 			"readPullRequestComments",

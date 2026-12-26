@@ -402,6 +402,8 @@ Issue 920 adds the reads `listArenas`, `inspectArena`, and
 `src/shared/phone/arena-params.ts` (see
 [Arenas](#issue-920-arenas)). The window's other arena calls are not on the
 list, so a phone cannot start an arena or an attempt's agent.
+Issue 1190 adds the read `readMergedName`, with no arguments: the color of a
+merged worktree's name, and nothing else of the settings.
 Issue 1093 adds the reads `readShowOrchestration`, with no arguments, and
 `readDispatches`, exactly one repository (see
 [Orchestration](#issue-1093-the-orchestration-row-and-board)).
@@ -614,6 +616,7 @@ The phone keeps one live connection and does not wait for a refresh. This table 
 | Groups | `sidebarChanged` | At once, with no read. |
 | Tags on worktrees, with their names and colors | `sidebarChanged` | At once, with no read. |
 | Header colors of repositories and groups | `sidebarChanged` | At once, with no read. |
+| The color of a merged worktree's name (issue 1190) | `sidebarChanged` | At once, with no read. |
 | Worktree rows: name, markers, base counts, uncommitted counts, Push box | `repositoryChanged` | That repository is read again, in place. |
 | Worktree count in a repository header | `repositoryChanged` | That repository is read again. |
 | Fetch status: "fetching", its arrow, failure words | `fetchChanged` | At once, with no read. |
@@ -675,7 +678,11 @@ there). A row is the output of the desktop's own `describeWorktreeRow`:
 
 - Under the name: the kind ("Primary checkout" or "Worktree"), or the pull
   request or issue leading it, the progress mark, and the markers (base counts, "checks pass",
-  "review required", "merged", "local only", "upstream gone"). Since issue 819
+  "review required", "merged", "local only", "upstream gone"). A merged
+  worktree's name is drawn in the color chosen in Settings, Tags, which the
+  page reads with `readMergedName` and then hears with `sidebarChanged`
+  (issue 1190; not while `TIMBER_APP_REPOS` names the list, when that event is
+  not sent, so a change shows after the page loads again). Since issue 819
   the pull request ("PR #447") is a button that opens the worktree on its Pull
   request tab, with no arrow and no link to the browser; the primary
   checkout's pull request is the marker "#447 open", a button that does the

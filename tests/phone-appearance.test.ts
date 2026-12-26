@@ -287,6 +287,8 @@ const PAIRS: readonly Pair[] = [
 	{ what: "a Keep that failed or got no answer", color: "error", on: "bgApp", kind: "text" },
 	{ what: "a Keep that failed or got no answer, in its sheet", color: "error", on: "bgRaised", kind: "text" },
 	{ what: "a Keep that worked, in its sheet", color: "untracked", on: "bgRaised", kind: "text" },
+	// Issue 1190: a merged worktree's name, in the merged color unless another is chosen on the desktop.
+	{ what: "a merged worktree's name", color: "merged", on: "surface", kind: "text" },
 ];
 
 const resolveGround = (theme: Theme, ground: Ground): string => theme.ui[ground === "surface" ? phoneSurface(theme) : ground];

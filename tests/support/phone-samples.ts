@@ -96,6 +96,7 @@ export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
 	finishFileSave: "f1",
 	readShowIgnoredFiles: undefined,
 	readShowOrchestration: undefined,
+	readMergedName: undefined,
 	readCrewQuestions: undefined,
 	answerCrewQuestion: { session: "s1", id: "0".repeat(32), text: "yes" },
 	readDispatches: "/work/sample",
@@ -130,7 +131,7 @@ export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
 };
 
 /** A Workspace list state as the desktop sends it with sidebarChanged. */
-const sidebarState = { repositories: ["/r"], worktreeOrders: {}, groups: { groups: [], membership: {} }, sidebarTags: { worktrees: {}, repositories: {}, groups: {}, arenas: {} }, tags: [{ id: "work", name: "Work", color: 1 }] };
+const sidebarState = { repositories: ["/r"], worktreeOrders: {}, groups: { groups: [], membership: {} }, sidebarTags: { worktrees: {}, repositories: {}, groups: {}, arenas: {} }, tags: [{ id: "work", name: "Work", color: 1 }], mergedName: "blue" };
 const dispatched = { repository: "/work/sample", starting: [], failures: [], workers: [], queue: [], limit: 3, taken: 0, notOffered: [] };
 const fetchFailure = { kind: "offline", message: "no route", at: 9 };
 const fetched = { repository: "/work/sample", fetching: false, lastFetched: null, failure: null };

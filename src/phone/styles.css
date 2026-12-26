@@ -567,9 +567,7 @@ button.status {
 }
 
 .stripe {
-	flex: none;
 	width: 3px;
-	align-self: stretch;
 }
 
 .worktree-row .row-text {
@@ -3870,8 +3868,23 @@ select.field-input {
 	user-select: none;
 }
 
+/* The tag's bar runs the whole height of the row, beside both lines (issue 1190): it is placed against the row's item, not the button. */
 .worktree-row .stripe {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: var(--safe-left);
 	background: var(--tag);
+}
+
+/* A merged worktree's name, in the color chosen on the desktop, as in its sidebar (src/shared/merged-name.ts). */
+.worktree-item.merged .row-name {
+	color: var(--merged-name, var(--merged));
+}
+
+/* What stands beside a name, such as "upstream gone", is never cut: a long name is. */
+.worktree-row .row-line > :not(.row-name) {
+	flex: none;
 }
 
 .workspace-list[data-colors="full"] .worktree-item .row {
@@ -3995,7 +4008,7 @@ section[data-repository],
 }
 
 .worktree-item .row .row-text {
-	padding: 10px 0 2px 14px;
+	padding: 10px 0 2px 17px;
 }
 
 .row-line {
@@ -4006,11 +4019,53 @@ section[data-repository],
 }
 
 .row-meta {
-	flex-wrap: wrap;
-	align-items: center;
+	display: block;
 	padding: 0 20px 10px 17px;
 	font-size: 12px;
 	color: var(--text-2);
+}
+
+/*
+ * The second line (issue 1190): one flow of parts with one gap, every line of it as high as any other, with an agent's
+ * mark or without. A flag's dot stands in the gap before it (see .row-meta .row-flag), so the dot of a flag that
+ * starts a line lies left of these parts, where it is cut off. Nothing else is: the touch areas reach above and below.
+ */
+.row-parts {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 14px;
+	line-height: 18px;
+	clip-path: inset(-100px -100px -100px -3px);
+}
+
+/* The mark stands for the words after it, so it is close to them. */
+.row-parts > .row-progress {
+	margin-right: -8px;
+}
+
+/* The controls lie over the flags after them, whose boxes start in the gap, so their touch areas work on that side too. */
+.row-parts .row-pull-link.in-app,
+.row-parts .row-agent-button,
+.row-parts .row-agents-more,
+.row-parts .row-shells {
+	z-index: 1;
+}
+
+/* The new review chip is 16px high: with these it fills a line as the rest do. */
+.row-parts .row-new-review {
+	margin-block: 1px;
+}
+
+/* The agents and the change counts stand at the far end, as on the desktop. */
+.row-parts > .row-sessions,
+.row-parts > .count {
+	margin-left: auto;
+}
+
+.row-parts > .row-sessions ~ .count,
+.row-parts > .count ~ .count {
+	margin-left: 0;
 }
 
 .row-sub {
@@ -4056,6 +4111,28 @@ section[data-repository],
 
 .row-flag.row-pull {
 	overflow: visible;
+}
+
+/* On a row, the flags are parts of the second line like the rest, so they wrap with it. */
+.row-meta .row-flags {
+	display: contents;
+}
+
+/* The dot is inside the flag's own box, in the gap before its words, so a flag cut short keeps it. */
+.row-meta .row-flag {
+	position: relative;
+	max-width: calc(100% + 14px);
+	margin-left: -14px;
+	padding-left: 14px;
+}
+
+.row-meta .row-flag::before {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 14px;
+	margin: 0;
+	text-align: center;
 }
 
 .row-flag.base-counts {
@@ -4132,13 +4209,14 @@ section[data-repository],
 /* The Push box takes the place of the ahead count, at the right of the name. */
 .row-sync {
 	position: absolute;
-	top: 4px;
+	top: 2px;
 	right: 12px;
 }
 
+/* No lower than the name's line, so the second line under it is not covered. */
 .row-sync-button {
 	min-width: 44px;
-	min-height: 36px;
+	min-height: 32px;
 	justify-content: center;
 	padding: 0 8px;
 	border: 1px solid currentColor;
@@ -4162,17 +4240,27 @@ section[data-repository],
 .row-agent-button,
 .row-agents-more,
 .row-shells {
+	position: relative;
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
 	min-width: 32px;
-	min-height: 32px;
+	height: 18px;
 	justify-content: center;
 	padding: 0;
 	border: none;
 	background: transparent;
 	color: inherit;
 	font: inherit;
+}
+
+/* As high as the line it is on, with 32px to touch. */
+.row-agent-button::after,
+.row-agents-more::after,
+.row-shells::after {
+	content: "";
+	position: absolute;
+	inset: -7px 0;
 }
 
 .row-agent {
@@ -4305,7 +4393,6 @@ section[data-repository],
 /* The number on a row is a button now: it opens the app's own screen, so it takes no padding or frame of its own. */
 .row-pull-link.in-app {
 	position: relative;
-	margin-right: 11px;
 	padding: 0;
 	border: none;
 	background: transparent;
@@ -4315,7 +4402,7 @@ section[data-repository],
 .row-pull-link.in-app::after {
 	content: "";
 	position: absolute;
-	inset: -18px -19px -14px -26px;
+	inset: -4px -14px -14px -26px;
 }
 
 .scroller.pull-screen {

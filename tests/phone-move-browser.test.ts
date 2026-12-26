@@ -44,7 +44,7 @@ type Model = ReturnType<typeof model>;
 const stateOf = (desktop: Model): SidebarState => ({
 	repositories: desktop.repositories.map(each => each.path),
 	worktreeOrders: Object.fromEntries(desktop.repositories.map(each => [each.path, each.worktrees.map(row => row.path)])),
-	groups: desktop.groups, sidebarTags: emptySidebarTags(), tags: [...DEFAULT_TAGS],
+	groups: desktop.groups, sidebarTags: emptySidebarTags(), tags: [...DEFAULT_TAGS], mergedName: "purple",
 });
 
 /** A desktop that really reorders what it is asked to and, as the real one does, tells the phones the new order before it answers. */

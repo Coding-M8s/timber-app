@@ -680,8 +680,8 @@ export interface PhonePage {
 	 * its resize event. 0 closes it.
 	 */
 	keyboard(pixels: number): Promise<void>;
-	/** Lay the page out at a phone this wide (the height stays 844), as a narrower phone would. */
-	resize(width: number): Promise<void>;
+	/** Lay the page out at a phone this wide, 844 high unless `height` says otherwise, as a phone of that size would. */
+	resize(width: number, height?: number): Promise<void>;
 	close(): Promise<void>;
 }
 
@@ -901,8 +901,8 @@ export async function openPhonePage(url: string, options: PhoneOptions = {}): Pr
 		async colorScheme(scheme) {
 			await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
 		},
-		async resize(width) {
-			await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: scale, mobile: true });
+		async resize(width, height = 844) {
+			await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: true });
 		},
 		close,
 	};
