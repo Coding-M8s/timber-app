@@ -34,7 +34,7 @@ const AREA_COUNTS: Record<ChangeArea, string> = {
 };
 
 /** The choices of the "Compare with" switch, in order. */
-export const COMPARISONS: readonly Comparison[] = ["base", "uncommitted"];
+export const COMPARISONS: readonly Comparison[] = ["uncommitted", "base"];
 
 export const COMPARISON_LABELS: Record<Comparison, string> = {
 	base: "Base",
