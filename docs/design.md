@@ -2165,9 +2165,9 @@ but while its agent asks a question with `timber crew ask` it has a card too
   each repository." Under it, "Orchestration row" chooses where the row
   sits: "Under Issues", the default, or "Beside Issues", off while the
   switch is off. Both save with the section's Save. The group says that
-  turning it off hides the row and the board, and that agents can then not
-  ask you questions with `timber crew ask`; it stops no agent and removes no
-  worktree. With issues queued, the switch's hint says how many,
+  turning it off hides the row and the board, that agents can then use no
+  `timber crew` command, and that nothing that waits in the queue starts; it
+  stops no agent and removes no worktree. With issues queued, the switch's hint says how many,
   and that none starts by itself while this is off. It is off on a new install and after an update, and
   nothing asks about it at start. The Settings search finds it.
 - **The row.** With the switch on, an "Orchestration" row sits under the
@@ -2324,14 +2324,14 @@ does without it.
   "Stop" closes the session, as closing its chip does. Before anything runs,
   the tile shows the command Start runs and, closed at first, "Starting
   prompt", the exact text it sends.
-- **The starting prompt** says the job: propose a plan, wait for approval,
-  hand out work with the `timber crew` commands, and bring anything outside
-  the plan back to the person. It says those commands and the plan card do
-  not exist yet, so it writes its plan in its own session and starts
-  nothing. It says what it may not do: merge, force-push, remove a worktree,
-  or answer another agent's permission prompt. It is pasted and sent with
-  Enter once the agent is ready, as a prompt chop is, and never put on the
-  command line.
+- **The starting prompt** says the job: look for issues that already cover
+  the work, propose a plan, wait for approval, hand out work with the
+  `timber crew` commands, and bring anything outside the plan back to the
+  person. It gives the shape of the plan file, says `timber crew send` is not
+  available yet, and says what it may not do: merge, force-push, remove a
+  worktree, or answer another agent's permission prompt. It is pasted and sent
+  with Enter once the agent is ready, as a prompt chop is, and never put on
+  the command line.
 - **Plan** opens the Plan box: a goal to type, the tracker's open issues
   with a tick each, or both. It shows the command (or that nothing starts)
   and the exact message before "Plan" sends it. A new or sleeping
@@ -2350,6 +2350,56 @@ does without it.
   not one of its workers there either, nor is an agent asleep in the primary
   checkout. What waits on the orchestrator to be answered does show there, on
   a card of its own (issue 1236).
+
+### The orchestrator's plan
+
+`timber crew propose` shows the orchestrator's plan as a card under its tile
+(issue 1238). The card is there while there is a plan, a task that waits for
+you, or Pause. It holds the whole of what would happen, and nothing is made or
+started before you approve.
+
+- **Each task** has a number, which is the order they start in, a title, the
+  brief, its issue choice, agent, model and effort, and the commands it runs.
+  Every part can be edited, and a task can be moved up or down or removed.
+- **The issue choice** is one of three: "Use an issue" (tracker and number or
+  key), "Create an issue first" (tracker, title and body, all shown), or "No
+  issue" (a branch name). "Create an issue first" creates it only on approval.
+  The number is not known before, so its `timber new` line says
+  `<the new issue>` in its place. The agent is sent a first line the app
+  writes, shown on the card, then the brief.
+- **Why a task holds approval** is said under it: an agent that may only be
+  started by hand, a missing agent, a model the command already sets, or a
+  branch or issue that cannot be read.
+- **Approve** creates the issues first, one at a time, then answers the
+  orchestrator with the plan as approved. An issue the tracker did not confirm
+  stops the approval and is marked on its task; it is made again only when you
+  press "Create it again", after you looked in the tracker. A tracker that says
+  it made none, as for a sign-in, stops the approval with no mark. Issues
+  already made stay, as "Use an issue". A decision on tasks that changed since
+  you saw them is refused, and so is a plan too long to send back.
+- **Send back** gives the orchestrator your comment, and nothing is made.
+- **A plan whose orchestrator ended** stays, and says that it will not hear
+  your decision.
+- **An approved plan** shows where each task stands: not handed out, queued,
+  running, finished, or did not start. "Clear plan" takes it off the board and
+  stops nothing.
+- **Handing out.** `timber crew delegate` puts an approved task in Dispatch's
+  queue, under the same limit, with the command the card showed. A task that
+  is not in the plan, was handed out already, or differs in its brief (line
+  breaks and spaces aside), agent, or model waits under "Outside the plan" for
+  "Start it" or "Refuse". Only the implementer role can be handed work, and a
+  crew's label rules are not applied: the plan names each task's agent.
+- **Pause** holds what the orchestrator handed out and has not started, over a
+  restart, and Resume lets it go. Running workers go on, a worktree already
+  being made gets its agent, and what you dispatch yourself still starts.
+- **`timber crew wait`** answers when a worker it handed out finished (its
+  agent ended, or it has a pull request) or did not start, which includes a
+  queued one whose issue was closed or that you removed. A worker that sits
+  idle with no pull request is not reported, so the orchestrator also reads
+  `timber crew status`, which also gives the approved plan with its briefs.
+- **Turning Orchestration off** answers no crew command and starts nothing
+  from the queue. The plan is kept.
+- **On the phone** the plan is not shown yet.
 
 ### Plan limits kept
 

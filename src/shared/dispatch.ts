@@ -4,7 +4,7 @@ import { type ModelChoice, applyModelChoice, choiceOf, hasChoice, readModelChoic
 import { type NotOffered, dispatchedCommand } from "./dispatch-offer";
 import type { LabelRule, Role } from "./crews";
 import { ISSUE_TRACKERS, issueLinkSelector } from "./issue-trackers";
-import { type DispatchFix, type FixRef, readDispatchFix } from "./quick-fix";
+import { type DispatchFix, type FixRef, briefProblem, readDispatchFix } from "./quick-fix";
 import type { IssueTracker, NewWorktreeRequest, Worktree } from "./model";
 import type { QueuedTask } from "./dispatch-queue";
 import { type StackFrom, type WorkerStack, readStackFrom, readWorkerStack } from "./stacked-start";
@@ -38,13 +38,20 @@ export interface DispatchIssue extends IssueRef, ModelChoice {
 	workflow: string | null;
 	agent: string | null;
 	from?: StackFrom;
+	/** What the orchestrator's plan has its agent sent (issue 1238). No request sets it. */
+	brief?: string;
+	/** The worker's name in that plan (./crew-plan.ts), so the app started it and judges it as such. No request sets it. */
+	delegated?: string;
 }
+
+/** A quick fix as it is queued and kept: a person's own, or one of the orchestrator's plan. */
+type KeptFix = DispatchFix & Pick<DispatchIssue, "delegated">;
 
 export type { DispatchFix };
 
 /** What is queued, started, and failed: an issue, or a quick fix. */
 export type TaskRef = IssueRef | FixRef;
-export type DispatchTask = DispatchIssue | DispatchFix;
+export type DispatchTask = DispatchIssue | KeptFix;
 
 export const isFix = (task: TaskRef): task is FixRef => "branch" in task;
 
@@ -95,7 +102,7 @@ export type DispatchedWorker = DispatchTask & {
  * A quick fix is carried whole: its brief is kept nowhere else once it left
  * the queue, so the board can offer it again.
  */
-export type DispatchFailure = (IssueRef | DispatchFix) & (
+export type DispatchFailure = (IssueRef | DispatchFix) & Pick<DispatchIssue, "delegated"> & (
 	| { kind: "closed" }
 	| { kind: "linked" }
 	| { kind: "not-created"; message: string; assignees?: string[] }
@@ -346,11 +353,26 @@ const WORKER_LIMIT = 200;
 
 /** A worker's task, with its own fields alone. */
 const taskOf = (task: DispatchTask): DispatchTask => {
-	const choice = choiceOf(task);
+	const own = { ...choiceOf(task), ...plannedOf(task) };
 	return isFix(task)
-		? { branch: task.branch, brief: task.brief, agent: task.agent, workflow: null, ...choice }
-		: { tracker: task.tracker, key: task.key, workflow: task.workflow, agent: task.agent, ...choice, ...(task.from === undefined ? {} : { from: task.from }) };
+		? { branch: task.branch, brief: task.brief, agent: task.agent, workflow: null, ...own }
+		: { tracker: task.tracker, key: task.key, workflow: task.workflow, agent: task.agent, ...own, ...(task.from === undefined ? {} : { from: task.from }) };
 };
+
+/** What the orchestrator's plan set on a task (issue 1238), each left out when it set none. */
+export const plannedOf = ({ brief, delegated }: Pick<DispatchIssue, "brief" | "delegated">) => ({
+	...(brief === undefined ? {} : { brief }),
+	...(delegated === undefined ? {} : { delegated }),
+});
+
+/** A task as the settings file keeps it: what a request may hold, and what only the app sets. */
+export function readSavedTask(value: unknown): DispatchTask | null {
+	const task = readDispatchTask(value);
+	if (task === null) return null;
+	const { brief, delegated } = value as Record<string, unknown>;
+	if (typeof delegated !== "string") return task;
+	return { ...task, delegated, ...(typeof brief === "string" && briefProblem(brief) === null ? { brief } : {}) };
+}
 
 /** The workers with one more, in place of an earlier one of the same worktree. */
 export function withDispatchedWorker(workers: readonly DispatchedWorker[], added: DispatchedWorker): DispatchedWorker[] {
@@ -362,7 +384,7 @@ export function withDispatchedWorker(workers: readonly DispatchedWorker[], added
 export function readDispatchedWorkers(value: unknown): DispatchedWorker[] {
 	if (!Array.isArray(value)) return [];
 	return value.reduce<DispatchedWorker[]>((workers, entry) => {
-		const task = readDispatchTask(entry);
+		const task = readSavedTask(entry);
 		const { worktree, place, from } = (task === null ? {} : entry) as { worktree?: unknown; place?: unknown; from?: unknown };
 		const stack = readWorkerStack(from);
 		return task !== null && isTaggablePath(worktree) ? withDispatchedWorker(workers, { ...task, worktree, ...(isPlace(place) ? { place } : {}), ...(stack === null ? {} : { from: stack }) }) : workers;

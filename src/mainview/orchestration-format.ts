@@ -52,7 +52,7 @@ export const planAmountLabel = (percent: number) => percent === 0 ? "Nothing" : 
 export const ORCHESTRATION_SETTINGS_TEXT = {
 	description: "A board of each repository's workers, the worktrees linked to an issue and Dispatch's quick fixes, with every agent's live screen.",
 	group: "Orchestration board",
-	groupDescription: "Turning it off hides the row and the board, and agents can then not ask you questions with timber crew ask; it stops no agent and removes no worktree.",
+	groupDescription: "Turning it off hides the row and the board, agents can then use no timber crew command, and nothing that waits in the queue starts; it stops no agent and removes no worktree.",
 	label: "Show Orchestration",
 	hint: "Adds an Orchestration row next to Issues in each repository.",
 	place: "Orchestration row",
@@ -94,7 +94,7 @@ export interface WorkerTile {
 	key: string;
 	/** The issue's title, or null when it could not be read, or not yet: the key shows alone then. A quick fix's brief, on one line. */
 	title: string | null;
-	/** A quick fix's brief as it was typed (issue 1233), or null for an issue. */
+	/** A quick fix's brief as it was typed (issue 1233), or the orchestrator's for an issue it handed out, or null. */
 	brief: string | null;
 	/** The newest agent session, running or ended, whose screen the tile shows, or null. */
 	session: TerminalSession | null;
@@ -195,7 +195,8 @@ export const QUICK_FIX_LABEL = "Quick fix";
 
 /** A tile's name: the linked issue's key and title, or a quick fix's brief. Null when the worktree is no worker. */
 function workerName(worktree: Worktree, sources: WorkerSources, task: TaskRef & { brief?: string } | null): Pick<WorkerTile, "key" | "title" | "brief"> | null {
-	if (worktree.issue?.kind === "linked") return { key: issueKeyLabel(worktree.issue.tracker, worktree.issue.key), title: issueTitle(worktree, sources.issues[worktree.id]), brief: null };
+	// An issue has a brief when the orchestrator handed it out (issue 1238).
+	if (worktree.issue?.kind === "linked") return { key: issueKeyLabel(worktree.issue.tracker, worktree.issue.key), title: issueTitle(worktree, sources.issues[worktree.id]), brief: task !== null && !isFix(task) ? task.brief ?? null : null };
 	return task !== null && isFix(task) && task.brief !== undefined ? { key: QUICK_FIX_LABEL, title: briefTitle(task.brief), brief: task.brief } : null;
 }
 

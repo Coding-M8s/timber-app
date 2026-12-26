@@ -6,7 +6,9 @@ import { CREW_ENDED_MILLISECONDS, type CrewAsks, type CrewAsksDependencies, crea
 import { type FindWaitingAsks, createWaitingAsks } from "../src/bun/crew-waiting";
 import { type TerminalDependencies, type TerminalSessions, createTerminalSessions, sessionEnvironment } from "../src/bun/terminals";
 import type { Repository } from "../src/shared/model";
-import { type CrewQuestion, CREW_QUESTION_LIMIT, CREW_TEXT_LIMIT, CREW_VARIABLE, crewChoices, parseCrewRequest, whyNotAnswer } from "../src/shared/crew";
+import { crewSessionOf } from "../src/bun/engine-parts";
+import type { TerminalSession } from "../src/shared/terminal";
+import { type CrewQuestion, CREW_QUESTION_LIMIT, CREW_TEXT_LIMIT, CREW_VARIABLE, crewChoices, crewReplyFile, NOT_ORCHESTRATOR, parseCrewRequest, whyNotAnswer } from "../src/shared/crew";
 import { TIMBER_PIN, vendorFolder } from "../src/shared/timber-pin";
 import { until } from "./support/runtime";
 
@@ -31,7 +33,7 @@ describe("a crew request", () => {
 			return reading.kind === "refused" ? reading.reason : reading.kind;
 		};
 		expect(reason({ session: "another" })).toBe("The request names another session.");
-		expect(reason({ command: "spawn" })).toBe("The Timber app answers timber crew ask only.");
+		expect(reason({ command: "spawn" })).toBe("The Timber app does not answer this command yet.");
 		expect(reason({ schemaVersion: 2 })).toBe("This version of the app reads version 1 requests only.");
 		expect(reason({ text: " " })).toBe("The question is empty.");
 		expect(reason({ text: "é".repeat(CREW_TEXT_LIMIT / 2 + 1) })).toBe("The question is over 16 KiB.");
@@ -56,6 +58,38 @@ describe("a crew request", () => {
 		expect(whyNotAnswer("8080")).toBeNull();
 		expect(whyNotAnswer("  \n")).toBe("Write an answer first.");
 		expect(whyNotAnswer("x".repeat(CREW_TEXT_LIMIT + 1))).toBe("The answer is over 16 KiB. Shorten it.");
+	});
+});
+
+describe("who may hand out work", () => {
+	const session = (change: Partial<TerminalSession>) => ({ repository: "/r", worktree: "w", path: "/r", name: "Claude Code", kind: "agent", state: { kind: "running" }, orchestrator: true, ...change }) as TerminalSession;
+
+	test("only the orchestrator the app started, at work in the primary checkout", () => {
+		expect(crewSessionOf(session({})).orchestrator).toBe(true);
+		// The shell an ended orchestrator left keeps the mark, and an agent typed into it is not the app's.
+		expect(crewSessionOf(session({ kind: "terminal" as TerminalSession["kind"] })).orchestrator).toBe(false);
+		expect(crewSessionOf(session({ kind: "terminal" as TerminalSession["kind"], typed: { program: "claude" } as NonNullable<TerminalSession["typed"]> })).orchestrator).toBe(false);
+		expect(crewSessionOf(session({ path: "/w/GH-1" })).orchestrator).toBe(false);
+		const { orchestrator: _mark, ...worker } = session({});
+		expect(crewSessionOf(worker as TerminalSession).orchestrator).toBe(false);
+	});
+});
+
+describe("the orchestrator's commands", () => {
+	const read = (fields: Record<string, unknown>) => parseCrewRequest(JSON.stringify(record(fields)), SESSION);
+
+	test("each is read with its own fields, and send is not answered yet", () => {
+		expect(read({ command: "propose", text: "{}" })).toEqual({ kind: "command", id: id("a"), request: { id: id("a"), command: "propose", text: "{}" } });
+		expect(read({ command: "delegate", worker: "GH-12", role: "implementer", agent: "Plain", model: "opus", text: "Do it." }))
+			.toEqual({ kind: "command", id: id("a"), request: { id: id("a"), command: "delegate", text: "Do it.", worker: "GH-12", role: "implementer", agent: "Plain", model: "opus" } });
+		for (const command of ["wait", "status"] as const) expect(read({ command, text: undefined })).toEqual({ kind: "command", id: id("a"), request: { id: id("a"), command } });
+		expect(read({ command: "send", worker: "GH-12" })).toMatchObject({ kind: "refused" });
+	});
+
+	test("one with no plan or brief, no worker, or a name with a control character is refused", () => {
+		expect(read({ command: "propose", text: "" })).toMatchObject({ kind: "refused", reason: "The plan is empty." });
+		expect(read({ command: "delegate", text: "Do it." })).toMatchObject({ kind: "refused" });
+		expect(read({ command: "delegate", worker: "GH-12", agent: "a\u0007", text: "Do it." })).toMatchObject({ kind: "refused" });
 	});
 });
 
@@ -124,7 +158,7 @@ describe.skipIf(!posix)("the sessions' crew folders", () => {
 		expect(folder.startsWith(join(root, "timber-app-crew-"))).toBe(true);
 		expect(statSync(folder).mode & 0o777).toBe(0o700);
 		const app = join(folder, "app");
-		expect(json(app)).toEqual({ schemaVersion: 1, session: SESSION, commands: ["ask"] });
+		expect(json(app)).toEqual({ schemaVersion: 1, session: SESSION, commands: ["ask", "propose", "delegate", "wait", "status"] });
 		const old = new Date(0);
 		utimesSync(app, old, old);
 		await crew.beat();
@@ -319,6 +353,87 @@ describe.skipIf(!posix)("the sessions' crew folders", () => {
 		expect(next.questions().map(question => question.text)).toEqual(["Which port?"]);
 		expect(existsSync(join(first.folder, "app"))).toBe(true);
 		expect(await answer(next)).toEqual({ outcome: "sent" });
+	});
+
+	const command = (folder: string, fields: Record<string, unknown>) => leave(folder, { command: "propose", text: "{}", ...fields });
+
+	test("a command from a session that is not the orchestrator is refused, and reaches nothing", async () => {
+		const heard: unknown[] = [];
+		const { crew, folder } = await session(start({ command: async (_caller, request) => (heard.push(request), null) }));
+		command(folder, {});
+		await crew.beat();
+		expect(json(reply(folder))).toEqual({ schemaVersion: 1, id: id("a"), outcome: "refused", reason: NOT_ORCHESTRATOR });
+		expect(heard).toEqual([]);
+	});
+
+	test("the orchestrator's command is acted on once at a time, without holding up the beat, and its reply is written when there is one", async () => {
+		let answerWith: (text: string | null) => void = () => {};
+		let asked = 0;
+		const callers: unknown[] = [];
+		const { crew, folder } = await session(start({
+			session: () => ({ ...running, orchestrator: true }),
+			command: (caller, _request) => {
+				asked += 1;
+				callers.push(caller);
+				return new Promise(resolve => {
+					answerWith = resolve;
+				});
+			},
+		}));
+		command(folder, {});
+		// Neither beat waits for the command.
+		await crew.beat();
+		await crew.beat();
+		expect(asked).toBe(1);
+		expect(callers).toEqual([{ session: SESSION, repository: running.repository }]);
+		answerWith(null);
+		await Bun.sleep(0);
+		await crew.beat();
+		expect(asked).toBe(2);
+		answerWith(crewReplyFile(id("a"), {}));
+		await Bun.sleep(0);
+		expect(json(reply(folder))).toEqual({ schemaVersion: 1, id: id("a"), outcome: "answered" });
+		await crew.beat();
+		expect(asked).toBe(2);
+		expect(crew.questions()).toEqual([]);
+	});
+
+	test("while Orchestration is off no command is acted on", async () => {
+		let asked = 0;
+		const { crew, folder } = await session(start({ session: () => ({ ...running, orchestrator: true }), command: async () => (asked += 1, null) }));
+		enabled = false;
+		command(folder, {});
+		await crew.beat();
+		expect(asked).toBe(0);
+	});
+
+	test("the requests a folder holds are told, so one that was received is known to be gone", async () => {
+		const seen: string[][] = [];
+		const { crew, folder } = await session(start({ session: () => ({ ...running, orchestrator: true }), command: async () => null, present: (_caller, ids) => void seen.push([...ids]) }));
+		const request = command(folder, { command: "wait" });
+		await crew.beat();
+		rmSync(request);
+		await crew.beat();
+		expect(seen.slice(-2)).toEqual([[id("a")], []]);
+	});
+
+	test("a folder that is not the orchestrator's is not told of", async () => {
+		const seen: string[][] = [];
+		const { crew } = await session(start({ session: () => running, command: async () => null, present: (_caller, ids) => void seen.push([...ids]) }));
+		await crew.beat();
+		expect(seen).toEqual([]);
+	});
+
+	test("an app file an older run left, listing fewer commands, is written over when the session is taken up", async () => {
+		const first = await session();
+		first.crew.keep(SESSION);
+		const app = join(first.folder, "app");
+		writeFileSync(app, JSON.stringify({ schemaVersion: 1, session: SESSION, commands: ["ask"] }));
+		first.crew.stop();
+		const next = start();
+		expect(next.adopt(SESSION)).toBe(first.folder);
+		await next.beat();
+		expect(json(app)).toMatchObject({ commands: ["ask", "propose", "delegate", "wait", "status"] });
 	});
 
 	test("only kept sessions are recorded, and a session without a record is not taken up", async () => {

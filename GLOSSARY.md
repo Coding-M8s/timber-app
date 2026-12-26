@@ -239,8 +239,14 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   agent session in the primary checkout, shown in the first tile of the
   Orchestration board, which you type to like any other. It is not a worker.
   With none started, that tile holds an agent conversation already running or
-  kept in the primary checkout. It writes plans in its session; until the
-  `timber crew` commands exist it starts nothing. src/shared/orchestrator.ts.
+  kept in the primary checkout. It proposes a **crew plan** and hands out
+  its tasks, and starts nothing by itself. src/shared/orchestrator.ts.
+- **Crew plan.** The tasks an orchestrator proposes with `timber crew propose`
+  (issue 1238): each a brief, an issue choice, and an agent. Proposed until you
+  approve it or send it back; then approved. **Delegate** is the orchestrator
+  handing one approved task to Dispatch's queue; a task that differs is
+  **outside the plan** and waits for you. **Pause** holds what was delegated
+  and has not started. src/shared/crew-plan.ts.
 - **Plan box.** The dialog that sends the orchestrator ticked issues, a typed
   goal, or both. src/mainview/components/PlanDialog.tsx.
 - **Card, card add-on.** A card is a worker's tile on the Orchestration board.

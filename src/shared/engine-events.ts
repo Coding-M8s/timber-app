@@ -1,5 +1,6 @@
 import type { AppUpdateState } from "./app-update";
 import type { CrewQuestion } from "./crew";
+import type { CrewPlanView } from "./crew-plan";
 import type { DispatchState } from "./dispatch";
 import type { RepositoryFetch } from "./git-fetch";
 import type { WorktreeHandoff } from "./handoff";
@@ -86,6 +87,8 @@ export const ENGINE_EVENTS = {
 	 * phone hears it only while Orchestration is on at the desktop (issue 1236).
 	 */
 	crewQuestionsChanged: { audience: "both", open: asIs<CrewQuestion[]>() },
+	/** A repository's orchestrator plan changed (issue 1238): it carries the whole view, as `Engine.readCrewPlan` answers it. */
+	crewPlanChanged: { audience: "window", open: asIs<CrewPlanView>() },
 	/**
 	 * What a Slack bot did on this machine, for its log (issue 672): who
 	 * called it or was refused, by name, and whether a reply was posted or

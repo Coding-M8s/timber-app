@@ -1,0 +1,501 @@
+import { type AgentSetting, findAgent } from "./agent";
+import { type ModelChoice, applyModelChoice, choiceOf, readModelChoice } from "./agent-model";
+import type { AgentSignInKinds } from "./agent-rules";
+import type { DispatchFailure, DispatchTask } from "./dispatch";
+import { type ProgramOf, savedCommand, whyAppStartsNoAgent } from "./dispatch-offer";
+import { ISSUE_TRACKERS, issueLinkSelector } from "./issue-trackers";
+import type { IssueTracker } from "./model";
+import { briefProblem, fixBranchProblem } from "./quick-fix";
+import { pasteProblem } from "./terminal";
+import { isFields } from "./timber-record";
+
+/**
+ * The orchestrator's plan (issue 1238). The orchestrator proposes it with
+ * `timber crew propose`, the person edits and approves it on the
+ * Orchestration board, and only then does `timber crew delegate` start a
+ * worker inside it. Pure: what a plan file and a saved plan may hold, how a
+ * worker is named, and whether a task is inside the plan. The work itself is
+ * ./crew-plan-runner.ts.
+ */
+
+/** Why a task of the plan waits while the orchestrator is paused. */
+export const PAUSED = "The orchestrator is paused.";
+
+/** The most tasks one plan holds. */
+export const CREW_ROW_LIMIT = 20;
+/** The longest task title and new issue title, in characters. */
+export const CREW_TITLE_LIMIT = 200;
+/** The longest body of an issue the plan creates, in characters. */
+export const CREW_BODY_LIMIT = 8000;
+/** The longest comment sent back with a plan, in characters. */
+export const CREW_COMMENT_LIMIT = 4000;
+/** The most outside-plan tasks that wait for the person at once. */
+export const CREW_ASK_LIMIT = 20;
+
+/** A task's issue: an existing one, one made at approval, or none, with the branch it gets. */
+export type RowIssue =
+	| { kind: "use"; tracker: IssueTracker; key: string }
+	| { kind: "new"; tracker: IssueTracker | null; title: string; body: string }
+	| { kind: "none"; branch: string };
+
+/** One task of a plan. */
+export interface CrewRow extends ModelChoice {
+	/** Stays with the row while it is edited and moved. */
+	id: number;
+	title: string;
+	brief: string;
+	issue: RowIssue;
+	/** A saved agent's name, or "" for none. */
+	agent: string;
+	/** Why its issue may have been made already, though Timber did not say which. It holds approval until the person decides. */
+	unsure?: string;
+	/** The request id of the `delegate` that queued it. Once set, the row is used up. */
+	delegatedBy?: string;
+}
+
+/** A plan that waits for the person. `id` is its `propose` request's. */
+export interface ProposedPlan {
+	id: string;
+	session: string;
+	goal: string;
+	rows: CrewRow[];
+	/** Goes up with every change of the saved rows: a decision names the one it saw, so none is made on rows that changed since. */
+	revision: number;
+	/** Set once the person's edits were saved, so an approval that needed a second try still says it changed. */
+	changed?: true;
+}
+
+export interface ApprovedPlan {
+	id: string;
+	goal: string;
+	rows: CrewRow[];
+}
+
+/** A `delegate` outside the approved plan, which waits for the person. `id` is its request's. */
+export interface CrewAsk extends ModelChoice {
+	id: string;
+	session: string;
+	/** As Timber wrote it, such as `GH-12` or `worker:docs`. */
+	worker: string;
+	brief: string;
+	agent: string;
+	/** Why it is outside the plan. */
+	reason: string;
+}
+
+/** What `timber crew wait` returns about one worker. */
+export interface CrewEvent {
+	type: "finished" | "failed";
+	worker: string;
+	text: string;
+}
+
+export interface CrewReply {
+	id: string;
+	session: string;
+	text: string;
+}
+
+/** What the app keeps of a repository's plan, over a restart. */
+export interface CrewPlanSaved {
+	proposed?: ProposedPlan;
+	approved?: ApprovedPlan;
+	asks: CrewAsk[];
+	/** Replies decided but not yet seen read, newest last: the request id, the session that sent it, and the reply file's whole text. */
+	replies: CrewReply[];
+	/** What `wait` has not delivered, oldest first. */
+	events: CrewEvent[];
+	/** The `wait` request whose reply holds `events[0]`. */
+	sent?: { session: string; id: string };
+	/** Delegated workers whose agent was seen with a place, so the loss of it means they finished. */
+	running: string[];
+	/** Workers already told of, until delegated again. */
+	reported: string[];
+	paused?: true;
+}
+
+export const noCrewPlan = (): CrewPlanSaved => ({ asks: [], replies: [], events: [], running: [], reported: [] });
+
+/** The most replies and events kept. */
+export const CREW_KEPT = 50;
+
+/** Whether nothing of a plan is left to keep. */
+export const isEmptyCrewPlan = (plan: CrewPlanSaved) => plan.proposed === undefined && plan.approved === undefined && plan.paused === undefined
+	&& [plan.asks, plan.replies, plan.events, plan.running, plan.reported].every(list => list.length === 0);
+
+/** A worker's name under Timber's rule for one with no issue. */
+const WORKER_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+/** Why a branch cannot name a task with no issue, or null. */
+export function crewBranchProblem(branch: string): string | null {
+	return fixBranchProblem(branch) ?? (WORKER_NAME.test(branch) ? null : "A branch for a task with no issue holds up to 64 letters, digits, dots, dashes and underscores, and starts with a letter or digit.");
+}
+
+/** A worker as `delegate` and `send` name it: an issue, or `worker:<name>`. */
+export type WorkerSelector = { name: string } | { tracker: IssueTracker | null; key: string };
+
+export function parseWorker(worker: string): WorkerSelector | null {
+	const named = /^worker:(.+)$/.exec(worker);
+	if (named) return WORKER_NAME.test(named[1]!) ? { name: named[1]! } : null;
+	const number = /^(?:GH-|github:)([1-9][0-9]*)$/i.exec(worker);
+	if (number) return issueLinkSelector("github", number[1]!) === null ? null : { tracker: "github", key: number[1]! };
+	const tracked = /^(linear|jira):(.+)$/i.exec(worker);
+	const tracker = tracked ? tracked[1]!.toLowerCase() as IssueTracker : null;
+	const key = tracked ? tracked[2]! : worker;
+	return issueLinkSelector(tracker ?? "linear", key) === null ? null : { tracker, key };
+}
+
+/** The name `delegate`, `wait` and `status` give an issue's worker. */
+export const issueWorker = (tracker: IssueTracker, key: string) => tracker === "github" ? `GH-${key}` : `${tracker}:${key.toUpperCase()}`;
+
+/** A row's worker, or null while its issue is not made. */
+export function rowWorker({ issue }: Pick<CrewRow, "issue">): string | null {
+	if (issue.kind === "new") return null;
+	return issue.kind === "none" ? `worker:${issue.branch}` : issueWorker(issue.tracker, issue.key);
+}
+
+/** Whether two names are one worker. A bare key is the same worker as that key with its tracker. */
+export function sameWorker(one: string, other: string): boolean {
+	const first = parseWorker(one);
+	const second = parseWorker(other);
+	if (first === null || second === null) return false;
+	if ("name" in first || "name" in second) return "name" in first && "name" in second && first.name === second.name;
+	return first.key.toUpperCase() === second.key.toUpperCase() && (first.tracker === null || second.tracker === null || first.tracker === second.tracker);
+}
+
+/** Whether two briefs say the same, whatever their line breaks and spaces. */
+export const sameBrief = (one: string, other: string) => one.split(/\s+/).filter(Boolean).join(" ") === other.split(/\s+/).filter(Boolean).join(" ");
+
+/**
+ * What a delegated task's agent is sent: a line of the app's own, then the
+ * brief. The line also keeps a brief that starts with `!` or `/` from being
+ * read as a shell or slash command by an agent's program.
+ */
+export function delegatedBrief(issue: { tracker: IssueTracker; key: string } | null, brief: string): string {
+	const about = issue === null ? "" : ` It is for issue ${issueWorker(issue.tracker, issue.key)}.`;
+	return `Task from the orchestrator, approved in the Timber app.${about}\n\n${brief}`;
+}
+
+/** The task Dispatch starts for a row that has its issue or its branch. */
+export function rowTask(row: CrewRow): DispatchTask | null {
+	const worker = rowWorker(row);
+	if (worker === null) return null;
+	const { issue, agent, brief } = row;
+	const shared = { agent, workflow: null, brief, delegated: worker, ...choiceOf(row) };
+	return issue.kind === "none" ? { branch: issue.branch, ...shared } : issue.kind === "use" ? { tracker: issue.tracker, key: issue.key, ...shared } : null;
+}
+
+export interface RowRules {
+	agents: readonly AgentSetting[];
+	programOf: ProgramOf;
+	kinds: AgentSignInKinds;
+}
+
+/** Why the app may not start an agent for a task by itself, or cannot start it as chosen, or null. */
+export function rowAgentProblem(choice: Pick<CrewRow, "agent" | "model" | "effort">, { agents, programOf, kinds }: RowRules): string | null {
+	if (choice.agent === "") return "Pick an agent.";
+	const setting = findAgent(agents, choice.agent);
+	if (setting === null) return `There is no agent named ${choice.agent} in Settings, Agents.`;
+	const barred = whyAppStartsNoAgent(setting, programOf, { agentFollowUpsOff: [], agentSignInKinds: kinds });
+	if (barred !== null) return barred;
+	const command = savedCommand(setting);
+	const problem = command === null ? null : applyModelChoice(command.executable, command.arguments, command.chosen, choiceOf(choice)).problem;
+	return problem === null || problem === undefined ? null : `${setting.name} cannot start as chosen: ${problem}.`;
+}
+
+/** Why a row holds approval back, or null. */
+export function rowProblem(row: CrewRow, rules: RowRules): string | null {
+	if (row.unsure !== undefined) return row.unsure;
+	if (row.issue.kind === "new" && row.issue.tracker === null) return "Pick the tracker the issue is made in.";
+	return rowAgentProblem(row, rules);
+}
+
+type Read<Value> = { ok: true; value: Value } | { ok: false; reason: string };
+const no = (reason: string): { ok: false; reason: string } => ({ ok: false, reason });
+
+const isLine = (value: unknown): value is string => typeof value === "string" && value.trim() !== "" && value.length <= CREW_TITLE_LIMIT && !value.includes("\n") && pasteProblem(value) === null;
+
+/** An issue body or a comment: any text a paste takes, or none at all. */
+const isBody = (value: unknown, limit: number): value is string => typeof value === "string" && value.length <= limit && (value.trim() === "" || pasteProblem(value) === null);
+
+const isTracker = (value: unknown): value is IssueTracker => (ISSUE_TRACKERS as readonly unknown[]).includes(value);
+
+/** A row's issue as the window or the settings file holds it. */
+type Fields = Record<string, unknown>;
+
+function readUsedIssue({ tracker, key }: Fields): Read<RowIssue> {
+	return isTracker(tracker) && typeof key === "string" && issueLinkSelector(tracker, key) !== null
+		? { ok: true, value: { kind: "use", tracker, key } }
+		: no(`${String(key)} is not an issue of that tracker.`);
+}
+
+function readNewIssue({ tracker, title, body }: Fields): Read<RowIssue> {
+	if (!isLine(title)) return no(`A new issue needs a title of one line, at most ${CREW_TITLE_LIMIT} characters.`);
+	if (!isBody(body, CREW_BODY_LIMIT)) return no(`The body of a new issue is at most ${CREW_BODY_LIMIT} characters, with no control characters.`);
+	return tracker === null || isTracker(tracker) ? { ok: true, value: { kind: "new", tracker, title, body } } : no("A new issue names a tracker the app does not know.");
+}
+
+const NO_CHOICE = "A task names no issue choice.";
+
+function readBranchIssue({ branch }: Fields): Read<RowIssue> {
+	if (typeof branch !== "string") return no(NO_CHOICE);
+	const problem = crewBranchProblem(branch);
+	return problem === null ? { ok: true, value: { kind: "none", branch } } : no(problem);
+}
+
+const ISSUE_READERS = new Map<unknown, (value: Fields) => Read<RowIssue>>([["use", readUsedIssue], ["new", readNewIssue], ["none", readBranchIssue]]);
+
+function readRowIssue(value: unknown): Read<RowIssue> {
+	if (!isFields(value)) return no(NO_CHOICE);
+	return ISSUE_READERS.get(value.kind)?.(value) ?? no(NO_CHOICE);
+}
+
+/** The words of a task: its title and brief, checked. */
+function readWords(value: Record<string, unknown>): Read<{ title: string; brief: string }> {
+	const { title, brief } = value;
+	if (!isLine(title)) return no(`Each task needs a title of one line, at most ${CREW_TITLE_LIMIT} characters.`);
+	if (typeof brief !== "string") return no(`${title}: the brief is missing.`);
+	const problem = briefProblem(brief);
+	return problem === null ? { ok: true, value: { title, brief } } : no(`${title}: ${problem}`);
+}
+
+/** What the app notes on a row. */
+function appMarks({ unsure, delegatedBy }: Fields, saved: boolean): Pick<CrewRow, "unsure" | "delegatedBy"> {
+	return { ...(typeof unsure === "string" ? { unsure } : {}), ...(saved && typeof delegatedBy === "string" ? { delegatedBy } : {}) };
+}
+
+/** One row as the window or the settings file holds it. `saved` also reads what only the app sets. `unsure` crosses the bridge both ways: the window drops it once the person chose what to do. */
+function readRow(value: unknown, saved: boolean): Read<CrewRow> {
+	if (!isFields(value) || !Number.isInteger(value.id)) return no("The plan holds a task the app cannot read.");
+	const words = readWords(value);
+	if (!words.ok) return words;
+	const issue = readRowIssue(value.issue);
+	if (!issue.ok) return issue;
+	const choice = readModelChoice(value);
+	if (typeof value.agent !== "string" || choice === null) return no(`${words.value.title}: its agent, model or effort cannot be read.`);
+	return { ok: true, value: { id: value.id as number, ...words.value, issue: issue.value, agent: value.agent, ...choice, ...appMarks(value, saved) } };
+}
+
+/** Whether two tasks would make one worker. Tasks whose issue is not made yet are each their own. */
+function namedTwice(rows: readonly CrewRow[]): string | null {
+	const workers = rows.flatMap(row => rowWorker(row) ?? []);
+	return workers.find((worker, index) => workers.slice(0, index).some(other => sameWorker(other, worker))) ?? null;
+}
+
+/** A plan's rows, as they crossed the bridge (`saved` false) or sat in the settings file. */
+export function readRows(value: unknown, saved = false): Read<CrewRow[]> {
+	if (!Array.isArray(value) || value.length === 0) return no("The plan has no tasks.");
+	if (value.length > CREW_ROW_LIMIT) return no(`A plan holds at most ${CREW_ROW_LIMIT} tasks.`);
+	const rows: CrewRow[] = [];
+	for (const entry of value) {
+		const row = readRow(entry, saved);
+		if (!row.ok) return row;
+		rows.push(row.value);
+	}
+	const twice = namedTwice(rows);
+	if (twice !== null) return no(`Two tasks are for ${twice}.`);
+	return new Set(rows.map(row => row.id)).size === rows.length ? { ok: true, value: rows } : no("The plan holds one task twice.");
+}
+
+/** A task of the orchestrator's plan file, before the app fills in its agent. */
+export interface PlanTask extends ModelChoice {
+	title: string;
+	brief: string;
+	issue: RowIssue;
+	agent?: string;
+}
+
+/** How a plan file names a task's issue: exactly one of `issue`, `newIssue` and `branch`. */
+function readTaskIssue(task: Record<string, unknown>, title: string): Read<RowIssue> {
+	const { issue, newIssue, branch } = task;
+	if ([issue, newIssue, branch].filter(value => value !== undefined).length !== 1) return no(`${title}: give exactly one of "issue", "newIssue" and "branch".`);
+	if (branch !== undefined) return readRowIssue({ kind: "none", branch });
+	if (newIssue !== undefined) {
+		const { title: heading, body = "", tracker = null } = isFields(newIssue) ? newIssue : {};
+		return readRowIssue({ kind: "new", tracker, title: heading, body });
+	}
+	const worker = typeof issue === "string" ? parseWorker(issue) : null;
+	return worker !== null && "key" in worker && worker.tracker !== null
+		? { ok: true, value: { kind: "use", tracker: worker.tracker, key: worker.key } }
+		: no(`${title}: write the issue as GH-12, linear:ENG-12 or jira:ENG-12.`);
+}
+
+function readTask(value: unknown): Read<PlanTask> {
+	if (!isFields(value)) return no("Each task is an object.");
+	const words = readWords(value);
+	if (!words.ok) return words;
+	const issue = readTaskIssue(value, words.value.title);
+	if (!issue.ok) return issue;
+	const choice = readModelChoice(value);
+	const { agent } = value;
+	if (choice === null || (agent !== undefined && typeof agent !== "string")) return no(`${words.value.title}: its agent, model or effort cannot be read.`);
+	return { ok: true, value: { ...words.value, issue: issue.value, ...(agent === undefined ? {} : { agent }), ...choice } };
+}
+
+/** The plan format, as the orchestrator is told it and as a refusal repeats it. */
+export const PLAN_FORMAT = `{"goal": "...", "tasks": [{"title": "...", "brief": "...", "issue": "GH-12"}, {"title": "...", "brief": "...", "newIssue": {"title": "...", "body": "..."}}, {"title": "...", "brief": "...", "branch": "fix-typo"}]}`;
+
+/** The file `timber crew propose` sent. */
+export function parsePlanFile(text: string): Read<{ goal: string; tasks: PlanTask[] }> {
+	let value: unknown;
+	try {
+		value = JSON.parse(text);
+	} catch {
+		return no(`The plan is not JSON. Write it as ${PLAN_FORMAT}`);
+	}
+	if (!isFields(value) || !Array.isArray(value.tasks) || value.tasks.length === 0) return no(`The plan has no tasks. Write it as ${PLAN_FORMAT}`);
+	if (value.tasks.length > CREW_ROW_LIMIT) return no(`A plan holds at most ${CREW_ROW_LIMIT} tasks.`);
+	const tasks: PlanTask[] = [];
+	for (const entry of value.tasks) {
+		const task = readTask(entry);
+		if (!task.ok) return task;
+		tasks.push(task.value);
+	}
+	const goal = isBody(value.goal, CREW_COMMENT_LIMIT) ? value.goal : "";
+	const twice = namedTwice(tasks.map((task, id) => ({ ...task, id, agent: task.agent ?? "" })));
+	return twice === null ? { ok: true, value: { goal, tasks } } : no(`Two tasks are for ${twice}.`);
+}
+
+/** The approved plan as the orchestrator is sent it: each task with its worker and the brief to delegate. */
+export function approvedPlanText({ goal, rows }: Pick<ApprovedPlan, "goal" | "rows">): string {
+	const tasks = rows.map(row => ({ worker: rowWorker(row), title: row.title, brief: row.brief, agent: row.agent, ...choiceOf(row) }));
+	return JSON.stringify({ ...(goal === "" ? {} : { goal }), tasks });
+}
+
+/** Whether the person changed what was proposed. */
+export const rowsChanged = (proposed: readonly CrewRow[], approved: readonly CrewRow[]) => JSON.stringify(proposed) !== JSON.stringify(approved);
+
+/** What a `delegate` asks for. */
+export interface Delegation {
+	worker: string;
+	brief: string;
+	role?: string;
+	agent?: string;
+	model?: string;
+}
+
+/** The approved, unused row a `delegate` is for, and why it is not inside the plan when it is not. */
+export function matchDelegation(plan: ApprovedPlan | undefined, asked: Delegation): { row: CrewRow | null; outside: string | null } {
+	const out = (outside: string, row: CrewRow | null = null) => ({ row, outside });
+	if (plan === undefined) return out("No plan is approved.");
+	const row = plan.rows.find(candidate => {
+		const worker = rowWorker(candidate);
+		return worker !== null && sameWorker(worker, asked.worker);
+	});
+	if (row === undefined) return out(`${asked.worker} is not in the approved plan.`);
+	if (row.delegatedBy !== undefined) return out(`${asked.worker} was handed out once already.`, row);
+	if (asked.agent !== undefined && asked.agent !== row.agent) return out(`The plan gives ${asked.worker} to ${row.agent}, not ${asked.agent}.`, row);
+	if (asked.model !== undefined && asked.model !== row.model) return out(`The plan does not set the model ${asked.model} for ${asked.worker}.`, row);
+	return sameBrief(asked.brief, row.brief) ? { row, outside: null } : out(`The brief differs from the one approved for ${asked.worker}.`, row);
+}
+
+function readAsk(value: unknown): CrewAsk | null {
+	if (!isFields(value)) return null;
+	const { id, session, worker, brief, agent, reason } = value;
+	const choice = readModelChoice(value);
+	const texts = [id, session, worker, brief, agent, reason];
+	if (choice === null || !texts.every(text => typeof text === "string") || parseWorker(worker as string) === null || briefProblem(brief as string) !== null) return null;
+	return { id, session, worker, brief, agent, reason, ...choice } as CrewAsk;
+}
+
+const listOf = <Value>(value: unknown, read: (entry: unknown) => Value | null): Value[] => Array.isArray(value) ? value.flatMap(entry => read(entry) ?? []).slice(-CREW_KEPT) : [];
+const readText = (value: unknown) => typeof value === "string" ? value : null;
+
+function readApproved(value: unknown): ApprovedPlan | null {
+	if (!isFields(value) || typeof value.id !== "string" || typeof value.goal !== "string") return null;
+	const rows = readRows(value.rows, true);
+	return rows.ok ? { id: value.id, goal: value.goal, rows: rows.value } : null;
+}
+
+function readProposed(value: unknown): ProposedPlan | null {
+	const plan = readApproved(value);
+	const session = isFields(value) ? value.session : undefined;
+	if (plan === null || typeof session !== "string") return null;
+	const { revision, changed } = value as Record<string, unknown>;
+	return { ...plan, session, revision: Number.isInteger(revision) ? revision as number : 0, ...(changed === true ? { changed: true as const } : {}) };
+}
+
+const readReply = (value: unknown) => isFields(value) && typeof value.id === "string" && typeof value.session === "string" && typeof value.text === "string"
+	? { id: value.id, session: value.session, text: value.text }
+	: null;
+const readEvent = (value: unknown): CrewEvent | null => isFields(value) && (value.type === "finished" || value.type === "failed") && typeof value.worker === "string" && typeof value.text === "string"
+	? { type: value.type, worker: value.worker, text: value.text }
+	: null;
+
+/** A repository's plan from the settings file. A part that cannot be read is dropped on its own. Null with nothing left. */
+export function readCrewPlanSaved(value: unknown): CrewPlanSaved | null {
+	if (!isFields(value)) return null;
+	const proposed = readProposed(value.proposed);
+	const approved = readApproved(value.approved);
+	const { sent } = value;
+	const plan: CrewPlanSaved = {
+		...(proposed === null ? {} : { proposed }),
+		...(approved === null ? {} : { approved }),
+		asks: listOf(value.asks, readAsk),
+		replies: listOf(value.replies, readReply),
+		events: listOf(value.events, readEvent),
+		...(isFields(sent) && typeof sent.session === "string" && typeof sent.id === "string" ? { sent: { session: sent.session, id: sent.id } } : {}),
+		running: listOf(value.running, readText),
+		reported: listOf(value.reported, readText),
+		...(value.paused === true ? { paused: true as const } : {}),
+	};
+	return isEmptyCrewPlan(plan) ? null : plan;
+}
+
+/** A repository's plan as the window shows it. */
+export interface CrewPlanView {
+	repository: string;
+	paused: boolean;
+	/** A decision is being carried out, as issues are being made. */
+	deciding: boolean;
+	/** `heard` is false once the session that proposed it ended, so no decision reaches it. */
+	proposed: (ProposedPlan & { heard: boolean }) | null;
+	approved: ApprovedPlan | null;
+	asks: CrewAsk[];
+}
+
+/** What the person decided of a plan. `planId` is the plan they saw: the proposed one, or for `clear` the approved one. */
+export type CrewPlanDecision =
+	| { repository: string; planId: string; decision: "approve"; revision: number; rows: CrewRow[] }
+	| { repository: string; planId: string; decision: "send-back"; revision: number; comment: string }
+	| { repository: string; planId: string; decision: "clear" };
+
+/** What the person decided of a task outside the plan. */
+export interface CrewAskDecision {
+	repository: string;
+	id: string;
+	approve: boolean;
+}
+
+export interface CrewPauseRequest {
+	repository: string;
+	paused: boolean;
+}
+
+export type CrewDecisionAnswer = { outcome: "done" } | { outcome: "refused"; message: string };
+
+/** A decision as it crossed the bridge, its shape checked, or why nothing is done. Rows are checked on their own (`readRows`). */
+export function readPlanDecision(value: unknown): (CrewPlanDecision extends infer Each ? Each extends { decision: "approve" } ? Omit<Each, "rows"> & { rows: unknown } : Each : never) | null {
+	if (!isFields(value)) return null;
+	const { repository, planId, decision, revision, rows, comment } = value;
+	if (typeof repository !== "string" || typeof planId !== "string") return null;
+	if (decision === "clear") return { repository, planId, decision };
+	if (!Number.isInteger(revision)) return null;
+	const seen = revision as number;
+	if (decision === "approve") return { repository, planId, decision, revision: seen, rows };
+	return decision === "send-back" && isBody(comment, CREW_COMMENT_LIMIT) ? { repository, planId, decision, revision: seen, comment } : null;
+}
+
+/** The longest reply that sends an approved plan back, in bytes, which leaves room for what `status` says beside it. */
+export const CREW_PLAN_BYTE_LIMIT = 96 * 1024;
+
+/** The failures that leave no agent at work. `setup`, `not-assigned` and `not-saved` are said while one starts. */
+export const CREW_FAILED_KINDS: readonly DispatchFailure["kind"][] = ["closed", "linked", "not-created", "stopped", "agent", "held-back"];
+
+/** Add to a list kept short. */
+export const keptLast = <Value>(list: readonly Value[], ...added: Value[]) => [...list, ...added].slice(-CREW_KEPT);
+
+/** A plan with one more event for `wait`, and its worker told of. */
+export const withCrewEvent = (plan: CrewPlanSaved, event: CrewEvent): CrewPlanSaved => ({
+	...plan, events: keptLast(plan.events, event), reported: keptLast(plan.reported, event.worker), running: plan.running.filter(worker => worker !== event.worker),
+});

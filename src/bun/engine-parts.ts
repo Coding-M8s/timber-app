@@ -1,3 +1,8 @@
+import { roleFor } from "../shared/crews";
+import { defaultAgent } from "../shared/agent-lookup";
+import { type CrewPlanParts, type CrewPlanRunner, createCrewPlanRunner } from "../shared/crew-plan-runner";
+import type { TerminalSession } from "../shared/terminal";
+import { isRunningOrchestrator } from "../shared/orchestrator";
 import { type DispatchParts, type DispatchRunner, createDispatchRunner } from "../shared/dispatch-runner";
 import type { UsageReader } from "./agent-usage";
 import type { TimberStatus } from "../shared/model";
@@ -16,7 +21,7 @@ import { createRepositoryReader } from "./repository-reader";
 import { type RepositoryTurns, createRepositoryTurns } from "./repository-turns";
 import type { SettingsHolder } from "./settings";
 import { type TerminalDependencies, type TerminalSessions, createTerminalSessions } from "./terminals";
-import { type CrewAsks, type CrewAsksDependencies, createCrewAsks } from "./crew";
+import { type CrewAsks, type CrewAsksDependencies, type CrewSession, createCrewAsks } from "./crew";
 import { type TrialSections, createTrialSections } from "./trial-sections";
 import { type WorktreeTextSearch, createWorktreeTextSearch } from "./worktree-text-search";
 
@@ -99,13 +104,19 @@ export interface SessionParts {
 	phone: { commitHistory: CommitHistory; textSearch: WorktreeTextSearch };
 }
 
+/** A session as the crew folder knows it. Only the orchestrator the app started, at work in the primary checkout, may hand out work. */
+export function crewSessionOf(session: TerminalSession): CrewSession {
+	const orchestrator = isRunningOrchestrator(session) && session.path === session.repository;
+	return { repository: session.repository, worktree: session.worktree, name: session.name, orchestrator };
+}
+
 export function createSessionParts({ repositories }: Pick<ListParts, "repositories">, options: SessionPartsOptions): SessionParts {
 	const { turns = createRepositoryTurns(), onWritten, attemptBase, terminals } = options;
 	const crew = createCrewAsks({
 		...options.crew,
 		session: id => {
 			const session = sessions.list().find(candidate => candidate.id === id && candidate.state.kind === "running");
-			return session === undefined ? null : { repository: session.repository, worktree: session.worktree, name: session.name };
+			return session === undefined ? null : crewSessionOf(session);
 		},
 	});
 	const find = { known: (path: string) => repositories.findKnown(path), fresh: (path: string) => repositories.findRecent(path) };
@@ -170,5 +181,33 @@ export function createDispatches(
 		planFor: row => usage.planFor(row),
 		accountFor: row => usage.accountFor(row),
 		orchestrators: () => [...terminals.orchestratorAgents(), ...sleepingOrchestrators()],
+	});
+}
+
+/**
+ * The orchestrator's plan over the list, the saved agents, and the sessions of the parts above (see ../shared/crew-plan-runner.ts). `usage` reads
+ * the plan limits, as Dispatch does.
+ */
+export function createCrewPlans(
+	{ repositories, preferences, terminals, crew }: Pick<ListParts, "repositories" | "preferences"> & Pick<SessionParts, "terminals" | "crew">,
+	{ usage, ...options }: Pick<CrewPlanParts, "saved" | "dispatch" | "elsewhere" | "createIssue" | "trackers" | "tell"> & {
+		usage: Pick<UsageReader, "planFor">;
+	},
+): CrewPlanRunner {
+	return createCrewPlanRunner({
+		...options,
+		includes: repository => repositories.includes(repository),
+		find: repository => repositories.find(repository),
+		agents: async () => (await preferences.load()).agents,
+		programOf: (executable, args, chosen) => terminals.commandProgram(executable, args, chosen),
+		signInKinds: async () => (await preferences.load()).agentSignInKinds,
+		implementer: async repository => roleFor((await preferences.load()).crews, repository, "implementer"),
+		async defaultAgent(repository) {
+			const [{ agents }, locations, pick] = await Promise.all([preferences.load(), terminals.locateAgents(), repositories.agentOf(repository)]);
+			return defaultAgent(agents, locations, pick)?.name ?? null;
+		},
+		planFor: row => usage.planFor(row),
+		questions: () => crew.questions(),
+		has: session => crew.has(session),
 	});
 }

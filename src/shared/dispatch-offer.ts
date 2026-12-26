@@ -52,13 +52,13 @@ export function whyCommandNotOffered(command: DispatchCommand, programOf: Progra
 }
 
 /**
- * Why a bot does not start a saved agent by itself (issue 1254), or null when
- * it may: the one check (./agent-rules.ts), with the bot's approval as the
- * approved plan. A wrapper picked as an agent is judged as that agent; a
+ * Why the app does not start a saved agent by itself, for a bot (issue 1254)
+ * or the orchestrator's approved plan (issue 1238), or null when it may: the
+ * one check (./agent-rules.ts), with that approval as the approved plan. A wrapper picked as an agent is judged as that agent; a
  * command no row knows either way has no terms recorded. One that cannot be
  * read is left to the start, which refuses it in its own words.
  */
-export function whyBotStartsNoAgent(setting: AgentSetting, programOf: ProgramOf, choices: AgentRuleChoices, forTeammate: boolean): string | null {
+export function whyAppStartsNoAgent(setting: AgentSetting, programOf: ProgramOf, choices: AgentRuleChoices, forTeammate = false): string | null {
 	const command = savedCommand(setting);
 	if (command === null) return null;
 	const known = commandAgents(command, programOf).filter(agent => agent !== null);

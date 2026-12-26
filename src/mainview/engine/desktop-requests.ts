@@ -108,6 +108,10 @@ export const REQUEST_TIME_LIMITS = {
 	updateIssue: 90_000,
 	// The main process waits up to 120 seconds for Timber (src/bun/issue-create.ts).
 	createIssue: 150_000,
+	// Approving a plan creates its issues one after another, each as `createIssue` does.
+	decideCrewPlan: Infinity,
+	// It waits its turn behind an approval that is under way.
+	decideCrewTask: 150_000,
 	newBot: 60_000,
 	// An agent starts as openTerminal's does, after the list is read with Timber.
 	startBotAgent: 120_000,

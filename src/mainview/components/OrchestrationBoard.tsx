@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from "react";
+import { PAUSED } from "../../shared/crew-plan";
 import { type DispatchFailure, isFix, taskKey, taskRef } from "../../shared/dispatch";
 import type { DispatchFix } from "../../shared/quick-fix";
 import { WORKER_GROUP_NAMES, WORKER_GROUP_ORDER, type BoardGroup, type WorkerGroup, describeWorkerSummary } from "../../shared/worker-groups";
@@ -15,6 +16,7 @@ import { useAppState, useStore } from "../store/react";
 import { type AppState, sessionsOf, sleepsAnAgent } from "../store/state";
 import type { AppStore } from "../store/store";
 import { CardAddOns } from "./card-addons";
+import { CrewPlanCard } from "./CrewPlanCard";
 import type { CardScreen } from "./card-addons/card-addon";
 import { OrchestrationIcon } from "./OrchestrationIcon";
 import { OrchestratorSection } from "./Orchestrator";
@@ -101,6 +103,8 @@ export interface OrchestrationBoardViewProps {
 	addOns?: (worker: WorkerTile, screen: CardScreen | null) => ReactNode;
 	/** The orchestrator's tile (issue 1229), the first on the board. */
 	orchestrator?: ReactNode;
+	/** The orchestrator's plan (issue 1238), under its tile. */
+	plan?: ReactNode;
 }
 
 /** The changes under a worker's tile, then its open pull request's flags. */
@@ -185,7 +189,7 @@ function queuedLine({ onStart, onRemove, onAgent, agents = [] }: OrchestrationBo
 				{row.title !== null && <span className="orchestration-queued-title">{row.title}</span>}
 				<span className="orchestration-queued-note" role="status">{row.note}</span>
 				<code className="orchestration-queued-command">{row.command}</code>
-				{row.line.held !== undefined && <HeldAgent row={row} agents={agents} onAgent={onAgent} />}
+				{row.line.held !== undefined && row.line.held !== PAUSED && <HeldAgent row={row} agents={agents} onAgent={onAgent} />}
 			</span>
 			<button type="button" className="text-button" aria-label={`${startLabel(row.line)} ${row.label}`} disabled={row.starting || row.line.held !== undefined} onClick={() => onStart(row)}>{startLabel(row.line)}</button>
 			<button type="button" className="text-button" aria-label={`${REMOVE_FROM_QUEUE} ${row.label} from the queue`} disabled={row.starting} onClick={() => onRemove(row)}>{REMOVE_FROM_QUEUE}</button>
@@ -253,6 +257,7 @@ export function OrchestrationBoardView(props: OrchestrationBoardViewProps) {
 			</header>
 			<div className="orchestration-groups">
 				{props.orchestrator}
+				{props.plan}
 				{starting !== null && <p className="orchestration-starting" role="status">{starting}</p>}
 				{failures.length > 0 && <ul className="orchestration-failures" role="alert">{failures.map(({ text, dismiss, again }) => (
 					<li key={text}>
@@ -338,6 +343,7 @@ export function OrchestrationBoard({ repository }: { repository: string }) {
 			screen={(worker, onDrawing) => worker.session && <SessionScreen key={worker.session.id} store={store} id={worker.session.id} onDrawing={onDrawing} />}
 			addOns={(worker, screen) => <CardAddOns repository={repository} worker={worker} screen={screen} />}
 			orchestrator={<OrchestratorSection repository={repository} />}
+			plan={<CrewPlanCard repository={repository} />}
 		/>
 	);
 }

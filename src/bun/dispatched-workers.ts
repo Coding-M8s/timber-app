@@ -1,3 +1,4 @@
+import { isEmptyCrewPlan } from "../shared/crew-plan";
 import type { DispatchedWorker } from "../shared/dispatch";
 import { type SavedDispatches, WORKERS_AT_ONCE } from "../shared/dispatch-queue";
 import type { Repository } from "../shared/model";
@@ -26,14 +27,18 @@ export interface DispatchedWorkers {
 
 const NOTHING: SavedDispatches = { workers: [], queue: [], limit: WORKERS_AT_ONCE };
 
-const savedOf = (entry: SavedRepository | undefined): SavedDispatches => ({ workers: entry?.dispatched ?? [], queue: entry?.dispatchQueue ?? [], limit: entry?.workersAtOnce ?? WORKERS_AT_ONCE });
+const savedOf = (entry: SavedRepository | undefined): SavedDispatches => ({
+	workers: entry?.dispatched ?? [], queue: entry?.dispatchQueue ?? [], limit: entry?.workersAtOnce ?? WORKERS_AT_ONCE,
+	...(entry?.crewPlan === undefined ? {} : { crewPlan: entry.crewPlan }),
+});
 
 /** The entry with what Dispatch keeps, each part only once there is any, so an older file stays as it was. */
-function withSaved({ dispatched: _workers, dispatchQueue: _queue, workersAtOnce, ...rest }: SavedRepository, { workers, queue, limit }: SavedDispatches): SavedRepository {
+function withSaved({ dispatched: _workers, dispatchQueue: _queue, crewPlan: _plan, workersAtOnce, ...rest }: SavedRepository, { workers, queue, limit, crewPlan }: SavedDispatches): SavedRepository {
 	return {
 		...rest,
 		...(workers.length > 0 ? { dispatched: workers } : {}),
 		...(queue.length > 0 ? { dispatchQueue: queue } : {}),
+		...(crewPlan === undefined || isEmptyCrewPlan(crewPlan) ? {} : { crewPlan }),
 		...(workersAtOnce !== undefined || limit !== WORKERS_AT_ONCE ? { workersAtOnce: limit } : {}),
 	};
 }

@@ -1,0 +1,519 @@
+import { describe, expect, test } from "bun:test";
+import type { CrewCommandRequest, CrewQuestion } from "../src/shared/crew";
+import { type CrewPlanView, type CrewRow, PAUSED, approvedPlanText } from "../src/shared/crew-plan";
+import { type CrewPlanParts, createCrewPlanRunner } from "../src/shared/crew-plan-runner";
+import type { Role } from "../src/shared/crews";
+import { dispatchWorktreeRequest } from "../src/shared/dispatch";
+import type { IssueCreateRequest, IssueCreateResult } from "../src/shared/issue-create";
+import type { WorktreeCommandResult } from "../src/shared/model";
+import { REPOSITORY, linked, made, madeFix, pathOf, setUp, settle } from "./support/dispatch-scene";
+
+/** What the orchestrator's commands and the person's decisions do (issue 1238), with Dispatch's own runner under them. */
+
+const ORCHESTRATOR = { session: "orchestrator", repository: REPOSITORY };
+const id = (digit: number) => digit.toString(16).padStart(32, "0");
+const planFile = (...tasks: object[]) => JSON.stringify({ goal: "Fix the port.", tasks });
+const TASK = { title: "Fix the port", brief: "Make the port 8080.", issue: "GH-12" };
+const NEW_TASK = { title: "Document it", brief: "Write it down.", newIssue: { title: "Document the port", body: "Say which." } };
+const FIX_TASK = { title: "Fix a typo", brief: "Fix the typo.", branch: "fix-typo" };
+
+interface SceneOptions {
+	create?: (request: IssueCreateRequest) => Promise<IssueCreateResult>;
+	results?: Record<string, WorktreeCommandResult | Promise<WorktreeCommandResult>>;
+	implementer?: Role | null;
+}
+
+function scene(options: SceneOptions = {}) {
+	let crew: ReturnType<typeof createCrewPlanRunner>;
+	const dispatch = setUp({ results: options.results ?? { "fix-typo": madeFix("fix-typo") }, tell: state => crew?.dispatchTold(state) });
+	const issues: IssueCreateRequest[] = [];
+	const views: CrewPlanView[] = [];
+	const questions: CrewQuestion[] = [];
+	const alive = new Set(["orchestrator"]);
+	const state = { implementer: options.implementer ?? null, defaultAgent: "Codex" as string | null, defaultTracker: "github" as const };
+	const parts: CrewPlanParts = {
+		saved: dispatch.parts.saved,
+		get dispatch() { return dispatch.runner; },
+		includes: dispatch.parts.includes,
+		find: dispatch.parts.find,
+		elsewhere: dispatch.parts.elsewhere,
+		agents: async () => (await dispatch.parts.preferences()).agents,
+		programOf: dispatch.parts.programOf,
+		signInKinds: async () => (await dispatch.parts.preferences()).agentSignInKinds,
+		implementer: async () => state.implementer,
+		defaultAgent: async () => state.defaultAgent,
+		trackers: async () => ({ ok: true, defaultTracker: state.defaultTracker, available: ["github"], githubRepository: null, githubProject: null }),
+		async createIssue(_repository, request) {
+			issues.push(request);
+			return options.create?.(request) ?? { outcome: "created", key: String(90 + issues.length), url: "https://example.test", title: request.title, bodyCut: false, labels: [], notSet: [], problem: null };
+		},
+		planFor: async () => null,
+		questions: () => questions,
+		has: session => alive.has(session),
+		tell: view => void views.push(view),
+	};
+	crew = createCrewPlanRunner(parts);
+	let asked = 0;
+	const ask = (request: object, caller = ORCHESTRATOR) => {
+		asked += 1;
+		const command = { id: id(asked), ...request } as CrewCommandRequest;
+		const run = async () => {
+			const text = await crew.command(caller, command);
+			await settle();
+			return text === null ? null : JSON.parse(text) as Record<string, unknown>;
+		};
+		return { id: command.id, run };
+	};
+	const view = async () => (await crew.read(REPOSITORY))!;
+	return {
+		dispatch, issues, views, questions, alive, state, ask, view,
+		get crew() { return crew; },
+		/** Quit and open the app again: the plan and the queue are what was saved. */
+		restart() {
+			dispatch.restart(false);
+			crew = createCrewPlanRunner(parts);
+		},
+		/** Propose tasks and answer the plan the board shows. */
+		async propose(...tasks: object[]) {
+			const request = ask({ command: "propose", text: planFile(...tasks) });
+			expect(await request.run()).toBeNull();
+			return { request, proposed: (await view()).proposed! };
+		},
+		approve: async (planId: string, rows?: CrewRow[]) => {
+			const shown = (await view()).proposed;
+			const answer = await crew.decide({ repository: REPOSITORY, planId, decision: "approve", revision: shown?.revision ?? 0, rows: rows ?? shown!.rows });
+			await settle();
+			return answer;
+		},
+		delegate: (worker: string, text: string, more: object = {}) => ask({ command: "delegate", worker, text, ...more }),
+	};
+}
+
+/** A scene with an approved plan of these tasks. */
+async function approved(tasks: object[] = [TASK], options: SceneOptions = {}) {
+	const one = scene(options);
+	const { proposed } = await one.propose(...tasks);
+	expect(await one.approve(proposed.id)).toEqual({ outcome: "done" });
+	return one;
+}
+
+describe("a proposed plan", () => {
+	test("shows on the board with its agents filled in, and makes and starts nothing", async () => {
+		const one = scene({ implementer: { agent: "Claude Code", model: "opus" } });
+		const { proposed } = await one.propose(TASK, NEW_TASK, { ...FIX_TASK, agent: "Codex" });
+		expect(proposed).toMatchObject({ goal: "Fix the port.", session: "orchestrator", heard: true });
+		expect(proposed.rows).toEqual([
+			{ id: 1, title: "Fix the port", brief: "Make the port 8080.", issue: { kind: "use", tracker: "github", key: "12" }, agent: "Claude Code", model: "opus" },
+			{ id: 2, title: "Document it", brief: "Write it down.", issue: { kind: "new", tracker: "github", title: "Document the port", body: "Say which." }, agent: "Claude Code", model: "opus" },
+			{ id: 3, title: "Fix a typo", brief: "Fix the typo.", issue: { kind: "none", branch: "fix-typo" }, agent: "Codex" },
+		]);
+		expect([one.issues, one.dispatch.created, one.dispatch.opened]).toEqual([[], [], []]);
+	});
+
+	test("with no implementer starts on the default agent, and a deleted one gives way to it", async () => {
+		expect((await scene().propose(TASK)).proposed.rows[0]!.agent).toBe("Codex");
+		expect((await scene({ implementer: { agent: "Gone" } }).propose(TASK)).proposed.rows[0]!.agent).toBe("Codex");
+	});
+
+	test("that cannot be read is refused with why", async () => {
+		const one = scene();
+		const reason = async (text: string) => (await one.ask({ command: "propose", text }).run())!.reason;
+		expect(await reason("do things")).toStartWith("The plan is not JSON.");
+		expect(await reason(planFile({ ...TASK, branch: "x" }))).toBe('Fix the port: give exactly one of "issue", "newIssue" and "branch".');
+		expect(await reason(planFile({ ...TASK, issue: "ENG-1" }))).toBe("Fix the port: write the issue as GH-12, linear:ENG-12 or jira:ENG-12.");
+		expect(await reason(planFile({ ...FIX_TASK, branch: "fix/typo" }))).toContain("letters, digits, dots");
+		expect(await reason(planFile(TASK, { ...TASK, issue: "github:12" }))).toBe("Two tasks are for GH-12.");
+		expect((await one.view()).proposed).toBeNull();
+	});
+
+	test("is replaced by a newer one, whose sender is told", async () => {
+		const one = scene();
+		const first = await one.propose(TASK);
+		const second = await one.propose(FIX_TASK);
+		expect(await first.request.run()).toMatchObject({ outcome: "refused", reason: "A newer plan replaced this one." });
+		expect((await one.view()).proposed!.id).toBe(second.proposed.id);
+		expect(await one.approve(first.proposed.id, first.proposed.rows)).toEqual({ outcome: "refused", message: "The plan changed. Look at it again before you decide." });
+	});
+
+	test("sent back gives the orchestrator the comment, and nothing is made or started", async () => {
+		const one = scene();
+		const { request, proposed } = await one.propose(TASK, NEW_TASK);
+		expect(await one.crew.decide({ repository: REPOSITORY, planId: proposed.id, decision: "send-back", revision: proposed.revision, comment: "Split it." })).toEqual({ outcome: "done" });
+		expect(await request.run()).toEqual({ schemaVersion: 1, id: request.id, outcome: "answered", decision: "rejected", text: "Split it." });
+		expect(await one.view()).toMatchObject({ proposed: null, approved: null });
+		expect([one.issues, one.dispatch.created]).toEqual([[], []]);
+	});
+
+	test("says when the session that proposed it ended", async () => {
+		const one = scene();
+		await one.propose(TASK);
+		one.alive.clear();
+		expect((await one.view()).proposed!.heard).toBe(false);
+	});
+});
+
+describe("an approval", () => {
+	test("as proposed makes the issues the plan asks for, answers with their workers, and starts nothing", async () => {
+		const one = scene();
+		const { request, proposed } = await one.propose(TASK, NEW_TASK);
+		expect(one.issues).toEqual([]);
+		expect(await one.approve(proposed.id)).toEqual({ outcome: "done" });
+		expect(one.issues).toEqual([{ tracker: "github", title: "Document the port", body: "Say which." }]);
+		const reply = (await request.run())!;
+		// The number is new to the orchestrator, so its plan changed.
+		expect(reply.decision).toBe("changed");
+		expect(JSON.parse(reply.text as string)).toEqual({ goal: "Fix the port.", tasks: [
+			{ worker: "GH-12", title: "Fix the port", brief: "Make the port 8080.", agent: "Codex" },
+			{ worker: "GH-91", title: "Document it", brief: "Write it down.", agent: "Codex" },
+		] });
+		expect(one.dispatch.created).toEqual([]);
+	});
+
+	test("says approved with nothing changed, and changed with the person's edits", async () => {
+		const same = scene();
+		const first = await same.propose(TASK);
+		await same.approve(first.proposed.id);
+		expect(await first.request.run()).toMatchObject({ decision: "approved", text: approvedPlanText({ goal: "Fix the port.", rows: first.proposed.rows }) });
+		const edited = scene();
+		const second = await edited.propose(TASK, FIX_TASK);
+		await edited.approve(second.proposed.id, [second.proposed.rows[1]!]);
+		expect(await second.request.run()).toMatchObject({ decision: "changed" });
+		expect((await edited.view()).approved!.rows.map(row => row.id)).toEqual([2]);
+	});
+
+	test("is refused while a task has a problem", async () => {
+		const one = scene();
+		const { proposed } = await one.propose({ ...TASK, agent: "Gone" });
+		expect(await one.approve(proposed.id)).toEqual({ outcome: "refused", message: "Fix the port: There is no agent named Gone in Settings, Agents." });
+		expect((await one.view()).approved).toBeNull();
+	});
+
+	test("never gives an agent its provider keeps by hand a task, and says why", async () => {
+		const one = scene();
+		one.dispatch.agents.push({ name: "Grok", command: "grok" }, { name: "Mine", command: "my-agent" });
+		for (const agent of ["Grok", "Mine"]) {
+			const { proposed } = await one.propose({ ...TASK, agent });
+			expect(await one.approve(proposed.id)).toMatchObject({ outcome: "refused", message: expect.stringContaining(`Timber cannot start ${agent} by itself.`) });
+		}
+	});
+
+	test("stops at an issue that was not confirmed, keeps those made, and never makes one again by itself", async () => {
+		let fails = true;
+		const one = scene({
+			create: async request => fails && request.title === "Second"
+				? { outcome: "failed", reason: "stopped", message: "Timber was stopped." }
+				: { outcome: "created", key: "70", url: "u", title: request.title, bodyCut: false, labels: [], notSet: [], problem: null },
+		});
+		const { request, proposed } = await one.propose(NEW_TASK, { ...NEW_TASK, newIssue: { title: "Second", body: "" } });
+		expect(await one.approve(proposed.id)).toMatchObject({ outcome: "refused", message: "Second: the issue was not confirmed. Timber was stopped. The plan is not approved yet." });
+		const { rows } = (await one.view()).proposed!;
+		expect(rows.map(row => row.issue.kind)).toEqual(["use", "new"]);
+		expect(rows[1]!.unsure).toBe("Timber was stopped. Look in the tracker before you create it again.");
+		// Pressed again, the unsure task still holds the approval.
+		expect(await one.approve(proposed.id)).toMatchObject({ outcome: "refused" });
+		expect(one.issues).toHaveLength(2);
+		// The person asks for it again.
+		fails = false;
+		const { unsure: _again, ...second } = rows[1]!;
+		expect(await one.approve(proposed.id, [rows[0]!, { ...second, issue: { ...second.issue, kind: "use", tracker: "github", key: "71" } }])).toEqual({ outcome: "done" });
+		expect(one.issues).toHaveLength(2);
+		expect(await request.run()).toMatchObject({ decision: "changed" });
+	});
+});
+
+describe("a second decision on the same rows", () => {
+	test("makes no issue twice", async () => {
+		const one = scene({ create: async request => request.title === "Second" ? { outcome: "failed", reason: "offline", message: "No answer." } : { outcome: "created", key: "70", url: "u", title: request.title, bodyCut: false, labels: [], notSet: [], problem: null } });
+		const { proposed } = await one.propose(NEW_TASK, { ...NEW_TASK, newIssue: { title: "Second", body: "" } });
+		const press = () => one.crew.decide({ repository: REPOSITORY, planId: proposed.id, decision: "approve", revision: proposed.revision, rows: proposed.rows });
+		const answers = await Promise.all([press(), press()]);
+		expect(answers[1]).toEqual({ outcome: "refused", message: "The plan changed. Look at it again before you decide." });
+		expect(one.issues.map(issue => issue.title)).toEqual(["Document the port", "Second"]);
+		expect((await one.view()).proposed!.rows.map(row => row.issue.kind)).toEqual(["use", "new"]);
+	});
+
+	test("a tracker that says it made nothing leaves the task free to approve again", async () => {
+		const one = scene({ create: async () => ({ outcome: "failed", reason: "forbidden", message: "You may not." }) });
+		const { proposed } = await one.propose(NEW_TASK);
+		expect(await one.approve(proposed.id)).toEqual({ outcome: "refused", message: "Document the port: no issue was made. You may not. The plan is not approved yet." });
+		expect((await one.view()).proposed!.rows[0]).not.toHaveProperty("unsure");
+	});
+
+	test("a plan too long to send back is refused before any issue is made", async () => {
+		const one = scene();
+		const { proposed } = await one.propose(NEW_TASK, ...Array.from({ length: 19 }, (_, index) => ({ ...FIX_TASK, branch: `part-${"abcdefghijklmnopqrs"[index]}` })));
+		const rows = proposed.rows.map(row => ({ ...row, brief: "\u6e2f".repeat(3000) }));
+		expect(await one.approve(proposed.id, rows)).toEqual({ outcome: "refused", message: "The plan is too long to send back to the orchestrator. Shorten the briefs." });
+		expect(one.issues).toEqual([]);
+	});
+});
+
+describe("a delegation inside the approved plan", () => {
+	test("starts the worker through Dispatch's queue with the command shown and the approved brief", async () => {
+		const one = await approved();
+		const request = one.delegate("GH-12", "Make the\nport 8080.\n", { role: "implementer" });
+		expect(await request.run()).toEqual({ schemaVersion: 1, id: request.id, outcome: "answered" });
+		const shown = dispatchWorktreeRequest(REPOSITORY, { tracker: "github", key: "12", workflow: null })!;
+		expect(one.dispatch.created).toEqual([shown]);
+		expect(one.dispatch.opened).toMatchObject([{ agent: "Codex" }]);
+		expect(one.dispatch.briefs).toEqual([[pathOf("12"), "Task from the orchestrator, approved in the Timber app. It is for issue GH-12.\n\nMake the port 8080."]]);
+		expect(one.dispatch.saved().workers).toMatchObject([{ key: "12", delegated: "GH-12", brief: "Make the port 8080." }]);
+		expect((await one.view()).approved!.rows[0]!.delegatedBy).toBe(request.id);
+		// Asked again, as after a quit before the reply was written.
+		expect(await request.run()).toMatchObject({ outcome: "answered" });
+		expect(one.dispatch.created).toHaveLength(1);
+	});
+
+	test("starts a task with no issue on its branch, named worker:<name> even if Timber made another branch", async () => {
+		const one = await approved([FIX_TASK], { results: { "fix-typo": madeFix("fix-typo-2") } });
+		expect(await one.delegate("worker:fix-typo", "Fix the typo.").run()).toMatchObject({ outcome: "answered" });
+		expect(one.dispatch.created).toEqual([dispatchWorktreeRequest(REPOSITORY, { branch: "fix-typo" })!]);
+		expect(one.dispatch.saved().workers).toMatchObject([{ branch: "fix-typo-2", delegated: "worker:fix-typo" }]);
+		expect(await one.delegate("worker:fix-typo", "Fix the typo.").run()).toMatchObject({ outcome: "refused", reason: expect.stringContaining("has a worker already") });
+	});
+
+	test("is refused for a worker that runs or has its worktree", async () => {
+		const one = await approved();
+		one.dispatch.worktrees.push(linked("12"));
+		expect(await one.delegate("GH-12", "Make the port 8080.").run()).toMatchObject({ outcome: "refused", reason: "GH-12 has a worktree already." });
+	});
+});
+
+describe("a delegation outside the approved plan", () => {
+	test("waits for the person, for each way it is outside", async () => {
+		const one = await approved([TASK, FIX_TASK]);
+		one.dispatch.agents.push({ name: "Other", command: "codex" });
+		const asks = [
+			one.delegate("GH-13", "New work."),
+			one.delegate("GH-12", "Something else."),
+			one.delegate("worker:fix-typo", "Fix the typo.", { agent: "Other" }),
+		];
+		for (const request of asks) expect(await request.run()).toBeNull();
+		expect((await one.view()).asks.map(ask => ask.reason)).toEqual([
+			"GH-13 is not in the approved plan.",
+			"The brief differs from the one approved for GH-12.",
+			"The plan gives worker:fix-typo to Codex, not Other.",
+		]);
+		expect(one.dispatch.created).toEqual([]);
+	});
+
+	test("with no plan at all waits too, and starts once the person says so", async () => {
+		const one = scene();
+		const request = one.delegate("GH-13", "New work.");
+		expect(await request.run()).toBeNull();
+		expect(await one.crew.decideAsk({ repository: REPOSITORY, id: request.id, approve: true })).toEqual({ outcome: "done" });
+		await settle();
+		expect(await request.run()).toMatchObject({ outcome: "answered" });
+		expect(one.dispatch.created.map(made => made.name)).toEqual(["github:13"]);
+		expect((await one.view()).asks).toEqual([]);
+	});
+
+	test("refused by the person answers so and starts nothing", async () => {
+		const one = scene();
+		const request = one.delegate("GH-13", "New work.");
+		await request.run();
+		await one.crew.decideAsk({ repository: REPOSITORY, id: request.id, approve: false });
+		expect(await request.run()).toMatchObject({ outcome: "refused", reason: "The person refused it." });
+		expect(one.dispatch.created).toEqual([]);
+	});
+
+	test("is refused at once for a role, an agent, or a name it cannot be", async () => {
+		const one = scene();
+		one.dispatch.agents.push({ name: "Grok", command: "grok" });
+		const reason = async (worker: string, more: object = {}) => (await one.delegate(worker, "Work.", more).run())!.reason;
+		expect(await reason("GH-13", { role: "reviewer" })).toBe("Only the implementer role can be handed work.");
+		expect(await reason("GH-13", { agent: "Grok" })).toContain("Timber cannot start Grok by itself.");
+		expect(await reason("ENG-13")).toBe("Write ENG-13 as linear:ENG-13 or jira:ENG-13.");
+		expect(await reason("nonsense")).toStartWith("nonsense is not a worker.");
+		expect((await one.view()).asks).toEqual([]);
+	});
+});
+
+describe("an agent's rule, asked again when the queue starts it", () => {
+	test("holds a task whose sign-in may no longer be started by the app", async () => {
+		const one = scene();
+		one.dispatch.agents.push({ name: "Open", command: "opencode" });
+		one.dispatch.switches.signInKinds = { opencode: "own" };
+		const { proposed } = await one.propose({ ...TASK, agent: "Open" });
+		expect(await one.approve(proposed.id)).toEqual({ outcome: "done" });
+		await one.crew.pause({ repository: REPOSITORY, paused: true });
+		await one.delegate("GH-12", "Make the port 8080.").run();
+		one.dispatch.switches.signInKinds = { opencode: "chatgpt" };
+		await one.crew.pause({ repository: REPOSITORY, paused: false });
+		await settle();
+		expect(one.dispatch.created).toEqual([]);
+		expect((await one.dispatch.state()).queue[0]!.held).toContain("Timber cannot start Open by itself.");
+	});
+
+	test("a wrapper picked as another agent is refused", async () => {
+		const one = await approved();
+		one.dispatch.agents.push({ name: "Wrapped", command: "env grok" });
+		expect(await one.delegate("GH-12", "Make the port 8080.", { agent: "Wrapped" }).run()).toMatchObject({ outcome: "refused", reason: expect.stringContaining("Wrapped") });
+	});
+});
+
+describe("Pause", () => {
+	test("holds what the orchestrator handed out, over a restart, and Resume lets it start", async () => {
+		const one = await approved();
+		await one.crew.pause({ repository: REPOSITORY, paused: true });
+		expect(await one.delegate("GH-12", "Make the port 8080.").run()).toMatchObject({ outcome: "answered" });
+		expect(one.dispatch.created).toEqual([]);
+		expect((await one.dispatch.state()).queue).toMatchObject([{ key: "12", held: PAUSED }]);
+		expect(await one.dispatch.change({ kind: "start", issue: { tracker: "github", key: "12" } })).toEqual({ outcome: "refused", message: PAUSED });
+		one.restart();
+		await settle();
+		expect(await one.view()).toMatchObject({ paused: true, approved: { rows: [{ title: "Fix the port" }] } });
+		expect(one.dispatch.created).toEqual([]);
+		await one.crew.pause({ repository: REPOSITORY, paused: false });
+		await settle();
+		expect(one.dispatch.created.map(request => request.name)).toEqual(["github:12"]);
+	});
+
+	test("pressed after the last check and before timber new holds the task", async () => {
+		const one = await approved();
+		const find = one.dispatch.parts.find;
+		let pressed = false;
+		one.dispatch.parts.find = async path => {
+			const listed = await find(path);
+			if (!pressed && one.dispatch.saved().queue.length > 0) {
+				pressed = true;
+				await one.crew.pause({ repository: REPOSITORY, paused: true });
+			}
+			return listed;
+		};
+		await one.delegate("GH-12", "Make the port 8080.").run();
+		expect(pressed).toBe(true);
+		expect(one.dispatch.created).toEqual([]);
+		expect(one.dispatch.saved().queue).toMatchObject([{ key: "12" }]);
+	});
+
+	test("pressed during setup leaves the agent to start", async () => {
+		const one = await approved([TASK], { results: { 12: made("12", { setupSkipped: true }) } });
+		await one.delegate("GH-12", "Make the port 8080.").run();
+		await one.crew.pause({ repository: REPOSITORY, paused: true });
+		await settle();
+		expect(one.dispatch.opened.filter(request => request.timberWorktreeSetup === undefined)).toHaveLength(1);
+	});
+
+	test("is refused in a copy of the app without the queue", async () => {
+		const one = scene();
+		one.dispatch.switches.elsewhere = "Another copy of the app has the queue.";
+		expect(await one.crew.pause({ repository: REPOSITORY, paused: true })).toEqual({ outcome: "refused", message: "Another copy of the app has the queue." });
+	});
+
+	test("does not hold what the person dispatched", async () => {
+		const one = scene();
+		await one.crew.pause({ repository: REPOSITORY, paused: true });
+		await one.dispatch.dispatch({ tracker: "github", key: "51", workflow: null, agent: "Codex" });
+		await settle();
+		expect(one.dispatch.created.map(request => request.name)).toEqual(["github:51"]);
+	});
+
+	test("pressed while the worktree is made leaves its agent to start", async () => {
+		const create = Promise.withResolvers<WorktreeCommandResult>();
+		const one = await approved([TASK], { results: { 12: create.promise } });
+		await one.delegate("GH-12", "Make the port 8080.").run();
+		await one.crew.pause({ repository: REPOSITORY, paused: true });
+		create.resolve(made("12"));
+		await settle();
+		expect(one.dispatch.opened).toHaveLength(1);
+	});
+});
+
+describe("wait and status", () => {
+	const started = async () => {
+		const one = await approved();
+		await one.delegate("GH-12", "Make the port 8080.").run();
+		return one;
+	};
+
+	test("wait has nothing until a worker finishes, then returns it once, also over a restart", async () => {
+		const one = await started();
+		const wait = one.ask({ command: "wait" });
+		expect(await wait.run()).toBeNull();
+		one.dispatch.pulls({ 12: "open" });
+		await settle();
+		const event = { type: "finished", worker: "GH-12" };
+		expect(await wait.run()).toMatchObject({ event });
+		// Not read yet: after a restart the same request gets it again.
+		one.restart();
+		await settle();
+		expect(await wait.run()).toMatchObject({ event });
+		one.crew.present(ORCHESTRATOR, new Set());
+		await settle();
+		expect(await one.ask({ command: "wait" }).run()).toBeNull();
+	});
+
+	test("wait tells of a worker that did not start", async () => {
+		const one = await approved([TASK], { results: { 12: { outcome: "failed", failure: { command: null, diagnostic: "disk full", output: null }, worktree: null, created: false, setupSkipped: false } } });
+		await one.delegate("GH-12", "Make the port 8080.").run();
+		expect(await one.ask({ command: "wait" }).run()).toMatchObject({ event: { type: "failed", worker: "GH-12", text: "disk full" } });
+	});
+
+	const waited = async (one: Awaited<ReturnType<typeof started>>) => {
+		const wait = one.ask({ command: "wait" });
+		const reply = await wait.run();
+		one.crew.present(ORCHESTRATOR, new Set());
+		await settle();
+		return reply?.event ?? null;
+	};
+
+	test("a failure told once is not told again after another approval, and Clear takes no later event", async () => {
+		const failure: WorktreeCommandResult = { outcome: "failed", failure: { command: null, diagnostic: "disk full", output: null }, worktree: null, created: false, setupSkipped: false };
+		const one = await approved([TASK], { results: { 12: failure } });
+		await one.delegate("GH-12", "Make the port 8080.").run();
+		expect(await waited(one)).toMatchObject({ type: "failed" });
+		const next = await one.propose(FIX_TASK);
+		await one.approve(next.proposed.id);
+		expect(await waited(one)).toBeNull();
+		// An event on its way when the plan is cleared is gone, and the next one is not taken with its request.
+		await one.delegate("worker:fix-typo", "Fix the typo.").run();
+		one.dispatch.pulls({ "fix-typo": "open" });
+		await settle();
+		const onItsWay = one.ask({ command: "wait" });
+		await onItsWay.run();
+		await one.crew.decide({ repository: REPOSITORY, planId: next.proposed.id, decision: "clear" });
+		expect(one.dispatch.saved().crewPlan).toMatchObject({ events: [] });
+		expect(one.dispatch.saved().crewPlan).not.toHaveProperty("sent");
+	});
+
+	test("wait tells of a queued task whose issue was closed, or that the person removed", async () => {
+		const one = scene();
+		const { proposed } = await one.propose(TASK, { ...TASK, title: "Other", issue: "GH-13" });
+		await one.approve(proposed.id);
+		await one.crew.pause({ repository: REPOSITORY, paused: true });
+		for (const worker of ["GH-12", "GH-13"]) await one.delegate(worker, "Make the port 8080.").run();
+		await one.dispatch.change({ kind: "remove", issue: { tracker: "github", key: "12" } });
+		await settle();
+		expect(await waited(one)).toEqual({ type: "failed", worker: "GH-12", text: "The person removed it from the queue." });
+		one.dispatch.tracker.open = [];
+		one.dispatch.tracker.closed.add("13");
+		one.dispatch.runner.fetched(REPOSITORY);
+		await settle();
+		expect(await waited(one)).toEqual({ type: "failed", worker: "GH-13", text: "The issue was closed before it started." });
+	});
+
+	test("a reply is forgotten once its request is gone", async () => {
+		const one = await started();
+		expect(one.dispatch.saved().crewPlan!.replies.length).toBeGreaterThan(0);
+		// Another session's folder says nothing of the orchestrator's requests.
+		one.crew.present({ session: "a-worker", repository: REPOSITORY }, new Set());
+		await settle();
+		expect(one.dispatch.saved().crewPlan!.replies.length).toBeGreaterThan(0);
+		one.crew.present(ORCHESTRATOR, new Set());
+		await settle();
+		expect(one.dispatch.saved().crewPlan!.replies).toEqual([]);
+	});
+
+	test("status says the workers, the queue, what is approved, and Pause", async () => {
+		const one = await started();
+		const { status } = (await one.ask({ command: "status" }).run()) as { status: Record<string, unknown> };
+		expect(status).toEqual({
+			schemaVersion: 1,
+			workers: [{ worker: "GH-12", state: "running", role: "implementer", agent: "Codex", model: null, questionId: null }],
+			queue: [], pullRequests: [], checks: [], limits: [],
+			plan: [{ worker: "GH-12", title: "Fix the port", brief: "Make the port 8080.", agent: "Codex", handedOut: true }],
+			paused: false,
+		});
+	});
+});

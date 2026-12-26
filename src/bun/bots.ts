@@ -8,7 +8,7 @@ import { type FindRepository, findListedWorktree } from "./listed-worktree";
 import type { SavedBotRecords } from "./bot-worktrees";
 import type { AgentSetting } from "../shared/agent";
 import type { AgentRuleChoices } from "../shared/agent-rules";
-import { type ProgramOf, whyBotStartsNoAgent } from "../shared/dispatch-offer";
+import { type ProgramOf, whyAppStartsNoAgent } from "../shared/dispatch-offer";
 import { readAgentChoice } from "./saved-agents";
 import type { AgentLookup } from "../shared/agent-lookup";
 import { messageOf } from "../shared/error-message";
@@ -119,7 +119,7 @@ export interface BotCommands {
 	 * be approved, and the issue as the take's check read it. The agent is the
 	 * one the bot names, never another, or the default agent. Unless the
 	 * person pressed Start agent (`byPerson`), the bot starts it, only when
-	 * its provider's rule and the asker allow it (`whyBotStartsNoAgent`).
+	 * its provider's rule and the asker allow it (`whyAppStartsNoAgent`).
 	 */
 	startAgent(request: StartBotAgentRequest): Promise<OpenTerminalResult>;
 	/** Open a `pr` bot's pull request with `timber pr`, then send its `pr` event. Everything sent is read here. */
@@ -163,7 +163,7 @@ export function createBotCommands(options: BotCommandsOptions): BotCommands {
 		const { programOf, agentRules, askedByTeammate } = options;
 		if (programOf === undefined || agentRules === undefined || askedByTeammate === undefined) return { outcome: "unsupported", message: "Bots cannot start agents by themselves here. Nothing was started." };
 		try {
-			const why = whyBotStartsNoAgent(setting, programOf, await agentRules(), await askedByTeammate(repository, bot, key));
+			const why = whyAppStartsNoAgent(setting, programOf, await agentRules(), await askedByTeammate(repository, bot, key));
 			return why === null ? null : { outcome: "failed", message: why };
 		} catch (error) {
 			return { outcome: "failed", message: `Whether ${bot} may start an agent by itself could not be read: ${messageOf(error)}. Nothing was started.` };
