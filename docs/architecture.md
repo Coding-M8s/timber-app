@@ -10345,12 +10345,31 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   (`src/mainview/terminal-find.ts`) is xterm's search addon, loaded when the bar
   opens and disposed when it closes. It marks at most `MAX_MATCHES` matches.
   Marks are cell backgrounds, because xterm hides a decoration's border on the
-  alternate screen; the match stepped to is xterm's selection, which it draws
-  over them, so the theme's inactive selection color is changed while the bar is
-  open. The addon searches again by itself, but only once output pauses, so the
-  search also runs at most every 250 ms while output comes, less often when a search takes
-  long, without moving what is on screen. A change to or from the alternate
-  screen drops the marks at once.
+  alternate screen. On the normal screen the match stepped to is xterm's
+  selection, which it draws over them, so the theme's inactive selection color
+  is changed while the bar is open. A change to or from the alternate screen
+  drops the marks at once.
+  How the search follows a redraw (issue 1217): the addon copies the lines it
+  reads and forgets the copy only on a cursor move, a line feed, or a resize,
+  so a program that rewrites its rows in place and puts the cursor back would
+  be searched as its rows were. It is therefore activated on a view of the
+  terminal (`src/mainview/terminal-search-view.ts`) that tells it of no output
+  and no new size: it never searches by itself, and `find` drops its copy at
+  each write and resize. On the normal screen the search then runs at most
+  every 250 ms while output comes, less often when a search takes long,
+  without moving what is on screen. On the alternate screen, where only the
+  rows shown are searched, it runs as each write is parsed, so the next frame
+  draws the new text with its marks (`searchNeeded`). After a search that took
+  more than 8 ms, as one with thousands of matches does, a write only takes off
+  the marks whose cells changed, and the search waits for the timer. While a
+  program holds drawing back (synchronized output), nothing changes until it
+  draws. There the view also keeps the match stepped to as a position and a
+  decoration drawn over the others, not as a selection: xterm draws a selection
+  a frame after the text, and clearing one ends a drag of the person's. A
+  selection of the text searched is taken over when the bar searches. Its marks
+  there have markers pinned to their rows, since xterm never takes a
+  decoration whose line the program erased or scrolled away out of its list,
+  which puts the list out of order.
 - **Copy, paste, links.** [Terminal keys](terminal-keys.md) records what each
   key does today, and each agent's own. Ctrl+Shift+C and Ctrl+Shift+V on Linux and
   Windows, Cmd+C and Cmd+V on macOS, through the system clipboard in the

@@ -5,8 +5,10 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
  * Finding text in a terminal (issue 1126) in a real browser over the mock
  * engine: the bar opens from the key and the pane's menu, steps through the
  * matches in the scrollback, closes with Escape, and takes nothing from the
- * program while the switch is off. The rules without a window are in
- * ./terminal-find.test.ts.
+ * program while the switch is off. It also redraws rows in place, as a program
+ * in full screen does, and checks where the marks are (issue 1217). The rules
+ * without a window are in ./terminal-find.test.ts and
+ * ./terminal-search-view.test.ts.
  */
 
 const STORE = "window.timberTestStore";
@@ -202,6 +204,240 @@ describe.skipIf(browserPath === null || process.platform === "win32")("finding t
 		await print("\x1b[?1049l");
 		await page.until(`document.querySelector(".terminal-find-note") === null`, "the note went");
 		await page.until(`${COUNT}.endsWith("of 3")`, "the scrollback was searched again");
+	}, 30_000);
+
+	/** The alternate screen's first 20 rows written again in place, "needle" on those named (from 0), and the cursor put back: no line feed, and no move to notice. */
+	const redrawn = (needles: number[]) => `\x1b7${Array.from({ length: 20 }, (_, row) => `\x1b[${row + 1};1H\x1b[2K${needles.includes(row) ? `row ${row} has a needle` : `row ${row} is plain hay`}`).join("")}\x1b8`;
+	const alternate = (needles: number[]) => print(`\x1b[?1049h\x1b[2J\x1b[H${redrawn(needles)}`);
+
+	/**
+	 * Read the marks in the list xterm draws from, keeping every mark that a drawn
+	 * frame of the alternate screen had on a cell not reading "needle".
+	 */
+	const watchMarks = () => page.evaluate(view(`(() => {
+		if (window.timberTestMarks?.terminal === terminal) return void window.timberTestMarks.wrong.splice(0);
+		const register = terminal.registerDecoration;
+		const marks = { terminal, wrong: [], registered: 0 };
+		const list = () => [...terminal._core._decorationService.decorations];
+		marks.live = () => list().filter(mark => !mark.isDisposed).map(mark => ({
+			row: mark.marker.line - terminal.buffer.active.viewportY,
+			current: mark.options.layer === "top",
+			text: terminal.buffer.active.getLine(mark.marker.line)?.translateToString(false, mark.options.x, mark.options.x + mark.options.width),
+		}));
+		// The rows marked, and the row of the current match's mark, which lies over the others.
+		marks.rows = () => JSON.stringify({
+			marked: marks.live().filter(mark => !mark.current).map(mark => mark.row).sort((a, b) => a - b),
+			current: marks.live().filter(mark => mark.current).map(mark => mark.row),
+		});
+		// Marks of the alternate screen that were let go of and are still listed. Those of the normal screen that xterm keeps are on no row.
+		marks.kept = () => list().filter(mark => mark.isDisposed && mark.marker.line >= 0).length;
+		terminal.registerDecoration = options => {
+			marks.registered++;
+			return register.call(terminal, options);
+		};
+		terminal.onRender(() => {
+			if (terminal.buffer.active.type === "alternate") marks.wrong.push(...marks.live().filter(mark => mark.text !== "needle"));
+		});
+		window.timberTestMarks = marks;
+	})()`));
+	const marked = (rows: number[], current: number[]) => page.until(`window.timberTestMarks.rows() === ${JSON.stringify(JSON.stringify({ marked: rows, current }))}`, `rows ${rows} were marked, ${current} as the current match`);
+	const wrong = () => page.evaluate<unknown[]>(`window.timberTestMarks.wrong`);
+	const selected = () => page.evaluate<string>(view("terminal.getSelection()"));
+
+	/** Print, and answer `then` as soon as the terminal has parsed it and the find has heard: before any timer and any frame. */
+	const parsed = <Value>(data: string, then: string) => page.evaluate<Value>(view(`new Promise(resolve => {
+		const heard = terminal.onWriteParsed(() => { heard.dispose(); resolve(${then}); });
+		${ENGINE}.printInto(${id}, ${JSON.stringify(data)});
+	})`));
+
+	/** Run with a clock on which every search seems to take `each` milliseconds, or none, since what a write needs hangs on that. */
+	const withClock = async (each: number, run: () => Promise<void>) => {
+		await page.evaluate(`(() => { let now = performance.now(); performance.now = () => (now += ${each}); })()`);
+		try {
+			await run();
+		} finally {
+			await page.evaluate(`void delete performance.now`);
+		}
+	};
+
+	const openOnAlternate = async (needles: number[], found: string) => {
+		await turn(true);
+		await watchMarks();
+		await alternate(needles);
+		await page.until(`${SHOWN()}[0].startsWith("row 0")`, "the screen was drawn");
+		await openWithKey();
+		await search("needle");
+		await count(found);
+		// Frames drawn while it was typed marked the letters typed so far.
+		await page.evaluate(`void window.timberTestMarks.wrong.splice(0)`);
+	};
+
+	test("a redraw in place moves the marks with the text, and no frame has one on other text", async () => {
+		await openOnAlternate([3, 8], "2 of 2");
+		await marked([3, 8], [8]);
+		await print(redrawn([1, 6]));
+		await marked([1, 6], [6]);
+		await count("2 of 2");
+		// One scrolled out loses its mark, and one scrolled in gets one. The current match is the nearest above where it was.
+		await print(redrawn([5, 11, 17]));
+		await marked([5, 11, 17], [5]);
+		await count("1 of 3");
+		await print(redrawn([]));
+		await count("No matches");
+		await marked([], []);
+		await print(redrawn([12]));
+		await marked([12], [12]);
+		await count("1 of 1");
+		expect(await wrong()).toEqual([]);
+		// Nothing is selected: xterm draws a selection a frame after the text.
+		expect(await page.evaluate<boolean>(view("terminal.hasSelection()"))).toBe(false);
+	}, 30_000);
+
+	test("an erase, a scroll, and a deleted line move the marks too, and xterm keeps none it let go of", async () => {
+		await openOnAlternate([5, 10], "2 of 2");
+		await print(`\x1b[2J${redrawn([2, 4])}`);
+		await marked([2, 4], [4]);
+		await print("\x1b[2S");
+		await marked([0, 2], [2]);
+		await print("\x1b7\x1b[1;1H\x1b[M\x1b8");
+		await marked([1], [1]);
+		await count("1 of 1");
+		expect(await wrong()).toEqual([]);
+		expect(await page.evaluate<number>(`window.timberTestMarks.kept()`)).toBe(0);
+	}, 30_000);
+
+	test("the marks of a redraw are there before it is drawn", async () => {
+		await withClock(0, async () => {
+			await openOnAlternate([3, 8], "2 of 2");
+			expect(await parsed<string>(redrawn([2, 7]), "window.timberTestMarks.rows()")).toBe(JSON.stringify({ marked: [2, 7], current: [7] }));
+		});
+	}, 30_000);
+
+	test("after a slow search, a write takes off only the marks of changed rows, and the search follows", async () => {
+		await withClock(20, async () => {
+			await openOnAlternate([3, 8, 15], "3 of 3");
+			await marked([3, 8, 15], [15]);
+			await page.evaluate(view(`void (window.timberTestBefore = [...terminal._core._decorationService.decorations].filter(mark => !mark.isDisposed))`));
+			const left = await parsed<{ rows: string; kept: number }>(redrawn([3, 9, 15]), "({ rows: window.timberTestMarks.rows(), kept: window.timberTestBefore.filter(mark => !mark.isDisposed).length })");
+			expect(left).toEqual({ rows: JSON.stringify({ marked: [3, 15], current: [15] }), kept: 3 });
+			await marked([3, 9, 15], [15]);
+		});
+		expect(await wrong()).toEqual([]);
+	}, 30_000);
+
+	test("a screen change after a slow search searches the new screen at once", async () => {
+		await turn(true);
+		await watchMarks();
+		await openWithKey();
+		// A timer after such a search would wait 20 seconds.
+		await withClock(2000, async () => {
+			await search("needle");
+			await count("3 of 3");
+		});
+		await alternate([3]);
+		await marked([3], [3]);
+	}, 30_000);
+
+	test("Next and Previous step through the rows shown after a redraw", async () => {
+		await openOnAlternate([3, 8, 15], "3 of 3");
+		await print(redrawn([4, 9, 16]));
+		await marked([4, 9, 16], [9]);
+		await count("2 of 3");
+		await page.press("Enter");
+		await marked([4, 9, 16], [16]);
+		await page.press("Enter", "shift");
+		await page.press("Enter", "shift");
+		await marked([4, 9, 16], [4]);
+		await count("1 of 3");
+	}, 30_000);
+
+	test("a redraw held back and split over writes keeps the current match", async () => {
+		await openOnAlternate([3, 8], "2 of 2");
+		await page.press("Enter", "shift");
+		await marked([3, 8], [3]);
+		await page.evaluate(view(`(async () => {
+			const parsed = data => new Promise(resolve => {
+				const heard = terminal.onWriteParsed(() => { heard.dispose(); resolve(); });
+				${ENGINE}.printInto(${id}, data);
+			});
+			await parsed("\\x1b[?2026h\\x1b[2J");
+			await parsed(${JSON.stringify(redrawn([3, 8]))});
+			await parsed("\\x1b[?2026l");
+		})()`));
+		await marked([3, 8], [3]);
+		await count("1 of 2");
+		expect(await wrong()).toEqual([]);
+	}, 30_000);
+
+	test("on the alternate screen the person's selection stays through redraws", async () => {
+		await openOnAlternate([3, 8], "2 of 2");
+		await page.evaluate(view("terminal.select(0, 12, 8)"));
+		await print(redrawn([2, 7]));
+		await marked([2, 7], [7]);
+		expect(await selected()).toBe("row 12 i");
+	}, 30_000);
+
+	test("text selected on the alternate screen is the match the bar opens at", async () => {
+		await turn(true);
+		await watchMarks();
+		await alternate([3, 8, 15]);
+		await page.until(`${SHOWN()}[0].startsWith("row 0")`, "the screen was drawn");
+		await page.evaluate(view(`terminal.select("row 8 has a ".length, 8, "needle".length)`));
+		await openWithKey();
+		await count("2 of 3");
+		await marked([3, 8, 15], [8]);
+		expect(await page.evaluate<boolean>(view("terminal.hasSelection()"))).toBe(false);
+	}, 30_000);
+
+	test("a new size on the alternate screen is searched with nothing printed", async () => {
+		await turn(true);
+		await openWithKey();
+		const { cols, rows } = await page.evaluate<{ cols: number; rows: number }>(view("({ cols: terminal.cols, rows: terminal.rows })"));
+		// On the last row, which a shorter screen loses.
+		await print(`\x1b[?1049h\x1b[2J\x1b[${rows};1Hneedle\x1b[H`);
+		await search("needle");
+		await count("1 of 1");
+		await page.evaluate(view(`terminal.resize(${cols}, ${rows - 5})`));
+		try {
+			await count("No matches");
+		} finally {
+			await page.evaluate(view(`terminal.resize(${cols}, ${rows})`));
+		}
+	}, 30_000);
+
+	test("on the normal screen a redraw with the cursor put back is searched as it now reads, and a step does not search it all", async () => {
+		await turn(true);
+		await watchMarks();
+		await openWithKey();
+		await search("needle");
+		await count("3 of 3");
+		const from = (await page.evaluate<string[]>(SHOWN())).findIndex(line => line.startsWith("line 290 "));
+		/** Move the needle printed near the end two rows down, or back. */
+		const moved = (down: boolean) => `\x1b7\x1b[${from + 1};1H\x1b[2Kline 290${down ? "" : " a Needle here"}\x1b[${from + 3};1H\x1b[2Kline 292${down ? " a needle moved" : ""}\x1b8`;
+		await print(moved(true));
+		// The other two are above what is shown. The current match is the nearest above where it was: its mark is a second
+		// one on its row, not over the others as on the alternate screen, since xterm's selection shows it here.
+		await marked([from - 285, from - 140, from - 140, from + 2], []);
+		await count("2 of 3");
+		/** The line of the match stepped to, and what the step gave xterm to mark. */
+		const step = async (key: "next" | "previous") => {
+			const before = await page.evaluate<number>(`window.timberTestMarks.registered`);
+			await page.press("Enter", ...(key === "previous" ? ["shift" as const] : []));
+			await page.until(`window.timberTestMarks.registered > ${before}`, "the step marked its match");
+			return page.evaluate<{ line: string; selected: string; registered: number }>(view(`({
+				line: terminal.buffer.active.getLine(terminal.getSelectionPosition().start.y).translateToString(true),
+				selected: terminal.getSelection(),
+				registered: window.timberTestMarks.registered - ${before},
+			})`));
+		};
+		// So slow a search that the next one waits far longer than this test.
+		await withClock(2000, async () => {
+			await search("needle");
+			await count("2 of 3");
+			await parsed(moved(false), "true");
+			expect(await step("next")).toEqual({ line: "line 290 a Needle here", selected: "Needle", registered: 1 });
+			expect(await step("previous")).toEqual({ line: "line 150 a Needle here", selected: "Needle", registered: 1 });
+		});
 	}, 30_000);
 
 	test("turned off in Settings, an open bar closes", async () => {

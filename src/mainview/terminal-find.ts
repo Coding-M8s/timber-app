@@ -2,13 +2,16 @@ import { SearchAddon } from "@xterm/addon-search";
 import type { IDisposable, Terminal } from "@xterm/xterm";
 import { formatColor, over, parseColor, withAlpha } from "../shared/color";
 import { type TerminalColors, terminalColors, watchTerminalColors } from "./terminal-colors";
+import { createSearchView } from "./terminal-search-view";
 import { MAX_MATCHES } from "./text-editor-format";
 
 /**
  * The search of one drawn terminal, from when its find bar opens until it
  * closes (issue 1126), on xterm's search addon. It searches the screen
  * shown: the scrollback and the screen, or, on the alternate screen, only
- * the rows shown. Closed, nothing of it is left on the terminal.
+ * the rows shown. The addon reads the terminal through ./terminal-search-view,
+ * so that only this searches again. Closed, nothing of it is left on the
+ * terminal.
  */
 
 /** What the bar shows of a search. */
@@ -42,6 +45,20 @@ const NONE = { count: 0, current: -1 };
 const REFRESH_MILLISECONDS = 250;
 /** Output is searched again only after this many times as long as the last search took, so a long scrollback stays quick to draw. */
 const REFRESH_SHARE = 10;
+/** The longest a search may take and still run at each write of the alternate screen. */
+const AT_ONCE_MILLISECONDS = 8;
+
+/**
+ * What a write or a new size needs of the search before the next frame: a
+ * search, only the marks of changed cells taken off, or nothing. On the
+ * alternate screen a program rewrites its rows in place, so it cannot wait;
+ * while it holds drawing back (synchronized output), the screen shows what was
+ * marked.
+ */
+export function searchNeeded({ alternate, held }: { alternate: boolean; held: boolean }, took: number): "now" | "drop" | "later" {
+	if (!alternate || held) return "later";
+	return took <= AT_ONCE_MILLISECONDS ? "now" : "drop";
+}
 
 /** The color of a match, and of the one stepped to: the theme's yellow, laid over the terminal's background, since xterm wants them opaque. */
 export function findColors(colors: Pick<TerminalColors, "yellow" | "background">): { match: string; current: string } {
@@ -66,7 +83,11 @@ function coveredRows(terminal: Terminal, bar: Element | null): number {
 
 export function createTerminalFind(terminal: Terminal, { onFound, bar }: TerminalFindOptions): TerminalFind {
 	const addon = new SearchAddon({ highlightLimit: MAX_MATCHES });
-	terminal.loadAddon(addon);
+	let currentColor = "";
+	const view = createSearchView(terminal, color => color === currentColor);
+	// Through the terminal, which then disposes it with itself, but activated on the view.
+	const loaded = { activate: () => addon.activate(view.terminal), dispose: () => addon.dispose() };
+	terminal.loadAddon(loaded);
 	let query = "";
 	let caseSensitive = false;
 	let found = NONE;
@@ -77,21 +98,25 @@ export function createTerminalFind(terminal: Terminal, { onFound, bar }: Termina
 	const tell = () => onFound({ ...found, alternate: isAlternate() });
 	const searchOptions = () => {
 		const { match, current } = findColors(terminalColors());
+		currentColor = current;
 		return { caseSensitive, decorations: { matchBackground: match, activeMatchBackground: current, matchOverviewRuler: match, activeMatchColorOverviewRuler: current } };
 	};
 	// The match stepped to is xterm's selection, which it draws over every mark, in this color while the keyboard is in the bar.
+	// On the alternate screen it is a mark, so a selection the person makes there keeps the theme's color.
 	const paint = () => {
-		terminal.options.theme = { ...terminalColors(), selectionInactiveBackground: findColors(terminalColors()).current };
+		const colors = terminalColors();
+		terminal.options.theme = isAlternate() ? { ...colors } : { ...colors, selectionInactiveBackground: findColors(colors).current };
 	};
 	const reveal = () => {
-		const at = terminal.getSelectionPosition();
+		const at = view.terminal.getSelectionPosition();
 		if (at === undefined) return;
 		const back = rowsUnderBar(at.start.y - terminal.buffer.active.viewportY, coveredRows(terminal, bar()));
 		if (back > 0) terminal.scrollLines(-back);
 	};
 	/** The match stepped to is not left selected, or Ctrl+C could copy it instead of stopping the program. What the person selected stays. */
 	const unselect = () => {
-		if (query !== "" && terminal.getSelection().toLowerCase() === query.toLowerCase()) terminal.clearSelection();
+		// On the alternate screen no match is selected, so what is selected there is the person's.
+		if (!isAlternate() && query !== "" && terminal.getSelection().toLowerCase() === query.toLowerCase()) terminal.clearSelection();
 	};
 	/** Search afresh. The addon does not notice that only the case or the colors changed, so its last search is forgotten first. */
 	const mark = () => {
@@ -114,20 +139,39 @@ export function createTerminalFind(terminal: Terminal, { onFound, bar }: Termina
 		mark();
 		if (terminal.buffer.active.viewportY !== top) terminal.scrollToLine(top);
 	};
+	/** Search once output has had a while: not at each write, since a program that keeps drawing, as a spinner does, never pauses. */
+	const later = () => {
+		timer ??= setTimeout(refresh, Math.max(REFRESH_MILLISECONDS, took * REFRESH_SHARE));
+	};
+	/** The text may be new, or wrapped anew. */
+	const changed = () => {
+		view.forget();
+		if (query === "") return;
+		const needed = searchNeeded({ alternate: isAlternate(), held: terminal.modes.synchronizedOutputMode }, took);
+		if (needed === "now") return refresh();
+		if (needed === "drop") view.dropChanged();
+		later();
+	};
+	/** Run a search still owed to the alternate screen, so that a step is from the rows shown now. */
+	const catchUp = () => {
+		if (isAlternate() && timer !== undefined) refresh();
+	};
 
 	const heard: IDisposable[] = [
 		addon.onDidChangeResults(({ resultIndex, resultCount }) => {
 			found = { count: resultCount, current: resultIndex };
 			tell();
 		}),
-		// The addon waits for output to pause, which a program that keeps drawing, as a spinner does, never lets it.
-		terminal.onWriteParsed(() => {
-			timer ??= setTimeout(refresh, Math.max(REFRESH_MILLISECONDS, took * REFRESH_SHARE));
-		}),
+		terminal.onWriteParsed(changed),
+		terminal.onResize(changed),
 		// The marks are at rows of the screen left. The other one is drawn after this, and searched then.
 		terminal.buffer.onBufferChange(() => {
 			addon.clearDecorations();
+			view.release();
+			// How long the screen left took says nothing of the other one.
+			took = 0;
 			found = NONE;
+			paint();
 			tell();
 		}),
 	];
@@ -143,11 +187,14 @@ export function createTerminalFind(terminal: Terminal, { onFound, bar }: Termina
 			if (next === "") unselect();
 			query = next;
 			caseSensitive = matchCase;
+			if (next === "") view.release();
+			else view.keep(next);
 			mark();
 			reveal();
 		},
 		step(backwards) {
 			if (query === "") return;
+			catchUp();
 			if (backwards) addon.findPrevious(query, searchOptions());
 			else addon.findNext(query, searchOptions());
 			reveal();
@@ -157,7 +204,7 @@ export function createTerminalFind(terminal: Terminal, { onFound, bar }: Termina
 			clearTimeout(timer);
 			stopColors();
 			for (const listener of heard) listener.dispose();
-			addon.dispose();
+			loaded.dispose();
 			unselect();
 			terminal.options.theme = { ...terminalColors() };
 		},
