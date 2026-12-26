@@ -6204,8 +6204,30 @@ Dispatch, below, adds requests and an event.
   `ArenaDashboard.tsx` unchanged so both boards draw the same part.
   `SessionScreen`'s preview draws only while an `IntersectionObserver` sees
   the tile, which counts the board's scrolling groups clipping it, so a
-  tile scrolled out of view draws no screen. `OrchestrationBoard.tsx` draws
+  tile scrolled out of view draws no screen. It is the whole tile that
+  counts (issue 1228), so a card's question is read while only its buttons
+  are in view. `OrchestrationBoard.tsx` draws
   the board; only `.orchestration-groups` scrolls, `position: relative`.
+- **Card add-ons.** `components/card-addons/` holds what a card has under
+  its tile, one component a file, listed in its `index.tsx` and drawn in
+  `ScreenTile`'s `after` slot. Each gets `CardAddOnProps` (`card-addon.ts`):
+  the repository, the worker's tile, and what the card's screen shows. A new
+  one is a file and a line in the list.
+- **Answering on a card** (issue 1228). The question is read from the card's
+  own preview terminal: `TerminalPreview` says what it drew (`screen`,
+  `seq`, `onDrawn`), `SessionScreen` hands it up (`onDrawing`), and
+  `readAgentQuestion` (`src/shared/agent-question.ts`, the phone's reader
+  too) reads it. The main process still reads no screen. The hook
+  `useAgentQuestion` (`src/mainview/use-agent-question.ts`, the phone's too)
+  sends `answerTerminal` with the number of the last part the preview drew,
+  so `whyNoAnswer` (`src/shared/terminal-answer.ts`) lets the digit in only
+  while nothing was printed after what the card shows, and
+  `answerQuestion` (`src/shared/answer-question.ts`) asks again only while
+  the same question is there. A phone's buttons are always on one session;
+  a board has many cards that move, so a card also refuses a press while
+  its buttons have just moved (`card-addons/still.ts`). The preview takes
+  the session's size as it starts, so `SessionScreen` starts it again when a
+  phone lends or takes back columns.
 - **The mock.** `bun run dev:web` lists `browserTimberRepository`, the
   timber sample with spike/new-idea linked to issue 51 and two worktrees
   more at its end, fix/sidebar-search (idle, its issue's title unread) and

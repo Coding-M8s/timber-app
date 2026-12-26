@@ -5113,8 +5113,9 @@ switch for it: a paired phone may type into a session already.
 2026-12-22 and what they print was recorded (`tests/fixtures/agent-questions`). Both
 report `blocked` with the kind `permission` or `question` over OSC 7501. Neither sends the
 choices there, so the phone reads them from the screen it draws
-(`src/phone/agent-question.ts`), only while the agent says that it waits, and only in
-these forms:
+(`src/shared/agent-question.ts`), only while the agent says that it waits, and only in
+these forms. The desktop's Orchestration cards read with the same code (issue 1228), so a
+form added there is answered on both:
 
 | Agent | Question | Read from | A digit |
 | --- | --- | --- | --- |

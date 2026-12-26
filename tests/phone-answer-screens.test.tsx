@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { Terminal } from "@xterm/xterm";
 import { renderToStaticMarkup } from "react-dom/server";
-import { readAgentQuestion, screenRows } from "../src/phone/agent-question";
+import type { AgentQuestionProps } from "../src/mainview/use-agent-question";
 import { createDemoEngine } from "../src/phone/demo-engine";
 import { AnswerButtons, AnswerList } from "../src/phone/screens/AnswerButtons";
-import type { AgentQuestionProps } from "../src/phone/use-agent-question";
+import { readAgentQuestion, screenRows } from "../src/shared/agent-question";
 import type { PhoneEngine } from "../src/shared/phone/methods";
 import type { TerminalSession } from "../src/shared/terminal";
 
@@ -12,7 +12,7 @@ import type { TerminalSession } from "../src/shared/terminal";
 
 const ignore = () => {};
 const keptAs = (text: string | null) => ({ get: () => text, set: ignore });
-const question = { id: "q", choices: [{ key: "1", label: "Yes", detail: "" }, { key: "3", label: "Blue", detail: "Like the sky" }] };
+const question = { id: "q", asked: "", choices: [{ key: "1", label: "Yes", detail: "" }, { key: "3", label: "Blue", detail: "Like the sky" }] };
 const list = (change: Partial<Parameters<typeof AnswerList>[0]> = {}) => renderToStaticMarkup(<AnswerList question={question} disabled={false} note={null} answer={ignore} {...change} />);
 
 test("a button for each choice, with its key and the words under it", () => {

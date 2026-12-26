@@ -1,7 +1,7 @@
 import type { AnswerTerminalRequest } from "../terminal-answer";
 import { isRecord, text } from "./changes-params";
 
-/** The question's text, `questionId` in src/phone/agent-question.ts, is far shorter. */
+/** The question's text, `questionId` in src/shared/agent-question.ts, is far shorter. */
 const MAX_TEXT = 200;
 
 /**

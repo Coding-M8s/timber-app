@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef } from "react";
 import { previewPlacement } from "../arena-dashboard-format";
 import type { ShownStatus } from "../../shared/session-status";
+import { useAppState } from "../store/react";
 import type { AppStore } from "../store/store";
 import type { TerminalPreview } from "../terminal-preview";
 import { NotStartedGlyph, StatusGlyph } from "./StatusGlyph";
@@ -81,12 +82,16 @@ export function ScreenTile(props: ScreenTileProps) {
  * The live screen of one session: its own read-only terminal, loaded only in
  * a window as the session terminals are, drawn at the session's size and
  * shrunk to the tile's width, with the rows down to its cursor in sight. It
- * draws only while the tile is on screen: scrolled out of its board, it
- * draws nothing until it comes back.
+ * draws only while some of the tile is on screen: scrolled out of its board,
+ * it draws nothing until it comes back. `onDrawing` gets the terminal once it
+ * is there, and null once it goes; keep it the same function.
  */
-export function SessionScreen({ store, id }: { store: AppStore; id: string }) {
+export function SessionScreen({ store, id, onDrawing }: { store: AppStore; id: string; onDrawing?: (drawing: TerminalPreview | null) => void }) {
 	const frame = useRef<HTMLDivElement>(null);
 	const host = useRef<HTMLDivElement>(null);
+	// A phone that lends or takes back columns changes the session's size, which a terminal reads only as it starts.
+	const session = useAppState().terminals.find(candidate => candidate.id === id);
+	const width = `${session?.phoneColumns ?? 0} ${session?.phoneFits === true}`;
 	useEffect(() => {
 		const box = frame.current;
 		const inner = host.current;
@@ -115,15 +120,18 @@ export function SessionScreen({ store, id }: { store: AppStore; id: string }) {
 					if (!gone) fit();
 				});
 			});
-			seen.observe(box);
+			// The whole tile: its question (issue 1228) is read while its screen is scrolled just out of sight.
+			seen.observe(box.closest(".screen-tile") ?? box);
+			onDrawing?.(preview);
 		});
 		return () => {
 			gone = true;
 			resized.disconnect();
 			seen.disconnect();
+			onDrawing?.(null);
 			preview?.dispose();
 		};
-	}, [store, id]);
+	}, [store, id, width, onDrawing]);
 	return (
 		<div className="screen-tile-frame" ref={frame}>
 			<div className="screen-tile-terminal" ref={host} />

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { FOOT_KEYS, INTERRUPT, ROW_KEY_LABELS, ROW_KEY_NAMES, type RowKey, agentRuns, ctrlBytes, fieldChange, pressKey, rowKeyBytes } from "../src/phone/terminal-keys";
+import { FOOT_KEYS, INTERRUPT, ROW_KEY_LABELS, ROW_KEY_NAMES, type RowKey, ctrlBytes, fieldChange, pressKey, rowKeyBytes } from "../src/phone/terminal-keys";
+import { agentRuns } from "../src/shared/terminal";
 
 /** Every key that sends bytes, and Ctrl and Alt. */
 const KEYS = Object.keys(ROW_KEY_LABELS) as RowKey[];

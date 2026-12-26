@@ -54,7 +54,7 @@ export interface PhonePlatform {
 	/** "Fit terminals to this phone" and "Tap to move the cursor", as `src/phone/terminal-switches.ts` writes them, or null when none is kept (issue 1161). */
 	fitWidth: TextSizeStore;
 	tapCursor: TextSizeStore;
-	/** Whether an agent's question shows its choices as buttons, as `src/phone/answer-buttons.ts` writes it, or null when none is kept (issue 1163). */
+	/** Whether an agent's question shows its choices as buttons, as `src/phone/terminal-switches.ts` reads it, or null when none is kept (issue 1163). */
 	answers: TextSizeStore;
 	/** The repositories folded in the Workspace list, as `src/phone/folded.ts` writes them, or null when none is kept. */
 	folded: {

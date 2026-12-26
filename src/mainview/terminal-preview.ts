@@ -1,5 +1,6 @@
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
+import { type QuestionScreen, screenRows } from "../shared/agent-question";
 import { SCROLLBACK_LIMIT } from "../shared/terminal";
 import { terminalFontStack } from "../shared/terminal-appearance";
 import type { AppStore } from "./store/store";
@@ -11,8 +12,10 @@ import { terminalFontReady } from "./terminal-view";
 import { followTerminalWidths } from "./terminal-widths";
 
 /**
- * A read-only copy of one session's screen, for an arena dashboard's tile
- * (issue 782). It has its own xterm, apart from the session's terminal, and:
+ * A read-only copy of one session's screen, for the tile of an arena's
+ * dashboard (issue 782) or of the Orchestration board (issue 1090), which
+ * also reads the agent's question from it (issue 1228). It has its own xterm,
+ * apart from the session's terminal, and:
  *
  * - takes no input and answers no question a program asks its terminal:
  *   nothing it writes reaches the session, since it has no `onData`, and
@@ -26,11 +29,13 @@ import { followTerminalWidths } from "./terminal-widths";
  *   terminal does (`createShownDraws`), and always acknowledges what it is
  *   given, so the engine never waits on it.
  */
-export interface TerminalPreview {
+export interface TerminalPreview extends QuestionScreen {
 	/** Whether the tile is on screen. */
 	show(shown: boolean): void;
 	/** The rows it draws, and the row its cursor is on, counted from 0 at the top of the screen. */
 	rows(): { rows: number; cursor: number };
+	/** The number of the last part drawn on it, or null before the first. A part kept while off screen is not drawn yet. */
+	seq(): number | null;
 	dispose(): void;
 }
 
@@ -61,15 +66,32 @@ export function createTerminalPreview(store: AppStore, id: string, host: HTMLEle
 		onLayout();
 	});
 	const writer = createDrawWriter(terminal);
+	let drawn: number | null = null;
+	/** Parts given to xterm and not parsed yet. */
+	let writing = 0;
+	const listeners = new Set<() => void>();
+	const tell = () => {
+		for (const listener of listeners) listener();
+	};
 	// What was drawn can move the cursor, which the tile keeps in sight.
 	terminal.onWriteParsed(() => onLayout());
 	const draws = createShownDraws({
 		watch: draw => store.watchTerminal(id, draw, next => {
 			terminal.resize(next.cols, next.rows);
 			onLayout();
+			tell();
 		}),
 		// Every part is drawn muted: a preview never answers on the session's input.
-		write: (draw, _replay, done) => writer.write(draw, true, done),
+		write(draw, _replay, done) {
+			// Before the write, which may clear the screen at once.
+			writing += 1;
+			writer.write(draw, true, () => {
+				writing -= 1;
+				drawn = draw.seq;
+				done();
+				tell();
+			});
+		},
 		limit: SCROLLBACK_LIMIT,
 	});
 	// xterm measures its font when it opens, so it opens once the font is there.
@@ -79,18 +101,26 @@ export function createTerminalPreview(store: AppStore, id: string, host: HTMLEle
 		opened = true;
 		// Its screen now has a size on the page to shrink to the tile.
 		onLayout();
-		if (wanted) draws.show(() => {});
+		if (wanted) draws.show(tell);
 	});
 	return {
 		show(shown) {
 			wanted = shown;
 			if (!opened) return;
-			if (shown) draws.show(() => {});
+			// Told once it is on screen again, also when nothing was printed meanwhile.
+			if (shown) draws.show(tell);
 			else draws.hide();
+		},
+		screen: () => !opened || !wanted || writing > 0 ? null : screenRows(terminal),
+		seq: () => drawn,
+		onDrawn(listener) {
+			listeners.add(listener);
+			return () => void listeners.delete(listener);
 		},
 		rows: () => ({ rows: terminal.rows, cursor: terminal.buffer.active.cursorY }),
 		dispose() {
 			disposed = true;
+			listeners.clear();
 			draws.stop();
 			writer.dispose();
 			stopColors();

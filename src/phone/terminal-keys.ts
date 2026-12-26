@@ -4,8 +4,6 @@
  * tested without a page. xterm on the phone only shows output: every byte a
  * phone types goes through here.
  */
-import type { AgentId } from "../shared/agent-registry";
-import type { TerminalSession } from "../shared/terminal";
 
 /** What a key of the row is: what it says, what a screen reader says, and the bytes it sends (null for Ctrl and Alt, which only hold). */
 interface KeyDefinition {
@@ -122,14 +120,4 @@ export function fieldChange(before: string, after: string, held: Held): { send: 
 /** ESC and one printable ASCII character, or null. */
 function altBytes(character: string): string | null {
 	return /^[\x20-\x7e]$/.test(character) ? `\x1b${character}` : null;
-}
-
-/** Whether an agent runs in the session: it was started as one and did not end, or the person typed one in its shell. */
-export function agentRuns(session: Pick<TerminalSession, "kind" | "endedAgent" | "typed">): boolean {
-	return (session.kind === "agent" && session.endedAgent === undefined) || session.typed !== undefined;
-}
-
-/** Which agent of the registry runs in the session, or undefined for none or one it does not know. */
-export function runningAgent(session: Pick<TerminalSession, "kind" | "endedAgent" | "typed" | "program">): AgentId | undefined {
-	return agentRuns(session) ? session.typed?.program ?? session.program : undefined;
 }

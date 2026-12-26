@@ -2207,6 +2207,23 @@ unless it is an arena's attempt.
   screen does the same. Beside it, a tile with an open pull request has
   "Open pull request", which opens it in the browser. A tile in Needs you
   has the amber border.
+- **Card add-ons.** Under a tile's foot, a card has its add-ons, each a part
+  of its own under a 1px line, drawn only when it has something to say.
+- **The question** (issue 1228), the first add-on. While the worker's agent
+  waits on a question that is read for certain (Claude Code and Codex, the
+  forms in [docs/phone.md](phone.md)), the card shows the dialog's words,
+  such as the command it asks about, in 12px mono `text2`, a line each as
+  the terminal has them, then a button for each choice, one under the other:
+  the digit in mono `text2`, the choice in 13px, and what the agent says
+  about it in 12px `text3`, on `bg-pane` with a 1px line and 6px corners. A
+  click answers, with no confirm step, and the buttons are off while the
+  answer is on its way. An answer in the terminal takes the question off the
+  card. When nothing was sent, a line over the buttons says why ("The
+  question changed. Nothing was sent."). A question takes no press in its
+  first half second, nor in the half second after its buttons moved, since a
+  card that was answered leaves Needs you and another slides into its place.
+  Any other question, another agent's, or a subagent's, shows nothing more
+  than "Needs you", and Open answers it. There is no switch for it.
 - **Merged** is one line for each worker: its key, its title, and a button
   "Open pull request #57". Cleaning up a merged worker stays with Done.
 - **What it reads.** The worktree list and its links, the linked issues'

@@ -1,6 +1,7 @@
 /**
- * Answering an agent's question with one key, from a phone that showed its choices as buttons (issue 1163, see
- * docs/phone.md). Pure, so the main process and the mock engine keep one rule and it is tested without a session.
+ * Answering an agent's question with one key, from buttons that showed its choices: a phone's (issue 1163, see
+ * docs/phone.md), or a card's on the Orchestration board (issue 1228). Pure, so the main process and the mock engine
+ * keep one rule and it is tested without a session.
  *
  * The one who asks saw the question on a screen; the main process never reads one. It compares: the key goes to the
  * session only while nothing was printed after what was seen, so the question that was seen is the one on the screen.

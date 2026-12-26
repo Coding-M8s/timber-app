@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { WORKER_GROUP_NAMES, WORKER_GROUP_ORDER, type BoardGroup, type WorkerGroup, describeWorkerSummary } from "../../shared/worker-groups";
 import { describeWaiting } from "../waiting";
 import {
@@ -11,6 +11,8 @@ import { onScreen, orchestrationShown } from "../on-screen";
 import { useAppState, useStore } from "../store/react";
 import { type AppState, sessionsOf, sleepsAnAgent } from "../store/state";
 import type { AppStore } from "../store/store";
+import { CardAddOns } from "./card-addons";
+import type { CardScreen } from "./card-addons/card-addon";
 import { OrchestrationIcon } from "./OrchestrationIcon";
 import { ScreenTile, SessionScreen } from "./ScreenTile";
 
@@ -75,14 +77,30 @@ export interface OrchestrationBoardViewProps {
 	onDispatch: () => void;
 	onOpen: (worker: WorkerTile) => void;
 	onOpenPullRequest: (url: string) => void;
-	/** The live screen of a worker's session, drawn only in a window. */
-	screen?: (worker: WorkerTile) => ReactNode;
+	/** The live screen of a worker's session, drawn only in a window. It tells `onDrawing` what it shows. */
+	screen?: (worker: WorkerTile, onDrawing: (drawing: CardScreen | null) => void) => ReactNode;
+	/** The add-ons under a worker's tile, given what its screen shows. */
+	addOns?: (worker: WorkerTile, screen: CardScreen | null) => ReactNode;
 }
 
-/** A worker's tile, in Needs you, Pull request open, Working, or Idle. */
-function workerTileOf(props: OrchestrationBoardViewProps, worker: WorkerTile) {
-	const issue = describeWorkerIssue(worker);
+/** The changes under a worker's tile, then its open pull request's flags. */
+const workerChanges = (worker: WorkerTile) => worker.pull?.open ? [...worker.changes, worker.pull.flags.join(" · ")] : worker.changes;
+
+/** The buttons of a worker's tile: its open pull request, when it has one, and Open. */
+function workerActions(props: OrchestrationBoardViewProps, worker: WorkerTile) {
 	const open = worker.pull?.open ? worker.pull : null;
+	return (
+		<>
+			{open !== null && <button type="button" className="text-button" title={open.sentence} aria-label={openPullRequestLabel(open.number)} onClick={() => props.onOpenPullRequest(open.url)}>{openPullRequestLabel(null)}</button>}
+			<button type="button" className="text-button" aria-label={`Open ${worker.name}`} onClick={() => props.onOpen(worker)}>Open</button>
+		</>
+	);
+}
+
+/** A worker's tile, in Needs you, Pull request open, Working, or Idle, with its add-ons. It holds what the tile's screen shows, for them. */
+function WorkerCard({ board: props, worker }: { board: OrchestrationBoardViewProps; worker: WorkerTile }) {
+	const [drawing, setDrawing] = useState<CardScreen | null>(null);
+	const issue = describeWorkerIssue(worker);
 	return (
 		<ScreenTile
 			label={`${issue}: ${worker.words}`}
@@ -92,17 +110,13 @@ function workerTileOf(props: OrchestrationBoardViewProps, worker: WorkerTile) {
 			seen={worker.seen}
 			notStarted={worker.status === null && worker.words === "Not started"}
 			detail={describeWorkerDetail(worker)}
-			screen={worker.session !== null ? props.screen?.(worker) ?? false : null}
+			screen={worker.session !== null ? props.screen?.(worker, setDrawing) ?? false : null}
 			onScreenClick={() => props.onOpen(worker)}
 			screenTitle={`Open ${worker.name}`}
 			note={worker.note}
-			changes={open === null ? worker.changes : [...worker.changes, open.flags.join(" · ")]}
-			actions={(
-				<>
-					{open !== null && <button type="button" className="text-button" title={open.sentence} aria-label={openPullRequestLabel(open.number)} onClick={() => props.onOpenPullRequest(open.url)}>{openPullRequestLabel(null)}</button>}
-					<button type="button" className="text-button" aria-label={`Open ${worker.name}`} onClick={() => props.onOpen(worker)}>Open</button>
-				</>
-			)}
+			changes={workerChanges(worker)}
+			actions={workerActions(props, worker)}
+			after={props.addOns?.(worker, drawing)}
 			highlighted={worker.group === "needs-you"}
 		/>
 	);
@@ -158,7 +172,7 @@ function queuedGroup(props: OrchestrationBoardViewProps) {
 function groupOf(props: OrchestrationBoardViewProps, group: WorkerGroup, workers: readonly WorkerTile[]) {
 	return groupSection(group, workers.length, group === "merged"
 		? <ul className="orchestration-merged-list">{workers.map(worker => mergedLine(props, worker))}</ul>
-		: <ul className="orchestration-tiles">{workers.map(worker => <li key={worker.worktree.id}>{workerTileOf(props, worker)}</li>)}</ul>);
+		: <ul className="orchestration-tiles">{workers.map(worker => <li key={worker.worktree.id}><WorkerCard board={props} worker={worker} /></li>)}</ul>);
 }
 
 /** One group: its name, its count, and what is in it. */
@@ -178,8 +192,8 @@ function groupSection(group: BoardGroup, count: number, children: ReactNode) {
 /**
  * A repository's Orchestration board (issue 1090), in place of the selected
  * worktree: a header with a summary, then every worker in its group, the ones
- * that need you first. Only the groups scroll; the window never does. It
- * holds no state; `OrchestrationBoard` gives it what the store has.
+ * that need you first. Only the groups scroll; the window never does.
+ * `OrchestrationBoard` gives it what the store has.
  */
 export function OrchestrationBoardView(props: OrchestrationBoardViewProps) {
 	const { name, workers, starting = null, failures = [], queued = [] } = props;
@@ -249,7 +263,8 @@ export function OrchestrationBoard({ repository }: { repository: string }) {
 			onDispatch={() => store.openDialog({ kind: "dispatch-issues", repository })}
 			onOpen={worker => openWorker(store, worker)}
 			onOpenPullRequest={url => void store.openLink(url)}
-			screen={worker => worker.session && <SessionScreen key={worker.session.id} store={store} id={worker.session.id} />}
+			screen={(worker, onDrawing) => worker.session && <SessionScreen key={worker.session.id} store={store} id={worker.session.id} onDrawing={onDrawing} />}
+			addOns={(worker, screen) => <CardAddOns repository={repository} worker={worker} screen={screen} />}
 		/>
 	);
 }
