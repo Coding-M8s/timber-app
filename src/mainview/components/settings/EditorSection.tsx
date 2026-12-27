@@ -1,8 +1,9 @@
 import { type ReactNode, useId } from "react";
 import type { EditorSetting } from "../../../shared/editor";
 import {
-	EDITOR_CHOICES, EDITOR_SECTION_TEXT, type EditorChoice, type EditorDraft, chooseEditor, draftOf, editEditor, editorDraftModel,
+	EDITOR_CHOICES, EDITOR_SECTION_TEXT, type EditorChoice, type EditorDraft, chooseEditor, draftOf, editEditor, editorDraftModel, previewDescription,
 } from "../../editor-format";
+import { isWindows } from "../../platform";
 import { useAppState } from "../../store/react";
 import { FileOpensGroup } from "./FileOpensGroup";
 import { LineBlameGroup } from "./LineBlameGroup";
@@ -18,6 +19,8 @@ export interface EditorSectionViewProps {
 	onSave: () => void;
 	/** The last groups, which save by themselves, for this app's own file tabs. */
 	fileTabs?: ReactNode;
+	/** Whether the window runs on Windows, for the example folder and what runs in place of a launcher there. */
+	windows?: boolean;
 }
 
 /**
@@ -30,12 +33,12 @@ export interface EditorSectionViewProps {
  * the command is empty or cannot be read. `fileTabs`, the Opening a file
  * (issue 910) and File tabs (issue 856) groups, comes last.
  */
-export function EditorSectionView({ draft, saved, save, onChoose, onEdit, onSave, fileTabs }: EditorSectionViewProps) {
+export function EditorSectionView({ draft, saved, save, onChoose, onEdit, onSave, fileTabs, windows = false }: EditorSectionViewProps) {
 	const commandId = useId();
 	const commandNoteId = useId();
 	const noneHintId = useId();
 	const exampleNoteId = useId();
-	const model = editorDraftModel(draft, saved);
+	const model = editorDraftModel(draft, saved, windows);
 	const none = draft.choice === "none";
 	return (
 		<SettingsSection
@@ -94,7 +97,7 @@ export function EditorSectionView({ draft, saved, save, onChoose, onEdit, onSave
 				</SettingsGroup>
 			)}
 			{model.example !== null && (
-				<SettingsGroup title="Preview" description={EDITOR_SECTION_TEXT.previewDescription}>
+				<SettingsGroup title="Preview" description={previewDescription(windows)}>
 					<SettingsRows>
 						<div className="field">
 							<pre className="dialog-command" aria-label="Example command" aria-describedby={model.note === null ? undefined : exampleNoteId}>{model.example}</pre>
@@ -128,6 +131,7 @@ export function EditorSection() {
 			onEdit={edit => change(editEditor(draft, edit))}
 			onSave={() => void onSave()}
 			fileTabs={<><FileOpensGroup /><LineBlameGroup /></>}
+			windows={isWindows()}
 		/>
 	);
 }

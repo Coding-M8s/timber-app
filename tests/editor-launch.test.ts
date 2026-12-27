@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type EditorDependencies, createEditorLauncher } from "../src/bun/editor";
 import type { AgentLaunch } from "../src/shared/agent-launch";
+import { describeCommandLine } from "../src/shared/command-line";
 import { type EditorSetting } from "../src/shared/editor";
 import type { Repository } from "../src/shared/model";
 import type { OpenTerminalRequest, OpenTerminalResult, TerminalSession } from "../src/shared/terminal";
@@ -280,6 +281,57 @@ describe.skipIf(windows)("opening a worktree in an editor, with stand-in editors
 		const result = await launcher({ command: "code.cmd", terminal: false }, listed([worktree]), { platform: "win32" }).open(request());
 		expect(result.outcome).toBe("failed");
 		expect(result.outcome === "failed" && result.message).toContain("not tested on Windows yet");
+	});
+
+	test("on Windows VS Code's and Cursor's launchers start the editor beside them, with the same arguments, without the launcher's variables", async () => {
+		for (const [install, parts, own] of [["Microsoft VS Code", ["bin", "code.cmd"], "Code.exe"], ["cursor", ["resources", "app", "bin", "cursor.cmd"], "Cursor.exe"]] as const) {
+			const top = join(root, "Programs", install);
+			const script = join(top, ...parts);
+			mkdirSync(join(script, ".."), { recursive: true });
+			// The launcher would leave a mark if it ran.
+			writeFileSync(script, `#!/bin/sh\ntouch "${script}.ran"\n`);
+			chmodSync(script, 0o755);
+			const exe = join(top, own);
+			const record = `${exe}.calls`;
+			writeFileSync(exe, [
+				"#!/bin/sh",
+				`{ pwd; printf '%s\\n' "\${ELECTRON_RUN_AS_NODE-unset}" "\${VSCODE_DEV-unset}"; for argument in "$@"; do printf '%s\\n' "$argument"; done; } > "${record}.tmp"`,
+				`mv "${record}.tmp" "${record}"`,
+				"",
+			].join("\n"));
+			chmodSync(exe, 0o755);
+			const result = await launcher({ command: `'${script}' --new-window {path}`, terminal: false }, listed([worktree]), {
+				platform: "win32",
+				environment: { ...process.env, PATH: `${bin}:/usr/bin:/bin`, ELECTRON_RUN_AS_NODE: "1", VSCODE_DEV: "1" },
+			}).open(request());
+			expect(result).toEqual({ outcome: "opened", command: describeCommandLine([exe, "--new-window", worktree]) });
+			expect(await until(() => existsSync(record))).toBe(true);
+			expect(readFileSync(record, "utf8").split("\n").slice(0, -1)).toEqual([worktree, "unset", "unset", "--new-window", worktree]);
+			expect(existsSync(`${script}.ran`)).toBe(false);
+		}
+	});
+
+	test("on Windows a launcher with no editor beside it is still refused", async () => {
+		const script = join(root, "Lonely", "bin", "code.cmd");
+		mkdirSync(join(script, ".."), { recursive: true });
+		writeFileSync(script, "#!/bin/sh\n");
+		chmodSync(script, 0o755);
+		const result = await launcher({ command: `'${script}'`, terminal: false }, listed([worktree]), { platform: "win32" }).open(request());
+		expect(result).toEqual({
+			outcome: "failed", command: describeCommandLine([script, worktree]),
+			message: `${script} is a batch file, which Windows runs through cmd.exe. Starting editors that way is not tested on Windows yet, so the app does not do it. Use the editor's own .exe as a full path in Settings, Editor.`,
+		});
+	});
+
+	test("elsewhere the variables of a launcher are passed on as they are", async () => {
+		const editor = standInEditor(`printf '%s\\n' "\${ELECTRON_RUN_AS_NODE-unset}" > "${join(bin, "variable")}"`);
+		const result = await launcher({ command: editor.name, terminal: false }, listed([worktree]), {
+			environment: { ...process.env, PATH: `${bin}:/usr/bin:/bin`, ELECTRON_RUN_AS_NODE: "1" },
+		}).open(request());
+		expect(result.outcome).toBe("opened");
+		expect(await editor.calls()).toEqual([worktree, worktree]);
+		expect(await until(() => existsSync(join(bin, "variable")))).toBe(true);
+		expect(readFileSync(join(bin, "variable"), "utf8")).toBe("1\n");
 	});
 
 	test("a terminal editor is answered only for a listed worktree, so no command is built from another path", async () => {

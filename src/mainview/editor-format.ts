@@ -16,6 +16,30 @@ export const OPEN_IN_EDITOR = "Open in editor";
 /** A folder to show the command with, with spaces, so the quoting shows. */
 export const EXAMPLE_WORKTREE = "/work/my project-worktrees/feat login";
 
+/** The same folder as Windows writes it, for the window on Windows. */
+export const WINDOWS_EXAMPLE_WORKTREE = "C:\\work\\my project-worktrees\\feat login";
+
+/** The example folder for the window's system. */
+export const exampleWorktree = (windows: boolean) => (windows ? WINDOWS_EXAMPLE_WORKTREE : EXAMPLE_WORKTREE);
+
+/** The Preview group's line above the example command. */
+export const previewDescription = (windows: boolean) => `For a worktree at ${exampleWorktree(windows)} this runs`;
+
+/** The editors whose command on Windows is a launcher, by the name typed, and the executable that runs in its place. */
+const WINDOWS_LAUNCHED: Readonly<Record<string, string>> = { code: "Code.exe", "code.cmd": "Code.exe", cursor: "Cursor.exe", "cursor.cmd": "Cursor.exe" };
+
+/**
+ * On Windows, what runs for a command whose name is VS Code's or Cursor's
+ * launcher, in words, or null (see src/shared/windows-editor-launcher.ts).
+ */
+export function describeWindowsLauncher(executable: string): string | null {
+	const name = (executable.split(/[\\/]/).pop() ?? executable).toLowerCase();
+	const own = Object.hasOwn(WINDOWS_LAUNCHED, name) ? WINDOWS_LAUNCHED[name] : undefined;
+	if (own === undefined) return null;
+	const launcher = name.endsWith(".cmd") ? name : `${name}.cmd`;
+	return `On Windows, ${launcher} is not run through cmd.exe: the editor's own ${own} in its install runs in its place, with the same arguments.`;
+}
+
 /**
  * What the Editor section of Settings says it sets, and where Timber's own
  * editor is set, so the two are not taken for one another (issue 339).
@@ -28,8 +52,6 @@ export const EDITOR_SECTION_TEXT = {
 	noneHint: "With no editor, Open in editor brings you here to choose one.",
 	/** Under Command, how it is read, unless something about the command is to be told in its place. */
 	commandHint: `The executable first, on the PATH or as a full path; quotes group words with spaces. The worktree folder goes last, or where you write ${PATH_TOKEN}.`,
-	/** The Preview group's line above the example command. */
-	previewDescription: `For a worktree at ${EXAMPLE_WORKTREE} this runs`,
 } as const;
 
 /** What an "Open in editor" control offers for one worktree. */
@@ -148,12 +170,13 @@ export interface EditorDraftModel {
 	warning: string | null;
 	/** The other names the executable is looked for under when it is not on the PATH, in words, or null. */
 	note: string | null;
-	/** The exact command for `EXAMPLE_WORKTREE`, or null when there is none. */
+	/** The exact command for the example worktree (`exampleWorktree`), or null when there is none. */
 	example: string | null;
 	canSave: boolean;
 }
 
-export function editorDraftModel(draft: EditorDraft, saved: EditorSetting | null): EditorDraftModel {
+/** `windows` says the window runs on Windows, for the example folder and what runs in place of a launcher there. */
+export function editorDraftModel(draft: EditorDraft, saved: EditorSetting | null, windows = false): EditorDraftModel {
 	const none = { setting: null, error: null, hint: null, warning: null, note: null, example: null };
 	if (draft.choice === "none") return { ...none, canSave: saved !== null };
 	const command = draft.command.trim();
@@ -166,6 +189,7 @@ export function editorDraftModel(draft: EditorDraft, saved: EditorSetting | null
 	const warning = terminalEditor === null
 		? null
 		: `${terminalEditor} runs in a terminal. Without "Runs in a terminal" it would be started with no terminal to show it in.`;
-	const note = describeOtherExecutableNames(reading.words[0] ?? "");
-	return { setting, error: null, hint: null, warning, note, example: describeEditorCommand(setting, EXAMPLE_WORKTREE), canSave: !sameEditorSetting(setting, saved) };
+	const executable = reading.words[0] ?? "";
+	const note = describeOtherExecutableNames(executable) ?? (windows ? describeWindowsLauncher(executable) : null);
+	return { setting, error: null, hint: null, warning, note, example: describeEditorCommand(setting, exampleWorktree(windows)), canSave: !sameEditorSetting(setting, saved) };
 }
