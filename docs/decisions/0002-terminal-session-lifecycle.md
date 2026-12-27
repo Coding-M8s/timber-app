@@ -9,6 +9,10 @@ Since issue 1285 the order of the checks on an open request is one module too:
 [decision 0005](0005-session-start.md), and since issue 1286 so is what gets
 launched. Since issue 1334 so is what may be typed into a session
 (`src/shared/session-input.ts`): turns, input marks, and delivery.
+Since issue 1402 reading a session's status is one module too
+(`src/shared/status-tracker.ts`), used by the app, the session host, and the
+mock. The lifecycle stays three: what a status change leads to is each
+one's own.
 
 ## The question
 
@@ -111,7 +115,7 @@ the rule. Rows marked "not compared line by line" were read but not diffed.
 | Resume a conversation, or start fresh with a note | `plannedStart`, `keep` | `lookPlanned`, `startNoteOf` | Shared: `launchSessionStart` (decision 0005) |
 | A typed agent comes back in its conversation or as a shell | `lookUp` reads the saved agent | `typedSavedFor`; `agentTyped`, `typeToAgent` mark it while it runs | Shared: `typedAgentMayReturn` and `launchSessionStart` (decision 0005). Telling the agent is shared (`typedAgent`) |
 | Only terminal and agent sessions are kept in the host | `startSession`, `adopt` | `keptIfWanted` | Twice |
-| Status: probe answer, reports, prompts, resets | `takeEvent`, `answerProbe` | `print` | Shared scanner and records (`src/shared/program-status.ts`); the probe's rate limit is in terminals.ts and again in session-host-alerts.ts, not in the mock |
+| Status: probe answer, reports, prompts, resets | `trackerOf` | `print`, `trackerOf` | Shared: `createStatusTracker` (`src/shared/status-tracker.ts`, issue 1402), the probe's rate limit included |
 | When a session became Working | `changed` | `print`, `end`, `goOnAsShell` | Shared: `withWorkingSince`, `recordsForWindow` |
 | A prompt chop or review waits until the agent is ready | `considerPrompt` | `startChop`, `holdNewAgents`, `agentReady` | `isReadyForPrompt` is in `src/shared/agent-prompt.ts`, but only the main process calls it; the mock is ready at once unless held |
 | Deliver: paste, then Enter a moment later | `inputHost` | `inputHost` | Shared: `createSessionInput` (`src/shared/session-input.ts`, issue 1334) |
@@ -212,8 +216,8 @@ The time box left these open:
   shell, sleep refused, quit save, restore miss) are not in it yet: they
   need a driver over the mock's controls and an agent both engines can
   start.
-- Whether the session host (`session-host-alerts.ts`) should call the
-  same shared decisions as the other two.
+- Whether the session host should call the same shared decisions as the
+  other two. For reading status it does (issue 1402).
 - Whether the main process's timers (prompt, chop, flush, probe rate) are
   worth a clock port of their own, for its tests alone.
 - The rows marked "not compared line by line".

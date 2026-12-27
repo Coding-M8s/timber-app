@@ -1,10 +1,7 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { PROBE_ANSWER } from "../src/shared/program-status";
 import { type ClientMessage, type HostMessage, PROTOCOL_VERSION, createFrameReader, encodeProtocolMessage, parseHostMessage } from "../src/shared/host-protocol";
-import type { Repository } from "../src/shared/model";
 import { type SoundChoice, defaultStateSounds } from "../src/shared/sound-setting";
 import type { AlertSettings } from "../src/shared/status-notices";
 import type { TerminalSession } from "../src/shared/terminal";
@@ -12,13 +9,9 @@ import { createDesktopNotices } from "../src/bun/desktop-notices";
 import { loadToken } from "../src/bun/host-paths";
 import type { NotificationRequest, NotificationServer } from "../src/bun/notification-server";
 import { startBunTerminal } from "../src/bun/pseudo-terminal";
-import { PROBE_INTERVAL_MILLISECONDS, type AwayOutputs, createAwayAlerts, createSessionTracker } from "../src/bun/session-host-alerts";
+import { type AwayOutputs, createAwayAlerts } from "../src/bun/session-host-alerts";
 import { type SessionHost, createSessionHost } from "../src/bun/session-host-core";
-import { openStatusFolder } from "../src/bun/status-files";
-import { createTerminalSessions } from "../src/bun/terminals";
-import { type StatusFileLine, parseTaskLine } from "../src/shared/task-lines";
 import { until } from "./support/runtime";
-import { git } from "./support/timber";
 
 const linux = process.platform === "linux";
 const id = "6f1c2a3e-1111-4222-8333-444455556666";
@@ -27,221 +20,6 @@ const other = "6f1c2a3e-1111-4222-8333-777788889999";
 const record = (sessionId: string, extra: Partial<TerminalSession> = {}): TerminalSession => ({
 	id: sessionId, kind: "agent", name: "Claude Code", repository: "/repo", worktree: "wt", path: "/tmp/feature", shell: "/bin/sh", command: "claude",
 	state: { kind: "running" }, status: null, children: [], ...extra,
-});
-
-const report = (pairs: string) => `\x1b]7501;${pairs}\x07`;
-
-function trackerFor(options: { running?: boolean; now?: () => number } = {}) {
-	const written: string[] = [];
-	const tracker = createSessionTracker({ write: text => void written.push(text), running: () => options.running ?? true, ...(options.now ? { now: options.now } : {}) });
-	return { tracker, written };
-}
-
-describe("what the host reads out of a session's output", () => {
-	test("takes status reports, children, and bracketed paste, and says when a record changed", () => {
-		const { tracker } = trackerFor();
-		expect(tracker.take("plain output\r\n")).toBe(false);
-		expect(tracker.take(report("state=working:progress=10"))).toBe(true);
-		expect(tracker.take(report("state=working:progress=10"))).toBe(false);
-		expect(tracker.take(`${report("state=blocked:id=a/b:kind=question")}\x1b[?2004h`)).toBe(true);
-		const status = tracker.status();
-		expect(status.root).toMatchObject({ state: "working", progress: 10 });
-		expect(status.children.map(child => child.id)).toEqual(["a/b"]);
-		expect(status.native).toBe(true);
-		expect(tracker.pasteMode()).toBe(true);
-		// A report split between two parts is read once whole.
-		expect(tracker.take("\x1b]7501;state=do")).toBe(false);
-		expect(tracker.take("ne\x07")).toBe(true);
-		expect(tracker.status().root?.state).toBe("done");
-	});
-
-	test("a bell is read and ignored: it changes no record and is no native report (issue 825)", () => {
-		const { tracker, written } = trackerFor();
-		expect(tracker.take("beep\x07\r\n")).toBe(false);
-		expect(tracker.status()).toEqual({ root: null, children: [], native: false });
-		expect(tracker.take(report("state=working"))).toBe(true);
-		expect(tracker.take("\x07")).toBe(false);
-		expect(tracker.status()).toMatchObject({ root: { state: "working" }, native: true });
-		expect(written).toEqual([]);
-	});
-
-	test("answers a probe with the protocol's answer, at most once in the interval, and only while the program runs", () => {
-		let now = 1000;
-		const { tracker, written } = trackerFor({ now: () => now });
-		tracker.take(report("?"));
-		tracker.take(report("?"));
-		expect(written).toEqual([PROBE_ANSWER]);
-		now += PROBE_INTERVAL_MILLISECONDS;
-		tracker.take(report("?"));
-		expect(written).toEqual([PROBE_ANSWER, PROBE_ANSWER]);
-		const ended = trackerFor({ running: false });
-		ended.tracker.take(report("?"));
-		expect(ended.written).toEqual([]);
-	});
-
-	test("a hook line is a report of the root record, unless the program reports natively or the line is another agent's", () => {
-		const { tracker } = trackerFor();
-		expect(tracker.hook({ agent: "cursor", event: "beforeSubmitPrompt" }, null)).toBe(true);
-		expect(tracker.status().root).toMatchObject({ state: "working", app: "cursor" });
-		// An agent and an event the registry does not map say nothing.
-		expect(tracker.hook({ agent: "cursor", event: "unknown" }, null)).toBe(false);
-		expect(tracker.hook({ agent: "nobody", event: "stop" }, null)).toBe(false);
-		// The program of the session is another agent: its hook is not this one's.
-		expect(tracker.hook({ agent: "cursor", event: "stop" }, "gemini")).toBe(false);
-		expect(tracker.hook({ agent: "cursor", event: "stop" }, "cursor")).toBe(true);
-		// A report from the stream makes it native, until a prompt or a reset.
-		tracker.take(report("state=working"));
-		expect(tracker.hook({ agent: "cursor", event: "stop" }, null)).toBe(false);
-		tracker.take("\x1b]133;A\x07");
-		expect(tracker.status().native).toBe(false);
-		expect(tracker.hook({ agent: "cursor", event: "stop" }, null)).toBe(true);
-	});
-
-	test("a task line reports its task whatever the program, and never the root, nor makes the program native", () => {
-		const { tracker } = trackerFor();
-		const task = (line: string) => parseTaskLine(line)!;
-		tracker.take(report("state=working:app=claude"));
-		expect(tracker.status().native).toBe(true);
-		// Native, and another agent: a task line is taken all the same.
-		expect(tracker.hook(task("id=advisor-review:state=working"), "claude")).toBe(true);
-		expect(tracker.status().root).toMatchObject({ state: "working", app: "claude" });
-		expect(tracker.status().children).toMatchObject([{ id: "advisor-review", state: "working" }]);
-		expect(tracker.hook(task("id=advisor-review:state=done"), "antigravity")).toBe(true);
-		expect(tracker.hook(task("id=advisor-review:state=clear"), null)).toBe(true);
-		expect(tracker.status().children).toEqual([]);
-		expect(tracker.status().root).toMatchObject({ state: "working", app: "claude" });
-		// In a session that does not report natively, a task line leaves it so: a hook's line still lands after one.
-		tracker.take("\x1b]133;A\x07");
-		expect(tracker.hook(task("id=final-review:state=working"), null)).toBe(true);
-		expect(tracker.status().native).toBe(false);
-		expect(tracker.hook({ agent: "cursor", event: "beforeSubmitPrompt" }, null)).toBe(true);
-		expect(tracker.status().root).toMatchObject({ state: "working", app: "cursor" });
-	});
-
-	test("the end of the program ends working and blocked, and a new program starts the records afresh", () => {
-		const { tracker } = trackerFor();
-		tracker.take(`${report("state=working")}\x1b[?2004h`);
-		expect(tracker.exited()).toBe(true);
-		expect(tracker.status().root?.state).not.toBe("working");
-		expect(tracker.pasteMode()).toBe(false);
-		tracker.reset();
-		expect(tracker.status()).toEqual({ root: null, children: [], native: false });
-		const shown = tracker.shown(record(id), { exitCode: 3, signal: null });
-		expect(shown.state).toEqual({ kind: "exited", exitCode: 3, signal: null });
-		expect(tracker.shown(record(id), null).state).toEqual({ kind: "running" });
-	});
-});
-
-describe.skipIf(process.platform === "win32")("the host's reading is the app's", () => {
-	let root: string;
-	let repository: string;
-	let worktree: string;
-
-	beforeAll(() => {
-		root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-host-fixture-")));
-		repository = join(root, "repo");
-		worktree = join(root, "repo-worktrees", "feat");
-		mkdirSync(repository, { recursive: true });
-		git(repository, "init", "-q", "-b", "main");
-		writeFileSync(join(repository, "README.md"), "hello\n");
-		git(repository, "add", "README.md");
-		git(repository, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-q", "-m", "first");
-		git(repository, "worktree", "add", "-q", "-b", "feat", worktree);
-	});
-	afterAll(() => rmSync(root, { recursive: true, force: true }));
-
-	const listed = (): Repository => ({
-		path: repository, name: "repo", available: true, failure: null, setup: "repository", fallbackBase: null,
-		worktrees: [repository, worktree].map((path, index) => ({
-			id: `id:${path}`, path, canonicalPath: path, branch: index === 0 ? "main" : "feat", head: null, primary: index === 0, detached: false,
-			locked: false, prunable: false, pathExists: true, changes: { kind: "known" as const, modified: [], untracked: [] }, base: null, issue: null, sync: null, baseCounts: null,
-		})),
-	});
-
-	/** One stream, printed by a real shell, goes through the app's session and the host's tracker, and each says the same of it. */
-	async function compare(script: string, hooks: StatusFileLine[] = []) {
-		const { tracker } = trackerFor({ running: false });
-		// The session's own status file: what a program in it appends reaches both, as the host's folder passes a line on to the app.
-		const folder = await openStatusFolder({ parent: root, pollMilliseconds: 0, onLine: (session, line) => {
-			sessions.hookLine(session, line);
-			tracker.hook(line, null);
-		} });
-		const sessions = createTerminalSessions({
-			statusFolder: async () => folder,
-			findRepository: async path => path === repository ? listed() : null,
-			onOutput: () => {},
-			onChange: () => {},
-			environment: { PATH: process.env.PATH, HOME: root, SHELL: "/bin/sh", PS1: "", LANG: "C.UTF-8" },
-			closeMilliseconds: 300,
-			startTerminal: options => startBunTerminal({ ...options, data: text => {
-				tracker.take(text);
-				options.data(text);
-			} }),
-		});
-		try {
-			const opened = await sessions.open({ repository, worktree, cols: 80, rows: 24 });
-			if (opened.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(opened)}`);
-			const { id: sessionId } = opened.session;
-			sessions.write(sessionId, `${script}; echo FIXTURE-$((1+1))\r`);
-			expect(await until(() => sessions.read(sessionId)?.data.includes("FIXTURE-2\r\n") === true)).toBe(true);
-			await Bun.sleep(80);
-			await folder.scan();
-			for (const line of hooks) {
-				sessions.hookLine(sessionId, line);
-				tracker.hook(line, null);
-				await Bun.sleep(80);
-			}
-			// The app passes on a session's records after a short wait (its flush), and lines the scan read just now may not be passed on yet: wait for the two to agree, then compare.
-			const appSide = () => {
-				const app = sessions.list().find(session => session.id === sessionId)!;
-				return { status: app.status, children: app.children };
-			};
-			const hostSide = () => ({ status: tracker.status().root, children: tracker.status().children });
-			await until(() => Bun.deepEquals(appSide(), hostSide()), 2000);
-			const app = sessions.list().find(session => session.id === sessionId)!;
-			expect(appSide()).toEqual(hostSide());
-			return { app, host: tracker.status() };
-		} finally {
-			sessions.killAll();
-			folder.close();
-		}
-	}
-
-	test("reports, children, a clear, and a prompt leave the same records", async () => {
-		const { host } = await compare([
-			`printf '\\033]7501;state=working:progress=5\\007'`,
-			`printf '\\033]7501;state=blocked:id=sub/one:kind=permission\\007'`,
-			`printf '\\033]7501;state=done:id=other\\007'`,
-			`printf '\\033]7501;state=clear:id=sub/one\\007'`,
-			`printf '\\033]7501;state=blocked:kind=question\\007'`,
-		].join("; "));
-		expect(host.root).toMatchObject({ state: "blocked", kind: "question" });
-		expect(host.children.map(child => child.id)).toEqual(["other"]);
-	});
-
-	test("a prompt, a reset, and a hook line after them leave the same records, and a hook line during a native report is ignored by both", async () => {
-		const native = await compare(`printf '\\033]7501;state=working\\007'`, [{ agent: "cursor", event: "stop" }]);
-		expect(native.host.root?.state).toBe("working");
-		const prompted = await compare(`printf '\\033]7501;state=working\\007'; printf '\\033]133;A\\007'`, [{ agent: "cursor", event: "beforeSubmitPrompt" }, { agent: "cursor", event: "stop" }]);
-		expect(prompted.host.root).toMatchObject({ state: "done", app: "cursor" });
-		const reset = await compare(`printf '\\033]7501;state=blocked\\007'; printf '\\033c'`, [{ agent: "cursor", event: "beforeSubmitPrompt" }]);
-		expect(reset.host.root).toMatchObject({ state: "working", app: "cursor" });
-	});
-
-	test("a wrapper with no terminal reports its tasks through the status file, beside a native root, and both read them alike", async () => {
-		// The wrapper runs in a session of its own, with no controlling terminal, its input and output taken from it, as a headless agent run is.
-		const wrapper = [
-			"setsid sh -c '",
-			"report() { if [ -n \"$TIMBER_APP_STATUS\" ]; then printf \"%s\\n\" \"$1\" >> \"$TIMBER_APP_STATUS\" 2>/dev/null || true; fi; };",
-			"report id=advisor-review:state=working; report id=final-review:state=working; report id=other:state=working;",
-			"report id=final-review:state=error; report id=other:state=clear",
-			"' </dev/null >/dev/null 2>&1",
-		].join(" ");
-		const { app, host } = await compare(`printf '\\033]7501;state=working:app=claude\\007'; ${wrapper}`);
-		expect(app.status).toMatchObject({ state: "working", app: "claude" });
-		expect(host.native).toBe(true);
-		expect(host.children.map(child => [child.id, child.state])).toEqual([["advisor-review", "working"], ["final-review", "error"]]);
-	});
 });
 
 describe("the alerts while the app is away", () => {
