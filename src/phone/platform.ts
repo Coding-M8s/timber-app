@@ -60,6 +60,8 @@ export interface PhonePlatform {
 	settingsEverywhere: TextSizeStore;
 	/** "Plan limits on every screen" (issue 1193). */
 	planLimitsButton: TextSizeStore;
+	/** The ids of limit resets that got no answer yet, so pressing again never uses a second one (issue 1357). */
+	resetAttempts: TextSizeStore;
 	/** The repositories folded in the Workspace list, as `src/phone/folded.ts` writes them, or null when none is kept. */
 	folded: {
 		get(): string | null;
@@ -226,6 +228,7 @@ const REPORT_BUTTON_KEY = "timber-phone-report-button";
 const REPORTS_KEY = "timber-phone-reports";
 const SETTINGS_EVERYWHERE_KEY = "timber-phone-settings-everywhere";
 const PLAN_LIMITS_KEY = "timber-phone-plan-limits";
+const RESET_ATTEMPTS_KEY = "timber-phone-reset-attempts";
 /** Where the service worker saves a tapped notification's session (push-notice.ts holds the same two). */
 const OPEN_CACHE = "timber-push";
 const OPEN_REQUEST = "./open-session";
@@ -260,6 +263,7 @@ export function browserPlatform(): PhonePlatform {
 		answers: kept(storage, ANSWERS_KEY),
 		settingsEverywhere: kept(storage, SETTINGS_EVERYWHERE_KEY),
 		planLimitsButton: kept(storage, PLAN_LIMITS_KEY),
+		resetAttempts: kept(storage, RESET_ATTEMPTS_KEY),
 		folded: keptAndCleared(storage, FOLDED_KEY),
 		recentFiles: keptAndCleared(storage, RECENT_FILES_KEY),
 		reportButton: kept(storage, REPORT_BUTTON_KEY),

@@ -23,7 +23,8 @@ export interface ShownLimits {
  * The plan limits the window's readout was last given (issue 1193), which is
  * what a paired phone shows. A phone's read is answered from here and never
  * reaches the usage reader (./agent-usage.ts), so an open phone makes the
- * desktop ask no vendor more often. `tell` hears every change.
+ * desktop ask no vendor more often. Only what a person does there, Refresh
+ * or a reset, reads anew (`readAnew`). `tell` hears every change.
  */
 export function createShownLimits(tell: (state: PlanLimitsShown) => void): ShownLimits {
 	let entries: AgentUsage[] | null = null;
@@ -73,4 +74,17 @@ export function createShownLimits(tell: (state: PlanLimitsShown) => void): Shown
 			stopped = true;
 		},
 	};
+}
+
+/**
+ * A phone asked for the limits anew, with Refresh or after using a reset (issue 1357): read them, keep them for the
+ * phones, then have the window ask for them, which is answered from this read. The window is told also when the read
+ * failed, so it looks for itself; the failure goes on to the caller.
+ */
+export async function readAnew(shown: Pick<ShownLimits, "heard">, read: () => Promise<AgentUsage[]>, tellWindow: () => void): Promise<void> {
+	try {
+		await shown.heard(read);
+	} finally {
+		tellWindow();
+	}
 }

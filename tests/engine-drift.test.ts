@@ -64,6 +64,7 @@ function recordingParts(): { parts: EngineCoreParts; calls: Call[] } {
 			return answer("arenas.pick", [request, "function"]);
 		},
 		"windowPick.whyNot": () => () => null,
+		"planLimits.accounts": () => [{ name: "Claude" }],
 		"wakes.duringPick": (_repository, pick) => (pick as () => unknown)(),
 	};
 	/** The answer says which part answered, as the window's build would name it, so two builds' answers compare. */
@@ -79,8 +80,8 @@ function recordingParts(): { parts: EngineCoreParts; calls: Call[] } {
 		return decide(...args);
 	};
 	const part = (name: string) => new Proxy({}, { get: (_target, member) => member === "then" ? undefined : call(`${name}.${String(member)}`) });
-	const names = ["repositories", "shown", "preferences", "fileChanges", "terminals", "commitHistory", "textSearch", "trialSections", "botOverviews", "botSwitch", "sidebarTags", "worktrees", "files", "find", "folders", "fileList", "arenas", "dispatches", "windowPick", "wakes", "done", "reads", "sessionLayout", "events", "alerts", "phoneAlerts", "phoneBells", "watching", "worktreeEdits", "speech", "crew", "crewPlans", "planLimits"] as const;
-	const calls1 = ["readBranches", "createPullRequest", "runSyncAction", "listArenas", "addRepositoryFolder", "removeRepository", "unsavedOnDesktop", "unsavedWorktrees", "seeSession", "afterPreferencesSaved", "changed"] as const;
+	const names = ["repositories", "shown", "preferences", "fileChanges", "terminals", "commitHistory", "textSearch", "trialSections", "botOverviews", "botSwitch", "sidebarTags", "worktrees", "files", "find", "folders", "fileList", "arenas", "dispatches", "windowPick", "wakes", "done", "reads", "sessionLayout", "events", "alerts", "phoneAlerts", "phoneBells", "watching", "worktreeEdits", "speech", "crew", "crewPlans", "planLimits", "usage"] as const;
+	const calls1 = ["readBranches", "createPullRequest", "runSyncAction", "listArenas", "addRepositoryFolder", "removeRepository", "unsavedOnDesktop", "unsavedWorktrees", "seeSession", "afterPreferencesSaved", "changed", "readLimitsAgain"] as const;
 	const parts = fakeEngineParts({
 		...Object.fromEntries(names.map(name => [name, part(name)])),
 		...Object.fromEntries(calls1.map(name => [name, call(name)])),
@@ -121,6 +122,8 @@ const CASES: { [Method in PhoneEngineMethod]: Parameters<Engine[Method]> } = {
 	listSleepingSessions: [request()], listSleepingWorktrees: [], wakeSession: [request({ index: 0, key: "k" })],
 	pickArena: [request({ arena: "demo", winner: "codex-1", takeName: false })], readBotOverview: [REPOSITORY], setBotEnabled: [REPOSITORY, "bug-fixer", true],
 	listChops: [request()], readChopOptions: [REPOSITORY], runChop: [request({ chop: "Test" })], speechStatus: [],
+	useUsageReset: [request({ name: "Claude", attempt: "a" })],
+	refreshPlanLimits: [request({ name: "Claude" })],
 };
 
 /** The parts a phone's write passes its own `whyNot` to. */
@@ -174,7 +177,8 @@ describe("a phone's methods answer as the window's on a listed repository (issue
 			expect(phone.answer).toEqual(window.answer);
 			const asked = (calls: Call[], checks: Set<string>) => calls.filter(([part]) => !checks.has(part));
 			// A phone's dispatch also reads the workflows, to compare what it showed with what would start (issue 1237).
-			const compared = method === "dispatchIssues" ? ["reads.listWorkflows"] : [];
+			// A phone's reset checks that its sheet shows the account, and has the limits read again after it; its Refresh of one checks the same (issue 1357).
+			const compared = method === "dispatchIssues" ? ["reads.listWorkflows"] : method === "useUsageReset" ? ["planLimits.accounts", "readLimitsAgain"] : method === "refreshPlanLimits" ? ["planLimits.accounts"] : [];
 			expect(asked(phone.calls.map(asWindowWould), new Set([...PHONE_CHECKS, ...WINDOW_CHECKS, ...compared]))).toEqual(asked(window.calls, WINDOW_CHECKS));
 		});
 	}

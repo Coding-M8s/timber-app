@@ -43,7 +43,7 @@ import { createSignInReader } from "./agent-sign-in";
 import { createAgentKeys, agentKeysFilePath } from "./agent-keys";
 import { createKeyPlaces, createKeyUnlock, createSecretKeeper, forgetSecretFiles, systemKeyring } from "./secret-store";
 import { createUsageReader } from "./agent-usage";
-import { createShownLimits } from "./shown-limits";
+import { createShownLimits, readAnew } from "./shown-limits";
 import { foundNames, readSetupWaitWith } from "../shared/setup-wait";
 import { createWorktreeFiles } from "./worktree-files";
 import { createWorktreeFolders } from "./worktree-folders";
@@ -1166,6 +1166,7 @@ const usage = createUsageReader({
 	key: agent => agentKeys.key(agent),
 });
 // What the window's readout was last given, which a paired phone shows (issue 1193): a phone's read never reaches `usage`.
+// A phone's Refresh, or a reset used on it, reads anew (`readAnew`, issue 1357).
 const shownLimits = createShownLimits(state => events.tellPhone("planLimitsChanged", state));
 void preferences.load().then(({ planLimitsColors }) => shownLimits.colorsSaved(planLimitsColors));
 // The workers Dispatch made, on their repository's entry in the settings file (issue 1091).
@@ -1249,6 +1250,9 @@ const keyPlaces = createKeyPlaces(dirname(settingsFile), keyFiles);
 const engineParts: EngineCoreParts = {
 	wakes,
 	planLimits: shownLimits,
+	usage,
+	// The window asks again, without `fresh`, and is answered from this read.
+	readLimitsAgain: name => readAnew(shownLimits, () => usage.read(name === undefined ? { fresh: true } : { fresh: true, name }), () => events.tell("agentUsageChanged", {})),
 	repositories, preferences, fileChanges, terminals, crew, recordings, commitHistory, trialSections, botOverviews, botSwitch, sidebarTags, done, windowPick, sessionLayout, events, alerts, phoneAlerts, phoneBells, watching, worktreeEdits,
 	shown: { list: () => listMarkedRepositories(), reload: path => loadMarkedRepository(path) },
 	readBranches,
@@ -1486,8 +1490,6 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			agentSignIns: () => signIns.read(),
 			// Runs the saved agents' own clients for their plan limits, or asks Cursor or OpenCode Go with the person's key. Their answers can hold an account's id: only the windows leave (see ./agent-usage.ts).
 			agentUsage: ([request]) => shownLimits.heard(() => usage.read(request ?? {})),
-			// Runs the row's own client once to use one of its resets. Only the outcome leaves (see ./agent-usage.ts).
-			useUsageReset: ([{ name, attempt }]) => usage.useReset(name, attempt),
 			// Which agents have a key, never the key itself (see ./agent-keys.ts).
 			agentUsageKeys: async () => ({ agents: agentKeys.agents(), problem: agentKeys.problem() }),
 			setAgentUsageKey: async ([{ agent, key }]) => {

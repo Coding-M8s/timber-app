@@ -215,7 +215,7 @@ describe("when the readout shows", () => {
 		expect(resetQuestion({ available: 2, credits: [credit(null)] }, "Codex")).toBe('Use one of your 2 Codex resets, "Full reset (Weekly + 5 hr)"? It resets the limits now and cannot be undone.');
 		expect(resetQuestion({ available: 1, credits: [credit(null, null)] }, "Codex")).toBe("Use your last Codex reset? It resets the limits now and cannot be undone.");
 		expect((["reset", "already-redeemed", "nothing-to-reset", "no-credit", "failed"] as const).map(resetOutcomeText)).toEqual([
-			"Limits reset.", "Limits reset.", "Nothing to reset yet, so no reset was used.", "No resets left.", "Could not use a reset. Trying again never uses a second one.",
+			"Limits reset.", "An earlier try already reset the limits, so no second reset was used.", "Nothing to reset yet, so no reset was used.", "No resets left.", "Could not use a reset. Trying again never uses a second one.",
 		]);
 	});
 
@@ -371,6 +371,16 @@ describe("on the mock engine", () => {
 		expect(tries).toHaveLength(2);
 		expect(tries[0]).toBe(tries[1]!);
 		expect(engine.freshUsageRequests()).toBe(2);
+	});
+
+	test("a reset a phone used has the limits asked for again, not as fresh: the main process just read them (issue 1357)", async () => {
+		const { engine, store } = await started();
+		const requests = engine.usageRequests();
+		engine.announceAgentUsageChange();
+		await settle();
+		expect(engine.usageRequests()).toBe(requests + 1);
+		expect(engine.freshUsageRequests()).toBe(0);
+		expect(store.getState().agentUsage).not.toBeNull();
 	});
 
 	test("Refresh asks at once, as fresh, even right after the readout asked", async () => {

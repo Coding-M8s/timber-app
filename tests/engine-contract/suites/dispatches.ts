@@ -98,6 +98,15 @@ export function dispatchesSuite(engineName: string, factory: EngineFactory): voi
 			expect(answer).toEqual({ accounts: null, colors: {} });
 		});
 
+		test("a reset for a name no saved agent has uses none, and changes nothing (issue 1357)", async () => {
+			expect(await readOnly(() => engine().useUsageReset({ name: "Nobody", attempt: "0f8fad5b-d9cb-469f-a165-70867728950e" }))).toBe("failed");
+		});
+
+		test("Refresh of the plan limits, or of a name no saved agent has, changes nothing (issue 1357)", async () => {
+			expect(await readOnly(() => engine().refreshPlanLimits({}))).toBeUndefined();
+			expect(await readOnly(() => engine().refreshPlanLimits({ name: "Nobody" }))).toBeUndefined();
+		});
+
 		test("a request that cannot start whole is refused with why, and starts nothing", async () => {
 			const repository = scene().primary;
 			const ask = (issues: unknown[], path = repository) => readOnly(() => engine().dispatchIssues({ repository: path, issues } as DispatchRequest));

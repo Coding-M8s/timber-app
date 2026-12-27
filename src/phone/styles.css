@@ -630,26 +630,53 @@ button.status {
 	z-index: 6;
 }
 
-/* Its title and X stay in view while the accounts scroll (issue 1339), so the head holds the sheet's top padding. */
-.plan-limits-backdrop .sheet {
+/*
+ * The sheet of every limit is the window's own panel (src/mainview/components/LimitsPanel.tsx, issue 1357): these are
+ * its classes, sized for a phone. Its head stays in view while the accounts scroll (issue 1339), so it holds the
+ * sheet's top padding.
+ */
+.sheet.limits-sheet {
 	padding-top: 0;
 }
 
-.plan-limits-head {
+.limits-head {
 	position: sticky;
 	top: 0;
 	z-index: 1;
 	display: flex;
 	flex: none;
 	align-items: center;
-	justify-content: space-between;
-	gap: 12px;
+	gap: 8px;
 	padding-top: 8px;
 	background: var(--bg-raised);
 }
 
+.limits-title {
+	flex: 1;
+	min-width: 0;
+	margin: 0;
+	font-size: 18px;
+	font-weight: 600;
+}
+
+/* Every button of the panel is 44px for a finger. */
+.limits-sheet .text-button {
+	flex: none;
+	min-height: 44px;
+	margin: 0;
+	padding: 0 14px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	font-size: 14px;
+	text-decoration: none;
+}
+
+.limits-sheet button:disabled {
+	opacity: 0.5;
+}
+
 /* 44 by 44, drawn out into the sheet's side padding so the x lines up with the accounts' right edge. */
-.plan-limits-close {
+.limits-close {
 	display: flex;
 	flex: none;
 	align-items: center;
@@ -664,14 +691,23 @@ button.status {
 	color: var(--text-2);
 }
 
-.plan-account {
+.limits-agent {
 	display: flex;
+	flex: none;
 	flex-direction: column;
 	gap: 8px;
 }
 
-.plan-account-name {
+.limits-agent-head {
 	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.limits-agent-name {
+	display: flex;
+	flex: 1;
+	min-width: 0;
 	align-items: center;
 	gap: 6px;
 	margin: 0;
@@ -679,14 +715,14 @@ button.status {
 	font-weight: 600;
 }
 
-.plan-account-name > span:not(.plan-read) {
+.limits-name {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-.plan-read {
+.limits-read {
 	flex: none;
 	margin-left: auto;
 	font-size: 12px;
@@ -694,7 +730,13 @@ button.status {
 	color: var(--text-2);
 }
 
-.plan-windows {
+.limits-sheet .limits-agent-refresh {
+	width: 44px;
+	height: 44px;
+	margin-right: -12px;
+}
+
+.limits-rows {
 	display: flex;
 	flex-direction: column;
 	gap: 10px;
@@ -703,45 +745,115 @@ button.status {
 	list-style: none;
 }
 
-.plan-window {
+.limits-row {
 	display: grid;
-	grid-template-columns: 1fr auto;
+	grid-template-columns: minmax(0, 1fr) auto;
+	grid-template-areas: "label percent" "bar bar" "reset reset";
 	gap: 4px 8px;
 	font-size: 14px;
 }
 
-.plan-window-percent {
+.limits-label {
+	grid-area: label;
+}
+
+.limits-percent {
+	grid-area: percent;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
 	font-variant-numeric: tabular-nums;
 }
 
-.plan-window-warn .plan-window-percent {
+.limits-row-warn .limits-percent {
 	font-weight: 700;
 }
 
-.plan-window-bar {
-	grid-column: 1 / -1;
+.limits-bar {
+	grid-area: bar;
 	height: 6px;
 	overflow: hidden;
 	border-radius: 3px;
 	background: var(--bg-pane);
 }
 
-.plan-window-bar > span {
+.limits-fill {
 	display: block;
 	height: 100%;
 }
 
-.plan-window-reset {
-	grid-column: 1 / -1;
+.limits-reset {
+	grid-area: reset;
 	font-size: 12px;
 	color: var(--text-2);
 }
 
-.plan-model,
-.plan-status {
-	margin: 8px 0 8px;
+.limits-model-title,
+.limits-status {
+	margin: 8px 0;
 	font-size: 13px;
 	font-weight: 600;
+}
+
+.limits-note,
+.limits-stale,
+.limits-status-hint,
+.limits-reset-question,
+.limits-reset-outcome,
+.limits-foot {
+	margin: 0;
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--text-2);
+}
+
+/* An account's free resets: the count beside its button, then the question in their place, then what the last came to. */
+.limits-resets {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.limits-resets-row,
+.limits-reset-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.limits-resets-count {
+	font-size: 13px;
+	color: var(--text-2);
+}
+
+.limits-resets-row .limits-reset-use {
+	margin-left: auto;
+}
+
+.limits-reset-confirm {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 12px;
+	border: 1px solid var(--line);
+	border-radius: 12px;
+}
+
+.limits-reset-actions {
+	justify-content: flex-end;
+}
+
+.limits-sheet .limits-reset-confirm-use {
+	border-color: var(--text);
+	background: var(--text);
+	color: var(--surface);
+}
+
+/* An empty line of the status keeps no gap. */
+.limits-reset-outcome:empty {
+	margin-top: -8px;
 }
 
 .under {

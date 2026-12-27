@@ -35,6 +35,7 @@ import { SettingsOpenerContext, useSettingsOver } from "./use-settings-over";
 import { PlanLimitsContext } from "./use-plan-limits";
 import { hiddenReason, shownAccounts } from "./plan-limits";
 import { PlanLimitsSheet } from "./screens/PlanLimitsSheet";
+import { createUsageResets } from "./usage-resets";
 import { createReconnector } from "./reconnect";
 import { ConfirmScreen } from "./screens/ConfirmScreen";
 import { ConnectionLogScreen } from "./screens/ConnectionLogScreen";
@@ -186,7 +187,7 @@ function ScreenUnderSettings({ view: page }: { view: Omit<ScreenView, "later"> }
 			<PlanLimitsContext value={{ accounts, colors, theme, open: limits.open }}>
 				<div className="under" inert={settings.shown || limits.shown}>{screenOf(view)}</div>
 				{settings.shown && <div className="settings-over" role="dialog" aria-modal="true" aria-label="Settings" inert={limits.shown}>{settingsScreen(view, settings.close)}</div>}
-				{limits.shown && <PlanLimitsSheet accounts={shownAccounts(shown) ?? []} colors={colors} theme={theme} connected={statusOf(view.phone) !== "not-connected"} onClose={limits.close} />}
+				{limits.shown && <PlanLimitsSheet accounts={shownAccounts(shown) ?? []} colors={colors} theme={theme} connected={statusOf(view.phone) !== "not-connected"} resets={view.phone.resets} onClose={limits.close} />}
 			</PlanLimitsContext>
 		</SettingsOpenerContext>
 	);
@@ -344,6 +345,20 @@ function leavingWorkspace({ setupWaits, issueBoards, orchestration }: ReturnType
 	};
 }
 
+/** The limit resets used from this phone (issue 1357). Their ids go only with their desktop: a lost connection is when they are needed. */
+function useUsageResets(platform: PhonePlatform, desktop: CurrentDesktop, demoActive: boolean) {
+	const demo = useRef(demoActive);
+	demo.current = demoActive;
+	const [resets] = useState(() => createUsageResets({
+		send: request => desktop.engine()?.useUsageReset(request) ?? Promise.resolve("failed"),
+		read: request => desktop.engine()?.refreshPlanLimits(request) ?? Promise.resolve(),
+		kept: platform.resetAttempts,
+		demo: () => demo.current,
+	}));
+	useKept(desktop, { forget: resets.forget, replaced: resets.forget, leaveDemo: resets.leaveDemo });
+	return resets;
+}
+
 /** What the phone keeps for the current desktop, each registering the exits that clear it. */
 function useKeptForDesktop(platform: PhonePlatform, desktop: CurrentDesktop, demoActive: boolean, sessions: Workspace["sessions"], notKept: boolean) {
 	const { keepNotice, setKeepNotice } = useKeepNotice(desktop);
@@ -356,7 +371,8 @@ function useKeptForDesktop(platform: PhonePlatform, desktop: CurrentDesktop, dem
 	const issueBoards = useIssueBoards(desktop);
 	const orchestration = useOrchestrationKept(platform, desktop, demoActive);
 	usePlatformKept(platform, desktop);
-	return { keepNotice, setKeepNotice, waitingOrder, setWaitingOrder, notice, setupWaits, places, folded, foldsNow, keepFolds, recentFiles, fileDrafts, issueBoards, orchestration };
+	const resets = useUsageResets(platform, desktop, demoActive);
+	return { resets, keepNotice, setKeepNotice, waitingOrder, setWaitingOrder, notice, setupWaits, places, folded, foldsNow, keepFolds, recentFiles, fileDrafts, issueBoards, orchestration };
 }
 
 interface CurrentDesktopParts {

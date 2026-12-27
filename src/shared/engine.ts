@@ -799,11 +799,20 @@ export interface Engine extends EngineEventSubscriptions {
 	 * Use one of the free resets of the account the saved row `name` reads
 	 * (Codex, `account/rateLimitResetCredit/consume`): its own executable is
 	 * run as for a read and sent `attempt`, the key of this attempt, so asking
-	 * again with the same key never uses a second reset. Answers only the
-	 * outcome. Once the windows were reset, the next `agentUsage` asks the
-	 * account at once.
+	 * again with the same key never uses a second reset. A reset under way for
+	 * the account is shared, and while one got no answer the next is sent its
+	 * key. Answers only the outcome. Once the windows were reset, the next
+	 * `agentUsage` asks the account at once. A paired phone may ask too, for an
+	 * account it is shown (issue 1357).
 	 */
 	useUsageReset(request: { name: string; attempt: string }): Promise<UsageResetOutcome>;
+	/**
+	 * Read the plan limits anew now, every account or with `name` that row's
+	 * alone, keep them for the phones, and have the window ask for them: a
+	 * paired phone's Refresh (issue 1357). A phone may name only an account it
+	 * is shown. It never uses a reset. The window itself asks `agentUsage`.
+	 */
+	refreshPlanLimits(request: { name?: string }): Promise<void>;
 	/**
 	 * The plan limits as the window's readout was last given them (issue 1193),
 	 * without the saved rows, and its colors: what a paired phone shows. It asks

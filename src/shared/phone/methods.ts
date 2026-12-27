@@ -17,6 +17,7 @@ import type { AppCode } from "./offer";
 import { type PhoneReporting, readProblemReportParams } from "./reports";
 import { readAddFolderParams, readHostFoldersParams, readRemovePathParams } from "./repository-params";
 import { readBotSwitchParams } from "./bot-params";
+import { readUsageRefreshParams, readUsageResetParams } from "./usage-params";
 import { crewPlanPermission, readCrewAnswerParams, readCrewPauseParams, readCrewPlanDecisionParams, readCrewTaskParams, readPlanSessionParams } from "./crew-params";
 import { readArenaModelsParams, readDispatchParams, readQueueChangeParams } from "./dispatch-params";
 import { readDoneApplyParams, readDonePreviewParams, readStartRemovalsParams } from "./done-params";
@@ -508,8 +509,13 @@ export const PHONE_METHODS = {
 	readShowOrchestration: { kind: "engine", writes: false, wait: "answer", params: none },
 	// Issue 1190: the color of a merged worktree's name, the one setting alone. A change of it arrives with `sidebarChanged`.
 	readMergedName: { kind: "engine", writes: false, wait: "answer", params: none },
-	// Issue 1193: the plan limits the window's readout shows, and its colors. It asks no vendor. agentUsage, which may, and useUsageReset are not here.
+	// Issue 1193: the plan limits the window's readout shows, and its colors. It asks no vendor. agentUsage, which may, is not here.
 	readPlanLimits: { kind: "engine", writes: false, wait: "answer", params: none },
+	// Issue 1357: the phone's Refresh. The desktop reads the limits anew; what they are arrives with `planLimitsChanged`.
+	refreshPlanLimits: { kind: "engine", writes: true, wait: "write", waitMs: 60_000, params: (params: unknown) => checked(readUsageRefreshParams, params) },
+	// Issue 1357: one of an account's free resets, used by the desktop as the window's button does, for an account the phone is shown.
+	// It waits as long as the window does. No `attempts`: an answer of "failed" must run again, under the same key (./usage-params.ts).
+	useUsageReset: { kind: "engine", writes: true, wait: "write", waitMs: 60_000, params: (params: unknown) => checked(readUsageResetParams, params) },
 	// Issue 1236: the questions agents wait on with `timber crew ask`, and the person's answer to one (./crew-params.ts). Answering needs no permission, as typing does not.
 	readCrewQuestions: { kind: "engine", writes: false, wait: "answer", params: none },
 	// An answer waits as a write does, so a lost one says it may have arrived, and not that nothing was sent.

@@ -167,7 +167,15 @@
 	font-size: 12px;
 }
 
+.limits-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .limits-read {
+	flex: none;
 	margin-left: auto;
 	color: var(--text-3);
 	font-weight: 400;

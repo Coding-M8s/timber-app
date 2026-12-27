@@ -33,7 +33,7 @@ cat '${fixture(answer)}'; wait`;
 const codexScript = (answer: string, outcome = "reset") => `
 if [ "$1" = login ]; then echo 'Logged in using ChatGPT' >&2; exit 0; fi
 ${RECORD}
-while read line; do echo "$line" >> "$OUT/stdin"; case "$line" in *rateLimits/read*) cat '${fixture(answer)}';; *rateLimitResetCredit/consume*) sleep 0.3; echo '{"id":2,"result":{"outcome":"${outcome}"}}';; esac; done
+while read line; do echo "$line" >> "$OUT/stdin"; case "$line" in *rateLimits/read*) if [ -f "$OUT/slow" ]; then sleep 30; fi; cat '${fixture(answer)}';; *rateLimitResetCredit/consume*) sleep 0.3; said=$(cat "$OUT/outcome" 2>/dev/null); echo '{"id":2,"result":{"outcome":"'"\${said:-${outcome}}"'"}}';; esac; done
 echo ended > "$OUT/ended"`;
 
 /* Antigravity CLI reads nothing, prints one line, and ends on its own, with the exit code given. */
@@ -69,6 +69,12 @@ function sample(name: string, scripts: Record<string, string>, initial: readonly
 		save: (next: readonly AgentSetting[]) => void (agents = next),
 		pass: (milliseconds: number) => void (time += milliseconds),
 		read: (executable: string, file: string) => readFileSync(join(folder, executable, file), "utf8"),
+		/** Have a stand-in see a file from now on, as Codex's answer to a reset (`outcome`) or a slow read (`slow`). */
+		tell: (executable: string, file: string, text = "") => writeFileSync(join(folder, executable, file), text),
+		untell: (executable: string, file: string) => rmSync(join(folder, executable, file)),
+		/** The idempotency keys the stand-in Codex was sent to use a reset, in order. */
+		keys: () => readFileSync(join(folder, "codex", "stdin"), "utf8").trim().split("\n").map(line => JSON.parse(line) as { method?: string; params?: { idempotencyKey: string } })
+			.flatMap(message => message.method === "account/rateLimitResetCredit/consume" ? [message.params!.idempotencyKey] : []),
 		runs: (executable: string) => existsSync(join(folder, executable, "runs")) ? readFileSync(join(folder, executable, "runs"), "utf8").trim().split("\n") : [],
 		left: () => readdirSync(temporaryRoot),
 	};
@@ -182,6 +188,47 @@ describe.skipIf(windows)("asking the agents' own clients for their plan limits, 
 		await s.reader.read();
 		expect(s.runs("codex")).toHaveLength(3);
 		expect(s.left()).toEqual([]);
+	}, 30_000);
+
+	// Issue 1357: the window and a phone each make their own id for a press.
+	test("an ask that shared another's reset is sent that key again, so a lost answer never uses a second reset", async () => {
+		const s = sample("shared", { codex: codexScript("codex-rate-limits-plus.jsonl") }, [CODEX]);
+		await Promise.all([s.reader.useReset("Codex", "window"), s.reader.useReset("Codex", "phone")]);
+		expect(await s.reader.useReset("Codex", "phone")).toBe("reset");
+		expect(s.keys()).toEqual(["window", "window"]);
+	}, 30_000);
+
+	test("while a reset got no answer the next is sent its key, whoever asks, and a late ask of an older press leaves it", async () => {
+		const s = sample("unanswered", { codex: codexScript("codex-rate-limits-plus.jsonl") }, [CODEX]);
+		await s.reader.useReset("Codex", "first");
+		s.tell("codex", "outcome", "later");
+		expect(await s.reader.useReset("Codex", "window")).toBe("failed");
+		s.tell("codex", "outcome", "alreadyRedeemed");
+		// An older press asked again keeps its own key, and does not settle the unanswered one.
+		expect(await s.reader.useReset("Codex", "first")).toBe("already-redeemed");
+		expect(await s.reader.useReset("Codex", "phone")).toBe("already-redeemed");
+		// Answered, so the next press is its own; the phone's, asked again, sends what it sent before.
+		await s.reader.useReset("Codex", "next");
+		await s.reader.useReset("Codex", "phone");
+		expect(s.keys()).toEqual(["first", "window", "first", "window", "next", "window"]);
+	}, 30_000);
+
+	test("a question begun before a reset keeps nothing: the next read asks again", async () => {
+		const s = sample("overtaken", { codex: codexScript("codex-rate-limits-plus.jsonl") }, [CODEX]);
+		await s.reader.read();
+		s.tell("codex", "slow");
+		s.pass(1_000);
+		const before = s.reader.read({ fresh: true });
+		await until(() => s.runs("codex").length === 2);
+		await Bun.sleep(300);
+		s.untell("codex", "slow");
+		expect(await s.reader.useReset("Codex", "attempt")).toBe("reset");
+		s.pass(1_000);
+		const after = await s.reader.read({ fresh: true, name: "Codex" });
+		expect(s.runs("codex")).toHaveLength(4);
+		expect(after[0]?.readAt).toBe(1_002_000);
+		await before;
+		expect(await s.reader.read()).toEqual(after);
 	}, 30_000);
 
 	test("a reset Codex refuses leaves the 5 minutes; a row that has no resets or is not saved runs nothing", async () => {
