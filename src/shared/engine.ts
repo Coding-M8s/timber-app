@@ -627,7 +627,11 @@ export interface Engine extends EngineEventSubscriptions {
 	 * name removes nothing. Timber refuses when the worktree no longer matches
 	 * the preview. A failure can leave the folder removed and the branch in
 	 * place, so read the list again after every outcome, and never try again
-	 * without a new preview that the person has seen.
+	 * without a new preview that the person has seen. Once the preview is
+	 * approved, every session of the worktree ends, and its processes exit,
+	 * before Timber runs (issue 1367); a removal that then fails does not
+	 * bring them back, and one that does not end stops the removal with
+	 * nothing run.
 	 */
 	applyDone(request: DoneApplyRequest): Promise<DoneApplyResult>;
 	/**

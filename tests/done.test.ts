@@ -618,8 +618,8 @@ describe("with a stand-in for Timber", () => {
 
 		test("a session that does not end stops the removal by name, and Timber is not run", async () => {
 			for (const [names, words] of [
-				[["Terminal"], `The session Terminal in ${worktree} did not end, and the worktree cannot be removed while a session runs in it. Nothing was run, and this preview is used up. Close it, then remove the worktree again.`],
-				[["Terminal", "Claude"], `These sessions in ${worktree} did not end: Terminal, Claude, and the worktree cannot be removed while a session runs in it. Nothing was run, and this preview is used up. Close them, then remove the worktree again.`],
+				[["Terminal"], `The session Terminal in ${worktree} did not end, and a worktree cannot be removed while a program runs in it. Nothing was run, and this preview is used up. End what still runs there, then remove the worktree again.`],
+				[["Terminal", "Claude"], `These sessions in ${worktree} did not end: Terminal, Claude, and a worktree cannot be removed while a program runs in it. Nothing was run, and this preview is used up. End what still runs there, then remove the worktree again.`],
 			] as const) {
 				const stand = ending({ result: here(recordedDone.results.removed), stdout: here(recordedDone.previews.dirty) }, [...names]);
 				const id = await previewOf(stand);
