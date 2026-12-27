@@ -124,12 +124,12 @@ describe("the agent to start", () => {
 		// Not known yet is not marked: it may well be there.
 		expect(agentOptionLabel(DEFAULT_AGENTS[0]!, null)).toBe("Claude Code");
 		const pick = (agent: (typeof DEFAULT_AGENTS)[number] | null) => ({ source: "pick" as const, agent, workflow: null, unread: false });
-		expect(agentPickHint(DEFAULT_AGENTS, missing, pick(DEFAULT_AGENTS[0]!), null)).toBe("Claude Code was not found on the PATH the app was started with, so it will not start. Install it, or give its full path in Settings, Agents. A change to PATH needs a restart of the app.");
+		expect(agentPickHint(DEFAULT_AGENTS, missing, pick(DEFAULT_AGENTS[0]!), null)).toBe("Claude Code was not found on the PATH the app was started with, so it will not start. Install it, or give its full path in Settings, Agents.");
 		const fullPath = { name: "Tool", command: "/opt/tool/bin/tool --x" };
 		expect(agentPickHint([fullPath], [{ ...fullPath, lookup: { state: "not-found" } }], pick(fullPath), null)).toBe("There is no executable file at /opt/tool/bin/tool, so Tool will not start. Change its command in Settings, Agents.");
 		expect(agentPickHint(DEFAULT_AGENTS, missing, pick(DEFAULT_AGENTS[1]!), null)).toBe("Codex cannot start: Found C:\\npm\\codex.cmd, a batch file.");
 		expect(agentPickHint(DEFAULT_AGENTS, locations({ "Claude Code": "not-found", Codex: "not-found" }), pick(null), null)).toBe(
-			"None of the agents was found on the PATH the app was started with, so none is picked. Install one, or give its full path in Settings, Agents. A change to PATH needs a restart of the app.",
+			"None of the agents was found on the PATH the app was started with, so none is picked. Install one, or give its full path in Settings, Agents.",
 		);
 		// Found but refused, as npm's .cmd files on Windows: not said to be missing.
 		expect(agentPickHint(DEFAULT_AGENTS, locations({ "Claude Code": "unusable", Codex: "not-found" }), pick(null), null)).toBe("None of the agents can start, so none is picked. Settings, Agents says why for each.");

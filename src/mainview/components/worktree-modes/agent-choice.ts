@@ -172,8 +172,6 @@ function overridingAgent(agents: readonly AgentSetting[], multiplexers: readonly
 	return findAgent(agents, override) ?? findAgent(multiplexers, override) ?? undefined;
 }
 
-const PATH_RESTART = "A change to PATH needs a restart of the app.";
-
 /** An agent's option in the Agent field: its name, marked when its executable was not found or cannot start, or else when it is signed out. */
 export function agentOptionLabel(agent: AgentSetting, locations: readonly AgentLocation[] | null, signIns: readonly AgentSignIn[] | null = null): string {
 	const mark = agentMark(lookupOf(locations, agent)) ?? (isSignedOut(signIns, agent) ? "signed out" : null);
@@ -206,7 +204,7 @@ function noAgentHint(agents: readonly AgentSetting[], locations: readonly AgentL
 	if (agents.some(agent => agentFound(locations, agent))) return "No agent starts. Start one later from the worktree.";
 	if (!agentsLocated(locations, agents)) return "The app has not found out yet which agents are installed, so none is picked. Pick one to start it.";
 	if (agents.every(agent => lookupOf(locations, agent)?.state === "not-found")) {
-		return `None of the agents was found on the PATH the app was started with, so none is picked. Install one, or give its full path in Settings, Agents. ${PATH_RESTART}`;
+		return "None of the agents was found on the PATH the app was started with, so none is picked. Install one, or give its full path in Settings, Agents.";
 	}
 	return "None of the agents can start, so none is picked. Settings, Agents says why for each.";
 }
@@ -218,7 +216,7 @@ function missingDefaultHint(agents: readonly AgentSetting[], why: MissingPick): 
 	if (why.state === "unusable") return `${missing}, so none is picked. Settings, Agents says why.`;
 	const command = agentCommand(findAgent(agents, why.name)!);
 	if (command.ok && isFullPath(command.executable)) return `${missing} at ${command.executable}, so none is picked. Change its command in Settings, Agents.`;
-	return `${missing} on the PATH the app was started with, so none is picked. Install it, or give its full path in Settings, Agents. ${PATH_RESTART}`;
+	return `${missing} on the PATH the app was started with, so none is picked. Install it, or give its full path in Settings, Agents.`;
 }
 
 /** The pick hint when the chosen agent was not found or cannot start, or null when it can start. */
@@ -226,7 +224,7 @@ function blockedAgentHint(chosen: AgentSetting, lookup: AgentLookup | null): str
 	if (lookup?.state === "not-found") {
 		const command = agentCommand(chosen);
 		if (command.ok && isFullPath(command.executable)) return `There is no executable file at ${command.executable}, so ${chosen.name} will not start. Change its command in Settings, Agents.`;
-		return `${chosen.name} was not found on the PATH the app was started with, so it will not start. Install it, or give its full path in Settings, Agents. ${PATH_RESTART}`;
+		return `${chosen.name} was not found on the PATH the app was started with, so it will not start. Install it, or give its full path in Settings, Agents.`;
 	}
 	if (lookup?.state === "unusable") return `${chosen.name} cannot start: ${lookup.message}`;
 	return null;

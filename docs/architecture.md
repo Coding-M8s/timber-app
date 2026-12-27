@@ -1838,8 +1838,9 @@ Nothing that depends on Timber is offered until a usable one is found.
   and for a bundled or chosen Timber points to reinstalling the app or to
   Settings instead. Retry looks again, so a Timber
   installed into a folder already on PATH is picked up without a restart. A
-  change to PATH itself still needs a restart, because the app keeps the
-  environment it was started with.
+  change to PATH itself is picked up the next time the app starts. On macOS
+  that PATH includes the login shell's; see
+  [the PATH on macOS](#the-path-on-macos).
 - For development, `TIMBER_APP_TIMBER_PATH` names the Timber executable to use.
   It takes precedence over the choice in Settings, and a broken value is
   reported instead of silently falling back.
@@ -8088,8 +8089,10 @@ Open always pass `--no-editor` to Timber (see
   of the folder (`editorTarget` in `src/shared/editor.ts`). A path that is
   absolute or steps out with `..` is refused, and so is a file that is not
   there.
-- **Starting.** The executable is looked for on the PATH the app was started
-  with (`Bun.which`), or taken as a full path. A relative path is refused.
+- **Starting.** The executable is looked for on the PATH the app uses
+  (`Bun.which`; on macOS that includes the login shell's, see
+  [the PATH on macOS](#the-path-on-macos)), or taken as a full path. A
+  relative path is refused.
   Zed is installed as `zeditor` by some Linux packages, Arch's among them, so
   a command that starts with the name `zed` is looked for under that name
   first and then as `zeditor` (`otherExecutableNames` in
@@ -8138,8 +8141,10 @@ Open always pass `--no-editor` to Timber (see
   names the command, every name that was looked for, and the PATH the app
   was started with. A PATH can hold dozens of folders, so the message names
   the first three and counts the rest (`src/shared/search-path.ts`), as it
-  does for an agent that is not found. A change to PATH needs a restart, as
-  for Timber.
+  does for an agent that is not found. The message does not tell the person
+  to restart: on macOS a restart from the Dock would still start with the
+  short PATH if the login shell were not asked, and after a program is
+  installed into a folder already on PATH a restart is not needed.
 - **In the window.** The control sits beside each worktree row, not inside
   it, because the row is itself a button. It shows when the row is pointed at,
   reached by keyboard, or selected, and the row then keeps room for it, so it
@@ -12447,9 +12452,9 @@ as a control sequence, as it would a window title or a bell (see
   starts in the worktree's folder. The executable is looked for on
   the PATH the app was started with, or is a full path; a relative path is
   refused (`findExecutable` in `src/bun/find-executable.ts`, shared with
-  "Open in editor"). An app started from a desktop launcher can have a
-  shorter PATH than a terminal, so an agent that a terminal finds may need
-  its full path here.
+  "Open in editor"). On macOS that PATH includes the login shell's, so an
+  agent a terminal finds is found when the app is opened from the Dock too
+  (see [the PATH on macOS](#the-path-on-macos)).
 - **Found or not.** `Engine.locateAgents` looks for each saved agent's
   executable as a session would (`locateAgent` in
   `src/bun/find-executable.ts`, called from `src/bun/terminals.ts`), from
@@ -16404,6 +16409,20 @@ None of it should have to change after a first release.
   `geist` package on npm. `styles.css` declares them with `@font-face`, and
   Vite copies them into the build, so text looks the same on every platform
   and nothing is fetched from the network.
+- **The PATH on macOS (issue 1053).** An app opened from the Dock or Finder
+  gets the PATH `/usr/bin:/bin:/usr/sbin:/sbin`, not the one of the person's
+  shell, so a program in a folder such as `~/.local/bin` or
+  `/opt/homebrew/bin` would not be found. On start, before anything looks
+  for a program, the main process asks the login shell for its PATH
+  (`src/bun/login-path.ts`): the shell named by `SHELL`, or `/bin/zsh`, run
+  as a login and interactive shell (`-l -i -c`) so a PATH set in `.zshrc`
+  is there too, as in Terminal. The command prints PATH between marks, so
+  a banner the shell writes is ignored. Those folders come first, then any
+  folder of the PATH the app was started with that was not already there.
+  The wait is at most five seconds. A shell that is missing, slow, or fails
+  leaves the started PATH as it is, and the window still opens. Linux and
+  Windows keep the PATH they were started with. The "not found" messages
+  name that PATH and do not tell the person to restart the app.
 - **Licenses.** `licenses/` holds the SIL Open Font License of the fonts,
   the notices of the palettes that built-in themes use, the MIT licenses of
   node-pty and of the ConPTY it ships (Windows only), of CodeMirror and

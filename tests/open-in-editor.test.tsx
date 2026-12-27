@@ -440,7 +440,7 @@ describe("the mock engine", () => {
 		expect(await engine.openInEditor({ repository: TIMBER, worktree: FEATURE })).toMatchObject({ outcome: "not-found", executable: "code" });
 		await engine.savePreferences({ editor: { command: "zed", terminal: false } });
 		const missing = await engine.openInEditor({ repository: TIMBER, worktree: FEATURE });
-		expect(missing.outcome === "not-found" && missing.message).toBe('Could not start the editor. Neither "zed" nor "zeditor" was found on the PATH the app was started with: /usr/local/bin:/usr/bin:/bin. A change to PATH needs a restart of the app, or use the full path in Settings, Editor.');
+		expect(missing.outcome === "not-found" && missing.message).toBe('Could not start the editor. Neither "zed" nor "zeditor" was found on the PATH the app was started with: /usr/local/bin:/usr/bin:/bin. Use the full path in Settings, Editor.');
 		engine.endEditorLaunches("fails");
 		expect((await engine.openInEditor({ repository: TIMBER, worktree: FEATURE })).outcome).toBe("failed");
 		expect((await engine.openInEditor({ repository: API_SERVER, worktree: MISSING })).outcome).toBe("not-listed");

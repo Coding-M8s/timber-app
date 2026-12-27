@@ -1399,7 +1399,7 @@ export function createMockEngine(
 			case "not-found":
 				return {
 					outcome: "not-found", command, executable: built.executable,
-					message: `Could not start the editor. ${notFoundOnPath([built.executable, ...otherExecutableNames(built.executable)], MOCK_PATH, ":")} A change to PATH needs a restart of the app, or use the full path in Settings, Editor.`,
+					message: `Could not start the editor. ${notFoundOnPath([built.executable, ...otherExecutableNames(built.executable)], MOCK_PATH, ":")} Use the full path in Settings, Editor.`,
 				};
 			case "fails":
 				return { outcome: "failed", command, message: "The editor exited with code 1 right after it started. Try the command in a terminal to see why." };

@@ -1381,7 +1381,7 @@ sleep 5
 				outcome: "not-found",
 				command: "no-such-agent --flag",
 				executable: "no-such-agent",
-				message: `Could not start Missing. "no-such-agent" was not found on the PATH the app was started with: ${describeSearchPath(`${join(root, "agent bin")}:${process.env.PATH}`, ":")}. A change to PATH needs a restart of the app, or use the full path in Settings, Agents.`,
+				message: `Could not start Missing. "no-such-agent" was not found on the PATH the app was started with: ${describeSearchPath(`${join(root, "agent bin")}:${process.env.PATH}`, ":")}. Use the full path in Settings, Agents.`,
 			});
 			expect(sessions.list()).toEqual(before);
 			expect(changes.length).toBe(changesBefore);
