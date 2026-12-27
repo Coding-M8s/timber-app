@@ -45,15 +45,26 @@ was running before.
 
 - `code`: answered `{"outcome":"opened","command":"'C:\\...\\Microsoft VS Code\\Code.exe' 'C:\\...\\throwaway repo-worktrees\\feat login'"}`.
   A VS Code window "Welcome - feat login - Visual Studio Code" opened.
-- `code` with the file `hello 1368.txt`, VS Code now running: opened, and the
-  window title became "hello 1368.txt - feat login - Visual Studio Code".
-- `code --new-window` with the file: opened, the command shown with
-  `--new-window` before the file's path, and a second window came.
-- `cursor`: answered `{"outcome":"opened","command":"'C:\\...\\cursor\\Cursor.exe' 'C:\\...\\throwaway repo-worktrees\\feat login'"}`.
-  Cursor 3.36.4 showed its "Cursor Agents" window, and recorded the folder as
-  a workspace (`%APPDATA%\Cursor\User\workspaceStorage\<id>\workspace.json`
-  names it, created at that moment). Running Cursor's own `cursor.cmd` with
-  the same folder showed the same "Cursor Agents" window.
+- `code --new-window` with the file, VS Code now running: opened, the command
+  shown with `--new-window` before the file's path. A second window came,
+  titled "What's New in Project Manager - Visual Studio Code" (an
+  extension's page), so the file was not seen in it.
+- `code` with the file `hello 1368.txt`: opened, and the first window's title
+  became "hello 1368.txt - feat login - Visual Studio Code".
+- `cursor`, with Cursor not running, on a folder never opened before
+  (`...\fresh cursor repo-worktrees\only launcher`): answered
+  `{"outcome":"opened","command":"'C:\\...\\cursor\\Cursor.exe' 'C:\\...\\fresh cursor repo-worktrees\\only launcher'"}`.
+  `Get-CimInstance Win32_Process` showed the main Cursor process as
+  `C:\Users\<user>\AppData\Local\Programs\cursor\Cursor.exe "<folder>"`,
+  and Cursor 3.36.4 showed its agents window. No `workspaceStorage` entry
+  named the folder within 15 seconds.
+- Control, after closing that window: Cursor's own `cursor.cmd` run by hand
+  on another fresh folder (`...\fresh control repo-worktrees\only cmd`). Its
+  `cli.js` started the main Cursor process with exactly the same command line,
+  `Cursor.exe "<folder>"`, Cursor showed the same agents window, and again no
+  `workspaceStorage` entry named the folder within 15 seconds. So the app
+  starts Cursor as Cursor's own launcher does; what Cursor 3.36.4 then shows
+  for a folder is its own.
 
 The windows were closed afterwards by their process ids.
 

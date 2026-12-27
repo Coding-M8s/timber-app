@@ -5444,7 +5444,9 @@ plan, has a "Race" box.
   and its buttons), "Command" (Command, then Runs in a terminal), and
   "Preview" ("For a worktree at ... this runs", then the exact command,
   with the note on other names the executable is looked for under, such as
-  zeditor for zed, under it), "Opening a file" (a choice of "Replace the
+  zeditor for zed, under it; on Windows the example folder is a Windows
+  path, and for code or cursor the note says that the editor's own
+  Code.exe or Cursor.exe runs in place of its .cmd, issue 1368), "Opening a file" (a choice of "Replace the
   preview tab" or "Always open a new tab", issue 910, saved at once), and
   "File tabs" ("Show who last changed the
   cursor's line", issue 856, saved at once, so a command that cannot be
