@@ -5592,9 +5592,11 @@ home-screen app:
 
 - **The switch.** "Plan limits on every screen" on the phone's Settings screen, off
   at first, kept on this phone only (`timber-phone-plan-limits`). With it on, every
-  header after pairing has the button with the fullest limit, Workspace's and
-  Settings' too. The connection log, the problem report, Welcome, and Confirm have
-  none. With nothing to show there is no button, and the switch says why.
+  header after pairing has the button with the fullest 5-hour limit, Workspace's
+  and Settings' too (issue 1339). A weekly window shows there only while no account
+  has a 5-hour one, and a model's window shows in the sheet only. The connection
+  log, the problem report, Welcome, and Confirm have none. With nothing to show
+  there is no button, and the switch says why.
 - **The numbers.** The desktop reads them as it always does: at start, when its
   window gets the focus back, when its readout opens or is refreshed, and after a
   save of the agents or a key. The phone gets what that readout was last given,
@@ -5610,6 +5612,9 @@ home-screen app:
 - **Over the screen.** The sheet lies over the screen as Settings does
   (`src/phone/use-settings-over.ts`), and over Settings when opened there. Back
   closes what is on top. In the demo the numbers are the mock engine's samples.
+- **Closing** (issue 1339). The X at the top right, a tap on the dimmed area
+  outside the sheet, or back. The X and the title stay in view while the accounts
+  scroll. A tap or a scroll inside the sheet does not close it.
 
 ### Not checked on a real phone
 
@@ -5618,7 +5623,9 @@ Checked in headless Chrome at 320px (`tests/phone-plan-limits-browser.test.ts`,
 iPhone still has to check, in Safari and in the home-screen app:
 
 - That the button is in every header, upright and sideways, and clear of the notch.
-- That the sheet scrolls to its end, and closes by Close and by the back swipe.
+- That the sheet scrolls to its end with the X in view, upright and sideways.
+- That it closes by the X, by a tap outside, and by the back swipe, and that a
+  tap or a scroll inside leaves it open.
 - That the numbers change when they change on the desktop, and stay after the
   phone loses the connection.
 

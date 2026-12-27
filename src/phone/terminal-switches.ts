@@ -19,7 +19,7 @@ export const SETTINGS_EVERYWHERE = {
 /** The switch for the plan limits' button (issue 1193). */
 export const PLAN_LIMITS_EVERYWHERE = {
 	title: "Plan limits on every screen",
-	note: "Show the fullest plan limit of the desktop's agents in the header of every screen. Tap it for all of them. This choice stays on this phone.",
+	note: "Show the fullest 5-hour plan limit of the desktop's agents in the header of every screen. Tap it for all of them. This choice stays on this phone.",
 } as const;
 
 /** Off until the person turns it on: only the kept "on" counts. */

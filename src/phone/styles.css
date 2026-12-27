@@ -603,7 +603,7 @@ button.status {
 }
 
 /*
- * The plan limits' button (issue 1193): as wide as the gear, with the fullest percent in it, "100%" too.
+ * The plan limits' button (issue 1193): as wide as the gear, with the fullest 5-hour percent in it, "100%" too.
  */
 .limits-open {
 	display: flex;
@@ -628,6 +628,40 @@ button.status {
 /* The sheet of every limit lies over Settings too. */
 .plan-limits-backdrop {
 	z-index: 6;
+}
+
+/* Its title and X stay in view while the accounts scroll (issue 1339), so the head holds the sheet's top padding. */
+.plan-limits-backdrop .sheet {
+	padding-top: 0;
+}
+
+.plan-limits-head {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding-top: 8px;
+	background: var(--bg-raised);
+}
+
+/* 44 by 44, drawn out into the sheet's side padding so the x lines up with the accounts' right edge. */
+.plan-limits-close {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 44px;
+	height: 44px;
+	margin-right: -12px;
+	padding: 0;
+	border: 0;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--text-2);
 }
 
 .plan-account {

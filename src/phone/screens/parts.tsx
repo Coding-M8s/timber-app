@@ -4,7 +4,7 @@ import { type Mark, pullHeight, pullLabel } from "../phone-format";
 import { useConnectionLogView } from "../use-connection-log";
 import { useSettingsOpener } from "../use-settings-over";
 import { usePlanLimits } from "../use-plan-limits";
-import { buttonLabel, fullestLimit } from "../plan-limits";
+import { buttonLabel, buttonLimit } from "../plan-limits";
 import { phoneSurface } from "../appearance";
 import { percentText, warns } from "../../mainview/agent-usage-format";
 import { planLimitsColor } from "../../mainview/plan-limits-colors";
@@ -90,20 +90,21 @@ export function GearIcon() {
 
 /**
  * The plan limits' button in the header of every screen (issue 1193), where "Plan limits on every screen" is on: the
- * fullest limit of all, in its color, which opens every limit over the screen. `before` is what the screen ends first.
+ * fullest 5-hour limit of the accounts, in its color, which opens every limit over the screen. `before` is what the
+ * screen ends first.
  */
 export function PlanLimitsButton({ before }: { before?: (() => void) | undefined }) {
 	const limits = usePlanLimits();
 	if (limits === null || limits.accounts === null) return null;
-	const fullest = fullestLimit(limits.accounts);
-	const label = buttonLabel(fullest);
-	const color = fullest === null ? undefined : planLimitsColor(fullest.window.percentUsed, limits.colors, limits.theme, limits.theme.ui[phoneSurface(limits.theme)]).text;
+	const limit = buttonLimit(limits.accounts);
+	const label = buttonLabel(limit);
+	const color = limit === null ? undefined : planLimitsColor(limit.window.percentUsed, limits.colors, limits.theme, limits.theme.ui[phoneSurface(limits.theme)]).text;
 	return (
-		<button type="button" className={fullest !== null && warns(fullest.window) ? "limits-open limits-open-warn" : "limits-open"} aria-label={label} title="Plan limits" aria-haspopup="dialog" data-open="plan-limits" onClick={event => {
+		<button type="button" className={limit !== null && warns(limit.window) ? "limits-open limits-open-warn" : "limits-open"} aria-label={label} title="Plan limits" aria-haspopup="dialog" data-open="plan-limits" onClick={event => {
 			before?.();
 			limits.open(event.currentTarget);
 		}}>
-			<span style={{ color }}>{fullest === null ? "-" : percentText(fullest.window.percentUsed)}</span>
+			<span style={{ color }}>{limit === null ? "-" : percentText(limit.window.percentUsed)}</span>
 		</button>
 	);
 }
@@ -160,7 +161,7 @@ export function KeyboardIcon({ open }: { open: boolean }) {
 	);
 }
 
-/** The x that takes a note away. */
+/** The x that takes a note away, or closes a sheet. */
 export function ClearIcon() {
 	return (
 		<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
