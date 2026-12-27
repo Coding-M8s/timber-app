@@ -14,7 +14,7 @@ import { type By, type WindowCore, createEngineCore } from "../../src/bun/engine
 import type { PhoneCore } from "../../src/bun/phone-handlers";
 import { createDispatchedWorkers } from "../../src/bun/dispatched-workers";
 import { createShownLimits } from "../../src/bun/shown-limits";
-import { createCrewPlans, createDispatches, createFollowUps, createOrchestratorSwitches, createReviewLoops, createWorkerLimits, createListParts, createSessionParts } from "../../src/bun/engine-parts";
+import { createCrewPlans, createDispatches, createFollowUps, createOrchestratorSwitches, createReviewLoops, createScorecard, createWorkerLimits, createListParts, createSessionParts } from "../../src/bun/engine-parts";
 import { createSettingsHolder } from "../../src/bun/settings";
 import { readBranches } from "../../src/bun/git-engine";
 import { createBaseRefs } from "../../src/bun/base-refs";
@@ -49,7 +49,7 @@ export type ContractEngine = Pick<Engine,
 	| "readTrialSections" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "saveTerminalRecording" | "closeTerminal" | "answerTerminal" | "planWithOrchestrator" | "listSleepingSessions" | "listSleepingWorktrees" | "readSleepingSaved" | "wakeSession"
 	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "readMergedName" | "readPlanLimits" | "changeDispatchQueue"
 	| "savePreferences" | "readDispatchAgents" | "listArenaModels" | "listArenaTools" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys"
-	| "readBackups" | "deleteBackup" | "readCrewQuestions" | "answerCrewQuestion" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readOrchestratorSwitch" | "changeOrchestrator" | "readReviewLoops" | "changeReviewLoop"
+	| "readBackups" | "deleteBackup" | "readCrewQuestions" | "answerCrewQuestion" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readOrchestratorSwitch" | "changeOrchestrator" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard"
 	| "listPhoneReports"
 >;
 
@@ -392,6 +392,13 @@ function bunEngineBy(by: By): EngineFactory {
 			usage: { planFor: async () => null, accountFor: () => null },
 			tell: () => {},
 		});
+		// The reads and the refusals. What is counted is tests/scorecard-runner.test.ts's.
+		const scorecard = createScorecard({ repositories, preferences: contractPreferences }, {
+			saved: dispatched,
+			workflows: async () => ({ ok: true, workflows: [] }),
+			history: async () => ({ ok: false, message: "The scene reads no history." }),
+			elsewhere: () => null,
+		});
 		// The reads, the refusals, and Pause. What the orchestrator's commands do is tests/crew-plan-runner.test.ts's.
 		const crewPlans = createCrewPlans({ repositories, preferences: contractPreferences, terminals: sessionParts.terminals, crew: sessionParts.crew }, {
 			saved: dispatched,
@@ -453,6 +460,7 @@ function bunEngineBy(by: By): EngineFactory {
 			workerLimits,
 			orchestratorSwitches,
 			reviewLoops,
+			scorecard,
 			sessionLayout: { attend: () => {}, changed: () => void (heard.layoutSaves += 1), sleepingOrchestratorWorktrees: () => [], asleep: () => asked === null || woken.has(asked) ? [] : [{ worktree: asked, snoozed: false, sessions: [{ index: 0, session: { kind: "terminal", name: ASLEEP } }] }] },
 			phoneAlerts: { changed: change => void heard.phoneAlerts.push(change), review: () => {} },
 		});
@@ -491,7 +499,7 @@ const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
 const noTracker = async () => ({ ok: false as const, unsupported: false as const, message: "The scene has no tracker." });
 
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "readFollowUps", "changeFollowUp", "readWorkerLimits", "changeWorkerLimit", "readSleepingSaved", "readOrchestratorSwitch", "changeOrchestrator", "readReviewLoops", "changeReviewLoop"] as const;
+const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "readFollowUps", "changeFollowUp", "readWorkerLimits", "changeWorkerLimit", "readSleepingSaved", "readOrchestratorSwitch", "changeOrchestrator", "readReviewLoops", "changeReviewLoop", "readScorecard", "clearScorecard"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;

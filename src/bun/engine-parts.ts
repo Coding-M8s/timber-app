@@ -8,6 +8,7 @@ import { type OrchestratorSwitchParts, type OrchestratorSwitchRunner, createOrch
 import { type WorkerLimitParts, type WorkerLimitRunner, createWorkerLimitRunner } from "../shared/worker-limit-runner";
 import { publishesUnasked } from "../shared/review-loop";
 import { createReviewLoopRunner, type ReviewLoopParts, type ReviewLoopRunner } from "../shared/review-loop-runner";
+import { createScorecardRunner, type ScorecardParts, type ScorecardRunner } from "../shared/scorecard-runner";
 import { typedAgentIn } from "../shared/worker-limit";
 import { createHandoverChanges } from "./handover-changes";
 import { type DispatchParts, type DispatchRunner, createDispatchRunner } from "../shared/dispatch-runner";
@@ -322,6 +323,20 @@ export function createReviewLoops(
 		open: (request, brief) => terminals.open(request, { kind: "prompt", text: brief, brief: true }),
 		questions: () => crew.questions(),
 		newId: () => crypto.randomUUID(),
+	});
+}
+
+/**
+ * The scorecard over the list and the preferences of the parts above (see ../shared/scorecard-runner.ts).
+ */
+export function createScorecard(
+	{ repositories, preferences }: Pick<ListParts, "repositories" | "preferences">,
+	options: Pick<ScorecardParts, "saved" | "workflows" | "history" | "elsewhere">,
+): ScorecardRunner {
+	return createScorecardRunner({
+		...options,
+		includes: path => repositories.includes(path),
+		preferences: () => preferences.load(),
 	});
 }
 

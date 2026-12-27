@@ -343,6 +343,8 @@ const modelOf = ({ model }: DispatchTask, { executable, arguments: args, chosen 
 
 export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	const clock = parts.clock ?? SYSTEM_CLOCK;
+	/** When a worker made now was made (issue 1248). */
+	const since = () => new Date(clock.now()).toISOString();
 	const lines = new Map<string, Line>();
 	/** Who waits for a setup session to end, by its id. */
 	const waiting = new Map<string, (exit: number | null) => void>();
@@ -774,7 +776,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		// A quick fix is kept by the branch Timber made.
 		const task = isFix(issue) ? { ...issue, branch: worktree.branch ?? issue.branch } : issue;
 		const from = isFix(issue) || issue.from === undefined ? undefined : { ...workerStack(issue.from, listed), mergeBase: issue.from.branch };
-		return { ...task, worktree: worktree.path, ...(stopped ? {} : { place: "starting" }), ...(from === undefined ? {} : { from }) };
+		return { ...task, worktree: worktree.path, since: since(), ...(stopped ? {} : { place: "starting" }), ...(from === undefined ? {} : { from }) };
 	}
 
 	/** What follows an issue's `timber new`: the worker is saved and its sessions start, or the board says what went wrong. */
@@ -806,6 +808,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	/** What a race (./race-runner.ts) does through this runner. */
 	const raceHost: RaceHost = {
 		parts,
+		since,
 		about,
 		fail: (repository, failure) => fail(repository, failure),
 		leaveWith: (repository, failure) => leaveWith(repository, failure),

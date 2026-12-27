@@ -2,6 +2,7 @@ import { crewRefusalFile } from "../shared/crew";
 import { isEmptyCrewPlan, noCrewPlan, withCrewReply } from "../shared/crew-plan";
 import { type SavedDispatches, WORKERS_AT_ONCE } from "../shared/dispatch-queue";
 import type { Repository } from "../shared/model";
+import { scorecardAfterRemoval } from "../shared/scorecard";
 import type { SavedRepository, Settings } from "../shared/settings";
 import { overrideRepositoryPaths } from "./git-engine";
 import type { SettingsHolder } from "./settings";
@@ -36,28 +37,26 @@ const checksKey = (worktree: string) => `checks:${worktree}`;
 
 const NOTHING: SavedDispatches = { workers: [], queue: [], limit: WORKERS_AT_ONCE };
 
-const savedOf = (entry: SavedRepository | undefined): SavedDispatches => ({
-	workers: entry?.dispatched ?? [], queue: entry?.dispatchQueue ?? [], limit: entry?.workersAtOnce ?? WORKERS_AT_ONCE,
-	...(entry?.crewPlan === undefined ? {} : { crewPlan: entry.crewPlan }),
-	...(entry?.followUps === undefined ? {} : { followUps: entry.followUps }),
-	...(entry?.switches === undefined ? {} : { switches: entry.switches }),
-	...(entry?.checkReturns === undefined ? {} : { checkReturns: entry.checkReturns }),
-	...(entry?.lead === undefined ? {} : { lead: entry.lead }),
-	...(entry?.reviews === undefined ? {} : { reviews: entry.reviews }),
+/** The parts that are there: one that is undefined or an empty list is left out, so an older file stays as it was. */
+function present<Parts extends Record<string, unknown>>(parts: Parts): { [Part in keyof Parts]?: Exclude<Parts[Part], undefined> } {
+	const there = Object.entries(parts).filter(([, value]) => value !== undefined && !(Array.isArray(value) && value.length === 0));
+	return Object.fromEntries(there) as { [Part in keyof Parts]?: Exclude<Parts[Part], undefined> };
+}
+
+const savedOf = (entry: SavedRepository = {} as SavedRepository): SavedDispatches => ({
+	workers: entry.dispatched ?? [], queue: entry.dispatchQueue ?? [], limit: entry.workersAtOnce ?? WORKERS_AT_ONCE,
+	...present({
+		crewPlan: entry.crewPlan, followUps: entry.followUps, switches: entry.switches, checkReturns: entry.checkReturns,
+		lead: entry.lead, reviews: entry.reviews, scorecard: entry.scorecard,
+	}),
 });
 
-/** The entry with what Dispatch keeps, each part only once there is any, so an older file stays as it was. */
-function withSaved({ dispatched: _workers, dispatchQueue: _queue, crewPlan: _plan, followUps: _followUps, switches: _switches, checkReturns: _checkReturns, reviews: _reviews, lead: _lead, workersAtOnce, ...rest }: SavedRepository, { workers, queue, limit, crewPlan, followUps, switches, checkReturns, reviews, lead }: SavedDispatches): SavedRepository {
+/** The entry with what Dispatch keeps, each part only once there is any. */
+function withSaved({ dispatched: _workers, dispatchQueue: _queue, crewPlan: _plan, followUps: _followUps, switches: _switches, checkReturns: _checkReturns, reviews: _reviews, lead: _lead, scorecard: _scorecard, workersAtOnce, ...rest }: SavedRepository, { workers, queue, limit, crewPlan, ...kept }: SavedDispatches): SavedRepository {
 	return {
 		...rest,
-		...(workers.length > 0 ? { dispatched: workers } : {}),
-		...(queue.length > 0 ? { dispatchQueue: queue } : {}),
+		...present({ ...kept, dispatched: workers, dispatchQueue: queue }),
 		...(crewPlan === undefined || isEmptyCrewPlan(crewPlan) ? {} : { crewPlan }),
-		...(followUps === undefined || followUps.length === 0 ? {} : { followUps }),
-		...(switches === undefined || switches.length === 0 ? {} : { switches }),
-		...(checkReturns === undefined || checkReturns.length === 0 ? {} : { checkReturns }),
-		...(lead === undefined ? {} : { lead }),
-		...(reviews === undefined || reviews.length === 0 ? {} : { reviews }),
 		...(workersAtOnce !== undefined || limit !== WORKERS_AT_ONCE ? { workersAtOnce: limit } : {}),
 	};
 }
@@ -123,6 +122,7 @@ export function createDispatchedWorkers(holder: SettingsHolder, environment: Rec
 			...(saved.checkReturns === undefined ? {} : { checkReturns: saved.checkReturns.filter(each => still(each.worktree, checksKey(each.worktree))) }),
 			...(saved.reviews === undefined ? {} : { reviews: saved.reviews.filter(each => still(each.worktree, each.worktree)) }),
 			...(unanswered.length === 0 ? {} : { crewPlan }),
+			...(saved.scorecard === undefined ? {} : { scorecard: scorecardAfterRemoval(saved, worktree => still(worktree, worktree)) }),
 		};
 	}
 

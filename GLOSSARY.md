@@ -400,6 +400,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Role.** What a crew gives an agent to do: orchestrator (leads),
   implementer (builds, as Dispatch starts it), or reviewer. Each is a saved
   agent with a model and effort level. `Role` in src/shared/crews.ts.
+- **Scorecard.** What each agent, model, and effort level did in one
+  repository (issue 1248): issues, review loop rounds, checks passed first
+  time, and time to merge, over the merged pull requests of dispatched
+  workers, for a chosen period. Kept on this computer. Opened from the
+  Orchestration board. src/shared/scorecard.ts. Not a Timber review's score.
 - **Seen (a session).** The person looked at a session that needs them: its
   chip came to show in the focused window, or a phone showed it. Its
   notification then goes from the desktop and every phone until the session's

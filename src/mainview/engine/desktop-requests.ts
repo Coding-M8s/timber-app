@@ -10,6 +10,8 @@ import { answerUnheard, isUnansweredRead } from "./unanswered-reads";
 export const REQUEST_TIME_LIMITS = {
 	// The system's prompt to unlock the keyring stays open for as long as the person likes.
 	unlockKeys: Infinity,
+	// It asks Timber for what the scorecard still misses, up to 30 seconds a pull request, and starts no more after 10.
+	readScorecard: 60_000,
 	// The folder picker stays open for as long as the person likes.
 	addRepository: Infinity,
 	// The file picker stays open for as long as the person likes.

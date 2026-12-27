@@ -108,8 +108,8 @@
 	font: inherit;
 }
 
-/* At the header's right end. Issue 1091. */
-.orchestration-dispatch {
+/* Scorecard and Dispatch are at the header's right end. Issues 1091 and 1248. */
+.orchestration-scorecard {
 	margin-left: auto;
 }
 

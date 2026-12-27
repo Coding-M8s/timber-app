@@ -2,6 +2,7 @@ import type { KeyPlaces } from "../../shared/key-places";
 import type { CrewAnswerRequest, CrewAnswerResult, CrewQuestion } from "../../shared/crew";
 import type { FollowUpAnswer, FollowUpList, FollowUpRequest } from "../../shared/follow-up";
 import type { OrchestratorChangeAnswer, OrchestratorChangeRequest, OrchestratorSwitch, OrchestratorSwitchView } from "../../shared/orchestrator-switch";
+import type { ClearScorecardAnswer, ScorecardRecord } from "../../shared/scorecard";
 import type { ReviewLoopAnswer, ReviewLoopList, ReviewLoopRequest } from "../../shared/review-loop";
 import type { WorkerLimitAnswer, WorkerLimitList, WorkerLimitRequest } from "../../shared/worker-limit";
 import type { CrewAskDecision, CrewDecisionAnswer, CrewPauseRequest, CrewPlanDecision, CrewPlanView } from "../../shared/crew-plan";
@@ -420,6 +421,10 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	readFollowUps(repository: string): Promise<void>;
 	/** Write a follow-up, or change one that waits. */
 	changeFollowUp(request: FollowUpRequest): Promise<FollowUpAnswer>;
+	/** The merged pull requests a repository's scorecard counts (issue 1248), or null when they cannot be read. Never throws. */
+	readScorecard(repository: string): Promise<ScorecardRecord | null>;
+	/** Clear that record. Never throws. */
+	clearScorecard(repository: string): Promise<ClearScorecardAnswer>;
 	/** Read where a repository's workers stopped at a plan limit stand (issue 1247); changes arrive on their own. */
 	readReviewLoops(repository: string): Promise<void>;
 	changeReviewLoop(request: ReviewLoopRequest): Promise<ReviewLoopAnswer>;
@@ -4592,6 +4597,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	const changeReviewLoop = (request: ReviewLoopRequest): Promise<ReviewLoopAnswer> => engine.changeReviewLoop(request)
 		.catch((error: unknown): ReviewLoopAnswer => ({ outcome: "refused", message: `${unheard("the change", error)}. Look at the card before trying again.` }));
 
+	const readScorecard = (repository: string): Promise<ScorecardRecord | null> => engine.readScorecard(repository).catch(() => null);
+	const clearScorecard = (repository: string): Promise<ClearScorecardAnswer> => engine.clearScorecard(repository)
+		.catch((error: unknown): ClearScorecardAnswer => ({ outcome: "refused", message: `${unheard("the record", error)}. Open the scorecard again before trying again.` }));
+
 	// How many times where Dispatch stands was heard, so an answer asked for before the latest never takes its place.
 	let dispatchesHeard = 0;
 	// The failures dismissed in this window, until it reloads. One the main process no longer has is forgotten, so it shows when it happens again.
@@ -5983,6 +5992,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		answerCrewQuestion,
 		readFollowUps,
 		changeFollowUp,
+		readScorecard,
+		clearScorecard,
 		readReviewLoops,
 		changeReviewLoop,
 		readWorkerLimits,

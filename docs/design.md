@@ -2324,6 +2324,40 @@ but while its agent asks a question with `timber crew ask` it has a card too
   sidebar already has, the sessions, where Dispatch stands, and, while the
   board shows, the files each worker changes.
 
+### The scorecard
+
+"Scorecard", beside Dispatch in the board's header, shows in place of the
+groups which models do the best work in the repository (issue 1248). "Back to
+the board" returns. Only its body scrolls.
+
+- **What is counted.** Merged pull requests of workers Dispatch made, for one
+  repository. One block for each agent, model, and effort level, the one with
+  the most issues first: Model and Effort ("Agent's default" when neither the
+  choice nor the command names one), Issues, Review loop rounds, Checks passed
+  first time, and Time to merge.
+- **The numbers.** Issues are distinct tasks. Review loop rounds is the mean,
+  Checks passed first time the share that passed, and Time to merge the middle
+  time from opened to merged. Each says how many pull requests it is over, and
+  "Not known" when none says; nothing unknown counts as zero. Under 5 issues a
+  block says "Too few issues to compare", and a number over fewer than 5 is
+  marked "too few".
+- **The period.** "Merged in": Last 7 days, Last 30 days (the default), Last
+  90 days, or All time. One whose merge time is not known is only under All
+  time, and the view says how many those are.
+- **Each pull request.** A block opens to its pull requests, each with its own
+  rounds, first checks ("Passed", "Failed", "No checks", "Still running", or
+  "Not known"), time to merge, and link, so every number can be checked.
+- **Said on the view.** How several agents are counted, that pull requests
+  closed without merging are left out, that a check run again on the same
+  commit replaces its first result, the command that reads dates and first
+  checks, and "Kept on this computer. Not sent anywhere or used to train a
+  model." With Timber older than 0.5.8 it says how many pull requests have no
+  dates or first checks, and why.
+- **Clear record.** Asks once more on the view, then removes what has merged.
+  Open pull requests are counted when they merge.
+
+A phone has no scorecard.
+
 ### The orchestrator
 
 The first tile on the board, under the heading "Orchestrator", is the

@@ -1,0 +1,106 @@
+/*
+ * The scorecard (Scorecard.tsx, issue 1248), in place of the Orchestration
+ * board's groups, under the same header. Only the body scrolls; the window
+ * never does.
+ */
+.scorecard-back {
+	margin-left: auto;
+}
+
+.scorecard-period {
+	color: var(--text-2);
+	font-size: 12px;
+}
+
+.scorecard-body {
+	position: relative;
+	flex: 1 1 0;
+	min-height: 0;
+	overflow: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 14px;
+	font-size: 12.5px;
+}
+
+.scorecard-body > * {
+	flex: none;
+}
+
+.scorecard-rows,
+.scorecard-pulls {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.scorecard-rows {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.scorecard-row {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 10px 12px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+}
+
+.scorecard-row-title {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.scorecard-values {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 24px;
+	margin: 0;
+}
+
+.scorecard-values dt {
+	color: var(--text-3);
+	font-size: 11px;
+}
+
+.scorecard-values dd {
+	margin: 0;
+	font-variant-numeric: tabular-nums;
+}
+
+.scorecard-few {
+	color: var(--text-3);
+	font-size: 11px;
+}
+
+.scorecard-pulls li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 14px;
+	padding: 4px 0;
+	color: var(--text-2);
+}
+
+.scorecard-note,
+.scorecard-empty,
+.scorecard-counting {
+	margin: 0;
+	color: var(--text-2);
+}
+
+.scorecard-counting {
+	padding-left: 18px;
+}
+
+.scorecard-confirm {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}

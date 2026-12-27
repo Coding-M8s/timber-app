@@ -1,6 +1,7 @@
 import type { FollowUpAnswer, FollowUpList, FollowUpRequest } from "./follow-up";
 import type { OrchestratorChangeAnswer, OrchestratorChangeRequest, OrchestratorSwitchView } from "./orchestrator-switch";
 import type { ReviewLoopAnswer, ReviewLoopList, ReviewLoopRequest } from "./review-loop";
+import type { ClearScorecardAnswer, ScorecardRecord } from "./scorecard";
 import type { WorkerLimitAnswer, WorkerLimitList, WorkerLimitRequest } from "./worker-limit";
 import type { MergedNameColor } from "./merged-name";
 import type { SessionStarts } from "./session-starts";
@@ -501,6 +502,15 @@ export interface Engine extends EngineEventSubscriptions {
 	 * safe to call again blindly.
 	 */
 	changeReviewLoop(request: ReviewLoopRequest): Promise<ReviewLoopAnswer>;
+	/**
+	 * The merged pull requests of a repository's dispatched workers, with the
+	 * agent, model, and effort level of each (issue 1248, ./scorecard.ts).
+	 * Asks `timber __app-pr history` for what is still missing, so it can
+	 * take a while. Null for a repository not in the list.
+	 */
+	readScorecard(repository: string): Promise<ScorecardRecord | null>;
+	/** Clear that record. Pull requests still open are counted when they merge. */
+	clearScorecard(repository: string): Promise<ClearScorecardAnswer>;
 	/**
 	 * Open a branch or an existing worktree by running `timber open` in a
 	 * repository from the list, with setup run again when asked. The command is
