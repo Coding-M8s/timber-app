@@ -5,6 +5,6 @@ export const AGENT_REVIEWS_TEXT = {
 	timberReviews: "Agents write reviews as Timber reviews",
 	timberReviewsHint: "Agents follow Timber's review guide and write each review as a Timber review, which you can open in the Review tab. Off, they review the usual way, and write a Timber review only when you ask for one.",
 	publish: "Publish agent reviews without asking",
-	publishHint: "Agents publish the Timber review they wrote to the review remote without asking first. Anyone with access to the repository can read a published review. Off, they show you the verdict and findings and publish only after you agree.",
+	publishHint: "Agents publish the Timber review they wrote to the review remote without asking first. Anyone with access to the repository can read a published review. Off, they show you the verdict and findings and publish only after you agree, the review loop's reviewer too, so each of its rounds waits for you.",
 	publishOff: "Needs \"Agents write reviews as Timber reviews\" on.",
 } as const;

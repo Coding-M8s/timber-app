@@ -112,6 +112,8 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		readOrchestratorSwitch: async () => null,
 		changeOrchestrator: async () => ({ outcome: "done" }),
 		onOrchestratorSwitchChanged: () => () => {},
+		readReviewLoops: async () => null,
+		changeReviewLoop: async () => ({ outcome: "done" }),
 		// Theme files as the mock acts them out. Their own tests are in theme-files.test.ts.
 		...createMockThemeFiles(),
 		// Slack as the mock acts it out. Its own tests are in slack-setup.test.ts.

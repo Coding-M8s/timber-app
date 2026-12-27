@@ -57,6 +57,7 @@ async function scene({ approved = true, agent = "codex" as FollowUpSession["agen
 		ready: () => true,
 		elsewhere: () => null,
 		enabled: async () => state.enabled,
+		reviewing: async () => false,
 		rules: async () => ({ agentSignInKinds: {}, agentFollowUpsOff: state.followUpsOff as never }),
 		newId: () => `f${ids += 1}`,
 		tell: list => void told.push(list),
@@ -125,6 +126,19 @@ async function scene({ approved = true, agent = "codex" as FollowUpSession["agen
 }
 
 describe("a failing check in an approved plan", () => {
+	test("asks for no reads while a review keeps it waiting (issue 1245)", async () => {
+		const at = await scene();
+		const reviewing = { worktree: WORKTREE, rounds: 0, extra: 0, points: [], state: { kind: "reviewing" as const, session: "r1", baseline: 0, commit: "abcdef1" } };
+		await at.dispatch.parts.saved.change(REPOSITORY, saved => ({ ...saved, reviews: [reviewing] }));
+		await at.reads();
+		at.clock.timers.clear();
+		await at.runner.look(REPOSITORY);
+		await settle();
+		expect(at.typed).toEqual([]);
+		expect(at.state.asked).toBe(0);
+		expect(at.clock.timers.size).toBe(0);
+	});
+
 	test("goes by itself to a race's winner, whose arena session has no name, and not to a racer", async () => {
 		const at = await scene();
 		const raced = (kept: boolean) => at.dispatch.parts.saved.change(REPOSITORY, saved => ({

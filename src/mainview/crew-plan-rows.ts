@@ -26,7 +26,7 @@ export interface PlanAgents {
 }
 
 /** The model and effort a row starts with, as its fields show them and as they are sent. */
-export function askedModel(row: CrewRow, { agents, lists }: PlanAgents): ModelAsked | null {
+export function askedModel(row: Pick<CrewRow, "agent" | "model" | "effort">, { agents, lists }: PlanAgents): ModelAsked | null {
 	const setting = findAgent(agents, row.agent);
 	return setting === null ? null : modelAsked({ source: "pick", agent: setting, workflow: null, unread: false }, undefined, lists, choiceOf(row));
 }

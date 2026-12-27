@@ -12,6 +12,7 @@ export const FOLLOW_UP_TEXT = {
 	placeholder: "What should this worker do next?",
 	fromOrchestrator: "From the orchestrator.",
 	fromChecks: "About a failing check.",
+	fromReview: "From the review.",
 	send: "Send",
 	cancel: "Cancel",
 	edit: "Edit",
@@ -150,7 +151,7 @@ export async function saveEdit(id: string, before: { text: string; held: boolean
 }
 
 /** What says who a waiting message is from, before why it waits. */
-const FROM_WORDS: Record<FollowUpView["from"], string> = { person: "", orchestrator: `${FOLLOW_UP_TEXT.fromOrchestrator} `, checks: `${FOLLOW_UP_TEXT.fromChecks} ` };
+const FROM_WORDS: Record<FollowUpView["from"], string> = { person: "", orchestrator: `${FOLLOW_UP_TEXT.fromOrchestrator} `, checks: `${FOLLOW_UP_TEXT.fromChecks} `, review: `${FOLLOW_UP_TEXT.fromReview} ` };
 
 /** One message that waits: its words, why it waits, and what can be done with it. Editing one holds it. */
 function WaitingFollowUp({ followUp, busy, onChange }: WaitingFollowUpProps) {

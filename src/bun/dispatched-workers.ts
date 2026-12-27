@@ -43,10 +43,11 @@ const savedOf = (entry: SavedRepository | undefined): SavedDispatches => ({
 	...(entry?.switches === undefined ? {} : { switches: entry.switches }),
 	...(entry?.checkReturns === undefined ? {} : { checkReturns: entry.checkReturns }),
 	...(entry?.lead === undefined ? {} : { lead: entry.lead }),
+	...(entry?.reviews === undefined ? {} : { reviews: entry.reviews }),
 });
 
 /** The entry with what Dispatch keeps, each part only once there is any, so an older file stays as it was. */
-function withSaved({ dispatched: _workers, dispatchQueue: _queue, crewPlan: _plan, followUps: _followUps, switches: _switches, checkReturns: _checkReturns, lead: _lead, workersAtOnce, ...rest }: SavedRepository, { workers, queue, limit, crewPlan, followUps, switches, checkReturns, lead }: SavedDispatches): SavedRepository {
+function withSaved({ dispatched: _workers, dispatchQueue: _queue, crewPlan: _plan, followUps: _followUps, switches: _switches, checkReturns: _checkReturns, reviews: _reviews, lead: _lead, workersAtOnce, ...rest }: SavedRepository, { workers, queue, limit, crewPlan, followUps, switches, checkReturns, reviews, lead }: SavedDispatches): SavedRepository {
 	return {
 		...rest,
 		...(workers.length > 0 ? { dispatched: workers } : {}),
@@ -56,6 +57,7 @@ function withSaved({ dispatched: _workers, dispatchQueue: _queue, crewPlan: _pla
 		...(switches === undefined || switches.length === 0 ? {} : { switches }),
 		...(checkReturns === undefined || checkReturns.length === 0 ? {} : { checkReturns }),
 		...(lead === undefined ? {} : { lead }),
+		...(reviews === undefined || reviews.length === 0 ? {} : { reviews }),
 		...(workersAtOnce !== undefined || limit !== WORKERS_AT_ONCE ? { workersAtOnce: limit } : {}),
 	};
 }
@@ -78,6 +80,7 @@ export function createDispatchedWorkers(holder: SettingsHolder, environment: Rec
 		for (const { id } of after.followUps ?? []) if (!known.has(id)) addedAt.set(id, ++changes);
 		for (const worktree of newWorktrees(before.switches, after.switches)) addedAt.set(worktree, ++changes);
 		for (const worktree of newWorktrees(before.checkReturns, after.checkReturns)) addedAt.set(checksKey(worktree), ++changes);
+		for (const worktree of newWorktrees(before.reviews, after.reviews)) addedAt.set(worktree, ++changes);
 	}
 
 	async function changeAll(next: (repository: string, saved: SavedDispatches) => SavedDispatches, only: readonly string[]): Promise<void> {
@@ -98,10 +101,10 @@ export function createDispatchedWorkers(holder: SettingsHolder, environment: Rec
 		return (worktree, added) => listed.has(worktree) || (addedAt.get(added) ?? 0) > mark;
 	}
 
-	function losesAny({ workers, followUps = [], switches = [], checkReturns = [] }: SavedDispatches, repository: Repository, mark: number): boolean {
+	function losesAny({ workers, followUps = [], switches = [], checkReturns = [], reviews = [] }: SavedDispatches, repository: Repository, mark: number): boolean {
 		const still = stays(repository, mark);
 		return !workers.every(worker => worker.attempt !== undefined || still(worker.worktree, worker.worktree))
-			|| !switches.every(one => still(one.worktree, one.worktree)) || !followUps.every(each => still(each.worktree, each.id))
+			|| ![...switches, ...reviews].every(one => still(one.worktree, one.worktree)) || !followUps.every(each => still(each.worktree, each.id))
 			|| !checkReturns.every(each => still(each.worktree, checksKey(each.worktree)));
 	}
 
@@ -118,6 +121,7 @@ export function createDispatchedWorkers(holder: SettingsHolder, environment: Rec
 			...(saved.followUps === undefined ? {} : { followUps: saved.followUps.filter(each => !gone.includes(each)) }),
 			...(saved.switches === undefined ? {} : { switches: saved.switches.filter(each => still(each.worktree, each.worktree)) }),
 			...(saved.checkReturns === undefined ? {} : { checkReturns: saved.checkReturns.filter(each => still(each.worktree, checksKey(each.worktree))) }),
+			...(saved.reviews === undefined ? {} : { reviews: saved.reviews.filter(each => still(each.worktree, each.worktree)) }),
 			...(unanswered.length === 0 ? {} : { crewPlan }),
 		};
 	}

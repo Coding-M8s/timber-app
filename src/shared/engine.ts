@@ -1,5 +1,6 @@
 import type { FollowUpAnswer, FollowUpList, FollowUpRequest } from "./follow-up";
 import type { OrchestratorChangeAnswer, OrchestratorChangeRequest, OrchestratorSwitchView } from "./orchestrator-switch";
+import type { ReviewLoopAnswer, ReviewLoopList, ReviewLoopRequest } from "./review-loop";
 import type { WorkerLimitAnswer, WorkerLimitList, WorkerLimitRequest } from "./worker-limit";
 import type { MergedNameColor } from "./merged-name";
 import type { SessionStarts } from "./session-starts";
@@ -487,6 +488,19 @@ export interface Engine extends EngineEventSubscriptions {
 	 * blindly.
 	 */
 	changeOrchestrator(request: OrchestratorChangeRequest): Promise<OrchestratorChangeAnswer>;
+	/**
+	 * Where the review loop of each of a repository's workers stands (issue
+	 * 1245, ./review-loop.ts). Null for a repository not in the list.
+	 * `onReviewLoopsChanged` tells the whole list again when it changes.
+	 */
+	readReviewLoops(repository: string): Promise<ReviewLoopList | null>;
+	/**
+	 * A press on a stopped or running loop: another round, try again, continue
+	 * with a stronger model, or take the worker over. A stronger model closes
+	 * the worker's agent and starts the chosen one in the same worktree. Not
+	 * safe to call again blindly.
+	 */
+	changeReviewLoop(request: ReviewLoopRequest): Promise<ReviewLoopAnswer>;
 	/**
 	 * Open a branch or an existing worktree by running `timber open` in a
 	 * repository from the list, with setup run again when asked. The command is

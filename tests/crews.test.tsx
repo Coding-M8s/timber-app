@@ -179,7 +179,7 @@ describe("the Crews group", () => {
 		expect(markup).toContain('<option value="Cursor" disabled="">Cursor (not allowed)</option>');
 		expect(markup).toContain("Default crew");
 		expect(markup).toContain("Use the default (Duo)");
-		expect(markup).toContain("Nothing in the app starts a reviewer yet.");
+		expect(markup).toContain("Reviews the pull request of each task of an approved plan.");
 		expect(markup).toContain('aria-label="Delete Solo"');
 	});
 

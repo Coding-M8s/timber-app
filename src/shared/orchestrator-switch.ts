@@ -4,6 +4,7 @@ import { savedCommand } from "./dispatch-offer";
 import { composeHandover, handoverText } from "./handover";
 import { ORCHESTRATOR_BRIEF, whyNotOrchestrator } from "./orchestrator";
 import { isFields } from "./timber-record";
+import { ORCHESTRATOR_REVIEWS } from "./crew-plan";
 import { type Candidate, type OfferSources, type WorkedOn, type WorkerOffer, agentOfSetting } from "./worker-limit";
 
 /**
@@ -116,6 +117,8 @@ export interface LeadFacts {
 	paused: boolean;
 	/** A plan waits for the person's decision. */
 	proposed: boolean;
+	/** The app reviews the approved plan's pull requests (issue 1245). */
+	reviewed: boolean;
 	/** Workers' questions with no answer. */
 	questions: { id: string; worker: string; text: string; passed?: true }[];
 	/** What the person decided that the orchestrator before never read. */
@@ -145,9 +148,10 @@ function taskLine({ worker, title, agent, state, pull, checks, queued }: LeadTas
 	return parts.filter(Boolean).join(", ");
 }
 
-function planLines({ goal, paused, proposed }: LeadFacts): string {
+function planLines({ goal, paused, proposed, reviewed }: LeadFacts): string {
 	return [
 		goal === "" ? "" : `Goal: ${goal}`,
+		reviewed ? ORCHESTRATOR_REVIEWS : "",
 		paused ? "The person paused the run: what was handed out and has not started stays so." : "",
 		proposed ? "A plan waits for the person's decision. `timber crew status --json` has it as \"proposed\": propose it again, so the decision reaches you. Where status shows it approved by then, do not propose it. Where a task says its new issue may exist, look in the tracker first, and give it as \"issue\" when it is there." : "",
 	].filter(Boolean).join("\n");

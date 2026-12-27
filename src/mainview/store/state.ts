@@ -1,6 +1,7 @@
 import type { CheckReturnView } from "../../shared/check-return";
 import type { FollowUpView } from "../../shared/follow-up";
 import type { OrchestratorSwitch } from "../../shared/orchestrator-switch";
+import type { ReviewLoopCard } from "../../shared/review-loop";
 import type { WorkerLimit } from "../../shared/worker-limit";
 import type { DispatchFix } from "../../shared/quick-fix";
 import type { DispatchFailure } from "../../shared/dispatch";
@@ -1206,6 +1207,8 @@ export interface AppState {
 	checkViews: Readonly<Record<string, readonly CheckReturnView[]>>;
 	/** Each repository's orchestrator as it can be switched (issue 1249), by its path, as last heard; null with nothing to switch. */
 	orchestratorSwitches: Readonly<Record<string, OrchestratorSwitch | null>>;
+	/** Where each worker's review loop stands (issue 1245), by repository. */
+	reviewLoops: Readonly<Record<string, readonly ReviewLoopCard[]>>;
 	/**
 	 * The form in the Pull request tab of each worktree that has no pull
 	 * request yet, by worktree id, with its run and how the last one ended.
@@ -1366,6 +1369,7 @@ export const initialState: AppState = {
 	workerLimits: {},
 	checkViews: {},
 	orchestratorSwitches: {},
+	reviewLoops: {},
 	backups: {},
 	arenas: {},
 	fileOverlaps: {},

@@ -1168,7 +1168,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 
 	function followUpSessions(worktreePath: string): FollowUpSession[] {
 		return [...sessions.values()]
-			.filter(live => runsItsAgent(live) && live.session.path === worktreePath)
+			.filter(live => runsItsAgent(live) && live.session.path === worktreePath && live.session.reviewer !== true)
 			.sort((one, other) => other.startedAt - one.startedAt)
 			.map(live => ({ id: live.session.id, agent: live.program, name: live.agent, conversation: live.conversation, block: blockOf(live), state: live.records.root()?.state ?? null, worked: live.marks.worked, asks: asksAnything(live), ...(live.choice.model === undefined ? {} : { model: live.choice.model }) }));
 	}
@@ -1796,7 +1796,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		// The id comes first, so the session's status file is there before its program starts.
 		const id = crypto.randomUUID();
 		const statusFile = folder === null ? null : folder.add(id);
-		const crewFolder = crew?.add(id) ?? null;
+		// A reviewer gets no crew folder: its words would pass for its worker's (issue 1245).
+		const crewFolder = request.reviewer === true ? null : crew?.add(id) ?? null;
 		// The shell that may take over from an agent gets the same environment, and so the same file and folder.
 		const baseEnvironment = sessionEnvironment(environment, plan.handoff, statusFile, plan.timberOfSession, platform, plan.reviews, crewFolder);
 		let live: Live | undefined;
@@ -1859,7 +1860,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			// The host makes the session's status file in its own folder, and its handoff folder is the one `timber new` hands to.
 			const statusFile = folders.status === null ? null : join(folders.status, id);
 			// The app makes the crew folder, not the host, so a host of any version passes it on.
-			const crewFolder = crew?.add(id) ?? null;
+			const crewFolder = request.reviewer === true ? null : crew?.add(id) ?? null;
 			// A kept session is told how agents review as one in the app is (issue 775).
 			const baseEnvironment = sessionEnvironment(environment, folders.handoff, statusFile, null, platform, plan.reviews, crewFolder);
 			const session = sessionRecord(plan, start, id, name, start.shell ?? shell, saved.restored, true);
@@ -2078,6 +2079,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			children: [],
 			...(restored === null ? {} : { restored }),
 			...(plan.orchestrator ? { orchestrator: true as const } : {}),
+			...(request.reviewer === true ? { reviewer: true as const } : {}),
 			...(kept ? { kept: true as const } : {}),
 			...(start.program !== null ? { program: start.program } : {}),
 			...(chop?.kind === "prompt" ? { prompt: { state: "pending" as const, ...(chop.review ? { what: "review" as const } : {}) } } : {}),
@@ -2483,7 +2485,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			.map(live => ({ id: live.session.id, name: live.session.name, path: live.session.path, pid: live.process.pid })),
 		running: () => [...sessions.values()].flatMap((live): RunningSession[] => {
 			const { session } = live;
-			if (session.state.kind !== "running" || (session.kind !== "terminal" && session.kind !== "agent" && session.kind !== "multiplexer")) return [];
+			if (session.state.kind !== "running" || session.reviewer === true || (session.kind !== "terminal" && session.kind !== "agent" && session.kind !== "multiplexer")) return [];
 			return [{
 				id: session.id, worktree: session.worktree, path: session.path, kind: session.kind, agent: live.agent, ...live.choice,
 				// A typed agent the app started again is told apart at quit by its own process, never as an agent of a row (see ./session-layout.ts).

@@ -106,6 +106,7 @@ function ProposedPart({ view }: { view: CrewPlanView }) {
 			<h3 className="plan-heading">{PLAN_TEXT.proposed}</h3>
 			{proposed.goal !== "" && <p className="plan-brief">{proposed.goal}</p>}
 			<p className="plan-note" role={view.deciding ? "status" : undefined}>{waitsFor(view, proposed.heard)}</p>
+			{proposed.review !== undefined && <p className="plan-note">{proposed.review}</p>}
 			<ol className="plan-rows">{proposed.rows.map((row, at) => <Row key={row.id} repository={repository} row={row} at={at} />)}</ol>
 		</div>
 	);

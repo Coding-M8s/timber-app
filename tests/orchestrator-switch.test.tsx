@@ -10,6 +10,7 @@ import { issueWorker, noCrewPlan } from "../src/shared/crew-plan";
 import { programByName } from "../src/shared/dispatch-offer";
 import type { FollowUpSession } from "../src/shared/follow-up";
 import { ORCHESTRATOR_BRIEF } from "../src/shared/orchestrator";
+import { ORCHESTRATOR_REVIEWS } from "../src/shared/crew-plan";
 import { type LeadFacts, type OrchestratorChange, type OrchestratorSwitch, type OrchestratorSwitchView, orchestratorHandover, readLead, readOrchestratorChange } from "../src/shared/orchestrator-switch";
 import { type OrchestratorSwitchParts, createOrchestratorSwitchRunner } from "../src/shared/orchestrator-switch-runner";
 import type { Repository } from "../src/shared/model";
@@ -21,7 +22,7 @@ import { until } from "./support/runtime";
 /** The switch of a repository's orchestrator (issue 1249). */
 
 const FACTS: LeadFacts = {
-	goal: "Ship the parser.", paused: true, proposed: true,
+	goal: "Ship the parser.", paused: true, proposed: true, reviewed: false,
 	questions: [
 		{ id: "q1", worker: "GH-12", text: "Which port?" },
 		{ id: "q2", worker: "GH-13", text: "Drop the table?", passed: true },
@@ -40,6 +41,11 @@ describe("what the new orchestrator is told", () => {
 			"The person sent the plan back: smaller tasks.", "Starting GH-14, outside the plan", "Goal: Ship the parser.", "The person paused the run", "A plan waits for the person's decision.",
 			"GH-12: running, Parser, on Codex, PR #5, checks failing, its result still waits for timber crew wait", "Half done.", "Answered: parser.ts",
 		]) expect(told).toContain(part);
+	});
+
+	test("hears that the app reviews the pull requests, only when it does (issue 1245)", () => {
+		expect(told).not.toContain(ORCHESTRATOR_REVIEWS);
+		expect(orchestratorHandover({ from: null, stopped: false, questions: [] }, { ...FACTS, reviewed: true })).toContain(ORCHESTRATOR_REVIEWS);
 	});
 
 	test("keeps the questions and decisions when the reports are long", () => {

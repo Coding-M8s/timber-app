@@ -129,10 +129,11 @@ import { resumeAfterSave } from "../shared/dispatch-offer";
 import type { DispatchRunner } from "../shared/dispatch-runner";
 import type { FollowUpRunner } from "../shared/follow-up-runner";
 import type { OrchestratorSwitchRunner } from "../shared/orchestrator-switch-runner";
+import type { ReviewLoopRunner } from "../shared/review-loop-runner";
 import type { WorkerLimitRunner } from "../shared/worker-limit-runner";
 import type { CrewPlanRunner } from "../shared/crew-plan-runner";
 import { type EngineCoreParts, createEngineCore, windowRequests } from "./engine-core";
-import { createCrewPlans, createDispatches, createFollowUps, createListParts, createOrchestratorSwitches, createSessionParts, createWakes, createWorkerLimits } from "./engine-parts";
+import { createCrewPlans, createDispatches, createFollowUps, createListParts, createOrchestratorSwitches, createReviewLoops, createSessionParts, createWakes, createWorkerLimits } from "./engine-parts";
 import { createBackupCommands } from "./backups";
 import { createArenaCommands } from "./arenas";
 import { createAgentWorktreeParents, createAgentWorktreeReader } from "./agent-worktrees";
@@ -381,6 +382,8 @@ let madeFollowUps: FollowUpRunner | null = null;
 let madeWorkerLimits: WorkerLimitRunner | null = null;
 /** The switch of an orchestrator (issue 1249), made after the orchestrator's plan. */
 let madeOrchestratorSwitches: OrchestratorSwitchRunner | null = null;
+/** The review loop (issue 1245), made after what it asks. */
+let madeReviewLoops: ReviewLoopRunner | null = null;
 const sessionLayout = createSessionLayout({
 	file: sessionsFile,
 	owner: createSessionsOwner({ file: sessionsFile }),
@@ -1147,10 +1150,13 @@ const { fileChanges, terminals, crew, commitHistory, trialSections, textSearch: 
 		},
 		// A worker sent back gives its place up with its turn, and what waits for it goes (issue 1239).
 		onTurn: (session, turn) => {
+			// A reviewer's turn is not its worker's (issue 1245).
+			if (session.reviewer === true) return madeReviewLoops?.reviewerTurn(session.repository, session.path, turn);
 			madeDispatches?.turn(session.repository, session.path, turn);
 			madeWorkerLimits?.turn(session.repository, session.path, turn);
 			if (turn !== "working") madeFollowUps?.ready(session.path);
 			void madeOrchestratorSwitches?.look(session.repository);
+			madeReviewLoops?.turn(session.repository, session.path, turn);
 			void madeFollowUps?.look(session.repository);
 		},
 		// A bell pushes phones on its own switch, for any session, a plain shell too, and also with the desktop in front (issue 825).
@@ -1194,6 +1200,7 @@ const dispatches = createDispatches({ repositories, preferences, terminals }, {
 		madeCrewPlans?.dispatchTold(state);
 		void madeFollowUps?.look(state.repository);
 		void madeWorkerLimits?.look(state.repository);
+		void madeReviewLoops?.look(state.repository);
 		events.tell("dispatchesChanged", state);
 		if (orchestrationShown) events.tellPhone("dispatchesTold", dispatchesForPhone(state));
 	},
@@ -1212,6 +1219,7 @@ const dispatches = createDispatches({ repositories, preferences, terminals }, {
 	arenas: { list: repository => coloredArenas.list(repository), tools: repository => arenas.tools(repository), create: request => coloredArenas.create(request) },
 	updateIssue: (repository, key, update) => bots.updateIssue(repository, key, update),
 	sendBacks: async repository => madeFollowUps?.look(repository),
+	reviews: async repository => madeReviewLoops?.look(repository),
 });
 /** Every read of the pull requests, a phone's too, also tells Dispatch which workers have one (issue 1092). */
 async function readPullRequestsHeard(repository: string) {
@@ -1222,6 +1230,7 @@ async function readPullRequestsHeard(repository: string) {
 	crewPlans.pullRequestsRead(repository, list);
 	dispatches.pullRequestsRead(repository, list);
 	workerLimits.pullRequestsRead(repository, list);
+	reviewLoops.pullRequestsRead(repository, list);
 	return list;
 }
 // What waits to be typed into a worker, by the person or the orchestrator (issue 1239).
@@ -1231,7 +1240,11 @@ const followUps = createFollowUps({ repositories, preferences, terminals }, {
 	ready: () => keptSessionsKnown && !quitting && !hostTaken && !queuesElsewhere,
 	elsewhere: () => dispatchElsewhere(),
 	sleeping: () => sessionLayout.sleepingAgents(),
-	tell: list => events.tell("followUpsChanged", list),
+	tell: list => {
+		events.tell("followUpsChanged", list);
+		// A message removed or typed moves a review loop on.
+		void madeReviewLoops?.look(list.repository);
+	},
 	checkLog: createCheckLogReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) }),
 	// The window reads them again, also while it is hidden, and that read is heard above.
 	readAgain: repository => events.tellWindow("pullRequestsChanged", { repository }),
@@ -1255,6 +1268,21 @@ const workerLimits = createWorkerLimits({ repositories, preferences, terminals, 
 	tell: list => events.tell("workerLimitsChanged", list),
 });
 madeWorkerLimits = workerLimits;
+// A reviewer for each worker of an approved plan, and the worker sent back with what it found (issue 1245).
+const reviewLoops = createReviewLoops({ repositories, preferences, terminals, crew }, {
+	saved: dispatchedWorkers,
+	dispatch: dispatches,
+	followUps,
+	workerLimits,
+	readPullRequests: repository => readPullRequestsHeard(repository),
+	readReview: request => reviewArtifacts.read(request),
+	ready: () => keptSessionsKnown && !quitting && !hostTaken && !queuesElsewhere,
+	elsewhere: () => dispatchElsewhere(),
+	sleepingOrchestrators: () => sessionLayout.sleepingOrchestrators(),
+	usage,
+	tell: list => events.tell("reviewLoopsChanged", list),
+});
+madeReviewLoops = reviewLoops;
 // The orchestrator's plan, which hands its tasks to Dispatch's queue (issue 1238).
 const crewPlans = createCrewPlans({ repositories, preferences, terminals, crew }, {
 	saved: dispatchedWorkers,
@@ -1268,6 +1296,7 @@ const crewPlans = createCrewPlans({ repositories, preferences, terminals, crew }
 	tell: view => {
 		void madeWorkerLimits?.look(view.repository);
 		void madeOrchestratorSwitches?.look(view.repository);
+		void madeReviewLoops?.look(view.repository);
 		// An approval or Pause decides which of the orchestrator's messages, and which failing checks, go.
 		void madeFollowUps?.look(view.repository);
 		events.tellWindow("crewPlanChanged", view);
@@ -1323,6 +1352,7 @@ const engineParts: EngineCoreParts = {
 	followUps,
 	workerLimits,
 	orchestratorSwitches,
+	reviewLoops,
 	speech,
 	keyPlaces,
 	unlockKeys: createKeyUnlock(Object.values(keyFiles), keyPlaces, () => followLateKeys()),
@@ -1394,6 +1424,7 @@ const engineParts: EngineCoreParts = {
 		followUps.lookAll();
 		workerLimits.lookAll();
 		orchestratorSwitches.lookAll();
+		reviewLoops.lookAll();
 		followSpeechSwitch(speech, before, after);
 		recordings.turn(after.recordTerminals);
 		graphemes = after.terminalGraphemes;
@@ -1951,6 +1982,7 @@ if (hostClient !== null) {
 		dispatches.resume(true);
 		workerLimits.lookAll();
 		orchestratorSwitches.lookAll();
+		reviewLoops.lookAll();
 	});
 	pushHostSettings();
 	void restarter.launch().then(launch => {
@@ -1963,6 +1995,7 @@ if (hostClient !== null) {
 	dispatches.resume(true);
 	workerLimits.lookAll();
 	orchestratorSwitches.lookAll();
+	reviewLoops.lookAll();
 }
 
 /* The saved theme is on the page before it is first drawn (see docs/architecture.md, "Themes"). */

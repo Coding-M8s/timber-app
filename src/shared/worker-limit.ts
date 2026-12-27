@@ -76,6 +76,8 @@ export type SwitchTarget = Role;
 /** An agent that worked on a worker, with whose account it ran on then. */
 export interface WorkedOn extends UsedAccount {
 	agent: string;
+	/** The model picked for it, when it took over with one. */
+	model?: string;
 }
 
 /** What is kept of a worker's switches, by its worktree's path. */
@@ -84,7 +86,8 @@ export interface SwitchRecord {
 	/** The agents that worked here, in order. The one that stopped is added before it is closed, the next once it started. */
 	history: WorkedOn[];
 	/** A switch that began and did not finish: the app was closed, or it runs now. */
-	pending?: { to: SwitchTarget; handover: string };
+	/** `from` is the session that was closed, where the same agent takes over: its name alone would not tell a switch that happened from one that did not. */
+	pending?: { to: SwitchTarget; handover: string; from?: string };
 	/** What the agent that has it now was sent, kept to copy where it was not ready for it. */
 	handover?: string;
 	/** Why the last switch started no agent. Its handover is kept in `pending`. */
@@ -170,6 +173,18 @@ export function whyNoTakingOver(candidate: Candidate, takesOver: Omit<TakeOver, 
 	if (may !== null || !byItself) return may;
 	const open = providerUncertain(agent, sources) || takesOver.used.some(one => one.open === true);
 	return open ? "Timber cannot tell whose key one of them uses, so it asks first." : null;
+}
+
+/**
+ * Why an agent may not go on with a worker whose review it did not pass
+ * (issue 1245), or null. The agent the worker has now may go on with another
+ * model: no second account is involved.
+ */
+export function whyNoStronger(candidate: Candidate, current: string, takesOver: Omit<TakeOver, "account">, sources: OfferSources): string | null {
+	const { setting, plan } = candidate;
+	if (setting.name !== current) return whyNoTakingOver(candidate, takesOver, sources);
+	return whyNotStarted(candidate, sources)
+		?? whyAgentMayNot({ agent: agentOfSetting(setting, sources.programOf), name: setting.name, act: "start", by: "dispatch", inApprovedPlan: false, plan }, sources);
 }
 
 /** An offer for an agent that may take over. */
@@ -269,14 +284,15 @@ const textOrNull = (value: unknown) => isText(value) ? value : null;
 
 function readWorkedOn(value: unknown): WorkedOn | null {
 	if (!isFields(value) || !isText(value.agent)) return null;
-	const { agent, provider, account, open } = value;
-	return { agent, provider: textOrNull(provider), account: textOrNull(account), ...(open === true ? { open: true as const } : {}) };
+	const { agent, provider, account, open, model } = value;
+	return { agent, provider: textOrNull(provider), account: textOrNull(account), ...(open === true ? { open: true as const } : {}), ...(isText(model) ? { model } : {}) };
 }
 
 function readPending(value: unknown): SwitchRecord["pending"] {
 	if (!isFields(value) || !isFields(value.to) || !isText(value.to.agent) || typeof value.handover !== "string") return undefined;
 	const { agent, model, effort } = value.to;
-	return { to: { agent, ...(isText(model) ? { model } : {}), ...(isText(effort) ? { effort } : {}) }, handover: value.handover };
+	const { from } = value;
+	return { to: { agent, ...(isText(model) ? { model } : {}), ...(isText(effort) ? { effort } : {}) }, handover: value.handover, ...(isText(from) ? { from } : {}) };
 }
 
 function readRecord(value: unknown): SwitchRecord | null {

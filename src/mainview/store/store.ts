@@ -2,6 +2,7 @@ import type { KeyPlaces } from "../../shared/key-places";
 import type { CrewAnswerRequest, CrewAnswerResult, CrewQuestion } from "../../shared/crew";
 import type { FollowUpAnswer, FollowUpList, FollowUpRequest } from "../../shared/follow-up";
 import type { OrchestratorChangeAnswer, OrchestratorChangeRequest, OrchestratorSwitch, OrchestratorSwitchView } from "../../shared/orchestrator-switch";
+import type { ReviewLoopAnswer, ReviewLoopList, ReviewLoopRequest } from "../../shared/review-loop";
 import type { WorkerLimitAnswer, WorkerLimitList, WorkerLimitRequest } from "../../shared/worker-limit";
 import type { CrewAskDecision, CrewDecisionAnswer, CrewPauseRequest, CrewPlanDecision, CrewPlanView } from "../../shared/crew-plan";
 import type { KeptPlanDraft } from "../crew-plan-format";
@@ -420,6 +421,8 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	/** Write a follow-up, or change one that waits. */
 	changeFollowUp(request: FollowUpRequest): Promise<FollowUpAnswer>;
 	/** Read where a repository's workers stopped at a plan limit stand (issue 1247); changes arrive on their own. */
+	readReviewLoops(repository: string): Promise<void>;
+	changeReviewLoop(request: ReviewLoopRequest): Promise<ReviewLoopAnswer>;
 	readWorkerLimits(repository: string): Promise<void>;
 	/** Switch such a worker to another agent, wait for the reset, or drop a switch that did not finish. */
 	changeWorkerLimit(request: WorkerLimitRequest): Promise<WorkerLimitAnswer>;
@@ -4567,6 +4570,30 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	const changeOrchestrator = (request: OrchestratorChangeRequest): Promise<OrchestratorChangeAnswer> => engine.changeOrchestrator(request)
 		.catch((error: unknown): OrchestratorChangeAnswer => ({ outcome: "refused", message: `${unheard("the switch", error)}. Look at the orchestrator before trying again.` }));
 
+	// And the review loops.
+	const reviewLoopsHeard = new Map<string, number>();
+	const reviewLoopReads = new Map<string, Promise<void>>();
+
+	function reviewLoopsChanged({ repository, workers }: ReviewLoopList): void {
+		reviewLoopsHeard.set(repository, (reviewLoopsHeard.get(repository) ?? 0) + 1);
+		update({ reviewLoops: { ...state.reviewLoops, [repository]: workers } });
+	}
+
+	async function fetchReviewLoops(repository: string): Promise<void> {
+		const heard = reviewLoopsHeard.get(repository);
+		const list = await engine.readReviewLoops(repository).catch(() => null);
+		if (list !== null && heard === reviewLoopsHeard.get(repository)) update({ reviewLoops: { ...state.reviewLoops, [repository]: list.workers } });
+	}
+
+	function readReviewLoops(repository: string): Promise<void> {
+		const running = reviewLoopReads.get(repository) ?? fetchReviewLoops(repository).finally(() => reviewLoopReads.delete(repository));
+		reviewLoopReads.set(repository, running);
+		return running;
+	}
+
+	const changeReviewLoop = (request: ReviewLoopRequest): Promise<ReviewLoopAnswer> => engine.changeReviewLoop(request)
+		.catch((error: unknown): ReviewLoopAnswer => ({ outcome: "refused", message: `${unheard("the change", error)}. Look at the card before trying again.` }));
+
 	// How many times where Dispatch stands was heard, so an answer asked for before the latest never takes its place.
 	let dispatchesHeard = 0;
 	// The failures dismissed in this window, until it reloads. One the main process no longer has is forgotten, so it shows when it happens again.
@@ -5779,6 +5806,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				engine.onFollowUpsChanged(followUpsChanged),
 				engine.onWorkerLimitsChanged(workerLimitsChanged),
 				engine.onOrchestratorSwitchChanged(orchestratorSwitchChanged),
+				engine.onReviewLoopsChanged(reviewLoopsChanged),
 				// A folder the file explorer shows changed: read it again, if it still shows.
 				engine.onWorktreeFolderChanged(change => fileTree.heard(change)),
 				// A file a file tab shows changed on disk: check the shown files (issues 923 and 1041).
@@ -5961,6 +5989,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		answerCrewQuestion,
 		readFollowUps,
 		changeFollowUp,
+		readReviewLoops,
+		changeReviewLoop,
 		readWorkerLimits,
 		changeWorkerLimit,
 		readOrchestratorSwitch,

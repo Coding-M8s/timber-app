@@ -14,6 +14,7 @@ export const WEBKIT_TESTS = [
 	"tests/orchestration-crew-browser.test.ts",
 	"tests/orchestration-plan-browser.test.ts",
 	"tests/orchestration-limit-browser.test.ts",
+	"tests/orchestration-review-browser.test.ts",
 	"tests/orchestration-question-browser.test.ts",
 	"tests/dispatch-dialog-browser.test.ts",
 	"tests/bots-browser.test.ts",

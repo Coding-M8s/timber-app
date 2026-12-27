@@ -1,4 +1,5 @@
 import { type AgentSetting, findAgent } from "./agent";
+import { readReviewerSnapshot } from "./review-loop";
 import { type ModelChoice, applyModelChoice, choiceOf, readModelChoice } from "./agent-model";
 import { type AgentSignInKinds, whyAgentMayNot } from "./agent-rules";
 import type { Role } from "./crews";
@@ -71,6 +72,8 @@ export interface ProposedPlan {
 	rows: CrewRow[];
 	/** Goes up with every change of the saved rows: a decision names the one it saw, so none is made on rows that changed since. */
 	revision: number;
+	/** Who reviews each task's pull request (issue 1245), as they were when the plan was proposed, so approval covers what runs. Left out with the review loop off. */
+	reviewer?: Role;
 	/** Set once the person's edits were saved, so an approval that needed a second try still says it changed. */
 	changed?: true;
 }
@@ -79,6 +82,8 @@ export interface ApprovedPlan {
 	id: string;
 	goal: string;
 	rows: CrewRow[];
+	/** The review loop's reviewer (issue 1245). With none, no worker of the plan is reviewed, as for one approved before the loop. */
+	reviewer?: Role;
 }
 
 /** A `delegate` outside the approved plan, which waits for the person. `id` is its request's. */
@@ -451,10 +456,13 @@ export function planFileOf({ goal, rows }: Pick<ProposedPlan, "goal" | "rows">) 
 	return { ...(goal === "" ? {} : { goal }), tasks };
 }
 
+/** What the orchestrator is told where the app reviews the pull requests (issue 1245). */
+export const ORCHESTRATOR_REVIEWS = "The app has a reviewer read each task's pull request and sends points to fix back to its worker, so do not send review points yourself.";
+
 /** The approved plan as the orchestrator is sent it: each task with its worker and the brief to delegate. */
-export function approvedPlanText({ goal, rows }: Pick<ApprovedPlan, "goal" | "rows">): string {
+export function approvedPlanText({ goal, rows, reviewer }: Pick<ApprovedPlan, "goal" | "rows" | "reviewer">): string {
 	const tasks = rows.map(row => ({ worker: rowWorker(row), title: row.title, brief: row.brief, ...(row.racers === undefined ? { agent: row.agent, ...choiceOf(row) } : racersOf(row)) }));
-	return JSON.stringify({ ...(goal === "" ? {} : { goal }), tasks });
+	return JSON.stringify({ ...(goal === "" ? {} : { goal }), ...(reviewer === undefined ? {} : { review: ORCHESTRATOR_REVIEWS }), tasks });
 }
 
 /** Whether the person changed what was proposed. */
@@ -500,7 +508,8 @@ const readText = (value: unknown) => typeof value === "string" ? value : null;
 function readApproved(value: unknown): ApprovedPlan | null {
 	if (!isFields(value) || typeof value.id !== "string" || typeof value.goal !== "string") return null;
 	const rows = readRows(value.rows, true);
-	return rows.ok ? { id: value.id, goal: value.goal, rows: rows.value } : null;
+	const reviewer = readReviewerSnapshot(value.reviewer);
+	return rows.ok ? { id: value.id, goal: value.goal, rows: rows.value, ...(reviewer === undefined ? {} : { reviewer }) } : null;
 }
 
 function readProposed(value: unknown): ProposedPlan | null {
@@ -563,8 +572,11 @@ export interface CrewPlanView {
 	paused: boolean;
 	/** A decision is being carried out, as issues are being made. */
 	deciding: boolean;
-	/** `heard` is false once the session that proposed it ended, so no decision reaches it. */
-	proposed: (ProposedPlan & { heard: boolean }) | null;
+	/**
+	 * `heard` is false once the session that proposed it ended, so no decision reaches it. `review` says before
+	 * approval who reviews, how often, and how the review is published.
+	 */
+	proposed: (ProposedPlan & { heard: boolean; review?: string }) | null;
 	approved: ApprovedPlan | null;
 	asks: CrewAsk[];
 }

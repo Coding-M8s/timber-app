@@ -155,6 +155,7 @@ function proposedPlan(props: CrewPlanViewProps) {
 			<h4 className="crew-plan-heading">{PLAN_TEXT.proposed}</h4>
 			{proposed.goal !== "" && <p className="crew-plan-goal">{proposed.goal}</p>}
 			<p className="crew-plan-note">{proposed.heard ? PLAN_TEXT.nothingYet : PLAN_TEXT.unheard}</p>
+			{proposed.review !== undefined && <p className="crew-plan-note">{proposed.review}</p>}
 			<ol className="crew-plan-rows">
 				{rows.map((row, at) => (
 					<ProposedRow

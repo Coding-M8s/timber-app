@@ -12821,6 +12821,47 @@ switches, the same in both engines. `Engine.readOrchestratorSwitch` and
   queue: who led, with provider and account, the last session, a switch not
   finished, and what was sent. Another agent started by hand begins it again.
 
+### The review loop
+
+The loop that reviews a worker's pull request and sends it back (issue 1245;
+docs/design.md, The review loop). `src/shared/review-loop.ts` (pure) judges a
+review, words the message and the reviewer's brief, and reads what is saved;
+`src/shared/review-loop-runner.ts` runs it, the same in both engines, one
+change at a time per repository. `Engine.readReviewLoops` and
+`changeReviewLoop` are the window's requests, and `reviewLoopsChanged` tells
+the list.
+
+- **Which workers.** Those handed out from an approved plan that carries a
+  `reviewer`, a snapshot of the crew's reviewer or the default agent taken
+  when the plan was proposed. `reviewRounds` (0 to 5) is one preference, and 0
+  turns the loop off.
+- **What is saved.** `reviews` in the repository's settings entry, beside the
+  queue: per worktree the rounds done, the rounds added, the open points, and
+  the state (`waiting`, `reviewing`, `fixing`, `passed`, `stopped`, `taken`).
+- **The reviewer** is a terminal session marked `reviewer`, in the worker's
+  worktree. It has no crew folder, takes no follow-up, is not saved at a quit,
+  and Dispatch does not take it for the worker. It counts toward workers at
+  once: `DispatchRunner.review` claims the place.
+- **A round counts** only when Timber has a review round newer than the one
+  there at the start, of the commit that was there then or the branch's commit
+  now. It is read when the reviewer ends a turn, not on a timer. One lost with
+  a quit is read once, then started again.
+- **Sending back** writes the follow-up and the `fixing` state in one save,
+  then closes the reviewer. With more than one new round, one of them may not
+  be this reviewer's, so the message is held for Send.
+- **The next round** waits until the worker is at its prompt, has no open crew
+  question and no queued follow-up, and its branch moved.
+- **No loop for a worktree** closes its reviewer, so it holds no place: with
+  the loop off, or once the approved plan no longer covers the worker.
+- **Looks** use the listing as last read, and read the repository anew only
+  before a step that compares a commit. A review that waits for a plan limit
+  has a timer: at the reset, and no later than in 5 minutes.
+- **Publishing** is the person's `publishWithoutAsking`, which the reviewer
+  gets as every agent does. The brief does not override it.
+- **A stronger model** goes through `WorkerLimitRunner.handOverTo`, so it
+  follows the rules of a switch at a plan limit, except that the same agent
+  may go on with another model.
+
 ### Roles and crews
 
 A role is a saved agent with a model and an effort level, and a crew names one
@@ -12859,7 +12900,7 @@ none), and how the saved value is read.
   queued issue keeps it when a label or a rule changes.
 - **The orchestrator** reaches the board's tile through `orchestratorTile`,
   whose start carries the role's model and effort on `openTerminal`.
-- **The reviewer** is kept, and nothing reads it yet.
+- **The reviewer** is read when a plan is proposed (see The review loop).
 - **Settings.** `CrewsGroup.tsx` draws a draft whose logic is
   `src/mainview/crews-format.ts` (pure): crews have keys, so a rename keeps
   what points at them.

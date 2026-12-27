@@ -4,6 +4,7 @@
  * behaves, never how Timber is configured. They are the `preferences` part of
  * the app's settings file. Everything here is pure.
  */
+import { REVIEW_ROUNDS, REVIEW_ROUND_CHOICES } from "./review-loop";
 import { type IdleSleepMinutes, readIdleSleep } from "./idle-sleep";
 import { MULTIPLEXER_PRESETS, type MultiplexerSetting, readMultiplexerSettings, sameMultiplexerSettings, writeMultiplexerSettings } from "./multiplexer";
 import type { AgentId } from "./agent-registry";
@@ -224,6 +225,12 @@ export interface Preferences {
 	planHoldPercent: number;
 	/** How much more, in percent, is kept of a plan an orchestrator is on (issue 1230). 10 by default. */
 	orchestratorReservePercent: number;
+	/**
+	 * How many reviews the app gives a worker of an approved plan before it
+	 * stops and asks (issue 1245, ./review-loop.ts). 3 by default; 0 turns the
+	 * review loop off.
+	 */
+	reviewRounds: number;
 	/**
 	 * The saved crews, which is the default, and which a repository uses
 	 * instead (issue 1231, ./crews.ts). None until one is saved.
@@ -457,6 +464,14 @@ const PLAN_AMOUNT_PART: PreferencePart<number> = {
 	write: value => value,
 };
 
+/** The review loop's limit (issue 1245): one of the choices, 3 at first. */
+const REVIEW_ROUNDS_PART: PreferencePart<number> = {
+	fallback: () => REVIEW_ROUNDS,
+	read: value => REVIEW_ROUND_CHOICES.includes(value as typeof REVIEW_ROUND_CHOICES[number]) ? value as number : undefined,
+	same: (one, other) => one === other,
+	write: value => value,
+};
+
 /**
  * Every preference, once. Reading, merging, comparing, and writing all go
  * through this table, so a preference added here cannot be left out of any of
@@ -644,6 +659,7 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 	},
 	planHoldPercent: PLAN_AMOUNT_PART,
 	orchestratorReservePercent: PLAN_AMOUNT_PART,
+	reviewRounds: REVIEW_ROUNDS_PART,
 	crews: {
 		fallback: noCrews,
 		read: readCrewSettings,

@@ -284,11 +284,19 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   it, and `timber crew wait` gives it to the orchestrator with the worker's
   branch, pull request, and checks, together its **result**.
 - **Follow-up.** More to do for a worker that already started (issue 1239),
-  written on its card or sent by the orchestrator with `timber crew send`. It
-  waits until the agent can read it, and is never typed into a question.
+  written on its card, sent by the orchestrator with `timber crew send`, or
+  by the review loop. It waits until the agent can read it, and is never typed into a question.
   src/shared/follow-up.ts. A worker **sent back** with one takes a place
   again until its turn ends. Not the one follow-up run the window makes after
   a reload.
+- **Review loop.** The app reviewing a worker's pull request and sending the
+  worker back until it passes or the rounds run out (issue 1245). It never
+  merges. src/shared/review-loop.ts.
+- **Review round.** One review by the loop's reviewer. The limit counts
+  reviews, not passes of fixes.
+- **Reviewer.** The agent the loop starts beside a worker to write a Timber
+  review: the crew's reviewer role, else the default agent. It changes nothing
+  in the worktree. Not the person who reviews a pull request.
 - **Fallback.** The agent that takes over when another stops at its plan limit
   (issue 1247), of a different provider, named on a crew's role or a plan's
   task. Not the default agent a feature falls back to. `fallback` in

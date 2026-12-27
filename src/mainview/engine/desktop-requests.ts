@@ -113,6 +113,8 @@ export const REQUEST_TIME_LIMITS = {
 	// Approving a plan creates its issues one after another, each as `createIssue` does.
 	decideCrewPlan: Infinity,
 	// Both read plan limits, which runs each agent's client, and a switch also waits for the old agent to end.
+	readReviewLoops: 120_000,
+	changeReviewLoop: Infinity,
 	readWorkerLimits: 120_000,
 	changeWorkerLimit: Infinity,
 	readOrchestratorSwitch: 120_000,

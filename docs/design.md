@@ -2590,6 +2590,53 @@ that worker (issue 1246), so you do not copy logs.
   Send.
 - **On the phone** this is not shown.
 
+### The review loop
+
+When a worker of an approved plan opens its pull request, a reviewer reads its
+changes and sends it back until they pass or the rounds run out (issue 1245).
+
+- **A round** is one review. A limit of 3 is three reviews and two passes of
+  fixes. Settings, Orchestration, "Review loop", "Review rounds" sets it: Off,
+  or 1 to 5, and 3 at first.
+- **Who reviews** is the crew's reviewer, or the default agent, taken when the
+  plan is proposed. The plan card, on the desktop and on a phone, says who,
+  how often, with which command, and how the review is published, so approving
+  the plan covers it. One the app cannot start by itself is said there too.
+  A plan approved before the loop has no reviewer and is not reviewed.
+- **Publishing** follows "Publish agent reviews without asking". Off, which it
+  is at first, the reviewer asks in its terminal before it publishes, so each
+  round waits for you there. On, the rounds run by themselves. The reviewer is
+  told to change no file, commit, push, or merge.
+- **On the card**: "Review round 1 of 3: reviewing.", then "sent back to the
+  worker.", "passed. Nothing was merged.", or "stopped.". While a round cannot
+  start it says why: the worker's turn, its question, a follow-up that waits,
+  the reviewer's plan limit, no free place, or a paused orchestrator.
+- **Sent back.** The blocking and issue points, and every point where the
+  verdict asks for changes and has only smaller ones, go to the worker as a
+  follow-up from the review. Points someone chose to leave are not sent. The
+  next round starts once the worker has ended its turn with a new commit.
+- **Needs you.** A reviewer that asks, reports an error, or ends a turn with
+  no published review keeps running and holds one of the workers at once. Its
+  card offers "Open reviewer" and "Take over".
+- **Stopped** says what is still open. At the limit, with no new commit, or
+  with the message removed, it offers "Stronger model", "Another round", and
+  "Take over". "Stronger model" picks an agent, model, and effort, shows the
+  command, and continues in the same worktree with the open points, as a
+  switch at a plan limit does. "Another round" sends the open points back and
+  reviews once more. A verdict with nothing to fix that does not pass is shown
+  as it is. A reviewer that could not start offers "Try again".
+- **Take over** closes the reviewer, removes a message of the loop that was
+  not typed yet, and reviews that worker no more.
+- **A pass merges nothing.** A branch with commits newer than the review says
+  so. A merged or closed pull request ends the loop.
+- **Limits.** Only workers handed out from an approved plan are reviewed, and
+  only while the app runs. The orchestrator's follow-ups and failing checks
+  wait while a review runs. A race's attempts are not reviewed; the one you
+  pick is, from then on. A phone shows who will review a plan, not the loop's card.
+- **Turned off, or the plan cleared**, a reviewer is closed. Turned off, the
+  round starts again once the loop is back on. A worker no longer in the
+  approved plan loses its loop.
+
 ### Plan limits kept
 
 Above the provider rules, a group "Plan limits" (issue 1230) has two lists,
@@ -2647,7 +2694,8 @@ a "Crews" group between "Plan limits" and "Provider rules".
   words. One by hand can hold a role: a person starts it.
 - **A role whose agent was deleted** keeps the name, marked "(not saved)", and
   says that the default agent is used.
-- **The reviewer** says "Nothing in the app starts a reviewer yet."
+- **The reviewer** says "Reviews the pull request of each task of an approved
+  plan. With none, the default agent does." (issue 1245)
 - **If it hits its limit** (issue 1247): under a role that names an agent, the
   agent that takes over, or "Ask me". Agents of the same provider are marked
   "(same provider)" and off. The orchestrator is not switched yet.

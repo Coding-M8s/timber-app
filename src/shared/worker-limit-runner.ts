@@ -11,7 +11,7 @@ import type { SavedDispatches } from "./dispatch-queue";
 import type { DispatchClock, DispatchParts, DispatchRunner, TakeOverPlace } from "./dispatch-runner";
 import { messageOf } from "./error-message";
 import type { AgentTurn, FollowUpSession } from "./follow-up";
-import { type FollowUpRunner, whyNoChange } from "./follow-up-runner";
+import { type FollowUpRunner, pressedIn } from "./follow-up-runner";
 import { handoverText, workerHandover } from "./handover";
 import type { Repository, Worktree } from "./model";
 import { type LowPlan, type PlanReading, judgePlan, reserveOn } from "./plan-hold";
@@ -23,7 +23,7 @@ import { createTurns } from "./turns";
 import type { WorkflowList } from "./workflows";
 import {
 	CUT_SHORT, type Candidate, type OfferSources, RESET_MESSAGE, type Stopped, type SwitchRecord, type SwitchTarget, type WorkedOn, type WorkerLimit, type WorkerLimitAnswer, type WorkerLimitList, type WorkerOffer,
-	offerOf, offerSources, readWorkerLimitRequest, stoppedBy, usedUp, whyNoWait, whyNoTakingOver, workedOn,
+	offerOf, offerSources, readWorkerLimitRequest, stoppedBy, usedUp, whyNoStronger, whyNoWait, whyNoTakingOver, workedOn,
 } from "./worker-limit";
 
 /**
@@ -62,6 +62,8 @@ export interface WorkerLimitParts {
 	sessions(worktree: string): FollowUpSession[];
 	/** Whether an agent typed into a terminal runs in the worktree. */
 	typedAgent(worktree: string): boolean;
+	/** Whether a review loop's reviewer runs in the worktree (issue 1245). */
+	reviewerIn(worktree: string): boolean;
 	/** Whether an agent sleeps in the worktree. */
 	asleep(repository: string, worktree: string): Promise<boolean>;
 	close(session: string): Promise<void>;
@@ -86,6 +88,12 @@ export interface WorkerLimitRunner {
 	/** Look again, switching where the plan says to, and tell. */
 	look(repository: string): Promise<void>;
 	lookAll(): void;
+	/**
+	 * Continue a worker whose review did not pass with another agent or model,
+	 * in the same worktree (issue 1245), on the person's press. No plan limit
+	 * is needed. `review` is what is still open.
+	 */
+	handOverTo(repository: string, worktree: string, to: SwitchTarget, review: string): Promise<WorkerLimitAnswer>;
 	/** A worker's agent started a turn or ended one. */
 	turn(repository: string, worktree: string, turn: AgentTurn): void;
 	pullRequestsRead(repository: string, list: PullRequestList): void;
@@ -109,6 +117,7 @@ const TYPED_AGENT = "An agent runs in a terminal of this worktree. End it first.
 const SEVERAL = "Another agent runs in this worktree too. End it first.";
 const STARTED = "An agent was started there meanwhile.";
 const WENT_ON = "Its agent went on meanwhile, so nothing was switched.";
+const REVIEWER = "A reviewer runs in this worktree. Wait for it, or close it first.";
 const PULL_UNREAD = "Timber could not read whether it has a pull request.";
 const ASLEEP = "An agent sleeps in this worktree. Wake it, or close its sleeping chip, to switch.";
 
@@ -141,14 +150,19 @@ const withRecord = (saved: SavedDispatches, record: SwitchRecord | null, worktre
 	({ ...saved, switches: [...(saved.switches ?? []).filter(each => each.worktree !== worktree), ...(record === null ? [] : [record])] });
 
 /** The record once an agent runs there again: a switch that did not finish is over, and one that did start it counts. */
-function caughtUp(record: SwitchRecord, running: string | null, sources: OfferSources): SwitchRecord | null {
+function caughtUp(record: SwitchRecord, running: FollowUpSession | undefined, sources: OfferSources): SwitchRecord | null {
 	const { pending, failed: _failed, ...kept } = record;
-	if (pending !== undefined && running === pending.to.agent) return { ...kept, history: [...kept.history, workedOn(running, sources)], handover: pending.handover };
+	// Where the same agent takes over, the session that was to be closed still running means it did not happen.
+	if (pending !== undefined && running?.name === pending.to.agent && running.id !== pending.from) return { ...kept, history: [...kept.history, tookOver(pending.to, sources)], handover: pending.handover };
 	return kept.history.length > 1 ? kept : null;
 }
 
-/** The agents that worked on it, once one took over. */
-const workedNames = (record: SwitchRecord | undefined) => record !== undefined && record.history.length > 1 ? record.history.map(one => one.agent) : [];
+/** What is kept of an agent that took over. */
+const tookOver = ({ agent, model }: SwitchTarget, sources: OfferSources): WorkedOn => ({ ...workedOn(agent, sources), ...(model === undefined ? {} : { model }) });
+
+/** The agents that worked on it, once one took over, each with the model picked for it. */
+const workedNames = (record: SwitchRecord | undefined) =>
+	record !== undefined && record.history.length > 1 ? record.history.map(one => one.model === undefined ? one.agent : `${one.agent} (${one.model})`) : [];
 
 /** Every account the worker ran on, with the one of the agent it has now. */
 function usedBy({ record, sources }: Judged, agent: string): WorkedOn[] {
@@ -324,7 +338,7 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 		const others = (await offers(of, current)).filter(offer => offer.agent !== pending.to.agent);
 		const setting = findAgent(of.settings.agents, pending.to.agent);
 		const again = setting === null ? null : await candidate(of, setting, choiceOf(pending.to));
-		const first = again !== null && whyNoTakingOver(again, { used: usedBy(of, current) }, of.sources) === null ? [offerOf(again, of.sources, false)] : [];
+		const first = again !== null && whyNoStronger(again, current, { used: usedBy(of, current) }, of.sources) === null ? [offerOf(again, of.sources, false)] : [];
 		return { to: pending.to.agent, why: record!.failed ?? CUT_SHORT, offers: [...first, ...others] };
 	}
 
@@ -439,7 +453,7 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 		const over = switches.filter(record => record.pending !== undefined && !switching.has(record.worktree) && parts.sessions(record.worktree).length > 0);
 		if (over.length === 0) return;
 		const { sources } = await sourcesOf();
-		await parts.saved.change(repository, saved => over.reduce((next, record) => withRecord(next, caughtUp(record, parts.sessions(record.worktree)[0]?.name ?? null, sources), record.worktree), saved));
+		await parts.saved.change(repository, saved => over.reduce((next, record) => withRecord(next, caughtUp(record, parts.sessions(record.worktree)[0], sources), record.worktree), saved));
 	}
 
 	async function lookNow(repository: string): Promise<void> {
@@ -465,22 +479,29 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 	}
 
 	/** What the new agent is sent, from the work as it is now. */
-	async function briefFor(of: Judged, from: string, questions: readonly string[]): Promise<string> {
+	async function briefFor(of: Judged, from: string, questions: readonly string[], review?: string): Promise<string> {
 		const [brief, changes] = await Promise.all([taskOf(of), parts.changes(of.repository, of.worktree)]);
 		const answer = of.worker?.lastAnswer;
 		const answered = answer === undefined ? "" : `\n\nIt asked: ${answer.question}\nThe answer was: ${answer.text}`;
-		const handover = workerHandover({ from, brief: handoverText(`${brief}${answered}`), report: of.worker?.report ?? null, questions, ...changes });
+		const handover = workerHandover({ from, brief: handoverText(`${brief}${answered}`), report: of.worker?.report ?? null, questions, ...changes, ...(review === undefined ? {} : { review }) });
 		if (of.worker?.delegated === undefined) return handover;
 		return delegatedBrief(isFix(of.worker) ? null : of.worker, handover);
 	}
 
+	/** Why something else is in the worktree that a switch would close or cross, or null. */
+	async function whyOccupied(of: Judged): Promise<string | null> {
+		const path = of.worktree.path;
+		if (parts.typedAgent(path)) return TYPED_AGENT;
+		if (parts.reviewerIn(path)) return REVIEWER;
+		if (await parts.asleep(of.repository, path)) return ASLEEP;
+		if (of.running.length > 1) return SEVERAL;
+		return racer(of) ? RACING : null;
+	}
+
 	/** Everything that can refuse a switch, asked before anything is closed. */
 	async function preflight(of: Judged, agent: string, byItself: boolean): Promise<{ refusal: string } | { from: string; offer: WorkerOffer; session: string | null }> {
-		const path = of.worktree.path;
-		if (parts.typedAgent(path)) return { refusal: TYPED_AGENT };
-		if (await parts.asleep(of.repository, path)) return { refusal: ASLEEP };
-		if (of.running.length > 1) return { refusal: SEVERAL };
-		if (racer(of)) return { refusal: RACING };
+		const busy = await whyOccupied(of);
+		if (busy !== null) return { refusal: busy };
 		// A switch that did not finish needs no limit again: its agent is closed already.
 		const left = of.record?.pending !== undefined && of.running.length === 0;
 		const at = left ? null : await atLimit(of);
@@ -490,7 +511,10 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 		if (setting === null) return { refusal: `There is no agent named ${agent} in Settings, Agents.` };
 		const choice = choiceFor(setting, left ? of.record!.pending!.to : fallbackOf(of));
 		const one = await candidate(of, setting, choice);
-		const why = agent === from ? `${agent} is the one that stopped.` : whyNoTakingOver(one, { used: usedBy(of, from) }, of.sources, byItself);
+		// The one a review's stronger model is (issue 1245): its own name, with another model.
+		const same = left && of.record!.pending!.to.agent === from;
+		const why = same ? whyNoStronger(one, from, { used: usedBy(of, from) }, of.sources)
+			: agent === from ? `${agent} is the one that stopped.` : whyNoTakingOver(one, { used: usedBy(of, from) }, of.sources, byItself);
 		return why === null ? { from, offer: offerOf(one, of.sources, false), session: at?.session.id ?? null } : { refusal: why };
 	}
 
@@ -528,13 +552,15 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 		/** The session of the agent that stopped, or null for a switch that did not finish, whose agent is closed. */
 		session: string | null;
 		byItself: boolean;
+		/** What a review left open, for a switch made of it. */
+		review?: string;
 	}
 
 	/** How a switch went: the new agent runs with `brief`, none started (`failed`), or nothing was closed (`kept`). */
 	type Outcome = { brief: string } | { failed: string } | { kept: string };
 
 	/** Close the old agent and start the new one. */
-	async function handOver(of: Judged, { from, to, draft, questions, session, byItself }: Switch): Promise<Outcome> {
+	async function handOver(of: Judged, { from, to, draft, questions, session, byItself, review }: Switch): Promise<Outcome> {
 		const { repository, worktree: { path } } = of;
 		// One that did not finish has its handover already: the work since is in the worktree.
 		if (session === null) {
@@ -547,7 +573,7 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 		// The report as its agent last wrote it, and the changes as it left them.
 		await parts.reportsSaved();
 		const now = await judged(repository, of.worktree);
-		const fresh = await briefFor(now, from, questions).catch(() => draft);
+		const fresh = await briefFor(now, from, questions, review).catch(() => draft);
 		const brief = pasteProblem(fresh) === null ? fresh : draft;
 		const why = await openThere(of, to, brief);
 		return why === null ? { brief } : { failed: why };
@@ -562,22 +588,29 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 		const checked = await preflight(of, agent, byItself);
 		if ("refusal" in checked) return refused(checked.refusal);
 		const { from, offer, session } = checked;
-		const to: SwitchTarget = { agent, ...choiceOf(offer) };
-		const questions = session === null ? [] : parts.questions().filter(question => question.path === path).map(question => question.text);
 		// A switch that did not finish kept its handover, with the questions its agent can no longer be asked.
-		const draft = session === null ? of.record!.pending!.handover : await briefFor(of, from, questions);
+		const kept = session === null ? of.record!.pending!.handover : null;
+		return placed(of, { from, to: { agent, ...choiceOf(offer) }, session, byItself }, kept);
+	}
+
+	/** Write the handover, unless one was kept, claim a place, and switch. */
+	async function placed(of: Judged, one: Omit<Switch, "draft" | "questions">, kept: string | null): Promise<WorkerLimitAnswer> {
+		const { repository, worktree: { path } } = of;
+		const questions = one.session === null ? [] : parts.questions().filter(question => question.path === path).map(question => question.text);
+		const draft = kept ?? await briefFor(of, one.from, questions, one.review);
 		const problem = pasteProblem(draft);
 		if (problem !== null) return refused(problem);
 		const place = await parts.dispatch.takeOver(repository, path);
 		if (place === null) return refused("Dispatch has no free place for it. Raise the number of workers at once, or wait.");
-		return run(of, { from, to, draft, questions, session, byItself }, place);
+		return run(of, { ...one, draft, questions }, place);
 	}
 
 	/** Save that a switch began, hand the worker over, and keep how it went. The place is settled on every path. */
 	async function run(of: Judged, one: Switch, place: TakeOverPlace): Promise<WorkerLimitAnswer> {
 		const { repository, worktree: { path } } = of;
 		const { from, to, draft } = one;
-		const record: SwitchRecord = { worktree: path, history: usedBy(of, from), pending: { to, handover: draft } };
+		const closing = to.agent === from && one.session !== null ? { from: one.session } : {};
+		const record: SwitchRecord = { worktree: path, history: usedBy(of, from), pending: { to, handover: draft, ...closing } };
 		const save = (next: SwitchRecord | null) => parts.saved.change(repository, saved => withRecord(saved, next, path));
 		try {
 			await save(record);
@@ -612,9 +645,25 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 			await place.failed(outcome.failed);
 			return refused(outcome.failed);
 		}
-		await save({ worktree: record.worktree, history: [...record.history, workedOn(to.agent, of.sources)], handover: outcome.brief }).catch(() => {});
+		await save({ worktree: record.worktree, history: [...record.history, tookOver(to, of.sources)], handover: outcome.brief }).catch(() => {});
 		await place.started(to);
 		return DONE;
+	}
+
+	async function stronger(repository: string, path: string, to: SwitchTarget, review: string): Promise<WorkerLimitAnswer> {
+		const stopped = await whyNot();
+		if (stopped !== null) return refused(stopped);
+		const worktree = (await workersIn(repository, parts.find)).find(one => one.path === path);
+		if (worktree === undefined) return refused("That worker's worktree is not there any more.");
+		const of = await judged(repository, worktree);
+		const busy = await whyOccupied(of);
+		if (busy !== null) return refused(busy);
+		const from = agentOf(of);
+		const setting = findAgent(of.settings.agents, to.agent);
+		if (from === null || setting === null) return refused(`There is no agent named ${to.agent} in Settings, Agents.`);
+		const why = whyNoStronger(await candidate(of, setting, choiceOf(to)), from, { used: usedBy(of, from) }, of.sources);
+		if (why !== null) return refused(why);
+		return placed(of, { from, to, session: of.running[0]?.id ?? null, byItself: false, review }, null);
 	}
 
 	async function wait(repository: string, path: string): Promise<WorkerLimitAnswer> {
@@ -650,15 +699,14 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 			const request = readWorkerLimitRequest(asked);
 			if (request === null) return refused("The request names no change to a worker this app knows.");
 			const { repository, worktree, change } = request;
-			const why = await whyNoChange(parts, repository);
-			if (why !== null) return refused(why);
-			return turn(repository, async () => {
-				const answer = await applied(repository, worktree, change).catch((error: unknown) => refused(messageOf(error)));
-				await lookNow(repository);
-				return answer;
-			});
+			return pressedIn({ parts, turn, repository, refused, apply: () => applied(repository, worktree, change), after: () => lookNow(repository) });
 		},
 		look,
+		handOverTo: (repository, worktree, to, review) => turn(repository, async () => {
+			const answer = await stronger(repository, worktree, to, review).catch((error: unknown) => refused(messageOf(error)));
+			await lookNow(repository);
+			return answer;
+		}),
 		lookAll() {
 			// A setting or the list of sessions changed: what was refused may go now.
 			held.clear();

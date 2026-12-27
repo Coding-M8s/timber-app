@@ -102,6 +102,15 @@ describe("the saved dispatched workers", () => {
 		expect(saved()).toEqual({ path: REPOSITORY, commonDir: `${REPOSITORY}/.git` });
 	});
 
+	test("a review loop is there after a restart, and goes with its worktree (issue 1245)", async () => {
+		const workers = open();
+		const loop = { worktree: "/w/51", rounds: 1, extra: 0, points: [], state: { kind: "waiting" as const } };
+		await workers.change(REPOSITORY, kept => ({ ...kept, reviews: [loop] }));
+		expect((await open().read(REPOSITORY)).reviews).toEqual([loop]);
+		expect(await workers.forgetRemoved(listing([]), workers.mark())).toEqual([REPOSITORY]);
+		expect((await open().read(REPOSITORY)).reviews ?? []).toEqual([]);
+	});
+
 	test("one that cannot be read is dropped on its own", async () => {
 		writeFileSync(file, JSON.stringify({ version: 1, repositories: [{ path: REPOSITORY, commonDir: `${REPOSITORY}/.git`, dispatched: [worker("51"), { ...worker("52"), tracker: "trello" }, "x", { ...worker("53"), worktree: 5 }] }] }));
 		expect(await open().load(REPOSITORY)).toEqual([worker("51")]);
