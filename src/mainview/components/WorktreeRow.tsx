@@ -24,7 +24,7 @@ import { WorktreeMenu } from "./WorktreeMenu";
 import type { SyncActionKind } from "../../shared/sync-actions";
 import { PICKED_DESCRIPTION, PICK_SHORTCUTS, type PickMode, pickModeOf, rowKeyHandler } from "../sidebar-picks";
 import { isMac } from "../platform";
-import { ASKING_SYNC, type SyncControl, type SyncMenuEntry, type SyncOptions, describeSyncControls } from "../sync-action-format";
+import { ASKING_SYNC, type SyncControl, type SyncMenuEntry, type SyncOptions, describeRowSyncControls, pullingControl, syncMenuEntries } from "../sync-action-format";
 
 export function Arrow({ direction }: { direction: "up" | "down" }) {
 	return (
@@ -326,8 +326,14 @@ export const syncMarker: Record<SyncActionKind, RowMarkerKind> = { pull: "behind
 /** The arrow each sync action's control draws, as its marker does. */
 const syncArrow: Record<SyncActionKind, "up" | "down"> = { pull: "down", push: "up" };
 
-/** A sync action's control: the arrow and count of the marker it replaces, as a button of its own. */
+/**
+ * A sync action's control: the arrow and count of the marker it replaces, as a
+ * button of its own. While a pull runs without a dialog, the working mark
+ * takes the arrow's place (issue 1390).
+ */
 export function SyncActionButton({ control, onChoose, onFocus, onBlur }: { control: SyncControl; onChoose: () => void; onFocus: () => void; onBlur: (event: FocusEvent) => void }) {
+	// Only Pull runs from here. The phone's Push is busy while it is not connected, which runs nothing.
+	const pulling = control.action === "pull" && control.busy;
 	return (
 		<button
 			type="button"
@@ -335,6 +341,7 @@ export function SyncActionButton({ control, onChoose, onFocus, onBlur }: { contr
 			aria-haspopup={control.opensDialog ? "dialog" : undefined}
 			// Marked, not disabled, while it runs, so the keyboard stays on it.
 			aria-disabled={control.busy ? true : undefined}
+			aria-busy={pulling ? true : undefined}
 			aria-label={control.label}
 			title={control.title}
 			onClick={() => {
@@ -343,7 +350,7 @@ export function SyncActionButton({ control, onChoose, onFocus, onBlur }: { contr
 			onFocus={onFocus}
 			onBlur={onBlur}
 		>
-			<Arrow direction={syncArrow[control.action]} />
+			{pulling ? <StatusGlyph status={{ kind: "working", progress: null }} /> : <Arrow direction={syncArrow[control.action]} />}
 			{control.text}
 		</button>
 	);
@@ -406,7 +413,7 @@ function describeAwakeRow(p: ResolvedRowProps) {
 	const running = describeRowSessions(sessions, seen);
 	const editing = describeEditing(p.edited);
 	const removing = rowRemoving(removal);
-	const syncControls = onSyncAction && !removing ? describeSyncControls(worktree, syncOptions) : [];
+	const syncControls = onSyncAction && !removing ? describeRowSyncControls(worktree, syncOptions) : [];
 	const progress = describeRowProgress(markers, pullRequest);
 	const pull = pullRequest?.outcome === "found" ? pullRequest.pullRequest : null;
 	return {
@@ -419,11 +426,29 @@ function describeAwakeRow(p: ResolvedRowProps) {
 		// After the row's state, which matters more.
 		description: [describeRow(markers), portClash, describeBotBadge(bot), running.sentence, editing && `${editing.sentence}.`, `${describeTag(tag)}.`].filter(Boolean).join(" "),
 		// A marker whose control is beside the row is not drawn twice. Its sentence stays in the row's description.
-		replaced: new Set(syncControls.map(control => syncMarker[control.action])),
+		replaced: new Set(syncControls.filter(isCounted).map(control => syncMarker[control.action])),
 		...layOutLead(worktree, markers, pull, progress, pullRequest, pullRequestHost),
 		...rowNaming(p, linked && issueTitlePart(linked)),
-		itemClass: rowItemClass(p.selected, syncControls.length > 0, removal, progress, p.actions !== undefined, p.picked === true),
+		itemClass: withPullRoom(p, syncControls, rowItemClass(p.selected, syncControls.some(isCounted), removal, progress, p.actions !== undefined, p.picked === true)),
 	};
+}
+
+/** Whether a control holds a count, and so takes its marker's place. A running pull's mark alone does not. */
+function isCounted(control: SyncControl): boolean {
+	return control.text !== "";
+}
+
+/**
+ * The item's classes, with `with-pull-room` where the first line keeps room
+ * for a running pull's mark: Pull can be chosen for the row, or runs, and no
+ * count of its own holds the place. The room is kept before the pull starts,
+ * so nothing moves when the mark comes or goes.
+ */
+function withPullRoom(p: ResolvedRowProps, controls: readonly SyncControl[], itemClass: string): string {
+	if (!p.onSyncAction || rowRemoving(p.removal)) return itemClass;
+	if (controls.some(control => control.action === "pull" && isCounted(control))) return itemClass;
+	const canPull = p.pullInstead != null || controls.some(control => control.action === "pull") || syncMenuEntries(p.worktree, p.syncOptions).some(entry => entry.action === "pull");
+	return canPull ? `${itemClass} with-pull-room` : itemClass;
 }
 
 /** The row's tooltip, name, kind, and keys, awake or snoozed. `issue` is the linked issue's part of the tooltip, or null. */
@@ -440,11 +465,14 @@ function rowNaming(p: ResolvedRowProps, issue: string | null) {
 /** A snoozed row (issue 533): its name, and that it is snoozed, and nothing else until it wakes. */
 function describeSnoozedRow(p: ResolvedRowProps): RowLook {
 	const { worktree } = p;
+	const removing = rowRemoving(p.removal);
+	// The row says nothing of its counts, but a pull chosen from a menu or the palette still shows that it runs.
+	const syncControls = p.onSyncAction && !removing && p.syncOptions.pulling ? [pullingControl(worktree)] : [];
 	return {
 		running: describeRowSessions([], p.seen),
 		editing: null,
-		removing: rowRemoving(p.removal),
-		syncControls: [],
+		removing,
+		syncControls,
 		progress: null,
 		description: SNOOZED_DESCRIPTION,
 		replaced: new Set<RowMarkerKind>(),
@@ -452,7 +480,7 @@ function describeSnoozedRow(p: ResolvedRowProps): RowLook {
 		pullMarker: null,
 		lead: describeRowLead(worktree, null, undefined),
 		...rowNaming(p, null),
-		itemClass: `${rowItemClass(p.selected, false, p.removal, null, p.actions !== undefined, p.picked === true)} snoozed`,
+		itemClass: withPullRoom(p, syncControls, `${rowItemClass(p.selected, false, p.removal, null, p.actions !== undefined, p.picked === true)} snoozed`),
 	};
 }
 
@@ -548,16 +576,18 @@ function onRowKeyDown(parts: RowParts, event: KeyboardEvent<HTMLButtonElement>) 
 }
 
 /**
- * Whether the keyboard was on a sync control. A control goes once its branch caught up, such as after
- * a pull that ran without a dialog, and the keyboard then goes to the row instead of nowhere.
+ * Whether the keyboard was on a sync control. A control goes once its branch caught up, or a running
+ * pull's mark once it ends, and the keyboard then goes to the row instead of nowhere, also while
+ * another control stays.
  */
-function useSyncControlFocus(controls: number, button: RefObject<HTMLButtonElement | null>) {
+function useSyncControlFocus(controls: readonly SyncControl[], button: RefObject<HTMLButtonElement | null>) {
 	const onSyncControl = useRef(false);
+	const shown = controls.map(control => control.action).join();
 	useEffect(() => {
-		if (controls > 0 || !onSyncControl.current) return;
+		if (!onSyncControl.current || (document.activeElement !== null && document.activeElement !== document.body)) return;
 		onSyncControl.current = false;
-		if (document.activeElement === null || document.activeElement === document.body) button.current?.focus();
-	}, [controls]);
+		button.current?.focus();
+	}, [shown]);
 	return onSyncControl;
 }
 
@@ -760,7 +790,7 @@ export function WorktreeRow(props: WorktreeRowProps) {
 	const openedByKey = useRef(false);
 	const look = describeWorktreeRow(p);
 	const tagStyle = useTagStyle(p.tag.color);
-	const onSyncControl = useSyncControlFocus(look.syncControls.length, button);
+	const onSyncControl = useSyncControlFocus(look.syncControls, button);
 	const title = menuAt !== null ? undefined : look.titleText;
 	const parts: RowParts = { p, look, descriptionId, button, menuAt, setMenuAt, openedByKey, onSyncControl, title };
 	return (

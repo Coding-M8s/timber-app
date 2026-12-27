@@ -254,3 +254,154 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Skipping 
 		expect(await page.evaluate<boolean>(`(${SKIP_BOX}) === undefined`)).toBe(true);
 	}, 30_000);
 });
+
+// Not tried on Windows yet, so it does not run there.
+describe.skipIf(browserPath === null || process.platform === "win32")("A pull without the dialog, on its row, in a real browser", () => {
+	let page: BrowserPage;
+
+	const MAIN = "/work/timber";
+	const row = (path: string) => `[data-worktree-path="${path}"]`;
+	const pullControl = (path: string) => `${row(path)} .sync.behind.row-sync-button`;
+	const MARK = `.sync.behind.row-sync-button .status-glyph.status-working`;
+	/** Where the row, its name, its lines, its markers, and its controls are drawn. */
+	const drawn = (path: string) => page.evaluate<number[][]>(`[...document.querySelectorAll(${JSON.stringify(["", " .row-name", " .row-meta", " .row > .row-line .sync:not(.row-sync-button)", " .sync.ahead.row-sync-button"].map(part => `${row(path)}${part}`).join(","))})]
+		.map(element => { const box = element.getBoundingClientRect(); return [box.x, box.y, box.width, box.height]; })`);
+	const box = (selector: string) => page.evaluate<number[]>(`(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [box.x, box.y, box.width, box.height]; })()`);
+	const style = (selector: string) => page.evaluate<string[]>(`(() => { const style = getComputedStyle(document.querySelector(${JSON.stringify(selector)})); return [style.cursor, style.backgroundColor]; })()`);
+	const requests = () => page.evaluate<number>(`window.timberTestEngine.syncActionRequests().length`);
+	const release = () => page.evaluate(`window.timberTestEngine.releaseSyncActions()`);
+	const shows = (selector: string, what: string) => page.until(`document.querySelector(${JSON.stringify(selector)}) !== null`, what);
+	const gone = (selector: string, what: string) => page.until(`document.querySelector(${JSON.stringify(selector)}) === null`, what);
+	/** Start a pull as the menu, More, and the palette do: through the store's `openDialog`. */
+	const startPull = (path: string) => page.evaluate(`(() => {
+		const store = window.timberTestStore;
+		const repository = store.getState().repositories.find(candidate => candidate.path === ${JSON.stringify(MAIN)});
+		store.openDialog({ kind: "sync-action", action: "pull", repository: repository.path, worktree: repository.worktrees.find(candidate => candidate.path === ${JSON.stringify(path)}).id });
+	})()`);
+	/** Give worktrees of the sample's first repository these counts against their upstream, and read it again. */
+	const setCounts = (counts: Record<string, { ahead: number; behind: number }>) => page.evaluate(`(async () => {
+		const store = window.timberTestStore;
+		const repositories = structuredClone(store.getState().repositories);
+		const counts = ${JSON.stringify(counts)};
+		for (const worktree of repositories.find(candidate => candidate.path === ${JSON.stringify(MAIN)}).worktrees) {
+			const given = counts[worktree.path];
+			if (given) worktree.sync = { ...worktree.sync, ...given, forcePushed: undefined };
+		}
+		window.timberTestEngine.setRepositories(repositories);
+		await store.reloadRepository(${JSON.stringify(MAIN)});
+	})()`);
+
+	beforeAll(async () => {
+		page = await openSidebarPage();
+	}, 60_000);
+
+	afterAll(async () => {
+		await page?.close();
+	});
+
+	beforeEach(async () => {
+		await page.reload();
+		await page.evaluate(`window.timberTestStore.savePreferences({ pull: { ask: false, skip: [] } })`);
+		await page.evaluate(`window.timberTestEngine.holdSyncActions()`);
+		await shows(pullControl(MAIN), "a Pull control showed");
+	}, 30_000);
+
+	test("the arrow turns into the working mark at once, nothing moves, and the button ignores the pointer but keeps the keyboard", async () => {
+		const before = [await drawn(MAIN), await box(pullControl(MAIN))];
+		await page.click(pullControl(MAIN));
+		await shows(MARK, "the mark showed");
+		expect([await drawn(MAIN), await box(pullControl(MAIN))]).toEqual(before);
+		expect(await page.evaluate<string[]>(`(() => { const control = document.querySelector(${JSON.stringify(pullControl(MAIN))}); return [control.textContent, control.getAttribute("aria-busy"), control.getAttribute("aria-disabled")]; })()`)).toEqual(["2", "true", "true"]);
+		await page.click(pullControl(MAIN));
+		expect(await requests()).toBe(1);
+		expect(await style(pullControl(MAIN))).toEqual(["default", "rgba(0, 0, 0, 0)"]);
+		expect(await page.evaluate<boolean>(`document.activeElement.matches(${JSON.stringify(pullControl(MAIN))})`)).toBe(true);
+		await release();
+		await gone(pullControl(MAIN), "the control went once the branch caught up");
+		await page.until(`document.activeElement?.classList.contains("row") === true`, "the keyboard went to the row");
+	}, 30_000);
+
+	test("the mark goes after a refusal and after a failure, and the arrow is back where it was", async () => {
+		for (const ending of ["local-changes", "failed"]) {
+			await page.evaluate(`window.timberTestEngine.endSyncActions(${JSON.stringify(ending)})`);
+			await page.evaluate(`window.timberTestEngine.holdSyncActions()`);
+			const before = await drawn(MAIN);
+			await startPull(MAIN);
+			await shows(MARK, "the mark showed");
+			await release();
+			await page.until(DIALOG_OPEN, "the dialog opened on what Git said");
+			await gone(MARK, "the mark went");
+			expect(await drawn(MAIN)).toEqual(before);
+			await page.press("Escape");
+			await page.until(DIALOG_CLOSED, "the dialog closed");
+		}
+	}, 30_000);
+
+	test("a primary checkout with no arrow shows the mark only while it pulls, level or diverged, and nothing on the row moves, narrow sidebar too", async () => {
+		for (const width of [null, 1]) {
+			// The store keeps the width no narrower than the narrowest sidebar.
+			if (width !== null) await page.evaluate(`window.timberTestStore.resizeSidebar(${width})`);
+			for (const counts of [{ ahead: 0, behind: 0 }, { ahead: 1, behind: 2 }]) {
+				await setCounts({ [MAIN]: counts });
+				await gone(pullControl(MAIN), "no Pull control at rest");
+				await page.evaluate(`window.timberTestEngine.endSyncActions(${JSON.stringify(counts.ahead > 0 ? "diverged" : "pulled")})`);
+				await page.evaluate(`window.timberTestEngine.holdSyncActions()`);
+				const before = await drawn(MAIN);
+				await startPull(MAIN);
+				await shows(MARK, "the mark showed");
+				expect(await drawn(MAIN)).toEqual(before);
+				// The mark covers neither the name nor a marker.
+				expect(await page.evaluate<boolean>(`(() => { const mark = document.querySelector(${JSON.stringify(pullControl(MAIN))}).getBoundingClientRect(); return [...document.querySelectorAll(${JSON.stringify(`${row(MAIN)} .row-name, ${row(MAIN)} .row > .row-line .sync`)})].every(element => element.getBoundingClientRect().right <= mark.left); })()`)).toBe(true);
+				await release();
+				await gone(MARK, "the mark went");
+				if (counts.ahead > 0) {
+					await page.until(DIALOG_OPEN, "the dialog opened on the refusal");
+					await page.press("Escape");
+					await page.until(DIALOG_CLOSED, "the dialog closed");
+				}
+				expect(await drawn(MAIN)).toEqual(before);
+			}
+		}
+	}, 30_000);
+
+	test("a control that goes while another stays gives the keyboard to the row, and Push never moves for the mark", async () => {
+		await setCounts({ [MAIN]: { ahead: 2, behind: 0 } });
+		const push = `${row(MAIN)} .sync.ahead.row-sync-button`;
+		await shows(push, "a Push control showed");
+		const before = await drawn(MAIN);
+		await startPull(MAIN);
+		await shows(MARK, "the mark showed");
+		expect(await drawn(MAIN)).toEqual(before);
+		expect(await page.evaluate<boolean>(`(() => { const mark = document.querySelector(${JSON.stringify(pullControl(MAIN))}).getBoundingClientRect(); return document.querySelector(${JSON.stringify(`${row(MAIN)} .row-name`)}).getBoundingClientRect().right <= mark.left && mark.right <= document.querySelector(${JSON.stringify(push)}).getBoundingClientRect().left; })()`)).toBe(true);
+		await page.evaluate(`document.querySelector(${JSON.stringify(push)}).focus()`);
+		// The counts are read again while the pull runs, and Push goes.
+		await setCounts({ [MAIN]: { ahead: 0, behind: 0 } });
+		await gone(push, "the Push control went");
+		await page.until(`document.activeElement?.matches(${JSON.stringify(`${row(MAIN)} .row`)}) === true`, "the keyboard went to the row");
+		await release();
+	}, 30_000);
+
+	test("the keyboard on a mark that goes with a refusal is on the row once the dialog closes", async () => {
+		await setCounts({ [MAIN]: { ahead: 2, behind: 0 } });
+		await startPull(MAIN);
+		await shows(MARK, "the mark showed");
+		await page.evaluate(`document.querySelector(${JSON.stringify(pullControl(MAIN))}).focus()`);
+		await release();
+		await page.until(DIALOG_OPEN, "the dialog opened on the refusal");
+		await gone(MARK, "the mark went");
+		await page.press("Escape");
+		await page.until(DIALOG_CLOSED, "the dialog closed");
+		await page.until(`document.activeElement?.matches(${JSON.stringify(`${row(MAIN)} .row`)}) === true`, "the keyboard went to the row");
+	}, 30_000);
+
+	test("two worktrees pulling at once each show their own mark, and no other row does", async () => {
+		await setCounts({ [AHEAD]: { ahead: 0, behind: 4 } });
+		await shows(pullControl(AHEAD), "a second Pull control showed");
+		await page.click(pullControl(MAIN));
+		await page.click(pullControl(AHEAD));
+		await page.until(`document.querySelectorAll(${JSON.stringify(MARK)}).length === 2`, "both showed their mark");
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll(${JSON.stringify(MARK)})].map(mark => mark.closest("[data-worktree-path]").dataset.worktreePath).sort()`)).toEqual([MAIN, AHEAD].sort());
+		await release();
+		await gone(MARK, "both marks went");
+	}, 30_000);
+});

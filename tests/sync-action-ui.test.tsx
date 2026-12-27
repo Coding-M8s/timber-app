@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SyncActionDialogView, type SyncActionDialogViewProps } from "../src/mainview/components/SyncActionDialog";
-import { WorktreeRow } from "../src/mainview/components/WorktreeRow";
+import { SyncActionButton, WorktreeRow } from "../src/mainview/components/WorktreeRow";
 import { createMockEngine, sampleRepositories, sampleTimberStatuses } from "../src/mainview/engine/mock";
 import type { SyncEnding } from "../src/mainview/engine/mock-sync";
 import { createAppStore } from "../src/mainview/store/store";
 import {
-	actionTargetOfWorktree, describeSyncCommands, describeSyncControls, describeSyncIntro, describeSyncRefusalNote, presentPublishResult, presentSyncResult, pullInsteadOfRebase, syncMenuEntries,
+	actionTargetOfWorktree, describeRowSyncControls, describeSyncCommands, describeSyncControls, describeSyncIntro, describeSyncRefusalNote, presentPublishResult, presentSyncResult, pullInsteadOfRebase, syncMenuEntries,
 } from "../src/mainview/sync-action-format";
 import { worktreeMenuChoice, worktreeMenuItems } from "../src/mainview/worktree-menu-format";
 import { BEING_REMOVED_REASON } from "../src/mainview/done-format";
@@ -379,12 +379,85 @@ describe("Pull without its dialog", () => {
 		expect(markup).not.toContain("aria-haspopup=\"dialog\"");
 	});
 
-	test("while one runs, the control and the menu entry are off", () => {
-		const pulling = { pullAsks: false, pulling: true };
+	const pulling = { pullAsks: false, pulling: true };
+	const row = (worktree: Worktree, options = pulling, extra: Partial<Parameters<typeof WorktreeRow>[0]> = {}) =>
+		renderToStaticMarkup(<WorktreeRow worktree={worktree} selected={false} onSelect={() => {}} onSyncAction={() => {}} syncOptions={options} {...extra} />);
+	const pullButton = (markup: string) => /<button type="button" class="sync behind row-sync-button"[^>]*>.*?<\/button>/.exec(markup)?.[0] ?? null;
+	const itemClass = (markup: string) => /^<div class="([^"]*)"/.exec(markup)![1]!;
+
+	test("while one runs, the control is busy with the working mark and its count, and the menu entry is off", () => {
 		expect(describeSyncControls(behind, pulling)[0]).toMatchObject({ busy: true, title: "Pulling origin/feat/x into feat/x." });
-		expect(renderToStaticMarkup(<WorktreeRow worktree={behind} selected={false} onSelect={() => {}} onSyncAction={() => {}} syncOptions={pulling} />)).toContain("aria-disabled=\"true\"");
+		const button = pullButton(row(behind))!;
+		expect(button).toContain("aria-disabled=\"true\"");
+		expect(button).toContain("aria-busy=\"true\"");
+		expect(button).toContain("status-glyph status-working");
+		// The mark takes the arrow's place.
+		expect(button.match(/<svg/g)).toHaveLength(1);
+		expect(button).toEndWith("</svg>3</button>");
+		// The count holds the place, so no other room is kept.
+		expect(itemClass(row(behind))).toBe("row-item with-sync");
+		const atRest = pullButton(row(behind, { pullAsks: false, pulling: false }))!;
+		expect(atRest).not.toContain("aria-busy");
+		expect(atRest).not.toContain("status-glyph");
 		expect(worktreeMenuItems(behind, false, pulling)[1]).toMatchObject({ id: "sync:pull", disabled: true, note: "Pulling now." });
 		expect(worktreeMenuChoice("/work/app", behind, "sync:pull", false, pulling)).toBeNull();
+	});
+
+	test("a row where no Pull control applies gets the mark alone, only while a pull runs", () => {
+		const level = { ...behind, sync: tracking(0, 0) };
+		expect(describeRowSyncControls(behind, pulling)).toEqual(describeSyncControls(behind, pulling));
+		expect(describeRowSyncControls(level)).toEqual([]);
+		expect(describeRowSyncControls(level, pulling)).toEqual([{ action: "pull", text: "", label: "Pulling origin/feat/x into feat/x", title: "Pulling origin/feat/x into feat/x.", opensDialog: false, busy: true }]);
+		expect(describeRowSyncControls({ ...behind, sync: tracking(2, 0) }, pulling).map(control => [control.action, control.text])).toEqual([["pull", ""], ["push", "2"]]);
+		// The list may be read again mid-pull and no longer name an upstream, or a branch.
+		for (const worktree of [{ ...behind, sync: null }, { ...behind, sync: { kind: "gone" as const, upstream: "origin/feat/x" } }]) {
+			expect(describeRowSyncControls(worktree, pulling).find(control => control.action === "pull")!.title).toBe("Pulling into feat/x.");
+		}
+		expect(describeRowSyncControls({ ...behind, branch: null }, pulling)).toHaveLength(1);
+		// Menus and the palette still list only what applies.
+		expect(syncMenuEntries(level, pulling)).toEqual([]);
+	});
+
+	test("the mark alone keeps room on the first line, never widening the second, and a diverged branch keeps its markers", () => {
+		const level = row({ ...behind, sync: tracking(0, 0) });
+		expect(itemClass(level)).toBe("row-item with-pull-room");
+		expect(level).toContain("aria-label=\"Pulling origin/feat/x into feat/x\"");
+		const diverged = row({ ...behind, sync: tracking(1, 3) });
+		expect(itemClass(diverged)).toBe("row-item with-pull-room");
+		expect(diverged).toContain("<span class=\"sync behind\"");
+		expect(pullButton(diverged)).not.toBeNull();
+		// Beside a Push control, the row keeps its room for that and for the mark.
+		expect(itemClass(row({ ...behind, sync: tracking(2, 0) }))).toBe("row-item with-sync with-pull-room");
+	});
+
+	test("a primary checkout that can pull with no count of its own keeps the room before the pull starts", () => {
+		const level: Worktree = { ...behind, primary: true, sync: tracking(0, 0) };
+		const idle = { pullAsks: false, pulling: false };
+		const pullInstead = pullInsteadOfRebase({ fallbackBase: "refs/remotes/origin/feat/x" }, { ...level, base: { kind: "unassigned" } }, idle);
+		expect(pullInstead).not.toBeNull();
+		expect(itemClass(row(level, idle, { pullInstead }))).toBe("row-item with-pull-room");
+		expect(itemClass(row(level, idle))).toBe("row-item");
+		expect(row(level, idle, { pullInstead })).not.toContain("row-sync");
+	});
+
+	test("a snoozed row shows the mark with no count while a pull runs, in room it kept", () => {
+		const snooze = { snoozed: true, note: null };
+		const atRest = row(behind, { pullAsks: false, pulling: false }, { snooze });
+		expect(atRest).not.toContain("row-sync");
+		expect(itemClass(atRest)).toBe("row-item snoozed with-pull-room");
+		const running = row(behind, pulling, { snooze });
+		expect(pullButton(running)).toContain("aria-busy=\"true\"");
+		expect(pullButton(running)).toEndWith("</svg></button>");
+		expect(itemClass(running)).toBe("row-item snoozed with-pull-room");
+		// Ahead, it says nothing of Push.
+		expect(row({ ...behind, sync: tracking(2, 0) }, pulling, { snooze })).not.toContain("sync ahead");
+	});
+
+	test("a Push that cannot be pressed, as on a phone that is not connected, is not said to be busy", () => {
+		const push = { ...describeSyncControls({ ...behind, sync: tracking(2, 0) })[0]!, busy: true };
+		const markup = renderToStaticMarkup(<SyncActionButton control={push} onChoose={() => {}} onFocus={() => {}} onBlur={() => {}} />);
+		expect(markup).not.toContain("aria-busy");
+		expect(markup).not.toContain("status-glyph");
 	});
 
 	test("a repository that skips it pulls at once and says so in a toast, with no dialog", async () => {

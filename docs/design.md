@@ -1325,6 +1325,16 @@ change them here first when they change.
   the commands that ran. Push always shows its dialog.
   While Ask is off the repositories' switches are disabled and keep what
   they are set to.
+- While a pull runs without the dialog, the down arrow of the row's Pull
+  control is the working mark, turning, with the count beside it. The
+  control keeps its size and the keyboard, takes no click, has no hover
+  highlight, and says it is busy (`aria-busy`). A row with no Pull control,
+  such as a primary checkout that is not behind, or a snoozed row, shows
+  the mark alone where the control would be, only while the pull runs. Such
+  a row keeps room at the end of its first line whenever Pull can be chosen
+  for it, so nothing moves when the mark comes or goes. The mark stands
+  still as every working mark does (see Look). The pull ends as above: a
+  toast, or the dialog, and the mark goes.
 - A branch that is ahead and not behind gets a Push control in place of its
   up arrow and count, drawn the same way. It opens a dialog that shows
   `timber publish --result-file <temporary file> -- <worktree>` before it

@@ -2988,7 +2988,10 @@ engine call, one dialog, and one kind of row control.
   dialog, so the choice is made there: a pull that skips it runs at once
   through `runSyncAction`, with the same commands and checks, as a
   `pull-worktree` operation that turns the row's control and the menu and
-  palette entries off until it ends. One that worked gives the dialog's
+  palette entries off until it ends. The row draws the working mark on that
+  control meanwhile; where no Pull control applies, `describeRowSyncControls`
+  (`src/mainview/sync-action-format.ts`) adds one that is the mark alone,
+  which only the sidebar's row asks for. One that worked gives the dialog's
   toast. A refusal or a failure opens the dialog on that outcome (`ended`
   on the request), with Git's words and the commands, unless another
   dialog is open, which it would replace: a problem toast says what Git
