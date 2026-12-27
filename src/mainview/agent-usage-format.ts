@@ -69,7 +69,9 @@ export function resetQuestion(resets: UsageResets, agentName: string): string {
 
 /** What using a reset came to, in words. */
 export function resetOutcomeText(outcome: UsageResetOutcome): string {
-	if (outcome === "reset" || outcome === "already-redeemed") return "Limits reset.";
+	if (outcome === "reset") return "Limits reset.";
+	// Also said for a press whose answer was lost long ago, so it does not say this press reset anything.
+	if (outcome === "already-redeemed") return "An earlier try already reset the limits, so no second reset was used.";
 	if (outcome === "nothing-to-reset") return "Nothing to reset yet, so no reset was used.";
 	if (outcome === "no-credit") return "No resets left.";
 	return "Could not use a reset. Trying again never uses a second one.";

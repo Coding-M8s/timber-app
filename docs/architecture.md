@@ -13599,10 +13599,36 @@ one can be read.
   tokens, so only its name leaves (`planAccount` in
   `src/shared/plan-limits-shown.ts`). A change is told to the phones
   (`planLimitsChanged`), and `Engine.readPlanLimits` is answered from memory, so
-  an open phone asks no client and no vendor. An account the window drops before
+  an open phone asks no client and no vendor until the person presses Refresh or
+  uses a reset. Unlike the window's readout, opening the sheet reads nothing. An account the window drops before
   its next read, for a row whose limits went off or a changed key, is dropped
   there at once too. The readings Dispatch, a plan, and the worker limits make
-  for themselves are not shown until the window reads. A phone cannot use a reset: `useUsageReset` is not one of its methods.
+  for themselves are not shown until the window reads.
+- **One panel.** The phone's sheet is the window's own panel
+  (`src/mainview/components/LimitsPanel.tsx`, issue 1357), which reads no store:
+  the window hands it its rows as `PlanAccount`s, the phone what it was sent.
+  Its `phone` prop holds the differences: a close button, buttons off without the
+  desktop, the account's name in a reset's question, and what to do in words that
+  point at the desktop. `src/phone/styles.css` sizes its classes for a finger.
+- **Refresh from a phone** (issue 1357). `refreshPlanLimits` is a phone method
+  with no permission of its own. It takes nothing, or a name the phone was shown.
+  The main process reads with `fresh`, keeps the answer for the phones
+  (`readAnew` in `src/bun/shown-limits.ts`), and tells the window
+  (`agentUsageChanged`), whose own read is answered from that one. It never uses
+  a reset. The window itself asks `agentUsage`, which a phone cannot: its answer
+  carries the saved rows.
+- **A reset from a phone** (issue 1357). `useUsageReset` is a phone method that
+  writes, with no permission of its own: a paired phone can already start agents
+  that use the plan. It takes only a saved agent's name and the press's id
+  (`src/shared/phone/usage-params.ts`), and the phone's rule
+  (`src/bun/phone-handlers.ts`) uses a reset only for an account in what the
+  phone was shown. The answer is the outcome alone. Then, whatever it came to,
+  the main process reads that account anew, as Refresh does, without waiting for
+  it. Accounts whose 5 minutes are up are asked in such a read too. The phone keeps each press's id
+  (`src/phone/usage-resets.ts`), also over a reload of the page
+  (`timber-phone-reset-attempts`), until it gets an answer that is not a failure.
+  The ids go when the phone forgets its desktop or pairs with another, not when
+  the connection is lost. The demo's reset is the mock engine's.
 - **What leaves.** Only the windows, and the time a client gives for them. What a client printed or a vendor
   answered stays in the main process's memory, is never logged or stored,
   and no part of it is in the answer.
@@ -13652,11 +13678,21 @@ one can be read.
   `alreadyRedeemed`; anything else, an error, or no answer is `failed`.
   This is the only request the app sends that changes an account.
   - One reset at a time for an account: a second ask while one runs shares
-    it.
+    it. The window and each phone make their own ids, so the reader also
+    decides the key it sends (issue 1357): the one this id was sent before,
+    else the one of the reset under way, else the one of a reset of the account
+    that got no answer, else the id itself. So a press asked again after a lost
+    answer, on whichever side, never uses a second reset. The reader keeps this
+    in memory, the last 50 ids of an account: after the app starts again it
+    knows none, and an ask that had been given another's key is then sent its
+    own.
+  - A read begun before a reset, or before one that got no answer, keeps
+    nothing: its client is stopped, and the next read asks again.
   - The store (`AppStore.useUsageReset`) makes the attempt key with
     `crypto.randomUUID()` and keeps it after a failure, so trying again is
     the same attempt and never uses a second reset. Codex answers a repeated
-    key that already reset with `alreadyRedeemed`.
+    key that already reset with `alreadyRedeemed`, which both sides say as "An
+    earlier try already reset the limits, so no second reset was used."
   - After `reset` or `alreadyRedeemed`, the account's 5 minutes are dropped
     and the store reads the limits again with `fresh`.
   - A change of key or of the limits' switch does not stop a reset under

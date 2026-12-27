@@ -43,6 +43,8 @@ export const REQUEST_TIME_LIMITS = {
 	// Each client may take 20 seconds, after its status command.
 	agentUsage: 60_000,
 	useUsageReset: 60_000,
+	// A phone's Refresh reads the limits as `agentUsage` does.
+	refreshPlanLimits: 60_000,
 	// Timber runs once per Claude Code Config folder, one after another, each allowed 30 seconds (issue 776).
 	agentSkill: 120_000,
 	changeAgentSkill: 240_000,

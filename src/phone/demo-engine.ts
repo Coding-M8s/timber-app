@@ -9,7 +9,7 @@ import { type MockSessionStorage, memorySessionStorage } from "../mainview/engin
 import type { PhoneEngine, PhoneHandover, PhoneLive, PhonePush, PhoneTerminals } from "../shared/phone/methods";
 import { type PhoneFileEditing, saveIfUnchanged } from "../shared/phone/file-saves";
 import type { PhoneClips } from "../shared/phone/clips";
-import { planAccount } from "../shared/plan-limits-shown";
+import { type PlanLimitsShown, planAccount } from "../shared/plan-limits-shown";
 import { removeWithSessions } from "../shared/phone/remove-with-sessions";
 import { b64 } from "../shared/phone/secure-channel";
 import { createUploadLedger } from "../shared/phone/upload-ledger";
@@ -313,11 +313,32 @@ export function demoFileEditing(engine: Pick<Engine, "readWorktreeFile" | "write
  * when the demo changes the sidebar. Its fetches show only Fetch now's answer, as before the current desktop wired
  * the demo as it wires a desktop (issue 1078): the mock's `fetchChanged` is not passed on.
  */
-export function demoLive(engine: Pick<Engine, "onDispatchesChanged" | "agentUsage">): PhoneLive & Pick<PhoneEngine, "onFetchChanged" | "readShowOrchestration" | "readPlanLimits"> {
+export function demoLive(engine: Pick<Engine, "onDispatchesChanged" | "agentUsage" | "useUsageReset" | "refreshPlanLimits">): PhoneLive & Pick<PhoneEngine, "onFetchChanged" | "readShowOrchestration" | "readPlanLimits" | "useUsageReset" | "refreshPlanLimits"> {
+	// No window reads them here, so the demo reads the mock's sample limits itself (issue 1193).
+	const readPlanLimits = async () => ({ accounts: (await engine.agentUsage()).map(planAccount), colors: {} });
+	const listeners = new Set<(state: PlanLimitsShown) => void>();
+	const { useUsageReset, refreshPlanLimits } = engine;
+	const tellLimits = async () => {
+		const shown = await readPlanLimits();
+		for (const listener of listeners) listener(shown);
+	};
 	return {
-		// No window reads them here, so the demo reads the mock's sample limits itself (issue 1193).
-		readPlanLimits: async () => ({ accounts: (await engine.agentUsage()).map(planAccount), colors: {} }),
-		onPlanLimitsChanged: () => () => undefined,
+		readPlanLimits,
+		onPlanLimitsChanged: listener => {
+			listeners.add(listener);
+			return () => void listeners.delete(listener);
+		},
+		// The mock's pretend reset, which asks no vendor, with the new numbers told as a desktop tells them (issue 1357).
+		useUsageReset: async request => {
+			const outcome = await useUsageReset(request);
+			await tellLimits();
+			return outcome;
+		},
+		// The mock's pretend read, so Refresh says when it was read anew.
+		refreshPlanLimits: async request => {
+			await refreshPlanLimits(request);
+			await tellLimits();
+		},
 		onFetchChanged: () => () => undefined,
 		onAgentsChanged: () => () => undefined,
 		onChopOptionsChanged: () => () => undefined,

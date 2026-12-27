@@ -449,7 +449,9 @@ and lets `openTerminal` start the orchestrator (see
 Issue 1193 adds the read `readPlanLimits`, with no arguments: the plan limits
 the window shows and their colors, answered from the desktop's memory (see
 [Issue 1193](#issue-1193-plan-limits-on-every-screen)). `agentUsage`, which may
-ask a vendor, `useUsageReset`, and the calls about API keys are not on the list.
+ask a vendor, and the calls about API keys are not on the list. Issue 1357 adds
+the writes `refreshPlanLimits` and `useUsageReset` (see
+[Refresh and resets](#issue-1357-refresh-and-limit-resets)).
 Issue 862 added the write `widenTerminal`; issue 1220 removed it (see
 [the desktop keeps its size](#issue-1220-the-desktop-keeps-its-size)).
 Issue 819 adds three reads for the Pull request tab: `readPullRequestComments`
@@ -5743,12 +5745,14 @@ home-screen app:
 - **The numbers.** The desktop reads them as it always does: at start, when its
   window gets the focus back, when its readout opens or is refreshed, and after a
   save of the agents or a key. The phone gets what that readout was last given,
-  and every change of it (`src/bun/shown-limits.ts`). It never asks: an open phone
-  makes the desktop ask no vendor more often. So numbers can be as old as the
-  desktop's own, and each account says when it was read.
+  and every change of it (`src/bun/shown-limits.ts`). Opening the sheet asks
+  nothing: an open phone makes the desktop ask no vendor more often until the
+  person presses Refresh or uses a reset (issue 1357, below). So numbers can be
+  as old as the desktop's own, and each account says when it was read.
 - **What is sent.** Each account's row name, agent, windows, reset times, count and
   titles of free resets, and when it was read, with the readout's colors. No
-  command, config folder, key, or token. A phone cannot use a reset.
+  command, config folder, key, or token. A phone can use a reset (issue 1357,
+  below).
 - **Lost connection.** The last numbers stay while the page is open, and the sheet
   says they are the last the desktop sent. A desktop that was restarted and has
   read nothing yet takes none of them away. A page opened again starts with none.
@@ -5771,6 +5775,41 @@ iPhone still has to check, in Safari and in the home-screen app:
   tap or a scroll inside leaves it open.
 - That the numbers change when they change on the desktop, and stay after the
   phone loses the connection.
+
+## Issue 1357: Refresh and limit resets
+
+The Plan limits sheet is the desktop's popover as a sheet, so what it can do
+there it can do here: **Refresh**, a Refresh for each account when there are two
+or more, and **Use a reset** for a Codex account that holds free resets. API
+keys, the colors, and signing in stay on the desktop.
+
+- **Refresh** has the desktop read the limits now, every account or one. The
+  read times say "Reading..." meanwhile. It never uses a reset.
+- **A reset asks first**, in the desktop's words: which reset, that it resets the
+  limits now, and that it cannot be undone, then the account's name. Cancel comes
+  first. A question whose facts changed meanwhile goes.
+- **The desktop uses it**, as its own button does, running Codex itself. The phone
+  sends only the account's name and an id for the press, and gets only what it
+  came to. Neither needs a permission in Settings, Phone, and there is no setting.
+- **One press, one reset.** A second tap does nothing. After a lost connection or
+  no answer, pressing again sends the same id, also after the page was loaded
+  again, and the desktop sends Codex the same key. The window asking at the same
+  time shares the phone's reset.
+- **The result** is said under the account: reset, nothing to reset yet, none
+  left, an earlier try had already reset them, or could not. The desktop then
+  reads the account again, so the numbers and the count change on the phone and
+  the desktop. Until they arrive after a reset, the button stays off.
+- **Lost connection.** The buttons are off and the sheet says why.
+- **The demo** has the buttons. Its read and its reset are pretend and ask no one.
+
+The desktop remembers the ids only while it runs
+([Plan limits](architecture.md#plan-limits)).
+
+### Not checked on a real phone
+
+Checked in headless Chrome at 320px, upright and sideways
+(`tests/phone-plan-limits-browser.test.ts`), with stand-ins for Codex. No iPhone
+was used, and no real reset.
 
 ## Not yet
 

@@ -130,6 +130,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		// No agent gives plan limits. Their own tests are in plan-limits.test.tsx.
 		agentUsage: async () => [],
 		useUsageReset: async () => "failed",
+		refreshPlanLimits: async () => {},
 		agentUsageKeys: async () => ({ agents: [], problem: null }),
 		setAgentUsageKey: async () => ({ agents: [], problem: null }),
 		// Icons as the mock acts them out. Their own tests are in sidebar-icons-ui.test.tsx.

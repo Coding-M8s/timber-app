@@ -564,6 +564,8 @@ export interface MockEngine extends Engine, CrewControls, TerminalControls, Timb
 	announcePullRequestsChange(repository: string): void;
 	/** Report that a phone turned a bot of a repository on or off, as the main process would (see `Engine.onBotsChanged`). */
 	announceBotsChange(repository: string): void;
+	/** Report that a phone's Refresh or limit reset had the limits read anew, as the main process would (see `Engine.onAgentUsageChanged`). */
+	announceAgentUsageChange(): void;
 	/**
 	 * Report that a repository changed every `milliseconds`, as the file watch does while an agent writes, or pass
 	 * null to stop (so does anything that is not above zero). With `adding`, each report first adds a new untracked file to the repository's worktrees that
@@ -1863,6 +1865,11 @@ export function createMockEngine(
 			return answer;
 		},
 	};
+	/** As the main process reads anew for a phone's Refresh, and has the window ask again. */
+	const refreshPlanLimits: Engine["refreshPlanLimits"] = async ({ name }) => {
+		await usage.agentUsage(name === undefined ? { fresh: true } : { fresh: true, name });
+		emit("agentUsageChanged");
+	};
 	/** An update the pretend tracker took, with its assignee set as `--assignee` would; someone it would not take fails, and nothing was written. */
 	function assignInMock(repository: string, key: string, assignee: string, result: Extract<IssueUpdateResult, { outcome: "updated" }>): IssueUpdateResult {
 		const set = result.tracker === null ? undefined : assigned(repository, result.tracker, key, assignee);
@@ -2068,6 +2075,7 @@ export function createMockEngine(
 		...createMockAgentSkill(() => preferences.agents),
 		...signIns,
 		...usage,
+		refreshPlanLimits,
 		...createMockPhone(emit),
 		...timberConfig,
 		...createMockThemeFiles(),
@@ -2790,6 +2798,7 @@ export function createMockEngine(
 		},
 		readBotOverview: async repository => current.some(each => each.path === repository) ? structuredClone(botOverviews.get(repository) ?? UNREAD_BOTS) : botsNotListed(repository),
 		announceBotsChange: repository => emit("botsChanged", repository),
+		announceAgentUsageChange: () => emit("agentUsageChanged"),
 		statusSeen: ({ id, kind }) => terminals.see(id, kind),
 		forcePushSeen(next) {
 			seen.push(structuredClone(next));

@@ -179,9 +179,12 @@ change them here first when they change.
   second. While it runs the button reads "Resetting..." and is disabled.
   Then a status line says what it came to:
   - "Limits reset.", and the limits are read again at once;
+  - "An earlier try already reset the limits, so no second reset was used.",
+    with the limits read again too;
   - "Nothing to reset yet, so no reset was used.";
   - "No resets left.";
   - "Could not use a reset. Trying again never uses a second one."
+  The question goes when what it says changes, as when the count does.
   An account with no resets shows no line, only the last status.
   Claude Code, Cursor, and OpenCode have no resets.
   Cursor (issue 556) shows "Included" (its month's included usage), "Auto",
@@ -5805,14 +5808,27 @@ account counts by its first window that is not one model's, such as a monthly or
 a weekly one. A model's window never shows there. Its accessible name says which
 account and window it is. It is hidden
 where the desktop's readout is hidden, and the switch then says why. A tap opens
-"Plan limits", a bottom sheet over the screen, which stays as it was: one section
+"Plan limits", a bottom sheet over the screen, which stays as it was. It is the
+desktop's popover as a sheet, with its Refresh and, with two or more accounts, one
+per account, each at least 44px: one section
 per account with its mark, name, and "Read 2 min ago", then each window's label,
 percent, bar, and reset time in the phone's local time, a model's windows under
 "<model> only", the line about older numbers where the desktop has it, and an
 account without numbers with what to do on the desktop. A Codex account's free
-resets are counted, with no button: a reset is used on the desktop. With the
-connection lost the last numbers stay, and the sheet says they are the last the
-desktop sent. An X of at least 44 by 44px at the top right, beside the title,
+resets are counted, with "Use a reset" beside the count (issue 1357), at least
+44px high; an account with none, and an agent without resets, has no button. A
+tap asks in place of the count and its button, in the desktop's words and then "Account: <name>.",
+with Cancel first and focused, then "Use reset". Nothing is used before that.
+The question goes if what it says changes meanwhile. While the desktop works the
+button reads "Resetting..." and is off, and closing the sheet loses nothing.
+Then a status line under the account says what it came to, in the words of the
+desktop's readout, and stays also when no reset is left. After a reset the button
+stays off until the numbers from after it arrive. Refresh has the desktop read
+the limits now: the read times say "Reading...", and every Refresh and reset
+button waits. Every Refresh also waits while a reset runs. Refresh never uses a
+reset. With the connection lost the last numbers stay, those buttons are off, and
+the sheet says "Not connected. These are the last numbers the desktop sent.
+Connect to refresh or use a reset." An X of at least 44 by 44px at the top right, beside the title,
 read as "Close", stays in view while the accounts scroll (issue 1339). It, a
 tap on the dimmed area outside the sheet, or the back gesture closes it.
 Every text field on the phone is 16px (the page's one rule for `input`,

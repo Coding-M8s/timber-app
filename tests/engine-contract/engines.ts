@@ -13,7 +13,8 @@ import { createSlackTokens, slackTokensFilePath } from "../../src/bun/slack-toke
 import { type By, type WindowCore, createEngineCore } from "../../src/bun/engine-core";
 import type { PhoneCore } from "../../src/bun/phone-handlers";
 import { createDispatchedWorkers } from "../../src/bun/dispatched-workers";
-import { createShownLimits } from "../../src/bun/shown-limits";
+import { createShownLimits, readAnew } from "../../src/bun/shown-limits";
+import { createUsageReader } from "../../src/bun/agent-usage";
 import { createAppOrchestration, createListParts, createSessionParts } from "../../src/bun/engine-parts";
 import type { Orchestration } from "../../src/shared/orchestration-wiring";
 import { createSettingsHolder } from "../../src/bun/settings";
@@ -51,7 +52,7 @@ export type ContractEngine = Pick<Engine,
 	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "readMergedName" | "readPlanLimits" | "changeDispatchQueue"
 	| "savePreferences" | "readDispatchAgents" | "listArenaModels" | "listArenaTools" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys"
 	| "readBackups" | "deleteBackup" | "readCrewQuestions" | "answerCrewQuestion" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readOrchestratorSwitch" | "changeOrchestrator" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard"
-	| "listPhoneReports"
+	| "listPhoneReports" | "useUsageReset" | "refreshPlanLimits"
 >;
 
 /** The name of the shell that sleeps in the linked worktree. */
@@ -386,12 +387,16 @@ function bunEngineBy(by: By): EngineFactory {
 			tell: { dispatches: () => {}, followUps: () => {}, workerLimits: () => {}, reviewLoops: () => {}, crewPlan: () => {}, orchestratorSwitch: () => {} },
 		});
 		crewHeard = orchestration.crew;
+		// The window reads no plan limits here, so there are none to show a phone yet. The reader is the real one over no saved agent, so nothing is run and no vendor is asked.
+		const planLimits = createShownLimits(() => {});
+		const usage = createUsageReader({ agents: async () => [], locate: () => ({ state: "not-found" }), signIn: async () => null });
 		const phoneReports = createPhoneReports({ folder: phoneReportsFolder(settingsFile), version: "0.0.0" });
 		const parts = fakeEngineParts({
 			...sessionParts,
 			phoneReports,
-			// The window reads no plan limits here, so there are none to show a phone yet.
-			planLimits: createShownLimits(() => {}),
+			planLimits,
+			usage,
+			readLimitsAgain: name => readAnew(planLimits, () => usage.read(name === undefined ? { fresh: true } : { fresh: true, name }), () => {}),
 			// One shell sleeps in each worktree. What the saved sessions keep is tests/session-layout.test.ts's.
 			saved: {
 				sleepingIn: worktree => {

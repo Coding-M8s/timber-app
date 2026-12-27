@@ -179,6 +179,8 @@ export const ENGINE_EVENTS = {
 	appUpdateChanged: { audience: "window", open: asIs<AppUpdateState>() },
 	/** Where turning speech into text stands, each time it changes, a download at each whole percent (issue 922). Never holds audio or words. */
 	speechChanged: { audience: "window", open: asIs<SpeechStatus>() },
+	/** A paired phone's Refresh or limit reset (issue 1357) had the limits read anew: ask `agentUsage` for them. */
+	agentUsageChanged: { audience: "window", open: nothing },
 	/** The paired phones, each time one pairs, connects, disconnects, or is removed. */
 	phonesChanged: { audience: "window", open: ({ phones }: { phones: PairedPhone[] }) => phones },
 	/** The problem reports paired phones sent, each time one is saved (issue 1188), the newest first. */

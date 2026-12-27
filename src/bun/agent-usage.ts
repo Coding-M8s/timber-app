@@ -65,7 +65,10 @@ export interface UsageReader {
 	 * Use one of the account's free resets (Codex): the account the saved row
 	 * named `name` reads, whose client has resets. Its own executable is run
 	 * as for a read, sent `attempt` as the attempt's key, and killed once it
-	 * answered. A reset under way for the account is shared. Once the windows
+	 * answered. A reset under way for the account is shared. While one of the
+	 * account got no answer, the next is sent its key, and an attempt asked
+	 * again is sent what it was sent before, so no press uses a second reset
+	 * (in memory: the app's next start knows none of them). Once the windows
 	 * were reset, the next read asks at once. "failed" when the row reads no
 	 * such account, or nothing could be read.
 	 */
@@ -134,6 +137,42 @@ function accountFrom(asked: AgentSetting, row: RowAgent, environment: Record<str
 
 const keyAccount = (agent: AgentId): string => JSON.stringify(["key", agent]);
 
+/** How many attempts' keys an account keeps, the oldest going first. */
+const KEPT_ATTEMPTS = 50;
+
+/**
+ * The key to send for an ask (issue 1357), so that one press never uses two resets: the one this attempt was sent
+ * before, else the one of the reset under way, else the one still unanswered, else the attempt's own.
+ */
+function keyFor(account: Account, attempt: string): string {
+	const sent = account.sentAs.get(attempt);
+	if (sent !== undefined) return sent;
+	const key = account.resetting?.key ?? account.unanswered ?? attempt;
+	account.sentAs.set(attempt, key);
+	if (account.sentAs.size > KEPT_ATTEMPTS) account.sentAs.delete(account.sentAs.keys().next().value!);
+	return key;
+}
+
+/**
+ * What a reset changes of what is known. A question begun before it may answer the numbers from before, so it is
+ * stopped and keeps nothing, and the next read asks at once. One that got no answer may have reset them too.
+ */
+function afterReset(account: Account, key: string, outcome: UsageResetOutcome): void {
+	if (outcome === "failed") account.unanswered = key;
+	else if (account.unanswered === key) account.unanswered = null;
+	if (outcome === "nothing-to-reset" || outcome === "no-credit") return;
+	if (account.running !== null) {
+		account.generation += 1;
+		account.running = null;
+		account.askedAt = null;
+		account.kill?.();
+	}
+	if (outcome === "failed") return;
+	// Its windows changed: the next read asks at once, whatever the 5 minutes.
+	account.askedAt = null;
+	account.lastRead = null;
+}
+
 /** What is read of a vendor's answer at most; an answer is far shorter. */
 const ANSWER_BYTES = 64 * 1024;
 
@@ -190,8 +229,12 @@ interface Account {
 	/** The last numbers it gave, kept while it answers nothing readable (`planFor`). */
 	lastRead: Account["reading"];
 	running: Promise<void> | null;
-	/** A reset under way, which a second ask shares. */
-	resetting: Promise<UsageResetOutcome> | null;
+	/** A reset under way, which a second ask shares, and the key it was sent. */
+	resetting: { key: string; done: Promise<UsageResetOutcome> } | null;
+	/** The key of a reset that got no readable answer: the next reset of the account sends it again, whoever asks. */
+	unanswered: string | null;
+	/** The key sent for each attempt asked, so an ask that shared a reset, or was sent an unanswered key, is sent it again. */
+	sentAs: Map<string, string>;
 	/** Stops the question under way: kills the client, or aborts the requests. */
 	kill: (() => void) | null;
 	/** Bumped when its limits are turned off or its key changes, so a question under way then keeps nothing. */
@@ -239,7 +282,7 @@ export function createUsageReader(dependencies: UsageReaderDependencies): UsageR
 	function accountOf(name: string): Account {
 		const known = accounts.get(name);
 		if (known !== undefined) return known;
-		const account: Account = { askedAt: null, reading: null, lastRead: null, running: null, resetting: null, kill: null, generation: 0 };
+		const account: Account = { askedAt: null, reading: null, lastRead: null, running: null, resetting: null, unanswered: null, sentAs: new Map(), kill: null, generation: 0 };
 		accounts.set(name, account);
 		return account;
 	}
@@ -370,19 +413,16 @@ export function createUsageReader(dependencies: UsageReaderDependencies): UsageR
 			if (found === undefined) return "failed";
 			const [accountName, entry] = found;
 			const account = accountOf(accountName);
-			if (account.resetting !== null) return account.resetting;
-			const resetting = resetClient(entry, attempt).then(outcome => {
-				// Its windows changed: the next read asks at once, whatever the 5 minutes.
-				if (outcome === "reset" || outcome === "already-redeemed") {
-					account.askedAt = null;
-					account.lastRead = null;
-				}
+			const key = keyFor(account, attempt);
+			if (account.resetting !== null) return account.resetting.done;
+			const done = resetClient(entry, key).then(outcome => {
+				afterReset(account, key, outcome);
 				return outcome;
 			}).finally(() => {
 				account.resetting = null;
 			});
-			account.resetting = resetting;
-			return resetting;
+			account.resetting = { key, done };
+			return done;
 		},
 		async planFor(row) {
 			if (stopped) return null;

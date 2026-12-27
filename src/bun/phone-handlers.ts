@@ -1,4 +1,5 @@
 import type { IssueUpdateResult } from "../shared/bots";
+import { messageOf } from "../shared/error-message";
 import type { Engine } from "../shared/engine";
 import { dispatchesForPhone } from "../shared/dispatch";
 import type { IssueDetailsRequest } from "../shared/issue-details";
@@ -13,6 +14,7 @@ import type { CommitHistory } from "./commit-history";
 import type { Done } from "./done";
 import { type LaunchFinders, findListedWorktree } from "./listed-worktree";
 import { type PhoneAttempts, createPhoneAttempts } from "./phone-attempts";
+import type { ShownLimits } from "./shown-limits";
 import type { PhoneHandlers } from "./phone-bridge";
 import type { CrewPlanRunner } from "../shared/crew-plan-runner";
 import { crewHandlers } from "./phone-crew";
@@ -42,6 +44,9 @@ export type PhoneCore = {
 		: Engine[Method];
 };
 
+/** Whether the phone's sheet shows an account of that name. */
+const isShown = (parts: Pick<PhoneRuleParts, "planLimits">, name: string): boolean => parts.planLimits.accounts()?.some(account => account.name === name) === true;
+
 /** What the phone's rules read besides the window's requests. */
 export interface PhoneRuleParts {
 	repositories: { includes(path: string): Promise<boolean> };
@@ -50,6 +55,10 @@ export interface PhoneRuleParts {
 	/** How a worktree is found for a stamp, which is asked for every few seconds: the last listing is enough (see ./listed-worktree.ts). */
 	find: LaunchFinders;
 	wakes: Pick<SessionWakes, "wake">;
+	/** The plan limits the window was last given, which a phone is shown (see ./shown-limits.ts). */
+	planLimits: Pick<ShownLimits, "accounts">;
+	/** Read the limits anew, every account or one, for the phones and the window (`readAnew`). */
+	readLimitsAgain(name?: string): Promise<void>;
 	crewPlans: Pick<CrewPlanRunner, "decide" | "decideAsk">;
 	phone: { commitHistory: CommitHistory; textSearch: Pick<WorktreeTextSearch, "search"> };
 	botSwitch: { byPhone(repository: string, name: string, on: boolean, whyGone: WhyNot): ReturnType<Engine["setBotEnabled"]> };
@@ -196,6 +205,14 @@ function phoneRules(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRulePar
 			if (settings !== null && !settings.use) return { outcome: "unsupported", message: "Use chops is off in Settings, Chops on the desktop. Nothing was started." };
 			return shared.runChop(request);
 		},
+		// Issue 1357. Only an account the phone's sheet shows. What it came to may not be heard for long, so the new numbers follow on their own.
+		useUsageReset: async request => {
+			if (!isShown(parts, request.name)) return "failed";
+			const outcome = await shared.useUsageReset(request);
+			void parts.readLimitsAgain(request.name).catch(error => console.warn(`Could not read the plan limits after a reset: ${messageOf(error)}`));
+			return outcome;
+		},
+		refreshPlanLimits: async request => request.name === undefined || isShown(parts, request.name) ? shared.refreshPlanLimits(request) : undefined,
 		createPullRequest: request => parts.createPullRequest(request, "phone"),
 		runSyncAction: request => parts.runSyncAction(request, "phone"),
 		// Issue 1093. The board shows on a phone only while Orchestration is on at the desktop, and never what went wrong.

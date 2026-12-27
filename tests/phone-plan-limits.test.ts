@@ -1,16 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { createShownLimits } from "../src/bun/shown-limits";
+import { createShownLimits, readAnew } from "../src/bun/shown-limits";
 import { planLimitsColor } from "../src/mainview/plan-limits-colors";
 import { appearanceTheme, phoneSurface } from "../src/phone/appearance";
 import { buttonLabel, buttonLimit, heardLimits, hiddenReason, shownAccounts, statusHint } from "../src/phone/plan-limits";
 import { PlanLimitsButton } from "../src/phone/screens/parts";
+import { awaitsNewNumbers, createUsageResets } from "../src/phone/usage-resets";
 import { PlanLimitsContext, type PlanLimitsOpener } from "../src/phone/use-plan-limits";
 import type { AgentSetting } from "../src/shared/agent";
-import type { AgentUsage, UsageReading } from "../src/shared/agent-usage";
+import type { AgentUsage, UsageReading, UsageResetOutcome } from "../src/shared/agent-usage";
 import { contrastRatio } from "../src/shared/color";
 import { PHONE_METHODS } from "../src/shared/phone/methods";
+import { readUsageRefreshParams, readUsageResetParams } from "../src/shared/phone/usage-params";
 import { UI_COLOR_PROPERTIES, type UiColor } from "../src/shared/theme";
 import { type PlanAccount, type PlanLimitsShown, planAccount, readPlanLimitsShown } from "../src/shared/plan-limits-shown";
 import { phoneCoreOf } from "./support/engine-parts";
@@ -44,8 +46,8 @@ describe("what leaves the desktop (issue 1193)", () => {
 		expect(readPlanLimitsShown({ accounts: [sent], colors: {} })).toEqual({ accounts: [sent], colors: {} });
 	});
 
-	test("a phone can neither use a reset nor ask a vendor", () => {
-		for (const name of ["useUsageReset", "agentUsage", "setAgentUsageKey", "agentUsageKeys"]) expect(Object.hasOwn(PHONE_METHODS, name)).toBe(false);
+	test("a phone can neither ask a vendor nor read or set a key", () => {
+		for (const name of ["agentUsage", "setAgentUsageKey", "agentUsageKeys"]) expect(Object.hasOwn(PHONE_METHODS, name)).toBe(false);
 	});
 
 	test("a phone's read is answered from memory and the saved colors", async () => {
@@ -204,5 +206,180 @@ describe("the plan limits' button (issue 1193)", () => {
 		expect(draw([account("Claude", read(91))])).toContain("limits-open limits-open-warn");
 		expect(draw([account("Claude", read(42))])).not.toContain("limits-open-warn");
 		expect(draw([account("Claude", { state: "unavailable" })])).toContain(">-</span>");
+	});
+});
+
+const ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
+describe("a reset asked by a phone (issue 1357)", () => {
+	function phone() {
+		const asked: string[] = [];
+		const { limits } = shownLimits();
+		const core = phoneCoreOf({
+			planLimits: limits,
+			usage: { useReset: async (name, attempt) => (asked.push(`use ${name} ${attempt}`), "reset") },
+			readLimitsAgain: async name => void asked.push(`read ${name ?? "all"}`),
+		});
+		return { asked, limits, core };
+	}
+
+	test("only an account the sheet shows; then its limits are read again", async () => {
+		const { asked, limits, core } = phone();
+		expect(await core.useUsageReset({ name: "Codex", attempt: ID })).toBe("failed");
+		await limits.heard(async () => [usage(codex, read(100))]);
+		expect(await core.useUsageReset({ name: "Claude", attempt: ID })).toBe("failed");
+		expect(asked).toEqual([]);
+		expect(await core.useUsageReset({ name: "Codex", attempt: ID })).toBe("reset");
+		expect(asked).toEqual([`use Codex ${ID}`, "read Codex"]);
+	});
+
+	test("Refresh reads every account, or one the sheet shows, and uses no reset", async () => {
+		const { asked, limits, core } = phone();
+		await core.refreshPlanLimits({});
+		await core.refreshPlanLimits({ name: "Codex" });
+		expect(asked).toEqual(["read all"]);
+		await limits.heard(async () => [usage(codex, read(100))]);
+		await core.refreshPlanLimits({ name: "Codex" });
+		await core.refreshPlanLimits({ name: "Claude" });
+		expect(asked).toEqual(["read all", "read Codex"]);
+	});
+
+	test("Refresh takes nothing, or a saved agent's name", () => {
+		expect([readUsageRefreshParams({}), readUsageRefreshParams({ name: "Codex work" })]).toEqual([{}, { name: "Codex work" }]);
+		for (const params of [undefined, { name: " Codex" }, { name: "" }, { name: 1 }, { fresh: true }]) expect(() => readUsageRefreshParams(params)).toThrow();
+	});
+
+	test("takes a saved agent's name and the press's id, and nothing else", () => {
+		const taken = (params: unknown) => () => readUsageResetParams(params);
+		expect(readUsageResetParams({ name: "Codex work", attempt: ID })).toEqual({ name: "Codex work", attempt: ID });
+		for (const params of [undefined, { name: "Codex" }, { name: " Codex", attempt: ID }, { name: "", attempt: ID }, { name: "Codex", attempt: "1" }, { name: "Codex", attempt: ID, creditId: "c" }]) expect(taken(params)).toThrow();
+	});
+
+	test("a read anew is kept for the phones before the window is told; a failed one still tells it, and says so", async () => {
+		const { told, limits } = shownLimits();
+		const heard: string[] = [];
+		const again = (read: () => Promise<AgentUsage[]>) => readAnew(limits, read, () => void heard.push(`window after ${told.length}`));
+		await again(async () => [usage(codex, read(0))]);
+		await expect(again(async () => {
+			throw new Error("The saved agents cannot be read.");
+		})).rejects.toThrow("The saved agents cannot be read.");
+		expect(heard).toEqual(["window after 1", "window after 1"]);
+	});
+});
+
+describe("the resets used from the phone (issue 1357)", () => {
+	function resets({ kept = keptText(), demo = false, name = "press" } = {}) {
+		const sent: string[] = [];
+		const reads: { request: { name?: string }; end: (failure?: Error) => void }[] = [];
+		const answers: ((outcome: UsageResetOutcome | Error) => void)[] = [];
+		let made = 0;
+		const store = createUsageResets({
+			read: request => new Promise((resolve, reject) => void reads.push({ request, end: failure => failure === undefined ? resolve() : reject(failure) })),
+			send: ({ attempt }) => new Promise((resolve, reject) => {
+				sent.push(attempt);
+				answers.push(outcome => outcome instanceof Error ? reject(outcome) : resolve(outcome));
+			}),
+			kept,
+			demo: () => demo,
+			newAttempt: () => `${name}-${made += 1}`,
+		});
+		const press = async (outcome: UsageResetOutcome | Error) => {
+			const done = store.use("Codex", 1);
+			answers.at(-1)!(outcome);
+			await done;
+		};
+		return { store, sent, reads, answers, press, kept };
+	}
+
+	function keptText() {
+		let text: string | null = null;
+		return { get: () => text, set: (value: string) => void (text = value) };
+	}
+
+	test("a second tap while one runs sends nothing", async () => {
+		const { store, sent, answers } = resets();
+		const first = store.use("Codex", 1);
+		await store.use("Codex", 1);
+		expect(store.snapshot().Codex).toEqual({ using: true, outcome: null, readAt: 1 });
+		answers[0]!("reset");
+		await first;
+		expect(sent).toEqual(["press-1"]);
+		expect(store.snapshot().Codex).toEqual({ using: false, outcome: "reset", readAt: 1 });
+	});
+
+	test("after no answer the same id is sent, also once the page was loaded again, and a new one after an answer", async () => {
+		const first = resets();
+		await first.press(new Error("The connection was lost."));
+		expect(first.store.snapshot().Codex?.outcome).toBe("failed");
+		await first.press("failed");
+		expect(first.sent).toEqual(["press-1", "press-1"]);
+		const reloaded = resets({ kept: first.kept, name: "later" });
+		await reloaded.press("nothing-to-reset");
+		await reloaded.press("reset");
+		expect(reloaded.sent).toEqual(["press-1", "later-1"]);
+		expect(JSON.parse(first.kept.get()!)).toEqual({});
+	});
+
+	test("another desktop drops the ids and what was shown, and a late answer is not shown", async () => {
+		const { store, sent, answers, press, kept } = resets();
+		const late = store.use("Codex", 1);
+		store.forget();
+		answers[0]!("reset");
+		await late;
+		expect(store.snapshot()).toEqual({});
+		expect(JSON.parse(kept.get()!)).toEqual({});
+		await press("reset");
+		expect(sent).toEqual(["press-1", "press-2"]);
+	});
+
+	test("the demo keeps no id on the phone", async () => {
+		const { press, kept } = resets({ demo: true });
+		await press("failed");
+		expect(kept.get()).toBeNull();
+	});
+
+	test("an id is a random UUID, and the button waits for new numbers after a reset", async () => {
+		const sent: string[] = [];
+		const store = createUsageResets({ read: async () => {}, send: async ({ attempt }) => (sent.push(attempt), "reset"), kept: keptText(), demo: () => false });
+		await store.use("Codex", 5);
+		expect(readUsageResetParams({ name: "Codex", attempt: sent[0] }).attempt).toBe(sent[0]!);
+		expect(awaitsNewNumbers(store.snapshot().Codex, 5)).toBe(true);
+		expect(awaitsNewNumbers(store.snapshot().Codex, 6)).toBe(false);
+		expect(awaitsNewNumbers(undefined, 5)).toBe(false);
+	});
+
+	test("one Refresh at a time, of every account or one, and the flag clears also when it failed", async () => {
+		const { store, reads } = resets();
+		const first = store.refresh();
+		await store.refresh("Codex");
+		expect([store.reading(), reads.map(read => read.request)]).toEqual([{ name: null }, [{}]]);
+		reads[0]!.end(new Error("The connection was lost."));
+		await first;
+		expect(store.reading()).toBeNull();
+		const second = store.refresh("Codex");
+		expect(reads[1]!.request).toEqual({ name: "Codex" });
+		reads[1]!.end();
+		await second;
+		expect(store.reading()).toBeNull();
+	});
+
+	test("no Refresh while a reset runs, whose new numbers it would be mistaken for", async () => {
+		const { store, reads, answers } = resets();
+		const used = store.use("Codex", 1);
+		await store.refresh();
+		expect(reads).toEqual([]);
+		answers[0]!("reset");
+		await used;
+	});
+
+	test("another desktop drops the flag, and a late answer does not clear a newer Refresh", async () => {
+		const { store, reads } = resets();
+		const late = store.refresh();
+		store.forget();
+		expect(store.reading()).toBeNull();
+		void store.refresh("Codex");
+		reads[0]!.end();
+		await late;
+		expect(store.reading()).toEqual({ name: "Codex" });
 	});
 });

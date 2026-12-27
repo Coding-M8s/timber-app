@@ -5713,6 +5713,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				}),
 				// A phone created a pull request or pushed: read that repository's pull requests again, as after this window's own.
 				engine.onPullRequestsChanged(repository => void refreshPullRequests(repository)),
+				// A phone's Refresh or limit reset (issue 1357): the answer comes from the read just made for it.
+				engine.onAgentUsageChanged(() => void loadAgentUsage()),
 				// A phone turned a bot on or off, or shows the bots (issue 917): the row, the runner, and what the phones see follow the read.
 				engine.onBotsChanged(repository => {
 					if (state.repositories.some(each => each.path === repository)) void readBots(repository);

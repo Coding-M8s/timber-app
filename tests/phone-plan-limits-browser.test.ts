@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { PlanLimitsShown } from "../src/shared/plan-limits-shown";
+import type { UsageResetOutcome } from "../src/shared/agent-usage";
+import type { PlanAccount, PlanLimitsShown } from "../src/shared/plan-limits-shown";
 import { browserPath, openPhonePage } from "./support/browser";
 import { EMPTY, onScreen, phone, setUpPhonePage, startBridge, usePhone } from "./support/phone-page";
 
@@ -52,7 +53,7 @@ async function openPaired(planLimits: PlanLimitsShown): Promise<void> {
 
 async function openSheet(from = ".under .limits-open"): Promise<void> {
 	await tap(from);
-	await until(`document.querySelector("${SHEET} .plan-window")`, "the limits opened");
+	await until(`document.querySelector("${SHEET} .limits-row")`, "the limits opened");
 }
 
 async function touch(at: { x: number; y: number }): Promise<void> {
@@ -97,13 +98,13 @@ describe.skipIf(browserPath === null)("Plan limits on every screen", () => {
 		await openDemo(ON);
 		await until(`document.querySelector(".under .limits-open")`, "the button showed");
 		await tap(".under .limits-open");
-		await until(`document.querySelector("[data-sheet=plan-limits] .plan-window")`, "the limits opened");
+		await until(`document.querySelector("[data-sheet=plan-limits] .limits-row")`, "the limits opened");
 		const shown = await evaluate<string>(`document.querySelector("[data-sheet=plan-limits]").textContent`);
 		expect(shown).toContain("Read just now");
 		expect(shown).toContain("5-hour");
 		expect(shown).toContain("Resets");
-		// A reset is used on the desktop alone.
-		expect(await evaluate(`[...document.querySelectorAll("[data-sheet=plan-limits] button")].map(each => each.getAttribute("aria-label"))`)).toEqual(["Close"]);
+		// The desktop panel's own buttons, and one for a reset only on the account with free resets (issue 1357).
+		expect(await evaluate(`[...document.querySelectorAll("[data-sheet=plan-limits] button")].map(each => each.getAttribute("aria-label") ?? each.textContent)`)).toEqual(["Refresh", "Close", "Refresh Claude Code", "Refresh Codex", "Use a reset"]);
 		expect(await evaluate(`[document.documentElement.scrollHeight - innerHeight, document.querySelector(".under button").closest("[inert]") !== null]`)).toEqual([0, true]);
 		await Bun.sleep(100);
 		await evaluate(`history.back()`);
@@ -120,7 +121,7 @@ describe.skipIf(browserPath === null)("Plan limits on every screen", () => {
 			expect(await closeButton()).toEqual(IN_VIEW);
 			expect(await evaluate<boolean>(`(() => { const sheet = document.querySelector("${SHEET} .sheet"); return sheet.scrollHeight > sheet.clientHeight; })()`)).toBe(true);
 
-			await tap(`${SHEET} .plan-window`);
+			await tap(`${SHEET} .limits-row`);
 			const x = width / 2;
 			await phone!.finger.down({ x, y: height - 40 });
 			for (let y = height - 70; y >= height - 190; y -= 30) await phone!.finger.move({ x, y });
@@ -227,5 +228,220 @@ describe.skipIf(browserPath === null)("Plan limits on every screen", () => {
 		const shown = await evaluate<string>(`document.querySelector("[data-sheet=plan-limits]").textContent`);
 		expect(shown).toContain("Not connected. These are the last numbers the desktop sent.");
 		expect(shown).toContain("Read 5 min ago");
+	});
+});
+
+describe.skipIf(browserPath === null)("Using a limit reset from the phone (issue 1357)", () => {
+	const codex = (readAt: number, available: number): PlanAccount => ({
+		name: "Codex work", agent: "codex", readAt,
+		reading: { state: "read", windows: [{ label: "5-hour", percentUsed: available === 2 ? 100 : 0, resetsAt: null, model: null }], ...(available === 0 ? {} : { resets: { available, credits: [{ title: "Full reset", expiresAt: null }] } }) },
+	});
+	const shown = (account: PlanAccount): PlanLimitsShown => ({ accounts: [limits(42).accounts![0]!, account], colors: {} });
+	const USE = `${SHEET} .limits-reset-use`;
+	const CONFIRM = `${SHEET} .limits-reset-confirm-use`;
+	const CANCEL = `${SHEET} .limits-reset-actions button:first-child`;
+	const said = () => evaluate<string>(`[...document.querySelectorAll("${SHEET} .limits-reset-outcome")].map(each => each.textContent).join("")`);
+	const button = () => evaluate<{ text: string; disabled: boolean } | null>(`(() => { const button = document.querySelector("${USE}"); return button === null ? null : { text: button.textContent, disabled: button.disabled }; })()`);
+
+	/** A paired phone with the sheet open, whose resets the test answers when it chooses. */
+	async function openResets(width = 320, height = 568) {
+		const sent: { name: string; attempt: string }[] = [];
+		const answers: ((outcome: UsageResetOutcome) => void)[] = [];
+		const { bridge, link } = startBridge({ handlers: {
+			...EMPTY,
+			readPlanLimits: async () => shown(codex(1, 2)),
+			useUsageReset: request => new Promise(resolve => {
+				sent.push(request);
+				answers.push(resolve);
+			}),
+		} });
+		usePhone(await openPhonePage(link(), { before: ON }));
+		await onScreen("confirm");
+		await tap(".button-main");
+		await until(`document.querySelector(".under .limits-open")`, "the button showed");
+		await phone!.resize(width, height);
+		await openSheet();
+		const press = async () => {
+			const before = sent.length;
+			await tap(USE);
+			await until(`document.querySelector("${CONFIRM}")`, "the question showed");
+			await tap(CONFIRM);
+			await until(`document.querySelector("${USE}")?.textContent === "Resetting..."`, "the reset started");
+			expect(sent).toHaveLength(before + 1);
+		};
+		return { bridge, sent, answers, press };
+	}
+
+	/** Each of the reset's buttons: at least 44 pixels high, and inside the sheet's width. */
+	const fitsSheet = (selector: string) => evaluate<boolean>(`(() => {
+		const sheet = document.querySelector("${SHEET} .sheet");
+		const box = sheet.getBoundingClientRect();
+		const buttons = [...document.querySelectorAll("${selector}")];
+		return buttons.length > 0 && sheet.scrollWidth <= sheet.clientWidth && buttons.every(each => { const at = each.getBoundingClientRect(); return at.height >= 44 && at.width >= 44 && at.left >= box.left && at.right <= box.right; });
+	})()`);
+
+	for (const [way, width, height] of [["upright", 320, 568], ["sideways", 568, 320]] as const) {
+		test(`${way}, it asks first, naming the reset and the account, Cancel first, and nothing is used before`, async () => {
+			const { sent, answers, press } = await openResets(width, height);
+			expect(await fitsSheet(USE)).toBe(true);
+			expect(await evaluate<number>(`document.querySelectorAll("${USE}").length`)).toBe(1);
+			await tap(USE);
+			await until(`document.querySelector("${CONFIRM}")`, "the question showed");
+			expect(await evaluate<string>(`document.querySelector("${SHEET} .limits-reset-question").textContent`))
+				.toBe('Use one of your 2 Codex resets, "Full reset"? It resets the limits now and cannot be undone. Account: Codex work.');
+			expect(await evaluate(`[...document.querySelectorAll("${SHEET} .limits-reset-actions button")].map(each => each.textContent)`)).toEqual(["Cancel", "Use reset"]);
+			expect(await evaluate(`document.activeElement === document.querySelector("${CANCEL}")`)).toBe(true);
+			expect(await fitsSheet(`${SHEET} .limits-reset-actions button`)).toBe(true);
+			await tap(CANCEL);
+			await until(`document.querySelector("${CONFIRM}") === null`, "the question went");
+			expect(sent).toHaveLength(0);
+
+			await press();
+			expect(await button()).toEqual({ text: "Resetting...", disabled: true });
+			// Closing the sheet loses nothing.
+			await tap(CLOSE);
+			await sheetGone();
+			await openSheet();
+			expect(await button()).toEqual({ text: "Resetting...", disabled: true });
+			answers[0]!("reset");
+			await until(`document.querySelector("${SHEET} .limits-reset-outcome:not(:empty)")`, "what it came to showed");
+			expect(sent[0]!.name).toBe("Codex work");
+			expect(await said()).toBe("Limits reset.");
+			// Off until the numbers from after it come, so the old ones are not pressed on.
+			expect(await button()).toEqual({ text: "Use a reset", disabled: true });
+		});
+	}
+
+	test("says each thing a reset comes to, sends the same id after a failure, and keeps the words as the numbers change", async () => {
+		const { bridge, sent, answers, press } = await openResets();
+		for (const [outcome, words] of [
+			["failed", "Could not use a reset. Trying again never uses a second one."],
+			["nothing-to-reset", "Nothing to reset yet, so no reset was used."],
+			["no-credit", "No resets left."],
+		] as const) {
+			await press();
+			answers.at(-1)!(outcome);
+			await until(`document.querySelector("${SHEET} .limits-reset-outcome:not(:empty)")`, "what it came to showed");
+			expect(await said()).toBe(words);
+			expect(await button()).toEqual({ text: "Use a reset", disabled: false });
+		}
+		expect(sent[1]!.attempt).toBe(sent[0]!.attempt);
+		expect(sent[2]!.attempt).not.toBe(sent[0]!.attempt);
+		await press();
+		answers.at(-1)!("reset");
+		bridge.send("planLimitsChanged", shown(codex(2, 1)));
+		await until(`document.querySelector("${SHEET} .limits-resets-count").textContent.startsWith("1 reset")`, "the new count showed");
+		await until(`document.querySelector("${USE}").disabled === false`, "the button came back");
+		bridge.send("planLimitsChanged", shown(codex(3, 0)));
+		await until(`document.querySelector("${SHEET} .limits-resets-count") === null`, "no resets were left");
+		expect([await button(), await said()]).toEqual([null, "Limits reset."]);
+		bridge.send("planLimitsChanged", shown({ name: "Codex work", agent: "codex", readAt: 4, reading: { state: "unavailable" } }));
+		await until(`document.querySelector("${SHEET} .limits-status")`, "nothing could be read");
+		expect(await said()).toBe("Limits reset.");
+	});
+
+	test("a question whose facts changed meanwhile goes, and a lost connection turns the button off and says why", async () => {
+		const { bridge, sent } = await openResets();
+		await tap(USE);
+		await until(`document.querySelector("${CONFIRM}")`, "the question showed");
+		bridge.send("planLimitsChanged", shown(codex(2, 1)));
+		await until(`document.querySelector("${CONFIRM}") === null`, "the question went");
+		await tap(USE);
+		await until(`document.querySelector("${CONFIRM}")`, "the question showed again");
+		await bridge.stop();
+		await until(`document.querySelector("${CONFIRM}").disabled`, "the confirmation turned off");
+		await tap(CANCEL);
+		await until(`document.querySelector("${CONFIRM}") === null`, "the question went");
+		expect(await button()).toEqual({ text: "Use a reset", disabled: true });
+		expect(await evaluate<string>(`document.querySelector("${SHEET}").textContent`)).toContain("Connect to refresh or use a reset.");
+		expect(sent).toHaveLength(0);
+	});
+
+	test("the demo has the button, and its pretend reset changes the numbers and the count", async () => {
+		await openDemo(ON);
+		await until(`document.querySelector(".under .limits-open")`, "the button showed");
+		await tap(".under .limits-open");
+		await until(`document.querySelector("${USE}")`, "the reset button showed");
+		const count = () => evaluate<string>(`document.querySelector("${SHEET} .limits-resets-count").textContent`);
+		expect(await count()).toContain("2 resets available");
+		await tap(USE);
+		await until(`document.querySelector("${CONFIRM}")`, "the question showed");
+		await tap(CONFIRM);
+		await until(`document.querySelector("${SHEET} .limits-resets-count").textContent.startsWith("1 reset available")`, "one reset was used");
+		expect(await said()).toBe("Limits reset.");
+	});
+});
+
+describe.skipIf(browserPath === null)("Refreshing the plan limits from the phone (issue 1357)", () => {
+	const REFRESH = `${SHEET} .limits-refresh`;
+	const ONE = `${SHEET} [aria-label="Refresh Codex"]`;
+	const off = () => evaluate<boolean[]>(`[...document.querySelectorAll("${REFRESH}, ${SHEET} .limits-agent-refresh, ${SHEET} .limits-reset-use")].map(each => each.disabled)`);
+	const readTimes = () => evaluate<string[]>(`[...document.querySelectorAll("${SHEET} .limits-read")].map(each => each.textContent)`);
+	const both = (readAt: number): PlanLimitsShown => ({
+		accounts: [
+			{ name: "Claude", agent: "claude", readAt, reading: { state: "read", windows: [{ label: "5-hour", percentUsed: 42, resetsAt: null, model: null }] } },
+			{ name: "Codex", agent: "codex", readAt, reading: { state: "read", windows: [], resets: { available: 1, credits: [] } } },
+		],
+		colors: {},
+	});
+
+	/** A paired phone with the sheet open, whose reads the test ends when it chooses. */
+	async function openRefresh(width: number, height: number) {
+		const asked: { name?: string }[] = [];
+		const ends: ((failed?: boolean) => void)[] = [];
+		const { bridge, link } = startBridge({ handlers: {
+			...EMPTY,
+			readPlanLimits: async () => both(Date.now() - 5 * 60_000),
+			refreshPlanLimits: request => new Promise((resolve, reject) => {
+				asked.push(request);
+				ends.push(failed => failed === true ? reject(new Error("The saved agents cannot be read.")) : resolve());
+			}),
+		} });
+		usePhone(await openPhonePage(link(), { before: ON }));
+		await onScreen("confirm");
+		await tap(".button-main");
+		await until(`document.querySelector(".under .limits-open")`, "the button showed");
+		await phone!.resize(width, height);
+		await openSheet();
+		return { bridge, asked, ends };
+	}
+
+	for (const [way, width, height] of [["upright", 320, 568], ["sideways", 568, 320]] as const) {
+		test(`${way}, every account or one is read anew, never using a reset, and the buttons wait`, async () => {
+			const { bridge, asked, ends } = await openRefresh(width, height);
+			expect(await evaluate<boolean>(`(() => { const sheet = document.querySelector("${SHEET} .sheet"); return sheet.scrollWidth <= sheet.clientWidth && [...sheet.querySelectorAll("button")].every(each => { const box = each.getBoundingClientRect(); return box.width >= 44 && box.height >= 44; }); })()`)).toBe(true);
+			await tap(REFRESH);
+			await until(`document.querySelector("${REFRESH}").disabled`, "the read started");
+			expect([await readTimes(), await off()]).toEqual([["Reading...", "Reading..."], [true, true, true, true]]);
+			bridge.send("planLimitsChanged", both(Date.now()));
+			ends[0]!();
+			await until(`document.querySelector("${REFRESH}").disabled === false`, "the read ended");
+			expect(await readTimes()).toEqual(["Read just now", "Read just now"]);
+
+			await tap(ONE);
+			await until(`document.querySelector("${REFRESH}").disabled`, "the read of one started");
+			expect(await readTimes()).toEqual(["Read just now", "Reading..."]);
+			ends[1]!(true);
+			await until(`document.querySelector("${REFRESH}").disabled === false`, "the failed read ended");
+			expect(asked).toEqual([{}, { name: "Codex" }]);
+			expect(await off()).toEqual([false, false, false, false]);
+		});
+	}
+
+	test("is off with the connection lost, and says why", async () => {
+		const { bridge, asked } = await openRefresh(320, 568);
+		await bridge.stop();
+		await until(`document.querySelector("${REFRESH}").disabled`, "Refresh turned off");
+		expect(await off()).toEqual([true, true, true, true]);
+		expect(await evaluate<string>(`document.querySelector("${SHEET} .limits-note").textContent`)).toBe("Not connected. These are the last numbers the desktop sent. Connect to refresh or use a reset.");
+		expect(asked).toEqual([]);
+	});
+
+	test("the demo's Refresh says the numbers were read anew", async () => {
+		await openDemo(ON);
+		await until(`document.querySelector(".under .limits-open")`, "the button showed");
+		await openSheet();
+		await tap(REFRESH);
+		await until(`[...document.querySelectorAll("${SHEET} .limits-read")].every(each => each.textContent === "Read just now")`, "the numbers were read anew");
 	});
 });

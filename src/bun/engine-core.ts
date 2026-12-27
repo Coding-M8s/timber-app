@@ -34,7 +34,7 @@ import type { FileOverlaps } from "./file-overlaps";
 import { type PhoneCore, type PhoneRuleParts, phoneCore } from "./phone-handlers";
 import { withoutDoneMessage } from "./phone-push";
 import type { SavedPreferences } from "./preferences";
-import type { ShownLimits } from "./shown-limits";
+import type { UsageReader } from "./agent-usage";
 import type { RepositoryList, WhyNot } from "./repository-list";
 import type { SessionLayout } from "./session-layout";
 import type { SidebarTagStore } from "./sidebar-tags";
@@ -103,8 +103,8 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	/** What a typed "Start from" base names, its fetch, and Sync base (see ./base-refs.ts). */
 	baseRefs: BaseRefs;
 	preferences: Pick<SavedPreferences, "load" | "save">;
-	/** The plan limits the window was last given, for a phone (see ./shown-limits.ts). */
-	planLimits: Pick<ShownLimits, "accounts">;
+	/** Uses one of an account's free resets (see ./agent-usage.ts). */
+	usage: Pick<UsageReader, "useReset">;
 	fileChanges: Pick<FileChanges, "read" | "diff" | "readChangedFile" | "stage" | "unstage" | "commit" | "resolveConflict" | "finishOperation" | "discard">;
 	terminals: Pick<TerminalSessions, "list" | "read" | "write" | "answer" | "rename" | "close" | "sessionStarts" | "locateAgents" | "plan">;
 	/** The window's own instances; the phones' are in `phone` (see ./engine-parts.ts). */
@@ -255,6 +255,8 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 		readMergedName: async () => (await parts.preferences.load()).mergedName,
 		// Answered from memory: a phone's read asks no vendor (see ./shown-limits.ts).
 		readPlanLimits: async () => ({ accounts: parts.planLimits.accounts(), colors: (await parts.preferences.load()).planLimitsColors }),
+		useUsageReset: ({ name, attempt }) => parts.usage.useReset(name, attempt),
+		refreshPlanLimits: ({ name }) => parts.readLimitsAgain(name),
 		readHeadSubject: request => parts.worktrees.headSubject(request),
 		newWorktree: request => parts.worktrees.create(request),
 		openWorktree: request => parts.worktrees.open(request),

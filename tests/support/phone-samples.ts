@@ -100,6 +100,8 @@ export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
 	readShowOrchestration: undefined,
 	readMergedName: undefined,
 	readPlanLimits: undefined,
+	refreshPlanLimits: { name: "Codex" },
+	useUsageReset: { name: "Codex", attempt: "0f8fad5b-d9cb-469f-a165-70867728950e" },
 	readCrewQuestions: undefined,
 	answerCrewQuestion: { session: "s1", id: "0".repeat(32), text: "yes" },
 	readDispatches: "/work/sample",
