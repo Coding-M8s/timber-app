@@ -502,6 +502,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("copy on s
 			await page.until(`[...document.querySelectorAll(".change-file")].some(button => button.title === ${JSON.stringify(PATH)})`, "the file was listed");
 			await page.evaluate(`[...document.querySelectorAll(".change-file")].find(button => button.title === ${JSON.stringify(PATH)}).click()`);
 			await page.until(`document.querySelectorAll('[data-hunk="0-1"] > .diff-line').length >= 3`, "the diff showed");
+			// The code is colored once its language has loaded, in new text nodes: coloring during the drag would drop the selection (issue 1377).
+			await page.until(`document.querySelector('[data-hunk="0-1"] .diff-text span:not([class="diff-word"])') !== null`, "the diff was colored");
 			await dragOver(`document.querySelector('[data-hunk="0-1"]')`, "retries = 5");
 			await copied("retries = 5");
 			// The Changes list beside it is outside the center.

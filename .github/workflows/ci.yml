@@ -128,8 +128,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 libayatana-appindicator3-1 libgl1-mesa-dri libxtst6 xvfb
       - run: bun run test:desktop
 
-  # The browser tests of the wheel and of the window that never scrolls, listed
-  # in tests/support/webkit-tests.ts, on WebKitGTK,
+  # The browser tests of the wheel, of the window that never scrolls, and of
+  # the tests' own wait, listed in tests/support/webkit-tests.ts, on WebKitGTK,
   # the engine the desktop app draws with on Linux, through WebKitWebDriver
   # (issue 930; docs/decisions/0003-webkit-browser-tests.md). webkit2gtk-driver
   # brings WebKitWebDriver; libwebkit2gtk-4.1-0 brings the MiniBrowser it

@@ -2,13 +2,15 @@
  * Which browser tests run on WebKitGTK too (issue 930;
  * docs/decisions/0003-webkit-browser-tests.md). `bun run test:webkit` and the
  * webkit job in CI run every file in WEBKIT_TESTS on WebKit: the tests of the
- * wheel and of the window that never scrolls. Every browser test runs on
+ * wheel, of the window that never scrolls, and of `page.until` itself (issue
+ * 1365). Every browser test runs on
  * Chrome as before. Each other browser test is in
  * NOT_ON_WEBKIT_YET, with why, from a run of all of them on WebKitGTK 2.52 on
  * 2026-12-16. tests/webkit-tests.test.ts checks that every browser test is in
  * exactly one of the two.
  */
 export const WEBKIT_TESTS = [
+	"tests/browser-wait-browser.test.ts",
 	"tests/arena-dashboard-browser.test.ts",
 	"tests/orchestration-board-browser.test.ts",
 	"tests/orchestration-crew-browser.test.ts",
@@ -52,7 +54,7 @@ const SCREENS = "the screenshot tests compare pixels with kept images taken in C
  * (review-gutter, issue-moves, and repository-groups' Tab order), and passed
  * on the next run and here. Run one by hand with `bun run test:webkit <file>`.
  */
-const NOT_STEADY_IN_CI = "passes on WebKit here, but CI runs on WebKit only the tests of the wheel and of the window that never scrolls until WebKit's focus and drag tests are steady there";
+const NOT_STEADY_IN_CI = "passes on WebKit here, but CI runs on WebKit only the tests of the wheel, of the window that never scrolls, and of the tests' own wait, until WebKit's focus and drag tests are steady there";
 
 export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/agent-marks-browser.test.ts": NOT_STEADY_IN_CI,

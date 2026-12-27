@@ -111,7 +111,7 @@ export interface BrowserPage {
 	evaluate<Value>(expression: string): Promise<Value>;
 	/** The name assistive technology hears for the first element that matches, as the browser works it out. */
 	accessibleName(selector: string): Promise<string>;
-	/** Wait until an expression is true in the page. Throws with `what` when it never is, after about 5 seconds; with `patient` it never gives up, and the test's own time limit ends it. */
+	/** Wait until an expression is true in the page; a promise is waited for, and what it resolves to is tested. Throws with `what` when it never is, after about 5 seconds; with `patient` it never gives up, and the test's own time limit ends it, as it ends a wait on a promise that never settles. */
 	until(expression: string, what: string, patient?: boolean): Promise<void>;
 	/** The middle of the first element that matches, scrolled into view first. */
 	middle(selector: string): Promise<{ x: number; y: number; top: number; bottom: number }>;
@@ -196,13 +196,15 @@ function clicksAt(at: Point, count: number): PointerStep[] {
  * again, as the phone page does for another build, answers a check in flight
  * with a navigation error: that check is not yet true. The last such error is
  * named if it never is, since a tab that closed or crashed answers the same.
- * It gives up after about 5 seconds, or never with `patient`.
+ * A promise is waited for before it is tested, since the promise itself is
+ * always true (issue 1365). It gives up after about 5 seconds, or never with
+ * `patient`.
  */
 export async function untilTrue(driver: Pick<BrowserDriver, "evaluate" | "navigationError">, expression: string, what: string, patient = false): Promise<void> {
 	let navigation: string | null = null;
 	// `patient` waits for as long as the test itself may run, which is what ends it, not about 5 seconds.
 	for (let round = 0; patient || round < 200; round += 1) {
-		const answer = await driver.evaluate<boolean>(`Boolean(${expression})`).catch((error: unknown) => {
+		const answer = await driver.evaluate<boolean>(`Promise.resolve(${expression}).then(Boolean)`).catch((error: unknown) => {
 			navigation = driver.navigationError(error);
 			if (navigation === null) throw error;
 			return false;
@@ -651,7 +653,7 @@ export function openSidebarPageForEach(use: (page: BrowserPage) => void, each: (
 export interface PhonePage {
 	/** Run an expression in the page and answer its value. A promise is waited for. */
 	evaluate<Value>(expression: string): Promise<Value>;
-	/** Wait until an expression is true in the page. Throws with `what` when it never is, after about 5 seconds; with `patient` it never gives up, and the test's own time limit ends it. */
+	/** Wait until an expression is true in the page; a promise is waited for, and what it resolves to is tested. Throws with `what` when it never is, after about 5 seconds; with `patient` it never gives up, and the test's own time limit ends it, as it ends a wait on a promise that never settles. */
 	until(expression: string, what: string, patient?: boolean): Promise<void>;
 	/** Open another address in the same tab. */
 	open(url: string): Promise<void>;
