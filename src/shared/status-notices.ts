@@ -110,6 +110,14 @@ export function describeNotice(session: TerminalSession, status: ShownStatus, ch
 	return { title: `${statusName(session)}: task ${shortName} ${headline}`, body: `In ${folderName(session.path)}: ${detail}` };
 }
 
+/**
+ * Asked later, whether an alert decided for a session may still go out (issue
+ * 1342): false once the status moved, the session ended or was seen, its
+ * worktree is on screen in a focused window, or the settings no longer ask for
+ * that kind of alert.
+ */
+export type AlertStanding = (kind: "show" | "sound") => boolean;
+
 export interface StatusAlerts {
 	/**
 	 * A session changed. Only a marked session that moves into Needs you,
@@ -142,6 +150,12 @@ export interface StatusAlerts {
 	 * another status, such as Done (issue 825), counts too until it is seen.
 	 */
 	held(): string[];
+	/**
+	 * Take what the session's status is now, for an alert that goes out later:
+	 * the answer says whether it still may (see `AlertStanding`). A sound alone
+	 * is withdrawn by nothing, so whoever holds it back asks this.
+	 */
+	standing(id: string): (kind: "show" | "sound", attention: Attention, settings: AlertSettings) => boolean;
 	/** When the next waiting alert is due, or null when none waits. */
 	nextDue(): number | null;
 	/** Forget everything, such as for quitting. Answers a withdrawal for each notification on screen. */
@@ -169,6 +183,8 @@ interface Tracked {
 	waiting: { state: AlertState; due: number } | null;
 	/** The person saw the session since its status last moved (issue 827), so it no longer needs a notification. */
 	seen: boolean;
+	/** How many times the status that counts has moved, so an alert held back knows it is an old one. */
+	moves: number;
 }
 
 function wantsNotice(settings: AlertSettings, state: AlertState): boolean {
@@ -296,7 +312,7 @@ function changeSession(alerts: AlertsState, change: TerminalChange, moment: Aler
 	const counted = alertStatus(session);
 	if (entry === undefined) {
 		// The first sight of a session is never told about: it may be one that was already there.
-		alerts.tracked.set(change.id, { session, status: counted.status, child: counted.child?.id ?? null, toldChildren: new Map(), shown: null, last: new Map(), waiting: null, seen: false });
+		alerts.tracked.set(change.id, { session, status: counted.status, child: counted.child?.id ?? null, toldChildren: new Map(), shown: null, last: new Map(), waiting: null, seen: false, moves: 0 });
 		return [];
 	}
 	const { status, child } = countedNow(entry, session, counted);
@@ -310,6 +326,7 @@ function changeSession(alerts: AlertsState, change: TerminalChange, moment: Aler
 	entry.child = child;
 	if (!moved) return askedSignIn === asksSignIn(entry) ? [] : retimeWaiting(alerts, change.id, entry, marked, moment);
 	entry.seen = false;
+	entry.moves += 1;
 	// The notification on screen, and any waiting one, were for the status it just left.
 	entry.waiting = null;
 	return tellMove(alerts, change.id, entry, marked, moment, withdraw(change.id, entry));
@@ -352,6 +369,18 @@ function heldSessions(alerts: AlertsState): string[] {
 	return [...alerts.tracked].filter(([, entry]) => (entry.status.kind === "needs-you" || entry.shown !== null) && !entry.seen && hasStatusMark(entry.session)).map(([id]) => id);
 }
 
+/** `StatusAlerts.standing`. */
+function standingOf(alerts: AlertsState, id: string): ReturnType<StatusAlerts["standing"]> {
+	const entry = alerts.tracked.get(id);
+	const moves = entry?.moves;
+	return (kind, attention, settings) => {
+		if (entry === undefined || alerts.tracked.get(id) !== entry || entry.moves !== moves || entry.seen) return false;
+		const state = entry.status.kind;
+		if (!isAlertState(state) || shownInFocusedWindow(entry.session, attention)) return false;
+		return kind === "show" ? wantsNotice(settings, state) : wantsSound(settings, state);
+	};
+}
+
 /** `StatusAlerts.nextDue`. */
 function nextDueOf(alerts: AlertsState): number | null {
 	let next: number | null = null;
@@ -368,6 +397,7 @@ export function createStatusAlerts(interval: number = NOTICE_INTERVAL_MILLISECON
 		review: (attention, settings, now) => reviewSessions(alerts, attention, settings, now),
 		seen: id => seeSession(alerts, id),
 		held: () => heldSessions(alerts),
+		standing: id => standingOf(alerts, id),
 		nextDue: () => nextDueOf(alerts),
 		clear() {
 			const actions: AlertAction[] = [];
@@ -399,6 +429,8 @@ export interface AlertRunner {
 	seen(id: string): void;
 	/** The sessions that need the person and were not seen (see `StatusAlerts.held`). */
 	held(): string[];
+	/** See `StatusAlerts.standing`; read with what is on screen and the settings at the time of asking. */
+	standing(id: string): AlertStanding;
 	/** Withdraw every notification and stop the timer, for quitting. */
 	stop(): void;
 }
@@ -442,6 +474,10 @@ export function createAlertRunner(dependencies: AlertRunnerDependencies): AlertR
 			if (!stopped) carry(policy.seen(id));
 		},
 		held: () => policy.held(),
+		standing(id) {
+			const stands = policy.standing(id);
+			return kind => stands(kind, attention(), settings());
+		},
 		stop() {
 			if (stopped) return;
 			for (const action of policy.clear()) act(action);

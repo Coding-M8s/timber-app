@@ -613,12 +613,13 @@ the table came, and by its own entry for one added later.
 
 ## Live updates (issue 452)
 
-The desktop passes on its events to every connected phone, inside its encrypted session, through the main-process event hub (`src/bun/event-hub.ts`, issue 1034). The events shared with the window (`terminalChanged`, `repositoryChanged`, `fetchChanged`, `sidebarChanged`, `pullRequestsChanged`, `chopsChanged`, `botsChanged`, and `crewQuestionsChanged` and `crewPlanChanged`, which the desktop sends a phone only while Orchestration is on) derive in `src/shared/phone/methods.ts` from the `ENGINE_EVENTS` entries whose audience includes phones, and `src/phone/socket-engine.ts` requires a reader in `EVENT_READERS` for every phone event. Phone-only broadcasts (`agentsChanged`, `pushChanged`, `permissionsChanged` from issue 817, `sleepingChanged` from issue 920, `chopOptionsChanged` from issue 916, `orchestrationChanged` and `dispatchesTold` from issue 1093, `planLimitsChanged` from issue 1193, and `noticeCleared`) go through the hub's `tellPhone`, while `worktreeEdited` goes only to the phone that watches that worktree. The page reads a changed repository again. Only to a phone that follows that terminal does the desktop send `shownAsked` (issue 826), which says a session's id and a counter and is answered with `answerShown`. A connected phone counts as someone watching:
+The desktop passes on its events to every connected phone, inside its encrypted session, through the main-process event hub (`src/bun/event-hub.ts`, issue 1034). The events shared with the window (`terminalChanged`, `repositoryChanged`, `fetchChanged`, `sidebarChanged`, `pullRequestsChanged`, `chopsChanged`, `botsChanged`, and `crewQuestionsChanged` and `crewPlanChanged`, which the desktop sends a phone only while Orchestration is on) derive in `src/shared/phone/methods.ts` from the `ENGINE_EVENTS` entries whose audience includes phones, and `src/phone/socket-engine.ts` requires a reader in `EVENT_READERS` for every phone event. Phone-only broadcasts (`agentsChanged`, `pushChanged`, `permissionsChanged` from issue 817, `sleepingChanged` from issue 920, `chopOptionsChanged` from issue 916, `orchestrationChanged` and `dispatchesTold` from issue 1093, `planLimitsChanged` from issue 1193, and `noticeCleared`) go through the hub's `tellPhone`, while `worktreeEdited` goes only to the phone that watches that worktree. The page reads a changed repository again. Only to a phone that follows that terminal does the desktop send `shownAsked` (issues 826 and 1342), which says a session's id and a counter and is answered with `answerShown`. A connected phone counts as someone watching:
 with the desktop window hidden, the
 desktop still passes changes on, checks the selected worktree, and fetches
 in the background, as if the window showed. It costs a second listing per
-change, the phone's beside the window's. Desktop notifications still go by
-the window alone. The Workspace screen says "Live", shows a banner for the
+change, the phone's beside the window's. Desktop notifications go by
+the window, and by a phone that shows the session
+(issue 1342). The Workspace screen says "Live", shows a banner for the
 session that has needed you longest, and each worktree's status and tag; see
 [design](design.md#phone). Push notifications are not part of it; they
 are in [Notifications (issue 460)](#notifications-issue-460).
@@ -4148,6 +4149,19 @@ app has to be running: nothing is pushed while it is closed.
   This holds for every trigger: Needs you, finished, and the bell. The test
   notification never asks. Checked here with a real page in a headless browser,
   not on a real phone.
+- **The desktop stays quiet too (issue 1342).** Before the desktop shows a
+  notification or plays a sound for a session's Needs you, Done, Error, or
+  crashed, it asks every connected phone that follows that terminal, as a push
+  does (`bridge.shownByAny`). If one says it shows the session, the desktop
+  does neither. With no phone following the terminal, the alert is not
+  delayed. Otherwise it waits for the answers, at most the same 2 seconds,
+  which a suspended phone whose socket still looks open costs in full. While
+  it waits, the notification the session had before is taken back. It then goes
+  out only if its status still holds, was not seen, its worktree is not on
+  screen in a focused window, and Settings still ask for it
+  (`createDeskAlerts`, `src/bun/alert-actions.ts`). This has no switch and
+  does not depend on the Notify phones switches. A chop's sound, a bot's
+  notification, and a failing pull request's do not ask.
 - **Switches.** Let phones connect and the trigger's own Notify phones setting
   must be on. The pusher itself also refuses a bell while the bell switch is
   off, whatever the other two say, and `setNotifyFor`

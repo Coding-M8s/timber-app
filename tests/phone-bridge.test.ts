@@ -2030,6 +2030,28 @@ describe("terminals on a phone (issue 450)", () => {
 			expect(await shown.promise).toBe(false);
 		});
 
+		test("any phone that follows the session is asked, and one that shows it is enough (issue 1342)", async () => {
+			const { started, client, ask } = await following();
+			const other = await connect(started.socketUrl, scan(started));
+			await other.ask("subscribeTerminal", "s1");
+			const shown = started.bridge.shownByAny("s1")!;
+			await ask();
+			const second = (await events(other, 1))[0]!.data as unknown as { ask: number };
+			client.socket.close();
+			await other.ask("answerShown", { ask: second.ask, shown: true });
+			expect(await shown).toBe(true);
+		});
+
+		test("no phone that follows the session is nothing to wait for, and one that does not answer is no (issue 1342)", async () => {
+			const manual = new ManualClock();
+			const { started, ask } = await following({ shownTimeoutMs: 50, clock: manual });
+			expect(started.bridge.shownByAny("s2")).toBeNull();
+			const shown = started.bridge.shownByAny("s1")!;
+			await ask();
+			manual.advance(50);
+			expect(await shown).toBe(false);
+		});
+
 		test("an answer with anything else is refused and the socket is kept", async () => {
 			const { client } = await following();
 			for (const params of [undefined, null, "yes", {}, { ask: 1 }, { shown: true }, { ask: -1, shown: true }, { ask: 1.5, shown: true }, { ask: "1", shown: true }, { ask: 1, shown: "true" }]) {

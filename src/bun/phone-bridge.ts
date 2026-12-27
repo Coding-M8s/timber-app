@@ -214,9 +214,15 @@ export interface PhoneBridge {
 	/**
 	 * Whether this phone shows the session now: it follows that terminal and its page, asked just now, says it is
 	 * visible. False at once for a phone that is not connected or does not follow it, and false when it does not
-	 * answer in time, its socket closes, or the bridge stops, so a push is never lost to a phone that cannot answer.
+	 * answer in time, its socket closes, or the bridge stops, so a push or a desktop alert is never lost to a phone
+	 * that cannot answer.
 	 */
 	shows(deviceId: string, session: string): Promise<boolean>;
+	/**
+	 * Whether any connected phone shows the session now (issue 1342), each asked as `shows` does. Null when no phone
+	 * follows that terminal, so the desktop's alert has nothing to wait for.
+	 */
+	shownByAny(session: string): Promise<boolean> | null;
 	/** Remove a phone: tell it, close its socket, and forget its token. False when it is not a device. */
 	revoke(id: string): boolean;
 	/** Stop listening and let every phone go. */
@@ -595,6 +601,13 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			asks.set(ask, { socket, settle });
 			if (!sendSealed(socket, { event: "shownAsked", data: { ask, id: session } })) settle(false);
 		});
+	}
+
+	/** Asks every phone that follows the session. One whose question fails counts as not showing it, apart from the others. */
+	function shownByAny(session: string): Promise<boolean> | null {
+		const followers = [...connected].filter(([, socket]) => socket.data.subscriptions.has(session));
+		if (followers.length === 0) return null;
+		return Promise.all(followers.map(([id]) => shows(id, session).catch(() => false))).then(answers => answers.includes(true));
 	}
 
 	/** A phone's answer. It counts only from the socket that was asked; an unknown or late counter is ignored. */
@@ -1084,6 +1097,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			}
 		},
 		shows,
+		shownByAny,
 		revoke(id) {
 			const socket = connected.get(id);
 			if (!pairing.revoke(id)) return false;

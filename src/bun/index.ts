@@ -105,11 +105,11 @@ import { createSessionLayout, sessionsFilePath } from "./session-layout";
 import { createSessionsOwner } from "./sessions-owner";
 import { IDLE_CHECK_MILLISECONDS, createSessionSleep } from "./session-sleep";
 import { clickedSession, createDesktopNotices } from "./desktop-notices";
-import { type AlertSettings, botNoticeId, createAlertRunner, isBotNotice, stuckChecksNotice, clickedNoticeSession } from "../shared/status-notices";
+import { type AlertRunner, type AlertSettings, botNoticeId, createAlertRunner, isBotNotice, stuckChecksNotice, clickedNoticeSession } from "../shared/status-notices";
 import { sessionBusAddress } from "./dbus";
 import { connectNotificationServer } from "./notification-server";
 import { bundledSoundsFolder, chooseSoundFile, createSoundPlayer } from "./sounds";
-import { carryAlert } from "./alert-actions";
+import { createDeskAlerts } from "./alert-actions";
 import { createThemeFiles } from "./theme-files";
 import { themePreload } from "./theme-preload";
 import { createTimberSettings } from "./timber-settings";
@@ -828,7 +828,8 @@ const fileManager = createFileManagerOpener({
 
 /*
  * A session whose status moves to Needs you, Done, Error, or crashed gets a desktop notification and a sound, as
- * Settings choose, when its worktree is not on screen in a focused window (see ../shared/status-notices.ts). A click
+ * Settings choose, when its worktree is not on screen in a focused window (see ../shared/status-notices.ts)
+ * and no phone shows it (issue 1342, see ./alert-actions.ts). A click
  * brings the window forward and shows it. A notification that no longer holds is withdrawn.
  */
 /** Hand the phones following a terminal what it printed, or that its size may have changed (issue 450). Never stops the window's own. */
@@ -915,10 +916,17 @@ let alertSettings: AlertSettings = settingsForAlerts(defaultPreferences());
 function settingsForAlerts(saved: Preferences): AlertSettings {
 	return { notify: saved.statusNotifications, notifyStates: saved.notifyStates, sounds: saved.sounds };
 }
-const alerts = createAlertRunner({
+// A session a phone shows gets neither (issue 1342): the phones that follow its terminal are asked first.
+const deskAlerts = createDeskAlerts({
+	notices: desktopNotices,
+	sounds,
+	shownOnPhone: session => phoneSwitch.bridge()?.shownByAny(session) ?? null,
+	standing: session => alerts.standing(session),
+});
+const alerts: AlertRunner = createAlertRunner({
 	attention: () => core.attention(),
 	settings: () => alertSettings,
-	act: action => carryAlert(action, desktopNotices, sounds),
+	act: deskAlerts,
 });
 // Phones are pushed the same moments, for Needs you and Done by their own switches, whether or not the window shows that worktree (issue 460):
 // a desktop left focused on it still has nobody watching. A phone is the exception when it shows the session itself
