@@ -8,20 +8,20 @@ import { fittingColumns } from "../sideways";
 import { createMirror, type Mirror } from "../mirror";
 import { createWrappedPane, heldWhile } from "../terminal-wrapped";
 import { createHold } from "../terminal-hold";
-import { type TerminalScreenRows, screenRows } from "../../shared/agent-question";
+import { type TerminalScreenRows, screenLooks, screenRows } from "../../shared/agent-question";
 import type { TappedLink } from "../terminal-select";
 import { type TerminalSelection, watchSelecting } from "../terminal-selecting";
 import { type SpotKeeper, spotOf, unkeptSpot } from "../places";
 import { FIRST_PLACE, type Place, afterScroll, lastLinesBottom, lastLinesRow, mayMovePane, placeDrawn, settledTop, sideRest, topShowing } from "../terminal-place";
 import { createCursorWatch, CURSOR_LOOK, linkAfter, tapAfter, wakeCursor } from "../terminal-cursor";
 import { type Arrows, tapTo } from "../cursor-move";
-import { watchCaret } from "../terminal-tap-move";
+import { programCellAt, watchCaret } from "../terminal-tap-move";
 import { countEmojiIn } from "../terminal-emoji";
 import { isZoomed } from "../keyboard";
 import { NO_PINCH, watchPinch } from "../terminal-pinch";
 import { createScroller, goToLine, goToNewest } from "../terminal-scroll";
 import { type Swipe, watchSwipe } from "../terminal-swipe";
-import { watchWheelForm } from "../terminal-wheel";
+import { type ProgramCell, clickAt, watchWheelForm } from "../terminal-wheel";
 import { createTextSizing, type TextSizing } from "../terminal-sizing";
 import { DEFAULT_SIZE, type TextSizeChoice } from "../text-size";
 
@@ -68,6 +68,13 @@ export interface TerminalTaps {
 	onLink(link: TappedLink): void;
 	/** A quick, still tap elsewhere, told inside it (issue 949), with the arrow keys that take the cursor there, or null (issue 1161). */
 	onTap(arrows: Arrows | null): void;
+	/**
+	 * A finger went down on a cell of the program's screen (issue 1209): where that is a choice of a question, what its
+	 * lift does there instead of a tap, and else null.
+	 */
+	aim(cell: ProgramCell): ((lifted: () => ProgramCell) => void) | null;
+	/** Writes the click of a tap that moved no cursor, to a program that asked for the mouse. Absent while it takes none. */
+	onClick?: ((bytes: string) => void) | undefined;
 	/** A pinch chose this size, in whole pixels (issue 954). */
 	onPinched(px: number): void;
 	/** A swipe turns the mouse wheel of a program that takes it (issue 1160): what to write to the session. Absent while it takes no input. */
@@ -273,13 +280,13 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 			scroller.addEventListener("scroll", () => {
 				if (quiet === 0 && !selecting) scrolled();
 			});
-			wheelForm = watchWheelForm(program.parser);
+			const wheel = wheelForm = watchWheelForm(program.parser);
 			moves = createScroller({
 				terminal: shown,
 				program: { modes: () => program.modes, cell: wrapped.programCell },
 				pane: scroller,
 				screen: () => hostElement.querySelector(".xterm-screen")!.getBoundingClientRect(),
-				form: wheelForm.form,
+				form: wheel.form,
 				// Output waits while text is selected, so a program would scroll unseen.
 				tell: () => selecting ? undefined : selected.current.taps.onWheel,
 				hush,
@@ -434,7 +441,17 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 				started: selection => selected.current.onSelect(selection),
 				linkAt: point => linkAfter(() => links.at(point), performance.now() - scrolledAt),
 				openLink: link => selected.current.taps.onLink(link),
-				tapAt: point => tapAfter(tapTo(selected.current.taps.onTap, () => moving.moves.aim(point)), performance.now() - scrolledAt),
+				tapAt(point) {
+					const cell = () => programCellAt(point, { source: program, display: shown, cells: mirror, screen: screenOf });
+					const down = cell();
+					const choice = selected.current.taps.aim(down);
+					// A click only where the arrows move nothing, and only while the finger lifts over the cell it went down on.
+					const move = tapTo(arrows => {
+						selected.current.taps.onTap(arrows);
+						if (arrows === null) clickAt(down, cell(), { modes: () => program.modes, form: wheel.form, write: selected.current.taps.onClick });
+					}, () => moving.moves.aim(point));
+					return tapAfter(choice === null ? move : () => choice(cell), performance.now() - scrolledAt);
+				},
 				ended() {
 					selecting = false;
 					delete hostElement.dataset.selecting;
@@ -460,7 +477,8 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 				applicationCursor: () => program.modes.applicationCursorKeysMode,
 				bracketedPaste: () => program.modes.bracketedPasteMode,
 				sent: () => moving.moves.sent(),
-				screen: () => undrawn > 0 || hold.holding() ? null : screenRows(program),
+				// The looks are walked cell by cell, so only a reader that asks for them pays for it.
+				screen: () => undrawn > 0 || hold.holding() ? null : { ...screenRows(program), get looks() { return screenLooks(program); } },
 				onDrawn(listener) {
 					drawnListeners.add(listener);
 					return () => void drawnListeners.delete(listener);

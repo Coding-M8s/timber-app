@@ -18,8 +18,19 @@ export interface TypedOutput {
 	waits(): boolean;
 }
 
-export function createTerminalOutput(write: (bytes: string) => void, pause: number = PROMPT_ENTER_MILLISECONDS): TypedOutput {
+/** The screen's output, which the Terminal screen can also hold back. */
+export interface HeldOutput extends TypedOutput {
+	/**
+	 * Keep what is sent from now on until the answer is run: it then goes in order, or not at all. For the keyboard
+	 * that opens before a question's field does (issue 1209), where a typed digit would answer.
+	 */
+	hold(): (send: boolean) => void;
+}
+
+export function createTerminalOutput(write: (bytes: string) => void, pause: number = PROMPT_ENTER_MILLISECONDS): HeldOutput {
 	let pending: string | null = null;
+	/** What waits for a field to open, or null while nothing is held. */
+	let held: (() => void)[] | null = null;
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	const cancel = () => {
 		if (timer !== null) clearTimeout(timer);
@@ -33,19 +44,36 @@ export function createTerminalOutput(write: (bytes: string) => void, pause: numb
 		cancel();
 		if (late !== null) write(late);
 	};
-	return {
+	const output: HeldOutput = {
 		soon(bytes) {
+			if (held !== null) return void held.push(() => output.soon(bytes));
 			flush();
 			pending = bytes;
 			timer = setTimeout(flush, pause);
 		},
 		send(bytes) {
-			if (bytes === INTERRUPT) cancel();
+			// Stop goes at once, and drops what waited.
+			if (bytes === INTERRUPT) {
+				held = null;
+				cancel();
+			} else if (held !== null) return void held.push(() => output.send(bytes));
 			else flush();
 			write(bytes);
 		},
 		flush,
-		cancel,
+		cancel() {
+			held = null;
+			return cancel();
+		},
 		waits: () => pending !== null,
+		hold() {
+			const mine = held ??= [];
+			return send => {
+				if (held !== mine) return;
+				held = null;
+				if (send) for (const one of mine) one();
+			};
+		},
 	};
+	return output;
 }

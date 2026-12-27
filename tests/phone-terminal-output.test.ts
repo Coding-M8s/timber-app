@@ -40,6 +40,34 @@ describe("the Terminal screen's writes (issue 865)", () => {
 		expect(written).toEqual(["1", "\r", "2", "\r"]);
 	});
 
+	test("what is sent while a field is on its way goes once it opened, in order, or not at all (issue 1209)", async () => {
+		const { written, output } = setup();
+		const open = output.hold();
+		output.send("4");
+		output.soon("\r");
+		expect(written).toEqual([]);
+		open(true);
+		await later();
+		expect(written).toEqual(["4", "\r"]);
+		const drop = output.hold();
+		output.send("2");
+		drop(false);
+		output.send("x");
+		expect(written).toEqual(["4", "\r", "x"]);
+		// Releasing it again does nothing.
+		drop(true);
+		expect(written).toEqual(["4", "\r", "x"]);
+	});
+
+	test("Ctrl-C goes at once while the rest is held, and drops it (issue 1209)", () => {
+		const { written, output } = setup();
+		const release = output.hold();
+		output.send("4");
+		output.send("\x03");
+		release(true);
+		expect(written).toEqual(["\x03"]);
+	});
+
 	test("Ctrl-C drops the pending carriage return and is sent", async () => {
 		const { written, output } = setup();
 		output.send("1");

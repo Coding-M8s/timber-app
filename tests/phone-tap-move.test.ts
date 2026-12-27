@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Terminal } from "@xterm/xterm";
-import { createTapMoves, onPage, showsWhatWasSent } from "../src/phone/terminal-tap-move";
+import { createTapMoves, onPage, programCellAt, showsWhatWasSent } from "../src/phone/terminal-tap-move";
 
 /* Issue 1161: what a tap reads from a real xterm, one that is on no page. */
 
@@ -101,6 +101,33 @@ describe("in an agent's prompt", () => {
 		expect(moves.caret()).toEqual({ row: 0, col: 0 });
 		moves.dispose();
 	});
+});
+
+test("the program's cell behind a point is found where the page is scrolled to, and none for the history (issue 1209)", () => {
+	const at = (viewportY: number, point: { x: number; y: number }) => programCellAt(point, {
+		source: { rows: 24, buffer: { active: { baseY: 100 } } } as never,
+		display: { cols: 40, rows: 10, buffer: { active: { viewportY } } } as never,
+		// The page's row 8 shows the program's row 1, from its column 18 on, and row 2 the history's.
+		cells: { toSource: ({ row, col }) => row === 8 ? { row: 101, col: 18 + col } : row === 2 ? { row: 99, col } : null, toDisplay: () => null },
+		screen: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 200 }) }) as never,
+	});
+	expect(at(5, { x: 25, y: 70 })).toEqual({ row: 1, col: 20 });
+	// Read back three rows: the same line is three rows lower on the page.
+	expect(at(2, { x: 25, y: 130 })).toEqual({ row: 1, col: 20 });
+	expect([at(0, { x: 25, y: 50 }), at(5, { x: 25, y: 5 }), at(5, { x: 900, y: 70 }), at(5, { x: 25, y: -5 })]).toEqual([null, null, null, null]);
+});
+
+test("the cell behind a point is a row off while the program has scrolled and the page is not painted (issue 1209)", () => {
+	const source = { rows: 24, buffer: { active: { baseY: 100 } } };
+	const at = () => programCellAt({ x: 5, y: 90 }, {
+		source: source as never,
+		display: { cols: 40, rows: 10, buffer: { active: { viewportY: 0 } } } as never,
+		cells: { toSource: ({ row, col }) => ({ row: 100 + row, col }), toDisplay: () => null },
+		screen: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 200 }) }) as never,
+	});
+	expect(at()).toEqual({ row: 4, col: 0 });
+	source.buffer.active.baseY = 101;
+	expect(at()).toEqual({ row: 3, col: 0 });
 });
 
 describe("on the screen the phone wraps (issue 1220)", () => {

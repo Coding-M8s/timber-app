@@ -1,0 +1,42 @@
+{
+	"recorded": "Grok Build 1.0.116 on Linux on 2026-12-27",
+	"agent": "grok",
+	"kind": "question",
+	"cols": 80,
+	"cursor": [
+		13,
+		23
+	],
+	"screen": [
+		"",
+		"  ~/code/shop                                        1.5k / 100k │ [Dashboard]",
+		"",
+		"",
+		"     ❯ STUBTOOL:ask_user_question:eyJxdWVzdGlvbnMiOlt7InF1ZXN0aW9u   3:08 PM",
+		"       IjoiV2hpY2ggY29sb3Igc2hvdWxkIHRoZSBidXR0b24gYmU/",
+		"       Iiwib3B0aW9ucyI6W3sibGFiZWwiOiJCbHVlIiwiZGVzY3JpcHRpb24iO …",
+		"",
+		"",
+		"     ◆ Ask Which color should the button be?",
+		"",
+		"",
+		"",
+		"",
+		"",
+		"    ◆ Waiting for answers: Which color should the button…   0.1s ⇣1.45k [stop]",
+		"",
+		"  ┃",
+		"  ┃  Which color should the button be?",
+		"  ┃",
+		"  ┃",
+		"  ┃  1 (○) Blue   Matches the links",
+		"  ┃  2 (○) Green  Matches the logo",
+		"  ┃  z (●) ❯",
+		"  ┃",
+		"  ┃  ↑/↓ navigate · y copy                                      Enter:edit",
+		"  ┃",
+		"",
+		"  Enter:submit  │  Esc:back",
+		""
+	]
+}

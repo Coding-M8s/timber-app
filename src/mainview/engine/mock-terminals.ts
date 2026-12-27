@@ -1251,7 +1251,7 @@ export function createMockTerminals(
 			if (!acted) return { outcome: "gone", message: ANSWER_GONE };
 			const result = acted.input.answer(request, acted.scrollback.snapshot().seq);
 			// The pretend agent goes on, as a real one does.
-			if (result.outcome === "sent") print(acted, `\x1b[2J\x1b[H${osc7501(`state=working:msg=${base64("Going on")}`)}Answered with ${request.key}.\r\n`);
+			if (result.outcome === "sent" && request.step !== true) print(acted, `\x1b[2J\x1b[H${osc7501(`state=working:msg=${base64("Going on")}`)}Answered with ${request.key}.\r\n`);
 			return result;
 		},
 		planWithOrchestrator,

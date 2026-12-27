@@ -1,0 +1,42 @@
+{
+	"recorded": "Grok Build 1.0.116 on Linux on 2026-12-27",
+	"agent": "grok",
+	"kind": "question",
+	"cols": 46,
+	"cursor": [
+		6,
+		13
+	],
+	"screen": [
+		"",
+		"  ~/code/shop      1.6k / 100k │ [Dashboard]",
+		"",
+		"",
+		"     ❯ STUBTOOL:ask_user_questio   3:09 PM",
+		"       n:eyJxdWVzdGlvbnMiOlt7InF",
+		"       1ZXN0aW9uIjoiV2hpY2ggZm …",
+		"",
+		"",
+		"     ◆ Ask Which files should the change …",
+		"",
+		"",
+		"",
+		"    ◆ Waiting for answ…   0.1s ⇣1.55k [stop]",
+		"",
+		"  ┃",
+		"  ┃  Which files should the change touch,",
+		"  ┃  … +2 lines Ctrl+F to expand",
+		"  ┃",
+		"  ┃",
+		"  ┃  1 [ ] The one in the home folder, as",
+		"  ┃        before",
+		"  ┃        It keeps what people already",
+		"  ┃  z [ ] Type your answer here",
+		"  ┃",
+		"  ┃  ↑/↓ navigate · y copy  Enter:submit",
+		"  ┃",
+		"",
+		"  Tab:next answer  │  Esc:scrollback",
+		""
+	]
+}

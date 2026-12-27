@@ -27,6 +27,8 @@ export interface AgentQuestion {
 export interface TerminalScreenRows {
 	rows: readonly string[];
 	cursor: { x: number; y: number };
+	/** How each row's text is colored (`screenLooks`), where a reader needs it: only ./question-taps.ts does. */
+	looks?: readonly string[];
 }
 
 /** A terminal that draws a session, as far as a question is read from it. */
@@ -45,7 +47,7 @@ export interface AgentChoice {
 	detail: string;
 }
 
-interface Form {
+export interface Form {
 	/** The mark in front of the picked choice. */
 	marker: string;
 	/** The dialog's first row, looked for upward from the choices. */
@@ -118,7 +120,7 @@ const CODEX_QUESTION: Form = {
 	cursorOnMark: false,
 };
 
-const FORMS: Partial<Record<AgentId, Partial<Record<StatusKind, Form>>>> = {
+export const FORMS: Partial<Record<AgentId, Partial<Record<StatusKind, Form>>>> = {
 	claude: { permission: CLAUDE_PERMISSION, question: CLAUDE_QUESTION },
 	codex: { permission: CODEX_PERMISSION, question: CODEX_QUESTION },
 };
@@ -127,10 +129,10 @@ const FORMS: Partial<Record<AgentId, Partial<Record<StatusKind, Form>>>> = {
 export const readsQuestionsOf = (agent: AgentId | undefined): boolean => agent !== undefined && FORMS[agent] !== undefined;
 
 /** What the session's agent waits for, or null while its question is not to be read: it does not say that it waits, or the terminal takes nothing. */
-export function askedOf(session: TerminalSession, takes: boolean): { agent: AgentId; kind: StatusKind } | null {
+export function askedOf(session: TerminalSession, takes: boolean, reads: (agent: AgentId | undefined) => boolean = readsQuestionsOf): { agent: AgentId; kind: StatusKind } | null {
 	const agent = runningAgent(session);
 	const kind = session.status?.state === "blocked" ? session.status.kind : null;
-	return takes && kind !== null && agent !== undefined && readsQuestionsOf(agent) ? { agent, kind } : null;
+	return takes && kind !== null && agent !== undefined && reads(agent) ? { agent, kind } : null;
 }
 
 /** The question on the screen, or null when it is not read with certainty. */
@@ -148,11 +150,6 @@ export function readAgentQuestion(agent: AgentId, kind: StatusKind | null, scree
 	return { choices: offered, asked: askedWords(rows.slice(top, list.start)), id: questionId(rows.slice(top, foot.start), form.marker) };
 }
 
-/** The same from a terminal that may still be drawing: undefined then, and while no agent waits. */
-export function readShown(agent: AgentId | undefined, kind: StatusKind | undefined, screen: TerminalScreenRows | null): AgentQuestion | null | undefined {
-	return screen === null || agent === undefined || kind === undefined ? undefined : readAgentQuestion(agent, kind, screen);
-}
-
 /** A dialog's rows without its rules, the bar beside a quoted question, and their common indent, and with one blank row where there were several. */
 function askedWords(rows: readonly string[]): string {
 	const words = rows.filter(row => !/^\s*[─▔╌]+$/.test(row)).map(row => row.replace(/^(\s*)│ ?/, "$1").trimEnd());
@@ -161,7 +158,7 @@ function askedWords(rows: readonly string[]): string {
 }
 
 /** A short name for a dialog's rows, without its rules, its mark, and where its lines break. Not its foot, which says more in a wide terminal. */
-function questionId(rows: readonly string[], marker: string): string {
+export function questionId(rows: readonly string[], marker: string): string {
 	const said = rows.map(row => row.trimStart().startsWith(`${marker} `) ? row.replace(marker, " ") : row).join(" ").replace(/[─▔╌│]/g, " ").replace(/\s+/g, " ").trim();
 	// As base64url writes it, which the phone's own channel has a helper for: nothing of the phone's is brought in here.
 	return btoa(String.fromCharCode(...nacl.hash(new TextEncoder().encode(said)).slice(0, 16))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -176,8 +173,23 @@ export function screenRows(terminal: Pick<Terminal, "rows" | "buffer">): Termina
 	};
 }
 
+/** How each of those rows is colored: the colors of its text from left to right, each once per run. */
+export function screenLooks(terminal: Pick<Terminal, "rows" | "buffer">): string[] {
+	const { active } = terminal.buffer;
+	return Array.from({ length: terminal.rows }, (_, row) => {
+		const line = active.getLine(active.baseY + row);
+		const runs: string[] = [];
+		for (let col = 0; col < (line?.length ?? 0); col += 1) {
+			const cell = line!.getCell(col)!;
+			const look = `${cell.getFgColorMode()} ${cell.getFgColor()} ${cell.isDim()}`;
+			if (cell.getChars().trim() !== "" && runs.at(-1) !== look) runs.push(look);
+		}
+		return runs.join(",");
+	});
+}
+
 /** The last paragraph on the screen, as its parts, which a narrow terminal wraps between two of them. */
-function footOf(rows: readonly string[]): { start: number; end: number; parts: string[] } | null {
+export function footOf(rows: readonly string[]): { start: number; end: number; parts: string[] } | null {
 	const end = rows.findLastIndex(row => row !== "") + 1;
 	if (end === 0) return null;
 	const start = rows.slice(0, end).lastIndexOf("") + 1;
@@ -188,7 +200,7 @@ function footOf(rows: readonly string[]): { start: number; end: number; parts: s
  * The choices right over the foot, a blank row between: numbered from 1 in one column, one of them marked, and
  * under each only rows indented as its label is. A row of any other kind, such as the "1 more line" of a dialog that does not fit, is none of it.
  */
-function choicesOf(rows: readonly string[], foot: number, form: Form): { start: number; mark: { x: number; y: number }; choices: AgentChoice[] } | null {
+export function choicesOf(rows: readonly string[], foot: number, form: Form): { start: number; mark: { x: number; y: number }; choices: AgentChoice[]; spans: [top: number, bottom: number][] } | null {
 	const end = foot - 1;
 	const start = rows.slice(0, Math.max(end, 0)).lastIndexOf("") + 1;
 	const block = rows.slice(start, Math.max(end, start));
@@ -199,7 +211,13 @@ function choicesOf(rows: readonly string[], foot: number, form: Form): { start: 
 	if (first === -1) return null;
 	const grouped = groupsOf(block.slice(first), digitAt, form.marker);
 	if (grouped === null || grouped.length < 2) return null;
-	return { start: start + first, mark: { x: digitAt - 2, y: start + marked[0]! }, choices: grouped.map((own, at) => ({ key: String(at + 1), ...form.words(own) })) };
+	return { start: start + first, mark: { x: digitAt - 2, y: start + marked[0]! }, choices: grouped.map((own, at) => ({ key: String(at + 1), ...form.words(own) })), spans: spansOf(grouped, start + first) };
+}
+
+/** The first and last screen row of each group of rows, the first group starting at `top`. */
+export function spansOf(groups: readonly (readonly string[])[], top: number): [top: number, bottom: number][] {
+	let at = top;
+	return groups.map(group => [at, (at += group.length) - 1]);
 }
 
 /** The number a row's choice has, when its digit is in the choices' column with nothing but the mark before it, or null. */
@@ -210,7 +228,7 @@ function numberOf(row: string, digitAt: number, marker: string): number | null {
 }
 
 /** Each choice's rows, with the indent off, or null when the numbers do not follow each other or a row belongs to no choice. */
-function groupsOf(rows: readonly string[], digitAt: number, marker: string): string[][] | null {
+export function groupsOf(rows: readonly string[], digitAt: number, marker: string): string[][] | null {
 	const groups: string[][] = [];
 	const labelAt = digitAt + "1. ".length;
 	for (const row of rows) {

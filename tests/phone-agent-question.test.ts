@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { Terminal } from "@xterm/xterm";
-import { readAgentQuestion, readsQuestionsOf, screenRows } from "../src/shared/agent-question";
+import { readAgentQuestion, readsQuestionsOf, screenLooks, screenRows } from "../src/shared/agent-question";
 import type { AgentId } from "../src/shared/agent-registry";
 import type { StatusKind } from "../src/shared/program-status";
 
@@ -134,6 +134,15 @@ test("the same choices under another command are another question; a blinking ro
 	// The two Codex recordings ask the same at 80 and 46 columns.
 	expect(read("codex-permission-narrow")!.id).toBe(read("codex-permission")!.id);
 	expect(read("claude-questions-first")!.id).not.toBe(read("claude-questions-second")!.id);
+});
+
+test("each row says how its text is colored, blank cells aside (issue 1209)", async () => {
+	const terminal = new Terminal({ cols: 20, rows: 3, allowProposedApi: true });
+	await new Promise<void>(done => terminal.write("plain\r\nplain   \r\n\x1b[31mred\x1b[0m and \x1b[2mdim", done));
+	const [first, second, third] = screenLooks(terminal);
+	expect(second).toBe(first);
+	expect(third!.split(",")).toHaveLength(3);
+	expect(third!.split(",")[1]).toBe(first);
 });
 
 test("the rows are the program's own screen, also while the history is in view", async () => {

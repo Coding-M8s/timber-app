@@ -2090,7 +2090,7 @@ describe("terminals on a phone (issue 450)", () => {
 			expect(typed).toEqual([{ id: "s1", data: "y" }, { id: "s1", data: "\r" }, { id: "s1", data: "\x03" }]);
 		});
 
-		test("an answer reaches the session as one digit, anything else is refused without calling the handler, and so is a phone that was removed (issue 1163)", async () => {
+		test("an answer reaches the session as one key of a question, anything else is refused without calling the handler, and so is a phone that was removed (issue 1163)", async () => {
 			const answered: unknown[] = [];
 			const started = start({ handlers: { ...handlers, answerTerminal: async params => (answered.push(params), { outcome: "sent" }) } });
 			const held = scan(started);
@@ -2099,12 +2099,15 @@ describe("terminals on a phone (issue 450)", () => {
 			expect(await client.ask("answerTerminal", answer)).toMatchObject({ result: { outcome: "sent" } });
 			const { key: _key, ...keyless } = answer;
 			for (const wrong of [
-				{ ...answer, key: "0" }, { ...answer, key: "12" }, { ...answer, key: "\r" }, { ...answer, key: "y" }, { ...answer, key: 2 }, { ...answer, seq: -1 }, { ...answer, seq: 1.5 }, { ...answer, seq: "7" },
+				{ ...answer, key: "0" }, { ...answer, key: "12" }, { ...answer, key: "\x03" }, { ...answer, key: "\x1b" }, { ...answer, key: "y" }, { ...answer, step: false }, { ...answer, after: -1 }, { ...answer, after: "1" }, { ...answer, key: 2 }, { ...answer, seq: -1 }, { ...answer, seq: 1.5 }, { ...answer, seq: "7" },
 				{ ...answer, id: "" }, { ...answer, question: "" }, { ...answer, question: "q".repeat(201) }, { ...answer, data: "rm" }, keyless, null, "s1",
 			]) expect(await client.ask("answerTerminal", wrong)).toMatchObject({ error: expect.any(String) });
+			// The keys a tap on a choice needs besides the digits, and the two a key among several says (issue 1209).
+			const taps = [{ ...answer, key: "\r" }, { ...answer, key: "\x1b[B", step: true }, { ...answer, key: "z", step: true, after: 3 }, { ...answer, key: "\t", after: 4 }];
+			for (const tap of taps) expect(await client.ask("answerTerminal", tap)).toMatchObject({ result: { outcome: "sent" } });
 			started.pairing.revoke(held.deviceId);
 			expect(await client.ask("answerTerminal", answer)).toMatchObject({ error: "This phone is not connected. Connect again." });
-			expect(answered).toEqual([answer]);
+			expect(answered).toEqual([answer, ...taps]);
 		});
 
 		test("typing that is empty, too long, or not text is refused without calling the handler", async () => {

@@ -563,8 +563,9 @@ Neither needs a permission (issue 1221; see
 `listSleepingWorktrees`, which takes nothing and answers, for each worktree
 where something sleeps, its id, how many sessions sleep in it, and whether it
 is snoozed.
-Issue 1163 adds the write `answerTerminal`: one digit for a session, taken only in the
-shape of `src/shared/phone/answer-params.ts`. It needs no permission, as typing does not
+Issue 1163 adds the write `answerTerminal`: one key of a question for a session (a digit,
+or since issue 1209 Enter, Tab, `z`, or an arrow), taken only in the shape of
+`src/shared/phone/answer-params.ts`. It needs no permission, as typing does not
 (see [Issue 1163](#issue-1163-answering-an-agents-question)).
 Issue 826 adds `answerShown`, which a phone sends with the counter of a
 `shownAsked` event and whether it shows that session. It takes a whole
@@ -5720,7 +5721,7 @@ number of the last output part on its screen, and a short hash of the question. 
 desktop types the digit only when all of this holds (`whyNoAnswer` in
 `src/shared/terminal-answer.ts`):
 
-- The program runs and says that it waits, and the app has no prompt or chop of its own to type there.
+- The program runs and says that it waits, and the app has no chop of its own to type there. A prompt that waits is no reason: it goes in only once the agent is idle (issue 1209).
 - Nothing was printed after the part the phone saw.
 - The last thing typed in the window or on a phone is a second old, or three when nothing
   was printed after it. Focus reports, mouse moves, and the wheel, which a swipe turns, do
@@ -5746,6 +5747,91 @@ switch is on.
 
 - With "Answer buttons" on in the phone's Settings, open a session whose agent asks, and
   tap an answer: it is answered once, and the buttons go. Upright and sideways.
+
+## Issue 1209: a tap on a choice in the terminal
+
+A tap on a choice an agent draws in its terminal answers the question. It works with
+"Answer buttons" on or off, and goes through the same checked `answerTerminal` as the
+buttons do. Nothing is read, and no tap does anything here, unless the agent says that it
+waits.
+
+**What a tap does.** `src/shared/question-taps.ts` reads the screen the phone draws and
+says, for each choice, its cells and the next key it takes. A label wrapped over several
+rows, on the phone or on the desktop, is one choice. On a card of Grok Build or OpenCode,
+only the block of rows over its foot holds choices, numbered from 1 with none left out, so
+a numbered list in the question's own words is not tappable. When Timber cannot tell for
+certain what a key would do, the choice is not tappable.
+
+| Agent | Question | A tap |
+| --- | --- | --- |
+| Claude Code | Permission, plan, one answer of several, "Submit answers" | Types the digit |
+| Claude Code | "Do you trust this folder?" | Arrows to the choice, then Enter |
+| Claude Code | Several answers | A digit ticks a box; "Submit" or "Next" takes arrows and Enter |
+| Claude Code | The choice that takes typed text | Opens its field and the keyboard |
+| Codex | Permission, "Question 1/2" | Types the digit |
+| Grok Build | Question, one answer or several | A digit; the typed choice opens its field; "submit" sends the ticked boxes |
+| OpenCode | Question, one answer or several | A digit; "tab" goes to the next question; "submit" sends what was reviewed |
+
+Claude Code 2.1.358, Grok Build 1.0.116, and OpenCode 2.4.1 were run on 2026-12-27 against
+a stand-in for their model, and what they drew was recorded
+(`tests/fixtures/agent-question-taps`). Codex draws what it drew for issue 1163. Not
+covered, and tracked in Coding-M8s/timber-app#1387: Cursor CLI, Antigravity, Copilot, Pi, Amp,
+Qwen Code, Codex's trust screen (Codex reports nothing while it shows), Grok Build's
+permission dialog, and OpenCode's permission dialog.
+
+**Several keys for one tap.** A key that does not answer is a step: an arrow, a box's
+digit, a key that opens a field or goes to the next question. After one, the phone sends
+nothing more until its screen shows what the step did: the mark on another row, the box
+ticked, the field open, the next question. When it does not show within 2 seconds, the
+screen says so, nothing more goes, and the next tap waits as after any typing. A sent key
+is never sent again. Taps made meanwhile wait their turn, and are dropped when one before
+them fails or anything else is typed, also one whose finger is still down.
+
+**A tap that does not go says why.** A box lost that way would be left out of "Submit", so
+for a second after one, "Submit" and "Next" of a question with several answers take no tap,
+and the reason stays on the screen.
+
+**What the desktop checks** is what [issue 1163](#issue-1163-answering-an-agents-question)
+lists, with two changes. A step does not mark its question answered. And the answer to a
+step says which input it was; the next key from the same phone names it (`after`) and does
+not wait the second or three after typing, unless something else was typed in between.
+
+**Typed text.** The keyboard opens inside the tap, before the field does. What is typed or
+dictated meanwhile is kept, and goes once the field shows. When it does not show, it is
+dropped, so a digit meant as text never picks a choice. Stop still goes at once.
+
+**What picks nothing:** a swipe, a pinch, a long press, a tap that stops a glide or ends a
+selection, a tap on a link, a tap in the first half second of a question, and a tap under
+whose finger another question or row came. A finger that goes down while output is being
+drawn is read against the question as last drawn, and counts only when a drawn screen shows
+the same choice in that place: at the lift, or, when that too was being drawn, the first one
+drawn after, before any key goes. A box ticked elsewhere while a tap on it, or on "Submit", is on its way makes that
+tap send nothing.
+
+**A program that asked for the mouse** gets one press and one release at the tapped cell,
+when the tap moved no cursor. It gets none while its agent says that it waits, or while
+an agent's screen looks like a question, also a dialog Timber cannot read: a card with
+circles or boxes, or a last row such as "esc to cancel". It gets none while output is
+being drawn, and none for mouse reports in pixels, or past column or row 95 in the oldest
+report form, where the phone cannot say the cell truly.
+
+**What is left.** The gap of issue 1163 remains: an agent that changes its question by
+itself, as a key is on its way, gets the key for the new one. OpenCode's digits are not
+tappable while its typed choice has the focus, which it shows only by color. A question
+with several answers takes no tap in OpenCode on a terminal too narrow for its foot on one
+row. "Next" in a question with several answers counts as its answer: going straight back to
+that question with the desktop's keys leaves it without taps, and the desktop refuses it
+too. After typing your own answer to a Claude Code question with one answer, use the keys
+to pick another choice: a tap does not.
+
+### Not checked on a real phone
+
+Checked in headless Chrome and with recorded screens only. A person with a phone can
+check, with Claude Code running:
+
+- Tap a choice of a permission question: it is answered once. Upright and sideways.
+- In a question with several answers, tap two boxes and then "Submit" without pausing.
+- Tap "Type something else" and type: the keyboard comes up and the text goes into the field.
 
 ## Issue 1192: Settings from every screen, and a Settings key
 

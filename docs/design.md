@@ -5950,6 +5950,10 @@ whole choice in 14px `text`, wrapped, and what the agent says about it in 12px `
 list takes at most 40% of the height, or 112px with the keyboard up, and scrolls. Sideways
 there are two beside each other. Why an answer was not sent is a line of 13px `text2` over them.
 
+A tap on a choice of the question, drawn in the terminal, answers it too (issue 1209; see
+[docs/phone.md](phone.md)), with the switch on or off. The terminal draws nothing of its own
+for it. Why a tap did not all go is the same line of 13px `text2`, over the key row.
+
 Changing the Terminal's text size with a pinch (issues 954 and 1160; see
 [docs/phone.md](phone.md)): the text follows the two fingers and settles on a whole
 size when one lifts. The "Aa" row, when open, shows the size as it changes.
