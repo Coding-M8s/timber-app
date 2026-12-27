@@ -477,3 +477,25 @@ describe("a session that was seen (issue 827)", () => {
 		expect(acted).toHaveLength(2);
 	});
 });
+
+describe("whether an alert held back may still go out (issue 1342)", () => {
+	const stands = (held: ReturnType<ReturnType<typeof createStatusAlerts>["standing"]>) => [held("show", away, all), held("sound", away, all)];
+
+	test("while the status holds, by what the settings ask for, and not once it moved, was seen, or is on screen", () => {
+		const alerts = createStatusAlerts(0);
+		alerts.changed(working, away, all, 0);
+		alerts.changed(done, away, all, 0);
+		const held = alerts.standing("s");
+		expect(stands(held)).toEqual([true, false]);
+		expect(held("show", here, all)).toBe(false);
+		expect(held("show", away, { ...all, notify: false })).toBe(false);
+		expect(held("sound", away, { ...all, sounds: { ...all.sounds, done: { kind: "bundled", name: "knock" } } })).toBe(true);
+		alerts.seen("s");
+		expect(held("show", away, all)).toBe(false);
+		alerts.changed(working, away, all, 0);
+		alerts.changed(done, away, all, 0);
+		expect(held("show", away, all)).toBe(false);
+		expect(alerts.standing("s")("show", away, all)).toBe(true);
+		expect(alerts.standing("nobody")("show", away, all)).toBe(false);
+	});
+});

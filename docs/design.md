@@ -1519,11 +1519,13 @@ change them here first when they change.
 - When an agent needs you, is done, reports an error, or crashes in a
   worktree that is not on screen, a desktop notification says so; clicking
   it shows that session. Never for the worktree on screen in a focused
-  window. A session has at most one: its next one takes its place, and it
-  goes away once it no longer holds, such as when its worktree comes on
-  screen. A sound can say it too, each state its own: none until one is
-  chosen. Settings, Notifications chooses which states notify and, for each
-  state, its sound: one of the sixteen that come with the app, first the
+  window, nor for a session whose Terminal screen a paired phone shows,
+  which gets no sound either (issue 1342). A session has at most one: its
+  next one takes its place, and it goes away once it no longer holds, such
+  as when its worktree comes on screen. A sound can say it too, each state
+  its own: none until one is chosen. Settings, Notifications chooses which
+  states notify and, for each state, its sound: one of the sixteen that
+  come with the app, first the
   ones made from notes (Chime, Ping, Knock, Bell, Pop, Rise, Fall, Blip, and
   Sonar), then the recordings (Oh no, Wood split, Log split, Puppy, Cat,
   Monkey, and Drums), the system's, a file of the person's own, or none,

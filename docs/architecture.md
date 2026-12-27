@@ -15125,6 +15125,11 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   session)` whether that phone shows the session, and skips the phones that
   say yes; `answerShown`, which the bridge answers itself, carries the
   phone's answer back to a `shownAsked` event.
+  Issue 1342: the desktop's runner acts through `createDeskAlerts`
+  (`src/bun/alert-actions.ts`), which holds a session's alert back while
+  `bridge.shownByAny(session)` asks the phones that follow it, drops it when
+  one shows it, and otherwise asks the runner's `standing` whether it may
+  still go out.
   A session seen on the desktop (`openedSession` in `attend`) or on a phone
   (the socket-kind `seeTerminal`) goes to `seen` on both runners, which
   withdraws its notification and keeps it quiet until the session moves.
