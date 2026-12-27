@@ -6354,6 +6354,16 @@ this is.
 - **The runners to each other.** What a runner tells that another needs, such
   as Dispatch telling the queue changed, or a follow-up typed, is linked there
   too.
+- **The last known pull requests** (issue 1398). `src/shared/known-pulls.ts`
+  takes every read and answers, for each worktree, a pull request, none, or
+  not known. The runners ask it and keep no copy. A read older than what was
+  taken changes nothing and is told to no runner. A lookup that failed keeps
+  what was known and says why it failed, so each runner can say what that is
+  worth to it: nothing is typed on failing checks, and the orchestrator hears
+  no news from one. A removed repository is forgotten. The worker limit's own
+  read is taken but told to no runner, or a look would set off another. When
+  it overtakes a read the others wait for, or that read fails, they are told
+  its list in that read's place. The scorecard keeps no pull requests and hears every read.
 - **May this copy act.** `copyChecks` answers it from five facts (`CopyFacts`):
   whether the sessions are known, the app is quitting, another window took
   them, another copy owns them now, or one did when this copy opened.
@@ -13058,10 +13068,13 @@ card's words. `src/shared/check-return-runner.ts` is a part of the follow-up
 runner, the same in both engines: the message is a follow-up `from: "checks"`,
 so it is saved, typed, and held back by the same rules.
 
-- **Heard from reads.** The app reads no check by itself. Every read of a
-  repository's pull requests is handed to `checksRead` with the time it began,
-  beside the answer, and an older read never replaces a newer one. The commit
-  is Timber's `headCommit`; without one nothing is sent.
+- **Heard from reads.** The app reads no check by itself. `checksRead` is told
+  of every read of a repository's pull requests that was taken, beside the
+  answer, and asks the last known pull requests
+  ([Orchestration wiring](#orchestration-wiring)). A message is typed only on
+  a read begun since the worker's last turn, whose lookup worked and still
+  shows the failure. The commit is Timber's `headCommit`; without one nothing
+  is sent.
 - **Saved** as `checkReturns` in the repository's settings entry: each
   worker's pull request, its tries, and for each commit the check names that
   were entered. A queued commit is noted in the same write as the message, so

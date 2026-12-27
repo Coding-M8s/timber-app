@@ -118,7 +118,7 @@ describe("Dispatch with a quick fix", () => {
 		await scene.dispatchFixes([fix("one"), fix("two")]);
 		await settle();
 		expect(scene.created).toHaveLength(1);
-		scene.runner.pullRequestsRead(REPOSITORY, { ok: true, worktrees: [{ path: fixPath("one"), branch: "one", outcome: "found", pullRequest: { state: "open" } }] } as never);
+		scene.read({ ok: true, worktrees: [{ path: fixPath("one"), branch: "one", outcome: "found", pullRequest: { state: "open" } }] } as never);
 		await settle();
 		expect(scene.created.map(request => request.name)).toEqual(["one", "two"]);
 	});

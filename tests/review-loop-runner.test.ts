@@ -59,6 +59,7 @@ async function scene(options: { limit?: number; rounds?: number; reviewer?: stri
 	}));
 
 	const followUps = createFollowUpRunner({
+		pulls: dispatch.known,
 		saved: dispatch.parts.saved,
 		get dispatch() { return dispatch.runner; },
 		repositories: async () => [REPOSITORY],
@@ -98,9 +99,10 @@ async function scene(options: { limit?: number; rounds?: number; reviewer?: stri
 	};
 	const list = (pull: PullRequestState): PullRequestList => ({
 		ok: true,
-		worktrees: [{ path: WORKTREE, branch: "GH-12", outcome: "found", pullRequest: { number: 7, url: "https://github.com/example/timber/pull/7", title: "Parser", state: pull } as never }],
+		worktrees: [{ path: WORKTREE, branch: "GH-12", outcome: "found", pullRequest: { number: 7, url: "https://github.com/example/timber/pull/7", title: "Parser", state: pull, checks: { summary: "none", passing: 0, failing: 0, pending: 0, runs: [] } } as never }],
 	});
 	const parts: ReviewLoopParts = {
+		pulls: dispatch.known,
 		saved: dispatch.parts.saved,
 		dispatch: { review: (repository, worktree) => dispatch.runner.review(repository, worktree) },
 		followUps,
@@ -110,7 +112,10 @@ async function scene(options: { limit?: number; rounds?: number; reviewer?: stri
 		find: async repository => lost > 0 ? (lost -= 1, null) : dispatch.parts.find(repository),
 		known: dispatch.parts.find,
 		clock: { now: () => PLAN_NOW, later: (milliseconds, run) => (wakes.push({ milliseconds, run }), () => {}) },
-		readPullRequests: async () => list("open"),
+		readPullRequests: async () => {
+			dispatch.known.take(REPOSITORY, list("open"), dispatch.parts.clock!.now());
+			return list("open");
+		},
 		preferences: async () => ({ ...await dispatch.parts.preferences(), reviewRounds: state.rounds } as never),
 		programOf: dispatch.parts.programOf,
 		installed: () => true,
@@ -152,7 +157,8 @@ async function scene(options: { limit?: number; rounds?: number; reviewer?: stri
 		}),
 		/** The pull request is read, which starts what can start. */
 		async pulls(pull: PullRequestState = "open") {
-			runner.pullRequestsRead(REPOSITORY, list(pull));
+			dispatch.known.take(REPOSITORY, list(pull), dispatch.parts.clock!.now());
+			runner.pullRequestsRead(REPOSITORY);
 			await settle();
 		},
 		/** The reviewer publishes the next round, of the commit there now, and ends its turn. */
@@ -354,10 +360,14 @@ describe("the review loop", () => {
 
 	test("a reviewer takes one of the workers at once", async () => {
 		const one = await scene({ limit: 1 });
+		// The worker with a pull request gave its place up, and another took it.
+		await one.dispatch.pulls({ "12": "open" });
+		await one.dispatch.dispatch(issue("13"));
+		await settle();
 		await one.pulls();
 		expect(one.opened).toEqual([]);
 		expect((await one.card())!.notes).toEqual(["Waiting for a free place (Workers at once)."]);
-		one.dispatch.runner.pullRequestsRead(REPOSITORY, { ok: true, worktrees: [{ path: WORKTREE, branch: "GH-12", outcome: "found", pullRequest: { state: "open" } as never }] });
+		one.dispatch.endAgent("13");
 		await settle();
 		await one.go();
 		expect(one.opened).toHaveLength(1);
@@ -393,7 +403,7 @@ describe("the review loop", () => {
 
 	test("the reviewer holds the place a queued issue waits for, and Take over frees it", async () => {
 		const one = await scene({ limit: 1 });
-		one.dispatch.runner.pullRequestsRead(REPOSITORY, { ok: true, worktrees: [{ path: WORKTREE, branch: "GH-12", outcome: "found", pullRequest: { state: "open" } as never }] });
+		one.dispatch.read({ ok: true, worktrees: [{ path: WORKTREE, branch: "GH-12", outcome: "found", pullRequest: { state: "open" } as never }] });
 		await settle();
 		await one.pulls();
 		await one.dispatch.dispatch(issue("13"));
@@ -404,6 +414,18 @@ describe("the review loop", () => {
 		expect(await one.change({ kind: "takeover" })).toEqual({ outcome: "done" });
 		await settle();
 		expect(one.dispatch.saved().queue).toEqual([]);
+	});
+
+	test("a lookup that failed keeps the pull request, so the next round still starts (issue 1398)", async () => {
+		const one = await scene();
+		await one.paused(true);
+		await one.pulls();
+		one.dispatch.read({ ok: true, worktrees: [{ path: WORKTREE, branch: "GH-12", outcome: "failed", reason: "offline", diagnostic: "offline" }] });
+		one.runner.pullRequestsRead(REPOSITORY);
+		await settle();
+		await one.paused(false);
+		await one.go();
+		expect(one.opened).toHaveLength(1);
 	});
 
 	test("a turn too short to be seen at work still counts", async () => {

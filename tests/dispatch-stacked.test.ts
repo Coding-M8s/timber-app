@@ -112,7 +112,7 @@ describe("what follows a start from the blocker's branch", () => {
 
 	test("the blocker's merge is kept, also after its worktree is gone", async () => {
 		const { scene } = await started();
-		scene.runner.pullRequestsRead(REPOSITORY, pulls(pathOf("12"), "GH-12", "merged"));
+		scene.read(pulls(pathOf("12"), "GH-12", "merged"));
 		await settle();
 		expect((await scene.state()).workers).toMatchObject([{ from: { state: "merged", into: "main" } }]);
 		// The merge rebased nothing and changed no config by itself.
@@ -162,7 +162,7 @@ describe("what follows a start from the blocker's branch", () => {
 	test("a copy of the app that does not have the queue saves nothing", async () => {
 		const { scene, listed } = await started();
 		scene.switches.elsewhere = "Another running copy of the app has the queue.";
-		scene.runner.pullRequestsRead(REPOSITORY, pulls(pathOf("12"), "GH-12", "merged"));
+		scene.read(pulls(pathOf("12"), "GH-12", "merged"));
 		listed(assigned("refs/remotes/origin/main"));
 		await settle();
 		expect(scene.saved().workers[0]!.from).toMatchObject({ mergeBase: "GH-12" });

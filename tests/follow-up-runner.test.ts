@@ -23,6 +23,7 @@ async function scene(options: { limit?: number; results?: Record<string, Promise
 	const state = { asleep: false, ready: true, elsewhere: null as string | null, enabled: true, followUpsOff: [] as string[], failSave: false, failSaves: 0 };
 	let ids = 0;
 	const parts: FollowUpParts = {
+		pulls: dispatch.known,
 		saved: {
 			read: repository => dispatch.parts.saved.read(repository),
 			async change(repository, next) {

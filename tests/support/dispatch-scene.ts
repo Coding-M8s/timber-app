@@ -6,6 +6,7 @@ import { programByName } from "../../src/shared/dispatch-offer";
 import { type DispatchFix, type DispatchIssue, type DispatchState, isFix } from "../../src/shared/dispatch";
 import type { DispatchQueueChange, SavedDispatches } from "../../src/shared/dispatch-queue";
 import { type DispatchParts, createDispatchRunner } from "../../src/shared/dispatch-runner";
+import { type KnownPulls, createKnownPulls } from "../../src/shared/known-pulls";
 import type { IssueDetails } from "../../src/shared/issue-details";
 import type { SuggestedIssue } from "../../src/shared/issue-search";
 import type { NewWorktreeRequest, Repository, Worktree, WorktreeCommandResult } from "../../src/shared/model";
@@ -158,7 +159,22 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 	const listing = () => ({ path: REPOSITORY, failure: null, remotes: ["origin"], worktrees: [...worktrees] }) as unknown as Repository;
 	/** What happens while the last listing is being answered, set by a test. */
 	const hooks = { listed: () => {} };
+	/** The last known pull requests, which the runners of a test share; `forgetKnown` empties it, as a restart does. */
+	let store = createKnownPulls();
+	const known: KnownPulls = {
+		of: (...args) => store.of(...args),
+		found: repository => store.found(repository),
+		readAt: repository => store.readAt(repository),
+		take: (...args) => store.take(...args),
+		drop: (...args) => store.drop(...args),
+		forget: (...args) => store.forget(...args),
+	};
+	/** A read taken and then heard by Dispatch, as the wiring does it. */
+	const read = (list: PullRequestList) => {
+		if (known.take(REPOSITORY, list, clock.time) && list.ok) runner.pullRequestsRead(REPOSITORY, list);
+	};
 	const parts: DispatchParts = {
+		pulls: known,
 		repositories: async () => [REPOSITORY],
 		includes: async path => path === REPOSITORY,
 		find: async () => listing(),
@@ -272,6 +288,7 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 		restart(sleeps = true) {
 			if (sleeps) for (const session of sessions) if (session.kind === "agent" && session.state.kind === "running") sleeping.add(session.path);
 			sessions.length = 0;
+			store = createKnownPulls();
 			runner = createDispatchRunner(parts);
 			runner.resume(true);
 		},
@@ -287,9 +304,11 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 			runner.terminalChanged({ id: session.id, session: null });
 		},
 		/** The pull requests are read, one for each key given. */
-		pulls: (states: Record<string, "open" | "merged">) => runner.pullRequestsRead(REPOSITORY, {
-			ok: true, worktrees: Object.entries(states).map(([key, pull]) => ({ path: pathOf(key), branch: `GH-${key}`, outcome: "found", pullRequest: { state: pull } })),
+		pulls: (states: Record<string, "open" | "merged">) => read({
+			ok: true, worktrees: Object.entries(states).map(([key, pull]) => ({ path: pathOf(key), branch: `GH-${key}`, outcome: "found", pullRequest: { state: pull, checks: { summary: "none", passing: 0, failing: 0, pending: 0, runs: [] } } })),
 		} as unknown as PullRequestList),
+		known, read,
+		forgetKnown: () => void (store = createKnownPulls()),
 		change: (change: DispatchQueueChange) => runner.changeQueue({ repository: REPOSITORY, change }),
 		created, opened, briefs, told, sessions, worktrees, changes: () => changed, mergeBases, mergeBaseAsks, config,
 		dispatchFixes: (fixes: DispatchFix[], issues: DispatchIssue[] = []) => runner.dispatch({ repository: REPOSITORY, issues, fixes }),

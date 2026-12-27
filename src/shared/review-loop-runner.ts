@@ -17,7 +17,8 @@ import type { Repository, Worktree } from "./model";
 import { judgePlan, reserveOn } from "./plan-hold";
 import type { PlanReading } from "./plan-hold";
 import type { Preferences } from "./preferences";
-import { type PullRequest, type PullRequestList, foundPullRequests } from "./pull-requests";
+import type { KnownPullsRead } from "./known-pulls";
+import type { PullRequest, PullRequestList } from "./pull-requests";
 import type { ReviewLookup, ReviewRecord, ReviewRequest } from "./review-artifact";
 import {
 	type LoopState, type OpenPoint, REVIEW_LOOP_TEXT, type ReviewLoopAnswer, type ReviewLoopCard, type ReviewLoopChange, type ReviewLoopList, type ReviewLoopRecord, type StopWhy,
@@ -42,6 +43,8 @@ import { LIMIT_RECHECK_MILLISECONDS, type WorkerLimitRunner } from "./worker-lim
  *   it holds no place.
  */
 export interface ReviewLoopParts {
+	/** The last known pull requests (./known-pulls.ts). */
+	pulls: KnownPullsRead;
 	saved: DispatchParts["saved"];
 	dispatch: Pick<DispatchRunner, "review">;
 	followUps: Pick<FollowUpRunner, "look">;
@@ -88,7 +91,8 @@ export interface ReviewLoopRunner {
 	turn(repository: string, worktree: string, turn: AgentTurn): void;
 	/** A reviewer's did. */
 	reviewerTurn(repository: string, worktree: string, turn: AgentTurn): void;
-	pullRequestsRead(repository: string, list: PullRequestList): void;
+	/** A read of the repository's pull requests was taken. */
+	pullRequestsRead(repository: string): void;
 }
 
 const refused = (message: string): ReviewLoopAnswer => ({ outcome: "refused", message });
@@ -134,7 +138,6 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 	const held = new Map<string, string>();
 	/** The worktrees whose reviewer ended a turn without a review. */
 	const quiet = new Set<string>();
-	const pulls = new Map<string, Map<string, PullRequest>>();
 	const clock = parts.clock ?? SYSTEM_CLOCK;
 	/** When the plan limit resets that each worktree's next review waits for. */
 	const low = new Map<string, number>();
@@ -159,7 +162,7 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 		return {
 			repository, worktree, saved, settings, reviewer, worker,
 			record: loopOf(saved, worktree.path) ?? newLoop(worktree.path),
-			pull: pulls.get(repository)?.get(worktree.path),
+			pull: parts.pulls.of(repository, worktree.path).pull ?? undefined,
 		};
 	}
 
@@ -539,10 +542,9 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 
 	/** Read the pull requests of a worker that may just have opened its own. */
 	async function readPull(repository: string, worktree: string): Promise<void> {
-		if (pulls.get(repository)?.has(worktree) === true || await whyNot() !== null) return;
+		if (parts.pulls.of(repository, worktree).pull || await whyNot() !== null) return;
 		if (handedOutRow(await parts.saved.read(repository), worktree) === undefined) return;
-		const list = await parts.readPullRequests(repository);
-		if (list.ok) pulls.set(repository, foundPullRequests(list));
+		await parts.readPullRequests(repository);
 	}
 
 	/** Send the open points back and allow one more round, or only review again where there are none. */
@@ -620,9 +622,7 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 			else quiet.delete(worktree);
 			void look(repository);
 		},
-		pullRequestsRead(repository, list) {
-			if (!list.ok) return;
-			pulls.set(repository, foundPullRequests(list));
+		pullRequestsRead(repository) {
 			// A merged one ends its loop now.
 			void look(repository).catch(() => {});
 		},

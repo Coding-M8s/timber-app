@@ -49,6 +49,7 @@ function scene(options: SceneOptions = {}) {
 	const reports = new Map<string, string>();
 	let plans = 0;
 	const parts: CrewPlanParts = {
+		pulls: dispatch.known,
 		saved: dispatch.parts.saved,
 		get dispatch() { return dispatch.runner; },
 		includes: dispatch.parts.includes,
@@ -95,8 +96,8 @@ function scene(options: SceneOptions = {}) {
 		terminals: () => dispatch.sessions,
 		readPullRequests: async () => {
 			const list = { ok: true as const, worktrees: pullRequests };
-			dispatch.runner.pullRequestsRead(REPOSITORY, list);
-			crew.pullRequestsRead(REPOSITORY, list);
+			dispatch.read(list);
+			crew.pullRequestsRead(REPOSITORY);
 			return list;
 		},
 		reportOf: worktree => reports.get(worktree),
@@ -131,8 +132,10 @@ function scene(options: SceneOptions = {}) {
 				}),
 			}) as unknown as PullRequestEntry),
 		};
-		dispatch.runner.pullRequestsRead(REPOSITORY, list);
-		crew.pullRequestsRead(REPOSITORY, list, at);
+		if (dispatch.known.take(REPOSITORY, list, at)) {
+			dispatch.runner.pullRequestsRead(REPOSITORY, list);
+			crew.pullRequestsRead(REPOSITORY);
+		}
 		await settle();
 	};
 	return {
@@ -142,6 +145,7 @@ function scene(options: SceneOptions = {}) {
 		/** Quit and open the app again: the plan and the queue are what was saved. */
 		restart() {
 			dispatch.restart(false);
+			dispatch.forgetKnown();
 			crew = createCrewPlanRunner(parts);
 		},
 		/** Propose tasks and answer the plan the board shows. */
@@ -1665,17 +1669,15 @@ describe("a worker's pull request (issue 1376)", () => {
 		expect(await types(one)).toEqual([]);
 	});
 
-	test("keeps what it saw over a read that failed, and ignores one that answers late", async () => {
+	test("keeps what it saw over a read that failed", async () => {
 		const one = await started();
 		await end(one);
-		const before = one.dispatch.parts.clock!.now();
 		one.dispatch.pass(MINUTE);
 		await one.read({ 12: pending() });
 		expect(await types(one)).toEqual(["opened"]);
 		one.dispatch.pass(MINUTE);
 		await one.read({ 12: { outcome: "failed" } });
 		expect(await worker(one)).toMatchObject({ state: "opened" });
-		await one.read({ 12: {} }, before);
 		expect(await types(one)).toEqual([]);
 	});
 
@@ -1685,6 +1687,14 @@ describe("a worker's pull request (issue 1376)", () => {
 		one.dispatch.pass(MINUTE);
 		await one.read({ 12: { outcome: "failed" } });
 		expect(await types(one)).toEqual([]);
+	});
+
+	test("is finished without one in a repository that has no pull requests (issue 1398)", async () => {
+		const one = await started();
+		await end(one);
+		one.dispatch.pass(MINUTE);
+		await one.read({ 12: { outcome: "failed", reason: "not-github" } });
+		expect(await types(one)).toEqual(["finished"]);
 	});
 
 	test("given its place back is not opened again, and is when handed out anew", async () => {

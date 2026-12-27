@@ -7,7 +7,7 @@ import { describeQueuedWait } from "../src/phone/orchestration";
 import type { DispatchIssue } from "../src/shared/dispatch";
 import { asQueued, issueWait, readDispatchQueue, type QueuedIssue } from "../src/shared/dispatch-queue";
 import type { WorktreeCommandResult } from "../src/shared/model";
-import { REPOSITORY, failed, issue, linked, listedIssue, made, setUp, settle } from "./support/dispatch-scene";
+import { pathOf, REPOSITORY, failed, issue, linked, listedIssue, made, setUp, settle } from "./support/dispatch-scene";
 
 /**
  * The queue of dispatched issues (issue 1092): places, what an issue waits
@@ -226,6 +226,19 @@ describe("blocked issues", () => {
 		expect(scene.reads).toHaveLength(reads + 1);
 		expect(await notes(scene)).toEqual({ 55: "Waits for #51 and #52" });
 		expect(keys(scene)).toEqual(["51"]);
+	});
+
+	test("a merge the worker limit's own read saw first still reads them again, once (issue 1398)", async () => {
+		const scene = await scene55();
+		await dispatch(scene, "51", "55");
+		const reads = scene.reads.length;
+		const merged = { ok: true as const, worktrees: [{ path: pathOf("51"), branch: "GH-51", outcome: "found" as const, pullRequest: { state: "merged" } as never }] };
+		scene.known.take(REPOSITORY, merged, 0);
+		scene.read(merged);
+		await settle();
+		scene.read(merged);
+		await settle();
+		expect(scene.reads).toHaveLength(reads + 1);
 	});
 
 	test("a status an agent reports, or a session that ends, asks the tracker nothing", async () => {
