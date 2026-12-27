@@ -485,8 +485,10 @@ describe.skipIf(browserPath === null || process.platform === "win32")("copy on s
 			"",
 		].join("\n");
 
-		test("a drag over a diff's line copies it", async () => {
+		/** Load the page again and open the diff of `PATH`, running `first` before it. */
+		const openDiff = async (first?: string) => {
 			await reload();
+			if (first !== undefined) await page.evaluate(first);
 			await page.evaluate(`(async () => {
 				const repository = ${STORE}.getState().repositories[0];
 				const feature = repository.worktrees[1];
@@ -502,8 +504,10 @@ describe.skipIf(browserPath === null || process.platform === "win32")("copy on s
 			await page.until(`[...document.querySelectorAll(".change-file")].some(button => button.title === ${JSON.stringify(PATH)})`, "the file was listed");
 			await page.evaluate(`[...document.querySelectorAll(".change-file")].find(button => button.title === ${JSON.stringify(PATH)}).click()`);
 			await page.until(`document.querySelectorAll('[data-hunk="0-1"] > .diff-line').length >= 3`, "the diff showed");
-			// The code is colored once its language has loaded, in new text nodes: coloring during the drag would drop the selection (issue 1377).
-			await page.until(`document.querySelector('[data-hunk="0-1"] .diff-text span:not([class="diff-word"])') !== null`, "the diff was colored");
+		};
+
+		test("a drag over a diff's line copies it", async () => {
+			await openDiff();
 			await dragOver(`document.querySelector('[data-hunk="0-1"]')`, "retries = 5");
 			await copied("retries = 5");
 			// The Changes list beside it is outside the center.
@@ -511,6 +515,35 @@ describe.skipIf(browserPath === null || process.platform === "win32")("copy on s
 			await dragOver(`document.querySelector(".change-file")`, "split");
 			await settle();
 			expect(await clipboard()).toBe(BEFORE);
+		}, 30_000);
+
+		test("colors that arrive during a drag wait for it, so it still selects and copies (issue 1377)", async () => {
+			const HUNK = `document.querySelector('[data-hunk="0-1"]')`;
+			const COLORED = `${HUNK}.querySelector('.diff-text span:not([class="diff-word"])') !== null`;
+			const FRAMES = "new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))";
+			await openDiff(`void (window.parser = window.timberTestHoldParser(${JSON.stringify(PATH)}))`);
+			const at = await page.evaluate<{ from: Point; to: Point }>(textAt(HUNK, "retries = 5"));
+			await page.dragTo(at.from, at.to);
+			await page.until("window.parser.loaded()", "the parser loaded");
+			// The diff is read again during the drag, and draws again with the parser there.
+			await page.evaluate(`(async () => {
+				const { repository, worktree } = ${STORE}.getState().selection;
+				const path = ${STORE}.getState().repositories[0].worktrees[1].path;
+				${ENGINE}.setFileChanges(path, [{ change: { area: "unstaged", kind: "modified", path: ${JSON.stringify(PATH)}, previousPath: null }, patch: ${JSON.stringify(PATCH.replace("keep = 0", "keep = 1"))} }]);
+				await ${STORE}.readChanges(repository, worktree);
+			})()`);
+			await page.until(`${HUNK}.textContent.includes("keep = 1")`, "the diff was read again");
+			await page.evaluate("window.parser.release()");
+			await page.evaluate(FRAMES);
+			expect(await page.evaluate<boolean>(COLORED)).toBe(false);
+			await page.release();
+			await copied("retries = 5");
+			await settle();
+			// The selection made stays, and the diff stays plain while it does.
+			expect(await page.evaluate<string>("getSelection().toString()")).toBe("retries = 5");
+			expect(await page.evaluate<boolean>(COLORED)).toBe(false);
+			await clickOn(HUNK, "keep", 1);
+			await page.until(COLORED, "the diff was colored once nothing was selected");
 		}, 30_000);
 
 		test("a drag over the Pull request tab's text copies it", async () => {
