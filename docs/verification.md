@@ -13445,8 +13445,10 @@ Run on 2026-12-06, Linux x64 with Bun 1.4.5, against the mock engine:
   dragging an asleep tab were tried in its webview on 2026-12-20 and work on
   Linux ([the record](verification/845-panes-in-the-desktop-app.md)). Panes,
   Zellij, and psmux were tried on Windows on 2026-12-20
-  ([the record](verification/843-windows-panes-and-multiplexers.md)). Not run:
-  macOS; and the full suite (CI runs it).
+  ([the record](verification/843-windows-panes-and-multiplexers.md)). Pane
+  keys, drags, and menus were tried on macOS on 2026-12-26
+  ([the record](verification/844-macos-pane-keys.md)). Not run: the full
+  suite (CI runs it).
 
 ## A workflow's own agent still running at quit comes back after a restart (follows issue 640)
 
