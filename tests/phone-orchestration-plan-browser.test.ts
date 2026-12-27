@@ -273,4 +273,19 @@ describe.skipIf(browserPath === null)("the orchestrator and its plan on a phone"
 		await screen("orchestration");
 		await says("[data-worker-notice]", PLAN_REVIEW_TEXT.gone);
 	});
+
+	test("a race wider than Workers at once says so on its task, and is not approved (issue 1325)", async () => {
+		await propose("Race it.", [{ title: "Race the port", brief: "Do it.", branch: "race-port" }]);
+		await says(PLAN_CARD, "Race the port");
+		await press("[data-plan-review]");
+		await shown(TITLE);
+		const view = (await engine.readCrewPlan(TIMBER))!;
+		const rows = view.proposed!.rows.map(row => ({ ...row, agent: "", racers: [{ agent: "Claude Code" }, { agent: "Codex" }] }));
+		bridge.send("crewPlanChanged", { ...view, proposed: { ...view.proposed!, revision: view.proposed!.revision + 1, rows } });
+		await shown("[data-plan-race]");
+		await enabled(APPROVE);
+		bridge.send("dispatchesTold", { repository: TIMBER, starting: [], workers: [], queue: [], failures: [], limit: 1, taken: 0, notOffered: [] });
+		await says("[data-plan-row] [role=alert]", "Workers at once is 1.");
+		await phone.until(`document.querySelector(${json(APPROVE)}).disabled === true`, "Approve takes no press");
+	});
 });

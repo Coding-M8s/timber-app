@@ -6,7 +6,7 @@ import { orchestratorIn } from "../src/mainview/components/Orchestrator";
 import { StoreProvider } from "../src/mainview/store/react";
 import { createAppStore } from "../src/mainview/store/store";
 import { PLAN_TEXT, briefLine, changedIssue, describeRowState, describeRowWho, editedRow, hasPlanToShow, movedRow, rowCommands, workerCommands } from "../src/mainview/crew-plan-format";
-import { raceChange, sentRow } from "../src/mainview/crew-plan-rows";
+import { problemOf, raceChange, raceHereOf, sentRow } from "../src/mainview/crew-plan-rows";
 import { type CrewPlanView, type CrewRow, matchDelegation, parsePlanFile, parseWorker, readCrewPlanSaved, sameWorker } from "../src/shared/crew-plan";
 import { type DispatchState, readDispatchRequest } from "../src/shared/dispatch";
 import { manualClock } from "./support/clock";
@@ -209,6 +209,25 @@ describe("a raced task (issue 1244)", () => {
 		expect(editedRow(raced, raceChange(raced, null))).toEqual(row({ agent: "Codex" }));
 		expect(editedRow(row({ model: "gpt" }), raceChange(row({ model: "gpt" }), [{ agent: "Codex" }, { agent: "Claude Code", fields: { agent: "claude", model: "opus", effort: "" } }]))).toEqual(raced);
 		expect(sentRow(raced, from)).toEqual(raced);
+	});
+
+	test("says on the task why it cannot race here, and holds Approve (issue 1325)", () => {
+		const held = new RegExp(`<button type="button" class="button primary" disabled="">${PLAN_TEXT.approve}<`);
+		const shown = (here: ReturnType<typeof raceHereOf>) => card({ view: view({ proposed: proposed([raced]) }), agents, here });
+		const wide = shown(raceHereOf({ limit: 1 }, null, false));
+		expect(wide).toContain("A race of 2 agents needs 2 places, and Workers at once is 1. Raise it or pick fewer agents.");
+		expect(wide).toMatch(held);
+		const noTool = shown(raceHereOf({ limit: 3 }, { state: "listed", tools: [{ tool: "claude", effort: true, interactive: true }] }, false));
+		expect(noTool).toContain("Codex cannot race. The Timber found does not run it in an arena.");
+		expect(noTool).toMatch(held);
+		const none = shown(raceHereOf({ limit: 3 }, null, true));
+		expect(none).toContain('role="alert">The Timber found has no arenas, so nothing can race.');
+		expect(none).toMatch(held);
+		expect(problemOf(raced, { ...from, here: raceHereOf({ limit: 2 }, null, false) })).toBeNull();
+		// A limit not read, or a tool list that could not be read, is left to the desktop on the press.
+		expect(raceHereOf(undefined, { state: "failed", message: "Too slow." }, false)).toEqual({ limit: null, tools: null, noArenas: null });
+		// A task with one agent is held to none of it.
+		expect(problemOf(row(), { ...from, here: raceHereOf({ limit: 1 }, null, true) })).toBeNull();
 	});
 
 	test("once approved it names its agents, and says it races, then that it waits for the person's pick", () => {

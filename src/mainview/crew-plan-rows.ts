@@ -3,18 +3,33 @@ import type { AgentLocation } from "../shared/agent-lookup";
 import { choiceOf } from "../shared/agent-model";
 import type { AgentSignInKinds } from "../shared/agent-rules";
 import type { AgentSignIn } from "../shared/agent-sign-in";
+import { type ArenaToolList, offeredArenaTools } from "../shared/arenas";
+import type { RaceHere } from "../shared/race";
 import type { Racer } from "../shared/racers";
 import { type CrewRow, readRows, rowProblem } from "../shared/crew-plan";
+import type { DispatchState } from "../shared/dispatch";
 import { programByName } from "../shared/dispatch-offer";
 import { type RowChange, editedRow, movedRow } from "./crew-plan-format";
 import type { ArenaModelSuggestions } from "./arena-models-format";
 import { type ModelAsked, modelAsked } from "./dispatch-models";
-import type { PlannedRace, RacerDraft } from "./race-format";
+import { type PlannedRace, RACE_TEXT, type RacerDraft } from "./race-format";
 
 /**
  * A row of the orchestrator's plan as its card edits and approves it (issue
  * 1238), the same in the window and on a phone (issue 1243). Pure.
  */
+
+/**
+ * What a race is held to before approval (issue 1325). A list that could not be read says nothing of the tools: the
+ * desktop judges it on the press, so one failed read does not hold Approve back.
+ */
+export function raceHereOf(dispatches: Pick<DispatchState, "limit"> | null | undefined, tools: ArenaToolList | null, unsupported: boolean): RaceHere {
+	return {
+		limit: dispatches?.limit ?? null,
+		tools: tools === null || tools.state === "failed" ? null : offeredArenaTools(tools),
+		noArenas: unsupported ? RACE_TEXT.unsupported : null,
+	};
+}
 
 /** What the card needs to know of the agents. */
 export interface PlanAgents {
@@ -23,6 +38,8 @@ export interface PlanAgents {
 	signIns: readonly AgentSignIn[] | null;
 	kinds: AgentSignInKinds;
 	lists: Readonly<Record<string, ArenaModelSuggestions>>;
+	/** What a race is held to here (issue 1325), as far as this screen read it. */
+	here?: RaceHere;
 }
 
 /** The model and effort a row starts with, as its fields show them and as they are sent. */
@@ -75,7 +92,9 @@ export function sentRow(row: CrewRow, from: PlanAgents): CrewRow {
 /** Why a row holds approval back: what cannot be read of it, then what its agent or issue cannot do. */
 export function problemOf(row: CrewRow, from: PlanAgents): string | null {
 	const read = readRows([row]);
-	return read.ok ? rowProblem(row, { agents: from.agents, programOf: programByName, kinds: from.kinds }) : read.reason;
+	if (!read.ok) return read.reason;
+	const { agents, kinds, here } = from;
+	return rowProblem(row, { agents, kinds, programOf: programByName, ...(here === undefined ? {} : { here }) });
 }
 
 /** What a row's controls do to the rows: each hands `change` the whole new list. */

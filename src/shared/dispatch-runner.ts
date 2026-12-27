@@ -3,11 +3,11 @@ import { choiceOf, commandModels } from "./agent-model";
 import { CREW_FAILED_KINDS, PAUSED, rowAgentProblem, delegatedBrief, noCrewPlan, withCrewEvent, withWorkerAgain } from "./crew-plan";
 import { type ArenaList, type ArenaToolList, type NewArenaRequest, type NewArenaResult, type OfferedArenaTool, offeredArenaTools } from "./arenas";
 import type { IssueUpdate, IssueUpdateResult } from "./bots";
-import { judgeRace, raceCommands } from "./race";
+import { type RaceHere, judgeRace, raceCommands } from "./race";
 import { attemptAfterTurn, isRacing, stoppedAttempt } from "./race-attempt";
 import { type QueuedRace, type RaceHost, makeRace } from "./race-runner";
 import { settledRaces, withSettledRaces } from "./race-settle";
-import { placesOf, racersOf } from "./racers";
+import { placesOf, racersOf, whyRaceTooWide } from "./racers";
 import { type AgentSignInKinds, whyAgentMayNot } from "./agent-rules";
 import { modelsApart } from "./agent-usage";
 import { describeCommandLine } from "./command-line";
@@ -179,6 +179,8 @@ export interface DispatchRunner {
 	dispatch(request: DispatchRequest): Promise<DispatchAnswer>;
 	/** Queue a task of the orchestrator's plan, in the same write as `mark` (issue 1238). Answers why not, or null. */
 	delegate(repository: string, task: DispatchTask, mark: (saved: SavedDispatches) => SavedDispatches): Promise<string | null>;
+	/** What `delegate` would hold a race to now (issue 1325), so a plan is judged by it before approval. */
+	raceHere(repository: string): Promise<RaceHere>;
 	/** Change the limit, start or remove a queued issue, or read again what they wait for. */
 	changeQueue(request: DispatchQueueRequest): Promise<DispatchQueueAnswer>;
 	/** Where Dispatch stands, or null for a repository not in the list. */
@@ -1238,8 +1240,20 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	}
 
 	/** Why a task wider than the limit cannot start by itself, or undefined. */
-	const whyTooWide = (task: DispatchTask, limit: number) => placesOf(task) <= limit ? undefined
-		: `A race of ${placesOf(task)} agents needs ${placesOf(task)} places, and Workers at once is ${limit}.`;
+	const whyTooWide = (task: DispatchTask, limit: number) => whyRaceTooWide(placesOf(task), limit) ?? undefined;
+
+	/** Why the Timber found runs no race, or null. */
+	async function whyNoArenas(repository: string): Promise<string | null> {
+		const list = await parts.arenas.list(repository);
+		if (list.state === "listed") return null;
+		return list.state === "unsupported" ? "The Timber found has no arenas for apps." : list.message;
+	}
+
+	async function raceHere(repository: string): Promise<RaceHere> {
+		const [{ limit }, noArenas] = await Promise.all([parts.saved.read(repository), whyNoArenas(repository)]);
+		const tools = noArenas === null ? offeredArenaTools(await parts.arenas.tools(repository)) : null;
+		return { limit, tools, noArenas };
+	}
 
 	/** Why these races (issue 1244) cannot be queued: too wide, a Timber without arenas, or an agent that may not race. */
 	async function whyNoRace(repository: string, tasks: readonly DispatchTask[], limit: number): Promise<string | null> {
@@ -1247,9 +1261,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		if (races.length === 0) return null;
 		const wide = races.map(task => whyTooWide(task, limit)).find(why => why !== undefined);
 		if (wide !== undefined) return `${wide} Raise it or pick fewer agents.`;
-		const list = await parts.arenas.list(repository);
-		if (list.state !== "listed") return list.state === "unsupported" ? "The Timber found has no arenas for apps." : list.message;
-		return (await judge(repository, races)).find(reason => reason !== null) ?? null;
+		return await whyNoArenas(repository) ?? (await judge(repository, races)).find(reason => reason !== null) ?? null;
 	}
 
 	/** A new task in the queue is no longer a failed or dropped one, and is judged and read afresh. */
@@ -1265,6 +1277,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	}
 
 	return {
+		raceHere,
 		async delegate(repository, task, mark) {
 			const other = parts.elsewhere();
 			if (other !== null) return other;

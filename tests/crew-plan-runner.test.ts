@@ -1006,3 +1006,41 @@ describe("what wait says of a worker's end (issue 1242)", () => {
 		expect(one.dispatch.created.map(request => request.name)).toEqual(["github:12", "github:13"]);
 	});
 });
+
+describe("a race at approval (issue 1325)", () => {
+	const RACERS = [{ agent: "Claude Code" }, { agent: "Codex" }];
+	const raced = (rows: CrewRow[]): CrewRow[] => rows.map(({ model: _model, effort: _effort, ...row }) => row.issue.kind === "new" ? row : { ...row, agent: "", racers: RACERS });
+	const limit = (one: ReturnType<typeof scene>, to: number) => one.dispatch.parts.saved.change(REPOSITORY, saved => ({ ...saved, limit: to }));
+
+	/** Propose a task to race beside one whose issue approval would make, then approve. */
+	async function refusedFor(change: (one: ReturnType<typeof scene>) => unknown, why: string) {
+		const one = scene();
+		const { proposed } = await one.propose(NEW_TASK, TASK);
+		await change(one);
+		expect(await one.approve(proposed.id, raced(proposed.rows))).toEqual({ outcome: "refused", message: `Fix the port: ${why}` });
+		expect(one.issues).toEqual([]);
+		expect((await one.view()).proposed).toMatchObject({ revision: proposed.revision, rows: proposed.rows });
+		expect((await one.view()).approved).toBeNull();
+	}
+
+	test("wider than Workers at once is not approved, and nothing is made", () =>
+		refusedFor(one => limit(one, 1), "A race of 2 agents needs 2 places, and Workers at once is 1. Raise it or pick fewer agents."));
+
+	test("with a tool the Timber found does not run is not approved", () => refusedFor(
+		one => one.dispatch.parts.arenas.tools = async () => ({ state: "listed", tools: [{ tool: "claude", effort: true, interactive: true }] }),
+		"Codex cannot race. The Timber found does not run it in an arena.",
+	));
+
+	test("on a Timber with no arenas is not approved", () =>
+		refusedFor(one => one.dispatch.arenas.list = "unsupported", "The Timber found has no arenas for apps."));
+
+	test("approved while it fits is still refused at delegate once the limit is lowered", async () => {
+		const one = scene();
+		const { proposed } = await one.propose(TASK);
+		expect(await one.approve(proposed.id, raced(proposed.rows))).toEqual({ outcome: "done" });
+		await limit(one, 1);
+		expect((await one.delegate("GH-12", TASK.brief).run())!.reason).toBe("A race of 2 agents needs 2 places, and Workers at once is 1. Raise it or pick fewer agents.");
+		expect(one.dispatch.saved().queue).toEqual([]);
+		expect(one.dispatch.arenas.asked).toEqual([]);
+	});
+});

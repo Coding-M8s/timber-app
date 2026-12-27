@@ -2396,7 +2396,12 @@ started before you approve.
   writes, shown on the card, then the brief.
 - **Why a task holds approval** is said under it: an agent that may only be
   started by hand, a missing agent, a model the command already sets, or a
-  branch or issue that cannot be read.
+  branch or issue that cannot be read. A race is also held when it is wider
+  than "Workers at once", or when the Timber found has no arenas or does not
+  run one of its agents' tools in one (issue 1325). Approve asks the desktop
+  again before anything is made. A phone says the width under the task; a tool
+  Timber does not run is said beside its Approve once pressed. A limit lowered
+  after approval refuses the `delegate` with the same reason.
 - **Approve** creates the issues first, one at a time, then answers the
   orchestrator with the plan as approved. An issue the tracker did not confirm
   stops the approval and is marked on its task; it is made again only when you

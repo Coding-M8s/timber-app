@@ -4,7 +4,7 @@ import type { DispatchState } from "../../shared/dispatch";
 import { ISSUE_TRACKERS } from "../../shared/issue-trackers";
 import type { IssueTracker } from "../../shared/model";
 import { offeredArenaTools } from "../../shared/arenas";
-import { type PlanAgents, askedModel, problemOf, raceChange, rowControls, rowRacers, sentRow } from "../crew-plan-rows";
+import { type PlanAgents, askedModel, problemOf, raceChange, raceHereOf, rowControls, rowRacers, sentRow } from "../crew-plan-rows";
 import { type RaceSources, RACE_TEXT, firstRacers } from "../race-format";
 import { RaceFields } from "./RaceFields";
 import { useArenaTools } from "./use-arena-tools";
@@ -105,7 +105,7 @@ function RowAgents({ row, of, from, arenas = NO_ARENA_READ, edit }: Pick<RowProp
 				<input type="checkbox" aria-label={`${RACE_TEXT.race} ${of}`} checked={raced} disabled={arenas.unsupported && !raced} onChange={event => edit(raceChange(row, event.target.checked ? firstRacers(row.agent, from.agents, sources) : null))} />
 				{RACE_TEXT.race}
 			</label>
-			{arenas.unsupported && <p className="crew-plan-note">{RACE_TEXT.unsupported}</p>}
+			{arenas.unsupported && !raced && <p className="crew-plan-note">{RACE_TEXT.unsupported}</p>}
 			{raced
 				? <RaceFields race={race} drafts={drafts} sources={sources} agents={from.agents} locations={from.locations} signIns={from.signIns} label={(field, racer) => `${field} for ${of}, racer ${racer}`} onChange={next => edit(raceChange(row, next))} />
 				: <PlanAgentFields row={row} of={of} from={from} className="crew-plan-fields" noteClass="field-hint" edit={edit} />}
@@ -284,10 +284,12 @@ function ShownPlan({ view }: { view: CrewPlanView }) {
 		if (answer.outcome === "refused") setFailure(answer.message);
 	};
 	const seen = { planId: view.proposed?.id ?? "", revision: view.proposed?.revision ?? 0 };
+	const unsupported = state.arenas[repository]?.state === "unsupported";
 	return (
 		<CrewPlanBoard
 			view={view} dispatches={state.dispatches[repository]} draft={draft} busy={busy} failure={failure}
-			arenas={{ tools: arenaTools === null ? null : offeredArenaTools(arenaTools), unsupported: state.arenas[repository]?.state === "unsupported" }}
+			arenas={{ tools: arenaTools === null ? null : offeredArenaTools(arenaTools), unsupported }}
+			here={raceHereOf(state.dispatches[repository], arenaTools, unsupported)}
 			agents={agents} locations={state.agentLocations} signIns={state.agentSignIns} kinds={state.preferences.agentSignInKinds} lists={lists}
 			onDraft={write}
 			onApprove={rows => void press(() => store.decideCrewPlan({ repository, ...seen, decision: "approve", rows }))}
