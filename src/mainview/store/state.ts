@@ -1730,7 +1730,7 @@ export function rowSessionsOf(state: Pick<AppState, "terminals" | "savedChips" |
 	});
 }
 
-/** Whether a sleeping chip stays asleep when it is shown (issue 533): it was put to sleep, or its worktree is snoozed. Only Start wakes it. */
+/** Whether a sleeping chip stays asleep when it is shown (issue 533): it was put to sleep, or its worktree is snoozed. Start, a click on it, or a press that names it wakes it (issue 1221). */
 export function staysAsleep(state: Pick<AppState, "snoozed">, chip: SavedChip): boolean {
 	return chip.saved.asleep === true || state.snoozed.includes(chip.worktree);
 }

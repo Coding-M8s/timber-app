@@ -115,7 +115,7 @@ describe("a card", () => {
 	});
 
 	test("shows what waits on the orchestrator on its card, in place of its screen", () => {
-		const draw = (questions: CrewQuestion[]) => renderToStaticMarkup(<OrchestratorCard orchestrator={phoneOrchestrator(repository, sources(questions), null)} offer={null} questions={questions} lines={undefined} drawing={null} asking={asking()} wakes={false} onOpen={() => undefined} onPlan={() => undefined} />);
+		const draw = (questions: CrewQuestion[]) => renderToStaticMarkup(<OrchestratorCard orchestrator={phoneOrchestrator(repository, sources(questions), null)} offer={null} questions={questions} lines={undefined} drawing={null} asking={asking()} onOpen={() => undefined} onPlan={() => undefined} />);
 		expect(draw([])).toContain(`data-card="${ORCHESTRATOR_CARD_KEY}"`);
 		expect(draw([])).not.toContain("Which port?");
 		expect(draw([question()])).toContain("Which port?");

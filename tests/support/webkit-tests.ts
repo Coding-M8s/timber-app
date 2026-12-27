@@ -207,6 +207,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/sidebar-pointer-browser.test.ts": "after the list scrolls and the last repository collapses, WebKit never pulled the list back to its new end (issue 902's case); not looked into",
 	"tests/sidebar-reveal-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/sidebar-row-width-browser.test.ts": NOT_STEADY_IN_CI,
+	"tests/sleeping-chip-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/stage-files-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/start-from-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/start-work-browser.test.ts": NOT_STEADY_IN_CI,

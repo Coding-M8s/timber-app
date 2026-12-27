@@ -15,8 +15,8 @@ import { wantTerminalFocus } from "../terminal-focus";
 import { forgetLayout, moveLayout } from "../tiling/layout-state";
 import type { DocsRestored } from "./doc-restore";
 import type { PaneSaves } from "./pane-saves";
-import { type RestoreJob, SAVED_SESSIONS_ELSEWHERE, SAVED_SESSIONS_HANDED_OVER, goneSavedWorktrees, restoreJobs, restoreRequest, savedChipsOf, shownChipOf } from "./restore";
-import { type AppState, type Operation, type SavedChip, type SessionAgent, chipsOf, isBeingRemoved, selectionFor, sessionsOf, shownChip, shownNow, staysAsleep, withSleptSessions, withTerminal, withWorktreeMoved, withoutSession } from "./state";
+import { type RestoreJob, SAVED_SESSIONS_ELSEWHERE, SAVED_SESSIONS_HANDED_OVER, goneSavedWorktrees, missingChips, readableWorktrees, restoreJobs, restoreRequest, savedChipsOf, shownChipOf } from "./restore";
+import { type AppState, type Operation, type SavedChip, type SessionAgent, chipId, chipsOf, isBeingRemoved, selectionFor, sessionsOf, shownChip, shownNow, staysAsleep, withSleptSessions, withTerminal, withWorktreeMoved, withoutSession } from "./state";
 
 /*
  * Terminal sessions (see docs/architecture.md, "The terminal sessions
@@ -29,7 +29,7 @@ import { type AppState, type Operation, type SavedChip, type SessionAgent, chips
 /** What the module asks of the engine. */
 export type TerminalSessionsEngine = Pick<Engine,
 	"openTerminal" | "closeTerminal" | "renameTerminal" | "readTerminal" | "drawnTerminal" | "onTerminalOutput" | "sleepable" | "sleepSessions" | "setSnoozed"
-	| "takeSavedSessions" | "savedSessionsElsewhere" | "forgetSavedSessions" | "dropSavedSession" | "moveSavedSessions" | "readTimberSettings">;
+	| "takeSavedSessions" | "readSleepingSaved" | "savedSessionsElsewhere" | "forgetSavedSessions" | "dropSavedSession" | "moveSavedSessions" | "readTimberSettings">;
 
 /** The parts of the app's state the module reads. */
 export type TerminalSessionsState = Pick<AppState,
@@ -124,12 +124,14 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 				}
 				// Only now: a reload while the saved sessions moved must not drop the chips still under the old worktree.
 				held.delete(worktreeId);
+				showAsleep();
 				return wakeWorktree(after.id);
 			},
 			drop() {
 				held.delete(worktreeId);
 				dropSleepingChips(chip => chip.worktree === worktreeId);
 				forgetLayout(worktreeId);
+				showAsleep();
 			},
 		};
 	}
@@ -192,8 +194,8 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 	/*
 	 * Showing the sessions of the last run again (see ./restore.ts and docs/architecture.md, "After a restart"). Once
 	 * per store, when the first full list read ended well and the first list of sessions is in. The engine answers
-	 * the saved sessions once per run, so a reloaded window shows them once, and a reload hides the chips that still
-	 * sleep until the next launch. Every saved session is a sleeping chip in its worktree; nothing starts until its
+	 * the saved sessions once per run; a reloaded window, and a worktree that could not be read then, gets its chips
+	 * from what still sleeps (`showAsleep`). Every saved session is a sleeping chip in its worktree; nothing starts until its
 	 * chip is shown: the selected worktree's shown chip at once, another worktree's when it is selected, any chip when
 	 * it is clicked or Start is. A chip starts through the ordinary `openTerminal`, which makes every check.
 	 */
@@ -206,8 +208,47 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 		Promise.resolve().then(() => engine.takeSavedSessions()).then(saved => {
 			if (saved) restoreSaved(saved);
 			else void noteSavedElsewhere();
+			taken = true;
+			showAsleep();
 		}, () => {
-			// Nothing to show again: the app starts as it always did.
+			// The answer was lost, and is given once a run: what still sleeps gets its chips (issue 1221).
+			taken = true;
+			showAsleep();
+		});
+	}
+
+	/** Whether the launch's saved sessions were shown, or there were none. */
+	let taken = false;
+	/** The worktrees that could be read when what sleeps was last looked at. */
+	let readable = new Set<string>();
+
+	/**
+	 * Show a chip for each session that still sleeps and has none (issue 1221). Looked at when the launch's sessions
+	 * were shown, and then when a worktree becomes readable: a repository back from a failed read, or a folder back.
+	 */
+	function showAsleep(): void {
+		// Held chips are on their way to another folder, and go there themselves.
+		if (!taken || held.size > 0) return;
+		const now = new Set(readableWorktrees(state().repositories).map(({ worktree }) => worktree.id));
+		const another = [...now].some(id => !readable.has(id));
+		readable = now;
+		if (!another) return;
+		Promise.resolve().then(() => engine.readSleepingSaved()).then(asleep => {
+			const missing = missingChips(asleep, state().repositories, state().savedChips, () => `asleep-${sleptChips++}`);
+			if (missing.chips.length === 0) return;
+			// The new chips come before the sessions that came from none: what each worktree showed stays shown.
+			const shown = missing.chips.flatMap(({ worktree }) => {
+				const chip = shownChip(state(), worktree);
+				return chip === null ? [] : [[worktree, chipId(chip)] as const];
+			});
+			host.update({
+				savedChips: [...state().savedChips, ...missing.chips],
+				snoozed: [...new Set([...state().snoozed, ...missing.snoozed])],
+				shownSessions: { ...state().shownSessions, ...Object.fromEntries(shown) },
+			});
+		}, () => {
+			// Looked at again when another worktree can be read.
+			readable = new Set();
 		});
 	}
 
@@ -225,9 +266,11 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 		// Not asked yet: the first ask takes them, as at any launch.
 		if (!restoreAsked) return;
 		engine.takeSavedSessions().then(saved => {
-			if (!saved) return;
-			restoreSaved(saved, false);
-			host.showToast(SAVED_SESSIONS_HANDED_OVER);
+			if (saved) restoreSaved(saved, false);
+			// What was handed over leaves out each worktree with a session this copy took over: their others sleep still.
+			readable = new Set();
+			showAsleep();
+			if (saved) host.showToast(SAVED_SESSIONS_HANDED_OVER);
 		}, () => {
 			// Then they wait in the file for the next launch.
 		});
@@ -275,7 +318,7 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 		// Asks only which tab is chosen, not what is on screen: a board that covers it does not keep the chip asleep.
 		if (worktreeId === null || state().tab !== "workspace") return;
 		const chip = shownChip(state(), worktreeId);
-		// One put to sleep, or of a snoozed worktree, stays asleep until Start (issue 533).
+		// One put to sleep, or of a snoozed worktree, stays asleep until Start or a press that asks for it (issues 533 and 1221).
 		if (chip?.kind === "sleeping" && !staysAsleep(state(), chip.chip)) void wakeChip(chip.chip.id);
 	}
 
@@ -423,11 +466,12 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 	/**
 	 * Start a sleeping chip's saved session: the agent back in its conversation, or the shell. It starts after any
 	 * session already starting in that worktree, and only if it still sleeps and is still the one chosen then. A start
-	 * that failed leaves it asleep, with why in the pane, and Start tries again; an agent that left Settings ends it.
+	 * that failed leaves it asleep, with why in the pane, and Start tries again.
 	 */
 	async function wakeChip(id: string): Promise<void> {
 		const chip = state().savedChips.find(candidate => candidate.id === id);
-		if (!chip || state().settledChips.includes(id) || !wantsWaking(chip)) return;
+		// One being removed starts nothing, so it is not woken either.
+		if (!chip || state().settledChips.includes(id) || !wantsWaking(chip) || isBeingRemoved(state(), chip.repository, chip.path)) return;
 		// Starting a chip of a snoozed worktree wakes the worktree (issue 533).
 		unsnooze(chip.worktree);
 		// Asks only which tab is chosen, as `wakeShown` does: a chip woken on select, which put any board away, takes the keyboard.
@@ -491,7 +535,7 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 					if (keepOpened(request, key, result.session, chip)) opened = result.session.id;
 					return;
 				}
-				({ message, command } = notOpened(result, chip));
+				({ message, command } = notOpened(result));
 			} catch (error) {
 				message = `The app did not hear whether ${agent ?? "the terminal"} started: ${messageOf(error)}`;
 			}
@@ -536,9 +580,8 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 		return true;
 	}
 
-	/** Why a session did not start, and the command that did not run when there was one. A chip whose agent left Settings can never start: it goes, and why stays in the pane. */
-	function notOpened(result: Exclude<OpenTerminalResult, { outcome: "opened" }>, chip: SavedChip | undefined): { message: string; command: string | null } {
-		if (chip !== undefined && result.outcome === "not-configured") dropChip(chip);
+	/** Why a session did not start, and the command that did not run when there was one. A sleeping chip stays asleep, also one whose agent left Settings (issue 1221). */
+	function notOpened(result: Exclude<OpenTerminalResult, { outcome: "opened" }>): { message: string; command: string | null } {
 		const command = (result.outcome === "not-found" || result.outcome === "failed") && result.command !== undefined ? result.command : null;
 		return { message: result.message, command };
 	}
@@ -563,11 +606,6 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 	/** Once no session is being asked for in the request's worktree. */
 	async function terminalTurn(request: OpenTerminalRequest): Promise<void> {
 		for (let busy = askingTerminal.get(terminalKey(request)); busy !== undefined; busy = askingTerminal.get(terminalKey(request))) await busy;
-	}
-
-	/** A sleeping chip that can never start goes, and the chip beside it is chosen if it was. */
-	function dropChip(chip: SavedChip): void {
-		host.update(withoutSession(state(), chip.id));
 	}
 
 	function startSessionsIn(repositoryPath: string, reported: ReportedWorktree, sessions: { setup: boolean; workflow?: string; agent: SessionAgent | null; shell?: boolean }, options: { stay?: boolean } = {}): boolean {
@@ -739,7 +777,7 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 	return {
 		openTerminal, openTerminalInTurn, terminalTurn, startSessionsIn, readSetupWait, settleSetupEnding,
 		closeTerminal, closeTerminalsOf, endOrphanTerminals, renameTerminal, watchTerminal, terminalOutput,
-		listed, restoreOnce, sessionsSlept, savedSessionsHandedOver,
+		listed, restoreOnce, showAsleep, sessionsSlept, savedSessionsHandedOver,
 		wakeShown, wakeIfMoved, wakeRunningSnoozes, wakeChip, wakeFromBoard, wakeWorktree, checkSleepable, sleepSession, snoozeWorktree, dropSleepingChips, holdChips,
 	};
 }

@@ -19,7 +19,6 @@ import type { LineScreen } from "../screen-pool";
 import { SIDEWAYS_QUERY } from "../sideways";
 import { useCardPlace } from "../use-card-place";
 import { useMedia } from "../use-media";
-import { usePermissions } from "../use-permissions";
 import { type FollowedScreens, useOrchestration, useScreens } from "../use-orchestration";
 import { CARD_LOST, type CardAsking, WorkerScreen } from "./CardQuestions";
 import { OrchestratorCard, type OrchestratorCardProps } from "./OrchestratorCard";
@@ -145,13 +144,12 @@ function HeadCards({ head: { orchestrator, session, plan, dispatches }, offer, q
 	onPlan: () => void;
 	onReview: () => void;
 }) {
-	const wakes = usePermissions(engine, engine !== null)?.wake === true;
 	// A session that started or ended may change what would start.
 	useEffect(() => void board.rereadOffer(), [board, session?.id]);
 	return (
 		<>
 			<OrchestratorCard
-				orchestrator={orchestrator} offer={offer} questions={questions} asking={asking} wakes={wakes} onOpen={onOpen} onPlan={onPlan}
+				orchestrator={orchestrator} offer={offer} questions={questions} asking={asking} onOpen={onOpen} onPlan={onPlan}
 				lines={session === null ? undefined : screens.texts[session.id]} drawing={(session === null ? null : screens.drawings[session.id]) ?? null}
 			/>
 			{plan !== null && <PlanCard engine={engine} board={board} view={plan} dispatches={dispatches} onReview={onReview} />}

@@ -1,8 +1,8 @@
-import type { Repository } from "../../shared/model";
+import type { Repository, Worktree } from "../../shared/model";
 import type { SavedPanes, SavedTab } from "../../shared/saved-panes";
 import type { SavedSession, SavedSessions } from "../../shared/saved-sessions";
 import type { SavedChip } from "./state";
-import { savedRequest } from "../../shared/sleeping-sessions";
+import { type AsleepWorktree, savedRequest } from "../../shared/sleeping-sessions";
 import type { OpenTerminalRequest } from "../../shared/terminal";
 
 /**
@@ -100,6 +100,32 @@ export function savedChipsOf(jobs: readonly RestoreJob[]): SavedChip[] {
 /** The chip a worktree shows first: the one that showed at the last quit, as its id, or null when it has none. */
 export function shownChipOf(job: RestoreJob, chips: readonly SavedChip[]): string | null {
 	return chips.find(chip => chip.worktree === job.worktreeId && chip.index === job.shown)?.id ?? null;
+}
+
+/**
+ * The chips the window lacks for what still sleeps (issue 1221), as after a
+ * reload, or once a repository or folder that could not be read at launch is
+ * listed: one for each saved session of a readable worktree that has no chip
+ * at its index, closed or started ones included, with ids from `newId`; and
+ * the worktrees among them that are snoozed.
+ */
+export function missingChips(asleep: readonly AsleepWorktree[], repositories: readonly Repository[], chips: readonly SavedChip[], newId: () => string): { chips: SavedChip[]; snoozed: string[] } {
+	const added: SavedChip[] = [];
+	const snoozed: string[] = [];
+	for (const { repository, worktree } of readableWorktrees(repositories)) {
+		const entry = asleep.find(candidate => candidate.worktree === worktree.id);
+		if (entry === undefined) continue;
+		const missing = entry.sessions.filter(({ index }) => !chips.some(chip => chip.worktree === worktree.id && chip.index === index));
+		added.push(...missing.map(({ index, session }) => ({ id: newId(), repository: repository.path, worktree: worktree.id, path: worktree.path, index, saved: session })));
+		if (entry.snoozed && missing.length > 0) snoozed.push(worktree.id);
+	}
+	return { chips: added, snoozed };
+}
+
+/** The worktrees whose sleeping chips can show: listed in a repository that was read, with their folder there. */
+export function readableWorktrees(repositories: readonly Repository[]): { repository: Repository; worktree: Worktree }[] {
+	return repositories.filter(repository => repository.available && repository.failure === null)
+		.flatMap(repository => repository.worktrees.filter(worktree => worktree.pathExists).map(worktree => ({ repository, worktree })));
 }
 
 /** The request that starts a sleeping chip's saved session again (see `savedRequest` in ../../shared/sleeping-sessions.ts). */

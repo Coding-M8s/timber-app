@@ -93,6 +93,7 @@ function heldEngine() {
 			asked.terminals.push(read);
 			return read.promise;
 		},
+		listSleepingWorktrees: async () => [],
 		listSidebarTags: () => {
 			if (!asked.holdTags) return Promise.resolve(emptySidebarTags());
 			const read = held<SidebarTags>();

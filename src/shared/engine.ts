@@ -80,7 +80,7 @@ import type { PlanResult, PlanSessionRequest } from "./orchestrator";
 import type { OrchestratorOffer } from "./orchestrator-start";
 import type { CrewAnswerRequest, CrewAnswerResult, CrewQuestion } from "./crew";
 import type { CrewAskDecision, CrewDecisionAnswer, CrewPauseRequest, CrewPlanDecision, CrewPlanView } from "./crew-plan";
-import type { SleepingSession, SleepingSessionsRequest, WakeSessionRequest } from "./sleeping-sessions";
+import type { AsleepWorktree, SleepingSession, SleepingSessionsRequest, SleepingWorktree, WakeSessionRequest } from "./sleeping-sessions";
 import type { RetiredHookRequest, RetiredHookResult, RetiredHookView, StatusHookRequest, StatusHookResult, StatusHookView } from "./status-hooks";
 import type { AgentSkillAction, AgentSkillResult, AgentSkillView } from "./agent-skill";
 import type { OpenTerminalRequest, OpenTerminalResult, KeptSessionsPlan, PasteResult, QuitRequest, StopKeptResult, TerminalSession, TerminalReading } from "./terminal";
@@ -1892,10 +1892,19 @@ export interface Engine extends EngineEventSubscriptions {
 	listSleepingAgents(): Promise<string[]>;
 	/**
 	 * The sessions that sleep in a listed worktree, each with the desktop's
-	 * words and the command line that would run (issue 1164). The window
-	 * knows its own sleeping chips; this is for a phone. Read-only.
+	 * words and the command line that would run (issue 1164). A phone lists
+	 * them, and the window shows its sleeping chips' commands from it (issue
+	 * 1221). Read-only.
 	 */
 	listSleepingSessions(request: SleepingSessionsRequest): Promise<SleepingSession[]>;
+	/** The worktrees where any session sleeps, agent, terminal, or multiplexer, with whether each is snoozed (issue 1221), for a phone's list. Read-only. */
+	listSleepingWorktrees(): Promise<SleepingWorktree[]>;
+	/**
+	 * Every saved session not started again yet (issue 1221), so the window can
+	 * show a chip for each: after a reload, and once a repository or folder that
+	 * could not be read at launch is listed. Window only. Read-only.
+	 */
+	readSleepingSaved(): Promise<AsleepWorktree[]>;
 	/**
 	 * Start a sleeping session as `listSleepingSessions` showed it, with the
 	 * request its chip's Start sends. Refused, with nothing started, once it

@@ -2,6 +2,7 @@ import type { ConversationLoss, SleepingSession, SleepingSessionsRequest, StartG
 import { SLEEPING_NOTE, asleepNote, describeSleepingChip, savedRequest, sleepingAgentName, sleepingChipName } from "./sleeping-sessions";
 import { conversationMissingText, typedShellText } from "./agent-resume";
 import { agentById } from "./agent-registry";
+import { messageOf } from "./error-message";
 import type { OpenRefusal } from "./open-request";
 import { withoutLostPlan } from "./orchestrator";
 import { type RestoreTag, type SavedSession, isRestoreTag } from "./saved-sessions";
@@ -24,7 +25,7 @@ export interface SessionWakes {
 	 * is answered the running session when it was started already.
 	 */
 	open(request: OpenTerminalRequest): Promise<OpenTerminalResult>;
-	/** The sleeping sessions of a listed worktree, as a phone shows them. Starts nothing. Empty for a worktree that is not listed. */
+	/** The sleeping sessions of a listed worktree, as a phone shows them. Starts nothing. Empty for a worktree that is not listed, and throws when its repository or folder could not be read, which says nothing of what sleeps there. */
 	list(request: SleepingSessionsRequest): Promise<SleepingSession[]>;
 	/** Wake a session as it was listed. `whyGone` says why the one who asks may not go on, or null. */
 	wake(request: WakeSessionRequest, whyGone: () => string | null): Promise<OpenTerminalResult>;
@@ -60,7 +61,7 @@ export interface SessionWakesDependencies {
 	/** What a request would start now. Starts nothing. */
 	preview(request: OpenTerminalRequest): Promise<{ ok: true; start: StartPreview } | OpenRefusal>;
 	/** The listed worktree at a path of a listed repository. */
-	find(request: SleepingSessionsRequest): Promise<{ ok: true; worktree: { id: string } } | { ok: false; message: string }>;
+	find(request: SleepingSessionsRequest): Promise<{ ok: true; worktree: { id: string } } | { ok: false; message: string; unread?: boolean }>;
 	/** Makes the opaque word of a listed session (`SleepingSession.key`) from what it stands for. */
 	digest(text: string): string;
 	/** The time, in milliseconds. */
@@ -173,7 +174,7 @@ export function createSessionWakes({ saved, terminals, start, preview, find, dig
 		if (entryAt(tag) === null) {
 			const already = running(tag);
 			if (already !== null) return withoutLostPlan(request, { outcome: "opened", session: { ...already } });
-			// The window still has a chip for one dropped after too many misses, and Start there tries again.
+			// The window still has a chip for one no longer carried, and Start there tries again.
 			if (gate !== undefined) return failed(NOT_ASLEEP);
 		}
 		const going = run(tag, request, gate);
@@ -189,10 +190,15 @@ export function createSessionWakes({ saved, terminals, start, preview, find, dig
 		open: request => open(request),
 		async list(request) {
 			const listed = await find(request);
-			if (!listed.ok) return [];
+			if (!listed.ok) {
+				if (listed.unread === true) throw new Error(listed.message);
+				return [];
+			}
 			const { id } = listed.worktree;
 			return Promise.all(saved.sleepingIn(id).map(async ({ index, session, snoozed }): Promise<SleepingSession> => {
-				const looked = await preview(savedRequest({ repository: request.repository, path: request.worktree }, { worktree: id, index }, session));
+				// One that cannot be looked at says why in its own row, and hides none of the others.
+				const looked = await preview(savedRequest({ repository: request.repository, path: request.worktree }, { worktree: id, index }, session))
+					.catch((error: unknown): OpenRefusal => ({ ok: false, result: failed(messageOf(error)) }));
 				const start = looked.ok ? looked.start : null;
 				const loss = start?.loss ?? null;
 				const program = start?.program ?? (session.kind === "terminal" ? session.typed?.program : undefined) ?? null;
@@ -200,6 +206,7 @@ export function createSessionWakes({ saved, terminals, start, preview, find, dig
 					index, key: keyOf(session, start), name: sleepingChipName(session), agent: sleepingAgentName(session), program,
 					what: whatStarts(session, request.worktree, loss),
 					note: lossText(session, loss) ?? (session.asleep === true || snoozed ? asleepNote(session) : SLEEPING_NOTE),
+					lost: lossText(session, loss) !== null,
 					command: start?.command ?? null, problem: looked.ok ? null : refusalText(looked.result),
 				};
 			}));
@@ -217,7 +224,7 @@ export function createSessionWakes({ saved, terminals, start, preview, find, dig
 				return already === null ? failed(NOT_ASLEEP) : { outcome: "opened", session: { ...already } };
 			}
 			const asked = savedRequest({ repository: request.repository, path: request.worktree }, tag, entry.session);
-			// One that cannot start is refused before anything is told of it: an agent that left Settings would be forgotten.
+			// One that cannot start is refused before anything is told of it, so it counts no miss.
 			if (!starting.has(tagKey(tag))) {
 				const looked = await preview(asked);
 				if (!looked.ok) return looked.result;

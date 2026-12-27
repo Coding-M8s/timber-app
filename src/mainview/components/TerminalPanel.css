@@ -166,6 +166,15 @@
 	justify-content: center;
 }
 
+/* The command a sleeping chip would run (issue 1221), whole, however long. */
+.sleeping-command {
+	max-width: 100%;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	font-family: var(--font-mono);
+	font-size: 12px;
+}
+
 /* New output since the session was last on screen: a small ring beside the name. */
 .session-unseen {
 	width: 7px;

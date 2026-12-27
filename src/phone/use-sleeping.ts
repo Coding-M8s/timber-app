@@ -2,9 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { PhoneEngine } from "../shared/phone/methods";
 import type { SleepingSession } from "../shared/sleeping-sessions";
 import type { TerminalSession } from "../shared/terminal";
-import type { ActionOutcome } from "./action-plan";
-import { runWake, stillAsleep } from "./sleeping-plan";
-import { useBackCloses } from "./use-back-closes";
+import { stillAsleep, wakeInTurn } from "./sleeping-plan";
 import { useRead } from "./use-read";
 
 export interface UseSleepingOptions {
@@ -14,14 +12,14 @@ export interface UseSleepingOptions {
 	worktree: { id: string; path: string };
 	sessions: readonly TerminalSession[];
 	connected: boolean;
-	/** A session woke: the page puts it in its list and opens its terminal. */
-	onSession: (session: TerminalSession) => void;
+	/** A session woke: the page puts it in its list. With `open`, its terminal opens. */
+	onSession: (session: TerminalSession, open: boolean) => void;
 }
 
 /**
- * The sleeping sessions of the shown worktree and the sheet that starts one (issue 1164). Read when the tab opens, on
- * each connection, and again when the desktop says that they or the saved agents changed, when a sheet opens, and when
- * a start did not work. A session heard to run leaves the list at once, without a read.
+ * The sleeping sessions of the shown worktree and their starts (issues 1164 and 1221). Read when the tab opens, on each
+ * connection, and again when the desktop says that they or the saved agents changed, and when a start did not work. A
+ * session heard to run leaves the list at once, without a read.
  */
 export function useSleeping({ engine, repository, worktree, sessions, connected, onSession }: UseSleepingOptions) {
 	const [read, load, loadQuiet] = useRead(useCallback(() => engine.listSleepingSessions({ repository, worktree: worktree.path }), [engine, repository, worktree.path]));
@@ -34,38 +32,44 @@ export function useSleeping({ engine, repository, worktree, sessions, connected,
 		};
 	}, [engine, connected, load, loadQuiet]);
 	const asleep = stillAsleep(read.result ?? [], worktree.id, sessions);
-	const [asked, setAsked] = useState<number | null>(null);
-	const [outcome, setOutcome] = useState<ActionOutcome | null>(null);
-	/** What the sheet showed when Start was pressed. It stays shown while that runs, though the session leaves the list. */
-	const [running, setRunning] = useState<SleepingSession | null>(null);
+	const listed = asleep.map(({ index }) => index).join();
+	/** The place of the session starting now, and whether every one is being started. */
+	const [starting, setStarting] = useState<number | null>(null);
+	const [waking, setWaking] = useState(false);
+	/** Why each session did not start, by its place. */
+	const [failures, setFailures] = useState<Record<number, string>>({});
+	useEffect(() => {
+		const places = new Set(listed.split(",").map(Number));
+		setFailures(all => Object.fromEntries(Object.entries(all).filter(([index]) => places.has(Number(index)))));
+	}, [listed]);
 	const busy = useRef(false);
-	const close = () => {
-		if (busy.current) return false;
-		setAsked(null);
-		return true;
-	};
-	const asking = running ?? asleep.find(({ index }) => index === asked) ?? null;
-	useBackCloses(asking !== null, close);
-	const start = async (shown: SleepingSession) => {
+	/** Whether the list still shows: a start that ends after it was left must not take the screen. */
+	const shown = useRef(true);
+	useEffect(() => {
+		shown.current = true;
+		return () => {
+			shown.current = false;
+		};
+	}, []);
+	/** Start these one after another, and open the terminal when `open`. */
+	const startEach = async (listed: readonly SleepingSession[], open: boolean) => {
 		if (busy.current) return;
 		busy.current = true;
-		setRunning(shown);
-		setOutcome(null);
-		const ended = await runWake(engine, { repository, worktree: worktree.path, index: shown.index, key: shown.key });
+		await wakeInTurn(engine, { repository, worktree: worktree.path }, listed, {
+			starting: setStarting,
+			woke: session => onSession(session, open && shown.current),
+			failed: (index, message) => setFailures(({ [index]: _before, ...others }) => message === null ? others : { ...others, [index]: message }),
+		});
 		busy.current = false;
-		setRunning(null);
-		if ("session" in ended) {
-			setAsked(null);
-			onSession(ended.session);
-			return;
-		}
-		setOutcome(ended.outcome);
 		loadQuiet();
 	};
-	const open = (index: number) => {
-		setOutcome(null);
-		setAsked(index);
-		loadQuiet();
+	const wake = (session: SleepingSession) => void startEach([session], true);
+	/** Start every one that can, and stay on the list. */
+	const wakeAll = async () => {
+		if (busy.current) return;
+		setWaking(true);
+		await startEach(asleep.filter(({ problem }) => problem === null), false);
+		setWaking(false);
 	};
-	return { asleep, problem: read.problem, asking, running: running !== null, outcome, open, close, start };
+	return { asleep, problem: read.problem, starting, waking, failures, wake, wakeAll: () => void wakeAll() };
 }

@@ -154,7 +154,7 @@ export function OrchestratorSection({ repository }: { repository: string }) {
 			questions={orchestratorQuestions(state, repository)}
 			screen={target?.kind === "running" ? <SessionScreen key={target.session.id} store={store} id={target.session.id} /> : null}
 			onStart={pressed => void start(pressed)}
-			onOpen={session => store.revealSession(session)}
+			onOpen={session => store.revealSession(session, true)}
 			onStop={session => void store.closeTerminal(session)}
 			onPlan={() => store.openDialog({ kind: "plan-orchestrator", repository })}
 		/>

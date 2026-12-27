@@ -11141,15 +11141,25 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     `src/mainview/sleeping-chip.ts`). A start that failed leaves the chip
     asleep with why in the pane, and Start tries again. Nothing waits for
     any of this: the window is usable while a session starts.
-    A reloaded window does not get the sleeping chips back: the engine
-    answers `takeSavedSessions` once per run, so a reload hides the chips
-    that still sleep for the rest of the run, and the next launch brings
-    them back from what is carried.
+    A click on a sleeping chip starts it, also one put to sleep or snoozed,
+    and so does a press that names it: a sidebar agent mark, a palette entry,
+    an arena tile, or an orchestration worker (issue 1221). The pane and the
+    chip's tooltip show the command, read with `listSleepingSessions`. A chip
+    that cannot start, or whose start failed, offers Start fresh.
+    The engine answers `takeSavedSessions` once per run. A reloaded window,
+    and a worktree that could not be read at launch, get their chips from
+    `readSleepingSaved`, which answers what still sleeps (`missingChips` in
+    `src/mainview/store/restore.ts`): one for each saved session without a
+    chip, whenever another worktree can be read. It starts nothing and keeps
+    what each worktree shows.
   - *What is skipped.* A saved worktree that Timber no longer lists, whose
     folder is gone, or whose repository was removed or is unavailable, is
     skipped without a word. An agent or a multiplexer that Settings no
-    longer has, by its name, cannot start: its chip is dropped when it is shown and started, and the pane
-    says why, as for any session that did not start. A worktree that is
+    longer has, by its name, cannot start: its chip stays asleep, for when
+    the row is added again, and the pane says why, as for any session that
+    did not start. It counts as a miss (issue 1221). After three launches in
+    a row with a miss a later launch no longer has it, and until then it can
+    still be started. A worktree that is
     removed while the app runs drops its sleeping chips and its saved
     sessions (`forgetSavedSessions`), and Start is disabled while Timber
     removes it.
@@ -11410,7 +11420,8 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     also none when the worktree has no room for all of them, closes the
     ones that had ended, and marks the worktree `snoozed`.
   - *Staying asleep.* Showing a chip that was put to sleep, or any chip of a
-    snoozed worktree, starts nothing (`staysAsleep`); only Start does.
+    snoozed worktree, starts nothing (`staysAsleep`); Start does, and a click on
+    the chip or a press that names it (issue 1221).
     Wake in the worktree menu starts every sleeping chip of the worktree, one
     after another. Start on one chip, or any session that runs in the
     worktree however it started, such as a chop's, ends the snooze, and a removed worktree's snooze is forgotten with it. A
@@ -11435,9 +11446,7 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     the sleeps of its last seconds. A session put to sleep is left out of
     those writes until it closed, so it is never saved both running and
     asleep.
-  - *Limits.* A window that reloads while the app runs loses the chips put
-    to sleep in this run, as it loses the saved chips; they come back after
-    a restart. A session woken from a sleeping chip and then closed keeps
+  - *Limits.* A session woken from a sleeping chip and then closed keeps
     its index taken until the next launch. Whether a session can sleep is
     asked when a menu opens, and at most every 10 seconds when its chip
     shows, since it reads every session's processes and conversations. After a restart the chips follow the file's order, in which a
@@ -15020,7 +15029,9 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   after any wait for the host, so a session answered without it ran before. A start called off by its gate tells the saved
   sessions nothing. `sleeping` and `duringPick` hold wakes while an arena's
   pick may move a folder. The words are in `src/shared/sleeping-sessions.ts`, read
-  by the window's chips too. Rules are in
+  by the window's chips too. `asleep` in `src/bun/session-layout.ts` answers
+  what sleeps in every worktree: `listSleepingWorktrees` counts it for a phone's
+  Workspace list, and `readSleepingSaved` gives the window its chips. Rules are in
   [docs/phone.md](phone.md#issue-1164-waking-a-sleeping-session).
 - **The Orchestration board (issue 1093).** `src/phone/orchestration.ts` is the
   board as text, from `workersOf` and the queue's functions, so its groups are the
@@ -15307,8 +15318,7 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `listIssuePeople`. `updateIssue` needs it only for a comment or an assignee, so
   its entry has `permissionOf`, which names the permission by the params once
   they were read. `whyGone` asks it again too.
-  Issue 1164 adds the sixth, `wake`, carried by `listSleepingSessions` and
-  `wakeSession`.
+  Issue 1164 added a sixth, `wake`, which issue 1221 removed.
 - **Done and Discard (issue 458).** The handlers are the window's own Done
   (`src/bun/done.ts`) and Discard (`src/bun/file-changes.ts`), wrapped by
   `removalHandlers` (`src/bun/phone-removal.ts`). Each takes a `WhyNot`, asked

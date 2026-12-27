@@ -258,11 +258,11 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * not here, and openTerminal takes no attempt from a phone.
  *
  * Issue 1164 (waking a sleeping session): listSleepingSessions and
- * wakeSession, taken only in the shapes of ./wake-params.ts, each with the
- * `wake` permission. A phone names a sleeping session by its place and by the
+ * wakeSession, taken only in the shapes of ./wake-params.ts. A phone names a sleeping session by its place and by the
  * key it was listed with, and the main process builds the request the
  * window's Start sends (../session-wakes.ts). openTerminal still refuses
- * `resume` and `restore` from a phone.
+ * `resume` and `restore` from a phone. Issue 1221 took away their permission
+ * and added listSleepingWorktrees.
  *
  * Issue 829: speechStatus is the window's own read. startClip, clipPart,
  * finishClip, and dropClip carry one recording to the desktop's speech to text
@@ -453,9 +453,11 @@ export const PHONE_METHODS = {
 	// Issue 813: close a session, as the window's x does. An id that is gone closes nothing.
 	// A close takes about 2 seconds, so it waits 15, not a Pull's; no answer says it may have run.
 	closeTerminal: { kind: "engine", writes: true, wait: "write", waitMs: 15_000, params: sessionId },
-	// Issue 1164. The list shows command lines, so it needs the permission as the wake does.
-	listSleepingSessions: { kind: "engine", writes: false, wait: "read", permission: "wake", params: (params: unknown) => checked(readSleepingSessionsParams, params) },
-	wakeSession: { kind: "engine", writes: true, wait: "write", waitMs: 60_000, permission: "wake", asksAgain: true, params: (params: unknown) => checked(readWakeSessionParams, params) },
+	// Issue 1164. A phone needs no permission for either (issue 1221): it can start agents and type already.
+	listSleepingSessions: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readSleepingSessionsParams, params) },
+	// Issue 1221: the worktrees where any session sleeps, for the Workspace list. Counts and snoozes only.
+	listSleepingWorktrees: { kind: "engine", writes: false, wait: "answer", params: none },
+	wakeSession: { kind: "engine", writes: true, wait: "write", waitMs: 60_000, asksAgain: "paired", params: (params: unknown) => checked(readWakeSessionParams, params) },
 	rebaseWorktree: { kind: "engine", writes: true, wait: "write", params: (params: unknown) => checked(readRebaseParams, params) },
 	createPullRequest: { kind: "engine", writes: true, wait: "write", params: (params: unknown) => checked(readPullRequestParams, params) },
 	// Issue 458: Done (a preview, then the removal it described) and Discard.

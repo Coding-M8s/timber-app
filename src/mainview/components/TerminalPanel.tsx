@@ -13,12 +13,13 @@ import { estimateTerminalSize } from "../terminal-look";
 import { useAppState, useStore } from "../store/react";
 import { DROP_SESSION_ATTRIBUTE, watchPathDrops } from "../path-drop";
 import type { AppStore } from "../store/store";
-import { type AppState, type Chip, type DocTab, type SavedChip, chipId, chipsOf, chopsEnabled, docById, docId, docsOf, isBeingRemoved, sessionsOf, shownChip, shownDoc, shownSession, staysAsleep } from "../store/state";
+import { type AppState, type Chip, type DocTab, type SavedChip, chipId, chipsOf, chopsEnabled, docById, docId, docsOf, isBeingRemoved, repositoryPick, sessionsOf, shownChip, shownDoc, shownSession, staysAsleep } from "../store/state";
 import { DocChip, DocPane, closeDoc } from "./DocTabs";
-import { SLEEPING_NOTE, asleepNote, describeSleepingChip, sleepingChipName } from "../../shared/sleeping-sessions";
+import { type SleepingSession, sleepingChipName } from "../../shared/sleeping-sessions";
+import { useSleepingSessions } from "./use-sleeping-sessions";
 import { sleepingChipBrand } from "../sleeping-chip";
 import { ALL_CHOPS_HINT, ALL_CHOPS_LABEL, type ChopEntry, chopAction, chopButtonLabel, chopTitle, describeSessionChipMenu, sessionChipMenuChop, sessionChipMenuItems } from "../chop-format";
-import { type TerminalPanelLook, chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, keyboardIsFree, newSessionTitle, refocusesNewSession, savesRename, sessionMenuMoved, sessionMenuPlace, startButtonTitle, type SessionMenuPlace } from "./terminal-panel-parts";
+import { type TerminalPanelLook, chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, keyboardIsFree, describeFreshStart, describeSleeping, newSessionTitle, refocusesNewSession, savesRename, sessionMenuMoved, sessionMenuPlace, startButtonTitle, type SessionMenuPlace } from "./terminal-panel-parts";
 import { showSidePanel } from "./SidePanel";
 import type { ChopList } from "../../shared/chops";
 import { WORKTREE_MENU_SHORTCUTS, type WorktreeMenuItemId, opensWorktreeMenu } from "../worktree-menu-format";
@@ -608,9 +609,14 @@ function Chip(props: ChipProps) {
 	);
 }
 
-/** The chip of a saved session that has not started: its mark, name, and a close control. Showing it starts it. */
-function SleepingChip({ chip, agents, selected, ids, shownId, closingIds }: {
+/**
+ * The chip of a saved session that has not started: its mark, name, and a close control. A click starts it (issue 1221);
+ * shown any other way, one put to sleep or snoozed stays asleep.
+ */
+function SleepingChip({ chip, read, agents, selected, ids, shownId, closingIds }: {
 	chip: SavedChip;
+	/** What a click starts, once read. */
+	read: SleepingSession | undefined;
 	agents: AppState["preferences"]["agents"];
 	selected: boolean;
 	ids: readonly string[];
@@ -622,7 +628,9 @@ function SleepingChip({ chip, agents, selected, ids, shownId, closingIds }: {
 	const descriptionId = useId();
 	const name = sleepingChipName(chip.saved);
 	const brand = sleepingChipBrand(chip.saved, agents);
-	const description = `${asleep ? "Asleep" : "Not started"}. ${describeSleepingChip(chip.saved, chip.path)}`;
+	const { title, note, lost } = describeSleeping(chip, asleep, read);
+	const description = [asleep ? "Asleep" : "Not started", title, lost ? note : null, read?.command ? `Runs: ${read.command}` : null]
+		.flatMap(part => part === null ? [] : [part.replace(/\.$/, "")]).join(". ");
 	const close = () => closeChip(store, chip.id, ids, { shownId, closing: false, closingIds });
 	const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => onChipKey(event, store, chip.id, ids, close);
 	return (
@@ -642,11 +650,12 @@ function SleepingChip({ chip, agents, selected, ids, shownId, closingIds }: {
 				aria-describedby={descriptionId}
 				aria-keyshortcuts="Delete"
 				tabIndex={selected ? 0 : -1}
-				title={`${description}. Delete closes.`}
+				title={`${description}. A click starts it. Delete closes.`}
 				onPointerDown={event => beginDrag(event, chip.id, name)} // a sleeping tab drags as a running one does; a press without a drag is the click below
 				onClick={() => {
-					// Showing it starts it, and the terminal takes the keyboard once it is there.
-					if (!selected) store.showSession(chip.id);
+					// A click shows it and starts it, asleep or not (issue 1221), and the terminal takes the keyboard once it is there.
+					store.showSession(chip.id, false);
+					void store.startSavedChip(chip.id);
 				}}
 				onKeyDown={onKeyDown}
 			>
@@ -664,33 +673,67 @@ function SleepingChip({ chip, agents, selected, ids, shownId, closingIds }: {
 	);
 }
 
-/** The pane of a chip that has not started: what will start, and Start. */
+/** The pane of a chip that has not started: what will start, the command it runs, and Start. */
 function SleepingPane({ chip, parts }: { chip: SavedChip; parts: PanelParts }) {
+	const { worktree } = parts;
+	const sleeping = parts.sleeping.get(chip.index);
+	const { title, note } = describeSleeping(chip, staysAsleep(parts.state, chip), sleeping);
+	return (
+		<section className="session sleeping-pane" role="tabpanel" id={SESSION_PANEL_ID} aria-labelledby={sessionChipId(chip.id)}>
+			<div className="empty">
+				<p className="empty-title">{title}</p>
+				<p className="empty-text">{note}</p>
+				<SleepingRuns sleeping={sleeping} />
+				<SleepingActions chip={chip} parts={parts} cannot={sleeping !== undefined && sleeping.problem !== null} />
+				<TerminalProblemNote worktree={worktree} />
+			</div>
+		</section>
+	);
+}
+
+/** The command a sleeping chip runs, and why it cannot start, once they are read. */
+function SleepingRuns({ sleeping }: { sleeping: SleepingSession | undefined }) {
+	if (sleeping === undefined) return null;
+	return (
+		<>
+			{sleeping.command !== null && <code className="sleeping-command">{sleeping.command}</code>}
+			{sleeping.problem !== null && <p className="empty-text" role="alert">{sleeping.problem}</p>}
+		</>
+	);
+}
+
+/** Start, and, for one that cannot start or a start in its worktree that failed, Start fresh. */
+function SleepingActions({ chip, parts, cannot }: { chip: SavedChip; parts: PanelParts; cannot: boolean }) {
 	const store = useStore();
 	const { worktree, look: { starting } } = parts;
 	const removing = isBeingRemoved(parts.state, chip.repository, chip.path);
 	return (
-		<section className="session sleeping-pane" role="tabpanel" id={SESSION_PANEL_ID} aria-labelledby={sessionChipId(chip.id)}>
-			<div className="empty">
-				<p className="empty-title">{describeSleepingChip(chip.saved, chip.path)}</p>
-				<p className="empty-text">{staysAsleep(parts.state, chip) ? asleepNote(chip.saved) : SLEEPING_NOTE}</p>
-				<div className="empty-actions">
-					<button
-						type="button"
-						className="button"
-						disabled={starting || removing || parts.unavailable !== null}
-						title={removing ? BEING_REMOVED_REASON : `Start it in ${chip.path}`}
-						onClick={() => {
-							wantTerminalFocus(worktree.id);
-							void store.startSavedChip(chip.id);
-						}}
-					>
-						{starting ? "Starting" : "Start"}
-					</button>
-				</div>
-				<TerminalProblemNote worktree={worktree} />
-			</div>
-		</section>
+		<div className="empty-actions">
+			<button
+				type="button"
+				className="button"
+				disabled={starting || removing || parts.unavailable !== null}
+				title={removing ? BEING_REMOVED_REASON : `Start it in ${chip.path}`}
+				onClick={() => {
+					wantTerminalFocus(worktree.id);
+					void store.startSavedChip(chip.id);
+				}}
+			>
+				{starting ? "Starting" : "Start"}
+			</button>
+			{(cannot || parts.state.terminalProblem?.worktree === worktree.id) && <FreshStart chip={chip} parts={parts} />}
+		</div>
+	);
+}
+
+/** A new session in place of a sleeping one (issue 1221, see `describeFreshStart`). The sleeping one stays. */
+function FreshStart({ chip, parts }: { chip: SavedChip; parts: PanelParts }) {
+	const { state, look: { starting }, unavailable, agents, start } = parts;
+	const fresh = describeFreshStart(chip.saved, agents, state.agentLocations, repositoryPick(state, chip.repository), unavailable);
+	return (
+		<button type="button" className="button" disabled={starting || fresh.off} title={fresh.title} onClick={() => start(fresh.agent)}>
+			Start fresh
+		</button>
 	);
 }
 
@@ -1010,6 +1053,8 @@ interface PanelParts {
 	/** The worktree's tab groups. */
 	layout: Layout | undefined;
 	start: (agent?: string | null, multiplexer?: boolean) => void;
+	/** What the sleeping chips would start, by their index (issue 1221). */
+	sleeping: ReadonlyMap<number, SleepingSession>;
 	setUpAgents: (section?: "multiplexers") => void;
 	runChop: (name: string) => void;
 }
@@ -1153,7 +1198,7 @@ function chipStrip(parts: PanelParts, list: WorktreeChip[], activeId: string, sh
 								return <DocChip key={id} doc={chip.doc} selected={id === activeId} ids={ids} onMenu={name => chooseTilingTabItem(parts.store, name, { id, ids, shownId, closingIds, onRename: () => {} })} />;
 							}
 							if (chip.kind === "sleeping") {
-								return <SleepingChip key={chip.chip.id} chip={chip.chip} agents={agents} selected={chip.chip.id === activeId} ids={ids} shownId={shownId} closingIds={closingIds} />;
+								return <SleepingChip key={chip.chip.id} chip={chip.chip} read={parts.sleeping.get(chip.chip.index)} agents={agents} selected={chip.chip.id === activeId} ids={ids} shownId={shownId} closingIds={closingIds} />;
 							}
 							const { session } = chip;
 							return renaming === session.id ? (
@@ -1223,12 +1268,17 @@ export function TerminalPanel({ repository, worktree }: { repository: Repository
 	const layout = useTabLayout(worktree.id);
 	const look = describeTerminalPanel(state, repository, worktree, isMac());
 	usePanelFocus(worktree.id, chips.length, shown, look.starting, panel);
+	// Read again when the chips that sleep, the agents they would start, or a start that failed change.
+	const asleep = chips.flatMap(chip => chip.kind === "sleeping" ? [chip.chip.id] : []);
+	const changed = asleep.length === 0 ? "" : JSON.stringify([asleep, state.preferences.agents, state.preferences.multiplexers, state.terminalProblem?.message]);
+	const sleeping = useSleepingSessions(store, repository.path, worktree.path, changed);
 	const parts: PanelParts = {
 		store, state, repository, worktree, panel, look,
 		unavailable: panelUnavailable(state, repository, worktree),
 		agents: state.preferences.agents,
 		multiplexers: state.preferences.multiplexers,
 		layout,
+		sleeping,
 		...panelActions(store, repository, worktree, panel),
 	};
 	if (!shown) return emptyPanel(parts);

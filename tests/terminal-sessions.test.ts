@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { sampleRepositories } from "../src/mainview/engine/mock";
+import type { AsleepWorktree } from "../src/shared/sleeping-sessions";
 import type { OnScreen } from "../src/mainview/on-screen";
 import { type AppState, type Operation, type SavedChip, initialState } from "../src/mainview/store/state";
 import { type TerminalSessionsEngine, type TerminalSessionsHost, type TerminalSessionsState, createTerminalSessions, timberSessionStopped } from "../src/mainview/store/terminal-sessions";
@@ -91,6 +92,7 @@ function setup(start: Partial<TerminalSessionsState> = {}) {
 		sleep: async (_asking: SleepRequest): Promise<SleepOutcome[]> => [],
 		saved: null as SavedSessions | null,
 		elsewhere: false,
+		asleep: [] as AsleepWorktree[],
 		settings: settingsWaiting(false),
 		move: async (): Promise<boolean> => true,
 	};
@@ -100,6 +102,7 @@ function setup(start: Partial<TerminalSessionsState> = {}) {
 			return answers.open(opened);
 		},
 		closeTerminal: async id => void asked.closed.push(id),
+		readSleepingSaved: async () => answers.asleep,
 		renameTerminal: async (id, name) => {
 			const known = state.terminals.find(candidate => candidate.id === id);
 			return known ? { ...known, name } : null;
@@ -459,6 +462,17 @@ describe("the sessions of the last run", () => {
 		expect(asked.toasts).toHaveLength(1);
 	});
 
+	test("a hand-over that hands nothing over still shows what sleeps (issue 1221)", async () => {
+		const { answers, asked, sessions, now } = setup({ repositories: [repository([FEATURE])] });
+		sessions.listed();
+		await settle();
+		answers.asleep = [{ worktree: `id:${FEATURE}`, snoozed: false, sessions: [{ index: 1, session: { kind: "terminal" } }] }];
+		sessions.savedSessionsHandedOver();
+		await settle();
+		expect(now().savedChips.map(chip => chip.index)).toEqual([1]);
+		expect(asked.toasts).toEqual([]);
+	});
+
 	test("saved by another running copy: a toast says so", async () => {
 		const { answers, asked, sessions } = setup();
 		answers.elsewhere = true;
@@ -469,12 +483,12 @@ describe("the sessions of the last run", () => {
 });
 
 describe("more of the module's rules", () => {
-	test("a start whose agent left Settings drops the sleeping chip that asked for it", async () => {
+	test("a start whose agent left Settings keeps the sleeping chip, with why (issue 1221)", async () => {
 		const sleeping = chip("saved-0", FEATURE);
 		const { answers, sessions, now } = setup({ savedChips: [sleeping], shownSessions: { [`id:${FEATURE}`]: "saved-0" } });
 		answers.open = async () => ({ outcome: "not-configured", message: "codex is not in Settings" });
 		await sessions.wakeChip("saved-0");
-		expect(now().settledChips).toEqual(["saved-0"]);
+		expect(now().settledChips).toEqual([]);
 		expect(now().terminalProblem?.message).toBe("codex is not in Settings");
 	});
 

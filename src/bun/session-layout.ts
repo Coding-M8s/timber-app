@@ -12,6 +12,7 @@ import { type ModelChoice, choiceOf } from "../shared/agent-model";
 import { type RestoreTag, type SavedCarry, type SavedSession, type SavedSessions, type SavedTyped, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag, isSavedAgent, parseSavedSessions, SAVED_SESSIONS_FILE_LIMIT, savedSessionOf, savedSessionsText } from "../shared/saved-sessions";
 import { type OwnCommandReading as Reading, SLEEP_REFUSALS, type SleepOutcome, type SleptSession, readsAsTyped, workflowSleepRefusal } from "../shared/sleep";
 import type { OpenTerminalResult } from "../shared/terminal";
+import { type AsleepWorktree, asleepWorktrees } from "../shared/sleeping-sessions";
 import { startsAsTyped } from "../shared/agent-resume";
 import type { SavedEntry } from "../shared/session-wakes";
 import { type ForegroundProcess, typedAgent } from "../shared/typed-agent";
@@ -210,6 +211,8 @@ export interface SessionLayout {
 	giveBack(tag: RestoreTag): void;
 	/** The saved sessions of a worktree not started again yet, in order (issue 1164). Read-only. */
 	sleepingIn(worktree: string): SavedEntry[];
+	/** Every saved session not started again yet, by worktree (issue 1221): what the window makes its missing chips from, and a phone marks its rows by. Read-only. */
+	asleep(): AsleepWorktree[];
 	/**
 	 * A session the session host kept (issue 171) takes the place of a saved
 	 * one, once: the one saved with its id (`SavedSession.kept`), else, for an
@@ -1064,7 +1067,8 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		panes.seed(read);
 		loaded = read === null ? null : handedOf(read);
 		changed();
-		if (loaded !== null) handedOver();
+		// Also when every worktree waits: their sessions sleep here still, and the window shows them (issue 1221).
+		if (loaded !== null || carry.pending().size > 0) handedOver();
 	}
 
 	/** What the window is handed of the file a guest took over, settling each saved session a kept session this copy runs stands for. Null when nothing is left. */
@@ -1155,8 +1159,8 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		},
 		restored(tag, outcome) {
 			if (!isRestoreTag(tag)) return;
-			// Its agent or multiplexer left Settings: it cannot come back. Any other failure may pass by the next launch.
-			if (outcome === "opened" || outcome === "not-configured") carry.settle(tag);
+			// Any failure may pass by the next launch, also an agent or multiplexer that left Settings and is added again: until then the chip offers a fresh start (issue 1221).
+			if (outcome === "opened") carry.settle(tag);
 			else carry.miss(tag);
 			// A start that failed leaves the agent to the next one, which would open a plain shell in its place.
 			if (outcome !== "opened") typedTaken.delete(`${tag.index}\0${tag.worktree}`);
@@ -1218,6 +1222,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			panes.report(worktree, reported);
 			changed();
 		},
+		asleep: () => asleepWorktrees(carry.pending(), carry.snoozed()),
 		sleepingAgents: sleepingNow,
 		sleepingOrchestrators: sleepingOrchestratorsNow,
 		sleepingOrchestratorWorktrees: sleepingOrchestratorWorktreesNow,

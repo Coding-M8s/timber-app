@@ -101,12 +101,12 @@ describe("the sessions saved at quit", () => {
 		const next = layout();
 		await next.load();
 		expect(next.take()?.worktrees.w1).toEqual({ shown: 1, sessions });
-		// One started again, one never shown, and one whose multiplexer left Settings: the last does not come back.
+		// One started again, one never shown, and one whose multiplexer left Settings: the last two are kept, the last with a miss (issue 1221).
 		live = [session("4", "w1", { restored: { worktree: "w1", index: 0 } })];
 		next.restored({ worktree: "w1", index: 0 }, "opened");
 		next.restored({ worktree: "w1", index: 2 }, "not-configured");
 		next.save();
-		expect((await reopened())?.worktrees.w1!.sessions).toEqual(sessions.slice(0, 2));
+		expect((await reopened())?.worktrees.w1!.sessions).toEqual([...sessions.slice(0, 2), { ...sessions[2]!, missed: 1 }]);
 	});
 
 	test("a multiplexer is never put to sleep, by hand, by the timer, or with its worktree (issue 1115)", () => {
@@ -364,16 +364,19 @@ describe("saved sessions that did not open again in this run", () => {
 		}
 		const last = await loaded();
 		last.restored({ worktree: "w1", index: 0 }, "failed");
+		// It sleeps on in this run, where its chip shows and a phone lists it (issue 1221); only the file leaves it out.
+		expect(last.sleepingIn("w1").map(({ index }) => index)).toEqual([0]);
+		expect(last.asleep()).toMatchObject([{ worktree: "w1", snoozed: false, sessions: [{ index: 0 }] }]);
 		last.save();
 		expect(await reopened()).toBeNull();
 	});
 
-	test("one whose agent left Settings is dropped at once", async () => {
+	test("one whose agent left Settings is kept with a miss, for when it is added again (issue 1221)", async () => {
 		saved({ w1: { shown: 0, sessions: [{ kind: "agent", agent: "Gone" }, T("a")] } });
 		const first = await loaded();
 		first.restored({ worktree: "w1", index: 0 }, "not-configured");
 		first.save();
-		expect((await reopened())?.worktrees.w1!.sessions).toEqual([T("a")]);
+		expect((await reopened())?.worktrees.w1!.sessions).toEqual([{ kind: "agent", agent: "Gone", missed: 1 }, T("a")]);
 	});
 
 	test("a sleeping chip the person closed is dropped, one that never started is kept without a miss, and a tag that is not one drops nothing", async () => {
@@ -422,7 +425,7 @@ describe("saved sessions that did not open again in this run", () => {
 		const first = await loaded();
 		live = [0, 1].map(index => session(`${index}`, "w1", { name: ["a", "b"][index]!, restored: { worktree: "w1", index } }));
 		for (const index of [0, 1]) first.restored({ worktree: "w1", index }, "opened");
-		first.restored({ worktree: "w1", index: 2 }, "not-configured");
+		first.drop({ worktree: "w1", index: 2 });
 		first.save();
 		expect((await reopened())?.worktrees.w1).toEqual({ shown: 1, sessions: [T("a"), T("b")] });
 	});

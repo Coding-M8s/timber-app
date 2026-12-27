@@ -892,10 +892,7 @@ change them here first when they change.
     you trust." "Allow making and changing issues from phones" (issue 1166):
     "A paired phone can make an issue, comment on one, and assign one, in the
     repository's tracker and as you. Each shows its command first. Moving an
-    issue needs no permission." "Allow waking sleeping sessions from phones"
-    (issue 1164): "A worktree's sleeping sessions show on a paired phone, which
-    can start one again as Start does here, an agent back in its conversation.
-    Each shows its command first." "Allow Done and Discard from phones" (issue 458): "A paired
+    issue needs no permission." "Allow Done and Discard from phones" (issue 458): "A paired
     phone can remove a worktree with Done, which deletes its folder, its
     local branch, and its uncommitted changes and ends its sessions, and
     throw changed files away with Discard. Each shows its command first."
@@ -3054,6 +3051,11 @@ issues with one press (issue 1091).
     drop changes something: the only tab of a pane cannot split its own
     pane. Anywhere else nothing is marked and a drop does nothing. A
     sleeping tab drags without waking.
+  - A click on a sleeping tab starts it, also one put to sleep (issue 1221).
+    Its tooltip and its pane show the command it runs, in mono. One that cannot
+    start, or whose start failed, has "Start fresh" beside Start: the
+    repository's default agent for an agent, off with the reason when there is
+    none, and else a shell.
   - A pane closes when its last tab leaves, and the pane that lost its shown
     tab shows the one used most recently. Dividers drag, and a double click
     makes both sides equal.
@@ -3182,7 +3184,8 @@ issues with one press (issue 1091).
   icon (or letters, for an agent that left Settings or has no icon)
   dimmed. Its tooltip and the row's description say "Claude Code: not
   started". A sleeping shell adds no mark, as a running shell with no
-  status adds none. The mark starts nothing. Once its chip starts, the
+  status adds none. Showing the mark starts nothing; a click on it shows its
+  chip and starts it, also one put to sleep (issue 1221). Once its chip starts, the
   mark turns into the running mark in the same place and the same size, so
   the row does not move. Closing the chip, or removing its worktree, takes
   the mark away. Past three marks, a not-started one is the first to go
@@ -5958,11 +5961,15 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   takes the place of the fields, the command, and Run: it lists its files in mono
   and offers "Open a shell" and Close. A pull request's link is underlined `text` and
   opens in a new tab. An agent starts when its row is pressed, with no sheet of its own.
-- **Asleep** (issue 1164): while the desktop allows it, the Sessions tab ends
-  with an "Asleep" heading, as the Sessions heading, and a row for each sleeping
-  session: the agent's icon or a shell's, the name, what starts, and a chevron,
-  as tall as a session's row and never under 44px. A tap opens a bottom sheet,
-  "Start" and the name, with the desktop's words, the command, Start, and Cancel.
+- **Asleep** (issues 1164 and 1221): the Sessions tab ends with an "Asleep"
+  heading, as the Sessions heading, and a row for each sleeping session: the
+  agent's icon or a shell's, the name, what starts, and the command line in
+  mono, whole, never under 44px. One tap starts it and opens it, and the row
+  reads "Starting…" meanwhile. A lost conversation says so in the row. One that
+  cannot start, or whose start failed, says why under its row with "Start
+  fresh". In a snoozed worktree the heading reads "Asleep, snoozed" and has
+  "Wake", 44px, which starts every one. A Workspace row says "2 asleep" or
+  "snoozed".
 - **Start a session** (issue 950): with sessions open, the Sessions tab starts
   with a "Sessions" group heading and, at its end, a plus of 44px by 44px in
   `text2`, no fill, radius 10, a `line` fill while pressed; off at 40% opacity

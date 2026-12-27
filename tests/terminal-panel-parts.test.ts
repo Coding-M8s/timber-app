@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, keyboardIsFree, newSessionTitle, refocusesNewSession, savesRename, sessionMenuMoved, sessionMenuPlace, startButtonTitle } from "../src/mainview/components/terminal-panel-parts";
+import { chipClassName, chipDescription, chipTabTitle, describeFreshStart, describeSleeping, describeTerminalPanel, keyboardIsFree, newSessionTitle, refocusesNewSession, savesRename, sessionMenuMoved, sessionMenuPlace, startButtonTitle } from "../src/mainview/components/terminal-panel-parts";
 import { type AppState, initialState } from "../src/mainview/store/state";
 import type { ChopList, ListedChop } from "../src/shared/chops";
 import type { TerminalSession } from "../src/shared/terminal";
@@ -193,5 +193,37 @@ describe("whether a terminal drawn now finds the keyboard free", () => {
 	test("anything else that has it keeps it", () => {
 		expect(keyboardIsFree({ id: "" }, body, "session-add")).toBe(false);
 		expect(keyboardIsFree({ id: "palette-input" }, body, "session-add")).toBe(false);
+	});
+});
+
+describe("Start fresh in place of a sleeping session (issue 1221)", () => {
+	const agents = [{ name: "Codex", command: "codex" }];
+	const found = [{ name: "Codex", command: "codex", lookup: { state: "found" as const, source: "path" as const, path: "/bin/codex" } }];
+	const agent = { kind: "agent" as const, agent: "Gone" };
+
+	test("an agent gives way to the repository's default agent, and a terminal or multiplexer to a shell", () => {
+		expect(describeFreshStart(agent, agents, found, null, null)).toEqual({ agent: "Codex", off: false, title: "Start a new Codex session here" });
+		expect(describeFreshStart({ kind: "multiplexer", multiplexer: "tmux" }, agents, found, null, null)).toEqual({ agent: null, off: false, title: "Start a new shell here" });
+	});
+
+	test("with no default agent it is off and says why, never a shell in an agent's place", () => {
+		expect(describeFreshStart(agent, [], found, null, null)).toEqual({ agent: null, off: true, title: "No agent is saved in Settings, Agents." });
+		expect(describeFreshStart(agent, agents, null, null, null)).toMatchObject({ off: true, title: "The app has not found out yet which agents are installed." });
+	});
+
+	test("it is off while the panel starts nothing", () => {
+		expect(describeFreshStart({ kind: "terminal" }, agents, found, null, "The folder is missing.")).toEqual({ agent: null, off: true, title: "The folder is missing." });
+	});
+});
+
+describe("a sleeping chip's words (issue 1221)", () => {
+	const chip = { saved: { kind: "agent" as const, agent: "Codex" }, path: "/w" };
+	const read = { index: 0, key: "k", name: "Codex", agent: "Codex", program: "codex" as const, what: "Codex, in a new conversation", note: "The saved conversation was not found, so Codex started fresh.", lost: true, command: "codex", problem: null };
+
+	test("a lost conversation is never promised, and until it is read, or when it is there, the chip's words stand", () => {
+		expect(describeSleeping(chip, false, read)).toEqual({ title: read.what, note: read.note, lost: true });
+		const usual = describeSleeping(chip, false, undefined);
+		expect(usual.lost).toBe(false);
+		expect(describeSleeping(chip, false, { ...read, lost: false })).toEqual(usual);
 	});
 });

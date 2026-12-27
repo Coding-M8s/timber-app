@@ -386,7 +386,7 @@ function rowOf(props: ListProps, worktree: Worktree, label?: string, canMove = f
 			removal={removal?.status ?? null}
 			sessions={rowSessionsOf(state, worktree.id)}
 			// A session shows as a notification's click shows it, a sleeping chip too, which starts it (issue 1008).
-			onShowSession={id => store.revealSession(id)}
+			onShowSession={id => store.revealSession(id, true)}
 			onShowReview={() => store.showReview(worktree.id)}
 			edited={editedThisTurnOf(state, worktree)}
 			seen={state.seenStatuses}

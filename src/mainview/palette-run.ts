@@ -40,7 +40,7 @@ export function runPaletteEntry(store: AppStore, entry: PaletteEntry, size: Sess
 			store.jumpToWorking();
 			return;
 		case "show-session":
-			store.revealSession(action.session);
+			store.revealSession(action.session, true);
 			return;
 		case "editor":
 			void store.openInEditor({ repository: action.repository, worktree: action.worktree });

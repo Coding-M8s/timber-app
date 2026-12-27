@@ -1559,10 +1559,13 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 * does: select its worktree, show the Workspace tab and its chip, and ask
 	 * its terminal to take the keyboard (see ../terminal-focus.ts). A sleeping
 	 * chip of the last run (a `SavedChip` id) is brought the same way, and
-	 * starts unless it was put to sleep. Nothing happens for a session that
-	 * is gone.
+	 * starts unless it was put to sleep or its worktree snoozed; `wake`, from
+	 * a press that names it, starts those too (issue 1221). Nothing happens
+	 * for a session that is gone.
 	 */
-	revealSession(id: string): void;
+	revealSession(id: string, wake?: boolean): void;
+	/** What the sleeping chips of a worktree would start (issue 1221, see `Engine.listSleepingSessions`). */
+	listSleepingSessions: Engine["listSleepingSessions"];
 	/**
 	 * Bring the next session that needs the person, or else that finished, as
 	 * the title bar item and its shortcut do: every Needs you session, the one
@@ -2097,6 +2100,12 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 	}
 
+	/** A changed list takes sessions and chips away, and a worktree that can be read now may have sessions asleep with no chip yet (issue 1221). */
+	function followList(): void {
+		dropUnlisted();
+		terminalSessions.showAsleep();
+	}
+
 	/** Viewed marks and filters leave with their worktree. */
 	function dropUnlisted(): void {
 		const dropped = unlistedDropped(state);
@@ -2211,7 +2220,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		botsHear(change);
 		suggestionsHear(change);
 		settleUnsaved(change);
-		if (change.repositories) dropUnlisted();
+		if (change.repositories) followList();
 		// A change to the list, or to Timber, may bring links to read or take some away.
 		if (change.repositories || change.timber) catchUpIssues();
 		if (change.repositories) settleRemovals();
@@ -5304,7 +5313,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (opened) void saveLayout("layout");
 	}
 
-	function revealSession(id: string): void {
+	/** Whether revealing this sleeping chip leaves it asleep: it was put to sleep, and the press did not name it to wake it. */
+	const leftAsleep = (sleeping: SavedChip | undefined, wake: boolean): boolean => !wake && sleeping !== undefined && staysAsleep(state, sleeping);
+
+	function revealSession(id: string, wake = false): void {
 		const chip = chipToShow(state, id);
 		const selection = chip && selectionFor(state.repositories, chip.worktree);
 		if (!chip || !selection) return;
@@ -5314,8 +5326,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		// One update, so the sidebar draws the selection and the opened layout together.
 		update({ selection, main: null, tab: "workspace", shownSessions: { ...state.shownSessions, [worktree]: id }, ...chipOverDocs(state, worktree), layout });
 		// After it shows: with several panes, only the shown session's terminal takes the keyboard, so asked before, another pane's would.
-		// A sleeping chip starts, unless it was put to sleep (issue 533), and its terminal takes the wish once it shows (issue 1008).
-		const asleep = sleeping !== undefined && staysAsleep(state, sleeping);
+		// A sleeping chip starts, unless it was put to sleep (issue 533) and the press did not ask to wake it (issue 1221),
+		// and its terminal takes the wish once it shows (issue 1008).
+		const asleep = leftAsleep(sleeping, wake);
 		// No terminal shows for a chip that stays asleep, so it asks for nothing, which would wait for a later one.
 		if (!asleep) wantTerminalFocus(worktree);
 		if (sleeping && !asleep) void wakeChip(id);
@@ -6394,6 +6407,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		sendRebaseConflicts,
 		showSession,
 		startSavedChip: wakeChip,
+		listSleepingSessions: request => engine.listSleepingSessions(request),
 		checkSleepable,
 		sleepSession,
 		snoozeWorktree: worktreeId => snoozeWorktree(worktreeId).then(() => {}),
@@ -6503,14 +6517,14 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			try {
 				return await engine.phoneBridgeStatus();
 			} catch (error) {
-				return { enabled: false, running: false, address: null, problem: `Could not ask about the phone bridge: ${messageOf(error)}`, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, issues: false, wake: false, removal: false } };
+				return { enabled: false, running: false, address: null, problem: `Could not ask about the phone bridge: ${messageOf(error)}`, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, issues: false, removal: false } };
 			}
 		},
 		async setPhoneBridge(request) {
 			try {
 				return await engine.setPhoneBridge(request);
 			} catch (error) {
-				return { enabled: false, running: false, address: null, problem: `Could not change the phone bridge: ${messageOf(error)}`, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, issues: false, wake: false, removal: false } };
+				return { enabled: false, running: false, address: null, problem: `Could not change the phone bridge: ${messageOf(error)}`, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, issues: false, removal: false } };
 			}
 		},
 		// A failure is thrown, not made into a status: Settings keeps the status it shows (the bridge may be running) and says why.

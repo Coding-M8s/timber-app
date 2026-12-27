@@ -1,6 +1,7 @@
 import type { PlanLimitsShown } from "../shared/plan-limits-shown";
 import { heardLimits } from "./plan-limits";
 import { DEFAULT_MERGED_NAME_COLOR, type MergedNameColor } from "../shared/merged-name";
+import type { SleepingWorktree } from "../shared/sleeping-sessions";
 import type { ArenaList } from "../shared/arenas";
 import type { CrewQuestion } from "../shared/crew";
 import type { DispatchState } from "../shared/dispatch";
@@ -57,6 +58,8 @@ export interface Workspace {
 	fetches: Record<string, RepositoryFetch>;
 	/** Each repository's arenas, as Timber listed them. A repository not read yet has none. */
 	arenas: Record<string, ArenaList>;
+	/** Where any session sleeps (issue 1221), by `Worktree.id`, for the list's marks. */
+	asleep?: Record<string, SleepingWorktree>;
 	/** The worktrees (`Worktree.id`) where an agent sleeps, as the desktop last said. */
 	sleeping: string[];
 	/** The questions agents wait on with `timber crew ask` (issue 1236), oldest first. */
@@ -74,7 +77,7 @@ export interface Workspace {
 	refreshing: boolean;
 }
 
-export const EMPTY: Workspace = { repositories: null, sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: {}, fetches: {}, arenas: {}, sleeping: [], crewQuestions: [], dispatches: {}, orchestration: null, mergedName: DEFAULT_MERGED_NAME_COLOR, planLimits: null, groups: emptyGroups(), problem: null, refreshing: false };
+export const EMPTY: Workspace = { repositories: null, sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: {}, fetches: {}, arenas: {}, asleep: {}, sleeping: [], crewQuestions: [], dispatches: {}, orchestration: null, mergedName: DEFAULT_MERGED_NAME_COLOR, planLimits: null, groups: emptyGroups(), problem: null, refreshing: false };
 
 /** How many repositories' pull requests are read at once. */
 export const PULL_READS_AT_ONCE = 2;
@@ -97,7 +100,7 @@ export function withTerminalChange(sessions: readonly TerminalSession[], change:
 export type FetchAnswer = FetchResult | { outcome: "unheard"; message: string };
 
 /** The reads the page asks of the desktop's Engine. */
-export type ReadingEngine = Pick<PhoneEngine, "listRepositories" | "listTerminals" | "listSidebarTags" | "listTags" | "loadRepository" | "listRepositoryGroups" | "fetchStatuses" | "readPullRequests" | "fetchNow" | "listArenas" | "listSleepingAgents" | "readShowOrchestration" | "readMergedName" | "readPlanLimits" | "readDispatches" | "readCrewQuestions">;
+export type ReadingEngine = Pick<PhoneEngine, "listRepositories" | "listTerminals" | "listSidebarTags" | "listTags" | "loadRepository" | "listRepositoryGroups" | "fetchStatuses" | "readPullRequests" | "fetchNow" | "listArenas" | "listSleepingAgents" | "listSleepingWorktrees" | "readShowOrchestration" | "readMergedName" | "readPlanLimits" | "readDispatches" | "readCrewQuestions">;
 
 export interface WorkspaceReadsOptions<E extends ReadingEngine> {
 	/** The engine connected now, or null. A read of an engine since replaced changes nothing but that it refreshes. */
@@ -119,6 +122,8 @@ export interface WorkspaceReads<E extends ReadingEngine> {
 	readArenas: (current: E, path: string) => Promise<void>;
 	/** The desktop said which worktrees have a sleeping agent: applied at once, and newer than any read begun before it. */
 	sleepingChanged: (current: E, worktrees: readonly string[]) => void;
+	/** The desktop said that sleeping sessions or a snooze changed (issue 1221): read where they sleep again. */
+	sleepingSessionsChanged: (current: E) => void;
 	/** The desktop said which crew questions wait (issue 1236): applied as `sleepingChanged` is. */
 	crewQuestionsChanged: (current: E, questions: readonly CrewQuestion[]) => void;
 	/** The desktop said where Dispatch stands in a repository: applied at once, and newer than any read begun before it. */
@@ -214,6 +219,7 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		pulls.clear();
 		arenaReads.clear();
 		sleeping.outdate();
+		asleep.outdate();
 		orchestration.outdate();
 		mergedName.outdate();
 		planLimits.outdate();
@@ -372,6 +378,14 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		};
 	};
 	const sleeping = toldState<readonly string[]>(current => current.listSleepingAgents(), worktrees => ({ sleeping: [...worktrees] }));
+	const asleep = toldState(current => current.listSleepingWorktrees(), list => ({ asleep: Object.fromEntries(list.map(each => [each.worktree, each])) }));
+	const sleepingSessionsChanged = (current: E) => {
+		if (engine() !== current) return;
+		adopt(current);
+		// A read on its way was asked before this change.
+		asleep.outdate();
+		void asleep.read(current);
+	};
 	const orchestration = toldState(current => current.readShowOrchestration(), shown => ({ orchestration: shown }));
 	const mergedName = toldState(current => current.readMergedName(), color => ({ mergedName: color }));
 	const planLimits = toldState(current => current.readPlanLimits(), (shown, before) => ({ planLimits: heardLimits(before.planLimits, shown) }));
@@ -454,6 +468,7 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		const heardBefore = heardStates;
 		update(before => ({ ...before, refreshing: before.repositories !== null }));
 		void sleeping.read(current);
+		void asleep.read(current);
 		// One after the other, so they do not take the turns that the reads started below want.
 		void orchestration.read(current).then(() => mergedName.read(current)).then(() => planLimits.read(current));
 		let answer: Awaited<ReturnType<typeof readWhole>>;
@@ -515,7 +530,7 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		if (engine() === current) void readPulls(current, path);
 	};
 
-	return { load, reload, readPulls, readArenas, sleepingChanged: sleeping.changed, crewQuestionsChanged: crew.changed, orchestrationChanged, planLimitsChanged: planLimits.changed, dispatchesTold, fetchChanged, fetchNow, sidebarChanged, pullRequestsChanged };
+	return { load, reload, readPulls, readArenas, sleepingChanged: sleeping.changed, sleepingSessionsChanged, crewQuestionsChanged: crew.changed, orchestrationChanged, planLimitsChanged: planLimits.changed, dispatchesTold, fetchChanged, fetchNow, sidebarChanged, pullRequestsChanged };
 }
 
 /** One repository, or null when the read failed: the next change or refresh reads it again. */

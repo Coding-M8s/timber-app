@@ -46,7 +46,7 @@ import { MERGING, OVERLAPPING, SCENE, type Scene, makeScene, removeScene, sceneF
 export type ContractEngine = Pick<Engine,
 	| "listRepositories" | "loadRepository" | "listBranches" | "readFileChanges" | "readFileOverlaps" | "stageFiles" | "unstageFiles"
 	| "resolveConflict" | "finishOperation" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff"
-	| "readTrialSections" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "saveTerminalRecording" | "closeTerminal" | "answerTerminal" | "planWithOrchestrator" | "listSleepingSessions" | "wakeSession"
+	| "readTrialSections" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "saveTerminalRecording" | "closeTerminal" | "answerTerminal" | "planWithOrchestrator" | "listSleepingSessions" | "listSleepingWorktrees" | "readSleepingSaved" | "wakeSession"
 	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "readMergedName" | "readPlanLimits" | "changeDispatchQueue"
 	| "savePreferences" | "readDispatchAgents" | "listArenaModels" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys"
 	| "readBackups" | "deleteBackup" | "readCrewQuestions" | "answerCrewQuestion" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit"
@@ -319,6 +319,8 @@ function bunEngineBy(by: By): EngineFactory {
 		let reportsReceived = 0;
 		/** The worktrees whose sleeping session was started. */
 		const woken = new Set<string>();
+		/** The worktree whose sleeping shell was last asked for: the one the saved sessions of the scene are in. */
+		let asked: string | null = null;
 		// The real stores over the scene's settings folder, with no keyring: the suites never reach the person's.
 		const keeper = createSecretKeeper(null);
 		const keys = {
@@ -393,7 +395,10 @@ function bunEngineBy(by: By): EngineFactory {
 			planLimits: createShownLimits(() => {}),
 			// One shell sleeps in each worktree. What the saved sessions keep is tests/session-layout.test.ts's.
 			saved: {
-				sleepingIn: worktree => woken.has(worktree) ? [] : [{ index: 0, session: { kind: "terminal", name: ASLEEP }, snoozed: false }],
+				sleepingIn: worktree => {
+					asked = worktree;
+					return woken.has(worktree) ? [] : [{ index: 0, session: { kind: "terminal", name: ASLEEP }, snoozed: false }];
+				},
 				restored: (tag, outcome) => {
 					if (isRestoreTag(tag) && outcome === "opened") woken.add(tag.worktree);
 				},
@@ -419,7 +424,7 @@ function bunEngineBy(by: By): EngineFactory {
 			crewPlans,
 			followUps,
 			workerLimits,
-			sessionLayout: { attend: () => {}, changed: () => void (heard.layoutSaves += 1), sleepingOrchestratorWorktrees: () => [] },
+			sessionLayout: { attend: () => {}, changed: () => void (heard.layoutSaves += 1), sleepingOrchestratorWorktrees: () => [], asleep: () => asked === null || woken.has(asked) ? [] : [{ worktree: asked, snoozed: false, sessions: [{ index: 0, session: { kind: "terminal", name: ASLEEP } }] }] },
 			phoneAlerts: { changed: change => void heard.phoneAlerts.push(change), review: () => {} },
 		});
 		window = createEngineCore(parts, { by: "window" });
@@ -457,7 +462,7 @@ const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
 const noTracker = async () => ({ ok: false as const, unsupported: false as const, message: "The scene has no tracker." });
 
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "readFollowUps", "changeFollowUp", "readWorkerLimits", "changeWorkerLimit"] as const;
+const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "readFollowUps", "changeFollowUp", "readWorkerLimits", "changeWorkerLimit", "readSleepingSaved"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;

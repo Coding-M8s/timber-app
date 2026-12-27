@@ -1647,7 +1647,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			blameLine: ([request]) => lineBlame.read(request),
 			// Read-only Docker and process table, only in a worktree Timber lists, never while the window is hidden (see ./ports.ts).
 			readPorts: ([request]) => ports.read(request),
-			// Answered once per run, so a reloaded window shows no sleeping chip twice. Each chip starts with openTerminal, when it is shown, which checks it.
+			// Answered once per run, so no sleeping chip shows twice; a reloaded window gets its chips from readSleepingSaved. Each chip starts with openTerminal, when it is shown, which checks it.
 			takeSavedSessions: async () => {
 				// A host slow to say hello has the sessions already: they are taken over first, so no saved one starts a second time.
 				await hostClient?.slow();

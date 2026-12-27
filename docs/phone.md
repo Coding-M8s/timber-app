@@ -466,8 +466,11 @@ last need the `issues` permission (see
 Issue 1164 adds the read `listSleepingSessions`, exactly a repository and a
 worktree, and the write `wakeSession`, those two with the session's `index` and
 `key` as listed, taken only in the shapes of `src/shared/phone/wake-params.ts`.
-Both need the `wake` permission (see
-[Issue 1164](#issue-1164-waking-a-sleeping-session)).
+Neither needs a permission (issue 1221; see
+[Issue 1164](#issue-1164-waking-a-sleeping-session)). Issue 1221 adds the read
+`listSleepingWorktrees`, which takes nothing and answers, for each worktree
+where something sleeps, its id, how many sessions sleep in it, and whether it
+is snoozed.
 Issue 1163 adds the write `answerTerminal`: one digit for a session, taken only in the
 shape of `src/shared/phone/answer-params.ts`. It needs no permission, as typing does not
 (see [Issue 1163](#issue-1163-answering-an-agents-question)).
@@ -645,7 +648,8 @@ The phone keeps one live connection and does not wait for a refresh. This table 
 | Add repository's folders, and Remove repository in a repository's sheet (issue 914) | `permissionsChanged` | Offered or refused at once. A folder that does not show yet is read once allowed. |
 | Clean up merged in a repository's sheet (issue 1263) | `permissionsChanged`, `pullRequestsChanged`, `repositoryChanged` | The row turns on or off at once. An open sheet keeps the rows it previewed, and a worktree that left the list is not removed. |
 | New issue, Assign to, and the comment box of the issues board (issue 1166) | `permissionsChanged` | Shown or hidden at once, with no read. |
-| The sleeping sessions of a worktree's Sessions tab (issue 1164) | `permissionsChanged`, `terminalChanged`, `sleepingSessionsChanged`, `agentsChanged` | Shown or hidden with the permission. One that a session heard now runs from goes at once; the last two read the list again quietly. |
+| The sleeping sessions of a worktree's Sessions tab (issue 1164) | `terminalChanged`, `sleepingSessionsChanged`, `agentsChanged` | One that a session heard now runs from goes at once; the last two read the list again quietly. |
+| Workspace list: that sessions sleep in a worktree, or that it is snoozed (issue 1221) | `sleepingSessionsChanged` | Read again quietly. |
 | An open file, on the File screen and in the editor (issue 823) | None: its stamp is asked for | Read again when its stamp changes, looked at every 2.5 seconds while it shows. |
 | Open diff | The same as the Changes list | Read again quietly. |
 | Commit screen: its files and their ticks | The same as the Changes list | Files update; the message and the ticks stay. |
@@ -742,7 +746,8 @@ there). A row is the output of the desktop's own `describeWorktreeRow`:
 
 What stays at the row's defaults, since the phone has no such input: snooze,
 removals, sleeping agents' chips, port clashes, bot badges, and nested
-agents' rows. The repository header ends with + after Fetch (issue 806). The + is
+agents' rows. In their place a row says "2 asleep", or "snoozed", where
+sessions sleep (issue 1221). The repository header ends with + after Fetch (issue 806). The + is
 the same 36px icon button with the desktop's 11px plus, labelled and titled
 "New worktree in <repository>" from `describeRepositoryHead`. It opens the
 New worktree screen for that repository, with no starting worktree; Back and
@@ -1059,7 +1064,7 @@ No command text is written in `src/phone/`. The pure plan is
   gets `loadPreferences` or `locateAgents`, which carry commands. The one call
   that answers saved agents' commands is `readDispatchAgents` (issue 1237).
   `listSleepingSessions` (issue 1164) carries the command line of each sleeping
-  session, and only while its permission is on.
+  session.
   `readSetupWait` answers only the `wait_for_setup` rule of the repository's
   Timber settings, never a setting's value.
 - **New worktree.** The header names the repository, and the form does not
@@ -4664,20 +4669,26 @@ New issue sheet, and a connection that drops in the middle of a create.
 A session that sleeps on the desktop, put to sleep there or left from before a
 restart, can be started again from the phone, by the desktop's own way of doing it.
 
-- **The switch.** "Allow waking sleeping sessions from phones" in Settings,
-  Phone, on the desktop, off at first. While it is off the Sessions tab is as it
-  was, the page asks nothing about sleeping sessions, and the bridge refuses both
-  calls.
-- **The list.** Under the running sessions, "Asleep" lists what the desktop shows
-  as sleeping chips in that worktree: agents, terminals, and multiplexers. A row
-  has the agent's icon, the session's name, and what starts, in the chip's words;
-  the agent is named there too when it was typed into a terminal.
-- **Start.** A tap opens a sheet with what Start does and the command line that
-  runs. Nothing runs before Start. The session then opens on the phone. An agent
-  that cannot go back to its conversation says so in the sheet, in the words the
-  desktop prints when it starts; one that cannot start at all says why, and Start
-  is off. A new conversation's id is made only at the start, so it shows as
-  `<new id>`.
+- **No switch (issue 1221).** It had a permission, "Allow waking sleeping
+  sessions from phones", off at first, so a phone showed nothing that slept. A
+  paired phone can already start agents and type to them, so the switch is gone.
+  A `phone.json` that still has it reads as before.
+- **The Workspace list.** A worktree with sessions asleep says "2 asleep", and a
+  snoozed one "snoozed".
+- **The list.** Under the running sessions, "Asleep" ("Asleep, snoozed" in a
+  snoozed worktree) lists what the desktop shows as sleeping chips there: agents,
+  terminals, and multiplexers. A row has the agent's icon, the session's name,
+  what starts, in the chip's words, and the command line that runs. The agent is
+  named too when it was typed into a terminal. A new conversation's id is made
+  only at the start, so it shows as `<new id>`.
+- **One tap starts it** and opens it, unless the tab was left meanwhile. An agent that cannot go back to its
+  conversation says so in its row, in the words the desktop prints when it
+  starts.
+- **Wake**, on the heading of a snoozed worktree, starts every one in turn and
+  stays on the list. One that does not start does not stop the rest.
+- **One that cannot start** says why under its row, with "Start fresh", which
+  opens the sheet that starts a new session. So does one whose start failed. The
+  sleeping one stays.
 - **What a phone sends.** The repository, the worktree, the session's `index`,
   and the `key` it was listed with. Never a command, an agent, a conversation, or
   a restore tag. `openTerminal` still refuses `resume` and `restore`.
@@ -4685,7 +4696,7 @@ restart, can be started again from the phone, by the desktop's own way of doing 
   words that run, the changes to the environment, and the folder. The desktop
   works out the start anew and compares it right before the program starts, with
   nothing waited for in between. Any change starts nothing and says to look again.
-  The phone and the permission are asked at the same moment.
+  Whether the phone is still paired is asked at the same moment.
 - **Once.** The window's Start and every phone go through one
   `createSessionWakes` (`src/shared/session-wakes.ts`). A second request joins the
   start under way, or is answered the session that already runs. A start refused
@@ -4695,9 +4706,9 @@ restart, can be started again from the phone, by the desktop's own way of doing 
   there, since the pick may move the folder.
 - **What the phone learns.** The command line, which can hold words from Settings
   such as `env NAME=value`. A running session's record has always carried its
-  command; this shows it before the start, so it needs the permission.
-- **An answer that did not come.** The sheet says that the session may run. Start
-  again is safe: it is answered the same session.
+  command; this shows it before the start.
+- **An answer that did not come.** The row says that the session may run. A
+  second tap is safe: it is answered the same session.
 - **Sideways and the demo.** The rows are at least 44px, upright and sideways.
   In the demo, the second worktree of timber has an agent, one whose conversation
   is gone, and a shell asleep.
@@ -4832,8 +4843,8 @@ phone. See docs/design.md, Phone orchestration, for how they look.
   the orchestrator, so `readOrchestrator` says whether one sleeps.
 - It has no Start or Stop. Plan starts it, and Open goes to its session, where
   the terminal's own controls are.
-- A phone may wake a sleeping one only with the permission to wake sessions
-  (issue 1164). Without it the card says where to allow that.
+- A sleeping one is woken on the Sessions tab, as any sleeping session is
+  (issues 1164 and 1221).
 
 ### Plan work
 

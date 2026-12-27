@@ -286,12 +286,30 @@ describe("two copies of the app running at once", () => {
 		seed({ worktrees: { w1: { shown: 0, sessions: [{ kind: "agent", agent: "Claude Code", conversation: CLAUDE, kept: KEPT }, { kind: "terminal", name: "server" }] } } });
 		free();
 		await tookOver(guest);
-		// Its worktree's other saved sessions wait for the next launch, so no chip stands for the kept one.
-		expect(handed).toBe(0);
+		// The saved answer leaves its worktree out, so no chip stands for the kept one; what sleeps there is told and listed (issue 1221).
+		expect(handed).toBe(1);
 		expect(guest.take()).toBeNull();
+		expect(guest.asleep()).toEqual([{ worktree: "w1", snoozed: false, sessions: [{ index: 1, session: { kind: "terminal", name: "server" } }] }]);
 		tick();
 		// Once each: the carried one in its place, then the kept one this copy runs, which came from no saved index here.
 		expect(onDisk()!.worktrees.w1!.sessions).toEqual([{ kind: "terminal", name: "server" }, { kind: "agent", agent: "Claude Code", conversation: CLAUDE, kept: KEPT }]);
+	});
+
+	test("a hand-over with one worktree held back hands over the rest and lists both (issue 1221)", async () => {
+		const { owner, free } = standInOwner(false);
+		let handed = 0;
+		const guest = layout({ owner, handedOver: () => handed++ });
+		await guest.load();
+		live = [claude("1", "w1", { kept: KEPT })];
+		seed({ worktrees: {
+			w0: { shown: 0, sessions: [{ kind: "terminal", name: "docs" }] },
+			w1: { shown: 0, sessions: [{ kind: "agent", agent: "Claude Code", conversation: CLAUDE, kept: KEPT }, { kind: "terminal", name: "server" }] },
+		} });
+		free();
+		await tookOver(guest);
+		expect(handed).toBe(1);
+		expect(Object.keys(guest.take()!.worktrees)).toEqual(["w0"]);
+		expect(guest.asleep().map(({ worktree, sessions }) => [worktree, sessions.map(({ index }) => index)])).toEqual([["w0", [0]], ["w1", [1]]]);
 	});
 
 	test("a kept agent the guest took over is matched by its conversation when the file has no id for it", async () => {

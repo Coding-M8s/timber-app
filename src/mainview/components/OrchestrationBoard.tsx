@@ -286,7 +286,7 @@ export function OrchestrationBoardView(props: OrchestrationBoardViewProps) {
 /** Open lands in the worker's newest agent session with the keyboard in it, or in its Workspace tab when it has none. */
 function openWorker(store: AppStore, worker: WorkerTile): void {
 	if (worker.session !== null) {
-		store.revealSession(worker.session.id);
+		store.revealSession(worker.session.id, true);
 		return;
 	}
 	store.select(worker.worktree.id);
