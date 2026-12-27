@@ -78,3 +78,16 @@ The windows were closed afterwards by their process ids.
   Insiders (`code-insiders.cmd`, still refused), Scoop or other layouts.
 - macOS and Linux behavior is unchanged and was only run in WSL's tests.
 - The full suite.
+- Whether the window draws the Windows preview: `EditorSection` passes
+  `isWindows()` (from `navigator.platform`) to the view; that wiring was not
+  seen, only the view and model given `windows`.
+- The tooltip of Open in editor still shows the command as set (`code '<path>'`),
+  as it does for `zeditor`; the answer after the press, and the toast or
+  failure, show the `Code.exe` or `Cursor.exe` command that ran.
+
+## After rebasing onto origin/main (a9c2e24a)
+
+- The same `bun run test ...` seven files on Windows: 70 pass, 42 skip, 0 fail.
+- WSL Ubuntu, the same three files: 68 pass, 5 skip, 0 fail.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: no issues in 11 changed files.
