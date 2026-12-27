@@ -14,7 +14,7 @@ import type { PhoneHandlers } from "../../src/bun/phone-bridge";
  */
 const OBJECT_PARTS = [
 	"repositories", "shown", "preferences", "fileChanges", "terminals", "commitHistory", "textSearch", "fileOverlaps", "trialSections", "botOverviews",
-	"botSwitch", "sidebarTags", "worktrees", "files", "find", "folders", "fileList", "arenas", "windowPick", "done", "reads", "dispatches", "speech", "backups", "phoneReports", "crew", "crewPlans", "followUps", "workerLimits", "reviewLoops", "planLimits", "orchestratorSwitches",
+	"botSwitch", "sidebarTags", "worktrees", "files", "find", "folders", "fileList", "arenas", "windowPick", "done", "reads", "dispatches", "speech", "backups", "phoneReports", "crew", "crewPlans", "followUps", "workerLimits", "reviewLoops", "scorecard", "planLimits", "orchestratorSwitches",
 ] as const;
 type ObjectPart = typeof OBJECT_PARTS[number];
 

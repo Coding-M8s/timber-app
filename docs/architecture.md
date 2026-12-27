@@ -6651,6 +6651,55 @@ so it goes on when the window reloads, and a phone can ask for it later
   words when there is no list, and `plannedAgent` each row's agent. Its body
   scrolls (`.dialog.steady`), never the window.
 
+#### Scorecard
+
+What each agent, model, and effort level did in a repository (issue 1248;
+docs/design.md, The scorecard).
+
+- **The contract.** `readScorecard(repository)` answers the merged entries
+  (`ScorecardRecord`, `src/shared/scorecard.ts`) after asking Timber for what
+  is missing, and `clearScorecard(repository)` clears them. Both are in
+  `createEngineCore`; no phone request. The window counts them
+  (`src/mainview/scorecard-format.ts`, pure), so changing the period asks
+  nothing.
+- **The entries.** One for each pull request of a dispatched worker, told
+  apart by its address: `scorecard` on the saved repository in
+  `settings.json`, in `SavedDispatches`, at most 500. It leaves with the
+  repository, and under `TIMBER_APP_REPOS` lasts as long as the app runs.
+- **Noting them.** `createScorecardRunner` in `src/shared/scorecard-runner.ts`
+  (the main process and the mock) hears every read of the pull requests,
+  before the runners that act on it. An entry is made at the first sight of a
+  pull request, with the worker's agent, and the model and effort level chosen
+  or set in its command. So a worktree removed before the app saw the merge is
+  still counted. Review loop rounds and whether agents were switched are
+  copied then, and once more in the write that drops a removed worktree
+  (`scorecardAfterRemoval`).
+- **Whose it is.** A merged entry is never given another agent, nor is a
+  closed one that merges after all. An open one whose issue is dispatched
+  again counts for the new worker, as `switched`, once a read shows it open
+  with that worker; one that merges before then stays with the first. A worker keeps when it was
+  dispatched (`since`), and a pull request opened before the first worker it
+  was seen with (`after`), as on a branch name used again, is not counted. A
+  worker dispatched before `since` was kept has no such guard. A racing
+  attempt is not counted until it is picked.
+- **What it ran with.** A worker whose command cannot be read yet, as when its
+  workflow cannot be listed, is noted at a later read, never as the agent's
+  own model.
+- **Dates and first checks** come only from `timber __app-pr history --branch
+  <branch> --json` (`src/shared/pull-request-history.ts`,
+  `src/bun/pull-request-history.ts`), from Timber 0.5.8, for GitHub and
+  Bitbucket alike; the listing's checks are never taken for the first ones.
+  It runs once for a newly merged entry, and when the scorecard is opened for
+  every one still without (and for an open one the listing no longer shows),
+  four at once, starting none after 10 seconds. The first failure ends the
+  batch, as an older Timber, no network, or a rate limit fails them all.
+- **Another copy.** Nothing is written while another running copy of the app
+  has the queue, and a clear says why.
+- **Clearing** keeps open entries. A finished one whose worker is still listed
+  stays as `skipped`, so it is not counted again.
+- **The view** is `components/Scorecard.tsx`, shown by `OrchestrationBoard` in
+  place of the board. Which is shown is not saved.
+
 ## Recovery backups
 
 Timber can keep a private backup of a worktree: its commit, pinned by a ref

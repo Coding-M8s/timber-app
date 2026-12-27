@@ -25,6 +25,8 @@ export type FailureAbout = (IssueRef | DispatchFix) & Pick<DispatchTask, "delega
 
 /** What a race needs of the runner it runs inside. */
 export interface RaceHost {
+	/** When a worker made now was made (issue 1248). */
+	since(): string;
 	parts: DispatchParts;
 	/** What a failure says it is about. */
 	about(task: QueuedRace): FailureAbout;
@@ -85,13 +87,13 @@ async function beforeArena(host: RaceHost, repository: string, task: QueuedRace)
 }
 
 /** The worker of one attempt: the task with its one racer, in the attempt's worktree. */
-function attemptWorker(task: QueuedRace, arena: string, attempt: ArenaCreation["attempts"][number], racer: Racer, run: ModelChoice, listed: Repository | null): DispatchedWorker {
+function attemptWorker(task: QueuedRace, arena: string, attempt: ArenaCreation["attempts"][number], racer: Racer, run: ModelChoice, listed: Repository | null, since: string): DispatchedWorker {
 	const { racers: _racers, model: _model, effort: _effort, ...rest } = task;
 	const own = { ...rest, agent: racer.agent, ...choiceOf(run), ...(isFix(task) ? { branch: attempt.branch } : {}) } as DispatchTask;
 	const from = isFix(task) || task.from === undefined ? undefined : { ...workerStack(task.from, listed), mergeBase: task.from.branch };
 	const ready = attempt.stage === "ready";
 	return {
-		...own, worktree: attempt.path,
+		...own, worktree: attempt.path, since,
 		...(ready ? { place: "starting" as const } : {}),
 		...(from === undefined ? {} : { from }),
 		attempt: { arena, label: attempt.label, ...(ready ? {} : { stopped: true as const }) },
@@ -152,7 +154,7 @@ function noneMade(host: RaceHost, repository: string, task: QueuedRace, arena: A
 async function raced(host: RaceHost, repository: string, task: QueuedRace, runs: readonly RaceRun[], arena: ArenaCreation | null, why: string | null, assign: boolean, listed: Repository | null): Promise<void> {
 	const made = attemptsMade(task, runs, arena);
 	if (made.length === 0) return noneMade(host, repository, task, arena, why);
-	const workers = made.map(({ attempt, racer, run }) => ({ attempt, racer, worker: attemptWorker(task, arena!.name, attempt, racer, run, listed) }));
+	const workers = made.map(({ attempt, racer, run }) => ({ attempt, racer, worker: attemptWorker(task, arena!.name, attempt, racer, run, listed, host.since()) }));
 	const { unsaved } = await host.leave(repository, task, workers.map(({ worker }) => worker));
 	const first = workers[0]!.worker.worktree;
 	if (unsaved !== null) host.fail(repository, { ...host.about(task), kind: "not-saved", message: unsaved, worktree: first });

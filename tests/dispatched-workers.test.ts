@@ -111,6 +111,20 @@ describe("the saved dispatched workers", () => {
 		expect((await open().read(REPOSITORY)).reviews ?? []).toEqual([]);
 	});
 
+	test("the scorecard is there after a restart, and keeps a removed worker's last rounds (issue 1248)", async () => {
+		const workers = open();
+		const since = "2026-12-01T00:00:00.000Z";
+		await workers.add(REPOSITORY, worker("51", { since }));
+		const entry = { url: "https://github.com/acme/app/pull/7", number: 7, branch: "GH-51", worktree: "/w/51", since, task: { tracker: "github" as const, key: "51" }, agent: null, workflow: "implement", picked: "[null,null,null]", state: "open" as const };
+		const skipped = { ...entry, url: "https://github.com/acme/app/pull/6", number: 6, state: "skipped" as const };
+		await workers.change(REPOSITORY, saved => ({ ...saved, scorecard: [skipped, entry], reviews: [{ worktree: "/w/51", rounds: 2, extra: 0, points: [], state: { kind: "passed" } }] }));
+		expect(await open().load(REPOSITORY)).toEqual([worker("51", { since })]);
+		expect((await open().read(REPOSITORY)).scorecard).toEqual([skipped, entry]);
+		await workers.forgetRemoved(listing([]), workers.mark());
+		expect((await workers.read(REPOSITORY)).scorecard).toEqual([{ ...entry, rounds: 2 }]);
+		expect(await workers.load(REPOSITORY)).toEqual([]);
+	});
+
 	test("one that cannot be read is dropped on its own", async () => {
 		writeFileSync(file, JSON.stringify({ version: 1, repositories: [{ path: REPOSITORY, commonDir: `${REPOSITORY}/.git`, dispatched: [worker("51"), { ...worker("52"), tracker: "trello" }, "x", { ...worker("53"), worktree: 5 }] }] }));
 		expect(await open().load(REPOSITORY)).toEqual([worker("51")]);

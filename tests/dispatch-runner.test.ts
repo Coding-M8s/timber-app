@@ -4,7 +4,7 @@ import { dispatchWorktreeRequest } from "../src/shared/dispatch";
 import type { WorktreeCommandResult } from "../src/shared/model";
 import type { SetupWait } from "../src/shared/setup-wait";
 import type { TerminalSession } from "../src/shared/terminal";
-import { REPOSITORY, failed, issue, linked, made, pathOf, setUp, settle } from "./support/dispatch-scene";
+import { PLAN_NOW, REPOSITORY, failed, issue, linked, made, pathOf, setUp, settle } from "./support/dispatch-scene";
 
 /** What Dispatch does (issue 1091), over parts that record what they were asked, with places for all. The queue is tests/dispatch-queue.test.ts's. */
 
@@ -23,7 +23,7 @@ describe("a dispatch", () => {
 			{ worktree: pathOf("53"), agent: undefined, workflowAgent: { workflow: "implement", agent: "Codex", override: true, prompt: "/implement" } },
 			{ worktree: pathOf("54"), agent: undefined, workflowAgent: { workflow: "explore", agent: "Codex" } },
 		]);
-		expect(await scene.state()).toEqual({ repository: REPOSITORY, starting: [], failures: [], workers: issues.map(one => ({ ...one, worktree: pathOf(one.key), place: true })), queue: [], limit: 20, taken: 4, notOffered: [] });
+		expect(await scene.state()).toEqual({ repository: REPOSITORY, starting: [], failures: [], workers: issues.map(one => ({ ...one, worktree: pathOf(one.key), since: new Date(PLAN_NOW).toISOString(), place: true })), queue: [], limit: 20, taken: 4, notOffered: [] });
 		expect(scene.changes()).toBe(4);
 	});
 

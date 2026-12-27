@@ -1,5 +1,6 @@
 import { choiceOf } from "./agent-model";
 import type { ReviewLoopRecord } from "./review-loop";
+import type { ScorecardEntry } from "./scorecard";
 import type { CrewPlanSaved } from "./crew-plan";
 import type { CheckReturn } from "./check-return";
 import type { FollowUp } from "./follow-up";
@@ -66,6 +67,8 @@ export interface SavedDispatches {
 	lead?: LeadRecord;
 	/** Where each worker's review rounds stand (issue 1245, ./review-loop.ts). Left out with none. */
 	reviews?: ReviewLoopRecord[];
+	/** The pull requests of dispatched workers, and what became of them (issue 1248, ./scorecard.ts). Left out with none. */
+	scorecard?: ScorecardEntry[];
 }
 
 /** One change to a repository's queue. `recheck` reads again what the waiting issues wait for. `agent` gives an issue Dispatch holds back another saved agent (issue 1232). */

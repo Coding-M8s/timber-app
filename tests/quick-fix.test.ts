@@ -4,7 +4,7 @@ import { asQueued, readDispatchQueue, readDispatchQueueRequest } from "../src/sh
 import { BRIEF_LIMIT, briefProblem, briefTitle, fixBranchProblem, suggestBranch } from "../src/shared/quick-fix";
 import { describeDispatchFailure, describeDispatching, standingFailures } from "../src/mainview/dispatch-format";
 import { describeQueuedCount, queuedRows } from "../src/mainview/dispatch-queue-format";
-import { REPOSITORY, failed, fix, fixPath, issue, madeFix, planRead, setUp, settle, unlinked } from "./support/dispatch-scene";
+import { PLAN_NOW, REPOSITORY, failed, fix, fixPath, issue, madeFix, planRead, setUp, settle, unlinked } from "./support/dispatch-scene";
 
 /** A quick fix without an issue (issue 1233): its names, what is saved of it, and what Dispatch does with it. */
 
@@ -81,7 +81,7 @@ describe("Dispatch with a quick fix", () => {
 		expect(scene.created).toEqual([{ repository: REPOSITORY, name: "fix-typo", base: null }]);
 		expect(scene.opened).toMatchObject([{ worktree: fixPath("fix-typo"), agent: "Codex", model: "gpt-6.2-sol", effort: "high" }]);
 		expect(scene.briefs).toEqual([[fixPath("fix-typo"), "Do fix-typo"]]);
-		expect((await scene.state()).workers).toEqual([{ ...fix("fix-typo", { model: "gpt-6.2-sol", effort: "high" }), worktree: fixPath("fix-typo"), place: true }]);
+		expect((await scene.state()).workers).toEqual([{ ...fix("fix-typo", { model: "gpt-6.2-sol", effort: "high" }), worktree: fixPath("fix-typo"), place: true, since: new Date(PLAN_NOW).toISOString() }]);
 		// No tracker has anything to say of it.
 		expect(scene.reads).toEqual([]);
 	});

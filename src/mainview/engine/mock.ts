@@ -17,6 +17,8 @@ import { isRunningOrchestrator } from "../../shared/orchestrator";
 import { createFollowUpRunner } from "../../shared/follow-up-runner";
 import { publishesUnasked } from "../../shared/review-loop";
 import { createReviewLoopRunner, type ReviewLoopRunner } from "../../shared/review-loop-runner";
+import { createScorecardRunner } from "../../shared/scorecard-runner";
+import { mockPullRequestHistory, sampleScorecard } from "./mock-scorecard";
 import { typedAgentIn } from "../../shared/worker-limit";
 import { type OrchestratorSwitchRunner, createOrchestratorSwitchRunner } from "../../shared/orchestrator-switch-runner";
 import { type WorkerLimitRunner, createWorkerLimitRunner } from "../../shared/worker-limit-runner";
@@ -1912,6 +1914,17 @@ export function createMockEngine(
 		read: async repository => dispatchesOf(repository),
 		change: async (repository, next) => void savedDispatches.set(repository, next(dispatchesOf(repository))),
 	};
+	// The timber sample has workers that merged before (issue 1248).
+	const sampled = current.find(repository => repository.path === browserTimberRepository.path);
+	if (sampled !== undefined) savedDispatches.set(sampled.path, { ...dispatchesOf(sampled.path), scorecard: sampleScorecard(Date.now()) });
+	const scorecard = createScorecardRunner({
+		saved: dispatchStore,
+		includes: async path => current.some(repository => repository.path === path),
+		preferences: async () => preferences,
+		workflows: repository => workflows.listWorkflows(repository),
+		history: async (repository, branch) => mockPullRequestHistory(await engine.readPullRequests(repository), branch, Date.now()),
+		elsewhere: () => null,
+	});
 	let followUpCount = 0;
 	/** `gh-merge-base` of each branch, by repository and branch: what the main process keeps in Git's config (issue 1241). */
 	const mergeBases = new Map<string, string>();
@@ -2145,6 +2158,8 @@ export function createMockEngine(
 		changeWorkerLimit: request => workerLimits.change(request),
 		readOrchestratorSwitch: (repository, offers) => switches.read(repository, offers),
 		changeOrchestrator: request => switches.change(request),
+		readScorecard: repository => scorecard.read(repository),
+		clearScorecard: repository => scorecard.clear(repository),
 		readReviewLoops: repository => reviewLoops.read(repository),
 		changeReviewLoop: request => reviewLoops.change(request),
 		// As the main process does, from the latest listing: what the transcripts of the sample would say.
@@ -2227,6 +2242,7 @@ export function createMockEngine(
 			const startedAt = Date.now();
 			const list = await pullRequests.readPullRequests(repository);
 			void followUps.checksRead(repository, list, startedAt).catch(() => {});
+			void scorecard.pullRequestsRead(repository, list).catch(() => {});
 			crewPlans.pullRequestsRead(repository, list);
 			dispatches.pullRequestsRead(repository, list);
 			reviewLoops.pullRequestsRead(repository, list);

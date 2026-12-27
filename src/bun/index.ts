@@ -74,6 +74,7 @@ import { createReviews } from "./reviews";
 import { createCheckLogReader } from "./check-log";
 import { createPullRequestReader } from "./pull-requests";
 import { createPullRequestCommentsReader } from "./pull-request-comments";
+import { createPullRequestHistoryReader } from "./pull-request-history";
 import { addConfinedFolder, createHostFolders } from "./host-folders";
 import type { WhyNot } from "./repository-list";
 import { readReviewRemote } from "./review-rounds";
@@ -133,7 +134,7 @@ import type { ReviewLoopRunner } from "../shared/review-loop-runner";
 import type { WorkerLimitRunner } from "../shared/worker-limit-runner";
 import type { CrewPlanRunner } from "../shared/crew-plan-runner";
 import { type EngineCoreParts, createEngineCore, windowRequests } from "./engine-core";
-import { createCrewPlans, createDispatches, createFollowUps, createListParts, createOrchestratorSwitches, createReviewLoops, createSessionParts, createWakes, createWorkerLimits } from "./engine-parts";
+import { createCrewPlans, createDispatches, createFollowUps, createListParts, createOrchestratorSwitches, createReviewLoops, createScorecard, createSessionParts, createWakes, createWorkerLimits } from "./engine-parts";
 import { createBackupCommands } from "./backups";
 import { createArenaCommands } from "./arenas";
 import { createAgentWorktreeParents, createAgentWorktreeReader } from "./agent-worktrees";
@@ -1220,6 +1221,8 @@ const dispatches = createDispatches({ repositories, preferences, terminals }, {
 async function readPullRequestsHeard(repository: string) {
 	const startedAt = Date.now();
 	const list = await pullRequests.read(repository);
+	// First, so a worker's rounds are noted before anything this read sets off (issue 1248).
+	void scorecard.pullRequestsRead(repository, list).catch(() => {});
 	// A failing check goes back to its worker (issue 1246), beside the answer.
 	void madeFollowUps?.checksRead(repository, list, startedAt).catch(() => {});
 	crewPlans.pullRequestsRead(repository, list);
@@ -1228,6 +1231,13 @@ async function readPullRequestsHeard(repository: string) {
 	reviewLoops.pullRequestsRead(repository, list);
 	return list;
 }
+// What each model did, from the pull requests of the workers Dispatch made (issue 1248).
+const scorecard = createScorecard({ repositories, preferences }, {
+	saved: dispatchedWorkers,
+	workflows: repository => workflows.list(repository),
+	history: createPullRequestHistoryReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) }),
+	elsewhere: () => dispatchElsewhere(),
+});
 // What waits to be typed into a worker, by the person or the orchestrator (issue 1239).
 const followUps = createFollowUps({ repositories, preferences, terminals }, {
 	saved: dispatchedWorkers,
@@ -1348,6 +1358,7 @@ const engineParts: EngineCoreParts = {
 	workerLimits,
 	orchestratorSwitches,
 	reviewLoops,
+	scorecard,
 	speech,
 	keyPlaces,
 	unlockKeys: createKeyUnlock(Object.values(keyFiles), keyPlaces, () => followLateKeys()),

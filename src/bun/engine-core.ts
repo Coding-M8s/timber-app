@@ -22,6 +22,7 @@ import type { CommitHistory } from "./commit-history";
 import type { DispatchRunner } from "../shared/dispatch-runner";
 import type { FollowUpRunner } from "../shared/follow-up-runner";
 import type { OrchestratorSwitchRunner } from "../shared/orchestrator-switch-runner";
+import type { ScorecardRunner } from "../shared/scorecard-runner";
 import type { ReviewLoopRunner } from "../shared/review-loop-runner";
 import type { WorkerLimitRunner } from "../shared/worker-limit-runner";
 import type { KeyPlaces } from "../shared/key-places";
@@ -55,7 +56,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
@@ -131,6 +132,8 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	orchestratorSwitches: Pick<OrchestratorSwitchRunner, "read" | "change" | "look" | "lookAll">;
 	/** The review loop over the workers of an approved plan (issue 1245, ../shared/review-loop-runner.ts). */
 	reviewLoops: Pick<ReviewLoopRunner, "read" | "change" | "look" | "lookAll">;
+	/** What each model did in a repository (issue 1248, ../shared/scorecard-runner.ts). */
+	scorecard: Pick<ScorecardRunner, "read" | "clear">;
 	/** Turning a clip into words (issue 922, ../shared/speech-service.ts). */
 	speech: Pick<SpeechService, "status" | "download" | "cancelDownload" | "remove" | "transcribe" | "cancel">;
 	/** The window's own pull request and Pull or Push, which tell who did it (see ./pull-request-changes.ts). */
@@ -295,6 +298,8 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 		changeOrchestrator: request => parts.orchestratorSwitches.change(request),
 		readReviewLoops: repository => parts.reviewLoops.read(repository),
 		changeReviewLoop: request => parts.reviewLoops.change(request),
+		readScorecard: repository => parts.scorecard.read(repository),
+		clearScorecard: repository => parts.scorecard.clear(repository),
 	};
 }
 

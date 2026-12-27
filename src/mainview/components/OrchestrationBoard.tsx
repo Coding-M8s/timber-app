@@ -11,6 +11,7 @@ import {
 import { GIVE_AGENT, LIMIT_CHOICES, LIMIT_LABEL, NO_OTHER_AGENT, PICK_AGENT, type QueuedRow, REMOVE_FROM_QUEUE, limitOf, limitWords, queuedRows, startLabel } from "../dispatch-queue-format";
 import { DISPATCH_AGAIN, DISPATCH_LABEL, describeDispatchFailure, describeStarting, standingFailures } from "../dispatch-format";
 import { onScreen, orchestrationShown } from "../on-screen";
+import { SCORECARD_TEXT } from "../scorecard-format";
 import { orchestratorHolds } from "../orchestrator-format";
 import { useAppState, useStore } from "../store/react";
 import { type AppState, sessionsOf, sleepsAnAgent } from "../store/state";
@@ -20,6 +21,7 @@ import { CrewPlanCard } from "./CrewPlanCard";
 import type { CardScreen } from "./card-addons/card-addon";
 import { OrchestrationIcon } from "./OrchestrationIcon";
 import { OrchestratorSection } from "./Orchestrator";
+import { Scorecard } from "./Scorecard";
 import { agentOptionLabel } from "./worktree-modes/agent-choice";
 import { ScreenTile, SessionScreen } from "./ScreenTile";
 import { StatusGlyph } from "./StatusGlyph";
@@ -95,6 +97,8 @@ export interface OrchestrationBoardViewProps {
 	agents?: readonly OfferedAgent[];
 	onAgent: (row: QueuedRow, agent: string) => void;
 	onDispatch: () => void;
+	/** Show the scorecard in place of the groups (issue 1248). */
+	onScorecard: () => void;
 	onOpen: (worker: WorkerTile) => void;
 	onOpenPullRequest: (url: string) => void;
 	/** Put a quick fix's whole brief on the clipboard (issue 1233). */
@@ -296,6 +300,7 @@ export function OrchestrationBoardView(props: OrchestrationBoardViewProps) {
 				<div className="orchestration-heading">
 					<h2>{ORCHESTRATION_LABEL}</h2>
 					<span className="orchestration-repository">{name}</span>
+					<button type="button" className="button orchestration-scorecard" onClick={props.onScorecard}>{SCORECARD_TEXT.button}</button>
 					<button type="button" className="button primary orchestration-dispatch" onClick={props.onDispatch}>{DISPATCH_LABEL}</button>
 				</div>
 				<p className="orchestration-summary" role="status">{describeWorkerSummary([...workers.map(worker => worker.group), ...queued.map(() => "queued" as const)])}</p>
@@ -369,6 +374,9 @@ export function OrchestrationBoard({ repository }: { repository: string }) {
 	const state = useAppState();
 	const listed = state.repositories.find(candidate => candidate.path === repository);
 	const barred = new Set(state.dispatches[repository]?.notOffered.map(agent => agent.name));
+	// The board is keyed by repository, so another one opens on its groups.
+	const [scorecard, setScorecard] = useState(false);
+	if (scorecard) return <Scorecard repository={repository} name={listed?.name ?? repository} onBack={() => setScorecard(false)} />;
 	return (
 		<OrchestrationBoardView
 			agents={state.preferences.agents.filter(({ name }) => !barred.has(name)).map(agent => ({ name: agent.name, label: agentOptionLabel(agent, state.agentLocations, state.agentSignIns) }))}
@@ -384,6 +392,7 @@ export function OrchestrationBoard({ repository }: { repository: string }) {
 			onStart={({ line }) => void store.changeDispatchQueue(repository, { kind: "start", issue: taskRef(line) })}
 			onRemove={({ line }) => void store.changeDispatchQueue(repository, { kind: "remove", issue: taskRef(line) })}
 			onDispatch={() => store.openDialog({ kind: "dispatch-issues", repository })}
+			onScorecard={() => setScorecard(true)}
 			onOpen={worker => openWorker(store, worker)}
 			onOpenPullRequest={url => void store.openLink(url)}
 			onCopyBrief={brief => copyBrief(store, brief)}

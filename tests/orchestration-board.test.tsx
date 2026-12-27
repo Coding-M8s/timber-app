@@ -307,7 +307,7 @@ describe("the board's view", () => {
 		worktree: worktree("/w/a"), questions: [], key: "#1", title: "Fix the thing", session: null, status: null, seen: false, words: "Not started", agent: null, workflow: null, brief: null, name: "a",
 		note: "No agent runs in this worktree.", changes: ["Clean"], pull: null, group: "idle", ...fields,
 	});
-	const view = (workers: WorkerTile[], more: Partial<OrchestrationBoardViewProps> = {}) => renderToStaticMarkup(<OrchestrationBoardView name="timber" workers={workers} limit={3} limitText={{ workflow: null, before: "At most" }} onLimit={() => {}} onStart={() => {}} onRemove={() => {}} onAgent={() => {}} onCopyBrief={() => {}} onOpenArena={() => {}} {...more} onDispatch={() => {}} onOpen={() => {}} onOpenPullRequest={() => {}} />);
+	const view = (workers: WorkerTile[], more: Partial<OrchestrationBoardViewProps> = {}) => renderToStaticMarkup(<OrchestrationBoardView name="timber" workers={workers} limit={3} limitText={{ workflow: null, before: "At most" }} onLimit={() => {}} onStart={() => {}} onRemove={() => {}} onAgent={() => {}} onCopyBrief={() => {}} onOpenArena={() => {}} {...more} onScorecard={() => {}} onDispatch={() => {}} onOpen={() => {}} onOpenPullRequest={() => {}} />);
 
 	test("with no workers, says so and names Start work on the Issues board", () => {
 		const markup = view([]);
@@ -604,7 +604,7 @@ describe("a race's card (issue 1244)", () => {
 	test("once every agent stopped it asks the person to pick, with what the orchestrator recommends", () => {
 		const [race] = read({ dispatches: dispatched({ stopped: true, recommended: { label: "codex-1", reason: "Its tests pass." } }) });
 		expect([race!.words, race!.group]).toEqual(["Pick a winner", "needs-you"]);
-		const markup = renderToStaticMarkup(<OrchestrationBoardView name="timber" workers={[race!]} limit={3} limitText={{ workflow: null, before: "At most" }} onLimit={() => {}} onStart={() => {}} onRemove={() => {}} onAgent={() => {}} onCopyBrief={() => {}} onOpenArena={() => {}} onDispatch={() => {}} onOpen={() => {}} onOpenPullRequest={() => {}} />);
+		const markup = renderToStaticMarkup(<OrchestrationBoardView name="timber" workers={[race!]} limit={3} limitText={{ workflow: null, before: "At most" }} onLimit={() => {}} onStart={() => {}} onRemove={() => {}} onAgent={() => {}} onCopyBrief={() => {}} onOpenArena={() => {}} onScorecard={() => {}} onDispatch={() => {}} onOpen={() => {}} onOpenPullRequest={() => {}} />);
 		expect(markup).toContain("Open arena");
 		expect(markup).toContain("claude-1 \u00b7 Claude Code");
 		expect(markup).toContain("The orchestrator recommends codex-1: Its tests pass.");

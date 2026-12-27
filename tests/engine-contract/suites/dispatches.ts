@@ -23,6 +23,14 @@ export function dispatchesSuite(engineName: string, factory: EngineFactory): voi
 			expect(await engine().readDispatches("/not/listed")).toBeNull();
 		});
 
+		test("the scorecard starts empty, is cleared, and has no answer for a repository not in the list (issue 1248)", async () => {
+			const repository = scene().primary;
+			expect(await readOnly(() => engine().readScorecard(repository))).toEqual({ repository, entries: [], unread: 0 });
+			expect(await engine().clearScorecard(repository)).toEqual({ outcome: "cleared" });
+			expect(await engine().readScorecard("/not/listed")).toBeNull();
+			expect(await engine().clearScorecard("/not/listed")).toEqual({ outcome: "refused", message: "/not/listed is not a repository in the app's list." });
+		});
+
 		test("the crew's implementer is answered with whether it is saved and may hold the role (issue 1231)", async () => {
 			const repository = scene().primary;
 			const withImplementer = async (agent: string | null, repositories: Record<string, string> = {}) => {
