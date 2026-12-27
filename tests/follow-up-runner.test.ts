@@ -50,6 +50,10 @@ async function scene(options: { limit?: number; results?: Record<string, Promise
 		rules: async () => ({ agentSignInKinds: {}, agentFollowUpsOff: state.followUpsOff as never }),
 		newId: () => `f${ids += 1}`,
 		tell: list => void told.push(list),
+		checkLog: async () => null,
+		readAgain: () => {},
+		backgroundFetches: async () => true,
+		tellStuck: () => {},
 	};
 	let runner = createFollowUpRunner(parts);
 	dispatch.parts.sendBacks = repository => runner.look(repository);
@@ -99,7 +103,7 @@ describe("a follow-up the person writes", () => {
 		await at.enter();
 		expect(at.typed).toHaveLength(1);
 		expect(at.saved()).toEqual([]);
-		expect(at.told.at(-1)).toEqual({ repository: REPOSITORY, followUps: [] });
+		expect(at.told.at(-1)).toEqual({ repository: REPOSITORY, followUps: [], checks: [] });
 	});
 
 	test("over typed text waits, and Send types it with no Enter for the person to send", async () => {

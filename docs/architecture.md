@@ -4660,7 +4660,7 @@ its Bitbucket pull requests.
   state, its base branch, the summary of its checks with how many runs pass,
   fail, and are pending, each run with its name, status, and link, its
   review decision, its reviewers, whether that list is complete, and its
-  description. Whether it conflicts with its base (`mergeable`:
+  description. `headCommit` is kept when it is a commit id, in lower case. Whether it conflicts with its base (`mergeable`:
   `mergeable`, `conflicting`, or `unknown`) is kept when it is one of
   those; null, a missing field, or any other value leaves it out and never
   makes the entry unreadable (issue 1027). A run's link is kept only when it
@@ -4697,9 +4697,11 @@ its Bitbucket pull requests.
   tracking a remote, a pull request is unlikely, and counting a fetch that
   never ran as one that worked is what issue 327 fixed. Reads of one
   repository never overlap, and a removed repository's answer is
-  forgotten. Background fetches are at least a
-  minute apart, so a Bitbucket repository is not read in the background
-  more often than Timber asks (Bitbucket allows a user about 1,000
+  forgotten. Failing checks that are waited for add reads of their own, also
+  while the window is hidden and none with background fetching off (see
+  [failing checks sent back](#failing-checks-sent-back)). Background fetches,
+  and those reads, are each at least a minute apart, so a Bitbucket
+  repository is not read in the background more often than Timber asks (Bitbucket allows a user about 1,000
   requests an hour); a read that hit the limit fails every entry, shown
   as "PRs failed".
 - **Showing.** `describeRowMarkers` takes the worktree's entry, found by its
@@ -12675,6 +12677,48 @@ them, the same in both engines, one change at a time per repository.
   quits, while another copy has the queue, or with Orchestration off.
 - **The card** is `components/card-addons/FollowUp.tsx`. A phone has no
   follow-up yet.
+- **Failing checks** are a message of the same queue (next section).
+
+### Failing checks sent back
+
+A failing check of a worker's pull request is sent to the worker (issue 1246;
+docs/design.md, Failing checks). `src/shared/check-return.ts` (pure) says
+which checks fail, what was sent for which commit, the message, and the
+card's words. `src/shared/check-return-runner.ts` is a part of the follow-up
+runner, the same in both engines: the message is a follow-up `from: "checks"`,
+so it is saved, typed, and held back by the same rules.
+
+- **Heard from reads.** The app reads no check by itself. Every read of a
+  repository's pull requests is handed to `checksRead` with the time it began,
+  beside the answer, and an older read never replaces a newer one. The commit
+  is Timber's `headCommit`; without one nothing is sent.
+- **Saved** as `checkReturns` in the repository's settings entry: each
+  worker's pull request, its tries, and for each commit the check names that
+  were entered. A queued commit is noted in the same write as the message, so
+  it is not sent by itself twice, also after a restart or a Remove. A try is
+  counted in the write that takes the entered message out.
+- **By itself** only in an approved plan that is not paused, to the plan's
+  agent (or the one that took the worker over, `takenOverBy`) while its session
+  runs, and where `whyAgentMayNot` allows an automatic follow-up. The button queues an `approved` message instead.
+- **Not on old news.** A waiting message is typed only on a read that began
+  after the worker's last turn ended and is at most a minute old; only the
+  press itself, of the button or of Send, passes an older one. While one waits
+  for that, or checks of a candidate still run (for at most three hours), the
+  runner asks the window to read again (`pullRequestsChanged`, told also to a
+  hidden window), at most once a minute, and by a timer every 90 seconds. With
+  background fetching off it asks for none. A waiting message whose checks
+  pass, or whose commit changed, is dropped, unless its text may already be
+  in the terminal.
+- **The log** is `timber __app-pr log --url <url> --json` (`src/bun/check-log.ts`,
+  `src/shared/check-log.ts`), read before the repository's turn is taken. An
+  older Timber has no such command, and the message goes without a log.
+  `logExcerpt` keeps the last 40 lines or 3000 bytes, after `hideSecrets`
+  (`src/shared/secrets.ts`). Hiding knows the common shapes of a secret, not
+  every one, and the log is not logged by the app.
+- **The notice** for a pull request that still fails after the last try is an
+  operating system notification, when those are on; its id names the worktree.
+- **The card** is `components/card-addons/FailingChecks.tsx`. A phone shows
+  nothing of it.
 
 ### A worker at its plan limit
 

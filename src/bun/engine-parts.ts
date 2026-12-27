@@ -205,7 +205,7 @@ export function createDispatches(
  */
 export function createFollowUps(
 	{ repositories, preferences, terminals }: Pick<ListParts, "repositories" | "preferences"> & Pick<SessionParts, "terminals">,
-	{ sleeping, ...options }: Pick<FollowUpParts, "saved" | "dispatch" | "ready" | "elsewhere" | "tell"> & {
+	{ sleeping, ...options }: Pick<FollowUpParts, "saved" | "dispatch" | "ready" | "elsewhere" | "tell" | "checkLog" | "readAgain" | "tellStuck" | "clock"> & {
 		sleeping: () => readonly string[];
 	},
 ): FollowUpRunner {
@@ -220,6 +220,7 @@ export function createFollowUps(
 			const { agentSignInKinds, agentFollowUpsOff } = await preferences.load();
 			return { agentSignInKinds, agentFollowUpsOff };
 		},
+		backgroundFetches: async () => (await preferences.load()).fetch.background,
 		newId: () => crypto.randomUUID(),
 	});
 }

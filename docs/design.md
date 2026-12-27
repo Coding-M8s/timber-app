@@ -2516,6 +2516,35 @@ says which limit and when it resets, and offers who can go on (issue 1247).
   agent asleep at its limit says to wake it or close its chip. The primary
   checkout and phones have no switch.
 
+### Failing checks
+
+When a worker's pull request has a failing check, the app can send it back to
+that worker (issue 1246), so you do not copy logs.
+
+- **What is sent** is a follow-up that starts "A check failed on your pull
+  request" with the check's name and link and the end of its log, for up to
+  three checks. It names up to ten. What looks like a secret is hidden, but
+  only known shapes are, and the log is the check's own output.
+- **By itself** in an approved plan, to the agent the plan names, or the one
+  that took the worker over at a limit, once for each commit. The app first waits for the other checks of the commit, for up
+  to half an hour.
+- **Otherwise the card has "Send failing checks"**: outside a plan, while the
+  orchestrator is paused, for an agent with automatic follow-ups off, and for
+  a check that fails after the others were sent. Its tooltip names the Timber
+  command it runs.
+- **Three tries** for each pull request. The card says how many are left.
+  When a new commit still fails after the third, the card says so and a
+  notification tells you once.
+- **A check that passes on its own** takes a waiting message back, as does a
+  new commit. One whose text may already be in the terminal stays.
+- **A waiting message** can be edited, held, and removed like any follow-up.
+  Once edited it is yours, and a passing check no longer takes it back. A
+  removed one is not sent again by itself.
+- **With background fetching off** the app reads nothing by itself, so a
+  message that could not go at your press goes after you press Fetch now, or
+  Send.
+- **On the phone** this is not shown.
+
 ### Plan limits kept
 
 Above the provider rules, a group "Plan limits" (issue 1230) has two lists,

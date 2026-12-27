@@ -11,6 +11,7 @@ export const FOLLOW_UP_TEXT = {
 	field: "Follow-up",
 	placeholder: "What should this worker do next?",
 	fromOrchestrator: "From the orchestrator.",
+	fromChecks: "About a failing check.",
 	send: "Send",
 	cancel: "Cancel",
 	edit: "Edit",
@@ -148,6 +149,9 @@ export async function saveEdit(id: string, before: { text: string; held: boolean
 	return true;
 }
 
+/** What says who a waiting message is from, before why it waits. */
+const FROM_WORDS: Record<FollowUpView["from"], string> = { person: "", orchestrator: `${FOLLOW_UP_TEXT.fromOrchestrator} `, checks: `${FOLLOW_UP_TEXT.fromChecks} ` };
+
 /** One message that waits: its words, why it waits, and what can be done with it. Editing one holds it. */
 function WaitingFollowUp({ followUp, busy, onChange }: WaitingFollowUpProps) {
 	const { id, text, reason, send, held, sending, from } = followUp;
@@ -165,7 +169,7 @@ function WaitingFollowUp({ followUp, busy, onChange }: WaitingFollowUpProps) {
 			{edit === null
 				? <div className="follow-up-text" tabIndex={0}>{text}</div>
 				: <textarea className="field-input" rows={3} autoFocus aria-label={FOLLOW_UP_TEXT.field} value={edit.text} onChange={event => setEdit({ ...edit, text: event.target.value })} onKeyDown={onEnter(() => void endEdit(edit.text))} />}
-			<p className="card-question-note" role="status">{from === "orchestrator" ? `${FOLLOW_UP_TEXT.fromOrchestrator} ` : ""}{reason}{followUp.notBefore === undefined ? "" : ` ${resetText(followUp.notBefore, Date.now())}.`}</p>
+			<p className="card-question-note" role="status">{FROM_WORDS[from]}{reason}{followUp.notBefore === undefined ? "" : ` ${resetText(followUp.notBefore, Date.now())}.`}</p>
 			<div className="follow-up-buttons">
 				{edit === null ? (
 					<>

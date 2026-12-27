@@ -1,10 +1,10 @@
-import { type Ref, useEffect, useRef, useState } from "react";
+import { type Ref, useEffect } from "react";
 import type { WorkerLimit, WorkerLimitChange, WorkerOffer } from "../../../shared/worker-limit";
 import { resetText } from "../../agent-usage-format";
 import { useAppState, useStore } from "../../store/react";
 import type { CardAddOnProps } from "./card-addon";
 import { NO_REPORT } from "./CrewReport";
-import { useStill } from "./still";
+import { useCardPress } from "./still";
 
 export const WORKER_LIMIT_TEXT = {
 	group: "Plan limit",
@@ -42,22 +42,10 @@ export function WorkerLimitAddOn({ repository, worker }: CardAddOnProps) {
 
 function Limit({ repository, limit, reported }: { repository: string; limit: WorkerLimit; reported: boolean }) {
 	const store = useStore();
-	const [busy, setBusy] = useState(false);
-	const [failure, setFailure] = useState<string | null>(null);
-	const controls = useRef<HTMLDivElement>(null);
-	// As for a question's choices: a press on a card that just slid under the pointer does nothing.
-	const still = useStill(controls, true);
-	const press = async (change: WorkerLimitChange) => {
-		if (busy || !still()) return;
-		setBusy(true);
-		setFailure(null);
-		const answer = await store.changeWorkerLimit({ repository, worktree: limit.worktree, change });
-		setBusy(false);
-		if (answer.outcome === "refused") setFailure(answer.message);
-	};
+	const { busy, failure, controls, press } = useCardPress();
 	// For an agent that was not ready when it was to be sent.
 	const copy = (text: string) => void store.copyText(text).then(() => store.showToast(WORKER_LIMIT_TEXT.copied));
-	return <WorkerLimitView limit={limit} reported={reported} busy={busy} failure={failure} now={Date.now()} controls={controls} onChange={change => void press(change)} onCopy={copy} />;
+	return <WorkerLimitView limit={limit} reported={reported} busy={busy} failure={failure} now={Date.now()} controls={controls} onChange={change => void press(() => store.changeWorkerLimit({ repository, worktree: limit.worktree, change }))} onCopy={copy} />;
 }
 
 export interface WorkerLimitViewProps {

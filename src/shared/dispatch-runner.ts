@@ -111,7 +111,7 @@ export interface DispatchClock {
 	later(milliseconds: number, run: () => void): () => void;
 }
 
-const SYSTEM_CLOCK: DispatchClock = {
+export const SYSTEM_CLOCK: DispatchClock = {
 	now: Date.now,
 	later(milliseconds, run) {
 		const timer = setTimeout(run, milliseconds);

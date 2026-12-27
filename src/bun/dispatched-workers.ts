@@ -25,6 +25,15 @@ export interface DispatchedWorkers {
 	forgetRemoved(repositories: readonly Repository[], mark: number): Promise<string[]>;
 }
 
+/** The worktrees `after` has a record of and `before` has none of. */
+function newWorktrees(before: readonly { worktree: string }[] = [], after: readonly { worktree: string }[] = []): string[] {
+	const known = new Set(before.map(each => each.worktree));
+	return after.flatMap(each => known.has(each.worktree) ? [] : [each.worktree]);
+}
+
+/** What a worktree's record of failing checks is counted as when added. */
+const checksKey = (worktree: string) => `checks:${worktree}`;
+
 const NOTHING: SavedDispatches = { workers: [], queue: [], limit: WORKERS_AT_ONCE };
 
 const savedOf = (entry: SavedRepository | undefined): SavedDispatches => ({
@@ -32,10 +41,11 @@ const savedOf = (entry: SavedRepository | undefined): SavedDispatches => ({
 	...(entry?.crewPlan === undefined ? {} : { crewPlan: entry.crewPlan }),
 	...(entry?.followUps === undefined ? {} : { followUps: entry.followUps }),
 	...(entry?.switches === undefined ? {} : { switches: entry.switches }),
+	...(entry?.checkReturns === undefined ? {} : { checkReturns: entry.checkReturns }),
 });
 
 /** The entry with what Dispatch keeps, each part only once there is any, so an older file stays as it was. */
-function withSaved({ dispatched: _workers, dispatchQueue: _queue, crewPlan: _plan, followUps: _followUps, switches: _switches, workersAtOnce, ...rest }: SavedRepository, { workers, queue, limit, crewPlan, followUps, switches }: SavedDispatches): SavedRepository {
+function withSaved({ dispatched: _workers, dispatchQueue: _queue, crewPlan: _plan, followUps: _followUps, switches: _switches, checkReturns: _checkReturns, workersAtOnce, ...rest }: SavedRepository, { workers, queue, limit, crewPlan, followUps, switches, checkReturns }: SavedDispatches): SavedRepository {
 	return {
 		...rest,
 		...(workers.length > 0 ? { dispatched: workers } : {}),
@@ -43,6 +53,7 @@ function withSaved({ dispatched: _workers, dispatchQueue: _queue, crewPlan: _pla
 		...(crewPlan === undefined || isEmptyCrewPlan(crewPlan) ? {} : { crewPlan }),
 		...(followUps === undefined || followUps.length === 0 ? {} : { followUps }),
 		...(switches === undefined || switches.length === 0 ? {} : { switches }),
+		...(checkReturns === undefined || checkReturns.length === 0 ? {} : { checkReturns }),
 		...(workersAtOnce !== undefined || limit !== WORKERS_AT_ONCE ? { workersAtOnce: limit } : {}),
 	};
 }
@@ -63,8 +74,8 @@ export function createDispatchedWorkers(holder: SettingsHolder, environment: Rec
 		for (const worker of after.workers) if (!before.workers.includes(worker)) addedAt.set(worker.worktree, ++changes);
 		const known = new Set((before.followUps ?? []).map(each => each.id));
 		for (const { id } of after.followUps ?? []) if (!known.has(id)) addedAt.set(id, ++changes);
-		const switched = new Set((before.switches ?? []).map(each => each.worktree));
-		for (const { worktree } of after.switches ?? []) if (!switched.has(worktree)) addedAt.set(worktree, ++changes);
+		for (const worktree of newWorktrees(before.switches, after.switches)) addedAt.set(worktree, ++changes);
+		for (const worktree of newWorktrees(before.checkReturns, after.checkReturns)) addedAt.set(checksKey(worktree), ++changes);
 	}
 
 	async function changeAll(next: (repository: string, saved: SavedDispatches) => SavedDispatches, only: readonly string[]): Promise<void> {
@@ -85,9 +96,10 @@ export function createDispatchedWorkers(holder: SettingsHolder, environment: Rec
 		return (worktree, added) => listed.has(worktree) || (addedAt.get(added) ?? 0) > mark;
 	}
 
-	function losesAny({ workers, followUps = [], switches = [] }: SavedDispatches, repository: Repository, mark: number): boolean {
+	function losesAny({ workers, followUps = [], switches = [], checkReturns = [] }: SavedDispatches, repository: Repository, mark: number): boolean {
 		const still = stays(repository, mark);
-		return ![...workers, ...switches].every(one => still(one.worktree, one.worktree)) || !followUps.every(each => still(each.worktree, each.id));
+		return ![...workers, ...switches].every(one => still(one.worktree, one.worktree)) || !followUps.every(each => still(each.worktree, each.id))
+			|| !checkReturns.every(each => still(each.worktree, checksKey(each.worktree)));
 	}
 
 	/** What is left of a repository's, with a refusal for each `send` that was not answered. */
@@ -101,6 +113,7 @@ export function createDispatchedWorkers(holder: SettingsHolder, environment: Rec
 			workers: saved.workers.filter(worker => still(worker.worktree, worker.worktree)),
 			...(saved.followUps === undefined ? {} : { followUps: saved.followUps.filter(each => !gone.includes(each)) }),
 			...(saved.switches === undefined ? {} : { switches: saved.switches.filter(each => still(each.worktree, each.worktree)) }),
+			...(saved.checkReturns === undefined ? {} : { checkReturns: saved.checkReturns.filter(each => still(each.worktree, checksKey(each.worktree))) }),
 			...(unanswered.length === 0 ? {} : { crewPlan }),
 		};
 	}

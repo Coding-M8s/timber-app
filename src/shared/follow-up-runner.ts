@@ -1,4 +1,6 @@
 import { type AgentRuleChoices, ruleInForce, whyAgentMayNot } from "./agent-rules";
+import { entered, recordOf, withRecord } from "./check-return";
+import { type CheckReturnParts, createCheckReturns } from "./check-return-runner";
 import { crewRefusalFile, crewReplyFile } from "./crew";
 import { PAUSED, noCrewPlan, withCrewReply } from "./crew-plan";
 import { whyOutsidePlan } from "./crew-outside-plan";
@@ -10,6 +12,7 @@ import {
 	type FollowUpSettled, type FollowUpTarget, type FollowUpTyped, type FollowUpView, followUpPaste, followUpTextProblem, pressOverrides, readFollowUpRequest,
 } from "./follow-up";
 import type { Repository } from "./model";
+import type { PullRequestList } from "./pull-requests";
 import { createTurns } from "./turns";
 
 /**
@@ -25,8 +28,10 @@ import { createTurns } from "./turns";
  *   inside an approved plan and where the provider rules allow it; any other
  *   waits for a press.
  * - A worker sent back takes a place of Dispatch's again before it is typed.
+ * - A failing check of a worker's pull request is sent the same way (issue
+ *   1246, ./check-return-runner.ts).
  */
-export interface FollowUpParts {
+export interface FollowUpParts extends CheckReturnParts {
 	saved: DispatchParts["saved"];
 	dispatch: Pick<DispatchRunner, "sendBack">;
 	repositories(): Promise<readonly string[]>;
@@ -78,6 +83,10 @@ export interface FollowUpRunner {
 	look(repository: string): Promise<void>;
 	/** Look at every repository. */
 	lookAll(): void;
+	/** Hear a read of a repository's pull requests that began at `startedAt` (issue 1246). */
+	checksRead(repository: string, list: PullRequestList, startedAt: number): Promise<void>;
+	/** A worker's agent ended a turn, or was found ready. */
+	ready(worktree: string): void;
 }
 
 /**
@@ -120,6 +129,13 @@ function answered(saved: SavedDispatches, { id, ask }: FollowUp, text: string): 
 	return ask === undefined ? saved : { ...saved, crewPlan: withCrewReply(saved.crewPlan ?? noCrewPlan(), { id, session: ask.session }, text) };
 }
 
+/** The saved value with a try counted for a message about failing checks that was entered. */
+function counted(saved: SavedDispatches, { worktree, check }: FollowUp): SavedDispatches {
+	if (check === undefined) return saved;
+	const records = saved.checkReturns ?? [];
+	return { ...saved, checkReturns: withRecord(records, entered(recordOf(records, worktree, check.pull), check)) };
+}
+
 const targetOf = ({ id, agent, conversation }: FollowUpSession): FollowUpTarget => ({ session: id, agent, conversation });
 
 /** The session that runs what the message was written for: its conversation, else its session. */
@@ -143,7 +159,7 @@ export async function whyNoChange(parts: Pick<FollowUpParts, "includes" | "elsew
 
 /** What a press of Send lets through: the message as it now is. */
 function released({ held: _held, sending: _sending, problem: _problem, notBefore: _notBefore, ask, ...entry }: FollowUp): FollowUp {
-	return entry.from === "orchestrator" || ask !== undefined ? { ...entry, approved: true } : entry;
+	return entry.from !== "person" || ask !== undefined ? { ...entry, approved: true } : entry;
 }
 
 export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
@@ -169,9 +185,9 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 
 	const problemOf = ({ id, sending, problem }: FollowUp): FollowUpProblem | undefined => problem ?? (sending === true && !inFlight.has(id) ? "quit" : undefined);
 
-	/** Why the orchestrator's message waits for the person, or null when the app may type it. */
+	/** Why a message of the orchestrator's or the app's waits, or null when the app may type it. */
 	function whyNeedsPress({ saved, choices }: Sources, entry: FollowUp, session: FollowUpSession): string | null {
-		if (entry.from !== "orchestrator" || entry.approved === true) return null;
+		if (entry.from === "person" || entry.approved === true) return null;
 		if (entry.ask !== undefined) return entry.ask.why;
 		if (saved.crewPlan?.paused === true) return PAUSED;
 		return whyOutsidePlan(saved, entry.worktree, session.name ?? "")
@@ -201,9 +217,17 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 		const session = writtenFor(sessions, entry.target);
 		// Only a press of Send gives it to another than the one it was written for.
 		if (session === undefined && press?.ahead !== true) return { reason: FOLLOW_UP_WAITS[entry.target === undefined ? "fresh" : "other"], send: "send" };
-		const chosen = session ?? sessions[0]!;
+		return standingAt(repository, from, entry, session ?? sessions[0]!, press);
+	}
+
+	/** Where it stands with the session it would be typed into. */
+	function standingAt(repository: string, from: Sources, entry: FollowUp, chosen: FollowUpSession, press: Press | null): Standing {
 		const why = whyNeedsPress(from, entry, chosen);
-		return why === null ? readBy(from, chosen, press) : { reason: why, send: "send" };
+		if (why !== null) return { reason: why, send: "send" };
+		const at = readBy(from, chosen, press);
+		// One about failing checks goes on a fresh read, however it was approved: only the press itself passes an older one.
+		const unread = press === null && entry.from === "checks" && "type" in at ? checks.gate(repository, entry) : null;
+		return unread === null ? at : { reason: unread, send: "send", queues: true };
 	}
 
 	async function noSession(repository: string, { worktree, target }: FollowUp): Promise<string> {
@@ -222,11 +246,14 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 	async function settle(repository: string, entry: FollowUp, outcome: FollowUpSettled, claim: { undo(): Promise<void> }): Promise<void> {
 		await turn(repository, async () => {
 			try {
-				await change(repository, saved => changed(saved, entry.id, current => {
-					if (outcome === "entered") return null;
-					const { sending: _sending, ...kept } = current;
-					return { ...kept, problem: outcome };
-				}));
+				await change(repository, saved => {
+					const next = changed(saved, entry.id, current => {
+						if (outcome === "entered") return null;
+						const { sending: _sending, ...kept } = current;
+						return { ...kept, problem: outcome };
+					});
+					return outcome === "entered" ? counted(next, entry) : next;
+				});
 			} catch {
 				// Never typed again in this run; the file still says it was being typed.
 				if (outcome === "entered") gone.add(entry.id);
@@ -305,14 +332,15 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 			const reason = stopped !== null && !sending ? stopped : waits.reason;
 			return { id, worktree, from, text, reason, send: stopped === null ? waits.send : null, held: held === true, sending, ...(early(entry) ? { notBefore: entry.notBefore } : {}) };
 		});
-		return { repository, followUps };
+		const cards = stopped === null ? await sources(repository).then(from => checks.views(repository, from.saved, from.choices)) : [];
+		return { repository, followUps, checks: cards };
 	}
 
 	async function tell(repository: string): Promise<void> {
 		if (!await parts.includes(repository)) return;
 		const list = await viewsOf(repository);
 		const text = JSON.stringify(list);
-		if (text === (told.get(repository) ?? JSON.stringify({ repository, followUps: [] }))) return;
+		if (text === (told.get(repository) ?? JSON.stringify({ repository, followUps: [], checks: [] }))) return;
 		told.set(repository, text);
 		parts.tell(list);
 	}
@@ -325,8 +353,13 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 	}
 
 	async function look(repository: string): Promise<void> {
-		if (followUpsOf(await parts.saved.read(repository)).length === 0 && !told.has(repository)) return;
+		const waiting = followUpsOf(await parts.saved.read(repository));
+		if (waiting.length === 0 && !told.has(repository) && !checks.hasRead(repository)) return;
 		await turn(repository, () => lookNow(repository));
+		// An agent that started since the last read is sent what fails. Not awaited: the logs may take seconds.
+		if (checks.hasRead(repository)) void checks.again(repository).catch(() => {});
+		// Before the first read, a waiting message about failing checks asks for one.
+		else if (waiting.some(entry => entry.from === "checks")) await checks.schedule(repository).catch(() => {});
 	}
 
 	async function whyNotAdded(repository: string, worktree: string, text: string): Promise<string | null> {
@@ -350,8 +383,22 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 		return DONE;
 	}
 
+	const checks = createCheckReturns({
+		parts,
+		read: repository => parts.saved.read(repository),
+		change,
+		includes: parts.includes,
+		sessions: parts.sessions,
+		rules: parts.rules,
+		whyNothingGoes,
+		newId: parts.newId,
+		writtenTo,
+		turn,
+		lookNow: (repository, pressed) => lookNow(repository, pressed === undefined ? null : { id: pressed, typeOnly: false, ahead: false }),
+	});
+
 	/** A change to one that waits. */
-	async function changeOne(repository: string, request: Exclude<FollowUpChange, { kind: "add" }>): Promise<FollowUpAnswer> {
+	async function changeOne(repository: string, request: Exclude<FollowUpChange, { kind: "add" | "checks" }>): Promise<FollowUpAnswer> {
 		const entry = followUpsOf(await parts.saved.read(repository)).find(each => each.id === request.id);
 		if (entry === undefined || gone.has(request.id)) return refused(GONE);
 		if (inFlight.has(entry.id)) return refused(BEING_TYPED);
@@ -372,9 +419,9 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 	function edited(entry: FollowUp, request: Extract<FollowUpChange, { kind: "edit" | "hold" }>): FollowUp {
 		const { held: _held, ...free } = entry;
 		if (request.kind === "hold") return request.held ? { ...entry, held: true } : free;
-		// New words were not typed anywhere.
+		// New words were not typed anywhere, and are the person's, so a check that passes does not drop them.
 		const { problem: _problem, sending: _sending, ...fresh } = entry;
-		return { ...fresh, text: request.text };
+		return { ...fresh, from: fresh.from === "checks" ? "person" : fresh.from, text: request.text };
 	}
 
 	return {
@@ -387,6 +434,8 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 			const { repository, change: one } = request;
 			const why = await whyNoChange(parts, repository);
 			if (why !== null) return refused(why);
+			// Not in the turn: the logs are read first, and may take seconds.
+			if (one.kind === "checks") return checks.press(repository, one.worktree, one.session).catch(error => refused(`The message could not be saved (${messageOf(error)}).`));
 			return turn(repository, async () => {
 				try {
 					return await (one.kind === "add" ? add(repository, one) : changeOne(repository, one));
@@ -437,6 +486,8 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 			return null;
 		}),
 		look,
+		checksRead: checks.heard,
+		ready: checks.ready,
 		lookAll() {
 			void parts.repositories().then(all => Promise.all(all.map(look))).catch(() => {});
 		},

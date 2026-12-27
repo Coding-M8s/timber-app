@@ -4493,15 +4493,19 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	// How many times each repository's follow-ups were heard, so an answer asked for before the latest never takes its place.
 	const followUpsHeard = new Map<string, number>();
 
-	function followUpsChanged({ repository, followUps }: FollowUpList): void {
-		followUpsHeard.set(repository, (followUpsHeard.get(repository) ?? 0) + 1);
-		update({ followUps: { ...state.followUps, [repository]: followUps } });
+	/** A repository's follow-ups and what its cards say of failing checks. */
+	const keepFollowUps = ({ repository, followUps, checks }: FollowUpList) =>
+		update({ followUps: { ...state.followUps, [repository]: followUps }, checkViews: { ...state.checkViews, [repository]: checks } });
+
+	function followUpsChanged(list: FollowUpList): void {
+		followUpsHeard.set(list.repository, (followUpsHeard.get(list.repository) ?? 0) + 1);
+		keepFollowUps(list);
 	}
 
 	async function readFollowUps(repository: string): Promise<void> {
 		const heard = followUpsHeard.get(repository);
 		const list = await engine.readFollowUps(repository).catch(() => null);
-		if (list !== null && heard === followUpsHeard.get(repository)) update({ followUps: { ...state.followUps, [repository]: list.followUps } });
+		if (list !== null && heard === followUpsHeard.get(repository)) keepFollowUps(list);
 	}
 
 	const changeFollowUp = (request: FollowUpRequest): Promise<FollowUpAnswer> => engine.changeFollowUp(request)

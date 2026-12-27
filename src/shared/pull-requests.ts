@@ -123,6 +123,11 @@ export interface PullRequest {
 	 * value this app does not know, so an absent one is never read as either.
 	 */
 	mergeable?: PullRequestMergeable;
+	/**
+	 * The head commit the host holds, on Bitbucket often its first 12
+	 * characters (issue 1246). Absent when Timber did not say one.
+	 */
+	headCommit?: string;
 }
 
 /** What Timber found for one worktree, named by its Git-registered path, as in `timber ls --json`. */
@@ -218,6 +223,9 @@ const readViewerIsAuthor = (value: unknown): boolean | null => typeof value === 
 /** Whether it conflicts with its base, as a field to spread: none when Timber did not say, or said null or something unknown, which never makes the entry unreadable. */
 const readMergeable = (value: unknown): Pick<PullRequest, "mergeable"> => oneOf(MERGEABLES, value) ? { mergeable: value } : {};
 
+/** The head commit as a field to spread: only one that reads as a commit, and never a reason to refuse the entry. */
+const readHeadCommit = (value: unknown): Pick<PullRequest, "headCommit"> => typeof value === "string" && /^[0-9a-f]{7,64}$/i.test(value) ? { headCommit: value.toLowerCase() } : {};
+
 /** Null when the value is not one pull request. Fields this app does not use are ignored. */
 function readPullRequest(value: unknown): PullRequest | null {
 	if (!isFields(value)) return null;
@@ -229,7 +237,7 @@ function readPullRequest(value: unknown): PullRequest | null {
 	const checks = readChecks(value.checks);
 	const reviewers = readReviewers(value.reviewers);
 	if (checks === null || reviewers === null) return null;
-	return { number, url, title: displayText(title.trim()), state, baseBranch: displayText(baseBranch), checks, review, reviewers, reviewersComplete, description: descriptionText(description), viewerIsAuthor: readViewerIsAuthor(value.viewerIsAuthor), ...readMergeable(value.mergeable) };
+	return { number, url, title: displayText(title.trim()), state, baseBranch: displayText(baseBranch), checks, review, reviewers, reviewersComplete, description: descriptionText(description), viewerIsAuthor: readViewerIsAuthor(value.viewerIsAuthor), ...readMergeable(value.mergeable), ...readHeadCommit(value.headCommit) };
 }
 
 /** Null when the value is not one entry, or its fields do not agree with its outcome. */

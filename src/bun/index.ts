@@ -71,6 +71,7 @@ import { createIssueReader } from "./issues";
 import { createReviewArtifacts } from "./review-artifacts";
 import { createReviewerReader } from "./reviewers";
 import { createReviews } from "./reviews";
+import { createCheckLogReader } from "./check-log";
 import { createPullRequestReader } from "./pull-requests";
 import { createPullRequestCommentsReader } from "./pull-request-comments";
 import { addConfinedFolder, createHostFolders } from "./host-folders";
@@ -103,7 +104,7 @@ import { createSessionLayout, sessionsFilePath } from "./session-layout";
 import { createSessionsOwner } from "./sessions-owner";
 import { IDLE_CHECK_MILLISECONDS, createSessionSleep } from "./session-sleep";
 import { clickedSession, createDesktopNotices } from "./desktop-notices";
-import { type AlertSettings, botNoticeId, createAlertRunner, isBotNotice, isBotNoticeId } from "../shared/status-notices";
+import { type AlertSettings, botNoticeId, createAlertRunner, isBotNotice, stuckChecksNotice, clickedNoticeSession } from "../shared/status-notices";
 import { sessionBusAddress } from "./dbus";
 import { connectNotificationServer } from "./notification-server";
 import { bundledSoundsFolder, chooseSoundFile, createSoundPlayer } from "./sounds";
@@ -875,8 +876,9 @@ function showClickedNotice(id: string): void {
 	} catch {
 		// The session is still shown when the window cannot come forward.
 	}
-	// A bot's notice brings the window forward only: it has no session to show.
-	if (!isBotNoticeId(id)) events.tell("showSession", { id });
+	// A bot's notice brings the window forward only: it has no session to show. One about a pull request's checks shows the agent in its worktree.
+	const session = clickedNoticeSession(id, worktree => terminals.followUpSessions(worktree));
+	if (session !== null) events.tell("showSession", { id: session });
 }
 const desktopNotices = createDesktopNotices({
 	path: searchPath,
@@ -1144,6 +1146,7 @@ const { fileChanges, terminals, crew, commitHistory, trialSections, textSearch: 
 		onTurn: (session, turn) => {
 			madeDispatches?.turn(session.repository, session.path, turn);
 			madeWorkerLimits?.turn(session.repository, session.path, turn);
+			if (turn !== "working") madeFollowUps?.ready(session.path);
 			void madeFollowUps?.look(session.repository);
 		},
 		// A bell pushes phones on its own switch, for any session, a plain shell too, and also with the desktop in front (issue 825).
@@ -1205,7 +1208,10 @@ const dispatches = createDispatches({ repositories, preferences, terminals }, {
 });
 /** Every read of the pull requests, a phone's too, also tells Dispatch which workers have one (issue 1092). */
 async function readPullRequestsHeard(repository: string) {
+	const startedAt = Date.now();
 	const list = await pullRequests.read(repository);
+	// A failing check goes back to its worker (issue 1246), beside the answer.
+	void madeFollowUps?.checksRead(repository, list, startedAt).catch(() => {});
 	crewPlans.pullRequestsRead(repository, list);
 	dispatches.pullRequestsRead(repository, list);
 	workerLimits.pullRequestsRead(repository, list);
@@ -1219,6 +1225,13 @@ const followUps = createFollowUps({ repositories, preferences, terminals }, {
 	elsewhere: () => dispatchElsewhere(),
 	sleeping: () => sessionLayout.sleepingAgents(),
 	tell: list => events.tell("followUpsChanged", list),
+	checkLog: createCheckLogReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) }),
+	// The window reads them again, also while it is hidden, and that read is heard above.
+	readAgain: repository => events.tellWindow("pullRequestsChanged", { repository }),
+	tellStuck(_repository, worktree, pull) {
+		if (!alertSettings.notify) return;
+		desktopNotices.show(stuckChecksNotice(worktree, pull), { withSound: false });
+	},
 });
 // A worker whose agent stopped at its plan limit, and who takes over (issue 1247).
 const workerLimits = createWorkerLimits({ repositories, preferences, terminals, crew }, {
@@ -1247,7 +1260,7 @@ const crewPlans = createCrewPlans({ repositories, preferences, terminals, crew }
 	sleeping: () => sessionLayout.sleepingAgents(),
 	tell: view => {
 		void madeWorkerLimits?.look(view.repository);
-		// An approval or Pause decides which of the orchestrator's messages go.
+		// An approval or Pause decides which of the orchestrator's messages, and which failing checks, go.
 		void madeFollowUps?.look(view.repository);
 		events.tellWindow("crewPlanChanged", view);
 		if (orchestrationShown) events.tellPhone("crewPlanChanged", view);

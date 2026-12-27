@@ -82,6 +82,7 @@ describe("readPullRequestList", () => {
 				description: "Closes #11.\n\n<b>Markup</b> stays text.",
 				viewerIsAuthor: true,
 				mergeable: "mergeable",
+				headCommit: "000000000000000000000000000000000000000c",
 			},
 		});
 		const pulls = entries.flatMap(entry => entry.outcome === "found" ? [entry.pullRequest] : []);
@@ -125,6 +126,17 @@ describe("readPullRequestList", () => {
 		};
 		expect(readAs("unknown")).toBe("unknown");
 		for (const odd of ["CONFLICTING", true, null, 3]) expect(readAs(odd)).toBeUndefined();
+	});
+
+	test("reads the head commit in lower case, and leaves out one that is no commit id (issue 1246)", () => {
+		const readAs = (value: unknown) => {
+			const record = JSON.parse(fixture("found.json"));
+			record.worktrees[1].pullRequest.headCommit = value;
+			const entry = ok(readPullRequestList(JSON.stringify(record), "", 0))[1]!;
+			return entry.outcome === "found" ? entry.pullRequest.headCommit : "not found";
+		};
+		expect(readAs("ABCDEF123456")).toBe("abcdef123456");
+		for (const odd of ["main", "abc", null, 3]) expect(readAs(odd)).toBeUndefined();
 	});
 
 	test("a check link that is not https is not offered, and a run that is not one refuses the list", () => {
