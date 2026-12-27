@@ -3,7 +3,7 @@ import { type MockEngine, type MockEngineOptions, createMockEngine, sampleReposi
 import { type MockSessionStorage, memorySessionStorage } from "../src/mainview/engine/mock-session-storage";
 import { sleepingChipName } from "../src/shared/sleeping-sessions";
 import { SAVED_SESSIONS_ELSEWHERE, SAVED_SESSIONS_HANDED_OVER, goneSavedWorktrees, restoreJobs } from "../src/mainview/store/restore";
-import { type Chip, chipsOf, runningSessionCount, sessionsOf, shownChip, shownSession } from "../src/mainview/store/state";
+import { type Chip, chipsOf, runningSessionCount, sessionsOf, shownChip, shownSession, wakeAwaited } from "../src/mainview/store/state";
 import { QuitDialog } from "../src/mainview/components/QuitDialog";
 import { renderToStaticMarkup } from "react-dom/server";
 import { StoreProvider } from "../src/mainview/store/react";
@@ -1064,5 +1064,120 @@ describe("saved sessions another running copy of the app owns (issue 903)", () =
 		const { store } = run(memorySessionStorage());
 		await settle();
 		expect(toastTexts(store)).not.toContain(SAVED_SESSIONS_ELSEWHERE);
+	});
+});
+
+describe("a sleeping chip chosen while another session starts (issue 1400)", () => {
+	const size = { cols: 80, rows: 24 };
+	const chop = (store: Store) => store.runChop(TIMBER, featureId, "Test", size, { approve: "bun test" });
+	const review = (store: Store) => store.startReviewAgent(featureId, "Look at this.", size);
+	/**
+	 * A second run: Claude Code's chip woke as the chosen one, the terminal's and Codex's still sleep. From then on the
+	 * engine holds its answer to a plain start, a chop's, and a review agent's until `release`; with `fail`, a chop fails.
+	 */
+	async function secondRun(fail?: string) {
+		const storage = memorySessionStorage();
+		const first = await firstRun(storage);
+		await quit(first.engine, first.store);
+		let release!: () => void;
+		const held = new Promise<void>(resolve => {
+			release = resolve;
+		});
+		const asked: string[] = [];
+		const { store } = run(storage, sampleRepositories, {}, engine => {
+			const openTerminal = engine.openTerminal.bind(engine);
+			const runChop = engine.runChop.bind(engine);
+			engine.openTerminal = async request => {
+				if (request.restore === undefined) await held;
+				return openTerminal(request);
+			};
+			engine.runChop = async request => {
+				asked.push(request.chop);
+				await held;
+				return fail === undefined ? runChop(request) : { outcome: "failed", message: fail };
+			};
+		});
+		await until(() => sleeping(store, featureId).length === 2);
+		await settle();
+		const [terminal] = sleeping(store, featureId);
+		return { store, terminal: terminal!.chip, release, asked };
+	}
+
+	/** Start something else, choose the sleeping chip before it is answered, then answer. */
+	async function chooseWhile(run: Awaited<ReturnType<typeof secondRun>>, start: (store: Store) => Promise<unknown>) {
+		const { store, terminal, release } = run;
+		const before = sessionsOf(store.getState(), featureId).length;
+		const other = start(store);
+		await settle();
+		store.showSession(terminal.id);
+		await settle();
+		release();
+		await other;
+		await until(() => sleeping(store, featureId).length === 1);
+		await settle();
+		return { started: sessionsOf(store.getState(), featureId).length - before };
+	}
+
+	const woken = (run: Awaited<ReturnType<typeof secondRun>>) => ({ worktree: featureId, index: run.terminal.index });
+
+	test.each([
+		["a new terminal", (store: Store) => open(store, FEATURE)],
+		["a chop", chop],
+		["a review agent", review],
+	])("it wakes, and stays chosen, once %s is answered", async (_name, start) => {
+		const second = await secondRun();
+		expect((await chooseWhile(second, start)).started).toBe(2);
+		expect(shownSession(second.store.getState(), featureId)?.restored).toEqual(woken(second));
+		expect(second.store.getState().waitingWakes).toEqual([]);
+	});
+
+	test("the pane always sees it waiting or starting, so the keyboard asked for is kept", async () => {
+		const second = await secondRun();
+		const gaps: boolean[] = [];
+		const stop = second.store.subscribe(() => {
+			const state = second.store.getState();
+			const shown = shownChip(state, featureId);
+			if (shown?.kind !== "sleeping" || shown.chip.id !== second.terminal.id) return;
+			gaps.push(!wakeAwaited(state, featureId) && !state.operations.some(operation => operation.kind === "open-terminal"));
+		});
+		takeTerminalFocus(featureId);
+		await chooseWhile(second, chop);
+		stop();
+		// The first change is the choice itself, before its wake is asked.
+		expect(gaps.slice(1)).not.toContain(true);
+		expect(takeTerminalFocus(featureId)).toBe(true);
+	});
+
+	test("a chop that did not start stays said in the pane once the chip woke", async () => {
+		const second = await secondRun("No shell for it.");
+		await chooseWhile(second, chop);
+		expect(shownSession(second.store.getState(), featureId)?.restored).toEqual(woken(second));
+		expect(second.store.getState().terminalProblem).toMatchObject({ worktree: featureId, agent: "Test", message: "No shell for it." });
+	});
+
+	test("an answered start takes the view when the person moved on to a running session", async () => {
+		const { store, terminal, release } = await secondRun();
+		const claude = shownSession(store.getState(), featureId)!;
+		const other = open(store, FEATURE);
+		await settle();
+		store.showSession(terminal.id);
+		await settle();
+		store.showSession(claude.id);
+		release();
+		await other;
+		await settle();
+		expect(shownSession(store.getState(), featureId)?.id).not.toBe(claude.id);
+		expect(sleeping(store, featureId).map(chip => chip.chip.id)).toContain(terminal.id);
+		expect(store.getState().waitingWakes).toEqual([]);
+	});
+
+	test("a chop is still refused while a review agent starts there", async () => {
+		const { store, release, asked } = await secondRun();
+		const other = review(store);
+		await settle();
+		await chop(store);
+		release();
+		await other;
+		expect(asked).toEqual([]);
 	});
 });

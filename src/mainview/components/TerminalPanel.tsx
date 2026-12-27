@@ -13,7 +13,7 @@ import { estimateTerminalSize } from "../terminal-look";
 import { useAppState, useStore } from "../store/react";
 import { DROP_SESSION_ATTRIBUTE, watchPathDrops } from "../path-drop";
 import type { AppStore } from "../store/store";
-import { type AppState, type Chip, type DocTab, type SavedChip, chipId, chipsOf, chopsEnabled, docById, docId, docsOf, isBeingRemoved, repositoryPick, sessionsOf, shownChip, shownDoc, shownSession, staysAsleep } from "../store/state";
+import { type AppState, type Chip, type DocTab, type SavedChip, chipId, chipsOf, chopsEnabled, docById, docId, docsOf, isBeingRemoved, repositoryPick, sessionsOf, shownChip, shownDoc, shownSession, staysAsleep, wakeAwaited } from "../store/state";
 import { DocChip, DocPane, closeDoc } from "./DocTabs";
 import { type SleepingSession, sleepingChipName } from "../../shared/sleeping-sessions";
 import { useSleepingSessions } from "./use-sleeping-sessions";
@@ -1268,7 +1268,7 @@ export function TerminalPanel({ repository, worktree }: { repository: Repository
 	const shown: WorktreeChip | null = doc !== null ? { kind: "doc", doc } : sessionChip;
 	const layout = useTabLayout(worktree.id);
 	const look = describeTerminalPanel(state, repository, worktree, isMac());
-	usePanelFocus(worktree.id, chips.length, shown, look.starting, panel);
+	usePanelFocus(worktree.id, chips.length, shown, look.starting || wakeAwaited(state, worktree.id), panel);
 	// Read again when the chips that sleep, the agents they would start, or a start that failed change.
 	const asleep = chips.flatMap(chip => chip.kind === "sleeping" ? [chip.chip.id] : []);
 	const changed = asleep.length === 0 ? "" : JSON.stringify([asleep, state.preferences.agents, state.preferences.multiplexers, state.terminalProblem?.message]);

@@ -11402,9 +11402,13 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     (`wakeChip`). Closing a chip, or the chip beside it, only chooses the
     chip next to it, which stays asleep and shows its pane. A wake goes
     through the ordinary `openTerminal`, after any session already starting
-    in that worktree and only if the chip still sleeps and is still the
-    chosen one when its turn comes, so stepping through chips with the
-    keys starts only the one the person stops on. Every check is made
+    in that worktree, a chop's or a review agent's too, and only if the chip
+    still sleeps and is still the chosen one when its turn comes, so stepping
+    through chips with the keys starts only the one the person stops on.
+    While the chosen chip waits (`waitingWakes`), a session answered before
+    it does not take its place as the chosen chip (`shownUnlessAwaited`),
+    a review agent is not revealed, the pane keeps the keyboard asked for,
+    and why that start failed stays in the pane. Every check is made
     there, with `resume` for an agent's conversation, `name` for a renamed
     chip, and `restore`, the saved worktree id and index it opens again. A
     shell is a fresh one in the worktree's folder. When it started, the
@@ -11859,8 +11863,11 @@ sessions module.
   answered in the same worktree (by `terminalKey`, through the
   `open-terminal` operation), starts nothing in a worktree being removed,
   and says in the pane why a start failed. `openTerminalInTurn` waits for
-  the worktree's turn instead (`terminalTurn`). A chip closed while its
-  session started closes that session.
+  the worktree's turn instead, as do any number of others, one after
+  another; `terminalTurn` only waits. A chop's new session and a review
+  agent take a turn too (`askInTurn`), though they are refused, not queued,
+  while another start is being answered. A chip closed while its session
+  started closes that session.
 - **Setup first.** `startSessionsIn` starts setup, then the agent, which
   waits for setup to succeed when Timber's `wait_for_setup` asks
   (`readSetupWait`); until then the module keeps it in `setupEndings`, its

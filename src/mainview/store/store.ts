@@ -177,7 +177,7 @@ import { unsavedReview, unsavedReviewCount, unsavedWorktrees } from "../review-a
 import { describePathCopied, describePathNotCopied } from "../folder-actions-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_ACTION_MILLISECONDS, TOAST_MILLISECONDS, type Toast, type ToastAction, initialState, isBeingRemoved, keepLastGood, syncOptionsOf,
-	reconcileRemovals, removalAt, reconcileSelection, keptMain, botsPanelShown, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, shownNow, workingSessions, shownSession, timberReady, chipId, chipOverDocs, chipsOf, docById, shownDoc, type SavedChip, staysAsleep, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
+	reconcileRemovals, removalAt, reconcileSelection, keptMain, botsPanelShown, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, shownUnlessAwaited, wakeAwaited, workingSessions, shownSession, timberReady, chipId, chipOverDocs, chipsOf, docById, shownDoc, type SavedChip, staysAsleep, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 import { messageOf, notHeard as notHeardMessage } from "../../shared/error-message";
 import type { DispatchFailure, DispatchRequest } from "../../shared/dispatch";
@@ -1854,7 +1854,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		readRestoredFiles: ids => void fileViewer.readKept(ids, id => update(docs.closed(id))),
 	});
 	const {
-		openTerminal, openTerminalInTurn, terminalTurn, startSessionsIn, readSetupWait, settleSetupEnding,
+		openTerminal, openTerminalInTurn, terminalTurn, askInTurn, startSessionsIn, readSetupWait, settleSetupEnding,
 		closeTerminal, closeTerminalsOf, endOrphanTerminals, renameTerminal, watchTerminal, terminalOutput,
 		restoreOnce, sessionsSlept, savedSessionsHandedOver,
 		wakeShown, wakeIfMoved, wakeRunningSnoozes, wakeChip, wakeWorktree, checkSleepable, sleepSession, snoozeWorktree,
@@ -3648,7 +3648,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (!worktree) return blocked("the worktree is no longer listed.");
 		if (isBeingRemoved(state, repositoryPath, worktree.path)) return blocked(BEING_REMOVED_REASON);
 		if (state.operations.some(operation => operation.kind === "open-terminal" && operation.worktree === worktreeId)) return blocked("another session is starting there. Run it again in a moment.");
-		await track({ kind: "open-terminal", worktree: worktreeId, agent: name }, () => openChopSession(repositoryPath, worktreeId, worktree.path, name, size, approve, text));
+		await askInTurn(worktreeId, name, () => openChopSession(repositoryPath, worktreeId, worktree.path, name, size, approve, text));
 	}
 
 	/**
@@ -3730,7 +3730,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		update({
 			// A change heard meanwhile, such as the prompt being sent, is newer than this answer.
 			terminals: state.terminals.some(known => known.id === session.id) ? state.terminals : withTerminal(state.terminals, session.id, session),
-			...shownNow(state, session),
+			...shownUnlessAwaited(state, session),
 			terminalProblem: state.terminalProblem?.worktree === worktreeId ? null : state.terminalProblem,
 		});
 	}
@@ -5352,12 +5352,14 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		// A change heard meanwhile, such as the review being pasted, is newer than this answer.
 		const known = state.terminals.find(candidate => candidate.id === result.session.id);
 		reviewHeardEarly.delete(result.session.id);
+		// A sleeping chip chosen meanwhile keeps the view while it waits to start (issue 1400).
+		const awaited = wakeAwaited(state, listed.worktree.id);
 		update({
 			terminals: known ? state.terminals : withTerminal(state.terminals, result.session.id, result.session),
-			unseenSessions: state.unseenSessions.filter(id => id !== result.session.id),
+			...(awaited ? {} : { unseenSessions: state.unseenSessions.filter(id => id !== result.session.id) }),
 			...(state.dialog?.kind === given.dialog ? { dialog: null } : {}),
 		});
-		revealSession(result.session.id);
+		if (!awaited) revealSession(result.session.id);
 		const session = known ?? result.session;
 		if (session.prompt?.state === "pending") {
 			reviewsGiven.set(session.id, given);
@@ -5434,7 +5436,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		let problem: string | null = null;
 		startingReview.add(given.worktree);
 		try {
-			await track({ kind: "open-terminal", worktree: given.worktree, agent: found.agent.name }, async () => {
+			await askInTurn(given.worktree, found.agent.name, async () => {
 				problem = await openReviewAgent(found.listed, found.agent.name, given, message, size);
 			});
 		} finally {
