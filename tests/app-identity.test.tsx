@@ -1,6 +1,7 @@
 import type { TimberSource } from "../src/shared/model";
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { inflateSync } from "node:zlib";
 import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ABOUT_LICENSES, ABOUT_LICENSES_TEXT, aboutRows } from "../src/mainview/about-format";
@@ -24,6 +25,86 @@ function pngSize(file: string): { width: number; height: number } {
 	const bytes = readFileSync(file);
 	expect(bytes.subarray(1, 4).toString("latin1")).toBe("PNG");
 	return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+}
+
+/** A PNG's pixels as alpha, for the one check that the macOS icons leave a margin. Handles the RGBA and palette files the icon script writes. */
+function pngAlpha(file: string): { width: number; height: number; alpha: (x: number, y: number) => number } {
+	const bytes = readFileSync(file);
+	expect(bytes.subarray(1, 4).toString("latin1")).toBe("PNG");
+	const width = bytes.readUInt32BE(16);
+	const height = bytes.readUInt32BE(20);
+	const depth = bytes[24]!;
+	const color = bytes[25]!;
+	expect(depth).toBe(8);
+	expect(bytes[28]).toBe(0);
+	let transparency: Buffer | null = null;
+	const parts: Buffer[] = [];
+	for (let at = 8; at < bytes.length; ) {
+		const length = bytes.readUInt32BE(at);
+		const type = bytes.subarray(at + 4, at + 8).toString("latin1");
+		const chunk = bytes.subarray(at + 8, at + 8 + length);
+		if (type === "tRNS") transparency = chunk;
+		if (type === "IDAT") parts.push(chunk);
+		if (type === "IEND") break;
+		at += 12 + length;
+	}
+	const channels = color === 6 ? 4 : color === 3 ? 1 : 0;
+	expect(channels).toBeGreaterThan(0);
+	const raw = inflateSync(Buffer.concat(parts));
+	const stride = width * channels;
+	const pixels = Buffer.alloc(height * stride);
+	for (let y = 0; y < height; y++) {
+		const filter = raw[y * (stride + 1)]!;
+		const row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+		for (let x = 0; x < stride; x++) {
+			const left = x >= channels ? pixels[y * stride + x - channels]! : 0;
+			const up = y > 0 ? pixels[(y - 1) * stride + x]! : 0;
+			const upLeft = y > 0 && x >= channels ? pixels[(y - 1) * stride + x - channels]! : 0;
+			const value = row[x]!;
+			const restored = filter === 0 ? value
+				: filter === 1 ? value + left
+				: filter === 2 ? value + up
+				: filter === 3 ? value + Math.floor((left + up) / 2)
+				: value + paeth(left, up, upLeft);
+			pixels[y * stride + x] = restored & 255;
+		}
+	}
+	return {
+		width,
+		height,
+		alpha: (x, y) => {
+			if (color === 6) return pixels[(y * width + x) * 4 + 3]!;
+			const index = pixels[y * width + x]!;
+			return transparency !== null && index < transparency.length ? transparency[index]! : 255;
+		},
+	};
+}
+
+function paeth(left: number, up: number, upLeft: number): number {
+	const estimate = left + up - upLeft;
+	const fromLeft = Math.abs(estimate - left);
+	const fromUp = Math.abs(estimate - up);
+	const fromUpLeft = Math.abs(estimate - upLeft);
+	return fromLeft <= fromUp && fromLeft <= fromUpLeft ? left : fromUp <= fromUpLeft ? up : upLeft;
+}
+
+/** The width and height of the pixels that are not transparent, and where that box starts. */
+function opaqueBox(file: string): { width: number; height: number; left: number; top: number; canvas: number } {
+	const image = pngAlpha(file);
+	let left = image.width;
+	let top = image.height;
+	let right = -1;
+	let bottom = -1;
+	for (let y = 0; y < image.height; y++) {
+		for (let x = 0; x < image.width; x++) {
+			if (image.alpha(x, y) < 128) continue;
+			if (x < left) left = x;
+			if (y < top) top = y;
+			if (x > right) right = x;
+			if (y > bottom) bottom = y;
+		}
+	}
+	return { width: right - left + 1, height: bottom - top + 1, left, top, canvas: image.width };
 }
 
 /** The sizes of the pictures inside an ICO file. A zero stands for 256. */
@@ -94,6 +175,22 @@ describe("the app icons", () => {
 			const pixels = Number(size) * (twice ? 2 : 1);
 			expect(pngSize(at("icons/icon.iconset", file))).toEqual({ width: pixels, height: pixels });
 		}
+	});
+
+	test("each macOS icon leaves a transparent margin, so the logo takes about 80% of the canvas (issue 1055)", () => {
+		const files = readdirSync(at("icons/icon.iconset")).sort();
+		for (const file of files) {
+			const box = opaqueBox(at("icons/icon.iconset", file));
+			const share = box.width / box.canvas;
+			expect(share).toBeGreaterThan(0.75);
+			expect(share).toBeLessThan(0.86);
+			// An odd leftover margin cannot split evenly, so the box may sit one and a half pixels off center.
+			expect(Math.abs(box.left - (box.canvas - box.width) / 2)).toBeLessThanOrEqual(2);
+			expect(Math.abs(box.top - (box.canvas - box.height) / 2)).toBeLessThanOrEqual(2);
+		}
+		// The Linux icon stays full size. The Dock margin is only for macOS.
+		const linux = opaqueBox(at("icons/icon.png"));
+		expect(linux.width).toBeGreaterThan(500);
 	});
 });
 

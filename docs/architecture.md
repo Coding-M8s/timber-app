@@ -16430,9 +16430,12 @@ None of it should have to change after a first release.
   `src/mainview/assets/logo.png` by `bun run icons`
   (`scripts/make-icons.ts`, which needs ImageMagick 7): `icon.png` at 512
   pixels for Linux, `icon.ico` with seven sizes from 16 to 256 for Windows,
-  and `icon.iconset` with the ten pictures macOS asks for. The logo is 256
-  pixels square, so everything above that is scaled up and looks soft. A
-  larger logo and another run sharpen them. On Windows, Electrobun 2.0.6
+  and `icon.iconset` with the ten pictures macOS asks for. Each macOS
+  picture keeps a transparent margin, so the logo takes 824 of 1024 pixels,
+  about 80% of the canvas, and sits at the size of the icons beside it in
+  the Dock (issue 1055). The Linux, Windows, and phone icons stay full size.
+  The logo is 256 pixels square, so everything above that is scaled up and
+  looks soft. A larger logo and another run sharpen them. On Windows, Electrobun 2.0.6
   gives the window no icon (its `setWindowIcon` is empty there), so the
   main process loads the shipped `Resources\app.ico` and sets it on the
   window with `WM_SETICON` (`src/bun/window-icon.ts`).
