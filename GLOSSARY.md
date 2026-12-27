@@ -268,6 +268,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   handing one approved task to Dispatch's queue; a task that differs is
   **outside the plan** and waits for you. **Pause** holds what was delegated
   and has not started. src/shared/crew-plan.ts.
+- **Request to add.** What a session asks with `timber crew add` (issue
+  1343): an issue or a branch for the crew plan. It waits on the plan card
+  until you add it, which adds the running worker or queues the task, or
+  refuse it. src/shared/crew-add.ts.
 - **Added worker.** A worker that already ran, which you put in the crew plan
   with "Add to plan" (issue 1341). It joins as a task already delegated, so
   the orchestrator hears its results and questions and sends it follow-ups.

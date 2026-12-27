@@ -243,7 +243,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 	});
 
 	const crewPlans: CrewPlanRunner = createCrewPlanRunner({
-		saved, includes, find, elsewhere, programOf, planFor, questions, sessions, asleep, newId,
+		saved, includes, find, elsewhere, programOf, planFor, questions, sessions, asleep, newId, enabled,
 		dispatch: dispatches,
 		followUps,
 		arenas: repository => machine.arenas.list(repository),

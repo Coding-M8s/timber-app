@@ -17,15 +17,18 @@
  *   beat and before the folder goes, never following a link.
  * - A folder that goes is listed one last time, so a reply its command already
  *   received is not given again to the next orchestrator (issue 1249).
- * - The orchestrator's commands (issue 1238) go to `command`, which is never
- *   waited for: a beat must keep touching the `app` files while it works.
+ * - The orchestrator's commands (issue 1238), and any session's `add` (issue
+ *   1343), go to `command`, which is never waited for: a beat must keep
+ *   touching the `app` files while it works.
+ * - The `app` file stays while Orchestration is off (issue 1343), so a command
+ *   is told that it is off, not that no app runs.
  */
 import { randomBytes } from "node:crypto";
 import { chmodSync, closeSync, constants, fstatSync, linkSync, lstatSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { lstat, open, readdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import {
-	CREW_FOLDER_PREFIX, CREW_QUESTION_LIMIT, CREW_RECORD_LIMIT, type CrewAnswerRequest, type CrewAnswerResult, type CrewAnswerer, type CrewQuestion, type CrewQuestionJudgment,
+	CREW_FOLDER_PREFIX, CREW_OFF, CREW_QUESTION_LIMIT, CREW_RECORD_LIMIT, type CrewAnswerRequest, type CrewAnswerResult, type CrewAnswerer, type CrewQuestion, type CrewQuestionJudgment,
 	type CrewCommandRequest, type CrewRequestReading, HELD_FOR_ORCHESTRATOR, NOT_ORCHESTRATOR, REPORT_FILE, REPORT_LIMIT, answeredAlready, crewAnswerFile, crewAppFile, crewRefusalFile, crewRequestId,
 	parseCrewRequest, reportText, whyNotAnswer,
 } from "../shared/crew";
@@ -62,14 +65,14 @@ export interface CrewAsksDependencies {
 	/** A running session by its id, or null. */
 	session(id: string): CrewSession | null;
 	/**
-	 * Act on one of the orchestrator's commands: the reply file's text, or null
+	 * Act on one of the orchestrator's commands, or an `add`: the reply file's text, or null
 	 * while there is none yet, to be asked again at the next beat. Left out,
 	 * only questions are answered.
 	 */
 	command?(caller: CrewCaller, request: CrewCommandRequest): Promise<string | null>;
 	/** The requests a session's folder holds now, answered or not. One gone was received. */
 	present?(caller: CrewCaller, ids: ReadonlySet<string>): void | Promise<void>;
-	/** Whether the app can show a question now: Orchestration is on. */
+	/** Whether Orchestration is on. While it is off, a new question is refused, and `command` says so to the rest. */
 	enabled(): boolean | Promise<boolean>;
 	/** The questions that wait changed. */
 	onChange(questions: CrewQuestion[]): void;
@@ -92,7 +95,7 @@ export interface Place {
 	path: string;
 }
 
-/** The session that sent a command: the orchestrator of its repository. */
+/** The session that sent a command, in its repository. */
 export interface CrewCaller {
 	session: string;
 	repository: string;
@@ -156,6 +159,11 @@ interface Tracked {
 	announced: boolean;
 	/** The commands being acted on, by id. */
 	acting: Set<string>;
+	/**
+	 * It sent an `add` in this run, so `present` is told of its requests and a
+	 * reply it read is forgotten. After a restart, the folder's going does that.
+	 */
+	added: boolean;
 }
 
 /** What the map file holds of one kept session. */
@@ -167,7 +175,7 @@ interface Recorded {
 }
 
 const tracked = (folder: string, kept: boolean, cleared: readonly string[] = [], place: Place | null = null): Tracked => ({
-	folder, kept, agentGone: false, open: new Map(), seen: new Map(), cleared: new Set(cleared), answered: new Map(), judged: new Map(), place, reported: "", waiting: null, announced: false, acting: new Set(),
+	folder, kept, agentGone: false, open: new Map(), seen: new Map(), cleared: new Set(cleared), answered: new Map(), judged: new Map(), place, reported: "", waiting: null, announced: false, acting: new Set(), added: false,
 });
 
 const appOf = (folder: string) => join(folder, "app");
@@ -300,7 +308,8 @@ export function createCrewAsks(dependencies: CrewAsksDependencies): CrewAsks {
 	} = dependencies;
 	const findWaiting = dependencies.waiting ?? createWaitingAsks({ platform });
 	const sessions = new Map<string, Tracked>();
-	let shows = false;
+	/** The settings were read and say Orchestration is off. */
+	let off = false;
 	let told = "[]";
 	let running: Promise<void> | null = null;
 	let warned = false;
@@ -388,14 +397,10 @@ export function createCrewAsks(dependencies: CrewAsksDependencies): CrewAsks {
 		}
 	}
 
-	/** Keep the `app` file there and touched while a question can be shown, and gone otherwise. */
+	/** Keep the `app` file there and touched. */
 	function beatApp(id: string, known: Tracked): void {
 		const path = appOf(known.folder);
 		try {
-			if (!shows) {
-				removeFile(path);
-				return;
-			}
 			const at = new Date();
 			try {
 				if (!known.announced) throw new Error("not written by this run");
@@ -484,12 +489,15 @@ export function createCrewAsks(dependencies: CrewAsksDependencies): CrewAsks {
 		if (listed === null) return [];
 		const commands: (() => void)[] = [];
 		const found: (Asked & { id: string })[] = [];
+		known.added ||= listed.held.some(({ reading }) => reading.kind === "command" && reading.request.command === "add");
 		for (const { file, reading, askedAt } of listed.held) {
 			if (await hasReply(known.folder, reading.id)) continue;
 			// A session that ended or is not there yet is not answered: its folder goes, or the next beat looks again.
 			if (sessions.get(id) !== known || sessionOf(id) === null) return commands;
 			if (reading.kind === "refused") refuse(known.folder, reading.id, reading.reason);
 			else if (reading.kind === "command") commands.push(() => act(id, known, reading.request));
+			// One that waited already stays, and shows again once it is on.
+			else if (off && !known.open.has(reading.id)) refuse(known.folder, reading.id, CREW_OFF);
 			else found.push({ id: reading.id, text: reading.text, askedAt, file });
 		}
 		// A request that could not be read may be any of them, so none is told gone.
@@ -501,14 +509,14 @@ export function createCrewAsks(dependencies: CrewAsksDependencies): CrewAsks {
 
 	function tellPresent(id: string, ids: ReadonlySet<string>): void {
 		const record = sessionOf(id);
-		if (record?.orchestrator === true) dependencies.present?.({ session: id, repository: record.repository }, ids);
+		if (record !== null && (record.orchestrator === true || sessions.get(id)?.added === true)) dependencies.present?.({ session: id, repository: record.repository }, ids);
 	}
 
 	/** Act on a command unless that is under way, and write its reply once there is one. */
 	function act(id: string, known: Tracked, request: CrewCommandRequest): void {
 		const record = sessionOf(id);
-		if (record === null || known.acting.has(request.id) || !shows) return;
-		if (record.orchestrator !== true) return refuse(known.folder, request.id, NOT_ORCHESTRATOR);
+		if (record === null || known.acting.has(request.id)) return;
+		if (record.orchestrator !== true && request.command !== "add") return refuse(known.folder, request.id, NOT_ORCHESTRATOR);
 		if (dependencies.command === undefined) return refuse(known.folder, request.id, "This app does not answer this command yet.");
 		known.acting.add(request.id);
 		void dependencies.command({ session: id, repository: record.repository }, request)
@@ -554,11 +562,11 @@ export function createCrewAsks(dependencies: CrewAsksDependencies): CrewAsks {
 		return [...known.cleared].join() !== before;
 	}
 
-	/** Whether the board is shown. A settings file that cannot be read for a moment leaves this as it was. */
-	function readShows(): Promise<boolean> {
-		return Promise.resolve().then(enabled).catch((error: unknown) => {
+	/** Whether Orchestration is off. A settings file that cannot be read for a moment leaves this as it was. */
+	function readOff(): Promise<boolean> {
+		return Promise.resolve().then(enabled).then(on => !on, (error: unknown) => {
 			warnOnce(error);
-			return shows;
+			return off;
 		});
 	}
 
@@ -576,7 +584,7 @@ export function createCrewAsks(dependencies: CrewAsksDependencies): CrewAsks {
 	}
 
 	async function look(): Promise<void> {
-		shows = await readShows();
+		off = await readOff();
 		// Touched even while the settings cannot be read, so a waiting command does not give up.
 		for (const [id, known] of sessions) beatApp(id, known);
 		const commands = await Promise.all([...sessions].map(([id, known]) => readRequests(id, known)));
@@ -607,7 +615,7 @@ export function createCrewAsks(dependencies: CrewAsksDependencies): CrewAsks {
 			chmodSync(folder, 0o700);
 			const known = tracked(folder, false);
 			sessions.set(id, known);
-			if (shows) beatApp(id, known);
+			beatApp(id, known);
 			return folder;
 		} catch (error) {
 			console.warn(`Could not make a crew folder, so timber crew finds no app in this session: ${messageOf(error)}`);
@@ -694,7 +702,7 @@ export function createCrewAsks(dependencies: CrewAsksDependencies): CrewAsks {
 			if (entry === undefined || !ours(entry.folder)) return null;
 			const known = tracked(entry.folder, true, entry.cleared, entry.place);
 			sessions.set(id, known);
-			if (shows) beatApp(id, known);
+			beatApp(id, known);
 			return entry.folder;
 		},
 		remove,

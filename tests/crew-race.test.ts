@@ -40,6 +40,7 @@ function scene() {
 		answerers: async () => "both",
 		orchestrator: async () => ORCHESTRATOR.session,
 		has: () => true,
+		enabled: async () => true,
 		sessions: (path: string) => sessions.filter(session => session.path === path),
 		get followUps() { return followUps; },
 		asleep: async () => false,

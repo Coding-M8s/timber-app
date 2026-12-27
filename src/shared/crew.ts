@@ -2,8 +2,9 @@ import { isFields } from "./timber-record";
 
 /**
  * The questions an agent asks with `timber crew ask` in one of the app's
- * terminals (issue 1235), and the orchestrator's `propose`, `delegate`, `wait`
- * and `status` (issue 1238; Timber's docs/ide-contract.md, "Crew commands").
+ * terminals (issue 1235), the orchestrator's `propose`, `delegate`, `send`,
+ * `wait` and `status` (issue 1238), and any session's `add` (issue 1343;
+ * Timber's docs/ide-contract.md, "Crew commands").
  * Each session has a private folder, named to it by `CREW_VARIABLE`: Timber
  * leaves a request there and the app writes the reply beside it. Pure: the
  * main process (src/bun/crew.ts) reads and writes the files.
@@ -93,19 +94,24 @@ export type CrewAnswerResult = { outcome: "sent" } | { outcome: "refused"; messa
 export type CrewAnswerer = "person" | "orchestrator";
 
 /** The commands this app answers, as the `app` file lists them. */
-export const CREW_COMMANDS = ["ask", "propose", "delegate", "wait", "status", "send"] as const;
+export const CREW_COMMANDS = ["ask", "propose", "delegate", "wait", "status", "send", "add"] as const;
 
-/** One of the orchestrator's requests, its shape checked. Every field is only text from some program of this user. */
+/** Said to a command while Orchestration is off (issue 1343). */
+export const CREW_OFF = "Orchestration is off. Turn it on in Settings, Orchestration, then run this again.";
+
+/** One command the app acts on, the orchestrator's or `add`, its shape checked. Every field is only text from some program of this user. */
 export type CrewCommandRequest =
 	| { id: string; command: "propose"; text: string }
 	| { id: string; command: "delegate"; text: string; worker: string; role?: string; agent?: string; model?: string }
 	| { id: string; command: "send"; text: string; worker: string; questionId?: string }
-	| { id: string; command: "wait" | "status" };
+	| { id: string; command: "wait" | "status" }
+	/** Any session's: put a task in the orchestrator's plan (issue 1343). `text` is the brief, left out without a file. */
+	| { id: string; command: "add"; worker: string; text?: string };
 
 /** Said to a session that is not the orchestrator. */
 export const NOT_ORCHESTRATOR = "Only the orchestrator the app started may do this. Start it from its tile on the repository's Orchestration board, then ask again from there.";
 
-/** What the app does with a request: show its question, act on the orchestrator's command, refuse it, or leave a file that names no request. */
+/** What the app does with a request: show its question, act on its command, refuse it, or leave a file that names no request. */
 export type CrewRequestReading =
 	| { kind: "question"; id: string; text: string }
 	| { kind: "command"; id: string; request: CrewCommandRequest }
@@ -133,19 +139,27 @@ export function parseCrewRequest(raw: string, session: string): CrewRequestReadi
 }
 
 /** What a sentence calls the file each command sends. */
-const SENT = { ask: "question", propose: "plan", delegate: "brief", send: "message" } as const;
+const SENT = { ask: "question", propose: "plan", delegate: "brief", send: "message", add: "brief" } as const;
 
 /** What a request whose header holds asks for. */
 function readCommand(value: Record<string, unknown>, id: string, refused: (reason: string) => CrewRequestReading): CrewRequestReading {
 	const { command, text } = value;
 	if (!(CREW_COMMANDS as readonly unknown[]).includes(command)) return refused("The Timber app does not answer this command yet.");
 	if (command === "wait" || command === "status") return { kind: "command", id, request: { id, command } };
+	// Without a file there is no brief, which is not an empty one.
+	if (command === "add" && text === undefined) return readAdd(value, id, undefined, refused);
 	const what = SENT[command as keyof typeof SENT];
 	if (typeof text !== "string" || text.trim() === "") return refused(`The ${what} is empty.`);
 	if (bytes(text) > CREW_TEXT_LIMIT) return refused(`The ${what} is over 16 KiB.`);
 	if (command === "ask") return { kind: "question", id, text };
 	if (command === "propose") return { kind: "command", id, request: { id, command, text } };
+	if (command === "add") return readAdd(value, id, text, refused);
 	return command === "send" ? readSend(value, id, text, refused) : readDelegate(value, id, text, refused);
+}
+
+function readAdd({ worker }: Record<string, unknown>, id: string, text: string | undefined, refused: (reason: string) => CrewRequestReading): CrewRequestReading {
+	if (!isArgument(worker)) return refused("The request names no worker.");
+	return { kind: "command", id, request: { id, command: "add", worker, ...(text === undefined ? {} : { text }) } };
 }
 
 function readSend({ worker, questionId }: Record<string, unknown>, id: string, text: string, refused: (reason: string) => CrewRequestReading): CrewRequestReading {

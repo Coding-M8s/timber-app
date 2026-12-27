@@ -282,6 +282,8 @@ test("the plan's card shows what waits, and what was approved", () => {
 	// What is added under the brief is there to read before "Start it" (issue 1242).
 	expect(waiting).toContain(PLAN_TEXT.briefEnd);
 	expect(draw(planView({ proposed }))).not.toContain(PLAN_TEXT.briefEnd);
+	// A request to add is answered at the desktop only (issue 1343).
+	expect(draw(planView({ adds: [{ id: "a1" }] as never }))).toContain("1 request to add waits at the desktop.");
 	expect(draw(planView({ proposed: { ...proposed, heard: false } }))).toContain(renderToStaticMarkup(<>{PLAN_TEXT.unheard}</>));
 	const approved = draw(planView({ approved: { goal: "Ship the port", rows: [row] } as never }));
 	expect(approved).toContain(PLAN_TEXT.approved);

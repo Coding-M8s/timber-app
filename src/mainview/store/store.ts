@@ -8,7 +8,7 @@ import type { ReviewLoopAnswer, ReviewLoopRequest } from "../../shared/review-lo
 import type { WorkerLimitAnswer, WorkerLimitRequest } from "../../shared/worker-limit";
 import type { CrewWorkersRequest } from "../../shared/crew-added";
 import type { CrewAskDecision, CrewDecisionAnswer, CrewPauseRequest, CrewPlanDecision } from "../../shared/crew-plan";
-import type { KeptPlanDraft } from "../crew-plan-format";
+import type { AddDraft, KeptPlanDraft } from "../crew-plan-format";
 import { type AgentSkillAction, type AgentSkillResult, agentSkillCommand } from "../../shared/agent-skill";
 import type { SaveRecordingResult } from "../../shared/terminal-recording";
 import type { BaseFetchRequest, BaseFetchResult, BaseRead, BaseReadRequest, SyncBaseRequest, SyncBaseResult, UndoSyncBaseRequest, UndoSyncBaseResult } from "../../shared/base-ref";
@@ -453,6 +453,9 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	/** The person's edits to a proposed plan, kept while its card is not on screen. */
 	crewPlanDraft(repository: string): KeptPlanDraft | undefined;
 	keepCrewPlanDraft(repository: string, kept: KeptPlanDraft): void;
+	/** What the person wrote on a request to add (issue 1343), kept the same way. */
+	crewAddDraft(key: string): AddDraft | undefined;
+	keepCrewAddDraft(key: string, draft: AddDraft): void;
 	/** What was written for a question and not sent, kept while the card is not on screen. */
 	crewDraft(question: string): string;
 	keepCrewDraft(question: string, text: string): void;

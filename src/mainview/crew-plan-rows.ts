@@ -6,10 +6,11 @@ import type { AgentSignIn } from "../shared/agent-sign-in";
 import { type ArenaToolList, offeredArenaTools } from "../shared/arenas";
 import type { RaceHere } from "../shared/race";
 import type { Racer } from "../shared/racers";
-import { type CrewRow, readRows, rowProblem } from "../shared/crew-plan";
+import { type AddAnswer, requestRow } from "../shared/crew-add";
+import { type CrewAddRequest, type CrewRow, readRows, rowProblem } from "../shared/crew-plan";
 import type { DispatchState } from "../shared/dispatch";
 import { programByName } from "../shared/dispatch-offer";
-import { type RowChange, editedRow, movedRow } from "./crew-plan-format";
+import { type AddDraft, type RowChange, addDraft, addDraftKey, editedRow, movedRow } from "./crew-plan-format";
 import type { ArenaModelSuggestions } from "./arena-models-format";
 import { type ModelAsked, modelAsked } from "./dispatch-models";
 import { type PlannedRace, RACE_TEXT, type RacerDraft } from "./race-format";
@@ -87,6 +88,23 @@ export function sentRow(row: CrewRow, from: PlanAgents): CrewRow {
 	if (asked === null || asked.pick === null) return row;
 	const { model: _model, effort: _effort, unsure, ...rest } = row;
 	return { ...rest, ...choiceOf(asked.choice), ...(unsure === undefined ? {} : { unsure }) };
+}
+
+/** The rows the requests to add with no worker are as the person has them (issue 1343). */
+export const addRows = (adds: readonly CrewAddRequest[], kept: (key: string) => AddDraft | undefined): CrewRow[] =>
+	adds.filter(add => add.running !== true).map(add => requestRow(add, addDraft(add, kept(addDraftKey(add))), 1));
+
+/** The tools whose models these rows ask for, space apart, so a card reads each one's list. */
+export function modelTools(rows: readonly CrewRow[], from: PlanAgents): string {
+	const asked = rows.flatMap(row => [askedModel(row, from), ...rowRacers(row, from).race.racers.map(racer => ({ pick: racer.model }))]);
+	return [...new Set(asked.flatMap(one => one?.pick?.tool ?? []))].join(" ");
+}
+
+/** The press of "Add to plan" on a request (issue 1343): a worker that runs as it is, else its task as the card has it. */
+export function addAnswer(running: boolean, row: CrewRow, from: PlanAgents): AddAnswer {
+	if (running) return { approve: true, running };
+	const { brief, agent, model, effort, fallback } = sentRow(row, from);
+	return { approve: true, running, brief, agent, ...(model === undefined ? {} : { model }), ...(effort === undefined ? {} : { effort }), ...(fallback === undefined ? {} : { fallback }) };
 }
 
 /** Why a row holds approval back: what cannot be read of it, then what its agent or issue cannot do. */

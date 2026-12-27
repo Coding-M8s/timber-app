@@ -8,7 +8,7 @@ import { type TerminalDependencies, type TerminalSessions, createTerminalSession
 import type { Repository } from "../src/shared/model";
 import { crewSessionOf } from "../src/bun/engine-parts";
 import type { TerminalSession } from "../src/shared/terminal";
-import { type CrewQuestion, CREW_QUESTION_LIMIT, CREW_TEXT_LIMIT, CREW_VARIABLE, crewChoices, crewReplyFile, HELD_FOR_ORCHESTRATOR, NOT_ORCHESTRATOR, parseCrewRequest, whyNotAnswer } from "../src/shared/crew";
+import { type CrewQuestion, CREW_OFF, CREW_QUESTION_LIMIT, CREW_TEXT_LIMIT, CREW_VARIABLE, crewChoices, crewReplyFile, HELD_FOR_ORCHESTRATOR, NOT_ORCHESTRATOR, parseCrewRequest, whyNotAnswer } from "../src/shared/crew";
 import { TIMBER_PIN, vendorFolder } from "../src/shared/timber-pin";
 import { until } from "./support/runtime";
 
@@ -162,21 +162,26 @@ describe.skipIf(!posix)("the sessions' crew folders", () => {
 		expect(folder.startsWith(join(root, "timber-app-crew-"))).toBe(true);
 		expect(statSync(folder).mode & 0o777).toBe(0o700);
 		const app = join(folder, "app");
-		expect(json(app)).toEqual({ schemaVersion: 1, session: SESSION, commands: ["ask", "propose", "delegate", "wait", "status", "send"] });
+		expect(json(app)).toEqual({ schemaVersion: 1, session: SESSION, commands: ["ask", "propose", "delegate", "wait", "status", "send", "add"] });
 		const old = new Date(0);
 		utimesSync(app, old, old);
 		await crew.beat();
 		expect(statSync(app).mtimeMs).toBeGreaterThan(0);
 	});
 
-	test("while Orchestration is off there is no app file, so Timber finds no app", async () => {
+	test("while Orchestration is off the app file stays, a new question is refused saying why, and one that waited is kept", async () => {
 		const { crew, folder } = await session();
-		enabled = false;
+		leave(folder);
 		await crew.beat();
-		expect(existsSync(join(folder, "app"))).toBe(false);
-		enabled = true;
+		enabled = false;
+		leave(folder, { id: id("b"), text: "And which host?" });
 		await crew.beat();
 		expect(existsSync(join(folder, "app"))).toBe(true);
+		expect(json(reply(folder, id("b")))).toMatchObject({ outcome: "refused", reason: CREW_OFF });
+		expect(existsSync(reply(folder))).toBe(false);
+		enabled = true;
+		await crew.beat();
+		expect(crew.questions().map(question => question.id)).toEqual([id("a")]);
 	});
 
 	test("a question is told once with its session's place, and the request is left as it was", async () => {
@@ -402,13 +407,54 @@ describe.skipIf(!posix)("the sessions' crew folders", () => {
 		expect(crew.questions()).toEqual([]);
 	});
 
-	test("while Orchestration is off no command is acted on", async () => {
+	test("while Orchestration is off a command still reaches the runner, which says that it is off", async () => {
 		let asked = 0;
 		const { crew, folder } = await session(start({ session: () => ({ ...running, orchestrator: true }), command: async () => (asked += 1, null) }));
 		enabled = false;
 		command(folder, {});
 		await crew.beat();
-		expect(asked).toBe(0);
+		expect(asked).toBe(1);
+	});
+
+	test("settings that cannot be read at launch refuse nothing, since they do not say Orchestration is off", async () => {
+		const { crew, folder } = await session(start({
+			enabled: () => {
+				throw new Error("No settings.");
+			},
+		}));
+		leave(folder);
+		await crew.beat();
+		expect(existsSync(reply(folder))).toBe(false);
+		expect(crew.questions()).toHaveLength(1);
+	});
+
+	test("any session's add is handed on, and no other command of one that is not the orchestrator", async () => {
+		const asked: string[] = [];
+		const { crew, folder } = await session(start({ command: async (_caller, request) => (asked.push(request.command), null) }));
+		command(folder, { command: "add", worker: "GH-12" });
+		command(folder, { id: id("b"), command: "wait" });
+		await crew.beat();
+		expect(asked).toEqual(["add"]);
+		expect(json(reply(folder, id("b")))).toMatchObject({ outcome: "refused", reason: NOT_ORCHESTRATOR });
+	});
+
+	test("a reply to an add is forgotten once its session read it, though it is no orchestrator", async () => {
+		const seen: string[][] = [];
+		const { crew, folder } = await session(start({ command: async () => null, present: (_caller, ids) => void seen.push([...ids]) }));
+		const request = command(folder, { command: "add", worker: "GH-12" });
+		await crew.beat();
+		rmSync(request);
+		await crew.beat();
+		expect(seen).toEqual([[id("a")], []]);
+	});
+
+	test("an add is read with its brief or with none, and refused when its brief or worker cannot be taken", () => {
+		const read = (fields: Record<string, unknown>) => parseCrewRequest(JSON.stringify(record({ command: "add", ...fields })), SESSION);
+		expect(read({ worker: "GH-12" })).toMatchObject({ kind: "command", request: { command: "add", worker: "GH-12", text: "Which port?" } });
+		expect(read({ worker: "GH-12", text: undefined })).toEqual({ kind: "command", id: id("a"), request: { id: id("a"), command: "add", worker: "GH-12" } });
+		expect(read({ worker: "GH-12", text: "" })).toMatchObject({ kind: "refused", reason: "The brief is empty." });
+		expect(read({ worker: "GH-12", text: "x".repeat(CREW_TEXT_LIMIT + 1) })).toMatchObject({ kind: "refused", reason: "The brief is over 16 KiB." });
+		expect(read({ text: undefined })).toMatchObject({ kind: "refused", reason: "The request names no worker." });
 	});
 
 	test("the requests a folder holds are told, so one that was received is known to be gone", async () => {
@@ -474,7 +520,7 @@ describe.skipIf(!posix)("the sessions' crew folders", () => {
 		const next = start();
 		expect(next.adopt(SESSION)).toBe(first.folder);
 		await next.beat();
-		expect(json(app)).toMatchObject({ commands: ["ask", "propose", "delegate", "wait", "status", "send"] });
+		expect(json(app)).toMatchObject({ commands: ["ask", "propose", "delegate", "wait", "status", "send", "add"] });
 	});
 
 	test("only kept sessions are recorded, and a session without a record is not taken up", async () => {

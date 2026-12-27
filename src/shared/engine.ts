@@ -449,9 +449,13 @@ export interface Engine extends EngineEventSubscriptions {
 	/**
 	 * Add workers that already run to the orchestrator's approved plan (issue
 	 * 1341), or take an added one out. With no approved plan, adding makes one
-	 * that holds only them. Every one named is added, or none. Nothing is
-	 * typed, started, or closed, and no worktree is touched. Only a person
-	 * asks: no `timber crew` command does, and no phone.
+	 * that holds only them. Every one named is added, or none. For these two,
+	 * nothing is typed, started, or closed, and no worktree is touched.
+	 *
+	 * Also the person's answer to what a session asked with `timber crew add`
+	 * (issue 1343, `answer-add`): approving adds the running worker the same
+	 * way, or puts a task with none in the plan and in Dispatch's queue. Only a
+	 * person asks: no `timber crew` command does, and no phone.
 	 */
 	changeCrewWorkers(request: CrewWorkersRequest): Promise<CrewDecisionAnswer>;
 	/**

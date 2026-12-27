@@ -1,6 +1,7 @@
 import { agentRuns } from "./terminal";
 import { type ArenaList, attemptPaths } from "./arenas";
-import { type CrewPlanSaved, type CrewPlanView, type CrewRow, CREW_ROW_LIMIT, type RowIssue, issueWorker, noCrewPlan, parseWorker, rowWorker, sameWorker } from "./crew-plan";
+import { type AddAnswer, readAddAnswer } from "./crew-add";
+import { CREW_COMMENT_LIMIT, type CrewPlanSaved, type CrewPlanView, type CrewRow, CREW_ROW_LIMIT, type RowIssue, isBody, issueWorker, noCrewPlan, parseWorker, rowWorker, sameWorker } from "./crew-plan";
 import { workerOfTask } from "./crew-outside-plan";
 import { type DispatchedWorker, isFix } from "./dispatch";
 import type { SavedDispatches } from "./dispatch-queue";
@@ -140,14 +141,16 @@ export interface Adding extends Addable {
 	pull: PullRequest | undefined;
 	/** The report it wrote before it was added. */
 	report: string | undefined;
+	/** The brief its `add` sent (issue 1343), for a worker that has none of its own. */
+	brief?: string;
 }
 
 const nextRowId = (rows: readonly CrewRow[]) => rows.reduce((most, row) => Math.max(most, row.id), 0) + 1;
 
 /** The task an added worker is in the plan. */
-function addedRow(rows: readonly CrewRow[], { worker, issue, record, agent }: Adding): CrewRow {
+function addedRow(rows: readonly CrewRow[], { worker, issue, record, agent, brief: asked }: Adding): CrewRow {
 	const old = rowFor(rows, worker);
-	const brief = record?.brief ?? ADDED_BRIEF;
+	const brief = record?.brief ?? (asked || ADDED_BRIEF);
 	const title = record !== null && isFix(record) ? briefTitle(record.brief) : worker;
 	// A task the plan held, started by hand: it keeps its words, and nothing of who was to run it or take over.
 	const before = old === undefined ? undefined : old.added === undefined ? old : old.added.before;
@@ -273,12 +276,18 @@ export function addedNote({ proposed, approved }: Pick<CrewPlanView, "proposed" 
 export interface CrewWorkersRequest {
 	/** The path of the repository's primary checkout. */
 	repository: string;
-	change: { kind: "add"; worktrees: string[] } | { kind: "remove"; worker: string };
+	change: { kind: "add"; worktrees: string[] } | { kind: "remove"; worker: string }
+		/** The person's answer to a `timber crew add` (issue 1343, ./crew-add.ts), by its request's id. */
+		| { kind: "answer-add"; id: string; answer: AddAnswer };
 }
 
 function readChange(value: unknown): CrewWorkersRequest["change"] | null {
 	if (!isFields(value)) return null;
-	const { kind, worktrees, worker } = value;
+	const { kind, worktrees, worker, id } = value;
+	if (kind === "answer-add") {
+		const answer = readAddAnswer(value.answer, (reason): reason is string => isBody(reason, CREW_COMMENT_LIMIT));
+		return typeof id === "string" && answer !== null ? { kind, id, answer } : null;
+	}
 	if (kind === "remove") return typeof worker === "string" && parseWorker(worker) !== null ? { kind, worker } : null;
 	const paths = kind === "add" && Array.isArray(worktrees) && worktrees.length > 0 && worktrees.length <= CREW_ROW_LIMIT && worktrees.every(path => typeof path === "string");
 	return paths ? { kind: "add", worktrees: [...new Set(worktrees as string[])] } : null;

@@ -1,6 +1,6 @@
 import type { AgentSetting } from "../shared/agent";
 import { choiceOf } from "../shared/agent-model";
-import { CREW_FAILED_KINDS, type CrewPlanView, type CrewRow, type RowIssue, delegatedLine, issueWorker, parseWorker, rowWorker } from "../shared/crew-plan";
+import { CREW_FAILED_KINDS, type CrewAddRequest, type CrewPlanView, type CrewRow, type RowIssue, delegatedLine, issueWorker, parseWorker, rowWorker } from "../shared/crew-plan";
 import { type DispatchState, type DispatchTask, dispatchWorktreeRequest, isFix } from "../shared/dispatch";
 import { issueCreateCommand } from "../shared/issue-create";
 import type { IssueTracker } from "../shared/model";
@@ -8,6 +8,7 @@ import { raceCommands } from "../shared/race";
 import { isRacing } from "../shared/race-attempt";
 import type { Racer } from "../shared/racers";
 import { RACE_CARD_TEXT } from "./orchestration-format";
+import { MEMBERSHIP_TEXT } from "./plan-membership-format";
 import { RACE_TEXT } from "./race-format";
 import { newWorktreeCommand } from "./base-read-format";
 
@@ -17,6 +18,17 @@ import { newWorktreeCommand } from "./base-read-format";
 export interface PlanDraft {
 	rows: CrewRow[];
 	comment: string;
+}
+
+/** What the person has written on a request to add (issue 1343), before a decision. */
+export type AddDraft = Pick<CrewAddRequest, "brief" | "agent" | "model" | "effort" | "fallback"> & { reason: string };
+
+/** What its draft is kept by: a request that turned into the other kind is looked at afresh. */
+export const addDraftKey = ({ id, running }: Pick<CrewAddRequest, "id" | "running">) => `${id} ${running === true}`;
+
+/** A request's draft: what the person wrote, else what was asked. */
+export function addDraft({ brief, agent, model, effort, fallback }: CrewAddRequest, kept: AddDraft | undefined): AddDraft {
+	return kept ?? { brief, agent, ...(model === undefined ? {} : { model }), ...(effort === undefined ? {} : { effort }), ...(fallback === undefined ? {} : { fallback }), reason: "" };
 }
 
 /** A draft, with the rows it was made from: it is left behind when the plan changes. */
@@ -53,6 +65,12 @@ export const PLAN_TEXT = {
 	added: "Added while it ran: nothing is run for it.",
 	briefLine: "The agent is sent this line first, then the brief:",
 	briefEnd: "What every agent is sent after its brief",
+	adds: "Asked to add",
+	addToPlan: MEMBERSHIP_TEXT.add,
+	askedBy: (session: string, path: string) => `Asked by ${session} in ${path}`,
+	askerEnded: "The session that asked ended, so it will not hear your decision.",
+	runsAlready: "It runs already: nothing is started for it, and nothing is typed.",
+	reason: "Reason, if you refuse",
 } as const;
 
 /** The line the app puts above a row's brief (see `delegatedLine`). A new issue has no number yet. */
@@ -141,7 +159,7 @@ export function describeRowState(row: CrewRow, dispatches: DispatchState | undef
 export function hasPlanToShow(view: CrewPlanView | undefined, dispatches: DispatchState | undefined): view is CrewPlanView {
 	if (view === undefined) return false;
 	const handedOut = [...dispatches?.queue ?? [], ...dispatches?.workers ?? []].some(task => task.delegated !== undefined);
-	return view.proposed !== null || view.approved !== null || view.asks.length > 0 || view.paused || handedOut;
+	return view.proposed !== null || view.approved !== null || view.asks.length > 0 || view.adds !== undefined || view.paused || handedOut;
 }
 
 /** What the person changes of a row. An undefined model, effort or unsure takes it off. */
