@@ -5,6 +5,7 @@ import { type MockSessionStorage, memorySessionStorage } from "../mainview/engin
 import type { PhoneEngine, PhoneHandover, PhoneLive, PhonePush, PhoneTerminalSize, PhoneTerminals } from "../shared/phone/methods";
 import { type PhoneFileEditing, saveIfUnchanged } from "../shared/phone/file-saves";
 import type { PhoneClips } from "../shared/phone/clips";
+import { planAccount } from "../shared/plan-limits-shown";
 import { removeWithSessions } from "../shared/phone/remove-with-sessions";
 import { b64 } from "../shared/phone/secure-channel";
 import { createUploadLedger } from "../shared/phone/upload-ledger";
@@ -276,8 +277,11 @@ export function demoFileEditing(engine: Pick<Engine, "readWorktreeFile" | "write
  * when the demo changes the sidebar. Its fetches show only Fetch now's answer, as before the current desktop wired
  * the demo as it wires a desktop (issue 1078): the mock's `fetchChanged` is not passed on.
  */
-export function demoLive(engine: Pick<Engine, "onDispatchesChanged">): PhoneLive & Pick<PhoneEngine, "onFetchChanged" | "readShowOrchestration"> {
+export function demoLive(engine: Pick<Engine, "onDispatchesChanged" | "agentUsage">): PhoneLive & Pick<PhoneEngine, "onFetchChanged" | "readShowOrchestration" | "readPlanLimits"> {
 	return {
+		// No window reads them here, so the demo reads the mock's sample limits itself (issue 1193).
+		readPlanLimits: async () => ({ accounts: (await engine.agentUsage()).map(planAccount), colors: {} }),
+		onPlanLimitsChanged: () => () => undefined,
 		onFetchChanged: () => () => undefined,
 		onAgentsChanged: () => () => undefined,
 		onChopOptionsChanged: () => () => undefined,

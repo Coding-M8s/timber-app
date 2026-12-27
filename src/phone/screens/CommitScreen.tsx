@@ -7,7 +7,7 @@ import {
 } from "../commit-plan";
 import { useSyncActions } from "../use-sync-actions";
 import { worktreeName } from "../phone-format";
-import { Chevron, ConnectionStatus, FormScroller, SettingsGear, type Status } from "./parts";
+import { Chevron, ConnectionStatus, FormScroller, HeaderButtons, type Status } from "./parts";
 import { SyncSheet } from "./SyncSheet";
 
 export interface CommitScreenProps {
@@ -43,7 +43,7 @@ export function CommitScreen({ engine, repository, worktree, read, status, onBac
 					<h1>{worktreeName(worktree)}</h1>
 					<span className="row-detail">{repository.name}</span>
 				</div>
-				<SettingsGear />
+				<HeaderButtons />
 				<ConnectionStatus status={status} />
 			</header>
 			<FormScroller>

@@ -1,3 +1,5 @@
+import type { PlanLimitsShown } from "../shared/plan-limits-shown";
+import { heardLimits } from "./plan-limits";
 import { DEFAULT_MERGED_NAME_COLOR, type MergedNameColor } from "../shared/merged-name";
 import type { ArenaList } from "../shared/arenas";
 import type { CrewQuestion } from "../shared/crew";
@@ -65,12 +67,14 @@ export interface Workspace {
 	orchestration: boolean | null;
 	/** The color of a merged worktree's name (issue 1190), as the desktop last said. */
 	mergedName: MergedNameColor;
+	/** The desktop's plan limits (issue 1193), kept while the connection is lost. Null until they were read. */
+	planLimits: PlanLimitsShown | null;
 	groups: RepositoryGroups;
 	problem: string | null;
 	refreshing: boolean;
 }
 
-export const EMPTY: Workspace = { repositories: null, sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: {}, fetches: {}, arenas: {}, sleeping: [], crewQuestions: [], dispatches: {}, orchestration: null, mergedName: DEFAULT_MERGED_NAME_COLOR, groups: emptyGroups(), problem: null, refreshing: false };
+export const EMPTY: Workspace = { repositories: null, sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: {}, fetches: {}, arenas: {}, sleeping: [], crewQuestions: [], dispatches: {}, orchestration: null, mergedName: DEFAULT_MERGED_NAME_COLOR, planLimits: null, groups: emptyGroups(), problem: null, refreshing: false };
 
 /** How many repositories' pull requests are read at once. */
 export const PULL_READS_AT_ONCE = 2;
@@ -93,7 +97,7 @@ export function withTerminalChange(sessions: readonly TerminalSession[], change:
 export type FetchAnswer = FetchResult | { outcome: "unheard"; message: string };
 
 /** The reads the page asks of the desktop's Engine. */
-export type ReadingEngine = Pick<PhoneEngine, "listRepositories" | "listTerminals" | "listSidebarTags" | "listTags" | "loadRepository" | "listRepositoryGroups" | "fetchStatuses" | "readPullRequests" | "fetchNow" | "listArenas" | "listSleepingAgents" | "readShowOrchestration" | "readMergedName" | "readDispatches" | "readCrewQuestions">;
+export type ReadingEngine = Pick<PhoneEngine, "listRepositories" | "listTerminals" | "listSidebarTags" | "listTags" | "loadRepository" | "listRepositoryGroups" | "fetchStatuses" | "readPullRequests" | "fetchNow" | "listArenas" | "listSleepingAgents" | "readShowOrchestration" | "readMergedName" | "readPlanLimits" | "readDispatches" | "readCrewQuestions">;
 
 export interface WorkspaceReadsOptions<E extends ReadingEngine> {
 	/** The engine connected now, or null. A read of an engine since replaced changes nothing but that it refreshes. */
@@ -121,6 +125,8 @@ export interface WorkspaceReads<E extends ReadingEngine> {
 	dispatchesTold: (current: E, state: DispatchState) => void;
 	/** The desktop said Orchestration was turned on or off (issue 1093): applied as `sleepingChanged` is. */
 	orchestrationChanged: (current: E, shown: boolean) => void;
+	/** The desktop said its plan limits or their colors changed (issue 1193): applied as `sleepingChanged` is. */
+	planLimitsChanged: (current: E, state: PlanLimitsShown) => void;
 	/** The desktop said what the sidebar draws from the settings file changed: applied at once, and a repository the page does not show reads the whole list. */
 	sidebarChanged: (current: E, state: SidebarState) => void;
 	/** The desktop said a pull request was created or a Push worked in a repository: its pull requests are read again. */
@@ -210,6 +216,7 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		sleeping.outdate();
 		orchestration.outdate();
 		mergedName.outdate();
+		planLimits.outdate();
 		crew.outdate();
 		update(before => ({ ...before, pullRequests: {}, fetches: {} }));
 	};
@@ -345,7 +352,7 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 	 * A small state of the desktop's, read with the list and told when it changes. A read that failed, or that a later
 	 * told state or a new engine outdates, changes nothing.
 	 */
-	const toldState = <Answer>(ask: (current: E) => Promise<Answer>, put: (answer: Answer) => Partial<Workspace>) => {
+	const toldState = <Answer>(ask: (current: E) => Promise<Answer>, put: (answer: Answer, before: Workspace) => Partial<Workspace>) => {
 		/** How many times it was told or the engine changed: a read begun before the last is older than it. */
 		let heard = 0;
 		return {
@@ -354,19 +361,20 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 				const heardBefore = heard;
 				const answer = await ask(current).then(value => ({ value }), () => null);
 				if (answer === null || engine() !== current || heard !== heardBefore) return;
-				update(before => ({ ...before, ...put(answer.value) }));
+				update(before => ({ ...before, ...put(answer.value, before) }));
 			},
 			changed(current: E, value: Answer) {
 				if (engine() !== current) return;
 				adopt(current);
 				heard += 1;
-				update(before => ({ ...before, ...put(value) }));
+				update(before => ({ ...before, ...put(value, before) }));
 			},
 		};
 	};
 	const sleeping = toldState<readonly string[]>(current => current.listSleepingAgents(), worktrees => ({ sleeping: [...worktrees] }));
 	const orchestration = toldState(current => current.readShowOrchestration(), shown => ({ orchestration: shown }));
 	const mergedName = toldState(current => current.readMergedName(), color => ({ mergedName: color }));
+	const planLimits = toldState(current => current.readPlanLimits(), (shown, before) => ({ planLimits: heardLimits(before.planLimits, shown) }));
 	const crew = toldState<readonly CrewQuestion[]>(current => current.readCrewQuestions(), questions => ({ crewQuestions: [...questions] }));
 	/** In a turn of its own, after the list: the reads that start with it already fill what the bridge takes at once. */
 	const readCrewQuestions = (current: E) => turn(() => crew.read(current));
@@ -447,7 +455,7 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		update(before => ({ ...before, refreshing: before.repositories !== null }));
 		void sleeping.read(current);
 		// One after the other, so they do not take the turns that the reads started below want.
-		void orchestration.read(current).then(() => mergedName.read(current));
+		void orchestration.read(current).then(() => mergedName.read(current)).then(() => planLimits.read(current));
 		let answer: Awaited<ReturnType<typeof readWhole>>;
 		try {
 			answer = await readWhole(current, heard, heardBefore);
@@ -507,7 +515,7 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		if (engine() === current) void readPulls(current, path);
 	};
 
-	return { load, reload, readPulls, readArenas, sleepingChanged: sleeping.changed, crewQuestionsChanged: crew.changed, orchestrationChanged, dispatchesTold, fetchChanged, fetchNow, sidebarChanged, pullRequestsChanged };
+	return { load, reload, readPulls, readArenas, sleepingChanged: sleeping.changed, crewQuestionsChanged: crew.changed, orchestrationChanged, planLimitsChanged: planLimits.changed, dispatchesTold, fetchChanged, fetchNow, sidebarChanged, pullRequestsChanged };
 }
 
 /** One repository, or null when the read failed: the next change or refresh reads it again. */

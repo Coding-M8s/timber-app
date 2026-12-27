@@ -24,7 +24,7 @@ import { useMedia } from "../use-media";
 import { AnswerButtons } from "./AnswerButtons";
 import { DirectKeys } from "./DirectKeys";
 import { keepFocus } from "./KeyBar";
-import { BranchButton, Chevron, SettingsGear, type Status } from "./parts";
+import { BranchButton, Chevron, HeaderButtons, type Status } from "./parts";
 import { LinkSheet, useTerminalLinks } from "./LinkSheet";
 import { SelectionFoot } from "./SelectionBar";
 import { type SwitchedOn, type TerminalDrawing, type TerminalTaps, TerminalView } from "./TerminalView";
@@ -179,7 +179,7 @@ function TerminalTop({ worktree, session, live, notice, takes, size, onBack, sto
 				<button type="button" className="text-size-open" aria-label="Text size" aria-expanded={size.open} aria-controls="text-size-row" onPointerDown={keepFocus} onClick={size.toggle}>Aa</button>
 				<button type="button" className="stop" disabled={!takes} onClick={stop}>Stop</button>
 				<BranchButton onOpen={onBranch} />
-				<SettingsGear before={onSettings} />
+				<HeaderButtons before={onSettings} />
 			</header>
 			<TextSizeRow size={size} />
 			<TerminalNotices live={live} notice={notice} />

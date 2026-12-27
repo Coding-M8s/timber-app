@@ -5507,9 +5507,25 @@ With "Settings on every screen" on (issue 1192, off at first), every header
 after pairing has that gear, 36px wide, before the connection, or last in the
 Terminal's header; Workspace keeps its own. It opens Settings over the screen,
 which stays as it was. At 320px each such header keeps at least 48px for its
-title with room for one more 36px button: at 360px or less the gaps and padding
-shrink and "Not connected" takes two lines. The key row can have a Settings key,
-drawn as the gear; it is not in the default row.
+title: at 360px or less the gaps and padding shrink and "Not connected" takes two
+lines. The key row can have a Settings key, drawn as the gear; it is not in the
+default row.
+With "Plan limits on every screen" on (issue 1193, off at first), every header
+after pairing, Workspace's and Settings' too, has a 36px button with the fullest
+plan limit of all, such as "79%", in that limit's color, bold at 80% or more, and
+"-" while no account has numbers. It sits beside the gear, and the header still
+fits at 320px with both. It is the fullest window of any account, a weekly or a
+model's one too, unlike the desktop's button, which shows each account's 5-hour
+window; its accessible name says which account and window it is. It is hidden
+where the desktop's readout is hidden, and the switch then says why. A tap opens
+"Plan limits", a bottom sheet over the screen, which stays as it was: one section
+per account with its mark, name, and "Read 2 min ago", then each window's label,
+percent, bar, and reset time in the phone's local time, a model's windows under
+"<model> only", the line about older numbers where the desktop has it, and an
+account without numbers with what to do on the desktop. A Codex account's free
+resets are counted, with no button: a reset is used on the desktop. With the
+connection lost the last numbers stay, and the sheet says they are the last the
+desktop sent. Close, or the back gesture, closes it.
 Every text field on the phone is 16px (the page's one rule for `input`,
 `textarea`, and `select`, including xterm's own hidden textarea), because
 iPhone zooms the page when a field with smaller text takes focus (issue 859);

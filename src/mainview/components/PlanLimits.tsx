@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { type AgentUsage, USAGE_FLOOR_MILLISECONDS, type UsageResets, type UsageWindow } from "../../shared/agent-usage";
-import { glanceDescription, glanceNames, glanceWindow, modelHeading, percentText, readAgo, readingStatus, resetOutcomeText, resetQuestion, resetText, resetsText, staleHint, staleText, warns } from "../agent-usage-format";
+import { glanceDescription, glanceNames, glanceWindow, modelHeading, percentText, readAgo, readingStatus, resetOutcomeText, resetQuestion, resetText, resetsText, staleHint, staleText, waitsForSetup, warns } from "../agent-usage-format";
 import { agentById } from "../../shared/agent-registry";
 import { useAppState, useStore } from "../store/react";
 import type { AppState } from "../store/state";
@@ -12,9 +12,6 @@ import { AgentIcon } from "./AgentIcon";
 import { useFittedGlances } from "./fitted-glances";
 
 type Place = AppState["preferences"]["planLimitsPlace"];
-
-/** Whether a reading waits on the person to set something up: signed out, or with no key saved. */
-const waitsForSetup = (entry: AgentUsage): boolean => entry.reading.state === "not-signed-in" || entry.reading.state === "no-key";
 
 /**
  * The readings the readout shows, or null when it is hidden: while none is

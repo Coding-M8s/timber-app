@@ -8,7 +8,7 @@ import { type Choice, type CompareRow, type OpenedFile, type ReadSide, type Side
 import { type Read, useRead, useReadAgain } from "../use-read";
 import { DiffNav } from "./DiffNav";
 import { DiffScreen } from "./DiffScreen";
-import { Chevron, ConnectionStatus, SettingsGear, type Status } from "./parts";
+import { Chevron, ConnectionStatus, HeaderButtons, type Status } from "./parts";
 
 export interface ArenaCompareScreenProps {
 	engine: PhoneEngine;
@@ -81,7 +81,7 @@ export function ArenaCompareScreen({ engine, repository, arena, arenas, status, 
 					<h1>Compare changes</h1>
 					<span className="row-detail"><span className="arena-beta">{BETA}</span>{` ${arena}`}</span>
 				</div>
-				<SettingsGear />
+				<HeaderButtons />
 				<ConnectionStatus status={status} />
 			</header>
 			<div className="scroller arena-scroller">
@@ -186,7 +186,7 @@ export function CompareFile({ engine, repository, arena, status, reloadTick, row
 						<h1 className="diff-path">{row.path}</h1>
 						<span className="row-detail">Read-only</span>
 					</div>
-					<SettingsGear />
+					<HeaderButtons />
 					<ConnectionStatus status={status} />
 					{switcher}
 					{neighbors !== null && <DiffNav neighbors={neighbors} onStep={step} />}

@@ -99,6 +99,7 @@ import { type IssueStatusControls, createMockIssueStatuses, sampleStatuses } fro
 import { type IssueMoveControls, createMockIssueMoves } from "./mock-issue-moves";
 import { type MockSignInControls, createMockSignIns } from "./mock-sign-in";
 import { type MockUsageControls, createMockUsage } from "./mock-usage";
+import { type PlanAccount, planAccount } from "../../shared/plan-limits-shown";
 import { type MockGenerateControls, createMockGenerate } from "./mock-generate";
 import { type PullRequestControls, agentPullRequest, createMockPullRequests } from "./mock-pull-requests";
 import { type PullRequestCommentControls, createMockPullRequestComments } from "./mock-pull-request-comments";
@@ -1852,7 +1853,17 @@ export function createMockEngine(
 	});
 	const statusHooks = createMockStatusHooks(() => preferences.agents);
 	const signIns = createMockSignIns(() => preferences.agents, () => terminals.locateAgents());
-	const { plans, ...usage } = createMockUsage(() => preferences.agents, () => terminals.locateAgents());
+	const { plans, ...mockUsage } = createMockUsage(() => preferences.agents, () => terminals.locateAgents());
+	// As the main process: a phone is shown what the last read of the plan limits gave (issue 1193).
+	let shownAccounts: PlanAccount[] | null = null;
+	const usage: typeof mockUsage = {
+		...mockUsage,
+		agentUsage: async request => {
+			const answer = await mockUsage.agentUsage(request);
+			shownAccounts = answer.map(planAccount);
+			return answer;
+		},
+	};
 	/** An update the pretend tracker took, with its assignee set as `--assignee` would; someone it would not take fails, and nothing was written. */
 	function assignInMock(repository: string, key: string, assignee: string, result: Extract<IssueUpdateResult, { outcome: "updated" }>): IssueUpdateResult {
 		const set = result.tracker === null ? undefined : assigned(repository, result.tracker, key, assignee);
@@ -2120,6 +2131,7 @@ export function createMockEngine(
 		readShowIgnoredFiles: async () => preferences.showIgnoredFiles,
 		readShowOrchestration: async () => preferences.showOrchestration,
 		readMergedName: async () => preferences.mergedName,
+		readPlanLimits: async () => ({ accounts: shownAccounts, colors: { ...preferences.planLimitsColors } }),
 		...workflows,
 		...createMockIssueTrackers(request => timberConfig.readTimberSettings(request)),
 		...pullRequests,

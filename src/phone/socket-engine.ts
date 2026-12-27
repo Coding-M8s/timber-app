@@ -1,6 +1,7 @@
 import type { CrewQuestion } from "../shared/crew";
 import type nacl from "tweetnacl";
 import { messageOf } from "../shared/error-message";
+import { readPlanLimitsShown } from "../shared/plan-limits-shown";
 import { PHONE_METHODS, type PhoneEngine, type PhoneEngineMethod, type PhoneEventName, type PhoneEvents, type PhoneMethod, type PhoneMethodEntry, type PhoneSocketMethod, type PhoneSocketResult } from "../shared/phone/methods";
 import type { EngineRequestName } from "../shared/rpc";
 import { PHONE_CLOSE, PHONE_SOCKET_PATH, parseServerMessage } from "../shared/phone/protocol";
@@ -424,6 +425,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		onSleepingSessionsChanged: listener => listen("sleepingSessionsChanged", () => listener()),
 		onSleepingChanged: listener => listen("sleepingChanged", ({ worktrees }) => listener(worktrees)),
 		onOrchestrationChanged: listener => listen("orchestrationChanged", ({ shown }) => listener(shown)),
+		onPlanLimitsChanged: listener => listen("planLimitsChanged", listener),
 		onDispatchesTold: listener => listen("dispatchesTold", listener),
 		onCrewQuestionsChanged: listener => listen("crewQuestionsChanged", listener),
 		onCrewPlanChanged: listener => listen("crewPlanChanged", listener),
@@ -565,6 +567,7 @@ export const EVENT_READERS: { [Name in PhoneEventName]-?: (data: unknown) => Pho
 		return typeof shown === "boolean" ? { shown } : null;
 	},
 	dispatchesTold: data => readDispatchState(data),
+	planLimitsChanged: data => readPlanLimitsShown(data),
 	crewQuestionsChanged: data => readCrewQuestionList(data),
 	crewPlanChanged: data => readCrewPlanView(data),
 	pushChanged: data => {

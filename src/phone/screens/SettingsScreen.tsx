@@ -2,7 +2,7 @@ import { useRef } from "react";
 import type { BrowserDictation, TextSizeStore } from "../platform";
 import type { PushView } from "../push-state";
 import { useKeepPlace } from "../use-keep-place";
-import { Chevron, ConnectionStatus, type Status } from "./parts";
+import { Chevron, ConnectionStatus, PlanLimitsButton, type Status } from "./parts";
 import type { WorktreeColors } from "../worktree-colors";
 import { ColorsRow } from "./ColorsRow";
 import { DictationRows } from "./DictationRows";
@@ -14,7 +14,7 @@ import { ReportRows } from "./ReportRows";
 import { TerminalSwitches, type TerminalSwitchStores } from "./TerminalSwitches";
 import { TurnRow } from "./TurnRow";
 import { SwitchRow } from "./SwitchRow";
-import { SETTINGS_EVERYWHERE } from "../terminal-switches";
+import { PLAN_LIMITS_EVERYWHERE, SETTINGS_EVERYWHERE } from "../terminal-switches";
 
 export interface SettingsScreenProps {
 	status: Status;
@@ -31,6 +31,8 @@ export interface SettingsScreenProps {
 	onChangeColors: (colors: WorktreeColors) => void;
 	/** "Settings on every screen" (issue 1192), and its change. Absent means no row for it. */
 	everywhere?: { on: boolean; change: () => void } | undefined;
+	/** "Plan limits on every screen" (issue 1193), its change, and why no button shows. Absent means no row for it. */
+	planLimits?: { on: boolean; change: () => void; hidden: string | null } | undefined;
 	/** Where this phone keeps its key row (issue 1158). Absent means no row for it. */
 	keyRow?: TextSizeStore | undefined;
 	/** What to do when the screen does not turn (issue 1159). Absent or null means no row: this is no iPhone or iPad. */
@@ -46,6 +48,27 @@ function EverywhereRow({ everywhere }: { everywhere: SettingsScreenProps["everyw
 	return everywhere === undefined ? null : <SwitchRow name="settings-everywhere" words={SETTINGS_EVERYWHERE} on={everywhere.on} change={everywhere.change} />;
 }
 
+/** "Plan limits on every screen" (issue 1193). Turned on with nothing to show, it says why no button came. */
+function PlanLimitsRow({ planLimits }: { planLimits: SettingsScreenProps["planLimits"] }) {
+	if (planLimits === undefined) return null;
+	const { on, change, hidden } = planLimits;
+	return (
+		<SwitchRow name="plan-limits" words={PLAN_LIMITS_EVERYWHERE} on={on} change={change}>
+			{on && hidden !== null && <p className="push-note" role="status" data-note="plan-limits-hidden">{hidden}</p>}
+		</SwitchRow>
+	);
+}
+
+/** The Terminal's rows: the key row (issue 1158) and its switches (issue 1161), where each is kept. */
+function TerminalRows({ keyRow, terminals }: Pick<SettingsScreenProps, "keyRow" | "terminals">) {
+	return (
+		<>
+			{keyRow !== undefined && <KeyRowRow store={keyRow} />}
+			{terminals !== undefined && <TerminalSwitches stores={terminals} />}
+		</>
+	);
+}
+
 /** The last row: leave the desktop, or the demo. */
 function DisconnectRow({ demo, onDisconnect }: { demo: boolean; onDisconnect: () => void }) {
 	return (
@@ -59,9 +82,9 @@ function DisconnectRow({ demo, onDisconnect }: { demo: boolean; onDisconnect: ()
 }
 
 /**
- * The phone's Settings screen (issue 808): Orchestration (issue 1093), Notify this phone, the only place notifications are turned on, the worktree colors (issue 912), "Settings on every screen" (issue 1192), the key row (issue 1158), the terminal's width and cursor (issue 1161), the answer buttons (issue 1163), the dictation settings, what to do when the screen does not turn (issue 1159), Report a problem (issue 1188), and Disconnect.
+ * The phone's Settings screen (issue 808): Orchestration (issue 1093), Notify this phone, the only place notifications are turned on, the worktree colors (issue 912), "Settings on every screen" (issue 1192), "Plan limits on every screen" (issue 1193), the key row (issue 1158), the terminal's width and cursor (issue 1161), the answer buttons (issue 1163), the dictation settings, what to do when the screen does not turn (issue 1159), Report a problem (issue 1188), and Disconnect.
  */
-export function SettingsScreen({ status, push, terminals, dictation, orchestration, colors, onChangeColors, everywhere, keyRow, turning, reports, onBack, onDisconnect }: SettingsScreenProps) {
+export function SettingsScreen({ status, push, terminals, dictation, orchestration, colors, onChangeColors, everywhere, planLimits, keyRow, turning, reports, onBack, onDisconnect }: SettingsScreenProps) {
 	const scroller = useRef<HTMLDivElement>(null);
 	useKeepPlace(scroller);
 	return (
@@ -71,6 +94,7 @@ export function SettingsScreen({ status, push, terminals, dictation, orchestrati
 					<Chevron back size={20} />
 				</button>
 				<h1>Settings</h1>
+				<PlanLimitsButton />
 				<ConnectionStatus status={status} />
 			</header>
 			<div ref={scroller} className="scroller settings-rows">
@@ -78,8 +102,8 @@ export function SettingsScreen({ status, push, terminals, dictation, orchestrati
 				{push !== null && <PushRow row={push.row} busy={push.busy} error={push.error} onToggle={push.onToggle} />}
 				<ColorsRow colors={colors} onChange={onChangeColors} />
 				<EverywhereRow everywhere={everywhere} />
-				{keyRow !== undefined && <KeyRowRow store={keyRow} />}
-				{terminals !== undefined && <TerminalSwitches stores={terminals} />}
+				<PlanLimitsRow planLimits={planLimits} />
+				<TerminalRows keyRow={keyRow} terminals={terminals} />
 				<DictationRows dictation={dictation} />
 				{turning != null && <TurnRow words={turning} />}
 				<ReportRows reports={reports} />

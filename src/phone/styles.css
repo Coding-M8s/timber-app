@@ -572,34 +572,142 @@ button.status {
 }
 
 /* A long title gives way to the gear: the diff's header may wrap, and would put the connection on a line of its own. */
-.diff-header:has(> .settings-gear) > :is(.worktree-title, h1) {
+.diff-header:has(> :is(.settings-gear, .limits-open)) > :is(.worktree-title, h1) {
 	flex-basis: 0;
 }
 
 /* On a narrow phone the room comes from the header's gaps and padding, not from what is tapped, and "Not connected" takes two lines. */
 @media (max-width: 360px) {
-	.header:has(> .settings-gear) {
+	.header:has(> :is(.settings-gear, .limits-open)) {
 		gap: 4px;
 		padding-left: 4px;
 		padding-right: 8px;
 	}
 
-	.header:has(> .settings-gear) > :is(.back, .text-size-open) {
+	.header:has(> :is(.settings-gear, .limits-open)) > :is(.back, .text-size-open) {
 		margin-left: -4px;
 		margin-right: -4px;
 	}
 
-	.header:has(> .settings-gear) > .stop {
+	.header:has(> :is(.settings-gear, .limits-open)) > .stop {
 		min-width: 48px;
 		padding: 0 8px;
 	}
 
-	.header:has(> .settings-gear) > .status {
+	.header:has(> :is(.settings-gear, .limits-open)) > .status {
 		max-width: 60px;
 		line-height: 1.2;
 		text-align: left;
 		white-space: normal;
 	}
+}
+
+/*
+ * The plan limits' button (issue 1193): as wide as the gear, with the fullest percent in it, "100%" too.
+ */
+.limits-open {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 36px;
+	height: 44px;
+	margin: -8px 0;
+	padding: 0;
+	border: none;
+	background: transparent;
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+	color: var(--text-2);
+}
+
+.limits-open-warn {
+	font-weight: 700;
+}
+
+/* The sheet of every limit lies over Settings too. */
+.plan-limits-backdrop {
+	z-index: 6;
+}
+
+.plan-account {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.plan-account-name {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin: 0;
+	font-size: 15px;
+	font-weight: 600;
+}
+
+.plan-account-name > span:not(.plan-read) {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.plan-read {
+	flex: none;
+	margin-left: auto;
+	font-size: 12px;
+	font-weight: 400;
+	color: var(--text-2);
+}
+
+.plan-windows {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.plan-window {
+	display: grid;
+	grid-template-columns: 1fr auto;
+	gap: 4px 8px;
+	font-size: 14px;
+}
+
+.plan-window-percent {
+	font-variant-numeric: tabular-nums;
+}
+
+.plan-window-warn .plan-window-percent {
+	font-weight: 700;
+}
+
+.plan-window-bar {
+	grid-column: 1 / -1;
+	height: 6px;
+	overflow: hidden;
+	border-radius: 3px;
+	background: var(--bg-pane);
+}
+
+.plan-window-bar > span {
+	display: block;
+	height: 100%;
+}
+
+.plan-window-reset {
+	grid-column: 1 / -1;
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.plan-model,
+.plan-status {
+	margin: 8px 0 8px;
+	font-size: 13px;
+	font-weight: 600;
 }
 
 .under {
@@ -5288,6 +5396,7 @@ select.sheet-input {
 
 	.appearance,
 	.settings-open,
+	.limits-open,
 	button.status {
 		margin-top: 0;
 		margin-bottom: 0;
@@ -5482,6 +5591,7 @@ select.sheet-input {
 	}
 
 	.diff-header .settings-gear,
+	.diff-header .limits-open,
 	.diff-header .status {
 		order: 2;
 	}

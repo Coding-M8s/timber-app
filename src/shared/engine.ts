@@ -9,6 +9,7 @@ import type { AgentLocation } from "./agent-lookup";
 import type { AgentSignIn } from "./agent-sign-in";
 import type { AgentId } from "./agent-registry";
 import type { AgentUsage, AgentUsageKeys, UsageResetOutcome } from "./agent-usage";
+import type { PlanLimitsShown } from "./plan-limits-shown";
 import type { AppInfo } from "./app-info";
 import type { AppUpdateInstallRequest, AppUpdateInstallResult, AppUpdateState } from "./app-update";
 import type { AgentWorktreeParents } from "./agent-worktrees";
@@ -759,6 +760,12 @@ export interface Engine extends EngineEventSubscriptions {
 	 * account at once.
 	 */
 	useUsageReset(request: { name: string; attempt: string }): Promise<UsageResetOutcome>;
+	/**
+	 * The plan limits as the window's readout was last given them (issue 1193),
+	 * without the saved rows, and its colors: what a paired phone shows. It asks
+	 * no client and no vendor: `accounts` is null before `agentUsage` answered.
+	 */
+	readPlanLimits(): Promise<PlanLimitsShown>;
 	/** Which agents have an API key saved for their plan limits. Never the keys. */
 	agentUsageKeys(): Promise<AgentUsageKeys>;
 	/** Where the app's keys are: the system keyring, or files beside the settings (issue 1154). Never a key. */

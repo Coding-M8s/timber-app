@@ -29,7 +29,7 @@ import { IssueMoveSheet } from "./IssueMoveSheet";
 import { IssueRow } from "./IssueRow";
 import { IssueView } from "./IssueView";
 import { NewIssueSheet } from "./NewIssueSheet";
-import { Chevron, ConnectionStatus, PullStrip, SettingsGear, type Status } from "./parts";
+import { Chevron, ConnectionStatus, HeaderButtons, PullStrip, type Status } from "./parts";
 
 export interface IssuesScreenProps {
 	repository: Repository;
@@ -152,7 +152,7 @@ export function IssuesScreen({ repository, issues, writes, engine, status, onBac
 						<h1>{ISSUES_TEXT.title}</h1>
 						<span className="row-detail">{repository.name}</span>
 					</div>
-					<SettingsGear />
+					<HeaderButtons />
 					<ConnectionStatus status={status} />
 				</header>
 				<Board shown={shown} issues={issues} githubRepository={githubRepository} connected={status !== "not-connected"} onOpen={sheets.open} onFilters={() => setFiltering(true)} onNew={creating.start} made={writing?.state.made ?? null} />

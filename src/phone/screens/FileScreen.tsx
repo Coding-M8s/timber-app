@@ -16,7 +16,7 @@ import { usePull } from "../use-pull";
 import { FileEditor } from "./FileEditor";
 import { FilePreview } from "./FilePreview";
 import { Stepper } from "./Stepper";
-import { Chevron, ConnectionStatus, PullStrip, SettingsGear, type Status } from "./parts";
+import { Chevron, ConnectionStatus, HeaderButtons, PullStrip, type Status } from "./parts";
 
 export interface FileScreenProps {
 	engine: PhoneEngine;
@@ -174,7 +174,7 @@ function FileHeader({ path, status, onBack, readOnly, edit, actions }: { path: s
 				{readOnly && <span className="row-detail">Read-only</span>}
 			</div>
 			{edit !== null && <button type="button" className="button-small file-edit" disabled={edit.disabled} onClick={edit.onEdit}>Edit</button>}
-			<SettingsGear />
+			<HeaderButtons />
 			<ConnectionStatus status={status} />
 			{actions}
 		</header>
