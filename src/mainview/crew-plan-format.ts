@@ -1,7 +1,14 @@
+import type { AgentSetting } from "../shared/agent";
 import { choiceOf } from "../shared/agent-model";
 import { CREW_FAILED_KINDS, type CrewPlanView, type CrewRow, type RowIssue, delegatedLine, issueWorker, parseWorker, rowWorker } from "../shared/crew-plan";
 import { type DispatchState, type DispatchTask, dispatchWorktreeRequest, isFix } from "../shared/dispatch";
 import { issueCreateCommand } from "../shared/issue-create";
+import type { IssueTracker } from "../shared/model";
+import { raceCommands } from "../shared/race";
+import { isRacing } from "../shared/race-attempt";
+import type { Racer } from "../shared/racers";
+import { RACE_CARD_TEXT } from "./orchestration-format";
+import { RACE_TEXT } from "./race-format";
 import { newWorktreeCommand } from "./base-read-format";
 
 /** What the orchestrator's plan card says (issue 1238), and the commands it shows. Pure. */
@@ -58,17 +65,40 @@ const worktreeCommand = (repository: string, task: Parameters<typeof dispatchWor
 	return request === null ? [] : [newWorktreeCommand(request, null)];
 };
 
+/** Who a row goes to: its agent with its model and effort, or its race's agents with theirs (issue 1244). */
+export function describeRowWho(row: Pick<CrewRow, "agent" | "model" | "effort" | "racers">): string {
+	const asked = ({ agent, model, effort }: { agent: string; model?: string | undefined; effort?: string | undefined }) => [agent, model, effort].filter(Boolean).join(" \u00b7 ");
+	return row.racers === undefined ? asked(row) : `${RACE_TEXT.race}: ${row.racers.map(asked).join("; ")}`;
+}
+
 /** Stand in for the number of an issue that is not made yet: the command is built with it, and it is then taken out. */
 const UNMADE = "NEW-0";
 
-/** The commands a row runs, in order: its issue's when it asks for one, then `timber new` as Dispatch runs it. */
-export function rowCommands(repository: string, issue: RowIssue): string[] {
+/** A raced row's agents (issue 1244), and the saved agents that say each one's tool. */
+export interface RowRacing {
+	racers: readonly Racer[];
+	agents: readonly AgentSetting[];
+}
+
+/** What makes a row's worktree, or with `racing` its arena and what follows it. */
+function madeCommands(repository: string, task: DispatchTask, racing: RowRacing | null): string[] {
+	return racing === null ? worktreeCommand(repository, task) : raceCommands({ ...task, agent: null, racers: [...racing.racers] }, racing.agents);
+}
+
+/** The same for an issue that is not made yet: built with a number standing in, which is then taken out. */
+function unmadeCommands(repository: string, tracker: IssueTracker, racing: RowRacing | null): string[] {
+	const made = madeCommands(repository, { tracker, key: tracker === "github" ? "1" : UNMADE, workflow: null, agent: null }, racing);
+	// The first names it as `tracker:key`, and a race's assignee command by its key alone.
+	return made.map((command, at) => command.replace(/\S+$/, at === 0 ? `${tracker}:<the new issue>` : "<the new issue>"));
+}
+
+/** The commands a row runs, in order: its issue's when it asks for one, then what makes its worktree, or its race's arena, as Dispatch runs it. */
+export function rowCommands(repository: string, issue: RowIssue, racing: RowRacing | null = null): string[] {
 	if (issue.kind === "new") {
 		const { tracker, title, body } = issue;
-		const after = tracker === null ? [] : worktreeCommand(repository, { tracker, key: tracker === "github" ? "1" : UNMADE, workflow: null });
-		return [issueCreateCommand({ tracker, title, body }), ...after.map(command => command.replace(/\S+$/, `${tracker}:<the new issue>`))];
+		return [issueCreateCommand({ tracker, title, body }), ...(tracker === null ? [] : unmadeCommands(repository, tracker, racing))];
 	}
-	return worktreeCommand(repository, issue.kind === "none" ? { branch: issue.branch } : { tracker: issue.tracker, key: issue.key, workflow: null });
+	return madeCommands(repository, issue.kind === "none" ? { branch: issue.branch, agent: null, workflow: null, brief: "" } : { tracker: issue.tracker, key: issue.key, agent: null, workflow: null }, racing);
 }
 
 /** The command of a worker named as `delegate` names it. */
@@ -97,8 +127,11 @@ export function describeRowState(row: CrewRow, dispatches: DispatchState | undef
 	const is = (task: DispatchTask) => workerOf(task) === worker;
 	const queued = dispatches?.queue.find(is);
 	if (queued !== undefined) return queued.held ?? "Queued";
-	if (dispatches?.failures.some(failure => failure.delegated === worker && CREW_FAILED_KINDS.includes(failure.kind))) return "Did not start";
+	// A race (issue 1244) has a worker for each agent until the person picks, and one that did not start is not the row's failure.
 	const made = dispatches?.workers.find(is);
+	const racing = dispatches?.workers.filter(worker => is(worker) && isRacing(worker)) ?? [];
+	if (racing.length > 0) return racing.every(worker => worker.attempt!.stopped === true) ? RACE_CARD_TEXT.pick : "Racing";
+	if (dispatches?.failures.some(failure => failure.delegated === worker && CREW_FAILED_KINDS.includes(failure.kind))) return "Did not start";
 	if (made === undefined) return "Not queued or running";
 	return made.place === undefined ? "Finished" : "Running";
 }
@@ -111,16 +144,18 @@ export function hasPlanToShow(view: CrewPlanView | undefined, dispatches: Dispat
 }
 
 /** What the person changes of a row. An undefined model, effort or unsure takes it off. */
-export type RowChange = Partial<Pick<CrewRow, "title" | "brief" | "issue" | "agent">> & { model?: string | undefined; effort?: string | undefined; unsure?: string | undefined; fallback?: CrewRow["fallback"] | undefined };
+export type RowChange = Partial<Pick<CrewRow, "title" | "brief" | "issue" | "agent">> & { model?: string | undefined; effort?: string | undefined; unsure?: string | undefined; fallback?: CrewRow["fallback"] | undefined; racers?: Racer[] | undefined };
 
 /** A row with the person's change. A new agent leaves the model and effort picked for the old one behind. */
 export function editedRow(row: CrewRow, change: RowChange): CrewRow {
 	const next = { ...row, ...change };
-	const { model, effort, unsure, fallback, ...rest } = next;
+	const { model, effort, unsure, fallback, racers, ...rest } = next;
 	const choice = change.agent !== undefined && change.agent !== row.agent ? {} : choiceOf({ model, effort });
 	// A task changed to another issue choice has nothing unsure left to decide.
 	const open = change.issue !== undefined && change.issue.kind !== row.issue.kind ? undefined : unsure;
-	return { ...rest, ...choice, ...(fallback === undefined ? {} : { fallback }), ...(open === undefined ? {} : { unsure: open }) };
+	// A race (issue 1244) has no one agent for another to take over from.
+	const who = racers === undefined ? (fallback === undefined ? {} : { fallback }) : { racers };
+	return { ...rest, ...choice, ...who, ...(open === undefined ? {} : { unsure: open }) };
 }
 
 /** The rows with one moved a place up or down. */

@@ -2,7 +2,7 @@ import { type AgentRuleChoices, whyAgentMayNot } from "./agent-rules";
 import {
 	CHECK_TRY_LIMIT, type CheckReturn, type CheckReturnView, type CheckSent, LOGGED_LIMIT, PENDING_LIMIT_MILLISECONDS, cardView, checkMessage, commitOf, dropped, failingChecks, forAgent, isOpen, isStale, queued, recordOf, sameCommit, unsentChecks, withRecord,
 } from "./check-return";
-import { handedOutRow, whyOutsidePlan } from "./crew-outside-plan";
+import { whyOutsidePlan } from "./crew-outside-plan";
 import type { SavedDispatches } from "./dispatch-queue";
 import { type DispatchClock, SYSTEM_CLOCK } from "./dispatch-runner";
 import { FOLLOW_UP_LIMIT, FOLLOW_UP_WAITS, type FollowUp, type FollowUpAnswer, type FollowUpSession, type FollowUpTarget, hasResetWait } from "./follow-up";
@@ -119,11 +119,10 @@ export function createCheckReturns(host: CheckReturnHost) {
 	/** The session the app may send to by itself: the plan's agent, running, inside the approved unpaused plan, where its provider allows it. */
 	function automaticSession(saved: SavedDispatches, choices: AgentRuleChoices, worktree: string): FollowUpSession | null {
 		if (saved.crewPlan?.paused === true) return null;
-		// After a switch at a limit, the one that took the worker over (issue 1247).
-		const planned = takenOverBy(saved.switches, worktree) ?? handedOutRow(saved, worktree)?.agent;
-		const session = host.sessions(worktree).find(each => each.name !== null && each.name === planned);
-		if (session === undefined || whyOutsidePlan(saved, worktree, session.name!) !== null) return null;
-		return whyAgentMayNot({ agent: session.agent, name: session.name!, act: "follow-up", by: "app", inApprovedPlan: true }, choices) === null ? session : null;
+		// Judged by the plan's own check, which knows who took over at a limit (issue 1247) and a race's winner, whose session has no name (issue 1244).
+		const session = host.sessions(worktree).find(each => whyOutsidePlan(saved, worktree, each.name ?? "") === null);
+		if (session === undefined) return null;
+		return whyAgentMayNot({ agent: session.agent, name: session.name ?? "this agent", act: "follow-up", by: "app", inApprovedPlan: true }, choices) === null ? session : null;
 	}
 
 	/** Why the message about these checks cannot be typed on what was last read, or null. */

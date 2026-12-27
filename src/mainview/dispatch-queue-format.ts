@@ -1,9 +1,10 @@
+import type { ModelChoice } from "../shared/agent-model";
 import { type DispatchState, type IssueRef, type PlanLimit, type QueueLine, WORKERS_AT_ONCE_MOST, dispatchWorktreeRequest, isFix, sameTask } from "../shared/dispatch";
+import { placesOf } from "../shared/racers";
 import { type IssueWait, type QueuedIssue, WORKERS_AT_ONCE, waitLeft, waitsForNothing } from "../shared/dispatch-queue";
 import { resetText } from "./agent-usage-format";
 import { newWorktreeCommand } from "./base-read-format";
-import { describeCommandLine } from "../shared/command-line";
-import type { StackFrom } from "../shared/stacked-start";
+import { mergeBaseCommand } from "../shared/stacked-start";
 import { TRACKER_NAMES, issueKeyLabel } from "./issue-format";
 import { briefTitle } from "../shared/quick-fix";
 import { BLOCKERS_NAMED, blockerLabel, joinNames } from "./start-work-format";
@@ -29,6 +30,8 @@ export const GIVE_AGENT = "Give it another agent";
 export const PICK_AGENT = "Pick an agent";
 export const NO_OTHER_AGENT = "No other agent in Settings, Agents can take it.";
 export const HELD_ON_PHONE = "Give it another agent at the desktop, or remove it and dispatch it again.";
+/** The same for a held race (issue 1244), whose agents are not changed where it waits. */
+export const HELD_RACE_ON_PHONE = "Remove it and dispatch it again at the desktop.";
 
 /** The limits that can be chosen. */
 export const LIMIT_CHOICES: readonly number[] = Array.from({ length: WORKERS_AT_ONCE_MOST }, (_, index) => index + 1);
@@ -80,16 +83,22 @@ export function describeLimit({ why, resetsAt }: PlanLimit, now = Date.now()): s
 	return reset === "" ? why : `${why} ${reset}.`;
 }
 
-/** What is run after `timber new` for a start from a blocker's branch: Timber makes up the new branch's name. */
-export const mergeBaseCommand = ({ branch }: Pick<StackFrom, "branch">) => describeCommandLine(["git", "config", "branch.NEW-BRANCH.gh-merge-base", branch]);
+/** An agent as a queued line names it, with the model and effort asked. */
+function askedOf(agent: string, { model, effort }: ModelChoice): string {
+	const asked = [model, effort].filter(part => part !== undefined).join(", ");
+	return `${agent}${asked === "" ? "" : ` (${asked})`}`;
+}
+
+/** Who a queued line starts: its race's agents (issue 1244), or its one. */
+const whoOf = (line: QueueLine) => line.racers === undefined
+	? askedOf(line.agent ?? "The workflow's agent", line)
+	: `Race of ${joinNames(line.racers.map(racer => askedOf(racer.agent, racer)))}`;
 
 /** A queued issue's note: its agent and workflow, and what it waits for. */
 export function describeQueued(line: QueueLine, now = Date.now()): string {
-	if (line.now) return `Starting in a new worktree${isFix(line) ? "" : passedOver(line)}`;
-	const asked = [line.model, line.effort].filter(part => part !== undefined).join(", ");
-	const agent = `${line.agent ?? "The workflow's agent"}${asked === "" ? "" : ` (${asked})`}`;
+	if (line.now) return `${line.racers === undefined ? "Starting in a new worktree" : "Starting an arena"}${isFix(line) ? "" : passedOver(line)}`;
 	const from = isFix(line) || line.from === undefined ? [] : [`from ${line.from.branch}`];
-	const chosen = [agent, ...(line.workflow === null ? [] : [line.workflow]), ...from].join(", ");
+	const chosen = [whoOf(line), ...(line.workflow === null ? [] : [line.workflow]), ...from].join(", ");
 	const wait = isFix(line) ? null : describeWait(line);
 	const holds = line.held ?? (line.limit === undefined ? undefined : describeLimit(line.limit, now));
 	if (holds !== undefined) return [`${chosen}. ${holds}`, wait].filter(part => part !== null).join(" ");
@@ -110,23 +119,28 @@ export interface QueuedRow {
 	starting: boolean;
 }
 
+/** What a queued line runs. A race's (issue 1244) is said by the desktop, which knows its agents' tools. */
+function lineCommands(repository: string, line: QueueLine): readonly string[] {
+	if (line.racers !== undefined) return line.commands ?? [];
+	const request = dispatchWorktreeRequest(repository, line);
+	return request === null ? [] : [newWorktreeCommand(request, null), ...(isFix(line) || line.from === undefined ? [] : [mergeBaseCommand(line.from)])];
+}
+
 /** The board's queued lines, in turn. One that starts by itself is in the line over the groups instead. */
 export function queuedRows(state: Pick<DispatchState, "repository" | "queue" | "starting"> | undefined): QueuedRow[] {
 	if (state === undefined) return [];
-	return state.queue.filter(line => line.now || !state.starting.some(task => sameTask(task, line))).map(line => {
-		const request = dispatchWorktreeRequest(state.repository, line);
-		return {
-			line, label: isFix(line) ? line.branch : issueKeyLabel(line.tracker, line.key), title: isFix(line) ? briefTitle(line.brief) : line.title, note: describeQueued(line),
-			command: request === null ? "" : [newWorktreeCommand(request, null), ...(isFix(line) || line.from === undefined ? [] : [mergeBaseCommand(line.from)])].join("\n"), starting: line.now,
-		};
-	});
+	return state.queue.filter(line => line.now || !state.starting.some(task => sameTask(task, line))).map(line => ({
+		line, label: isFix(line) ? line.branch : issueKeyLabel(line.tracker, line.key), title: isFix(line) ? briefTitle(line.brief) : line.title, note: describeQueued(line),
+		command: lineCommands(state.repository, line).join("\n"), starting: line.now,
+	}));
 }
 
 /** How many more issues can start at once with a limit: not those the places taken and the ready ones in the queue use. */
 export function freePlaces(state: Pick<DispatchState, "queue" | "taken" | "starting"> | undefined, limit: number): number {
 	if (state === undefined) return limit;
 	const ahead = state.queue.filter(line => line.held === undefined && line.limit === undefined && (line.now || waitsForNothing(line)) && !(state.starting[0] !== undefined && sameTask(state.starting[0], line)));
-	return Math.max(0, limit - state.taken - ahead.length);
+	// A race takes a place for each agent (issue 1244).
+	return Math.max(0, limit - state.taken - ahead.reduce((sum, line) => sum + placesOf(line), 0));
 }
 
 /** What Settings says beside the Orchestration switch of the issues that wait, or null when none does. */

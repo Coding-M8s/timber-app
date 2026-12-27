@@ -1,6 +1,13 @@
 import { type AgentSetting, findAgent } from "./agent";
 import { choiceOf, commandModels } from "./agent-model";
-import { PAUSED, rowAgentProblem, delegatedBrief, noCrewPlan, withCrewEvent, withWorkerAgain } from "./crew-plan";
+import { CREW_FAILED_KINDS, PAUSED, rowAgentProblem, delegatedBrief, noCrewPlan, withCrewEvent, withWorkerAgain } from "./crew-plan";
+import { type ArenaList, type ArenaToolList, type NewArenaRequest, type NewArenaResult, type OfferedArenaTool, offeredArenaTools } from "./arenas";
+import type { IssueUpdate, IssueUpdateResult } from "./bots";
+import { judgeRace, raceCommands } from "./race";
+import { attemptAfterTurn, isRacing, stoppedAttempt } from "./race-attempt";
+import { type QueuedRace, type RaceHost, makeRace } from "./race-runner";
+import { settledRaces, withSettledRaces } from "./race-settle";
+import { placesOf, racersOf } from "./racers";
 import { type AgentSignInKinds, whyAgentMayNot } from "./agent-rules";
 import { modelsApart } from "./agent-usage";
 import { describeCommandLine } from "./command-line";
@@ -99,6 +106,14 @@ export interface DispatchParts extends QueueReadParts {
 	accountFor(row: AgentSetting): string | null;
 	/** The saved agents of the orchestrators that run or sleep, in every repository. */
 	orchestrators(): readonly string[];
+	/** Timber's arenas, which a race (issue 1244) runs as. */
+	arenas: {
+		list(repository: string): Promise<ArenaList>;
+		tools(repository: string): Promise<ArenaToolList>;
+		create(request: NewArenaRequest): Promise<NewArenaResult>;
+	};
+	/** Run `__app-issue-update`: a raced issue is assigned by it, since `arena new` assigns none. */
+	updateIssue(repository: string, key: string, update: IssueUpdate): Promise<IssueUpdateResult>;
 	/** Send the follow-ups that can go (issue 1239): a worker sent back takes a free place before a queued issue does. */
 	sendBacks?(repository: string): Promise<void>;
 	/** The time, and the timer that looks at a held plan again. The system's by default; tests stand in. */
@@ -196,6 +211,8 @@ export interface DispatchRunner {
 	takeOver(repository: string, worktree: string): Promise<TakeOverPlace | null>;
 	/** A worker's agent started a turn or ended one: one sent back gives its place up at the end of its turn. */
 	turn(repository: string, worktree: string, turn: AgentTurn): void;
+	/** Read what became of the races of a repository (issue 1244), as after a pick. */
+	settle(repository: string): Promise<void>;
 	/** Drop what is remembered of a repository that left the list. Nothing queued in it is started. */
 	forget(repository: string): void;
 }
@@ -245,6 +262,8 @@ interface Line {
 	gone: boolean;
 	/** The state last told, as text, so only a change is told. */
 	told: string;
+	/** The last reading of its races, so two never write at once. */
+	settling: Promise<void>;
 }
 
 /** Where a repository's queue stands at one moment. */
@@ -252,6 +271,8 @@ interface View extends SavedDispatches {
 	taken: number;
 	/** What would start now, in turn. */
 	next: QueuedTask[];
+	/** A race (issue 1244) that waits for more places, which the tasks after it may not take, or null. */
+	waits: QueuedTask | null;
 	/** Why each issue of the queue that is held is, by `taskKey`. */
 	held: Map<string, string>;
 }
@@ -276,7 +297,7 @@ function about(task: DispatchTask): (IssueRef | DispatchFix) & Pick<DispatchTask
 	const delegated = task.delegated === undefined ? {} : { delegated: task.delegated };
 	if (!isFix(task)) return { tracker: task.tracker, key: task.key, ...delegated };
 	const { branch, brief, agent, workflow } = task;
-	return { branch, brief, agent, workflow, ...choiceOf(task), ...delegated };
+	return { branch, brief, agent, workflow, ...choiceOf(task), ...racersOf(task), ...delegated };
 }
 
 /** What the new agent is sent: a quick fix's brief, or for a task of the orchestrator's plan its brief with the app's line on top. */
@@ -322,7 +343,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 
 	const lineOf = (repository: string): Line => {
 		const line = lines.get(repository) ?? {
-			failures: [], current: null, now: [], dropped: [], unsaved: [], pulls: new Map(), seen: new Set(), pending: new Set(), claims: new Set(), due: false, held: null, low: new Map(), unknown: new Set(), wake: null, working: false, again: false, gone: false, told: "",
+			failures: [], current: null, now: [], dropped: [], unsaved: [], pulls: new Map(), seen: new Set(), pending: new Set(), claims: new Set(), due: false, held: null, low: new Map(), unknown: new Set(), wake: null, working: false, again: false, gone: false, told: "", settling: Promise.resolve(),
 		};
 		lines.set(repository, line);
 		return line;
@@ -334,13 +355,18 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 
 	/** How many places are taken, by workers and by the worktree being made. */
 	const takenBy = (line: Line, live: ReadonlySet<string>, workers: readonly DispatchedWorker[]) =>
-		[...workers, ...line.unsaved].filter(worker => holds(line, live, worker)).length + (line.current === null ? 0 : 1);
+		[...workers, ...line.unsaved].filter(worker => holds(line, live, worker)).length + (line.current === null ? 0 : placesOf(line.current));
 
 	/** The workflow an issue names, as listed now, or null. */
 	const workflowNamed = (list: WorkflowList | null, name: string | null): Workflow | null => list?.ok ? list.workflows.find(candidate => candidate.name === name) ?? null : null;
 
 	/** Why Dispatch does not start an issue, or null. With a workflow's own agent and the list not read, what it would start is not known: it keeps waiting. */
-	function barredBy(issue: DispatchTask, agents: readonly AgentSetting[], kinds: AgentSignInKinds, workflows: WorkflowList | null): string | null {
+	function barredBy(issue: DispatchTask, agents: readonly AgentSetting[], kinds: AgentSignInKinds, workflows: WorkflowList | null, tools: readonly OfferedArenaTool[] | null): string | null {
+		// A race is held whole when any one of its agents may not race.
+		if (issue.racers !== undefined) {
+			const judged = judgeRace(issue.racers, agents, { programOf: parts.programOf, kinds, tools, by: issue.delegated === undefined ? "dispatch" : "app" });
+			return judged.ok ? null : judged.why;
+		}
 		// One the orchestrator hands out is started by the app, not picked by a person: its provider's rule says whether it may be.
 		if (issue.delegated !== undefined) return rowAgentProblem({ agent: issue.agent ?? "", ...choiceOf(issue) }, { agents, kinds, programOf: parts.programOf });
 		if (issue.agent === null && issue.workflow !== null && workflows?.ok === false) return workflows.message;
@@ -368,9 +394,13 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	async function judge(repository: string, issues: readonly DispatchTask[]): Promise<(string | null)[]> {
 		// Workflows run Timber to be listed: only an issue with a workflow's own agent needs them.
 		const own = issues.some(issue => issue.agent === null && issue.workflow !== null);
-		const [{ agents, agentSignInKinds: kinds }, workflows] = await Promise.all([parts.preferences(), own ? parts.workflows(repository) : null]);
-		return issues.map(issue => barredBy(issue, agents, kinds, workflows));
+		const [{ agents, agentSignInKinds: kinds }, workflows, tools] = await Promise.all([parts.preferences(), own ? parts.workflows(repository) : null, arenaToolsFor(repository, issues)]);
+		return issues.map(issue => barredBy(issue, agents, kinds, workflows, tools));
 	}
+
+	/** The tools the Timber found runs in an arena, read only where one of the tasks is a race. */
+	const arenaToolsFor = async (repository: string, tasks: readonly DispatchTask[]): Promise<OfferedArenaTool[] | null> =>
+		tasks.some(task => task.racers !== undefined) ? offeredArenaTools(await parts.arenas.tools(repository)) : null;
 
 	/** Why each queued issue is held, judged once until something may have changed it. */
 	function heldIn(repository: string): Promise<Map<string, string>> {
@@ -399,8 +429,15 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		return { agents, kinds, workflows, amounts: { floor, reserve } };
 	}
 
-	/** What the plan of an issue's agent says now. */
-	async function planOf({ agents, kinds, workflows, amounts }: PlanSources, issue: DispatchTask): Promise<PlanFound> {
+	/** What the plan of a task's agent says now: for a race, of each of its agents, and one that is low holds it all. */
+	async function planOf(sources: PlanSources, issue: DispatchTask): Promise<PlanFound> {
+		if (issue.racers === undefined) return agentPlan(sources, issue);
+		const found = await Promise.all(issue.racers.map(racer => agentPlan(sources, { ...issue, ...racer, workflow: null })));
+		return { ...found.find(each => each.limit !== undefined), ...(found.some(each => each.unknown) ? { unknown: true as const } : {}) };
+	}
+
+	/** What the plan of one agent says now. */
+	async function agentPlan({ agents, kinds, workflows, amounts }: PlanSources, issue: DispatchTask): Promise<PlanFound> {
 		const command = dispatchedCommand(issue, agents, workflowNamed(workflows, issue.workflow));
 		const row = command === null ? null : rowOf(issue, agents, command);
 		if (row === null || (amounts.floor === 0 && amounts.reserve === 0)) return {};
@@ -477,9 +514,27 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		const rest = (current === null ? queue : without(queue, current)).filter(issue => !held.has(taskKey(issue)) && (!line.low.has(taskKey(issue)) || has(line.now, issue)));
 		const now = on ? line.now.flatMap(ref => rest.find(issue => sameTask(issue, ref)) ?? []) : [];
 		const taken = takenBy(line, live, saved.workers);
-		const free = Math.max(0, saved.limit - taken - now.length);
-		const ready = on ? rest.filter(issue => !has(now, issue) && waitsForNothing(issue)).slice(0, free) : [];
-		return { ...saved, queue, taken, next: [...now, ...ready], held };
+		const free = saved.limit - taken - now.reduce((sum, issue) => sum + placesOf(issue), 0);
+		const { ready, waits } = inTurn(on ? rest.filter(issue => !has(now, issue) && waitsForNothing(issue)) : [], free, saved.limit);
+		return { ...saved, queue, taken, next: [...now, ...ready], waits, held };
+	}
+
+	/**
+	 * The queued tasks that fit in the free places, in turn. A race (issue
+	 * 1244) that could run at this limit and does not fit yet keeps those
+	 * after it from taking its places; one wider than the limit is passed.
+	 */
+	function inTurn(queue: readonly QueuedTask[], free: number, limit: number): { ready: QueuedTask[]; waits: QueuedTask | null } {
+		const ready: QueuedTask[] = [];
+		let left = free;
+		for (const task of queue) {
+			const takes = placesOf(task);
+			if (takes <= left) {
+				ready.push(task);
+				left -= takes;
+			} else if (takes > 1 && takes <= limit) return { ready, waits: task };
+		}
+		return { ready, waits: null };
 	}
 
 	/** The crews as `DispatchState` has them, with the name of the one the repository uses, and nothing when none is saved. */
@@ -512,17 +567,18 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		const unsaved = line.unsaved.filter(worker => isFix(worker) && !workers.some(other => other.worktree === worker.worktree));
 		return structuredClone({
 			repository, starting: current === null ? [] : [current, ...next].map(taskRef), failures, workers: [...workers, ...unsaved],
-			queue: queue.map(issue => lineFor(line, issue, held, has(now, issue))), limit, taken, notOffered,
+			queue: queue.map(issue => ({ ...lineFor(line, issue, held, has(now, issue), limit), ...(issue.racers === undefined ? {} : { commands: raceCommands(issue, agents) }) })), limit, taken, notOffered,
 			...judgedCrews(crews, repository, agents, kinds),
 		});
 	}
 
 	/** A queued issue with what the board says of it. What its plan said matters no more once Start now was pressed. */
-	function lineFor(line: Line, issue: QueuedTask, held: ReadonlyMap<string, string>, now: boolean): QueueLine {
+	function lineFor(line: Line, issue: QueuedTask, held: ReadonlyMap<string, string>, now: boolean, places: number): QueueLine {
 		const key = taskKey(issue);
-		const why = held.get(key);
-		if (why !== undefined) return { ...issue, now, held: why };
-		const limit = now ? undefined : line.low.get(key);
+		const why = held.get(key) ?? (now ? undefined : whyTooWide(issue, places));
+		if (held.has(key)) return { ...issue, now, held: held.get(key)! };
+		// A race too wide for the limit waits as one its plan holds does: Start anyway starts it.
+		const limit = why !== undefined ? { why, resetsAt: null } : now ? undefined : line.low.get(key);
 		return { ...issue, now, ...(limit === undefined ? {} : { limit }), ...(line.unknown.has(key) ? { limitUnknown: true } : {}) };
 	}
 
@@ -598,20 +654,20 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		return "id" in agent;
 	}
 
-	/** Start the worker's sessions, and free its place when no agent started. The next issue's worktree is made meanwhile. */
-	async function follow(repository: string, issue: DispatchTask, chosen: Workflow | null, worktree: ReportedWorktree, setupSkipped: boolean): Promise<void> {
+	/** Start the worker's sessions with `start`, and free its place when no agent started. The next issue's worktree is made meanwhile. */
+	async function follow(repository: string, path: string, start: () => Promise<boolean>): Promise<void> {
 		const line = lineOf(repository);
-		line.pending.add(worktree.path);
-		const started = await startSessions(repository, issue, chosen, worktree, setupSkipped).catch(() => false);
+		line.pending.add(path);
+		const started = await start().catch(() => false);
 		if (started) {
-			line.seen.add(worktree.path);
-			const keep = (list: readonly DispatchedWorker[]) => list.map(worker => worker.worktree === worktree.path && worker.place === "starting" ? { ...worker, place: true as const } : worker);
+			line.seen.add(path);
+			const keep = (list: readonly DispatchedWorker[]) => list.map(worker => worker.worktree === path && worker.place === "starting" ? { ...worker, place: true as const } : worker);
 			line.unsaved = keep(line.unsaved);
 			// Not saved, the place still ends with the agent.
 			await parts.saved.change(repository, saved => ({ ...saved, workers: keep(saved.workers) })).catch(() => {});
 		}
 		// With none started, the place is freed at the next look, or at the next launch when the app is quitting.
-		line.pending.delete(worktree.path);
+		line.pending.delete(path);
 		pump(repository);
 	}
 
@@ -625,8 +681,8 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		return null;
 	}
 
-	/** Take an issue out of the queue, in the same write as its worker when it has one. Answers whether it was still in it, and why the change could not be saved, or null. */
-	async function leave(repository: string, issue: TaskRef, worker: DispatchedWorker | null = null): Promise<{ left: boolean; unsaved: string | null }> {
+	/** Take an issue out of the queue, in the same write as its workers when it has any. Answers whether it was still in it, and why the change could not be saved, or null. */
+	async function leave(repository: string, issue: TaskRef, added: readonly DispatchedWorker[] = []): Promise<{ left: boolean; unsaved: string | null }> {
 		const line = lineOf(repository);
 		line.now = without(line.now, issue);
 		forgetPlan(line, issue);
@@ -634,12 +690,12 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		try {
 			await parts.saved.change(repository, saved => {
 				left &&= has(saved.queue, issue);
-				return { ...saved, queue: without(saved.queue, issue), workers: worker === null ? saved.workers : withDispatchedWorker(saved.workers, worker) };
+				return { ...saved, queue: without(saved.queue, issue), workers: added.reduce(withDispatchedWorker, saved.workers) };
 			});
 			return { left, unsaved: null };
 		} catch (error) {
 			line.dropped = [...without(line.dropped, issue), taskRef(issue)];
-			if (worker !== null) line.unsaved = withDispatchedWorker(line.unsaved, worker);
+			line.unsaved = added.reduce(withDispatchedWorker, line.unsaved);
 			return { left, unsaved: messageOf(error) };
 		}
 	}
@@ -652,7 +708,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	/** Why the issue is held (`barred`) or cannot start as it was chosen (`why`), from the agents and workflows as they are now, and the workflow. */
 	async function checked(repository: string, issue: DispatchTask): Promise<{ barred: string | null; why: string | null; workflow: Workflow | null }> {
 		const [{ agents: saved, agentSignInKinds: kinds }, workflows] = await Promise.all([parts.preferences(), issue.workflow === null ? null : parts.workflows(repository)]);
-		return { barred: barredBy(issue, saved, kinds, workflows), why: whyNotDispatched(issue, saved, workflows), workflow: workflowNamed(workflows, issue.workflow) };
+		return { barred: barredBy(issue, saved, kinds, workflows, await arenaToolsFor(repository, [issue])), why: whyNotDispatched(issue, saved, workflows), workflow: workflowNamed(workflows, issue.workflow) };
 	}
 
 	/** Whether the issue whose turn it is may still start: it was not removed, and its place was not taken meanwhile. */
@@ -678,6 +734,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		if (request === null || why !== null) {
 			return leaveWith(repository, { ...about(issue), kind: "not-created", message: why ?? "Timber cannot be given its key." });
 		}
+		if (issue.racers !== undefined) return makeRace(raceHost, repository, issue as QueuedRace, listed);
 		const result = await parts.create(request).catch((error: unknown): WorktreeCommandResult => ({
 			outcome: "failed", failure: { command: null, diagnostic: messageOf(error), output: null }, worktree: null, created: false, setupSkipped: false,
 		}));
@@ -722,15 +779,34 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		line.pulls.delete(worktree.path);
 		line.seen.delete(worktree.path);
 		const stopped = result.outcome === "failed";
-		const { unsaved } = await leave(repository, issue, workerOf(issue, worktree, listed, stopped));
+		const { unsaved } = await leave(repository, issue, [workerOf(issue, worktree, listed, stopped)]);
 		// The worker's tile only loses its workflow then, so its setup and agent still start.
 		if (unsaved !== null) fail(repository, { ...about(issue), kind: "not-saved", message: unsaved, worktree: worktree.path });
 		await writeMergeBase(repository, issue, worktree);
 		if (stopped) return fail(repository, { ...about(issue), kind: "stopped", message: result.failure.diagnostic, worktree: worktree.path });
 		const unassigned = notAssigned(issue, result);
 		if (unassigned !== null) fail(repository, unassigned);
-		void follow(repository, issue, workflow, worktree, result.setupSkipped);
+		void follow(repository, worktree.path, () => startSessions(repository, issue, workflow, worktree, result.setupSkipped));
 	}
+
+	/** What a race (./race-runner.ts) does through this runner. */
+	const raceHost: RaceHost = {
+		parts,
+		about,
+		fail: (repository, failure) => fail(repository, failure),
+		leaveWith: (repository, failure) => leaveWith(repository, failure),
+		hold: (repository, task, why) => hold(repository, task, why),
+		stillNext: (repository, task) => stillNext(repository, task),
+		leave: (repository, task, workers) => leave(repository, task, workers),
+		async follow(repository, task, worker, start) {
+			const line = lineOf(repository);
+			line.pulls.delete(worker.worktree);
+			line.seen.delete(worker.worktree);
+			const branch = (await parts.find(repository).catch(() => null))?.worktrees.find(tree => tree.path === worker.worktree)?.branch ?? null;
+			await writeMergeBase(repository, task, { path: worker.worktree, branch } as ReportedWorktree);
+			if (start !== null) void follow(repository, worker.worktree, start);
+		},
+	};
 
 	/** Free the places of the workers that have a pull request, whose agent was seen in this run and neither runs nor sleeps now, or whose agent never started, as when the app quit during setup. */
 	async function freePlaces(repository: string): Promise<void> {
@@ -742,10 +818,14 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		if (!parts.ready()) return;
 		const ended = ({ worktree, place, back }: DispatchedWorker) => (back !== undefined || place === "starting" || line.seen.has(worktree)) && !live.has(worktree) && !line.pending.has(worktree);
 		// One sent back keeps its place beside its pull request, until its turn or its agent ends.
-		const over = [...workers, ...line.unsaved].filter(worker => worker.place !== undefined && ((worker.back === undefined && line.pulls.has(worker.worktree)) || ended(worker)));
+		// A racer with no place, restarted by hand, has stopped again once that session ends too.
+		const restarted = (worker: DispatchedWorker) => worker.place === undefined && isRacing(worker) && !worker.attempt!.stopped && ended(worker);
+		const over = [...workers, ...line.unsaved].filter(worker => restarted(worker) || (worker.place !== undefined && ((worker.back === undefined && line.pulls.has(worker.worktree)) || ended(worker))));
 		if (over.length === 0) return;
 		const freed = new Set(over.map(worker => worker.worktree));
-		const free = (list: readonly DispatchedWorker[]) => list.map(worker => freed.has(worker.worktree) ? withoutPlace(worker) : worker);
+		// A racer (issue 1244) whose agent ended has stopped.
+		const given = (worker: DispatchedWorker): DispatchedWorker => worker.attempt === undefined ? withoutPlace(worker) : { ...withoutPlace(worker), attempt: stoppedAttempt(worker.attempt) };
+		const free = (list: readonly DispatchedWorker[]) => list.map(worker => freed.has(worker.worktree) ? given(worker) : worker);
 		line.unsaved = free(line.unsaved);
 		await parts.saved.change(repository, saved => ({ ...saved, workers: free(saved.workers) }));
 		// One that failed in this run was named then.
@@ -837,15 +917,17 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		};
 	}
 
-	/** A worker sent back is at work once its turn starts, and gives its place up when it ends. One found at its prompt at launch ended it meanwhile. */
+	/** A worker sent back is at work once its turn starts, and gives its place up when it ends. One found at its prompt at launch ended it meanwhile. A racer (issue 1244) has stopped once a turn of its own ends. */
 	async function heardTurn(repository: string, worktree: string, turn: AgentTurn): Promise<void> {
 		const next = (worker: DispatchedWorker): DispatchedWorker => {
+			if (isRacing(worker)) return { ...worker, attempt: attemptAfterTurn(worker.attempt!, turn) };
 			if (worker.back === undefined) return worker;
 			if (turn === "working") return { ...worker, back: "working" };
 			return turn === "ready" && worker.back === "sent" ? worker : withoutPlace(worker);
 		};
 		const { workers } = await parts.saved.read(repository);
-		if (!workers.some(worker => worker.worktree === worktree && worker.back !== undefined)) return;
+		const heard = workers.find(worker => worker.worktree === worktree);
+		if (heard === undefined || JSON.stringify(next(heard)) === JSON.stringify(heard)) return;
 		await changeWorker(repository, worktree, next);
 		pump(repository);
 	}
@@ -887,6 +969,45 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		// Told before anything starts, so the command shown is the one that runs.
 		await tell(repository);
 		return readings;
+	}
+
+	/** Read what became of a repository's races (./race-settle.ts), keep it, and tell the orchestrator's plan in the same write. */
+	async function settleNow(repository: string): Promise<void> {
+		// Another running copy has what is saved: this one would put an old list back.
+		if (parts.elsewhere() !== null) return;
+		const [{ workers }, known] = await Promise.all([parts.saved.read(repository), parts.known(repository)]);
+		if (known === null) return;
+		const listed = new Set(known.worktrees.map(worktree => worktree.path));
+		// A kept one is read again only when its folder is gone, as a rename run again moves it.
+		if (!workers.some(worker => worker.attempt !== undefined && (isRacing(worker) || !listed.has(worker.worktree)))) return;
+		const list = await parts.arenas.list(repository);
+		const read = settledRaces(workers, list, listed);
+		// A race saved while the list was read is not in it, and waits for the next one.
+		const judged = new Set(workers.flatMap(worker => worker.attempt?.arena ?? []));
+		const isJudged = (worker: DispatchedWorker) => worker.attempt === undefined || judged.has(worker.attempt.arena);
+		if (JSON.stringify(read.workers) === JSON.stringify(workers)) return;
+		const [now, live] = await Promise.all([parts.find(repository).catch(() => null), liveIn(repository)]);
+		const line = lineOf(repository);
+		for (const worker of read.kept) line.seen.add(worker.worktree);
+		// A racer that did not start is nothing to say once the person picked.
+		const picked = new Set(read.kept.flatMap(worker => worker.delegated ?? []));
+		line.failures = line.failures.filter(failure => !CREW_FAILED_KINDS.includes(failure.kind) || failure.delegated === undefined || !picked.has(failure.delegated));
+		const branchOf = (path: string) => now?.worktrees.find(tree => tree.path === path)?.branch ?? null;
+		// One whose agent ended with the pick gives its place up.
+		const placed = (worker: DispatchedWorker) => worker.attempt?.kept === true && !live.has(worker.worktree) ? withoutPlace(worker) : worker;
+		await parts.saved.change(repository, saved => {
+			const settled = settledRaces(saved.workers.filter(isJudged), list, listed);
+			const next = { ...saved, workers: [...settled.workers.map(placed), ...saved.workers.filter(worker => !isJudged(worker))] };
+			return saved.crewPlan === undefined ? next : { ...next, crewPlan: withSettledRaces(saved.crewPlan, settled, branchOf) };
+		});
+		await tell(repository);
+		pump(repository);
+	}
+
+	function settle(repository: string): Promise<void> {
+		const line = lineOf(repository);
+		// What could not be read or saved is tried again at the next listing.
+		return line.settling = line.settling.then(() => settleNow(repository)).catch(() => {});
 	}
 
 	/** Change what the workers that started from a blocker's branch are known by, and tell it. */
@@ -962,7 +1083,14 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 			// Before the next queued issue, also with a place freed while the last one was made.
 			await parts.sendBacks?.(repository).catch(() => {});
 			read = await readDue(repository, line) ?? read;
-			const { next: [issue] } = await look(repository);
+			const { next: [issue], waits } = await look(repository);
+			// A race that waits for places has its plans judged now, so none are kept empty for one they hold.
+			if (waits !== null && !has(judged, waits) && !has(line.now, waits)) {
+				await judgePlanOf(repository, waits);
+				judged = [...judged, waits];
+				void tell(repository);
+				continue;
+			}
 			if (issue === undefined || !parts.ready() || line.gone) return;
 			if (!isFix(issue) && !has(read, issue)) {
 				read = await readWaits(repository);
@@ -1016,6 +1144,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 
 	/** Give a held issue another saved agent, in its place in the queue. A model and effort belong to the agent's program, so they go. Answers why not, or null. */
 	async function reassign(repository: string, queued: QueuedTask, agent: string): Promise<string | null> {
+		if (queued.racers !== undefined) return "A race keeps its agents. Remove it and dispatch it again.";
 		const [held] = await judge(repository, [queued]);
 		if (held === null) return `${taskName(queued)} is not held back, so its agent stays.`;
 		const given = ({ model: _model, effort: _effort, ...kept }: QueuedTask): QueuedTask => ({ ...kept, agent });
@@ -1082,6 +1211,21 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		return withQueued(queue, tasks).length > QUEUE_LIMIT ? `A queue holds at most ${QUEUE_LIMIT} issues and quick fixes.` : null;
 	}
 
+	/** Why a task wider than the limit cannot start by itself, or undefined. */
+	const whyTooWide = (task: DispatchTask, limit: number) => placesOf(task) <= limit ? undefined
+		: `A race of ${placesOf(task)} agents needs ${placesOf(task)} places, and Workers at once is ${limit}.`;
+
+	/** Why these races (issue 1244) cannot be queued: too wide, a Timber without arenas, or an agent that may not race. */
+	async function whyNoRace(repository: string, tasks: readonly DispatchTask[], limit: number): Promise<string | null> {
+		const races = tasks.filter(task => task.racers !== undefined);
+		if (races.length === 0) return null;
+		const wide = races.map(task => whyTooWide(task, limit)).find(why => why !== undefined);
+		if (wide !== undefined) return `${wide} Raise it or pick fewer agents.`;
+		const list = await parts.arenas.list(repository);
+		if (list.state !== "listed") return list.state === "unsupported" ? "The Timber found has no arenas for apps." : list.message;
+		return (await judge(repository, races)).find(reason => reason !== null) ?? null;
+	}
+
 	/** A new task in the queue is no longer a failed or dropped one, and is judged and read afresh. */
 	function joined(repository: string, tasks: readonly DispatchTask[]): void {
 		const line = lineOf(repository);
@@ -1098,7 +1242,8 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		async delegate(repository, task, mark) {
 			const other = parts.elsewhere();
 			if (other !== null) return other;
-			const full = await whyNoRoom(repository, isFix(task) ? [task] : [], [task]);
+			const full = await whyNoRoom(repository, isFix(task) ? [task] : [], [task])
+				?? await whyNoRace(repository, [task], (await parts.saved.read(repository)).limit);
 			if (full !== null) return full;
 			try {
 				await parts.saved.change(repository, saved => mark({ ...saved, queue: withQueued(saved.queue, [task]) }));
@@ -1119,7 +1264,8 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 			const [{ agents: saved, agentSignInKinds: kinds }, workflows] = await Promise.all([parts.preferences(), issues.some(issue => issue.workflow !== null) ? parts.workflows(repository) : null]);
 			const why = tasks.map(task => whyNotOffered(task, saved, workflowNamed(workflows, task.workflow), parts.programOf, kinds) ?? whyNotDispatched(task, saved, workflows)).find(reason => reason !== null);
 			if (why !== undefined) return refused(why);
-			const full = await whyNoRoom(repository, fixes, tasks);
+			const full = await whyNoRoom(repository, fixes, tasks)
+				?? await whyNoRace(repository, tasks, limit ?? (await parts.saved.read(repository)).limit);
 			if (full !== null) return refused(full);
 			try {
 				// One already in line keeps its place, so two devices dispatching the same issue make one worktree.
@@ -1143,6 +1289,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		},
 		read: async repository => await parts.includes(repository) ? stateOf(repository) : null,
 		workersChanged: repository => pump(repository),
+		settle,
 		said,
 		sendBack,
 		takeOver,
@@ -1199,6 +1346,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 				const { path, worktrees } = repository;
 				// What could not be written is tried again at the next listing.
 				void followBases(repository).catch(() => {});
+				void settle(path);
 				void (async () => {
 					const { queue } = await look(path);
 					const { current } = lineOf(path);

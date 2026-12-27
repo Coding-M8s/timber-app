@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { PLAN_TEXT, briefLine, describeRowState, rowCommands, workerCommands } from "../../mainview/crew-plan-format";
+import { PLAN_TEXT, briefLine, describeRowState, describeRowWho, rowCommands, workerCommands } from "../../mainview/crew-plan-format";
 import { TRACKER_NAMES } from "../../mainview/issue-format";
 import { useStillPress } from "../../mainview/components/card-addons/still";
 import { type CrewAsk, type CrewPlanView, type CrewRow, REPORT_BRIEF, type RowIssue } from "../../shared/crew-plan";
@@ -10,7 +10,7 @@ import { PLAN_CARD_KEY } from "../orchestration";
 import type { PhoneOrchestration } from "../orchestration-reads";
 import { sendPlanPause, sendPlanTask } from "../plan-send";
 
-export const PLAN_CARD_TEXT = { heading: "Plan", review: "Review", deciding: "Approving\u2026" } as const;
+export const PLAN_CARD_TEXT = { heading: "Plan", review: "Review", deciding: "Approving\u2026", raced: "Runs as a Timber arena." } as const;
 
 /** A row's issue choice in words. */
 export function describeIssueChoice(issue: RowIssue): string {
@@ -18,8 +18,6 @@ export function describeIssueChoice(issue: RowIssue): string {
 	const tracker = issue.tracker === null ? PLAN_TEXT.pickTracker : TRACKER_NAMES[issue.tracker];
 	return issue.kind === "use" ? `${PLAN_TEXT.use}: ${tracker} ${issue.key}` : `${PLAN_TEXT.create}: ${tracker}, ${issue.title}`;
 }
-
-const choiceWords = ({ agent, model, effort }: Pick<CrewRow, "agent" | "model" | "effort">) => [agent, model, effort].filter(Boolean).join(" \u00b7 ");
 
 const Commands = ({ commands }: { commands: readonly string[] }) => commands.map(command => <pre key={command} className="worker-command" data-commands="plan">{command}</pre>);
 
@@ -31,7 +29,7 @@ function Row({ repository, row, at, state }: { repository: string; row: CrewRow;
 	return (
 		<li className="plan-row" data-plan-row={row.id}>
 			<p className="plan-title">{at + 1}. {row.title}</p>
-			<p className="plan-note">{choiceWords(row)}</p>
+			<p className="plan-note">{describeRowWho(row)}</p>
 			<p className="plan-note">{describeIssueChoice(row.issue)}</p>
 			{state !== undefined && <p className="plan-note">{state}</p>}
 			<details className="plan-note">
@@ -39,7 +37,8 @@ function Row({ repository, row, at, state }: { repository: string; row: CrewRow;
 				<p>{briefLine(row.issue)}</p>
 				<p className="plan-brief">{row.brief}</p>
 			</details>
-			<Commands commands={rowCommands(repository, row.issue)} />
+			{/* A race's (issue 1244) command names its agents' tools, which the review reads. */}
+			{row.racers === undefined ? <Commands commands={rowCommands(repository, row.issue)} /> : <p className="plan-note">{PLAN_CARD_TEXT.raced}</p>}
 		</li>
 	);
 }
@@ -59,7 +58,7 @@ function Asked({ repository, ask, off, onAsk }: { ask: CrewAsk } & Omit<AsksProp
 	return (
 		<li className="plan-row">
 			<p className="plan-title">{ask.worker}</p>
-			<p className="plan-note">{choiceWords(ask)}</p>
+			<p className="plan-note">{describeRowWho(ask)}</p>
 			<p className="plan-note">{ask.reason}</p>
 			<p className="plan-brief">{ask.brief}</p>
 			<Commands commands={workerCommands(repository, ask.worker)} />

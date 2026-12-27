@@ -2386,7 +2386,8 @@ started before you approve.
 
 - **Each task** has a number, which is the order they start in, a title, the
   brief, its issue choice, agent, model and effort, and the commands it runs.
-  Every part can be edited, and a task can be moved up or down or removed.
+  Every part can be edited, and a task can be moved up or down or removed. A
+  task can also be a race (see [Racing a task](#racing-a-task)).
 - **The issue choice** is one of three: "Use an issue" (tracker and number or
   key), "Create an issue first" (tracker, title and body, all shown), or "No
   issue" (a branch name). "Create an issue first" creates it only on approval.
@@ -2759,6 +2760,47 @@ issues with one press (issue 1091).
   has 6% left. Resets 3:45 PM.", and its button reads "Start anyway", on the
   desktop and on a phone. One whose limits cannot be read starts as any
   other, and its note ends "Plan limit unknown".
+
+### Racing a task
+
+Several agents can try the same hard task, and you keep the best (issue
+1244). A ticked row of the Dispatch dialog, and a task of the orchestrator's
+plan, has a "Race" box.
+
+- **The agents.** With it ticked, the row lists two or more agents, each with
+  its model and effort. "Add agent" adds one, up to what an arena takes. The
+  same agent may be listed twice. An agent an arena cannot run is off in the
+  list, and a line under the fields says why: its provider's rule, a command
+  with its own arguments, path, or config folder, or a Timber that does not
+  run it. A race runs no workflow.
+- **The commands** are `timber arena new` and then the command that assigns
+  the issue to you, which `arena new` cannot do.
+- **It takes a place for each agent** of Workers at once. A race wider than
+  the limit cannot be dispatched. A queued one that waits for places is not
+  passed by the tasks behind it. Its queue line reads "Race of Claude Code
+  and Codex, when a place is free".
+- **The arena** is Timber's own, named by the issue, with its screens and
+  safety rules. Each agent is sent the task, and told to open no pull
+  request. An arena that is there already is never written over, and nothing
+  is created for an issue someone else has.
+- **The board** shows one card for the race, under Working or Needs you: each
+  attempt with its agent, state, and questions, "Open" for each, and "Open
+  arena". It needs you when one agent does, and once every agent stopped,
+  when it reads "Pick a winner". An agent that waits at its prompt keeps its
+  place until the pick or the end of its session. One whose agent reports no
+  status counts as stopped only when its session ends.
+- **You pick the winner** in the arena, with Keep, as in any arena. Nothing is
+  removed before that. A pick made in a terminal or on a phone counts too.
+  The kept attempt is then an ordinary worker.
+- **In a plan,** the orchestrator is told once every agent stopped, with what
+  each reported and its branch, and may recommend one (`timber crew send`
+  with `recommend <label> <reason>`). The card shows it. It can send the
+  racers nothing else, and their questions go to you alone. Once you pick,
+  the rest of the plan goes on with the winner's branch.
+- **On a phone** a plan's race is shown with its agents, models, and effort,
+  and approved as it is; its agents are changed at the desktop. A race cannot
+  be started from the phone's Dispatch screen, and the phone board has no
+  race card of its own yet.
 
 ## Workspace
 

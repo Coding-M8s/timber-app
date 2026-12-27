@@ -6590,6 +6590,33 @@ so it goes on when the window reloads, and a phone can ask for it later
     base dialog with the ref filled in, and nothing runs until pressed there.
     Timber rebases with no `--onto`, so after a squash merge or an amended
     blocker Git may stop on the blocker's old commits.
+- **A race (issue 1244).** A task with `racers` in place of an `agent` is run
+  by `makeRace` in `src/shared/race-runner.ts`, from the same queue and loop.
+  It makes no worktree itself: it reads the arena list and the issue's
+  assignee, then asks `newArena` for one arena named by the issue's selector,
+  saves a worker for each attempt in one write, assigns the issue with
+  `updateIssue`, and opens a session in each ready attempt. Each worker has
+  `attempt: { arena, label }`. `src/shared/race.ts` (pure) judges the agents
+  (`judgeRacer`): only what an arena can carry, a tool, a model, and an effort.
+  - **Places.** `placesOf` counts a queued race as its racers. The queue's
+    first task that could start waits for that many, and nothing behind it
+    passes.
+  - **Stopped.** `attempt.stopped` is set when a turn that worked ends, when a
+    session is restored, or when it ends, and cleared by working again. The
+    first prompt at launch does not count.
+  - **At a plan limit (issue 1247).** A racer is offered no takeover: its
+    arena holds that agent's try. The kept one is offered one as any worker.
+  - **The pick** is Timber's. `settle` reads the arena list at each listing of
+    the repository, which follows a pick, and `settledRaces` in
+    `src/shared/race-settle.ts` (pure) keeps the winner's worker where Timber
+    moved it and drops the rest, so a pick in a terminal and a rename run
+    again come out the same. `forgetRemoved` leaves attempts alone, so a
+    loser's worktree going says nothing by itself.
+  - **After a quit** in the middle of making one, the arena is found there and
+    nothing is created again: the task fails naming it.
+  - **A phone** cannot send `racers`: its request reader refuses the key. The
+    queue line carries the race's `commands`, since a phone does not know the
+    agents' tools.
 - **What goes wrong.** `DispatchFailure`: `not-created` with Timber's reason, or
   whoever else has the issue; the other kinds name the worktree that is there.
   `closed` and `linked` say that an issue left the queue because it was closed

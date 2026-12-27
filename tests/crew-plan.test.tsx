@@ -5,7 +5,8 @@ import { createMockEngine, sampleRepositories } from "../src/mainview/engine/moc
 import { orchestratorIn } from "../src/mainview/components/Orchestrator";
 import { StoreProvider } from "../src/mainview/store/react";
 import { createAppStore } from "../src/mainview/store/store";
-import { PLAN_TEXT, briefLine, changedIssue, describeRowState, editedRow, hasPlanToShow, movedRow, rowCommands, workerCommands } from "../src/mainview/crew-plan-format";
+import { PLAN_TEXT, briefLine, changedIssue, describeRowState, describeRowWho, editedRow, hasPlanToShow, movedRow, rowCommands, workerCommands } from "../src/mainview/crew-plan-format";
+import { raceChange, sentRow } from "../src/mainview/crew-plan-rows";
 import { type CrewPlanView, type CrewRow, matchDelegation, parsePlanFile, parseWorker, readCrewPlanSaved, sameWorker } from "../src/shared/crew-plan";
 import { type DispatchState, readDispatchRequest } from "../src/shared/dispatch";
 import { manualClock } from "./support/clock";
@@ -178,5 +179,46 @@ describe("the card over the app's store", () => {
 		expect(await engine.crewReply(request)).toMatchObject({ decision: "rejected", text: "Later." });
 		await settle();
 		expect(shown()).toBe("");
+	});
+});
+
+describe("a raced task (issue 1244)", () => {
+	const agents = [{ name: "Codex", command: "codex" }, { name: "Claude Code", command: "claude" }];
+	const racers = [{ agent: "Codex" }, { agent: "Claude Code", model: "opus" }];
+	const raced = row({ agent: "", racers });
+	const from = { agents, locations: null, signIns: null, kinds: {}, lists: {} };
+
+	test("shows the arena command and the assignee one, also for an issue not made yet", () => {
+		const [arena, assign, ...rest] = rowCommands(REPOSITORY, raced.issue, { racers, agents });
+		expect(rest).toEqual([]);
+		expect(arena).toStartWith("timber arena new --tool=codex --runs=1 --tool=claude ");
+		expect(arena).toEndWith("-- github:12");
+		expect(assign).toBe("timber __app-issue-update --tracker=github --assignee=me -- 12");
+		const unmade = rowCommands(REPOSITORY, fresh.issue, { racers, agents });
+		expect(unmade).toHaveLength(3);
+		expect(unmade[1]).toEndWith("-- github:<the new issue>");
+		expect(unmade[2]).toEndWith("-- <the new issue>");
+	});
+
+	test("the card has each agent's fields, and unticking Race gives the row back to the first", () => {
+		const markup = card({ view: view({ proposed: proposed([raced]) }), agents });
+		expect(markup).toContain('aria-label="Race task 1"');
+		expect(markup).toContain('aria-label="Agent for task 1, racer 2"');
+		expect(markup).not.toContain('aria-label="Agent for task 1"');
+		expect(markup).toContain("timber arena new");
+		expect(editedRow(raced, raceChange(raced, null))).toEqual(row({ agent: "Codex" }));
+		expect(editedRow(row({ model: "gpt" }), raceChange(row({ model: "gpt" }), [{ agent: "Codex" }, { agent: "Claude Code", fields: { agent: "claude", model: "opus", effort: "" } }]))).toEqual(raced);
+		expect(sentRow(raced, from)).toEqual(raced);
+	});
+
+	test("once approved it names its agents, and says it races, then that it waits for the person's pick", () => {
+		const approved = { ...raced, delegatedBy: "r1" };
+		const workers = (attempt: object) => dispatches({ workers: ["codex-1", "claude-1"].map(label => ({ tracker: "github", key: "12", worktree: `/w/${label}`, agent: label, workflow: null, attempt: { arena: "gh-12", label, ...attempt } })) });
+		expect(describeRowState(approved, workers({}))).toBe("Racing");
+		expect(describeRowState(approved, workers({ stopped: true }))).toBe("Pick a winner");
+		// One racer that did not start is not the row's failure.
+		const failed = { ...workers({}), failures: [{ tracker: "github" as const, key: "12", delegated: "GH-12", kind: "agent" as const, message: "No.", worktree: "/w/codex-1" }] };
+		expect(describeRowState(approved, failed)).toBe("Racing");
+		expect(describeRowWho(raced)).toBe("Race: Codex; Claude Code \u00b7 opus");
 	});
 });

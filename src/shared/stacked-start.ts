@@ -1,3 +1,4 @@
+import { describeCommandLine } from "./command-line";
 import type { Blocker, SuggestedIssue } from "./issue-search";
 import type { Repository, SavedBase, Worktree } from "./model";
 import type { PullRequestEntry } from "./pull-requests";
@@ -53,6 +54,9 @@ export const sameAddress = (one: string, other: string) => address(one) === addr
 /** Whether a branch name, from Git or a tracker, can go into a command as it is. */
 const isBranch = (value: unknown): value is string => typeof value === "string" && !value.startsWith("-") && branchProblem(value) === null;
 
+/** What is run after `timber new` for a start from a blocker's branch: Timber makes up the new branch's name. */
+export const mergeBaseCommand = ({ branch }: Pick<StackFrom, "branch">) => describeCommandLine(["git", "config", "branch.NEW-BRANCH.gh-merge-base", branch]);
+
 export const isLocalStart = ({ base }: Pick<StackFrom, "base">) => base.startsWith("refs/heads/");
 
 /** A start as it crossed the bridge or sat in the settings file, with its own fields alone, or null. */
@@ -82,10 +86,15 @@ export function readWorkerStack(value: unknown): WorkerStack | null {
 	};
 }
 
+/** The arena a branch is an attempt of, as Timber names one (`arena/<name>/<label>`), or null. */
+const arenaOfBranch = (branch: string) => /^arena\/([^/]+)\/[^/]+$/.exec(branch)?.[1] ?? null;
+
 /** The linked worktrees of a blocker that are on a branch. The primary checkout is never one. */
 function worktreesOf(url: string, { path, worktrees }: StartListing["repository"]): (Worktree & { branch: string })[] {
-	return worktrees.filter((worktree): worktree is Worktree & { branch: string } =>
+	const linked = worktrees.filter((worktree): worktree is Worktree & { branch: string } =>
 		worktree.path !== path && worktree.branch !== null && worktree.issue?.kind === "linked" && sameAddress(worktree.issue.url, url));
+	// Several attempts of one arena are a race nobody picked in (issue 1244): none of them is the blocker's branch yet.
+	return linked.filter(({ branch }) => arenaOfBranch(branch) === null || linked.filter(other => arenaOfBranch(other.branch) === arenaOfBranch(branch)).length === 1);
 }
 
 /**

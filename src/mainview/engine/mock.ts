@@ -1796,14 +1796,14 @@ export function createMockEngine(
 		listed: path => current.find(repository => repository.path === path && repository.available),
 		timber: () => currentTimber(),
 		// As Timber's `git worktree add -b` would: each attempt is listed from now on, in Timber's order.
-		addWorktree: (repositoryPath, path, branch) => {
+		addWorktree: (repositoryPath, path, branch, issue) => {
 			current = current.map(repository => repository.path !== repositoryPath ? repository : {
 				...repository,
 				worktrees: inTimberOrder([...repository.worktrees, {
 					id: worktreeId(`${repositoryPath}/.git`, { path, canonicalPath: path }),
 					path, canonicalPath: path, branch, head: "2222222222222222222222222222222222222222",
 					primary: false, detached: false, locked: false, prunable: false, pathExists: true,
-					changes: { kind: "known", modified: [], untracked: [] }, base: { kind: "unassigned" }, sync: { kind: "unpublished" }, issue: null, baseCounts: null,
+					changes: { kind: "known", modified: [], untracked: [] }, base: { kind: "unassigned" }, sync: { kind: "unpublished" }, issue, baseCounts: null,
 				}]),
 			});
 		},
@@ -1899,7 +1899,8 @@ export function createMockEngine(
 	const dispatchesOf = (repository: string): SavedDispatches => {
 		const saved = savedDispatches.get(repository) ?? { workers: [], queue: [], limit: WORKERS_AT_ONCE };
 		const listed = current.find(candidate => candidate.path === repository)?.worktrees.map(worktree => worktree.path) ?? [];
-		return structuredClone({ ...saved, workers: saved.workers.filter(worker => listed.includes(worker.worktree)) });
+		// As the main process does, a race's (issue 1244) are left to its arena.
+		return structuredClone({ ...saved, workers: saved.workers.filter(worker => worker.attempt !== undefined || listed.includes(worker.worktree)) });
 	};
 	const dispatchStore: DispatchParts["saved"] = {
 		read: async repository => dispatchesOf(repository),
@@ -1939,6 +1940,8 @@ export function createMockEngine(
 		listIssues: request => engine.listIssues(request),
 		readIssueDetails: request => engine.readIssueDetails(request),
 		searchIssues: request => engine.searchIssues(request),
+		arenas: { list: repository => engine.listArenas(repository), tools: repository => engine.listArenaTools(repository), create: request => engine.newArena(request) },
+		updateIssue: (repository, key, update) => engine.updateIssue(repository, key, update),
 		tell: next => {
 			crewPlans.dispatchTold(next);
 			void followUps.look(next.repository);
@@ -2081,6 +2084,8 @@ export function createMockEngine(
 			if (seeArenas(repository, list)) checkSidebar();
 			return list;
 		},
+		// The main process reads a pick at the listing that follows it, which the mock does not make.
+		pickArena: request => arenas.pickArena(request).finally(() => dispatches.settle(request.repository)),
 		// As the main process does: a color left from an earlier arena of the same name goes.
 		async newArena(request) {
 			const result = await arenas.newArena(request);

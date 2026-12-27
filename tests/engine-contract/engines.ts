@@ -331,6 +331,7 @@ function bunEngineBy(by: By): EngineFactory {
 		const keyPlaces = createKeyPlaces(dirname(settingsFile), keys);
 		const contractPreferences = { ...preferences, load: async () => ({ ...await preferences.load(), agents: CONTRACT_AGENTS }) };
 		const dispatched = createDispatchedWorkers(settings, environment);
+		const arenaCommands = createArenaCommands({ timber: async () => timber, isListed: path => repositories.includes(path), endSessionsIn: async () => [], runningIn: async () => [], environment });
 		// The scene has no tracker, so no issue can be dispatched there: the suites check the refusals and the reads. What a dispatch does is tests/dispatch-runner.test.ts's.
 		const dispatches = createDispatches({ repositories, preferences: contractPreferences, terminals: sessionParts.terminals }, {
 			saved: dispatched,
@@ -348,6 +349,8 @@ function bunEngineBy(by: By): EngineFactory {
 			listIssues: noTracker,
 			readIssueDetails: noTracker,
 			searchIssues: noTracker,
+			arenas: arenaCommands,
+			updateIssue: async () => ({ outcome: "failed", reason: "failed", message: "The scene has no tracker.", detail: null }),
 		});
 		// The reads and the refusals. When one is typed is tests/follow-up-runner.test.ts's.
 		const followUps = createFollowUps({ repositories, preferences: contractPreferences, terminals: sessionParts.terminals }, {
@@ -415,7 +418,7 @@ function bunEngineBy(by: By): EngineFactory {
 			// The saved agents as the terminals have them, so what each runs is answered beside whether it was found.
 			preferences: { ...preferences, load: async () => ({ ...await preferences.load(), agents: CONTRACT_AGENTS }) },
 			// For the model lists alone: no suite runs an arena.
-			arenas: createArenaCommands({ timber: async () => timber, isListed: path => repositories.includes(path), endSessionsIn: async () => [], runningIn: async () => [], environment }),
+			arenas: arenaCommands,
 			speech: speech.service,
 			afterPreferencesSaved: (before, after) => followSpeechSwitch(speech.service, before, after),
 			recordings,

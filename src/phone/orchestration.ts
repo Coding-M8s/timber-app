@@ -9,7 +9,7 @@ import type { PullRequestList } from "../shared/pull-requests";
 import type { TerminalSession } from "../shared/terminal";
 import { type BoardGroup, WORKER_GROUP_ORDER, describeWorkerSummary } from "../shared/worker-groups";
 import { describeStarting } from "../mainview/dispatch-format";
-import { HELD_ON_PHONE, PLAN_UNKNOWN, type QueuedRow, STARTS_WITH_PLACE, describeLimit, describeWait, limitOf, limitWords, queuedRows } from "../mainview/dispatch-queue-format";
+import { HELD_ON_PHONE, HELD_RACE_ON_PHONE, PLAN_UNKNOWN, type QueuedRow, STARTS_WITH_PLACE, describeLimit, describeWait, limitOf, limitWords, queuedRows } from "../mainview/dispatch-queue-format";
 import { type WorkerTile, needsYouCount, orchestrates, questionsIn, workersOf } from "../mainview/orchestration-format";
 import { ORCHESTRATOR_TEXT, describeRunningOrchestrator, orchestratorTarget } from "../mainview/orchestrator-format";
 import { seenIn } from "../mainview/seen-status";
@@ -183,7 +183,7 @@ export function phoneBoard(repository: Repository, sources: PhoneWorkerSources):
 
 /** What a queued issue waits for: what blocks it, a free place, its plan's limit, or nothing any more once Start now was pressed. A held one says why, and what to do. */
 export const describeQueuedWait = ({ line, note, starting }: Pick<QueuedRow, "line" | "note" | "starting">): string => {
-	if (line.held !== undefined) return `${line.held} ${HELD_ON_PHONE}`;
+	if (line.held !== undefined) return `${line.held} ${line.racers === undefined ? HELD_ON_PHONE : HELD_RACE_ON_PHONE}`;
 	if (starting) return note;
 	const blocked = isFix(line) ? null : describeWait(line);
 	if (line.limit !== undefined) return [describeLimit(line.limit), blocked].filter(part => part !== null).join(" ");

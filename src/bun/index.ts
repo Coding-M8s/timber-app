@@ -1204,6 +1204,9 @@ const dispatches = createDispatches({ repositories, preferences, terminals }, {
 	listIssues: request => issueLists.list(request),
 	readIssueDetails: request => issueDetails.read(request),
 	searchIssues: request => issueSearch.search(request),
+	// A race (issue 1244) runs as an arena, and its issue is assigned by the tracker's update.
+	arenas: { list: repository => coloredArenas.list(repository), tools: repository => arenas.tools(repository), create: request => coloredArenas.create(request) },
+	updateIssue: (repository, key, update) => bots.updateIssue(repository, key, update),
 	sendBacks: async repository => madeFollowUps?.look(repository),
 });
 /** Every read of the pull requests, a phone's too, also tells Dispatch which workers have one (issue 1092). */

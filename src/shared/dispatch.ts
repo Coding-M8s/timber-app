@@ -7,6 +7,8 @@ import { ISSUE_TRACKERS, issueLinkSelector } from "./issue-trackers";
 import { type DispatchFix, type FixRef, briefProblem, readDispatchFix } from "./quick-fix";
 import type { IssueTracker, NewWorktreeRequest, Worktree } from "./model";
 import type { QueuedTask } from "./dispatch-queue";
+import { type RaceAttempt, readRaceAttempt } from "./race-attempt";
+import { type Racer, racersOf, readRacers } from "./racers";
 import { type StackFrom, type WorkerStack, readStackFrom, readWorkerStack } from "./stacked-start";
 import type { OpenTerminalRequest } from "./terminal";
 import { type Workflow, type WorkflowList, isWorkflowName, workflowPromptOf } from "./workflows";
@@ -42,6 +44,8 @@ export interface DispatchIssue extends IssueRef, ModelChoice {
 	brief?: string;
 	/** The worker's name in that plan (./crew-plan.ts), so the app started it and judges it as such. No request sets it. */
 	delegated?: string;
+	/** A race (issue 1244): these agents try it, each in an attempt of a Timber arena. `agent` and `workflow` are then null. */
+	racers?: Racer[];
 }
 
 /** A quick fix as it is queued and kept: a person's own, or one of the orchestrator's plan. */
@@ -87,6 +91,8 @@ export type DispatchedWorker = DispatchTask & {
 	report?: string;
 	/** The last question of its that was answered, and by whom (issue 1242). */
 	lastAnswer?: WorkerAnswer;
+	/** Set for one that is an attempt of a race (issue 1244). */
+	attempt?: RaceAttempt;
 };
 
 /** An answered question as its card says it, each part cut short. */
@@ -224,9 +230,14 @@ export function dispatchAgentsOf(agents: readonly AgentSetting[], locations: rea
 /**
  * Where Dispatch stands as a phone is told it (issue 1093): without what went
  * wrong, which holds what commands printed, and without what workers reported
- * and were answered (issue 1242), none of which the phone's board shows.
+ * and were answered (issue 1242), and what the orchestrator recommends of a
+ * race (issue 1244), none of which the phone's board shows.
  */
-export const dispatchesForPhone = (state: DispatchState): DispatchState => ({ ...state, failures: [], workers: state.workers.map(({ report: _report, lastAnswer: _answer, ...worker }) => worker) });
+export const dispatchesForPhone = (state: DispatchState): DispatchState => ({ ...state, failures: [], workers: state.workers.map(({ report: _report, lastAnswer: _answer, attempt, ...worker }) => {
+	if (attempt === undefined) return worker;
+	const { recommended: _recommended, ...shown } = attempt;
+	return { ...worker, attempt: shown };
+}) });
 
 /** The plan limit that keeps a queued task from starting (issue 1230): why, and when it resets, or null when the client did not say. */
 export interface PlanLimit {
@@ -246,6 +257,8 @@ export type QueueLine = QueuedTask & {
 	held?: string;
 	limit?: PlanLimit;
 	limitUnknown?: true;
+	/** What a race (issue 1244) will run, as the desktop says it: a phone does not know its agents' tools. */
+	commands?: string[];
 };
 
 /** Whether two name the same issue. A Jira or Linear key is the same in any case, as Timber reads it. */
@@ -325,7 +338,15 @@ export function readDispatchIssue(value: unknown): DispatchIssue | null {
 	const choice = readModelChoice(value as Record<string, unknown>);
 	if ((workflow !== null && !isWorkflowName(workflow)) || (agent !== null && !isName(agent)) || choice === null) return null;
 	const stack = readFrom((value as Record<string, unknown>).from);
-	return stack === null ? null : { ...issue, workflow, agent, ...choice, ...stack };
+	const race = readRace(value as Record<string, unknown>, choice);
+	return stack === null || race === null ? null : { ...issue, workflow, agent, ...choice, ...stack, ...race };
+}
+
+/** A request's `racers`: nothing when it has none, and null when they cannot be read or stand beside one agent or workflow. */
+function readRace({ racers, agent, workflow }: Record<string, unknown>, choice: ModelChoice): { racers?: Racer[] } | null {
+	if (racers === undefined) return {};
+	const read = readRacers(racers);
+	return read === null || agent !== null || workflow !== null || hasChoice(choice) ? null : { racers: read };
 }
 
 /** A request's `from`: nothing when it has none, and null when it has one that cannot be read. */
@@ -377,6 +398,11 @@ function whyNotChosen(issue: DispatchTask, agents: readonly AgentSetting[], work
 
 /** Why an issue's workflow and agent cannot start as chosen, from the saved agents and the workflows as read now, or null when they can. */
 export function whyNotDispatched(issue: DispatchTask, agents: readonly AgentSetting[], workflows: WorkflowList | null): string | null {
+	// The rest of what a race needs is judged with Timber's arena tools (./race.ts).
+	if (issue.racers !== undefined) {
+		const gone = issue.racers.find(racer => findAgent(agents, racer.agent) === null);
+		return gone === undefined ? null : `There is no agent named ${gone.agent} in Settings, Agents.`;
+	}
 	if (issue.agent !== null && findAgent(agents, issue.agent) === null) return `There is no agent named ${issue.agent} in Settings, Agents.`;
 	if (issue.workflow === null) return issue.agent === null ? `No agent was picked for ${taskName(issue)}.` : whyNotChosen(issue, agents, null);
 	if (workflows?.ok !== true) return workflows?.message ?? "The workflows were not read.";
@@ -393,7 +419,7 @@ const WORKER_LIMIT = 200;
 
 /** A worker's task, with its own fields alone. */
 const taskOf = (task: DispatchTask): DispatchTask => {
-	const own = { ...choiceOf(task), ...plannedOf(task) };
+	const own = { ...choiceOf(task), ...plannedOf(task), ...racersOf(task) };
 	return isFix(task)
 		? { branch: task.branch, brief: task.brief, agent: task.agent, workflow: null, ...own }
 		: { tracker: task.tracker, key: task.key, workflow: task.workflow, agent: task.agent, ...own, ...(task.from === undefined ? {} : { from: task.from }) };
@@ -422,8 +448,8 @@ function placeOf(place: unknown, back: unknown): Pick<DispatchedWorker, "place" 
 
 /** The workers with one more, in place of an earlier one of the same worktree. */
 export function withDispatchedWorker(workers: readonly DispatchedWorker[], added: DispatchedWorker): DispatchedWorker[] {
-	const { worktree, place, back, from } = added;
-	return [...workers.filter(worker => worker.worktree !== worktree), { worktree, ...taskOf(added), ...placeOf(place, back), ...(from === undefined ? {} : { from }), ...saidBy(added) }].slice(-WORKER_LIMIT);
+	const { worktree, place, back, from, attempt } = added;
+	return [...workers.filter(worker => worker.worktree !== worktree), { worktree, ...taskOf(added), ...placeOf(place, back), ...(from === undefined ? {} : { from }), ...saidBy(added), ...(attempt === undefined ? {} : { attempt }) }].slice(-WORKER_LIMIT);
 }
 
 /** A repository's dispatched workers from the settings file. One that cannot be read is dropped on its own. */
@@ -431,10 +457,11 @@ export function readDispatchedWorkers(value: unknown): DispatchedWorker[] {
 	if (!Array.isArray(value)) return [];
 	return value.reduce<DispatchedWorker[]>((workers, entry) => {
 		const task = readSavedTask(entry);
-		const { worktree, place, back, from, report, lastAnswer } = (task === null ? {} : entry) as { worktree?: unknown; place?: unknown; back?: unknown; from?: unknown; report?: unknown; lastAnswer?: unknown };
+		const { worktree, place, back, from, report, lastAnswer, attempt } = (task === null ? {} : entry) as { worktree?: unknown; place?: unknown; back?: unknown; from?: unknown; report?: unknown; lastAnswer?: unknown; attempt?: unknown };
+		const raced = readRaceAttempt(attempt);
 		const stack = readWorkerStack(from);
 		const answer = readWorkerAnswer(lastAnswer);
 		const said = saidBy({ ...(typeof report === "string" ? { report } : {}), ...(answer === null ? {} : { lastAnswer: answer }) });
-		return task !== null && isTaggablePath(worktree) ? withDispatchedWorker(workers, { ...task, worktree, ...placeOf(place, back), ...(stack === null ? {} : { from: stack }), ...said }) : workers;
+		return task !== null && isTaggablePath(worktree) ? withDispatchedWorker(workers, { ...task, worktree, ...placeOf(place, back), ...(stack === null ? {} : { from: stack }), ...said, ...(raced === null ? {} : { attempt: raced }) }) : workers;
 	}, []);
 }

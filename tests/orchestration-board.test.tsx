@@ -307,7 +307,7 @@ describe("the board's view", () => {
 		worktree: worktree("/w/a"), questions: [], key: "#1", title: "Fix the thing", session: null, status: null, seen: false, words: "Not started", agent: null, workflow: null, brief: null, name: "a",
 		note: "No agent runs in this worktree.", changes: ["Clean"], pull: null, group: "idle", ...fields,
 	});
-	const view = (workers: WorkerTile[], more: Partial<OrchestrationBoardViewProps> = {}) => renderToStaticMarkup(<OrchestrationBoardView name="timber" workers={workers} limit={3} limitText={{ workflow: null, before: "At most" }} onLimit={() => {}} onStart={() => {}} onRemove={() => {}} onAgent={() => {}} onCopyBrief={() => {}} {...more} onDispatch={() => {}} onOpen={() => {}} onOpenPullRequest={() => {}} />);
+	const view = (workers: WorkerTile[], more: Partial<OrchestrationBoardViewProps> = {}) => renderToStaticMarkup(<OrchestrationBoardView name="timber" workers={workers} limit={3} limitText={{ workflow: null, before: "At most" }} onLimit={() => {}} onStart={() => {}} onRemove={() => {}} onAgent={() => {}} onCopyBrief={() => {}} onOpenArena={() => {}} {...more} onDispatch={() => {}} onOpen={() => {}} onOpenPullRequest={() => {}} />);
 
 	test("with no workers, says so and names Start work on the Issues board", () => {
 		const markup = view([]);
@@ -572,5 +572,48 @@ describe("showing the Orchestration board", () => {
 		expect(boardShown(onScreen(store.getState()))).toBe(TIMBER);
 		store.openOrchestration("/work/not-listed");
 		expect(boardShown(onScreen(store.getState()))).toBe(TIMBER);
+	});
+});
+
+describe("a race's card (issue 1244)", () => {
+	const repository = repositoryOf([worktree("/w/claude", { issue: linked("12") }), worktree("/w/codex", { issue: linked("12") }), worktree("/w/other", { issue: linked("2") })]);
+	const arenas = {
+		state: "listed",
+		arenas: [{
+			name: "gh-12", outcome: "read", base: { ref: "refs/heads/main", commit: "abc" }, createdAt: null, ticket: "github:12", active: false, winner: null,
+			attempts: ["claude", "codex"].map(tool => ({ label: `${tool}-1`, tool, preset: tool, model: null, effort: null, branch: `arena/gh-12/${tool}-1`, path: `/w/${tool}`, state: "launched", stage: "launched", git: "ok", archive: null })),
+		}],
+	} as ArenaList;
+	const dispatched = (attempt: Record<string, unknown> = {}) => ({
+		repository: TIMBER, queue: [], starting: [], failures: [], limit: 3, taken: 2, notOffered: [], paused: false,
+		workers: ["claude", "codex"].map(tool => ({ tracker: "github", key: "12", worktree: `/w/${tool}`, agent: tool === "claude" ? "Claude Code" : "Codex", workflow: null, place: true, attempt: { arena: "gh-12", label: `${tool}-1`, ...attempt } })),
+	}) as unknown as NonNullable<WorkerSources["dispatches"]>;
+	const read = (fields: Partial<WorkerSources> & { sessions?: TerminalSession[] } = {}) => workersOf(repository, sources({ arenas, dispatches: dispatched(), ...fields }));
+	const working = ["claude", "codex"].map(tool => session(tool, `/w/${tool}`, { status: { state: "working" } as TerminalSession["status"] }));
+
+	test("one card stands for every agent, counted once, and it needs you when one does", () => {
+		const [race, other, ...rest] = read({ sessions: working });
+		expect(rest).toEqual([]);
+		expect(other!.key).toBe("#2");
+		expect([race!.key, race!.words, race!.group, race!.name]).toEqual(["#12", "2 agents racing", "working", "Arena gh-12"]);
+		expect(race!.race!.members.map(member => [member.label, member.worker.worktree.path])).toEqual([["claude-1", "/w/claude"], ["codex-1", "/w/codex"]]);
+		const [asking] = read({ sessions: [working[0]!, session("codex", "/w/codex", { status: { state: "blocked", kind: "permission" } as TerminalSession["status"] })] });
+		expect([asking!.group, needsYouCount([asking!])]).toEqual(["needs-you", 1]);
+	});
+
+	test("once every agent stopped it asks the person to pick, with what the orchestrator recommends", () => {
+		const [race] = read({ dispatches: dispatched({ stopped: true, recommended: { label: "codex-1", reason: "Its tests pass." } }) });
+		expect([race!.words, race!.group]).toEqual(["Pick a winner", "needs-you"]);
+		const markup = renderToStaticMarkup(<OrchestrationBoardView name="timber" workers={[race!]} limit={3} limitText={{ workflow: null, before: "At most" }} onLimit={() => {}} onStart={() => {}} onRemove={() => {}} onAgent={() => {}} onCopyBrief={() => {}} onOpenArena={() => {}} onDispatch={() => {}} onOpen={() => {}} onOpenPullRequest={() => {}} />);
+		expect(markup).toContain("Open arena");
+		expect(markup).toContain("claude-1 \u00b7 Claude Code");
+		expect(markup).toContain("The orchestrator recommends codex-1: Its tests pass.");
+		expect(markup.match(/<article/g)).toHaveLength(1);
+	});
+
+	test("the kept attempt is a worker as any other, though its arena is still listed", () => {
+		const state = dispatched();
+		state.workers = state.workers.slice(1).map(worker => ({ ...worker, attempt: { arena: "gh-12", label: "codex-1", kept: true } }));
+		expect(read({ dispatches: state }).map(worker => [worker.worktree.path, worker.race])).toEqual([["/w/codex", undefined], ["/w/other", undefined]]);
 	});
 });

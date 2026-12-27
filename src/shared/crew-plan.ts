@@ -8,6 +8,8 @@ import type { DispatchFailure, DispatchTask } from "./dispatch";
 import { type ProgramOf, savedCommand, whyAppStartsNoAgent } from "./dispatch-offer";
 import { CREW_VARIABLE, REPORT_FILE } from "./crew";
 import { ISSUE_TRACKERS, issueLinkSelector } from "./issue-trackers";
+import { judgeRace, raceBranchProblem } from "./race";
+import { type Racer, racersOf, readRacers } from "./racers";
 import type { IssueTracker } from "./model";
 import { briefProblem, fixBranchProblem } from "./quick-fix";
 import { pasteProblem } from "./terminal";
@@ -49,10 +51,12 @@ export interface CrewRow extends ModelChoice {
 	title: string;
 	brief: string;
 	issue: RowIssue;
-	/** A saved agent's name, or "" for none. */
+	/** A saved agent's name, or "" for none, as for a race. */
 	agent: string;
 	/** Who takes over when the task's agent stops at its plan limit (issue 1247), a saved agent of another provider. Approving the plan approves it. */
 	fallback?: Role;
+	/** The person made this task a race (issue 1244): these agents try it, and they keep one. */
+	racers?: Racer[];
 	/** Why its issue may have been made already, though Timber did not say which. It holds approval until the person decides. */
 	unsure?: string;
 	/** The request id of the `delegate` that queued it. Once set, the row is used up. */
@@ -214,7 +218,7 @@ export function rowTask(row: CrewRow): DispatchTask | null {
 	const worker = rowWorker(row);
 	if (worker === null) return null;
 	const { issue, agent, brief } = row;
-	const shared = { agent, workflow: null, brief, delegated: worker, ...choiceOf(row) };
+	const shared = { agent: row.racers === undefined ? agent : null, workflow: null, brief, delegated: worker, ...choiceOf(row), ...racersOf(row) };
 	return issue.kind === "none" ? { branch: issue.branch, ...shared } : issue.kind === "use" ? { tracker: issue.tracker, key: issue.key, ...shared } : null;
 }
 
@@ -225,7 +229,11 @@ export interface RowRules {
 }
 
 /** Why the app may not start an agent for a task by itself, or cannot start it as chosen, or null. */
-export function rowAgentProblem(choice: Pick<CrewRow, "agent" | "model" | "effort">, { agents, programOf, kinds }: RowRules): string | null {
+export function rowAgentProblem(choice: Pick<CrewRow, "agent" | "model" | "effort" | "racers">, { agents, programOf, kinds }: RowRules): string | null {
+	if (choice.racers !== undefined) {
+		const judged = judgeRace(choice.racers, agents, { programOf, kinds, tools: null, by: "app" });
+		return judged.ok ? null : judged.why;
+	}
 	if (choice.agent === "") return "Pick an agent.";
 	const setting = findAgent(agents, choice.agent);
 	if (setting === null) return `There is no agent named ${choice.agent} in Settings, Agents.`;
@@ -258,7 +266,10 @@ export function fallbackNote(agent: string, fallback: Role, rules: RowRules): st
 export function rowProblem(row: CrewRow, rules: RowRules): string | null {
 	if (row.unsure !== undefined) return row.unsure;
 	if (row.issue.kind === "new" && row.issue.tracker === null) return "Pick the tracker the issue is made in.";
-	return rowAgentProblem(row, rules) ?? (row.fallback === undefined ? null : fallbackProblem(row.agent, row.fallback, rules));
+	// An issue names its arena itself.
+	const unnamed = row.racers === undefined || row.issue.kind !== "none" ? null : raceBranchProblem(row.issue.branch);
+	if (unnamed !== null) return unnamed;
+	return rowAgentProblem(row, rules) ?? (row.fallback === undefined || row.racers !== undefined ? null : fallbackProblem(row.agent, row.fallback, rules));
 }
 
 type Read<Value> = { ok: true; value: Value } | { ok: false; reason: string };
@@ -323,6 +334,13 @@ function readFallback(value: unknown): { fallback?: Role } | null {
 	return choice === null ? null : { fallback: { agent: value.agent, ...choice } };
 }
 
+/** A row's `racers`: nothing when it has none, and null when they cannot be read or stand beside one agent. */
+function readRowRace({ racers, agent, model, effort }: Fields): Pick<CrewRow, "racers"> | null {
+	if (racers === undefined) return {};
+	const read = readRacers(racers);
+	return read === null || agent !== "" || model !== undefined || effort !== undefined ? null : { racers: read };
+}
+
 /** One row as the window or the settings file holds it. `saved` also reads what only the app sets. `unsure` crosses the bridge both ways: the window drops it once the person chose what to do. */
 function readRow(value: unknown, saved: boolean): Read<CrewRow> {
 	if (!isFields(value) || !Number.isInteger(value.id)) return no("The plan holds a task the app cannot read.");
@@ -334,7 +352,9 @@ function readRow(value: unknown, saved: boolean): Read<CrewRow> {
 	if (typeof value.agent !== "string" || choice === null) return no(`${words.value.title}: its agent, model or effort cannot be read.`);
 	const fallback = readFallback(value.fallback);
 	if (fallback === null) return no(`${words.value.title}: who takes over at a limit cannot be read.`);
-	return { ok: true, value: { id: value.id as number, ...words.value, issue: issue.value, agent: value.agent, ...choice, ...fallback, ...appMarks(value, saved) } };
+	const race = readRowRace(value);
+	if (race === null) return no(`${words.value.title}: its race cannot be read.`);
+	return { ok: true, value: { id: value.id as number, ...words.value, issue: issue.value, agent: value.agent, ...choice, ...fallback, ...race, ...appMarks(value, saved) } };
 }
 
 /** Whether two tasks would make one worker. Tasks whose issue is not made yet are each their own. */
@@ -419,7 +439,7 @@ export function parsePlanFile(text: string): Read<{ goal: string; tasks: PlanTas
 
 /** The approved plan as the orchestrator is sent it: each task with its worker and the brief to delegate. */
 export function approvedPlanText({ goal, rows }: Pick<ApprovedPlan, "goal" | "rows">): string {
-	const tasks = rows.map(row => ({ worker: rowWorker(row), title: row.title, brief: row.brief, agent: row.agent, ...choiceOf(row) }));
+	const tasks = rows.map(row => ({ worker: rowWorker(row), title: row.title, brief: row.brief, ...(row.racers === undefined ? { agent: row.agent, ...choiceOf(row) } : racersOf(row)) }));
 	return JSON.stringify({ ...(goal === "" ? {} : { goal }), tasks });
 }
 
@@ -445,6 +465,7 @@ export function matchDelegation(plan: ApprovedPlan | undefined, asked: Delegatio
 	});
 	if (row === undefined) return out(`${asked.worker} is not in the approved plan.`);
 	if (row.delegatedBy !== undefined) return out(`${asked.worker} was handed out once already.`, row);
+	if (row.racers !== undefined && (asked.agent !== undefined || asked.model !== undefined)) return out(`The plan races ${asked.worker}: delegate it with no agent or model.`, row);
 	if (asked.agent !== undefined && asked.agent !== row.agent) return out(`The plan gives ${asked.worker} to ${row.agent}, not ${asked.agent}.`, row);
 	if (asked.model !== undefined && asked.model !== row.model) return out(`The plan does not set the model ${asked.model} for ${asked.worker}.`, row);
 	return sameBrief(asked.brief, row.brief) ? { row, outside: null } : out(`The brief differs from the one approved for ${asked.worker}.`, row);

@@ -9,7 +9,7 @@ import {
 	type PlanTask, type ProposedPlan, type RowRules, type WorkerSelector,
 	rowAgentProblem, approvedPlanText, crewBranchProblem, issueWorker, matchDelegation, noCrewPlan, parsePlanFile, parseWorker, readPlanDecision, readRows, rowProblem, rowTask, rowWorker, rowsChanged, sameWorker, keptLast, withCrewEvent, withCrewReply, withWorkerAgain,
 } from "./crew-plan";
-import { handedOutRow, whyOutsidePlan, workerOfTask } from "./crew-outside-plan";
+import { handedOutRow, plannedNames, whyOutsidePlan, workerOfTask } from "./crew-outside-plan";
 import { fallbackProblem, takenOverBy } from "./worker-limit";
 import type { CrewRole } from "./crews";
 import { type DispatchFailure, type DispatchState, type DispatchTask, type DispatchedWorker, workerAnswer, worktreeOfIssue } from "./dispatch";
@@ -25,6 +25,8 @@ import type { IssueTracker, Repository } from "./model";
 import type { TerminalChange } from "./terminal";
 import type { PlanReading } from "./plan-hold";
 import { type PullRequest, type PullRequestList, foundPullRequests } from "./pull-requests";
+import { isRacing } from "./race-attempt";
+import { readRecommend } from "./race";
 import { briefProblem } from "./quick-fix";
 import { createTurns } from "./turns";
 
@@ -106,6 +108,9 @@ export interface CrewPlanRunner {
 	terminalChanged(change: TerminalChange): void;
 	pullRequestsRead(repository: string, list: PullRequestList): void;
 }
+
+/** The most of a racer's report the orchestrator is sent with its race's end, in characters. */
+const RACE_REPORT_LIMIT = 600;
 
 const refused = (message: string): CrewDecisionAnswer => ({ outcome: "refused", message });
 const DONE: CrewDecisionAnswer = { outcome: "done" };
@@ -209,7 +214,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		const named = (await parts.implementer(repository))?.fallback;
 		if (named === undefined) return rows;
 		const from = await rules();
-		return rows.map(row => fallbackProblem(row.agent, named, from) === null ? { ...row, fallback: named } : row);
+		return rows.map(row => row.racers === undefined && fallbackProblem(row.agent, named, from) === null ? { ...row, fallback: named } : row);
 	}
 
 	async function propose(caller: Caller, id: string, text: string): Promise<string | null> {
@@ -264,7 +269,8 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		if (tracker === null) return { ok: false, reason: `Write ${asked.worker} as linear:${asked.worker} or jira:${asked.worker}.` };
 		const badName = "name" in selector ? crewBranchProblem(selector.name) : null;
 		if (badName !== null) return { ok: false, reason: badName };
-		const start = startOn(asked, row ?? await fallback(repository, from.agents));
+		// A raced task names no one agent to fall back on.
+		const start = startOn(asked, row === null || row.racers !== undefined ? await fallback(repository, from.agents) : row);
 		const problem = rowAgentProblem(start, from);
 		return problem === null ? { ok: true, ask: { worker: written(selector, tracker), brief: asked.brief, ...start } } : { ok: false, reason: problem };
 	}
@@ -352,8 +358,33 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		const sessions = parts.sessions(worktree);
 		if (sessions.length === 0 && !await parts.asleep(repository, worktree)) return { reason: `${worker}'s agent has ended. Ask the person to start it again, then send.` };
 		// Where two agents run there, the plan's is the one meant.
-		const planned = takenOverBy(saved.switches, worktree) ?? handedOutRow(saved, worktree)?.agent;
-		return { worktree, agent: (sessions.find(each => each.name === planned) ?? sessions[0])?.name ?? null };
+		const row = handedOutRow(saved, worktree);
+		const given = takenOverBy(saved.switches, worktree);
+		const planned = row === undefined ? [given] : plannedNames(saved, worktree, row);
+		return { worktree, agent: (sessions.find(each => planned.includes(each.name)) ?? sessions[0])?.name ?? null };
+	}
+
+	/**
+	 * A `send` to a race (issue 1244): `recommend <label> <reason>` is kept for
+	 * the person's card, and nothing is typed into any racer. Answers its
+	 * reply, or null for a `send` that is not for a race.
+	 */
+	async function recommend(repository: string, { id, worker, text }: SendRequest): Promise<string | null> {
+		const { workers } = await parts.saved.read(repository);
+		const attempts = workers.filter(task => task.attempt !== undefined && sameWorker(workerOfTask(task), worker));
+		if (attempts.length === 0) return null;
+		const said = readRecommend(text);
+		const racing = attempts.filter(isRacing);
+		if (racing.length === 0) return said === null ? null : crewRefusalFile(id, `The person picked in ${worker}'s race already.`);
+		if (said === null) return crewRefusalFile(id, `${worker} is a race nobody picked in yet. Only \`recommend <label> <reason>\` goes to it.`);
+		const labels = racing.map(task => task.attempt!.label);
+		if (!labels.includes(said.label)) return crewRefusalFile(id, `${worker}'s racers are ${labels.join(", ")}.`);
+		const trees = new Set(racing.map(task => task.worktree));
+		await parts.saved.change(repository, saved => ({
+			...saved, workers: saved.workers.map(task => trees.has(task.worktree) ? { ...task, attempt: { ...task.attempt!, recommended: said } } : task),
+		}));
+		parts.dispatch.resume(false);
+		return accepted(id);
 	}
 
 	/** Queue a follow-up. Inside the approved plan it is accepted at once; outside it, the reply waits for the person. */
@@ -366,6 +397,8 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		const no = (reason: string) => crewRefusalFile(id, reason);
 		const refusal = whyNotSend(request);
 		if (refusal !== null) return no(refusal);
+		const recommended = await recommend(repository, request);
+		if (recommended !== null) return recommended;
 		const target = await sendTarget(repository, request);
 		if ("reason" in target) return no(target.reason);
 		const why = whyOutsidePlan(saved, target.worktree, target.agent) ?? await whyFollowUpNeedsPress(target.agent);
@@ -428,7 +461,9 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 			await change(repository, plan => ({ ...plan, asked: plan.asked.filter(each => each.id !== questionId) }));
 			return afterAnswer(saved, request, questionId);
 		}
-		if (!saved.workers.some(task => task.worktree === question.path && sameWorker(workerOfTask(task), worker))) return no(`That question is not from ${worker}.`);
+		const asker = saved.workers.find(task => task.worktree === question.path && sameWorker(workerOfTask(task), worker));
+		if (asker === undefined) return no(`That question is not from ${worker}.`);
+		if (isRacing(asker)) return no("The person answers a race's questions.");
 		const said = readAnswer(text);
 		if (said === "unclear") return no(`To leave it to the person, send ${PASS_WORDS} and nothing else.`);
 		if (said === "pass") return pass(repository, id, questionId);
@@ -443,7 +478,9 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		for (const question of open) {
 			// One given to another session is told again: a repository has one orchestrator, so that one is not it any more.
 			if (asked.some(each => each.id === question.id && each.session === session)) continue;
-			const worker = workers.find(task => task.worktree === question.path)?.delegated;
+			// A racer's (issue 1244) are the person's alone to answer.
+			const asker = workers.find(task => task.worktree === question.path);
+			const worker = asker === undefined || isRacing(asker) ? undefined : asker.delegated;
 			if (worker !== undefined) return { type: "question", worker, questionId: question.id, text: question.text };
 		}
 		return null;
@@ -467,6 +504,8 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		// A `failed` one never started, so it has nothing to report.
 		if (event.type !== "finished") return event;
 		const [{ workers }, listed] = await Promise.all([parts.saved.read(repository), parts.find(repository).catch(() => null)]);
+		// A race's (issue 1244) says what each racer did: no one of them is its result.
+		if (workers.some(task => isRacing(task) && sameWorker(workerOfTask(task), event.worker))) return event;
 		const now = resultOf(repository, workers.find(task => sameWorker(workerOfTask(task), event.worker)), listed);
 		const result: CrewResult = {
 			report: now.report ?? event.report ?? null, branch: now.branch ?? event.branch ?? null,
@@ -518,12 +557,30 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		return read.flat();
 	}
 
+	/** Each race (issue 1244) as one worker, with what each of its attempts did. */
+	function racesOf(state: DispatchState | null, questions: readonly CrewQuestion[], listed: Repository | null, branchOf: (worktree: string) => string | null) {
+		const racing = (state?.workers ?? []).filter(task => isRacing(task) && parseWorker(workerOfTask(task)) !== null);
+		return [...new Set(racing.map(workerOfTask))].map(worker => {
+			const mine = racing.filter(task => workerOfTask(task) === worker);
+			const attempts = mine.map(task => {
+				const tree = listed?.worktrees.find(candidate => candidate.path === task.worktree);
+				const asks = questions.some(each => each.worktree === tree?.id);
+				const state = asks ? "waiting" : task.attempt!.stopped ? "finished" : "running";
+				return { label: task.attempt!.label, agent: task.agent, state, branch: branchOf(task.worktree), report: task.report ?? null };
+			});
+			const state = ["waiting", "running"].find(each => attempts.some(attempt => attempt.state === each)) ?? "finished";
+			const recommended = mine.find(task => task.attempt!.recommended !== undefined)?.attempt!.recommended ?? null;
+			return { worker, state, role: mine[0]!.delegated === undefined ? null : "implementer", agent: null, model: null, questionId: null, attempts, recommended };
+		});
+	}
+
 	/** What `timber crew status --json` prints: the contract's five lists, then what is approved and whether it is paused. */
 	async function statusOf(repository: string) {
 		const [state, plan, listed] = await Promise.all([parts.dispatch.read(repository), readPlan(repository), parts.find(repository).catch(() => null)]);
 		const questions = parts.questions().filter(question => question.repository === repository);
 		const list = pulls.get(repository);
-		const workers = (state?.workers ?? []).flatMap(task => {
+		const branchOf = (worktree: string) => listed?.worktrees.find(candidate => candidate.path === worktree)?.branch ?? null;
+		const workers = (state?.workers ?? []).filter(task => !isRacing(task)).flatMap(task => {
 			const worker = workerOfTask(task);
 			// A person's quick fix on a branch Timber's commands cannot name is left out.
 			if (parseWorker(worker) === null) return [];
@@ -533,22 +590,23 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 			const at = question !== undefined ? "waiting" : failed ? "failed" : task.place === undefined ? "finished" : "running";
 			return [{ worker, state: at, role: task.delegated === undefined ? null : "implementer", agent: task.agent, model: task.model ?? null, questionId: question?.id ?? null, pull: list?.get(task.worktree) }];
 		});
+		const races = racesOf(state, questions, listed, branchOf);
 		const queued = (state?.queue ?? []).flatMap(task => parseWorker(workerOfTask(task)) === null ? [] : [task]);
-		const waiting = queued.map(task => ({ worker: workerOfTask(task), state: "queued", role: task.delegated === undefined ? null : "implementer", agent: task.agent, model: task.model ?? null, questionId: null }));
+		const waiting = queued.map(task => ({ worker: workerOfTask(task), state: "queued", role: task.delegated === undefined ? null : "implementer", agent: task.agent, model: task.model ?? null, questionId: null, ...(task.racers === undefined ? {} : { racers: task.racers.map(racer => racer.agent) }) }));
 		const found = workers.flatMap(({ worker, pull }) => pull === undefined ? [] : [{ worker, pull }]);
 		const approved = plan.approved?.rows ?? [];
 		return {
 			schemaVersion: 1,
-			workers: [...workers.map(({ pull: _pull, ...worker }) => worker), ...waiting],
+			workers: [...workers.map(({ pull: _pull, ...worker }) => worker), ...races, ...waiting],
 			queue: queued.map(task => ({ worker: workerOfTask(task) })),
 			pullRequests: found.map(({ worker, pull }) => ({ worker, number: pull.number, url: pull.url, state: pull.state })),
 			checks: found.flatMap(({ worker, pull }) => {
 				const { summary } = pull.checks;
 				return summary === "none" ? [] : [{ worker, state: summary === "passing" ? "passed" : summary === "failing" ? "failed" : "pending" }];
 			}),
-			limits: await limitsOf([...approved.map(row => row.agent), ...[...workers, ...waiting].flatMap(worker => worker.agent ?? [])]),
+			limits: await limitsOf([...approved.flatMap(row => row.racers?.map(racer => racer.agent) ?? row.agent), ...[...workers, ...waiting].flatMap(worker => worker.agent ?? []), ...races.flatMap(race => race.attempts.map(attempt => attempt.agent ?? []).flat())]),
 			// With the briefs, so an orchestrator started later can hand the tasks out.
-			plan: approved.map(row => ({ worker: rowWorker(row), title: row.title, brief: row.brief, agent: row.agent, handedOut: row.delegatedBy !== undefined })),
+			plan: approved.map(row => ({ worker: rowWorker(row), title: row.title, brief: row.brief, agent: row.agent, handedOut: row.delegatedBy !== undefined, ...(row.racers === undefined ? {} : { racers: row.racers.map(racer => racer.agent) }) })),
 			paused: plan.paused === true,
 		};
 	}
@@ -706,14 +764,37 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 	/** One worker: noted while it starts or runs, and told of once it gave its place back. */
 	function heardWorker(plan: CrewPlanSaved, repository: string, task: DispatchState["workers"][number], results: Results): CrewPlanSaved {
 		const { delegated: worker, place, worktree } = task;
-		if (worker === undefined || plan.reported.includes(worker)) return plan;
+		if (worker === undefined || isRacing(task) || plan.reported.includes(worker)) return plan;
 		if (place !== undefined) return plan.running.includes(worker) ? plan : { ...plan, running: keptLast(plan.running, worker) };
 		return plan.running.includes(worker) ? withCrewEvent(plan, { type: "finished", worker, text: finishedText(repository, worktree), ...results(task) }) : plan;
 	}
 
+	/** What the orchestrator is told once every racer of a task stopped: what each did, for it to recommend one. */
+	function racedText(worker: string, racers: readonly DispatchedWorker[], results: Results): string {
+		const each = racers.map(task => {
+			const { report, branch } = results(task);
+			const said = report === null ? "It left no report." : report.slice(0, RACE_REPORT_LIMIT);
+			return `${task.attempt!.label} (${task.agent})${branch === null ? "" : `, branch ${branch}`}: ${said}`;
+		});
+		return [`Every racer of ${worker} stopped. The person picks the winner. To recommend one, send \`recommend <label> <reason>\` to ${worker}.`, ...each].join("\n\n");
+	}
+
+	/** A race (issue 1244) is told of once, when the last of its racers stopped. */
+	function heardRaces(plan: CrewPlanSaved, workers: DispatchState["workers"], results: Results): CrewPlanSaved {
+		const racing = workers.filter(isRacing);
+		return [...new Set(racing.flatMap(task => task.delegated ?? []))].reduce((next, worker) => {
+			const racers = racing.filter(task => task.delegated === worker);
+			return next.reported.includes(worker) || !racers.every(task => task.attempt!.stopped) ? next : withCrewEvent(next, { type: "finished", worker, text: racedText(worker, racers, results) });
+		}, plan);
+	}
+
 	/** Add the events Dispatch's state tells of the plan's workers. */
-	const heard = (plan: CrewPlanSaved, { repository, failures, workers }: DispatchState, results: Results): CrewPlanSaved =>
-		workers.reduce((next, worker) => heardWorker(next, repository, worker, results), heardFailures(plan, failures));
+	const heard = (plan: CrewPlanSaved, { repository, failures, workers }: DispatchState, results: Results): CrewPlanSaved => {
+		// One racer that did not start is told of with its race, not as the whole task's failure.
+		const raced = new Set(workers.filter(isRacing).map(task => task.delegated));
+		const told = heardFailures(plan, failures.filter(failure => !raced.has(failure.delegated)));
+		return heardRaces(workers.reduce((next, worker) => heardWorker(next, repository, worker, results), told), workers, results);
+	};
 
 	/** Add what Dispatch's state tells to the saved plan, with the branch of each worker that ended. */
 	async function hear(state: DispatchState): Promise<void> {

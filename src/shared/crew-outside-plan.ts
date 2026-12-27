@@ -17,8 +17,27 @@ export function whyOutsidePlan(saved: SavedDispatches, worktree: string, agent: 
 	if (saved.crewPlan?.approved === undefined) return "No plan is approved.";
 	const row = handedOutRow(saved, worktree);
 	if (row === undefined) return "This worker is not in the approved plan.";
-	const given = takenOverBy(saved.switches, worktree) ?? row.agent;
-	return agent === null || agent === given ? null : `The plan gives this worker to ${given}.`;
+	const names = plannedNames(saved, worktree, row);
+	if (names.length === 0) return "The person has not picked in its race yet.";
+	// An arena's session (issue 1244) runs no saved agent, so it has no name to judge.
+	const arenas = agent === "" && row.racers !== undefined && takenOverBy(saved.switches, worktree) === null;
+	return agent === null || arenas || names.includes(agent) ? null : `The plan gives this worker to ${names[0]}.`;
+}
+
+/**
+ * The names the plan's agent may run under in a worktree: the row's agent. A
+ * raced row (issue 1244) has one only once the person picked: the kept
+ * attempt's label or its saved agent. An arena's own session has no name,
+ * which `whyOutsidePlan` allows for.
+ */
+export function plannedNames({ workers, switches }: SavedDispatches, worktree: string, row: CrewRow): string[] {
+	// One that took over at a limit (issue 1247) is the plan's from then on.
+	const given = takenOverBy(switches, worktree);
+	if (given !== null) return [given];
+	if (row.racers === undefined) return [row.agent];
+	const task = workers.find(worker => worker.worktree === worktree);
+	if (!task?.attempt?.kept) return [];
+	return [task.attempt.label, ...(task.agent === null ? [] : [task.agent])];
 }
 
 /** The row of the approved plan a worktree's worker was handed out from, or undefined. */

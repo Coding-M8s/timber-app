@@ -3,8 +3,12 @@ import { CREW_BODY_LIMIT, CREW_COMMENT_LIMIT, CREW_TITLE_LIMIT, type CrewAsk, ty
 import type { DispatchState } from "../../shared/dispatch";
 import { ISSUE_TRACKERS } from "../../shared/issue-trackers";
 import type { IssueTracker } from "../../shared/model";
-import { type PlanAgents, askedModel, problemOf, rowControls, sentRow } from "../crew-plan-rows";
-import { PLAN_TEXT, type PlanDraft, type RowChange, briefLine, changedIssue, describeRowState, hasPlanToShow, rowCommands, workerCommands } from "../crew-plan-format";
+import { offeredArenaTools } from "../../shared/arenas";
+import { type PlanAgents, askedModel, problemOf, raceChange, rowControls, rowRacers, sentRow } from "../crew-plan-rows";
+import { type RaceSources, RACE_TEXT, firstRacers } from "../race-format";
+import { RaceFields } from "./RaceFields";
+import { useArenaTools } from "./use-arena-tools";
+import { PLAN_TEXT, type PlanDraft, type RowChange, type RowRacing, briefLine, changedIssue, describeRowState, describeRowWho, hasPlanToShow, rowCommands, workerCommands } from "../crew-plan-format";
 import { TRACKER_NAMES } from "../issue-format";
 import { useAppState, useStore } from "../store/react";
 import { useModelLists } from "../use-model-lists";
@@ -18,6 +22,8 @@ export interface CrewPlanViewProps extends PlanAgents {
 	busy: boolean;
 	/** Why the last press did nothing, or null. */
 	failure: string | null;
+	/** What a race (issue 1244) is judged against here: Timber's arena tools once read, and whether it has arenas. */
+	arenas?: Pick<RaceSources, "tools" | "unsupported">;
 	onDraft: (draft: PlanDraft) => void;
 	onApprove: (rows: CrewRow[]) => void;
 	onSendBack: (comment: string) => void;
@@ -54,6 +60,11 @@ function issueFields(issue: RowIssue, of: string, edit: Edit) {
 	);
 }
 
+/** Before Timber's arena tools are read, no agent is left out for them. */
+const NO_ARENA_READ: Pick<RaceSources, "tools" | "unsupported"> = { tools: null, unsupported: false };
+
+const racingOf = (row: CrewRow, { agents }: Pick<PlanAgents, "agents">): RowRacing | null => row.racers === undefined ? null : { racers: row.racers, agents };
+
 interface RowProps {
 	repository: string;
 	row: CrewRow;
@@ -61,16 +72,17 @@ interface RowProps {
 	count: number;
 	busy: boolean;
 	from: PlanAgents;
+	arenas: CrewPlanViewProps["arenas"];
 	edit: Edit;
 	move: (by: -1 | 1) => void;
 	remove: () => void;
 }
 
 /** The commands a row runs and the line its agent is sent first. */
-function RowShown({ repository, issue }: { repository: string; issue: RowIssue }) {
+function RowShown({ repository, issue, racing }: { repository: string; issue: RowIssue; racing: RowRacing | null }) {
 	return (
 		<>
-			{rowCommands(repository, issue).map(command => <code key={command} className="crew-plan-command">{command}</code>)}
+			{rowCommands(repository, issue, racing).map(command => <code key={command} className="crew-plan-command">{command}</code>)}
 			{issue.kind === "new" && <p className="crew-plan-note">{PLAN_TEXT.unmade}</p>}
 			<p className="crew-plan-note">{PLAN_TEXT.briefLine} <span className="crew-plan-line">{briefLine(issue)}</span></p>
 		</>
@@ -82,8 +94,27 @@ function BriefEnd() {
 	return <details className="crew-plan-note"><summary>{PLAN_TEXT.briefEnd}</summary><p className="crew-plan-text">{REPORT_BRIEF}</p></details>;
 }
 
+/** A row's Race switch (issue 1244), then its race's agents, or the one agent's fields. */
+function RowAgents({ row, of, from, arenas = NO_ARENA_READ, edit }: Pick<RowProps, "row" | "from" | "edit" | "arenas"> & { of: string }) {
+	const sources: RaceSources = { kinds: from.kinds, ...arenas, limit: null, by: "app" };
+	const raced = row.racers !== undefined;
+	const { drafts, race } = rowRacers(row, from);
+	return (
+		<>
+			<label className="dispatch-race">
+				<input type="checkbox" aria-label={`${RACE_TEXT.race} ${of}`} checked={raced} disabled={arenas.unsupported && !raced} onChange={event => edit(raceChange(row, event.target.checked ? firstRacers(row.agent, from.agents, sources) : null))} />
+				{RACE_TEXT.race}
+			</label>
+			{arenas.unsupported && <p className="crew-plan-note">{RACE_TEXT.unsupported}</p>}
+			{raced
+				? <RaceFields race={race} drafts={drafts} sources={sources} agents={from.agents} locations={from.locations} signIns={from.signIns} label={(field, racer) => `${field} for ${of}, racer ${racer}`} onChange={next => edit(raceChange(row, next))} />
+				: <PlanAgentFields row={row} of={of} from={from} className="crew-plan-fields" noteClass="field-hint" edit={edit} />}
+		</>
+	);
+}
+
 /** One task of the proposed plan, every part of it editable. */
-function ProposedRow({ repository, row, at, count, busy, from, edit, move, remove }: RowProps) {
+function ProposedRow({ repository, row, at, count, busy, from, arenas, edit, move, remove }: RowProps) {
 	const of = `task ${at + 1}`;
 	const problem = problemOf(row, from);
 	const choices = [["use", PLAN_TEXT.use], ["new", PLAN_TEXT.create], ["none", PLAN_TEXT.none]] as const;
@@ -103,8 +134,8 @@ function ProposedRow({ repository, row, at, count, busy, from, edit, move, remov
 				</select>
 				{issueFields(row.issue, of, edit)}
 			</div>
-			<PlanAgentFields row={row} of={of} from={from} className="crew-plan-fields" noteClass="field-hint" edit={edit} />
-			<RowShown repository={repository} issue={row.issue} />
+			<RowAgents row={row} of={of} from={from} arenas={arenas} edit={edit} />
+			<RowShown repository={repository} issue={row.issue} racing={racingOf(row, from)} />
 			{problem !== null && <p className="crew-plan-problem" role="alert">{problem}</p>}
 			{row.unsure !== undefined && <button type="button" className="text-button" aria-label={`${PLAN_TEXT.createAgain}: ${of}`} onClick={() => edit({ unsure: undefined })}>{PLAN_TEXT.createAgain}</button>}
 		</li>
@@ -127,7 +158,7 @@ function proposedPlan(props: CrewPlanViewProps) {
 			<ol className="crew-plan-rows">
 				{rows.map((row, at) => (
 					<ProposedRow
-						key={row.id} repository={view.repository} row={row} at={at} count={rows.length} busy={waiting} from={props}
+						key={row.id} repository={view.repository} row={row} at={at} count={rows.length} busy={waiting} from={props} arenas={props.arenas}
 						{...rowControls(rows, at, change)}
 					/>
 				))}
@@ -142,7 +173,7 @@ function proposedPlan(props: CrewPlanViewProps) {
 	);
 }
 
-function approvedPlan({ view, dispatches, busy, onClear }: CrewPlanViewProps) {
+function approvedPlan({ view, dispatches, busy, onClear, agents }: CrewPlanViewProps) {
 	const { rows, goal } = view.approved!;
 	return (
 		<div className="crew-plan-part" role="group" aria-label={PLAN_TEXT.approved}>
@@ -157,10 +188,10 @@ function approvedPlan({ view, dispatches, busy, onClear }: CrewPlanViewProps) {
 						<div className="crew-plan-row-head">
 							<span className="crew-plan-number">{at + 1}</span>
 							<span className="crew-plan-title">{row.title}</span>
-							<span className="crew-plan-note">{[row.agent, row.model, row.effort].filter(Boolean).join(" \u00b7 ")}</span>
+							<span className="crew-plan-note">{describeRowWho(row)}</span>
 							<span className="crew-plan-state">{describeRowState(row, dispatches)}</span>
 						</div>
-						{rowCommands(view.repository, row.issue).map(command => <code key={command} className="crew-plan-command">{command}</code>)}
+						{rowCommands(view.repository, row.issue, racingOf(row, { agents })).map(command => <code key={command} className="crew-plan-command">{command}</code>)}
 						<details className="crew-plan-note"><summary>Brief</summary><p className="crew-plan-text">{row.brief}</p></details>
 					</li>
 				))}
@@ -238,7 +269,9 @@ function ShownPlan({ view }: { view: CrewPlanView }) {
 	const { draft, write } = useDraft(repository, view.proposed?.rows ?? []);
 	const { agents } = state.preferences;
 	// Each agent in the plan needs its tool's models.
-	const tools = [...new Set(draft.rows.flatMap(row => askedModel(row, { agents, lists, locations: null, signIns: null, kinds: {} })?.pick?.tool ?? []))].join(" ");
+	const planned = { agents, lists, locations: null, signIns: null, kinds: {} };
+	const tools = [...new Set(draft.rows.flatMap(row => [askedModel(row, planned), ...rowRacers(row, planned).race.racers.map(racer => ({ pick: racer.model }))].flatMap(asked => asked?.pick?.tool ?? [])))].join(" ");
+	const arenaTools = useArenaTools(repository);
 	useEffect(() => {
 		for (const tool of tools.split(" ")) if (tool !== "") read(tool);
 	}, [tools, read]);
@@ -253,6 +286,7 @@ function ShownPlan({ view }: { view: CrewPlanView }) {
 	return (
 		<CrewPlanBoard
 			view={view} dispatches={state.dispatches[repository]} draft={draft} busy={busy} failure={failure}
+			arenas={{ tools: arenaTools === null ? null : offeredArenaTools(arenaTools), unsupported: state.arenas[repository]?.state === "unsupported" }}
 			agents={agents} locations={state.agentLocations} signIns={state.agentSignIns} kinds={state.preferences.agentSignInKinds} lists={lists}
 			onDraft={write}
 			onApprove={rows => void press(() => store.decideCrewPlan({ repository, ...seen, decision: "approve", rows }))}

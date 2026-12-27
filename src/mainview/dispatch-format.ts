@@ -1,3 +1,7 @@
+import type { PlannedRace, PlannedRacer, RaceSources, RacerDraft } from "./race-format";
+import { raceProblem, racersOfPlan } from "./race-format";
+import { judgeRacer, raceCommands } from "../shared/race";
+import { mergeBaseCommand } from "../shared/stacked-start";
 import { type AgentSetting, findAgent } from "../shared/agent";
 import { type ModelChoice, choiceOf } from "../shared/agent-model";
 import { type AgentLocation, type RepositoryPick, describeNoDefaultAgent, whyNoDefaultAgent } from "../shared/agent-lookup";
@@ -17,7 +21,7 @@ import { type AgentPlan, plannedAgent, setupCommand, startingAgent } from "./com
 import { type WorkflowOptions, chosenWorkflow } from "./components/worktree-modes/workflow-choice";
 import { deletedRole, roleHolder, ruleHolder, whyCrewAgentMissing } from "../shared/crew-role-words";
 import { type ModelFields, type ModelPick, modelAsked, whyChoiceDropped } from "./dispatch-models";
-import { PLAN_UNKNOWN, STARTS_WITH_PLACE, describeWait, mergeBaseCommand } from "./dispatch-queue-format";
+import { PLAN_UNKNOWN, STARTS_WITH_PLACE, describeWait } from "./dispatch-queue-format";
 import { type StackFrom, type StartListing, isLocalStart, offeredStart } from "../shared/stacked-start";
 import { worktreeLabel } from "./format";
 import { TRACKER_NAMES, issueKeyLabel } from "./issue-format";
@@ -64,6 +68,8 @@ export interface RowChoice {
 	fields?: ModelFields;
 	/** Set once the person chose to start it from its blocker's branch (issue 1241). */
 	stacked?: boolean;
+	/** Set while the person races it (issue 1244): its agents, in place of the row's one. */
+	racers?: RacerDraft[] | undefined;
 }
 
 /** A row nobody touched: not ticked, and, as Start work begins, no workflow. */
@@ -87,6 +93,8 @@ export interface DispatchSources {
 	queue: readonly TaskRef[];
 	/** How many more issues can start at once, with the limit in the dialog. */
 	free: number;
+	/** What a race (issue 1244) is judged against. Left out where nothing is raced, as on a phone. */
+	race?: RaceSources;
 	agents: readonly AgentSetting[];
 	locations: readonly AgentLocation[] | null;
 	repositoryAgent: RepositoryPick;
@@ -119,6 +127,8 @@ export interface DispatchRow {
 	offer: StackFrom | null;
 	/** The offer, once chosen. */
 	from: StackFrom | null;
+	/** Its race (issue 1244) while it is raced, or null. */
+	race: PlannedRace | null;
 	plan: AgentPlan;
 	/** The Model and Effort fields of a ticked row whose agent takes a model, or null (issue 1226). */
 	model: ModelPick | null;
@@ -265,6 +275,19 @@ function askedOfRow(choice: Chosen, planned: RowPlan, match: LabelMatch, sources
 	return { model: asked.pick, choice: asked.choice, command: asked.command, barred, crewNote: crewNote(choice, planned, match, asked.choice, sources), problem };
 }
 
+/** One agent of a race (issue 1244): planned as a row with that agent picked and no workflow, then judged for the arena. */
+function plannedRacer({ agent, fields }: RacerDraft, sources: DispatchSources, race: RaceSources): PlannedRacer {
+	const { model, choice, problem } = plannedStart({ workflow: null, agent, fields }, true, sources);
+	const judged = judgeRacer({ agent, ...choice }, sources.agents, { programOf: programByName, kinds: race.kinds, tools: race.tools, by: race.by });
+	return { agent, model, choice, problem: judged.ok ? problem : judged.why };
+}
+
+/** A race as its fields show it, and why it cannot start. */
+export function plannedRace(drafts: readonly RacerDraft[], sources: DispatchSources, race: RaceSources): PlannedRace {
+	const racers = drafts.map(draft => plannedRacer(draft, sources, race));
+	return { racers, problem: raceProblem(racers, race) };
+}
+
 /** `ticked` is false for a row that starts nothing: its plan shows, with no model and no problem. A typed task has no labels, so no `match`. */
 export function plannedStart(choice: Chosen & Pick<RowChoice, "workflow">, ticked: boolean, sources: DispatchSources, match: LabelMatch = NO_LABEL_MATCH): PlannedStart {
 	const planned = rowPlan(choice, choice.workflow, sources, match.why === null ? match.rule : null);
@@ -276,6 +299,9 @@ function startFrom(issue: SuggestedIssue, listing: StartListing | null, ticked: 
 	const offer = listing === null ? null : offeredStart(issue, listing);
 	return { offer, from: ticked && stacked === true ? offer : null };
 }
+
+/** How many of the workers at once a row takes. */
+export const placesOfRow = ({ race }: Pick<DispatchRow, "race">) => race?.racers.length ?? 1;
 
 /** The dialog's rows, in the tracker's order. */
 export function dispatchRows(issues: readonly SuggestedIssue[], choices: RowChoices, sources: DispatchSources): DispatchRow[] {
@@ -291,11 +317,22 @@ export function dispatchRows(issues: readonly SuggestedIssue[], choices: RowChoi
 		const match = matchLabelRule(issue.labels, sources);
 		const start = plannedStart({ workflow, agent: choice.agent, fields: choice.fields }, ticked, sources, match);
 		const ruleAgent = match.why === null ? match.rule?.agent ?? null : null;
-		return { key, issue, label: issueKeyLabel(issue.tracker, issue.key), open: closed === null, ticked, turn: choice.turn ?? 0, note: closed ?? describeBlock(issue)?.mark ?? LEFT_OUT, workflow, ruleAgent, ...startFrom(issue, closed === null ? listing : null, ticked, choice.stacked), ...start };
+		const race = ticked && choice.racers !== undefined && sources.race !== undefined ? plannedRace(choice.racers, sources, sources.race) : null;
+		// A raced row runs no workflow, and its own agent's problems are not its race's.
+		const raced = race === null ? {} : { workflow: null, problem: race.problem, barred: null, command: null, crewNote: null };
+		return { key, issue, label: issueKeyLabel(issue.tracker, issue.key), open: closed === null, ticked, turn: choice.turn ?? 0, note: closed ?? describeBlock(issue)?.mark ?? LEFT_OUT, workflow, ruleAgent, ...startFrom(issue, closed === null ? listing : null, ticked, choice.stacked), ...start, ...raced, race };
 	});
 	// Only the ticked ones that wait for nothing take the free places, in the order they were ticked.
 	const ready = tickedRows(rows).filter(row => waitOf(row) === null);
-	return rows.map(row => row.ticked ? { ...row, note: waitOf(row) ?? (ready.indexOf(row) < sources.free ? STARTS_NOW : STARTS_WITH_PLACE) } : row);
+	// A race takes a place for each agent, and nothing passes one that waits for them.
+	const fits = new Set<DispatchRow>();
+	let taken = 0;
+	for (const row of ready) {
+		taken += placesOfRow(row);
+		if (taken > sources.free) break;
+		fits.add(row);
+	}
+	return rows.map(row => row.ticked ? { ...row, note: waitOf(row) ?? (fits.has(row) ? STARTS_NOW : STARTS_WITH_PLACE) } : row);
 }
 
 export const CREW_LABEL = "Crew";
@@ -331,12 +368,15 @@ export function workflowPicked(workflow: string | null, sources: DispatchSources
 
 /** The ticked rows, as the request names them: only names, and the model and effort chosen, what the row shows. */
 export function dispatchedIssues(rows: readonly DispatchRow[]): DispatchIssue[] {
-	return tickedRows(rows).map(({ issue: { tracker, key }, workflow, plan, choice, from }) => ({ tracker, key, workflow, agent: plan.source === "workflow" ? null : plan.agent?.name ?? null, ...choice, ...(from === null ? {} : { from }) }));
+	return tickedRows(rows).map(({ issue: { tracker, key }, workflow, plan, choice, from, race }) => ({
+		tracker, key, workflow, ...(race === null ? { agent: plan.source === "workflow" ? null : plan.agent?.name ?? null, ...choice } : { agent: null, racers: racersOfPlan(race) }), ...(from === null ? {} : { from }),
+	}));
 }
 
 /** The commands Dispatch runs, one line per task in the order they run, from the same request and argument builder the runner uses. */
-export function dispatchCommands(repository: string, tasks: readonly DispatchTask[]): string[] {
+export function dispatchCommands(repository: string, tasks: readonly DispatchTask[], agents: readonly AgentSetting[] = []): string[] {
 	return tasks.flatMap(task => {
+		if (task.racers !== undefined) return raceCommands(task, agents);
 		const request = dispatchWorktreeRequest(repository, task);
 		if (request === null) return [];
 		return [newWorktreeCommand(request, null), ...(isFix(task) || task.from === undefined ? [] : [mergeBaseCommand(task.from)])];
@@ -359,7 +399,8 @@ export function dispatchFollowUps(rows: readonly DispatchRow[], wait: SetupWait 
 		line.labels.push(label);
 		lines.set(id, line);
 	};
-	const ticked = tickedRows(rows);
+	// A race's (issue 1244) setup is run by `arena new`, and its agents by the arena's own launch.
+	const ticked = tickedRows(rows).filter(row => row.race === null);
 	for (const { label, workflow } of [...ticked, ...fixes.map(fix => ({ label: fix.branch, workflow: null }))]) {
 		add(`setup ${workflow ?? ""}`, label, setupCommand(null, workflow), issues => `Then, if Timber left setup scripts to run, runs them in a terminal in the worktree of ${issues}:`);
 	}
@@ -456,7 +497,7 @@ export function dispatchedWorkerOf(state: Pick<DispatchState, "workers"> | undef
 export const openIssuesHeading = (count: number) => `Open issues, ${count}`;
 
 /** A field's name for a screen reader, with its issue or quick fix. */
-export const fieldOf = (field: "Workflow" | "Agent" | "Model" | "Effort" | typeof START_FROM_LABEL, tracker: IssueTracker, key: string) => `${field} for ${issueKeyLabel(tracker, key)}`;
+export const fieldOf = (field: "Workflow" | "Agent" | "Model" | "Effort" | "Remove" | "Race" | typeof START_FROM_LABEL, tracker: IssueTracker, key: string) => `${field} for ${issueKeyLabel(tracker, key)}`;
 
 export const DEFAULT_EFFORT = "Default effort";
 export const describeFixedModel = (model: string) => `Model fixed by the command: ${model}`;

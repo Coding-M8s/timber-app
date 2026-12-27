@@ -2,6 +2,7 @@ import { isRunningOrchestrator } from "../shared/orchestrator";
 import { agentById } from "../shared/agent-registry";
 import type { CrewQuestion } from "../shared/crew";
 import type { ArenaList } from "../shared/arenas";
+import { type RaceAttempt, type Recommendation, isRacing } from "../shared/race-attempt";
 import { type DispatchState, type TaskRef, isFix } from "../shared/dispatch";
 import { briefTitle } from "../shared/quick-fix";
 import type { OrchestrationPlace } from "../shared/preferences";
@@ -11,10 +12,11 @@ import { type ShownStatus, alertStatus, describeShownStatus } from "../shared/se
 import type { TerminalSession } from "../shared/terminal";
 import { type WorkerGroup, workerGroup } from "../shared/worker-groups";
 import { newestAgent } from "./arena-dashboard-format";
-import { groupArenaRows } from "./arena-format";
+import { arenaTitle, groupArenaRows } from "./arena-format";
 import { describeBaseCounts } from "./base-format";
 import { describeChanges, worktreeLabel } from "./format";
 import { issueKeyLabel } from "./issue-format";
+import { joinNames } from "./start-work-format";
 import { dispatchedWorkerOf } from "./dispatch-format";
 import { describePullRequestMarkers } from "./pull-request-format";
 import { type SeenStatuses, isSeen } from "./seen-status";
@@ -127,7 +129,25 @@ export interface WorkerTile {
 	/** Its pull request, or null when it has none or it could not be read. */
 	pull: WorkerPullRequest | null;
 	group: WorkerGroup;
+	/**
+	 * Set on a race's one card (issue 1244), which stands for all its agents
+	 * until the person picks. Its `worktree` is the first one's.
+	 */
+	race?: RaceCard;
 }
+
+/** A race as its card shows it: its arena, each agent's own tile, and what the orchestrator recommends. */
+export interface RaceCard {
+	arena: string;
+	members: readonly { label: string; worker: WorkerTile }[];
+	recommended: Recommendation | null;
+}
+
+export const RACE_CARD_TEXT = {
+	open: "Open arena",
+	pick: "Pick a winner",
+	recommends: ({ label, reason }: Recommendation) => `The orchestrator recommends ${label}: ${reason}`,
+} as const;
 
 /** What the workers are read from: what the store already holds. */
 export interface WorkerSources {
@@ -239,16 +259,76 @@ export function workerTile(worktree: Worktree, sources: WorkerSources, remotes?:
 	};
 }
 
+/** A worktree whose agent races, undecided, with what Dispatch keeps of it. */
+interface Racing {
+	worktree: Worktree;
+	attempt: RaceAttempt;
+}
+
+/** A race's card (issue 1244): it needs you while one of its agents does, and once all of them stopped. */
+function raceTile(racing: readonly Racing[], sources: WorkerSources, remotes?: readonly string[]): WorkerTile | null {
+	const members = racing.flatMap(({ worktree, attempt }) => {
+		const worker = workerTile(worktree, sources, remotes);
+		return worker === null ? [] : [{ label: attempt.label, worker }];
+	});
+	const first = members[0]?.worker;
+	if (first === undefined) return null;
+	const { arena } = racing[0]!.attempt;
+	const stopped = racing.every(({ attempt }) => attempt.stopped === true);
+	const needs = stopped || members.some(({ worker }) => worker.group === "needs-you");
+	return {
+		worktree: first.worktree,
+		questions: members.flatMap(({ worker }) => worker.questions),
+		key: first.key,
+		title: first.title,
+		brief: first.brief,
+		session: null,
+		status: needs ? { kind: "needs-you", reason: null } : { kind: "working", progress: null },
+		seen: false,
+		words: stopped ? RACE_CARD_TEXT.pick : members.length === 1 ? "1 agent racing" : `${members.length} agents racing`,
+		agent: joinNames(members.map(({ label }) => label)),
+		workflow: null,
+		name: arenaTitle(arena),
+		note: null,
+		changes: [],
+		pull: null,
+		group: needs ? "needs-you" : "working",
+		race: { arena, members, recommended: racing.find(({ attempt }) => attempt.recommended !== undefined)?.attempt.recommended ?? null },
+	};
+}
+
+/** The repository's undecided races, by arena, each agent in the sidebar's order. */
+function racesIn(repository: Pick<Repository, "worktrees">, dispatches: DispatchState | undefined): Map<string, Racing[]> {
+	const races = new Map<string, Racing[]>();
+	for (const worktree of repository.worktrees) {
+		const worker = dispatchedWorkerOf(dispatches, worktree);
+		const attempt = worker !== null && isRacing(worker) ? worker.attempt : undefined;
+		if (attempt !== undefined) races.set(attempt.arena, [...races.get(attempt.arena) ?? [], { worktree, attempt }]);
+	}
+	return races;
+}
+
 /**
  * The workers of one repository, in the sidebar's order: its worktrees
  * linked to an issue, the primary checkout too, and Dispatch's quick fixes,
  * less the attempts of an arena, matched as the sidebar matches them
- * (`groupArenaRows`). A worktree with a question is there either way.
+ * (`groupArenaRows`). A worktree with a question is there either way. A race
+ * (issue 1244) is one card where its first agent is, and the attempt the
+ * person kept is a worker as any other.
  */
 export function workersOf(repository: Pick<Repository, "worktrees" | "remotes">, sources: WorkerSources): WorkerTile[] {
 	const plain = new Set(groupArenaRows(repository.worktrees, sources.arenas).plain);
+	const cards = new Map<Worktree, Racing[]>();
+	const racing = new Set<Worktree>();
+	for (const members of racesIn(repository, sources.dispatches).values()) {
+		cards.set(members[0]!.worktree, members);
+		for (const { worktree } of members) racing.add(worktree);
+	}
+	const shown = (worktree: Worktree) => plain.has(worktree) || questionsIn(worktree, sources.questions).length > 0 || dispatchedWorkerOf(sources.dispatches, worktree)?.attempt?.kept === true;
 	return repository.worktrees.flatMap(worktree => {
-		if (orchestrates(worktree, sources) || !(plain.has(worktree) || questionsIn(worktree, sources.questions).length > 0)) return [];
+		const race = cards.get(worktree);
+		if (race !== undefined) return raceTile(race, sources, repository.remotes) ?? [];
+		if (racing.has(worktree) || orchestrates(worktree, sources) || !shown(worktree)) return [];
 		return workerTile(worktree, sources, repository.remotes) ?? [];
 	});
 }
@@ -265,7 +345,9 @@ export function orchestrates(worktree: Worktree, sources: Pick<WorkerSources, "s
  * orchestrator's tile holds (`held`, issue 1229) is no worker.
  */
 export function comparedWorktrees(repository: Pick<Repository, "worktrees">, arenas: ArenaList | undefined, pullRequests: PullRequestList | undefined, held: (worktree: Worktree) => boolean = () => false, dispatches?: DispatchState): Worktree[] {
-	return groupArenaRows(repository.worktrees, arenas).plain.filter(worktree =>
+	const plain = new Set(groupArenaRows(repository.worktrees, arenas).plain);
+	// A race's kept attempt (issue 1244) is a worker, renamed or not.
+	return repository.worktrees.filter(worktree => (plain.has(worktree) || dispatchedWorkerOf(dispatches, worktree)?.attempt?.kept === true) &&
 		(worktree.issue?.kind === "linked" || dispatchedWorkerOf(dispatches, worktree) !== null) && worktree.pathExists && workerPullRequest(worktree, pullRequests)?.state !== "merged" && !held(worktree));
 }
 

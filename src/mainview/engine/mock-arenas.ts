@@ -4,8 +4,9 @@ import {
 } from "../../shared/arenas";
 import { AGENTS } from "../../shared/agent-registry";
 import type { Engine } from "../../shared/engine";
-import type { Repository, TimberStatus } from "../../shared/model";
+import type { IssueLink, Repository, TimberStatus } from "../../shared/model";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand, readTimberResult } from "../../shared/timber-result";
+import { sampleIssueLink } from "./mock-issue-lists";
 
 /** The part of the engine about arenas. */
 export type ArenaCapabilities = Pick<Engine, "listArenas" | "listArenaPresets" | "listArenaTools" | "listArenaModels" | "inspectArena" | "newArena" | "pickArena">;
@@ -46,8 +47,8 @@ interface MockArenaOptions {
 	/** The repository in the list with this primary checkout, there on disk, or undefined. */
 	listed: (path: string) => Repository | undefined;
 	timber: () => TimberStatus;
-	/** Add an attempt's worktree to the pretend disk, as Timber would. */
-	addWorktree: (repository: string, path: string, branch: string) => void;
+	/** Add an attempt's worktree to the pretend disk, as Timber would, linked to the issue an issue selector named. */
+	addWorktree: (repository: string, path: string, branch: string, issue: Extract<IssueLink, { kind: "linked" }> | null) => void;
 	/** Remove a worktree from the pretend disk, as pick would. */
 	removeWorktree: (repository: string, path: string) => void;
 	/** End the app's sessions in these folders, as the main process does before a pick, and answer the names of those still running. */
@@ -182,8 +183,10 @@ export function inspectedAttempt(attempt: ArenaAttempt, index: number): Inspecte
 	};
 }
 
-/** The arena name Timber makes of what was typed: a ticket key in lowercase, anything else as it is. */
+/** The arena name Timber makes of what was typed: a ticket key in lowercase, an issue selector as its key, anything else as it is. */
 export function arenaNameOf(typed: string): string {
+	const selected = /^(github|jira|linear):(.+)$/.exec(typed);
+	if (selected !== null) return selected[1] === "github" ? `gh-${selected[2]}` : selected[2]!.toLowerCase();
 	return /^[A-Z][A-Z0-9]*-\d+$/.test(typed) ? typed.toLowerCase() : typed;
 }
 
@@ -345,7 +348,8 @@ async function newArena(state: ArenaState, request: NewArenaRequest): ArenaAnswe
 	const made = newAttempts(groups, arenaName, repository, state.presets.get(repository));
 	const failing = state.ending === "setup-fails";
 	const attempts = failing ? failedAtSetup(made) : made;
-	for (const attempt of attempts) state.options.addWorktree(repository, attempt.path, attempt.branch);
+	const issue = /^(github|jira|linear):/.test(typed) ? sampleIssueLink(typed) : null;
+	for (const attempt of attempts) state.options.addWorktree(repository, attempt.path, attempt.branch, issue);
 	const baseRef = arenaBaseRef(base);
 	if (list.state === "listed") {
 		list.arenas = [...list.arenas, { name: arenaName, outcome: "read" as const, base: baseRef, createdAt: new Date().toISOString(), ticket: arenaName === typed ? null : typed, active: false, winner: null, attempts }]
@@ -372,8 +376,10 @@ function takeName(state: ArenaState, repository: string, found: ReadArena, arena
 	const chosen = found.attempts.find(attempt => attempt.label === winner)!;
 	if (chosen.branch === arena) return { fromBranch: arena, toBranch: arena, fromPath: chosen.path, toPath: chosen.path };
 	const rename = { fromBranch: chosen.branch, toBranch: arena, fromPath: chosen.path, toPath: namedPath(chosen.path, arena) };
+	// The folder moves with its link.
+	const link = state.options.listed(repository)?.worktrees.find(worktree => worktree.path === chosen.path)?.issue;
 	state.options.removeWorktree(repository, chosen.path);
-	state.options.addWorktree(repository, rename.toPath, arena);
+	state.options.addWorktree(repository, rename.toPath, arena, link?.kind === "linked" ? link : null);
 	chosen.branch = arena;
 	chosen.path = rename.toPath;
 	return rename;

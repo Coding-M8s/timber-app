@@ -2,7 +2,8 @@ import { isFix, taskName, type QueueLine } from "../src/shared/dispatch";
 import { describe, expect, test } from "bun:test";
 import { resetText } from "../src/mainview/agent-usage-format";
 import { describeStarting } from "../src/mainview/dispatch-format";
-import { describeQueued, describeQueuedCount, describeWait, freePlaces, limitWords, startLabel } from "../src/mainview/dispatch-queue-format";
+import { describeQueued, describeQueuedCount, describeWait, freePlaces, limitWords, queuedRows, startLabel } from "../src/mainview/dispatch-queue-format";
+import { describeQueuedWait } from "../src/phone/orchestration";
 import type { DispatchIssue } from "../src/shared/dispatch";
 import { asQueued, issueWait, readDispatchQueue, type QueuedIssue } from "../src/shared/dispatch-queue";
 import type { WorktreeCommandResult } from "../src/shared/model";
@@ -488,5 +489,23 @@ describe("the model and effort of a queued issue", () => {
 		const line = { tracker: "github", key: "51", title: "First", url: "", agent: "Codex", workflow: "implement", wait: { kind: "place" } } as unknown as QueueLine;
 		expect(describeQueued({ ...line, model: "gpt-6.2-sol", effort: "high" })).toContain("Codex (gpt-6.2-sol, high), implement");
 		expect(describeQueued(line)).toContain("Codex, implement");
+	});
+});
+
+describe("a queued race (issue 1244)", () => {
+	const racers = [{ agent: "Claude Code", model: "opus" }, { agent: "Codex" }];
+	const line: QueueLine = { tracker: "github", key: "51", workflow: null, agent: null, racers, title: null, url: null, wait: null, unread: null, now: false, commands: ["timber arena new", "timber issue update"] };
+	const rows = (change: Partial<QueueLine> = {}) => queuedRows({ repository: REPOSITORY, queue: [{ ...line, ...change }], starting: [] });
+
+	test("names its agents, shows what the desktop says it runs, and takes a place for each", () => {
+		expect(describeQueued(line)).toBe("Race of Claude Code (opus) and Codex, when a place is free");
+		expect(rows()[0]!.command).toBe("timber arena new\ntimber issue update");
+		expect(describeQueued({ ...line, now: true })).toBe("Starting an arena");
+		expect(freePlaces({ queue: [line], taken: 0, starting: [] }, 3)).toBe(1);
+	});
+
+	test("a held one on a phone says nothing of another agent", () => {
+		const [row] = rows({ held: "Orchestration is off." });
+		expect(describeQueuedWait(row!)).toBe("Orchestration is off. Remove it and dispatch it again at the desktop.");
 	});
 });

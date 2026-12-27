@@ -125,6 +125,22 @@ async function scene({ approved = true, agent = "codex" as FollowUpSession["agen
 }
 
 describe("a failing check in an approved plan", () => {
+	test("goes by itself to a race's winner, whose arena session has no name, and not to a racer", async () => {
+		const at = await scene();
+		const raced = (kept: boolean) => at.dispatch.parts.saved.change(REPOSITORY, saved => ({
+			...saved,
+			workers: saved.workers.map(worker => ({ ...worker, attempt: { arena: "gh-12", label: "codex-1", ...(kept ? { kept: true as const } : {}) } })),
+			crewPlan: { ...saved.crewPlan!, approved: { ...saved.crewPlan!.approved!, rows: saved.crewPlan!.approved!.rows.map(row => ({ ...row, agent: "", racers: [{ agent: "Codex" }, { agent: "Codex" }] })) } },
+		}));
+		at.running.set(WORKTREE, [ready({ name: null })]);
+		await raced(false);
+		await at.reads();
+		expect(at.typed).toHaveLength(0);
+		await raced(true);
+		await at.reads();
+		expect(at.typed).toHaveLength(1);
+	});
+
 	test("goes to the worker by itself with its name, link and log, once for the commit", async () => {
 		const at = await scene();
 		await at.reads();

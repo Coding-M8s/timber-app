@@ -7,8 +7,13 @@ import type { SuggestedIssue } from "../../shared/issue-search";
 import type { IssueTracker, Repository } from "../../shared/model";
 import {
 	type DispatchRow, type DispatchSources, type RowChoice, type RowChoices, DISPATCH_TEXT, NOTHING_TICKED,
-	QUICK_FIX_TEXT, START_FROM_LABEL, STARTS_NOW, describeDispatching, describeNotOffered, dispatchCommands, dispatchFollowUps, dispatchRows, dispatchSubmitLabel, dispatchTitle, dispatchedIssues, fieldOf, openIssuesHeading, rowKey, workflowPicked,
+	QUICK_FIX_TEXT, START_FROM_LABEL, STARTS_NOW, describeDispatching, describeNotOffered, dispatchCommands, dispatchFollowUps, dispatchRows, dispatchSubmitLabel, dispatchTitle, dispatchedIssues, fieldOf, openIssuesHeading, placesOfRow, rowKey, workflowPicked,
 } from "../dispatch-format";
+import { type RaceSources, RACE_TEXT, firstRacers } from "../race-format";
+import { joinNames } from "../start-work-format";
+import { offeredArenaTools } from "../../shared/arenas";
+import { RaceFields } from "./RaceFields";
+import { useArenaTools } from "./use-arena-tools";
 import { useModelLists } from "../use-model-lists";
 import { blockerLabel } from "../start-work-format";
 import { type TaskDraft, type TaskRow, createdIssue, draftOf, newDraft, replacesFailed, taskIssueRequest, taskRows, withCrewPickedDrafts } from "../dispatch-task-format";
@@ -52,8 +57,43 @@ export interface DispatchListProps {
 	signIns: readonly AgentSignIn[] | null;
 	/** The saved agents Dispatch does not offer (issue 1232). */
 	notOffered: readonly NotOffered[];
+	/** What a race (issue 1244) is judged against, or left out where nothing can be raced. */
+	race?: RaceSources | undefined;
+	/** The choices as made, which hold each race's fields. */
+	choices?: RowChoices;
 	onChange: (key: string, change: Partial<RowChoice>) => void;
 	onWorkflow: (key: string, workflow: string | null) => void;
+}
+
+/** A ticked row's Race switch (issue 1244), then its race's agents, or the one agent's fields. */
+function agentCell(props: DispatchListProps, row: DispatchRow) {
+	const { issue } = row;
+	const { race } = props;
+	const drafts = props.choices?.[row.key]?.racers;
+	const agentFields = (
+		<DispatchAgentFields
+			start={row} label={field => fieldOf(field, issue.tracker, issue.key)} disabled={!row.ticked}
+			agents={props.agents} locations={props.locations} signIns={props.signIns} notOffered={props.notOffered}
+			onAgent={agent => props.onChange(row.key, { agent })} onFields={fields => props.onChange(row.key, { fields })}
+		/>
+	);
+	if (race === undefined || !row.ticked) return agentFields;
+	const toggle = (on: boolean) => props.onChange(row.key, { racers: on ? firstRacers(row.plan.source === "workflow" ? undefined : row.plan.agent?.name, props.agents, race) : undefined });
+	return (
+		<>
+			<label className="dispatch-race">
+				<input type="checkbox" aria-label={fieldOf(RACE_TEXT.race, issue.tracker, issue.key)} checked={row.race !== null} disabled={race.unsupported && row.race === null} onChange={event => toggle(event.target.checked)} />
+				{RACE_TEXT.race}
+			</label>
+			{race.unsupported && <span className="dispatch-note">{RACE_TEXT.unsupported}</span>}
+			{row.race === null || drafts === undefined ? agentFields : (
+				<RaceFields
+					race={row.race} drafts={drafts} sources={race} agents={props.agents} locations={props.locations} signIns={props.signIns}
+					label={(field, at) => `${fieldOf(field, issue.tracker, issue.key)}, racer ${at}`} onChange={racers => props.onChange(row.key, { racers })}
+				/>
+			)}
+		</>
+	);
 }
 
 /** One issue: its tick, key, title, and note, then its workflow, and its agent with a model and effort. */
@@ -81,18 +121,12 @@ function issueRow(props: DispatchListProps, row: DispatchRow, workflows: readonl
 			</td>
 			{workflows.length > 0 && (
 				<td className={pick}>
-					<select className="field-input" aria-label={fieldOf("Workflow", issue.tracker, issue.key)} value={row.workflow ?? ""} disabled={!row.ticked} onChange={event => props.onWorkflow(row.key, workflowOfOption(event.target.value))}>
+					<select className="field-input" aria-label={fieldOf("Workflow", issue.tracker, issue.key)} value={row.workflow ?? ""} disabled={!row.ticked || row.race !== null} onChange={event => props.onWorkflow(row.key, workflowOfOption(event.target.value))}>
 						<DispatchWorkflowOptions workflows={workflows} />
 					</select>
 				</td>
 			)}
-			<td className={`${pick} dispatch-agent`}>
-				<DispatchAgentFields
-					start={row} label={field => fieldOf(field, issue.tracker, issue.key)} disabled={!row.ticked}
-					agents={props.agents} locations={props.locations} signIns={props.signIns} notOffered={props.notOffered}
-					onAgent={agent => props.onChange(row.key, { agent })} onFields={fields => props.onChange(row.key, { fields })}
-				/>
-			</td>
+			<td className={`${pick} dispatch-agent`}>{agentCell(props, row)}</td>
 		</tr>
 	);
 }
@@ -125,8 +159,8 @@ function useStarts(repository: string, issues: readonly SuggestedIssue[], source
 	const { lists, read } = useModelLists(repository);
 	const listed = { ...sources, models: lists };
 	const rows = dispatchRows(issues, choices, listed);
-	const typed = taskRows(drafts, listed, rows.filter(row => row.note === STARTS_NOW).length);
-	const tools = [...rows, ...typed.map(row => row.start)].flatMap(row => row.model?.tool ?? []).join(" ");
+	const typed = taskRows(drafts, listed, rows.filter(row => row.note === STARTS_NOW).reduce((sum, row) => sum + placesOfRow(row), 0));
+	const tools = [...rows, ...typed.map(row => row.start), ...rows.flatMap(row => row.race?.racers ?? [])].flatMap(row => row.model?.tool ?? []).join(" ");
 	useEffect(() => read(tools), [read, tools]);
 	return { rows, typed };
 }
@@ -181,6 +215,15 @@ function sourcesOf(state: AppState, repository: Repository, board: IssueBoard, w
 		locations: state.agentLocations,
 		repositoryAgent: repositoryPick(state, repository.path),
 		workflows,
+	};
+}
+
+/** What a race (issue 1244) is judged against here: the agents' sign-ins, Timber's arena tools, and the limit in the dialog. */
+function useRaceSources(repository: string, state: AppState, limit: number): RaceSources {
+	const tools = useArenaTools(repository);
+	return {
+		kinds: state.preferences.agentSignInKinds, tools: tools === null ? null : offeredArenaTools(tools), limit,
+		unsupported: state.arenas[repository]?.state === "unsupported", by: "dispatch",
 	};
 }
 
@@ -246,7 +289,8 @@ function useDispatchForm(repository: Repository, again: (DispatchFailure & Dispa
 	const { change, crew } = picks;
 	const tracker = boardTracker(board.trackers, picked);
 	const workflows = useDispatchReads(path, tracker);
-	const sources = sourcesOf(state, repository, board, workflows, limit, crew);
+	const race = useRaceSources(path, state, limit);
+	const sources = { ...sourcesOf(state, repository, board, workflows, limit, crew), race };
 	const version = readyVersion(state);
 	const body = dispatchBody(board, tracker, since, version);
 	const found = foundIn(body);
@@ -260,7 +304,7 @@ function useDispatchForm(repository: Repository, again: (DispatchFailure & Dispa
 	};
 	const run = () => forgetting(store, path, again, typed, dispatchOutcome(store, requestOf(path, issues, fixes, chosen)));
 	return {
-		notOffered: sources.notOffered, state, board, tracker, workflows, body, rows, issues, fixes, typed, tasks, submitted, limit, setLimit, setPicked, change, crew, pickCrew,
+		notOffered: sources.notOffered, race, choices: picks.choices, state, board, tracker, workflows, body, rows, issues, fixes, typed, tasks, submitted, limit, setLimit, setPicked, change, crew, pickCrew,
 		truncated: found?.truncated ?? false,
 		/** Whether every ticked row and typed task can start. */
 		ready: allReady(issues.length + fixes.length, rows, typed),
@@ -311,7 +355,7 @@ function issuesPart(form: DispatchForm, openTrackingSettings: () => void) {
 			<DispatchList
 				rows={rows} tracker={tracker} truncated={form.truncated} workflows={form.workflows}
 				agents={state.preferences.agents} locations={state.agentLocations} signIns={state.agentSignIns} notOffered={form.notOffered}
-				onChange={form.change} onWorkflow={form.pickWorkflow}
+				race={form.race} choices={form.choices} onChange={form.change} onWorkflow={form.pickWorkflow}
 			/>
 		</>
 	);
@@ -331,12 +375,14 @@ function tasksPart(form: DispatchForm) {
 /** What starts after the worktrees: the ticked rows' and the quick fixes'. */
 function followUpsPart({ rows, typed, state }: DispatchForm, repository: string) {
 	const fixes = typed.flatMap(({ fix, start }) => fix === null || start.plan.source === "workflow" || start.plan.agent === null ? [] : [{ branch: fix.branch, brief: fix.brief, agent: start.plan.agent.name, command: start.command ?? start.plan.agent.command }]);
-	return dispatchFollowUps(rows, state.setupWaits[repository], fixes).map(({ note, command }) => (
+	const raced = rows.filter(row => row.ticked && row.race !== null).map(row => row.label);
+	const note = raced.length === 0 ? null : <p key="race" className="dialog-note">{RACE_TEXT.then(joinNames(raced))}</p>;
+	return [note, ...dispatchFollowUps(rows, state.setupWaits[repository], fixes).map(({ note, command }) => (
 		<div key={`${note}\n${command}`}>
 			<p className="dialog-note">{note}</p>
 			<pre className="dialog-command" aria-label="Command that will start next">{command}</pre>
 		</div>
-	));
+	))];
 }
 
 /**
@@ -358,7 +404,7 @@ export function DispatchDialog({ repository, again }: { repository: Repository; 
 			kind="dispatch-issues"
 			title={dispatchTitle(repository.name)}
 			className="steady dispatch-dialog"
-			command={count === 0 ? NOTHING_TICKED : dispatchCommands(path, [...issues, ...fixes]).join("\n")}
+			command={count === 0 ? NOTHING_TICKED : dispatchCommands(path, [...issues, ...fixes], form.state.preferences.agents).join("\n")}
 			submission={form.submitted}
 			submitLabel={dispatchSubmitLabel(count)}
 			reserveLabels={[dispatchSubmitLabel(rows.length + typed.length)]}

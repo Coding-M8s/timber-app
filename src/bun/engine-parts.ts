@@ -180,7 +180,7 @@ const asleepIn = (repositories: ListParts["repositories"], sleeping: () => reado
  */
 export function createDispatches(
 	{ repositories, preferences, terminals }: Pick<ListParts, "repositories" | "preferences"> & Pick<SessionParts, "terminals">,
-	{ sleepingOrchestrators, usage, ...options }: Pick<DispatchParts, "sendBacks" | "saved" | "create" | "workflows" | "setupWait" | "tell" | "changed" | "setMergeBase" | "ready" | "elsewhere" | "listIssues" | "readIssueDetails" | "searchIssues" | "sleeping"> & {
+	{ sleepingOrchestrators, usage, ...options }: Pick<DispatchParts, "sendBacks" | "saved" | "create" | "workflows" | "setupWait" | "tell" | "changed" | "setMergeBase" | "ready" | "elsewhere" | "listIssues" | "readIssueDetails" | "searchIssues" | "sleeping" | "arenas" | "updateIssue"> & {
 		sleepingOrchestrators: () => readonly string[];
 		usage: Pick<UsageReader, "planFor" | "accountFor">;
 	},

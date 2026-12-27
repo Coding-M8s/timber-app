@@ -5,7 +5,7 @@ import type { DispatchFix } from "../../shared/quick-fix";
 import { WORKER_GROUP_NAMES, WORKER_GROUP_ORDER, type BoardGroup, type WorkerGroup, describeWorkerSummary } from "../../shared/worker-groups";
 import { describeWaiting } from "../waiting";
 import {
-	BRIEF_COPIED, COPY_BRIEF, NO_WORKERS_TEXT, ORCHESTRATION_LABEL, type WorkerTile,
+	BRIEF_COPIED, COPY_BRIEF, NO_WORKERS_TEXT, ORCHESTRATION_LABEL, RACE_CARD_TEXT, type RaceCard, type WorkerTile,
 	describeWorkerDetail, describeWorkerIssue, needsYouCount, openPullRequestLabel, workersOf,
 } from "../orchestration-format";
 import { GIVE_AGENT, LIMIT_CHOICES, LIMIT_LABEL, NO_OTHER_AGENT, PICK_AGENT, type QueuedRow, REMOVE_FROM_QUEUE, limitOf, limitWords, queuedRows, startLabel } from "../dispatch-queue-format";
@@ -22,6 +22,7 @@ import { OrchestrationIcon } from "./OrchestrationIcon";
 import { OrchestratorSection } from "./Orchestrator";
 import { agentOptionLabel } from "./worktree-modes/agent-choice";
 import { ScreenTile, SessionScreen } from "./ScreenTile";
+import { StatusGlyph } from "./StatusGlyph";
 
 /** The workers of one repository, as the store holds them now. */
 function workersIn(state: AppState, repository: string): WorkerTile[] {
@@ -97,6 +98,8 @@ export interface OrchestrationBoardViewProps {
 	onOpenPullRequest: (url: string) => void;
 	/** Put a quick fix's whole brief on the clipboard (issue 1233). */
 	onCopyBrief: (brief: string) => void;
+	/** Open a race's arena (issue 1244). */
+	onOpenArena: (arena: string) => void;
 	/** The live screen of a worker's session, drawn only in a window. It tells `onDrawing` what it shows. */
 	screen?: (worker: WorkerTile, onDrawing: (drawing: CardScreen | null) => void) => ReactNode;
 	/** The add-ons under a worker's tile, given what its screen shows. */
@@ -148,6 +151,48 @@ function WorkerCard({ board: props, worker }: { board: OrchestrationBoardViewPro
 	);
 }
 
+/** One agent of a race's card (issue 1244): its attempt, its state, and a way to it. */
+function raceMember(props: OrchestrationBoardViewProps, { label, worker }: RaceCard["members"][number]) {
+	return (
+		<li key={label} className="orchestration-racer">
+			<div className="orchestration-racer-line">
+				<span className="orchestration-racer-name">{[label, worker.agent].filter(Boolean).join(" \u00b7 ")}</span>
+				<span className={`screen-tile-status${worker.status ? ` status-${worker.status.kind}` : ""}${worker.seen ? " seen" : ""}`}>
+					{worker.status !== null && <StatusGlyph status={worker.status} seen={worker.seen} />}
+					{worker.words}
+				</span>
+				<button type="button" className="text-button" aria-label={`Open ${label} of ${worker.key}`} onClick={() => props.onOpen(worker)}>Open</button>
+			</div>
+			{props.addOns?.(worker, null)}
+		</li>
+	);
+}
+
+/** A race's one card (issue 1244): each agent's state, what the orchestrator recommends, and its arena, where the person picks. */
+function RaceTileCard({ board: props, worker, race }: { board: OrchestrationBoardViewProps; worker: WorkerTile; race: RaceCard }) {
+	const issue = describeWorkerIssue(worker);
+	return (
+		<article className={worker.group === "needs-you" ? "screen-tile highlighted" : "screen-tile"} aria-label={`${issue}: ${worker.words}`}>
+			<div className="screen-tile-head">
+				<span className="screen-tile-label">{worker.key}{worker.title !== null && <span className="orchestration-title"> {worker.title}</span>}</span>
+				<span className={`screen-tile-status${worker.status ? ` status-${worker.status.kind}` : ""}`}>
+					{worker.status !== null && <StatusGlyph status={worker.status} seen={false} />}
+					{worker.words}
+				</span>
+			</div>
+			<p className="screen-tile-detail">{worker.name}</p>
+			<ul className="orchestration-racers">{race.members.map(member => raceMember(props, member))}</ul>
+			{race.recommended !== null && <p className="screen-tile-note">{RACE_CARD_TEXT.recommends(race.recommended)}</p>}
+			<div className="screen-tile-foot">
+				<span className="screen-tile-changes" />
+				<span className="screen-tile-actions">
+					<button type="button" className="text-button" aria-label={`${RACE_CARD_TEXT.open}: ${issue}`} onClick={() => props.onOpenArena(race.arena)}>{RACE_CARD_TEXT.open}</button>
+				</span>
+			</div>
+		</article>
+	);
+}
+
 /** A merged worker: one line, with its issue and a way to its pull request. */
 function mergedLine(props: OrchestrationBoardViewProps, worker: WorkerTile) {
 	const { pull } = worker;
@@ -189,7 +234,7 @@ function queuedLine({ onStart, onRemove, onAgent, agents = [] }: OrchestrationBo
 				{row.title !== null && <span className="orchestration-queued-title">{row.title}</span>}
 				<span className="orchestration-queued-note" role="status">{row.note}</span>
 				<code className="orchestration-queued-command">{row.command}</code>
-				{row.line.held !== undefined && row.line.held !== PAUSED && <HeldAgent row={row} agents={agents} onAgent={onAgent} />}
+				{row.line.held !== undefined && row.line.held !== PAUSED && row.line.racers === undefined && <HeldAgent row={row} agents={agents} onAgent={onAgent} />}
 			</span>
 			<button type="button" className="text-button" aria-label={`${startLabel(row.line)} ${row.label}`} disabled={row.starting || row.line.held !== undefined} onClick={() => onStart(row)}>{startLabel(row.line)}</button>
 			<button type="button" className="text-button" aria-label={`${REMOVE_FROM_QUEUE} ${row.label} from the queue`} disabled={row.starting} onClick={() => onRemove(row)}>{REMOVE_FROM_QUEUE}</button>
@@ -219,7 +264,7 @@ function queuedGroup(props: OrchestrationBoardViewProps) {
 function groupOf(props: OrchestrationBoardViewProps, group: WorkerGroup, workers: readonly WorkerTile[]) {
 	return groupSection(group, workers.length, group === "merged"
 		? <ul className="orchestration-merged-list">{workers.map(worker => mergedLine(props, worker))}</ul>
-		: <ul className="orchestration-tiles">{workers.map(worker => <li key={worker.worktree.id}><WorkerCard board={props} worker={worker} /></li>)}</ul>);
+		: <ul className="orchestration-tiles">{workers.map(worker => <li key={worker.worktree.id}>{worker.race === undefined ? <WorkerCard board={props} worker={worker} /> : <RaceTileCard board={props} worker={worker} race={worker.race} />}</li>)}</ul>);
 }
 
 /** One group: its name, its count, and what is in it. */
@@ -295,7 +340,8 @@ function openWorker(store: AppStore, worker: WorkerTile): void {
 
 /** A quick fix's failure that started nothing, which the Dispatch dialog takes again, or null. */
 function fixOf(failure: DispatchFailure): (DispatchFailure & DispatchFix) | null {
-	return isFix(failure) && (failure.kind === "not-created" || failure.kind === "linked") ? failure : null;
+	// The dialog types no race (issue 1244), so a raced one is not taken again as a single agent's.
+	return isFix(failure) && failure.racers === undefined && (failure.kind === "not-created" || failure.kind === "linked") ? failure : null;
 }
 
 /** What went wrong for Dispatch, as the board lists it. */
@@ -340,6 +386,7 @@ export function OrchestrationBoard({ repository }: { repository: string }) {
 			onOpen={worker => openWorker(store, worker)}
 			onOpenPullRequest={url => void store.openLink(url)}
 			onCopyBrief={brief => copyBrief(store, brief)}
+			onOpenArena={arena => store.showArena(repository, arena)}
 			screen={(worker, onDrawing) => worker.session && <SessionScreen key={worker.session.id} store={store} id={worker.session.id} onDrawing={onDrawing} />}
 			addOns={(worker, screen) => <CardAddOns repository={repository} worker={worker} screen={screen} />}
 			orchestrator={<OrchestratorSection repository={repository} />}
