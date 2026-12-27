@@ -51,15 +51,15 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		}
 	});
 
-	test("Welcome takes the short code under the QR code: Confirm shows the desktop's fingerprint, Pair then pairs, and a wrong code is refused by the desktop", async () => {
-		const { bridge, pairing, origin } = startBridge({ handlers: EMPTY });
-		const { code } = bridge.newOffer();
+	test("Welcome takes a pasted link: Confirm shows the desktop's fingerprint, Pair then pairs, and a used link is refused by the desktop", async () => {
+		const { pairing, origin, bridge, link } = startBridge({ handlers: EMPTY });
+		const pasted = link();
 		usePhone(await openPhonePage(`${origin}/`));
 		await onScreen("welcome");
-		expect(await phone!.evaluate(`document.querySelector("#pairing-link").placeholder`)).toBe("XXXX-XXXX or https://…");
+		expect(await phone!.evaluate(`document.querySelector("#pairing-link").placeholder`)).toBe("http://…");
 		await phone!.tap("#pairing-link");
-		await phone!.type(`${code.slice(0, 4).toLowerCase()} - ${code.slice(4)}`);
-		await phone!.tap(".button-main");
+		await phone!.type(pasted);
+		await phone!.tap(".field .button-small");
 		await onScreen("confirm");
 		expect(await confirmField("key")).toBe(pairing.fingerprint());
 		expect(await confirmField("address")).toBe(`127.0.0.1:${bridge.port}`);
@@ -74,14 +74,12 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		await phone!.until(`document.querySelector("[data-connection]")?.textContent === "Live"`, "the page connected");
 		await phone!.evaluate(`localStorage.clear()`);
 
-		// A wrong code reaches Confirm too, and only the desktop's refusal after Pair says it was wrong. The first offer was used, so this is a new one.
-		const fresh = bridge.newOffer().code;
-		const wrong = fresh.startsWith("0") ? "1234-5678" : "0000-0000";
+		// The used link reaches Confirm too, and only the desktop's refusal after Pair says it was used.
 		await phone!.open(`${origin}/`);
 		await onScreen("welcome");
 		await phone!.tap("#pairing-link");
-		await phone!.type(wrong);
-		await phone!.tap(".button-main");
+		await phone!.type(pasted);
+		await phone!.tap(".field .button-small");
 		await onScreen("confirm");
 		await phone!.tap(".button-main");
 		await phone!.until(`document.querySelector("#pairing-reason")`, "the refusal was named");
@@ -139,9 +137,10 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 			"Your worktrees and agents, on your phone",
 			"Pair with Timber on your desktop to watch sessions, answer agents, and ship from anywhere.",
 			BROWSER_EMPTY_NOTE,
-			"To pair, open Settings, Phone on the desktop and scan its code with your phone's camera, or type the short code under it.",
-			"Or type the code, or paste the link",
+			"On your computer, press Connect a phone. Then scan its code with this phone's camera, or press Connect here.",
 			"Connect",
+			"Or paste a link from the computer",
+			"Open link",
 			"Try the demo",
 			"The demo runs on sample repositories. Nothing leaves the phone.",
 		]);

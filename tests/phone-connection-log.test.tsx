@@ -7,7 +7,7 @@ import type { Connection } from "../src/phone/socket-engine";
 import { ConnectionLogButton, ConnectionLogScreen } from "../src/phone/screens/ConnectionLogScreen";
 import { ConnectionStatus } from "../src/phone/screens/parts";
 import { ConnectionLogContext } from "../src/phone/use-connection-log";
-import { codeToken, formatCode, makeCode, offerLink } from "../src/shared/phone/offer";
+import { offerLink } from "../src/shared/phone/offer";
 import { b64, b64url } from "../src/shared/phone/secure-channel";
 
 /* The phone's connection log (issue 824): what a line says, the cap, and that no key, code, or address gets into it. */
@@ -143,11 +143,11 @@ describe("the log's lines", () => {
 describe("no key, code, or address in the log", () => {
 	const desktop = nacl.box.keyPair();
 	const token = b64url(nacl.randomBytes(32));
-	const code = makeCode();
+	const check = "482915";
 	const offer = { publicKey: desktop.publicKey, deviceId: b64url(nacl.randomBytes(12)), token, desktopName: "Sams desktop" };
 	const link = offerLink("http", "192.168.1.20", 7420, offer);
 	const saved = newSavedDesktop("http://192.168.1.20:7420", offer);
-	const secrets = [token, code, formatCode(code), codeToken(code), link, offer.deviceId, b64(desktop.publicKey), saved.phoneSecretKey, "192.168.1.20", offer.desktopName];
+	const secrets = [token, check, "482 915", link, offer.deviceId, b64(desktop.publicKey), saved.phoneSecretKey, "192.168.1.20", offer.desktopName];
 
 	test("a secret given as a reason adds no line, and one beside a reason is not kept", () => {
 		const phone = store();

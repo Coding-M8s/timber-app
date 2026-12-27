@@ -1,4 +1,4 @@
-/* Settings, Phone: the QR code beside what goes with it, and a paired phone's card. */
+/* Settings, Phone, a paired phone's card; and the QR code beside what goes with it, in Connect a phone. */
 /* The addresses under the switch, or what went wrong, a line each. */
 .phone-lines {
 	display: flex;
@@ -33,16 +33,6 @@
 	margin: 0;
 	font-size: 13px;
 	line-height: 1.5;
-}
-
-.settings-section .phone-code {
-	font-size: 14px;
-	letter-spacing: 0.08em;
-	user-select: all;
-}
-
-.phone-key > .field-hint {
-	margin: 2px 0 0;
 }
 
 /* The phone's name with its buttons at the right, which wrap under a long name. */

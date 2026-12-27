@@ -9,14 +9,13 @@ import { b64, b64url, fromB64, fromB64url } from "./secure-channel";
  * never sends it in a request line. It holds the desktop's public key, which
  * the phone pins, and a one-time token and device id.
  *
- * Each offer also has a short code, typed into the installed app where no
- * camera link can reach it. The page reads the offer's public part from
- * OFFER_PATH on its own origin, and puts the code, with 32 random bytes of its
- * own, in the place of the token inside the hello box, which is sealed to the
- * desktop's key, so the code never crosses the network in clear.
+ * A phone that has no link to scan, such as a home-screen app, asks to be
+ * allowed instead (issue 1224). It reads the desktop's key and name from
+ * OFFER_PATH on its own origin, which answers only while the desktop's
+ * Connect a phone dialog is open.
  */
 
-/** Where the bridge answers the public part of the offer on offer: key, device id, and name, never the token or the code. */
+/** Where the bridge answers the desktop's key and name while a phone may ask to be allowed. Never a token. */
 export const OFFER_PATH = "/offer";
 
 export interface OfferData {
@@ -39,8 +38,8 @@ export type OfferRead =
 	| { ok: true; origin: string; offer: OfferData & { endpoint: string } }
 	| { ok: false; reason: string };
 
-const WHOLE = "Scan the code in Settings, Phone on the desktop, type its short code, or paste the whole link, starting with http:// or https://.";
-const NOT_TIMBER = "This is not a pairing code Timber made. Press New code in Settings, Phone on the desktop.";
+const WHOLE = "Scan the code under Connect a phone on the computer, or paste the whole link, starting with http:// or https://.";
+const NOT_TIMBER = "This is not a pairing code Timber made. Press New code under Connect a phone on the computer.";
 
 function shownHost(host: string): string {
 	// An IPv6 address goes in brackets, as a URL needs it.
@@ -120,64 +119,31 @@ export function readOffer(text: string): OfferRead {
 	return offer === null ? notTimber() : { ok: true, origin: url.origin, offer };
 }
 
-/** The letters of a short code: Crockford base32, with no I, L, O, or U. */
-const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-export const CODE_LENGTH = 8;
-
-/** A new short code: 8 Crockford base32 characters, 40 random bits. */
-export function makeCode(randomBytes: (length: number) => Uint8Array = nacl.randomBytes): string {
-	const bytes = randomBytes(5);
-	let bits = 0n;
-	for (const byte of bytes) bits = (bits << 8n) | BigInt(byte);
-	let code = "";
-	for (let place = CODE_LENGTH - 1; place >= 0; place -= 1) code += CODE_ALPHABET[Number((bits >> BigInt(place * 5)) & 31n)];
-	return code;
-}
-
-/** A code as Settings, Phone shows it: `XXXX-XXXX`. */
-export const formatCode = (code: string): string => `${code.slice(0, 4)}-${code.slice(4)}`;
-
-/**
- * A typed code as the desktop made it, or null when it is not one: case,
- * spaces and dashes do not matter, and O is read as 0, I and L as 1.
- */
-export function readCode(text: string): string | null {
-	const code = text.toUpperCase().replace(/[\s-]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
-	if (code.length !== CODE_LENGTH || [...code].some(character => !CODE_ALPHABET.includes(character))) return null;
-	return code;
-}
-
-const CODE_TOKEN = new RegExp(`^([${CODE_ALPHABET}]{${CODE_LENGTH}})\\.([A-Za-z0-9_-]{43})$`);
-
-/** The token a phone pairing by code sends: the code, a dot, and 32 random bytes of its own (base64url), which stay its token. */
-export function codeToken(code: string, randomBytes: (length: number) => Uint8Array = nacl.randomBytes): string {
-	return `${code}.${b64url(randomBytes(32))}`;
-}
-
-/** The code part of a token made by `codeToken`, or null for any other token. */
-export function codeOfToken(token: string): string | null {
-	const match = CODE_TOKEN.exec(token);
-	return match === null || fromB64url(match[2]!)?.length !== 32 ? null : match[1]!;
-}
-
-/** What OFFER_PATH answers: the offer's public part. No endpoint: the page uses its own origin. */
+/** What OFFER_PATH answers: what a phone that asks needs before it asks. No endpoint: the page uses its own origin. */
 export interface PublicOffer {
 	v: 1;
 	publicKeyB64: string;
-	deviceId: string;
 	desktopName: string;
 }
 
-export function publicOffer(offer: OfferData): PublicOffer {
-	return { v: 1, publicKeyB64: b64(offer.publicKey), deviceId: offer.deviceId, desktopName: offer.desktopName };
+export function publicOffer(desktop: { publicKey: Uint8Array; desktopName: string }): PublicOffer {
+	return { v: 1, publicKeyB64: b64(desktop.publicKey), desktopName: desktop.desktopName };
 }
 
-/** The offer's public part read from OFFER_PATH's answer, or null when it is not one this version made. */
-export function readPublicOffer(value: unknown): Omit<OfferData, "token"> | null {
+/** OFFER_PATH's answer read, or null when it is not one this version made. */
+export function readPublicOffer(value: unknown): Pick<OfferData, "publicKey" | "desktopName"> | null {
 	if (typeof value !== "object" || value === null) return null;
-	const { v, publicKeyB64, deviceId, desktopName } = value as Record<string, unknown>;
-	if (v !== 1 || typeof publicKeyB64 !== "string" || typeof deviceId !== "string" || typeof desktopName !== "string") return null;
+	const { v, publicKeyB64, desktopName } = value as Record<string, unknown>;
+	if (v !== 1 || typeof publicKeyB64 !== "string" || typeof desktopName !== "string") return null;
 	const publicKey = fromB64(publicKeyB64);
-	if (publicKey?.length !== nacl.box.publicKeyLength || fromB64url(deviceId)?.length !== 12 || desktopName.length > 32) return null;
-	return { publicKey, deviceId, desktopName };
+	if (publicKey?.length !== nacl.box.publicKeyLength || desktopName.length > 32) return null;
+	return { publicKey, desktopName };
 }
+
+/** A device id and a token of the sizes the desktop takes, as a phone that asks makes its own. */
+export function ownIdAndToken(randomBytes: (length: number) => Uint8Array = nacl.randomBytes): { deviceId: string; token: string } {
+	return { deviceId: b64url(randomBytes(12)), token: b64url(randomBytes(32)) };
+}
+
+export const isDeviceId = (text: string): boolean => fromB64url(text)?.length === 12;
+export const isDeviceToken = (text: string): boolean => fromB64url(text)?.length === 32;

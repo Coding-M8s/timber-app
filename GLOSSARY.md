@@ -212,7 +212,12 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   home-screen app made from its page, so the app pairs as a phone of its own
   with nothing typed. It works once and for 10 minutes. `AppCode` in
   src/shared/phone/offer.ts, `newHandover` in src/bun/phone-pairing.ts. Not
-  the short code typed from Settings, Phone, and not an agent handoff.
+  an agent handoff.
+- **Check (of a phone).** The six digits a phone that asks to be allowed and
+  the desktop both show before Allow, made from both sides' keys and random
+  parts, so a device in the middle would show other digits.
+  `checkCode` in src/shared/phone/check.ts. An **ask** is that waiting
+  request (src/bun/phone-asks.ts).
 - **Lift, lifted.** A repository, group, or worktree in the phone's Workspace
   list that a finger held until it can be dragged. Moved, it is dragged, and
   stays lifted until it is dropped and the desktop answered, or the drag ends;

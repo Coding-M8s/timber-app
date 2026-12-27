@@ -308,6 +308,7 @@ const layout = createSavedLayout(settings);
  * runs only while Let phones connect is on. Made here, before the event hub and the terminal sessions that pass events
  * on to it. What it calls is made further down, and is reached only once it starts or stops.
  */
+const tailscale = createTailscale({ folder: phoneTlsFolder(settingsFile) });
 const phoneSwitch = createPhoneSwitch({
 	pairing: phonePairing,
 	host: () => phoneHost(process.env, networkInterfaces()),
@@ -339,8 +340,9 @@ const phoneSwitch = createPhoneSwitch({
 			tellPhones();
 			watchPhones();
 		},
+		onAsks: asks => events.tell("phoneAsksChanged", asks),
 	}),
-	tailscale: createTailscale({ folder: phoneTlsFolder(settingsFile) }),
+	tailscale,
 	warn: text => console.warn(text),
 	onSwitch: () => phoneAlerts.review(),
 	onOff: () => {
@@ -1685,6 +1687,16 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 				const phoneBridge = phoneSwitch.bridge();
 				if (phoneBridge === null) throw new Error("The phone bridge is not running. Turn on Let phones connect first.");
 				return phoneBridge.newOffer();
+			},
+			endPhoneOffer: async () => phoneSwitch.bridge()?.endOffer(),
+			answerPhoneAsk: async ([{ id, allow }]) => {
+				const phoneBridge = phoneSwitch.bridge();
+				if (phoneBridge === null) throw new Error("The phone bridge is not running.");
+				phoneBridge.answerAsk(id, allow);
+			},
+			checkPhoneAway: async () => {
+				phoneSwitch.checkSecure();
+				return tailscale.away();
 			},
 			listPhones: async () => phonesNow(),
 			revokePhone: async ([{ id }]) => {

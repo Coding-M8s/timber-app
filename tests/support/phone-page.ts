@@ -30,6 +30,7 @@ import { type TerminalSessions, createTerminalSessions } from "../../src/bun/ter
 import { serializeSettings } from "../../src/shared/settings";
 import { type PhonePage, openPhonePage } from "./browser";
 import { REAL_TIMBER_TIMEOUT_MS, git, isolatedEnvironment, makeRepository, realTimber } from "./timber";
+import type { PhoneAsks } from "../../src/shared/phone/settings";
 
 /*
  * What the phone page tests share: the phone page built as it ships, served by the real bridge on 127.0.0.1, over
@@ -276,7 +277,7 @@ export const realHandlers = () => quietTable({
 export const EMPTY: PhoneHandlers = { listRepositories: async () => [], listTerminals: async () => [], ...otherReads };
 
 /** The bridge as the main process starts it, on 127.0.0.1 as TIMBER_PHONE_HOST=127.0.0.1 makes it, over a real pairing store of its own. */
-export function startBridge(options: { handlers?: PhoneHandlers; build?: string; port?: number; pairing?: PhonePairing; edit?: boolean; onSaved?: (file: WorktreeFileRequest) => void; uploads?: PhoneUploadStore; reports?: PhoneReportStore } = {}) {
+export function startBridge(options: { handlers?: PhoneHandlers; build?: string; port?: number; pairing?: PhonePairing; edit?: boolean; onSaved?: (file: WorktreeFileRequest) => void; uploads?: PhoneUploadStore; reports?: PhoneReportStore; onAsks?: (asks: PhoneAsks) => void } = {}) {
 	const logged: string[] = [];
 	const pairing = options.pairing ?? createPhonePairing({ file: join(root, `store-${stores += 1}`, "phone.json"), desktopName: "Test desktop" });
 	if (options.pairing === undefined) mkdirSync(join(root, `store-${stores}`));
@@ -287,6 +288,7 @@ export function startBridge(options: { handlers?: PhoneHandlers; build?: string;
 		fileSaves,
 		...(options.uploads === undefined ? {} : { uploads: options.uploads }),
 		...(options.reports === undefined ? {} : { reports: options.reports }),
+		...(options.onAsks === undefined ? {} : { onAsks: options.onAsks }),
 		host: "127.0.0.1",
 		port: options.port ?? 0,
 		pageFolder,
@@ -346,7 +348,7 @@ export async function pairWith(link: string): Promise<void> {
 
 /** What a live test gives the phone switch beside its own bridge: no Tailscale, and nothing more of the app's to tell. */
 export const quietSwitch: Pick<PhoneSwitchOptions, "tailscale" | "warn" | "onSwitch" | "onOff" | "onCheck"> = {
-	tailscale: { status: async () => ({ problem: null }), certificate: async () => ({ ok: false, problem: "Tests have no Tailscale." }) },
+	tailscale: { status: async () => ({ problem: null }), certificate: async () => ({ ok: false, problem: "Tests have no Tailscale." }), away: async () => ({ installed: false, signedIn: false, certificates: false, phoneOnline: false }) },
 	warn: () => {},
 	onSwitch: () => {},
 	onOff: () => {},

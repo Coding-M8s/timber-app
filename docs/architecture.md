@@ -15224,8 +15224,8 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `Phone bridge on at host:port.`, for the https listener `Phone bridge on
   over https at host:port.`, and each refusal of a phone it knows, at most
   once in five minutes: never a link, token, or key. `GET
-  /offer` answers the public part of the offer on offer (key, device id,
-  name) for a typed short code, and `.webmanifest` is served as
+  /offer` answers the desktop's public key and name, only while Connect a
+  phone is open, and `.webmanifest` is served as
   `application/manifest+json`.
 - **HTTPS through Tailscale (`src/bun/tailscale.ts`, `src/bun/phone-secure.ts`,
   issue 459).** `bridge.secure({ host, name, cert, key })` starts a second
@@ -15333,12 +15333,22 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   computer's name, valid for 10 minutes. A new offer or a restart voids the
   old one. `offerLink` builds `http://<host>:<port>/#<base64url JSON>`, or
   `https://<name>:<port>/#…` over Tailscale, and `readOffer` validates
-  either. Each offer also has a short code, 8 Crockford base32 characters,
-  shown as `XXXX-XXXX`; a phone that types it puts `<code>.<32 random
-  bytes>` in the hello box in place of the token, and after 10 wrong tries
-  the code no longer pairs for that offer. The offer link is the only Engine answer that
-  carries a token or key, by design. The QR code is drawn in the window with
+  either. The offer link is the only Engine answer that carries a token or
+  key, by design. The QR code is drawn in the window with
   uqr 0.1.3 (`src/mainview/phone-settings-format.ts`), not in a log.
+- **Asking to be allowed (issue 1224, `src/bun/phone-asks.ts`,
+  `src/shared/phone/check.ts`).** A phone with no code says `ask` in its
+  hello. The bridge commits to its part of a check in the welcome, lists the
+  phone once it sent its own part, and only then shows the desktop's. The
+  door holds the asks: `newPhoneOffer` opens it, `endPhoneOffer` (the dialog
+  closed), the switch going off, or its own timer closes it. One opening lets
+  10 phones ask, 3 at once, for 2 minutes each. `answerPhoneAsk` is the only
+  way to a saved device (`acceptAsk`, which never replaces a row). The window
+  hears `phoneAsksChanged`; none of the three calls is in the phone's method
+  table. `checkPhoneAway` reads `tailscale status --json` for the dialog's
+  away-from-home steps. These are answered by the bridge and Tailscale in
+  `src/bun/index.ts`, not by `createEngineCore`, so `tests/phone-bridge.test.ts`
+  and the mock's tests cover them, not an engine contract suite.
 - **Secure channel (`src/shared/phone/secure-channel.ts`).** Pure code for
   both ends, on `tweetnacl` 1.0.3 `nacl.box`. The phone's hello is sealed to
   the desktop's key from the offer. Welcome and refusal boxes echo the

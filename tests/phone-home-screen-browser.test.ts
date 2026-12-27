@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { createPhonePairing } from "../src/bun/phone-pairing";
-import { REMOVED_REASON, USED_REASON } from "../src/phone/app-parts";
+import { NOT_ALLOWED_REASON, NO_OFFER_REASON, REMOVED_REASON, USED_REASON } from "../src/phone/app-parts";
+import { formatCheck } from "../src/shared/phone/check";
+import type { PhoneAsks } from "../src/shared/phone/settings";
 import { APP_EMPTY_NOTE, APP_LOST_REASON, BROWSER_EMPTY_NOTE, LEFT_NOTE, UNREADABLE_REASON } from "../src/phone/home-screen";
 import { browserPath, openPhonePage } from "./support/browser";
 import { EMPTY, disconnectFromSettings, onScreen, pairWith, phone, reasonShown, root, savedDesktop, setUpPhonePage, startBridge, usePhone } from "./support/phone-page";
@@ -133,8 +135,9 @@ describe.skipIf(browserPath === null)("the home-screen app", () => {
 		expect(await phone!.evaluate(`document.querySelector("[data-home-hint]")`)).toBeNull();
 	});
 
-	test("an app added from an unpaired page has the plain manifest, says it has no pairing, and pairs by typed code", async () => {
-		const { bridge, pairing, origin } = startBridge({ handlers: EMPTY });
+	test("an app added from an unpaired page has the plain manifest, says it has no pairing, and pairs with one Allow", async () => {
+		let asks: PhoneAsks["asks"] = [];
+		const { bridge, pairing, origin } = startBridge({ handlers: EMPTY, onAsks: next => (asks = next.asks) });
 		usePhone(await openPhonePage(`${origin}/`));
 		await phone!.until(`document.querySelector("[data-note=no-pairing]")`, "the note showed");
 		expect(await noteShown()).toBe(BROWSER_EMPTY_NOTE);
@@ -144,14 +147,46 @@ describe.skipIf(browserPath === null)("the home-screen app", () => {
 		usePhone(await openPhonePage(`${origin}/`, { before: STANDALONE }));
 		await phone!.until(`document.querySelector("[data-note=no-pairing]")`, "the note showed");
 		expect(await noteShown()).toBe(APP_EMPTY_NOTE);
-		await phone!.tap("#pairing-link");
-		await phone!.type(bridge.newOffer().code);
+		// The desktop takes no phones yet, and the page says what to do there.
 		await phone!.tap(".button-main");
-		await onScreen("confirm");
+		await phone!.until(`document.querySelector("#pairing-reason")`, "the page said why");
+		expect(await reasonShown()).toBe(NO_OFFER_REASON);
+
+		bridge.newOffer();
 		await phone!.tap(".button-main");
+		await phone!.until(`document.querySelector("[data-field=check]")`, "the digits showed");
+		expect(await phone!.evaluate(`document.querySelector("[data-field=check]").textContent`)).toBe(formatCheck(asks[0]!.check));
+		expect(pairing.list()).toEqual([]);
+
+		bridge.answerAsk(asks[0]!.id, false);
+		await phone!.until(`document.querySelector("[data-screen=check] .field-error")`, "the no was said");
+		expect(await phone!.evaluate(`document.querySelector("[data-screen=check] .field-error").textContent`)).toBe(NOT_ALLOWED_REASON);
+		expect(await savedDesktop()).toBeNull();
+		expect(pairing.list()).toEqual([]);
+
+		// Cancel while Connect again is still reading the computer: nothing is asked when the answer comes.
+		await phone!.evaluate(`(() => { const real = window.fetch; window.fetch = (...args) => new Promise(done => { window.answerOffer = async () => { window.fetch = real; done(await real(...args)); }; }); })()`);
+		await phone!.tap(".button-main");
+		await phone!.until(`window.answerOffer && document.querySelector("[data-screen=check] .check-note")`, "the computer was being read");
+		await phone!.tap("[data-screen=check] .button-second");
+		await onScreen("welcome");
+		await phone!.evaluate(`window.answerOffer()`);
+		await phone!.until(`document.querySelector("[data-screen=welcome] .button-main:not(:disabled)")`, "the page was free again");
+		await Bun.sleep(300);
+		expect(await phone!.evaluate(`document.querySelector("[data-screen=welcome]") !== null`)).toBe(true);
+		expect(asks).toEqual([]);
+
+		await phone!.tap(".button-main");
+		await phone!.until(`document.querySelector("[data-field=check]")`, "the digits showed again");
+		bridge.answerAsk(asks[0]!.id, true);
 		await onScreen("workspace");
 		await live();
 		expect(pairing.list().map(each => each.name)).toEqual(["iPhone app"]);
+		// Paired: it connects again as any paired phone, with no row to allow.
+		await phone!.open("about:blank");
+		await phone!.open(`${origin}/`);
+		await live();
+		expect(asks).toEqual([]);
 	});
 
 	test("a paired phone that tries a used code keeps its pairing", async () => {

@@ -39,7 +39,7 @@ export function ConfirmScreen({ desktopName, address, fingerprint, busy, reason,
 					<rect x="5" y="11" width="14" height="10" rx="2" />
 					<path d="M8 11V7a4 4 0 0 1 8 0v4" />
 				</svg>
-				<p>Everything between this phone and the desktop is encrypted with the key from the QR code. Check the key matches Settings, Phone on the desktop.</p>
+				<p>Everything between this phone and the desktop is encrypted with the key from the QR code. Check the key matches the one under Connect a phone on the computer.</p>
 			</div>
 			{reason !== null && <p className="field-error" role="alert">{reason}</p>}
 			<div className="confirm-actions">

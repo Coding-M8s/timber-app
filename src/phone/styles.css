@@ -273,6 +273,20 @@ button {
 	font-size: 13px;
 }
 
+.check-code {
+	margin: 0;
+	font-size: 40px;
+	line-height: 1.2;
+	letter-spacing: 0.08em;
+	text-align: center;
+}
+
+.check-note {
+	margin: 0;
+	font-size: 13px;
+	color: var(--text-2);
+}
+
 .confirm-note {
 	display: flex;
 	align-items: flex-start;
@@ -6234,6 +6248,28 @@ select.sheet-input {
 /* The smallest phones turned sideways have no room for both: why the phone is not paired (issue 860) stands in for the lead. */
 @media (orientation: landscape) and (max-height: 350px) and (min-width: 560px) {
 	.welcome:has(.welcome-why) .welcome-lead {
+		display: none;
+	}
+
+	/* Connect, a pasted link and the demo all show without scrolling (issue 1224): the link shares a row with its button, and the demo's note goes. */
+	.welcome-actions {
+		gap: 8px;
+	}
+
+	.welcome .field {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+	}
+
+	.welcome .field label {
+		grid-column: 1 / -1;
+	}
+
+	.welcome .field .button-small {
+		height: 44px;
+	}
+
+	.welcome-note {
 		display: none;
 	}
 }

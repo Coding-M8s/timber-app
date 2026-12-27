@@ -6,11 +6,12 @@ import { PHONE_METHODS, type PhoneEngine, type PhoneEngineMethod, type PhoneEven
 import type { EngineRequestName } from "../shared/rpc";
 import { PHONE_CLOSE, PHONE_SOCKET_PATH, parseServerMessage } from "../shared/phone/protocol";
 import { type Clock, realClock } from "../shared/clock";
+import { checkCode, commitmentHolds, makeCheckNonce } from "../shared/phone/check";
 import { readSidebarState } from "../shared/sidebar-state";
 import { PHONE_PERMISSIONS, type PhonePermission, type PhonePermissions } from "../shared/phone/settings";
 import { UPLOAD_PART_BYTES } from "../shared/phone/uploads";
 import { createReadTurns } from "./read-turns";
-import { type Channel, type SessionKeys, b64, createChannel, makeHello, openWelcome } from "../shared/phone/secure-channel";
+import { type Channel, type SessionKeys, b64, createChannel, fromB64, makeHello, openWelcome } from "../shared/phone/secure-channel";
 
 /**
  * The phone page's Engine: the desktop's own handlers, called over the
@@ -55,6 +56,20 @@ export interface SocketEngine extends PhoneEngine {
 	close(): void;
 }
 
+/** How a phone with no code asks to be allowed (issue 1224). */
+export interface Asking {
+	/**
+	 * The pairing under way showed its check for this desktop before, so a connection lost right after Allow connects
+	 * again: only then is a welcome with no check taken.
+	 */
+	shownBefore: boolean;
+	/** The check both sides show: told once the desktop's part is shown to be the one it committed to. */
+	onCheck: (check: string) => void;
+}
+
+/** How long an ask waits for the person: a little longer than the desktop does (`ASK_LIFE_MS`), so the desktop answers first. */
+export const ASK_WAIT_MS = 135_000;
+
 export interface SocketEngineOptions {
 	/** The desktop's http or https origin, such as `http://192.168.1.20:7420`; https connects over wss. */
 	origin: string;
@@ -69,6 +84,8 @@ export interface SocketEngineOptions {
 	name: string;
 	/** The build of this page. */
 	build: string;
+	/** Set to ask to be allowed. The first `connect` of this engine asks; `ready` counts only once its check was told. */
+	ask?: Asking;
 	/** How long an `answer` request (see `wait` in PHONE_METHODS), or the desktop's answers while connecting, may take. */
 	timeoutMs?: number;
 	/** How long a `read` request may wait, as long as the window gives the Changes reads. */
@@ -135,6 +152,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 	const waiting = new Map<number, Waiting>();
 	const turns = createReadTurns(clock);
 	const listeners = new Set<(connection: Connection) => void>();
+	let asks = options.ask;
 	const typingLost = new Set<(id: string) => void>();
 	const heard = new Map<PhoneEventName, Set<(data: unknown) => void>>();
 	for (const name of PHONE_EVENT_NAMES) heard.set(name, new Set());
@@ -220,7 +238,14 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		const opening = new WebSocket(socketUrl);
 		socket = opening;
 		channel = null;
-		const hello = makeHello({ desktopKey, phoneKeys, deviceId, token, name, build });
+		// Only the first connection asks: a later one is a paired phone's.
+		const asking = asks;
+		asks = undefined;
+		const hello = makeHello({ desktopKey, phoneKeys, deviceId, token, name, build, ...(asking && { ask: true }) });
+		/** The desktop's commitment while its part of the check is awaited, and whether `ready` may count. */
+		let committed: Uint8Array | null = null;
+		let mayPair = asking === undefined || asking.shownBefore;
+		const phoneNonce = makeCheckNonce();
 		const session: SessionKeys = hello.session;
 		let opened = false;
 		let settled = false;
@@ -242,13 +267,13 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 				}
 			};
 			// The desktop must answer hello, and then the ready frame, in time.
-			const awaitDesktop = () => {
+			const awaitDesktop = (waitMs = timeoutMs) => {
 				clock.clear(timer);
 				timer = clock.set(() => {
 					if (settled) return;
 					settle({ state: "unreachable", cause: "unanswered" });
 					opening.close();
-				}, timeoutMs);
+				}, waitMs);
 			};
 			const giveUp = (cause: "silent" | "unreadable") => {
 				if (!settled) settle({ state: "unreachable", cause: cause === "silent" ? "unanswered" : cause });
@@ -275,22 +300,48 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 				}
 				own = createChannel(session, read.session, "phone");
 				channel = own;
-				opening.send(own.seal({ t: "ready" }));
+				if (asking !== undefined && read.commit !== undefined) {
+					committed = read.commit;
+					mayPair = false;
+					opening.send(own.seal({ t: "nonce", nonce: b64(phoneNonce) }));
+				} else if (mayPair) opening.send(own.seal({ t: "ready" }));
+				// A welcome with no check, to a phone that was not shown one: it may not be the computer it was meant for.
+				else return refused();
 				awaitDesktop();
 			};
+			const refused = () => {
+				settle({ state: "refused", revoked: false });
+				opening.close();
+			};
+			/** The desktop's part of the check, taken only when it is the one committed to. */
+			const onReveal = (text: unknown) => {
+				const desktopNonce = typeof text === "string" ? fromB64(text) : null;
+				if (committed === null || desktopNonce === null || !commitmentHolds(committed, phoneKeys.publicKey, desktopNonce)) return giveUp("unreadable");
+				committed = null;
+				mayPair = true;
+				asking!.onCheck(checkCode({ desktopKey, phoneKey: phoneKeys.publicKey, phoneNonce, desktopNonce }));
+				awaitDesktop(ASK_WAIT_MS);
+			};
+			/** The desktop counts this phone as paired: taken only once it may, see `mayPair`. */
+			const onReady = () => {
+				if (settled) return;
+				if (!mayPair) return refused();
+				settle({ state: "connected" });
+				connectedAt = clock.now();
+				watchdog = clock.every(() => {
+					const now = clock.now();
+					// Without beats (an older desktop) the silence counts only once it could have been told.
+					if ((beaten || now - connectedAt >= silenceMs) && now - lastHeard >= silenceMs) giveUp("silent");
+				}, watchdogCheckMs);
+			};
 			/** What an encrypted control frame says about this phone and the desktop. */
-			const onControl = (kind: unknown) => {
+			const onControl = (kind: unknown, nonce: unknown) => {
 				switch (kind) {
+					case "reveal":
+						if (!settled) onReveal(nonce);
+						break;
 					case "ready":
-						if (!settled) {
-							settle({ state: "connected" });
-							connectedAt = clock.now();
-							watchdog = clock.every(() => {
-								const now = clock.now();
-								// Without beats (an older desktop) the silence counts only once it could have been told.
-								if ((beaten || now - connectedAt >= silenceMs) && now - lastHeard >= silenceMs) giveUp("silent");
-							}, watchdogCheckMs);
-						}
+						onReady();
 						break;
 					case "beat":
 						beaten = true;
@@ -303,8 +354,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 						opening.close();
 						break;
 					case "refused":
-						settle({ state: "refused", revoked: false });
-						opening.close();
+						refused();
 						break;
 				}
 			};
@@ -323,7 +373,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 			const onFrame = (current: Channel, text: string) => {
 				const payload = current.open(text);
 				if (payload === null) return giveUp("unreadable");
-				if (typeof payload === "object" && payload !== null && "t" in payload) return onControl(payload.t);
+				if (typeof payload === "object" && payload !== null && "t" in payload) return onControl(payload.t, (payload as { nonce?: unknown }).nonce);
 				onAnswer(payload);
 			};
 			opening.addEventListener("message", event => {

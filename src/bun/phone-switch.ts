@@ -38,6 +38,8 @@ export interface PhoneSwitch {
 	startIfOn(): void;
 	/** Stop the bridge and leave the saved choice, and why the last start failed. */
 	stop(): void;
+	/** Look for the https address again now, without waiting for it: a certificate can take minutes. */
+	checkSecure(): void;
 }
 
 export function createPhoneSwitch(options: PhoneSwitchOptions): PhoneSwitch {
@@ -115,5 +117,8 @@ export function createPhoneSwitch(options: PhoneSwitchOptions): PhoneSwitch {
 			else if (pairing.enabled()) turnOn();
 		},
 		stop,
+		checkSecure() {
+			void keeper?.check();
+		},
 	};
 }

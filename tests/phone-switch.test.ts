@@ -78,6 +78,7 @@ function stand(overrides: Partial<PhoneSwitchOptions> = {}) {
 		tailscale: {
 			status: () => new Promise(answer => statuses.push(answer)),
 			certificate: () => new Promise(answer => certificates.push(answer)),
+			away: async () => ({ installed: false, signedIn: false, certificates: false, phoneOnline: false }),
 		},
 		warn: text => warned.push(text),
 		onSwitch: () => log.push("switch"),

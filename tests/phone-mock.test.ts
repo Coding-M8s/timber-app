@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createMockEngine } from "../src/mainview/engine/mock";
 import { readOffer } from "../src/shared/phone/offer";
+import type { PhoneAsks } from "../src/shared/phone/settings";
 
 describe("the mock engine's phone bridge", () => {
 	test("is off at first, runs at an address when switched on, and makes offers only then", async () => {
@@ -14,10 +15,35 @@ describe("the mock engine's phone bridge", () => {
 		expect(readOffer(offer.link).ok).toBe(true);
 		expect(offer.link.startsWith("http://")).toBe(true);
 		expect(offer.wifiLink).toBe(offer.link);
-		expect(offer.code).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
 		expect(offer.expiresAt).toBeGreaterThan(Date.now());
 		expect((await engine.newPhoneOffer()).link).not.toBe(offer.link);
 		expect(await engine.setPhoneBridge({ enabled: false })).toMatchObject({ enabled: false, running: false, address: null });
+	});
+
+	test("phones ask only while a code is made, and Allow pairs one (issue 1224)", async () => {
+		const engine = createMockEngine();
+		let told: PhoneAsks = { asks: [], spent: false };
+		engine.onPhoneAsksChanged(next => (told = next));
+		await engine.setPhoneBridge({ enabled: true });
+		engine.askMockPhone("iPhone", "004815");
+		expect(told.asks).toEqual([]);
+		await engine.newPhoneOffer();
+		engine.askMockPhone("iPhone", "004815");
+		engine.askMockPhone("Phone", "999000");
+		const [allowed, denied] = told.asks;
+		await engine.answerPhoneAsk({ id: allowed!.id, allow: true });
+		await engine.answerPhoneAsk({ id: denied!.id, allow: false });
+		expect((await engine.listPhones()).map(phone => phone.name)).toEqual(["iPhone"]);
+		expect(engine.answerPhoneAsk({ id: allowed!.id, allow: true })).rejects.toThrow("That request is gone");
+
+		engine.askMockPhone("iPad", "111111");
+		engine.spendMockPhoneAsks();
+		expect(told.spent).toBe(true);
+		await engine.endPhoneOffer();
+		expect(told).toEqual({ asks: [], spent: false });
+		expect(await engine.checkPhoneAway()).toEqual({ installed: false, signedIn: false, certificates: false, phoneOnline: false });
+		engine.setMockPhoneAway({ installed: true, signedIn: true, certificates: false, phoneOnline: true });
+		expect(await engine.checkPhoneAway()).toMatchObject({ installed: true, certificates: false });
 	});
 
 	test("a problem switching on is told in the status", async () => {

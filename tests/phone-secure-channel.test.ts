@@ -36,7 +36,7 @@ describe("hello and welcome", () => {
 		const { frame, inner, hello, phone } = setup();
 		expect(frame.deviceId).toBe("dev");
 		expect(frame.phoneKey).toEqual(phone.publicKey);
-		expect(inner).toEqual({ token: "tok", name: "iPhone", build: "b1", session: hello.session.publicKey });
+		expect(inner).toEqual({ token: "tok", name: "iPhone", build: "b1", session: hello.session.publicKey, ask: false });
 	});
 
 	test("a session then carries frames both ways", () => {

@@ -175,7 +175,7 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		usePhone(await openPhonePage(`${origin}/`));
 		await onScreen("welcome");
 		expect(await phone!.evaluate(`[document.querySelector("h1").textContent, document.querySelector("input").placeholder]`))
-			.toEqual(["Your worktrees and agents, on your phone", "XXXX-XXXX or https://…"]);
+			.toEqual(["Your worktrees and agents, on your phone", "http://…"]);
 		expect(await phone!.evaluate(`document.querySelector("[data-connection]")`)).toBeNull();
 
 		// A link cut short.

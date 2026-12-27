@@ -31,6 +31,7 @@ export const DIALOG_KINDS = [
 	"check-out-pull-request",
 	"clean-up-merged",
 	"clean-up-merged-group",
+	"connect-phone",
 	"delete-backup",
 	"discard-files",
 	"dispatch-issues",

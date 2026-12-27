@@ -4,8 +4,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import nacl from "tweetnacl";
-import { MAX_CODE_TRIES, MAX_HANDOVERS, OFFER_LIFE_MS, createPhonePairing, phoneFilePath, phonesNotified, setNotifyFor, setPermissionFor } from "../src/bun/phone-pairing";
-import { codeToken } from "../src/shared/phone/offer";
+import { MAX_HANDOVERS, OFFER_LIFE_MS, createPhonePairing, phoneFilePath, phonesNotified, setNotifyFor, setPermissionFor } from "../src/bun/phone-pairing";
+import { ownIdAndToken } from "../src/shared/phone/offer";
 import { PHONE_PERMISSIONS } from "../src/shared/phone/settings";
 import type { PushSubscriptionData } from "../src/shared/phone/push";
 import { b64url } from "../src/shared/phone/secure-channel";
@@ -155,7 +155,7 @@ describe("the offer", () => {
 		const store = open();
 		const { offer, device } = pair(store);
 		expect(device).not.toBeNull();
-		expect(store.offerFor(offer.deviceId)).toBeNull();
+		expect(store.canPair(offer.deviceId, offer.token)).toBe(false);
 		expect(store.acceptOffer(offer.deviceId, nacl.box.keyPair().publicKey, "again", offer.token)).toBeNull();
 		expect(store.list()).toHaveLength(1);
 	});
@@ -164,7 +164,7 @@ describe("the offer", () => {
 		const store = open();
 		const offer = store.newOffer();
 		expect(store.acceptOffer(offer.deviceId, nacl.box.keyPair().publicKey, "x", "wrong")).toBeNull();
-		expect(store.offerFor(offer.deviceId)).not.toBeNull();
+		expect(store.canPair(offer.deviceId, offer.token)).toBe(true);
 	});
 
 	test("ends after ten minutes by the clock", () => {
@@ -172,9 +172,9 @@ describe("the offer", () => {
 		const offer = store.newOffer();
 		expect(offer.expiresAt).toBe(clock + OFFER_LIFE_MS);
 		clock += OFFER_LIFE_MS - 1;
-		expect(store.offerFor(offer.deviceId)).not.toBeNull();
+		expect(store.canPair(offer.deviceId, offer.token)).toBe(true);
 		clock += 1;
-		expect(store.offerFor(offer.deviceId)).toBeNull();
+		expect(store.canPair(offer.deviceId, offer.token)).toBe(false);
 		expect(store.acceptOffer(offer.deviceId, nacl.box.keyPair().publicKey, "x", offer.token)).toBeNull();
 	});
 
@@ -183,15 +183,15 @@ describe("the offer", () => {
 		const old = store.newOffer();
 		const fresh = store.newOffer();
 		expect(fresh.deviceId).not.toBe(old.deviceId);
-		expect(store.offerFor(old.deviceId)).toBeNull();
-		expect(store.offerFor(fresh.deviceId)).not.toBeNull();
+		expect(store.canPair(old.deviceId, old.token)).toBe(false);
+		expect(store.canPair(fresh.deviceId, fresh.token)).toBe(true);
 	});
 
 	test("a restart voids it, and it is never on disk", () => {
 		const store = open();
 		const offer = store.newOffer();
 		expect(readFileSync(file, "utf8")).not.toContain(offer.deviceId);
-		expect(open().offerFor(offer.deviceId)).toBeNull();
+		expect(open().canPair(offer.deviceId, offer.token)).toBe(false);
 	});
 });
 
@@ -222,74 +222,51 @@ describe("removing a phone", () => {
 	});
 });
 
-describe("pairing with the short code", () => {
-	test("each offer has its own code", () => {
+describe("a phone that asks (issue 1224)", () => {
+	const asking = () => ({ ...ownIdAndToken(), key: nacl.box.keyPair().publicKey });
+
+	test("may ask with an id and token of its own, which are saved only when it is allowed", () => {
 		const store = open();
-		const one = store.newOffer();
-		expect(one.code).toMatch(/^[0-9A-HJKMNP-TV-Z]{8}$/);
-		expect(store.newOffer().code).not.toBe(one.code);
-		expect(store.currentOffer()?.code).not.toBe(one.code);
+		const { deviceId, token, key: phoneKey } = asking();
+		expect(store.canAsk(deviceId, token)).toBe(true);
+		expect(store.list()).toEqual([]);
+		const device = store.acceptAsk(deviceId, phoneKey, "iPhone", token);
+		expect(device).toMatchObject({ id: deviceId, name: "iPhone" });
+		expect(store.tokenMatches(deviceId, token)).toBe(true);
+		expect(readFileSync(file, "utf8")).not.toContain(token);
+		expect(open().list().map(each => each.id)).toEqual([deviceId]);
 	});
 
-	test("a token made from the code pairs, and the whole token is what is hashed", () => {
+	test("may not take an id a paired or removed phone holds, and never replaces its row", () => {
+		const store = open();
+		const { deviceId, token, key: phoneKey } = asking();
+		store.acceptAsk(deviceId, phoneKey, "iPhone", token);
+		const other = asking();
+		expect(store.canAsk(deviceId, other.token)).toBe(false);
+		expect(store.acceptAsk(deviceId, other.key, "thief", other.token)).toBeNull();
+		expect(store.list().map(each => each.name)).toEqual(["iPhone"]);
+		expect(store.tokenMatches(deviceId, token)).toBe(true);
+		store.revoke(deviceId);
+		expect(store.canAsk(deviceId, token)).toBe(false);
+		expect(store.acceptAsk(deviceId, phoneKey, "again", token)).toBeNull();
+		expect(store.list()).toEqual([]);
+	});
+
+	test("may not take the id of a code on offer, and sends an id and a token of the right sizes", () => {
 		const store = open();
 		const offer = store.newOffer();
-		const token = codeToken(offer.code);
-		expect(store.canPair(offer.deviceId, token)).toBe(true);
-		expect(store.canPair(offer.deviceId, offer.token)).toBe(true);
-		const device = store.acceptOffer(offer.deviceId, nacl.box.keyPair().publicKey, "iPhone", token);
-		expect(device).not.toBeNull();
-		const text = readFileSync(file, "utf8");
-		expect(text).not.toContain(token);
-		expect(text).not.toContain(offer.code);
-		expect(store.tokenMatches(device!.id, token)).toBe(true);
-		expect(store.tokenMatches(device!.id, codeToken(offer.code))).toBe(false);
-		expect(store.tokenMatches(device!.id, offer.code)).toBe(false);
+		const made = asking();
+		expect(store.canAsk(offer.deviceId, made.token)).toBe(false);
+		expect(store.canAsk("short", made.token)).toBe(false);
+		expect(store.canAsk(made.deviceId, "short")).toBe(false);
 	});
 
-	test("a wrong code does not pair", () => {
+	test("an ended code pairs nothing", () => {
 		const store = open();
 		const offer = store.newOffer();
-		const wrong = offer.code === "00000000" ? "11111111" : "00000000";
-		expect(store.canPair(offer.deviceId, codeToken(wrong))).toBe(false);
-		expect(store.acceptOffer(offer.deviceId, nacl.box.keyPair().publicKey, "x", codeToken(wrong))).toBeNull();
-		expect(store.canPair(offer.deviceId, "garbage")).toBe(false);
-	});
-
-	test("after ten wrong tries the code is void for that offer, and the QR token still works", () => {
-		const store = open();
-		const offer = store.newOffer();
-		for (let tries = 0; tries < MAX_CODE_TRIES; tries += 1) {
-			expect(store.canPair(offer.deviceId, codeToken(offer.code))).toBe(true);
-			store.offerMiss(offer);
-		}
-		expect(store.canPair(offer.deviceId, codeToken(offer.code))).toBe(false);
-		expect(store.canPair(offer.deviceId, offer.token)).toBe(true);
-		expect(store.acceptOffer(offer.deviceId, nacl.box.keyPair().publicKey, "x", codeToken(offer.code))).toBeNull();
-	});
-
-	test("a new offer starts the count again, and a miss on an old offer counts for nothing", () => {
-		const store = open();
-		const old = store.newOffer();
-		const fresh = store.newOffer();
-		for (let tries = 0; tries < MAX_CODE_TRIES; tries += 1) store.offerMiss(old);
-		expect(store.canPair(fresh.deviceId, codeToken(fresh.code))).toBe(true);
-		for (let tries = 0; tries < MAX_CODE_TRIES; tries += 1) store.offerMiss(fresh);
-		expect(store.canPair(fresh.deviceId, codeToken(fresh.code))).toBe(false);
-		const next = store.newOffer();
-		expect(store.canPair(next.deviceId, codeToken(next.code))).toBe(true);
-	});
-
-	test("the current offer is gone once expired or used", () => {
-		const store = open();
-		expect(store.currentOffer()).toBeNull();
-		const offer = store.newOffer();
-		expect(store.currentOffer()).toBe(offer);
-		clock += OFFER_LIFE_MS;
-		expect(store.currentOffer()).toBeNull();
-		const used = store.newOffer();
-		store.acceptOffer(used.deviceId, nacl.box.keyPair().publicKey, "x", used.token);
-		expect(store.currentOffer()).toBeNull();
+		store.endOffer();
+		expect(store.canPair(offer.deviceId, offer.token)).toBe(false);
+		expect(store.acceptOffer(offer.deviceId, nacl.box.keyPair().publicKey, "x", offer.token)).toBeNull();
 	});
 });
 
@@ -569,18 +546,18 @@ describe("a handover code (issue 860)", () => {
 		expect(app?.name).toBe("iPhone app");
 		expect(store.acceptOffer(code.deviceId, key(), "iPhone app", code.token)).toBeNull();
 		expect(store.list().map(phone => phone.name)).toEqual(["iPhone", "iPhone app"]);
-		expect(store.currentOffer()).toBe(offer);
+		expect(store.canPair(offer.deviceId, offer.token)).toBe(true);
 		store.revoke(device!.id);
 		expect(store.device(app!.id)).not.toBeNull();
 	});
 
-	test("is refused when old, with a wrong token, with the QR code's short code, and after a restart", () => {
+	test("is refused when old, with a wrong token, and after a restart", () => {
 		const store = open();
 		const { device } = pair(store);
 		const offer = store.newOffer();
 		const code = store.newHandover(device!.id)!;
 		expect(store.canPair(code.deviceId, b64url(nacl.randomBytes(32)))).toBe(false);
-		expect(store.canPair(code.deviceId, codeToken(offer.code))).toBe(false);
+		expect(store.canPair(code.deviceId, offer.token)).toBe(false);
 		expect(open().canPair(code.deviceId, code.token)).toBe(false);
 		clock += OFFER_LIFE_MS - 1;
 		expect(store.canPair(code.deviceId, code.token)).toBe(true);

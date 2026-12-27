@@ -13,6 +13,12 @@ describe("the saved desktop", () => {
 		expect(engineKeys(saved).phoneKeys.publicKey).toEqual(keys.phoneKeys.publicKey);
 	});
 
+	test("keeps the mark of an ask that showed its check, and no other value of it (issue 1224)", () => {
+		const saved = newSavedDesktop("http://a:1", offer);
+		expect(parseSavedDesktop(serializeSavedDesktop({ ...saved, asked: true }))).toEqual({ ...saved, asked: true });
+		expect(parseSavedDesktop(JSON.stringify({ ...saved, asked: "yes" }))).toEqual(saved);
+	});
+
 	test("each pairing makes its own phone key", () => {
 		expect(newSavedDesktop("http://a:1", offer).phoneSecretKey).not.toBe(newSavedDesktop("http://a:1", offer).phoneSecretKey);
 	});

@@ -10,7 +10,7 @@ import type { RepositoryFetch } from "./git-fetch";
 import type { WorktreeHandoff } from "./handoff";
 import type { SavedPhoneReport } from "./phone/reports";
 import type { RemovalRow } from "./removals";
-import type { PairedPhone, PhoneBridgeStatus } from "./phone/settings";
+import type { PairedPhone, PhoneAsks, PhoneBridgeStatus } from "./phone/settings";
 import type { ShownFileNews } from "./shown-files";
 import type { SidebarState } from "./sidebar-state";
 import type { SlackActivity } from "./slack";
@@ -183,6 +183,8 @@ export const ENGINE_EVENTS = {
 	agentUsageChanged: { audience: "window", open: nothing },
 	/** The paired phones, each time one pairs, connects, disconnects, or is removed. */
 	phonesChanged: { audience: "window", open: ({ phones }: { phones: PairedPhone[] }) => phones },
+	/** The phones asking to be allowed, each time that changes (issue 1224). Only the window may answer them. */
+	phoneAsksChanged: { audience: "window", open: asIs<PhoneAsks>() },
 	/** The problem reports paired phones sent, each time one is saved (issue 1188), the newest first. */
 	phoneReportsChanged: { audience: "window", open: ({ reports }: { reports: SavedPhoneReport[] }) => reports },
 	/** The phones' removals that wait or run (issue 1346), all of them, each time they change: the window draws them as its own. */

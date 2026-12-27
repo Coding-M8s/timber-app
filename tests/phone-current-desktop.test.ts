@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import nacl from "tweetnacl";
 import type { PhoneEngine } from "../src/shared/phone/methods";
-import { BUSY_REASON, REMOVED_REASON, STALE_REASON, TAKEN_OVER_REASON, UNKNOWN_REASON, USED_REASON } from "../src/phone/app-parts";
+import { BUSY_REASON, NOT_ALLOWED_REASON, REMOVED_REASON, STALE_REASON, TAKEN_OVER_REASON, UNKNOWN_REASON, USED_REASON } from "../src/phone/app-parts";
 import { type CurrentDesktopOptions, type Kept, createCurrentDesktop } from "../src/phone/current-desktop";
 import { LEFT_NOTE } from "../src/phone/home-screen";
 import { type SavedDesktop, newSavedDesktop, parseSavedDesktop, serializeSavedDesktop } from "../src/phone/saved-desktop";
-import type { Connection, SocketEngine } from "../src/phone/socket-engine";
+import type { Asking, Connection, SocketEngine } from "../src/phone/socket-engine";
 
 /*
  * The current desktop (src/phone/current-desktop.ts) with no browser: a fake socket engine whose connect answers when
@@ -94,6 +94,7 @@ interface Setup {
 
 function setUp({ saved = null, pending = null, keepsSecret = true, separateApp = false, demo }: Setup = {}) {
 	const sockets: ReturnType<typeof fakeSocket>[] = [];
+	const asks: (Asking | undefined)[] = [];
 	const heard: unknown[][] = [];
 	const logged: unknown[] = [];
 	const forgotten: string[] = [];
@@ -108,7 +109,8 @@ function setUp({ saved = null, pending = null, keepsSecret = true, separateApp =
 	const note = (name: string) => (...args: unknown[]) => void heard.push([name, ...args]);
 	const options: CurrentDesktopOptions = {
 		platform: platform as unknown as CurrentDesktopOptions["platform"],
-		createSocketEngine() {
+		createSocketEngine(_saved, ask) {
+			asks.push(ask);
 			const made = fakeSocket();
 			sockets.push(made);
 			return made.engine;
@@ -133,7 +135,7 @@ function setUp({ saved = null, pending = null, keepsSecret = true, separateApp =
 		replaced: () => void exits.push("replaced"),
 	};
 	desktop.keep(kept);
-	return { desktop, platform, sockets, heard, logged, forgotten, exits, reloads: () => reloads };
+	return { desktop, platform, sockets, asks, heard, logged, forgotten, exits, reloads: () => reloads };
 }
 
 /** Connects, answers with `result`, and gives back the outcome. */
@@ -430,5 +432,62 @@ describe("the current desktop", () => {
 		await parts.desktop.startDemo();
 		expect(told).toBeGreaterThan(0);
 		expect(parts.desktop.snapshot()).not.toBe(first);
+	});
+});
+
+describe("asking to be allowed (issue 1224)", () => {
+	const ORIGIN = "http://192.168.1.20:7420";
+
+	test("keeps nothing until the check is shown, then keeps it as pending, and saves it once allowed", async () => {
+		const parts = setUp();
+		const pairing = desktopAt(ORIGIN);
+		const checks: string[] = [];
+		const outcome = parts.desktop.ask(pairing, check => checks.push(check));
+		expect(parts.asks[0]!.shownBefore).toBe(false);
+		expect(parts.platform.pending.get()).toBeNull();
+		parts.asks[0]!.onCheck("004815");
+		expect(checks).toEqual(["004815"]);
+		expect(parseSavedDesktop(parts.platform.pending.get())).toEqual({ ...pairing, asked: true });
+		expect(parts.platform.secret.get()).toBeNull();
+		parts.sockets[0]!.answer({ state: "connected" });
+		expect(await outcome).toEqual({ outcome: "connected" });
+		expect(parseSavedDesktop(parts.platform.secret.get())).toEqual(pairing);
+		expect(parts.platform.pending.get()).toBeNull();
+	});
+
+	test("a no clears the pairing, and never a desktop saved before", async () => {
+		const saved = desktopAt("http://192.168.1.30:7420", "phone-2");
+		for (const before of [null, saved]) {
+			const parts = setUp({ saved: before });
+			const outcome = parts.desktop.ask(desktopAt(ORIGIN), () => {});
+			parts.asks[0]!.onCheck("004815");
+			parts.sockets[0]!.answer({ state: "refused", revoked: false });
+			expect(await outcome).toEqual({ outcome: "refused", reason: NOT_ALLOWED_REASON, dropped: true });
+			expect(parts.platform.pending.get()).toBeNull();
+			expect(parts.platform.secret.get()).toBe(before === null ? null : serializeSavedDesktop(before));
+			expect(parts.platform.left.get()).toBeNull();
+			expect(parts.desktop.engine()).toBeNull();
+		}
+	});
+
+	test("a kept pairing that showed its check says so when asked again, and one that never did keeps nothing", async () => {
+		const pairing = { ...desktopAt(ORIGIN), asked: true as const };
+		const parts = setUp({ pending: pairing });
+		void parts.desktop.ask(pairing, () => {});
+		expect(parts.asks[0]!.shownBefore).toBe(true);
+		const none = setUp();
+		const lost = none.desktop.ask(desktopAt(ORIGIN), () => {});
+		none.sockets[0]!.answer({ state: "unreachable", cause: "unopened" });
+		expect((await lost).outcome).toBe("failed");
+		expect(none.platform.pending.get()).toBeNull();
+	});
+
+	test("an ask that another connect replaced is gone", async () => {
+		const parts = setUp();
+		const first = parts.desktop.ask(desktopAt(ORIGIN), () => {});
+		void parts.desktop.ask(desktopAt(ORIGIN), () => {});
+		parts.sockets[0]!.answer({ state: "connected" });
+		expect(await first).toEqual({ outcome: "gone" });
+		expect(parts.platform.secret.get()).toBeNull();
 	});
 });

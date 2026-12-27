@@ -53,10 +53,35 @@ export interface PhoneOffer {
 	link: string;
 	/** The same offer's http link on the Wi-Fi, or null when the bridge has no Wi-Fi address. */
 	wifiLink: string | null;
-	/** The short code, `XXXX-XXXX`, typed into the installed app instead of scanning. */
-	code: string;
 	/** Milliseconds since the epoch. */
 	expiresAt: number;
+}
+
+/** A phone that asks to be allowed (issue 1224), while the desktop's Connect a phone dialog is open. */
+export interface PhoneAsk {
+	/** Random, and gone for good once the ask is answered or ends. */
+	id: string;
+	/** What kind of phone it says it is: "iPhone", "Android phone", and so on. */
+	name: string;
+	/** Six digits the phone shows too. */
+	check: string;
+}
+
+/** The phones asking now, the oldest first. `spent` once no more may ask until New code. */
+export interface PhoneAsks {
+	asks: PhoneAsk[];
+	spent: boolean;
+}
+
+/** How far this computer is with "Use it away from home" (issue 1224), from what Tailscale says. */
+export interface PhoneAway {
+	installed: boolean;
+	/** Tailscale runs and is signed in. */
+	signedIn: boolean;
+	/** The tailnet offers HTTPS certificates for this computer's name. */
+	certificates: boolean;
+	/** A phone of the tailnet is online now. */
+	phoneOnline: boolean;
 }
 
 /** A phone that paired with this desktop. */

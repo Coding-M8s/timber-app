@@ -1,8 +1,8 @@
 import type { Engine } from "../../shared/engine";
 import type { EmitEngineEvent } from "../../shared/engine-events";
-import { formatCode, makeCode, offerLink } from "../../shared/phone/offer";
+import { offerLink } from "../../shared/phone/offer";
 import type { SavedPhoneReport } from "../../shared/phone/reports";
-import type { PairedPhone, PhoneBridgeStatus, PhonePermissions, PhoneTrigger } from "../../shared/phone/settings";
+import type { PairedPhone, PhoneAsk, PhoneAway, PhoneBridgeStatus, PhonePermissions, PhoneTrigger } from "../../shared/phone/settings";
 
 export interface PhoneControls {
 	/** Pair a phone with this name, as if its offer was scanned. Answers its id. Connected at first. */
@@ -15,6 +15,12 @@ export interface PhoneControls {
 	setMockPhoneSecure(address: string | null, problem?: string | null): void;
 	/** Say whether a paired phone has turned its notifications on, as its own page does. Tells phone listeners. */
 	setMockPhonePush(id: string, on: boolean): void;
+	/** A phone asks to be allowed (issue 1224), showing this check. Ignored while no code was made. Tells ask listeners. */
+	askMockPhone(name: string, check: string): void;
+	/** Say that no more phones may ask until New code. Tells ask listeners. */
+	spendMockPhoneAsks(): void;
+	/** Say how far this computer is with Tailscale, as the next `checkPhoneAway` answers. */
+	setMockPhoneAway(away: PhoneAway): void;
 	/** Save a problem report as if this phone sent it (issue 1188). Tells report listeners. */
 	sendMockPhoneReport(phone: string, note: string): void;
 }
@@ -24,7 +30,7 @@ const FINGERPRINT = "7K3Q · M9XD · 2RT8";
 const OFFER_LIFE_MS = 10 * 60 * 1000;
 
 /** The phone bridge as the mock acts it out: an in-memory switch, fake offers, and phones that pair and go by hand. Nothing listens. */
-export function createMockPhone(emit: EmitEngineEvent): Pick<Engine, "phoneBridgeStatus" | "setPhoneBridge" | "setPhoneNotify" | "setPhonePermission" | "testPhoneNotify" | "newPhoneOffer" | "listPhones" | "revokePhone" | "listPhoneReports"> & PhoneControls {
+export function createMockPhone(emit: EmitEngineEvent): Pick<Engine, "phoneBridgeStatus" | "setPhoneBridge" | "setPhoneNotify" | "setPhonePermission" | "testPhoneNotify" | "newPhoneOffer" | "endPhoneOffer" | "answerPhoneAsk" | "checkPhoneAway" | "listPhones" | "revokePhone" | "listPhoneReports"> & PhoneControls {
 	let enabled = false;
 	let problem: string | null = null;
 	let failure: string | null = null;
@@ -33,6 +39,12 @@ export function createMockPhone(emit: EmitEngineEvent): Pick<Engine, "phoneBridg
 	let made = 0;
 	let secureAddress: string | null = null;
 	let secureProblem: string | null = null;
+	/** Whether phones may ask: from a code being made until it is ended. */
+	let asking = false;
+	let asks: PhoneAsk[] = [];
+	let asked = 0;
+	let spent = false;
+	let away: PhoneAway = { installed: false, signedIn: false, certificates: false, phoneOnline: false };
 	const notifies: Record<PhoneTrigger, boolean> = { "needs-you": true, "done": true, "bell": false };
 	const permissions: PhonePermissions = { conflicts: true, edit: true, repositories: true, issues: true, removal: true };
 
@@ -51,6 +63,18 @@ export function createMockPhone(emit: EmitEngineEvent): Pick<Engine, "phoneBridg
 		phones = next;
 		tell();
 	};
+	const tellAsks = () => emit("phoneAsksChanged", structuredClone({ asks, spent }));
+	const endOffer = () => {
+		asking = false;
+		asks = [];
+		spent = false;
+		tellAsks();
+	};
+	const pair = (name: string): string => {
+		const id = `mock-phone-${phones.length + 1}-${Date.now().toString(36)}`;
+		change([...phones, { id, name, connected: true, lastSeen: Date.now(), push: false }]);
+		return id;
+	};
 
 	return {
 		async phoneBridgeStatus() {
@@ -60,7 +84,10 @@ export function createMockPhone(emit: EmitEngineEvent): Pick<Engine, "phoneBridg
 			enabled = wanted;
 			problem = wanted ? failure : null;
 			// Like the main process: with the bridge off, no phone is connected.
-			if (!wanted) change(phones.map(phone => ({ ...phone, connected: false })));
+			if (!wanted) {
+				change(phones.map(phone => ({ ...phone, connected: false })));
+				endOffer();
+			}
 			return status();
 		},
 		async setPhoneNotify({ trigger, enabled: wanted }) {
@@ -86,7 +113,35 @@ export function createMockPhone(emit: EmitEngineEvent): Pick<Engine, "phoneBridg
 			};
 			const wifiLink = offerLink("http", "192.168.1.24", 7420, data);
 			const link = secure === null ? wifiLink : offerLink("https", secure.slice(0, secure.lastIndexOf(":")), Number(secure.slice(secure.lastIndexOf(":") + 1)), data);
-			return { link, wifiLink, code: formatCode(makeCode()), expiresAt: Date.now() + OFFER_LIFE_MS };
+			asking = true;
+			tellAsks();
+			return { link, wifiLink, expiresAt: Date.now() + OFFER_LIFE_MS };
+		},
+		async endPhoneOffer() {
+			endOffer();
+		},
+		async answerPhoneAsk({ id, allow }) {
+			const ask = asks.find(each => each.id === id);
+			if (!ask) throw new Error("That request is gone. Press Connect on the phone again.");
+			asks = asks.filter(each => each !== ask);
+			tellAsks();
+			if (allow) pair(ask.name);
+		},
+		async checkPhoneAway() {
+			return { ...away };
+		},
+		askMockPhone(name, check) {
+			if (!asking) return;
+			asked += 1;
+			asks = [...asks, { id: `mock-ask-${asked}`, name, check }];
+			tellAsks();
+		},
+		spendMockPhoneAsks() {
+			spent = true;
+			tellAsks();
+		},
+		setMockPhoneAway(next) {
+			away = { ...next };
 		},
 		async listPhones() {
 			return structuredClone(phones);
@@ -109,11 +164,7 @@ export function createMockPhone(emit: EmitEngineEvent): Pick<Engine, "phoneBridg
 			secureProblem = note;
 			emit("phoneStatusChanged", status());
 		},
-		pairMockPhone(name) {
-			const id = `mock-phone-${phones.length + 1}-${Date.now().toString(36)}`;
-			change([...phones, { id, name, connected: true, lastSeen: Date.now(), push: false }]);
-			return id;
-		},
+		pairMockPhone: pair,
 		setMockPhoneConnected(id, connected) {
 			change(phones.map(phone => phone.id === id ? { ...phone, connected, lastSeen: Date.now() } : phone));
 		},

@@ -103,7 +103,7 @@ import type { WorkflowList } from "./workflows";
 import type { IssueTrackers } from "./issue-trackers";
 import type { FinishOperationRequest, FinishOperationResult, ResolveConflictRequest, ResolveConflictResult } from "./conflicts";
 import type { SavedPhoneReport } from "./phone/reports";
-import type { PairedPhone, PhoneBridgeStatus, PhoneOffer, PhonePermission, PhoneTrigger } from "./phone/settings";
+import type { PairedPhone, PhoneAway, PhoneBridgeStatus, PhoneOffer, PhonePermission, PhoneTrigger } from "./phone/settings";
 import type { AddHostRepositoryResult, HostFoldersResult } from "./host-folders";
 
 /** A remote of a repository: its name, such as `origin`, and the URL fetches use, without credentials. */
@@ -2261,10 +2261,21 @@ export interface Engine extends EngineEventSubscriptions {
 	testPhoneNotify(request: { id: string }): Promise<void>;
 	/**
 	 * Make a one-time pairing link, shown as a QR code. It voids the one
-	 * before, works once, and ends after ten minutes. Throws when the bridge
-	 * is not running.
+	 * before, works once, and ends after ten minutes. Until `endPhoneOffer`,
+	 * phones may also ask to be allowed (issue 1224), told by
+	 * `onPhoneAsksChanged`. Throws when the bridge is not running.
 	 */
 	newPhoneOffer(): Promise<PhoneOffer>;
+	/** The Connect a phone dialog closed: the pairing link stops working, and every phone that asks is refused. */
+	endPhoneOffer(): Promise<void>;
+	/** Allow a phone that asks, which pairs it, or refuse it. Nothing is paired for it before. Throws when that request is gone or the pairing could not be saved. */
+	answerPhoneAsk(request: { id: string; allow: boolean }): Promise<void>;
+	/**
+	 * How far this computer is with using Timber away from home, through
+	 * Tailscale, and look for the https address again; a new one is told by
+	 * `onPhoneStatusChanged`. Changes nothing of Tailscale's settings.
+	 */
+	checkPhoneAway(): Promise<PhoneAway>;
 	/** The phones paired with this desktop, and which are connected now. Read-only and safe to call again. */
 	listPhones(): Promise<PairedPhone[]>;
 	/** The problem reports paired phones sent (issue 1188), the newest first, each with the path of its file. Read-only and safe to call again. */

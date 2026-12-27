@@ -15,6 +15,8 @@ export interface SavedDesktop {
 	deviceId: string;
 	deviceToken: string;
 	phoneSecretKey: string;
+	/** This pairing was asked for and showed its check (issue 1224): kept only while it is pending. */
+	asked?: true;
 }
 
 export const serializeSavedDesktop = (saved: SavedDesktop): string => JSON.stringify(saved);
@@ -42,7 +44,8 @@ export function parseSavedDesktop(text: string | null): SavedDesktop | null {
 	} catch {
 		return null;
 	}
-	return { origin, desktopKey, desktopName, deviceId, deviceToken, phoneSecretKey };
+	const asked = (value as { asked?: unknown }).asked === true ? { asked: true as const } : {};
+	return { origin, desktopKey, desktopName, deviceId, deviceToken, phoneSecretKey, ...asked };
 }
 
 /** What the socket engine takes to connect to a saved desktop. */

@@ -1,5 +1,5 @@
 import type { Repository } from "../shared/model";
-import { type OpenedScreen, findWorktree } from "./app-parts";
+import { type OpenedScreen, findWorktree, isPairingScreen } from "./app-parts";
 import type { Offered } from "./home-screen";
 import type { OpeningTab } from "./worktree-views";
 
@@ -31,6 +31,8 @@ export type Screen =
 	/** `note` says that nothing is saved here, when that is all that is known. */
 	| { name: "welcome"; reason: string | null; note?: string | null }
 	| ({ name: "confirm"; reason: string | null } & Offered)
+	/** Asking the computer to allow this phone (issue 1224). `check` is null until the digits to compare are known. */
+	| { name: "check"; check: string | null; reason: string | null }
 	| { name: "workspace" }
 	/** `session` opens that session's Terminal screen at once (a mark on the Workspace list, or a tapped notification). */
 	/** `restored` is the one the app came back to by itself (issue 911). `from` is the arena (issue 920) or the Orchestration board (issue 1093) it was opened from: Back goes there. */
@@ -99,10 +101,10 @@ export interface Navigation {
 	/** To what the screen was opened from. Nothing on Welcome, Confirm, and Workspace. */
 	back(): void;
 	/**
-	 * A connection worked: Workspace in place of Welcome, and in place of Confirm only when the connection came from
-	 * Confirm. Any other connection leaves Confirm, which may hold an offer not yet scanned in.
+	 * A connection worked: Workspace in place of Welcome, and in place of Confirm or the check screen only when the
+	 * connection came from there. Any other connection leaves Confirm, which may hold an offer not yet scanned in.
 	 */
-	connected(fromConfirm: boolean): void;
+	connected(fromPairing: boolean): void;
 	/**
 	 * Done removed the worktree `id` (issue 458): Workspace in place of its screen, also when an arena opened it. Any
 	 * other screen stays, since the answer can come after the person went elsewhere.
@@ -164,6 +166,7 @@ function backOf(screen: Screen): Screen | null {
 	switch (screen.name) {
 		case "welcome":
 		case "confirm":
+		case "check":
 		case "workspace":
 			return null;
 		case "worktree":
@@ -215,9 +218,9 @@ export function createNavigation(host: NavigationHost): Navigation {
 			const screen = backOf(state.screen);
 			if (screen !== null) show(screen);
 		},
-		connected(fromConfirm) {
+		connected(fromPairing) {
 			const { name } = state.screen;
-			if (name === "welcome" || (name === "confirm" && fromConfirm)) show({ name: "workspace" });
+			if (name === "welcome" || (isPairingScreen(name) && fromPairing)) show({ name: "workspace" });
 		},
 		worktreeRemoved(id) {
 			if (state.screen.name === "worktree" && state.screen.id === id) show({ name: "workspace" });

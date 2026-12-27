@@ -1,0 +1,164 @@
+/* Connect a phone: the Allow question first, then the code, that phone's steps, and what to fix. The QR code shares Settings, Phone's rules. */
+.connect-phone-dialog {
+	width: min(600px, calc(100vw - 32px));
+}
+
+/* The dialog itself scrolls (Dialogs.css), with its foot kept in view. */
+.connect-body {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	font-size: 13px;
+	line-height: 1.5;
+}
+
+.connect-top {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+.connect-top:empty {
+	display: none;
+}
+
+.connect-body p {
+	margin: 0;
+}
+
+.connect-asks {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 14px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+}
+
+.connect-asks h3 {
+	margin: 0;
+	font-size: 14px;
+}
+
+.connect-asks ul {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.connect-ask {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+}
+
+.connect-ask-check {
+	font-size: 28px;
+	letter-spacing: 0.08em;
+}
+
+.connect-kind {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 16px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.connect-kind legend {
+	margin-bottom: 6px;
+	padding: 0;
+	font-weight: 600;
+}
+
+.connect-steps {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.connect-list {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.connect-list li {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+}
+
+.phone-drawing {
+	flex-shrink: 0;
+}
+
+.connect-more summary {
+	cursor: pointer;
+	font-weight: 600;
+}
+
+.connect-more[open] {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.connect-more dl {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	margin: 10px 0 0;
+}
+
+.connect-more dt {
+	font-weight: 600;
+}
+
+.connect-more dd {
+	margin: 0;
+}
+
+.connect-more > p {
+	margin: 10px 0;
+}
+
+.connect-command {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin-top: 6px;
+}
+
+.connect-command code {
+	user-select: all;
+	overflow-wrap: anywhere;
+}
+
+.connect-away {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 0 0 10px;
+	padding: 0;
+	list-style: none;
+}
+
+.connect-away li {
+	display: flex;
+	gap: 8px;
+}
+
+.connect-away .field-hint {
+	display: block;
+}
