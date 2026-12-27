@@ -426,6 +426,10 @@ Issue 1243 adds the reads `readOrchestrator` and `readCrewPlan`, the writes
 `planWithOrchestrator`, `decideCrewPlan`, `decideCrewTask`, and `pauseCrew`,
 and lets `openTerminal` start the orchestrator (see
 [The orchestrator and its plan](#issue-1243-the-orchestrator-and-its-plan)).
+Issue 1193 adds the read `readPlanLimits`, with no arguments: the plan limits
+the window shows and their colors, answered from the desktop's memory (see
+[Issue 1193](#issue-1193-plan-limits-on-every-screen)). `agentUsage`, which may
+ask a vendor, `useUsageReset`, and the calls about API keys are not on the list.
 Issue 862 adds the write `widenTerminal`, which lends a followed terminal
 columns while the phone is sideways (see
 [Turned sideways](#turned-sideways-issue-862)).
@@ -604,7 +608,7 @@ the table came, and by its own entry for one added later.
 
 ## Live updates (issue 452)
 
-The desktop passes on its events to every connected phone, inside its encrypted session, through the main-process event hub (`src/bun/event-hub.ts`, issue 1034). The events shared with the window (`terminalChanged`, `repositoryChanged`, `fetchChanged`, `sidebarChanged`, `pullRequestsChanged`, `chopsChanged`, `botsChanged`, and `crewQuestionsChanged` and `crewPlanChanged`, which the desktop sends a phone only while Orchestration is on) derive in `src/shared/phone/methods.ts` from the `ENGINE_EVENTS` entries whose audience includes phones, and `src/phone/socket-engine.ts` requires a reader in `EVENT_READERS` for every phone event. Phone-only broadcasts (`agentsChanged`, `pushChanged`, `permissionsChanged` from issue 817, `sleepingChanged` from issue 920, `chopOptionsChanged` from issue 916, `orchestrationChanged` and `dispatchesTold` from issue 1093, and `noticeCleared`) go through the hub's `tellPhone`, while `worktreeEdited` goes only to the phone that watches that worktree. The page reads a changed repository again. Only to a phone that follows that terminal does the desktop send `shownAsked` (issue 826), which says a session's id and a counter and is answered with `answerShown`. A connected phone counts as someone watching:
+The desktop passes on its events to every connected phone, inside its encrypted session, through the main-process event hub (`src/bun/event-hub.ts`, issue 1034). The events shared with the window (`terminalChanged`, `repositoryChanged`, `fetchChanged`, `sidebarChanged`, `pullRequestsChanged`, `chopsChanged`, `botsChanged`, and `crewQuestionsChanged` and `crewPlanChanged`, which the desktop sends a phone only while Orchestration is on) derive in `src/shared/phone/methods.ts` from the `ENGINE_EVENTS` entries whose audience includes phones, and `src/phone/socket-engine.ts` requires a reader in `EVENT_READERS` for every phone event. Phone-only broadcasts (`agentsChanged`, `pushChanged`, `permissionsChanged` from issue 817, `sleepingChanged` from issue 920, `chopOptionsChanged` from issue 916, `orchestrationChanged` and `dispatchesTold` from issue 1093, `planLimitsChanged` from issue 1193, and `noticeCleared`) go through the hub's `tellPhone`, while `worktreeEdited` goes only to the phone that watches that worktree. The page reads a changed repository again. Only to a phone that follows that terminal does the desktop send `shownAsked` (issue 826), which says a session's id and a counter and is answered with `answerShown`. A connected phone counts as someone watching:
 with the desktop window hidden, the
 desktop still passes changes on, checks the selected worktree, and fetches
 in the background, as if the window showed. It costs a second listing per
@@ -626,6 +630,7 @@ The phone keeps one live connection and does not wait for a refresh. This table 
 | Tags on worktrees, with their names and colors | `sidebarChanged` | At once, with no read. |
 | Header colors of repositories and groups | `sidebarChanged` | At once, with no read. |
 | The color of a merged worktree's name (issue 1190) | `sidebarChanged` | At once, with no read. |
+| The plan limits' button and sheet, and their colors (issue 1193) | `planLimitsChanged` | At once, with no read. As new as the desktop's own readout. |
 | Worktree rows: name, markers, base counts, uncommitted counts, Push box | `repositoryChanged` | That repository is read again, in place. |
 | Worktree count in a repository header | `repositoryChanged` | That repository is read again. |
 | Fetch status: "fetching", its arrow, failure words | `fetchChanged` | At once, with no read. |
@@ -5595,6 +5600,40 @@ home-screen app:
 - That closing Settings returns to the same screen with what was typed.
 - That the back swipe closes Settings and nothing under it.
 - That the Settings key works, and the keyboard goes as Settings opens.
+
+## Issue 1193: plan limits on every screen
+
+- **The switch.** "Plan limits on every screen" on the phone's Settings screen, off
+  at first, kept on this phone only (`timber-phone-plan-limits`). With it on, every
+  header after pairing has the button with the fullest limit, Workspace's and
+  Settings' too. The connection log, the problem report, Welcome, and Confirm have
+  none. With nothing to show there is no button, and the switch says why.
+- **The numbers.** The desktop reads them as it always does: at start, when its
+  window gets the focus back, when its readout opens or is refreshed, and after a
+  save of the agents or a key. The phone gets what that readout was last given,
+  and every change of it (`src/bun/shown-limits.ts`). It never asks: an open phone
+  makes the desktop ask no vendor more often. So numbers can be as old as the
+  desktop's own, and each account says when it was read.
+- **What is sent.** Each account's row name, agent, windows, reset times, count and
+  titles of free resets, and when it was read, with the readout's colors. No
+  command, config folder, key, or token. A phone cannot use a reset.
+- **Lost connection.** The last numbers stay while the page is open, and the sheet
+  says they are the last the desktop sent. A desktop that was restarted and has
+  read nothing yet takes none of them away. A page opened again starts with none.
+- **Over the screen.** The sheet lies over the screen as Settings does
+  (`src/phone/use-settings-over.ts`), and over Settings when opened there. Back
+  closes what is on top. In the demo the numbers are the mock engine's samples.
+
+### Not checked on a real phone
+
+Checked in headless Chrome at 320px (`tests/phone-plan-limits-browser.test.ts`,
+`tests/phone-settings-gear-browser.test.ts`). No iPhone was used. A person with an
+iPhone still has to check, in Safari and in the home-screen app:
+
+- That the button is in every header, upright and sideways, and clear of the notch.
+- That the sheet scrolls to its end, and closes by Close and by the back swipe.
+- That the numbers change when they change on the desktop, and stay after the
+  phone loses the connection.
 
 ## Not yet
 

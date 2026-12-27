@@ -5,7 +5,7 @@ import type { PhoneEngine } from "../../shared/phone/methods";
 import { childPath, isListed, moreWords } from "../repository-words";
 import { useKeepPlace } from "../use-keep-place";
 import { type HostListing, useAdding, useHostFolders } from "../use-host-folders";
-import { Chevron, ConnectionStatus, SettingsGear, type Status } from "./parts";
+import { Chevron, ConnectionStatus, HeaderButtons, type Status } from "./parts";
 
 export interface AddRepositoryScreenProps {
 	engine: PhoneEngine;
@@ -37,7 +37,7 @@ export function AddRepositoryScreen({ engine, repositories, status, onBack, onAd
 					<Chevron back size={20} />
 				</button>
 				<h1>Add repository</h1>
-				<SettingsGear />
+				<HeaderButtons />
 				<ConnectionStatus status={status} />
 			</header>
 			<div ref={scroller} className="scroller host-folders">

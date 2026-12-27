@@ -5,11 +5,12 @@ import { EMPTY, onScreen, phone, setUpPhonePage, startBridge, usePhone } from ".
 /*
  * "Settings on every screen" (issue 1192) on the phone page as it ships, in headless Chrome at 320 pixels, on the
  * demo's sample data: the gear in each header, Settings over the screen it was opened from, and the Settings key.
+ * With it the plan limits' button (issue 1193), which shares each header with the gear.
  */
 
 setUpPhonePage();
 
-/** The least a header's title keeps at 320 pixels with one more small button in it, as docs/design.md says. */
+/** The least a header's title keeps at 320 pixels with the gear and the plan limits' button in it, as docs/design.md says. */
 const TITLE_MIN = 48;
 
 /** The screen on top: never the one held under Settings, unless that is what is asked for. */
@@ -22,7 +23,7 @@ const gone = () => until(`document.querySelector(".settings-over") === null`, "S
 
 async function openDemo(everywhere: boolean, script = ""): Promise<void> {
 	const { origin } = startBridge({ handlers: EMPTY });
-	const before = `${everywhere ? `localStorage.setItem("timber-phone-settings-everywhere", "on");` : ""}${script}`;
+	const before = `${everywhere ? `localStorage.setItem("timber-phone-settings-everywhere", "on"); localStorage.setItem("timber-phone-plan-limits", "on");` : ""}${script}`;
 	usePhone(await openPhonePage(`${origin}/`, { before }));
 	await onScreen("welcome");
 	await phone!.resize(320, 568);
@@ -31,6 +32,7 @@ async function openDemo(everywhere: boolean, script = ""): Promise<void> {
 }
 
 interface Fit {
+	cut: boolean;
 	outside: string[];
 	overlaps: string[];
 	title: number;
@@ -38,15 +40,17 @@ interface Fit {
 }
 
 /**
- * The header of the screen on top, with one more 36px button after the gear and the widest connection label: what
- * reaches outside the screen, what lies over a neighbor or fell to another line, and what is left for the title.
+ * The header of the screen on top, with the widest the plan limits' button says, a bold "100%", and the widest
+ * connection label: what reaches outside the screen, what lies over a neighbor or fell to another line, whether
+ * "100%" is wider than its button, and what is left for the title.
  */
 const fit = () => evaluate<Fit>(`(() => {
 	const header = ${ON_TOP}.querySelector(":scope > .header");
-	const gear = header.querySelector(".settings-gear");
-	const extra = document.createElement("button");
-	extra.style.cssText = "flex:none;width:36px;height:36px;padding:0";
-	gear.after(extra);
+	const limits = header.querySelector(".limits-open");
+	const shownLimit = limits?.firstElementChild.textContent;
+	const warned = limits?.classList.contains("limits-open-warn");
+	if (limits) limits.firstElementChild.textContent = "100%";
+	limits?.classList.add("limits-open-warn");
 	const status = header.querySelector(".status");
 	const word = status?.lastChild;
 	const said = word?.textContent;
@@ -58,6 +62,7 @@ const fit = () => evaluate<Fit>(`(() => {
 	const first = middle(boxes[0].box);
 	const title = header.querySelector(".worktree-title, h1");
 	const answer = {
+		cut: limits !== null && limits.firstElementChild.getBoundingClientRect().width > limits.getBoundingClientRect().width,
 		outside: boxes.filter(({ box }) => box.left < -0.5 || box.right > innerWidth + 0.5).map(({ name }) => name),
 		// A button's tap box may reach into a neighbor's by the 4px the styles take back from a clear button.
 		overlaps: boxes.flatMap(({ name, box }, at) => at === 0 ? [] : [
@@ -67,10 +72,17 @@ const fit = () => evaluate<Fit>(`(() => {
 		title: title.getBoundingClientRect().width,
 		scroll: header.scrollWidth - header.clientWidth,
 	};
-	extra.remove();
+	if (limits) limits.firstElementChild.textContent = shownLimit;
+	limits?.classList.toggle("limits-open-warn", warned);
 	if (word) word.textContent = said;
 	return answer;
 })()`);
+
+async function checkFit(screen: string): Promise<void> {
+	const measured = await fit();
+	expect([screen, measured.cut, measured.outside, measured.overlaps, measured.scroll]).toEqual([screen, false, [], [], 0]);
+	expect([screen, measured.title >= TITLE_MIN, measured.title]).toEqual([screen, true, measured.title]);
+}
 
 /**
  * The screen shown has one gear and a header that fits upright, and the gear is there sideways too. Settings opens over
@@ -79,12 +91,12 @@ const fit = () => evaluate<Fit>(`(() => {
 async function check(screen: string): Promise<void> {
 	await onScreen(screen);
 	await until(`${ON_TOP}.dataset.screen === "${screen}"`, `the ${screen} screen was on top`);
-	expect([screen, await evaluate(`${ON_TOP}.querySelectorAll(":scope > .header .settings-gear").length`)]).toEqual([screen, 1]);
-	const measured = await fit();
-	expect([screen, measured.outside, measured.overlaps, measured.scroll]).toEqual([screen, [], [], 0]);
-	expect([screen, measured.title >= TITLE_MIN, measured.title]).toEqual([screen, true, measured.title]);
+	// Where the plan limits' switch is on, the header has their button beside the gear.
+	const buttons = await evaluate<string[]>(`localStorage.getItem("timber-phone-plan-limits") === "on" ? [".settings-gear", ".limits-open"] : [".settings-gear"]`);
+	expect([screen, await evaluate(`${JSON.stringify(buttons)}.map(name => ${ON_TOP}.querySelectorAll(":scope > .header > " + name).length)`)]).toEqual([screen, buttons.map(() => 1)]);
+	await checkFit(screen);
 	await phone!.turn("sideways", true);
-	expect([screen, await evaluate(`(() => { const box = ${ON_TOP}.querySelector(".settings-gear").getBoundingClientRect(); return box.width > 0 && box.right <= innerWidth; })()`)]).toEqual([screen, true]);
+	expect([screen, await evaluate(`${JSON.stringify(buttons)}.every(name => { const box = ${ON_TOP}.querySelector(name).getBoundingClientRect(); return box.width > 0 && box.right <= innerWidth; })`)]).toEqual([screen, true]);
 	await phone!.turn("upright", true);
 	await phone!.resize(320, 568);
 	await evaluate(`void (window.under = ${ON_TOP})`);
@@ -135,6 +147,13 @@ describe.skipIf(browserPath === null)("Settings on every screen", () => {
 
 	test("the worktree's screens keep what was typed, and fit", async () => {
 		await openDemo(true);
+		// Workspace and Settings have no `.settings-gear`: their headers are measured on their own.
+		await until(`document.querySelector(".under .limits-open")`, "the limits showed");
+		await checkFit("workspace");
+		await tap("[data-open=settings]");
+		await onScreen("settings");
+		await checkFit("settings");
+		await tap("[data-screen=settings] .back");
 		await openWorktree();
 		await check("worktree");
 		await tab("Changes");
@@ -164,6 +183,25 @@ describe.skipIf(browserPath === null)("Settings on every screen", () => {
 		await tap(".under .file-edit");
 		await until(`document.querySelector(".under .cm-content")`, "the editor showed");
 		await check("file-editor");
+	});
+
+	test("with the limits' button alone, the headers fit too (issue 1193)", async () => {
+		await openDemo(false, `localStorage.setItem("timber-phone-plan-limits", "on");`);
+		await until(`document.querySelector(".under .limits-open")`, "the limits showed");
+		await checkFit("workspace");
+		await openWorktree();
+		await checkFit("worktree");
+		await tab("Changes");
+		await until(`document.querySelector(".under [data-file-path]")`, "the changes showed");
+		await tap(".under [data-file-path]");
+		await onScreen("diff");
+		await checkFit("diff");
+		await back();
+		await tab("Sessions");
+		await until(`document.querySelector(".under button[data-session]")`, "the sessions showed");
+		await tap(".under button[data-session]");
+		await onScreen("terminal");
+		await checkFit("terminal");
 	});
 
 	test("the phone's back gesture closes Settings and leaves an open issue", async () => {

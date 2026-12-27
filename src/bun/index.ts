@@ -43,6 +43,7 @@ import { createSignInReader } from "./agent-sign-in";
 import { createAgentKeys, agentKeysFilePath } from "./agent-keys";
 import { createKeyPlaces, createKeyUnlock, createSecretKeeper, forgetSecretFiles, systemKeyring } from "./secret-store";
 import { createUsageReader } from "./agent-usage";
+import { createShownLimits } from "./shown-limits";
 import { foundNames, readSetupWaitWith } from "../shared/setup-wait";
 import { createWorktreeFiles } from "./worktree-files";
 import { createWorktreeFolders } from "./worktree-folders";
@@ -989,7 +990,10 @@ const shutdown = createShutdown({
 	stopTextGeneration: () => textGenerator.stopAll(),
 	stopSpeech: () => speech.stop(),
 	stopSignIns: () => signIns.stopAll(),
-	stopUsage: () => usage.stopAll(),
+	stopUsage: () => {
+		shownLimits.stop();
+		usage.stopAll();
+	},
 	stopAlerts: () => {
 		alerts.stop();
 		// First, so quitting takes nothing back: the sessions may live on in the session host.
@@ -1161,6 +1165,9 @@ const usage = createUsageReader({
 	signIn: setting => signIns.readOne(setting),
 	key: agent => agentKeys.key(agent),
 });
+// What the window's readout was last given, which a paired phone shows (issue 1193): a phone's read never reaches `usage`.
+const shownLimits = createShownLimits(state => events.tellPhone("planLimitsChanged", state));
+void preferences.load().then(({ planLimitsColors }) => shownLimits.colorsSaved(planLimitsColors));
 /** Why another running copy of the app has the queue, or null when this one does. */
 function dispatchElsewhere(): string | null {
 	if (hostTaken || sessionLayout.elsewhere()) return "Another running copy of the app has the queue. Use that one, or close it and open this one again.";
@@ -1268,6 +1275,7 @@ const wakes = createWakes(sessionLayout, terminals, listedFinders);
 const keyPlaces = createKeyPlaces(dirname(settingsFile), keyFiles);
 const engineParts: EngineCoreParts = {
 	wakes,
+	planLimits: shownLimits,
 	repositories, preferences, fileChanges, terminals, crew, recordings, commitHistory, trialSections, botOverviews, botSwitch, sidebarTags, done, windowPick, sessionLayout, events, alerts, phoneAlerts, phoneBells, watching, worktreeEdits,
 	shown: { list: () => listMarkedRepositories(), reload: path => loadMarkedRepository(path) },
 	readBranches,
@@ -1342,6 +1350,8 @@ const engineParts: EngineCoreParts = {
 	afterPreferencesSaved: (before, after) => {
 		if (!sameTimberChoice(before.timber, after.timber)) void lookForTimberAgain();
 		configureFetching(after.fetch);
+		shownLimits.agentsSaved(before.agents, after.agents);
+		shownLimits.colorsSaved(after.planLimitsColors);
 		applyZoom(after.zoom);
 		applyAlertPreferences(after);
 		// Turned on again, Orchestration lets the queues go on; the saved agents and their sign-ins decide what Dispatch holds back.
@@ -1501,7 +1511,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			// Runs the saved agents' status commands from the registry. Their output can hold an email address: only the state leaves (see ./agent-sign-in.ts).
 			agentSignIns: () => signIns.read(),
 			// Runs the saved agents' own clients for their plan limits, or asks Cursor or OpenCode Go with the person's key. Their answers can hold an account's id: only the windows leave (see ./agent-usage.ts).
-			agentUsage: ([request]) => usage.read(request ?? {}),
+			agentUsage: ([request]) => shownLimits.heard(() => usage.read(request ?? {})),
 			// Runs the row's own client once to use one of its resets. Only the outcome leaves (see ./agent-usage.ts).
 			useUsageReset: ([{ name, attempt }]) => usage.useReset(name, attempt),
 			// Which agents have a key, never the key itself (see ./agent-keys.ts).
@@ -1512,6 +1522,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 				if (problem === null) {
 					const after = agentKeys.key(agent);
 					usage.keyChanged(agent, after !== null && after !== before);
+					shownLimits.keySaved(agent);
 				}
 				return { agents: agentKeys.agents(), problem };
 			},

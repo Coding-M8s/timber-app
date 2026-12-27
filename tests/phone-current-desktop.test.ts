@@ -12,7 +12,7 @@ import type { Connection, SocketEngine } from "../src/phone/socket-engine";
  * the test says, a fake demo, fake slots for what the platform keeps, and fake reads that note every event they hear.
  */
 
-const EVENTS = ["onTerminalChanged", "onRepositoryChanged", "onFetchChanged", "onSidebarChanged", "onPullRequestsChanged", "onSleepingChanged", "onOrchestrationChanged", "onDispatchesTold", "onCrewQuestionsChanged"] as const;
+const EVENTS = ["onTerminalChanged", "onRepositoryChanged", "onFetchChanged", "onSidebarChanged", "onPullRequestsChanged", "onSleepingChanged", "onOrchestrationChanged", "onPlanLimitsChanged", "onDispatchesTold", "onCrewQuestionsChanged"] as const;
 type EventName = (typeof EVENTS)[number];
 
 /** An engine that keeps its listeners, so a test can tell it an event and see who heard it. */
@@ -114,7 +114,7 @@ function setUp({ saved = null, pending = null, keepsSecret = true, separateApp =
 			return made.engine;
 		},
 		createDemoEngine: demo ?? (() => Promise.resolve(fakeDemo().engine)),
-		reads: () => ({ reload: (...args) => Promise.resolve(note("reload")(...args)), fetchChanged: note("fetchChanged"), sidebarChanged: note("sidebarChanged"), pullRequestsChanged: note("pullRequestsChanged"), sleepingChanged: note("sleepingChanged"), orchestrationChanged: note("orchestrationChanged"), dispatchesTold: note("dispatchesTold"), crewQuestionsChanged: note("crewQuestionsChanged") }),
+		reads: () => ({ reload: (...args) => Promise.resolve(note("reload")(...args)), fetchChanged: note("fetchChanged"), sidebarChanged: note("sidebarChanged"), pullRequestsChanged: note("pullRequestsChanged"), sleepingChanged: note("sleepingChanged"), orchestrationChanged: note("orchestrationChanged"), planLimitsChanged: note("planLimitsChanged"), dispatchesTold: note("dispatchesTold"), crewQuestionsChanged: note("crewQuestionsChanged") }),
 		terminalChanged: note("terminalChanged"),
 		log: { add: reason => void logged.push(reason) },
 		facts: () => ({ online: true, visible: true }),
@@ -233,7 +233,7 @@ describe("the current desktop", () => {
 		const socket = parts.sockets[0]!;
 		for (const event of EVENTS) socket.tell(event, `${event}-socket`);
 		const fromSocket = parts.heard.map(([name]) => name);
-		expect(fromSocket).toEqual(["terminalChanged", "reload", "fetchChanged", "sidebarChanged", "pullRequestsChanged", "sleepingChanged", "orchestrationChanged", "dispatchesTold", "crewQuestionsChanged"]);
+		expect(fromSocket).toEqual(["terminalChanged", "reload", "fetchChanged", "sidebarChanged", "pullRequestsChanged", "sleepingChanged", "orchestrationChanged", "planLimitsChanged", "dispatchesTold", "crewQuestionsChanged"]);
 		expect(parts.heard.slice(1).every(([, engine]) => engine === socket.engine)).toBe(true);
 
 		const demo = fakeDemo();

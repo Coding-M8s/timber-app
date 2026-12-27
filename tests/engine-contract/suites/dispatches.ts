@@ -79,6 +79,12 @@ export function dispatchesSuite(engineName: string, factory: EngineFactory): voi
 			expect(await readOnly(() => engine().readMergedName())).toBe("purple");
 		});
 
+		test("the plan limits a phone is shown ask no one, and come with the saved colors (issue 1193)", async () => {
+			const answer = await readOnly(() => engine().readPlanLimits());
+			// The main process has none before its window read them; the mock's window has read none either.
+			expect(answer).toEqual({ accounts: null, colors: {} });
+		});
+
 		test("a request that cannot start whole is refused with why, and starts nothing", async () => {
 			const repository = scene().primary;
 			const ask = (issues: unknown[], path = repository) => readOnly(() => engine().dispatchIssues({ repository: path, issues } as DispatchRequest));

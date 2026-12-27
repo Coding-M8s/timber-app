@@ -12,7 +12,7 @@ import { readFailed, useRead, useReadAgain } from "../use-read";
 import { useSpot } from "../use-spot";
 import { FileRow } from "./ChangesPanel";
 import { DiffScreen } from "./DiffScreen";
-import { Chevron, ConnectionStatus, SettingsGear, type Status } from "./parts";
+import { Chevron, ConnectionStatus, HeaderButtons, type Status } from "./parts";
 
 export interface CommitFilesScreenProps {
 	engine: PhoneEngine;
@@ -86,7 +86,7 @@ function CommitFiles({ commit, view, spot, status, onBack, onOpen }: { commit: C
 					<h1 className="commit-title" data-commit-subject="true">{look.subject}</h1>
 					<span className="row-detail commit-facts" data-commit-facts="true">{look.author} · <span title={look.date}>{look.date}</span> · <span className="commit-hash">{look.hash}</span></span>
 				</div>
-				<SettingsGear />
+				<HeaderButtons />
 				<ConnectionStatus status={status} />
 			</header>
 			<div ref={scroller} className="scroller commit-file-list" data-panel="commit-files">

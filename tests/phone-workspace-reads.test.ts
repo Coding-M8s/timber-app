@@ -4,6 +4,7 @@ import type { CrewQuestion } from "../src/shared/crew";
 import type { DispatchState } from "../src/shared/dispatch";
 import type { FetchResult, RepositoryFetch } from "../src/shared/git-fetch";
 import type { MergedNameColor } from "../src/shared/merged-name";
+import type { PlanLimitsShown } from "../src/shared/plan-limits-shown";
 import type { Repository } from "../src/shared/model";
 import type { PullRequestList } from "../src/shared/pull-requests";
 import { emptyGroups } from "../src/shared/repository-groups";
@@ -65,6 +66,10 @@ function heldEngine() {
 		/** Whether Orchestration is on at the desktop: each read waits for the test when `holdOrchestration` is set. */
 		orchestrationReads: [] as ReturnType<typeof held<boolean>>[],
 		holdOrchestration: false,
+		/** The desktop's plan limits: each read waits for the test when `holdPlanLimits` is set. */
+		planLimits: { accounts: null, colors: {} } as PlanLimitsShown,
+		planLimitsReads: [] as ReturnType<typeof held<PlanLimitsShown>>[],
+		holdPlanLimits: false,
 		/** The desktop's color of a merged name: each read waits for the test when `holdMergedName` is set. */
 		mergedName: "purple" as MergedNameColor,
 		mergedNameAsks: 0,
@@ -148,6 +153,12 @@ function heldEngine() {
 			if (!asked.holdMergedName) return Promise.resolve(asked.mergedName);
 			const read = held<MergedNameColor>();
 			asked.mergedNameReads.push(read);
+			return read.promise;
+		},
+		readPlanLimits: () => {
+			if (!asked.holdPlanLimits) return Promise.resolve(asked.planLimits);
+			const read = held<PlanLimitsShown>();
+			asked.planLimitsReads.push(read);
 			return read.promise;
 		},
 		readShowOrchestration: () => {
@@ -886,6 +897,49 @@ describe("the arenas and the sleeping agents (issue 920)", () => {
 		next.asked.mergedNameReads[0]!.answer("yellow");
 		await settle();
 		expect(page.workspace().mergedName).toBe("yellow");
+	});
+
+	const limits = (percent: number): PlanLimitsShown => ({ accounts: [{ name: "Claude", agent: "claude", readAt: 1, reading: { state: "read", windows: [{ label: "5-hour", percentUsed: percent, resetsAt: null, model: null }] } }], colors: {} });
+
+	test("the plan limits are read with the list, and kept over a new connection to a desktop that has read none yet (issue 1193)", async () => {
+		const page = reading();
+		page.asked.planLimits = limits(79);
+		const loaded = page.reads.load();
+		page.asked.terminals[0]!.answer([]);
+		page.asked.repositories[0]!.answer([]);
+		await loaded;
+		await settle();
+		expect(page.workspace().planLimits).toEqual(limits(79));
+
+		// The desktop restarted: it answers, but its window has read nothing yet.
+		const next = page.replace();
+		next.asked.planLimits = { accounts: null, colors: { low: "#112233" } };
+		void page.reads.load();
+		expect(page.workspace().planLimits).toEqual(limits(79));
+		await settle();
+		expect(page.workspace().planLimits).toEqual({ accounts: limits(79).accounts, colors: { low: "#112233" } });
+
+		page.reads.planLimitsChanged(next.engine, { accounts: [], colors: {} });
+		expect(page.workspace().planLimits).toEqual({ accounts: [], colors: {} });
+	});
+
+	test("plan limits told are newer than a read begun before, and an old engine's say nothing (issue 1193)", async () => {
+		const page = reading();
+		page.asked.holdPlanLimits = true;
+		const loaded = page.reads.load();
+		page.asked.terminals[0]!.answer([]);
+		page.asked.repositories[0]!.answer([]);
+		await loaded;
+		await settle();
+		page.reads.planLimitsChanged(page.engine, limits(90));
+		page.asked.planLimitsReads[0]!.answer(limits(10));
+		await settle();
+		expect(page.workspace().planLimits).toEqual(limits(90));
+
+		const before = page.engine;
+		page.replace();
+		page.reads.planLimitsChanged(before, limits(20));
+		expect(page.workspace().planLimits).toEqual(limits(90));
 	});
 
 	test("reads each available repository's dispatches, again when Orchestration is turned on, and keeps what is told (issue 1233)", async () => {

@@ -15,9 +15,9 @@ export const SettingsOpenerContext = createContext<SettingsOpener | null>(null);
 export const useSettingsOpener = (): SettingsOpener | null => useContext(SettingsOpenerContext);
 
 /**
- * Whether Settings lies over `screen` (issue 1192). It lies over the screen instead of replacing it, so what was typed
- * there, the place, and the open terminal stay. Any change of screen closes it: a tapped notification must not open
- * under it. The back gesture closes it.
+ * Whether Settings (issue 1192), or the plan limits (issue 1193), lie over `screen`. They lie over the screen instead of
+ * replacing it, so what was typed there, the place, and the open terminal stay. Any change of screen closes them: a
+ * tapped notification must not open under one. The back gesture closes the one on top.
  */
 export function useSettingsOver(screen: object) {
 	const [over, setOver] = useState<object | null>(null);

@@ -108,6 +108,7 @@ describe("the allowlist", () => {
 			"readMoveSupport",
 			"readOrchestrator",
 			"readPermissions",
+			"readPlanLimits",
 			"readPullRequestComments",
 			"readPullRequests",
 			"readPullSetting",

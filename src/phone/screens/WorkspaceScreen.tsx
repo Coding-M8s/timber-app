@@ -25,7 +25,7 @@ import { type PhoneAppearance, appearanceLabel, appearanceTheme } from "../appea
 import { useMedia } from "../use-media";
 import { useListPress } from "../use-list-press";
 import type { WorktreeColors } from "../worktree-colors";
-import { ConnectionStatus, GearIcon, PullStrip, type Status, SunIcon, logo } from "./parts";
+import { ConnectionStatus, GearIcon, PlanLimitsButton, PullStrip, type Status, SunIcon, logo } from "./parts";
 import type { KeepOutcome } from "../arena-view";
 import { ColorSheetHost } from "./ColorSheet";
 import { KeepOutcomeView } from "./KeepSheet";
@@ -159,6 +159,7 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 				<button type="button" className="appearance" aria-label={appearanceLabel(appearance)} title={appearanceLabel(appearance)} data-appearance={appearance} onClick={onChangeAppearance}>
 					<SunIcon />
 				</button>
+				<PlanLimitsButton />
 				<button type="button" className="settings-open" aria-label="Settings" title="Settings" data-open="settings" onClick={onSettings}>
 					<GearIcon />
 				</button>

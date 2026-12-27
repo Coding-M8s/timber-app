@@ -14,7 +14,7 @@ import { useKeep } from "../use-keep";
 import { useKeepPlace } from "../use-keep-place";
 import type { HeldDrafts } from "../use-held-edits";
 import { KeepSheet } from "./KeepSheet";
-import { Chevron, ConnectionStatus, SessionIcon, SettingsGear, type Status } from "./parts";
+import { Chevron, ConnectionStatus, HeaderButtons, SessionIcon, type Status } from "./parts";
 
 export interface ArenaScreenProps {
 	engine: PhoneEngine;
@@ -84,7 +84,7 @@ export function ArenaScreen(props: ArenaScreenProps) {
 					<h1>{`Arena ${arena}`}</h1>
 					<span className="row-detail"><span className="arena-beta" title={ARENA_BETA_NOTE}>{BETA}</span>{header === null ? "" : ` ${header.detail}`}</span>
 				</div>
-				<SettingsGear />
+				<HeaderButtons />
 				<ConnectionStatus status={status} />
 			</header>
 			<div ref={scroller} className="scroller arena-scroller">

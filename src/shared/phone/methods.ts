@@ -1,4 +1,5 @@
 import type { DispatchState } from "../dispatch";
+import type { PlanLimitsShown } from "../plan-limits-shown";
 import type { Engine } from "../engine";
 import type { EngineRequestName } from "../rpc";
 import type { EngineEventSubscriptionName, EngineEventWire, PhoneEngineEventName } from "../engine-events";
@@ -521,6 +522,8 @@ export const PHONE_METHODS = {
 	readShowOrchestration: { kind: "engine", writes: false, wait: "answer", params: none },
 	// Issue 1190: the color of a merged worktree's name, the one setting alone. A change of it arrives with `sidebarChanged`.
 	readMergedName: { kind: "engine", writes: false, wait: "answer", params: none },
+	// Issue 1193: the plan limits the window's readout shows, and its colors. It asks no vendor. agentUsage, which may, and useUsageReset are not here.
+	readPlanLimits: { kind: "engine", writes: false, wait: "answer", params: none },
 	// Issue 1236: the questions agents wait on with `timber crew ask`, and the person's answer to one (./crew-params.ts). Answering needs no permission, as typing does not.
 	readCrewQuestions: { kind: "engine", writes: false, wait: "answer", params: none },
 	// An answer waits as a write does, so a lost one says it may have arrived, and not that nothing was sent.
@@ -632,6 +635,8 @@ interface PhoneOwnBroadcasts {
 	orchestrationChanged: { shown: boolean };
 	/** Where Dispatch stands in a repository changed (issue 1093): the window's `dispatchesChanged` without its failures, as `readDispatches` answers a phone. To every paired phone. */
 	dispatchesTold: DispatchState;
+	/** The plan limits of the window's readout changed, or their colors (issue 1193): what `readPlanLimits` answers now. To every paired phone. */
+	planLimitsChanged: PlanLimitsShown;
 	/** The desktop's switch for notifying phones changed: what `readPush` answers as `enabled`. To every paired phone. */
 	pushChanged: { enabled: boolean };
 	/** What phones may do changed in Settings, Phone (issue 817): what `readPermissions` answers. To every paired phone. */
@@ -661,7 +666,7 @@ type PhoneEngineEvents = { [Name in PhoneEngineEventName]: EngineEventWire<Name>
  * (`terminalChanged`, `repositoryChanged`, `fetchChanged`, `sidebarChanged`,
  * `pullRequestsChanged`, `botsChanged`, `chopsChanged`, `crewQuestionsChanged`), the phone-only
  * broadcasts (`noticeCleared`, `agentsChanged`, `chopOptionsChanged`,
- * `sleepingChanged`, `sleepingSessionsChanged`, `orchestrationChanged`, `dispatchesTold`, `pushChanged`, `permissionsChanged`), and the per-socket
+ * `sleepingChanged`, `sleepingSessionsChanged`, `orchestrationChanged`, `dispatchesTold`, `planLimitsChanged`, `pushChanged`, `permissionsChanged`), and the per-socket
  * events (`terminalOutput`, `terminalSize`, `shownAsked`, `worktreeEdited`).
  */
 export type PhoneEvents = PhoneEngineEvents & PhoneOwnBroadcasts & PhoneDirectEvents;
@@ -737,6 +742,8 @@ export interface PhoneLive {
 	onOrchestrationChanged(listener: (shown: boolean) => void): () => void;
 	/** Where Dispatch stands in a repository changed (issue 1093): what `readDispatches` answers now. */
 	onDispatchesTold(listener: (state: DispatchState) => void): () => void;
+	/** The plan limits or their colors changed at the desktop (issue 1193): what `readPlanLimits` answers now. */
+	onPlanLimitsChanged(listener: (state: PlanLimitsShown) => void): () => void;
 	/** The desktop's switch for notifying phones changed. `enabled` is what `readPush` answers as `enabled`. */
 	onPushChanged(listener: (enabled: boolean) => void): () => void;
 	/** What the desktop lets phones do beyond the rest (issue 817). The bridge refuses the rest whatever the page shows. */

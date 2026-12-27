@@ -14,6 +14,7 @@ import { CONFLICTS_SEND_TEXT, type PastedWords, RESOLVE_ALREADY_RUNNING, backupN
 import { type AgentSetting, sameAgentSettings, samePlanLimits } from "../../shared/agent";
 import type { AgentId } from "../../shared/agent-registry";
 import { type AgentUsage, type AgentUsageKeys, USAGE_FLOOR_MILLISECONDS, type UsageResetOutcome } from "../../shared/agent-usage";
+import { keptUsage } from "../../shared/plan-limits-shown";
 import { type RetiredHookRequest, type RetiredHookResult, type StatusHookRequest, type StatusHookResult, hookedAgent } from "../../shared/status-hooks";
 import { type MissingPick, defaultAgent, whyNoDefaultAgent } from "../../shared/agent-lookup";
 import type { SuggestedIssue } from "../../shared/issue-search";
@@ -2884,8 +2885,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	/** Readings of rows no longer saved with their limits on go at once, and the engine is asked again. */
 	function followPlanLimits(agents: readonly AgentSetting[]): void {
-		const on = agents.filter(agent => agent.planLimits !== false);
-		const kept = state.agentUsage?.filter(entry => on.some(agent => sameAgentSettings([agent], [entry.setting]))) ?? null;
+		const kept = state.agentUsage === null ? null : keptUsage(state.agentUsage, agents);
 		if (kept !== null && kept.length !== state.agentUsage?.length) update({ agentUsage: kept });
 		void loadAgentUsage();
 	}

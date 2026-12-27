@@ -13232,6 +13232,16 @@ one can be read.
 - **Off.** Turning a row's limits off drops its reading, kills a question
   under way, and keeps nothing it answers. The store drops it from the
   readout at once.
+- **A paired phone** (issue 1193) is shown what the window's readout was last
+  given (`createShownLimits` in `src/bun/shown-limits.ts`), with the readout's
+  colors, never the saved rows: a row's command and config folder can hold
+  tokens, so only its name leaves (`planAccount` in
+  `src/shared/plan-limits-shown.ts`). A change is told to the phones
+  (`planLimitsChanged`), and `Engine.readPlanLimits` is answered from memory, so
+  an open phone asks no client and no vendor. An account the window drops before
+  its next read, for a row whose limits went off or a changed key, is dropped
+  there at once too. The readings Dispatch, a plan, and the worker limits make
+  for themselves are not shown until the window reads. A phone cannot use a reset: `useUsageReset` is not one of its methods.
 - **What leaves.** Only the windows, and the time a client gives for them. What a client printed or a vendor
   answered stays in the main process's memory, is never logged or stored,
   and no part of it is in the answer.

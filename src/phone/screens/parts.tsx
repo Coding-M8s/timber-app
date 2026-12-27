@@ -3,6 +3,11 @@ import logo from "../../mainview/assets/logo.png";
 import { type Mark, pullHeight, pullLabel } from "../phone-format";
 import { useConnectionLogView } from "../use-connection-log";
 import { useSettingsOpener } from "../use-settings-over";
+import { usePlanLimits } from "../use-plan-limits";
+import { buttonLabel, fullestLimit } from "../plan-limits";
+import { phoneSurface } from "../appearance";
+import { percentText, warns } from "../../mainview/agent-usage-format";
+import { planLimitsColor } from "../../mainview/plan-limits-colors";
 import { useHoldPlace } from "../use-hold-place";
 import { useKeepPlace } from "../use-keep-place";
 import { PULL_TO_REFRESH } from "../use-pull";
@@ -84,10 +89,43 @@ export function GearIcon() {
 }
 
 /**
+ * The plan limits' button in the header of every screen (issue 1193), where "Plan limits on every screen" is on: the
+ * fullest limit of all, in its color, which opens every limit over the screen. `before` is what the screen ends first.
+ */
+export function PlanLimitsButton({ before }: { before?: (() => void) | undefined }) {
+	const limits = usePlanLimits();
+	if (limits === null || limits.accounts === null) return null;
+	const fullest = fullestLimit(limits.accounts);
+	const label = buttonLabel(fullest);
+	const color = fullest === null ? undefined : planLimitsColor(fullest.window.percentUsed, limits.colors, limits.theme, limits.theme.ui[phoneSurface(limits.theme)]).text;
+	return (
+		<button type="button" className={fullest !== null && warns(fullest.window) ? "limits-open limits-open-warn" : "limits-open"} aria-label={label} title="Plan limits" aria-haspopup="dialog" data-open="plan-limits" onClick={event => {
+			before?.();
+			limits.open(event.currentTarget);
+		}}>
+			<span style={{ color }}>{fullest === null ? "-" : percentText(fullest.window.percentUsed)}</span>
+		</button>
+	);
+}
+
+/**
+ * What the header of every screen but Workspace and Settings has beside the connection: the plan limits, and the gear
+ * (issue 1192). Never wrapped in an element: the header's styles look for them among its own children.
+ */
+export function HeaderButtons({ before }: { before?: () => void }) {
+	return (
+		<>
+			<PlanLimitsButton before={before} />
+			<SettingsGear before={before} />
+		</>
+	);
+}
+
+/**
  * The gear in the header of every screen but Workspace (issue 1192), where "Settings on every screen" is on: it opens
  * Settings over the screen. `before` is what the screen ends first.
  */
-export function SettingsGear({ before }: { before?: () => void }) {
+function SettingsGear({ before }: { before?: (() => void) | undefined }) {
 	const opener = useSettingsOpener();
 	if (opener?.everywhere !== true) return null;
 	return (
@@ -184,7 +222,7 @@ export function ScreenHeader({ title, detail, status, back = "Back", disabled = 
 				<h1>{title}</h1>
 				<span className="row-detail">{detail}</span>
 			</div>
-			<SettingsGear />
+			<HeaderButtons />
 			<ConnectionStatus status={status} />
 			{children}
 		</header>

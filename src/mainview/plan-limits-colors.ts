@@ -21,7 +21,9 @@ export function currentPlanLimitsColors(state: Pick<AppState, "planLimitsColorsP
 	return state.planLimitsColorsPending ?? state.preferences.planLimitsColors;
 }
 
-function textSurfaces(ui: Theme["ui"], compact: boolean): string[] {
+/** What a number lies on: the popover's surface, with `compact` the title bar's and its hover's, or a surface named. */
+function textSurfaces(ui: Theme["ui"], compact: boolean | string): string[] {
+	if (typeof compact === "string") return [compact];
 	if (!compact) return [ui.bgRaised];
 	const base = parseColor(ui.bgApp);
 	const hover = parseColor(ui.fillHover);
@@ -41,7 +43,7 @@ function readableDefault(color: string, text: string, readable: (candidate: stri
 	return "var(--text)";
 }
 
-export function planLimitsColor(percent: number, colors: PlanLimitsColors, theme: Theme, compact = false) {
+export function planLimitsColor(percent: number, colors: PlanLimitsColors, theme: Theme, compact: boolean | string = false) {
 	const range = planLimitsRange(percent);
 	const token = PLAN_LIMITS_THEME_COLORS[range];
 	const picked = colors[range];

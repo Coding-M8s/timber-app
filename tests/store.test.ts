@@ -330,6 +330,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		readShowIgnoredFiles: async () => false,
 		readShowOrchestration: async () => false,
 		readMergedName: async () => "purple",
+		readPlanLimits: async () => ({ accounts: null, colors: {} }),
 		listStartableAgents: async () => [],
 		readDispatchAgents: async () => [],
 		listSessionStarts: async () => ({ agents: [], multiplexers: [] }),

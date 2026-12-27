@@ -9,7 +9,7 @@ import { useHoldPlace } from "../use-hold-place";
 import { useKeepPlace } from "../use-keep-place";
 import { usePull } from "../use-pull";
 import { useSpot } from "../use-spot";
-import { Chevron, ConnectionStatus, PullStrip, SettingsGear, type Status } from "./parts";
+import { Chevron, ConnectionStatus, HeaderButtons, PullStrip, type Status } from "./parts";
 
 export interface CommitsScreenProps {
 	worktree: Worktree;
@@ -44,7 +44,7 @@ export function CommitsScreen({ worktree, history, status, onBack, onOpen }: Com
 					<h1>Commit history</h1>
 					<span className="row-detail">{worktreeName(worktree)}</span>
 				</div>
-				<SettingsGear />
+				<HeaderButtons />
 				<ConnectionStatus status={status} />
 			</header>
 			<div ref={scroller} className="scroller commit-list" data-panel="commits" {...touch}>

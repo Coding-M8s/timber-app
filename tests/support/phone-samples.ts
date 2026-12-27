@@ -99,6 +99,7 @@ export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
 	readShowIgnoredFiles: undefined,
 	readShowOrchestration: undefined,
 	readMergedName: undefined,
+	readPlanLimits: undefined,
 	readCrewQuestions: undefined,
 	answerCrewQuestion: { session: "s1", id: "0".repeat(32), text: "yes" },
 	readDispatches: "/work/sample",
@@ -157,6 +158,8 @@ export interface PhoneEventSample {
 
 const crewQuestion = { session: "s1", id: "0".repeat(32), repository: "/r", worktree: "/w", path: "/w", name: "Claude Code", text: "Go on?", askedAt: 1, waiting: null };
 
+const planLimits = { accounts: [{ name: "Claude", agent: "claude", readAt: 1, reading: { state: "read", windows: [{ label: "5-hour", percentUsed: 79, resetsAt: null, model: null }] } }], colors: { low: "#112233" } };
+
 /**
  * Every event the page hears (issue 1083), keyed by its name so a new event does not compile without its samples.
  * `EVENT_READERS` in src/phone/socket-engine.ts reads each; tests/phone-samples.test.ts checks them as a pure table and
@@ -204,6 +207,14 @@ export const PHONE_EVENT_SAMPLES: Record<PhoneEventName, PhoneEventSample> = {
 		reads: [[[crewQuestion], [crewQuestion]], [[], []]],
 		heard: [[crewQuestion]],
 		bad: [[{ ...crewQuestion, id: 7 }], [{ ...crewQuestion, waiting: "yes" }], [null], { questions: [] }, null],
+	},
+	planLimitsChanged: {
+		reads: [
+			[{ ...planLimits, other: 1 }, planLimits],
+			[{ accounts: null, colors: {} }, { accounts: null, colors: {} }],
+		],
+		heard: [planLimits],
+		bad: [{ ...planLimits, accounts: {} }, { ...planLimits, accounts: [{ ...planLimits.accounts[0], agent: "nobody" }] }, { ...planLimits, accounts: [{ ...planLimits.accounts[0], reading: { state: "read", windows: [{}] } }] }, { ...planLimits, colors: { low: "red" } }, { accounts: [] }, null],
 	},
 	pushChanged: { reads: [[{ enabled: false }, { enabled: false }]], heard: [false], bad: [{ enabled: "yes" }, null] },
 	permissionsChanged: {

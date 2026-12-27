@@ -78,7 +78,7 @@ function recordingParts(): { parts: EngineCoreParts; calls: Call[] } {
 		return decide(...args);
 	};
 	const part = (name: string) => new Proxy({}, { get: (_target, member) => member === "then" ? undefined : call(`${name}.${String(member)}`) });
-	const names = ["repositories", "shown", "preferences", "fileChanges", "terminals", "commitHistory", "textSearch", "trialSections", "botOverviews", "botSwitch", "sidebarTags", "worktrees", "files", "find", "folders", "fileList", "arenas", "dispatches", "windowPick", "wakes", "done", "reads", "sessionLayout", "events", "alerts", "phoneAlerts", "phoneBells", "watching", "worktreeEdits", "speech", "crew", "crewPlans"] as const;
+	const names = ["repositories", "shown", "preferences", "fileChanges", "terminals", "commitHistory", "textSearch", "trialSections", "botOverviews", "botSwitch", "sidebarTags", "worktrees", "files", "find", "folders", "fileList", "arenas", "dispatches", "windowPick", "wakes", "done", "reads", "sessionLayout", "events", "alerts", "phoneAlerts", "phoneBells", "watching", "worktreeEdits", "speech", "crew", "crewPlans", "planLimits"] as const;
 	const calls1 = ["readBranches", "createPullRequest", "runSyncAction", "listArenas", "addRepositoryFolder", "removeRepository", "unsavedOnDesktop", "unsavedWorktrees", "seeSession", "afterPreferencesSaved", "changed"] as const;
 	const parts = fakeEngineParts({
 		...Object.fromEntries(names.map(name => [name, part(name)])),
@@ -110,7 +110,7 @@ const CASES: { [Method in PhoneEngineMethod]: Parameters<Engine[Method]> } = {
 	placeRepository: [REPOSITORY, null, [REPOSITORY]], moveRepositoryGroup: ["g-1", null, null], readPullRequestComments: [request()],
 	readIssue: [request()], readIssueDetails: [request(ISSUE)], listHostFolders: [{ path: null }], addRepositoryFolder: [{ folder: "/work/new" }],
 	removeRepository: [REPOSITORY], listWorktreeFolder: [request({ folder: "" })], listWorktreeFiles: [request()], readWorktreeFile: [request({ path: "a.txt" })],
-	readImageFile: [request({ path: "a.png" })], readFileStamp: [request({ path: "a.txt" })], readShowIgnoredFiles: [], readShowOrchestration: [], readMergedName: [], readDispatches: [REPOSITORY],
+	readImageFile: [request({ path: "a.png" })], readFileStamp: [request({ path: "a.txt" })], readShowIgnoredFiles: [], readShowOrchestration: [], readMergedName: [], readPlanLimits: [], readDispatches: [REPOSITORY],
 	readOrchestrator: [REPOSITORY], planWithOrchestrator: [request({ session: "s1", issues: [], goal: "Fix the build" })],
 	readCrewPlan: [REPOSITORY], decideCrewPlan: [request({ planId: "p", decision: "send-back", revision: 0, comment: "" })], decideCrewTask: [request({ id: "a", approve: false })], pauseCrew: [request({ paused: true })],
 	readCrewQuestions: [], answerCrewQuestion: [request({ session: "s1", id: "0".repeat(32), text: "yes" })],

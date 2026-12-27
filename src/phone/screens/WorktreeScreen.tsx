@@ -49,7 +49,7 @@ import { PullLine, PullRequestPanel } from "./PullRequestPanel";
 import { WorkflowsPanel } from "./WorkflowsPanel";
 import { ViewsSheet } from "./ViewsSheet";
 import { SleepingSessions } from "./SleepingSessions";
-import { BranchButton, Chevron, ClearIcon, ConnectionStatus, Marks, SessionIcon, SettingsGear, type Status } from "./parts";
+import { BranchButton, Chevron, ClearIcon, ConnectionStatus, HeaderButtons, Marks, SessionIcon, type Status } from "./parts";
 
 export interface WorktreeScreenProps {
 	engine: PhoneEngine;
@@ -485,7 +485,7 @@ function WorktreeHeader({ repository, worktree, status, onBack, onBranch }: { re
 				<span className="row-detail">{repository.name}<Marks marks={syncMarkList(worktree)} /></span>
 			</div>
 			<BranchButton onOpen={onBranch} />
-			<SettingsGear />
+			<HeaderButtons />
 			<ConnectionStatus status={status} />
 		</header>
 	);

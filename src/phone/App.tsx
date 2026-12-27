@@ -4,7 +4,7 @@ import type { PhoneEngine } from "../shared/phone/methods";
 import { OFFER_PATH } from "../shared/phone/offer";
 import { withWaitingOrder } from "../mainview/waiting";
 import { THEME_STYLE_ID } from "../shared/theme";
-import { type PhoneAppearance, nextAppearance, phoneThemeStyleSheet, readAppearance, themeColor } from "./appearance";
+import { type PhoneAppearance, appearanceTheme, nextAppearance, phoneThemeStyleSheet, readAppearance, themeColor } from "./appearance";
 import { type WorktreeColors, readWorktreeColors } from "./worktree-colors";
 import type { PhonePlatform } from "./platform";
 import type { PushView } from "./push-state";
@@ -29,7 +29,12 @@ import { closeNotice, stopPush } from "./push-sync";
 import { EMPTY, type FetchAnswer, type Workspace, type WorkspaceReads, createWorkspaceReads, withTerminalChange } from "./workspace-reads";
 import { createDemoEngine } from "./demo-engine";
 import { readSwitch, writeSwitch } from "./terminal-switches";
+import { useKeptSwitch } from "./screens/SwitchRow";
+import { useMedia } from "./use-media";
 import { SettingsOpenerContext, useSettingsOver } from "./use-settings-over";
+import { PlanLimitsContext } from "./use-plan-limits";
+import { hiddenReason, shownAccounts } from "./plan-limits";
+import { PlanLimitsSheet } from "./screens/PlanLimitsSheet";
 import { createReconnector } from "./reconnect";
 import { ConfirmScreen } from "./screens/ConfirmScreen";
 import { ConnectionLogScreen } from "./screens/ConnectionLogScreen";
@@ -134,9 +139,9 @@ export function App({ platform, build, startInDemo = false, recorder }: AppProps
 	const push = usePush(platform, () => engineOf(phone), phone.connection.state === "connected", phone.demoActive);
 	useBadge(platform, push, phone.workspace.sessions, phone.connection.state === "connected", phone.demoActive);
 	const home = useHomeScreen(platform, () => engineOf(phone), desktopConnected(phone));
-	const { appearance, colors, everywhere } = usePhoneLooks(platform, hasHeader(phone.screen.name));
+	const { appearance, colors, everywhere, limitsButton } = usePhoneLooks(platform, hasHeader(phone.screen.name));
 	const log = useConnectionLog(phone.log, phone.screen);
-	const view = { phone, platform, load, reload, readPulls, readArenas, fetchNow, connect, openLink, startDemo, appearance, colors, push, home, looked, everywhere, reports };
+	const view = { phone, platform, load, reload, readPulls, readArenas, fetchNow, connect, openLink, startDemo, appearance, colors, push, home, looked, everywhere, limitsButton, reports };
 	return (
 		<ConnectionLogContext value={log}>
 			<ScreenUnderSettings view={view} />
@@ -172,15 +177,31 @@ function ReportLayer({ reports, phone, platform }: { reports: Reports; phone: Ph
 	return reports.button.on && name !== "welcome" && name !== "confirm" ? <ReportButton onOpen={reports.open} /> : null;
 }
 
-/** The screen the page shows, held still while Settings lies over it (issue 1192). */
+/**
+ * The screen the page shows, held still while Settings (issue 1192) or the plan limits (issue 1193) lie over it. The
+ * limits can be opened from Settings too, and then lie over both.
+ */
 function ScreenUnderSettings({ view }: { view: ScreenView }) {
-	const { shown, open, close } = useSettingsOver(view.phone.screen);
+	const settings = useSettingsOver(view.phone.screen);
+	const limits = useSettingsOver(view.phone.screen);
+	const theme = usePhoneTheme(view.appearance.appearance);
+	const shown = view.phone.workspace.planLimits;
+	const colors = shown?.colors ?? {};
+	const accounts = view.limitsButton.on ? shownAccounts(shown) : null;
 	return (
-		<SettingsOpenerContext value={{ everywhere: view.everywhere.on, open }}>
-			<div className="under" inert={shown}>{screenOf(view)}</div>
-			{shown && <div className="settings-over" role="dialog" aria-modal="true" aria-label="Settings">{settingsScreen(view, close)}</div>}
+		<SettingsOpenerContext value={{ everywhere: view.everywhere.on, open: settings.open }}>
+			<PlanLimitsContext value={{ accounts, colors, theme, open: limits.open }}>
+				<div className="under" inert={settings.shown || limits.shown}>{screenOf(view)}</div>
+				{settings.shown && <div className="settings-over" role="dialog" aria-modal="true" aria-label="Settings" inert={limits.shown}>{settingsScreen(view, settings.close)}</div>}
+				{limits.shown && <PlanLimitsSheet accounts={shownAccounts(shown) ?? []} colors={colors} theme={theme} connected={statusOf(view.phone) !== "not-connected"} onClose={limits.close} />}
+			</PlanLimitsContext>
 		</SettingsOpenerContext>
 	);
+}
+
+/** The theme the phone shows, which follows its own light or dark setting under System. */
+function usePhoneTheme(appearance: PhoneAppearance) {
+	return appearanceTheme(appearance, useMedia("(prefers-color-scheme: dark)"));
 }
 
 /** "Settings on every screen" (issue 1192), kept on this phone only. */
@@ -193,9 +214,9 @@ function useSettingsEverywhere(platform: PhonePlatform) {
 	return { on, change };
 }
 
-/** The theme, the Worktree colors (issue 912), and "Settings on every screen" (issue 1192), all kept on this phone only. */
+/** The theme, the Worktree colors (issue 912), "Settings on every screen" (issue 1192), and "Plan limits on every screen" (issue 1193), all kept on this phone only. */
 function usePhoneLooks(platform: PhonePlatform, header: boolean) {
-	return { appearance: useAppearance(platform, header), colors: useWorktreeColors(platform), everywhere: useSettingsEverywhere(platform) };
+	return { appearance: useAppearance(platform, header), colors: useWorktreeColors(platform), everywhere: useSettingsEverywhere(platform), limitsButton: useKeptSwitch(platform.planLimitsButton, readSwitch, writeSwitch) };
 }
 
 /** How the Workspace list draws tags and header colors (issue 912), kept through the platform. It is this phone's own: nothing is sent to the desktop. */
@@ -836,6 +857,8 @@ interface ScreenView {
 	home: HomeView | null;
 	/** "Settings on every screen" (issue 1192). */
 	everywhere: { on: boolean; change: () => void };
+	/** "Plan limits on every screen" (issue 1193). */
+	limitsButton: { on: boolean; change: () => void };
 	/** The page has looked for a tapped notification since it opened. */
 	looked: boolean;
 	reports: Reports;
@@ -896,7 +919,7 @@ const anyArenaScreen = (view: ScreenView, screen: Extract<Screen, ArenaPlace>) =
 	screen.name === "arena" ? arenaScreen(view, screen) : arenaCompareScreen(view, screen);
 
 /** The phone's Settings screen, from Workspace or over another screen. Disconnect forgets the desktop, or leaves the demo. */
-function settingsScreen({ phone, platform, push, colors, everywhere, reports }: ScreenView, onBack: () => void) {
+function settingsScreen({ phone, platform, push, colors, everywhere, limitsButton, reports }: ScreenView, onBack: () => void) {
 	return (
 		<SettingsScreen
 			status={statusOf(phone)}
@@ -910,6 +933,7 @@ function settingsScreen({ phone, platform, push, colors, everywhere, reports }: 
 			turning={turnHelp(platform.homeScreen)}
 			reports={reports}
 			everywhere={everywhere}
+			planLimits={{ ...limitsButton, hidden: hiddenReason(phone.workspace.planLimits) }}
 			onBack={onBack}
 			onDisconnect={() => {
 				phone.navigation.revealed();

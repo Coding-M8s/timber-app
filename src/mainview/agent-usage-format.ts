@@ -19,6 +19,9 @@ export function glanceWindow(reading: UsageReading): UsageWindow | null {
 	return main.find(window => window.label === "5-hour") ?? main[0] ?? null;
 }
 
+/** Whether a reading waits on the person to set something up: signed out, or with no key saved. */
+export const waitsForSetup = (entry: Pick<AgentUsage, "reading">): boolean => entry.reading.state === "not-signed-in" || entry.reading.state === "no-key";
+
 /** A percent as shown: a whole number. */
 export const percentText = (percent: number): string => `${Math.round(percent)}%`;
 
