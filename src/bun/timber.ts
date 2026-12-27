@@ -29,8 +29,13 @@ async function askVersion(executable: string, environment: Environment): Promise
 	}
 }
 
-/** Windows spells the variable "Path", and a copied environment is case-sensitive. */
-function searchPath(environment: Environment): string {
+/**
+ * Where an environment says programs are looked for, or "" when it does not.
+ * Windows spells the variable "Path", and a copied environment is
+ * case-sensitive, as is the one of the worker Electrobun runs the installed
+ * app in: there `process.env.PATH` is undefined.
+ */
+export function searchPath(environment: Environment): string {
 	return environment[searchPathKey(environment)] ?? "";
 }
 

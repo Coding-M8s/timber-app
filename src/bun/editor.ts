@@ -7,6 +7,7 @@ import type { OpenTerminalRequest, OpenTerminalResult } from "../shared/terminal
 import { findExecutable } from "./find-executable";
 import { type FindRepository, findListedWorktree } from "./listed-worktree";
 import { signalName } from "./signal-name";
+import { searchPath } from "./timber";
 import { type AgentLaunch, launchOfEditor } from "../shared/agent-launch";
 import { type ExecutableWords, isWindowsBatch } from "../shared/executable-lookup";
 import { messageOf } from "../shared/error-message";
@@ -149,7 +150,7 @@ export function createEditorLauncher(dependencies: EditorDependencies): EditorLa
 	/** Find the editor on the PATH and start it detached, watching briefly for one that stops right away. */
 	async function openDetached(request: OpenInEditorRequest, built: BuiltCommand, words: ExecutableWords, asSet: string): Promise<OpenInEditorResult> {
 		const { executable } = built;
-		const lookup = findExecutable(executable, environment.PATH ?? "", words, otherExecutableNames(executable));
+		const lookup = findExecutable(executable, searchPath(environment), words, otherExecutableNames(executable));
 		if (!lookup.ok) {
 			return lookup.reason === "relative"
 				? { outcome: "failed", command: asSet, message: lookup.message }

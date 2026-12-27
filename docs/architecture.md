@@ -10923,7 +10923,10 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   on macOS, or the last argument of `rundll32.exe url.dll,FileProtocolHandler`
   on Windows, never through a shell, because it is whatever a program
   printed. On Windows `cmd /c start` is not used, as cmd reads `&`, `^`, and
-  `%` in the link. Elsewhere nothing opens yet. One click opens a link once: xterm activates
+  `%` in the link. The opener is looked for on `PATH`, or `Path`, the only
+  name set in the process Electrobun starts on Windows (`searchPath`,
+  `src/bun/timber.ts`); the file manager and the editor are found the same
+  way. Elsewhere nothing opens yet. One click opens a link once: xterm activates
   only the link under the pointer, whether a program marked it (OSC 8) or it
   is a plain URL. A program that tracks the mouse, such as Claude Code in
   fullscreen, may open a clicked link itself, so a press that opens a link
