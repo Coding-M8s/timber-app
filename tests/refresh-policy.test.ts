@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { createFirstLook } from "../src/bun/first-look";
 import { createRefreshPolicy } from "../src/bun/refresh-policy";
+import type { WorktreeLook } from "../src/bun/worktree-stamp";
 import type { Attention, AttendedWorktree } from "../src/shared/attention";
 import { manualClock } from "./support/clock";
 
@@ -536,5 +538,59 @@ describe("the first look at a newly selected worktree (issue 1369)", () => {
 		policy.attend(shown(A_MAIN));
 		await advance(0);
 		expect(announced).toEqual([]);
+	});
+
+	test("a difference no listing mends is announced once for the same stamp, and again when the files change", async () => {
+		const { policy, announced, stamps, stale, advance } = looking();
+		stale.add(B);
+		stamps.set(B, "one");
+		policy.attend(shown(B_MAIN));
+		await advance(0);
+		policy.attend(shown(A_MAIN));
+		await advance(0);
+		policy.attend(shown(B_MAIN));
+		await advance(0);
+		expect(announced).toEqual([B]);
+		stamps.set(B, "two");
+		policy.attend(shown(A_MAIN));
+		await advance(0);
+		policy.attend(shown(B_MAIN));
+		await advance(0);
+		expect(announced).toEqual([B, B]);
+	});
+
+	test("an out-of-date listing found after the selection moved on is told when the worktree is selected again", async () => {
+		const clock = manualClock();
+		const announced: string[] = [];
+		const pending: ((look: WorktreeLook) => void)[] = [];
+		const policy = createRefreshPolicy({
+			announce: path => announced.push(path),
+			readStamp: async () => "edited",
+			readFirst: createFirstLook({
+				readLook: () => new Promise<WorktreeLook>(resolve => pending.push(resolve)),
+				shownChanges: async () => ({ kind: "known", modified: [], untracked: [] }),
+			}),
+			schedule: clock.schedule,
+			now: clock.now,
+		});
+		const edited: WorktreeLook = { stamp: "edited", files: [{ area: "unstaged", kind: "modified", path: "r.txt", previousPath: null, added: null, removed: null, version: "" }] };
+		policy.attend(shown(B_MAIN));
+		await settle();
+		// The person moves on to A while Git still answers about B.
+		policy.attend(shown(A_MAIN));
+		pending.shift()!(edited);
+		await settle();
+		await settle();
+		pending.shift()!({ stamp: "a", files: [] });
+		await settle();
+		await settle();
+		expect(announced).toEqual([]);
+		policy.attend(shown(B_MAIN));
+		await settle();
+		pending.shift()!(edited);
+		await settle();
+		await settle();
+		expect(announced).toEqual([B]);
+		policy.stop();
 	});
 });

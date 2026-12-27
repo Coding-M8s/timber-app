@@ -117,6 +117,13 @@ export function createRefreshPolicy(options: RefreshPolicyOptions): RefreshPolic
 	let cancelBusy: (() => void) | null = null;
 	/** Which busy worktree the next check reads, counted round the list. */
 	let busyTurn = 0;
+	/**
+	 * The stamp each worktree's out-of-date listing was announced with, by key.
+	 * A difference that one more listing does not mend, as when Timber and Git
+	 * name a file apart, is announced once for the same stamp, so selecting the
+	 * worktree again starts no listing until its files change.
+	 */
+	const staleAnnounced = new Map<string, string>();
 	/** Whether a busy worktree's check is under way. */
 	let busyReading = false;
 
@@ -242,10 +249,21 @@ export function createRefreshPolicy(options: RefreshPolicyOptions): RefreshPolic
 		if (!checking() || selected === null) return;
 		const started = now();
 		const read = await readSelected(async worktree => await limited(() => look(worktree)) ?? { stamp: null, stale: false });
+		// Moved on, hidden, or stopped while Git answered: nothing is announced or kept, so the next look tells again.
 		restedAt = now() + (now() - started) * POLL_BACKOFF;
 		if (!checking() || read === null) return;
 		if (!selectedIsWatched()) baseline = nextBaseline({ key: read.key, stamp: read.answer.stamp });
-		if (read.answer.stale && !quiet) announce(selected.repository);
+		const { stamp, stale } = read.answer;
+		if (stamp !== null) followStale(read.key, stale ? stamp : null, quiet ? null : selected.repository);
+	}
+
+	/** Announce a worktree's out-of-date listing once for its stamp (`stale`, null when it is up to date), unless `repository` is null. */
+	function followStale(key: string, stale: string | null, repository: string | null): void {
+		if (stale === null) staleAnnounced.delete(key);
+		else if (staleAnnounced.get(key) !== stale) {
+			staleAnnounced.set(key, stale);
+			if (repository !== null) announce(repository);
+		}
 	}
 
 	/** Whether the window shows and checks may run. */
@@ -396,6 +414,7 @@ export function createRefreshPolicy(options: RefreshPolicyOptions): RefreshPolic
 			stopped = true;
 			stopChecks();
 			busyStamps.clear();
+			staleAnnounced.clear();
 			missed.clear();
 		},
 	};
