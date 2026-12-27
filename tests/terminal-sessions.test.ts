@@ -198,6 +198,19 @@ describe("starting a session in its worktree's turn", () => {
 		expect(now().terminals.map(known => known.id).sort()).toEqual(["s1", "s2", "s3"]);
 	});
 
+	test("several in turn all start, one after another", async () => {
+		const { asked, answers, sessions } = setup();
+		const held = gate();
+		const open = answers.open;
+		answers.open = async opened => (await held.promise, open(opened));
+		const first = sessions.openTerminal(request(FEATURE));
+		const second = sessions.openTerminalInTurn(request(FEATURE));
+		const third = sessions.openTerminalInTurn(request(FEATURE));
+		held.open();
+		expect(await Promise.all([first, second, third])).toEqual(["s1", "s2", "s3"]);
+		expect(asked.opened.length).toBe(3);
+	});
+
 	test("a start that failed is said in the worktree's pane", async () => {
 		const { answers, sessions, now } = setup();
 		answers.open = async () => ({ outcome: "failed", message: "No shell", command: "sh" });
@@ -227,6 +240,21 @@ describe("sleeping chips", () => {
 		await waking;
 		expect(asked.closed).toEqual(["s1"]);
 		expect(now().terminals).toEqual([]);
+	});
+
+	test("a chip chosen again while it waits its turn is asked for once", async () => {
+		const sleeping = chip("saved-0", FEATURE);
+		const { asked, answers, sessions, now } = setup({ savedChips: [sleeping], shownSessions: { [`id:${FEATURE}`]: "saved-0" } });
+		const held = gate();
+		const open = answers.open;
+		answers.open = async opened => (await held.promise, opened.restore ? { outcome: "failed", message: "Not today" } : open(opened));
+		const other = sessions.openTerminal(request(FEATURE));
+		const first = sessions.wakeChip("saved-0");
+		const again = sessions.wakeChip("saved-0");
+		held.open();
+		await Promise.all([other, first, again]);
+		expect(asked.opened.filter(opened => opened.restore !== undefined).length).toBe(1);
+		expect(now().waitingWakes).toEqual([]);
 	});
 
 	test("a woken chip's session takes its place as the chosen chip", async () => {

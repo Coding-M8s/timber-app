@@ -992,6 +992,8 @@ export interface AppState {
 	savedChips: readonly SavedChip[];
 	/** The ids of the saved chips that started, were closed, or can never start: they sleep no more. */
 	settledChips: readonly string[];
+	/** The sleeping chips whose start waits for another session start in their worktree, by id. */
+	waitingWakes: readonly string[];
 	/** The snoozed worktrees, by id (issue 533): their chips stay asleep until the worktree wakes. */
 	snoozed: readonly string[];
 	/** Why a session cannot be put to sleep now, by id, as last asked (issue 533). A session missing here can, or was not asked about. */
@@ -1331,6 +1333,7 @@ export const initialState: AppState = {
 	shownDocs: {},
 	savedChips: [],
 	settledChips: [],
+	waitingWakes: [],
 	snoozed: [],
 	sleepRefusals: {},
 	unseenSessions: [],
@@ -1823,6 +1826,17 @@ export function shownChip(state: Pick<AppState, "terminals" | "savedChips" | "se
 	const found = chips.find(chip => chipId(chip) === chosen)
 		?? (started ? chips.find(chip => chip.kind === "session" && chip.session.restored?.worktree === worktreeId && chip.session.restored.index === started.index) : undefined);
 	return found ?? chips[0] ?? null;
+}
+
+/** Whether the chosen chip of a worktree sleeps and waits for its turn to start (`waitingWakes`). */
+export function wakeAwaited(state: Pick<AppState, "terminals" | "savedChips" | "settledChips" | "shownSessions" | "waitingWakes">, worktreeId: string): boolean {
+	const shown = shownChip(state, worktreeId);
+	return shown?.kind === "sleeping" && state.waitingWakes.includes(shown.chip.id);
+}
+
+/** As `shownNow`, for a session that just started: nothing while the chosen chip waits to start, as the person chose it since (issue 1400). */
+export function shownUnlessAwaited(state: Parameters<typeof shownNow>[0] & Parameters<typeof wakeAwaited>[0], session: TerminalSession): Partial<ReturnType<typeof shownNow>> {
+	return wakeAwaited(state, session.worktree) ? {} : shownNow(state, session);
 }
 
 /** What puts a worktree's chosen chip back on screen in place of a file or diff tab: nothing when none showed. */

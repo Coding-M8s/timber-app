@@ -79,4 +79,22 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a sleepin
 		await page.evaluate(`${pick}.click()`);
 		await page.until(`${STORE}.getState().terminals.some(session => session.worktree === ${third}.id)`, "the agent woke");
 	}, 30_000);
+
+	test("one chosen while a terminal starts there starts after it, and takes the keyboard (issue 1400)", async () => {
+		// The engine holds its answer to the plain start until the chip was clicked.
+		await page.evaluate(`(() => {
+			const engine = window.timberTestEngine;
+			const open = engine.openTerminal.bind(engine);
+			const held = new Promise(resolve => { window.answerStart = resolve; });
+			engine.openTerminal = async request => { if (!request.restore) await held; return open(request); };
+			void ${STORE}.openTerminal({ repository: ${STORE}.getState().repositories[0].path, worktree: ${WORKTREE}.path, cols: 80, rows: 24 });
+		})()`);
+		// Chosen with the keyboard on a sidebar button, which stays: a terminal takes it from there only when asked to.
+		await page.evaluate(`(() => { const id = ${STORE}.getState().savedChips.find(chip => chip.saved.name === "dev").id; document.querySelector(".sidebar button").focus(); ${STORE}.showSession(id); void ${STORE}.startSavedChip(id); })()`);
+		await page.until(`${STORE}.getState().waitingWakes.length === 1`, "the chip waited its turn");
+		await page.evaluate(`window.answerStart()`);
+		await page.until(`${SESSIONS}.length === 2`, "both started");
+		await page.until(`document.activeElement?.classList.contains("xterm-helper-textarea") === true`, "a terminal has the keyboard");
+		expect(await page.evaluate<string>(`document.querySelector('.session-chip-tab[aria-selected="true"] .session-name')?.textContent ?? ""`)).toBe("dev");
+	}, 30_000);
 });
