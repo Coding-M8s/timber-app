@@ -289,6 +289,13 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   src/shared/follow-up.ts. A worker **sent back** with one takes a place
   again until its turn ends. Not the one follow-up run the window makes after
   a reload.
+- **Fallback.** The agent that takes over when another stops at its plan limit
+  (issue 1247), of a different provider, named on a crew's role or a plan's
+  task. Not the default agent a feature falls back to. `fallback` in
+  src/shared/crews.ts.
+- **Handover.** What the agent taking over is told (issue 1247): the task, the
+  last report, the changes so far, and the open questions, not the old
+  conversation. src/shared/handover.ts.
 - **File overlap.** A file two workers both change, committed since each one's
   saved base or not (issue 1234): a likely merge conflict. Both cards name the
   file and the other worker, until one of them no longer changes it or its pull

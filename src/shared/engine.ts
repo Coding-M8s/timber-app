@@ -1,4 +1,5 @@
 import type { FollowUpAnswer, FollowUpList, FollowUpRequest } from "./follow-up";
+import type { WorkerLimitAnswer, WorkerLimitList, WorkerLimitRequest } from "./worker-limit";
 import type { MergedNameColor } from "./merged-name";
 import type { SessionStarts } from "./session-starts";
 import type { DispatchAgent, DispatchAnswer, DispatchRequest, DispatchState } from "./dispatch";
@@ -458,6 +459,19 @@ export interface Engine extends EngineEventSubscriptions {
 	 * never while it shows a question. Not safe to call again blindly.
 	 */
 	changeFollowUp(request: FollowUpRequest): Promise<FollowUpAnswer>;
+	/**
+	 * A repository's workers whose agent stopped at its plan limit, or was
+	 * switched to another (issue 1247, ./worker-limit.ts), with who can take
+	 * over. Null for a repository not in the list.
+	 * `onWorkerLimitsChanged` tells the whole list again when it changes.
+	 */
+	readWorkerLimits(repository: string): Promise<WorkerLimitList | null>;
+	/**
+	 * Switch such a worker to another saved agent, wait for the reset, or drop
+	 * a switch that did not finish. A switch closes the worker's agent and
+	 * starts the other in the same worktree. Not safe to call again blindly.
+	 */
+	changeWorkerLimit(request: WorkerLimitRequest): Promise<WorkerLimitAnswer>;
 	/**
 	 * Open a branch or an existing worktree by running `timber open` in a
 	 * repository from the list, with setup run again when asked. The command is

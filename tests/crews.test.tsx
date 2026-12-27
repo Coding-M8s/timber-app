@@ -4,7 +4,7 @@ import { CrewsGroup } from "../src/mainview/components/settings/CrewsGroup";
 import { CREW_LIMIT, type CrewSettings, crewFor, crewNameProblem, forgetCrewRepository, noCrews, readCrewSettings, renameRoleAgents, roleFor, salvageCrewSettings, sameCrewSettings, writeCrewSettings } from "../src/shared/crews";
 import { defaultPreferences, readPreferences, writePreferences } from "../src/shared/preferences";
 import { crewsAfterRenames, renamedAgents } from "../src/mainview/components/settings/agents-section-parts";
-import { type CrewSources, addCrew, barredFromRoles, crewsDraftOf, crewsModel, editRole, pickCrew, removeCrew, renameCrew, toolsOf } from "../src/mainview/crews-format";
+import { type CrewSources, addCrew, barredFromRoles, crewsDraftOf, crewsModel, editFallback, editRole, pickCrew, removeCrew, renameCrew, toolsOf } from "../src/mainview/crews-format";
 import type { AgentLocation } from "../src/shared/agent-lookup";
 
 /** Roles and saved crews (issue 1231): what is kept, which crew a repository uses, and what Settings saves of a draft. */
@@ -187,5 +187,30 @@ describe("the Crews group", () => {
 		const markup = draw(DUO, { agents: AGENTS.filter(agent => agent.name !== "Codex") });
 		expect(markup).toContain("Codex (not saved)");
 		expect(markup).toContain("so the default agent is used.");
+	});
+});
+
+describe("Settings, Crews, who takes over at a limit (issue 1247)", () => {
+	const implementer = (model: ReturnType<typeof crewsModel>) => model.rows[0]!.roles.implementer.fallback!;
+
+	test("a role that names an agent gets a fallback, which is saved with it and kept through an untouched save", () => {
+		const draft = crewsDraftOf(DUO);
+		const key = draft.crews[0]!.key;
+		const saved = crewsModel(editFallback(draft, key, "implementer", { agent: "Claude Code" }), sources());
+		expect(saved.valid).toBe(true);
+		expect(saved.settings.list[0]!.implementer).toEqual({ agent: "Codex", fallback: { agent: "Claude Code" } });
+		const again = crewsModel(crewsDraftOf(saved.settings), sources({ saved: saved.settings }));
+		expect(sameCrewSettings(again.settings, saved.settings)).toBe(true);
+		const cleared = crewsModel(editFallback(crewsDraftOf(saved.settings), key, "implementer", { agent: "" }), sources({ saved: saved.settings }));
+		expect(cleared.settings.list[0]!.implementer).toEqual({ agent: "Codex" });
+	});
+
+	test("the role's own provider cannot be picked, a saved one that is says so, and the default agent has no fallback", () => {
+		const draft = crewsDraftOf(DUO);
+		const key = draft.crews[0]!.key;
+		expect(implementer(crewsModel(draft, sources())).barred).toContain("Codex");
+		expect(implementer(crewsModel(draft, sources())).barred).not.toContain("Claude Code");
+		expect(implementer(crewsModel(editFallback(draft, key, "implementer", { agent: "Codex" }), sources())).note).toContain("same provider");
+		expect(crewsModel(draft, sources()).rows[0]!.roles.reviewer.fallback).toBeNull();
 	});
 });

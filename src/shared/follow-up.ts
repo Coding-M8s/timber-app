@@ -39,6 +39,8 @@ export interface FollowUp {
 	sending?: true;
 	/** It was typed, whole or in part, and not sent. It waits for the person, who is told so. */
 	problem?: FollowUpProblem;
+	/** An ISO time it waits for: the reset of a plan limit (issue 1247). Dropped when its agent starts a turn before then. */
+	notBefore?: string;
 }
 
 export interface FollowUpTarget {
@@ -139,7 +141,7 @@ export const followUpPaste = ({ from, text }: Pick<FollowUp, "from" | "text">): 
 	from === "orchestrator" ? `${ORCHESTRATOR_FOLLOW_UP}\n\n${text.trim()}` : text.trim();
 
 /** Why a follow-up waits, as its card says it. */
-export const FOLLOW_UP_WAITS: Record<InputBlock | "gone" | "asleep" | "asleepUnknown" | "fresh" | "ended" | "place" | "paused" | "held" | "queued" | "other" | "sending", string> = {
+export const FOLLOW_UP_WAITS: Record<InputBlock | "gone" | "asleep" | "asleepUnknown" | "fresh" | "ended" | "place" | "paused" | "held" | "reset" | "queued" | "other" | "sending", string> = {
 	starting: "Its agent is still starting.",
 	asking: "It shows a question. The message waits until that is answered.",
 	busy: "It is working. The message goes when it is done.",
@@ -154,6 +156,7 @@ export const FOLLOW_UP_WAITS: Record<InputBlock | "gone" | "asleep" | "asleepUnk
 	fresh: "Written while no agent ran here. Press Send to give it to this one.",
 	place: "Waiting for a free place (Workers at once).",
 	paused: "The orchestrator is paused.",
+	reset: "Waits for its plan limit to reset.",
 	held: "You are holding it.",
 	queued: "Goes after the message above.",
 	other: "Another conversation runs there now.",
@@ -168,6 +171,12 @@ export interface FollowUpSession {
 	name: string | null;
 	conversation: string | null;
 	block: InputBlock | null;
+	/** Its root status record's state, or null with none. */
+	state: StatusState | null;
+	/** Whether it ever reported Working in this session. */
+	worked: boolean;
+	/** Whether it, or a child of it, shows a question. */
+	asks: boolean;
 }
 
 /** The marks after bytes typed into a session. What answers a question is not left in the input. */
@@ -216,6 +225,8 @@ export interface FollowUpView {
 	held: boolean;
 	/** It is being typed now, so it cannot be changed. */
 	sending: boolean;
+	/** The plan limit's reset it waits for, while that is to come. */
+	notBefore?: string;
 }
 
 /** A repository's follow-ups, in the order they were written. */
@@ -288,6 +299,7 @@ function readMarks(value: Record<string, unknown>): Partial<FollowUp> {
 		...(target === null ? {} : { target }),
 		...(ask === undefined ? {} : { ask }),
 		...(problem === undefined ? {} : { problem }),
+		...(isText(value.notBefore) && !Number.isNaN(Date.parse(value.notBefore)) ? { notBefore: value.notBefore } : {}),
 		...flag("approved", value.approved),
 		...flag("held", value.held),
 		...flag("sending", value.sending),

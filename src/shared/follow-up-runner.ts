@@ -48,6 +48,8 @@ export interface FollowUpParts {
 	rules(): Promise<AgentRuleChoices>;
 	newId(): string;
 	tell(list: FollowUpList): void;
+	/** The time, in milliseconds. The system's by default; tests stand in. */
+	now?(): number;
 }
 
 /** A `timber crew send` to queue. `why` holds it for the person. */
@@ -66,6 +68,10 @@ export interface FollowUpRunner {
 	/** A repository's follow-ups, or null for a repository not in the list. */
 	read(repository: string): Promise<FollowUpList | null>;
 	change(request: unknown): Promise<FollowUpAnswer>;
+	/** Queue a person's message that goes once a plan limit reset (issue 1247). Answers why not, or null. */
+	waitForReset(repository: string, wait: { worktree: string; session: string; text: string; notBefore: string }): Promise<string | null>;
+	/** Drop what waits for a reset that is still to come, as when the worker went on or was switched. */
+	dropWaits(repository: string, worktree: string): Promise<void>;
 	/** Queue the orchestrator's message. Answers why not, or null. */
 	fromOrchestrator(repository: string, send: OrchestratorFollowUp): Promise<string | null>;
 	/** Type what can be typed now, and tell where each stands. */
@@ -130,8 +136,13 @@ function writtenTo(sessions: readonly FollowUpSession[], shown: string | null): 
 	return shown === null ? undefined : { session: shown, agent: null, conversation: null };
 }
 
+/** Why nothing of a repository may be changed by this copy of the app, or null. */
+export async function whyNoChange(parts: Pick<FollowUpParts, "includes" | "elsewhere">, repository: string): Promise<string | null> {
+	return await parts.includes(repository) ? parts.elsewhere() : "That repository is not in this app's list.";
+}
+
 /** What a press of Send lets through: the message as it now is. */
-function released({ held: _held, sending: _sending, problem: _problem, ask, ...entry }: FollowUp): FollowUp {
+function released({ held: _held, sending: _sending, problem: _problem, notBefore: _notBefore, ask, ...entry }: FollowUp): FollowUp {
 	return entry.from === "orchestrator" || ask !== undefined ? { ...entry, approved: true } : entry;
 }
 
@@ -144,6 +155,10 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 	/** The workers no place was free for, when last tried. */
 	const noPlace = new Set<string>();
 	const told = new Map<string, string>();
+
+	const now = () => parts.now?.() ?? Date.now();
+	/** Whether it still waits for a plan limit to reset. */
+	const early = ({ notBefore }: FollowUp) => notBefore !== undefined && Date.parse(notBefore) > now();
 
 	const change = (repository: string, next: (saved: SavedDispatches) => SavedDispatches) => parts.saved.change(repository, next);
 
@@ -179,6 +194,8 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 		const problem = problemOf(entry);
 		if (problem !== undefined) return { reason: FOLLOW_UP_PROBLEMS[problem], send: problem === "pasted" ? null : "again", queues: true };
 		if (entry.held === true) return { reason: FOLLOW_UP_WAITS.held, send: "send" };
+		// It holds no other back: the person may want something said before the reset.
+		if (press === null && early(entry)) return { reason: FOLLOW_UP_WAITS.reset, send: "send" };
 		const sessions = parts.sessions(entry.worktree);
 		if (sessions.length === 0) return { reason: await noSession(repository, entry), send: null };
 		const session = writtenFor(sessions, entry.target);
@@ -286,7 +303,7 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 			const sending = inFlight.has(id);
 			const waits = "type" in at ? { reason: noPlace.has(worktree) ? FOLLOW_UP_WAITS.place : FOLLOW_UP_WAITS.sending, send: null } : at;
 			const reason = stopped !== null && !sending ? stopped : waits.reason;
-			return { id, worktree, from, text, reason, send: stopped === null ? waits.send : null, held: held === true, sending };
+			return { id, worktree, from, text, reason, send: stopped === null ? waits.send : null, held: held === true, sending, ...(early(entry) ? { notBefore: entry.notBefore } : {}) };
 		});
 		return { repository, followUps };
 	}
@@ -368,9 +385,8 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 			const request = readFollowUpRequest(asked);
 			if (request === null) return refused("The request names no change to a message this app knows.");
 			const { repository, change: one } = request;
-			if (!await parts.includes(repository)) return refused("That repository is not in this app's list.");
-			const other = parts.elsewhere();
-			if (other !== null) return refused(other);
+			const why = await whyNoChange(parts, repository);
+			if (why !== null) return refused(why);
 			return turn(repository, async () => {
 				try {
 					return await (one.kind === "add" ? add(repository, one) : changeOne(repository, one));
@@ -379,6 +395,25 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 				}
 			});
 		},
+		waitForReset: (repository, { worktree, session, text, notBefore }) => turn(repository, async () => {
+			const why = await whyNotAdded(repository, worktree, text);
+			if (why !== null) return why;
+			const target = writtenTo(parts.sessions(worktree), session);
+			const entry: FollowUp = { id: parts.newId(), worktree, from: "person", text, notBefore, ...(target === undefined ? {} : { target }) };
+			try {
+				await change(repository, saved => ({ ...saved, followUps: [...followUpsOf(saved).filter(each => each.worktree !== worktree || !early(each)), entry] }));
+			} catch (error) {
+				return `The message could not be saved (${messageOf(error)}).`;
+			}
+			await lookNow(repository);
+			return null;
+		}),
+		dropWaits: (repository, worktree) => turn(repository, async () => {
+			const dropped = (each: FollowUp) => each.worktree === worktree && early(each) && !inFlight.has(each.id);
+			if (!followUpsOf(await parts.saved.read(repository)).some(dropped)) return;
+			await change(repository, saved => ({ ...saved, followUps: followUpsOf(saved).filter(each => !dropped(each)) }));
+			await lookNow(repository);
+		}),
 		fromOrchestrator: (repository, { id, session, worktree, agent, text, why }) => turn(repository, async () => {
 			const waiting = followUpsOf(await parts.saved.read(repository)).filter(entry => entry.worktree === worktree).length;
 			if (waiting >= FOLLOW_UP_LIMIT) return `${FOLLOW_UP_LIMIT} messages wait for this worker already.`;

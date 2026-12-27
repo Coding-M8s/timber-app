@@ -1,6 +1,9 @@
 import { type AgentSetting, findAgent } from "./agent";
 import { type ModelChoice, applyModelChoice, choiceOf, readModelChoice } from "./agent-model";
-import type { AgentSignInKinds } from "./agent-rules";
+import { type AgentSignInKinds, whyAgentMayNot } from "./agent-rules";
+import type { Role } from "./crews";
+import { agentOfSetting, fallbackProblem, providerUncertain } from "./worker-limit";
+import { describeCommandLine } from "./command-line";
 import type { DispatchFailure, DispatchTask } from "./dispatch";
 import { type ProgramOf, savedCommand, whyAppStartsNoAgent } from "./dispatch-offer";
 import { CREW_VARIABLE, REPORT_FILE } from "./crew";
@@ -48,6 +51,8 @@ export interface CrewRow extends ModelChoice {
 	issue: RowIssue;
 	/** A saved agent's name, or "" for none. */
 	agent: string;
+	/** Who takes over when the task's agent stops at its plan limit (issue 1247), a saved agent of another provider. Approving the plan approves it. */
+	fallback?: Role;
 	/** Why its issue may have been made already, though Timber did not say which. It holds approval until the person decides. */
 	unsure?: string;
 	/** The request id of the `delegate` that queued it. Once set, the row is used up. */
@@ -231,11 +236,29 @@ export function rowAgentProblem(choice: Pick<CrewRow, "agent" | "model" | "effor
 	return problem === null || problem === undefined ? null : `${setting.name} cannot start as chosen: ${problem}.`;
 }
 
+const fallbackIn = (fallback: Role, { agents }: RowRules) => findAgent(agents, fallback.agent);
+
+/** What the plan card says of a task's fallback before approval: what would start, and whether Timber asks first. */
+export function fallbackNote(agent: string, fallback: Role, rules: RowRules): string {
+	const setting = fallbackIn(fallback, rules);
+	const command = setting === null ? null : savedCommand(setting);
+	if (setting === null || command === null) return "";
+	const runs = applyModelChoice(command.executable, command.arguments, command.chosen, choiceOf(fallback)).arguments;
+	const line = describeCommandLine([command.executable, ...runs]);
+	const choices = { agentFollowUpsOff: [], agentSignInKinds: rules.kinds };
+	const id = agentOfSetting(setting, rules.programOf);
+	const why = whyAgentMayNot({ agent: id, name: setting.name, act: "start", by: "app", inApprovedPlan: true }, choices);
+	const from = findAgent(rules.agents, agent);
+	const open = providerUncertain(id, choices) || (from !== null && providerUncertain(agentOfSetting(from, rules.programOf), choices));
+	if (why === null && !open) return `At a limit Timber starts it by itself: ${line}`;
+	return `At a limit Timber asks you first. ${why ?? "It cannot tell whose key one of them uses."} It would run: ${line}`;
+}
+
 /** Why a row holds approval back, or null. */
 export function rowProblem(row: CrewRow, rules: RowRules): string | null {
 	if (row.unsure !== undefined) return row.unsure;
 	if (row.issue.kind === "new" && row.issue.tracker === null) return "Pick the tracker the issue is made in.";
-	return rowAgentProblem(row, rules);
+	return rowAgentProblem(row, rules) ?? (row.fallback === undefined ? null : fallbackProblem(row.agent, row.fallback, rules));
 }
 
 type Read<Value> = { ok: true; value: Value } | { ok: false; reason: string };
@@ -292,6 +315,14 @@ function appMarks({ unsure, delegatedBy }: Fields, saved: boolean): Pick<CrewRow
 	return { ...(typeof unsure === "string" ? { unsure } : {}), ...(saved && typeof delegatedBy === "string" ? { delegatedBy } : {}) };
 }
 
+/** A row's fallback: nothing when it has none, and null when it has one that cannot be read. */
+function readFallback(value: unknown): { fallback?: Role } | null {
+	if (value === undefined) return {};
+	if (!isFields(value) || typeof value.agent !== "string" || value.agent === "") return null;
+	const choice = readModelChoice(value);
+	return choice === null ? null : { fallback: { agent: value.agent, ...choice } };
+}
+
 /** One row as the window or the settings file holds it. `saved` also reads what only the app sets. `unsure` crosses the bridge both ways: the window drops it once the person chose what to do. */
 function readRow(value: unknown, saved: boolean): Read<CrewRow> {
 	if (!isFields(value) || !Number.isInteger(value.id)) return no("The plan holds a task the app cannot read.");
@@ -301,7 +332,9 @@ function readRow(value: unknown, saved: boolean): Read<CrewRow> {
 	if (!issue.ok) return issue;
 	const choice = readModelChoice(value);
 	if (typeof value.agent !== "string" || choice === null) return no(`${words.value.title}: its agent, model or effort cannot be read.`);
-	return { ok: true, value: { id: value.id as number, ...words.value, issue: issue.value, agent: value.agent, ...choice, ...appMarks(value, saved) } };
+	const fallback = readFallback(value.fallback);
+	if (fallback === null) return no(`${words.value.title}: who takes over at a limit cannot be read.`);
+	return { ok: true, value: { id: value.id as number, ...words.value, issue: issue.value, agent: value.agent, ...choice, ...fallback, ...appMarks(value, saved) } };
 }
 
 /** Whether two tasks would make one worker. Tasks whose issue is not made yet are each their own. */

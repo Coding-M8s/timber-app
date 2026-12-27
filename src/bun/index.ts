@@ -126,9 +126,10 @@ import { dispatchesForPhone, workerAnswer } from "../shared/dispatch";
 import { resumeAfterSave } from "../shared/dispatch-offer";
 import type { DispatchRunner } from "../shared/dispatch-runner";
 import type { FollowUpRunner } from "../shared/follow-up-runner";
+import type { WorkerLimitRunner } from "../shared/worker-limit-runner";
 import type { CrewPlanRunner } from "../shared/crew-plan-runner";
 import { type EngineCoreParts, createEngineCore, windowRequests } from "./engine-core";
-import { createCrewPlans, createDispatches, createFollowUps, createListParts, createSessionParts, createWakes } from "./engine-parts";
+import { createCrewPlans, createDispatches, createFollowUps, createListParts, createSessionParts, createWakes, createWorkerLimits } from "./engine-parts";
 import { createBackupCommands } from "./backups";
 import { createArenaCommands } from "./arenas";
 import { createAgentWorktreeParents, createAgentWorktreeReader } from "./agent-worktrees";
@@ -373,6 +374,8 @@ let madeDispatches: DispatchRunner | null = null;
 let madeCrewPlans: CrewPlanRunner | null = null;
 /** The follow-ups that wait for workers (issue 1239), made with Dispatch. What is heard before then is looked at once the kept sessions are known. */
 let madeFollowUps: FollowUpRunner | null = null;
+/** Who takes over a worker stopped at a plan limit (issue 1247), made after the follow-ups. */
+let madeWorkerLimits: WorkerLimitRunner | null = null;
 const sessionLayout = createSessionLayout({
 	file: sessionsFile,
 	owner: createSessionsOwner({ file: sessionsFile }),
@@ -1136,6 +1139,7 @@ const { fileChanges, terminals, crew, commitHistory, trialSections, textSearch: 
 		// A worker sent back gives its place up with its turn, and what waits for it goes (issue 1239).
 		onTurn: (session, turn) => {
 			madeDispatches?.turn(session.repository, session.path, turn);
+			madeWorkerLimits?.turn(session.repository, session.path, turn);
 			void madeFollowUps?.look(session.repository);
 		},
 		// A bell pushes phones on its own switch, for any session, a plain shell too, and also with the desktop in front (issue 825).
@@ -1175,6 +1179,7 @@ const dispatches = createDispatches({ repositories, preferences, terminals }, {
 	tell: state => {
 		madeCrewPlans?.dispatchTold(state);
 		void madeFollowUps?.look(state.repository);
+		void madeWorkerLimits?.look(state.repository);
 		events.tell("dispatchesChanged", state);
 		if (orchestrationShown) events.tellPhone("dispatchesTold", dispatchesForPhone(state));
 	},
@@ -1196,6 +1201,7 @@ async function readPullRequestsHeard(repository: string) {
 	const list = await pullRequests.read(repository);
 	crewPlans.pullRequestsRead(repository, list);
 	dispatches.pullRequestsRead(repository, list);
+	workerLimits.pullRequestsRead(repository, list);
 	return list;
 }
 // What waits to be typed into a worker, by the person or the orchestrator (issue 1239).
@@ -1207,6 +1213,21 @@ const followUps = createFollowUps({ repositories, preferences, terminals }, {
 	sleeping: () => sessionLayout.sleepingAgents(),
 	tell: list => events.tell("followUpsChanged", list),
 });
+// A worker whose agent stopped at its plan limit, and who takes over (issue 1247).
+const workerLimits = createWorkerLimits({ repositories, preferences, terminals, crew }, {
+	saved: dispatchedWorkers,
+	dispatch: dispatches,
+	followUps,
+	workflows: repository => workflows.list(repository),
+	readPullRequests: repository => pullRequests.read(repository),
+	ready: () => keptSessionsKnown && !quitting && !hostTaken && !queuesElsewhere,
+	elsewhere: () => dispatchElsewhere(),
+	sleeping: () => sessionLayout.sleepingAgents(),
+	sleepingOrchestrators: () => sessionLayout.sleepingOrchestrators(),
+	usage,
+	tell: list => events.tell("workerLimitsChanged", list),
+});
+madeWorkerLimits = workerLimits;
 // The orchestrator's plan, which hands its tasks to Dispatch's queue (issue 1238).
 const crewPlans = createCrewPlans({ repositories, preferences, terminals, crew }, {
 	saved: dispatchedWorkers,
@@ -1218,6 +1239,7 @@ const crewPlans = createCrewPlans({ repositories, preferences, terminals, crew }
 	followUps,
 	sleeping: () => sessionLayout.sleepingAgents(),
 	tell: view => {
+		void madeWorkerLimits?.look(view.repository);
 		// An approval or Pause decides which of the orchestrator's messages go.
 		void madeFollowUps?.look(view.repository);
 		events.tellWindow("crewPlanChanged", view);
@@ -1259,6 +1281,7 @@ const engineParts: EngineCoreParts = {
 	dispatches,
 	crewPlans,
 	followUps,
+	workerLimits,
 	speech,
 	keyPlaces,
 	unlockKeys: createKeyUnlock(Object.values(keyFiles), keyPlaces, () => followLateKeys()),
@@ -1326,6 +1349,7 @@ const engineParts: EngineCoreParts = {
 		if (resumed !== null) dispatches.resume(resumed.reread);
 		// The provider rules and Orchestration's switch decide what may be typed.
 		followUps.lookAll();
+		workerLimits.lookAll();
 		followSpeechSwitch(speech, before, after);
 		recordings.turn(after.recordTerminals);
 		graphemes = after.terminalGraphemes;
@@ -1880,6 +1904,7 @@ if (hostClient !== null) {
 		if (knowsKeptSessions(seen)) crew.cleanup(new Set(terminals.list().map(session => session.id)));
 		keptSessionsKnown = true;
 		dispatches.resume(true);
+		workerLimits.lookAll();
 	});
 	pushHostSettings();
 	void restarter.launch().then(launch => {
@@ -1890,6 +1915,7 @@ if (hostClient !== null) {
 	if (!queuesElsewhere) crew.cleanup(new Set());
 	keptSessionsKnown = true;
 	dispatches.resume(true);
+	workerLimits.lookAll();
 }
 
 /* The saved theme is on the page before it is first drawn (see docs/architecture.md, "Themes"). */

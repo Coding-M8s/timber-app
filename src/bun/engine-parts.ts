@@ -3,6 +3,9 @@ import { defaultAgent } from "../shared/agent-lookup";
 import { type CrewPlanParts, type CrewPlanRunner, createCrewPlanRunner } from "../shared/crew-plan-runner";
 import type { TerminalSession } from "../shared/terminal";
 import { isRunningOrchestrator } from "../shared/orchestrator";
+import { type WorkerLimitParts, type WorkerLimitRunner, createWorkerLimitRunner } from "../shared/worker-limit-runner";
+import { typedAgentIn } from "../shared/worker-limit";
+import { createHandoverChanges } from "./handover-changes";
 import { type DispatchParts, type DispatchRunner, createDispatchRunner } from "../shared/dispatch-runner";
 import { type FollowUpParts, type FollowUpRunner, createFollowUpRunner } from "../shared/follow-up-runner";
 import type { UsageReader } from "./agent-usage";
@@ -218,6 +221,38 @@ export function createFollowUps(
 			return { agentSignInKinds, agentFollowUpsOff };
 		},
 		newId: () => crypto.randomUUID(),
+	});
+}
+
+/**
+ * The workers stopped at a plan limit over the list, the preferences, and the sessions of the parts above (see ../shared/worker-limit-runner.ts).
+ */
+export function createWorkerLimits(
+	{ repositories, preferences, terminals, crew }: Pick<ListParts, "repositories" | "preferences"> & Pick<SessionParts, "terminals" | "crew">,
+	{ sleepingOrchestrators, usage, sleeping, ...options }: Pick<WorkerLimitParts, "saved" | "dispatch" | "followUps" | "workflows" | "readPullRequests" | "ready" | "elsewhere" | "tell"> & {
+		sleeping: () => readonly string[];
+		sleepingOrchestrators: () => readonly string[];
+		usage: Pick<UsageReader, "planFor" | "accountFor">;
+	},
+): WorkerLimitRunner {
+	return createWorkerLimitRunner({
+		...options,
+		...listedRepositories(repositories),
+		known: async repository => await repositories.findKnown(repository) ?? repositories.find(repository),
+		preferences: () => preferences.load(),
+		programOf: (executable, args, chosen) => terminals.commandProgram(executable, args, chosen),
+		installed: setting => terminals.locateAgent(setting).state === "found",
+		planFor: row => usage.planFor(row),
+		accountFor: row => usage.accountFor(row),
+		orchestrators: () => [...terminals.orchestratorAgents(), ...sleepingOrchestrators()],
+		sessions: worktree => terminals.followUpSessions(worktree),
+		typedAgent: worktree => terminals.list().some(session => typedAgentIn(session, worktree)),
+		asleep: asleepIn(repositories, sleeping),
+		close: session => terminals.close(session),
+		open: (request, brief) => terminals.open(request, { kind: "prompt", text: brief, brief: true }),
+		questions: () => crew.questions(),
+		reportsSaved: () => crew.reportsSaved(),
+		changes: createHandoverChanges(),
 	});
 }
 

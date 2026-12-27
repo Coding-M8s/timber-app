@@ -1,4 +1,5 @@
 import type { FollowUpList } from "./follow-up";
+import type { WorkerLimitList } from "./worker-limit";
 import type { AppUpdateState } from "./app-update";
 import type { CrewQuestion } from "./crew";
 import type { CrewPlanView } from "./crew-plan";
@@ -96,6 +97,8 @@ export const ENGINE_EVENTS = {
 	crewPlanChanged: { audience: "both", open: asIs<CrewPlanView>() },
 	/** A repository's waiting follow-ups changed (issue 1239): it carries the whole list, as `Engine.readFollowUps` answers it. */
 	followUpsChanged: { audience: "window", open: asIs<FollowUpList>() },
+	/** A repository's stopped and switched workers changed (issue 1247): it carries the whole list, as `Engine.readWorkerLimits` answers it. */
+	workerLimitsChanged: { audience: "window", open: asIs<WorkerLimitList>() },
 	/**
 	 * What a Slack bot did on this machine, for its log (issue 672): who
 	 * called it or was refused, by name, and whether a reply was posted or

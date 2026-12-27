@@ -133,7 +133,7 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 		{ label: PLAN_HOLD_TEXT.reserve, group: PLAN_HOLD_TEXT.group, keywords: ["reserve", "percent"] },
 		{ label: CREW_ANSWERERS_TEXT.group, keywords: ["ask", "crew", "answer"] },
 		{ label: CREW_ANSWERERS_TEXT.legend, group: CREW_ANSWERERS_TEXT.group, keywords: ["ask", "question", "orchestrator", "you"] },
-		{ label: CREWS_TEXT.group, keywords: ["crew", "role", "roles", "orchestrator", "implementer", "reviewer", "default crew", "model", "effort", "label", "label rule", "rules by label"] },
+		{ label: CREWS_TEXT.group, keywords: ["crew", "role", "roles", "orchestrator", "implementer", "reviewer", "default crew", "model", "effort", "label", "label rule", "rules by label", "fallback", "limit", "take over"] },
 		{ label: AGENT_RULES_TEXT.group, keywords: ["automatic", "follow-ups", "terms"] },
 		...AGENTS.flatMap(agent => [
 			...agent.terms?.signInKinds === undefined ? [] : [{ label: signInLabel(agent.name), group: AGENT_RULES_TEXT.group, keywords: ["login", "plan", "api key"] }],

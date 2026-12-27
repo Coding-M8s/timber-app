@@ -138,6 +138,7 @@
 @import "./components/card-addons/CrewQuestion.css" layer(components);
 @import "./components/card-addons/CrewReport.css" layer(components);
 @import "./components/card-addons/FollowUp.css" layer(components);
+@import "./components/card-addons/WorkerLimit.css" layer(components);
 @import "./components/card-addons/FileOverlaps.css" layer(components);
 @import "./components/card-addons/StackedStart.css" layer(components);
 @import "./components/ArenaDashboard.css" layer(components);

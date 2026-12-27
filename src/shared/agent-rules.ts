@@ -40,6 +40,43 @@ export interface AgentAsk {
 	forTeammate?: boolean;
 	/** The plan limit that holds a start back (issue 1230, ./plan-hold.ts). A person who opens a session by hand is not held to it. */
 	plan?: LowPlan | null;
+	/** Set where the agent would take over a worker from others (issue 1247). Read only when `act` is `start`. */
+	takesOver?: TakeOver;
+}
+
+/** A provider's account a worker ran on. */
+export interface UsedAccount {
+	provider: string | null;
+	/** Which account, as the plan limits' reader tells them apart, or null when it cannot be told. */
+	account: string | null;
+	/** Set where its provider is not certain, as with a key of any provider. */
+	open?: true;
+}
+
+export interface TakeOver {
+	/** Every account the worker ran on, the one it runs on now too. */
+	used: readonly UsedAccount[];
+	/** The account the agent would run on, or null when it cannot be told. */
+	account: string | null;
+}
+
+/** Whose account an agent runs on, as it is signed in, or null when it is not certain. */
+export function providerOf(agent: AgentId | null, kinds: AgentSignInKinds): string | null {
+	if (agent === null) return null;
+	const { provider, terms } = agentById(agent);
+	return terms?.signInKinds?.find(kind => kind.id === kinds[agent])?.provider ?? provider;
+}
+
+/** That a fallback never uses a second account of the same provider, or why that cannot be ruled out. */
+function whyNoTakeOver({ agent, name, takesOver }: AgentAsk, { agentSignInKinds }: AgentRuleChoices): string | null {
+	if (takesOver === undefined) return null;
+	const provider = providerOf(agent, agentSignInKinds);
+	if (provider === null) return `Timber cannot tell whose account ${name} uses, so it cannot take over.`;
+	if (takesOver.used.some(one => one.provider === null)) return "Timber cannot tell whose account this worker uses now, so no other agent can take over.";
+	const same = takesOver.used.filter(one => one.provider === provider);
+	// Going back to the very account it ran on before is no second one.
+	const back = takesOver.account !== null && same.every(one => one.account === takesOver.account);
+	return same.length === 0 || back ? null : `${name} would use a second account of a provider this worker used already.`;
 }
 
 /** "Claude Code's Weekly limit for Fable has 6% left." */
@@ -75,6 +112,8 @@ export const TEAMMATE_ASKED = "Someone other than the bot's owner asked for this
  */
 export function whyAgentMayNot(ask: AgentAsk, choices: AgentRuleChoices): string | null {
 	if (ask.act === "role") return whyNotInRole(ask, choices);
+	const takeOver = ask.act === "start" ? whyNoTakeOver(ask, choices) : null;
+	if (takeOver !== null) return takeOver;
 	if (ask.by === "person") return null;
 	const what = ask.act === "start" ? `start ${ask.name}` : `send ${ask.name} a follow-up`;
 	const rule = ruleInForce(ask.agent, choices.agentSignInKinds);

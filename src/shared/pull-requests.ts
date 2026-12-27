@@ -338,3 +338,7 @@ export function knownWithoutPullRequest(list: PullRequestList | undefined, workt
 
 /** The failed answer that says `message`, for a read the app did not hear back about too. */
 export { failed as pullRequestListFailed };
+
+/** The pull request of each worktree that has one, by the worktree's path. */
+export const foundPullRequests = (list: Extract<PullRequestList, { ok: true }>) =>
+	new Map(list.worktrees.flatMap(entry => entry.outcome === "found" ? [[entry.path, entry.pullRequest] as const] : []));

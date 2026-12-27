@@ -489,6 +489,30 @@ describe("wait and status", () => {
 		return reply?.event ?? null;
 	};
 
+	test("a worker another agent takes over is told failed once when it does not start, then finished once (issue 1247)", async () => {
+		const one = await started();
+		const place = (await one.dispatch.runner.takeOver(REPOSITORY, pathOf("12")))!;
+		await place.failed("claude: command not found");
+		await settle();
+		expect(await waited(one)).toEqual({ type: "failed", worker: "GH-12", text: "claude: command not found" });
+		const again = (await one.dispatch.runner.takeOver(REPOSITORY, pathOf("12")))!;
+		await again.started({ agent: "Claude Code" });
+		await settle();
+		expect(await waited(one)).toBeNull();
+		one.dispatch.pulls({ 12: "open" });
+		await settle();
+		expect(await waited(one)).toMatchObject({ type: "finished", worker: "GH-12" });
+		expect(await waited(one)).toBeNull();
+	});
+
+	test("a switch cut short by a quit is told as failed (issue 1247)", async () => {
+		const one = await started();
+		await one.dispatch.runner.takeOver(REPOSITORY, pathOf("12"));
+		one.restart();
+		await settle();
+		expect(await waited(one)).toMatchObject({ type: "failed", worker: "GH-12" });
+	});
+
 	test("a failure told once is not told again after another approval, and Clear takes no later event", async () => {
 		const failure: WorktreeCommandResult = { outcome: "failed", failure: { command: null, diagnostic: "disk full", output: null }, worktree: null, created: false, setupSkipped: false };
 		const one = await approved([TASK], { results: { 12: failure } });
@@ -550,7 +574,7 @@ describe("wait and status", () => {
 });
 
 describe("a follow-up the orchestrator sends (issue 1239)", () => {
-	const session = (name: string): FollowUpSession => ({ id: name, agent: "codex", name, conversation: null, block: null });
+	const session = (name: string): FollowUpSession => ({ id: name, agent: "codex", name, conversation: null, block: null, state: null, worked: false, asks: false });
 
 	/** An approved plan with issue 12 handed out to Codex, which runs there beside another agent. */
 	async function working() {
@@ -569,6 +593,13 @@ describe("a follow-up the orchestrator sends (issue 1239)", () => {
 		expect(await request.run()).toMatchObject({ outcome: "answered" });
 		await request.run();
 		expect(one.sent).toEqual([{ id: request.id, session: "orchestrator", worktree: pathOf("12"), agent: "Codex", text: "Fix the check.", why: null }]);
+	});
+
+	test("after another agent took the worker over, goes to that one, and is inside the plan (issue 1247)", async () => {
+		const one = await working();
+		await one.dispatch.parts.saved.change(REPOSITORY, saved => ({ ...saved, switches: [{ worktree: pathOf("12"), history: [{ agent: "Codex", provider: "openai", account: "a" }, { agent: "Claude Code", provider: "anthropic", account: "b" }] }] }));
+		expect(await send(one).run()).toMatchObject({ outcome: "answered" });
+		expect(one.sent.at(-1)).toMatchObject({ agent: "Claude Code", why: null });
 	});
 
 	test("outside the plan is queued with why and not answered until the person says", async () => {
@@ -649,7 +680,7 @@ describe("a worker's question (issue 1242)", () => {
 	async function asked() {
 		const one = await approved([{ ...TASK, agent: "Codex" }]);
 		await one.delegate("GH-12", TASK.brief).run();
-		one.running.sessions.set(pathOf("12"), [{ id: "Codex", agent: "codex", name: "Codex", conversation: null, block: null }]);
+		one.running.sessions.set(pathOf("12"), [{ id: "Codex", agent: "codex", name: "Codex", conversation: null, block: null, state: null, worked: false, asks: false }]);
 		const first = question(1, pathOf("12"));
 		one.questions.push(first);
 		return { one, first };

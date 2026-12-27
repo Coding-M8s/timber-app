@@ -31,16 +31,18 @@ const savedOf = (entry: SavedRepository | undefined): SavedDispatches => ({
 	workers: entry?.dispatched ?? [], queue: entry?.dispatchQueue ?? [], limit: entry?.workersAtOnce ?? WORKERS_AT_ONCE,
 	...(entry?.crewPlan === undefined ? {} : { crewPlan: entry.crewPlan }),
 	...(entry?.followUps === undefined ? {} : { followUps: entry.followUps }),
+	...(entry?.switches === undefined ? {} : { switches: entry.switches }),
 });
 
 /** The entry with what Dispatch keeps, each part only once there is any, so an older file stays as it was. */
-function withSaved({ dispatched: _workers, dispatchQueue: _queue, crewPlan: _plan, followUps: _followUps, workersAtOnce, ...rest }: SavedRepository, { workers, queue, limit, crewPlan, followUps }: SavedDispatches): SavedRepository {
+function withSaved({ dispatched: _workers, dispatchQueue: _queue, crewPlan: _plan, followUps: _followUps, switches: _switches, workersAtOnce, ...rest }: SavedRepository, { workers, queue, limit, crewPlan, followUps, switches }: SavedDispatches): SavedRepository {
 	return {
 		...rest,
 		...(workers.length > 0 ? { dispatched: workers } : {}),
 		...(queue.length > 0 ? { dispatchQueue: queue } : {}),
 		...(crewPlan === undefined || isEmptyCrewPlan(crewPlan) ? {} : { crewPlan }),
 		...(followUps === undefined || followUps.length === 0 ? {} : { followUps }),
+		...(switches === undefined || switches.length === 0 ? {} : { switches }),
 		...(workersAtOnce !== undefined || limit !== WORKERS_AT_ONCE ? { workersAtOnce: limit } : {}),
 	};
 }
@@ -61,6 +63,8 @@ export function createDispatchedWorkers(holder: SettingsHolder, environment: Rec
 		for (const worker of after.workers) if (!before.workers.includes(worker)) addedAt.set(worker.worktree, ++changes);
 		const known = new Set((before.followUps ?? []).map(each => each.id));
 		for (const { id } of after.followUps ?? []) if (!known.has(id)) addedAt.set(id, ++changes);
+		const switched = new Set((before.switches ?? []).map(each => each.worktree));
+		for (const { worktree } of after.switches ?? []) if (!switched.has(worktree)) addedAt.set(worktree, ++changes);
 	}
 
 	async function changeAll(next: (repository: string, saved: SavedDispatches) => SavedDispatches, only: readonly string[]): Promise<void> {
@@ -81,9 +85,9 @@ export function createDispatchedWorkers(holder: SettingsHolder, environment: Rec
 		return (worktree, added) => listed.has(worktree) || (addedAt.get(added) ?? 0) > mark;
 	}
 
-	function losesAny({ workers, followUps = [] }: SavedDispatches, repository: Repository, mark: number): boolean {
+	function losesAny({ workers, followUps = [], switches = [] }: SavedDispatches, repository: Repository, mark: number): boolean {
 		const still = stays(repository, mark);
-		return !workers.every(worker => still(worker.worktree, worker.worktree)) || !followUps.every(each => still(each.worktree, each.id));
+		return ![...workers, ...switches].every(one => still(one.worktree, one.worktree)) || !followUps.every(each => still(each.worktree, each.id));
 	}
 
 	/** What is left of a repository's, with a refusal for each `send` that was not answered. */
@@ -96,6 +100,7 @@ export function createDispatchedWorkers(holder: SettingsHolder, environment: Rec
 			...saved,
 			workers: saved.workers.filter(worker => still(worker.worktree, worker.worktree)),
 			...(saved.followUps === undefined ? {} : { followUps: saved.followUps.filter(each => !gone.includes(each)) }),
+			...(saved.switches === undefined ? {} : { switches: saved.switches.filter(each => still(each.worktree, each.worktree)) }),
 			...(unanswered.length === 0 ? {} : { crewPlan }),
 		};
 	}

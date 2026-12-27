@@ -46,6 +46,15 @@ export function crewSuite(engineName: string, factory: EngineFactory): void {
 			expect(await readOnly(() => engine().pauseCrew({ repository: "/not/listed", paused: true }))).toEqual({ outcome: "refused", message: "That repository is not in this app's list." });
 		});
 
+		test("a worktree with no agent has no plan limit to act on, and a change there is refused", async () => {
+			const { primary: repository, linked: worktree } = scene();
+			expect(await readOnly(() => engine().readWorkerLimits(repository))).toEqual({ repository, workers: [] });
+			expect(await engine().readWorkerLimits("/not/listed")).toBeNull();
+			expect(await readOnly(() => engine().changeWorkerLimit({ repository, worktree, change: { kind: "switch", agent: "Codex" } }))).toMatchObject({ outcome: "refused" });
+			expect(await readOnly(() => engine().changeWorkerLimit({ repository: "/not/listed", worktree, change: { kind: "wait" } })))
+				.toEqual({ outcome: "refused", message: "That repository is not in this app's list." });
+		});
+
 		test("a follow-up for a worker with no agent is kept, says why it waits, and can be edited and removed", async () => {
 			const { primary: repository, linked: worktree } = scene();
 			const read = async () => (await engine().readFollowUps(repository))!.followUps;

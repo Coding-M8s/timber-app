@@ -200,6 +200,10 @@ export interface AgentSignInKind extends AgentRule {
 	id: string;
 	/** Its words in Settings. */
 	label: string;
+	/** Whose account the sign-in is, as `AgentDefinition.provider`. */
+	provider: string;
+	/** Set where the key in use may be any provider's, so nothing switches to or from it by itself. */
+	ownKey?: true;
 }
 
 /** An agent's record of what its provider's terms allow. Read each source again before changing it. */
@@ -242,6 +246,13 @@ export interface AgentDefinition {
 	id: string;
 	/** Its name as a preset in Settings, Agents, and in words. */
 	name: string;
+	/**
+	 * Whose account it runs on, so that a fallback never uses a second account
+	 * of the same provider (issue 1247). Null where the program can sign in to
+	 * several, or it is not known: then it is no fallback, unless the person
+	 * said how it is signed in (`terms.signInKinds`).
+	 */
+	provider: string | null;
 	/** Its name as a preset of Timber's `[agent]`, as `timber setup` calls it where it has one. */
 	label: string;
 	/**
@@ -394,6 +405,7 @@ const ROWS = [
 		id: "claude",
 		name: "Claude Code",
 		label: "Claude",
+		provider: "anthropic",
 		executables: ["claude"],
 		sharedExecutables: [],
 		default: true,
@@ -493,6 +505,7 @@ const ROWS = [
 		id: "codex",
 		name: "Codex",
 		label: "Codex",
+		provider: "openai",
 		executables: ["codex"],
 		sharedExecutables: [],
 		default: true,
@@ -577,6 +590,7 @@ const ROWS = [
 		id: "cursor",
 		name: "Cursor CLI",
 		label: "Cursor",
+		provider: "cursor",
 		executables: ["cursor-agent"],
 		sharedExecutables: ["agent"],
 		default: false,
@@ -700,6 +714,7 @@ const ROWS = [
 		id: "antigravity",
 		name: "Antigravity CLI",
 		label: "Antigravity",
+		provider: "google",
 		executables: ["agy"],
 		sharedExecutables: [],
 		default: false,
@@ -819,6 +834,7 @@ const ROWS = [
 		id: "grok",
 		name: "Grok Build",
 		label: "Grok",
+		provider: "xai",
 		executables: ["grok"],
 		sharedExecutables: [],
 		default: false,
@@ -886,6 +902,7 @@ const ROWS = [
 		id: "opencode",
 		name: "OpenCode",
 		label: "OpenCode",
+		provider: null,
 		executables: ["opencode"],
 		sharedExecutables: [],
 		default: false,
@@ -954,10 +971,10 @@ const ROWS = [
 			date: "2026-12-26",
 			read: true,
 			signInKinds: [
-				{ id: "own", label: "An API key, a local model, or OpenCode's own models", allows: "automatic", why: "It uses no ChatGPT, Copilot or Claude plan. An API key's own provider may set further terms.", source: "https://opencode.ai/docs/providers/" },
-				{ id: "chatgpt", label: "A ChatGPT plan", allows: "by-hand", why: "OpenAI's terms do not address a ChatGPT plan in OpenCode.", source: "https://openai.com/policies/terms-of-use/" },
-				{ id: "copilot", label: "GitHub Copilot", allows: "by-hand", why: "GitHub supports Copilot in OpenCode and says nothing about unattended use.", source: "https://github.blog/changelog/2026-01-16-github-copilot-now-supports-opencode/" },
-				{ id: "claude", label: "Claude Pro or Max", allows: "never", why: "Anthropic bars a Claude Pro or Max login in other tools.", source: "https://code.claude.com/docs/en/legal-and-compliance" },
+				{ id: "own", label: "An API key, a local model, or OpenCode's own models", provider: "opencode", ownKey: true, allows: "automatic", why: "It uses no ChatGPT, Copilot or Claude plan. An API key's own provider may set further terms.", source: "https://opencode.ai/docs/providers/" },
+				{ id: "chatgpt", label: "A ChatGPT plan", provider: "openai", allows: "by-hand", why: "OpenAI's terms do not address a ChatGPT plan in OpenCode.", source: "https://openai.com/policies/terms-of-use/" },
+				{ id: "copilot", label: "GitHub Copilot", provider: "github", allows: "by-hand", why: "GitHub supports Copilot in OpenCode and says nothing about unattended use.", source: "https://github.blog/changelog/2026-01-16-github-copilot-now-supports-opencode/" },
+				{ id: "claude", label: "Claude Pro or Max", provider: "anthropic", allows: "never", why: "Anthropic bars a Claude Pro or Max login in other tools.", source: "https://code.claude.com/docs/en/legal-and-compliance" },
 			],
 		},
 		status: {
@@ -984,6 +1001,7 @@ const ROWS = [
 		id: "copilot",
 		name: "GitHub Copilot CLI",
 		label: "Copilot",
+		provider: "github",
 		executables: ["copilot"],
 		sharedExecutables: [],
 		default: false,
@@ -1034,6 +1052,7 @@ const ROWS = [
 		id: "qwen",
 		name: "Qwen Code",
 		label: "Qwen Code",
+		provider: null,
 		executables: ["qwen"],
 		sharedExecutables: [],
 		default: false,
@@ -1097,6 +1116,7 @@ const ROWS = [
 		id: "amp",
 		name: "Amp",
 		label: "Amp",
+		provider: "amp",
 		executables: ["amp"],
 		sharedExecutables: [],
 		default: false,
@@ -1151,6 +1171,7 @@ const ROWS = [
 		id: "pi",
 		name: "Pi",
 		label: "Pi",
+		provider: null,
 		executables: ["pi"],
 		sharedExecutables: [],
 		default: false,

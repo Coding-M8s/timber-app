@@ -110,6 +110,9 @@ export const REQUEST_TIME_LIMITS = {
 	createIssue: 150_000,
 	// Approving a plan creates its issues one after another, each as `createIssue` does.
 	decideCrewPlan: Infinity,
+	// Both read plan limits, which runs each agent's client, and a switch also waits for the old agent to end.
+	readWorkerLimits: 120_000,
+	changeWorkerLimit: Infinity,
 	// It waits its turn behind an approval that is under way.
 	decideCrewTask: 150_000,
 	newBot: 60_000,

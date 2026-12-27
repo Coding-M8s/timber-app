@@ -11,7 +11,7 @@ import type { WorktreeCommandResult } from "../src/shared/model";
 import { REPOSITORY, issue, made, pathOf, settle, setUp } from "./support/dispatch-scene";
 
 const WORKTREE = pathOf("12");
-const ready = (change: Partial<FollowUpSession> = {}): FollowUpSession => ({ id: "s1", agent: "codex", name: "Codex", conversation: "c1", block: null, ...change });
+const ready = (change: Partial<FollowUpSession> = {}): FollowUpSession => ({ id: "s1", agent: "codex", name: "Codex", conversation: "c1", block: null, state: "idle", worked: true, asks: false, ...change });
 
 /** Dispatch with one worker on issue 12, and follow-ups over sessions a test drives. */
 async function scene(options: { limit?: number; results?: Record<string, Promise<WorktreeCommandResult>> } = {}) {
