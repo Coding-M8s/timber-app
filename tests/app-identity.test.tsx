@@ -27,57 +27,77 @@ function pngSize(file: string): { width: number; height: number } {
 	return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
 }
 
+interface PngImage {
+	width: number;
+	height: number;
+	alpha: (x: number, y: number) => number;
+}
+
+interface PngChunks {
+	width: number;
+	height: number;
+	color: number;
+	transparency: Buffer | null;
+	data: Buffer;
+}
+
 /** A PNG's pixels as alpha, for the one check that the macOS icons leave a margin. Handles the RGBA and palette files the icon script writes. */
-function pngAlpha(file: string): { width: number; height: number; alpha: (x: number, y: number) => number } {
+function pngAlpha(file: string): PngImage {
+	const chunks = readPng(file);
+	const channels = chunks.color === 6 ? 4 : 1;
+	const pixels = unfilter(inflateSync(chunks.data), chunks.width, chunks.height, channels);
+	return { width: chunks.width, height: chunks.height, alpha: (x, y) => pixelAlpha(chunks, pixels, x, y) };
+}
+
+function readPng(file: string): PngChunks {
 	const bytes = readFileSync(file);
 	expect(bytes.subarray(1, 4).toString("latin1")).toBe("PNG");
-	const width = bytes.readUInt32BE(16);
-	const height = bytes.readUInt32BE(20);
-	const depth = bytes[24]!;
-	const color = bytes[25]!;
-	expect(depth).toBe(8);
+	expect(bytes[24]).toBe(8);
 	expect(bytes[28]).toBe(0);
-	let transparency: Buffer | null = null;
+	const color = bytes[25]!;
+	expect(color === 6 || color === 3).toBe(true);
 	const parts: Buffer[] = [];
+	let transparency: Buffer | null = null;
 	for (let at = 8; at < bytes.length; ) {
 		const length = bytes.readUInt32BE(at);
 		const type = bytes.subarray(at + 4, at + 8).toString("latin1");
-		const chunk = bytes.subarray(at + 8, at + 8 + length);
-		if (type === "tRNS") transparency = chunk;
-		if (type === "IDAT") parts.push(chunk);
+		if (type === "tRNS") transparency = bytes.subarray(at + 8, at + 8 + length);
+		if (type === "IDAT") parts.push(bytes.subarray(at + 8, at + 8 + length));
 		if (type === "IEND") break;
 		at += 12 + length;
 	}
-	const channels = color === 6 ? 4 : color === 3 ? 1 : 0;
-	expect(channels).toBeGreaterThan(0);
-	const raw = inflateSync(Buffer.concat(parts));
+	return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20), color, transparency, data: Buffer.concat(parts) };
+}
+
+function unfilter(raw: Buffer, width: number, height: number, channels: number): Buffer {
 	const stride = width * channels;
 	const pixels = Buffer.alloc(height * stride);
-	for (let y = 0; y < height; y++) {
-		const filter = raw[y * (stride + 1)]!;
-		const row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
-		for (let x = 0; x < stride; x++) {
-			const left = x >= channels ? pixels[y * stride + x - channels]! : 0;
-			const up = y > 0 ? pixels[(y - 1) * stride + x]! : 0;
-			const upLeft = y > 0 && x >= channels ? pixels[(y - 1) * stride + x - channels]! : 0;
-			const value = row[x]!;
-			const restored = filter === 0 ? value
-				: filter === 1 ? value + left
-				: filter === 2 ? value + up
-				: filter === 3 ? value + Math.floor((left + up) / 2)
-				: value + paeth(left, up, upLeft);
-			pixels[y * stride + x] = restored & 255;
-		}
-	}
-	return {
-		width,
-		height,
-		alpha: (x, y) => {
-			if (color === 6) return pixels[(y * width + x) * 4 + 3]!;
-			const index = pixels[y * width + x]!;
-			return transparency !== null && index < transparency.length ? transparency[index]! : 255;
-		},
-	};
+	for (let y = 0; y < height; y++) unfilterRow(raw, pixels, y, stride, channels);
+	return pixels;
+}
+
+function unfilterRow(raw: Buffer, pixels: Buffer, y: number, stride: number, channels: number): void {
+	const filter = raw[y * (stride + 1)]!;
+	const row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+	for (let x = 0; x < stride; x++) pixels[y * stride + x] = restoredByte(filter, row[x]!, pixels, y, x, stride, channels);
+}
+
+function restoredByte(filter: number, value: number, pixels: Buffer, y: number, x: number, stride: number, channels: number): number {
+	const left = x >= channels ? pixels[y * stride + x - channels]! : 0;
+	const up = y > 0 ? pixels[(y - 1) * stride + x]! : 0;
+	const upLeft = y > 0 && x >= channels ? pixels[(y - 1) * stride + x - channels]! : 0;
+	if (filter === 1) return (value + left) & 255;
+	if (filter === 2) return (value + up) & 255;
+	if (filter === 3) return (value + Math.floor((left + up) / 2)) & 255;
+	if (filter === 4) return (value + paeth(left, up, upLeft)) & 255;
+	return value;
+}
+
+function pixelAlpha(chunks: PngChunks, pixels: Buffer, x: number, y: number): number {
+	if (chunks.color === 6) return pixels[(y * chunks.width + x) * 4 + 3]!;
+	const index = pixels[y * chunks.width + x]!;
+	if (chunks.transparency !== null && index < chunks.transparency.length) return chunks.transparency[index]!;
+	return 255;
 }
 
 function paeth(left: number, up: number, upLeft: number): number {
@@ -85,26 +105,37 @@ function paeth(left: number, up: number, upLeft: number): number {
 	const fromLeft = Math.abs(estimate - left);
 	const fromUp = Math.abs(estimate - up);
 	const fromUpLeft = Math.abs(estimate - upLeft);
-	return fromLeft <= fromUp && fromLeft <= fromUpLeft ? left : fromUp <= fromUpLeft ? up : upLeft;
+	if (fromLeft <= fromUp && fromLeft <= fromUpLeft) return left;
+	if (fromUp <= fromUpLeft) return up;
+	return upLeft;
+}
+
+interface OpaqueBox {
+	width: number;
+	height: number;
+	left: number;
+	top: number;
+	canvas: number;
 }
 
 /** The width and height of the pixels that are not transparent, and where that box starts. */
-function opaqueBox(file: string): { width: number; height: number; left: number; top: number; canvas: number } {
+function opaqueBox(file: string): OpaqueBox {
 	const image = pngAlpha(file);
-	let left = image.width;
-	let top = image.height;
-	let right = -1;
-	let bottom = -1;
-	for (let y = 0; y < image.height; y++) {
-		for (let x = 0; x < image.width; x++) {
-			if (image.alpha(x, y) < 128) continue;
-			if (x < left) left = x;
-			if (y < top) top = y;
-			if (x > right) right = x;
-			if (y > bottom) bottom = y;
-		}
-	}
-	return { width: right - left + 1, height: bottom - top + 1, left, top, canvas: image.width };
+	const box = { left: image.width, top: image.height, right: -1, bottom: -1 };
+	for (let y = 0; y < image.height; y++) includeRow(box, image, y);
+	return { width: box.right - box.left + 1, height: box.bottom - box.top + 1, left: box.left, top: box.top, canvas: image.width };
+}
+
+function includeRow(box: { left: number; top: number; right: number; bottom: number }, image: PngImage, y: number): void {
+	for (let x = 0; x < image.width; x++) includePixel(box, image, x, y);
+}
+
+function includePixel(box: { left: number; top: number; right: number; bottom: number }, image: PngImage, x: number, y: number): void {
+	if (image.alpha(x, y) < 128) return;
+	if (x < box.left) box.left = x;
+	if (y < box.top) box.top = y;
+	if (x > box.right) box.right = x;
+	if (y > box.bottom) box.bottom = y;
 }
 
 /** The sizes of the pictures inside an ICO file. A zero stands for 256. */

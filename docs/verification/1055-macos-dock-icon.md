@@ -17,6 +17,24 @@ Run on macOS 26.6.2 arm64 with Bun 1.4.4, Git 2.56.0, and ImageMagick 7.1.2-39.
 - `bun run check:audit`: exit 0, with the same two warnings.
 - `bun run build`: `build/stable-macos-arm64/Timber.app`.
 
+The first CI run failed `check:fallow`: `pngAlpha` had cognitive complexity
+41 and CRAP 79.4, and `opaqueBox` had cognitive complexity 18. The audit does
+not gate test files; the whole-repository health check does. The PNG reader
+was split into smaller functions. After that:
+
+- `bun run test tests/app-identity.test.tsx`: 26 pass, 0 fail.
+- `bun run typecheck`: no errors.
+- `bun run check:fallow:quick`: no issues.
+- `bun run coverage` wrote `coverage/lcov.info`. Several tests that this
+  change does not touch failed in that local run, so the file is not the
+  full passing coverage CI measures. Converted with
+  `bun scripts/lcov-to-istanbul.ts coverage/lcov.info`.
+- `bunx --no-install fallow health --coverage coverage/coverage-final.json`:
+  `tests/app-identity.test.tsx` had no function above the threshold. Its
+  highest CRAP score was 26.5, under the ceiling of 30. The health run
+  still failed on other files whose coverage was missing because those
+  local tests failed. CI measures coverage from the passing shards.
+
 ## What the pictures measure
 
 Before the change, the 256 pixel macOS icon's shape, at alpha 250, was 254
