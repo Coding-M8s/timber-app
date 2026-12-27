@@ -49,6 +49,30 @@ has already left the app's list, and the `applyDone` comment in
 - `bun run check:fallow:quick`: no issues found.
 - `bunx --no-install fallow audit --base origin/main`: exit code 0.
 
+## The pre-push hook on this machine
+
+`git push` ran the hook's `bun run check:audit`: 6698 pass, 8 fail, so the push
+was refused. Six of the failures are in `tests/engine-contract/bun.test.ts`
+(readBase answers a path with forward slashes, readBackups, deleteBackup, a
+session asking to add a task, and the saved agents of Dispatch). They fail the
+same way on origin/main (59c00996) on this machine: `bun test
+tests/engine-contract/bun.test.ts tests/engine-contract/desktop.test.ts` in a
+clean checkout of that commit gave 102 pass, 6 fail, the same six. The other
+two passed when run again alone:
+
+- "nothing that Timber printed is written to a log" in `tests/done.test.ts`
+  timed out at its 20 seconds while the hook ran several hundred files; it runs
+  the real Timber five times. It passes in the runs above.
+- "a session started after the preview does not stop its removal, and a
+  preview that expired while others ran fails only its own row" in
+  `tests/clean-up-merged.test.tsx`: its previews expire after 150 ms while each
+  removal takes 100 ms, so a loaded machine can let the first one expire too.
+  The mock now reads a preview again only when the worktree has a session to
+  end, which leaves this test's removals as fast as before. `bun test
+  tests/clean-up-merged.test.tsx -t "a session started after the preview"`,
+  5 times: 1 pass, 0 fail each time; `bun test tests/clean-up-merged.test.tsx
+  tests/done-background.test.tsx`: 54 pass, 0 fail.
+
 ## By hand, in a development build
 
 Built from this branch with `APP_IDENTIFIER` in `src/shared/app-info.ts`

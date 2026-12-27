@@ -2319,10 +2319,8 @@ export function createMockEngine(
 		async applyDone({ repository, path, preview }) {
 			if (doneDelay > 0) await new Promise(resolve => setTimeout(resolve, doneDelay));
 			// As the main process does: an approved removal ends the worktree's sessions before Timber runs (issue 1367).
-			if (removalRuns(repository, path, preview)) {
-				const inside = (await terminals.listTerminals()).filter(session => session.repository === repository && session.path === path);
-				await Promise.all(inside.map(session => terminals.closeTerminal(session.id)));
-			}
+			const inside = (await terminals.listTerminals()).filter(session => session.repository === repository && session.path === path);
+			if (inside.length > 0 && removalRuns(repository, path, preview)) await Promise.all(inside.map(session => terminals.closeTerminal(session.id)));
 			return structuredClone(applyDone(repository, path, preview));
 		},
 		// A browser shows the page itself, so this only counts.
