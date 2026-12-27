@@ -1,3 +1,4 @@
+import { setCommandStyle } from "../shared/command-style";
 import type { CrewQuestion } from "../shared/crew";
 import type nacl from "tweetnacl";
 import { messageOf } from "../shared/error-message";
@@ -298,6 +299,8 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 					settle({ state: "stale", build: read.build });
 					return opening.close();
 				}
+				// Before the page has anything to show: the desktop compares some commands with what it showed.
+				if (socket === opening) setCommandStyle(read.commands);
 				own = createChannel(session, read.session, "phone");
 				channel = own;
 				if (asking !== undefined && read.commit !== undefined) {

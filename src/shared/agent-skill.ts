@@ -7,9 +7,12 @@
  */
 import { type AgentSetting, agentCommand, expandConfigFolder, rowAgent } from "./agent";
 import { isFullPath } from "./agent-lookup";
+import { quoteWord } from "./command-line";
+import { commandStyle } from "./command-style";
 import { agentWordsOf } from "./env-command";
 import type { TimberFailure } from "./model";
-import { describeTimberCommand, shownWord } from "./timber-result";
+import { powershellString } from "./powershell-line";
+import { describeTimberCommand } from "./timber-result";
 
 /** How a target's stub stands, as Timber reports it. */
 export type AgentSkillState = "missing" | "current" | "outdated" | "modified";
@@ -82,10 +85,13 @@ export function agentSkillArguments(action: AgentSkillAction): string[] {
 /** The variable Timber reads for Claude Code's folder, as Claude Code does. */
 export const CLAUDE_FOLDER_VARIABLE = "CLAUDE_CONFIG_DIR";
 
-/** One run's command as shown: Timber's words, after `CLAUDE_CONFIG_DIR=<folder>` for a Config folder. */
+/** One run's command as shown: Timber's words, after what sets `CLAUDE_CONFIG_DIR` to a Config folder. PowerShell sets it for the commands after it too. */
 export function describeSkillRun(args: readonly string[], folder: string | null): string {
 	const command = describeTimberCommand(args);
-	return folder === null ? command : `${CLAUDE_FOLDER_VARIABLE}=${shownWord(folder)} ${command}`;
+	if (folder === null) return command;
+	return commandStyle() === "powershell"
+		? `$env:${CLAUDE_FOLDER_VARIABLE} = ${powershellString(folder)}; ${command}`
+		: `${CLAUDE_FOLDER_VARIABLE}=${quoteWord(folder)} ${command}`;
 }
 
 /** The commands an action runs, one line per run, as they are shown before they run: the app's own environment first, then each Config folder. */

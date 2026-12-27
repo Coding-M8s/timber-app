@@ -1030,6 +1030,25 @@ the Set base dialog (see [setting the base](#setting-the-base)).
 - **The command shown.** `describeTimberCommand` words a command for the
   person, with `<temporary file>` where the result file goes, since its real
   name does not exist before the run. That text is for reading only.
+- **Quoting of shown commands.** Every command shown is written by
+  `describeCommandLine` (`src/shared/command-line.ts`), which
+  `describeTimberCommand` uses, or by `describePlainCommand` for those that
+  show their words as they are. On Linux and macOS they quote as a POSIX
+  shell needs. On Windows they write PowerShell (`powershellLine` in
+  `src/shared/powershell-line.ts`, which lists the rules): single quotes with
+  a quote doubled, and `& '...'` for a quoted executable. PowerShell 5.1 and
+  7.3 pass an empty argument or a double quote on differently, so a command
+  with one runs inside
+  `& { $PSNativeCommandArgumentPassing = 'Legacy'; ... }`, which both take the
+  same way. Which style is used is one value for the process
+  (`src/shared/command-style.ts`), always the desktop's: the main process and
+  the desktop window set it as they start, and a phone takes it from the
+  desktop's `welcome` before it asks for anything. It must be the same on both
+  sides, because the main process compares some commands with the one that was
+  shown and starts nothing when they differ. The browser build and the phone's
+  demo stay POSIX, as their sample paths are. Text that is typed into a
+  session (`shellQuote`), read back by the app (`splitCommandLine`), or
+  written to an agent's file (`hookCommand`) does not use it.
 - **An input file.** `timber __ide-done apply` and `timber __app-config
   apply` also read a file. The helper writes the bytes it is given,
   unchanged, to a new file beside the result file, in the same private
@@ -15420,7 +15439,8 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   phone's session key. After that, each connection has its own session keys
   on both sides, and every frame is `{ "n", "b" }` with a 24-byte nonce:
   one direction byte, then a counter that must be exactly the last one plus
-  one. `src/shared/phone/fingerprint.ts` gives the key's short form: the
+  one. The welcome also says how the desktop writes the commands it shows
+  (`commands`, see "Quoting of shown commands"). `src/shared/phone/fingerprint.ts` gives the key's short form: the
   first 60 bits of `nacl.hash` in Crockford base32, used by both ends.
 - **The handshake.** The first message must be a clear v1 `hello` within 5
   seconds. A hello that does not parse, such as the issue 449 shape, closes

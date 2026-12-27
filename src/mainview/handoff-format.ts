@@ -1,6 +1,8 @@
 import type { AgentSetting } from "../shared/agent";
 import { type AgentLocation, type MissingPick, type NoDefaultAgent, type RepositoryPick, defaultAgent, describeMissingPick, whyNoDefaultAgent } from "../shared/agent-lookup";
+import { commandStyle } from "../shared/command-style";
 import type { WorktreeHandoff } from "../shared/handoff";
+import { powershellString } from "../shared/powershell-line";
 import { displayText } from "../shared/timber-record";
 import type { WorkflowList } from "../shared/workflows";
 import type { SessionAgent } from "./store/state";
@@ -61,9 +63,9 @@ export function handoffSessions(handoff: WorktreeHandoff, session: HandoffSessio
 	return agent === null ? { kind: "shell" } : { kind: "sessions", sessions: { setup: false, agent, shell: false } };
 }
 
-/** A path from the record, quoted for a shell as Timber prints its retry commands. */
+/** A path from the record, quoted for the desktop's shell as Timber prints its retry commands. */
 function quoted(path: string): string {
-	return `'${path.replaceAll("'", "'\\''")}'`;
+	return commandStyle() === "powershell" ? powershellString(path) : `'${path.replaceAll("'", "'\\''")}'`;
 }
 
 /** The worktree is not in the list, so there is no pane to open it in, nor to run the setup Timber left to the app: what to run, as Timber words its own retry. */

@@ -1,4 +1,5 @@
 import { BOT_TRACKERS, type BotTracker, TRACKER_REASONS, type TrackerReason } from "./bots";
+import { describePlainCommand } from "./command-line";
 import { type Fields, displayText, failureText, isFields, openRecord } from "./timber-record";
 
 /**
@@ -115,7 +116,7 @@ export function issueCreateArguments(request: IssueCreateRequest, bodyFile: stri
  * shown as given, as `issueUpdateCommand` shows them.
  */
 export function issueCreateCommand(request: IssueCreateRequest): string {
-	return `timber ${issueCreateArguments({ ...request, title: "<title>" }, hasIssueBody(request) ? "<body>" : null).join(" ")}`;
+	return describePlainCommand(["timber", ...issueCreateArguments({ ...request, title: "<title>" }, hasIssueBody(request) ? "<body>" : null)], ["--title=<title>", "--body-file=<body>"]);
 }
 
 /** What Commander says when this Timber has no such command, such as 0.4.0. */

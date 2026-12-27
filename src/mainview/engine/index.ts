@@ -1,4 +1,6 @@
+import { setCommandStyle } from "../../shared/command-style";
 import type { Engine } from "../../shared/engine";
+import { isWindows } from "../platform";
 import { browserSampleRepositories, browserSampleTags, createMockEngine, sampleTimberStatuses } from "./mock";
 import { browserSampleAgents } from "./mock-sample-agents";
 import { browserSessionStorage } from "./mock-session-storage";
@@ -17,6 +19,8 @@ function browserTimberStatus(state: string | null) {
 
 export async function createEngine(): Promise<Engine> {
 	if ("__electrobunWebviewId" in window) {
+		// The main process writes them the same way: it compares some of them with what the window showed.
+		if (isWindows()) setCommandStyle("powershell");
 		const { createDesktopEngine } = await import("./desktop");
 		return createDesktopEngine();
 	}

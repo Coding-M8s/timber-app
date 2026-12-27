@@ -1,3 +1,6 @@
+import { commandStyle } from "./command-style";
+import { powershellLine } from "./powershell-line";
+
 /**
  * A command typed as one line, such as the editor setting `code --new-window`,
  * split into an executable and its arguments. Pure: nothing here runs a
@@ -80,7 +83,23 @@ export function quoteWord(word: string): string {
 	return PLAIN_WORD.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
 }
 
-/** An executable and its arguments as one line of text, for showing before it runs. */
-export function describeCommandLine(words: readonly string[]): string {
-	return words.map(quoteWord).join(" ");
+/**
+ * An executable and its arguments as one line of text, for showing before it
+ * runs: as PowerShell reads it when the desktop runs on Windows, and as a
+ * POSIX shell does elsewhere (see ./command-style.ts). A word in
+ * `placeholders`, such as `<temporary file>`, stands for one not known yet
+ * and is never quoted.
+ */
+export function describeCommandLine(words: readonly string[], placeholders: readonly string[] = []): string {
+	if (commandStyle() === "powershell") return powershellLine(words, placeholders);
+	return words.map(word => placeholders.includes(word) ? word : quoteWord(word)).join(" ");
+}
+
+/**
+ * The same for the commands that are shown with their words as they are, as
+ * those whose words are names Timber allows. PowerShell gets them quoted,
+ * since a label or a link in them may hold a space or a `&`.
+ */
+export function describePlainCommand(words: readonly string[], placeholders: readonly string[] = []): string {
+	return commandStyle() === "powershell" ? powershellLine(words, placeholders) : words.join(" ");
 }

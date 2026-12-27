@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import type { NetworkInterfaceInfo } from "node:os";
 import { join, relative, sep } from "node:path";
 import nacl from "tweetnacl";
+import { commandStyle } from "../shared/command-style";
 import type { Engine } from "../shared/engine";
 import { messageOf } from "../shared/error-message";
 import {
@@ -849,7 +850,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			socket.close(PHONE_CLOSE.refused, "Timber refused this phone.");
 		};
 		const welcome = (commit?: Uint8Array) => {
-			const made = makeWelcome({ phoneKey: frame.phoneKey, desktopSecret: secret, echo: inner.session, build, stale: inner.build !== build, ...(commit && { commit }) });
+			const made = makeWelcome({ phoneKey: frame.phoneKey, desktopSecret: secret, echo: inner.session, build, stale: inner.build !== build, commands: commandStyle(), ...(commit && { commit }) });
 			socket.send(made.frame);
 			if (inner.build !== build) return socket.close(PHONE_CLOSE.stale, "This page is of another build.");
 			socket.data.deviceId = frame.deviceId;

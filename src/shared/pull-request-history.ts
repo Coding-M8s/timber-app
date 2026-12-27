@@ -1,3 +1,4 @@
+import { describePlainCommand } from "./command-line";
 import type { PullRequestState } from "./pull-requests";
 import { describeFailedRun, failureText, type Fields, isFields, openRecord } from "./timber-record";
 
@@ -19,7 +20,7 @@ export const HISTORY_TIMBER_VERSION = "0.5.8";
 export const appPrHistoryArguments = (branch: string): string[] => ["__app-pr", "history", "--branch", branch, "--json"];
 
 /** The command as the person reads it, for a branch. */
-export const appPrHistoryCommand = (branch: string) => `timber ${appPrHistoryArguments(branch).join(" ")}`;
+export const appPrHistoryCommand = (branch: string) => describePlainCommand(["timber", ...appPrHistoryArguments(branch)], ["<branch>"]);
 
 /** How the checks of the earliest head that has any ended. `none` means no head has checks. */
 export type FirstChecks = "passing" | "failing" | "pending" | "none";

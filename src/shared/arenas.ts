@@ -1,5 +1,6 @@
 import { isEffortLevel } from "./agent-model";
 import { AGENTS, type AgentId } from "./agent-registry";
+import { describePlainCommand } from "./command-line";
 import type { TimberFailure } from "./model";
 import { type Fields, isFields, isTextOrNull } from "./timber-ls";
 import { TASK_FILE_PLACEHOLDER, type TimberRun, failureOf } from "./timber-result";
@@ -278,7 +279,7 @@ export function arenaLaunchArguments(arena: string, attempt: string): string[] {
 }
 
 /** The command that asks what an attempt's agent runs, as shown before Start agent runs it. */
-export const arenaLaunchCommand = (arena: string, attempt: string): string => `timber ${arenaLaunchArguments(arena, attempt).join(" ")}`;
+export const arenaLaunchCommand = (arena: string, attempt: string): string => describePlainCommand(["timber", ...arenaLaunchArguments(arena, attempt)]);
 
 /** What Timber says to run for an attempt's agent, or why nothing runs. */
 export type ArenaLaunch =
@@ -361,7 +362,7 @@ export function arenaInspectArguments(arena: string): string[] {
 
 /** The command that compares an arena's attempts, as it is shown. */
 export function arenaInspectCommand(arena: string): string {
-	return `timber ${arenaInspectArguments(arena).join(" ")}`;
+	return describePlainCommand(["timber", ...arenaInspectArguments(arena)]);
 }
 
 /** Changes counted from one point to another, as Git counts them. */
@@ -523,7 +524,7 @@ export function readArenaTools(stdout: string, stderr: string, exitCode: number 
 }
 
 export const arenaModelsArguments = (tool: string): string[] => ["__app-arena", "models", tool];
-export const arenaModelsCommand = (tool: string): string => `timber ${arenaModelsArguments(tool).join(" ")}`;
+export const arenaModelsCommand = (tool: string): string => describePlainCommand(["timber", ...arenaModelsArguments(tool)]);
 
 /** One model `timber __app-arena models <tool>` knows, with only what the app shows. */
 export interface ArenaModel {
