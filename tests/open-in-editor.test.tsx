@@ -7,7 +7,8 @@ import { App } from "../src/mainview/App";
 import { EditorSectionView, type EditorSectionViewProps } from "../src/mainview/components/settings/EditorSection";
 import { SettingsNavigationContext } from "../src/mainview/components/settings/SettingsLinks";
 import {
-	EDITOR_SECTION_TEXT, EXAMPLE_WORKTREE, FOLDER_MISSING_REASON, NO_EDITOR_HINT, chooseEditor, describeEditorAction, draftOf, editEditor, editorDraftModel,
+	EDITOR_SECTION_TEXT, EXAMPLE_WORKTREE, FOLDER_MISSING_REASON, NO_EDITOR_HINT, WINDOWS_EXAMPLE_WORKTREE, chooseEditor, describeEditorAction, draftOf, editEditor, editorDraftModel,
+	previewDescription,
 } from "../src/mainview/editor-format";
 import { createMockEngine, sampleRepositories, sampleUnavailableRepository } from "../src/mainview/engine/mock";
 import { createAppStore } from "../src/mainview/store/store";
@@ -298,6 +299,30 @@ describe("the Editor section of Settings", () => {
 		expect(editorDraftModel(editEditor(none, { command: "zed", terminal: true }), null).note).toBe(note);
 	});
 
+	test("on Windows the example folder is a Windows path, and VS Code's and Cursor's launchers say what runs in their place", () => {
+		expect(WINDOWS_EXAMPLE_WORKTREE).toBe("C:\\work\\my project-worktrees\\feat login");
+		const code = editorDraftModel(chooseEditor(none, "vscode"), null, true);
+		expect(code).toEqual({
+			setting: { command: "code", terminal: false }, error: null, hint: null, warning: null,
+			note: "On Windows, code.cmd is not run through cmd.exe: the editor's own Code.exe in its install runs in its place, with the same arguments.",
+			example: `code '${WINDOWS_EXAMPLE_WORKTREE}'`, canSave: true,
+		});
+		const cursor = "On Windows, cursor.cmd is not run through cmd.exe: the editor's own Cursor.exe in its install runs in its place, with the same arguments.";
+		for (const command of ["cursor", "Cursor --new-window", `"C:\\Users\\me\\AppData\\Local\\Programs\\cursor\\resources\\app\\bin\\cursor.cmd"`]) {
+			expect(editorDraftModel(editEditor(none, { command }), null, true).note).toBe(cursor);
+		}
+		expect(editorDraftModel(editEditor(none, { command: "CODE.CMD" }), null, true).note).toContain("code.cmd is not run");
+		for (const command of ["notepad", "code-insiders", "subl", "constructor"]) expect(editorDraftModel(editEditor(none, { command }), null, true).note).toBeNull();
+		// Elsewhere code and cursor are what they are.
+		expect(editorDraftModel(editEditor(none, { command: "cursor" }), null).note).toBeNull();
+		expect(previewDescription(true)).toBe(`For a worktree at ${WINDOWS_EXAMPLE_WORKTREE} this runs`);
+		const markup = view({ draft: chooseEditor(none, "vscode"), windows: true });
+		expect(markup).toContain(`<pre class="dialog-command" aria-label="Example command" aria-describedby=`);
+		expect(markup).toContain(`code &#x27;${WINDOWS_EXAMPLE_WORKTREE}&#x27;</pre>`);
+		expect(markup).toContain(`class="settings-group-text">${previewDescription(true)}</p>`);
+		expect(markup).not.toContain(EXAMPLE_WORKTREE);
+	});
+
 	const view = (props: Partial<EditorSectionViewProps>) => renderToStaticMarkup(
 		<EditorSectionView draft={none} saved={null} save={{ state: "idle" }} onChoose={() => {}} onEdit={() => {}} onSave={() => {}} {...props} />,
 	);
@@ -308,7 +333,7 @@ describe("the Editor section of Settings", () => {
 		expect(markup).toContain(`<input type="radio" name="editor-choice" checked="" value="vscode"/>`);
 		expect(markup).toContain('value="code"');
 		expect(markup).toContain(`<pre class="dialog-command" aria-label="Example command">code &#x27;${EXAMPLE_WORKTREE}&#x27;</pre>`);
-		expect(markup).toContain(`class="settings-group-text">${EDITOR_SECTION_TEXT.previewDescription}</p>`);
+		expect(markup).toContain(`class="settings-group-text">${previewDescription(false)}</p>`);
 		expect(markup).toContain(`<button type="submit" class="button primary" data-reserve="Saving" aria-disabled="false">Save</button>`);
 	});
 

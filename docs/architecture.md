@@ -8057,8 +8057,20 @@ Open always pass `--no-editor` to Timber (see
   editor. The main process waits half a second to hear whether it stopped
   right away with an error, as a launcher that cannot find its editor does. A
   launcher that hands over and exits with 0 counts as opened. On Windows a
-  `.cmd` or `.bat` file, which cmd.exe would read again, is refused: VS
-  Code's `code` is one, and launching on Windows is not tested yet. An
+  `.cmd` or `.bat` file, which cmd.exe would read again, is refused, with
+  one exception (issue 1368). VS Code's `code` and Cursor's `cursor` are
+  such files, `bin\code.cmd` and `resources\app\bin\cursor.cmd` in their
+  installs, which only run `..\Code.exe` or `..\..\..\Cursor.exe` with
+  ELECTRON_RUN_AS_NODE set so that it runs its command line script. Found
+  in that layout, with the executable there, the editor's own executable is
+  started in their place, with the same arguments and without
+  ELECTRON_RUN_AS_NODE and VSCODE_DEV, and it opens the folder or file
+  itself (`editorBehindLauncher` in `src/shared/windows-editor-launcher.ts`).
+  The answer shows that executable's full path, which is what ran; the
+  tooltip shows the command as set, as it does for `zeditor`, and on
+  Windows Settings, Editor says beside its preview what runs in place of
+  `code` or `cursor`. Any other batch file is refused as before. The
+  preview's example folder is a Windows path in a window on Windows. An
   editor that runs in a terminal is not spawned here. The launcher builds the
   same command and hands it to the terminal sessions
   (`TerminalSessions.open` with its third argument, an editor launch, which
@@ -11664,7 +11676,8 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     daemon does with `setsid` on Linux, goes on.
   - *Agents* must be their own executables. One that resolves to a `.cmd` or
     `.bat` file, such as an npm launcher, is refused with a message, as
-    "Open in editor" does (`isWindowsBatch` in `src/shared/executable-lookup.ts`):
+    "Open in editor" does for any but VS Code's and Cursor's launchers
+    (`isWindowsBatch` in `src/shared/executable-lookup.ts`):
     cmd.exe would read `&`, `%`, and `^` in its arguments again. Claude
     Code's and Codex's own installers put a `.exe` on the PATH.
   - *The status probe's answer* goes in as win32-input-mode key events,

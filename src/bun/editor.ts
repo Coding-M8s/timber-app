@@ -11,6 +11,7 @@ import { searchPath } from "./timber";
 import { type AgentLaunch, launchOfEditor } from "../shared/agent-launch";
 import { type ExecutableWords, isWindowsBatch } from "../shared/executable-lookup";
 import { messageOf } from "../shared/error-message";
+import { editorBehindLauncher, editorEnvironmentBehindLauncher } from "../shared/windows-editor-launcher";
 
 /**
  * How long to wait after starting an editor to hear whether it stopped right
@@ -92,6 +93,33 @@ export function earlyExitResult(exit: { code: number | null; signal: string | nu
 	return { outcome: "opened", command };
 }
 
+/** What a detached editor starts as: the executable that runs, the command that shows it, and its environment. */
+type DetachedStart = { ok: true; path: string; command: string; env: Record<string, string | undefined> } | { ok: false; result: OpenInEditorResult };
+
+/**
+ * The executable found for the editor, as it starts: on Windows a batch file
+ * is refused, unless it is the launcher of an editor in a known layout, and
+ * then that editor's own executable runs in its place, without the variables
+ * the launcher sets for its script. The command names what runs.
+ */
+function detachedStart(platform: NodeJS.Platform, found: { path: string; executable: string }, args: readonly string[], environment: Record<string, string | undefined>): DetachedStart {
+	// The command names the executable that was found, which may be another name of the one in the setting.
+	const command = describeCommandLine([found.executable, ...args]);
+	if (platform !== "win32" || !isWindowsBatch(found.path)) return { ok: true, path: found.path, command, env: environment };
+	const behind = editorBehindLauncher(found.path, isFile);
+	if (behind === null) {
+		return {
+			ok: false,
+			result: {
+				outcome: "failed",
+				command,
+				message: `${found.path} is a batch file, which Windows runs through cmd.exe. Starting editors that way is not tested on Windows yet, so the app does not do it. Use the editor's own .exe as a full path in Settings, Editor.`,
+			},
+		};
+	}
+	return { ok: true, path: behind, command: describeCommandLine([behind, ...args]), env: editorEnvironmentBehindLauncher(environment) };
+}
+
 /**
  * "Open in editor".
  *
@@ -113,8 +141,13 @@ export function earlyExitResult(exit: { code: number | null; signal: string | nu
  *   worktree instead, found on the PATH by the terminal sessions as above,
  *   named after its executable, with the same command shown. The answer
  *   carries the session. Each press starts another.
- * - On Windows a `.cmd` or `.bat` file is refused (see `isWindowsBatch`).
- *   VS Code's `code` on Windows is such a file.
+ * - On Windows a `.cmd` or `.bat` file is refused (see `isWindowsBatch`),
+ *   except the launcher of VS Code (`bin\code.cmd`) or Cursor
+ *   (`resources\app\bin\cursor.cmd`) in its own install: the editor's
+ *   own executable beside it is started in its place, with the same
+ *   arguments and without the variables the launcher sets for its script
+ *   (see ../shared/windows-editor-launcher.ts). The answer shows that
+ *   executable, which is what ran.
  */
 export function createEditorLauncher(dependencies: EditorDependencies): EditorLauncher {
 	const { preferences, findRepository, findKnownRepository, environment = process.env, watchMilliseconds = WATCH_MILLISECONDS, platform = process.platform, openSession } = dependencies;
@@ -156,23 +189,15 @@ export function createEditorLauncher(dependencies: EditorDependencies): EditorLa
 				? { outcome: "failed", command: asSet, message: lookup.message }
 				: { outcome: "not-found", command: asSet, executable, message: lookup.message };
 		}
-		const resolved = lookup.path;
-		// From here on the command names the executable that was found, which may be another name of the one in the setting.
-		const command = describeCommandLine([lookup.executable, ...built.arguments]);
-
-		if (platform === "win32" && isWindowsBatch(resolved)) {
-			return {
-				outcome: "failed",
-				command,
-				message: `${resolved} is a batch file, which Windows runs through cmd.exe. Starting editors that way is not tested on Windows yet, so the app does not do it. Use the editor's own .exe as a full path in Settings, Editor.`,
-			};
-		}
+		const start = detachedStart(platform, lookup, built.arguments, environment);
+		if (!start.ok) return start.result;
+		const { path: resolved, command, env } = start;
 
 		let child: Bun.Subprocess;
 		try {
 			child = Bun.spawn([resolved, ...built.arguments], {
 				cwd: request.worktree,
-				env: environment,
+				env,
 				stdin: "ignore",
 				stdout: "ignore",
 				stderr: "ignore",
