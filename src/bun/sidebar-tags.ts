@@ -1,6 +1,6 @@
 import { type ArenaList, type NewArenaRequest, type NewArenaResult, arenaSight, isArenaName } from "../shared/arenas";
 import { messageOf } from "../shared/error-message";
-import type { Repository } from "../shared/model";
+import { goodListings, type Repository } from "../shared/model";
 import { defaultPreferences } from "../shared/preferences";
 import { sidebarTagsOf } from "../shared/sidebar-state";
 import type { SavedRepository, Settings } from "../shared/settings";
@@ -64,9 +64,6 @@ export interface ArenaSight {
 	shown: ReadonlySet<string>;
 	kept: ReadonlySet<string>;
 }
-
-/** The listings that worked: one that is missing or that Timber could not list says nothing of which worktrees are gone. */
-export const goodListings = (repositories: readonly Repository[]) => repositories.filter(repository => repository.available && repository.failure === null);
 
 /** The request as the bridge sent it, checked: its shape is never assumed. */
 function readTagRequest(value: unknown): SetWorktreeTagRequest | null {

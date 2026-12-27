@@ -8,13 +8,13 @@ import { type AgentSkillControls, createMockAgentSkill } from "./mock-agent-skil
 import { type Attention, assumedAttention } from "../../shared/attention";
 import { type AlertSettings, type StatusNotice, createAlertRunner } from "../../shared/status-notices";
 import { type ChooseSoundResult, type SoundChoice, type SoundOutcome, readSoundChoice } from "../../shared/sound-setting";
-import { type SavedDispatches, WORKERS_AT_ONCE } from "../../shared/dispatch-queue";
+import type { SavedDispatches } from "../../shared/dispatch-queue";
+import { createDispatchRecords, memoryDispatchStorage, NO_DISPATCHES } from "../../shared/dispatch-records";
 import { programByName } from "../../shared/dispatch-offer";
 import { launchOfEditor } from "../../shared/agent-launch";
 import { forgetCrewRepository, roleFor } from "../../shared/crews";
 import { mockPullRequestHistory, sampleScorecard } from "./mock-scorecard";
 import { orchestratorOffer } from "../../shared/orchestrator-start";
-import type { DispatchParts } from "../../shared/dispatch-runner";
 import { createOrchestration } from "../../shared/orchestration-wiring";
 import { foundNames, readSetupWaitWith } from "../../shared/setup-wait";
 import { sessionStartsOf } from "../../shared/session-starts";
@@ -30,7 +30,7 @@ import { type CommitRequest, type CommitResult, type GitOperation, NOT_COMMITTED
 import { INCOMPLETE_REQUEST, NOT_DISCARDED, NOT_WRITTEN, writeRequestReadable } from "../../shared/change-writes";
 import type { KeyPlace, KeyPlaces } from "../../shared/key-places";
 import { type Layout, defaultLayout, forgetGroup, forgetRepository, readLayout } from "../../shared/layout";
-import { type AddRepositoryResult, type BranchSuggestion, type IssueLink, type OpenInEditorRequest, type OpenInEditorResult, type Repository, type ShowInFileManagerRequest, type ShowInFileManagerResult, type RepositoryGroupsResult, type SavedBase, type SyncState, type TimberStatus, type Worktree, type WorktreeCommandResult, worktreeId } from "../../shared/model";
+import { type AddRepositoryResult, type BranchSuggestion, type IssueLink, type OpenInEditorRequest, type OpenInEditorResult, type Repository, type ShowInFileManagerRequest, type ShowInFileManagerResult, type RepositoryGroupsResult, type SavedBase, type SyncState, type TimberStatus, type Worktree, type WorktreeCommandResult, goodListings, worktreeId } from "../../shared/model";
 import { applyOrder, orderWithShown } from "../../shared/repository-order";
 import {
 	type GroupChange,
@@ -1914,19 +1914,10 @@ export function createMockEngine(
 
 	// What Dispatch keeps (issue 1091): the workers and the queue last as long as the mock.
 	const savedDispatches = new Map<string, SavedDispatches>();
-	const dispatchesOf = (repository: string): SavedDispatches => {
-		const saved = savedDispatches.get(repository) ?? { workers: [], queue: [], limit: WORKERS_AT_ONCE };
-		const listed = current.find(candidate => candidate.path === repository)?.worktrees.map(worktree => worktree.path) ?? [];
-		// As the main process does, a race's (issue 1244) are left to its arena.
-		return structuredClone({ ...saved, workers: saved.workers.filter(worker => worker.attempt !== undefined || listed.includes(worker.worktree)) });
-	};
-	const dispatchStore: DispatchParts["saved"] = {
-		read: async repository => dispatchesOf(repository),
-		change: async (repository, next) => void savedDispatches.set(repository, next(dispatchesOf(repository))),
-	};
+	const dispatchRecords = createDispatchRecords(memoryDispatchStorage(savedDispatches));
 	// The timber sample has workers that merged before (issue 1248).
 	const sampled = current.find(repository => repository.path === browserTimberRepository.path);
-	if (sampled !== undefined) savedDispatches.set(sampled.path, { ...dispatchesOf(sampled.path), scorecard: sampleScorecard(Date.now()) });
+	if (sampled !== undefined) savedDispatches.set(sampled.path, { ...NO_DISPATCHES, scorecard: sampleScorecard(Date.now()) });
 	let runnerIds = 0;
 	/** `gh-merge-base` of each branch, by repository and branch: what the main process keeps in Git's config (issue 1241). */
 	const mergeBases = new Map<string, string>();
@@ -1935,7 +1926,7 @@ export function createMockEngine(
 	// The runners of Orchestration, linked as the main process links them (../../shared/orchestration-wiring.ts). What the engine
 	// itself answers is asked of it each time, so a test that replaces a method is heard.
 	const orchestration = createOrchestration({
-		saved: dispatchStore,
+		saved: dispatchRecords,
 		repositories: async () => current.map(repository => repository.path),
 		includes: async path => current.some(repository => repository.path === path),
 		find: listedNow,
@@ -2013,8 +2004,11 @@ export function createMockEngine(
 	subscriptions.onFetchChanged(status => {
 		if (!status.fetching) orchestration.fetched(status.repository);
 	});
-	// What a listing tells it in the main process: a worktree made or removed any way.
-	subscriptions.onRepositoryChanged(path => orchestration.listed(current.filter(repository => repository.path === path)));
+	/** As the main process hears a listing: what is kept for a worktree it no longer names goes, then the runners are told. Take `mark` before the listing. */
+	const heardListing = async (listings: readonly Repository[], mark: number) =>
+		orchestration.listed(goodListings(listings), await dispatchRecords.forgetRemoved(listings, mark));
+	// A worktree made or removed any way, which the main process hears from the listing that follows.
+	subscriptions.onRepositoryChanged(path => void heardListing(current.filter(repository => repository.path === path).map(listedWithConflicts), dispatchRecords.mark()));
 	const engine: MockEngine = {
 		...subscriptions,
 		...crew,
@@ -2056,7 +2050,7 @@ export function createMockEngine(
 			if (seeArenas(repository, list)) checkSidebar();
 			return list;
 		},
-		// The main process reads a pick at the listing that follows it, which the mock does not make.
+		// The main process reads a pick at the listing that follows it. Here none follows until a caller lists.
 		pickArena: request => arenas.pickArena(request).finally(() => dispatches.settle(request.repository)),
 		// As the main process does: a color left from an earlier arena of the same name goes.
 		async newArena(request) {
@@ -2136,11 +2130,21 @@ export function createMockEngine(
 		timberStatus: look,
 		recheckTimber: look,
 		announceTimberChange: () => emit("timberChanged"),
-		listRepositories: () => read(() => current.map(listedWithConflicts)),
-		loadRepository: path => read(() => {
-			const found = current.find(repository => repository.path === path && repository.available);
-			return found ? listedWithConflicts(found) : null;
-		}),
+		async listRepositories() {
+			const mark = dispatchRecords.mark();
+			const listed = await read(() => current.map(listedWithConflicts));
+			await heardListing(listed, mark);
+			return listed;
+		},
+		async loadRepository(path) {
+			const mark = dispatchRecords.mark();
+			const listed = await read(() => {
+				const found = current.find(repository => repository.path === path && repository.available);
+				return found ? listedWithConflicts(found) : null;
+			});
+			if (listed !== null) await heardListing([listed], mark);
+			return listed;
+		},
 		async addRepository() {
 			const result = structuredClone(add());
 			checkSidebar();

@@ -6751,7 +6751,8 @@ so it goes on when the window reloads, and a phone can ask for it later
     the repository, which follows a pick, and `settledRaces` in
     `src/shared/race-settle.ts` (pure) keeps the winner's worker where Timber
     moved it and drops the rest, so a pick in a terminal and a rename run
-    again come out the same. `forgetRemoved` leaves attempts alone, so a
+    again come out the same. `forgetRemoved` (`src/shared/dispatch-records.ts`)
+    leaves attempts alone, so a
     loser's worktree going says nothing by itself.
   - **After a quit** in the middle of making one, the arena is found there and
     nothing is created again: the task fails naming it.
@@ -6774,10 +6775,15 @@ so it goes on when the window reloads, and a phone can ask for it later
 - **The dispatched workers.** Timber does not keep a worktree's workflow, so
   the app does: `dispatched` on the saved repository in `settings.json`, each
   with the worktree's path, the issue, the workflow, and the agent
-  (`src/bun/dispatched-workers.ts`). An entry goes once a good listing no
-  longer names its worktree, which tells the event again, and with the
-  repository. One that could not be saved is a failure (`not-saved`), and its
-  agent starts all the same. A tile uses one only
+  (`src/bun/dispatched-workers.ts`). What is kept for a worktree (its
+  worker, follow-ups, agent switch, check returns, and reviews) goes once a
+  good listing no longer names it, which tells the event again, and with the
+  repository. A `send` that was not answered is refused then. A race's
+  attempts stay, and the scorecard keeps a removed worker's rounds. These
+  rules are in `src/shared/dispatch-records.ts`, over a `DispatchStorage`:
+  the settings file in the app, memory in the mock engine, which hears a
+  listing as the app does. A worker that could not be saved is a failure
+  (`not-saved`), and its agent starts all the same. A tile uses one only
   while its worktree still links the same issue. While `TIMBER_APP_REPOS`
   names the list, they last as long as the app runs.
 - **Quitting** keeps the queue. An issue leaves it in the same write that

@@ -194,6 +194,9 @@ export interface ReviewRound {
 	by: string | null;
 }
 
+/** The listings that worked: one that is missing or that Timber could not list says nothing of which worktrees are gone. */
+export const goodListings = (repositories: readonly Repository[]) => repositories.filter(repository => repository.available && repository.failure === null);
+
 /**
  * The identity of a worktree. Timber gives a canonical path only for a folder
  * it verified. Otherwise the registered path stands in, marked as such, so a
