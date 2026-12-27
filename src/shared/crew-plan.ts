@@ -62,6 +62,8 @@ export interface CrewRow extends ModelChoice {
 	unsure?: string;
 	/** The request id of the `delegate` that queued it. Once set, the row is used up. */
 	delegatedBy?: string;
+	/** Set for a worker the person added while it ran (issue 1341). `before` is the task the plan had for it, which Remove puts back. */
+	added?: { before?: CrewRow };
 }
 
 /** A plan that waits for the person. `id` is its `propose` request's. */
@@ -336,8 +338,15 @@ function readWords(value: Record<string, unknown>): Read<{ title: string; brief:
 }
 
 /** What the app notes on a row. */
-function appMarks({ unsure, delegatedBy }: Fields, saved: boolean): Pick<CrewRow, "unsure" | "delegatedBy"> {
-	return { ...(typeof unsure === "string" ? { unsure } : {}), ...(saved && typeof delegatedBy === "string" ? { delegatedBy } : {}) };
+function appMarks({ unsure, delegatedBy, added }: Fields, saved: boolean): Pick<CrewRow, "unsure" | "delegatedBy" | "added"> {
+	return { ...(typeof unsure === "string" ? { unsure } : {}), ...(saved && typeof delegatedBy === "string" ? { delegatedBy } : {}), ...(saved ? readAdded(added) : {}) };
+}
+
+/** A row's mark of an added worker. An old task that cannot be read is dropped from it. */
+function readAdded(value: unknown): Pick<CrewRow, "added"> {
+	if (!isFields(value)) return {};
+	const before = value.before === undefined ? null : readRow(value.before, true);
+	return { added: before?.ok ? { before: before.value } : {} };
 }
 
 /** A row's fallback: nothing when it has none, and null when it has one that cannot be read. */

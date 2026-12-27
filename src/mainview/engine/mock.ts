@@ -2005,6 +2005,7 @@ export function createMockEngine(
 		readCrewPlan: repository => crewPlans.read(repository),
 		decideCrewPlan: decision => crewPlans.decide(decision),
 		decideCrewTask: decision => crewPlans.decideAsk(decision),
+		changeCrewWorkers: request => crewPlans.changeWorkers(request),
 		pauseCrew: request => crewPlans.pause(request),
 		readFollowUps: repository => followUps.read(repository),
 		changeFollowUp: request => followUps.change(request),

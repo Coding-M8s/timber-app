@@ -7,6 +7,7 @@
  * to say when nobody heard back, and what is written and not sent.
  */
 import type { CrewAnswerRequest, CrewAnswerResult, CrewQuestion } from "../../shared/crew";
+import type { CrewWorkersRequest } from "../../shared/crew-added";
 import type { CrewAskDecision, CrewDecisionAnswer, CrewPauseRequest, CrewPlanDecision, CrewPlanView } from "../../shared/crew-plan";
 import type { DispatchFailure, DispatchRequest, DispatchState } from "../../shared/dispatch";
 import type { DispatchQueueChange } from "../../shared/dispatch-queue";
@@ -27,7 +28,7 @@ type OrchestrationState = Pick<AppState,
 type OrchestrationEngine = Pick<Engine,
 	| "readDispatches" | "onDispatchesChanged" | "dispatchIssues" | "changeDispatchQueue"
 	| "readCrewQuestions" | "onCrewQuestionsChanged" | "answerCrewQuestion"
-	| "readCrewPlan" | "onCrewPlanChanged" | "decideCrewPlan" | "decideCrewTask" | "pauseCrew"
+	| "readCrewPlan" | "onCrewPlanChanged" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew"
 	| "readFollowUps" | "onFollowUpsChanged" | "changeFollowUp"
 	| "readWorkerLimits" | "onWorkerLimitsChanged" | "changeWorkerLimit"
 	| "readOrchestratorSwitch" | "onOrchestratorSwitchChanged" | "changeOrchestrator"
@@ -175,6 +176,7 @@ function crewPlanReads({ engine, state, update }: Host) {
 				return answer;
 			},
 			decideCrewTask: (decision: CrewAskDecision) => decided(engine.decideCrewTask(decision)),
+			changeCrewWorkers: (request: CrewWorkersRequest) => decided(engine.changeCrewWorkers(request)),
 			pauseCrew: (request: CrewPauseRequest) => decided(engine.pauseCrew(request)),
 			crewPlanDraft: (repository: string) => drafts.get(repository),
 			keepCrewPlanDraft: (repository: string, kept: KeptPlanDraft) => void drafts.set(repository, kept),

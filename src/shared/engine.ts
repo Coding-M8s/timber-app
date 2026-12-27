@@ -83,6 +83,7 @@ import type { PlanResult, PlanSessionRequest } from "./orchestrator";
 import type { OrchestratorOffer } from "./orchestrator-start";
 import type { CrewAnswerRequest, CrewAnswerResult, CrewQuestion } from "./crew";
 import type { CrewAskDecision, CrewDecisionAnswer, CrewPauseRequest, CrewPlanDecision, CrewPlanView } from "./crew-plan";
+import type { CrewWorkersRequest } from "./crew-added";
 import type { AsleepWorktree, SleepingSession, SleepingSessionsRequest, SleepingWorktree, WakeSessionRequest } from "./sleeping-sessions";
 import type { RetiredHookRequest, RetiredHookResult, RetiredHookView, StatusHookRequest, StatusHookResult, StatusHookView } from "./status-hooks";
 import type { AgentSkillAction, AgentSkillResult, AgentSkillView } from "./agent-skill";
@@ -444,6 +445,14 @@ export interface Engine extends EngineEventSubscriptions {
 	decideCrewPlan(decision: CrewPlanDecision): Promise<CrewDecisionAnswer>;
 	/** Start, or refuse, a task the orchestrator handed out that is outside the approved plan (issue 1238). */
 	decideCrewTask(decision: CrewAskDecision): Promise<CrewDecisionAnswer>;
+	/**
+	 * Add workers that already run to the orchestrator's approved plan (issue
+	 * 1341), or take an added one out. With no approved plan, adding makes one
+	 * that holds only them. Every one named is added, or none. Nothing is
+	 * typed, started, or closed, and no worktree is touched. Only a person
+	 * asks: no `timber crew` command does, and no phone.
+	 */
+	changeCrewWorkers(request: CrewWorkersRequest): Promise<CrewDecisionAnswer>;
 	/**
 	 * Pause or resume the orchestrator in a repository (issue 1238). Paused, no
 	 * task it handed out starts; workers that run go on, and what the person

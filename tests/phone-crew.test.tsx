@@ -286,4 +286,10 @@ test("the plan's card shows what waits, and what was approved", () => {
 	const approved = draw(planView({ approved: { goal: "Ship the port", rows: [row] } as never }));
 	expect(approved).toContain(PLAN_TEXT.approved);
 	expect(approved).not.toContain("data-plan-review");
+	// A worker added while it ran (issue 1341) has no command, and a new plan says it keeps them.
+	const kept = { ...row, issue: { kind: "use", tracker: "github", key: "12" }, added: {} };
+	const added = draw(planView({ approved: { goal: "", rows: [kept] } as never }));
+	expect(added).toContain(PLAN_TEXT.added);
+	expect(added).not.toContain("--no-agent");
+	expect(draw(planView({ proposed, approved: { goal: "", rows: [kept] } as never }))).toContain("keeps the workers you added: GH-12");
 });

@@ -5,6 +5,7 @@ import type { OrchestratorChangeAnswer, OrchestratorChangeRequest, OrchestratorS
 import type { ClearScorecardAnswer, ScorecardRecord } from "../../shared/scorecard";
 import type { ReviewLoopAnswer, ReviewLoopRequest } from "../../shared/review-loop";
 import type { WorkerLimitAnswer, WorkerLimitRequest } from "../../shared/worker-limit";
+import type { CrewWorkersRequest } from "../../shared/crew-added";
 import type { CrewAskDecision, CrewDecisionAnswer, CrewPauseRequest, CrewPlanDecision } from "../../shared/crew-plan";
 import type { KeptPlanDraft } from "../crew-plan-format";
 import { type AgentSkillAction, type AgentSkillResult, agentSkillCommand } from "../../shared/agent-skill";
@@ -443,6 +444,8 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	decideCrewPlan(decision: CrewPlanDecision): Promise<CrewDecisionAnswer>;
 	/** Start or refuse a task outside the approved plan. */
 	decideCrewTask(decision: CrewAskDecision): Promise<CrewDecisionAnswer>;
+	/** Add running workers to the orchestrator's plan, or take an added one out (issue 1341). */
+	changeCrewWorkers(request: CrewWorkersRequest): Promise<CrewDecisionAnswer>;
 	/** Pause or resume what the orchestrator hands out. */
 	pauseCrew(request: CrewPauseRequest): Promise<CrewDecisionAnswer>;
 	/** The person's edits to a proposed plan, kept while its card is not on screen. */

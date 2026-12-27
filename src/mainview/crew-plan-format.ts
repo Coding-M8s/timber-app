@@ -50,6 +50,7 @@ export const PLAN_TEXT = {
 	clear: "Clear plan",
 	start: "Start it",
 	refuse: "Refuse",
+	added: "Added while it ran: nothing is run for it.",
 	briefLine: "The agent is sent this line first, then the brief:",
 	briefEnd: "What every agent is sent after its brief",
 } as const;

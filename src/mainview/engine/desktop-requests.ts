@@ -123,6 +123,7 @@ export const REQUEST_TIME_LIMITS = {
 	changeOrchestrator: Infinity,
 	// It waits its turn behind an approval that is under way.
 	decideCrewTask: 150_000,
+	changeCrewWorkers: 150_000,
 	newBot: 60_000,
 	// An agent starts as openTerminal's does, after the list is read with Timber.
 	startBotAgent: 120_000,

@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { PLAN_TEXT, briefLine, describeRowState, describeRowWho, rowCommands, workerCommands } from "../../mainview/crew-plan-format";
 import { TRACKER_NAMES } from "../../mainview/issue-format";
 import { useStillPress } from "../../mainview/components/card-addons/still";
+import { addedNote } from "../../shared/crew-added";
 import { type CrewAsk, type CrewPlanView, type CrewRow, REPORT_BRIEF, type RowIssue } from "../../shared/crew-plan";
 import type { DispatchState } from "../../shared/dispatch";
 import type { PhoneEngine } from "../../shared/phone/methods";
@@ -38,7 +39,7 @@ function Row({ repository, row, at, state }: { repository: string; row: CrewRow;
 				<p className="plan-brief">{row.brief}</p>
 			</details>
 			{/* A race's (issue 1244) command names its agents' tools, which the review reads. */}
-			{row.racers === undefined ? <Commands commands={rowCommands(repository, row.issue)} /> : <p className="plan-note">{PLAN_CARD_TEXT.raced}</p>}
+			{row.added !== undefined ? <p className="plan-note">{PLAN_TEXT.added}</p> : row.racers === undefined ? <Commands commands={rowCommands(repository, row.issue)} /> : <p className="plan-note">{PLAN_CARD_TEXT.raced}</p>}
 		</li>
 	);
 }
@@ -101,12 +102,14 @@ function waitsFor({ deciding }: CrewPlanView, heard: boolean): string {
 function ProposedPart({ view }: { view: CrewPlanView }) {
 	const { repository, proposed } = view;
 	if (proposed === null) return null;
+	const added = addedNote(view);
 	return (
 		<div role="group" aria-label={PLAN_TEXT.proposed}>
 			<h3 className="plan-heading">{PLAN_TEXT.proposed}</h3>
 			{proposed.goal !== "" && <p className="plan-brief">{proposed.goal}</p>}
 			<p className="plan-note" role={view.deciding ? "status" : undefined}>{waitsFor(view, proposed.heard)}</p>
 			{proposed.review !== undefined && <p className="plan-note">{proposed.review}</p>}
+			{added !== null && <p className="plan-note">{added}</p>}
 			<ol className="plan-rows">{proposed.rows.map((row, at) => <Row key={row.id} repository={repository} row={row} at={at} />)}</ol>
 		</div>
 	);

@@ -2,6 +2,7 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import { PLAN_TEXT, type PlanDraft, type RowChange, briefLine, changedIssue, describeRowWho, rowCommands } from "../../mainview/crew-plan-format";
 import { type PlanAgents, askedModel, problemOf, raceHereOf, rowControls, sentRow } from "../../mainview/crew-plan-rows";
 import { TRACKER_NAMES } from "../../mainview/issue-format";
+import { addedNote } from "../../shared/crew-added";
 import { PlanAgentFields } from "../../mainview/components/PlanAgentFields";
 import { useModelReads } from "../../mainview/use-model-reads";
 import { ANSWER_NEW_MILLISECONDS } from "../../shared/answer-question";
@@ -230,6 +231,8 @@ function useLeaveWhenDecided(board: PhoneOrchestration, proposed: boolean, worki
 interface PlanFormProps {
 	repository: string;
 	proposed: NonNullable<CrewPlanView["proposed"]>;
+	/** The approved plan, whose added workers (issue 1341) approving keeps. */
+	approved: CrewPlanView["approved"];
 	draft: PlanDraft;
 	write: (next: PlanDraft) => void;
 	from: PlanAgents;
@@ -238,14 +241,16 @@ interface PlanFormProps {
 }
 
 /** The goal, each task, and the comment that goes with Send back. */
-function PlanForm({ repository, proposed, draft, write, from, read, off }: PlanFormProps) {
+function PlanForm({ repository, proposed, approved, draft, write, from, read, off }: PlanFormProps) {
 	const { rows, comment } = draft;
 	const change = (next: CrewRow[]) => write({ ...draft, rows: next });
+	const added = addedNote({ proposed: { ...proposed, rows }, approved });
 	return (
 		<>
 			{proposed.goal !== "" && <p className="sheet-note">{proposed.goal}</p>}
 			<p className="sheet-note">{proposed.heard ? PLAN_TEXT.nothingYet : PLAN_TEXT.unheard}</p>
 			{proposed.review !== undefined && <p className="sheet-note">{proposed.review}</p>}
+			{added !== null && <p className="sheet-note">{added}</p>}
 			<ol className="plan-rows">
 				{rows.map((row, at) => <ProposedRow key={row.id} repository={repository} row={row} at={at} count={rows.length} off={off} from={from} read={read} {...rowControls(rows, at, change)} />)}
 			</ol>
@@ -301,7 +306,7 @@ export function PlanReviewScreen(props: PlanReviewScreenProps) {
 				{changed && <p className="field-error" role="alert" data-plan-changed="true">{PLAN_REVIEW_TEXT.changed}</p>}
 				{proposed === null
 					? <NoPlan read={plan !== undefined} busy={busy} />
-					: <PlanForm repository={repository.path} proposed={proposed} draft={draft} write={write} from={from} read={read} off={off} />}
+					: <PlanForm repository={repository.path} proposed={proposed} approved={plan!.approved} draft={draft} write={write} from={from} read={read} off={off} />}
 				<Problems why={on?.why ?? null} failure={failure} />
 			</FormScroller>
 			{on !== null && <Decide on={on} comment={draft.comment} off={off} working={working} decide={decide} />}

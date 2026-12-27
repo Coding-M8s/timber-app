@@ -300,6 +300,13 @@ describe("the scorecard's record", () => {
 		expect([scene.writes, asked.length]).toEqual([0, 0]);
 	});
 
+	test("counts no worker added to the plan that Dispatch did not start (issue 1341)", () => {
+		const seen = { worktree: "/trees/1", branch: "GH-1", pull: { url: url(1), number: 1, state: "open" as const }, ran: { picked: JSON.stringify(["Codex", null, null]), model: "gpt-6" } };
+		const at = new Date(NOW).toISOString();
+		expect(withSeenPull([], { workers: [{ ...worker("1"), added: "outside" }] }, seen, at)).toEqual([]);
+		expect(withSeenPull([], { workers: [{ ...worker("1"), added: "dispatch" }] }, seen, at)).toHaveLength(1);
+	});
+
 	test("keeps at most the newest entries, and reads back what it saved", () => {
 		let entries = readScorecardEntries([]);
 		const records = { workers: [worker("1")] };

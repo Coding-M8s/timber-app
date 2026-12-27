@@ -268,8 +268,14 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   handing one approved task to Dispatch's queue; a task that differs is
   **outside the plan** and waits for you. **Pause** holds what was delegated
   and has not started. src/shared/crew-plan.ts.
+- **Added worker.** A worker that already ran, which you put in the crew plan
+  with "Add to plan" (issue 1341). It joins as a task already delegated, so
+  the orchestrator hears its results and questions and sends it follow-ups.
+  "Remove from plan" undoes that and stops nothing. Only a person adds or
+  removes one. src/shared/crew-added.ts.
 - **Plan box.** The dialog that sends the orchestrator ticked issues, a typed
-  goal, or both. src/mainview/components/PlanDialog.tsx.
+  goal, or both. It also lists the workers, each with a tick to add it to the
+  plan. src/mainview/components/PlanDialog.tsx.
 - **Card, card add-on.** A card is a worker's tile on the Orchestration board.
   A card add-on is a part under it, in a file of its own in
   src/mainview/components/card-addons, such as the agent's question with a

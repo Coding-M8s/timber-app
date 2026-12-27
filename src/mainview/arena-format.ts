@@ -2,7 +2,7 @@ import { baseName } from "../shared/base-name";
 import {
 	type Arena, type ArenaAttempt, type ArenaGroup, type ArenaList, type ArenaPreset, type ArenaRename, type ArenaToolList, type AttemptComparison, type AttemptState, type OfferedArenaTool,
 	type ArenaInspection, type PickArenaResult, type PickedAttempt, offeredArenaTools, TASK_FILE_PLACEHOLDER, arenaNewArguments, arenaPickArguments,
-	tookArenaName,
+	tookArenaName, liveAttempts,
 } from "../shared/arenas";
 import { AGENTS, type AgentId } from "../shared/agent-registry";
 import type { TimberFailure, Worktree } from "../shared/model";
@@ -374,8 +374,7 @@ export function groupArenaRows(worktrees: readonly Worktree[], list: ArenaList |
 	const arenas: ArenaRows[] = [];
 	for (const arena of list.arenas) {
 		if (arena.outcome !== "read") continue;
-		const rows = arena.attempts.flatMap(attempt => {
-			if (attempt.git !== "ok" || tookArenaName(attempt, arena.name)) return [];
+		const rows = liveAttempts(arena).flatMap(attempt => {
 			const worktree = worktrees.find(candidate => candidate.path === attempt.path && !candidate.primary);
 			if (!worktree || taken.has(worktree.path)) return [];
 			taken.add(worktree.path);

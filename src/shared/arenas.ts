@@ -114,6 +114,14 @@ export type ArenaList =
 /** Whether an attempt took the arena's name in a pick: Timber starts no agent for it then, and it opens as any worktree. */
 export const tookArenaName = (attempt: { branch: string }, arena: string) => attempt.branch === arena;
 
+/** An arena's attempts that are still attempts: those Git still has as they were made, under their own names. */
+export const liveAttempts = <Attempt extends { git: string; branch: string }>(arena: { name: string; attempts: readonly Attempt[] }) =>
+	arena.attempts.filter(attempt => attempt.git === "ok" && !tookArenaName(attempt, arena.name));
+
+/** The worktrees that are an arena's attempt, by path. */
+export const attemptPaths = (list: ArenaList): Set<string> => new Set(list.state !== "listed" ? [] : list.arenas.flatMap(arena =>
+	arena.outcome !== "read" ? [] : liveAttempts(arena).map(attempt => attempt.path)));
+
 /**
  * What a listing says of a repository's arenas for their headers' colors
  * (issue 891): `shown`, the arenas the sidebar can draw a header for, which

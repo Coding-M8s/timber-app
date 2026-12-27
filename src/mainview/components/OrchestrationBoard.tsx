@@ -27,7 +27,7 @@ import { ScreenTile, SessionScreen } from "./ScreenTile";
 import { StatusGlyph } from "./StatusGlyph";
 
 /** The workers of one repository, as the store holds them now. */
-function workersIn(state: AppState, repository: string): WorkerTile[] {
+export function workersIn(state: AppState, repository: string): WorkerTile[] {
 	const listed = state.repositories.find(candidate => candidate.path === repository);
 	if (listed === undefined) return [];
 	return workersOf(listed, {

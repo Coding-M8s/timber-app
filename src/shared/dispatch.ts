@@ -95,6 +95,12 @@ export type DispatchedWorker = DispatchTask & {
 	attempt?: RaceAttempt;
 	/** When it was made, as ISO 8601: a pull request opened before is not its own (issue 1248). Left out for one made before it was kept. */
 	since?: string;
+	/**
+	 * Set for one the person added to the plan while it ran (issue 1341).
+	 * `dispatch` was Dispatch's already. `outside` was not: it never takes a
+	 * place, and its record goes when it is removed from the plan.
+	 */
+	added?: "dispatch" | "outside";
 };
 
 /** An answered question as its card says it, each part cut short. */
@@ -458,8 +464,8 @@ function placeOf(place: unknown, back: unknown): Pick<DispatchedWorker, "place" 
 
 /** The workers with one more, in place of an earlier one of the same worktree. */
 export function withDispatchedWorker(workers: readonly DispatchedWorker[], added: DispatchedWorker): DispatchedWorker[] {
-	const { worktree, place, back, from, attempt, since } = added;
-	return [...workers.filter(worker => worker.worktree !== worktree), { worktree, ...taskOf(added), ...placeOf(place, back), ...(from === undefined ? {} : { from }), ...saidBy(added), ...(attempt === undefined ? {} : { attempt }), ...(since === undefined ? {} : { since }) }].slice(-WORKER_LIMIT);
+	const { worktree, place, back, from, attempt, since, added: mark } = added;
+	return [...workers.filter(worker => worker.worktree !== worktree), { worktree, ...taskOf(added), ...placeOf(place, back), ...(from === undefined ? {} : { from }), ...saidBy(added), ...(attempt === undefined ? {} : { attempt }), ...(since === undefined ? {} : { since }), ...(mark === undefined ? {} : { added: mark }) }].slice(-WORKER_LIMIT);
 }
 
 /** A repository's dispatched workers from the settings file. One that cannot be read is dropped on its own. */
@@ -467,11 +473,12 @@ export function readDispatchedWorkers(value: unknown): DispatchedWorker[] {
 	if (!Array.isArray(value)) return [];
 	return value.reduce<DispatchedWorker[]>((workers, entry) => {
 		const task = readSavedTask(entry);
-		const { worktree, place, back, from, report, lastAnswer, attempt, since } = (task === null ? {} : entry) as { worktree?: unknown; place?: unknown; back?: unknown; from?: unknown; report?: unknown; lastAnswer?: unknown; attempt?: unknown; since?: unknown };
+		const { worktree, place, back, from, report, lastAnswer, attempt, since, added } = (task === null ? {} : entry) as { worktree?: unknown; place?: unknown; back?: unknown; from?: unknown; report?: unknown; lastAnswer?: unknown; attempt?: unknown; since?: unknown; added?: unknown };
+		const mark = added === "dispatch" || added === "outside" ? { added } as const : {};
 		const raced = readRaceAttempt(attempt);
 		const stack = readWorkerStack(from);
 		const answer = readWorkerAnswer(lastAnswer);
 		const said = saidBy({ ...(typeof report === "string" ? { report } : {}), ...(answer === null ? {} : { lastAnswer: answer }) });
-		return task !== null && isTaggablePath(worktree) ? withDispatchedWorker(workers, { ...task, worktree, ...placeOf(place, back), ...(stack === null ? {} : { from: stack }), ...said, ...(raced === null ? {} : { attempt: raced }), ...(typeof since === "string" ? { since } : {}) }) : workers;
+		return task !== null && isTaggablePath(worktree) ? withDispatchedWorker(workers, { ...task, worktree, ...placeOf(place, back), ...(stack === null ? {} : { from: stack }), ...said, ...(raced === null ? {} : { attempt: raced }), ...(typeof since === "string" ? { since } : {}), ...mark }) : workers;
 	}, []);
 }

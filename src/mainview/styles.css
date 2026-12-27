@@ -142,6 +142,7 @@
 @import "./components/card-addons/WorkerLimit.css" layer(components);
 @import "./components/card-addons/FileOverlaps.css" layer(components);
 @import "./components/card-addons/StackedStart.css" layer(components);
+@import "./components/card-addons/PlanMembership.css" layer(components);
 @import "./components/ArenaDashboard.css" layer(components);
 @import "./components/OrchestrationBoard.css" layer(components);
 @import "./components/Scorecard.css" layer(components);

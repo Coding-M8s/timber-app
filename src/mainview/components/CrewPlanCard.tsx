@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { CREW_BODY_LIMIT, CREW_COMMENT_LIMIT, CREW_TITLE_LIMIT, type CrewAsk, type CrewPlanView, type CrewRow, REPORT_BRIEF, type RowIssue } from "../../shared/crew-plan";
+import { addedNote } from "../../shared/crew-added";
+import { CREW_BODY_LIMIT, CREW_COMMENT_LIMIT, CREW_TITLE_LIMIT, type CrewAsk, type CrewPlanView, type CrewRow, REPORT_BRIEF, type RowIssue, rowWorker } from "../../shared/crew-plan";
 import type { DispatchState } from "../../shared/dispatch";
 import { ISSUE_TRACKERS } from "../../shared/issue-trackers";
+import { MEMBERSHIP_TEXT } from "../plan-membership-format";
 import type { IssueTracker } from "../../shared/model";
 import { offeredArenaTools } from "../../shared/arenas";
 import { type PlanAgents, askedModel, problemOf, raceChange, raceHereOf, rowControls, rowRacers, sentRow } from "../crew-plan-rows";
@@ -28,6 +30,8 @@ export interface CrewPlanViewProps extends PlanAgents {
 	onApprove: (rows: CrewRow[]) => void;
 	onSendBack: (comment: string) => void;
 	onClear: () => void;
+	/** Take a worker the person added out of the plan (issue 1341). */
+	onRemoveAdded: (worker: string) => void;
 	onAsk: (ask: CrewAsk, approve: boolean) => void;
 	onPause: (paused: boolean) => void;
 }
@@ -150,12 +154,14 @@ function proposedPlan(props: CrewPlanViewProps) {
 	const waiting = busy || view.deciding;
 	const change = (next: CrewRow[]) => onDraft({ ...draft, rows: next });
 	const blocked = rows.some(row => problemOf(row, props) !== null);
+	const added = addedNote({ proposed: { ...proposed, rows }, approved: view.approved });
 	return (
 		<div className="crew-plan-part" role="group" aria-label={PLAN_TEXT.proposed}>
 			<h4 className="crew-plan-heading">{PLAN_TEXT.proposed}</h4>
 			{proposed.goal !== "" && <p className="crew-plan-goal">{proposed.goal}</p>}
 			<p className="crew-plan-note">{proposed.heard ? PLAN_TEXT.nothingYet : PLAN_TEXT.unheard}</p>
 			{proposed.review !== undefined && <p className="crew-plan-note">{proposed.review}</p>}
+			{added !== null && <p className="crew-plan-note">{added}</p>}
 			<ol className="crew-plan-rows">
 				{rows.map((row, at) => (
 					<ProposedRow
@@ -174,7 +180,20 @@ function proposedPlan(props: CrewPlanViewProps) {
 	);
 }
 
-function approvedPlan({ view, dispatches, busy, onClear, agents }: CrewPlanViewProps) {
+/** What an approved row runs: its commands, or for a worker added while it ran, that nothing does, and Remove. */
+function approvedRuns({ view, busy, onRemoveAdded, agents }: CrewPlanViewProps, row: CrewRow) {
+	if (row.added === undefined) return rowCommands(view.repository, row.issue, racingOf(row, { agents })).map(command => <code key={command} className="crew-plan-command">{command}</code>);
+	const worker = rowWorker(row)!;
+	return (
+		<div className="crew-plan-actions">
+			<span className="crew-plan-note">{PLAN_TEXT.added}</span>
+			<button type="button" className="text-button" title={MEMBERSHIP_TEXT.removeTitle} aria-label={`${MEMBERSHIP_TEXT.remove}: ${worker}`} disabled={busy} onClick={() => onRemoveAdded(worker)}>{MEMBERSHIP_TEXT.remove}</button>
+		</div>
+	);
+}
+
+function approvedPlan(props: CrewPlanViewProps) {
+	const { view, dispatches, busy, onClear } = props;
 	const { rows, goal } = view.approved!;
 	return (
 		<div className="crew-plan-part" role="group" aria-label={PLAN_TEXT.approved}>
@@ -192,7 +211,7 @@ function approvedPlan({ view, dispatches, busy, onClear, agents }: CrewPlanViewP
 							<span className="crew-plan-note">{describeRowWho(row)}</span>
 							<span className="crew-plan-state">{describeRowState(row, dispatches)}</span>
 						</div>
-						{rowCommands(view.repository, row.issue, racingOf(row, { agents })).map(command => <code key={command} className="crew-plan-command">{command}</code>)}
+						{approvedRuns(props, row)}
 						<details className="crew-plan-note"><summary>Brief</summary><p className="crew-plan-text">{row.brief}</p></details>
 					</li>
 				))}
@@ -295,6 +314,7 @@ function ShownPlan({ view }: { view: CrewPlanView }) {
 			onApprove={rows => void press(() => store.decideCrewPlan({ repository, ...seen, decision: "approve", rows }))}
 			onSendBack={comment => void press(() => store.decideCrewPlan({ repository, ...seen, decision: "send-back", comment }))}
 			onClear={() => void press(() => store.decideCrewPlan({ repository, planId: view.approved!.id, decision: "clear" }))}
+			onRemoveAdded={worker => void press(() => store.changeCrewWorkers({ repository, change: { kind: "remove", worker } }))}
 			onAsk={(ask, approve) => void press(() => store.decideCrewTask({ repository, id: ask.id, approve }))}
 			onPause={paused => void press(() => store.pauseCrew({ repository, paused }))}
 		/>

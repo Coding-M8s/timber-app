@@ -360,8 +360,13 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	};
 
 	/** Whether a worker holds a place: it has no pull request, or was sent back, and it was given one that nothing ended yet, or an agent runs or sleeps there. */
-	const holds = (line: Line, live: ReadonlySet<string>, { worktree, place, back }: DispatchedWorker) =>
-		line.claims.has(worktree) || ((back !== undefined || !line.pulls.has(worktree)) && (place !== undefined || live.has(worktree) || line.pending.has(worktree)));
+	const holds = (line: Line, live: ReadonlySet<string>, { worktree, place, back, added }: DispatchedWorker) =>
+		// One added to the plan that Dispatch did not make never counted (issue 1341). Its place only notices its end.
+		added !== "outside" && (line.claims.has(worktree) || ((back !== undefined || !line.pulls.has(worktree)) && (place !== undefined || live.has(worktree) || line.pending.has(worktree))));
+
+	/** Whether a worker may work again now: it holds a place, needs none, or one is free. */
+	const fits = (line: Line, live: ReadonlySet<string>, worker: DispatchedWorker, repository: string, { limit, workers }: SavedDispatches) =>
+		worker.added === "outside" || holds(line, live, worker) || takenBy(repository, line, live, workers) < limit;
 
 	/** The worktrees a reviewer has a place in: one that runs, or is being started. */
 	const reviewersIn = (repository: string, line: Line) => new Set([
@@ -873,7 +878,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		const { saved, live, line, worker } = await workerAt(repository, worktree);
 		const keeps = worker === undefined || worker.back !== undefined || (worker.place !== undefined && !line.pulls.has(worktree));
 		if (keeps) return { undo: async () => {} };
-		if (!holds(line, live, worker) && takenBy(repository, line, live, saved.workers) >= saved.limit) return null;
+		if (!fits(line, live, worker, repository, saved)) return null;
 		line.claims.add(worktree);
 		const again = (kept: SavedDispatches) => worker.delegated === undefined ? kept : { ...kept, crewPlan: withWorkerAgain(kept.crewPlan ?? noCrewPlan(), worker.delegated) };
 		try {
@@ -907,7 +912,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		// Nothing is awaited from here until the place is claimed, so two never take the last one.
 		const { saved, live, line, worker } = await workerAt(repository, worktree);
 		if (worker === undefined) return { started: async () => {}, failed: async () => {}, undo: async () => {} };
-		if (!holds(line, live, worker) && takenBy(repository, line, live, saved.workers) >= saved.limit) return null;
+		if (!fits(line, live, worker, repository, saved)) return null;
 		// One beside its pull request holds its place as a worker sent back does.
 		const back = line.pulls.has(worktree) ? { back: "sent" as const } : {};
 		line.claims.add(worktree);
