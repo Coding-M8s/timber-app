@@ -106,6 +106,7 @@ function useDraft(host: ReportHost) {
 		const facts = {
 			build: host.build, protocol: location.protocol, userAgent: navigator.userAgent,
 			ownApp: host.platform.homeScreen.ownApp(), apple: host.platform.homeScreen.apple(), switches: host.switches(),
+			dictation: host.platform.dictation.log.lines(),
 		};
 		const text = reportText(facts, host.recorder.snapshot());
 		// After the snapshot, which tells of the keyboard: it would lie over the report.

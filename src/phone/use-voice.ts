@@ -5,7 +5,7 @@ import { afterTimeout } from "../shared/speech-service";
 import { type DesktopDictation, type DesktopDictationState, createDesktopDictation } from "./desktop-dictation";
 import { type DictationEngine, type DictationSettings, dictationEngine, listeningLine, readDictationSettings } from "./dictation";
 import type { BrowserDictation } from "./platform";
-import { type DictationField, useDictation } from "./use-dictation";
+import { type DictationField, useDictation, useStopWhenAway } from "./use-dictation";
 import { useStored } from "./use-stored";
 
 /** The microphone button and its line, whoever turns the speech into words. */
@@ -36,8 +36,8 @@ export function browserVoice(listening: DictationSettings | null, problem: strin
 	return { label: "Recording. Tap to stop", recording: true, busy: true, line: { text: listeningLine(listening), problem: false } };
 }
 
-/** How dictation through the desktop (issue 829) shows. */
-export function desktopVoice(state: DesktopDictationState): Pick<Voice, "label" | "recording" | "line" | "busy"> {
+/** How a dictation's state shows, this browser's or the desktop's (issue 829). */
+export function voiceOf(state: DesktopDictationState): Pick<Voice, "label" | "recording" | "line" | "busy"> {
 	switch (state.step) {
 		case "idle": return browserVoice(null, state.problem);
 		case "listening": return browserVoice(state.settings, null);
@@ -70,6 +70,7 @@ function useDesktopDictation(field: VoiceField, on: boolean): { state: DesktopDi
 		put: text => latest.current.put(text),
 		submit: () => latest.current.submit(),
 		started: () => latest.current.started(),
+		note: (what, code) => latest.current.dictation!.log.note(what, code),
 		changed: setState,
 		after: afterTimeout,
 	}));
@@ -78,17 +79,7 @@ function useDesktopDictation(field: VoiceField, on: boolean): { state: DesktopDi
 		if (off) dictation.cut();
 		else if (on) dictation.check();
 	}, [dictation, off, on]);
-	useEffect(() => {
-		// A page put away does not go on recording: the phone was locked, or another app opened.
-		const hidden = () => {
-			if (document.hidden) dictation.stop();
-		};
-		document.addEventListener("visibilitychange", hidden);
-		return () => {
-			document.removeEventListener("visibilitychange", hidden);
-			dictation.discard();
-		};
-	}, [dictation]);
+	useStopWhenAway(dictation.stop, dictation.discard);
 	return { state, dictation };
 }
 
@@ -99,9 +90,15 @@ export function useVoice(field: VoiceField): Voice {
 	const browser = useDictation(field);
 	const { state, dictation } = useDesktopDictation(field, engine === "desktop");
 	const offered = engine !== null;
+	const stopBrowser = browser.stop;
+	useEffect(() => {
+		// Changed in Settings over this screen: the one no longer chosen would go on listening unseen.
+		if (engine !== "browser") stopBrowser();
+		if (engine !== "desktop") dictation.stop();
+	}, [engine, stopBrowser, dictation]);
 	if (engine === "desktop") {
 		return {
-			offered, ...desktopVoice(state), stop: dictation.stop, enter: dictation.enter, clear: () => dictation.discard(),
+			offered, ...voiceOf(state), stop: dictation.stop, enter: dictation.enter, clear: () => dictation.discard(),
 			toggle: () => {
 				if (!field.disabled) dictation.toggle();
 			},
@@ -111,5 +108,5 @@ export function useVoice(field: VoiceField): Voice {
 		browser.stop();
 		return false;
 	};
-	return { offered, ...browserVoice(browser.listening, browser.problem), toggle: browser.toggle, stop: browser.stop, clear: browser.stop, enter };
+	return { offered, ...voiceOf(browser.state), toggle: browser.toggle, stop: browser.stop, clear: browser.stop, enter };
 }

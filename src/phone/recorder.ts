@@ -34,7 +34,11 @@ export const canRecord = (): boolean => window.isSecureContext && navigator.medi
 /** What the browser said when the microphone did not open, as the codes `dictationProblem` reads. */
 const CODES: Readonly<Record<string, string>> = { NotAllowedError: "not-allowed", SecurityError: "not-allowed", NotFoundError: "audio-capture", NotReadableError: "audio-capture" };
 
-export const recordingProblem = (error: unknown): string => CODES[(error as { name?: string } | null)?.name ?? ""] ?? "";
+/** An error with no code of its own goes by its name, which a problem report keeps. */
+export function recordingProblem(error: unknown): string {
+	const name = (error as { name?: string } | null)?.name ?? "";
+	return CODES[name] ?? name;
+}
 
 async function loadWorklet(context: AudioContext): Promise<void> {
 	const url = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
@@ -75,7 +79,10 @@ export function startRecording(listener: RecordingListener): Recording {
 		const stream = await navigator.mediaDevices.getUserMedia(MICROPHONE);
 		tracks = stream.getTracks();
 		// A call or another app that takes the microphone mutes it: it then gives silence, which would sound like a pause and send half a sentence.
-		for (const track of tracks) track.onended = track.onmute = () => listener.failed("");
+		for (const track of tracks) {
+			track.onended = () => listener.failed("track-ended");
+			track.onmute = () => listener.failed("track-muted");
+		}
 		// It ended while the phone asked for the microphone. The sound's own part may never load then, so this comes first.
 		if (over) return release();
 		listener.opened();

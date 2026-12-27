@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { browserPath } from "./support/browser";
-import { phone, startBridge, agent, showKeyboard, typedUntil, type OpenOptions, openAgent, setUpPhoneTerminal } from "./support/phone-terminal";
+import { phone, startBridge, agent, agentId, onScreen, showKeyboard, typedUntil, type OpenOptions, openAgent, setUpPhoneTerminal } from "./support/phone-terminal";
 
 /* The phone's Terminal screen: dictation with the phone's own recognizer. What it runs on: ./support/phone-terminal.ts. */
 
@@ -25,9 +25,29 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			await openAgent(startBridge().link, options);
 			await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
 			const before = agent().typed.length;
-			await phone!.tap(".mic");
-			await phone!.until(`document.querySelector(".mic").getAttribute("aria-pressed") === "true"`, "the microphone showed listening");
+			await tapToListen();
 			return before;
+		}
+		/** Taps the microphone, and waits until the recognizer is heard. */
+		async function tapToListen(): Promise<void> {
+			await phone!.tap(".mic");
+			await listening();
+		}
+		const listening = () => phone!.until(`document.querySelector(".mic").getAttribute("aria-label") === "Recording. Tap to stop"`, "the microphone showed listening");
+		const problem = () => phone!.evaluate<string>(`document.querySelector(".terminal-input [role=status]")?.textContent ?? ""`);
+		const recognizers = () => phone!.evaluate<number>(`window.recognizers.length`);
+		/** The page is put away, as when the phone is locked or another app opens, or comes back. */
+		const away = (hidden: boolean) => phone!.evaluate(`(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => ${hidden} }); document.dispatchEvent(new Event("visibilitychange")); })()`);
+		/** What was typed since `before`, without the space that parts dictated words from the ones already at the cursor. */
+		const wordsTyped = async (before: number, count: number) => (await typedUntil(before + count)).slice(before).map(each => each.trim() || each);
+		/** Back to the sessions, and into the same one again. */
+		async function reopen(leaving: () => Promise<unknown> = async () => {}): Promise<void> {
+			await phone!.tap(".back");
+			await onScreen("worktree");
+			await leaving();
+			await phone!.tap(`[data-session="${agentId}"]`);
+			await onScreen("terminal");
+			await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
 		}
 
 		test("shows the words as they are heard, and types them once at the cursor after the quiet time, where they wait for Enter", async () => {
@@ -95,19 +115,17 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			test("a start that throws while the previous recognition is ending leaves the button honest", async () => {
 				const before = await listen({ settings: { quietSeconds: 10 } });
 				await fire("result", [["one", false]]);
-				await Bun.sleep(350);
 				await phone!.evaluate(`window.startThrows = true`);
 				await fire("end");
-				await Bun.sleep(200);
-				// Still listening, as the quiet timer will end it; a tap stops it and keeps the words.
-				expect((await mic())[1]).toBe("true");
-				await phone!.tap(".mic");
 				await idle();
+				expect(await problem()).toBe("Dictation stopped. Try again.");
 				expect((await typedUntil(before + 1)).slice(before)).toEqual(["one"]);
 				// Starting again while the browser still refuses is told, and the button is idle.
 				await phone!.tap(".mic");
 				await phone!.until(`document.querySelector(".terminal-input [role=status]")?.textContent?.length > 0`, "the problem was told");
 				expect((await mic())[1]).toBe("false");
+				await phone!.evaluate(`window.startThrows = false`);
+				await tapToListen();
 			});
 
 			test("two taps in the same instant start and stop once, with nothing sent", async () => {
@@ -162,8 +180,7 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			await idle();
 			expect(await line()).toEqual(["The microphone is blocked for Timber in this phone's settings."]);
 			expect(await phone!.evaluate(`getComputedStyle(document.querySelector(".terminal-input [role=status]")).color`)).not.toBe(await phone!.evaluate(`getComputedStyle(document.querySelector(".terminal-name")).color`));
-			await phone!.tap(".mic");
-			await phone!.until(`document.querySelector(".mic").getAttribute("aria-pressed") === "true"`, "listening again");
+			await tapToListen();
 			expect(await line()).toEqual(["Listening. Stops after 1 second of quiet, or tap the microphone."]);
 			await fire("error", "no-speech");
 			expect((await mic())[1]).toBe("true");
@@ -181,17 +198,96 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			await onlyTyped(before, ["one two"]);
 		});
 
-		test("a recognizer that ends as soon as it began is not started again, and silence types nothing", async () => {
+		test("a recognizer that ends as soon as it began is not started again, and that is told, with nothing typed", async () => {
 			const before = await listen();
 			await fire("end");
-			// Past the quiet time of 1 second, it still waits for a first word.
-			await Bun.sleep(1500);
-			expect((await mic())[1]).toBe("true");
-			// The wait for a first word is 8 seconds: then listening ends.
-			await Bun.sleep(7000);
-			expect((await mic())[1]).toBe("false");
-			expect(await calls()).toEqual([["start", "abort"]]);
+			await idle();
+			expect(await problem()).toBe("Dictation stopped. Try again.");
+			expect(await calls()).toEqual([["start"]]);
 			expect(agent().typed.length).toBe(before);
+		});
+
+		describe("again and again (issue 1358)", () => {
+			test("works ten times in a row, ended by a pause, a tap, or Enter", async () => {
+				await openAgent(startBridge().link);
+				await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
+				for (let turn = 0; turn < 10; turn += 1) {
+					const by = (["pause", "tap", "enter"] as const)[turn % 3]!;
+					const before = agent().typed.length;
+					await tapToListen();
+					await fire("result", [[`take ${turn}`, true]]);
+					if (by === "tap") await phone!.tap(".mic");
+					if (by === "enter") await phone!.tap("[data-key=enter]");
+					await idle();
+					const writes = by === "enter" ? [`take ${turn}`, "\r"] : [`take ${turn}`];
+					expect(await wordsTyped(before, writes.length)).toEqual(writes);
+				}
+				expect(await recognizers()).toBe(10);
+			});
+
+			test("says it is starting until the microphone is heard, and waits for a last one that never ends", async () => {
+				await listen({ settings: { quietSeconds: 10 } });
+				await phone!.evaluate(`window.neverEnds = true; window.silentStart = true`);
+				await phone!.tap(".mic");
+				await idle();
+				await phone!.tap(".mic");
+				expect((await mic())[0]).toBe("Starting the microphone. Tap to stop");
+				expect(await line()).toEqual(["Starting the microphone."]);
+				expect(await recognizers()).toBe(1);
+				// The limit passes with no end, and the next one starts.
+				await phone!.until(`window.recognizers.length === 2`, "the next recognition started");
+				expect((await mic())[0]).toBe("Starting the microphone. Tap to stop");
+				await phone!.evaluate(`window.recognizers[1].onaudiostart()`);
+				await listening();
+			});
+
+			test("putting the page away keeps the words, and it works on coming back", async () => {
+				const before = await listen({ settings: { quietSeconds: 10 } });
+				await fire("result", [["before the lock", false]]);
+				await away(true);
+				await idle();
+				expect((await typedUntil(before + 1)).slice(before)).toEqual(["before the lock"]);
+				await away(false);
+				await tapToListen();
+				await fire("result", [["after", false]]);
+				await phone!.tap(".mic");
+				expect(await wordsTyped(before + 1, 1)).toEqual(["after"]);
+			});
+
+			test("leaving the Terminal screen and opening it again works, also before the last one ended", async () => {
+				await listen({ settings: { quietSeconds: 10 } });
+				await phone!.evaluate(`window.neverEnds = true`);
+				await reopen();
+				expect((await mic())[1]).toBe("false");
+				await phone!.tap(".mic");
+				await listening();
+				expect(await calls()).toEqual([["start", "abort"], ["start"]]);
+			});
+
+			test("dictating through the desktop, chosen while the phone listens, ends it, with the words typed once", async () => {
+				const before = await listen({ settings: { quietSeconds: 10 } });
+				await phone!.evaluate(`localStorage.setItem("timber-phone-dictation", JSON.stringify({ quietSeconds: 10, throughDesktop: true }))`);
+				await fire("result", [["hello", false]]);
+				await idle();
+				await fire("result", [["hello world", false]]);
+				expect(await calls()).toEqual([["start", "abort"]]);
+				await onlyTyped(before, ["hello"]);
+			});
+
+			test("a start still waiting never happens once the page is put away, or the screen is left", async () => {
+				await listen({ settings: { quietSeconds: 10 } });
+				await phone!.evaluate(`window.neverEnds = true`);
+				await phone!.tap(".mic");
+				await idle();
+				await phone!.tap(".mic");
+				await away(true);
+				await idle();
+				await away(false);
+				await phone!.tap(".mic");
+				await reopen();
+				await Bun.sleep(1800);
+				expect(await recognizers()).toBe(1);
+			});
 		});
 
 		test("a key of the row ends listening and goes after the words, and Stop interrupts before them", async () => {

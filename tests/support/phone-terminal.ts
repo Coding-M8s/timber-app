@@ -146,7 +146,9 @@ export interface OpenOptions {
 /**
  * A stand-in for the browser's speech recognizer, put in before the page's own script in every test of these files, so
  * the real one never starts. Each one made is kept in window.recognizers, with the calls it was given; window.fire
- * answers like the browser does: `results` as array-likes of array-likes with `transcript` and `isFinal`.
+ * answers like the browser does: `results` as array-likes of array-likes with `transcript` and `isFinal`. Like the
+ * browser, it says by itself that the microphone is heard after a start, and that it ended after an abort.
+ * window.silentStart and window.neverEnds keep those back.
  */
 const FAKE_RECOGNIZER = `
 	window.recognizers = [];
@@ -156,10 +158,12 @@ const FAKE_RECOGNIZER = `
 		start() {
 			this.calls.push("start");
 			if (window.startThrows) throw new Error("InvalidStateError");
+			if (!window.silentStart) setTimeout(() => this.onaudiostart?.(), 0);
 		}
 		abort() {
 			this.calls.push("abort");
 			if (window.abortThrows) throw new Error("abort failed");
+			if (!window.neverEnds) setTimeout(() => this.onend?.(), 0);
 		}
 	};
 	window.fire = (kind, detail) => {

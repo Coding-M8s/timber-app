@@ -5,8 +5,11 @@ import { type BrowserClipboard, browserClipboard } from "./clipboard";
 import type { DraftStorage } from "./file-drafts";
 import type { ReportStore } from "./report-queue";
 import type { Recording, RecordingListener } from "./desktop-dictation";
-import { dictationAvailable, transcriptsOf } from "./dictation";
+import { afterTimeout } from "../shared/speech-service";
+import { dictationAvailable } from "./dictation";
+import { type DictationLog, createDictationLog } from "./dictation-log";
 import { canRecord, startRecording } from "./recorder";
+import { type DictationListener, type PageRecognizer, type Recognition, createRecognizerTurns } from "./recognizer-turns";
 import { type BrowserBadge, browserBadge } from "./badge";
 import type { SpotKeeper } from "./places";
 import { PUSH_BLOCKED, type PushAvailability, closeNotices, pushAvailabilityOf, takesClears } from "./push-state";
@@ -119,16 +122,6 @@ export interface BrowserHomeScreen {
 	closeHint(): void;
 }
 
-/** What a listening recognizer tells the page. After `abort` it tells nothing more. */
-export interface DictationListener {
-	/** Every transcript of this recognition so far, final and interim, in order. */
-	words(transcripts: string[]): void;
-	/** The recognizer ended by itself. */
-	ended(): void;
-	/** The recognizer's error code, as the browser says it ("not-allowed", "network", and the rest). */
-	failed(code: string): void;
-}
-
 /** What the Terminal screen takes of the phone: the microphone, the clipboard, and where its text size (issue 811), its key row (issue 1158), and its place are kept. Any may be absent. */
 export interface TerminalDevice {
 	dictation?: BrowserDictation | undefined;
@@ -147,8 +140,12 @@ export interface TerminalDevice {
 export interface BrowserDictation {
 	/** Whether this page is a secure context and the browser has a speech recognizer. */
 	available(): boolean;
-	/** Start listening, in the phone's language. Call it inside the tap, with nothing awaited before it. Throws when the browser refuses at once. */
-	start(listener: DictationListener): { abort(): void };
+	/**
+	 * Start listening, in the phone's language. Call it inside the tap, with nothing awaited before it. It starts at
+	 * once when the last recognition has ended, and otherwise when it does or after a short limit (./recognizer-turns.ts).
+	 * Throws when the browser refuses at once.
+	 */
+	start(listener: DictationListener): Recognition;
 	/** Whether this page can record, for dictation through the desktop (issue 829): a secure context, and a browser that gives samples. */
 	canRecord(): boolean;
 	/** Get ready to record. Call it inside the tap, as `start`. Throws when the browser refuses at once. */
@@ -158,18 +155,8 @@ export interface BrowserDictation {
 		get(): string | null;
 		set(value: string): void;
 	};
-}
-
-/** The part of the browser's speech recognizer the page uses, declared here so no dependency or DOM library has to have it. */
-interface PageRecognizer {
-	continuous: boolean;
-	interimResults: boolean;
-	lang: string;
-	onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }> | undefined> }) => void) | null;
-	onend: (() => void) | null;
-	onerror: ((event: { error: string }) => void) | null;
-	start(): void;
-	abort(): void;
+	/** When dictation started and ended, for a problem report (issue 1358). Never the words. */
+	log: DictationLog;
 }
 
 export interface BrowserPush {
@@ -399,38 +386,27 @@ function recognizerConstructor(): (new () => PageRecognizer) | null {
 	return named.SpeechRecognition ?? named.webkitSpeechRecognition ?? null;
 }
 
-/** The browser's dictation: its recognizer for a secure page, and the settings in localStorage beside the theme. */
+/** The browser's dictation: its recognizer for a secure page, one recognition after another, and the settings in localStorage beside the theme. */
 function browserDictation(storage: () => Storage | null): BrowserDictation {
-	return {
-		available: () => dictationAvailable({ secure: window.isSecureContext, recognizer: recognizerConstructor() !== null }),
-		start(listener) {
+	const log = createDictationLog(() => Date.now());
+	const turns = createRecognizerTurns({
+		create() {
 			const Recognizer = recognizerConstructor();
 			if (Recognizer === null) throw new Error("This browser cannot dictate.");
-			const recognizer = new Recognizer();
-			let heard = true;
-			recognizer.continuous = true;
-			recognizer.interimResults = true;
-			recognizer.lang = navigator.language;
-			recognizer.onresult = event => {
-				if (heard) listener.words(transcriptsOf(event.results));
-			};
-			recognizer.onend = () => {
-				if (heard) listener.ended();
-			};
-			recognizer.onerror = event => {
-				if (heard) listener.failed(event.error);
-			};
-			recognizer.start();
-			return {
-				abort() {
-					heard = false;
-					recognizer.abort();
-				},
-			};
+			return new Recognizer();
 		},
+		language: () => navigator.language,
+		after: afterTimeout,
+		now: () => Date.now(),
+		note: log.note,
+	});
+	return {
+		available: () => dictationAvailable({ secure: window.isSecureContext, recognizer: recognizerConstructor() !== null }),
+		start: turns.start,
 		canRecord,
 		record: startRecording,
 		settings: kept(storage, DICTATION_KEY),
+		log,
 	};
 }
 

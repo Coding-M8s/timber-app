@@ -15712,6 +15712,7 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `listPhoneReports` and hears `phoneReportsChanged`. On the page,
   `src/phone/report-log.ts` and `report-watch.ts` keep the last minute,
   `field-log.ts` the last changes to the hidden field (issue 1359),
+  `dictation-log.ts` keeps when dictation started and ended,
   `report-format.ts` writes the text, `report-queue.ts` keeps reports until the
   desktop has them, and `use-reports.ts` puts them in React. See
   [docs/phone.md](phone.md#issue-1188-report-a-problem).

@@ -12,6 +12,7 @@ import { TAP_CURSOR } from "../src/phone/terminal-switches";
 import { FOOT_KEYS } from "../src/phone/terminal-keys";
 import type { Attachments } from "../src/phone/use-attachments";
 import type { TerminalSession } from "../src/shared/terminal";
+import { createDictationLog } from "../src/phone/dictation-log";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import { withMatchMedia } from "./support/match-media";
 
@@ -24,7 +25,7 @@ const files: Attachments = {
 };
 const dictation: BrowserDictation = {
 	available: () => true, canRecord: () => false, start: () => ({ abort: ignore }), record: () => ({ open: ignore, stop: ignore }),
-	settings: { get: () => serializeDictationSettings({ quietSeconds: 3 }), set: ignore },
+	settings: { get: () => serializeDictationSettings({ quietSeconds: 3 }), set: ignore }, log: createDictationLog(Date.now),
 };
 
 const draw = async (session: Partial<TerminalSession>) => renderToStaticMarkup(
