@@ -136,8 +136,14 @@ file. The file holds:
   absent; a value that is not true or false makes the file unreadable, as for
   `notify`;
 - what phones may do only once it is allowed (`permissions`, issue 817):
-  `conflicts`, since issue 823 `edit`, and since issue 914 `repositories`, each
-  off when absent, and checked as `notify` is;
+  `conflicts`, since issue 823 `edit`, since issue 914 `repositories`, since
+  issue 1166 `issues`, and since issue 458 `removal`, each off when absent, and
+  checked as `notify` is;
+- `turnedOn` (issue 1223), the mark that the switches that shipped off were
+  turned on here. A new install has `notify`, `notifyDone`, and all five
+  permissions on. So does a file without the mark, whatever it says, once: the
+  next save writes the mark, and what is off then stays off. A file that cannot
+  be used leaves them all off;
 - the desktop's VAPID key pair for web push (issue 460), made on first need
   beside the secret key;
 - the paired devices: id, name, the phone's public key, a SHA-256 hash of
@@ -1420,10 +1426,10 @@ wrap long titles and branch names rather than push the page sideways.
 A phone can add a repository of the desktop's disk to Timber's list and
 remove one from it. The looks are in [design](design.md#phone).
 
-- **Off until turned on.** Settings, Phone has "Allow adding and removing
+- **On until turned off.** Settings, Phone has "Allow adding and removing
   repositories from phones", under "Let phones edit files". It is the phone
   permission `repositories`, kept with `conflicts` and `edit` (issues 817 and
-  823): off by default, also in a file from before it, and it needs Let phones
+  823): on by default (issue 1223), and it needs Let phones
   connect. The three calls carry `permission: "repositories"` in the allowlist,
   so while it is off the bridge refuses each of them before its handler, and
   before it reads what was asked, with "Adding and removing repositories from
@@ -1698,7 +1704,9 @@ desktop keeps it as a file an agent can read.
   button on every screen" under it, off at first and kept on the phone, puts a
   44px flag button at the right edge, halfway down, on every screen but Welcome
   and Confirm, which have no desktop, and over any sheet. A tap on it does not
-  take the focus, so the report tells of the keyboard as it stood.
+  take the focus, so the report tells of the keyboard as it stood. It is the one
+  switch of the Settings screen that stays off at first (issue 1223): the button
+  covers what is under it.
 - **What is sent.** One line of what went wrong (at most 500 characters), a text,
   and optionally a screenshot picked from the phone's photos, which the page
   draws again as a JPEG with a longest side of 1600 pixels. The screen shows the
@@ -2833,10 +2841,10 @@ demo too); Back returns to Workspace. Other screens open it over themselves (see
   has not answered, the switch cannot be tapped and says "Waiting for the
   desktop to say whether it is on."
 - "Worktree colors" (issue 912): Full color or Left edge only, kept on the phone.
-- "Settings on every screen" (issue 1192), off at first, kept on the phone.
-- "Rearrange the key row" (issue 1158), off at first, and while it is on the Terminal's
+- "Settings on every screen" (issue 1192), on at first, kept on the phone.
+- "Rearrange the key row" (issue 1158), on at first, and while it is on the Terminal's
   keys as a list. See [Issue 1158](#issue-1158-arranging-the-key-row).
-- "Answer buttons" (issue 1163), off at first, kept on the phone. See
+- "Answer buttons" (issue 1163), on at first, kept on the phone. See
   [Issue 1163](#issue-1163-answering-an-agents-question).
 - The dictation settings (issue 461), only where dictation is available, with
   "Dictate through the desktop" (issue 829) where the page can record.
@@ -3195,8 +3203,9 @@ When an agent's work is merged or thrown away, the phone can finish the
 worktree or throw its changes away, without the desk. The phone copies no
 safety rule: it shows what the desktop answers, and Timber and Git decide.
 
-- **Off by default.** Settings, Phone has "Allow Done and Discard from phones",
-  last, off until turned on, and off while Let phones connect is off. It is the
+- **On by default** (issue 1223). Settings, Phone has "Allow Done and Discard
+  from phones", last, on until turned off, and disabled while Let phones connect
+  is off. It is the
   phone permission `removal`, kept, changed, and told to the page as the others
   are (issue 817). While it is off, the bridge answers `previewDone`,
   `applyDone`, and `discardFiles` with "Running Done and Discard from phones is
@@ -3609,9 +3618,9 @@ the preview, and Back ("Stop editing") returns to the preview. The editor
 takes the place of the whole File screen, so Copy path, Diff, and Previous and
 Next (issue 915) are not there while editing; they are back with the preview.
 
-- **Off until turned on.** Settings, Phone, on the desktop has "Let phones
+- **On until turned off.** Settings, Phone, on the desktop has "Let phones
   edit files", under "Let phones resolve merge conflicts". It needs Let phones
-  connect, and it is off by default, as a pairing file from before it reads.
+  connect, and it is on by default (issue 1223).
   It is the phone permission `edit` (`PHONE_PERMISSIONS` in
   `src/shared/phone/settings.ts`), kept in the pairing file with `conflicts`
   (`permissions` in `src/bun/phone-pairing.ts`), not in the preferences, and
@@ -4066,8 +4075,8 @@ app has to be running: nothing is pushed while it is closed.
 - **On the desktop.** Settings, Phone, three switches under
   "Phone notifications": "Notify phones when an agent needs you"
   (`notify`), "Notify phones when an agent finishes" (`notifyDone`), and
-  "Notify phones when a terminal rings its bell" (`notifyBell`). Each is off by
-  default, is disabled while "Let phones connect" is off, and is saved in
+  "Notify phones when a terminal rings its bell" (`notifyBell`). The first two
+  are on by default (issue 1223) and the bell off. Each is disabled while "Let phones connect" is off, and is saved in
   `phone.json`. They are independent: finished can be on with needs-you off.
   The group's line says: "These need Let phones connect. A phone turns
   notifications on in its own Timber page, opened from the HTTPS address and
@@ -4332,8 +4341,8 @@ connect to the desktop.
 
 iPhone (iOS 16.4 or later):
 
-1. On the desktop, turn on Settings, Phone, Let phones connect, then Notify
-   phones when an agent needs you.
+1. On the desktop, turn on Settings, Phone, Let phones connect. "Notify phones
+   when an agent needs you" is on unless you turned it off.
 2. On the phone, open the HTTPS address with Tailscale on, then Share, Add to
    Home Screen. Open Timber from the icon and pair there, as above.
 3. In Settings (the gear in Workspace's header),
@@ -4385,8 +4394,8 @@ Android (Chrome):
 
 A merge, rebase, cherry-pick, or revert that stopped on conflicts can be
 finished from the Changes tab: keep one side of each file, then continue or
-abort. It is off until Settings, Phone, "Let phones resolve merge conflicts"
-is on.
+abort. Settings, Phone, "Let phones resolve merge conflicts" turns it off and
+on; it is on at first (issue 1223).
 
 - **The list.** Conflicted files are in their own group, Merge conflicts,
   before the rest. Under each are Ours and Theirs. One line says what they are,
@@ -4598,7 +4607,7 @@ Three more things to do on the [issues board](#issue-919-the-issues-board), with
 the desktop's own requests and words.
 
 - **The switch.** "Allow making and changing issues from phones" in Settings,
-  Phone, on the desktop, under "What phones may do". It is off at first. While
+  Phone, on the desktop, under "What phones may do". It is on at first (issue 1223). While
   it is off the board is as it was: no New issue, no Assign to, no comment box,
   and the bridge refuses the calls whatever a page sends. Move to needs no
   permission, as before.
@@ -5320,8 +5329,8 @@ an iPhone still has to check, in Safari and in the home-screen app:
 ## Issue 1158: arranging the key row
 
 The Terminal's key row can be arranged on each phone: keys moved, removed, and added,
-File, Enter, voice, and the keyboard button too. It is off at first. "Rearrange the
-key row" on the phone's Settings screen turns it on; while it is off the row is the
+File, Enter, voice, and the keyboard button too. It is on at first. "Rearrange the
+key row" on the phone's Settings screen turns it off and on; while it is off the row is the
 default one and a hold on a key does nothing, also when a row was arranged before.
 
 - **The Settings key** (issue 1192) is not in the default row. It is among the keys
@@ -5432,7 +5441,7 @@ home-screen app:
 
 ## Issue 1161: a session at the phone's width, and a tap that moves the cursor
 
-One switch on the phone's Settings screen, off at first and kept on that phone
+One switch on the phone's Settings screen, on at first and kept on that phone
 (`src/phone/terminal-switches.ts`). The other switch this issue added, "Fit
 terminals to this phone", made the desktop's terminal as narrow as the phone.
 Issue 1220 removed it: the phone wraps the lines for itself, and the desktop keeps
@@ -5484,7 +5493,7 @@ the home-screen app, with the switch on:
 
 With "Answer buttons" on in the phone's Settings, the choices of the question an agent
 waits on show as buttons between the terminal and the key row, and a tap types that
-choice's digit. The switch is off at first and stays on the phone, also after Disconnect,
+choice's digit. The switch is on at first and stays on the phone, also after Disconnect,
 as the key row does. With it off the Terminal screen reads no question and shows no
 button. The Orchestration board's cards do not follow it
 ([Answering on a card](#issue-1236-answering-on-a-card)). The desktop has no switch for
@@ -5542,12 +5551,12 @@ switch is on.
 
 ### Not checked on a real phone
 
-- Turn on "Answer buttons" in the phone's Settings, open a session whose agent asks, and
+- With "Answer buttons" on in the phone's Settings, open a session whose agent asks, and
   tap an answer: it is answered once, and the buttons go. Upright and sideways.
 
 ## Issue 1192: Settings from every screen, and a Settings key
 
-- **The switch.** "Settings on every screen" on the phone's Settings screen, off at
+- **The switch.** "Settings on every screen" on the phone's Settings screen, on at
   first. It is kept on this phone only (`timber-phone-settings-everywhere`), in the
   demo too, and Disconnect does not forget it. With it on, every header has the gear:
   a worktree and its tabs, the Terminal, a diff, Commit, the commit history and a
@@ -5590,7 +5599,7 @@ home-screen app:
 
 ## Issue 1193: plan limits on every screen
 
-- **The switch.** "Plan limits on every screen" on the phone's Settings screen, off
+- **The switch.** "Plan limits on every screen" on the phone's Settings screen, on
   at first, kept on this phone only (`timber-phone-plan-limits`). With it on, every
   header after pairing has the button with the fullest 5-hour limit, Workspace's
   and Settings' too (issue 1339). A weekly window shows there only while no account

@@ -43,7 +43,7 @@ export interface PhoneBridgeStatus {
 	notifyDone: boolean;
 	/** Whether phones are pushed when a terminal rings its bell (issue 825). */
 	notifyBell: boolean;
-	/** What phones may do beyond the rest (issue 817). Each is off until chosen. */
+	/** What phones may do beyond the rest (issue 817). Each is on until turned off (issue 1223). */
 	permissions: PhonePermissions;
 }
 

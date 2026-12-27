@@ -23,7 +23,9 @@ const gone = () => until(`document.querySelector(".settings-over") === null`, "S
 
 async function openDemo(everywhere: boolean, script = ""): Promise<void> {
 	const { origin } = startBridge({ handlers: EMPTY });
-	const before = `${everywhere ? `localStorage.setItem("timber-phone-settings-everywhere", "on"); localStorage.setItem("timber-phone-plan-limits", "on");` : ""}${script}`;
+	// Both switches are on with nothing kept (issue 1223), so `everywhere` false keeps the gear's off.
+	const kept = everywhere ? `localStorage.setItem("timber-phone-settings-everywhere", "on"); localStorage.setItem("timber-phone-plan-limits", "on");` : `localStorage.setItem("timber-phone-settings-everywhere", "off");`;
+	const before = `${kept}${script}`;
 	usePhone(await openPhonePage(`${origin}/`, { before }));
 	await onScreen("welcome");
 	await phone!.resize(320, 568);
@@ -122,7 +124,13 @@ async function openWorktree(): Promise<void> {
 const tab = (name: string) => evaluate(`void [...document.querySelectorAll(".under [role=tab]")].find(each => each.textContent === "${name}").click()`);
 
 describe.skipIf(browserPath === null)("Settings on every screen", () => {
-	test("is off at first: only Workspace has the gear, and the switch adds it to the others at once", async () => {
+	test("is on with nothing kept: a worktree's header has the gear (issue 1223)", async () => {
+		await openDemo(false, `localStorage.removeItem("timber-phone-settings-everywhere");`);
+		await openWorktree();
+		await until(`document.querySelector(".under .settings-gear")`, "the gear showed");
+	});
+
+	test("off, only Workspace has the gear, and the switch adds it to the others at once", async () => {
 		await openDemo(false);
 		await openWorktree();
 		expect(await evaluate(`document.querySelectorAll(".settings-gear").length`)).toBe(0);
@@ -315,7 +323,7 @@ describe.skipIf(browserPath === null)("Settings on every screen", () => {
 	});
 
 	test("the Terminal keeps its text size, shows a key row and a switch changed in Settings at once, and has the Settings key", async () => {
-		await openDemo(true);
+		await openDemo(true, `localStorage.setItem("timber-phone-terminal-tap-cursor", "off"); localStorage.setItem("timber-phone-key-row", JSON.stringify({ on: false }));`);
 		await openWorktree();
 		await until(`document.querySelector(".under button[data-session]")`, "the sessions showed");
 		await tap(".under button[data-session]");

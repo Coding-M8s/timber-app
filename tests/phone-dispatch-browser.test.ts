@@ -140,7 +140,7 @@ async function openDispatch(): Promise<void> {
 /** Whether the page itself moves, and what can be tapped on the screen under 44px: a tick by its whole row. */
 const layout = (name: string) => phone!.evaluate<{ page: boolean; small: string[] }>(`(() => {
 	const page = document.scrollingElement;
-	const touched = [...document.querySelectorAll("[data-screen=${name}] :is(button:not(.status), select, input:not([type=checkbox]), .dispatch-tick, .dispatch-race)")];
+	const touched = [...document.querySelectorAll("[data-screen=${name}] :is(button:not(.status):not(.settings-gear):not(.limits-open), select, input:not([type=checkbox]), .dispatch-tick, .dispatch-race)")];
 	return {
 		page: page.scrollWidth <= innerWidth && page.scrollHeight <= innerHeight,
 		small: touched.filter(each => { const { width, height } = each.getBoundingClientRect(); return width < 43.5 || height < 43.5; }).map(each => each.className + " " + each.textContent),

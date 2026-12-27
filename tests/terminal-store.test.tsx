@@ -29,6 +29,8 @@ async function startedStore(engine = createMockEngine()) {
 
 async function withTerminal() {
 	const started = await startedStore();
+	// A session that ends with the app, so quitting asks about it.
+	await started.store.savePreferences({ keepSessions: false });
 	await started.store.openTerminal({ repository: TIMBER, worktree: FEATURE, cols: 90, rows: 30 });
 	await settle();
 	const session = shownSession(started.store.getState(), featureId)!;

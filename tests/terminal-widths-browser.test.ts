@@ -57,6 +57,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("counting 
 	});
 
 	test("counts what is printed next, and a full-screen program is told a size one row smaller and its own again, a shell nothing", async () => {
+		expect(await cells()).toBe(2);
+		await turn(false);
 		expect(await cells()).toBe(4);
 		// Rested, so no size of the first show is still on its way.
 		await Bun.sleep(300);

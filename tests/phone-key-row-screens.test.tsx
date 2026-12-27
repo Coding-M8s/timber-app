@@ -18,12 +18,14 @@ const keysOf = (markup: string) => [...markup.matchAll(/data-key="([^"]+)"/g)].m
 const ROW: FootKey[] = ["tab", "keyboard", "voice", "esc"];
 
 describe("the Terminal's key row", () => {
-	test("is the default one, drawn as before, until the switch is on, also when another was saved", () => {
+	test("is the default one, drawn as before, while the switch is off, also when another was saved", () => {
 		const plain = renderToStaticMarkup(<KeyBar draw={draw} />);
 		expect(keysOf(plain)).toEqual([...FOOT_KEYS]);
-		expect(bar(null)).toBe(plain);
+		expect(bar(JSON.stringify({ on: false }))).toBe(plain);
 		expect(bar(JSON.stringify({ on: false, keys: ROW }))).toBe(plain);
-		expect(renderToStaticMarkup(<ArrangedKeyBar store={undefined} dictates disabled={false} begin={ignore} draw={draw} />)).toBe(plain);
+		// With nothing kept the switch is on, so the default row can be held (issue 1223).
+		expect(bar(null)).toContain('data-arranges="true"');
+		expect(keysOf(bar(null))).toEqual([...FOOT_KEYS]);
 	});
 
 	test("is the saved one with it on, without voice where the page cannot dictate", () => {
@@ -56,10 +58,11 @@ test("the sheet offers the keys that are not in the row, and says so when there 
 });
 
 describe("Settings", () => {
-	test("has the switch, off at first, and the list's button only while it is on", () => {
+	test("has the switch, on at first, and the list's button only while it is on", () => {
 		const row = (kept: string | null) => renderToStaticMarkup(<KeyRowRow store={keptAs(kept)} />);
-		expect(row(null)).toContain('aria-checked="false"');
-		expect(row(null)).not.toContain("change-keys");
+		expect(row('{"on":false}')).toContain('aria-checked="false"');
+		expect(row('{"on":false}')).not.toContain("change-keys");
+		expect(row(null)).toContain('aria-checked="true"');
 		expect(row('{"on":true}')).toContain('aria-checked="true"');
 		expect(row('{"on":true}')).toContain("change-keys");
 	});

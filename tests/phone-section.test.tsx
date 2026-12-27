@@ -199,7 +199,7 @@ describe("Settings, Phone", () => {
 		expect(box(view({ status: { ...ON, permissions: { conflicts: true, edit: false, repositories: false, issues: false, removal: false } } }))).toContain("checked");
 	});
 
-	test("Let phones edit files is off by default, sits under merge conflicts, needs Let phones connect, and is checked once allowed (issue 823)", () => {
+	test("Let phones edit files sits under merge conflicts, needs Let phones connect, and is checked once allowed (issue 823)", () => {
 		const box = (markup: string) => /<input[^>]*>(?=<span class="check-text">Let phones edit files<\/span>)/.exec(markup)![0];
 		expect(view().indexOf("Let phones edit files")).toBeGreaterThan(view().indexOf("Let phones resolve merge conflicts"));
 		expect(box(view())).toContain("disabled");
@@ -209,7 +209,7 @@ describe("Settings, Phone", () => {
 		expect(view()).toContain("ignored files such as .env included, but not Git&#x27;s own files under .git.");
 	});
 
-	test("Allow making and changing issues is off by default, sits under adding repositories, needs Let phones connect, and is checked once allowed (issue 1166)", () => {
+	test("Allow making and changing issues sits under adding repositories, needs Let phones connect, and is checked once allowed (issue 1166)", () => {
 		const label = "Allow making and changing issues from phones";
 		const box = (markup: string) => new RegExp(`<input[^>]*>(?=<span class="check-text">${label}</span>)`).exec(markup)![0];
 		expect(view().indexOf(label)).toBeGreaterThan(view().indexOf("Allow adding and removing repositories from phones"));
@@ -219,7 +219,7 @@ describe("Settings, Phone", () => {
 		expect(box(view({ status: { ...ON, permissions: { conflicts: true, edit: true, repositories: true, issues: false, removal: true } } }))).not.toContain("checked");
 	});
 
-	test("Allow adding and removing repositories is off by default, sits under editing files, needs Let phones connect, and is checked once allowed (issue 914)", () => {
+	test("Allow adding and removing repositories sits under editing files, needs Let phones connect, and is checked once allowed (issue 914)", () => {
 		const label = "Allow adding and removing repositories from phones";
 		const box = (markup: string) => new RegExp(`<input[^>]*>(?=<span class="check-text">${label}</span>)`).exec(markup)![0];
 		expect(view().indexOf(label)).toBeGreaterThan(view().indexOf("Let phones edit files"));
@@ -228,10 +228,10 @@ describe("Settings, Phone", () => {
 		expect(box(view({ status: { ...ON, permissions: { conflicts: false, edit: false, repositories: true, issues: false, removal: false } } }))).toContain("checked");
 		expect(box(view({ status: { ...ON, permissions: { conflicts: true, edit: true, repositories: false, issues: false, removal: false } } }))).not.toContain("checked");
 		expect(view()).toContain("browse the names of folders in your home folder, hidden ones left out");
-		expect(view()).toContain("It can open terminals in a repository it adds, so turn this on only for phones you trust.");
+		expect(view()).toContain("It can open terminals in a repository it adds, so turn this off unless you trust every paired phone.");
 	});
 
-	test("Allow Done and Discard is off by default, comes last, needs Let phones connect, and is checked once allowed (issue 458)", () => {
+	test("Allow Done and Discard comes last, needs Let phones connect, and is checked once allowed (issue 458)", () => {
 		const label = "Allow Done and Discard from phones";
 		const box = (markup: string) => new RegExp(`<input[^>]*>(?=<span class="check-text">${label}</span>)`).exec(markup)![0];
 		expect(view().indexOf(label)).toBeGreaterThan(view().indexOf("Allow adding and removing repositories from phones"));

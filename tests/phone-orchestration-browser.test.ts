@@ -143,7 +143,7 @@ const layout = () => phone!.evaluate<{ page: boolean; down: boolean; along: bool
 		page: page.scrollWidth <= innerWidth && page.scrollHeight <= innerHeight,
 		down: board.scrollHeight > board.clientHeight, along: board.scrollWidth > board.clientWidth,
 		notSquare: cards.filter(each => { const [width, height] = size(each); return width < 150 || Math.abs(width - height) > 1; }).map(each => each.dataset.card + " " + size(each).join(" by ")),
-		small: [...document.querySelectorAll("[data-screen=orchestration] button:not(.status)")].filter(each => size(each).some(side => side < 43.5)).map(each => each.className + " " + size(each).join(" by ")),
+		small: [...document.querySelectorAll("[data-screen=orchestration] button:not(.status):not(.settings-gear):not(.limits-open)")].filter(each => size(each).some(side => side < 43.5)).map(each => each.className + " " + size(each).join(" by ")),
 	};
 })()`);
 

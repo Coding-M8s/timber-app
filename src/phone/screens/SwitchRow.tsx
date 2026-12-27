@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from "react";
 import type { TextSizeStore } from "../platform";
 
-/** A switch of the phone's own, on or off as its store holds it: the kept "on" is on, anything else is off. Kept at once, and nothing is sent to the desktop. */
+/** A switch of the phone's own, on or off as `read` says of what its store holds. Kept at once, and nothing is sent to the desktop. */
 export function useKeptSwitch(store: TextSizeStore, read: (value: string | null) => boolean, write: (on: boolean) => string) {
 	const [on, setOn] = useState(() => read(store.get()));
 	const change = () => {

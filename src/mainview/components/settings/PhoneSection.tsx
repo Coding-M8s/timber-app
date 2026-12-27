@@ -142,7 +142,7 @@ function NotifyGroup({ status, onNotify }: Pick<PhoneSectionViewProps, "status" 
 const PERMISSION_ROWS: readonly { permission: PhonePermission; label: string; copy: string }[] = [
 	{ permission: "conflicts", label: "Let phones resolve merge conflicts", copy: "A paired phone can keep one side of a conflicted file, then continue or abort the merge or rebase." },
 	{ permission: "edit", label: "Let phones edit files", copy: "A paired phone can change and save any text file of a listed worktree, ignored files such as .env included, but not Git's own files under .git." },
-	{ permission: "repositories", label: "Allow adding and removing repositories from phones", copy: "A paired phone can browse the names of folders in your home folder, hidden ones left out, add a repository it finds there, and remove one from the list. It can open terminals in a repository it adds, so turn this on only for phones you trust." },
+	{ permission: "repositories", label: "Allow adding and removing repositories from phones", copy: "A paired phone can browse the names of folders in your home folder, hidden ones left out, add a repository it finds there, and remove one from the list. It can open terminals in a repository it adds, so turn this off unless you trust every paired phone." },
 	{ permission: "issues", label: "Allow making and changing issues from phones", copy: "A paired phone can make an issue, comment on one, and assign one, in the repository's tracker and as you. Each shows its command first. Moving an issue needs no permission." },
 	{ permission: "removal", label: "Allow Done and Discard from phones", copy: "A paired phone can remove a worktree with Done, which deletes its folder, its local branch, and its uncommitted changes and ends its sessions, and throw changed files away with Discard. Each shows its command first." },
 ];
@@ -150,7 +150,7 @@ const PERMISSION_ROWS: readonly { permission: PhonePermission; label: string; co
 /** What phones may do once it is allowed here: a switch per permission. */
 function PermissionsGroup({ status, onPermission }: Pick<PhoneSectionViewProps, "status" | "onPermission">) {
 	return (
-		<SettingsGroup title={PHONE_GROUPS.permissions} description="These need Let phones connect. Each is off until you allow it.">
+		<SettingsGroup title={PHONE_GROUPS.permissions} description="These need Let phones connect. Each is on until you turn it off.">
 			<SettingsRows>
 				{PERMISSION_ROWS.map(row => <PhoneSwitch key={row.permission} label={row.label} hint={row.copy} checked={status.permissions[row.permission]} enabled={status.enabled} onChange={checked => onPermission(row.permission, checked)} />)}
 			</SettingsRows>

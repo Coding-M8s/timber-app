@@ -61,6 +61,8 @@ interface StoredRevoked {
 
 interface StoredFile {
 	v: 1;
+	/** The mark that the switches of issue 1223 were turned on here. Absent in a file from before it, whose saved ones are then not read. */
+	turnedOn?: 1;
 	enabled: boolean;
 	secretKey: string | null;
 	devices: StoredDevice[];
@@ -146,16 +148,16 @@ export interface PhonePairing {
 	/** Remove a device and remember its key, so its next hello is told it was removed. False when there is no such device. */
 	revoke(id: string): boolean;
 	list(): Omit<PairedPhone, "connected">[];
-	/** Whether the desktop pushes phones when an agent needs the person (issue 460). Off until chosen. */
+	/** Whether the desktop pushes phones when an agent needs the person (issue 460). On until turned off (issue 1223). */
 	notify(): boolean;
 	setNotify(notify: boolean): void;
-	/** Whether the desktop pushes phones when an agent finishes (issue 825). Off until chosen. */
+	/** Whether the desktop pushes phones when an agent finishes (issue 825). On until turned off (issue 1223). */
 	notifyDone(): boolean;
 	setNotifyDone(notify: boolean): void;
 	/** Whether the desktop pushes phones when a terminal rings its bell (issue 825). Off until chosen. */
 	notifyBell(): boolean;
 	setNotifyBell(notify: boolean): void;
-	/** What paired phones may do beyond the rest (issue 817). Each is off until chosen. */
+	/** What paired phones may do beyond the rest (issue 817). Each is on until turned off (issue 1223). */
 	permissions(): PhonePermissions;
 	/** Throws when phone.json cannot be written. One that was being turned on is then off again; one that was being turned off stays off. */
 	setPermission(permission: PhonePermission, enabled: boolean): void;
@@ -288,6 +290,13 @@ function readAll<T>(items: unknown[], read: (item: unknown) => T | null): T[] | 
 /** A switch in the file: true, false, or absent. */
 const isOptionalBoolean = (value: unknown) => value === undefined || typeof value === "boolean";
 
+/**
+ * The switches that shipped off and are now on (issue 1223): what a new
+ * install has, and what a file without the `turnedOn` mark reads as, once.
+ * Every permission is named, so one added later does not turn itself on.
+ */
+const turnedOn = () => ({ notify: true, notifyDone: true, permissions: { conflicts: true, edit: true, repositories: true, issues: true, removal: true } satisfies PhonePermissions });
+
 /** The stored permissions, each off unless it is there as true, or undefined when one is malformed. */
 function storedPermissions(value: unknown): PhonePermissions | undefined {
 	if (value !== undefined && (typeof value !== "object" || value === null || Array.isArray(value))) return undefined;
@@ -299,6 +308,11 @@ function storedPermissions(value: unknown): PhonePermissions | undefined {
 /** Each permission, allowed only where it is there as true. */
 function allowedOf(stored: Partial<Record<string, unknown>> | undefined): PhonePermissions {
 	return Object.fromEntries(PHONE_PERMISSIONS.map(name => [name, stored?.[name] === true])) as PhonePermissions;
+}
+
+/** The switches of a file whose values are checked: what it says when it has the mark, else what a new install has. */
+function storedSwitches(file: Record<string, unknown>, permissions: PhonePermissions) {
+	return file.turnedOn === undefined ? turnedOn() : { notify: file.notify === true, notifyDone: file.notifyDone === true, permissions };
 }
 
 /** The file read as data, or the reason it cannot be used. */
@@ -318,7 +332,8 @@ function parseFile(text: string): { ok: true; file: StoredFile } | { ok: false; 
 	if (vapid === undefined) return bad;
 	const permissions = storedPermissions(value.permissions);
 	if (permissions === undefined) return bad;
-	return { ok: true, file: { v: 1, enabled, secretKey: secretKey as string | null, devices: kept, revoked: removed, notify: notify === true, notifyDone: notifyDone === true, notifyBell: notifyBell === true, permissions, vapid } };
+	const switches = storedSwitches(value, permissions);
+	return { ok: true, file: { v: 1, turnedOn: 1, enabled, secretKey: secretKey as string | null, devices: kept, revoked: removed, ...switches, notifyBell: notifyBell === true, vapid } };
 }
 
 export interface PhonePairingOptions {
@@ -355,7 +370,8 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 	const { file, now = Date.now } = options;
 	const desktopName = (options.desktopName ?? hostname()).slice(0, 32);
 	const secrets = (options.keeper ?? createSecretKeeper(null)).file(file, { slots: phoneSlots, accepts: text => parseFile(text).ok, again: "pair the phones again", write: writePhoneFile });
-	const empty = (): StoredFile => ({ v: 1, enabled: false, secretKey: null, devices: [], revoked: [], notify: false, notifyDone: false, notifyBell: false, permissions: {}, vapid: null });
+	/** With everything off, which is what holds while the file cannot be used. */
+	const empty = (): StoredFile => ({ v: 1, turnedOn: 1, enabled: false, secretKey: null, devices: [], revoked: [], notify: false, notifyDone: false, notifyBell: false, permissions: {}, vapid: null });
 	let data = empty();
 	let problem: string | null = null;
 	let offer: PendingOffer | null = null;
@@ -376,8 +392,9 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 		try {
 			const text = secrets.read();
 			const read = text === null ? null : parseFile(text);
-			if (read?.ok) data = read.file;
-			else if (read !== null) problem = read.reason;
+			if (read === null) data = { ...empty(), ...turnedOn() };
+			else if (read.ok) data = read.file;
+			else problem = read.reason;
 		} catch (error) {
 			problem = secrets.blocked() ?? `phone.json cannot be read: ${error instanceof Error ? error.message : String(error)}`;
 		}

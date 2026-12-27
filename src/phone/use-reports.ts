@@ -9,7 +9,7 @@ import { reportText } from "./report-format";
 import { MAX_KEPT_CHARS, ONLY_IN_MEMORY, type ReportQueue, type WaitingReport, createReportQueue } from "./report-queue";
 import type { ReportRecorder } from "./report-watch";
 import { parseSavedDesktop } from "./saved-desktop";
-import { readSwitch, writeSwitch } from "./terminal-switches";
+import { writeSwitch } from "./terminal-switches";
 import { useKept } from "./use-kept";
 
 /**
@@ -137,7 +137,9 @@ export function useReports(host: ReportHost) {
 	const [queue] = useState(() => createReportQueue({ store: host.platform.reports, connected: () => destination(host.desktop) }));
 	const waiting: readonly WaitingReport[] = useSyncExternalStore(queue.subscribe, queue.waiting, queue.waiting);
 	const { draft, change, close, open, pick, showing } = useDraft(host);
-	const [button, setButton] = useState(() => readSwitch(host.platform.reportButton.get()));
+	// Off until turned on, unlike the phone's other switches (issue 1223): the flag floats over the screen and covers
+	// what is under it.
+	const [button, setButton] = useState(() => host.platform.reportButton.get() === "on");
 	const sending = useRef(false);
 	const gone = () => {
 		queue.forget();

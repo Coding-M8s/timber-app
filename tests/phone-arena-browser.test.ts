@@ -117,7 +117,7 @@ for (const sideways of [false, true]) {
 			expect(await texts(".arena-words")).toEqual(["Working", "Done", "Manual"]);
 			expect(await texts("[data-attempt] .arena-tool")).toEqual(["codex", "claude", "manual"]);
 			expect(await text("[data-arena-command] code")).toBe("timber arena pick retry-backoff --inspect --json");
-			await tall("[data-open]", 3);
+			await tall("[data-open]:not(.settings-gear):not(.limits-open)", 3);
 			await tall("[data-keep]", 3);
 			await tall("[data-action=compare]", 1);
 			await pageStays("arena");

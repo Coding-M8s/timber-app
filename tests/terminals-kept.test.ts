@@ -13,7 +13,7 @@ import { shownStatus } from "../src/shared/session-status";
 import { seenIn, unseenStatuses, withSeenStatuses } from "../src/mainview/seen-status";
 import { withFinishedOrder } from "../src/mainview/waiting";
 import { loadToken, readToken } from "../src/bun/host-paths";
-import { type HostClient, type HostPort, type KeptData, type KeptSession, type KeptTerminal, type LostReason, ATTACH_MILLISECONDS, LATE_MILLISECONDS, createHostClient, spawnHostProcess, stopHostAt } from "../src/bun/kept-sessions";
+import { type HostClient, type HostPort, type KeptData, type KeptSession, type KeptTerminal, type LostReason, HostCannotStart, ATTACH_MILLISECONDS, LATE_MILLISECONDS, createHostClient, spawnHostProcess, stopHostAt } from "../src/bun/kept-sessions";
 import { startBunTerminal } from "../src/bun/pseudo-terminal";
 import { type SessionHost, createSessionHost } from "../src/bun/session-host-core";
 import { createWakes } from "../src/bun/engine-parts";
@@ -217,6 +217,19 @@ describe.skipIf(!posix)("terminal sessions with the setting on or off", () => {
 		expect(result.outcome).toBe("failed");
 		expect(result.outcome === "failed" && result.message).toBe("A session host of another version holds sessions. Stop them in Settings, Terminal first.");
 		expect(run.list()).toEqual([]);
+	});
+
+	test("a host that cannot be started leaves the session running in the app (issue 1223)", async () => {
+		const { port, calls } = fakeHost();
+		port.ensure = async () => {
+			throw new HostCannotStart("The session host could not start: no bun");
+		};
+		const run = start({ host: port, keepSessions: async () => true });
+		const opened = await run.open(request());
+		expect(opened.outcome).toBe("opened");
+		expect(opened.outcome === "opened" && opened.session.kept).toBeFalsy();
+		expect(calls).toEqual([]);
+		await run.closeAll();
 	});
 
 	test("two kept sessions that open at once are named apart", async () => {
@@ -1099,6 +1112,17 @@ describe.skipIf(!linux)("kept sessions through a real session host", () => {
 		clients.push(made);
 		return made;
 	}
+
+	test("says it cannot start when its process cannot be spawned, so no host holds anything (issue 1223)", async () => {
+		const made = createHostClient({
+			socketPath: socket(), tokenFile: tokenFile(),
+			spawnHost: () => {
+				throw new Error("no bun");
+			},
+		});
+		clients.push(made);
+		await expect(made.ensure()).rejects.toBeInstanceOf(HostCannotStart);
+	});
 
 	const listed = (): Repository => ({
 		path: worktree, name: "work", available: true, failure: null, setup: "repository", fallbackBase: null,

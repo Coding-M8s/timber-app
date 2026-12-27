@@ -13,8 +13,8 @@ export const KEY_ROW_TEXT = {
 } as const;
 
 /**
- * "Rearrange the key row" (issue 1158) on the Settings screen: whether the Terminal's key row can be arranged, off at
- * first, and while it is on, the row as a list, which needs no hold and no dragging.
+ * "Rearrange the key row" (issue 1158) on the Settings screen: whether the Terminal's key row can be arranged, on until
+ * turned off, and while it is on, the row as a list, which needs no hold and no dragging.
  */
 export function KeyRowRow({ store }: { store: TextSizeStore }) {
 	const changes = useKeyRow(store);

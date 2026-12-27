@@ -31,8 +31,8 @@ keys that switch sessions. Settings, Shortcuts lists them.
 
 ## Ctrl+C and Ctrl+V as copy and paste
 
-Settings, Terminal has "Copy and paste with Ctrl+C and Ctrl+V", off at first,
-for Linux and Windows. Turned on or off, it works at the next key press, in
+Settings, Terminal has "Copy and paste with Ctrl+C and Ctrl+V", on at first
+(issue 1223), for Linux and Windows. Turned on or off, it works at the next key press, in
 terminals already open too. macOS keeps Cmd+C and Cmd+V, and shows the setting
 disabled.
 
@@ -61,7 +61,7 @@ disabled.
 
 ## Find
 
-Settings, Terminal has "Find text in a terminal", off at first (issue 1126).
+Settings, Terminal has "Find text in a terminal", on at first (issues 1126 and 1223).
 On, Ctrl+F in a focused terminal, or Cmd+F on macOS, opens a find bar over the
 terminal's top right corner, as does Find in the menu a right-click opens. The
 key is set in Settings, Shortcuts.
@@ -85,7 +85,7 @@ key is set in Settings, Shortcuts.
 Not a key, but it decides where typed text lands. A program and the terminal
 must agree on how many columns an emoji takes, or what follows it on the line
 is drawn in the wrong place. Settings, Terminal has "Count emoji as agents do",
-off at first (issue 1124). Off, Timber counts as Unicode 11 does, each part of
+on at first (issues 1124 and 1223). Off, Timber counts as Unicode 11 does, each part of
 a joined emoji by itself. On, a joined emoji takes two columns.
 
 Measured on 2026-12-21 on Linux, by typing `say`, an emoji, and a word, then

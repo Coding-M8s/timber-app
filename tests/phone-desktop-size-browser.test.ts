@@ -211,7 +211,7 @@ describe.skipIf(browserPath === null)("the desktop's size, with a phone on the s
 	});
 
 	test("with the switch off, or where a command runs, the same tap only opens the keyboard (issue 1161)", async () => {
-		for (const [stored, printed] of [[{}, SHELL_PROMPT], [SWITCHED_ON, `${SHELL_PROMPT}\x1b[?2004l`]] as const) {
+		for (const [stored, printed] of [[{ "timber-phone-terminal-tap-cursor": "off" }, SHELL_PROMPT], [SWITCHED_ON, `${SHELL_PROMPT}\x1b[?2004l`]] as const) {
 			const opened = await terminals.open({ repository: repository.path, worktree: repository.worktrees[1]!.path, ...OWN });
 			if (opened.outcome !== "opened") throw new Error(`The shell did not open: ${opened.outcome}`);
 			const standIn = standIns.at(-1)!;

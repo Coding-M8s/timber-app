@@ -94,6 +94,13 @@ export interface HostPort {
 	onHandoff(listener: (handoff: WorktreeHandoff) => void): void;
 }
 
+/**
+ * This run started no host: its folder cannot be used, or its process could not
+ * be spawned. A new session may then run in the app, which one that was only
+ * slow to answer does not allow.
+ */
+export class HostCannotStart extends Error {}
+
 export type LostReason = "taken" | "died";
 
 export interface HostClient extends HostPort {
@@ -640,12 +647,12 @@ export function createHostClient(dependencies: HostClientDependencies): HostClie
 			ensureHostFolder(dirname(socketPath));
 			loadToken(tokenFile);
 		} catch (error) {
-			throw new Error(`The session host's folder cannot be used: ${messageOf(error)}`);
+			throw new HostCannotStart(`The session host's folder cannot be used: ${messageOf(error)}`);
 		}
 		try {
 			spawnHost(socketPath);
 		} catch (error) {
-			throw new Error(`The session host could not start: ${messageOf(error)}`);
+			throw new HostCannotStart(`The session host could not start: ${messageOf(error)}`);
 		}
 		const deadline = Date.now() + startupMilliseconds;
 		while (Date.now() < deadline) {
@@ -653,7 +660,7 @@ export function createHostClient(dependencies: HostClientDependencies): HostClie
 			if (otherVersionSeen) throw new Error(otherVersionMessage(foreignCount, foreignVersion, speaks));
 			await wait(50);
 		}
-		throw new Error("The session host did not start.");
+		throw new Error('The session host did not start. To run sessions in Timber, turn off "Keep sessions running when Timber quits" in Settings, Terminal.');
 	}
 
 	/** Every session at the host ends, and the host with them. */

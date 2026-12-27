@@ -2,7 +2,7 @@ import { ALL_KEYS, FOOT_KEYS, type FootKey, ROW_KEY_LABELS, ROW_KEY_NAMES } from
 
 /**
  * The Terminal screen's key row as the person arranged it (issue 1158, see docs/phone.md): which keys it has, in which
- * order, and whether it can be rearranged at all, which is off at first. Kept on this phone only. Pure, so it is
+ * order, and whether it can be rearranged at all, which is on until turned off (issue 1223). Kept on this phone only. Pure, so it is
  * tested without a page.
  */
 export interface KeyRow {
@@ -11,7 +11,7 @@ export interface KeyRow {
 	keys: readonly FootKey[];
 }
 
-export const DEFAULT_KEY_ROW: KeyRow = { on: false, keys: FOOT_KEYS };
+export const DEFAULT_KEY_ROW: KeyRow = { on: true, keys: FOOT_KEYS };
 
 /** The keys under the terminal, and those a page that cannot dictate leaves out. A row with none that can be drawn counts as the default one, since a row with no key could not be held. */
 export function usableKeys(keys: readonly FootKey[], dictates: boolean): { keys: readonly FootKey[]; shown: readonly FootKey[] } {
@@ -25,7 +25,7 @@ export function readKeyRow(text: string | null): KeyRow {
 	const saved = parsed(text);
 	const names = Array.isArray(saved.keys) ? saved.keys as unknown[] : [];
 	const keys = [...new Set(names)].filter((name): name is FootKey => ALL_KEYS.includes(name as FootKey));
-	return { on: saved.on === true, keys: keys.length === 0 ? FOOT_KEYS : keys };
+	return { on: saved.on !== false, keys: keys.length === 0 ? FOOT_KEYS : keys };
 }
 
 function parsed(text: string | null): { on?: unknown; keys?: unknown } {

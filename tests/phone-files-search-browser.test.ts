@@ -586,9 +586,12 @@ describe.skipIf(browserPath === null || realTimber === null)("finding a file on 
 		const header = await phone!.evaluate<{ height: number; one: boolean; targets: boolean; right: boolean; page: [number, number]; left: boolean }>(`(() => {
 			const header = document.querySelector("[data-screen=file] .header").getBoundingClientRect();
 			const parts = [".back", ".worktree-title", ".file-actions", ".status"].map(selector => document.querySelector("[data-screen=file] " + selector)?.getBoundingClientRect()).filter(Boolean);
-			const targets = [...document.querySelectorAll("[data-screen=file] .header button")].map(button => button.getBoundingClientRect());
+			const buttons = [...document.querySelectorAll("[data-screen=file] .header button")];
+			const targets = buttons.map(button => button.getBoundingClientRect());
+			// The gear and the plan limits are 36px wide by design; phone-settings-gear-browser measures them.
+			const fingers = buttons.filter(button => !button.matches(".settings-gear, .limits-open")).map(button => button.getBoundingClientRect());
 			return { height: header.height, one: parts.every(box => box.top >= header.top - 1 && box.bottom <= header.bottom + 1),
-				targets: targets.every(box => box.width >= 44 && box.height >= 44), right: targets.every(box => box.right <= innerWidth - 47 + 1), left: targets.every(box => box.left >= 47 - 1),
+				targets: fingers.every(box => box.width >= 44 && box.height >= 44), right: targets.every(box => box.right <= innerWidth - 47 + 1), left: targets.every(box => box.left >= 47 - 1),
 				page: [document.scrollingElement.scrollHeight, innerHeight] };
 		})()`);
 		expect(header.height).toBe(53);

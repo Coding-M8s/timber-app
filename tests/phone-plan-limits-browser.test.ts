@@ -75,8 +75,8 @@ const IN_VIEW = { width: 44, height: 44, inside: true, reached: true };
 const scrolled = () => evaluate<number>(`document.querySelector("${SHEET} .sheet").scrollTop`);
 
 describe.skipIf(browserPath === null)("Plan limits on every screen", () => {
-	test("is off at first, and its switch adds the button at once", async () => {
-		await openDemo("");
+	test("is on at first, and off, its switch adds the button at once", async () => {
+		await openDemo(`localStorage.setItem("timber-phone-plan-limits", "off");`);
 		expect(await evaluate(`document.querySelector(".limits-open")`)).toBeNull();
 		await tap("[data-open=settings]");
 		await onScreen("settings");
@@ -86,6 +86,11 @@ describe.skipIf(browserPath === null)("Plan limits on every screen", () => {
 		await tap("[data-screen=settings] .back");
 		await onScreen("workspace");
 		await until(`document.querySelector(".under .limits-open")`, "the button was on Workspace");
+	});
+
+	test("shows the button with nothing kept (issue 1223)", async () => {
+		await openDemo("");
+		await until(`document.querySelector(".under .limits-open")`, "the button showed");
 	});
 
 	test("a tap opens every limit over the screen, which the page's height holds, and back closes it", async () => {

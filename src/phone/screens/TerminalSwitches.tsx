@@ -8,7 +8,7 @@ export interface TerminalSwitchStores {
 	answers: TextSizeStore;
 }
 
-/** "Tap to move the cursor", and "Answer buttons" on the Settings screen, each off at first. */
+/** "Tap to move the cursor", and "Answer buttons" on the Settings screen, each on until turned off. */
 export function TerminalSwitches({ stores }: { stores: TerminalSwitchStores }) {
 	const taps = useKeptSwitch(stores.tapCursor, readSwitch, writeSwitch);
 	const answers = useKeptSwitch(stores.answers, readSwitch, writeSwitch);

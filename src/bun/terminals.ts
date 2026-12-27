@@ -40,7 +40,7 @@ import { type SessionTimber, TIMBER_CLI_VARIABLE, searchPathKey, sessionTimberOf
 import { conversationExists, conversationFolder } from "./agent-conversations";
 import { type AdoptedSession, endedKey } from "./session-layout";
 import { withKnownAgents } from "./kept-agents";
-import type { HostPort, KeptData, KeptSession, KeptTerminal } from "./kept-sessions";
+import { type HostPort, type KeptData, type KeptSession, type KeptTerminal, HostCannotStart } from "./kept-sessions";
 import type { HostStatus, KeptCarry } from "../shared/host-protocol";
 import { locateAgent, whichExecutable } from "./find-executable";
 import { type FindRepository, findListedWorktree } from "./listed-worktree";
@@ -1539,13 +1539,19 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 
 	/**
 	 * Whether a new session can start in the host. A host of another version is
-	 * no place for one (it cannot be attached to): the session then runs in the
-	 * app. Any other trouble is left for the start to report.
+	 * no place for one (it cannot be attached to), and neither is one that
+	 * cannot be started: the session then runs in the app, as keeping sessions
+	 * is on until turned off (issue 1223). Any other trouble is left for the
+	 * start to report.
 	 */
 	async function hostUsable(): Promise<boolean> {
 		try {
 			await host!.ensure();
-		} catch {
+		} catch (error) {
+			if (error instanceof HostCannotStart) {
+				console.warn(`The session runs in Timber instead of the session host. ${error.message}`);
+				return false;
+			}
 			return !host!.otherVersion();
 		}
 		return true;

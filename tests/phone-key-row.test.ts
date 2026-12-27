@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_KEY_ROW, addKey, addableKeys, footKeyName, footKeySign, keyBefore, moveKey, readKeyRow, removeKey, stepKey, usableKeys, writeKeyRow } from "../src/phone/key-row";
 import { edgeSpeed } from "../src/phone/move-drag";
+import { readSwitch, writeSwitch } from "../src/phone/terminal-switches";
 import { FOOT_KEYS, type FootKey } from "../src/phone/terminal-keys";
 
 /* The phone's key row as a person arranged it (issue 1158), without a page. */
@@ -8,9 +9,10 @@ import { FOOT_KEYS, type FootKey } from "../src/phone/terminal-keys";
 const ROW: readonly FootKey[] = ["esc", "tab", "enter", "keyboard"];
 
 describe("the saved row", () => {
-	test("is the default one, which cannot be arranged, until something is saved", () => {
+	test("is the default one, which can be arranged, until something is saved (issue 1223)", () => {
 		expect(readKeyRow(null)).toEqual(DEFAULT_KEY_ROW);
-		expect(DEFAULT_KEY_ROW).toEqual({ on: false, keys: FOOT_KEYS });
+		expect(DEFAULT_KEY_ROW).toEqual({ on: true, keys: FOOT_KEYS });
+		expect(readKeyRow('{"on":false}').on).toBe(false);
 	});
 
 	test("comes back as it was saved, switched off too", () => {
@@ -26,6 +28,14 @@ describe("the saved row", () => {
 		expect(readKeyRow('{"on":true,"keys":["tab","nope","tab",7,"esc"]}')).toEqual({ on: true, keys: ["tab", "esc"] });
 		expect(readKeyRow('{"on":true,"keys":["nope"]}').keys).toEqual(FOOT_KEYS);
 		for (const text of ["{", "7", '"x"', "[]", '{"on":"yes","keys":{}}']) expect(readKeyRow(text)).toEqual(DEFAULT_KEY_ROW);
+	});
+});
+
+describe("the phone's switches (issue 1223)", () => {
+	test("are on until turned off, also where there is no store, and a kept off stays off", () => {
+		for (const nothing of [null, undefined, ""]) expect(readSwitch(nothing)).toBe(true);
+		expect(readSwitch(writeSwitch(true))).toBe(true);
+		expect(readSwitch(writeSwitch(false))).toBe(false);
 	});
 });
 

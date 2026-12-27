@@ -235,8 +235,8 @@ test("the report says each switch of the phone", () => {
 	const shown = { orchestration: true, colors: "edge", appearance: "dark", notify: { kind: "switch", on: false, ready: true }, reportButton: true } as const;
 	expect(reportSwitches(platform, shown)).toEqual([
 		["Orchestration", "on"], ["Notify this phone", "off"], ["Theme", "dark"], ["Worktree colors", "edge"], ["Key row arranged", "on"],
-		["Tap to move the cursor", "off"], ["Answer buttons", "off"], ["Dictate through the desktop", "on"], ["Report button", "on"],
-		["Settings on every screen", "on"], ["Plan limits on every screen", "off"],
+		["Tap to move the cursor", "on"], ["Answer buttons", "off"], ["Dictate through the desktop", "on"], ["Report button", "on"],
+		["Settings on every screen", "on"], ["Plan limits on every screen", "on"],
 	]);
 	expect(reportSwitches(platform, { ...shown, notify: undefined })[1]).toEqual(["Notify this phone", "none"]);
 	expect(reportSwitches(platform, { ...shown, notify: { kind: "desktop-off", reason: "off", steps: [] } })[1]).toEqual(["Notify this phone", "not available"]);

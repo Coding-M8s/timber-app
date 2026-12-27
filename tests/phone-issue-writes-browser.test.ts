@@ -64,7 +64,7 @@ async function write(selector: string, words: string): Promise<void> {
 /** Controls of what is on top that a finger would miss, and whether the page itself moves. */
 const PROBLEMS = `(() => {
 	const top = document.querySelector("[data-sheet]") ?? document.querySelector("[data-screen=issue]") ?? document.querySelector("[data-screen]");
-	const small = [...top.querySelectorAll("button, select, textarea, input:not([type=checkbox]), a[href]")]
+	const small = [...top.querySelectorAll("button:not(.settings-gear):not(.limits-open), select, textarea, input:not([type=checkbox]), a[href]")]
 		.filter(each => each.checkVisibility())
 		.map(each => ({ name: each.className + " " + each.textContent.trim().slice(0, 20), box: each.getBoundingClientRect() }))
 		.filter(({ box }) => box.height < 43.5 || box.width < 43.5)
@@ -118,6 +118,7 @@ async function openIssues(made: ReturnType<typeof desktop>): Promise<void> {
 describe.skipIf(browserPath === null)("making and changing issues from the phone", () => {
 	test("nothing of it shows until the desktop allows it, and turning it on there shows it at once", async () => {
 		const made = desktop();
+		made.pairing.setPermission("issues", false);
 		await openIssues(made);
 		expect(await phone!.evaluate<boolean>(`document.querySelector("[data-action=new-issue]") === null`)).toBe(true);
 		await tap("[data-issue='TIM-91']");

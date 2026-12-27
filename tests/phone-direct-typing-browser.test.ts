@@ -430,8 +430,8 @@ describe.skipIf(browserPath === null)("arranging the key row (issue 1158)", () =
 		return at;
 	}
 
-	test("with the switch off, as it is at first, a long press on a key arranges nothing", async () => {
-		await openSession(startBridge().link, shellId);
+	test("with the switch off, a long press on a key arranges nothing", async () => {
+		await openSession(startBridge().link, shellId, `localStorage.setItem("timber-phone-key-row", JSON.stringify({ on: false }));`);
 		await phone!.finger.down(await middle("[data-key=esc]"));
 		await phone!.evaluate(`new Promise(done => setTimeout(done, 800))`);
 		await phone!.finger.up();
@@ -539,7 +539,7 @@ describe.skipIf(browserPath === null)("arranging the key row (issue 1158)", () =
 		expect(await phone!.evaluate(`(() => { const row = document.querySelector(".key-row").getBoundingClientRect(); return [...document.querySelectorAll(".key-minus")].every(minus => { const box = minus.getBoundingClientRect(); return box.top >= row.top - 1 && box.left >= row.left - 1; }); })()`)).toBe(true);
 	});
 
-	test("Settings turns it on and changes the row without dragging, and the phone remembers it", async () => {
+	test("Settings changes the row without dragging, the switch on at first, and the phone remembers it", async () => {
 		const { link } = startBridge();
 		phone = await openPhonePage(link, { before: STAND_INS, flags: ["--force-prefers-reduced-motion"] });
 		await onScreen("confirm");
@@ -547,7 +547,6 @@ describe.skipIf(browserPath === null)("arranging the key row (issue 1158)", () =
 		await onScreen("workspace");
 		await phone.tap(".settings-open");
 		await onScreen("settings");
-		await phone.tap("[data-key-row-switch] [role=switch]");
 		await phone.tap("[data-action=change-keys]");
 		await phone.tap("[data-listed=enter] [data-step='-1']");
 		expect(await phone.evaluate(`document.activeElement.getAttribute("aria-label")`)).toBe("Move Enter key up");

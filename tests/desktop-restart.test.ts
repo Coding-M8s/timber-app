@@ -21,7 +21,7 @@ describe.skipIf(desktopLauncher === null)("the desktop app", () => {
 	test("opens a terminal in a real repository, and has it back after a quit and a second launch", async () => {
 		const launcher = desktopLauncher!;
 		sandbox = createSandbox();
-		const repository = createRepository(sandbox);
+		const repository = createRepository(sandbox, { preferences: { keepSessions: false } });
 
 		// First launch: the page loads, the repository shows in the sidebar, and a shell opens in it.
 		const first = launchApp(sandbox, launcher);
@@ -45,10 +45,11 @@ describe.skipIf(desktopLauncher === null)("the desktop app", () => {
 		await second.quit({ stopKept: true });
 	}, 180_000);
 
-	test("keeps a shell running through a quit with Keep sessions running on, and has the same one back on the next launch", async () => {
+	test("keeps a shell running through a quit in a new install, and has the same one back on the next launch", async () => {
 		const launcher = desktopLauncher!;
 		sandbox = createSandbox();
-		const repository = createRepository(sandbox, { preferences: { keepSessions: true } });
+		// No preference saved: keeping sessions is on in a new install (issue 1223).
+		const repository = createRepository(sandbox);
 
 		// First launch: the shell opens in the session host, and sets a variable and prints a marker. Each is
 		// matched by what the shell prints, which its typed command line does not hold.

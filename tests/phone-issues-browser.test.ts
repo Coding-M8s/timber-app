@@ -51,7 +51,7 @@ const keys = () => phone!.evaluate<string[]>(`[...document.querySelectorAll("[da
 /** Controls of the screen on top, or the sheet over it, that a finger would miss: less than 44px high or wide. */
 const SMALL = `(() => {
 	const top = document.querySelector("[data-sheet]") ?? document.querySelector("[data-screen=issue]") ?? document.querySelector("[data-screen]");
-	return [...top.querySelectorAll("button, select, input:not([type=checkbox]), a[href], .switch-row")]
+	return [...top.querySelectorAll("button:not(.settings-gear):not(.limits-open), select, input:not([type=checkbox]), a[href], .switch-row")]
 		.filter(each => each.checkVisibility())
 		.map(each => ({ name: each.className + " " + each.textContent.trim().slice(0, 20), box: each.getBoundingClientRect() }))
 		.filter(({ box }) => box.height < 43.5 || box.width < 43.5)
