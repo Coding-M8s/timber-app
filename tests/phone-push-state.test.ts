@@ -21,18 +21,18 @@ describe("whether this phone can show notifications", () => {
 
 	test("an iPhone in Safari on the HTTPS address gets the three steps, and is not told to go to the address it is on", () => {
 		const answer = pushAvailabilityOf(facts({ apple: true, supported: false, permission: "unsupported" }));
-		expect(answer).toEqual({ ok: false, reason: NEEDS_HOME_SCREEN, steps: ["Tap Share.", "Tap Add to Home Screen.", "Open Timber from the icon and pair with a new code from Settings, Phone on the desktop."] });
+		expect(answer).toEqual({ ok: false, reason: NEEDS_HOME_SCREEN, steps: ["Tap Share.", "Tap Add to Home Screen.", "Open Timber from the icon. If it shows a Connect button, press Connect a phone on the computer, tap Connect, and press Allow."] });
 		expect(JSON.stringify(answer).toLowerCase()).not.toContain("https");
 	});
 
 	test("off the HTTPS address the first step is the https link, then the home screen on iPhone, even from an icon made there", () => {
 		const android = pushAvailabilityOf(facts({ secure: false, supported: false }));
-		expect(android).toEqual({ ok: false, reason: NEEDS_HTTPS, steps: ["Open the https link from Settings, Phone on the desktop.", "Pair there."] });
+		expect(android).toEqual({ ok: false, reason: NEEDS_HTTPS, steps: ["On the computer, press Connect a phone, open Use it away from home, and scan its code.", "Pair there."] });
 		for (const standalone of [false, true]) {
 			const iphone = pushAvailabilityOf(facts({ secure: false, supported: false, apple: true, standalone }));
 			if (iphone.ok) throw new Error("an iPhone off the HTTPS address cannot notify");
 			expect(iphone.reason).toBe(NEEDS_HTTPS);
-			expect(iphone.steps).toEqual(["Open the https link from Settings, Phone on the desktop.", "Tap Share.", "Tap Add to Home Screen.", "Open Timber from the icon and pair with a new code from Settings, Phone on the desktop."]);
+			expect(iphone.steps).toEqual(["On the computer, press Connect a phone, open Use it away from home, and scan its code.", "Tap Share.", "Tap Add to Home Screen.", "Open Timber from the icon. If it shows a Connect button, press Connect a phone on the computer, tap Connect, and press Allow."]);
 		}
 	});
 

@@ -56,6 +56,8 @@ export interface HelloInner {
 	build: string;
 	/** The phone's session public key. */
 	session: Uint8Array;
+	/** The phone has no code: it asks to be allowed on the desktop (issue 1224). */
+	ask: boolean;
 }
 
 /** What the desktop reads off the clear hello frame, before any crypto. */
@@ -68,7 +70,8 @@ export interface HelloFrame {
 
 /** What the phone learns from the desktop's answer to hello. */
 export type WelcomeRead =
-	| { t: "welcome"; build: string; stale: boolean; session: Uint8Array }
+	/** `commit` answers a phone that asked: the desktop's commitment to its part of the check (./check.ts). */
+	| { t: "welcome"; build: string; stale: boolean; session: Uint8Array; commit?: Uint8Array }
 	| { t: "refused"; revoked: boolean };
 
 export function makeSessionKeys(): SessionKeys {
@@ -97,10 +100,12 @@ export function makeHello(input: {
 	token: string;
 	name: string;
 	build: string;
+	/** Ask to be allowed: the token is then the phone's own and no code holds it. */
+	ask?: boolean;
 }): { frame: string; session: SessionKeys } {
 	const session = makeSessionKeys();
 	const { nonce, box } = sealJson(
-		{ t: "hello", token: input.token, name: input.name, build: input.build, session: b64(session.publicKey) },
+		{ t: "hello", token: input.token, name: input.name, build: input.build, session: b64(session.publicKey), ...(input.ask === true ? { ask: true } : {}) },
 		input.desktopKey,
 		input.phoneKeys.secretKey,
 	);
@@ -133,7 +138,7 @@ export function openHello(frame: HelloFrame, desktopSecret: Uint8Array): HelloIn
 	if (typeof token !== "string" || typeof name !== "string" || typeof build !== "string" || typeof inner.session !== "string") return null;
 	const session = fromB64(inner.session);
 	if (session === null || session.length !== nacl.box.publicKeyLength) return null;
-	return { token, name, build, session };
+	return { token, name, build, session, ask: inner.ask === true };
 }
 
 /** The desktop's answer to a good hello, and its session keys. `echo` is the phone's session public key. */
@@ -143,10 +148,11 @@ export function makeWelcome(input: {
 	echo: Uint8Array;
 	build: string;
 	stale: boolean;
+	commit?: Uint8Array;
 }): { frame: string; session: SessionKeys } {
 	const session = makeSessionKeys();
 	const { nonce, box } = sealJson(
-		{ t: "welcome", echo: b64(input.echo), session: b64(session.publicKey), build: input.build, stale: input.stale },
+		{ t: "welcome", echo: b64(input.echo), session: b64(session.publicKey), build: input.build, stale: input.stale, ...(input.commit ? { ask: b64(input.commit) } : {}) },
 		input.phoneKey,
 		input.desktopSecret,
 	);
@@ -176,7 +182,8 @@ export function openWelcome(text: string, desktopKey: Uint8Array, phoneSecret: U
 	if (inner.t !== "welcome" || typeof inner.build !== "string" || typeof inner.stale !== "boolean" || typeof inner.session !== "string") return null;
 	const session = fromB64(inner.session);
 	if (session === null || session.length !== nacl.box.publicKeyLength) return null;
-	return { t: "welcome", build: inner.build, stale: inner.stale, session };
+	const commit = typeof inner.ask === "string" ? fromB64(inner.ask) : null;
+	return { t: "welcome", build: inner.build, stale: inner.stale, session, ...(commit === null ? {} : { commit }) };
 }
 
 /** A sealed and opened side of one connection. `open` answers null when the socket must close. */

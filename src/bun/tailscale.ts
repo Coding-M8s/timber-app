@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import type { PhoneAway } from "../shared/phone/settings";
 
 /**
  * Tailscale for the phone bridge (issue 459): whether this computer is on a tailnet that offers HTTPS certificates,
@@ -32,6 +33,26 @@ export function readTailscaleStatus(json: unknown): TailscaleStatus {
 	return ipv4 === undefined ? { problem: null } : { name, ipv4 };
 }
 
+/** The systems of a phone, as `tailscale status --json` names them. */
+const PHONE_SYSTEMS: readonly string[] = ["iOS", "android"];
+
+/** Whether a phone of the tailnet is online, from the peers of `tailscale status --json`. Only yes or no leaves here. Pure. */
+function phoneOnline(peers: unknown): boolean {
+	if (typeof peers !== "object" || peers === null) return false;
+	return Object.values(peers).some(peer => {
+		const { OS, Online } = (typeof peer === "object" && peer !== null ? peer : {}) as Record<string, unknown>;
+		return Online === true && typeof OS === "string" && PHONE_SYSTEMS.includes(OS);
+	});
+}
+
+/** What "Use it away from home" asks of an installed Tailscale's status (issue 1224). Pure. */
+export function readTailscaleAway(json: unknown): Omit<PhoneAway, "installed"> {
+	const { BackendState, Peer } = (typeof json === "object" && json !== null ? json : {}) as Record<string, unknown>;
+	const signedIn = BackendState === "Running";
+	const status = readTailscaleStatus(json);
+	return { signedIn, certificates: "name" in status, phoneOnline: signedIn && phoneOnline(Peer) };
+}
+
 /** What running the program gave. `missing` is true when the program is not there at all. */
 export interface RunResult {
 	ok: boolean;
@@ -61,6 +82,8 @@ export type Certificate = { ok: true; cert: string; key: string } | { ok: false;
 
 export interface Tailscale {
 	status(): Promise<TailscaleStatus>;
+	/** How far this computer is with using Timber away from home. */
+	away(): Promise<PhoneAway>;
 	/** The certificate for the name, made or renewed by Tailscale into the folder. */
 	certificate(name: string): Promise<Certificate>;
 }
@@ -87,15 +110,23 @@ export function createTailscale(options: TailscaleOptions): Tailscale {
 		return last;
 	}
 
+	/** `tailscale status --json` as data, null when there is none to read. A stopped Tailscale may exit nonzero and still say so as JSON. */
+	async function statusJson(): Promise<{ installed: boolean; json: unknown }> {
+		const result = await run(["status", "--json"], STATUS_TIMEOUT_MS);
+		try {
+			return { installed: !result.missing, json: JSON.parse(result.stdout) };
+		} catch {
+			return { installed: !result.missing, json: null };
+		}
+	}
+
 	return {
 		async status() {
-			const result = await run(["status", "--json"], STATUS_TIMEOUT_MS);
-			// A stopped Tailscale may exit nonzero and still say so as JSON.
-			try {
-				return readTailscaleStatus(JSON.parse(result.stdout));
-			} catch {
-				return { problem: null };
-			}
+			return readTailscaleStatus((await statusJson()).json);
+		},
+		async away() {
+			const { installed, json } = await statusJson();
+			return { installed, ...readTailscaleAway(json) };
 		},
 		async certificate(name) {
 			const cert = join(folder, `${name}.crt`);

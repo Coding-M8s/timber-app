@@ -10,20 +10,22 @@ import {
 	type TerminalSubscription, isPhoneMethod, methodAsksAgain,
 } from "../shared/phone/methods";
 import type { TerminalOutput, TerminalSnapshot } from "../shared/terminal";
-import { type AppCode, OFFER_PATH, offerLink, publicOffer, formatCode } from "../shared/phone/offer";
+import { type AppCode, OFFER_PATH, offerLink, publicOffer } from "../shared/phone/offer";
+import { checkCode, commitment, makeCheckNonce } from "../shared/phone/check";
 import {
 	HELLO_TIMEOUT_MS, MAX_MESSAGE_BYTES, MAX_READS_IN_FLIGHT, PHONE_CLOSE, PHONE_PORT, PHONE_SOCKET_PATH, READS_BUSY, type PhoneAnswer, type PhoneRequest, parseRequest,
 } from "../shared/phone/protocol";
 import {
-	type Channel, type HelloFrame, createChannel, makeRefusal, makeWelcome, openHello, readHelloFrame,
+	type Channel, type HelloFrame, type HelloInner, b64, createChannel, fromB64, makeRefusal, makeWelcome, openHello, readHelloFrame,
 } from "../shared/phone/secure-channel";
-import { PERMISSION_REFUSED, type PhoneBridgeStatus, type PhoneOffer, type PhonePermission } from "../shared/phone/settings";
+import { PERMISSION_REFUSED, type PhoneAsks, type PhoneBridgeStatus, type PhoneOffer, type PhonePermission } from "../shared/phone/settings";
 import { type Clock, realClock } from "../shared/clock";
 import { FILE_ICONS_PATH } from "../shared/file-icons-path";
 import type { PhoneSaveResult } from "../shared/phone/file-saves";
 import { type PushState, type PushSubscriptionData } from "../shared/phone/push";
 import type { WatchedWorktree } from "../shared/phone/watch-params";
 import { type PhoneDevice, type PhonePairing, phonesNotified, sameSubscription } from "./phone-pairing";
+import { createPhoneAskDoor } from "./phone-asks";
 import type { PhoneFileSaves } from "./phone-file-saves";
 import type { PhoneAttempts } from "./phone-attempts";
 import type { PhoneClipStore } from "./phone-clips";
@@ -44,6 +46,12 @@ import type { ProblemReport } from "../shared/phone/reports";
  * opened. Only then does it count as a phone: an unused offer is spent, the
  * phone is connected, and its calls are answered. Every method off the
  * allowlist (src/shared/phone/methods.ts) is refused.
+ *
+ * A phone without a code asks to be allowed (issue 1224, ./phone-asks.ts).
+ * Its hello says so, the welcome commits to the desktop's part of a check,
+ * the phone answers with its own part, and both show the same six digits
+ * (src/shared/phone/check.ts). It counts as a phone only once the person
+ * presses Allow.
  *
  * A phone may follow a few terminals (issue 450). Subscribing answers the
  * scrollback with its `seq`, and every later part appended to it goes to
@@ -145,6 +153,8 @@ export interface PhoneBridgeOptions {
 	pairing: PhonePairing;
 	/** A phone connected, disconnected, paired, or was removed. */
 	onChange?: () => void;
+	/** The phones asking to be allowed changed (issue 1224). */
+	onAsks?: (asks: PhoneAsks) => void;
 	/** A phone shows this session (issue 827), so its notification is taken back. */
 	onSeen?: (session: string) => void;
 	/** The sessions that need the person now and were not seen, for `readPush` (issue 827), or null while that is not known yet. Null when left out. */
@@ -202,8 +212,12 @@ export interface PhoneBridge {
 	 * http one. A start that fails says why and leaves the http listener alone.
 	 */
 	secure(options: SecureOptions | null): { ok: true } | { ok: false; problem: string };
-	/** The pairing link and when it stops working. Makes a new offer and voids the one before. Throws when nothing listens. */
+	/** The pairing link and when it stops working. Makes a new offer, voids the one before, and lets phones ask. Throws when nothing listens. */
 	newOffer(): PhoneOffer;
+	/** Void the offer and stop taking asks: the Connect a phone dialog closed. */
+	endOffer(): void;
+	/** Allow or refuse a phone that asks. Throws when that ask is gone or the pairing could not be saved. */
+	answerAsk(id: string, allow: boolean): void;
 	/** Ids of the phones connected now. */
 	connectedIds(): Set<string>;
 	/** Pass an event on to every paired phone. A socket still pairing never gets one. A session that is gone is no longer followed. */
@@ -413,7 +427,10 @@ interface ShownAsk {
 }
 
 interface SocketState {
-	stage: "waiting" | "welcomed" | "paired";
+	/** `asking`: welcomed with no code, and its part of the check is awaited. `asked`: listed, for the person to answer. */
+	stage: "waiting" | "welcomed" | "asking" | "asked" | "paired";
+	/** The desktop's part of the check, while `asking`. */
+	nonce: Uint8Array | null;
 	subscriptions: Map<string, Subscription>;
 	timer: unknown;
 	/** While a followed terminal is behind: looks again every CATCH_UP_MS for an empty socket, beside Bun's drain. */
@@ -474,6 +491,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 
 	const connected = new Map<string, Socket>();
 	const waiting = new Set<Socket>();
+	const door = createPhoneAskDoor<Socket>({ end: socket => refuseAsk(socket), ...(options.onAsks && { onChange: options.onAsks }), clock });
 	let stopped = false;
 	/** Reads in flight, by method and params, so the same read asked again while it runs shares it. A write is never in here. */
 	const inFlight = new Map<string, Promise<unknown>>();
@@ -815,9 +833,6 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			return { revoked: true };
 		}
 		if (removed === null && pairing.canPair(deviceId, token)) return null;
-		// A wrong try at the offer counts toward voiding its short code.
-		const pending = pairing.offerFor(deviceId);
-		if (removed === null && pending !== null) pairing.offerMiss(pending);
 		return { revoked: false };
 	}
 
@@ -833,19 +848,81 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			socket.send(makeRefusal({ phoneKey: frame.phoneKey, desktopSecret: secret, echo: inner.session, revoked }));
 			socket.close(PHONE_CLOSE.refused, "Timber refused this phone.");
 		};
-		// The box opened, so the sender holds the desktop's key. That key is public (OFFER_PATH serves it); the secret is the token or the code. It is told this is of no use. Never a removal, unless it is the removed phone itself.
+		const welcome = (commit?: Uint8Array) => {
+			const made = makeWelcome({ phoneKey: frame.phoneKey, desktopSecret: secret, echo: inner.session, build, stale: inner.build !== build, ...(commit && { commit }) });
+			socket.send(made.frame);
+			if (inner.build !== build) return socket.close(PHONE_CLOSE.stale, "This page is of another build.");
+			socket.data.deviceId = frame.deviceId;
+			socket.data.name = cleanName(inner.name);
+			socket.data.token = inner.token;
+			socket.data.frame = frame;
+			socket.data.channel = createChannel(made.session, inner.session, "desktop");
+		};
+		// A phone that asks and is not known yet. One that is, as after a connection lost right after Allow, is welcomed like any other.
+		if (inner.ask && pairing.device(frame.deviceId) === null && pairing.revokedDevice(frame.deviceId) === null) return askHello(socket, frame, inner, welcome, refuse);
+		// The box opened, so the sender holds the desktop's key. That key is public (OFFER_PATH serves it); the secret is the token. It is told this is of no use. Never a removal, unless it is the removed phone itself.
 		const refused = whyRefused(frame, inner.token);
 		if (refused !== null) return refuse(refused.revoked);
-		const stale = inner.build !== build;
-		const welcome = makeWelcome({ phoneKey: frame.phoneKey, desktopSecret: secret, echo: inner.session, build, stale });
-		socket.send(welcome.frame);
-		if (stale) return socket.close(PHONE_CLOSE.stale, "This page is of another build.");
-		socket.data.stage = "welcomed";
-		socket.data.deviceId = frame.deviceId;
-		socket.data.name = cleanName(inner.name);
-		socket.data.token = inner.token;
-		socket.data.frame = frame;
-		socket.data.channel = createChannel(welcome.session, inner.session, "desktop");
+		welcome();
+		if (inner.build === build) socket.data.stage = "welcomed";
+	}
+
+	/** A hello that asks: a stale page is told before anything is counted, then the desktop commits to its part of the check. */
+	function askHello(socket: Socket, frame: HelloFrame, inner: HelloInner, welcome: (commit?: Uint8Array) => void, refuse: (revoked: boolean) => void): void {
+		if (inner.build !== build) return welcome();
+		if (!pairing.canAsk(frame.deviceId, inner.token) || !door.spend()) return refuse(false);
+		const nonce = makeCheckNonce();
+		welcome(commitment(frame.phoneKey, nonce));
+		socket.data.nonce = nonce;
+		socket.data.stage = "asking";
+	}
+
+	/** An asking phone's part of the check, or null when the frame is not one. */
+	function phoneNonceOf(payload: unknown): Uint8Array | null {
+		const { t, nonce } = (typeof payload === "object" && payload !== null ? payload : {}) as { t?: unknown; nonce?: unknown };
+		const bytes = t === "nonce" && typeof nonce === "string" ? fromB64(nonce) : null;
+		return bytes?.length === 32 ? bytes : null;
+	}
+
+	/** An asking phone's part of the check, which proves it holds its session: it is listed, and only then told the desktop's part. */
+	function askNonce(socket: Socket, payload: unknown): void {
+		const phoneNonce = phoneNonceOf(payload);
+		const nonce = socket.data.nonce;
+		const { deviceId, token, name } = socket.data;
+		const { phoneKey } = socket.data.frame!;
+		if (phoneNonce === null || nonce === null) return socket.close(PHONE_CLOSE.badMessage, "Send your part of the check first.");
+		const check = checkCode({ desktopKey: pairing.publicKey(), phoneKey, phoneNonce, desktopNonce: nonce });
+		// The wait for the person is the door's to time, and a listed ask holds none of the places of phones saying hello.
+		if (!pairing.canAsk(deviceId, token) || !door.list({ holder: socket, deviceId, phoneKey, token, name, check })) return refuseAsk(socket);
+		waiting.delete(socket);
+		if (socket.data.timer) clock.clear(socket.data.timer);
+		socket.data.stage = "asked";
+		sendSealed(socket, { t: "reveal", nonce: b64(nonce) });
+	}
+
+	/** Tell a phone that asked that it was not allowed, and let it go. */
+	function refuseAsk(socket: Socket): void {
+		sendSealed(socket, { t: "refused" });
+		socket.close(PHONE_CLOSE.refused, "This phone was not allowed.");
+	}
+
+	/** The person's answer. Nothing is saved for a phone before it. */
+	function answerAsk(id: string, allow: boolean): void {
+		const ask = door.take(id);
+		if (ask === null) throw new Error("That request is gone. Press Connect on the phone again.");
+		if (!allow) return refuseAsk(ask.holder);
+		let device: PhoneDevice | null;
+		try {
+			device = pairing.acceptAsk(ask.deviceId, ask.phoneKey, ask.name, ask.token);
+		} catch (error) {
+			refuseAsk(ask.holder);
+			throw new Error(`The pairing could not be saved: ${messageOf(error)}`);
+		}
+		if (device === null) {
+			refuseAsk(ask.holder);
+			throw new Error("That request is gone. Press Connect on the phone again.");
+		}
+		admit(ask.holder, device.id);
 	}
 
 	/** The phone's first session frame: only now does the socket count as a phone. */
@@ -875,6 +952,11 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			sendSealed(socket, { t: "refused" });
 			return socket.close(PHONE_CLOSE.refused, "This code was used or is too old.");
 		}
+		admit(socket, id);
+	}
+
+	/** This socket is the paired phone's live one from now on, and is told so. */
+	function admit(socket: Socket, id: string): void {
 		waiting.delete(socket);
 		if (socket.data.timer) clock.clear(socket.data.timer);
 		socket.data.stage = "paired";
@@ -952,14 +1034,13 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	const handleFetch = (request: Request, server: Bun.Server<SocketState>): Response | undefined => {
 		const url = new URL(request.url);
 		if (url.pathname === PHONE_SOCKET_PATH) {
-			const data: SocketState = { stage: "waiting", subscriptions: new Map(), catchTimer: null, timer: null, deviceId: "", name: "", token: "", frame: null, channel: null, owner: `phone-socket-${++socketCount}`, watching: null, lastHeard: clock.now() };
+			const data: SocketState = { stage: "waiting", subscriptions: new Map(), catchTimer: null, timer: null, deviceId: "", name: "", token: "", frame: null, nonce: null, channel: null, owner: `phone-socket-${++socketCount}`, watching: null, lastHeard: clock.now() };
 			if (server.upgrade(request, { data })) return undefined;
 			return new Response("Expected a WebSocket.", { status: 400 });
 		}
 		if (url.pathname === OFFER_PATH && request.method === "GET") {
-			const current = pairing.currentOffer();
-			if (current === null) return new Response("No code is on offer.", { status: 404, headers: { "cache-control": "no-store" } });
-			return Response.json(publicOffer(current), { headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+			if (!door.isOpen()) return new Response("No phone is being connected.", { status: 404, headers: { "cache-control": "no-store" } });
+			return Response.json(publicOffer({ publicKey: pairing.publicKey(), desktopName: pairing.desktopName }), { headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 		}
 		const file = request.method === "GET" ? files.get(url.pathname) : undefined;
 		if (file === undefined) return new Response("Not found.", { status: 404 });
@@ -993,6 +1074,9 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			const payload = socket.data.channel!.open(message);
 			if (payload === null) return void socket.close(PHONE_CLOSE.badMessage, "That message did not open.");
 			if (stage === "welcomed") return ready(socket, payload);
+			if (stage === "asking") return askNonce(socket, payload);
+			// A listed ask has nothing more to say.
+			if (stage === "asked") return void socket.close(PHONE_CLOSE.badMessage, "Wait for the computer.");
 			const request = parseRequest(JSON.stringify(payload));
 			if (request === null) return void socket.close(PHONE_CLOSE.badMessage, "That is not a request.");
 			void answer(socket, request);
@@ -1005,6 +1089,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			endSubscriptions(socket);
 			stopCatching(socket);
 			settleAsks(socket);
+			door.drop(socket);
 			waiting.delete(socket);
 			if (socket.data.timer) clock.clear(socket.data.timer);
 			// Replaced or not, the files this socket began that are not whole can never be finished.
@@ -1082,8 +1167,14 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			const made = pairing.newOffer();
 			const wifiLink = host === null ? null : offerLink("http", host, boundPort, made);
 			const link = secureServer === null ? wifiLink! : offerLink("https", secureName, secureServer.port ?? boundPort, made);
-			return { link, wifiLink, code: formatCode(made.code), expiresAt: made.expiresAt };
+			door.open();
+			return { link, wifiLink, expiresAt: made.expiresAt };
 		},
+		endOffer() {
+			pairing.endOffer();
+			door.close();
+		},
+		answerAsk,
 		connectedIds: () => new Set(connected.keys()),
 		send(event, data) {
 			forgetReads();
@@ -1138,6 +1229,8 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		},
 		stop() {
 			stopped = true;
+			door.close();
+			pairing.endOffer();
 			options.uploads?.stopped();
 			clock.stop(beat);
 			for (const socket of connected.values()) {

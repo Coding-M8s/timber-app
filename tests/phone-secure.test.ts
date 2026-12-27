@@ -15,6 +15,7 @@ function setup(first: { status: TailscaleStatus; certificate: Certificate }, sec
 			certificates += 1;
 			return state.certificate;
 		},
+		away: async () => ({ installed: true, signedIn: true, certificates: true, phoneOnline: false }),
 	};
 	let stops = 0;
 	const keeper = startSecureKeeper({

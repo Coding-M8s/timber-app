@@ -25,9 +25,9 @@ export const NEEDS_HOME_SCREEN = "On iPhone, notifications work in the Home Scre
 export const NO_PUSH = "This browser cannot show notifications from Timber.";
 export const PUSH_BLOCKED = "Notifications are blocked for Timber in this phone's settings.";
 
-const OPEN_HTTPS_STEP = "Open the https link from Settings, Phone on the desktop.";
+const OPEN_HTTPS_STEP = "On the computer, press Connect a phone, open Use it away from home, and scan its code.";
 /** The home-screen app keeps its own storage, and the code this page paired with is spent: it pairs with a new one. */
-const HOME_SCREEN_STEPS = ["Tap Share.", "Tap Add to Home Screen.", "Open Timber from the icon and pair with a new code from Settings, Phone on the desktop."];
+const HOME_SCREEN_STEPS = ["Tap Share.", "Tap Add to Home Screen.", "Open Timber from the icon. If it shows a Connect button, press Connect a phone on the computer, tap Connect, and press Allow."];
 
 /** What the page finds out about the phone to decide whether notifications can work (platform.ts gathers it). */
 export interface PushFacts {

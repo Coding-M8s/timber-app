@@ -558,6 +558,8 @@ export type DialogRequest =
 	 * as from Edit in the Workflows view (issue 831).
 	 */
 	| { kind: "settings"; section?: SettingsSection; repository?: string; group?: SettingsFocusGroup; workflow?: string; back?: RebaseWorktreeRequest }
+	/** Connect a phone (issue 1224). `back` returns to Settings, Phone when it closes. */
+	| { kind: "connect-phone"; back?: "settings" }
 	/** The command palette: every worktree and action, searched by typing. */
 	| { kind: "palette" }
 	/**

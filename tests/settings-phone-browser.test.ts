@@ -29,22 +29,20 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		await page?.close();
 	});
 
-	test("turning on shows the pairing code, a phone that pairs gets a card, and nothing overflows in a wide window or a narrow one", async () => {
-		expect(await page.evaluate<string[]>(TITLES)).toEqual(["Connection", "Paired phones", "Problem reports", "Phone notifications", "What phones may do"]);
+	test("turning on keeps the groups and shows no code here, a phone that pairs gets a card, and nothing overflows in a wide window or a narrow one", async () => {
+		expect(await page.evaluate<string[]>(TITLES)).toEqual(["Connection", "Connect a phone", "Paired phones", "Problem reports", "Phone notifications", "What phones may do"]);
 		expect(await page.evaluate<boolean>(`${button("Save")} == null && ${setting("Let phones edit files")}.disabled`)).toBe(true);
 		await page.evaluate(`${setting("Let phones connect")}.click()`);
-		await page.until(`${PANEL}.querySelector(".phone-qr path") != null`, "the QR code showed");
-		expect(await page.evaluate<string[]>(TITLES)).toEqual(["Connection", "Pair a phone", "Paired phones", "Problem reports", "Phone notifications", "What phones may do"]);
-		expect(await page.evaluate<boolean>(`${setting("Let phones edit files")}.disabled`)).toBe(false);
-		await page.evaluate(`${ENGINE}.setMockPhoneSecure("desk.tail1234.ts.net:7420")`);
-		await page.until(`${button("Use Wi-Fi address")} != null`, "the https address came up");
+		await page.until(`${setting("Let phones edit files")}.disabled === false`, "the connection came on");
+		expect(await page.evaluate<string[]>(TITLES)).toEqual(["Connection", "Connect a phone", "Paired phones", "Problem reports", "Phone notifications", "What phones may do"]);
+		expect(await page.evaluate<boolean>(`${PANEL}.querySelector(".phone-qr") == null`)).toBe(true);
 		await page.evaluate(`${ENGINE}.setMockPhonePush(${ENGINE}.pairMockPhone("A phone with quite a long name of its own"), true); ${ENGINE}.pairMockPhone("Pixel")`);
 		await page.until(`${CARDS}.length === 2 && ${button("Send test to A phone with quite a long name of its own")} != null`, "both phones got a card");
 		for (const width of [360, 1280]) {
 			await page.resize(width, 800);
 			expect(await page.evaluate<number>(`(() => {
 				const right = ${PANEL}.getBoundingClientRect().left + ${PANEL}.clientWidth;
-				return [...${PANEL}.querySelectorAll(".settings-group, .settings-rows > *, .phone-pair *, .settings-card, .button")].filter(element => element.getBoundingClientRect().right > right + 0.5).length;
+				return [...${PANEL}.querySelectorAll(".settings-group, .settings-rows > *, .settings-card, .button")].filter(element => element.getBoundingClientRect().right > right + 0.5).length;
 			})()`)).toBe(0);
 		}
 	}, 30_000);

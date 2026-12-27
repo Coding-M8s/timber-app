@@ -159,7 +159,7 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 	],
 	phone: [
 		...inGroup(PHONE_GROUPS.connection, ["Let phones connect"]),
-		{ label: PHONE_GROUPS.pair },
+		{ label: PHONE_GROUPS.pair, keywords: ["pair a phone", "qr code", "iphone", "android", "tailscale"] },
 		{ label: PHONE_GROUPS.paired },
 		{ label: PHONE_GROUPS.reports, keywords: ["bug", "report a problem", "copy path"] },
 		...inGroup(PHONE_GROUPS.notifications, ["Notify phones when an agent needs you", "Notify phones when an agent finishes", "Notify phones when a terminal rings its bell"]),

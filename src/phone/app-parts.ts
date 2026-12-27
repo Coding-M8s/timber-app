@@ -1,6 +1,7 @@
 import type { OpeningTab } from "./worktree-views";
 import type { Repository, Worktree } from "../shared/model";
-import { type OfferData, codeToken, readCode, readOffer, readPublicOffer } from "../shared/phone/offer";
+import { type OfferData, ownIdAndToken, readOffer, readPublicOffer } from "../shared/phone/offer";
+import { type SavedDesktop, newSavedDesktop } from "./saved-desktop";
 import type { Connection, SocketEngine } from "./socket-engine";
 
 /**
@@ -11,9 +12,11 @@ import type { Connection, SocketEngine } from "./socket-engine";
 
 /** What the page says when the same phone paired again in another tab. */
 export const TAKEN_OVER_REASON = "Timber is open in another tab on this phone. Come back to this tab to take over again.";
-export const USED_REASON = "This code was wrong, used, or is too old. Press New code in Settings, Phone on the desktop and scan again.";
+export const USED_REASON = "This phone was not allowed, or the code was used or is too old. On the computer, press Connect a phone, then scan the code or press Connect here.";
+/** What the page says when the desktop refused to allow this phone, or nobody answered (issue 1224). */
+export const NOT_ALLOWED_REASON = "The computer did not allow this phone. On the computer, press Connect a phone and keep it open, then press Connect again or scan its code.";
 export const REMOVED_REASON = "This phone was removed on the desktop.";
-export const UNKNOWN_REASON = "This desktop no longer knows this phone. Press New code in Settings, Phone on the desktop and scan again.";
+export const UNKNOWN_REASON = "This desktop no longer knows this phone. On the computer, press Connect a phone and scan its code again.";
 export const STALE_REASON = "This page is older than Timber on your desktop. Close this tab and open the link again.";
 export const BUSY_REASON = "Timber is busy with other connections. Try again in a moment.";
 
@@ -87,14 +90,17 @@ export const endsSetupWaits = (state: Connection["state"]): boolean => state ===
 
 /**
  * What a page back at the front does: nothing without a saved desktop, while
- * it connects, or on Confirm (the saved desktop is not the one being paired,
- * and connecting it would end Confirm), a quick read to check a socket that
+ * it connects, or while pairing on Confirm or the check screen (the saved
+ * desktop is not the one being paired, and connecting it would end that), a quick read to check a socket that
  * looks connected, else connect again.
  */
-export function comeBackStep(saved: object | null, state: Connection["state"] | undefined, confirming: boolean): "stay" | "probe" | "connect" {
-	if (saved === null || confirming || state === "connecting") return "stay";
+export function comeBackStep(saved: object | null, state: Connection["state"] | undefined, pairing: boolean): "stay" | "probe" | "connect" {
+	if (saved === null || pairing || state === "connecting") return "stay";
 	return state === "connected" ? "probe" : "connect";
 }
+
+/** Whether a screen is in the middle of pairing, where the page never connects by itself. */
+export const isPairingScreen = (screenName: string): boolean => screenName === "confirm" || screenName === "check";
 
 /** How long to wait before the next try to connect again, after `failures` tries that did not work: 1, 2, 4, 8, then every 15 seconds. */
 export function retryDelay(failures: number): number {
@@ -115,12 +121,12 @@ export interface ReconnectInput {
 /**
  * Whether the page connects again by itself. It does when the connection was lost (but not taken over by another tab),
  * could not be reached, or the desktop was busy, and there is a saved desktop, the page is in front, it is not on
- * Confirm or Welcome, and no demo runs. A connection being made is waited for, and one that worked is "connected",
+ * Confirm, the check screen, or Welcome, and no demo runs. A connection being made is waited for, and one that worked is "connected",
  * which starts the delays again. Refused, revoked, stale, and replaced never retry: a retry would prove nothing or take
  * the other tab's place.
  */
 export function reconnectWish({ hasSaved, connection, visible, screenName, demo }: ReconnectInput): ReconnectWish {
-	if (!hasSaved || !visible || demo || screenName === "confirm" || screenName === "welcome") return "off";
+	if (!hasSaved || !visible || demo || isPairingScreen(screenName) || screenName === "welcome") return "off";
 	if (connection.state === "connected") return "connected";
 	if (connection.state === "connecting") return "waiting";
 	if (connection.state === "unreachable" || connection.state === "busy") return "wants";
@@ -167,22 +173,21 @@ export function linkStep(text: string, origin: string): { elsewhere: string } | 
 	return { origin: read.origin, offer: read.offer };
 }
 
-/** What the page says when the desktop has no code on offer, or answers one this page cannot read. */
-export const NO_OFFER_REASON = "No code is on offer. Check that Settings, Phone on the desktop shows one, and that Let phones connect is on.";
-
-/** The short code in `text`, as the desktop made it, or null when `text` is not one (a link, say). */
-export const typedCode = (text: string): string | null => readCode(text);
+/** What the page says when the desktop takes no phones now, or answers what this page cannot read. */
+export const NO_OFFER_REASON = "The computer is not connecting a phone now. On the computer, press Connect a phone and keep it open, then press Connect again.";
 
 /**
- * The offer for a typed `code`, from what the desktop's OFFER_PATH answered at
- * `origin` (`answer` is the parsed JSON, or null when there was none): the
- * public part of its offer, and a token of the code's own. Confirm still
- * shows it, with the desktop's fingerprint, before anything is paired.
+ * The pairing a press of Connect asks with, from what the desktop's OFFER_PATH
+ * answered at `origin` (`answer` is the parsed JSON, or null when there was
+ * none): the desktop's key, and an id, token, and keys of this phone's own.
+ * The one kept from an ask that showed its check is used again for the same
+ * desktop, so a connection lost right after Allow asks nothing twice.
  */
-export function codeStepOffer(code: string, origin: string, answer: unknown): { origin: string; offer: OfferData & { endpoint: string } } | { reason: string } {
+export function askStep(origin: string, answer: unknown, kept: SavedDesktop | null): { pairing: SavedDesktop } | { reason: string } {
 	const published = readPublicOffer(answer);
 	if (published === null) return { reason: NO_OFFER_REASON };
-	return { origin, offer: { ...published, token: codeToken(code), endpoint: new URL(origin).host } };
+	const made = newSavedDesktop(origin, { ...published, ...ownIdAndToken() });
+	return { pairing: kept !== null && kept.asked === true && kept.origin === origin && kept.desktopKey === made.desktopKey ? kept : made };
 }
 
 /** What the page does about a tapped session's id now (issue 460), as `openedSessionStep` decides once it may. */
@@ -222,9 +227,9 @@ export function openedSessionStep(repositories: readonly Repository[] | null, se
 	return found === null ? "none" : { worktree: found.worktree.id };
 }
 
-/** The page is somewhere a tapped session cannot be opened: on the demo, Welcome, or Confirm. */
+/** The page is somewhere a tapped session cannot be opened: on the demo, Welcome, or a pairing screen. */
 export function openedAway(demoActive: boolean, screenName: string): boolean {
-	return demoActive || screenName === "welcome" || screenName === "confirm";
+	return demoActive || screenName === "welcome" || isPairingScreen(screenName);
 }
 
 /** The screens a tapped notification can end on. */
@@ -267,7 +272,7 @@ export function shownWorktree(repositories: readonly Repository[] | null, screen
 	return { ...found, session: screen.session, tab: screen.tab, restored, key: `${found.worktree.id}\0${screen.session ?? ""}\0${screen.tab ?? ""}` };
 }
 
-/** Whether the screen of this name has a header, whose surface the status bar's color follows. Welcome and Confirm have none. */
+/** Whether the screen of this name has a header, whose surface the status bar's color follows. Welcome and the pairing screens have none. */
 export function hasHeader(screen: string): boolean {
-	return screen !== "welcome" && screen !== "confirm";
+	return screen !== "welcome" && !isPairingScreen(screen);
 }

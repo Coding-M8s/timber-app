@@ -1,15 +1,15 @@
-import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { PHONE_GROUPS, describePhoneState, qrPath } from "../../phone-settings-format";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { PHONE_GROUPS, describePhoneState } from "../../phone-settings-format";
 import { useStore } from "../../store/react";
 import type { SavedPhoneReport } from "../../../shared/phone/reports";
-import type { PairedPhone, PhoneBridgeStatus, PhoneOffer, PhonePermission, PhoneTrigger } from "../../../shared/phone/settings";
+import type { PairedPhone, PhoneBridgeStatus, PhonePermission, PhoneTrigger } from "../../../shared/phone/settings";
 import { SettingsCard, SettingsGroup, SettingsPage, SettingsRows } from "./SettingsSection";
 import { UnlockKeysFor } from "./UnlockKeys";
 
 export interface PhoneSectionViewProps {
 	status: PhoneBridgeStatus;
-	/** The pairing link now on offer, or null before one is made. */
-	offer: PhoneOffer | null;
+	/** Open Connect a phone. */
+	onConnect: () => void;
 	phones: readonly PairedPhone[];
 	/** The problem reports phones sent, the newest first. */
 	reports: readonly SavedPhoneReport[];
@@ -22,12 +22,7 @@ export interface PhoneSectionViewProps {
 	unlock?: ReactNode;
 	/** What the last action did that is not a problem, such as a test sent, or null. */
 	note?: string | null;
-	/** Show the Wi-Fi link in the QR code and Copy link, though an https one is on offer. */
-	useWifi?: boolean;
-	onSwitchLink?: () => void;
 	onToggle: (enabled: boolean) => void;
-	onCopyLink: () => void;
-	onNewCode: () => void;
 	onRevoke: (id: string) => void;
 	/** Notify phones for one trigger (an agent needs the person, an agent finishes, a terminal rings its bell), or stop. */
 	onNotify: (trigger: PhoneTrigger, enabled: boolean) => void;
@@ -35,20 +30,6 @@ export interface PhoneSectionViewProps {
 	onPermission: (permission: PhonePermission, enabled: boolean) => void;
 	/** Send a test notification to a phone that has them on. */
 	onTest: (id: string) => void;
-}
-
-/** The link the QR code and Copy link use: the https one when the offer has it, unless the Wi-Fi one is asked for. */
-export function shownLink(offer: PhoneOffer, useWifi: boolean): string {
-	return useWifi && offer.wifiLink !== null ? offer.wifiLink : offer.link;
-}
-
-function QrCode({ link }: { link: string }) {
-	const { path, size } = useMemo(() => qrPath(link), [link]);
-	return (
-		<svg className="phone-qr" role="img" aria-label="QR code to pair a phone" viewBox={`0 0 ${size} ${size}`} width="152" height="152" shapeRendering="crispEdges">
-			<path d={path} fill="#000" />
-		</svg>
-	);
 }
 
 /** Where a phone reaches this desktop while the bridge runs: the https address, then the Wi-Fi one. */
@@ -158,42 +139,13 @@ function PermissionsGroup({ status, onPermission }: Pick<PhoneSectionViewProps, 
 	);
 }
 
-/** What the pair panel and its buttons need; the optional ones may be passed as undefined. */
-interface PairProps extends Pick<PhoneSectionViewProps, "status" | "offer" | "onCopyLink" | "onNewCode"> {
-	useWifi: boolean;
-	onSwitchLink: (() => void) | undefined;
-}
-
-function PairButtons({ status, offer, useWifi, onSwitchLink, onCopyLink, onNewCode }: PairProps) {
-	const canSwitch = offer !== null && offer.wifiLink !== null && status.secureAddress !== null && onSwitchLink !== undefined;
+/** The one button that connects a phone: it turns the connection on, so it works while that is off. */
+function ConnectGroup({ onConnect }: Pick<PhoneSectionViewProps, "onConnect">) {
 	return (
-		<div className="button-row">
-			<button type="button" className="button quiet" disabled={offer === null} onClick={onCopyLink}>Copy link</button>
-			<button type="button" className="button quiet" onClick={onNewCode}>New code</button>
-			{canSwitch && <button type="button" className="button quiet" onClick={onSwitchLink}>{useWifi ? "Use HTTPS address" : "Use Wi-Fi address"}</button>}
-		</div>
-	);
-}
-
-function PairGroup({ status, offer, useWifi, onSwitchLink, onCopyLink, onNewCode }: PairProps) {
-	return (
-		<SettingsGroup title={PHONE_GROUPS.pair} description="Open Timber on the phone and scan this code. A new code is made for each phone.">
+		<SettingsGroup title={PHONE_GROUPS.pair} description="Steps for an iPhone or an Android phone, on the same Wi-Fi. No code to type.">
 			<SettingsRows>
-				<div className="phone-pair">
-					{/* Black on white in every theme, so any phone camera reads it; the colors live here, beside the code, since the stylesheet has none of its own. */}
-					<div className="phone-qr-tile" style={{ background: "#fff" }}>{offer !== null && <QrCode link={shownLink(offer, useWifi)} />}</div>
-					<div className="phone-pair-text">
-						{offer !== null && (
-							<p className="phone-pair-line">Or type this code in the Timber app: <span className="mono phone-code">{offer.code}</span></p>
-						)}
-						{status.fingerprint !== null && (
-							<div className="phone-key">
-								<p className="phone-pair-line">This desktop's key: <span className="mono">{status.fingerprint}</span></p>
-								<p className="field-hint">The code holds this key, so the phone only talks to this desktop.</p>
-							</div>
-						)}
-						<PairButtons status={status} offer={offer} useWifi={useWifi} onSwitchLink={onSwitchLink} onCopyLink={onCopyLink} onNewCode={onNewCode} />
-					</div>
+				<div className="button-row">
+					<button type="button" className="button primary" onClick={onConnect}>Connect a phone</button>
 				</div>
 			</SettingsRows>
 		</SettingsGroup>
@@ -273,11 +225,11 @@ function ReportCard({ report, onCopyPath }: { report: SavedPhoneReport; onCopyPa
 }
 
 /** Settings, Phone as drawn from its data, so it can be tested without a window. Nothing here is saved with a Save: each action takes effect at once. */
-export function PhoneSectionView({ status, offer, phones, reports, onCopyPath, now, problem, unlock, note = null, useWifi = false, onSwitchLink, onToggle, onCopyLink, onNewCode, onRevoke, onNotify, onPermission, onTest }: PhoneSectionViewProps) {
+export function PhoneSectionView({ status, onConnect, phones, reports, onCopyPath, now, problem, unlock, note = null, onToggle, onRevoke, onNotify, onPermission, onTest }: PhoneSectionViewProps) {
 	return (
 		<SettingsPage title="Phone" description="Watch and control worktrees, sessions, and agents from your phone on the same Wi-Fi, or anywhere through Tailscale.">
 			<ConnectionGroup status={status} problem={problem} unlock={unlock} onToggle={onToggle} />
-			{status.running && <PairGroup status={status} offer={offer} useWifi={useWifi} onSwitchLink={onSwitchLink} onCopyLink={onCopyLink} onNewCode={onNewCode} />}
+			<ConnectGroup onConnect={onConnect} />
 			<PairedPhones phones={phones} now={now} note={note} onRevoke={onRevoke} onTest={onTest} />
 			<ProblemReports reports={reports} onCopyPath={onCopyPath} />
 			<NotifyGroup status={status} onNotify={onNotify} />
@@ -292,78 +244,29 @@ const messageOf = (error: unknown) => error instanceof Error ? error.message : S
 
 type AppStore = ReturnType<typeof useStore>;
 
-/** The pairing code on offer, and asking for a new one. */
-function useNewOffer(store: AppStore, alive: React.RefObject<boolean>, report: (problem: string) => void) {
-	const [offer, setOffer] = useState<PhoneOffer | null>(null);
-	const asking = useRef(false);
-
-	const newOffer = useCallback(async () => {
-		if (asking.current) return;
-		asking.current = true;
-		try {
-			const next = await store.newPhoneOffer();
-			if (alive.current) setOffer(next);
-		} catch (error) {
-			if (alive.current) report(`Could not make a pairing code: ${messageOf(error)}`);
-		} finally {
-			asking.current = false;
-		}
-	}, [store, alive, report]);
-
-	return { offer, setOffer, newOffer };
-}
-
-/** An offer when the bridge runs and none is on offer, and a new one when it runs out. */
-function useOfferLifecycle(running: boolean, offer: PhoneOffer | null, setOffer: (offer: PhoneOffer | null) => void, newOffer: () => Promise<void>) {
-	useEffect(() => {
-		if (!running) return setOffer(null);
-		if (offer === null) return void newOffer();
-		const timer = setTimeout(() => void newOffer(), Math.max(0, offer.expiresAt - Date.now()));
-		return () => clearTimeout(timer);
-	}, [running, offer, setOffer, newOffer]);
-}
-
 /** The bridge's status and the paired phones, read once and then kept as the main process says they change. */
-function usePhoneData(store: AppStore, newOffer: () => Promise<void>, alive: React.RefObject<boolean>) {
+function usePhoneData(store: AppStore, alive: React.RefObject<boolean>) {
 	const [status, setStatus] = useState<PhoneBridgeStatus>(NO_STATUS);
 	const [phones, setPhones] = useState<PairedPhone[]>([]);
-	const [useWifi, setUseWifi] = useState(false);
-	const phoneCount = useRef(0);
-	const secureAddress = useRef<string | null>(null);
 
 	useEffect(() => {
 		alive.current = true;
 		void (async () => {
 			const [nextStatus, nextPhones] = await Promise.all([store.phoneBridgeStatus(), store.listPhones()]);
 			if (!alive.current) return;
-			phoneCount.current = nextPhones.length;
-			secureAddress.current = nextStatus.secureAddress;
 			setStatus(nextStatus);
 			setPhones(nextPhones);
 		})();
-		const stop = store.onPhonesChanged(next => {
-			const more = next.length > phoneCount.current;
-			phoneCount.current = next.length;
-			setPhones(next);
-			// The offer was used by the phone that just paired.
-			if (more) void newOffer();
-		});
-		// The https address came up, went, or changed: the offer on screen is of the other scheme, so ask for one again.
-		const stopStatus = store.onPhoneStatusChanged(next => {
-			const schemeChanged = next.secureAddress !== secureAddress.current;
-			secureAddress.current = next.secureAddress;
-			setStatus(next);
-			if (next.secureAddress === null) setUseWifi(false);
-			if (schemeChanged && next.running) void newOffer();
-		});
+		const stop = store.onPhonesChanged(setPhones);
+		const stopStatus = store.onPhoneStatusChanged(setStatus);
 		return () => {
 			alive.current = false;
 			stop();
 			stopStatus();
 		};
-	}, [store, newOffer, alive]);
+	}, [store, alive]);
 
-	return { status, setStatus, phones, setPhones, phoneCount, secureAddress, useWifi, setUseWifi };
+	return { status, setStatus, phones, setPhones };
 }
 
 /** The saved reports, read once and then kept as the main process says they change. */
@@ -382,8 +285,8 @@ function usePhoneReports(store: AppStore) {
 }
 
 /** What each button in the section does, and what it says afterwards. Each takes effect at once. */
-function usePhoneActions(store: AppStore, data: ReturnType<typeof usePhoneData>, alive: React.RefObject<boolean>, newOffer: () => Promise<void>, offer: PhoneOffer | null, setProblem: (problem: string | null) => void) {
-	const { status, setStatus, phones, setPhones, phoneCount, secureAddress, useWifi } = data;
+function usePhoneActions(store: AppStore, data: ReturnType<typeof usePhoneData>, alive: React.RefObject<boolean>, setProblem: (problem: string | null) => void) {
+	const { status, setStatus, phones, setPhones } = data;
 	const [note, setNote] = useState<string | null>(null);
 
 	/** Run an action: clear what the last one said, and say a failure in the section unless the section is gone. */
@@ -399,9 +302,7 @@ function usePhoneActions(store: AppStore, data: ReturnType<typeof usePhoneData>,
 			setStatus(shown);
 			try {
 				const next = await ask();
-				if (!alive.current) return;
-				secureAddress.current = next.secureAddress;
-				setStatus(next);
+				if (alive.current) setStatus(next);
 			} catch (error) {
 				setStatus(status);
 				throw error;
@@ -425,38 +326,24 @@ function usePhoneActions(store: AppStore, data: ReturnType<typeof usePhoneData>,
 		onRevoke: (id: string) =>
 			act("Could not revoke the phone", async () => {
 				const left = await store.revokePhone({ id });
-				if (!alive.current) return;
-				phoneCount.current = left.length;
-				setPhones(left);
+				if (alive.current) setPhones(left);
 			}),
-		onNewCode: () => {
-			setProblem(null);
-			setNote(null);
-			void newOffer();
-		},
-		onCopyLink: () => {
-			if (offer !== null) void store.copyText(shownLink(offer, useWifi));
-		},
 	};
 }
 
 /**
- * Settings, Phone: whether phones may connect, the one-time pairing code, and
- * the paired phones. Each action goes through the store at once and an error
- * is shown in Connection. A new code is asked for when the bridge runs and
- * none is on offer, when the one on offer runs out, when New code is pressed,
- * and when a phone pairs with it.
+ * Settings, Phone: whether phones may connect, Connect a phone, and the
+ * paired phones. Each action goes through the store at once and an error is
+ * shown in Connection.
  */
 export function PhoneSection() {
 	const store = useStore();
 	const [now, setNow] = useState(() => Date.now());
 	const [problem, setProblem] = useState<string | null>(null);
 	const alive = useRef(true);
-	const { offer, setOffer, newOffer } = useNewOffer(store, alive, setProblem);
-	const data = usePhoneData(store, newOffer, alive);
-	useOfferLifecycle(data.status.running, offer, setOffer, newOffer);
+	const data = usePhoneData(store, alive);
 	const reports = usePhoneReports(store);
-	const actions = usePhoneActions(store, data, alive, newOffer, offer, setProblem);
+	const actions = usePhoneActions(store, data, alive, setProblem);
 
 	// "last seen" ages while the section stays open.
 	useEffect(() => {
@@ -467,7 +354,7 @@ export function PhoneSection() {
 	return (
 		<PhoneSectionView
 			status={data.status}
-			offer={offer}
+			onConnect={() => store.openDialog({ kind: "connect-phone", back: "settings" })}
 			phones={data.phones}
 			reports={reports}
 			onCopyPath={path => void store.copyText(path)}
@@ -475,14 +362,10 @@ export function PhoneSection() {
 			problem={problem}
 			unlock={<UnlockKeysFor part="phone" problem={data.status.problem} />}
 			note={actions.note}
-			useWifi={data.useWifi}
-			onSwitchLink={() => data.setUseWifi(wifi => !wifi)}
 			onToggle={actions.onToggle}
 			onNotify={actions.onNotify}
 			onPermission={actions.onPermission}
 			onTest={actions.onTest}
-			onCopyLink={actions.onCopyLink}
-			onNewCode={actions.onNewCode}
 			onRevoke={actions.onRevoke}
 		/>
 	);

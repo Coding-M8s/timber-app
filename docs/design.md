@@ -850,19 +850,10 @@ change them here first when they change.
     While locked keys are why the bridge is off, "Unlock keys" sits under the
     problem, as in About. An agent's key field and Connect Slack show it the
     same way, and Connect Slack starts again once the keys are there.
-  - "Pair a phone" ("Open Timber on the phone and scan this code. A new code
-    is made for each phone."), only while the bridge runs: a 168px white QR
-    tile with a 10px radius, drawn from the pairing link, beside "Or type
-    this code in the Timber app:" and the short code, `XXXX-XXXX`, in mono,
-    for a home-screen app that no camera link reaches (issue 459), then "This
-    desktop's key:" and the fingerprint in mono, with the hint "The code
-    holds this key, so the phone only talks to this desktop.", then the quiet
-    buttons "Copy link" and "New code". With an https address the QR code and
-    Copy link use it, and a third button, "Use Wi-Fi address" (then "Use
-    HTTPS address"), switches them to the same offer's http link, one QR code
-    at a time. In a window 560px wide or less the tile sits above the rest. A
-    new code is asked for when the bridge starts, when the last one runs out,
-    and when a phone pairs.
+  - "Connect a phone" ("Steps for an iPhone or an Android phone, on the same
+    Wi-Fi. No code to type."), shown whether the bridge runs or not: one filled
+    button, "Connect a phone", which opens [the dialog](#connect-a-phone-issue-1224)
+    (issue 1224). Closing it comes back here.
   - "Paired phones": a card per phone, in a list of that name, with its name
     and a danger Revoke button on top and, below, "Connected now" or "Last
     seen" and how long ago. A phone with notifications on shows
@@ -5780,6 +5771,39 @@ plan, has a "Race" box.
   dangerous one, and Cancel has the focus. The saved repository list stays
   unless a box is ticked. Repositories and worktrees are never touched.
 
+## Connect a phone (issue 1224)
+
+Opened by the button in Settings, Phone, and by "Connect a phone" in the
+command palette. A dialog 600px wide, titled "Connect a phone", that scrolls
+inside itself with its foot kept in view. Opening it turns "Let phones
+connect" on. From the top:
+
+- What is wrong, in the danger color, when the bridge has a problem or an
+  action failed, with "Unlock keys" when locked keys are the reason.
+- **"Allow this phone?"**, only while a phone asks: an outlined box with a row
+  per phone, its name, its six digits in 28px mono, "Allow only if your phone
+  shows 482 915.", and "Don't allow" (quiet) and "Allow" (filled). Allow
+  cannot be pressed for a second after its row appears or moves, and never has
+  the focus by itself. With more than one row it says more than one device is
+  asking.
+- "iPhone is connected." for each phone that paired since it opened.
+- The QR code of the Wi-Fi address (168px white tile), beside "Put the phone
+  on the same Wi-Fi as this computer, and scan this code with its camera.",
+  the computer's key, how to connect without a camera, and the quiet buttons
+  "Copy link" and "New code". In a window 560px wide or less the tile sits
+  above the rest.
+- "iPhone or Android?", two radio buttons, neither chosen at first, then that
+  phone's four steps, each beside a small line drawing of a phone, and "These
+  are drawings, not screenshots: your phone may look a little different."
+- What plain Wi-Fi cannot do: notifications and Timber's microphone button.
+- "Not working?", closed: another Wi-Fi, a firewall (with its commands and
+  Copy), an expired code, Tailscale off, and Allow not showing.
+- "Use it away from home (optional)", closed: what Tailscale adds; each step
+  with a check mark or an empty circle and what to do; "Check again"; and,
+  once Timber has its HTTPS address, that address's QR code.
+- At the foot, "Keep this open until the phone is connected. "Let phones
+  connect" stays on after you close it." and Close.
+
 ## Phone
 
 The phone page (issues 449, 450, 451, 453, 454, 456, 457, 816, 818, 822, 912,
@@ -5855,7 +5879,9 @@ and its order, laid out for little height:
 - Welcome and Confirm have two columns: the logo, title, and words (on
   Confirm the card) on the left, what to fill in and press on the right, so
   every button shows without scrolling. Where the screen is at most 350px
-  high, why Welcome shows (issue 860) takes the place of its lead text.
+  high, why Welcome shows (issue 860) takes the place of its lead text, the
+  pasted link's field shares a row with Open link, and the demo's note is left
+  out (issue 1224).
 - Settings keeps its rows one under another, as upright, and scrolls.
 - The Terminal's one key row (44px high) runs the whole width, with the dictation
   line and then the attached files above it. The files show one row (58px) and one line of
@@ -5938,27 +5964,33 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   between items. The 64px logo with radius 16; "Your worktrees and agents,
   on your phone" in 26px semibold, line height 1.2; "Pair with Timber on your
   desktop to watch sessions, answer agents, and ship from anywhere."
-  in 15px `text2`. Then, pushed to the foot: "To pair, open
-  Settings, Phone on the desktop and scan its code with your phone's
-  camera, or type the short code under it." in 13px `text2`; the field "Or
-  type the code, or paste the link" (placeholder "XXXX-XXXX or https://…")
-  with a 48px
-  Connect button; the 48px second button "Try the demo" (the same size and
-  label size as Connect, in regular weight, transparent, with a 1px `line`
-  border and its label in `text`); and "The demo runs on sample
-  repositories. Nothing leaves the phone." in 12px `text3`, centered. It has
-  no connection label. A pasted link that is not one Timber made says why
-  under the field. A typed code reads the desktop's offer and opens Confirm
-  like a scanned one; with no code on offer it says "No code is on offer.
-  Check that Settings, Phone on the desktop shows one, and that Let phones
-  connect is on."
+  in 15px `text2`. Then, pushed to the foot: "On your computer, press
+  Connect a phone. Then scan its code with this phone's camera, or press
+  Connect here." in 13px `text2`; why the last try did not pair, if it did
+  not; the 48px filled button "Connect"; the field "Or paste a link from the
+  computer" (placeholder "http://…") with a small outlined "Open link"; the
+  48px second button "Try the demo" (the same size as Connect, in regular
+  weight, transparent, with a 1px `line` border and its label in `text`);
+  and "The demo runs on sample repositories. Nothing leaves the phone." in
+  12px `text3`, centered. It has no connection label. A pasted link that is
+  not one Timber made says why above Connect. Connect asks the computer
+  (issue 1224); when the computer is not connecting a phone it says "The
+  computer is not connecting a phone now. On the computer, press Connect a
+  phone and keep it open, then press Connect again."
+- **Check** (issue 1224), after Connect, laid out as Confirm: the 56px logo,
+  "Press Allow on your computer" in 22px semibold, "Asking your computer…"
+  until the digits are known, then the six digits as "482 915" in 40px mono,
+  centered, and "Continue only if your computer shows the same digits. If it
+  shows others, press Don't allow there." in 13px `text2`. At the foot,
+  Cancel. After a no, or no answer, it says why in the danger color and
+  offers the filled "Connect again".
 - **Confirm**, for a scanned or pasted code, before anything goes over the
   network: the 56px logo, "Pair with this desktop?" in 22px semibold, and a
   card of three rows divided by the line color: Desktop (the desktop's
   name), Address (its `host:port` in mono), and Key (the fingerprint in
   mono). Under the card, an 18px lock in the untracked color and "Everything
   between this phone and the desktop is encrypted with the key from the QR
-  code. Check the key matches Settings, Phone on the desktop." Pair is the
+  code. Check the key matches the one under Connect a phone on the computer." Pair is the
   filled button and Cancel the outlined one; Cancel saves nothing and goes
   back to Welcome, or to Workspace on a phone already paired. A refused pairing says why above the buttons.
 - When Welcome opens because nothing is saved (issue 860), a 13px `text2` line
@@ -5970,8 +6002,9 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   opens already paired." and Close, which hides it for good. Once the app's
   code runs out it asks to load the page again, with Reload.
 - Pairing messages, in plain words under the field or the Confirm card:
-  "This code was wrong, used, or is too old. Press New code in Settings,
-  Phone on the desktop and scan again." for a refused code, "This phone was removed
+  "This phone was not allowed, or the code was used or is too old. On the
+  computer, press Connect a phone, then scan the code or press Connect
+  here." for a refused code, "This phone was removed
   on the desktop." for a removed one, which also sends the page back to
   Welcome, and "Could not reach Timber at <host>. Check that Let phones
   connect is on in Settings, Phone and that this phone is on the same

@@ -1,19 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PhoneSectionView, shownLink, type PhoneSectionViewProps } from "../src/mainview/components/settings/PhoneSection";
+import { PhoneSectionView, type PhoneSectionViewProps } from "../src/mainview/components/settings/PhoneSection";
 import { SETTINGS_NAV_GROUPS, SETTINGS_SECTION_LABELS } from "../src/mainview/shell";
 import { SETTINGS_SECTIONS } from "../src/mainview/store/state";
 
 const NOW = Date.UTC(2026, 5, 15, 12, 0, 0);
 const OFF = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, issues: false, removal: false } };
 const ON = { enabled: true, running: true, address: "192.168.1.24:7420", problem: null, fingerprint: "7K3Q · M9XD · 2RT8", secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, issues: false, removal: false } };
-const OFFER = { link: "http://192.168.1.24:7420/#offer", wifiLink: "http://192.168.1.24:7420/#offer", code: "7K3Q-M9XD", expiresAt: NOW + 600_000 };
 const SECURE = { ...ON, secureAddress: "desk.tail1234.ts.net:7420" };
-const SECURE_OFFER = { ...OFFER, link: "https://desk.tail1234.ts.net:7420/#offer" };
 
 const noop = () => {};
 const props = (more: Partial<PhoneSectionViewProps> = {}): PhoneSectionViewProps => ({
-	status: OFF, offer: null, phones: [], reports: [], onCopyPath: noop, now: NOW, problem: null, onToggle: noop, onCopyLink: noop, onNewCode: noop, onRevoke: noop, onNotify: noop, onPermission: noop, onTest: noop, ...more,
+	status: OFF, onConnect: noop, phones: [], reports: [], onCopyPath: noop, now: NOW, problem: null, onToggle: noop, onRevoke: noop, onNotify: noop, onPermission: noop, onTest: noop, ...more,
 });
 const view = (more: Partial<PhoneSectionViewProps> = {}) => renderToStaticMarkup(<PhoneSectionView {...props(more)} />);
 
@@ -24,15 +22,14 @@ describe("Settings, Phone", () => {
 		expect(SETTINGS_NAV_GROUPS.find(group => group.label === "Workflow")?.sections.slice(-3)).toEqual(["shortcuts", "phone", "speech"]);
 	});
 
-	test("shows the title, the intro, and an unchecked box by default, with no pairing parts", () => {
+	test("shows the title, the intro, an unchecked box by default, and the one button that connects a phone", () => {
 		const markup = view();
 		expect(markup).toContain(">Phone</h3>");
 		expect(markup).toContain("Watch and control worktrees, sessions, and agents from your phone on the same Wi-Fi, or anywhere through Tailscale.");
 		expect(markup).toContain("Let phones connect");
 		expect(markup).not.toContain("checked");
 		expect(markup).not.toContain("<svg");
-		expect(markup).not.toContain("Copy link");
-		expect(markup).not.toContain("New code");
+		expect(markup).toContain('<button type="button" class="button primary">Connect a phone</button>');
 		expect(markup).toContain("No phones paired yet.");
 	});
 
@@ -40,16 +37,17 @@ describe("Settings, Phone", () => {
 	/** The markup of one group, from its heading to the next one's. */
 	const groupOf = (markup: string, title: string) => markup.split('<div role="group"').find(part => part.includes(`settings-group-title">${title}<`))!;
 
-	test("opens with the shared header and no Save, and shows its groups in order, Pair a phone while the bridge runs (issue 597)", () => {
+	test("opens with the shared header and no Save, and shows its groups in order (issue 597)", () => {
 		expect(view()).toContain('<header class="settings-section-head"><h3');
 		expect(view()).not.toContain("<form");
 		expect(view()).not.toContain(">Save<");
-		expect(titles(view())).toEqual(["Connection", "Paired phones", "Problem reports", "Phone notifications", "What phones may do"]);
-		expect(titles(view({ status: ON, offer: OFFER }))).toEqual(["Connection", "Pair a phone", "Paired phones", "Problem reports", "Phone notifications", "What phones may do"]);
+		const groups = ["Connection", "Connect a phone", "Paired phones", "Problem reports", "Phone notifications", "What phones may do"];
+		expect(titles(view())).toEqual(groups);
+		expect(titles(view({ status: ON }))).toEqual(groups);
 	});
 
 	test("every setting is the shared switch, and the addresses sit outside the switch's label (issue 597)", () => {
-		const markup = view({ status: SECURE, offer: SECURE_OFFER });
+		const markup = view({ status: SECURE });
 		const inputs = markup.match(/<input[^>]*>/g)!;
 		expect(inputs).toHaveLength(9);
 		expect(inputs.every(input => input.includes('role="switch"'))).toBe(true);
@@ -70,57 +68,33 @@ describe("Settings, Phone", () => {
 	});
 
 	test("each paired phone is a card, and the buttons use the shared styles (issue 597)", () => {
-		const markup = view({ status: ON, offer: OFFER, phones: [{ id: "a", name: "iPhone", connected: true, lastSeen: NOW, push: true }] });
+		const markup = view({ status: ON, phones: [{ id: "a", name: "iPhone", connected: true, lastSeen: NOW, push: true }] });
 		expect(markup).toContain('<ul class="settings-cards" aria-label="Paired phones"><li class="settings-card">');
 		expect(markup).toContain('class="button danger" aria-label="Revoke iPhone"');
 		expect(markup).toContain('class="button quiet" aria-label="Send test to iPhone"');
-		expect(markup.match(/<button[^>]*>/g)!.every(button => /class="button (quiet|danger)"/.test(button))).toBe(true);
+		expect(markup.match(/<button[^>]*>/g)!.every(button => /class="button (quiet|danger|primary)"/.test(button))).toBe(true);
 	});
 
-	test("while running shows the address, the QR code, the key, and the buttons", () => {
-		const markup = view({ status: ON, offer: OFFER });
+	test("while running shows the address, and leaves the code to Connect a phone", () => {
+		const markup = view({ status: ON });
 		expect(markup).toContain("checked");
 		expect(markup).toContain("192.168.1.24:7420");
-		expect(markup).toContain('aria-label="QR code to pair a phone"');
-		expect(markup).toContain("<path");
-		expect(markup).toContain("Pair a phone");
-		expect(markup).toContain("Open Timber on the phone and scan this code. A new code is made for each phone.");
-		expect(markup).toContain("This desktop&#x27;s key");
-		expect(markup).toContain("The code holds this key, so the phone only talks to this desktop.");
-		expect(markup).toContain("7K3Q · M9XD · 2RT8");
-		expect(markup).toContain("Copy link");
-		expect(markup).toContain("New code");
-		expect(markup).not.toContain("#offer");
+		expect(markup).not.toContain("<svg");
+		expect(markup).not.toContain("Copy link");
+		expect(markup).not.toContain("New code");
 	});
 
-	test("shows the short code under the QR code, in mono", () => {
-		const markup = view({ status: ON, offer: OFFER });
-		expect(markup).toContain("Or type this code in the Timber app:");
-		expect(markup).toContain('<span class="mono phone-code">7K3Q-M9XD</span>');
-		expect(view({ status: ON, offer: null })).not.toContain("Or type this code");
-	});
-
-	test("with an https address, it is shown beside the Wi-Fi one, and the switch is offered", () => {
-		const markup = view({ status: SECURE, offer: SECURE_OFFER });
+	test("with an https address, it is shown beside the Wi-Fi one", () => {
+		const markup = view({ status: SECURE });
 		expect(markup).toContain("https://desk.tail1234.ts.net:7420");
 		expect(markup).toContain("192.168.1.24:7420");
-		expect(view({ status: SECURE, offer: SECURE_OFFER, onSwitchLink: noop })).toContain(">Use Wi-Fi address</button>");
-		expect(view({ status: SECURE, offer: SECURE_OFFER, useWifi: true, onSwitchLink: noop })).toContain(">Use HTTPS address</button>");
-		expect(view({ status: ON, offer: OFFER, onSwitchLink: noop })).not.toContain("Use Wi-Fi address");
-	});
-
-	test("the QR code and Copy link use the https link, or the Wi-Fi one when asked", () => {
-		expect(shownLink(SECURE_OFFER, false)).toBe("https://desk.tail1234.ts.net:7420/#offer");
-		expect(shownLink(SECURE_OFFER, true)).toBe("http://192.168.1.24:7420/#offer");
-		expect(shownLink({ ...SECURE_OFFER, wifiLink: null }, true)).toBe("https://desk.tail1234.ts.net:7420/#offer");
 	});
 
 	test("a Tailscale problem is a plain note, not an alert, and the Wi-Fi pairing stays", () => {
 		const note = "Tailscale is on, but HTTPS certificates are off for this tailnet.";
-		const markup = view({ status: { ...ON, secureProblem: note }, offer: OFFER });
+		const markup = view({ status: { ...ON, secureProblem: note } });
 		expect(markup).toContain(`<span class="field-hint">${note}</span>`);
 		expect(markup).not.toContain('role="alert"');
-		expect(markup).toContain("Copy link");
 	});
 
 	test("a home-screen app's row says which phone added it, and a phone paired by the code says nothing of it (issue 860)", () => {
@@ -260,7 +234,7 @@ describe("Settings, Phone", () => {
 	});
 
 	test("no em dash in the section", () => {
-		expect(view({ status: ON, offer: OFFER, phones: [{ id: "a", name: "iPhone", connected: false, lastSeen: null, push: false }] })).not.toContain(String.fromCharCode(0x2014));
+		expect(view({ status: ON, phones: [{ id: "a", name: "iPhone", connected: false, lastSeen: null, push: false }] })).not.toContain(String.fromCharCode(0x2014));
 	});
 });
 

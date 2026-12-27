@@ -1,12 +1,12 @@
 import { messageOf } from "../shared/error-message";
 import type { PhoneEngine } from "../shared/phone/methods";
 import type { TerminalChange } from "../shared/terminal";
-import { FORGET_REASONS, REMOVED_REASON, STALE_REASON, endsSetupWaits, failureReason, forgetReload, reloadsOnce, settleStep } from "./app-parts";
+import { FORGET_REASONS, NOT_ALLOWED_REASON, REMOVED_REASON, STALE_REASON, endsSetupWaits, failureReason, forgetReload, reloadsOnce, settleStep } from "./app-parts";
 import { type ConnectionLog, type LogFacts, followConnection } from "./connection-log";
 import { LEFT_NOTE } from "./home-screen";
 import type { PhonePlatform } from "./platform";
 import { type SavedDesktop, anotherDesktop, parseSavedDesktop, serializeSavedDesktop } from "./saved-desktop";
-import type { Connection, SocketEngine } from "./socket-engine";
+import type { Asking, Connection, SocketEngine } from "./socket-engine";
 import type { WorkspaceReads } from "./workspace-reads";
 
 /**
@@ -73,7 +73,7 @@ export type DesktopReads = Pick<WorkspaceReads<PhoneEngine>, "reload" | "fetchCh
 
 export interface CurrentDesktopOptions {
 	platform: Pick<PhonePlatform, "secret" | "pending" | "left" | "homeScreen">;
-	createSocketEngine: (saved: SavedDesktop) => SocketEngine;
+	createSocketEngine: (saved: SavedDesktop, ask?: Asking) => SocketEngine;
 	createDemoEngine: () => Promise<PhoneEngine>;
 	/** Got lazily, since the reads ask this module for the engine. */
 	reads: () => DesktopReads;
@@ -103,6 +103,12 @@ export interface CurrentDesktop {
 	keep: (kept: Kept) => () => void;
 	/** Connect to `saved`, in place of the demo or another socket. `asked`: Pair on Confirm asked for it. */
 	connect: (saved: SavedDesktop, asked: boolean) => Promise<Outcome>;
+	/**
+	 * Ask the desktop to allow this phone (issue 1224), with a pairing made for it. `told` gets the check to show. The
+	 * pairing is kept as pending only from then on, so nothing is kept of an ask that never showed one, and only a
+	 * press of Connect asks: a later connect of a kept one says hello as any paired phone does.
+	 */
+	ask: (pairing: SavedDesktop, told: (check: string) => void) => Promise<Outcome>;
 	/** Start the demo, in place of any desktop, once its engine has loaded. */
 	startDemo: () => Promise<DemoOutcome>;
 	/** Leave the demo, or a start of it still loading. Nothing else changes. */
@@ -231,7 +237,9 @@ export function createCurrentDesktop(options: CurrentDesktopOptions): CurrentDes
 		if (!isPending(connected)) return false;
 		// Where the person left off was in the worktrees of the desktop saved before, if another (issue 911).
 		if (anotherDesktop(savedDesktop(), connected)) run(each => each.replaced?.());
-		const saved = platform.secret.set(serializeSavedDesktop(connected));
+		// The mark of an ask is of the pairing under way only.
+		const { asked: _, ...paired } = connected;
+		const saved = platform.secret.set(serializeSavedDesktop(paired));
 		platform.pending.clear();
 		platform.left.clear();
 		set({ notKept: !saved });
@@ -280,18 +288,47 @@ export function createCurrentDesktop(options: CurrentDesktopOptions): CurrentDes
 		return { outcome: "connected" };
 	};
 
-	const connect = async (saved: SavedDesktop, asked: boolean): Promise<Outcome> => {
-		// A desktop wins over the demo, even one still loading.
-		leaveDemo();
-		endEngine();
-		if (asked) run(each => each.pairing?.());
-		const next = options.createSocketEngine(saved);
-		// Pair on Confirm keeps the desktop as pending, and so does a home-screen app that pairs by its own code with no Confirm screen.
-		held = { kind: "socket", engine: next, socket: next, key: saved.desktopKey, stops: [...wire(next), watch(next, isPending(saved))] };
+	/** Make `saved`'s socket the held one, in place of any, and connect it. `pairing`: a refusal is of the pairing code. Null when another came first. */
+	const open = async (saved: SavedDesktop, pairing: boolean, ask?: Asking): Promise<Connection | null> => {
+		const next = options.createSocketEngine(saved, ask);
+		held = { kind: "socket", engine: next, socket: next, key: saved.desktopKey, stops: [...wire(next), watch(next, pairing)] };
 		set({ held: "socket", connection: next.connection() });
 		const result = await next.connect();
-		if (held?.socket !== next) return GONE;
-		return settle(result, saved, asked);
+		return held?.socket === next ? result : null;
+	};
+
+	/** A desktop wins over the demo, even one still loading, and over the socket held before. */
+	const clearFor = (pairing: boolean) => {
+		leaveDemo();
+		endEngine();
+		if (pairing) run(each => each.pairing?.());
+	};
+
+	const connect = async (saved: SavedDesktop, asked: boolean): Promise<Outcome> => {
+		clearFor(asked);
+		// Pair on Confirm keeps the desktop as pending, and so does a home-screen app that pairs by its own code with no Confirm screen.
+		const result = await open(saved, isPending(saved));
+		return result === null ? GONE : settle(result, saved, asked);
+	};
+
+	const ask = async (pairing: SavedDesktop, told: (check: string) => void): Promise<Outcome> => {
+		clearFor(true);
+		const record: SavedDesktop = { ...pairing, asked: true };
+		const result = await open(pairing, true, {
+			shownBefore: isPending(pairing),
+			onCheck: check => {
+				platform.pending.set(serializeSavedDesktop(record));
+				told(check);
+			},
+		});
+		if (result === null) return GONE;
+		// A no costs only this pairing: there may be none kept yet, and never the saved desktop.
+		if (result.state === "refused") {
+			platform.pending.clear();
+			drop();
+			return { outcome: "refused", reason: NOT_ALLOWED_REASON, dropped: true };
+		}
+		return settle(result, pairing, true);
 	};
 
 	const startDemo = async (): Promise<DemoOutcome> => {
@@ -338,6 +375,7 @@ export function createCurrentDesktop(options: CurrentDesktopOptions): CurrentDes
 			return () => void kept.delete(each);
 		},
 		connect,
+		ask,
 		startDemo,
 		leaveDemo,
 		cancelPairing,

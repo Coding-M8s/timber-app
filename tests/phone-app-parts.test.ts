@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
-	NO_OFFER_REASON, TAKEN_OVER_REASON, hasHeader, answersWithin, codeStepOffer, comeBackStep, endsSetupWaits, findWorktree, forgetReload, openedAway, openedEffectPlan, openedEffectStep, openedSessionStep, settledRead, shownWorktree, socketHeld, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem,
+	NO_OFFER_REASON, TAKEN_OVER_REASON, hasHeader, answersWithin, askStep, comeBackStep, endsSetupWaits, findWorktree, forgetReload, openedAway, openedEffectPlan, openedEffectStep, openedSessionStep, settledRead, shownWorktree, socketHeld, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, workspaceProblem,
 } from "../src/phone/app-parts";
 import nacl from "tweetnacl";
-import { codeOfToken, publicOffer } from "../src/shared/phone/offer";
+import { publicOffer } from "../src/shared/phone/offer";
+import type { SavedDesktop } from "../src/phone/saved-desktop";
 import type { Repository } from "../src/shared/model";
 
 const memory = () => {
@@ -120,30 +121,39 @@ describe("a link", () => {
 	});
 });
 
-describe("a typed code", () => {
+describe("what a press of Connect asks with", () => {
+	const unasked = ({ asked: _, ...rest }: SavedDesktop): SavedDesktop => rest;
 	const origin = "http://10.0.0.2:7420";
-	const published = publicOffer({ publicKey: nacl.box.keyPair().publicKey, deviceId: "d".repeat(16), token: "", desktopName: "Desk" });
+	const published = publicOffer({ publicKey: nacl.box.keyPair().publicKey, desktopName: "Desk" });
+	const pairing = (answer: unknown, kept: SavedDesktop | null = null, at = origin) => {
+		const step = askStep(at, answer, kept);
+		if (!("pairing" in step)) throw new Error(step.reason);
+		return step.pairing;
+	};
 
-	test("is read however it is typed, and a link or other text is not a code", () => {
-		expect(typedCode("abcd-efgh")).toBe("ABCDEFGH");
-		expect(typedCode(" 0o1i lLzz ")).toBe("001111ZZ");
-		expect(typedCode("http://10.0.0.2:7420/#abc")).toBeNull();
-		expect(typedCode("ABCD-EFG")).toBeNull();
-		expect(typedCode("")).toBeNull();
+	test("is the desktop's key, and an id, token, and keys of its own each time", () => {
+		const first = pairing(published);
+		const second = pairing(published);
+		expect(first).toMatchObject({ origin, desktopKey: published.publicKeyB64, desktopName: "Desk" });
+		for (const each of ["deviceId", "deviceToken", "phoneSecretKey"] as const) expect(first[each]).not.toBe(second[each]);
 	});
 
-	test("makes the offer for Confirm from the desktop's public offer, with a token that holds the code and is its own", () => {
-		const first = codeStepOffer("ABCDEFGH", origin, published);
-		const second = codeStepOffer("ABCDEFGH", origin, published);
-		if (!("offer" in first) || !("offer" in second)) throw new Error("expected offers");
-		expect(first.origin).toBe(origin);
-		expect(first.offer).toMatchObject({ endpoint: "10.0.0.2:7420", deviceId: published.deviceId, desktopName: "Desk" });
-		expect(codeOfToken(first.offer.token)).toBe("ABCDEFGH");
-		expect(first.offer.token).not.toBe(second.offer.token);
+	test("is the kept one only for the desktop and address whose check it showed", () => {
+		const kept: SavedDesktop = { ...pairing(published), asked: true };
+		expect(pairing(published, kept)).toBe(kept);
+		expect(pairing(published, unasked(kept)).deviceId).not.toBe(kept.deviceId);
+		expect(pairing(publicOffer({ publicKey: nacl.box.keyPair().publicKey, desktopName: "Desk" }), kept).deviceId).not.toBe(kept.deviceId);
+		expect(pairing(published, kept, "http://10.0.0.3:7420").deviceId).not.toBe(kept.deviceId);
 	});
 
-	test("says there is no code on offer when the desktop answered nothing it made", () => {
-		for (const answer of [null, {}, "x", { ...published, v: 2 }, { ...published, publicKeyB64: "AA==" }]) expect(codeStepOffer("ABCDEFGH", origin, answer)).toEqual({ reason: NO_OFFER_REASON });
+	test("says the computer is not connecting a phone when it answered nothing it made", () => {
+		for (const answer of [null, {}, "x", { ...published, v: 2 }, { ...published, publicKeyB64: "AA==" }]) expect(askStep(origin, answer, null)).toEqual({ reason: NO_OFFER_REASON });
+	});
+
+	test("comes back to a pairing screen without connecting", () => {
+		expect(comeBackStep({}, "lost", true)).toBe("stay");
+		expect(openedAway(false, "check")).toBe(true);
+		expect(hasHeader("check")).toBe(false);
 	});
 });
 

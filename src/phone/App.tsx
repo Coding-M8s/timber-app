@@ -21,7 +21,7 @@ import { ConnectionLogContext, useConnectionLog } from "./use-connection-log";
 import { type SocketEngine, createSocketEngine } from "./socket-engine";
 import { type CurrentDesktop, type Outcome, createCurrentDesktop } from "./current-desktop";
 import { useKept } from "./use-kept";
-import { REMOVED_REASON, USED_REASON, hasHeader, answersWithin, type OpenedScreen, openedAway, openedEffectPlan, settledRead, shownWorktree, socketHeld, codeStepOffer, comeBackStep, reconnectWish, keptProblem, linkStep, probeOutcome, typedCode, unreachableReason, workspaceProblem } from "./app-parts";
+import { REMOVED_REASON, USED_REASON, hasHeader, answersWithin, type OpenedScreen, openedAway, openedEffectPlan, settledRead, shownWorktree, socketHeld, askStep, comeBackStep, isPairingScreen, reconnectWish, keptProblem, linkStep, probeOutcome, unreachableReason, workspaceProblem } from "./app-parts";
 import type { TerminalSession } from "../shared/terminal";
 import { useBadge } from "./use-badge";
 import { type PhoneRemovalsView, useRemovals } from "./use-removals";
@@ -37,6 +37,7 @@ import { hiddenReason, shownAccounts } from "./plan-limits";
 import { PlanLimitsSheet } from "./screens/PlanLimitsSheet";
 import { createUsageResets } from "./usage-resets";
 import { createReconnector } from "./reconnect";
+import { CheckScreen } from "./screens/CheckScreen";
 import { ConfirmScreen } from "./screens/ConfirmScreen";
 import { ConnectionLogScreen } from "./screens/ConnectionLogScreen";
 import { ReportButton, ReportScreen } from "./screens/ReportScreen";
@@ -122,7 +123,7 @@ export function App({ platform, build, startInDemo = false, recorder }: AppProps
 	const phone = usePhoneState(platform, build);
 	// Before the first connect, so that what it keeps leaves with its desktop.
 	const reports = useProblemReports(phone, platform, build, recorder, () => ({ colors: colors.colors, appearance: appearance.appearance, notify: push?.row }));
-	const { load, reload, connect, readPulls, readArenas, fetchNow, removals } = useConnection(phone, platform);
+	const { load, reload, connect, ask, readPulls, readArenas, fetchNow, removals } = useConnection(phone, platform);
 	const openLink = useLink(phone);
 	const startDemo = useDemo(phone);
 	useOpening(phone, platform, connect, openLink, startInDemo ? startDemo : null);
@@ -134,7 +135,7 @@ export function App({ platform, build, startInDemo = false, recorder }: AppProps
 	const home = useHomeScreen(platform, () => engineOf(phone), desktopConnected(phone));
 	const { appearance, colors, everywhere, limitsButton } = usePhoneLooks(platform, hasHeader(phone.screen.name));
 	const log = useConnectionLog(phone.log, phone.screen);
-	const view = { removals, phone, platform, load, reload, readPulls, readArenas, fetchNow, connect, openLink, startDemo, appearance, colors, push, home, looked, everywhere, limitsButton, reports };
+	const view = { removals, phone, platform, load, reload, readPulls, readArenas, fetchNow, connect, ask, openLink, startDemo, appearance, colors, push, home, looked, everywhere, limitsButton, reports };
 	return (
 		<ConnectionLogContext value={log}>
 			<ScreenUnderSettings view={view} />
@@ -398,7 +399,7 @@ function useCurrentDesktop({ platform, build, log, cameBack, navigation, setWork
 		let reads: WorkspaceReads<PhoneEngine> | null = null;
 		const desktop = createCurrentDesktop({
 			platform,
-			createSocketEngine: saved => createSocketEngine({
+			createSocketEngine: (saved, ask) => createSocketEngine({
 				origin: saved.origin,
 				...engineKeys(saved),
 				deviceId: saved.deviceId,
@@ -406,6 +407,7 @@ function useCurrentDesktop({ platform, build, log, cameBack, navigation, setWork
 				name: phoneName(navigator.userAgent, { apple: platform.homeScreen.apple(), ownApp: platform.homeScreen.ownApp() }),
 				build,
 				onSeen: session => void closeNotice(platform.push, session),
+				...(ask && { ask }),
 			}),
 			createDemoEngine: async () => (await import("./demo-engine")).createDemoEngine(() => readSwitch(platform.answers.get())),
 			reads: () => reads!,
@@ -570,7 +572,26 @@ function useConnection(phone: PhoneState, platform: PhonePlatform) {
 		void readPulls(engine, path);
 	});
 
-	return { load, reload, connect, readPulls, readArenas, fetchNow, removals };
+	/** Ask the desktop to allow this phone, on the check screen. */
+	const ask = useCallback(async (pairing: SavedDesktop) => {
+		let shown: string | null = null;
+		phone.navigation.open({ name: "check", check: null, reason: null });
+		setBusy(true);
+		const outcome = await desktop.ask(pairing, check => {
+			shown = check;
+			phone.navigation.open({ name: "check", check, reason: null });
+		});
+		setBusy(false);
+		if (outcome.outcome === "connected") {
+			phone.navigation.connected(true);
+			return load();
+		}
+		// A no, or no answer, stays on the check screen, which says why and offers Connect again.
+		if (outcome.outcome === "failed" || outcome.outcome === "refused") return phone.navigation.open({ name: "check", check: shown, reason: outcome.reason });
+		showOutcome(phone, platform, outcome, null);
+	}, [load, platform]);
+
+	return { load, reload, connect, ask, readPulls, readArenas, fetchNow, removals };
 }
 
 /** The screen for how a connect that did not connect ended. */
@@ -625,17 +646,11 @@ function sayFailure({ navigation, setWorkspace }: PhoneState, pairing: Offered |
 }
 
 /**
- * A link, from the address bar or pasted, or a short code typed: show Confirm for it. A link needs no network,
- * since a connection would spend the one-time offer. A code reads the desktop's public offer from this page's own
- * origin, which spends nothing, and Confirm shows its fingerprint as for a link. A link to another desktop opens
- * that desktop's own page, which does the same.
+ * A link, from the address bar or pasted: show Confirm for it. It needs no network, since a connection would spend
+ * the one-time offer. A link to another desktop opens that desktop's own page, which does the same.
  */
 function useLink(phone: PhoneState) {
-	return useCallback((text: string, fromAddress: boolean) => {
-		const code = typedCode(text);
-		if (code !== null) return void openCode(phone, code);
-		openLink(phone, text, fromAddress);
-	}, []);
+	return useCallback((text: string, fromAddress: boolean) => openLink(phone, text, fromAddress), []);
 }
 
 /** Shows Confirm for a pasted or opened link, goes to another desktop's page, or says why the link is no use. */
@@ -649,23 +664,26 @@ function openLink(phone: PhoneState, text: string, fromAddress: boolean) {
 	phone.navigation.open({ name: "confirm", reason: null, ...step });
 }
 
-/** Reads the offer on offer from this page's desktop, and shows Confirm for `code`, or says why it cannot. */
-async function openCode(phone: PhoneState, code: string) {
+/** A press of Connect: read what this page's desktop says of itself, and ask it, or say why it cannot be asked. */
+async function askDesktop(phone: PhoneState, platform: PhonePlatform, ask: (pairing: SavedDesktop) => Promise<void>) {
 	phone.desktop.leaveDemo();
 	phone.setBusy(true);
-	const step = await offerStep(phone, code);
+	const asking = phone.navigation.snapshot().screen;
+	const step = await offerStep(phone, platform);
 	phone.setBusy(false);
+	// Cancel, or a link opened, while the computer was being read: this press is over, so nothing is asked.
+	if (phone.navigation.snapshot().screen !== asking) return;
 	if ("reason" in step) phone.navigation.open({ name: "welcome", reason: step.reason });
-	else phone.navigation.open({ name: "confirm", reason: null, ...step });
+	else await ask(step.pairing);
 }
 
-/** What the offer on offer from this page's desktop says of `code`, written in the connection log when it is no offer or nothing answered. */
-async function offerStep(phone: PhoneState, code: string): Promise<ReturnType<typeof codeStepOffer>> {
+/** What this page's desktop answers a phone that asks, written in the connection log when it takes none or nothing answered. */
+async function offerStep(phone: PhoneState, platform: PhonePlatform): Promise<ReturnType<typeof askStep>> {
 	try {
 		const answer = await fetch(`${location.origin}${OFFER_PATH}`, { cache: "no-store" });
 		// An answer that is not JSON is no offer, not an address that did not answer.
 		const offer: unknown = answer.ok ? await answer.json().catch(() => null) : null;
-		const step = codeStepOffer(code, location.origin, offer);
+		const step = askStep(location.origin, offer, pendingDesktop(platform));
 		if ("reason" in step) phone.log.add({ reason: "noOffer" });
 		return step;
 	} catch {
@@ -741,7 +759,7 @@ function useComeBack({ log, desktop, navigation }: PhoneState, platform: PhonePl
 			if (document.visibilityState !== "visible") return;
 			const current = desktop.socket();
 			const saved = heldDesktop(platform);
-			const step = comeBackStep(saved, current?.connection().state, navigation.snapshot().screen.name === "confirm");
+			const step = comeBackStep(saved, current?.connection().state, isPairingScreen(navigation.snapshot().screen.name));
 			if (step === "probe") return reread(current!, saved!);
 			if (step === "connect") void connect(saved!, null);
 		};
@@ -868,6 +886,7 @@ interface ScreenView {
 	readArenas: (current: PhoneEngine, path: string) => Promise<void>;
 	fetchNow: (current: PhoneEngine, path: string) => Promise<FetchAnswer | null>;
 	connect: Connect;
+	ask: (pairing: SavedDesktop) => Promise<void>;
 	openLink: OpenLink;
 	startDemo: () => Promise<void>;
 	appearance: { appearance: PhoneAppearance; change: () => void };
@@ -894,6 +913,7 @@ function screenOf(view: ScreenView) {
 	const { screen } = view.phone;
 	if (screen.name === "welcome") return welcomeScreen(view, screen);
 	if (screen.name === "confirm") return confirmScreen(view, screen);
+	if (screen.name === "check") return checkScreen(view, screen);
 	return deeperScreen(view, screen) ?? workspaceScreen(view);
 }
 
@@ -1154,7 +1174,23 @@ function issuesOf(phone: PhoneState, repository: string): KeptIssues {
 	return made;
 }
 
-function welcomeScreen({ phone, openLink, startDemo }: ScreenView, { reason, note = null }: Extract<Screen, { name: "welcome" }>) {
+/** The check screen (issue 1224): the digits to compare, or why asking did not work. */
+function checkScreen({ phone, platform, connect, ask }: ScreenView, screen: Extract<Screen, { name: "check" }>) {
+	return (
+		<CheckScreen
+			check={screen.check}
+			reason={screen.reason}
+			onAgain={() => {
+				// The old digits and reason go at once: they are of the ask before.
+				phone.navigation.open({ name: "check", check: null, reason: null });
+				void askDesktop(phone, platform, ask);
+			}}
+			onCancel={() => cancelPairing(phone, platform, connect)}
+		/>
+	);
+}
+
+function welcomeScreen({ phone, platform, openLink, startDemo, ask }: ScreenView, { reason, note = null }: Extract<Screen, { name: "welcome" }>) {
 	return (
 		<WelcomeScreen
 			reason={reason}
@@ -1162,7 +1198,8 @@ function welcomeScreen({ phone, openLink, startDemo }: ScreenView, { reason, not
 			busy={phone.busy}
 			startingDemo={phone.startingDemo}
 			onDemo={() => void startDemo()}
-			onConnect={link => openLink(link, false)}
+			onAsk={() => void askDesktop(phone, platform, ask)}
+			onLink={link => openLink(link, false)}
 		/>
 	);
 }

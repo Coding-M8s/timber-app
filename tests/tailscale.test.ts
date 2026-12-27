@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HTTPS_OFF, type RunResult, type Spawn, createTailscale, phoneTlsFolder, readTailscaleStatus } from "../src/bun/tailscale";
+import { HTTPS_OFF, type RunResult, type Spawn, createTailscale, phoneTlsFolder, readTailscaleAway, readTailscaleStatus } from "../src/bun/tailscale";
 
 const running = (more: Record<string, unknown> = {}) => ({
 	BackendState: "Running",
@@ -39,6 +39,18 @@ describe("reading tailscale status --json", () => {
 	});
 });
 
+describe("how far this computer is with using Timber away from home (issue 1224)", () => {
+	const peer = (OS: string, Online: boolean) => ({ OS, Online, DNSName: "other.tail1234.ts.net." });
+
+	test("is yes or no for signed in, certificates, and a phone online, and nothing else of the tailnet", () => {
+		expect(readTailscaleAway(running({ Peer: { a: peer("iOS", true) } }))).toEqual({ signedIn: true, certificates: true, phoneOnline: true });
+		expect(readTailscaleAway(running({ CertDomains: [], Peer: { a: peer("android", true) } }))).toEqual({ signedIn: true, certificates: false, phoneOnline: true });
+		expect(readTailscaleAway(running({ Peer: { a: peer("linux", true), b: peer("iOS", false), c: null } }))).toMatchObject({ phoneOnline: false });
+		expect(readTailscaleAway(running({ BackendState: "NeedsLogin", Peer: { a: peer("iOS", true) } }))).toEqual({ signedIn: false, certificates: false, phoneOnline: false });
+		for (const value of [null, 3, {}, running({ Peer: null })]) expect(readTailscaleAway(value).phoneOnline).toBe(false);
+	});
+});
+
 describe("the runner", () => {
 	let folder: string;
 	beforeEach(() => {
@@ -55,6 +67,13 @@ describe("the runner", () => {
 		};
 		return { spawn, calls };
 	}
+
+	test("away says whether Tailscale is there at all, from the same status", async () => {
+		const there = fake(() => done({ stdout: JSON.stringify(running()) }));
+		expect(await createTailscale({ folder, spawn: there.spawn, platform: "linux" }).away()).toEqual({ installed: true, signedIn: true, certificates: true, phoneOnline: false });
+		const gone = fake(() => done({ ok: false, missing: true }));
+		expect(await createTailscale({ folder, spawn: gone.spawn, platform: "linux" }).away()).toEqual({ installed: false, signedIn: false, certificates: false, phoneOnline: false });
+	});
 
 	test("status runs tailscale status --json with a 3 second limit and reads it", async () => {
 		const { spawn, calls } = fake(() => done({ stdout: JSON.stringify(running()) }));

@@ -32,7 +32,7 @@ export function useHomeScreen(platform: PhonePlatform, engine: () => PhoneEngine
 				await homeScreen.linkMade((plain, base) => appManifest(plain, base, appAddress(saved, code)));
 				setUntil(asking + code.expiresIn);
 			} catch (error) {
-				// The app then pairs by typed code, as one added from an unpaired page does.
+				// The app then asks to be allowed, as one added from an unpaired page does.
 				console.warn(`No code for a home-screen app: ${messageOf(error)}`);
 				homeScreen.linkPlain();
 			}

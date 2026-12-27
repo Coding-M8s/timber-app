@@ -28,6 +28,7 @@ import { RunSetupDialog } from "./RunSetupDialog";
 import { SendReviewDialog } from "./ReviewNotes";
 import { SetBaseDialog } from "./SetBaseDialog";
 import { SendPromptDialog } from "./SendPromptDialog";
+import { ConnectPhoneDialog } from "./ConnectPhoneDialog";
 import { SettingsDialog } from "./SettingsDialog";
 import { SidebarIconDialog } from "./SidebarIconDialog";
 import { HeaderColorDialog } from "./HeaderColorDialog";
@@ -161,7 +162,7 @@ export function worktreeDialog(dialog: WorktreeDialogRequest) {
 }
 
 /** The dialogs about neither one worktree nor a repository that has to be there. */
-export function otherDialog(dialog: Exclude<DialogRequest, RepositoryDialogRequest | WorktreeDialogRequest | { kind: "picked-worktrees" }>) {
+export function otherDialog(dialog: Exclude<DialogRequest, RepositoryDialogRequest | WorktreeDialogRequest | { kind: "picked-worktrees" | "connect-phone" }>) {
 	switch (dialog.kind) {
 		case "clean-up-merged":
 			// It closes itself when the repository is not listed or not there, so the request never lingers unseen.
@@ -208,6 +209,7 @@ export function dialogFor(dialog: DialogRequest, repositories: readonly Reposito
 	if (aboutWorktree(dialog)) return worktreeDialog(dialog);
 	// The confirm for picked worktrees (issue 849) closes itself when the repository is not listed or none of the worktrees is left.
 	if (dialog.kind === "picked-worktrees") return <PickedWorktreesDialog key={`${dialog.action}\n${dialog.paths.join("\n")}`} request={dialog} />;
+	if (dialog.kind === "connect-phone") return <ConnectPhoneDialog request={dialog} />;
 	if (!needsRepository(dialog)) return otherDialog(dialog);
 	const repository = repositories.find(candidate => candidate.path === dialog.repository && candidate.available);
 	return repository ? repositoryDialog(dialog, repository) : null;
@@ -224,6 +226,7 @@ export function Dialogs() {
 	const dialog = state.dialog ?? state.signInWait?.dialog ?? null;
 	if (!dialog) return null;
 	// Settings opens without a usable Timber too, from the notice, so another Timber can be chosen there.
-	if (!timberReady(state) && dialog.kind !== "settings") return null;
+	// Connect a phone opens from Settings, so it is shown where Settings is.
+	if (!timberReady(state) && dialog.kind !== "settings" && dialog.kind !== "connect-phone") return null;
 	return dialogFor(dialog, state.repositories);
 }

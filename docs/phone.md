@@ -5,7 +5,8 @@ the workspace of a Timber desktop on the same Wi-Fi, or from anywhere
 through Tailscale. This page records the
 decisions for the milestone, how a phone pairs and what the link protects
 (issue 451, secure pairing), what issue 449 did before it, the demo
-(issue 456), and the home-screen app and HTTPS address (issue 459). How the bridge is built is in
+(issue 456), and the home-screen app and HTTPS address (issue 459). The short
+page for setting a phone up is [phone setup](phone-setup.md). How the bridge is built is in
 [the architecture's phone bridge section](architecture.md#phone-bridge); the
 screens are in [design](design.md#phone).
 
@@ -56,13 +57,16 @@ screens are in [design](design.md#phone).
   page's build. When the desktop's differs, the desktop says so, and the page
   reloads once to get the new page.
 - **Encryption with keys from the QR code.** The desktop has a long-term key
-  pair. The QR code carries its public key, and the phone pins that key. Each
+  pair. The QR code carries its public key, and the phone pins that key (a
+  phone that asks instead reads it from the desktop, and the person checks
+  it, see [asking to be allowed](#asking-to-be-allowed-issue-1224)). Each
   connection then uses new session keys on both sides (see
   [the protocol](#the-protocol)).
 
 ## Turning it on
 
-Phones connect only when Settings, Phone, "Let phones connect" is on. It is
+Phones connect only when Settings, Phone, "Let phones connect" is on. Connect
+a phone turns it on by itself, and it stays on after the dialog closes. It is
 off by default, takes effect at once, and is saved in `phone.json` (see
 [the keys](#the-keys)). With it off, nothing listens.
 
@@ -92,8 +96,24 @@ no LAN address, port 7420 in use, or a `phone.json` that cannot be read.
 
 ## Pairing
 
-Settings, Phone shows a QR code while the bridge runs. Scan it with the
-phone's camera, or paste the whole link into the phone's pairing field.
+**Connect a phone** (the button in Settings, Phone, and in the command
+palette) is where phones are paired. It turns "Let phones connect" on, shows
+a QR code, asks "iPhone or Android?", and shows that phone's steps beside
+simple drawings. It also says what to fix when something is wrong, and holds
+the optional step for [using it away from home](#the-https-address-through-tailscale).
+
+There are two ways in:
+
+1. **Scan the QR code** with the phone's camera (or paste the whole link into
+   the phone's field). The code carries a one-time token, so scanning it pairs
+   the phone, with no Allow on the desktop.
+2. **Ask to be allowed**, for a phone that cannot scan, such as a home-screen
+   app with nothing saved: press Connect on the phone and Allow on the
+   desktop (see [asking to be allowed](#asking-to-be-allowed-issue-1224)).
+
+No code is typed either way. Phones paired before stay paired.
+
+### The QR code
 
 The link is `http://<host>:<port>/#<payload>`, or
 `https://<name>:<port>/#<payload>` through Tailscale. The payload after `#` is
@@ -108,10 +128,10 @@ base64url JSON, so a browser never sends it in a request. Its fields:
 - `desktopName`: the computer's name, capped at 32 characters. The phone
   shows it on the Confirm screen.
 
-A code works once and for 10 minutes. A new code voids the previous one, and
-a restart of Timber voids it too. The code lives in memory only, never on
-disk. After a phone pairs, Settings, Phone makes a fresh code for the next
-phone.
+A code works once and for 10 minutes. A new code voids the previous one,
+closing Connect a phone voids it, and a restart of Timber voids it too. The
+code lives in memory only, never on disk. After a phone pairs, the dialog
+makes a fresh code for the next phone.
 
 The offer link is the one answer from the desktop's Engine that carries a
 token and a key, by design: `newPhoneOffer` returns it so the QR code can be
@@ -122,6 +142,42 @@ desktop's name, address, and key fingerprint. Nothing goes over the network
 until Pair is pressed. Cancel saves nothing. If the code's address is another
 origin, the page opens that origin with the same link and does not probe it,
 since a probe would spend the code.
+
+### Asking to be allowed (issue 1224)
+
+Welcome's Connect button reads `GET /offer` from the page's own origin: the
+desktop's public key and name, and nothing that pairs. It answers only while
+Connect a phone is open. The phone makes a device id, a token, and keys of its
+own, and says `ask` in its hello. The two sides then agree on six digits:
+
+1. The desktop picks a random part and **commits** to it: the welcome carries
+   a hash of it together with the phone's key.
+2. The phone sends its own random part, sealed with the session.
+3. The desktop lists the phone under "Allow this phone?" and only then shows
+   its part. The phone checks it against the commitment.
+4. Both compute the digits from the desktop's key, the phone's key, and the
+   two parts (`src/shared/phone/check.ts`), and show them.
+
+The desktop says `ready`, and saves the phone, only when the person presses
+Allow. Someone in the middle holds a different key towards each side, so the
+two screens show different digits; and since the desktop committed first,
+they cannot pick parts until the digits match. They get one guess in a
+million for each try, and the tries are counted:
+
+- One opening of Connect a phone lets 10 phones ask. New code, or opening the
+  dialog again, gives 10 more. Once they are used up, scanning still works.
+- At most 3 phones wait at once. An ask ends after 2 minutes, when the phone
+  goes away, and when the dialog closes.
+- The names shown are only those the phone page sends (iPhone, iPad, their
+  apps, Android phone). Any other name shows as "Phone".
+- A paired or removed phone's id cannot be taken, and Allow never replaces a
+  row in Paired phones.
+- Allow is a button the person presses: it cannot be pressed for about a
+  second after its row appears or moves, and has no focus or Enter shortcut.
+
+The phone never asks by itself: only the press on Connect does. It counts
+itself paired only after it showed the digits, so whoever answers in the
+desktop's place cannot pair it without that.
 
 ## The keys
 
@@ -188,8 +244,9 @@ code is in `src/shared/phone/secure-channel.ts`.
    A hello that does not parse as this version's hello gets a close with
    4426, so an old page reloads. For a known id, the phone's key must match
    the stored key. Otherwise the id must be the device of the unused,
-   unexpired code. An id that is neither still gets its box read, and then
-   the authenticated refusal in step 3.
+   unexpired code, or, for a hello that asks, an id nothing holds. An id that
+   is neither still gets its box read, and then the authenticated refusal in
+   step 3.
 3. **Welcome or refusal.** Once the box opens, the desktop checks the token.
    If it is right, the desktop answers with a box of
    `{ "t": "welcome", "echo", "session", "build", "stale" }`. The `echo`
@@ -210,7 +267,11 @@ code is in `src/shared/phone/secure-channel.ts`.
    bytes. Each side's counter starts at 0 and must go up by exactly one. A
    frame out of order, or one that does not open, closes the socket with
    4400.
-6. **Ready.** The phone's first session frame is `{ "t": "ready" }`. Only
+6. **Ready.** (A phone that asks sends `{ "t": "nonce", "nonce" }` here, gets
+   `{ "t": "reveal", "nonce" }`, and waits for `ready` or `refused`; see
+   [asking to be allowed](#asking-to-be-allowed-issue-1224). Its welcome
+   carries the commitment, and only then is it left waiting.) Otherwise the
+   phone's first session frame is `{ "t": "ready" }`. Only
    when the desktop opens that frame is the phone paired: the code is used,
    the device is saved, and the phone counts as connected. If the code was
    used or voided while the phone waited, the desktop sends an encrypted
@@ -229,7 +290,7 @@ removed. A bare close never makes the phone forget its saved desktop.
 
 ## The fingerprint
 
-The Confirm screen and Settings, Phone both show the desktop's key as a short
+The Confirm screen and Connect a phone both show the desktop's key as a short
 fingerprint, `XXXX · XXXX · XXXX`. It is the first 60 bits of `nacl.hash` of
 the public key, written in Crockford base32, so it has 12 characters to
 compare by eye.
@@ -270,7 +331,7 @@ encrypted revoked frame or an authenticated refusal, or when someone presses
 Disconnect on the phone. A desktop being paired is kept apart
 (`timber-phone-pairing`) until it connects, so a code that is refused, or
 Cancel, never costs the pairing the phone already had (issue 860). Pairing
-again needs a new code and one scan. It can also be needed without anyone
+again needs a new code and one scan, or Connect and Allow. It can also be needed without anyone
 choosing it:
 
 - The phone's browser can clear its storage, and Safari can delete a site's
@@ -300,10 +361,20 @@ still has its saved desktop reconnects after Timber starts again.
 The phone page itself comes over plain http, from the desktop's address. Someone
 on the same Wi-Fi can answer in the desktop's place with a page of their own,
 which would show a Confirm screen and take the code. The fingerprint helps
-here: the phone's Confirm screen shows the key from the QR code, and Settings,
-Phone shows the desktop's key while the bridge runs, so the two should be
-compared. Over the HTTPS address (issue 459) the page comes with a
-certificate for the desktop's Tailscale name, so it cannot be swapped.
+here: the phone's Confirm screen shows the key from the QR code, and Connect a
+phone shows the desktop's key, so the two should be compared. Over the HTTPS
+address (issue 459) the page comes with a certificate for the desktop's
+Tailscale name, so it cannot be swapped.
+
+Asking to be allowed has the same limit, and two more, over plain http:
+
+- A swapped page can show whatever digits it likes, and can take a scanned
+  code's token with no Allow at all, as it could before issue 1224. The check
+  protects the connection the real page makes, not a page that was replaced.
+- Only the desktop asks the person to confirm. A false desktop can show
+  digits on the phone and then say `ready` itself. The phone then talks to the
+  wrong computer, while the real desktop lets nobody in. Continue on the phone
+  only if the real computer shows the same digits.
 
 Traffic size and timing still show on the Wi-Fi. Someone watching can see that
 a phone connects and how much it sends, but not what it says.
@@ -2804,42 +2875,15 @@ paired." until Close is pressed.
 
 ### Pairing inside the app
 
-An app added from a page that is not paired, or too late for its code, pairs
-by typed code. When the app opens with no saved desktop it shows Welcome, whose field
-takes the short code under the QR code in Settings, Phone (`XXXX-XXXX`), or
-a pasted link. Case, spaces and dashes do not matter, and O is read as 0,
-I and L as 1.
+An app added from a page that is not paired, or too late for its code, has no
+camera link to scan. It opens on Welcome, where Connect asks the computer
+(see [asking to be allowed](#asking-to-be-allowed-issue-1224)): press Connect
+a phone on the desktop, tap Connect in the app, check the digits match, and
+press Allow. A link pasted into the app's field works too.
 
-A typed code reads `GET /offer` from the page's own origin: the desktop's
-public key, the offer's device id, and its name, never the token or the
-code. The page then shows Confirm with the desktop's fingerprint, as for a
-scanned link. On Pair, the hello box carries the code and 32 random bytes
-of the phone's own in place of the offer's token. The box is sealed to the
-desktop's key, so the code never crosses the network in clear, and the
-desktop keeps the SHA-256 of the whole, so the phone's lasting token is as
-strong as a scanned one.
-
-The code is the one secret here, since `/offer` gives the key and device id
-to anyone who can reach the bridge. It is 40 bits, works for one offer and
-10 minutes like the QR code, and after 10 wrong tries for that offer it no
-longer pairs; the QR code still does until the offer ends. Someone on the
-Wi-Fi can use up those tries on purpose; New code makes a new code. Over
-plain http, someone who can answer in the desktop's place could also hand
-the page another key and learn the code, which is why Confirm always shows
-the fingerprint: compare it with Settings, Phone. Over the HTTPS address,
-the certificate rules that out.
-
-Setting up an iPhone on the Wi-Fi:
-
-1. On the desktop, turn on Settings, Phone, Let phones connect.
-2. Scan the QR code with the camera. Safari opens Confirm. Check the key
-   matches and press Pair.
-3. Share, Add to Home Screen, Add, and open Timber from the home screen,
-   within 10 minutes. It should open paired. This was not yet checked on a
-   real iPhone.
-4. If it opens on Welcome instead, press New code on the desktop, type the
-   code under the QR code into the app, check the key matches, and press
-   Pair.
+Setting up a phone is described on the short page,
+[phone setup](phone-setup.md). Whether an app added from a paired Safari tab
+opens already paired has not been checked on a real iPhone for issue 1224.
 
 ## The HTTPS address through Tailscale
 
@@ -2856,14 +2900,20 @@ HTTPS certificates on, Timber runs `tailscale cert` for the computer's name
 (such as `desk.tail1234.ts.net`), which gets a Let's Encrypt certificate
 through Tailscale, and starts a second listener with it on the computer's
 Tailscale address, port 7420. Settings, Phone then shows
-`https://desk.tail1234.ts.net:7420` beside the Wi-Fi address, and the QR
-code and Copy link use it. "Use Wi-Fi address" switches them to the same
-offer's http link for a phone without Tailscale. Timber asks for the
+`https://desk.tail1234.ts.net:7420` beside the Wi-Fi address. Connect a
+phone's code at the top stays the Wi-Fi one, so a phone without Tailscale can
+always use it, and "Use it away from home (optional)" shows the code of the
+HTTPS address. That section checks each step when it is opened or "Check
+again" is pressed: Tailscale installed, signed in, certificates on, Timber's
+HTTPS address up, and a phone of the tailnet online. It learns only yes or no
+from `tailscale status --json`, and runs no command that changes anything;
+`sudo tailscale up` is shown with Copy. The HTTPS address is a second address:
+a phone paired over Wi-Fi pairs again there, gets a second row in Paired
+phones, and an iPhone app is added again. Timber asks for the
 certificate again once a day, and Tailscale renews it before it runs out.
 Until the HTTPS address is up, Timber asks Tailscale again every minute, so
 one that connects after Timber starts is found. If Tailscale stays off for
-three checks in a row, the HTTPS address is dropped and the QR code goes
-back to the Wi-Fi link.
+three checks in a row, the HTTPS address is dropped.
 
 The certificate and its key are kept in `phone-tls/` beside `phone.json`
 (folder 0700, files 0600), never logged, and deleted by uninstall's forget
@@ -2887,9 +2937,9 @@ says why in a note, and the Wi-Fi address still works.
    Certificates.
 5. On Linux, let your user ask for certificates once:
    `sudo tailscale set --operator=$USER`.
-6. In Settings, Phone, turn Let phones connect off and on (or restart
-   Timber). After a moment, the HTTPS address shows. The first certificate
-   can take up to a minute.
+6. In Connect a phone, open "Use it away from home" and press Check again.
+   After a moment, the HTTPS address shows. The first certificate can take up
+   to a minute.
 
 Do not set `TIMBER_PHONE_HOST` to the Tailscale address: plain http would
 take port 7420 there, and the HTTPS listener could not start.
@@ -2902,10 +2952,10 @@ on macOS or Windows.
 
 1. Install Tailscale from the App Store or Google Play, sign in to the same
    tailnet, and leave it on.
-2. Scan the QR code in Settings, Phone. It opens the HTTPS address.
-3. iPhone: as in the steps above, Pair, then Add to Home Screen. Android: in Chrome, Install app (or Add to Home
-   Screen), open it, and type the code; or press Pair in Chrome and install
-   after, since Chrome's installed app shares Chrome's storage.
+2. Scan the code under "Use it away from home". It opens the HTTPS address.
+3. iPhone: press Pair, then Share, Add to Home Screen. Android: press Pair in
+   Chrome, then Install app (or Add to Home Screen). Chrome's installed app
+   shares Chrome's storage, so it opens paired.
 
 The phone then reaches the desktop from anywhere while both are on the
 tailnet.
@@ -4221,15 +4271,16 @@ app has to be running: nothing is pushed while it is closed.
   `pushAvailabilityOf` in `src/phone/push-state.ts` decides, in the order a
   person fixes things:
   - Not a secure context: "Notifications need the HTTPS address." The first
-    step is to open the https link from Settings, Phone on the desktop. On an
+    step is to scan the code under Connect a phone, "Use it away from home",
+    on the desktop. On an
     iPhone the three home-screen steps follow, also in a home-screen app made
     from the Wi-Fi address, since that icon stays on it. Elsewhere the second
     step is to pair there.
   - An iPhone in Safari on the HTTPS address: "On iPhone, notifications work
     in the Home Screen app.", then Share, Add to Home Screen, and open Timber
-    from the icon and pair with a new code. The home-screen app has its own
-    storage, and the code the page paired with is spent. These steps do not
-    name the HTTPS address, since the page is on it.
+    from the icon, and press Connect there if it asks. The home-screen app has
+    its own storage. These steps do not name the HTTPS address, since the page
+    is on it.
   - A browser without push, or notifications blocked in the phone's settings:
     the reason only.
   - No Notify phones setting on, or Let phones connect off: "Turn on a Notify

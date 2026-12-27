@@ -24,11 +24,14 @@ import { createECDH } from "node:crypto";
 import { MAX_TYPED_LENGTH, PHONE_METHODS } from "../src/shared/phone/methods";
 import { PHONE_SAMPLES } from "./support/phone-samples";
 import { UPLOAD_PART_BYTES } from "../src/shared/phone/uploads";
-import { codeToken, readCode, readOffer, readPublicOffer } from "../src/shared/phone/offer";
+import { ownIdAndToken, readOffer, readPublicOffer } from "../src/shared/phone/offer";
+import { checkCode, commitment, commitmentHolds, makeCheckNonce } from "../src/shared/phone/check";
+import { ASK_BUDGET, DOOR_LIFE_MS, MAX_ASKS } from "../src/bun/phone-asks";
+import type { PhoneAsks } from "../src/shared/phone/settings";
 import { ManualClock } from "./support/manual-clock";
 import { noFileChanges, noTerminals, otherReads } from "./support/phone";
 import { MAX_MESSAGE_BYTES, MAX_READS_IN_FLIGHT, PHONE_CLOSE } from "../src/shared/phone/protocol";
-import { type Channel, type SessionKeys, b64, b64url, createChannel, makeHello, openWelcome } from "../src/shared/phone/secure-channel";
+import { type Channel, type SessionKeys, b64, b64url, createChannel, fromB64, makeHello, openWelcome } from "../src/shared/phone/secure-channel";
 
 /*
  * The bridge on a real socket: a real Bun.serve on 127.0.0.1 at a free port, a real page folder, a real pairing store
@@ -480,7 +483,7 @@ describe("pairing", () => {
 		const stale = await connect(started.socketUrl, held, { build: "page-1" });
 		expect(stale.welcome).toMatchObject({ t: "welcome", build: "desktop-2", stale: true });
 		expect((await stale.ended).code).toBe(PHONE_CLOSE.stale);
-		expect(started.pairing.offerFor(held.deviceId)).not.toBeNull();
+		expect(started.pairing.canPair(held.deviceId, held.token)).toBe(true);
 		const fresh = await connect(started.socketUrl, held, { build: "desktop-2" });
 		expect(fresh.readyAnswer).toEqual({ t: "ready" });
 	});
@@ -490,7 +493,7 @@ describe("pairing", () => {
 		const held = scan(started);
 		const client = await connect(started.socketUrl, held, { frame: JSON.stringify({ id: 1, method: "hello", params: { token: held.token, build: "old" } }) });
 		expect((await client.ended).code).toBe(PHONE_CLOSE.stale);
-		expect(started.pairing.offerFor(held.deviceId)).not.toBeNull();
+		expect(started.pairing.canPair(held.deviceId, held.token)).toBe(true);
 		expect(started.pairing.list()).toEqual([]);
 	});
 
@@ -528,7 +531,7 @@ describe("pairing", () => {
 		const started = start({ helloTimeoutMs: 150, clock: manual });
 		const client = await connect(started.socketUrl, scan(started), { ready: false });
 		expect(client.welcome).toMatchObject({ t: "welcome" });
-		expect(manual.waits()).toEqual([150]);
+		expect(manual.waits()).toEqual([150, DOOR_LIFE_MS]);
 		manual.advance(149);
 		await flush();
 		expect(client.closed()).toBeNull();
@@ -1995,7 +1998,7 @@ describe("terminals on a phone (issue 450)", () => {
 			const manual = new ManualClock();
 			const { started, held, client, ask } = await following({ shownTimeoutMs: 50, clock: manual });
 			const shown = watch(started.bridge.shows(held.deviceId, "s1"));
-			expect(manual.waits()).toEqual([50]);
+			expect(manual.waits()).toEqual([50, DOOR_LIFE_MS]);
 			const asked = await ask();
 			manual.advance(49);
 			await flush();
@@ -2016,10 +2019,11 @@ describe("terminals on a phone (issue 450)", () => {
 				const it = await following({ shownTimeoutMs: 60_000, clock: manual });
 				const shown = it.started.bridge.shows(it.held.deviceId, "s1");
 				await it.ask();
-				expect(manual.waits()).toEqual([60_000]);
+				expect(manual.waits()).toEqual([60_000, DOOR_LIFE_MS]);
 				end(it);
 				expect(await shown).toBe(false);
-				expect(manual.waits()).toEqual([]);
+				// Only the door's own timer may be left, and a stop clears that too.
+				expect(manual.waits().filter(wait => wait !== DOOR_LIFE_MS)).toEqual([]);
 			}
 		});
 
@@ -2157,32 +2161,28 @@ describe("terminals on a phone (issue 450)", () => {
 });
 
 describe("the offer's public part", () => {
-	test("is served as JSON, never kept, with the key and no token or code", async () => {
+	test("is served as JSON, never kept, with the key and the name and nothing that pairs", async () => {
 		const started = start();
-		const made = started.pairing.newOffer();
+		const made = scan(started);
 		const answer = await fetch(`${started.origin}/offer`);
 		expect(answer.status).toBe(200);
 		expect(answer.headers.get("content-type")).toContain("application/json");
 		expect(answer.headers.get("cache-control")).toBe("no-store");
 		const text = await answer.text();
 		expect(text).not.toContain(made.token);
-		expect(text).not.toContain(made.code);
-		expect(readPublicOffer(JSON.parse(text))).toEqual({ publicKey: made.publicKey, deviceId: made.deviceId, desktopName: "desk" });
+		expect(text).not.toContain(made.deviceId);
+		expect(readPublicOffer(JSON.parse(text))).toEqual({ publicKey: made.desktopKey, desktopName: "desk" });
 	});
 
-	test("is a 404 with no offer, a used offer, or an expired one", async () => {
+	test("is a 404 until a code is made and once it is ended, and stays while a scanned code is used up", async () => {
 		const started = start();
-		expect((await fetch(`${started.origin}/offer`)).status).toBe(404);
-		const made = started.pairing.newOffer();
-		clock += 11 * 60 * 1000;
-		expect((await fetch(`${started.origin}/offer`)).status).toBe(404);
-		const again = started.bridge.newOffer();
-		expect((await fetch(`${started.origin}/offer`)).status).toBe(200);
-		const read = readOffer(again.link);
-		if (!read.ok) throw new Error(read.reason);
-		started.pairing.acceptOffer(read.offer.deviceId, nacl.box.keyPair().publicKey, "x", read.offer.token);
-		expect((await fetch(`${started.origin}/offer`)).status).toBe(404);
-		expect(made.code).toHaveLength(8);
+		const offer = async () => (await fetch(`${started.origin}/offer`)).status;
+		expect(await offer()).toBe(404);
+		const held = scan(started);
+		(await connect(started.socketUrl, held)).socket.close();
+		expect(await offer()).toBe(200);
+		started.bridge.endOffer();
+		expect(await offer()).toBe(404);
 	});
 
 	test("a manifest is served with its own type", async () => {
@@ -2192,39 +2192,303 @@ describe("the offer's public part", () => {
 	});
 });
 
-describe("pairing with the short code over the socket", () => {
-	/** What a phone that typed the code holds: the public part from /offer and a token made from the code. */
-	async function typed(started: Started, code: string, wrongKey = false): Promise<Pairing> {
-		const publicPart = readPublicOffer(await (await fetch(`${started.origin}/offer`)).json());
-		if (publicPart === null) throw new Error("no offer");
-		return { desktopKey: wrongKey ? nacl.box.keyPair().publicKey : publicPart.publicKey, phoneKeys: nacl.box.keyPair(), deviceId: publicPart.deviceId, token: codeToken(code), link: "" };
+describe("a phone that asks to be allowed (issue 1224)", () => {
+	/** A bridge that keeps what the window is told, with a code made, so phones may ask. */
+	function connecting(options: Parameters<typeof start>[0] = {}) {
+		const told: PhoneAsks[] = [];
+		const started = start({ onAsks: asks => told.push(asks), ...options });
+		started.bridge.newOffer();
+		const listed = () => told.at(-1)?.asks ?? [];
+		return { ...started, told, listed, spent: () => told.at(-1)?.spent ?? false };
 	}
 
-	test("a typed code pairs a phone", async () => {
-		const started = start();
-		const offer = started.bridge.newOffer();
-		expect(offer.code).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}$/);
-		const held = await typed(started, readCode(offer.code)!);
-		const client = await connect(started.socketUrl, held);
-		expect(client.readyAnswer).toEqual({ t: "ready" });
-		expect(started.pairing.list()).toHaveLength(1);
+	/** What a phone with no code holds: the desktop's key from OFFER_PATH, and an id, token, and keys it made. */
+	const newPhone = (started: Started, more: Partial<Pairing> = {}): Pairing => {
+		const { deviceId, token } = ownIdAndToken();
+		return { desktopKey: started.pairing.publicKey(), phoneKeys: nacl.box.keyPair(), deviceId, token, link: "", ...more };
+	};
+
+	/** A phone's asking socket, as far as the welcome. `reveal` sends its part of the check and reads the desktop's. */
+	async function hello(started: Started, held: Pairing, extra: { name?: string; build?: string } = {}) {
+		const socket = openSocket(started.socketUrl);
+		const frames: string[] = [];
+		let wake = () => {};
+		let closed = false;
+		const ended = new Promise<number>(resolve => socket.addEventListener("close", event => {
+			closed = true;
+			wake();
+			resolve(event.code);
+		}));
+		socket.addEventListener("message", event => {
+			frames.push(String(event.data));
+			wake();
+		});
+		await new Promise<void>((opened, failed) => {
+			socket.addEventListener("open", () => opened(), { once: true });
+			socket.addEventListener("error", () => failed(new Error("no socket")), { once: true });
+		});
+		const made = makeHello({ ...held, name: extra.name ?? "iPhone", build: extra.build ?? "page-1", ask: true });
+		socket.send(made.frame);
+		const next = async (): Promise<string | null> => {
+			while (frames.length === 0 && !closed) await new Promise<void>(resume => (wake = resume));
+			return frames.shift() ?? null;
+		};
+		const first = await next();
+		const welcome = first === null ? null : openWelcome(first, held.desktopKey, held.phoneKeys.secretKey, made.session);
+		const channel = welcome?.t === "welcome" ? createChannel(made.session, welcome.session, "phone") : null;
+		const read = async (): Promise<unknown> => {
+			const frame = await next();
+			return frame === null || channel === null ? null : channel.open(frame);
+		};
+		const send = (payload: unknown) => socket.send(channel!.seal(payload));
+		let revealed: Uint8Array | null = null;
+		/** The check this phone would show, or null when the desktop did not show its part. */
+		async function reveal(phoneNonce = makeCheckNonce()): Promise<string | null> {
+			send({ t: "nonce", nonce: b64(phoneNonce) });
+			const answer = await read() as { t?: string; nonce?: string } | null;
+			if (answer?.t !== "reveal" || welcome?.t !== "welcome") return null;
+			const desktopNonce = fromB64(answer.nonce!)!;
+			revealed = desktopNonce;
+			expect(commitmentHolds(welcome.commit!, held.phoneKeys.publicKey, desktopNonce)).toBe(true);
+			return checkCode({ desktopKey: held.desktopKey, phoneKey: held.phoneKeys.publicKey, phoneNonce, desktopNonce });
+		}
+		return { socket, welcome, frame: made.frame, read, send, reveal, desktopNonce: () => revealed, ended };
+	}
+
+	/** A phone that asked and shows its check. */
+	async function asked(started: Started, held = newPhone(started), extra: Parameters<typeof hello>[2] = {}) {
+		const phone = await hello(started, held, extra);
+		return { ...phone, held, check: await phone.reveal() };
+	}
+
+	test("both sides show the same six digits, nothing is saved before Allow, and Allow pairs a phone that then connects without asking", async () => {
+		const started = connecting();
+		const phone = await asked(started);
+		expect(phone.check).toMatch(/^\d{6}$/);
+		expect(started.listed()).toEqual([{ id: expect.any(String), name: "iPhone", check: phone.check! }]);
+		expect(started.pairing.list()).toEqual([]);
+		expect(started.bridge.connectedIds().size).toBe(0);
+
+		started.bridge.answerAsk(started.listed()[0]!.id, true);
+		expect(await phone.read()).toEqual({ t: "ready" });
+		expect(started.pairing.list().map(each => each.name)).toEqual(["iPhone"]);
+		expect(started.listed()).toEqual([]);
+		phone.socket.close();
+		expect((await connect(started.socketUrl, phone.held)).readyAnswer).toEqual({ t: "ready" });
+		// A connection lost right after Allow: it asks again, is known, and is welcomed with no check and no row.
+		const again = await hello(started, phone.held);
+		expect(again.welcome).toMatchObject({ t: "welcome" });
+		expect((again.welcome as { commit?: unknown }).commit).toBeUndefined();
+		again.send({ t: "ready" });
+		expect(await again.read()).toEqual({ t: "ready" });
+		expect(started.listed()).toEqual([]);
 	});
 
-	test("a wrong code is refused, and ten wrong tries void the code but not the QR token", async () => {
-		const started = start();
-		const offer = started.bridge.newOffer();
-		const code = readCode(offer.code)!;
-		const wrong = code === "00000000" ? "11111111" : "00000000";
-		for (let tries = 0; tries < 10; tries += 1) {
-			const refused = await connect(started.socketUrl, await typed(started, wrong));
-			expect(refused.welcome).toEqual({ t: "refused", revoked: false });
+	test("a device in the middle, with a key of its own towards each side, shows the two screens different digits and pairs nothing", async () => {
+		const started = connecting();
+		// The phone was handed the relay's key for the computer's, so what it sends, only the relay can read.
+		const relay = nacl.box.keyPair();
+		const victim = nacl.box.keyPair();
+		const phoneNonce = makeCheckNonce();
+		// The relay must commit towards the phone before the desktop has told it anything.
+		const relayNonce = makeCheckNonce();
+		const toPhone = commitment(victim.publicKey, relayNonce);
+		// Towards the desktop it is a phone with its own key, and passes the phone's part of the check through.
+		const toDesktop = await hello(started, newPhone(started));
+		const desktopCheck = await toDesktop.reveal(phoneNonce);
+		expect(desktopCheck).not.toBeNull();
+		expect(started.listed().map(each => each.check)).toEqual([desktopCheck!]);
+		// The desktop's part cannot be handed on: it is not the one the phone was committed to.
+		expect(commitmentHolds(toPhone, victim.publicKey, toDesktop.desktopNonce()!)).toBe(false);
+		const phoneCheck = checkCode({ desktopKey: relay.publicKey, phoneKey: victim.publicKey, phoneNonce, desktopNonce: relayNonce });
+		expect(phoneCheck).not.toBe(desktopCheck);
+		expect(started.pairing.list()).toEqual([]);
+		// The person sees other digits than the phone's, and says no.
+		started.bridge.answerAsk(started.listed()[0]!.id, false);
+		expect(await toDesktop.read()).toEqual({ t: "refused" });
+		expect(started.pairing.list()).toEqual([]);
+	});
+
+	test("Don't allow pairs nothing, and the request cannot be answered again", async () => {
+		const started = connecting();
+		const phone = await asked(started);
+		const id = started.listed()[0]!.id;
+		started.bridge.answerAsk(id, false);
+		expect(await phone.read()).toEqual({ t: "refused" });
+		expect(await phone.ended).toBe(PHONE_CLOSE.refused);
+		expect(() => started.bridge.answerAsk(id, true)).toThrow("That request is gone");
+		expect(started.pairing.list()).toEqual([]);
+	});
+
+	test("an asking phone can ask nothing of the app, before or after it is listed", async () => {
+		const typed: unknown[] = [];
+		const started = connecting({ handlers: { ...handlers, writeTerminal: (params: unknown) => void typed.push(params) } as unknown as PhoneHandlers });
+		const early = await hello(started, newPhone(started));
+		early.send({ id: 1, method: "writeTerminal", params: { id: "s1", data: "y" } });
+		expect(await early.ended).toBe(PHONE_CLOSE.badMessage);
+		const late = await asked(started);
+		late.send({ id: 1, method: "writeTerminal", params: { id: "s1", data: "y" } });
+		expect(await late.ended).toBe(PHONE_CLOSE.badMessage);
+		expect(typed).toEqual([]);
+		expect(started.listed()).toEqual([]);
+	});
+
+	test("two devices asking get a row each, with their own digits, and Allow pairs only its own", async () => {
+		const started = connecting();
+		const mine = await asked(started);
+		const theirs = await asked(started, newPhone(started), { name: "123 456" });
+		expect(started.listed().map(each => [each.name, each.check])).toEqual([["iPhone", mine.check!], ["Phone", theirs.check!]]);
+		started.bridge.answerAsk(started.listed()[0]!.id, true);
+		expect(await mine.read()).toEqual({ t: "ready" });
+		expect(started.pairing.list().map(each => each.id)).toEqual([mine.held.deviceId]);
+		expect((await connect(started.socketUrl, theirs.held)).welcome).toEqual({ t: "refused", revoked: false });
+	});
+
+	test("no phone can ask with no code on screen, and closing the dialog ends the ones that did", async () => {
+		const closed = start();
+		expect((await hello(closed, newPhone(closed))).welcome).toEqual({ t: "refused", revoked: false });
+
+		const started = connecting();
+		const phone = await asked(started);
+		const id = started.listed()[0]!.id;
+		started.bridge.endOffer();
+		expect(await phone.read()).toEqual({ t: "refused" });
+		expect(() => started.bridge.answerAsk(id, true)).toThrow("That request is gone");
+		expect((await hello(started, newPhone(started))).welcome).toEqual({ t: "refused", revoked: false });
+		expect(started.pairing.list()).toEqual([]);
+	});
+
+	test("a replayed hello lists nothing, and leaves the waiting request to be allowed", async () => {
+		const started = connecting();
+		const phone = await asked(started);
+		const id = started.listed()[0]!.id;
+		const socket = openSocket(started.socketUrl);
+		const ended = new Promise<number>(resolve => socket.addEventListener("close", event => resolve(event.code)));
+		await new Promise<void>(opened => socket.addEventListener("open", () => opened(), { once: true }));
+		socket.send(phone.frame);
+		// Whoever replays has not the session's key: the best it can send does not open.
+		socket.send("replayed");
+		expect(await ended).toBe(PHONE_CLOSE.badMessage);
+		expect(started.listed().map(each => each.id)).toEqual([id]);
+		started.bridge.answerAsk(id, true);
+		expect(await phone.read()).toEqual({ t: "ready" });
+	});
+
+	test("another key cannot take the id of a waiting request, or of a paired phone", async () => {
+		const started = connecting();
+		const phone = await asked(started);
+		const thief = { ...phone.held, phoneKeys: nacl.box.keyPair() };
+		expect((await asked(started, thief)).check).toBeNull();
+		expect(started.listed()).toHaveLength(1);
+		started.bridge.answerAsk(started.listed()[0]!.id, true);
+		expect(await phone.read()).toEqual({ t: "ready" });
+		const before = started.pairing.device(phone.held.deviceId);
+		expect((await hello(started, { ...thief, token: ownIdAndToken().token })).welcome).toEqual({ t: "refused", revoked: false });
+		expect(started.pairing.device(phone.held.deviceId)).toEqual(before!);
+	});
+
+	test("a removed phone is refused, asking or not", async () => {
+		const started = connecting();
+		const phone = await asked(started);
+		started.bridge.answerAsk(started.listed()[0]!.id, true);
+		await phone.read();
+		started.bridge.revoke(phone.held.deviceId);
+		expect((await hello(started, phone.held)).welcome).toEqual({ t: "refused", revoked: true });
+		expect((await connect(started.socketUrl, phone.held)).welcome).toEqual({ t: "refused", revoked: true });
+		expect(started.listed()).toEqual([]);
+	});
+
+	test("a part of the check that is not one ends the socket, and lists nothing", async () => {
+		const started = connecting();
+		for (const payload of [{ t: "nonce" }, { t: "nonce", nonce: b64(new Uint8Array(3)) }, { t: "ready" }]) {
+			const phone = await hello(started, newPhone(started));
+			phone.send(payload);
+			expect(await phone.ended).toBe(PHONE_CLOSE.badMessage);
 		}
-		const voided = await connect(started.socketUrl, await typed(started, code));
-		expect(voided.welcome).toEqual({ t: "refused", revoked: false });
-		const read = readOffer(offer.link);
-		if (!read.ok) throw new Error(read.reason);
-		const scanned = await connect(started.socketUrl, { desktopKey: read.offer.publicKey, phoneKeys: nacl.box.keyPair(), deviceId: read.offer.deviceId, token: read.offer.token, link: offer.link });
-		expect(scanned.readyAnswer).toEqual({ t: "ready" });
+		expect(started.listed()).toEqual([]);
+		expect(started.pairing.list()).toEqual([]);
+	});
+
+	test("a phone that went away is not there to be allowed", async () => {
+		const started = connecting();
+		const phone = await asked(started);
+		const id = started.listed()[0]!.id;
+		phone.socket.close();
+		await until(() => started.listed().length === 0);
+		expect(() => started.bridge.answerAsk(id, true)).toThrow("That request is gone");
+		expect(started.pairing.list()).toEqual([]);
+	});
+
+	test("one opening lets only so many ask, however each ends, and a renewed code gives none back", async () => {
+		const started = connecting();
+		for (let tries = 0; tries < ASK_BUDGET; tries += 1) {
+			const phone = await hello(started, newPhone(started));
+			expect(phone.welcome).toMatchObject({ t: "welcome" });
+			phone.socket.close();
+			await phone.ended;
+		}
+		expect((await hello(started, newPhone(started))).welcome).toEqual({ t: "refused", revoked: false });
+		expect(started.spent()).toBe(true);
+		started.bridge.newOffer();
+		expect((await hello(started, newPhone(started))).welcome).toEqual({ t: "refused", revoked: false });
+		// The QR code still pairs.
+		expect((await connect(started.socketUrl, scan(started))).readyAnswer).toEqual({ t: "ready" });
+		started.bridge.endOffer();
+		started.bridge.newOffer();
+		expect((await asked(started)).check).toMatch(/^\d{6}$/);
+		expect(started.spent()).toBe(false);
+	});
+
+	test("waiting requests are few, and keep no paired or scanning phone out", async () => {
+		const started = connecting();
+		const paired = scan(started);
+		(await connect(started.socketUrl, paired)).socket.close();
+		for (let held = 0; held < MAX_ASKS; held += 1) expect((await asked(started)).check).not.toBeNull();
+		expect((await asked(started)).check).toBeNull();
+		expect(started.listed()).toHaveLength(MAX_ASKS);
+		expect((await connect(started.socketUrl, paired)).readyAnswer).toEqual({ t: "ready" });
+		expect((await connect(started.socketUrl, scan(started))).readyAnswer).toEqual({ t: "ready" });
+		// A new code and a phone that scanned it leave the requests waiting.
+		expect(started.listed()).toHaveLength(MAX_ASKS);
+	});
+
+	test("a page of another build is told so and costs no try", async () => {
+		const started = connecting();
+		for (let tries = 0; tries <= ASK_BUDGET; tries += 1) expect((await hello(started, newPhone(started), { build: "old" })).welcome).toMatchObject({ t: "welcome", stale: true });
+		expect((await asked(started)).check).not.toBeNull();
+	});
+
+	test("a pairing that cannot be saved refuses the phone and says why", async () => {
+		const real = createPhonePairing({ file: join(storeFolder, "phone.json"), now: () => clock, desktopName: "desk" });
+		const started = connecting({ pairing: { ...real, acceptAsk: () => { throw new Error("disk full"); } } });
+		const phone = await asked(started);
+		expect(() => started.bridge.answerAsk(started.listed()[0]!.id, true)).toThrow("The pairing could not be saved: disk full");
+		expect(await phone.read()).toEqual({ t: "refused" });
+		expect(real.list()).toEqual([]);
+	});
+
+	test("stopping the bridge ends the requests", async () => {
+		const started = connecting();
+		const phone = await asked(started);
+		started.bridge.stop();
+		await phone.ended;
+		expect(started.listed()).toEqual([]);
+		expect(started.pairing.list()).toEqual([]);
+	});
+
+	test("a paired phone cannot connect other phones", async () => {
+		const started = connecting();
+		const client = await connect(started.socketUrl, scan(started));
+		for (const method of ["answerPhoneAsk", "endPhoneOffer", "checkPhoneAway", "newPhoneOffer"]) expect(await client.ask(method, [{ id: "x", allow: true }])).toMatchObject({ error: expect.stringContaining("not allowed") });
+	});
+
+	test("logs no token and no check", async () => {
+		const started = connecting();
+		const phone = await asked(started);
+		started.bridge.answerAsk(started.listed()[0]!.id, true);
+		await phone.read();
+		const text = started.logged.join("\n");
+		for (const secret of [phone.held.token, phone.check!, b64(phone.held.phoneKeys.publicKey)]) expect(text).not.toContain(secret);
 	});
 });
 
@@ -2998,9 +3262,9 @@ describe("the home-screen app's handover (issue 860)", () => {
 
 	test("the code never shows on the public offer", async () => {
 		const { started, code } = await handedOver();
-		expect((await fetch(`${started.origin}/offer`)).status).toBe(404);
 		started.bridge.newOffer();
-		expect(await (await fetch(`${started.origin}/offer`)).text()).not.toContain(code.deviceId);
+		const text = await (await fetch(`${started.origin}/offer`)).text();
+		for (const secret of [code.deviceId, code.token]) expect(text).not.toContain(secret);
 	});
 
 	test("an app the code made is refused a code of its own, while the tab paired by the desktop's code still gets one", async () => {

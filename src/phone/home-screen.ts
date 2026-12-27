@@ -11,7 +11,7 @@ import type { SavedDesktop } from "./saved-desktop";
  * after `#`, and the app pairs with it the first time it opens.
  */
 
-export const APP_LOST_REASON = "This app is not paired. The code it was added with was used or is too old, or the phone cleared what the app had saved. Type the code from Settings, Phone on the desktop, or open Timber in Safari and add it to the Home Screen again.";
+export const APP_LOST_REASON = "This app is not paired. The code it was added with was used or is too old, or the phone cleared what the app had saved. On your computer, press Connect a phone, then press Connect here.";
 export const UNREADABLE_REASON = "What this phone had saved about its desktop could not be read, so it has to pair again.";
 export const NO_STORAGE_REASON = "This browser does not let Timber save anything, as in a private tab, so a pairing lasts only while this page is open.";
 export const APP_EMPTY_NOTE = "No pairing is saved in this app. Each Timber icon keeps its own, so one added again starts without it, and the phone can clear it.";
