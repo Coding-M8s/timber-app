@@ -276,6 +276,64 @@ describe.if(windows)("terminal sessions on Windows, on a real ConPTY", () => {
 		await sessions.close(session.id);
 	});
 
+	/** What PowerShell holds as its encodings, printed on one line. */
+	const encodingsLine = "'encodings=' + [Console]::OutputEncoding.WebName + ',' + [Console]::InputEncoding.WebName + ',' + $OutputEncoding.WebName";
+
+	/** A repository of its own whose one commit's subject is `subject`, listed as the session's repository. */
+	function repositoryWithSubject(name: string, subject: string): { path: string; find: TerminalDependencies["findRepository"] } {
+		const path = join(root, name);
+		mkdirSync(path);
+		git(path, "init", "-q", "-b", "main");
+		git(path, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-q", "--allow-empty", "-m", subject);
+		const own: Repository = {
+			...listed(), path, name,
+			worktrees: [{ ...listed().worktrees[0]!, id: `id:${path}`, path, canonicalPath: path }],
+		};
+		return { path, find: async asked => asked === path ? own : null };
+	}
+
+	for (const [index, [through, startTerminal]] of ([["node-pty's ConPTY", undefined], ["Windows' own ConPTY", startBunTerminal]] as const).entries()) {
+		test(`on ${through}, PowerShell keeps non-ASCII text that it captures or pipes from Git (issue 1371)`, async () => {
+			const subject = "Zażółć gęślą jaźń ✓";
+			const notes = repositoryWithSubject(`notes ${index}`, subject);
+			const before = git(notes.path, "rev-parse", "HEAD");
+			start({ environment: process.env, findRepository: notes.find, ...(startTerminal === undefined ? {} : { startTerminal }) });
+			const result = await sessions.open({ repository: notes.path, worktree: notes.path, cols: 160, rows: 24 });
+			if (result.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(result)}`);
+			const session = result.session;
+			expect(session.shell).toMatch(/\\(pwsh|powershell)\.exe$/i);
+			await seen(session.id, /PS [A-Z]:\\/i);
+			const codes = Array.from(subject, letter => letter.codePointAt(0)).join(",");
+			// Captured into a variable: each letter as PowerShell holds it.
+			await run(session.id, "$m = git log -1 --format=%s; 'codes=' + ([int[]][char[]]$m -join ',')", `codes=${codes}`);
+			// Piped, and found by a word typed with non-ASCII letters.
+			await run(session.id, "'found=' + @(git log -1 --format=%s | Select-String jaźń).Count", "found=1");
+			await run(session.id, encodingsLine, "encodings=utf-8,utf-8,utf-8");
+			// The read-only queries left the repository as it was.
+			expect(git(notes.path, "rev-parse", "HEAD")).toBe(before);
+			expect(git(notes.path, "status", "--porcelain")).toBe("");
+			await sessions.close(session.id);
+		}, 30_000);
+	}
+
+	test("the PowerShell that takes over from an ended agent starts with UTF-8 encodings too (issue 1371)", async () => {
+		start({ environment: process.env, agents: async () => [{ name: "Where", command: "where.exe where.exe" }] });
+		const session = await opened({ agent: "Where" });
+		// where.exe prints its own path and ends; the shell starts in its place.
+		await seen(session.id, /PS [A-Z]:\\/i);
+		expect(sessions.list().find(listed => listed.id === session.id)?.state.kind).toBe("running");
+		await run(session.id, encodingsLine, "encodings=utf-8,utf-8,utf-8");
+		await sessions.close(session.id);
+	}, 30_000);
+
+	test("a command chop is typed into PowerShell at its prompt, with PSReadLine loaded and UTF-8 encodings (issue 1371)", async () => {
+		start({ environment: process.env });
+		const result = await sessions.open({ repository, worktree, cols: 160, rows: 24 }, { kind: "command", name: "Check", text: "'chop=' + (Get-Module PSReadLine).Name + ',' + $OutputEncoding.WebName + ',' + 'jaźń'" });
+		if (result.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(result)}`);
+		await seen(result.session.id, "chop=PSReadLine,utf-8,jaźń");
+		await sessions.close(result.session.id);
+	}, 30_000);
+
 	test("a Program Status report printed in PowerShell passes ConPTY and sets the session's status", async () => {
 		start({ environment: process.env });
 		const session = await opened();

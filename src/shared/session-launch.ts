@@ -20,7 +20,7 @@ import type { ChopInput, OpenRefusal } from "./open-request";
 import { type RestoreTag, type SavedTyped, isConversationId, isRestoreTag } from "./saved-sessions";
 import type { SessionStartPlan, TimberRun } from "./session-start-rules";
 import { NEW_CONVERSATION_ID, type StartPreview } from "./sleeping-sessions";
-import { type OpenTerminalRequest, type OpenTerminalResult, type SessionNaming, type TerminalSession, REBASE_RESOLVE_SESSION_NAME, cleanSessionName, sessionNameBase } from "./terminal";
+import { type OpenTerminalRequest, type OpenTerminalResult, type SessionNaming, type TerminalSession, REBASE_RESOLVE_SESSION_NAME, cleanSessionName, sessionNameBase, shellArguments } from "./terminal";
 import { typedRowOf } from "./typed-agent";
 
 type Environment = Record<string, string | undefined>;
@@ -352,7 +352,8 @@ function startOf(computer: LaunchComputer, launch: AgentLaunch | null, run: Timb
 
 function shellStart(computer: LaunchComputer): Start {
 	const shell = computer.shell();
-	return { kind: "terminal", base: "Terminal", argv: [shell], command: describeCommandLine([shell]), ...plain };
+	// The command shown is the shell: what PowerShell runs before its prompt is the app's own (`shellArguments`).
+	return { kind: "terminal", base: "Terminal", argv: shellArguments(shell, computer.windows), command: describeCommandLine([shell]), ...plain };
 }
 
 /**

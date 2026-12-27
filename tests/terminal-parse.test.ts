@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createQuitGuard } from "../src/bun/quit-guard";
 import {
 	SCROLLBACK_LIMIT, clampTerminalSize, createPasteModeScanner, createScrollback, describeQuitRequest, describeTerminalExit, quitGroupsOf, isWebLink, partsOf, pickShell, pickWindowsShell, webLink,
+	POWERSHELL_UTF8_SCRIPT, shellArguments,
 } from "../src/shared/terminal";
 import { Terminal } from "@xterm/xterm";
 import { type Draw, type DrawPace, asksTerminal, createShownDraws, createTerminalFeed, mergeDraw } from "../src/mainview/terminal-feed";
@@ -42,6 +43,19 @@ describe("terminal rules", () => {
 		// A ComSpec that is not a full path, or not there, gives way to the system folder.
 		expect(pickWindowsShell({ ComSpec: "cmd.exe", SystemRoot: "E:\\Win" }, on(), exists)).toBe("E:\\Win\\System32\\cmd.exe");
 		expect(pickWindowsShell({ ComSpec: "C:\\gone\\cmd.exe" }, on(), exists)).toBe("C:\\Windows\\System32\\cmd.exe");
+	});
+
+	test("on Windows PowerShell starts with UTF-8 encodings and stays at its prompt; other shells start as they are (issue 1371)", () => {
+		const PWSH = "C:\\Program Files\\PowerShell\\7\\pwsh.exe";
+		const POWERSHELL = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\PowerShell.EXE";
+		expect(shellArguments(PWSH, true)).toEqual([PWSH, "-NoExit", "-Command", POWERSHELL_UTF8_SCRIPT]);
+		expect(shellArguments(POWERSHELL, true)).toEqual([POWERSHELL, "-NoExit", "-Command", POWERSHELL_UTF8_SCRIPT]);
+		for (const shell of ["C:\\Windows\\System32\\cmd.exe", "C:\\Program Files\\Git\\bin\\bash.exe", "D:\\tools\\notpwsh.exe"]) expect(shellArguments(shell, true)).toEqual([shell]);
+		// Elsewhere every shell starts as it is, even one named pwsh.
+		expect(shellArguments("/usr/bin/pwsh", false)).toEqual(["/usr/bin/pwsh"]);
+		expect(shellArguments("/bin/zsh", false)).toEqual(["/bin/zsh"]);
+		// The console's input and output and native pipes, in UTF-8 without a byte order mark, quietly where not allowed.
+		expect(POWERSHELL_UTF8_SCRIPT).toBe("try{[Console]::InputEncoding=[Console]::OutputEncoding=$OutputEncoding=[Text.UTF8Encoding]::new($false)}catch{}");
 	});
 
 	test("only http and https links are opened, as the URL parser writes them out", () => {

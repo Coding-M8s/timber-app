@@ -586,6 +586,32 @@ export function pickWindowsShell(
 }
 
 /**
+ * What PowerShell runs after the person's profile, before its first prompt:
+ * UTF-8, without a byte order mark, for the console's input and output and
+ * for text piped to native programs (issue 1371). Windows starts it with the
+ * OEM code page (IBM437 here) and us-ascii, so Git's UTF-8 output is
+ * garbled once PowerShell captures or pipes it. `try` keeps a shell where
+ * this is not allowed, such as one in ConstrainedLanguage mode, quiet. A
+ * fixed text: nothing from a person or a repository goes in it.
+ */
+export const POWERSHELL_UTF8_SCRIPT = "try{[Console]::InputEncoding=[Console]::OutputEncoding=$OutputEncoding=[Text.UTF8Encoding]::new($false)}catch{}";
+
+/** Whether `shell` is Windows PowerShell or PowerShell 7, by its file name. */
+export function isPowerShell(shell: string): boolean {
+	return /(?:^|[\\/])(?:pwsh|powershell)\.exe$/i.test(shell);
+}
+
+/**
+ * The words that start `shell` as a session's shell. On Windows,
+ * PowerShell gets `POWERSHELL_UTF8_SCRIPT` with `-NoExit`, so it stays at
+ * its prompt; its profile still runs first. Every other shell, and every
+ * shell elsewhere, starts as it is.
+ */
+export function shellArguments(shell: string, windows: boolean): string[] {
+	return windows && isPowerShell(shell) ? [shell, "-NoExit", "-Command", POWERSHELL_UTF8_SCRIPT] : [shell];
+}
+
+/**
  * The link to hand to the person's browser, written out in full by the URL
  * parser, or null when it is not one to open. Only `http` and `https` links
  * from a terminal are opened. A link with spaces or control characters

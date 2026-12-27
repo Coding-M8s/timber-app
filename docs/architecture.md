@@ -11712,6 +11712,30 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     Windows PowerShell, else `ComSpec`, else cmd.exe from the system folder
     (`pickWindowsShell` in `src/shared/terminal.ts`). `SHELL` is not read,
     because Git Bash sets it to a POSIX path.
+  - *Encodings.* Windows starts PowerShell with the console's OEM code page
+    (IBM437 on an English system) and `$OutputEncoding` us-ascii, so UTF-8
+    that Git prints is garbled once PowerShell captures or pipes it:
+    `$m = git log -1 --format=%s` and `git log | Select-String` lose every
+    non-ASCII letter (issue 1371). Each PowerShell session therefore starts
+    as `-NoExit -Command` with one fixed script, `POWERSHELL_UTF8_SCRIPT`
+    (`shellArguments` in `src/shared/terminal.ts`), which sets
+    `[Console]::InputEncoding`, `[Console]::OutputEncoding`, and
+    `$OutputEncoding` to UTF-8 without a byte order mark, inside `try` so a
+    shell that may not do so says nothing. Setting the console's encodings
+    sets its code page to 65001, as `chcp 65001` would, for that session
+    only: no file is written and no machine or profile setting changes. The
+    profile still runs first, as it always does before `-Command`, so the
+    script has the last word over encodings a profile set. With `-Command`
+    PowerShell prints no banner. The prompt came as fast: medians of twelve
+    interleaved starts were 235.5 ms against 232 ms for Windows PowerShell
+    5.1, and 421.5 ms against 417 ms for PowerShell 7.7.1. It
+    is the same for a new terminal, a restored one, and the shell that takes
+    over from an ended agent, kept by the session host or not. The command
+    a session shows is still the shell alone. cmd.exe and every shell on
+    Linux and macOS start as before. A program that prints in the OEM code
+    page itself, rather than through the console's wide text calls, would
+    show its non-ASCII letters wrongly; Git, Bun, Node, and the agents
+    print UTF-8.
   - *Hanging up.* Windows has no sessions or process groups to signal.
     Closing the pseudo console tells every process attached to it to close;
     a `ping` running in the shell ended with it within milliseconds. That is
