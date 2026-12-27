@@ -114,6 +114,17 @@ describe.skipIf(windows)("Start from any ref, and Sync base, against real reposi
 		expect(await refs.fetchRemote({ repository: mine, remote: "elsewhere", branch: "never" })).toEqual({ outcome: "failed", message: "This repository has no remote elsewhere. Nothing was run." });
 	});
 
+	// Issue 1370: Git finds a remote given as a relative path from the folder it runs in, the primary checkout here.
+	test("the fetch of a remote base finds a remote given as a relative path, and moves no other ref", async () => {
+		git(mine, "remote", "set-url", "origin", "../remote.git");
+		const others = git(mine, "for-each-ref", "refs/heads", "refs/tags");
+		const refs = setUp();
+		expect(await refs.fetchRemote({ repository: mine, remote: "origin", branch: "never" })).toEqual({ outcome: "fetched", commit: head(theirs, "origin/never") });
+		expect(head(mine, "refs/remotes/origin/never")).toBe(head(theirs, "origin/never"));
+		expect(git(mine, "for-each-ref", "refs/heads", "refs/tags")).toBe(others);
+		expect(git(mine, "status", "--porcelain")).toBe("");
+	});
+
 	test("Sync base fast-forwards a branch no worktree has checked out", async () => {
 		pushAndFetch("side", "side.txt");
 		const found = await read("side");

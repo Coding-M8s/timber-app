@@ -2680,7 +2680,10 @@ the remote's configured refspecs and may also fetch tags and write
   used, configured or not. The command is `git --git-dir <common dir> -c
   credential.interactive=false fetch --prune --no-prune-tags --no-tags
   --no-write-fetch-head --recurse-submodules=no --no-auto-gc --refmap= --
-  <remote> <refspecs>`. `--prune` removes only remote-tracking refs whose
+  <remote> <refspecs>`, run in the repository's primary checkout, as a
+  fetch typed there runs, so a remote given as a relative path, such as
+  `../origin.git`, is found from there and not from the app's own folder
+  (issue 1370). `--prune` removes only remote-tracking refs whose
   branch is gone from the remote, which is how "upstream gone" shows. It
   never pulls, merges, rebases, or touches a local branch, a tag, the index,
   the stash, or a working tree, and it writes no `FETCH_HEAD`, so a fetch
@@ -2854,8 +2857,12 @@ engine call, one dialog, and one kind of row control.
   never overlaps a rebase or another command there, and only for a worktree
   Timber lists right now, on a branch whose remote and upstream are still
   the ones shown: otherwise nothing runs and the result says so. Pull's Git
-  runs as an executable plus arguments in the worktree's folder, with the
-  never-asking environment of `src/bun/fetch-git.ts`. Push's Timber runs as
+  runs as an executable plus arguments, with the never-asking environment
+  of `src/bun/fetch-git.ts`: its fetch in the primary checkout and its
+  fast-forward in the worktree's folder. Git finds a remote given as a
+  relative path, such as `../origin.git`, from the folder it runs in, and
+  such a path was set up from the primary checkout, so it is found for a
+  worktree anywhere (issue 1370). Push's Timber runs as
   every Timber command with a result file does (`src/bun/timber-run.ts`).
 - **Pull.** Two steps, shown before they run:
   1. `git fetch <remote>`, run through `Fetcher.fetchWith`: after the fetch

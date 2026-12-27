@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 import { join, sep } from "node:path";
 import { BATCH_SSH_COMMAND, type GitRun, type RunGit, batchSshCommand, createGitRunner, fetchEnvironment } from "../src/bun/fetch-git";
 import { createFetcher } from "../src/bun/fetcher";
@@ -814,6 +815,48 @@ describe("createFetcher against real repositories", () => {
 		expect(Object.keys(fetcher.marks(mine))).toEqual(["feature"]);
 		expect(head(mine, "origin/feature")).toBe(head(theirs, "feature"));
 		expect(changed).toEqual([mine]);
+	});
+
+	// Issue 1370: Git finds a remote given as a relative path from the folder it runs in, so the fetch runs in the primary checkout.
+	test.each([
+		["a relative path", () => "../remote.git"],
+		["a full path", () => remote],
+		["a file URL", () => pathToFileURL(remote).href],
+	])("a remote given as %s fetches, marks a force-push, and leaves files and other refs as they were", async (_kind, url) => {
+		git(mine, "remote", "set-url", "origin", url());
+		const { fetcher, changed } = realFetcher();
+		// The feature branch gets a commit that this clone fetches, and then the remote's history drops it.
+		git(theirs, "fetch", "-q", "origin");
+		git(theirs, "checkout", "-q", "-b", "feature", "origin/feature");
+		commit(theirs, "other.md", "first try\n", "First try");
+		git(theirs, "push", "-q", "origin", "feature");
+		git(mine, "fetch", "-q", "origin");
+		git(theirs, "reset", "-q", "--hard", "HEAD~1");
+		commit(theirs, "other.md", "second try\n", "Second try");
+		git(theirs, "push", "-q", "--force", "origin", "feature");
+		git(theirs, "checkout", "-q", "main");
+		commit(theirs, "readme.md", "two\n");
+		git(theirs, "push", "-q", "origin", "main");
+		// The setup's own fetch wrote one; the app's fetch writes none.
+		rmSync(join(mine, ".git", "FETCH_HEAD"));
+		git(mine, "tag", "local-only");
+		writeFileSync(join(mine, "untracked.txt"), "mine\n");
+		const local = () => git(mine, "for-each-ref", "refs/heads", "refs/tags") + git(mine, "symbolic-ref", "HEAD");
+		const before = local();
+		// Everything but Git's own folder and the remote-tracking refs, which a fetch is there to move.
+		const unchanged = (folder: string) => fingerprint(folder).split("\n").filter(line => !line.includes(`${sep}.git${sep}`) && !line.includes("refs/remotes/")).join("\n");
+		const files = [unchanged(mine), unchanged(join(root, "mine-feature"))];
+
+		expect(await fetcher.fetchNow(mine)).toMatchObject({ outcome: "fetched" });
+		expect(head(mine, "origin/main")).toBe(head(theirs, "main"));
+		expect(head(mine, "origin/feature")).toBe(head(theirs, "feature"));
+		expect(Object.keys(fetcher.marks(mine))).toEqual(["feature"]);
+		expect(changed).toEqual([mine]);
+		expect(local()).toBe(before);
+		expect([unchanged(mine), unchanged(join(root, "mine-feature"))]).toEqual(files);
+		expect(git(mine, "status", "--porcelain")).toBe("?? untracked.txt\n");
+		expect(() => git(mine, "rev-parse", "--verify", "-q", "FETCH_HEAD")).toThrow();
+		expect(git(mine, "remote", "get-url", "origin").trim()).toBe(url());
 	});
 
 	test("a force-push to a tracked branch is marked until it is seen", async () => {

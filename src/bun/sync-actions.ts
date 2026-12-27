@@ -117,7 +117,9 @@ export function createSyncActions(options: SyncActionsOptions): SyncActions {
 		if (isNoUpstream(target)) return syncNotRun("pull", "Pull needs an upstream to pull from.");
 		const [fetchStep, mergeStep] = syncActionSteps("pull", target, worktree.path);
 		if (!fetchStep || !mergeStep) return syncNotRun("pull", "Pull has no commands.");
-		const fetched = await fetch(repository, fetchStep.args, worktree.path);
+		// The fetch runs in the primary checkout, not the worktree: Git finds a remote given as a relative path, such as
+		// `../origin.git`, from the folder it runs in, and the person set it up from there. The fast-forward runs in the worktree.
+		const fetched = await fetch(repository, fetchStep.args, repository);
 		if (fetched === null) return syncNotRun("pull", `${repository} is not a repository in this app's list.`);
 		const before = await head(worktree.path);
 		// A fast-forward updates files and runs hooks: it gets as long as a fetch, not a quick read's limit.
