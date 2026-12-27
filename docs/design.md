@@ -2526,8 +2526,13 @@ that worker (issue 1246), so you do not copy logs.
   three checks. It names up to ten. What looks like a secret is hidden, but
   only known shapes are, and the log is the check's own output.
 - **By itself** in an approved plan, to the agent the plan names, or the one
-  that took the worker over at a limit, once for each commit. The app first waits for the other checks of the commit, for up
-  to half an hour.
+  that took the worker over at a limit, once for each commit. The app first
+  waits for the other checks of the commit, for up to half an hour. A message
+  still waiting goes to whoever that is when it can go.
+- **At a plan limit** a message waits behind "Wait for the reset", as typing
+  it would end that wait. With no wait chosen it may be typed into the stopped
+  agent. After a switch the new agent is sent the check again, which counts as
+  another try.
 - **Otherwise the card has "Send failing checks"**: outside a plan, while the
   orchestrator is paused, for an agent with automatic follow-ups off, and for
   a check that fails after the others were sent. Its tooltip names the Timber

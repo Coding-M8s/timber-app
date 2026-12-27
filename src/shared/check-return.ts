@@ -31,6 +31,8 @@ const LINK_LIMIT = 500;
 export interface CheckedCommit {
 	commit: string;
 	sent: string[];
+	/** The saved agent they were entered into, by name. */
+	agent?: string;
 }
 
 /** What was sent for one worker's pull request, kept with what Dispatch saves. */
@@ -78,6 +80,10 @@ export function recordOf(records: readonly CheckReturn[], worktree: string, pull
 
 export const commitOf = (record: CheckReturn, commit: string): CheckedCommit | undefined => record.commits.find(each => sameCommit(each.commit, commit));
 
+/** What still counts once `agent` took the worker over at a limit (issue 1247): what went to another is unsent, as this one never read it. The tries stay counted. */
+export const forAgent = (record: CheckReturn, agent: string | null): CheckReturn =>
+	agent === null ? record : { ...record, commits: record.commits.filter(each => each.agent === undefined || each.agent === agent) };
+
 /** The records with one worktree's replaced. */
 export const withRecord = (records: readonly CheckReturn[], next: CheckReturn): CheckReturn[] =>
 	[...records.filter(each => each.worktree !== next.worktree), next];
@@ -88,13 +94,13 @@ export function queued(record: CheckReturn, commit: string): CheckReturn {
 	return { ...record, commits: [...record.commits, { commit, sent: [] }].slice(-COMMIT_LIMIT) };
 }
 
-/** The record once a message was entered: one try, and its checks sent for its commit. */
-export function entered(record: CheckReturn, { commit, names }: CheckSent): CheckReturn {
+/** The record once a message was entered into `agent`: one try, and its checks sent for its commit. */
+export function entered(record: CheckReturn, { commit, names }: CheckSent, agent: string | null): CheckReturn {
 	const added = queued(record, commit);
 	return {
 		...added,
 		tries: added.tries + 1,
-		commits: added.commits.map(each => sameCommit(each.commit, commit) ? { ...each, sent: [...new Set([...each.sent, ...names])] } : each),
+		commits: added.commits.map(each => sameCommit(each.commit, commit) ? { ...each, sent: [...new Set([...each.sent, ...names])], ...(agent === null ? {} : { agent }) } : each),
 	};
 }
 
@@ -224,7 +230,7 @@ const isCount = (value: unknown): value is number => typeof value === "number" &
 
 function readCommit(value: unknown): CheckedCommit[] {
 	if (!isFields(value) || !isText(value.commit) || value.commit === "" || !Array.isArray(value.sent)) return [];
-	return [{ commit: value.commit, sent: value.sent.filter(isText) }];
+	return [{ commit: value.commit, sent: value.sent.filter(isText), ...(isText(value.agent) ? { agent: value.agent } : {}) }];
 }
 
 function readCheckReturn(value: unknown): CheckReturn[] {

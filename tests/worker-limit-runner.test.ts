@@ -48,7 +48,7 @@ async function scene() {
 		rules: async () => ({ agentSignInKinds: {}, agentFollowUpsOff: [] }),
 		newId: () => `f${ids += 1}`,
 		tell: () => {},
-		now: () => PLAN_NOW,
+		clock: { now: () => PLAN_NOW, later: () => () => {} },
 		checkLog: async () => null,
 		readAgain: () => {},
 		backgroundFetches: async () => true,

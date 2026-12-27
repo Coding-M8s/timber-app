@@ -12698,8 +12698,15 @@ so it is saved, typed, and held back by the same rules.
   it is not sent by itself twice, also after a restart or a Remove. A try is
   counted in the write that takes the entered message out.
 - **By itself** only in an approved plan that is not paused, to the plan's
-  agent (or the one that took the worker over, `takenOverBy`) while its session
-  runs, and where `whyAgentMayNot` allows an automatic follow-up. The button queues an `approved` message instead.
+  agent, or the one that took the worker over (`takenOverBy`), while its
+  session runs, and where `whyAgentMayNot` allows an automatic follow-up. The
+  button queues an `approved` message instead.
+- **At a plan limit** (issue 1247). An unpressed message is held while a
+  message of the worktree's waits for a reset (`hasResetWait`), since the turn
+  it starts would drop that wait. One whose agent is gone is typed to the
+  session the plan gives now. Each commit keeps the agent it was entered into,
+  and what went to another than the one that took over counts as unsent
+  (`forAgent`), with its tries still counted.
 - **Not on old news.** A waiting message is typed only on a read that began
   after the worker's last turn ended and is at most a minute old; only the
   press itself, of the button or of Send, passes an older one. While one waits

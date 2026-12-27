@@ -8,7 +8,7 @@ import type { DispatchRunner, DispatchParts } from "./dispatch-runner";
 import type { SavedDispatches } from "./dispatch-queue";
 import { messageOf } from "./error-message";
 import {
-	FOLLOW_UP_LIMIT, FOLLOW_UP_PROBLEMS, FOLLOW_UP_WAITS, type FollowUp, type FollowUpAnswer, type FollowUpChange, type FollowUpList, type FollowUpProblem, type FollowUpSend, type FollowUpSession,
+	FOLLOW_UP_LIMIT, FOLLOW_UP_PROBLEMS, FOLLOW_UP_WAITS, hasResetWait, type FollowUp, type FollowUpAnswer, type FollowUpChange, type FollowUpList, type FollowUpProblem, type FollowUpSend, type FollowUpSession,
 	type FollowUpSettled, type FollowUpTarget, type FollowUpTyped, type FollowUpView, followUpPaste, followUpTextProblem, pressOverrides, readFollowUpRequest,
 } from "./follow-up";
 import type { Repository } from "./model";
@@ -53,8 +53,6 @@ export interface FollowUpParts extends CheckReturnParts {
 	rules(): Promise<AgentRuleChoices>;
 	newId(): string;
 	tell(list: FollowUpList): void;
-	/** The time, in milliseconds. The system's by default; tests stand in. */
-	now?(): number;
 }
 
 /** A `timber crew send` to queue. `why` holds it for the person. */
@@ -130,10 +128,10 @@ function answered(saved: SavedDispatches, { id, ask }: FollowUp, text: string): 
 }
 
 /** The saved value with a try counted for a message about failing checks that was entered. */
-function counted(saved: SavedDispatches, { worktree, check }: FollowUp): SavedDispatches {
+function counted(saved: SavedDispatches, { worktree, check }: FollowUp, agent: string | null): SavedDispatches {
 	if (check === undefined) return saved;
 	const records = saved.checkReturns ?? [];
-	return { ...saved, checkReturns: withRecord(records, entered(recordOf(records, worktree, check.pull), check)) };
+	return { ...saved, checkReturns: withRecord(records, entered(recordOf(records, worktree, check.pull), check, agent)) };
 }
 
 const targetOf = ({ id, agent, conversation }: FollowUpSession): FollowUpTarget => ({ session: id, agent, conversation });
@@ -172,7 +170,7 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 	const noPlace = new Set<string>();
 	const told = new Map<string, string>();
 
-	const now = () => parts.now?.() ?? Date.now();
+	const now = () => parts.clock?.now() ?? Date.now();
 	/** Whether it still waits for a plan limit to reset. */
 	const early = ({ notBefore }: FollowUp) => notBefore !== undefined && Date.parse(notBefore) > now();
 
@@ -205,19 +203,33 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 		return press === null && rule?.allows === "not-offered" ? { reason: rule.why, send: "send" } : { type: session, enter: true };
 	}
 
+	/** Why it waits whoever runs in its worktree, when only a press lets it go now, or null. */
+	function heldBack({ saved }: Sources, entry: FollowUp, press: Press | null): Standing | null {
+		if (entry.held === true) return { reason: FOLLOW_UP_WAITS.held, send: "send" };
+		// It holds no other back: the person may want something said before the reset.
+		if (press === null && early(entry)) return { reason: FOLLOW_UP_WAITS.reset, send: "send" };
+		// A check typed into a worker that waits for its reset would start a turn, and that drops the wait.
+		if (press === null && entry.from === "checks" && hasResetWait(followUpsOf(saved), entry.worktree)) return { reason: FOLLOW_UP_WAITS.reset, send: "send" };
+		return null;
+	}
+
 	async function standing(repository: string, from: Sources, entry: FollowUp, press: Press | null): Promise<Standing> {
 		if (inFlight.has(entry.id)) return { reason: FOLLOW_UP_WAITS.sending, send: null, queues: true };
 		const problem = problemOf(entry);
 		if (problem !== undefined) return { reason: FOLLOW_UP_PROBLEMS[problem], send: problem === "pasted" ? null : "again", queues: true };
-		if (entry.held === true) return { reason: FOLLOW_UP_WAITS.held, send: "send" };
-		// It holds no other back: the person may want something said before the reset.
-		if (press === null && early(entry)) return { reason: FOLLOW_UP_WAITS.reset, send: "send" };
+		const waits = heldBack(from, entry, press);
+		if (waits !== null) return waits;
 		const sessions = parts.sessions(entry.worktree);
 		if (sessions.length === 0) return { reason: await noSession(repository, entry), send: null };
-		const session = writtenFor(sessions, entry.target);
+		const session = writtenFor(sessions, entry.target) ?? plannedFor(from, entry);
 		// Only a press of Send gives it to another than the one it was written for.
 		if (session === undefined && press?.ahead !== true) return { reason: FOLLOW_UP_WAITS[entry.target === undefined ? "fresh" : "other"], send: "send" };
 		return standingAt(repository, from, entry, session ?? sessions[0]!, press);
+	}
+
+	/** The app's own message is a whole task for whoever the approved plan gives the worker to now, as after a switch at a limit. */
+	function plannedFor({ saved, choices }: Sources, { from, approved, worktree }: FollowUp): FollowUpSession | undefined {
+		return from === "checks" && approved !== true ? checks.automaticSession(saved, choices, worktree) ?? undefined : undefined;
 	}
 
 	/** Where it stands with the session it would be typed into. */
@@ -243,7 +255,7 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 	}
 
 	/** Take one out, or note what stopped its Enter. */
-	async function settle(repository: string, entry: FollowUp, outcome: FollowUpSettled, claim: { undo(): Promise<void> }): Promise<void> {
+	async function settle(repository: string, entry: FollowUp, agent: string | null, outcome: FollowUpSettled, claim: { undo(): Promise<void> }): Promise<void> {
 		await turn(repository, async () => {
 			try {
 				await change(repository, saved => {
@@ -252,7 +264,7 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 						const { sending: _sending, ...kept } = current;
 						return { ...kept, problem: outcome };
 					});
-					return outcome === "entered" ? counted(next, entry) : next;
+					return outcome === "entered" ? counted(next, entry, agent) : next;
 				});
 			} catch {
 				// Never typed again in this run; the file still says it was being typed.
@@ -279,7 +291,7 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 			throw error;
 		}
 		inFlight.add(entry.id);
-		const result = parts.type(session.id, followUpPaste(entry), enter, outcome => void settle(repository, entry, outcome, claim).catch(() => {}));
+		const result = parts.type(session.id, followUpPaste(entry), enter, outcome => void settle(repository, entry, session.name, outcome, claim).catch(() => {}));
 		if (result.outcome === "typed" && enter) return;
 		// Typed with no Enter it stays, for the person to send; not typed at all, it waits as before.
 		try {

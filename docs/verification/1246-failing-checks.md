@@ -39,6 +39,20 @@ were fixed (`useCardPress`, shared with the plan limit part).
 - `bunx --no-install fallow audit --base origin/main`: exit 0.
 - `bun run check:fallow:quick`: no issues.
 
+## After the review of the merged code (plan limits and switches)
+
+- `bun run typecheck`: clean.
+- `bun run test` on 327 test files that import a changed module, with the engine
+  contract suites and `tests/engine-drift.test.ts`: 7227 pass, 4 skip, 0 fail.
+- After `standing` in the follow-up runner was split:
+  `bun run test tests/check-return-runner.test.ts tests/follow-up-runner.test.ts tests/worker-limit-runner.test.ts tests/crew-plan-runner.test.ts tests/engine-contract/mock.test.ts tests/engine-contract/bun.test.ts tests/engine-contract/desktop.test.ts`:
+  362 pass, 1 skip, 0 fail; the 12 orchestration, dispatch, and phone browser
+  files: 96 pass, 0 fail.
+- After the last edit, to the stuck notice:
+  `bun run test tests/check-return.test.ts tests/check-return-runner.test.ts tests/follow-up-runner.test.ts tests/worker-limit-runner.test.ts tests/dispatched-workers.test.ts`:
+  121 pass, 0 fail. `bun run typecheck` clean, `bun run check:fallow:quick` no
+  issues, `bunx --no-install fallow audit --base origin/main` exit 0.
+
 ## Not tried
 
 - A desktop build, and a real agent with a real failing check.

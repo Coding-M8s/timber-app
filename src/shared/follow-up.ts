@@ -144,6 +144,10 @@ export function followUpTextProblem(text: string): string | null {
 export const followUpPaste = ({ from, text }: Pick<FollowUp, "from" | "text">): string =>
 	from === "orchestrator" ? `${ORCHESTRATOR_FOLLOW_UP}\n\n${text.trim()}` : text.trim();
 
+/** Whether a message of the worktree's waits for a plan limit to reset (issue 1247), before or after the reset, until it goes. */
+export const hasResetWait = (followUps: readonly FollowUp[], worktree: string): boolean =>
+	followUps.some(each => each.worktree === worktree && each.notBefore !== undefined && each.problem === undefined);
+
 /** Why a follow-up waits, as its card says it. */
 export const FOLLOW_UP_WAITS: Record<InputBlock | "gone" | "asleep" | "asleepUnknown" | "fresh" | "ended" | "place" | "paused" | "held" | "reset" | "queued" | "other" | "sending" | "unread" | "unreadOff", string> = {
 	starting: "Its agent is still starting.",
