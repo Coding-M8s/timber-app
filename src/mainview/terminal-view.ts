@@ -25,6 +25,7 @@ import { type TerminalFind, type TerminalFindOptions, createTerminalFind } from 
 import { requestTerminalFind, takesTerminalFindKey } from "./terminal-find-format";
 import { type TerminalPress, forcesSelection, pressMadeSelection, terminalCopies, textToCopy } from "./copy-on-select";
 import { WEBGL_CONTEXT_BUDGET, createWebglLender } from "./webgl-lender";
+import { keepCanvasesOnDevicePixels } from "./webgl-canvas-size";
 
 /**
  * The drawn terminal of one session.
@@ -314,7 +315,8 @@ function createView(store: AppStore, id: string): TerminalView {
 	 * The WebGL drawing, held only while the terminal is on screen and the
 	 * lender gives it a context, because a window gets a limited number of
 	 * them (./webgl-lender.ts). It draws faster than the elements xterm falls
-	 * back to, lands every cell on whole device pixels at any display scale,
+	 * back to, lands every cell on whole device pixels at any display scale
+	 * (its canvas is kept at its device size by ./webgl-canvas-size.ts),
 	 * and draws lines and blocks itself so boxes join with no gaps between rows.
 	 */
 	let webgl: { addon: WebglAddon; canvas: HTMLCanvasElement | null; at: number } | null = null;
@@ -358,6 +360,7 @@ function createView(store: AppStore, id: string): TerminalView {
 			webglWorks = false;
 			return;
 		}
+		keepCanvasesOnDevicePixels(host);
 		const held = { addon, canvas: host.querySelector<HTMLCanvasElement>(".xterm-screen > canvas:not(.xterm-link-layer)"), at: performance.now() };
 		webgl = held;
 		// The web view took the context: elements draw at once, not after the 3 seconds the addon waits for it to come back, with nothing on screen.

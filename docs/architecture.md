@@ -10572,6 +10572,13 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   (`src/mainview/terminal-view.ts`). The terminal on screen draws with
   WebGL: it is faster than the elements xterm otherwise draws with, and it
   draws lines and blocks itself, so boxes join with no gaps between rows.
+  At a fractional scale or zoom, xterm.js's size for its canvases, in whole
+  CSS pixels, is at some pane sizes a fraction of a device pixel off, and the
+  web view resamples them. It corrects this itself where the web view reports
+  device pixel sizes. WebKitGTK does not, so there the window sets each
+  canvas's CSS size to its device size divided by the scale, each time
+  xterm.js sets it (`src/mainview/webgl-canvas-size.ts`, issue 1350). At a
+  whole scale it leaves xterm.js's size.
   Only terminals on screen hold a WebGL context, because the web view keeps
   16 and takes one from the oldest when a 17th starts. The window hands them
   out itself (`src/mainview/webgl-lender.ts`, issue 841): the terminals on
@@ -16417,10 +16424,10 @@ X11 display, `gdk_x11_*` calls).
   scale, which softens all their text, whatever draws it. Read in
   cosmic-comp's source and simulated, not seen on two monitors
   (docs/verification/1219-pixelated-terminal.md).
-- At a fractional scale or zoom, at some pane sizes, a terminal's WebGL
-  canvas is shown a fraction of a device pixel off its size and is slightly
-  soft, as xterm.js cannot correct it in this WebKitGTK (same record; not
-  repaired yet).
+- At a fractional scale or zoom, xterm.js alone would show a terminal's WebGL
+  canvas slightly soft at some pane sizes, as it cannot correct it in this
+  WebKitGTK (same record). The window sizes the canvas itself (issue 1350,
+  see [terminal sessions](#terminal-sessions)).
 - Where the compositor leaves scaling to X11 windows, a fractional monitor
   scale does not reach the app, and everything is drawn too small. The zoom
   in Settings makes up for it (see [interface zoom](#interface-zoom)).
