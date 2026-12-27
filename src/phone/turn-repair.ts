@@ -72,7 +72,7 @@ export interface TurnPage {
 /** The page settles about a second after a turn, so it is looked at more than once. */
 const LOOK_EVERY_MS = 500;
 const LOOKS = 8;
-/** How long the tag is without its `viewport-fit`. Shorter than a Terminal waits before it asks for columns (use-lend-columns.ts). */
+/** How long the tag is without its `viewport-fit`. */
 const REWRITE_MS = 50;
 const REPAIRS = 2;
 

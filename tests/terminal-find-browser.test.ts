@@ -101,7 +101,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("finding t
 	test("on, Ctrl+F finds the last match first, steps through the scrollback, and sends the program nothing", async () => {
 		await turn(true);
 		const before = await typed();
-		const size = await page.evaluate(`${ENGINE}.windowSize(${id})`);
+		const size = await page.evaluate(`${ENGINE}.terminalSize(${id})`);
 		await openWithKey();
 		await search("needle");
 		await count("3 of 3");
@@ -123,7 +123,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("finding t
 		await count("No matches");
 		expect(await typed()).toBe(before);
 		// Over the pane, so the program is told of no new size.
-		expect(await page.evaluate(`${ENGINE}.windowSize(${id})`)).toEqual(size);
+		expect(await page.evaluate(`${ENGINE}.terminalSize(${id})`)).toEqual(size);
 	}, 30_000);
 
 	test("Match case counts only the same case", async () => {

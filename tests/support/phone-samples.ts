@@ -36,7 +36,6 @@ export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
 	writeTerminal: { id: "s1", data: "ls\r" },
 	subscribeTerminal: "s1",
 	unsubscribeTerminal: "s1",
-	widenTerminal: { id: "s1", cols: 140 },
 	answerShown: { ask: 3, shown: true },
 	seeTerminal: "s1",
 	readPullSetting: undefined,

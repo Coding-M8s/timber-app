@@ -28,7 +28,10 @@ export function goToLine(terminal: Lines, line: number): void {
 export const goToNewest = (terminal: Lines & { readonly buffer: { readonly active: { readonly baseY: number } } }): void => goToLine(terminal, terminal.buffer.active.baseY);
 
 export interface ScrollerParts {
-	terminal: Pick<Terminal, "scrollToLine" | "scrollLines" | "buffer" | "modes" | "onRender" | "cols" | "rows">;
+	/** xterm as it is on the page. */
+	terminal: Pick<Terminal, "scrollToLine" | "scrollLines" | "buffer" | "onRender" | "cols" | "rows">;
+	/** The program's own terminal (issue 1220): what it asked for, and which of its cells a cell of the screen on the page shows, both from 0. */
+	program: { modes(): Pick<Terminal["modes"], "mouseTrackingMode">; cell(col: number, row: number): { col: number; row: number } };
 	pane: HTMLElement;
 	/** xterm's screen as it is on the page. */
 	screen(): DOMRect;
@@ -51,7 +54,7 @@ export interface Scroller {
 	dispose(): void;
 }
 
-export function createScroller({ terminal, pane, screen, form, tell, hush, moved }: ScrollerParts): Scroller {
+export function createScroller({ terminal, program: told, pane, screen, form, tell, hush, moved }: ScrollerParts): Scroller {
 	// What the pane did not take of the last move: it may round, and has no room for part of a row when the whole screen fits.
 	let left = { x: 0, y: 0 };
 	let travel = 0;
@@ -113,12 +116,13 @@ export function createScroller({ terminal, pane, screen, form, tell, hush, moved
 		const box = screen();
 		const within = (at: number, size: number) => Math.min(Math.max(at, 0), Math.max(0, size - 1));
 		const [x, y] = [within(point.x - box.left, box.width), within(point.y - box.top, box.height)];
-		return { col: Math.floor(x / box.width * terminal.cols) + 1, row: Math.floor(y / box.height * terminal.rows) + 1, x: Math.floor(x), y: Math.floor(y) };
+		const cell = told.cell(Math.floor(x / box.width * terminal.cols), Math.floor(y / box.height * terminal.rows));
+		return { col: cell.col + 1, row: cell.row + 1, x: Math.floor(x), y: Math.floor(y) };
 	}
 
 	/** How the program is told, when it takes the wheel. History above it, as from a shell, is scrolled back from first. */
 	function teller(base: number): ((bytes: string) => void) | undefined {
-		if (terminal.buffer.active.viewportY < base || !takesWheel(terminal.modes.mouseTrackingMode)) return undefined;
+		if (terminal.buffer.active.viewportY < base || !takesWheel(told.modes().mouseTrackingMode)) return undefined;
 		return tell();
 	}
 

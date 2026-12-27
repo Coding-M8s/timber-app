@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_CHOICE, DEFAULT_SIZE, MAX_SIZE, MIN_SIZE, STANDARD_SIZE, biggerSize, canBigger, canSmaller, fitSize, nextFit, readTextSize, serializeTextSize, shownSizeText, smallerSize, stepDown } from "../src/phone/text-size";
+import { DEFAULT_CHOICE, DEFAULT_SIZE, MAX_SIZE, MIN_SIZE, biggerSize, canBigger, canSmaller, fitSize, nextFit, readTextSize, serializeTextSize, shownSizeText, smallerSize, stepDown } from "../src/phone/text-size";
 
 describe("the Terminal screen's text size (issue 811)", () => {
 	test("is 12 by default, from 8 to 24", () => {
-		expect([MIN_SIZE, DEFAULT_SIZE, MAX_SIZE, STANDARD_SIZE]).toEqual([8, 12, 24, 12]);
+		expect([MIN_SIZE, DEFAULT_SIZE, MAX_SIZE]).toEqual([8, 12, 24]);
 		expect(DEFAULT_CHOICE).toEqual({ kind: "size", px: 12 });
 	});
 

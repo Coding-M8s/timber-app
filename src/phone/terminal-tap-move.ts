@@ -1,5 +1,6 @@
 import type { IDisposable, Terminal } from "@xterm/xterm";
 import { type Arrows, type DrawnCell, type Drawn, type Known, type Typing, arrowsTo, nowKnown, typingIn } from "./cursor-move";
+import type { Mirror } from "./mirror";
 import type { Point } from "./terminal-select";
 
 /**
@@ -155,21 +156,66 @@ interface Caret {
 	dispose(): void;
 }
 
-/** The cursor of an xterm on the page, for taps that move it, with its ring placed whenever xterm drew. `now` says what the session is like, or nothing while a tap moves no cursor. */
-export function watchCaret({ terminal, host, screen, now }: { terminal: Terminal; host: HTMLElement; screen: () => Element; now: () => { agent: boolean } | undefined }): Caret {
+interface CaretParts {
+	/** The program's own terminal, which is on no page. */
+	source: Terminal;
+	/** The terminal on the page, which shows the program's rows wrapped again (issue 1220). */
+	display: Terminal;
+	cells: Pick<Mirror, "toSource" | "toDisplay">;
+	host: HTMLElement;
+	screen: () => Element;
+	/** What the session is like, or nothing while a tap moves no cursor. */
+	now: () => { agent: boolean } | undefined;
+}
+
+/**
+ * The moves of the program's terminal, asked and answered in cells of the screen on the page. The program's own screen
+ * is read as one a column wide and a row high for each of its cells, so a point on it is a column and a row.
+ */
+export function onPage(moves: TapMoves, { source, display, cells, screen }: Omit<CaretParts, "host" | "now">): TapMoves {
+	const shown = () => display.buffer.active;
+	return {
+		...moves,
+		aim(point) {
+			if (shown().viewportY !== shown().baseY) return null;
+			const box = screen().getBoundingClientRect();
+			if (!(box.width > 0) || !(box.height > 0)) return null;
+			const col = (point.x - box.left) / box.width * display.cols;
+			const row = Math.floor((point.y - box.top) / box.height * display.rows);
+			const cell = { row: shown().baseY + row, col: Math.floor(col) };
+			const under = cells.toSource(cell);
+			if (under === null) return null;
+			// Past the end of a line the phone broke, the cell is the line's last: the tap goes behind it.
+			const back = cells.toDisplay(under);
+			const across = back !== null && back.col < cell.col ? 1 : col - cell.col;
+			return moves.aim({ x: under.col + across, y: under.row - source.buffer.active.baseY + 0.5 });
+		},
+		caret() {
+			const caret = moves.caret();
+			if (caret === null || shown().viewportY !== shown().baseY) return null;
+			const to = cells.toDisplay({ row: source.buffer.active.baseY + caret.row, col: caret.col });
+			return to === null || to.row < shown().baseY ? null : { row: to.row - shown().baseY, col: to.col };
+		},
+	};
+}
+
+/** The cursor of the terminal on the page, for taps that move it, with its ring placed whenever xterm drew. */
+export function watchCaret(parts: CaretParts): Caret {
+	const { source, display, host, screen, now } = parts;
 	if (now() === undefined) return { moves: NO_TAP_MOVES, dispose() {} };
-	const moves = createTapMoves({
-		terminal,
+	const own = createTapMoves({
+		terminal: source,
 		agent: () => now()?.agent === true,
-		screen: () => screen().getBoundingClientRect(),
+		screen: () => ({ left: 0, top: 0, width: source.cols, height: source.rows }),
 		now: () => performance.now(),
 		later(milliseconds, run) {
 			const timer = setTimeout(run, milliseconds);
 			return () => clearTimeout(timer);
 		},
 	});
-	const ring = createCursorRing(host, screen, moves, () => terminal);
-	const rendered = terminal.onRender(ring.place);
+	const moves = onPage(own, parts);
+	const ring = createCursorRing(host, screen, moves, () => display);
+	const rendered = display.onRender(ring.place);
 	return {
 		moves,
 		dispose() {

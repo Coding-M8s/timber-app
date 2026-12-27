@@ -110,10 +110,6 @@ function startBridge() {
 		}),
 		terminals: {
 			redraw: id => terminals.redraw(id), snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(),
-			lend: (id, cols) => {
-				terminals.lend(id, cols);
-				bridge?.resized(id);
-			},
 		},
 		log: () => {},
 		pairing,
@@ -510,8 +506,8 @@ describe.skipIf(browserPath === null)("selecting text in the phone's terminal", 
 		try {
 			await openTerminal({ before: clipboardTaking });
 			await showing("bravo-charlie");
-			// xterm is in mouse tracking, which is what turns its own selection off.
-			expect(await phone!.evaluate(`document.querySelector(".xterm").classList.contains("enable-mouse-events")`)).toBe(true);
+			// The terminal on the page is never told the program takes the mouse (issue 1220), so nothing turns selecting off.
+			expect(await phone!.evaluate(`document.querySelector(".xterm").classList.contains("enable-mouse-events")`)).toBe(false);
 			const sent = typedBefore();
 			await holdOn(await charAt("bravo-charlie", 3));
 			await phone!.finger.move(await charAt("delta", 4));

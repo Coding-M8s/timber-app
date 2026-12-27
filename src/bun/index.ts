@@ -319,11 +319,6 @@ const phoneSwitch = createPhoneSwitch({
 		// Read once: whether a pseudo terminal can start is fixed for the platform while the app runs.
 		terminals: {
 			snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(), redraw: id => terminals.redraw(id), graphemes: () => graphemes,
-			// A phone lends columns, or has the session at its own width: the window hears it through the session's record, every following phone through its size.
-			lend: (id, cols, fits) => {
-				terminals.lend(id, cols, fits);
-				tellPhoneTerminal("a terminal's size", bridge => bridge.resized(id));
-			},
 		},
 		log: text => console.log(text),
 		pairing: phonePairing,
@@ -1750,7 +1745,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			writeTerminal: ({ id, data }) => core.writeTerminal(id, data),
 			resizeTerminal: ({ id, cols, rows }) => {
 				terminals.resize(id, cols, rows);
-				// The window sizes a terminal's rows and its own columns; the phones following it draw at the size it has, lent columns included.
+				// The window sizes a terminal's rows and its own columns; the phones following it draw at the size it has.
 				tellPhoneTerminal("a terminal's size", bridge => bridge.resized(id));
 			},
 			terminalDrawn: ({ id, seq }) => terminals.drawn(id, seq),
@@ -1768,7 +1763,6 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 				if (fetcher.acknowledge(repository, branch, at)) refreshPolicy.changed(repository);
 			},
 			statusSeen: ({ id, kind }) => terminals.see(id, kind),
-			terminalUsed: ({ id }) => tellPhoneTerminal("a terminal's use on the desktop", bridge => bridge.takeBack(id)),
 			reviewSeen: ({ repository, branch, round }) => {
 				if (reviewsSeen.see(repository, branch, round)) refreshPolicy.changed(repository);
 			},

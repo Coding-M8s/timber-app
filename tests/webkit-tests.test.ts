@@ -12,7 +12,7 @@ test("every browser test is in exactly one of WEBKIT_TESTS and NOT_ON_WEBKIT_YET
 });
 
 test("the tests of the wheel and of the window that never scrolls run on WebKit", () => {
-	for (const file of ["wheel-routing", "review-tab", "generate-box", "search-files", "workflows", "status-hook-dialog", "terminal-lent", "markdown-tables", "arena-dashboard", "issue-details"]) {
+	for (const file of ["wheel-routing", "review-tab", "generate-box", "search-files", "workflows", "status-hook-dialog", "markdown-tables", "arena-dashboard", "issue-details"]) {
 		expect(WEBKIT_TESTS).toContain(`tests/${file}-browser.test.ts`);
 	}
 });

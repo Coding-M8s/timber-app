@@ -1,92 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { REDRAW_LIMIT_MILLISECONDS } from "../src/shared/terminal-redraw";
 import { browserPath } from "./support/browser";
 import { sizesBesideRedraws } from "./support/phone";
-import { repository, terminals, type StandIn, standIns, bridge, phone, stopBridge, closePhone, startBridge, onScreen, showing, showKeyboard, reloaded, openAgent, setUpPhoneTerminal } from "./support/phone-terminal";
+import { repository, terminals, type StandIn, standIns, bridge, phone, startBridge, onScreen, showing, showKeyboard, reloaded, openAgent, setUpPhoneTerminal } from "./support/phone-terminal";
 
-/* The phone's Terminal screen: turned sideways, and the text size. What it runs on: ./support/phone-terminal.ts. */
+/* The phone's Terminal screen: the text size. What it runs on: ./support/phone-terminal.ts. */
 
 setUpPhoneTerminal();
 
 describe.skipIf(browserPath === null)("a terminal on the phone", () => {
-	describe("turned sideways (issue 862)", () => {
-		/** A session of its own, 60 columns wide in the window, with a line of 90 characters in its scrollback. */
-		const LONG_LINE = `long-${"0123456789".repeat(8)}-end`;
-		async function openNarrow(): Promise<{ id: string; standIn: StandIn }> {
-			const opened = await terminals.open({ repository: repository.path, worktree: repository.worktrees[1]!.path, cols: 60, rows: 30, agent: "Prober" });
-			if (opened.outcome !== "opened") throw new Error(`The agent did not open: ${opened.outcome}`);
-			const standIn = standIns.at(-1)!;
-			standIn.print(`${LONG_LINE}\r\nsecond-line\r\n`);
-			return { id: opened.session.id, standIn };
-		}
-		const windowColumns = (id: string) => terminals.size(id)!.cols;
-		const columnsBecome = async (id: string, wide: boolean, what: string) => {
-			for (let round = 0; round < 300 && (windowColumns(id) > 60) !== wide; round += 1) await Bun.sleep(20);
-			expect([what, windowColumns(id) > 60]).toEqual([what, wide]);
-		};
-		/** The pane shows its columns whole: nothing to scroll sideways once the phone's xterm has the answer. */
-		const paneFits = () => phone!.until(`(() => { const pane = document.querySelector(".terminal-pane"); return pane.scrollWidth <= pane.clientWidth; })()`, "the pane did not scroll sideways");
-		/** xterm's row that holds the long line, whole, on one row. */
-		const wholeRow = () => phone!.until(`[...document.querySelectorAll(".xterm-rows > div")].some(row => row.textContent.includes(${JSON.stringify(LONG_LINE)}))`, "the long line showed whole on one row");
-
-		test("asks for the columns that fit, and the pseudo terminal gets them; upright and Back give them back", async () => {
-			const { id, standIn } = await openNarrow();
-			const { link } = startBridge();
-			await openAgent(link, {}, id);
-			await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
-			// Upright from the start: nothing is asked, and the pane scrolls sideways as before.
-			await showing("second-line");
-			expect(sizesBesideRedraws(standIn.sizes, { cols: 60, rows: 30 })).toEqual([]);
-			expect(windowColumns(id)).toBe(60);
-			expect(await phone!.evaluate(`document.querySelector(".terminal-pane").scrollWidth > document.querySelector(".terminal-pane").clientWidth`)).toBe(true);
-
-			await phone!.turn("sideways");
-			await columnsBecome(id, true, "sideways lent columns");
-			await paneFits();
-			await wholeRow();
-			// Wide enough for the pane, not wider: what fits.
-			expect(windowColumns(id)).toBeGreaterThan(90);
-			expect(windowColumns(id)).toBeLessThan(140);
-
-			await phone!.turn("upright");
-			await columnsBecome(id, false, "upright gave them back");
-			await phone!.until(`(() => { const pane = document.querySelector(".terminal-pane"); return pane.scrollWidth > pane.clientWidth; })()`, "the pane scrolled sideways again");
-			await showing("second-line");
-
-			await phone!.turn("sideways");
-			await columnsBecome(id, true, "sideways again");
-			await paneFits();
-			await phone!.tap(`button[aria-label^="Back to"]`);
-			await onScreen("worktree");
-			await columnsBecome(id, false, "Back gave them back");
-			// What the stand-in was sized to never passed the window's rows, and was fewer only for the one redraw as the phone opened it.
-			expect(standIn.sizes.filter(size => size.rows !== 30)).toEqual([{ cols: 60, rows: 29 }]);
-		});
-
-		test("the page going to the background and coming back, and a reconnect, give the columns back and ask again", async () => {
-			const { id } = await openNarrow();
-			const first = startBridge();
-			await openAgent(first.link, {}, id);
-			await phone!.turn("sideways");
-			await columnsBecome(id, true, "sideways lent columns");
-
-			await phone!.evaluate(`window.dispatchEvent(new Event("pagehide"))`);
-			await columnsBecome(id, false, "pagehide gave them back");
-			await phone!.evaluate(`document.dispatchEvent(new Event("visibilitychange"))`);
-			await columnsBecome(id, true, "coming back asked again");
-
-			// The socket closes and a new one follows: the new subscribe asks again, and the scrollback shows whole.
-			stopBridge();
-			await phone!.until(`document.querySelector(".terminal-notice")?.textContent === "Not connected"`, "the screen said it lost the desktop");
-			await columnsBecome(id, false, "the closed socket's lend ended");
-			startBridge({ port: first.port, pairing: first.pairing });
-			await phone!.evaluate(`document.dispatchEvent(new Event("visibilitychange"))`);
-			await columnsBecome(id, true, "the reconnect asked again");
-			await paneFits();
-			await wholeRow();
-		});
-	});
-
 	describe("the text size (issue 811)", () => {
 		/** A session of its own, `cols` wide in the window, with `lines` numbered lines printed. */
 		async function openOwn(cols: number, lines = 3, withAgent = true): Promise<{ id: string; standIn: StandIn }> {
@@ -281,59 +202,6 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			expect(await saved()).toBe("fit");
 		});
 
-		test("sideways, no text size or fit changes the pseudo terminal's size", async () => {
-			const { id, standIn } = await openOwn(60);
-			const { link } = startBridge();
-			await openAgent(link, {}, id);
-			await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
-			await phone!.turn("sideways");
-			for (let round = 0; round < 300 && terminals.size(id)!.cols <= 60; round += 1) await Bun.sleep(20);
-			expect(terminals.size(id)!.cols).toBeGreaterThan(60);
-			await settle();
-			// The redraw as the phone opened the session is over: the stand-in never draws again, so it takes the longest.
-			await Bun.sleep(REDRAW_LIMIT_MILLISECONDS);
-			const lent = terminals.size(id)!;
-			const sized = standIn.sizes.length;
-			await openRow();
-			for (const which of ["bigger", "bigger", "smaller", "fit", "bigger", "smaller", "smaller"] as const) {
-				await tapSize(which);
-				await settle();
-			}
-			await tapSize("fit");
-			await phone!.until(`document.querySelector("[data-text-size=fit]").getAttribute("aria-pressed") === "true"`, "fit was held");
-			await settle();
-			expect(terminals.size(id)).toEqual(lent);
-			expect(standIn.sizes.length).toBe(sized);
-			// The page asks again whenever it comes back to the front: at any text size it asks for the columns that fit at 12px.
-			await phone!.evaluate(`window.dispatchEvent(new Event("pagehide"))`);
-			for (let round = 0; round < 300 && terminals.size(id)!.cols > 60; round += 1) await Bun.sleep(20);
-			expect(terminals.size(id)!.cols).toBe(60);
-			await phone!.evaluate(`document.dispatchEvent(new Event("visibilitychange"))`);
-			for (let round = 0; round < 300 && terminals.size(id)!.cols <= 60; round += 1) await Bun.sleep(20);
-			await settle();
-			expect(terminals.size(id)).toEqual(lent);
-			// The engine's allowlist has no way to resize, so the page cannot ask.
-			expect(await phone!.evaluate<string[]>(`window.sentFrames.filter(frame => frame.includes("resizeTerminal"))`)).toEqual([]);
-		});
-
-		test("the columns lent sideways are the same whatever size the phone had kept: 12, 8, 23 or fit", async () => {
-			const lentAt: Record<string, number> = {};
-			for (const saved of ["12", "8", "23", "fit"]) {
-				const { id } = await openOwn(60);
-				const { link } = startBridge();
-				await openAgent(link, { textSize: saved }, id);
-				await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
-				await phone!.turn("sideways");
-				for (let round = 0; round < 300 && terminals.size(id)!.cols <= 60; round += 1) await Bun.sleep(20);
-				await settle();
-				lentAt[saved] = terminals.size(id)!.cols;
-				await closePhone();
-				stopBridge();
-			}
-			expect(lentAt["8"]).toBeGreaterThan(60);
-			expect(lentAt).toEqual({ "12": lentAt["12"]!, "8": lentAt["12"]!, "23": lentAt["12"]!, fit: lentAt["12"]! });
-		});
-
 		test("the last lines stay in view after Bigger while following, and a place scrolled up to stays about the same", async () => {
 			const { id } = await openOwn(60, 80);
 			const { link } = startBridge();
@@ -343,6 +211,8 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			const lastInView = `(() => {
 				const pane = document.querySelector(".terminal-pane").getBoundingClientRect();
 				const rows = [...document.querySelectorAll(".xterm-rows > div")].filter(row => row.textContent.trim() !== "");
+				// A new size draws the rows again a frame later: meanwhile there may be none.
+				if (rows.length === 0) return false;
 				const last = rows.at(-1).getBoundingClientRect();
 				return last.top >= pane.top - 1 && last.bottom <= pane.bottom + 1;
 			})()`;
@@ -355,21 +225,25 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			await shows("13px");
 			await phone!.until(lastInView, "the last lines stayed in view after Smaller");
 
-			// Scrolled up to row 5 at the top: after Bigger, row 5 is still about the top.
-			const topRow = `(() => {
-				const pane = document.querySelector(".terminal-pane");
-				const height = document.querySelector(".xterm-rows > div").getBoundingClientRect().height;
-				const screen = document.querySelector(".xterm-screen").getBoundingClientRect();
-				return (pane.scrollTop - (screen.top - pane.getBoundingClientRect().top + pane.scrollTop)) / height;
+			// Scrolled up with a line at the top: after Bigger, which wraps the lines anew, that line is still about the top.
+			const topLine = `(() => {
+				const edge = document.querySelector(".terminal-pane").getBoundingClientRect().top;
+				const rows = [...document.querySelectorAll(".xterm-rows > div")];
+				const at = rows.findIndex(row => row.getBoundingClientRect().bottom > edge + 1);
+				const found = rows.slice(at).map(row => /line-(\\d+)-/.exec(row.textContent)).find(match => match !== null);
+				return found === undefined ? 0 : Number(found[1]);
 			})()`;
+			// The last size is drawn whole before the person scrolls.
+			await settle();
 			await phone!.evaluate(`(() => { const pane = document.querySelector(".terminal-pane"); const height = document.querySelector(".xterm-rows > div").getBoundingClientRect().height; pane.scrollTop = 5 * height + 8; })()`);
 			await settle();
-			const before = await phone!.evaluate<number>(topRow);
+			const before = await phone!.evaluate<number>(topLine);
+			expect(before).toBeGreaterThan(0);
 			await tapSize("bigger");
 			await tapSize("bigger");
 			await shows("15px");
 			await settle();
-			expect(Math.abs((await phone!.evaluate<number>(topRow)) - before)).toBeLessThan(1.5);
+			expect(Math.abs((await phone!.evaluate<number>(topLine)) - before)).toBeLessThanOrEqual(1);
 		});
 	});
 });

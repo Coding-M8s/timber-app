@@ -5,10 +5,10 @@ import { createDemoEngine } from "../src/phone/demo-engine";
 import { serializeDictationSettings } from "../src/phone/dictation";
 import type { BrowserDictation } from "../src/phone/platform";
 import { DirectKeys, Lines } from "../src/phone/screens/DirectKeys";
-import { FitButton, NewestButton, OverButton, TerminalScreen, switchesOf } from "../src/phone/screens/TerminalScreen";
+import { FitButton, NewestButton, TerminalScreen, switchesOf } from "../src/phone/screens/TerminalScreen";
 import { DictationLine, MicrophoneButton } from "../src/phone/screens/KeyBar";
 import { TerminalSwitches } from "../src/phone/screens/TerminalSwitches";
-import { FIT_WIDTH, TAP_CURSOR } from "../src/phone/terminal-switches";
+import { TAP_CURSOR } from "../src/phone/terminal-switches";
 import { FOOT_KEYS } from "../src/phone/terminal-keys";
 import type { Attachments } from "../src/phone/use-attachments";
 import type { TerminalSession } from "../src/shared/terminal";
@@ -86,29 +86,19 @@ test("what was heard and what became of a Return have a line each, and none when
 
 test("the terminal's switches (issues 1161 and 1163) are off at first, and on only when kept so", () => {
 	const store = (value: string | null) => ({ get: () => value, set: ignore });
-	const drawn = renderToStaticMarkup(<TerminalSwitches stores={{ fitWidth: store(null), tapCursor: store("on"), answers: store(null) }} />);
-	expect(drawn).toContain('data-fit-width="off"');
+	const drawn = renderToStaticMarkup(<TerminalSwitches stores={{ tapCursor: store("on"), answers: store(null) }} />);
 	expect(drawn).toContain('data-tap-cursor="on"');
 	expect(drawn).toContain('data-answers="off"');
-	expect(drawn).toContain(FIT_WIDTH.title);
 	expect(drawn).toContain(TAP_CURSOR.title);
 });
 
-test("what the switches ask of the terminal: neither, or both, and whether an agent runs there (issue 1161)", () => {
+test("what the session and the switch ask of the terminal: whether an agent runs there, and taps that move the cursor (issue 1161)", () => {
 	const store = (value: string | null) => ({ get: () => value, set: ignore });
 	const session = { kind: "agent" } as TerminalSession;
-	expect(switchesOf(undefined, session)).toEqual({ fits: false, tapMoves: undefined });
-	expect(switchesOf({ fitWidth: store(null), tapCursor: store("off") }, session)).toEqual({ fits: false, tapMoves: undefined });
-	expect(switchesOf({ fitWidth: store("on"), tapCursor: store("on") }, session)).toEqual({ fits: true, tapMoves: { agent: true } });
-	expect(switchesOf({ tapCursor: store("on") }, { kind: "terminal" } as TerminalSession)).toEqual({ fits: false, tapMoves: { agent: false } });
-});
-
-test("one button is over the terminal's top: to take the width back before the fitted size (issue 1161)", () => {
-	const over = (taken: boolean, pinched: boolean) => renderToStaticMarkup(<OverButton taken={taken} take={ignore} pinched={pinched} fit={ignore} />);
-	expect(over(true, true)).toContain("Use this phone&#x27;s width</button>");
-	expect(over(true, true)).not.toContain("Fit to width");
-	expect(over(false, true)).toContain(">Fit to width</button>");
-	expect(over(false, false)).toBe("");
+	expect(switchesOf(undefined, session)).toEqual({ agent: true, tapMoves: false });
+	expect(switchesOf({ tapCursor: store("off") }, session)).toEqual({ agent: true, tapMoves: false });
+	expect(switchesOf({ tapCursor: store("on") }, session)).toEqual({ agent: true, tapMoves: true });
+	expect(switchesOf({ tapCursor: store("on") }, { kind: "terminal" } as TerminalSession)).toEqual({ agent: false, tapMoves: true });
 });
 
 test("the buttons over the terminal (issue 1160) say what a tap does", () => {

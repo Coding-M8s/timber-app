@@ -17,7 +17,7 @@ export interface ShownSwitches {
 }
 
 /** The phone's switches and looks, by name, for a problem report (issue 1188). */
-export function reportSwitches(platform: Pick<PhonePlatform, "keyRow" | "fitWidth" | "tapCursor" | "answers" | "dictation" | "settingsEverywhere" | "planLimitsButton">, shown: ShownSwitches): [string, string][] {
+export function reportSwitches(platform: Pick<PhonePlatform, "keyRow" | "tapCursor" | "answers" | "dictation" | "settingsEverywhere" | "planLimitsButton">, shown: ShownSwitches): [string, string][] {
 	const { notify } = shown;
 	const kept = (store: { get(): string | null }) => writeSwitch(readSwitch(store.get()));
 	return [
@@ -26,7 +26,6 @@ export function reportSwitches(platform: Pick<PhonePlatform, "keyRow" | "fitWidt
 		["Theme", shown.appearance],
 		["Worktree colors", shown.colors],
 		["Key row arranged", writeSwitch(readKeyRow(platform.keyRow.get()).on)],
-		["Fit terminals to this phone", kept(platform.fitWidth)],
 		["Tap to move the cursor", kept(platform.tapCursor)],
 		["Answer buttons", kept(platform.answers)],
 		["Dictate through the desktop", writeSwitch(readDictationSettings(platform.dictation.settings.get()).throughDesktop === true)],

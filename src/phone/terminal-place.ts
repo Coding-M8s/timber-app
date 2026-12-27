@@ -91,8 +91,8 @@ export function restSideways(left: number, { paneWidth, cell, padding }: Sideway
 /** `top`, or less where that would leave the cursor's row over the pane's upper edge (issue 1161): a long prompt can be taller than what the keyboard leaves. */
 export const topShowing = (top: number, caret: { row: number } | null, rowTop: (row: number) => number): number => caret === null ? top : Math.min(top, Math.max(0, rowTop(caret.row)));
 
-/** Where the pane rests sideways: as `restSideways` says at the phone's own width, else wherever it is. */
-export const sideRest = (fits: boolean, now: () => Sideways) => (left: number, past = false): number => fits ? restSideways(left, now(), past) : left;
+/** Where the pane rests sideways: as `restSideways` says while lines are wrapped to the phone's width, else wherever it is. */
+export const sideRest = (wraps: () => boolean, now: () => Sideways) => (left: number, past = false): number => wraps() ? restSideways(left, now(), past) : left;
 
 /**
  * Whether the pane may be moved now (issue 810): never while text is selected, nor while a finger is down (unless

@@ -15,7 +15,7 @@ import type { Engine } from "../../shared/engine";
 import type { EmitEngineEvent } from "../../shared/engine-events";
 import type { TimberStatus, Worktree } from "../../shared/model";
 import {
-	type EndedAgent, type OpenTerminalResult, type PromptDelivery, type QuitRequest, type Scrollback, type TerminalChange, type TerminalSession, type TypedMark, cleanSessionName, createScrollback, agentEndedNote, timberEndedNote, defaultSessionName, isWebLink, type SessionNaming, sessionNameBase, WORKTREE_SETUP_SESSION_NAME, type PasteModeScanner, PASTE_NOT_READY, CHOP_NOT_TYPED, type OpenTerminalRequest, type PasteResult, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes, quitGroupsOf, withPhoneColumns,
+	type EndedAgent, type OpenTerminalResult, type PromptDelivery, type QuitRequest, type Scrollback, type TerminalChange, type TerminalSession, type TypedMark, cleanSessionName, createScrollback, agentEndedNote, timberEndedNote, defaultSessionName, isWebLink, type SessionNaming, sessionNameBase, WORKTREE_SETUP_SESSION_NAME, type PasteModeScanner, PASTE_NOT_READY, CHOP_NOT_TYPED, type OpenTerminalRequest, type PasteResult, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes, quitGroupsOf,
 } from "../../shared/terminal";
 import { type ShownStatusKind, recordsForWindow, withRecordChange, withSeen } from "../../shared/session-status";
 import { agentByExecutable, agentById } from "../../shared/agent-registry";
@@ -79,16 +79,8 @@ export interface TerminalControls {
 	endTerminal(id: string, exitCode: number): void;
 	/** Everything typed into a session, in order. */
 	typedInto(id: string): string;
-	/** The size a session's pretend pseudo terminal has: the window's last size, with the columns a phone lends if they are more. */
+	/** The size a session's pretend pseudo terminal has: the last the window gave it. */
 	terminalSize(id: string): { cols: number; rows: number } | null;
-	/** The last size the window gave a session, never the lent columns. */
-	windowSize(id: string): { cols: number; rows: number } | null;
-	/**
-	 * Act out a phone turned sideways lending a running session `cols` columns (issue 862), or with null giving them
-	 * back. The session's record carries `phoneColumns` while they are more than the window's own, and is announced
-	 * when that changes. With `fits` the session is exactly that wide (issue 1161). Nothing for a session that is not running.
-	 */
-	widenTerminal(id: string, cols: number | null, fits?: boolean): void;
 	/** Make every later start of a terminal answer this way, or null to start them again. */
 	failTerminals(result: Exclude<OpenTerminalResult, { outcome: "opened" }> | null): void;
 	/** Act out these agent executables, by the name a command starts with, as not found on the PATH. Empty for all found. */
@@ -234,10 +226,6 @@ interface Acted {
 	answered: string | null;
 	/** The size the window last asked for. */
 	size: { cols: number; rows: number };
-	/** The columns a phone lends, or null. */
-	lent: number | null;
-	/** The session is exactly as wide as `lent` (issue 1161). */
-	fits: boolean;
 	drawn: number;
 	scanner: StatusScanner;
 	records: StatusRecords;
@@ -467,7 +455,7 @@ export function actedOf(
 	// A new Codex or Cursor CLI conversation has no id of the app's choosing; this one stands in for what the main process reads from the agent's files at quit.
 	const conversation = start.conversation ?? (start.resumable === null ? null : conversationId());
 	return {
-		session: saved.restored === null ? session : { ...session, restored: saved.restored }, scrollback: createScrollback(), line: "", typed: "", typedLast: NOTHING_TYPED, answered: null, size: { cols: request.cols, rows: request.rows }, lent: null, fits: false, drawn: 0,
+		session: saved.restored === null ? session : { ...session, restored: saved.restored }, scrollback: createScrollback(), line: "", typed: "", typedLast: NOTHING_TYPED, answered: null, size: { cols: request.cols, rows: request.rows }, drawn: 0,
 		scanner: createStatusScanner(), records: createStatusRecords(), answers: [], pasteMode: createPasteModeScanner(), pasted: [], prompts: [],
 		agent: agent?.name ?? null, choice: agent === null ? {} : choiceOf(request), launchName: start.base, resumable: start.resumable, conversation,
 		renamed: saved.name !== null, terminalBase, restored: saved.restored,
@@ -663,20 +651,6 @@ export function createMockTerminals(
 		});
 	}
 
-	/** The pretend pseudo terminal's size: the window's, widened to the columns a phone lends. */
-	function ptySize(acted: Acted): { cols: number; rows: number } {
-		const cols = acted.fits && acted.lent !== null ? acted.lent : Math.max(acted.size.cols, acted.lent ?? 0);
-		return { cols, rows: acted.size.rows };
-	}
-
-	/** Keep the record's `phoneColumns` in step with the lent columns, and announce it when it changes. */
-	function noteLent(acted: Acted): void {
-		const next = withPhoneColumns(acted.session, { lent: acted.lent, fits: acted.fits, own: acted.size.cols });
-		if (next === acted.session) return;
-		acted.session = next;
-		announce({ id: acted.session.id, session: acted.session });
-	}
-
 	function end(acted: Acted, exitCode: number): void {
 		if (acted.session.state.kind !== "running") return;
 		acted.records.exited();
@@ -691,10 +665,7 @@ export function createMockTerminals(
 		}
 		// A Timber command that stays ended says how it ended below its message, as the main process has it do.
 		if (acted.session.kind === "timber") print(acted, timberEndedNote({ exitCode, signal: null }));
-		// What nobody runs cannot be lent columns.
-		acted.lent = null;
-		acted.fits = false;
-		const { typed: _typedMark, phoneColumns: _lent, phoneFits: _fits, ...ending } = acted.session;
+		const { typed: _typedMark, ...ending } = acted.session;
 		acted.session = withRecordChange(null, { ...ending, state: { kind: "exited", exitCode, signal: null }, ...recordsForWindow(acted.records), ...dropped }, Date.now());
 		announce({ id: acted.session.id, session: acted.session });
 	}
@@ -1246,7 +1217,7 @@ export function createMockTerminals(
 		},
 		readTerminal: async id => {
 			const acted = sessions.get(id);
-			return acted ? { ...acted.scrollback.snapshot(), ...ptySize(acted) } : null;
+			return acted ? { ...acted.scrollback.snapshot(), ...acted.size } : null;
 		},
 		async saveTerminalRecording(id) {
 			if (options.recordTerminals?.() !== true) return { outcome: "failed", message: RECORDING_OFF };
@@ -1302,7 +1273,6 @@ export function createMockTerminals(
 			const acted = sessions.get(id);
 			if (!acted || acted.session.state.kind !== "running") return;
 			acted.size = { cols, rows };
-			noteLent(acted);
 		},
 		closeTerminal,
 		listSleepingAgents: async () => sleepingAgents(),
@@ -1366,18 +1336,7 @@ export function createMockTerminals(
 		typedInto: id => sessions.get(id)?.typed ?? "",
 		terminalSize: id => {
 			const acted = sessions.get(id);
-			return acted ? ptySize(acted) : null;
-		},
-		windowSize: id => {
-			const acted = sessions.get(id);
 			return acted ? { ...acted.size } : null;
-		},
-		widenTerminal(id, cols, fits = false) {
-			const acted = sessions.get(id);
-			if (!acted || acted.session.state.kind !== "running") return;
-			acted.lent = cols;
-			acted.fits = fits && cols !== null;
-			noteLent(acted);
 		},
 		failTerminals(result) {
 			failing = result;

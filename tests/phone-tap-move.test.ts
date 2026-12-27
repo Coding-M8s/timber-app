@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Terminal } from "@xterm/xterm";
-import { createTapMoves, showsWhatWasSent } from "../src/phone/terminal-tap-move";
+import { createTapMoves, onPage, showsWhatWasSent } from "../src/phone/terminal-tap-move";
 
 /* Issue 1161: what a tap reads from a real xterm, one that is on no page. */
 
@@ -100,5 +100,54 @@ describe("in an agent's prompt", () => {
 		await draw("\x1bc");
 		expect(moves.caret()).toEqual({ row: 0, col: 0 });
 		moves.dispose();
+	});
+});
+
+describe("on the screen the phone wraps (issue 1220)", () => {
+	/** The program's row 1 from column 20 on shows on the page's row 3, from column 2. */
+	function wrapped(viewportY = 5) {
+		const aimed: { x: number; y: number }[] = [];
+		const program = { row: 1, col: 20 } as { row: number; col: number } | null;
+		const state = { caret: program };
+		const moves = onPage({
+			heard() {}, sent() {}, dispose() {},
+			aim: point => (aimed.push(point), [["left", 1]]),
+			caret: () => state.caret,
+		}, {
+			source: { buffer: { active: { baseY: 100 } } } as never,
+			display: { cols: 40, rows: 10, buffer: { active: { viewportY, baseY: 5 } } } as never,
+			cells: {
+				// The line ends at column 10 of the page: past it, the cell is the last one's.
+				toSource: ({ row, col }) => row === 8 ? { row: 101, col: 18 + Math.min(col, 10) } : null,
+				toDisplay: ({ row, col }) => row === 101 ? { row: 8, col: col - 18 } : row === 99 ? { row: 1, col } : null,
+			},
+			screen: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 200 }) }) as never,
+		});
+		return { moves, aimed, state };
+	}
+
+	test("a tap is asked of the program's cell behind it, and the ring goes to where the cursor's cell shows", () => {
+		const { moves, aimed, state } = wrapped();
+		expect(moves.aim({ x: 53, y: 70 })).toEqual([["left", 1]]);
+		expect(aimed).toEqual([{ x: 23.3, y: 1.5 }]);
+		expect(moves.aim({ x: 53, y: 5 })).toBeNull();
+		expect(moves.caret()).toEqual({ row: 3, col: 2 });
+		// Over the screen on the page, gone from the program's rows, or hidden: no ring.
+		for (const caret of [{ row: -1, col: 0 }, { row: 7, col: 0 }, null]) {
+			state.caret = caret;
+			expect(moves.caret()).toBeNull();
+		}
+	});
+
+	test("a tap past the end of a line the phone broke goes behind its last letter", () => {
+		const { moves, aimed } = wrapped();
+		// The cell under the finger maps to one that shows further left: the line ended there.
+		moves.aim({ x: 203, y: 70 });
+		expect(aimed).toEqual([{ x: 29, y: 1.5 }]);
+	});
+
+	test("up in the history there is neither", () => {
+		const { moves } = wrapped(2);
+		expect([moves.aim({ x: 53, y: 70 }), moves.caret()]).toEqual([null, null]);
 	});
 });

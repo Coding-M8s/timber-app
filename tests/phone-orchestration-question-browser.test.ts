@@ -133,7 +133,7 @@ async function desktop() {
 			crew: { questions: () => asks.questions(), answer: request => crewHangs ? new Promise(() => {}) : asks.answer(request) },
 			terminals: { list: () => sessions.list(), read: id => sessions.read(id), write: (id, data) => sessions.write(id, data), answer: request => answering === null ? sessions.answer(request) : answering(request) as never, open: request => sessions.open(request), close: id => sessions.close(id) },
 		}),
-		terminals: { snapshot: id => sessions.read(id), size: id => sessions.size(id), unsupported: sessions.unsupported(), redraw: id => sessions.redraw(id), graphemes: () => false, lend: () => {} },
+		terminals: { snapshot: id => sessions.read(id), size: id => sessions.size(id), unsupported: sessions.unsupported(), redraw: id => sessions.redraw(id), graphemes: () => false },
 		pairing: createPhonePairing({ file: join(run, "phone.json"), desktopName: "Test desktop" }),
 	});
 	/** Each question has a request of its own, named by one hex digit. */

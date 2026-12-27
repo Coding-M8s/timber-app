@@ -9,7 +9,6 @@ import { type PhoneAppearance, appearanceTheme } from "../appearance";
 import { type FollowState, terminalNotice, terminalSubtitle, terminalTakesInput, worktreeName } from "../phone-format";
 import type { TerminalDevice, TextSizeStore } from "../platform";
 import { openMark, partStyle, showKeyboard } from "../keyboard";
-import { SIDEWAYS_QUERY, wantsToLend } from "../sideways";
 import { createTerminalFeed, drawSubscribed } from "../terminal-feed";
 import { DEFAULT_SIZE, type TextSizeChoice, biggerSize, canBigger, canSmaller, readTextSize, serializeTextSize, shownSizeText, smallerSize } from "../text-size";
 import { INTERRUPT } from "../terminal-keys";
@@ -19,7 +18,6 @@ import { type TypedOutput, createTerminalOutput } from "../terminal-output";
 import { useAttachments } from "../use-attachments";
 import { useTerminalSelection } from "../use-terminal-selection";
 import { useVisiblePart } from "../use-visible-part";
-import { useLendColumns } from "../use-lend-columns";
 import { useMedia } from "../use-media";
 import { AnswerButtons } from "./AnswerButtons";
 import { DirectKeys } from "./DirectKeys";
@@ -75,7 +73,6 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 	const notice = terminalNotice(session, follow);
 	const theme = appearanceTheme(appearance, useMedia("(prefers-color-scheme: dark)"));
 	const switches = switchesOf(device, session);
-	const width = useColumns({ engine, id: session.id, drawing, takes, follow, fits: switches.fits });
 	// Everything typed goes through one output, which holds a late carriage return (issue 865) until it is due, or drops it.
 	const out = useTypedOutput(engine, session.id, takes, drawing);
 	const files = useAttachments({ engine, live });
@@ -96,9 +93,9 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 		<main className="screen terminal-screen" data-screen="terminal" data-session={session.id} data-keyboard={openMark(typing.keyboardOpen)} style={typing.style}>
 			<TerminalTop worktree={worktree} session={session} live={live} notice={notice} takes={takes} size={size} onBack={onBack} stop={stop} onBranch={onBranch} onSettings={leaveForSettings} />
 			<ShownTerminal
-				// xterm takes the two switches as it is made, so a change of one makes it anew (issue 1192).
-				key={`${switches.fits} ${switches.tapMoves !== undefined}`}
-				switches={switches} width={width}
+				// xterm takes the switch as it is made, so a change of it makes it anew (issue 1192).
+				key={String(switches.tapMoves)}
+				switches={switches}
 				spot={device?.spot} theme={theme} size={size} drawing={drawing} onReady={setDrawing} selection={selection}
 				taps={{ onLink: links.open, onTap: typing.onTap, onWheel: wheelOf(engine, session.id, takes) }}
 			/>
@@ -126,7 +123,6 @@ const wheelOf = (engine: PhoneEngine, id: string, takes: boolean) => takes ? (by
 
 interface ShownTerminalProps {
 	switches: SwitchedOn;
-	width: { taken: boolean; take: () => void };
 	spot: TerminalDevice["spot"];
 	theme: Theme;
 	size: ReturnType<typeof useTextSize>;
@@ -137,11 +133,11 @@ interface ShownTerminalProps {
 }
 
 /** The terminal, and over it the buttons back to the fitted size and to the newest line (issue 1160), which go while text is selected. */
-function ShownTerminal({ switches, width, spot, theme, size, drawing, onReady, selection, taps }: ShownTerminalProps) {
+function ShownTerminal({ switches, spot, theme, size, drawing, onReady, selection, taps }: ShownTerminalProps) {
 	const [away, setAway] = useState(false);
 	return (
 		<>
-			{!selection.selecting && <OverButton taken={width.taken} take={width.take} pinched={size.pinchedHere} fit={size.useFit} />}
+			{!selection.selecting && size.pinchedHere && <FitButton fit={size.useFit} />}
 			<TerminalView
 				switches={switches} spot={spot} theme={theme} textSize={size.choice} onTextSize={size.shown} onReady={onReady} onSelect={selection.select}
 				taps={{ ...taps, onPinched: size.pinched, onAway: setAway }} onMissed={selection.onMissed}
@@ -187,15 +183,9 @@ function TerminalTop({ worktree, session, live, notice, takes, size, onBack, sto
 	);
 }
 
-/** What the phone's two switches (issue 1161) ask of the terminal. */
-export function switchesOf(device: Pick<TerminalDevice, "fitWidth" | "tapCursor"> | undefined, session: TerminalSession): SwitchedOn {
-	return { fits: readSwitch(device?.fitWidth?.get()), tapMoves: readSwitch(device?.tapCursor?.get()) ? { agent: agentRuns(session) } : undefined };
-}
-
-/** Turned sideways the session gets the columns that fit (issue 862), and with `fits` this phone's own width however it is held (issue 1161); a new answer to the subscribe is a new follow object. */
-function useColumns({ engine, id, drawing, takes, follow, fits }: { engine: PhoneEngine; id: string; drawing: TerminalDrawing | null; takes: boolean; follow: FollowState; fits: boolean }) {
-	const sideways = useMedia(SIDEWAYS_QUERY);
-	return useLendColumns({ engine, id, drawing, wanted: wantsToLend(sideways, takes, fits), fits, answered: follow });
+/** What the phone's switch (issue 1161) asks of the terminal. */
+export function switchesOf(device: Pick<TerminalDevice, "tapCursor"> | undefined, session: TerminalSession): SwitchedOn {
+	return { agent: agentRuns(session), tapMoves: readSwitch(device?.tapCursor?.get()) };
 }
 
 /** The screen's one output (see `createTerminalOutput`): a late carriage return is dropped when the screen goes, the session changes, or the keys turn off. */
@@ -328,21 +318,6 @@ function useTextSize(store: TextSizeStore | undefined) {
 			if (choice.kind !== "fit") choose({ kind: "fit" });
 		},
 	};
-}
-
-/** The one button over the terminal's top right: the desktop has its own width back (issue 1161), or a pinch chose a size. */
-export function OverButton({ taken, take, pinched, fit }: { taken: boolean; take: () => void; pinched: boolean; fit: () => void }) {
-	if (taken) return <WidthButton take={take} />;
-	return pinched ? <FitButton fit={fit} /> : null;
-}
-
-/** The session is used on the desktop and has its width: one tap has it at this phone's again (issue 1161). */
-function WidthButton({ take }: { take: () => void }) {
-	return (
-		<div className="terminal-over">
-			<button type="button" className="terminal-fit" data-action="take-width" onPointerDown={keepFocus} onClick={take}>Use this phone's width</button>
-		</div>
-	);
 }
 
 /** Over the terminal's top right after a pinch: one tap back to the size that fits (issue 1160). */

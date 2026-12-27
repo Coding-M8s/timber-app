@@ -430,9 +430,8 @@ Issue 1193 adds the read `readPlanLimits`, with no arguments: the plan limits
 the window shows and their colors, answered from the desktop's memory (see
 [Issue 1193](#issue-1193-plan-limits-on-every-screen)). `agentUsage`, which may
 ask a vendor, `useUsageReset`, and the calls about API keys are not on the list.
-Issue 862 adds the write `widenTerminal`, which lends a followed terminal
-columns while the phone is sideways (see
-[Turned sideways](#turned-sideways-issue-862)).
+Issue 862 added the write `widenTerminal`; issue 1220 removed it (see
+[the desktop keeps its size](#issue-1220-the-desktop-keeps-its-size)).
 Issue 819 adds three reads for the Pull request tab: `readPullRequestComments`
 (`timber __app-pr comments`), `readIssue` (`timber __app-issue`), and
 `readIssueDetails` (`timber __app-issue <key> --details`). Each runs Timber over
@@ -549,7 +548,7 @@ about one method:
   may take (25 minutes, `WRITE_TIMEOUT_MS`). A `write` that was sent and got
   no answer, by time or a lost connection, says it may still have run on the
   desktop (`writeUnknown`); the others say only that no answer came. `wait`
-  and `writes` differ on purpose: typing, lending columns, saying a session is
+  and `writes` differ on purpose: typing, saying a session is
   seen, a file's parts, the uploads' parts, a clip's four calls, and a new app code are writes for
   the bridge but plain
   `answer` calls on the page, which never says they may have run.
@@ -578,7 +577,7 @@ read, none reaches a handler for a removed phone, and one with a `permission` is
 refused while that is off. A new event needs its samples there too
 (`PHONE_EVENT_SAMPLES`), which test its reader in `EVENT_READERS`. Only
 these are written by hand there: `writeTerminal`, which waits for nothing,
-`widenTerminal`, `seeTerminal`, `answerShown`, following a terminal, saving a
+`seeTerminal`, `answerShown`, following a terminal, saving a
 file in parts, the uploads, the other `socket` methods, and the listeners. They
 still take their waits from the table. `tests/phone-socket-engine.test.ts`
 sends every method of the table to a desktop that does not answer and checks
@@ -1995,12 +1994,11 @@ and [Issue 1157](#issue-1157-one-key-row-and-no-text-box)).
   and draws it. The limit is 4 MiB, not 1 MiB, because one scrollback of
   512 Ki characters seals to about 1 MiB once JSON escapes and base64 are
   added, so a 1 MiB limit would make a phone fall behind on every snapshot.
-- **The size is the desktop's, plus lent columns.** The phone draws xterm at
-  the pseudo terminal's own size and scrolls sideways when that is wider than
-  the phone. `resizeTerminal` is not on the allowlist. Held upright, a phone
-  never changes the size, but for the moment of a redraw (above). Turned sideways, it may lend columns, never rows
-  (see [Turned sideways](#turned-sideways-issue-862)). The text size the page
-  draws in is the phone's own and never changes the size (see
+- **The size is the desktop's.** `resizeTerminal` is not on the allowlist, and
+  the phone has no other way to change the size; only the redraw above does, for
+  a moment. The phone wraps the lines again for itself (see
+  [Issue 1220](#issue-1220-the-desktop-keeps-its-size)). The text size the page
+  draws in is the phone's own (see
   [Issue 811](#issue-811-the-terminals-text-size)).
 - **Typing.** xterm on the phone only shows output; its `onData` is never
   wired, so drawing a snapshot again never answers a program's queries a
@@ -2088,7 +2086,8 @@ Copy puts the selected text on the phone's clipboard. The looks are in
 - **Starting.** One finger resting about 450 ms (`LONG_PRESS_MS` in
   `src/phone/terminal-select.ts`) within 10px of where it went down. Moving
   further, a second finger, or lifting first is not a long press, so an
-  ordinary swipe or tap starts nothing. The word is xterm's: it ends at a
+  ordinary swipe or tap starts nothing. The word is read from the desktop's rows (issue 1220), so a word the phone
+  broke is selected whole: it ends at a
   space or one of `()[]{}',"` and a backtick, runs on across rows that
   wrapped, holds a wide character whole, and on a blank cell is the nearest
   word on that row. A row with no word starts no selection. The phone buzzes
@@ -2106,9 +2105,10 @@ Copy puts the selected text on the phone's clipboard. The looks are in
   history goes back to the same place there when it ends. A tap on the
   terminal away from the handles ends the selection; a new long press starts
   a new one.
-- **xterm's own selection.** The text is selected with xterm's `select`,
-  `getSelection`, and `clearSelection`, never the browser's, so what Copy
-  takes is what xterm shows selected, rows joined as it joins them. A
+- **xterm's own selection.** The text is selected with xterm's `select` and
+  `clearSelection`, never the browser's. Copy takes the text of the desktop's
+  rows under the selection, so a line the phone wrapped is copied as one.
+  A
   recognized press swallows its `touchend`: Chrome would otherwise make mouse
   events of the lift, and xterm's mousedown clears the selection and focuses
   its hidden text field. The browser's context menu, which Android shows on a
@@ -2213,23 +2213,9 @@ the screen and what was typed. The looks are in [design](design.md#phone).
   block of `src/phone/styles.css` hold the same media query, and a test keeps
   them equal: wider than tall, at most 500px high, at least 560px wide. The
   last part keeps an upright phone out of it when its keyboard is up.
-- **Lent columns.** While a running session shows sideways, the page asks for
-  the columns that fit with `widenTerminal` (about 101 on an iPhone 844px
-  wide), and the pseudo terminal becomes as wide as the window's pane or the
-  widest phone asks, whichever is more. So it only ever gets wider: where the
-  desktop's pane already has more columns, nothing is lent, and the phone
-  shows more of them and still scrolls sideways. Rows stay the window's. The
-  request takes 1 to 300 columns (`MAX_LENT_COLUMNS`), and only for a
-  terminal that phone follows. With "Fit terminals to this phone" on, a session has the phone's
-  own width instead, upright too (see
-  [Issue 1161](#issue-1161-a-session-at-the-phones-width-and-a-tap-that-moves-the-cursor)).
-- **Giving them back.** The columns go back when the phone is turned upright,
-  leaves the screen, goes to the background, or disconnects, when the session
-  ends, and when the phone is removed. A phone that vanishes without a word is
-  let go after about a minute (`PHONE_IDLE_SECONDS`). A reconnect asks again.
-- **On the desktop.** While columns are lent, the window draws the terminal
-  that wide and its pane scrolls sideways within itself. Typing there does not
-  take them back.
+- **More columns.** Sideways the phone is wider, so lines are wrapped less
+  (issue 1220). The desktop's terminal stays as it was: until issue 1220 the
+  phone lent it columns here.
 - **The last lines.** The Terminal screen keeps the last lines in view
   through a turn, the keyboard, and new output, unless the person scrolled up
   to read, and through a new text size (see
@@ -2272,7 +2258,8 @@ draws. Sideways with the keyboard open the row hides, as the header does.
   off at 8 and under, Bigger at 24. From a fit size with decimals, Bigger goes
   to the next whole number above and Smaller to the next below, within 8 to
   24; from a fit size under 8, Bigger goes to 8.
-- **Fit to width** is a mode that stays on, not one shot. It picks the biggest
+- **Fit to width** is a mode that stays on, not one shot. Nothing is wrapped
+  in it: the desktop's rows show as they are (issue 1220). It picks the biggest
   size, up to 24, at which every column shows with nothing to scroll sideways,
   and may go below 8, however small. It fits again when the terminal's columns
   change and when the pane's width changes, as a turn does. Smaller and Bigger
@@ -2290,24 +2277,16 @@ draws. Sideways with the keyboard open the row hides, as the header does.
   since [Issue 1160](#issue-1160-a-swipe-through-the-history-and-a-pinch-with-no-switch).
   Everywhere else two fingers stay the phone's own page zoom, without limits: the
   page has no `maximum-scale` or `user-scalable`.
-- **The text size never resizes the desktop's terminal.** Sideways, the
-  columns lent (`widenTerminal`) are worked out from the width of a cell at
-  12px whatever size is shown. Measured at the live size, a smaller text would
-  ask for more columns, and a button on the phone would resize the desktop's
-  pseudo terminal. xterm rounds what it draws, so even a cell scaled from
-  another size differs by about a tenth of a percent, enough to move a column
-  at the edge. So xterm is always made at 12px, the cell is measured there
-  before the kept choice is applied (all in one task, so nothing is painted at
-  12px), and that width is used for every ask. A font that loads late changes
-  the cell, and xterm measures a cell only when its size changes: then the page
-  sets the size away and to exactly 12, measures again, and applies the choice.
-  If no cell could be measured, no columns are asked for. No engine method was
-  added, and `resizeTerminal` stays off the allowlist.
+- **The text size never resizes the desktop's terminal.** It only changes how
+  many columns lines are wrapped at (issue 1220). xterm is made at 12px and the
+  kept choice applied in the same task, so nothing is painted at 12px. A font
+  that loads late changes the cell, and xterm measures a cell only when its size
+  changes: then the page sets the size away and back, measures again, and
+  applies the choice.
 - **The place.** A person who follows the last lines keeps them in view after
-  a size change. One who scrolled up keeps about the same rows on top: the
-  place is scaled by the row height ratio, and the sideways scroll by the
-  screen width ratio (`scaledScroll` in `src/phone/terminal-place.ts`). The
-  page's own scrolls here do not count as the person's.
+  a size change. One who scrolled up keeps about the same text on top: the line
+  is kept by the desktop's row it shows, since a new size wraps the lines anew.
+  The page's own scrolls here do not count as the person's.
 
 ## Issue 461: talking to agents by voice
 
@@ -4777,7 +4756,7 @@ list and told after (`src/phone/workspace-reads.ts`).
   cards in view are followed, the first four at most (`MAX_SUBSCRIPTIONS`), once
   the board has stayed still for 300 ms, and one is asked for after another
   (`src/phone/screen-pool.ts`). A card keeps its last lines after that. The
-  board never counts as having seen a session, and lends no columns.
+  board never counts as having seen a session.
   A card followed has a full-screen program draw its whole screen again, as the
   Terminal screen does (issue 1123), so it does not show a few digits alone.
 
@@ -5104,9 +5083,8 @@ this was behind a switch in the phone's Settings; what the phone kept of it is r
 - **The page's zoom.** On every other screen a pinch zooms the page. When the page
   is zoomed already, two fingers on the terminal are left to the browser, so the
   page can be zoomed back out there.
-- **The desktop's terminal is never resized by it.** The columns a sideways phone
-  asks for are still worked out at 12px (see
-  [Issue 811](#issue-811-the-terminals-text-size)).
+- **The desktop's terminal is never resized by it** (issue 1220). The lines are
+  wrapped at the new size once the fingers lift.
 
 ### Turning
 
@@ -5422,42 +5400,11 @@ home-screen app:
 
 ## Issue 1161: a session at the phone's width, and a tap that moves the cursor
 
-Two switches on the phone's Settings screen, each off at first and kept on that phone
-(`src/phone/terminal-switches.ts`). With both off the Terminal screen is as it was.
-
-### Fit terminals to this phone
-
-A session has one width, which the phone and the desktop share. With the switch on, the
-session takes the phone's width while it is open there, so the program wraps its lines
-to fit, and nothing scrolls sideways.
-
-- **The columns** are those that fit at the text size shown, 20 at least
-  (`MIN_FIT_COLUMNS`). With "Fit to width" they are those that fit at 12px, or the columns
-  and the size would chase each other. A new text size, or a turn, asks again, and
-  the desktop's width never comes in between. Rows stay the window's.
-- **On the wire** it is `widenTerminal` with `fit`: `take` for a person's act, `keep` for a
-  new measure. The session is then exactly that wide, where lent columns only ever
-  widen it. The record carries `phoneFits` beside `phoneColumns`.
-- **The desktop gets its width back** when a person types, pastes, or clicks in the
-  terminal there, when the phone leaves the session or goes to the background, and when it
-  loses its connection (a phone that vanishes without a word is let go after about a
-  minute). What xterm answers a program by itself is no use of the session, so the
-  window says when it is used (`Engine.terminalUsed`). While a phone has the width, the
-  window draws the terminal that narrow, with "Sized for a phone. Click or type to use
-  this width." in the pane's corner.
-- **It never jumps back and forth.** Once the desktop has its width back, a phone takes it
-  again only by a person's act: a tap on "Use this phone's width" over the terminal, coming
-  back to the page, or opening the session again. Typing on the phone, a turn, and a
-  reconnect do not, also when the desktop was used while the phone was away: the bridge
-  remembers it for each phone (`fitted`), and answers a `keep` with `taken`. Of two phones the narrower decides (`lendingOf` in
-  `src/bun/phone-bridge.ts`), so both show every column, and the width changes only as one
-  comes or goes.
-- **Never half shifted.** While the desktop has the width, lines are wider than the phone
-  again. The pane then rests at its left edge, or at least a quarter of its width in and at
-  the start of a column (`restSideways` in `src/phone/terminal-place.ts`).
-- **What was printed before** keeps the line breaks the program gave it. A program that
-  draws its prompt again at the new width may leave a copy of the old one in the history,
-  as when a window is made narrower.
+One switch on the phone's Settings screen, off at first and kept on that phone
+(`src/phone/terminal-switches.ts`). The other switch this issue added, "Fit
+terminals to this phone", made the desktop's terminal as narrow as the phone.
+Issue 1220 removed it: the phone wraps the lines for itself, and the desktop keeps
+its size.
 
 ### Tap to move the cursor
 
@@ -5496,10 +5443,8 @@ certain, nothing is sent.
 
 Checked in headless Chrome with real touches, and the arrow keys by hand against Claude Code
 2.1.355, Codex 0.179.0, bash, and zsh on Linux. No iPhone was used. A person with one still has to check, in Safari and in
-the home-screen app, with both switches on:
+the home-screen app, with the switch on:
 
-- That lines wrap to the phone in Claude Code, Codex, and a shell, with nothing to scroll sideways, upright and sideways.
-- That the desktop has its width back after a click there, after Back, and after the phone is locked or loses its network.
 - That a tap in what was typed moves the cursor there in all three, and opens the keyboard.
 - That the ring is easy to see and stays in view while typing a long prompt.
 
@@ -5586,9 +5531,8 @@ switch is on.
   such as a tapped notification or Disconnect, closes it. The back gesture closes
   only what is on top: Settings, and then the issue or sheet under it
   (`src/phone/use-back-closes.ts`).
-- **At once.** A change shows on the screen when Settings closes. A change of "Fit
-  terminals to this phone" or "Tap to move the cursor" draws the terminal anew, at
-  the same place.
+- **At once.** A change shows on the screen when Settings closes. A change of "Tap to
+  move the cursor" draws the terminal anew, at the same place.
 - **What goes.** Turning Orchestration off over the Orchestration board, Dispatch, Plan
   work, or Review plan leaves Workspace underneath, since that screen is gone then, and
   what was chosen or typed on it with it.
@@ -5659,3 +5603,58 @@ Not done for the issues board (919): assigning an issue when work starts, and th
 
 Not done for talking to agents by voice (461): a floating dictation control
 that stays on screen between screens, which needs a design mock first.
+
+## Issue 1220: the desktop keeps its size
+
+Nothing done on the phone changes the size of the terminal on the desktop: opening
+it, typing, turning the phone, the keyboard, and reconnecting. Both type into the
+session at once, with nothing to take over. The phone adapts what it draws
+instead. `widenTerminal`, the columns lent sideways (issue 862), and "Fit terminals
+to this phone" (issue 1161) are gone, and a page from before that still asks is
+refused. The one change of size left is the momentary redraw of
+[issue 1123](#issue-450-watching-and-typing-in-terminals), which the desktop's rows end as they were.
+
+- **Two terminals** (`src/phone/mirror.ts`). The output goes to an xterm with the
+  desktop's columns and rows that is never put on the page, so the program's own
+  cursor moves and screen clears mean what they meant. The terminal on the page is
+  written from its cells, with the lines wrapped again at the columns that fit the
+  text size. Rows that left the desktop's screen are written to the history once;
+  the screen is painted again as it changes. A new width, a new size on the
+  desktop, a reset, or a full-screen program leaving draws it all again, and a
+  person reading back stays at the same text. The pane scrolls sideways only to
+  the end of the widest line drawn (`src/phone/terminal-wrapped.ts`), so prose
+  cannot be swiped off into blank space.
+- **What is wrapped** (`src/phone/reflow.ts`). Prose, with a list's or a mark's
+  hanging indent, and the colors and links it had. A rule is shortened to the
+  width. Boxes, tables drawn with box characters, numbered diff rows, and unified
+  diff hunks keep their rows, and the pane scrolls sideways to them. A web address
+  is never broken. In an agent's session, a paragraph the agent broke by itself
+  near the desktop's edge is joined again first.
+- **Full-screen programs.** An agent's full screen is wrapped. Another program's
+  (an editor, `less`, `htop`) keeps the desktop's rows.
+- **Text size decides.** Smaller text wraps at more columns. "Fit to width" wraps
+  nothing and shows the desktop's screen as it is, small: a phone that had it
+  kept opens that way.
+- **Gestures** work on what shows, and ask the desktop's rows what it means.
+  Copy takes the desktop's text, so a wrapped line is one line. A long press
+  selects a whole word also where the phone broke it. Links, "Tap to move the
+  cursor", the answer buttons, and a swipe in a program that takes the mouse wheel
+  work as before.
+- **Synchronized output.** While a program draws a frame at once (mode 2026), the
+  page waits for its end, one second at most.
+- **What it cannot tell.** The wrapping decides from the text alone. A table set
+  out with spaces only, with no box characters, is wrapped like prose. "Fit to
+  width" shows it as it is.
+
+### Not checked on a real phone
+
+Checked in headless Chrome only. The wrapping was looked at by eye on what Claude
+Code 2.1.358 printed, and on the recorded screens of Claude Code 2.1.355 and Codex
+CLI 0.179.0 (`tests/fixtures/agent-questions`). A person with a phone still has to
+check, with Claude Code and Codex running:
+
+- That the desktop's terminal never changes: on opening, typing, turning, with the
+  keyboard open, and after the phone lost its network.
+- That text reads well on an upright phone, and tables and diffs scroll sideways.
+- That selecting, links, the answer buttons, and tapping to move the cursor work on
+  wrapped lines.

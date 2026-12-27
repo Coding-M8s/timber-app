@@ -52,8 +52,7 @@ export interface PhonePlatform {
 	textSize: TextSizeStore;
 	/** The Terminal screen's key row as the person arranged it, as `src/phone/key-row.ts` writes it, or null when none is kept (issue 1158). */
 	keyRow: TextSizeStore;
-	/** "Fit terminals to this phone" and "Tap to move the cursor", as `src/phone/terminal-switches.ts` writes them, or null when none is kept (issue 1161). */
-	fitWidth: TextSizeStore;
+	/** "Tap to move the cursor", as `src/phone/terminal-switches.ts` writes it, or null when none is kept (issue 1161). */
 	tapCursor: TextSizeStore;
 	/** Whether an agent's question shows its choices as buttons, as `src/phone/terminal-switches.ts` reads it, or null when none is kept (issue 1163). */
 	answers: TextSizeStore;
@@ -138,7 +137,6 @@ export interface TerminalDevice {
 	/** The arranged key row (issue 1158). Absent means the default row, which cannot be arranged. */
 	keyRow?: TextSizeStore | undefined;
 	/** Whether a session has this phone's width while it is used here, and whether a tap moves the cursor (issue 1161). Absent means no. */
-	fitWidth?: TextSizeStore | undefined;
 	tapCursor?: TextSizeStore | undefined;
 	/** Whether an agent's question shows its choices as buttons (issue 1163). Absent means never. */
 	answers?: TextSizeStore | undefined;
@@ -222,7 +220,6 @@ const PLACES_KEY = "timber-phone-places";
 const DICTATION_KEY = "timber-phone-dictation";
 const TEXT_SIZE_KEY = "timber-phone-terminal-text-size";
 const KEY_ROW_KEY = "timber-phone-key-row";
-const FIT_WIDTH_KEY = "timber-phone-terminal-fit-width";
 const TAP_CURSOR_KEY = "timber-phone-terminal-tap-cursor";
 const ANSWERS_KEY = "timber-phone-answer-buttons";
 const REPORT_BUTTON_KEY = "timber-phone-report-button";
@@ -259,7 +256,6 @@ export function browserPlatform(): PhonePlatform {
 		orchestration: keptAndCleared(storage, ORCHESTRATION_KEY),
 		textSize: kept(storage, TEXT_SIZE_KEY),
 		keyRow: kept(storage, KEY_ROW_KEY),
-		fitWidth: kept(storage, FIT_WIDTH_KEY),
 		tapCursor: kept(storage, TAP_CURSOR_KEY),
 		answers: kept(storage, ANSWERS_KEY),
 		settingsEverywhere: kept(storage, SETTINGS_EVERYWHERE_KEY),

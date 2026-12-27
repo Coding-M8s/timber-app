@@ -24,7 +24,6 @@ const WORKERS = { claude: "Claude Code", codex: "Codex", left: "Claude Code", ri
 type Worker = keyof typeof WORKERS;
 const pathOf = (worker: Worker) => `/work/timber-worktrees/${worker}`;
 const tileOf = (worker: Worker) => `[...document.querySelectorAll(".screen-tile")].find(tile => tile.querySelector(".screen-tile-detail")?.textContent.endsWith(${JSON.stringify(worker)}))`;
-const rowsOfTile = (worker: Worker) => `[...(${tileOf(worker)}?.querySelectorAll(".screen-tile-terminal .xterm-rows > div") ?? [])].map(row => row.textContent)`;
 
 /** A recorded screen as the bytes that draw it, with the cursor where it was. */
 function recorded(name: string): string {
@@ -181,19 +180,6 @@ describe.skipIf(browserPath === null || process.platform === "win32")("answering
 		}
 		await goOn("claude");
 		await goOn("other");
-	});
-
-	test("a phone that lends columns changes the card's screen to that width, and the buttons stay", async () => {
-		await ask("claude", "claude-permission", "permission");
-		await buttonsShow("claude", 4);
-		await page.evaluate(`${ENGINE}.widenTerminal(${JSON.stringify(ids.claude)}, 120)`);
-		// A line wider than before, on the first row, with the cursor put back.
-		await print("claude", `\x1b7\x1b[1;1H${"w".repeat(110)}\x1b8`);
-		await page.until(`${rowsOfTile("claude")}.some(row => row.startsWith(${JSON.stringify("w".repeat(110))}))`, "the line whole on one row");
-		await buttonsShow("claude", 4);
-		await press("claude", "4");
-		await buttonsGo("claude");
-		expect(await typed("claude")).toBe("14");
 	});
 
 	test("the page stays the window's height with questions showing", async () => {

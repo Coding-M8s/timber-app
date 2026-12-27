@@ -126,10 +126,6 @@ function startBridge() {
 		}),
 		terminals: {
 			redraw: id => terminals.redraw(id), snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(),
-			lend: (id, cols) => {
-				terminals.lend(id, cols);
-				bridge?.resized(id);
-			},
 		},
 		log: () => {},
 		pairing,
@@ -345,7 +341,8 @@ describe.skipIf(browserPath === null)("tapping links in the phone's terminal", (
 	});
 
 	test("a tap on a pane the person has just scrolled opens nothing", async () => {
-		print(lines(...Array.from({ length: 60 }, () => address("glide"))));
+		// A table's row, which is not wrapped, gives the pane something to the side (issue 1220).
+		print(lines(`\u2502 ${"wide ".repeat(18)}\u2502`, ...Array.from({ length: 60 }, () => address("glide"))));
 		await openTerminal();
 		await showing("glide");
 		const at = await charAt("glide", 2);

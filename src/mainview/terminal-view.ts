@@ -214,25 +214,6 @@ export function drawnSize(host: Pick<HTMLElement, "isConnected" | "clientWidth" 
 	return wholeSize(propose());
 }
 
-/** Over a terminal that a phone has at its own width, so an empty half of a pane is no riddle. */
-export const PHONE_WIDTH_NOTE = "Sized for a phone. Click or type to use this width.";
-
-/** Whether a key pressed in a terminal is use of its session (issue 1161): the program gets it, or it pastes or breaks a line. Not a key held for another, a shortcut of the app, or a copy. */
-export function usesTerminal(event: KeyboardEvent, took: boolean, mac: boolean, ctrlCopyPaste: boolean): boolean {
-	if (event.type !== "keydown" || ["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock"].includes(event.key)) return false;
-	return !took || newLineKey(event) || clipboardKey(event, mac) === "paste" || ctrlClipboardKey(event, mac, ctrlCopyPaste) === "paste";
-}
-
-/** Draws a terminal at its pane's own size, or wider while a phone lends it more columns (issue 862), or at a phone's own width, also a narrower one (issue 1161). */
-export function showTerminalSize(terminal: Pick<Terminal, "cols" | "rows" | "resize">, host: { classList: Pick<DOMTokenList, "toggle">; parentElement: { scrollLeft: number } | null }, own: { cols: number; rows: number }, lent: number, fits = false): void {
-	const cols = fits ? lent : Math.max(own.cols, lent);
-	host.classList.toggle("lent", cols > own.cols);
-	host.classList.toggle("phone-fits", fits);
-	// Back to the pane's own width, nothing is left to scroll to.
-	if (cols <= own.cols && host.parentElement) host.parentElement.scrollLeft = 0;
-	if (terminal.cols !== cols || terminal.rows !== own.rows) terminal.resize(cols, own.rows);
-}
-
 function createView(store: AppStore, id: string): TerminalView {
 	const host = document.createElement("div");
 	host.className = "terminal-host";
@@ -289,30 +270,9 @@ function createView(store: AppStore, id: string): TerminalView {
 		},
 	});
 	terminal.onData(data => store.writeTerminal(id, data));
-	// The pane's own size, as the window asks it of the session (`fit`). Never the lent width: xterm may be wider than the pane while a phone lends columns (issue 862).
+	// The pane's own size, as the window asks it of the session (`fit`).
 	let own = { cols: terminal.cols, rows: terminal.rows };
-	const lentColumns = () => store.getState().terminals.find(session => session.id === id)?.phoneColumns ?? 0;
-	// xterm is as wide as the pane or the columns a phone lends, whichever is more, and the pane scrolls sideways within itself (the `lent` class).
 	const thisSession = () => store.getState().terminals.find(session => session.id === id);
-	const phoneFits = () => thisSession()?.phoneFits === true;
-	const showSize = () => showTerminalSize(terminal, host, own, lentColumns(), phoneFits());
-	// Shown by the stylesheet while a phone has the session at its own width.
-	const phoneNote = document.createElement("p");
-	phoneNote.className = "terminal-phone-note";
-	phoneNote.textContent = PHONE_WIDTH_NOTE;
-	host.append(phoneNote);
-	let shownLent = lentColumns();
-	let shownFits = phoneFits();
-	showSize();
-	// At once, also while the view is off screen: the session's pseudo terminal has this width now, and what it prints is for it.
-	const stopLent = store.subscribe(() => {
-		const lent = lentColumns();
-		const fits = phoneFits();
-		if (lent === shownLent && fits === shownFits) return;
-		shownLent = lent;
-		shownFits = fits;
-		showSize();
-	});
 	terminal.attachCustomKeyEventHandler(event => {
 		const appKeys = [
 			() => tilingKeyHook.current?.(event),
@@ -323,7 +283,6 @@ function createView(store: AppStore, id: string): TerminalView {
 			() => handleNewLineKey(terminal, event),
 		];
 		const took = appKeys.some(takes => takes()) || handleClipboardKey(store, terminal, event, mac);
-		if (usesTerminal(event, took, mac, store.getState().preferences.terminalCtrlCopyPaste)) store.useTerminal(id);
 		return !took;
 	});
 	// Copy on select (issue 415): what a press selected is copied once, as the button is released.
@@ -341,11 +300,6 @@ function createView(store: AppStore, id: string): TerminalView {
 	host.addEventListener("mousedown", () => {
 		if (press !== null) press.cleared = !terminal.hasSelection();
 	});
-	// As the button is released, so the text does not move under a press, and not after one that selected text to copy.
-	host.addEventListener("mouseup", () => {
-		if (!terminal.hasSelection()) store.useTerminal(id);
-	});
-	host.addEventListener("paste", () => store.useTerminal(id), { capture: true });
 	// The window hears the release after xterm's own listener on the document has ended the selection.
 	const onRelease = (event: MouseEvent) => {
 		const made = press;
@@ -516,9 +470,7 @@ function createView(store: AppStore, id: string): TerminalView {
 			const proposed = drawnSize(host, () => fitAddon.proposeDimensions());
 			if (proposed === null) return;
 			own = proposed;
-			// Fitting as before keeps xterm's own redraw of the screen; with columns lent it is wider than the pane, so `showSize` sizes it.
-			if (lentColumns() <= own.cols && !phoneFits()) fitAddon.fit();
-			showSize();
+			fitAddon.fit();
 			sizes.fitted();
 		},
 		focus() {
@@ -528,7 +480,6 @@ function createView(store: AppStore, id: string): TerminalView {
 			webglLender.focus(id);
 		},
 		paste(text) {
-			store.useTerminal(id);
 			terminal.paste(text);
 		},
 		setFocused(focused) {
@@ -549,7 +500,6 @@ function createView(store: AppStore, id: string): TerminalView {
 			writer.dispose();
 			stopColors();
 			stopAppearance();
-			stopLent();
 			stopWidths();
 			clearTimeout(retry);
 			webglLender.remove(id);

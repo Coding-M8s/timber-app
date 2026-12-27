@@ -8,17 +8,15 @@ import {
 	PRESS_SLOP,
 	type Point,
 	type TappedLink,
-	type WordRow,
 	cellAt,
 	cellCentre,
 	extendWord,
 	isTap,
 	linkOfLift,
 	tapOfLift,
-	rowOfLine,
 	selectArguments,
 	swallowsLift,
-	wordAt,
+	ordered,
 } from "./terminal-select";
 
 /**
@@ -41,6 +39,12 @@ export interface TerminalSelection {
 
 export interface SelectingOptions {
 	terminal: Terminal;
+	/** Runs once all that was written shows on `terminal`. */
+	flush(done: () => void): void;
+	/** The word at a cell of `terminal`'s buffer as the program's rows have it, or null (issue 1220). */
+	wordAt(cell: Cell): { start: Cell; end: Cell } | null;
+	/** The program's text between two cells of `terminal`'s buffer, both inside. */
+	textBetween(start: Cell, end: Cell): string;
 	/** The scrolling pane, which holds `host`. */
 	pane: HTMLElement;
 	/** Holds xterm and is `position: relative`, so the handles lie in it. */
@@ -168,15 +172,6 @@ export function watchSelecting(options: SelectingOptions): Selecting {
 		listeners.add(stop);
 	}
 
-	/** One row of the buffer as the word search reads it. */
-	function rowReader(): (row: number) => WordRow | null {
-		const rows = new Map<number, WordRow | null>();
-		return row => {
-			if (!rows.has(row)) rows.set(row, rowOfLine(terminal.buffer.active.getLine(row), terminal.cols));
-			return rows.get(row) ?? null;
-		};
-	}
-
 	function finish(): void {
 		turn += 1;
 		edge.stop();
@@ -191,7 +186,7 @@ export function watchSelecting(options: SelectingOptions): Selecting {
 	}
 
 	function selectWord(at: Point): void {
-		const word = wordAt(cellAt(at, geometry()), rowReader());
+		const word = options.wordAt(cellAt(at, geometry()));
 		if (word === null) {
 			if (current === null) finish();
 			return;
@@ -202,7 +197,13 @@ export function watchSelecting(options: SelectingOptions): Selecting {
 		reveal();
 		const pressStart = recognizedPress();
 		if (pressStart !== null) drag = { from: pressStart, point: at, grab: { x: 0, y: 0 }, set: cell => void (current!.ends = extendWord(current!.word, cell)) };
-		options.started({ text: () => terminal.getSelection(), end: finish });
+		options.started({ text, end: finish });
+	}
+
+	function text(): string {
+		if (current === null) return "";
+		const { start, end } = ordered(current.ends[0], current.ends[1]);
+		return options.textBetween(start, end);
 	}
 
 	/** Where the long press that is still down began, or null when no finger is on the pane. */
@@ -216,8 +217,8 @@ export function watchSelecting(options: SelectingOptions): Selecting {
 			options.begin();
 		}
 		const mine = (turn += 1);
-		// Whatever xterm still has queued is drawn first, so the word is read from what the screen shows.
-		terminal.write("", () => {
+		// Whatever is still on its way is drawn first, so the word is read from what the screen shows.
+		options.flush(() => {
 			if (mine === turn && !gone) selectWord(held.last);
 		});
 	}
