@@ -1,9 +1,11 @@
+import type { LanguageDescription } from "@codemirror/language";
 import { memo, useEffect, useMemo, useState } from "react";
 import { StyleModule } from "style-mod";
 import type { DiffLineKind, DiffSection } from "../../shared/file-changes";
 import { type CodeSpan, type DiffColors, type LineSegment, colorDiff, diffLanguage, lineSegments } from "../diff-highlight";
 import { type WordRange, changedWords } from "../diff-words";
 import { codeHighlightStyle } from "../editor-language";
+import { afterSelecting } from "../selection-hold";
 
 /** What colors a diff: its code's spans, null while plain, and the changed words of each line. */
 export interface DiffMarks {
@@ -14,22 +16,23 @@ export interface DiffMarks {
 /**
  * The colors and changed words of a diff's sections. The language's parser
  * loads once; after that a diff read again is colored at once, so a refresh
- * does not flash plain text.
+ * does not flash plain text. Lines that showed plain are not colored while a
+ * selection is being made or is made in a diff (issue 1377): coloring
+ * replaces their text, which drops the selection.
  */
 export function useDiffMarks(path: string, sections: readonly DiffSection[]): DiffMarks {
 	const picked = useMemo(() => diffLanguage(path, sections), [path, sections]);
-	const [, setLoaded] = useState(0);
-	const support = picked.kind === "colored" ? picked.description.support : undefined;
+	const description = picked.kind === "colored" ? picked.description : null;
+	// Asked once per language: its parser may arrive, from here or elsewhere, while the lines still show plain.
+	const late = useMemo(() => description !== null && description.support === undefined, [description]);
+	// The late language whose colors may go on now.
+	const [released, setReleased] = useState<LanguageDescription | null>(null);
+	const support = late && released !== description ? undefined : description?.support;
+	// Keyed on the language, not on `picked`: a diff read again during a drag must not forget the button is held.
 	useEffect(() => {
-		if (picked.kind !== "colored" || picked.description.support !== undefined) return;
-		let live = true;
-		picked.description.load().then(() => {
-			if (live) setLoaded(count => count + 1);
-		}, () => {});
-		return () => {
-			live = false;
-		};
-	}, [picked]);
+		if (description === null || !late) return;
+		return afterSelecting(description.load(), () => setReleased(description));
+	}, [description, late]);
 	useEffect(() => {
 		// The editor's colors are classes; the diff can show before any editor put them on the page.
 		if (codeHighlightStyle.module !== null) StyleModule.mount(document, codeHighlightStyle.module);

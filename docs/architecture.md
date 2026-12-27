@@ -8344,7 +8344,12 @@ Comparing against a backup is a later step.
   Mocha's comment grey is about 1.1:1 on it), and the contrast check
   measures the text color on the tint. `DiffText` in `src/mainview/components/DiffText.tsx`
   draws a line's pieces (`lineSegments`), memoized, so a refresh colors at
-  once without flashing plain.
+  once without flashing plain. The first diff of a language since the window
+  loaded shows plain until the parser arrives, and coloring it then replaces
+  its text nodes, which would drop a selection. So `useDiffMarks` holds the
+  colors while the left button is down, or while a selection takes in any of
+  a diff (`afterSelecting` in `src/mainview/selection-hold.ts`, issue 1377):
+  such a diff stays plain until the selection is cleared.
 - **Compare with.** A switch above the list, Uncommitted or Base. The view
   in the store keeps the comparison its files came from, and the header
   shows `origin/main @ a1b2c3d` or "Last commit". A commit base shows as
