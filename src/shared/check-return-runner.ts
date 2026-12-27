@@ -1,11 +1,11 @@
 import { type AgentRuleChoices, whyAgentMayNot } from "./agent-rules";
 import {
-	CHECK_TRY_LIMIT, type CheckReturn, type CheckReturnView, type CheckSent, LOGGED_LIMIT, PENDING_LIMIT_MILLISECONDS, cardView, checkMessage, commitOf, dropped, failingChecks, isOpen, isStale, queued, recordOf, sameCommit, unsentChecks, withRecord,
+	CHECK_TRY_LIMIT, type CheckReturn, type CheckReturnView, type CheckSent, LOGGED_LIMIT, PENDING_LIMIT_MILLISECONDS, cardView, checkMessage, commitOf, dropped, failingChecks, forAgent, isOpen, isStale, queued, recordOf, sameCommit, unsentChecks, withRecord,
 } from "./check-return";
 import { handedOutRow, whyOutsidePlan } from "./crew-outside-plan";
 import type { SavedDispatches } from "./dispatch-queue";
 import { type DispatchClock, SYSTEM_CLOCK } from "./dispatch-runner";
-import { FOLLOW_UP_LIMIT, FOLLOW_UP_WAITS, type FollowUp, type FollowUpAnswer, type FollowUpSession, type FollowUpTarget } from "./follow-up";
+import { FOLLOW_UP_LIMIT, FOLLOW_UP_WAITS, type FollowUp, type FollowUpAnswer, type FollowUpSession, type FollowUpTarget, hasResetWait } from "./follow-up";
 import type { CheckRun, PullRequest, PullRequestEntry, PullRequestList } from "./pull-requests";
 import { takenOverBy } from "./worker-limit";
 
@@ -113,6 +113,9 @@ export function createCheckReturns(host: CheckReturnHost) {
 		return entry.outcome === "found" ? entry.pullRequest : null;
 	}
 
+	/** What counts as sent to the agent that has the worker now. */
+	const sentFor = (saved: SavedDispatches, worktree: string, pull: number) => forAgent(recordOf(recordsOf(saved), worktree, pull), takenOverBy(saved.switches, worktree));
+
 	/** The session the app may send to by itself: the plan's agent, running, inside the approved unpaused plan, where its provider allows it. */
 	function automaticSession(saved: SavedDispatches, choices: AgentRuleChoices, worktree: string): FollowUpSession | null {
 		if (saved.crewPlan?.paused === true) return null;
@@ -135,7 +138,7 @@ export function createCheckReturns(host: CheckReturnHost) {
 			const { path: worktree } = entry;
 			if (entry.outcome !== "found" || worktree === repository) return [];
 			const pull = entry.pullRequest;
-			const record = recordOf(recordsOf(saved), worktree, pull.number);
+			const record = sentFor(saved, worktree, pull.number);
 			const fresh = pull.headCommit !== undefined && commitOf(record, pull.headCommit) === undefined;
 			const view = cardView({
 				worktree, pull, record,
@@ -171,7 +174,7 @@ export function createCheckReturns(host: CheckReturnHost) {
 		const stuck = recordsOf(saved).filter(record => {
 			if (record.told === true || record.tries < CHECK_TRY_LIMIT) return false;
 			const pull = pullOf(repository, record.worktree);
-			return pull?.number === record.pull && pull.headCommit !== undefined && commitOf(record, pull.headCommit) === undefined && failingChecks(pull).length > 0;
+			return pull?.number === record.pull && pull.headCommit !== undefined && commitOf(sentFor(saved, record.worktree, record.pull), pull.headCommit) === undefined && failingChecks(pull).length > 0;
 		});
 		if (stuck.length === 0) return;
 		// Saved first, so a restart does not tell of it again.
@@ -188,7 +191,7 @@ export function createCheckReturns(host: CheckReturnHost) {
 		if (pull === undefined) return "Its pull request is not read yet. Press Fetch now.";
 		if (pull === null || !isOpen(pull)) return "It has no open pull request.";
 		if (pull.headCommit === undefined) return "Timber did not say which commit failed, so nothing was sent.";
-		const record = recordOf(recordsOf(saved), worktree, pull.number);
+		const record = sentFor(saved, worktree, pull.number);
 		if (unsentChecks(record, pull).length === 0) return "No check fails that was not sent for this commit.";
 		if (record.tries >= CHECK_TRY_LIMIT) return `Sent ${CHECK_TRY_LIMIT} times already.`;
 		if (waitingFor(saved, worktree) !== undefined) return "A message about these checks waits already.";
@@ -210,13 +213,13 @@ export function createCheckReturns(host: CheckReturnHost) {
 		reading.add(worktree);
 		try {
 			const commit = pull!.headCommit!;
-			const logged = await loggedRuns(repository, unsentChecks(recordOf(recordsOf(before), worktree, pull!.number), pull!));
+			const logged = await loggedRuns(repository, unsentChecks(sentFor(before, worktree, pull!.number), pull!));
 			return await host.turn(repository, async () => {
 				const saved = await host.read(repository);
 				const now = pullOf(repository, worktree);
 				const late = whyNotQueued(saved, now, worktree) ?? still(saved, now!);
 				if (late !== null) return refused(late);
-				const record = recordOf(recordsOf(saved), worktree, now!.number);
+				const record = sentFor(saved, worktree, now!.number);
 				const failing = new Set(unsentChecks(record, now!).map(run => run.name));
 				const checks = logged.filter(({ run }) => failing.has(run.name));
 				if (!sameCommit(now!.headCommit!, commit) || checks.length === 0) return refused("The checks changed meanwhile. Nothing was sent.");
@@ -225,7 +228,7 @@ export function createCheckReturns(host: CheckReturnHost) {
 				await host.change(repository, current => ({
 					...current,
 					followUps: [...followUpsOf(current), entry],
-					checkReturns: withRecord(recordsOf(current), queued(recordOf(recordsOf(current), worktree, check.pull), check.commit)),
+					checkReturns: withRecord(recordsOf(current), queued(sentFor(current, worktree, check.pull), check.commit)),
 				}));
 				await host.lookNow(repository, press ? entry.id : undefined);
 				return { outcome: "done" } as const;
@@ -240,7 +243,7 @@ export function createCheckReturns(host: CheckReturnHost) {
 		return saved.workers.flatMap(({ worktree, delegated }) => {
 			const pull = pullOf(repository, worktree);
 			if (delegated === undefined || !pull || !isOpen(pull) || pull.headCommit === undefined || automaticSession(saved, choices, worktree) === null) return [];
-			const record = recordOf(recordsOf(saved), worktree, pull.number);
+			const record = sentFor(saved, worktree, pull.number);
 			if (record.tries >= CHECK_TRY_LIMIT || commitOf(record, pull.headCommit) !== undefined || waitingFor(saved, worktree) !== undefined) return [];
 			return [{ repository, worktree, pull, record }];
 		});
@@ -258,7 +261,7 @@ export function createCheckReturns(host: CheckReturnHost) {
 		const [saved, choices] = await Promise.all([host.read(repository), host.rules()]);
 		await Promise.all(candidates(repository, saved, choices).filter(due).map(({ worktree }) => queue(
 			repository, worktree,
-			(current, pull) => automaticSession(current, choices, worktree) !== null && commitOf(recordOf(recordsOf(current), worktree, pull.number), pull.headCommit!) === undefined ? null : "It is not sent by itself.",
+			(current, pull) => automaticSession(current, choices, worktree) !== null && commitOf(sentFor(current, worktree, pull.number), pull.headCommit!) === undefined ? null : "It is not sent by itself.",
 			current => {
 				const session = automaticSession(current, choices, worktree);
 				return session === null ? {} : { target: host.writtenTo(host.sessions(worktree), session.id)! };
@@ -285,7 +288,7 @@ export function createCheckReturns(host: CheckReturnHost) {
 		background = await parts.backgroundFetches();
 		if (!background || await host.whyNothingGoes() !== null) return;
 		const [saved, choices] = await Promise.all([host.read(repository), host.rules()]);
-		const waiting = followUpsOf(saved).filter(entry => entry.from === "checks" && entry.held !== true && !mayBeTyped(entry) && host.sessions(entry.worktree).length > 0);
+		const waiting = followUpsOf(saved).filter(entry => entry.from === "checks" && entry.held !== true && !mayBeTyped(entry) && !hasResetWait(followUpsOf(saved), entry.worktree) && host.sessions(entry.worktree).length > 0);
 		if (waiting.some(entry => gate(repository, entry) !== null)) ask(repository);
 		if (timers.has(repository) || (waiting.length === 0 && !candidates(repository, saved, choices).some(stillComing))) return;
 		timers.set(repository, clock.later(CHECK_READ_MILLISECONDS, () => {
@@ -352,6 +355,7 @@ export function createCheckReturns(host: CheckReturnHost) {
 	);
 
 	return {
+		automaticSession,
 		views,
 		gate,
 		heard,

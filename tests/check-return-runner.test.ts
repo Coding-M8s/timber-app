@@ -9,6 +9,7 @@ import { REPOSITORY, issue, pathOf, settle, setUp } from "./support/dispatch-sce
 
 const WORKTREE = pathOf("12");
 const ready = (change: Partial<FollowUpSession> = {}): FollowUpSession => ({ id: "s1", agent: "codex", name: "Codex", conversation: "c1", block: null, state: "idle", worked: true, asks: false, ...change });
+const SWITCHED = { worktree: WORKTREE, history: [{ agent: "Codex", provider: "openai", account: "a" }, { agent: "Claude Code", provider: "anthropic", account: "b" }] } as never;
 const run = (name: string, status: CheckRun["status"] = "failing"): CheckRun => ({ name, status, url: `https://github.com/o/r/actions/runs/1/job/${name.length}` });
 
 interface PullOptions {
@@ -251,7 +252,7 @@ describe("a failing check in an approved plan", () => {
 
 	test("goes to the agent that took the worker over at a limit (issue 1247)", async () => {
 		const at = await scene();
-		await at.dispatch.parts.saved.change(REPOSITORY, saved => ({ ...saved, switches: [{ worktree: WORKTREE, history: [{ agent: "Codex", provider: "openai", account: "a" }, { agent: "Claude Code", provider: "anthropic", account: "b" }] }] }));
+		await at.dispatch.parts.saved.change(REPOSITORY, saved => ({ ...saved, switches: [SWITCHED] }));
 		await at.reads();
 		expect(at.typed).toEqual([]);
 		at.running.set(WORKTREE, [ready({ id: "s2", agent: "claude", name: "Claude Code", conversation: "c2" })]);
@@ -259,6 +260,65 @@ describe("a failing check in an approved plan", () => {
 		await settle();
 		expect(at.typed).toHaveLength(1);
 		expect(at.saved()[0]!.target).toMatchObject({ session: "s2" });
+	});
+
+	test("waits behind a wait for the plan limit's reset, which it would drop", async () => {
+		const at = await scene();
+		const notBefore = new Date(at.clock.time + 3_600_000).toISOString();
+		expect(await at.runner.waitForReset(REPOSITORY, { worktree: WORKTREE, session: "s1", text: "Go on.", notBefore })).toBeNull();
+		await at.reads();
+		expect(at.typed).toEqual([]);
+		expect((await at.views()).followUps).toMatchObject([{ text: "Go on." }, { from: "checks", reason: FOLLOW_UP_WAITS.reset }]);
+		at.clock.timers.clear();
+		at.state.asked = 0;
+		at.pass(3_600_000);
+		await at.runner.look(REPOSITORY);
+		await settle();
+		expect(at.typed).toEqual(["Go on."]);
+		await at.enter();
+		at.runner.ready(WORKTREE);
+		await at.reads();
+		expect(at.typed).toHaveLength(2);
+		expect(at.typed[1]).toContain("A check failed");
+	});
+
+	test("that waits during a switch goes to the agent that takes over, once", async () => {
+		const at = await scene();
+		at.running.set(WORKTREE, [ready({ block: "busy" })]);
+		await at.reads();
+		await at.dispatch.parts.saved.change(REPOSITORY, saved => ({ ...saved, switches: [SWITCHED] }));
+		at.running.set(WORKTREE, [ready({ id: "s2", agent: "claude", name: "Claude Code", conversation: "c2" })]);
+		await at.reads();
+		expect(at.typed).toHaveLength(1);
+		await at.enter();
+		expect(at.saved()).toEqual([]);
+		expect(at.record()).toMatchObject({ tries: 1, commits: [{ agent: "Claude Code" }] });
+	});
+
+	test("sent to the agent that stopped is sent again to the one that took over, as another try", async () => {
+		const at = await scene();
+		await at.reads();
+		await at.enter();
+		await at.dispatch.parts.saved.change(REPOSITORY, saved => ({ ...saved, switches: [SWITCHED] }));
+		at.running.set(WORKTREE, [ready({ id: "s2", agent: "claude", name: "Claude Code", conversation: "c2" })]);
+		await at.reads();
+		expect(at.typed).toHaveLength(2);
+		await at.enter();
+		await at.reads();
+		expect(at.typed).toHaveLength(2);
+		expect(at.record()).toMatchObject({ tries: 2 });
+	});
+
+	test("tells the person when the last try went to the agent that stopped", async () => {
+		const at = await scene();
+		for (const commit of ["aaaaaaa1", "bbbbbbb2", "ccccccc3"]) {
+			await at.reads({ commit });
+			await at.enter();
+			await at.becomes(null);
+		}
+		await at.dispatch.parts.saved.change(REPOSITORY, saved => ({ ...saved, switches: [SWITCHED] }));
+		await at.reads({ commit: "ccccccc3" });
+		expect(at.stuck).toEqual([5]);
 	});
 
 	test("stops asking for reads of a check that never ends", async () => {
