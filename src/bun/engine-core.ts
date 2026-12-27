@@ -9,6 +9,7 @@ import type { BranchSuggestion, Repository, SavePreferencesResult } from "../sha
 import type { PhoneEngineMethod } from "../shared/phone/methods";
 import type { Preferences } from "../shared/preferences";
 import type { SessionWakes } from "../shared/session-wakes";
+import { sleepingWorktrees } from "../shared/sleeping-sessions";
 import type { CrewAsks } from "./crew";
 import type { CrewPlanRunner } from "../shared/crew-plan-runner";
 import type { TerminalChange } from "../shared/terminal";
@@ -52,7 +53,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readSleepingSaved";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
@@ -149,7 +150,7 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	/** The plain reads and writes of other parts, as the window calls them. */
 	reads: Pick<Engine, PlainRequest>;
 	/** What hears the window's attention and the terminal changes. */
-	sessionLayout: Pick<SessionLayout, "changed" | "attend" | "sleepingOrchestratorWorktrees">;
+	sessionLayout: Pick<SessionLayout, "changed" | "attend" | "sleepingOrchestratorWorktrees" | "asleep">;
 	/** Starts sessions, and saved ones once, for the window and the phones alike (issue 1164). One for the whole app. */
 	wakes: Pick<SessionWakes, "open" | "list" | "wake" | "duringPick">;
 	events: Pick<EventHub, "tell" | "tellPhone">;
@@ -217,6 +218,8 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 		// A saved session opened again, by whoever asks, starts once, and the quit save hears what came of it (see ../shared/session-wakes.ts).
 		openTerminal: request => parts.wakes.open(request),
 		listSleepingSessions: request => parts.wakes.list(request),
+		listSleepingWorktrees: async () => sleepingWorktrees(parts.sessionLayout.asleep()),
+		readSleepingSaved: async () => parts.sessionLayout.asleep(),
 		wakeSession: request => parts.wakes.wake(request, () => null),
 		readTerminal: async id => terminals.read(id),
 		writeTerminal: (id, data) => terminals.write(id, data),

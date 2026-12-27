@@ -3,7 +3,11 @@ import type { Repository, Worktree } from "../../shared/model";
 import type { TerminalSession } from "../../shared/terminal";
 import { type ChopEntry, chopEntries, emptyPaneChops } from "../chop-format";
 import { listedChopArrangement } from "../chops-panel-format";
-import { defaultAgent } from "../../shared/agent-lookup";
+import { type AgentLocation, type RepositoryPick, defaultAgent, describeNoDefaultAgent } from "../../shared/agent-lookup";
+import type { AgentSetting } from "../../shared/agent";
+import type { SavedSession } from "../../shared/saved-sessions";
+import { SLEEPING_NOTE, type SleepingSession, asleepNote, describeSleepingChip } from "../../shared/sleeping-sessions";
+import { defaultAgentWords } from "../workflows-panel-format";
 import { type AppState, offeredChops, repositoryPick } from "../store/state";
 import { sessionKeys, withKeys } from "../workspace-keys";
 import { describeSessionChip } from "../terminal-format";
@@ -166,4 +170,25 @@ export function sessionMenuPlace(button: { top: number; bottom: number; left: nu
 export function sessionMenuMoved(type: string, scrolled: { contains(node: Node): boolean } | null, button: Node | null): boolean {
 	if (type !== "scroll") return true;
 	return scrolled !== null && button !== null && scrolled.contains(button);
+}
+
+/**
+ * What Start fresh does in place of a sleeping session that did not start or cannot (issue 1221): for an agent the
+ * repository's default agent, off with the reason when there is none, and else a new shell. `unavailable` is why the
+ * panel starts nothing.
+ */
+export function describeFreshStart(saved: SavedSession, agents: readonly AgentSetting[], locations: readonly AgentLocation[] | null, pick: RepositoryPick, unavailable: string | null): { agent: string | null; off: boolean; title: string } {
+	if (saved.kind !== "agent") return { agent: null, off: unavailable !== null, title: unavailable ?? "Start a new shell here" };
+	const words = defaultAgentWords(agents, locations, pick);
+	if (words !== null && "name" in words) return { agent: words.name, off: unavailable !== null, title: unavailable ?? `Start a new ${words.name} session here` };
+	return { agent: null, off: true, title: words?.reason ?? describeNoDefaultAgent("not-known") };
+}
+
+/**
+ * A sleeping chip's title and note. Once read that its conversation is gone, they are the words for what starts in its
+ * place (issue 1221), never that it comes back in it.
+ */
+export function describeSleeping(chip: { saved: SavedSession; path: string }, stays: boolean, read: SleepingSession | undefined): { title: string; note: string; lost: boolean } {
+	if (read?.lost) return { title: read.what, note: read.note, lost: true };
+	return { title: describeSleepingChip(chip.saved, chip.path), note: stays ? asleepNote(chip.saved) : SLEEPING_NOTE, lost: false };
 }

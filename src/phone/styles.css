@@ -6000,6 +6000,48 @@ select.sheet-input {
 	padding: 4px 0 0;
 }
 
+/* Sleeping sessions (issues 1164 and 1221): a tap starts one, so its command wraps whole under its name. */
+.asleep-command {
+	display: block;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	font-family: var(--mono);
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.row.asleep .asleep-lost {
+	white-space: normal;
+}
+
+.asleep-problem {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 0 12px 8px;
+}
+
+.asleep-problem p {
+	flex: 1;
+	margin: 0;
+}
+
+.asleep-problem button {
+	flex: none;
+}
+
+/* Both are the only way to do what they say, so a finger must not miss them (issue 1221). */
+.asleep-problem .button-small,
+.sessions-head [data-wake-all] {
+	min-height: 44px;
+	min-width: 44px;
+}
+
+.row-asleep {
+	color: var(--text-2);
+	white-space: nowrap;
+}
+
 /* Sideways, the plus stays clear of the notch, as the session rows' x does. */
 @media (orientation: landscape) and (max-height: 500px) and (min-width: 560px) {
 	.sessions-head {

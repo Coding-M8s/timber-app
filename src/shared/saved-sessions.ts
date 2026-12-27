@@ -419,9 +419,9 @@ export interface SavedCarry {
 	snooze(worktree: string, snoozed: boolean): void;
 	/** The snoozed worktrees: those read at launch, and those snoozed since. */
 	snoozed(): ReadonlySet<string>;
-	/** The saved session opened again, or must not come back (its agent left Settings): it is not carried. */
+	/** The saved session opened again, or must not come back: it is not carried. */
 	settle(tag: RestoreTag): void;
-	/** The saved session could not open now. It is carried with one more miss, and dropped at `SAVED_MISS_LIMIT`. */
+	/** The saved session could not open now. It is carried with one more miss; from `SAVED_MISS_LIMIT` on it is not written to the file. */
 	miss(tag: RestoreTag): void;
 	/** The window found these saved worktrees gone, so nothing of them is carried. */
 	forget(worktrees: readonly string[]): void;
@@ -501,9 +501,8 @@ function carryMiss(state: CarryState, tag: RestoreTag): void {
 	if (!isCarried(state, tag) || state.settled.has(carryKey(tag))) return;
 	// One miss per run is enough: the next launch tries again.
 	if (state.misses.has(carryKey(tag))) return;
-	const before = state.previous!.worktrees[tag.worktree]!.sessions[tag.index]!.missed ?? 0;
-	if (before + 1 >= SAVED_MISS_LIMIT) state.settled.add(carryKey(tag));
-	else state.misses.set(carryKey(tag), before + 1);
+	// At the limit it still sleeps in this run, where the window shows its chip and a phone lists it: the save leaves it out (`addCarried`).
+	state.misses.set(carryKey(tag), (state.previous!.worktrees[tag.worktree]!.sessions[tag.index]!.missed ?? 0) + 1);
 }
 
 /** `SavedCarry.forget` on a carry's state. */
@@ -635,11 +634,14 @@ function liveItems(live: readonly LiveSession[]): Map<string, SavedItem[]> {
 	return items;
 }
 
+/** Whether a later launch tries a carried session again: not one that too many launches in a row failed to start. */
+const carriedOn = ({ session }: { session: SavedSession }): boolean => (session.missed ?? 0) < SAVED_MISS_LIMIT;
+
 /** Put the carried sessions among the running ones, each in its saved order, skipping one a running session came from. */
 function addCarried(items: Map<string, SavedItem[]>, pending: ReadonlyMap<string, { index: number; session: SavedSession }[]>): void {
 	for (const [worktree, entries] of pending) {
 		const list = items.get(worktree) ?? [];
-		for (const entry of entries) {
+		for (const entry of entries.filter(carriedOn)) {
 			// A session opened from it runs, though the window was not told in time: that one counts.
 			if (list.some(item => item.index === entry.index)) continue;
 			// Before the first session that came later in the saved order, or that was opened in this run.

@@ -312,7 +312,7 @@ describe("sessions after a restart", () => {
 		expect(store.getState().toasts).toEqual([]);
 	});
 
-	test("an agent that Settings no longer has ends its chip, says why in its pane, and the others stay", async () => {
+	test("an agent that Settings no longer has keeps its chip asleep, says why in its pane, and is saved for when it is added again (issue 1221)", async () => {
 		const storage = memorySessionStorage();
 		const first = await firstRun(storage);
 		await quit(first.engine, first.store);
@@ -321,16 +321,15 @@ describe("sessions after a restart", () => {
 		const { store, engine } = run(storage);
 		await until(() => store.getState().terminalProblem !== null);
 		await settle(20);
-		// It was the shown chip and started at once: it cannot start, so it is gone, and no toast says so.
+		// It was the shown chip and started at once: it cannot start, so it sleeps on, and no toast says so.
 		expect(store.getState().toasts).toEqual([]);
-		expect(chips(store, featureId)).toEqual([["sleeping", "Terminal"], ["sleeping", "Codex"]]);
+		expect(chips(store, featureId)).toEqual([["sleeping", "Terminal"], ["sleeping", "Gone"], ["sleeping", "Codex"]]);
 		expect(store.getState().terminalProblem).toMatchObject({ worktree: featureId, agent: "Gone" });
 		expect(store.getState().terminalProblem!.message).toContain("No agent called \"Gone\"");
 		expect(store.getState().terminals).toEqual([]);
-		// The next launch does not try it again.
 		engine.requestQuit();
 		const read = parseSavedSessions(storage.read()!);
-		expect(read.ok && read.saved.worktrees[featureId]!.sessions).toEqual([{ kind: "terminal" }, { kind: "agent", agent: "Codex", conversation: expect.any(String) }]);
+		expect(read.ok && read.saved.worktrees[featureId]!.sessions).toEqual([{ kind: "terminal" }, expect.objectContaining({ agent: "Gone", missed: 1 }), { kind: "agent", agent: "Codex", conversation: expect.any(String) }]);
 	});
 
 	/** FEATURE with a terminal and tmux beside each other in two panes, tmux renamed when `name` is given; then the app quits. */
@@ -370,7 +369,7 @@ describe("sessions after a restart", () => {
 		});
 	});
 
-	test("a multiplexer that Settings no longer has ends its chip, says why in its pane, and is not saved again (issue 1115)", async () => {
+	test("a multiplexer that Settings no longer has keeps its chip asleep, says why in its pane, and is saved with a miss (issues 1115 and 1221)", async () => {
 		const storage = memorySessionStorage();
 		await multiplexerRun(storage);
 		const { engine, store } = run(storage);
@@ -379,9 +378,9 @@ describe("sessions after a restart", () => {
 		store.showSession(sleeping(store, featureId)[0]!.chip.id);
 		await until(() => store.getState().terminalProblem !== null);
 		expect(store.getState().terminalProblem).toMatchObject({ worktree: featureId, agent: "tmux", message: 'No multiplexer called "tmux" is set in Settings, Multiplexers. Nothing was started.' });
-		expect(chips(store, featureId)).toEqual([["terminal", "Terminal", "running"]]);
+		expect(chips(store, featureId)).toEqual([["terminal", "Terminal", "running"], ["sleeping", "tmux"]]);
 		await quit(engine, store);
-		expect(storage.read()).not.toContain("tmux");
+		expect(storage.read()).toContain('"multiplexer":"tmux","missed":1');
 	});
 
 	test("a multiplexer is not put to sleep (issue 1115)", async () => {
@@ -616,6 +615,32 @@ describe("sessions after a restart", () => {
 		expect(sessionsOf(store.getState(), featureId)).toHaveLength(0);
 	});
 
+	test("a press that names a chip put to sleep or snoozed starts it (issue 1221)", async () => {
+		const { store } = run(memorySessionStorage());
+		await settle();
+		store.select(featureId);
+		await open(store, FEATURE, "Claude Code");
+		await store.sleepSession(store.getState().terminals.at(-1)!.id);
+		const chip = sleeping(store, featureId)[0]!.chip.id;
+		store.select(primaryId);
+		store.revealSession(chip, true);
+		await until(() => sessionsOf(store.getState(), featureId).length === 1);
+	});
+
+	test("a take that failed still gives what sleeps its chips (issue 1221)", async () => {
+		const storage = memorySessionStorage();
+		const first = await firstRun(storage);
+		await quit(first.engine, first.store);
+		const { store } = run(storage, sampleRepositories, {}, next => {
+			const take = next.takeSavedSessions.bind(next);
+			next.takeSavedSessions = async () => {
+				await take();
+				throw new Error("The request took too long.");
+			};
+		});
+		await until(() => sleeping(store, featureId).length === 3);
+	});
+
 	test("a chip never shown survives two restarts, and its miss count does not grow", async () => {
 		const storage = memorySessionStorage();
 		const saved: SavedSessions = {
@@ -731,6 +756,66 @@ describe("sessions after a restart", () => {
 		await until(() => chipsOf(third.store.getState(), featureId).length === 3 && chipsOf(third.store.getState(), primaryId).length === 1);
 	});
 
+	test("a reloaded window has its sleeping chips again, and not one that was closed (issue 1221)", async () => {
+		const storage = memorySessionStorage();
+		const first = await firstRun(storage);
+		await quit(first.engine, first.store);
+		const { engine, store } = run(storage);
+		await until(() => chipsOf(store.getState(), featureId).length === 3);
+		await settle(20);
+		await store.closeTerminal(sleeping(store, featureId)[0]!.chip.id);
+		await settle(20);
+		const again = createAppStore(engine, () => () => {});
+		again.start();
+		await until(() => sleeping(again, featureId).length === 1 && sleeping(again, primaryId).length === 1);
+		await settle(20);
+		// The one that runs is its session, not a chip that sleeps beside it, and it is still the one shown.
+		expect(chips(again, featureId)).toEqual([["sleeping", "Codex"], ["agent", "Claude Code", "running"]]);
+		expect(shownSession(again.getState(), featureId)?.kind).toBe("agent");
+	});
+
+	test("a repository that could not be read at launch has its chips once it is listed, and only once (issue 1221)", async () => {
+		const storage = memorySessionStorage();
+		const first = await firstRun(storage);
+		await quit(first.engine, first.store);
+		const away: Repository[] = [{ ...timberRepository, available: false, worktrees: [] }, sampleRepositories[1]!];
+		const { engine, store } = run(storage, away);
+		await until(() => store.getState().loaded);
+		await settle(20);
+		expect(chips(store, featureId)).toEqual([]);
+		engine.setRepositories(sampleRepositories);
+		await store.refresh();
+		await until(() => sleeping(store, featureId).length === 3 && sleeping(store, primaryId).length === 1);
+		engine.setRepositories(away);
+		await store.refresh();
+		engine.setRepositories(sampleRepositories);
+		await store.refresh();
+		await settle(20);
+		expect([sleeping(store, featureId).length, sleeping(store, primaryId).length, store.getState().terminals]).toEqual([3, 1, []]);
+	});
+
+	test("a session a phone woke before the window had its chip gets no second chip, and closing it brings none back (issue 1221)", async () => {
+		const storage = memorySessionStorage();
+		const first = await firstRun(storage);
+		await quit(first.engine, first.store);
+		const away: Repository[] = [{ ...timberRepository, available: false, worktrees: [] }, sampleRepositories[1]!];
+		const { engine, store } = run(storage, away);
+		await until(() => store.getState().loaded);
+		await settle(20);
+		const [terminal] = (await engine.readSleepingSaved()).find(entry => entry.worktree === featureId)!.sessions;
+		// The engine can read the repository again, and the window does not know yet.
+		engine.setRepositories(sampleRepositories);
+		const started = await engine.openTerminal({ repository: TIMBER, worktree: FEATURE, cols: 80, rows: 24, restore: { worktree: featureId, index: terminal!.index } });
+		if (started.outcome !== "opened") throw new Error(started.message);
+		await store.refresh();
+		await until(() => sleeping(store, featureId).length === 2);
+		await settle(20);
+		expect(chips(store, featureId).map(([kind]) => kind)).toEqual(["sleeping", "sleeping", "terminal"]);
+		await store.closeTerminal(started.session.id);
+		await settle(20);
+		expect(chips(store, featureId).map(([kind]) => kind)).toEqual(["sleeping", "sleeping"]);
+	});
+
 	test("a repository removed from the list keeps its sessions while another worktree's folder is missing, and drops them once every one is read", async () => {
 		const storage = memorySessionStorage();
 		const first = await firstRun(storage);
@@ -769,12 +854,12 @@ describe("sessions after a restart", () => {
 		await quit(first.engine, first.store);
 		const { engine, store } = run(storage);
 		await until(() => sessionsOf(store.getState(), featureId).length === 1);
-		// The window reloads: a new store on the same engine. The chips that sleep come back at the next launch, from the carry.
+		// The window reloads: a new store on the same engine. The saved sessions are not answered again; what sleeps still gets its chips (issue 1221).
 		const again = createAppStore(engine, () => () => {});
 		again.start();
 		await until(() => again.getState().loaded);
 		await settle(20);
-		expect(again.getState().savedChips).toEqual([]);
+		await until(() => chipsOf(again.getState(), featureId).length === 3);
 		expect(sessionsOf(again.getState(), featureId)).toHaveLength(1);
 		expect((await engine.listTerminals()).length).toBe(1);
 		expect(await engine.takeSavedSessions()).toBeNull();

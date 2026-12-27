@@ -11,7 +11,6 @@ import { type CardAsking, CardScreen } from "./CardQuestions";
 /** What the card says where it has no screen. */
 export const ORCHESTRATOR_CARD_TEXT = {
 	wake: "Its agent is asleep. Open the main checkout to wake it, then press Plan.",
-	noWake: "Its agent is asleep. Allow waking sessions in Settings, Phone, at the desktop, or start it there.",
 	start: "Press Plan to start it with a plan.",
 	reading: "Reading what would start.",
 	unread: "What would start could not be read.",
@@ -24,15 +23,13 @@ export interface OrchestratorCardProps {
 	lines: string | undefined;
 	drawing: LineScreen | null;
 	asking: CardAsking;
-	/** Whether this phone may wake a sleeping session. */
-	wakes: boolean;
 	onOpen: (worktreeId: string, to: { session: string } | { tab: "sessions" }) => void;
 	onPlan: () => void;
 }
 
 /** Why the card has no screen. */
-function noteOf({ orchestrator, offer, wakes }: OrchestratorCardProps): string {
-	if (orchestrator.asleep) return wakes ? ORCHESTRATOR_CARD_TEXT.wake : ORCHESTRATOR_CARD_TEXT.noWake;
+function noteOf({ orchestrator, offer }: OrchestratorCardProps): string {
+	if (orchestrator.asleep) return ORCHESTRATOR_CARD_TEXT.wake;
 	if (offer === undefined) return ORCHESTRATOR_CARD_TEXT.reading;
 	if (offer === null) return ORCHESTRATOR_CARD_TEXT.unread;
 	return offer.why ?? offer.start?.note ?? ORCHESTRATOR_CARD_TEXT.start;

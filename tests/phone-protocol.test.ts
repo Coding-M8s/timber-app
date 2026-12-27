@@ -67,6 +67,7 @@ describe("the allowlist", () => {
 			"listSidebarTags",
 			"listSleepingAgents",
 			"listSleepingSessions",
+			"listSleepingWorktrees",
 			"listStartableAgents",
 			"listTags",
 			"listTerminals",

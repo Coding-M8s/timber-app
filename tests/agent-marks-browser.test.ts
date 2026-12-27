@@ -151,9 +151,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("each agen
 		await page.until(`document.querySelector(${JSON.stringify(`${mark("claude")}.asleep`)})`, "Claude Code's mark slept");
 		await page.evaluate(`${STORE}.showSession(${STORE}.getState().terminals.find(session => session.program === "codex").id)`);
 		await click();
-		// Its chip is chosen, and stays asleep, as a chip put to sleep does when chosen (issue 533).
-		const chip = await page.evaluate<string>(`${STORE}.getState().savedChips.find(chip => chip.worktree === ${JSON.stringify(worktreeId)} && !${STORE}.getState().settledChips.includes(chip.id)).id`);
-		await page.until(`${shown} === ${JSON.stringify(chip)}`, "the sleeping chip was chosen");
+		// A press that names it wakes it, though it was put to sleep, and its session shows (issue 1221).
+		await page.until(`${STORE}.getState().terminals.some(session => session.program === "claude" && session.id === ${shown})`, "Claude Code woke and showed");
 
 		for (const id of ["claude", "codex"]) {
 			const session = await page.evaluate<string>(`${STORE}.getState().terminals.find(session => session.program === "${id}")?.id ?? ""`);

@@ -949,7 +949,7 @@ function worktreeScreen({ phone, platform, appearance, reload, looked }: ScreenV
 	const engine = engineOf(phone);
 	if (found === null || engine === null) return null;
 	const { workspace, navigation, setupWaits, reloadTick } = phone;
-	return <WorktreeScreen key={found.key} engine={engine} place={phone.demoActive ? undefined : phone.places.worktree(found.worktree.id)} restored={found.restored} openSession={found.session} initialTab={found.tab} recentFiles={phone.recentFiles} drafts={phone.fileDrafts} pullRequests={workspace.pullRequests[found.repository.path]} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} device={platform} onBack={() => navigation.back()} leaveFromSession={fromBoard(screen)} onReload={() => void reload(engine, found.repository.path)} onRemoved={() => leaveRemoved(phone, found.worktree.id, () => void reload(engine, found.repository.path))} onSession={session => applySession(phone, session)} onWaiting={waiting => setupWaits.run(engine, () => engineOf(phone), { notes: [], waiting })} onNewWorktree={workflow => navigation.open({ name: "new-worktree", repository: found.repository.path, workflow })} onNewBranch={session => navigation.open({ name: "new-worktree", repository: found.repository.path, base: startBaseOf(found.worktree), session })} onOpenElsewhere={session => navigation.open({ name: "worktree", id: session.worktree, session: session.id })} />;
+	return <WorktreeScreen key={found.key} engine={engine} place={phone.demoActive ? undefined : phone.places.worktree(found.worktree.id)} restored={found.restored} openSession={found.session} initialTab={found.tab} recentFiles={phone.recentFiles} drafts={phone.fileDrafts} pullRequests={workspace.pullRequests[found.repository.path]} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} snoozed={workspace.asleep?.[found.worktree.id]?.snoozed === true} status={statusOf(phone)} appearance={appearance.appearance} device={platform} onBack={() => navigation.back()} leaveFromSession={fromBoard(screen)} onReload={() => void reload(engine, found.repository.path)} onRemoved={() => leaveRemoved(phone, found.worktree.id, () => void reload(engine, found.repository.path))} onSession={session => applySession(phone, session)} onWaiting={waiting => setupWaits.run(engine, () => engineOf(phone), { notes: [], waiting })} onNewWorktree={workflow => navigation.open({ name: "new-worktree", repository: found.repository.path, workflow })} onNewBranch={session => navigation.open({ name: "new-worktree", repository: found.repository.path, base: startBaseOf(found.worktree), session })} onOpenElsewhere={session => navigation.open({ name: "worktree", id: session.worktree, session: session.id })} />;
 }
 
 /** Done removed a worktree (issue 458): its screen goes to Workspace, and its repository is read again. */
@@ -1217,6 +1217,7 @@ function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, c
 			arenas={workspace.arenas}
 			dispatches={workspace.dispatches}
 			sleeping={workspace.sleeping}
+			asleep={workspace.asleep}
 			crewQuestions={workspace.crewQuestions}
 			groups={workspace.groups}
 			engine={engine}

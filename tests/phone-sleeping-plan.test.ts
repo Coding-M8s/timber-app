@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { memorySessionStorage } from "../src/mainview/engine/mock-session-storage";
-import { WAKE_OFF, runWake, sleepingDetail, stillAsleep, wakeSheet } from "../src/phone/sleeping-plan";
+import { runWake, sleepingDetail, stillAsleep, wakeInTurn } from "../src/phone/sleeping-plan";
 import type { SleepingSession } from "../src/shared/sleeping-sessions";
 import type { TerminalSession } from "../src/shared/terminal";
 
 /* The sleeping sessions on the phone's Sessions tab (issue 1164), and the mock engine behind the demo. */
 
-const asleep: SleepingSession = { index: 0, key: "k", name: "Docs", agent: "Claude Code", program: "claude", what: "Claude Code, back in its conversation", note: "Start opens it again.", command: "claude --resume 1", problem: null };
+const asleep: SleepingSession = { index: 0, key: "k", name: "Docs", agent: "Claude Code", program: "claude", what: "Claude Code, back in its conversation", note: "Start opens it again.", lost: false, command: "claude --resume 1", problem: null };
 const session = (worktree: string, index: number, kind = "running") => ({ id: "s1", worktree, state: { kind }, restored: { worktree, index } }) as TerminalSession;
 
 describe("the sleeping sessions of a worktree", () => {
@@ -24,18 +24,25 @@ describe("the sleeping sessions of a worktree", () => {
 		expect(sleepingDetail({ agent: null, what: "Terminal in /w" })).toBe("Terminal in /w");
 	});
 
-	test("the sheet shows the command, and is off with the reason without a connection or when it cannot start", () => {
-		expect(wakeSheet(asleep, true)).toEqual({ title: "Start Docs", notes: ["Claude Code, back in its conversation", "Start opens it again."], command: "claude --resume 1", commandLabel: undefined, blocker: null });
-		expect(wakeSheet(asleep, false).blocker).toBe(WAKE_OFF);
-		expect(wakeSheet({ ...asleep, command: null, problem: "No such agent." }, false)).toMatchObject({ command: "", commandLabel: "Cannot start", blocker: "No such agent." });
-	});
-
 	test("a wake answers the session, the desktop's reason, or that it may run when no answer came", async () => {
 		const request = { repository: "/r", worktree: "/w", index: 0, key: "k" };
 		const opened = session("w1", 0);
 		expect(await runWake({ wakeSession: async () => ({ outcome: "opened", session: opened }) }, request)).toEqual({ session: opened });
-		expect(await runWake({ wakeSession: async () => ({ outcome: "failed", message: "Changed." }) }, request)).toMatchObject({ outcome: { tone: "failed", text: "Changed." } });
-		expect(await runWake({ wakeSession: () => Promise.reject(new Error("gone")) }, request)).toMatchObject({ outcome: { text: "The phone did not hear whether the session started, so it may run: gone" } });
+		expect(await runWake({ wakeSession: async () => ({ outcome: "failed", message: "Changed." }) }, request)).toEqual({ message: "Changed." });
+		expect(await runWake({ wakeSession: () => Promise.reject(new Error("gone")) }, request)).toEqual({ message: "The phone did not hear whether the session started, so it may run: gone" });
+	});
+});
+
+describe("starting several in turn (issue 1221)", () => {
+	test("goes on past one that does not start, clearing each reason before its try", async () => {
+		const opened = session("w1", 1);
+		const told: unknown[] = [];
+		await wakeInTurn({ wakeSession: async ({ index }) => index === 0 ? { outcome: "failed", message: "Changed." } : { outcome: "opened", session: opened } }, { repository: "/r", worktree: "/w" }, [asleep, { ...asleep, index: 1 }], {
+			starting: index => told.push(["starting", index]),
+			woke: woken => told.push(["woke", woken.id]),
+			failed: (index, message) => told.push(["failed", index, message]),
+		});
+		expect(told).toEqual([["starting", 0], ["failed", 0, null], ["failed", 0, "Changed."], ["starting", 1], ["failed", 1, null], ["woke", "s1"], ["starting", null]]);
 	});
 });
 
@@ -66,7 +73,7 @@ describe("the mock engine's sleeping sessions", () => {
 		const engine = createMockEngine(sampleRepositories, undefined, { savedSessions: storage() });
 		engine.missingConversations([conversation]);
 		const [first] = await engine.listSleepingSessions(place);
-		expect(first).toMatchObject({ what: "Claude Code, in a new conversation", note: "The saved conversation was not found, so Claude Code started fresh.", command: expect.stringContaining("--session-id <new id>") });
+		expect(first).toMatchObject({ what: "Claude Code, in a new conversation", note: "The saved conversation was not found, so Claude Code started fresh.", lost: true, command: expect.stringContaining("--session-id <new id>") });
 		expect(await engine.wakeSession({ ...place, index: 0, key: first!.key })).toMatchObject({ outcome: "opened" });
 	});
 });

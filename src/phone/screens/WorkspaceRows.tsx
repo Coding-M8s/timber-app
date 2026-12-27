@@ -1,4 +1,6 @@
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
+import type { SleepingWorktree } from "../../shared/sleeping-sessions";
+import { SNOOZED_WORD } from "../../mainview/worktree-menu-format";
 import type { ArenaList } from "../../shared/arenas";
 import type { CrewQuestion } from "../../shared/crew";
 import type { DispatchState } from "../../shared/dispatch";
@@ -53,6 +55,8 @@ export interface WorkspaceListProps {
 	dispatches: Record<string, DispatchState>;
 	/** The sleeping agents' worktrees and the crew questions (issue 1236), which the Orchestration row's count reads too. */
 	sleeping?: readonly string[] | undefined;
+	/** Where any session sleeps (issue 1221), by `Worktree.id`, which each such row says. */
+	asleep?: Record<string, SleepingWorktree> | undefined;
 	crewQuestions?: readonly CrewQuestion[] | undefined;
 	groups: RepositoryGroups;
 	/** The repositories Fetch was pressed for, whose answer has not come. */
@@ -452,6 +456,13 @@ function RowSessions({ row, worktree, onOpen }: { row: PhoneRowLook; worktree: W
 	);
 }
 
+/** That sessions sleep in the worktree, or that it is snoozed (issue 1221). A tap on the line opens it, where each can be started. */
+function RowAsleep({ all, worktree }: { all: WorkspaceListProps["asleep"]; worktree: string }) {
+	const asleep = all?.[worktree];
+	if (asleep === undefined) return null;
+	return <span className="row-asleep">{asleep.snoozed ? SNOOZED_WORD : `${asleep.sessions} asleep`}</span>;
+}
+
 function WorktreeItem({ repository, worktree, label, ...props }: WorkspaceListProps & { repository: Repository; worktree: Worktree; label?: string }) {
 	const { sessions, tags, sidebarTags, pullRequests, connected, theme, onOpen, onOpenPullRequest, onPush, onPress } = props;
 	const row = phoneRowLook(worktree, pullRequests[repository.path], sessions, label);
@@ -477,6 +488,7 @@ function WorktreeItem({ repository, worktree, label, ...props }: WorkspaceListPr
 					{drawMarkers(look, "review", row.host, undefined, replaced)}
 					<RowFlags row={row} problem={problem?.text ?? null} problemTooltip={problem?.tooltip} onOpenPullRequest={() => onOpenPullRequest(worktree.id)} />
 					<RowSessions row={row} worktree={worktree} onOpen={onOpen} />
+					<RowAsleep all={props.asleep} worktree={worktree.id} />
 					{drawMarkers(look, "changes", row.host, undefined, replaced)}
 				</div>
 			</div>

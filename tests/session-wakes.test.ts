@@ -25,6 +25,9 @@ function desktop(sessions: SavedSession[] = [CLAUDE], snoozed = false) {
 		entries, told, running, starts: 0, now: 0, closed: [] as string[],
 		start: START as StartPreview,
 		refusal: null as OpenRefusal | null,
+		/** The indexes whose look throws, and whether the repository could not be read. */
+		broken: new Set<number>(),
+		unread: false,
 		/** What a start waits for between its look and its gate. */
 		held: Promise.resolve() as Promise<void>,
 		/** What a start waits for once its gate let it through. */
@@ -59,8 +62,12 @@ function desktop(sessions: SavedSession[] = [CLAUDE], snoozed = false) {
 			running.push(session);
 			return { outcome: "opened", session };
 		},
-		preview: async () => state.refusal ?? { ok: true, start: state.start },
-		find: async ({ worktree }) => worktree === PLACE.worktree ? { ok: true, worktree: { id: "w1" } } : { ok: false, message: "Not listed." },
+		preview: async request => {
+			if (state.broken.has(request.restore!.index)) throw new Error("The settings could not be read.");
+			return state.refusal ?? { ok: true, start: state.start };
+		},
+		find: async ({ worktree }) => state.unread ? { ok: false, message: "Git cannot read the repository.", unread: true }
+			: worktree === PLACE.worktree ? { ok: true, worktree: { id: "w1" } } : { ok: false, message: "Not listed." },
 		digest: text => text,
 		now: () => state.now,
 	});
@@ -74,16 +81,24 @@ describe("the list of sleeping sessions", () => {
 		const { wakes, state } = desktop([{ ...CLAUDE, name: "Docs" }]);
 		expect(await wakes.list(PLACE)).toEqual([{
 			index: 0, key: expect.any(String), name: "Docs", agent: "Claude Code", program: "claude", what: "Claude Code, back in its conversation",
-			note: "Start opens it again. What it printed last time is not kept.", command: "claude --resume 1", problem: null,
+			note: "Start opens it again. What it printed last time is not kept.", lost: false, command: "claude --resume 1", problem: null,
 		}]);
 		expect([state.starts, state.told]).toEqual([0, []]);
 		expect(await wakes.list({ ...PLACE, worktree: "/elsewhere" })).toEqual([]);
 	});
 
+	test("one that cannot be looked at says why in its own row, and a repository that cannot be read is no empty list (issue 1221)", async () => {
+		const { wakes, state } = desktop([CLAUDE, { kind: "terminal" }]);
+		state.broken.add(0);
+		expect((await wakes.list(PLACE)).map(({ index, problem, command }) => [index, problem, command])).toEqual([[0, "The settings could not be read.", null], [1, null, "claude --resume 1"]]);
+		state.unread = true;
+		await expect(wakes.list(PLACE)).rejects.toThrow("Git cannot read the repository.");
+	});
+
 	test("an agent whose conversation is gone says so in the desktop's words, and never that it comes back in it", async () => {
 		const { wakes, state } = desktop([{ ...CLAUDE, asleep: true }]);
 		state.start = { ...START, loss: "lost" };
-		expect((await wakes.list(PLACE))[0]).toMatchObject({ what: "Claude Code, in a new conversation", note: "The saved conversation was not found, so Claude Code started fresh." });
+		expect((await wakes.list(PLACE))[0]).toMatchObject({ what: "Claude Code, in a new conversation", note: "The saved conversation was not found, so Claude Code started fresh.", lost: true });
 	});
 
 	test("an agent typed into a terminal is named, and says when only a shell would open", async () => {

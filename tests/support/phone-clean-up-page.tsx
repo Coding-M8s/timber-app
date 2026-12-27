@@ -23,7 +23,7 @@ const pullRequests = await mock.readPullRequests(repository.path);
 const waiting: (() => void)[] = [];
 const applyDone = mock.applyDone;
 const engine = Object.assign(mock, {
-	readPermissions: async () => ({ conflicts: true, edit: true, edits: true, repositories: true, issues: true, sleeping: true, wake: true, removal: true }),
+	readPermissions: async () => ({ conflicts: true, edit: true, edits: true, repositories: true, issues: true, sleeping: true, removal: true }),
 	onPermissionsChanged: () => () => {},
 	applyDone: async (request: Parameters<typeof applyDone>[0]) => {
 		await new Promise<void>(go => waiting.push(go));

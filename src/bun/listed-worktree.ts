@@ -54,7 +54,7 @@ export async function findListedWorktree(
 	worktreePath: string,
 	consequence: string,
 	{ listedOnly = false }: { listedOnly?: boolean } = {},
-): Promise<{ ok: true; worktree: Worktree } | { ok: false; message: string }> {
+): Promise<{ ok: true; worktree: Worktree } | { ok: false; message: string; unread?: boolean }> {
 	const refuse = (message: string) => ({ ok: false as const, message });
 	if (!listedOnly && !isAbsolute(worktreePath)) return refuse(`${worktreePath} is not a full path, so it cannot be a worktree Timber lists. ${consequence}`);
 	let fresh: FindRepository;
@@ -68,7 +68,7 @@ export async function findListedWorktree(
 	try {
 		repository = await fresh(repositoryPath);
 	} catch (error) {
-		return refuse(`Could not read the repository at ${repositoryPath}: ${messageOf(error)}. ${consequence}`);
+		return { ...refuse(`Could not read the repository at ${repositoryPath}: ${messageOf(error)}. ${consequence}`), unread: true };
 	}
 	return listedIn(repository, repositoryPath, worktreePath, consequence, listedOnly);
 }
@@ -90,16 +90,16 @@ export function listedIn(
 	worktreePath: string,
 	consequence: string,
 	listedOnly: boolean,
-): { ok: true; worktree: Worktree } | { ok: false; message: string } {
+): { ok: true; worktree: Worktree } | { ok: false; message: string; unread?: boolean } {
 	const refuse = (message: string) => ({ ok: false as const, message });
 	if (repository === null) return refuse(`${repositoryPath} is not a repository in this app's list. ${consequence}`);
-	if (!repository.available) return refuse(`Git cannot read the repository at ${repositoryPath}. ${consequence}`);
+	if (!repository.available) return { ...refuse(`Git cannot read the repository at ${repositoryPath}. ${consequence}`), unread: true };
 	if (repository.failure !== null) {
 		const ending = consequence.charAt(0).toLowerCase() + consequence.slice(1).replace(/\.$/, "");
-		return refuse(`Timber could not list the worktrees of ${repositoryPath}, so ${ending}: ${repository.failure}`);
+		return { ...refuse(`Timber could not list the worktrees of ${repositoryPath}, so ${ending}: ${repository.failure}`), unread: true };
 	}
 	const worktree = repository.worktrees.find(candidate => candidate.path === worktreePath);
 	if (!worktree) return refuse(`Timber lists no worktree at ${worktreePath} in ${repositoryPath}. ${consequence} Refresh the list.`);
-	if (!listedOnly && !isFolder(worktreePath)) return refuse(`The folder ${worktreePath} is missing. ${consequence}`);
+	if (!listedOnly && !isFolder(worktreePath)) return { ...refuse(`The folder ${worktreePath} is missing. ${consequence}`), unread: true };
 	return { ok: true, worktree };
 }

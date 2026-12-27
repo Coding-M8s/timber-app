@@ -69,7 +69,7 @@ function sheet() {
 }
 
 describe("why the Clean up merged row is off", () => {
-	const allowed = { conflicts: true, edits: true, repositories: true, issues: true, sleeping: true, removal: true, edit: true, wake: true };
+	const allowed = { conflicts: true, edits: true, repositories: true, issues: true, sleeping: true, removal: true, edit: true };
 
 	test("not connected, then the permission, then the desktop's own reasons", () => {
 		expect(cleanUpOff(repository, pulls, allowed, true)).toBeNull();

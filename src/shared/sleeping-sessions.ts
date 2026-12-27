@@ -29,11 +29,37 @@ export interface SleepingSession {
 	what: string;
 	/** What Start does, as the chip's pane says it. */
 	note: string;
+	/** Whether `note` says that its conversation will not be back, which is said where one tap starts it (issue 1221). */
+	lost: boolean;
 	/** The command line that would run, or null when it cannot start. A new conversation's id, made at the start, reads as `NEW_CONVERSATION_ID`. */
 	command: string | null;
 	/** Why it cannot start, or null. */
 	problem: string | null;
 }
+
+/** A worktree where sessions sleep (issue 1221), by `Worktree.id`: how many, and whether it is snoozed. */
+export interface SleepingWorktree {
+	worktree: string;
+	sessions: number;
+	snoozed: boolean;
+}
+
+/** What sleeps in a worktree as the saved sessions have it, for the window to make the chips it lacks (issue 1221). Never sent to a phone. */
+export interface AsleepWorktree {
+	worktree: string;
+	snoozed: boolean;
+	/** Each with its index among the worktree's saved sessions, which leaves holes where one started or was closed. */
+	sessions: { index: number; session: SavedSession }[];
+}
+
+/** The saved sessions still asleep, by worktree, as `SavedCarry.pending` and `snoozed` have them. */
+export function asleepWorktrees(pending: ReadonlyMap<string, readonly { index: number; session: SavedSession }[]>, snoozed: ReadonlySet<string>): AsleepWorktree[] {
+	return [...pending].map(([worktree, sessions]) => ({ worktree, snoozed: snoozed.has(worktree), sessions: sessions.map(({ index, session }) => ({ index, session })) }));
+}
+
+/** The same as a phone's Workspace list needs it: nothing of a session itself. */
+export const sleepingWorktrees = (asleep: readonly AsleepWorktree[]): SleepingWorktree[] =>
+	asleep.map(({ worktree, sessions, snoozed }) => ({ worktree, sessions: sessions.length, snoozed }));
 
 /** The worktree whose sleeping sessions are asked for. */
 export interface SleepingSessionsRequest {

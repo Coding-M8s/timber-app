@@ -55,6 +55,7 @@ function recordingParts(): { parts: EngineCoreParts; calls: Call[] } {
 		"files.stamp": async () => "stamp",
 		"reads.listIssues": async () => ({ ok: true, outcome: "found", issues: [{ ...ISSUE, url: "https://example.atlassian.net/browse/PROJ-1" }], truncated: false, sprint: null }),
 		"sessionLayout.sleepingOrchestratorWorktrees": () => [],
+		"sessionLayout.asleep": () => [],
 		"unsavedOnDesktop": () => 0,
 		"unsavedWorktrees": () => [],
 		// A phone's pick is the window's own pick: the window answers it by running `pickArena`, as its store does.
@@ -117,7 +118,7 @@ const CASES: { [Method in PhoneEngineMethod]: Parameters<Engine[Method]> } = {
 	dispatchIssues: [request({ issues: [{ ...ISSUE, workflow: "implement", agent: null }] })], changeDispatchQueue: [request({ change: { kind: "start", issue: ISSUE } })],
 	searchWorktreeText: [request({ query: "x" })],
 	listWorkflows: [REPOSITORY], listArenas: [REPOSITORY], inspectArena: [request({ arena: "demo" })], listSleepingAgents: [],
-	listSleepingSessions: [request()], wakeSession: [request({ index: 0, key: "k" })],
+	listSleepingSessions: [request()], listSleepingWorktrees: [], wakeSession: [request({ index: 0, key: "k" })],
 	pickArena: [request({ arena: "demo", winner: "codex-1", takeName: false })], readBotOverview: [REPOSITORY], setBotEnabled: [REPOSITORY, "bug-fixer", true],
 	listChops: [request()], readChopOptions: [REPOSITORY], runChop: [request({ chop: "Test" })], speechStatus: [],
 };

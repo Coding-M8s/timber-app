@@ -291,7 +291,7 @@ export function demoLive(engine: Pick<Engine, "onDispatchesChanged" | "agentUsag
 		readShowOrchestration: async () => true,
 		onDispatchesTold: engine.onDispatchesChanged,
 		onPushChanged: () => () => undefined,
-		readPermissions: async () => ({ conflicts: true, edit: true, repositories: true, issues: true, wake: true, removal: true }),
+		readPermissions: async () => ({ conflicts: true, edit: true, repositories: true, issues: true, removal: true }),
 		onPermissionsChanged: () => () => undefined,
 		watchWorktree: async () => undefined,
 		onWorktreeEdited: () => () => undefined,

@@ -32,7 +32,7 @@ import type { WorkflowList } from "../../shared/workflows";
 import { type ChopInput, type OpenRefusal, overridesWorkflow } from "../../shared/open-request";
 import { type Fact, type SessionStartPlan, type SignInRow, type StartFacts, type StartWants, readSessionStart, resolveSessionStart } from "../../shared/session-start-rules";
 import { createSessionWakes } from "../../shared/session-wakes";
-import { type StartGate, type StartPreview } from "../../shared/sleeping-sessions";
+import { type StartGate, type StartPreview, asleepWorktrees, sleepingWorktrees } from "../../shared/sleeping-sessions";
 import { mockHash } from "./mock-history";
 import { type MockSessionStorage, memorySessionStorage } from "./mock-session-storage";
 import { createPaneReports } from "../../shared/pane-reports";
@@ -47,7 +47,7 @@ export type TerminalCapabilities = Pick<Engine,
 	| "listTerminals" | "openTerminal" | "renameTerminal" | "readTerminal" | "saveTerminalRecording" | "drawnTerminal" | "writeTerminal" | "answerTerminal" | "pasteTerminal" | "planWithOrchestrator" | "resizeTerminal" | "closeTerminal"
 	| "onQuitRequested" | "confirmQuit" | "keptSessionsPlan" | "stopKeptSessions" | "writeClipboard" | "readClipboard" | "openLink" | "takeSavedSessions"
 	| "forgetSavedSessions" | "dropSavedSession" | "locateAgents" | "sleepable" | "sleepSessions" | "setSnoozed" | "reportPanes" | "moveSavedSessions"
-	| "listSleepingAgents" | "listSleepingSessions" | "wakeSession" | "onPickAsked" | "savedSessionsElsewhere"
+	| "listSleepingAgents" | "listSleepingSessions" | "listSleepingWorktrees" | "readSleepingSaved" | "wakeSession" | "onPickAsked" | "savedSessionsElsewhere"
 >;
 
 
@@ -1007,9 +1007,9 @@ export function createMockTerminals(
 			// What came of opening a saved session tells the save whether to keep the saved one.
 			restored(tag, outcome) {
 				if (!isRestoreTag(tag)) return;
-				if (outcome === "opened" || outcome === "not-configured") carry.settle(tag);
+				if (outcome === "opened") carry.settle(tag);
 				else carry.miss(tag);
-				// A miss too can be the last one, which drops it.
+				// A miss too changes what sleeps.
 				options.sleepingLetGo?.();
 			},
 			giveBack: () => {},
@@ -1105,6 +1105,9 @@ export function createMockTerminals(
 
 	/** The worktrees where a saved agent not started again yet is the orchestrator (issue 1243). */
 	const sleepingOrchestratorWorktrees = (): string[] => [...carry.pending()].flatMap(([worktree, entries]) => entries.some(({ session }) => session.kind === "agent" && session.orchestrator) ? [worktree] : []);
+	/** What still sleeps, as the main process's session layout answers it (issue 1221). A copy: the window keeps what it reads. */
+	const asleep = () => structuredClone(asleepWorktrees(carry.pending(), carry.snoozed()));
+
 	/** The worktrees with a saved agent not started again yet, as the main process answers (issue 920). */
 	const sleepingAgents = (): string[] => [...carry.pending()].flatMap(([worktree, entries]) => entries.some(({ session }) => isSavedAgent(session)) ? [worktree] : []).sort();
 
@@ -1145,6 +1148,8 @@ export function createMockTerminals(
 			return outcomes;
 		},
 		listSleepingSessions: request => wakes.list(request),
+		listSleepingWorktrees: async () => sleepingWorktrees(asleep()),
+		readSleepingSaved: async () => asleep(),
 		wakeSession: request => wakes.wake(request, () => null),
 		async setSnoozed(worktree, snoozed) {
 			carry.snooze(worktree, snoozed);

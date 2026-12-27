@@ -78,6 +78,8 @@ export interface WorktreeScreenProps {
 	onNewBranch: (session: string | undefined) => void;
 	/** Open a session of another worktree, in that worktree: one a bot started (issue 917). */
 	onOpenElsewhere: (session: TerminalSession) => void;
+	/** Whether the worktree is snoozed, so one button wakes its sleeping sessions (issue 1221). */
+	snoozed?: boolean;
 	/** Done removed this worktree (issue 458): go to Workspace, whatever this screen was opened from, and read the repository again. Called also when the list lost the worktree first, and this screen is gone. */
 	onRemoved: () => void;
 	/** This repository's pull requests, as the Workspace list has them (issue 819). Undefined before the first read. */
@@ -105,7 +107,7 @@ export interface WorktreeScreenProps {
  * with a note. More, at the end of the tabs, opens the other views of the desktop's side panel (issue 916).
  */
 export function WorktreeScreen(props: WorktreeScreenProps) {
-	const { engine, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onNewBranch, onRemoved, onWaiting, onNewWorktree, onOpenElsewhere, pullRequests, recentFiles, drafts } = props;
+	const { engine, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onNewBranch, onRemoved, onWaiting, onNewWorktree, onOpenElsewhere, onSession, snoozed, pullRequests, recentFiles, drafts } = props;
 	const { place, start } = useStart(props);
 	const [tab, setTab] = useState<WorktreeTab>(start.tab);
 	const { shownSession, closedNote, open, fresh, started, opened, closeShown } = useShownSession(props, start.session, place);
@@ -128,7 +130,7 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 	const views = useViewsSheet(setTab);
 
 	const over = screenOver({ engine, repository, worktree, status, reloadTick, appearance, device, drafts, onReload, shownSession, fresh, close: closeShown, changes, files, commit, onChanges, onBranch: branch.open, place, ...fileDiff });
-	const panels = () => tabPanels({ engine, repository, worktree, sessions, closedNote, connected: status !== "not-connected", open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, ...lists, onWaiting, onNewWorktree, onOpenElsewhere, place, drafts });
+	const panels = () => tabPanels({ engine, repository, worktree, sessions, closedNote, connected: status !== "not-connected", open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, ...lists, onWaiting, onNewWorktree, onOpenElsewhere, place, drafts, woken: onSession, snoozed: snoozed === true });
 	// The Branch sheet is drawn over whichever screen is shown, and stays when the session under it is closed on the desktop.
 	return (
 		<>
@@ -222,6 +224,9 @@ function tabPanels(view: {
 	icons: ReturnType<typeof useFileIcons>;
 	commit: ChangesView["commit"];
 	started: (session: TerminalSession, fresh: boolean) => void;
+	/** A session that joins the list and stays shut, as each of Wake does. */
+	woken: (session: TerminalSession) => void;
+	snoozed: boolean;
 	/** For a session that opens without the focus on its field, such as a chop's or a workflow's. */
 	opened: (session: TerminalSession) => void;
 	onReload: () => void;
@@ -236,7 +241,7 @@ function tabPanels(view: {
 	place: PlaceKeeper;
 	drafts: FileDrafts;
 }): Record<WorktreeTab, ReactNode> {
-	const { engine, repository, worktree, sessions, closedNote, connected, open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, chops, bots, workflows, onWaiting, onNewWorktree, onOpenElsewhere, place: kept, drafts } = view;
+	const { engine, repository, worktree, sessions, closedNote, connected, open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, chops, bots, workflows, onWaiting, onNewWorktree, onOpenElsewhere, place: kept, drafts, woken, snoozed } = view;
 	const place = { repository: repository.path, worktree: worktree.path };
 	const conflictActions = {
 		allowed: conflicts.allowed,
@@ -251,7 +256,7 @@ function tabPanels(view: {
 	};
 	const discard = { engine, place, drafts, allowed: conflicts.permissions?.removal ?? null, onDiscarded: discarded };
 	return {
-		sessions: <SessionsPanel engine={engine} repository={repository} worktree={worktree} sessions={sessionsIn(sessions, worktree)} closedNote={closedNote} connected={connected} onOpen={open} onSession={started} onReload={onReload} place={kept} wakes={conflicts.permissions?.wake === true} />,
+		sessions: <SessionsPanel engine={engine} repository={repository} worktree={worktree} sessions={sessionsIn(sessions, worktree)} closedNote={closedNote} connected={connected} onOpen={open} onSession={started} onWoken={woken} onReload={onReload} place={kept} snoozed={snoozed} />,
 		changes: <ChangesPanel key={changes.compare.shown} read={changes.read} onRefresh={changes.load} onOpen={changes.setOpened} onCommit={commit.start} onHistory={changes.history.open} note={commit.note} spot={changes.spot} compare={changes.compare} conflicts={conflictActions} discard={discard} />,
 		files: <FilesPanel files={files} icons={icons} />,
 		chops: <ChopsPanel engine={engine} repository={repository} worktree={worktree} sessions={sessions} chops={chops} onSession={opened} />,
@@ -527,33 +532,42 @@ function useSessionsList(place: PlaceKeeper) {
 	return list;
 }
 
-function SessionsPanel({ engine, repository, worktree, sessions, closedNote, connected, onOpen, onSession, onReload, place, wakes }: { engine: PhoneEngine; repository: Repository; worktree: Worktree; place: PlaceKeeper; wakes: boolean; sessions: readonly TerminalSession[]; closedNote: boolean; connected: boolean; onOpen: (id: string) => void; onSession: (session: TerminalSession, fresh: boolean) => void; onReload: () => void }) {
+/** A tap on a sleeping session opens what it woke; Wake all stays on the list. */
+const woke = (onSession: (session: TerminalSession, fresh: boolean) => void, onWoken: (session: TerminalSession) => void) =>
+	(session: TerminalSession, opens: boolean) => opens ? onSession(session, false) : onWoken(session);
+
+/** The sessions that run in the worktree, each with its x, or that there are none, with the button that starts one. */
+function OpenSessions({ engine, sessions, connected, closing, onStart, onOpen }: { engine: PhoneEngine; sessions: readonly TerminalSession[]; connected: boolean; closing: ReturnType<typeof useCloseSession>; onStart: () => void; onOpen: (id: string) => void }) {
+	if (sessions.length === 0) {
+		return (
+			<div className="start-empty">
+				<StartButton large connected={connected} onOpen={onStart} />
+				<p className="empty">No sessions are open in this worktree.</p>
+			</div>
+		);
+	}
+	return (
+		<>
+			<div className="sessions-head">
+				<div className="group-name">Sessions</div>
+				<StartButton large={false} connected={connected} onOpen={onStart} />
+			</div>
+			{sessions.map(session => <SessionRow key={session.id} session={session} connected={connected} closing={closing.closing.includes(session.id)} onOpen={() => onOpen(session.id)} onRead={() => void engine.seeTerminal(session.id)} onClose={() => closing.press(session)} />)}
+		</>
+	);
+}
+
+function SessionsPanel({ engine, repository, worktree, sessions, closedNote, connected, onOpen, onSession, onWoken, onReload, place, snoozed }: { engine: PhoneEngine; repository: Repository; worktree: Worktree; place: PlaceKeeper; snoozed: boolean; onWoken: (session: TerminalSession) => void; sessions: readonly TerminalSession[]; closedNote: boolean; connected: boolean; onOpen: (id: string) => void; onSession: (session: TerminalSession, fresh: boolean) => void; onReload: () => void }) {
 	const list = useSessionsList(place);
 	const closing = useCloseSession(engine, sessions);
 	const { asking } = closing;
 	const start = useStartSheet();
-	const empty = sessions.length === 0;
 	return (
-		<div ref={list} className={empty ? "scroller sessions-empty" : "scroller"} role="tabpanel">
+		<div ref={list} className={sessions.length === 0 ? "scroller sessions-empty" : "scroller"} role="tabpanel">
 			{closedNote && <p className="note" role="status">{SESSION_CLOSED_NOTE}</p>}
 			{closing.listProblem !== null && <p className="repository-problem" role="alert" data-problem="close">{closing.listProblem}</p>}
-			{empty
-				? (
-					<div className="start-empty">
-						<StartButton large connected={connected} onOpen={start.open} />
-						<p className="empty">No sessions are open in this worktree.</p>
-					</div>
-				)
-				: (
-					<>
-						<div className="sessions-head">
-							<div className="group-name">Sessions</div>
-							<StartButton large={false} connected={connected} onOpen={start.open} />
-						</div>
-						{sessions.map(session => <SessionRow key={session.id} session={session} connected={connected} closing={closing.closing.includes(session.id)} onOpen={() => onOpen(session.id)} onRead={() => void engine.seeTerminal(session.id)} onClose={() => closing.press(session)} />)}
-					</>
-				)}
-			<SleepingSessions allowed={wakes} engine={engine} repository={repository.path} worktree={worktree} sessions={sessions} connected={connected} onSession={session => onSession(session, false)} />
+			<OpenSessions engine={engine} sessions={sessions} connected={connected} closing={closing} onStart={start.open} onOpen={onOpen} />
+			<SleepingSessions snoozed={snoozed} onFresh={start.open} engine={engine} repository={repository.path} worktree={worktree} sessions={sessions} connected={connected} onSession={woke(onSession, onWoken)} />
 			<StartSheets engine={engine} repository={repository} worktree={worktree} sheet={start} onSession={onSession} onReload={onReload} />
 			{asking !== null && <CloseSheet session={asking} running={closing.closing.includes(asking.id)} problem={closing.sheetProblem} onClose={closing.confirm} onCancel={closing.cancel} />}
 		</div>

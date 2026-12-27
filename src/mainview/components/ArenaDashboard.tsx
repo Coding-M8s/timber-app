@@ -213,7 +213,7 @@ export function ArenaDashboard({ repository, arena }: { repository: string; aren
 			inspectProblem={problem}
 			onCompare={() => store.openDialog({ kind: "arena-compare", repository, arena })}
 			onOpen={tile => {
-				if (tile.session !== null) store.revealSession(tile.session.id);
+				if (tile.session !== null) store.revealSession(tile.session.id, true);
 				else if (tile.worktree !== null) {
 					store.select(tile.worktree.id);
 					store.showTab("workspace");

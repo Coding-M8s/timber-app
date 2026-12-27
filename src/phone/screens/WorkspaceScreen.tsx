@@ -1,4 +1,5 @@
 import { type CSSProperties, useEffect, useRef, useState } from "react";
+import type { SleepingWorktree } from "../../shared/sleeping-sessions";
 import type { ArenaList } from "../../shared/arenas";
 import type { CrewQuestion } from "../../shared/crew";
 import type { DispatchState } from "../../shared/dispatch";
@@ -48,6 +49,8 @@ export interface WorkspaceScreenProps {
 	dispatches: Record<string, DispatchState>;
 	/** The sleeping agents' worktrees and the crew questions (issue 1236), which the Orchestration row's count reads too. */
 	sleeping?: readonly string[] | undefined;
+	/** Where any session sleeps (issue 1221), by `Worktree.id`, which each such row says. */
+	asleep?: Record<string, SleepingWorktree> | undefined;
 	crewQuestions?: readonly CrewQuestion[] | undefined;
 	groups: RepositoryGroups;
 	/** The engine asked for Fetch and Push, or null while there is none. */
@@ -116,7 +119,7 @@ export interface HomeView {
 }
 
 export function WorkspaceScreen(props: WorkspaceScreenProps) {
-	const { repositories, sessions, tags, sidebarTags, pullRequests, drafts, fetches, arenas, dispatches, sleeping, crewQuestions, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenArena, keepNotice, onDismissKeepNotice, onOpenPullRequest, onFetch, onNewWorktree, onIssues, onOrchestration, onReadAgain, vibrate, folded, onToggleFold, reveal, onRevealed, onSynced, onAddRepository, onSettings, spot, appearance, onChangeAppearance, home = null, colors, mergedName } = props;
+	const { repositories, sessions, tags, sidebarTags, pullRequests, drafts, fetches, arenas, dispatches, sleeping, asleep, crewQuestions, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenArena, keepNotice, onDismissKeepNotice, onOpenPullRequest, onFetch, onNewWorktree, onIssues, onOrchestration, onReadAgain, vibrate, folded, onToggleFold, reveal, onRevealed, onSynced, onAddRepository, onSettings, spot, appearance, onChangeAppearance, home = null, colors, mergedName } = props;
 	const scroller = useRef<HTMLDivElement>(null);
 	const [fetchAsked, setFetchAsked] = useState<ReadonlySet<string>>(new Set());
 	const [pushing, setPushing] = useState<Pushing | null>(null);
@@ -176,7 +179,7 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 				<KeepNotice outcome={keepNotice} onDismiss={onDismissKeepNotice} />
 				{notice.map((line, index) => <p key={index} className="note" role="status" data-note="new-worktree">{line}</p>)}
 				<Repositories
-					repositories={repositories} problem={problem} sessions={sessions} tags={tags} sidebarTags={sidebarTags} pullRequests={pullRequests} fetches={fetches} arenas={arenas} dispatches={dispatches} sleeping={sleeping} crewQuestions={crewQuestions} groups={groups}
+					repositories={repositories} problem={problem} sessions={sessions} tags={tags} sidebarTags={sidebarTags} pullRequests={pullRequests} fetches={fetches} arenas={arenas} dispatches={dispatches} sleeping={sleeping} asleep={asleep} crewQuestions={crewQuestions} groups={groups}
 					fetchAsked={fetchAsked} fetchNotes={fetchNotes} connected={connected} theme={theme} look={press.look} onPress={press.open} onOpen={onOpen} onOpenArena={onOpenArena} onOpenPullRequest={onOpenPullRequest} onFetch={fetchPressed} onNewWorktree={onNewWorktree} onIssues={onIssues} onOrchestration={onOrchestration} folded={folded} onToggleFold={onToggleFold}
 					onPush={(repository, worktree) => setPushing(before => ({ key: (before?.key ?? 0) + 1, repository, worktree }))}
 				/>

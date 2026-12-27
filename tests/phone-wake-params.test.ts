@@ -9,9 +9,10 @@ const place = { repository: "/work/sample", worktree: "/work/sample-feat" };
 const wake = { ...place, index: 2, key: "0a".repeat(32) };
 
 describe("listing and waking sleeping sessions from a phone", () => {
-	test("both are the desktop's own calls, need the wake permission, and the wake writes and asks again before it starts", () => {
-		expect(PHONE_METHODS.listSleepingSessions).toMatchObject({ kind: "engine", writes: false, permission: "wake" });
-		expect(PHONE_METHODS.wakeSession).toMatchObject({ kind: "engine", writes: true, permission: "wake", asksAgain: true });
+	test("both are the desktop's own calls, need no permission, and the wake writes and asks that the phone is still paired before it starts", () => {
+		expect(PHONE_METHODS.listSleepingSessions).toMatchObject({ kind: "engine", writes: false });
+		expect(PHONE_METHODS.wakeSession).toMatchObject({ kind: "engine", writes: true, asksAgain: "paired" });
+		expect(["permission" in PHONE_METHODS.listSleepingSessions, "permission" in PHONE_METHODS.wakeSession]).toEqual([false, false]);
 	});
 
 	test("each is read as exactly its own shape", () => {

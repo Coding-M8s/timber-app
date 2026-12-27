@@ -66,7 +66,7 @@ export function fakeEngineParts(overrides: PartsOverrides = {}): EngineCoreParts
 		unsavedOnDesktop: notGivenCall("unsavedOnDesktop"),
 		unsavedWorktrees: notGivenCall("unsavedWorktrees"),
 		// What only hears.
-		sessionLayout: { changed: quiet, attend: quiet, sleepingOrchestratorWorktrees: () => [] },
+		sessionLayout: { changed: quiet, attend: quiet, sleepingOrchestratorWorktrees: () => [], asleep: () => [] },
 		// The real one, as the app builds it, over the terminals and the finders here (issue 1164).
 		wakes: createWakes({ sleepingIn: () => [], restored: quiet, giveBack: quiet, snooze: quiet, ...saved }, notGiven<TerminalSessions>("terminals", overrides.terminals), objects.find),
 		events: { tell: quiet, tellPhone: quiet },

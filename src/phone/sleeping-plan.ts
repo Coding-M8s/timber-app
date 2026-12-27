@@ -2,11 +2,11 @@ import { messageOf } from "../shared/error-message";
 import type { PhoneEngine } from "../shared/phone/methods";
 import type { SleepingSession, WakeSessionRequest } from "../shared/sleeping-sessions";
 import type { TerminalSession } from "../shared/terminal";
-import type { ActionOutcome } from "./action-plan";
 
 /**
  * The sleeping sessions of a worktree on the phone (issue 1164), as pure functions and one small runner. The words and
- * the command come from the desktop with each session (`SleepingSession`); none are written here.
+ * the command come from the desktop with each session (`SleepingSession`); none are written here. One tap on a row starts
+ * it (issue 1221), so the row says everything that a tap does.
  */
 
 /** The heading over the sleeping sessions in the Sessions tab. */
@@ -27,24 +27,33 @@ export function stillAsleep(listed: readonly SleepingSession[], worktree: string
 /** The line under a session's name: what starts, with the agent when that does not say it, as for one typed into a terminal. */
 export const sleepingDetail = ({ what, agent }: Pick<SleepingSession, "what" | "agent">): string => agent === null || what.includes(agent) ? what : `${agent}: ${what}`;
 
-/** What the sheet shows of a session. Without a command, `blocker` says why. */
-export function wakeSheet(asleep: SleepingSession, connected: boolean): { title: string; notes: string[]; command: string; commandLabel: string | undefined; blocker: string | null } {
-	return {
-		title: `Start ${asleep.name}`,
-		notes: [sleepingDetail(asleep), asleep.note],
-		command: asleep.command ?? "",
-		commandLabel: asleep.command === null ? "Cannot start" : undefined,
-		blocker: asleep.problem ?? (connected ? null : WAKE_OFF),
-	};
-}
-
-/** Ask the desktop to start a session as it was shown: the session, or how it ended. An answer that did not come says so, since the session may run. */
-export async function runWake(engine: Pick<PhoneEngine, "wakeSession">, request: WakeSessionRequest): Promise<{ session: TerminalSession } | { outcome: ActionOutcome }> {
-	const ended = (text: string) => ({ outcome: { tone: "failed" as const, title: null, text, files: [], link: null, shell: false } });
+/** Ask the desktop to start a session as it was listed: the session, or why not. An answer that did not come says so, since the session may run. */
+export async function runWake(engine: Pick<PhoneEngine, "wakeSession">, request: WakeSessionRequest): Promise<{ session: TerminalSession } | { message: string }> {
 	try {
 		const result = await engine.wakeSession(request);
-		return result.outcome === "opened" ? { session: result.session } : ended(result.message);
+		return result.outcome === "opened" ? { session: result.session } : { message: result.message };
 	} catch (error) {
-		return ended(`The phone did not hear whether the session started, so it may run: ${messageOf(error)}`);
+		return { message: `The phone did not hear whether the session started, so it may run: ${messageOf(error)}` };
 	}
+}
+
+/** What `wakeInTurn` tells as it goes. */
+export interface WakeHeard {
+	/** The place of the session starting now, and null once none is. */
+	starting: (index: number | null) => void;
+	woke: (session: TerminalSession) => void;
+	/** Why the session at this place did not start, and null as it is tried again. */
+	failed: (index: number, message: string | null) => void;
+}
+
+/** Start these one after another. One that does not start does not stop the rest. */
+export async function wakeInTurn(engine: Pick<PhoneEngine, "wakeSession">, place: { repository: string; worktree: string }, listed: readonly Pick<SleepingSession, "index" | "key">[], heard: WakeHeard): Promise<void> {
+	for (const { index, key } of listed) {
+		heard.starting(index);
+		heard.failed(index, null);
+		const ended = await runWake(engine, { ...place, index, key });
+		if ("session" in ended) heard.woke(ended.session);
+		else heard.failed(index, ended.message);
+	}
+	heard.starting(null);
 }

@@ -64,7 +64,7 @@ export function WorkingAgents({ mac }: { mac: boolean }) {
 	};
 	const choose = (id: string) => {
 		setOpen(false);
-		store.revealSession(id);
+		store.revealSession(id, true);
 	};
 	// The keyboard going elsewhere, such as to a terminal a shortcut showed or to a dialog, puts the menu away.
 	const onMenuBlur = (event: FocusEvent<HTMLDivElement>) => {

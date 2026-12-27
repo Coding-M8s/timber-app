@@ -117,6 +117,8 @@ export function terminalSuite(engineName: string, factory: EngineFactory, { skip
 			// Taken before the match below, which Bun may write its matchers into.
 			const wake = { ...place, index: 0, key: asleep!.key };
 			expect(asleep).toMatchObject({ index: 0, name: ASLEEP, agent: null, what: `Terminal in ${place.worktree}`, problem: null, command: expect.any(String), key: expect.stringMatching(/^[0-9a-f]{64}$/) });
+			expect(await readOnly(() => engine().listSleepingWorktrees())).toEqual([{ worktree: expect.any(String), sessions: 1, snoozed: false }]);
+			expect(await readOnly(() => engine().readSleepingSaved())).toEqual([{ worktree: expect.any(String), snoozed: false, sessions: [{ index: 0, session: { kind: "terminal", name: ASLEEP } }] }]);
 			expect(await engine().wakeSession({ ...place, index: 0, key: "0".repeat(64) })).toMatchObject({ outcome: "failed" });
 			expect(await ids()).toEqual([]);
 			const [first, second] = await Promise.all([engine().wakeSession(wake), engine().wakeSession(wake)]);
@@ -124,6 +126,7 @@ export function terminalSuite(engineName: string, factory: EngineFactory, { skip
 			expect(sessionPart(first.session)).toEqual({ kind: "terminal", repository: place.repository, path: place.worktree, name: ASLEEP, state: "running" });
 			expect([second.session.id, await ids()]).toEqual([first.session.id, [first.session.id]]);
 			expect(await engine().listSleepingSessions(place)).toEqual([]);
+			expect([await engine().listSleepingWorktrees(), await engine().readSleepingSaved()]).toEqual([[], []]);
 			await closeAndWait(first.session.id);
 			expect(await engine().wakeSession(wake)).toMatchObject({ outcome: "failed" });
 			expect(await engine().listSleepingSessions({ repository: scene().unlisted, worktree: scene().unlisted })).toEqual([]);

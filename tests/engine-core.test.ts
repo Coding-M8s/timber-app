@@ -18,7 +18,7 @@ function listening() {
 	const tell = (what: string) => () => void heard.push(what);
 	const parts = fakeEngineParts({
 		events: { tell: name => void heard.push(`window ${name}`), tellPhone: name => void heard.push(`phones ${name}`) },
-		sessionLayout: { changed: tell("layout save"), attend: tell("layout attend"), sleepingOrchestratorWorktrees: () => [] },
+		sessionLayout: { changed: tell("layout save"), attend: tell("layout attend"), sleepingOrchestratorWorktrees: () => [], asleep: () => [] },
 		alerts: { changed: tell("alerts changed"), review: tell("alerts review") },
 		phoneAlerts: { changed: change => void heard.push(`phone alerts changed ${change.session?.status?.message ?? "none"}`), review: tell("phone alerts review") },
 		phoneBells: { changed: tell("bells changed") },
@@ -110,7 +110,7 @@ describe("what starting an orchestrator would start (issue 1243)", () => {
 		find: { known: async () => ({ available: true, worktrees: [worktree] }) as never },
 		preferences: { load: async () => defaultPreferences() },
 		terminals: { locateAgents: async () => [] },
-		sessionLayout: { changed: () => undefined, attend: () => undefined, sleepingOrchestratorWorktrees: () => sleeping },
+		sessionLayout: { changed: () => undefined, attend: () => undefined, sleepingOrchestratorWorktrees: () => sleeping, asleep: () => [] },
 	}), { by: "window" });
 
 	test("says the orchestrator is asleep only when the main checkout's saved session is one", async () => {
