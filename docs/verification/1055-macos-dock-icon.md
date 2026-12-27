@@ -12,6 +12,9 @@ Run on macOS 26.6.2 arm64 with Bun 1.4.4, Git 2.56.0, and ImageMagick 7.1.2-39.
 - `bun run test tests/app-identity.test.tsx`: 26 pass, 0 fail.
 - `bun run typecheck`: no errors.
 - `bun run check:fallow:quick`: no issues.
+- `bunx --no-install fallow audit --base origin/main`: exit 0. Two complexity
+  warnings, both in the test file, which the audit does not gate.
+- `bun run check:audit`: exit 0, with the same two warnings.
 - `bun run build`: `build/stable-macos-arm64/Timber.app`.
 
 ## What the pictures measure
