@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { type FieldEntry, MAX_FIELD_ENTRIES, createFieldLog } from "../src/phone/field-log";
 import { LOG_MS, MAX_ENTRIES, type PageSample, createReportLog } from "../src/phone/report-log";
 import { AFTER_TURN_MS, type ReportPage, browserReportPage, createReportRecorder, describeTarget } from "../src/phone/report-watch";
 import { type ReportFacts, describeSample, iosVersion, reportText } from "../src/phone/report-format";
@@ -316,7 +317,7 @@ describe("the browser's page", () => {
 });
 
 describe("the report's text", () => {
-	const snapshot = (entries: ReturnType<ReturnType<typeof createReportLog>["entries"]>) => ({ at: Date.UTC(2026, 0, 10), screen: "terminal", now: UPRIGHT, entries });
+	const snapshot = (entries: ReturnType<ReturnType<typeof createReportLog>["entries"]>) => ({ at: Date.UTC(2026, 0, 10), screen: "terminal", now: UPRIGHT, entries, field: [] as FieldEntry[] });
 
 	test("says the page, how it was opened, the switches, the sizes now and the minute, and no address", () => {
 		const at = Date.UTC(2026, 0, 10) - 2500;
@@ -352,5 +353,121 @@ describe("the report's text", () => {
 		expect(iosVersion("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) Mobile/15E148", true)).toBe("17.4");
 		expect(iosVersion("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", true)).toBe("cannot be told: the user agent says no iOS version");
 		expect(iosVersion("Mozilla/5.0 (Linux; Android 16)", false)).toBeNull();
+	});
+});
+
+describe("the hidden field's changes (issue 1359)", () => {
+	/** The field as the log may read it: its length and selection. Its text must never be read. */
+	function field(length = 64) {
+		const value = { length };
+		const stand = Object.assign(new EventTarget(), {
+			id: "terminal-typing", tagName: "TEXTAREA", className: "direct-field", closest: () => null,
+			value, selectionStart: length, selectionEnd: length,
+			set(next: number, start = next, end = start) {
+				value.length = next;
+				stand.selectionStart = start;
+				stand.selectionEnd = end;
+			},
+		});
+		return Object.defineProperty(stand, "textContent", { get: () => {
+			throw new Error("The recorder read textContent.");
+		} });
+	}
+
+	const input = (target: EventTarget, name: string, of: EventTarget, inputType = "insertText") => {
+		const event = new Event(name);
+		Object.defineProperty(event, "target", { value: of });
+		Object.defineProperty(event, "inputType", { value: inputType });
+		Object.defineProperty(event, "isComposing", { value: false });
+		Object.defineProperty(event, "data", { get: () => {
+			throw new Error("The recorder read an event's data.");
+		} });
+		target.dispatchEvent(event);
+	};
+
+	test("are told by kind, lengths and selection, in the report, and held however long ago", () => {
+		const page = standIn();
+		const typing = field();
+		const change = (next: number, inputType?: string) => {
+			input(page.document, "beforeinput", typing, inputType);
+			typing.set(next);
+			input(page.document, "input", typing, inputType);
+		};
+		change(78);
+		typing.set(78, 64, 78);
+		// Said on the field by some browsers, on the document by others.
+		input(page.document, "selectionchange", typing);
+		Object.assign(page.document, { activeElement: typing });
+		input(page.document, "selectionchange", page.document);
+		change(92);
+		// A caret at the end is nothing to tell, and another element's changes are not the field's.
+		input(page.document, "selectionchange", page.document);
+		input(page.document, "input", element("TEXTAREA", "copy-box"));
+		page.pass(3 * LOG_MS);
+		const snapshot = page.recorder.snapshot();
+		expect(snapshot.field.map(entry => [entry.what, entry.from, entry.length, entry.selected])).toEqual([
+			["insertText", 64, 78, null],
+			["selection moved", null, 78, [64, 78]],
+			["selection moved", null, 78, [64, 78]],
+			["insertText", 78, 92, [64, 78]],
+		]);
+		const text = reportText(facts, snapshot);
+		expect(text).toContain("-180.0s insertText: 64 to 78 long\n");
+		expect(text).toContain("-180.0s insertText: 78 to 92 long, selected 64-78\n");
+		expect(text).toContain("selection moved: 78 long, selected 64-78");
+	});
+
+	test("letters and held Backspace fold into one line, and words and a page's refill do not", () => {
+		let at = 0;
+		const log = createFieldLog(() => at);
+		const typing = field();
+		const change = (next: number, what = "insertText") => {
+			log.before(typing);
+			typing.set(next);
+			at += 100;
+			log.changed(typing, what, false);
+		};
+		for (const next of [65, 66, 67, 80, 94]) change(next);
+		for (const next of [93, 92, 91]) change(next, "deleteContentBackward");
+		// Filled again by the page.
+		typing.set(64);
+		change(65);
+		expect(log.entries().map(entry => [entry.what, entry.from, entry.length, entry.count])).toEqual([
+			["insertText", 64, 67, 3],
+			["insertText", 67, 80, 1],
+			["insertText", 80, 94, 1],
+			["deleteContentBackward", 94, 91, 3],
+			["insertText", 64, 65, 1],
+		]);
+	});
+
+	test("tell a caret dragged along in one line, and each selection in its own", () => {
+		const log = createFieldLog(() => 0);
+		const typing = field();
+		for (const caret of [70, 69, 68]) {
+			typing.set(78, caret);
+			log.moved(typing, false);
+		}
+		for (const start of [64, 66]) {
+			typing.set(78, start, 78);
+			log.moved(typing, false);
+		}
+		expect(log.entries().map(entry => [entry.selected, entry.count])).toEqual([[[68, 68], 3], [[64, 78], 1], [[66, 78], 1]]);
+	});
+
+	test("are the newest hundred, and fit in a report that the last minute fills", () => {
+		const log = createFieldLog(() => 0);
+		const typing = field();
+		for (let round = 1; round <= MAX_FIELD_ENTRIES + 20; round += 1) {
+			typing.set(1000 + round * 10, 64, 1000 + round * 10);
+			log.composed(typing, "composition started", true);
+		}
+		const held = log.entries();
+		expect(held).toHaveLength(MAX_FIELD_ENTRIES);
+		expect(held[0]!.length).toBe(1210);
+		const flood = Array.from({ length: MAX_ENTRIES }, () => ({ at: 0, until: 0, count: 1, what: "window resize", detail: "x".repeat(300) }));
+		const text = reportText(facts, { at: 0, screen: "terminal", now: UPRIGHT, entries: flood, field: held });
+		expect(text).toContain("entries left out for room");
+		expect(sentBytes(text)).toBeLessThanOrEqual(MAX_REPORT_TEXT_BYTES);
 	});
 });

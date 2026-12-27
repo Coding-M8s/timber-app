@@ -266,6 +266,48 @@ describe("the hidden field", () => {
 		expect(terminal()).toBe("\u00e9");
 	});
 
+	/*
+	 * Issue 1359: an iPhone's dictation, taken from documentation and not recorded on a phone. It writes with input events
+	 * and no composition (WebKit bug 261764). It rewrites what it wrote by selecting it and inserting the new version over
+	 * it, which can take two calls: replaceDictatedText with no text, which leaves the words selected, then insertText
+	 * (WebKit's WebPageIOS.mm; lem-app/lem pull request 630).
+	 */
+	test("a selection of what was typed stays, so that dictation's next insert replaces it; anything else goes back to the end", () => {
+		const { field, type, value } = made();
+		type("does this work");
+		const end = value().length;
+		expect(field.strayed(FILLER.length, end, end)).toBe(false);
+		expect(field.strayed(FILLER.length + 5, FILLER.length + 9, end)).toBe(false);
+		// A caret moved, as by the space bar, and a selection of everything, as by a real keyboard's Cmd+A.
+		expect(field.strayed(FILLER.length + 3, FILLER.length + 3, end)).toBe(true);
+		expect(field.strayed(0, end, end)).toBe(true);
+		expect(field.strayed(end, end, end)).toBe(false);
+	});
+
+	test("after Backspaces past what was typed, the words dictated start in the filler and their selection stays", () => {
+		const { field, erase, type, value } = made();
+		for (let round = 0; round < 3; round += 1) erase(1);
+		type("does this work?");
+		expect(field.strayed(FILLER.length - 3, value().length, value().length)).toBe(false);
+		expect(field.strayed(FILLER.length - 4, value().length, value().length)).toBe(true);
+	});
+
+	test("words rewritten as they are heard end up once, as the last version, after typed text and in several sentences", () => {
+		const { type, change, value, terminal } = made();
+		type("so ");
+		const start = value();
+		type("dose");
+		change(`${start}does this`);
+		change(`${start}does this work`);
+		// The end of the phrase: the words stay selected, and the final ones are inserted over them.
+		change(`${start}Does this work?`);
+		change(`${start}Does this work?`);
+		expect(terminal()).toBe("so Does this work?");
+		type(" And that?");
+		type(" And that?");
+		expect(terminal()).toBe("so Does this work? And that? And that?");
+	});
+
 	test("words added another way can be corrected like typed ones", () => {
 		const { field, erase, value, add } = made();
 		add("two words");

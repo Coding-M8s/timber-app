@@ -6,6 +6,7 @@ import { showKeyboard } from "../keyboard";
 import type { TextSizeStore } from "../platform";
 import { FILLER } from "../typing-field";
 import type { FootKey, RowKey } from "../terminal-keys";
+import type { DirectInput } from "../direct-input";
 import { type DirectInputProps, type DirectInputView, useDirectInput } from "../use-direct-input";
 import { ArrangedKeyBar } from "./ArrangedKeyBar";
 import { AttachButton, AttachmentPicker, AttachmentTray } from "./Attachments";
@@ -131,7 +132,7 @@ export function Lines({ heard, note }: { heard: string; note: string | null }) {
  * agent, never in a plain terminal, where it could change a command.
  */
 function HiddenField({ view: { input, endVoice }, field, disabled, corrects }: { view: DirectInputView; field: RefObject<HTMLTextAreaElement | null>; disabled: boolean; corrects: boolean }) {
-	useFieldRules(field);
+	useFieldRules(field, input);
 	const composed = (event: CompositionEvent<HTMLTextAreaElement>) => input.changed({ value: event.currentTarget.value, composing: false, kind: "" });
 	const pasted = (event: ClipboardEvent) => {
 		event.preventDefault();
@@ -174,7 +175,7 @@ function HiddenField({ view: { input, endVoice }, field, disabled, corrects }: {
 }
 
 /** The caret stays at the field's end, where the terminal's cursor is, and the phone's undo changes nothing the terminal could follow. */
-function useFieldRules(field: RefObject<HTMLTextAreaElement | null>): void {
+function useFieldRules(field: RefObject<HTMLTextAreaElement | null>, input: DirectInput): void {
 	useEffect(() => {
 		const typed = field.current;
 		if (typed === null) return;
@@ -182,7 +183,7 @@ function useFieldRules(field: RefObject<HTMLTextAreaElement | null>): void {
 		const mark = (event: Event) => void (composing = event.type !== "compositionend");
 		const toEnd = () => {
 			const { length } = typed.value;
-			if (composing || document.activeElement !== typed || typed.selectionStart === length) return;
+			if (composing || document.activeElement !== typed || !input.strayed(typed.selectionStart, typed.selectionEnd, length)) return;
 			typed.setSelectionRange(length, length);
 		};
 		const noUndo = (event: InputEvent) => {
@@ -198,7 +199,7 @@ function useFieldRules(field: RefObject<HTMLTextAreaElement | null>): void {
 			typed.removeEventListener("beforeinput", noUndo);
 			document.removeEventListener("selectionchange", toEnd);
 		};
-	}, [field]);
+	}, [field, input]);
 }
 
 /** Where the page may not read the clipboard, as over plain http: a box to paste into by hand. */

@@ -174,6 +174,24 @@ describe("keys", () => {
 		expect(sent).toEqual(["x", "\x1bOA", "\x1bOB", "\x03", "\x1b[200~a\rb\x1b[201~", "<clear>", "soon:\r", "\x7f"]);
 	});
 
+	// Issue 1359: an iPhone's keyboard dictation, taken from documentation and not recorded on a phone (see phone-direct-typing.test.ts).
+	test.each([true, false])("the keyboard's dictation, rewritten, is typed once, and again after its Return (agent: %p)", agent => {
+		const { sent, input, state, type, wait } = made({ agent });
+		const becomes = (words: string) => {
+			state.value = FILLER + words;
+			input.changed({ value: state.value, kind: "insertText", composing: false });
+		};
+		type("dose this");
+		becomes("does this work");
+		becomes("Does this work?");
+		becomes("Does this work?");
+		wait(500);
+		type("\n", "insertLineBreak");
+		type("Does this work?");
+		const paste = (words: string) => (agent ? `\x1b[200~${words}\x1b[201~` : words);
+		expect(sent).toEqual([paste("dose this"), "\x7f".repeat(7), paste("es this work"), "\x7f".repeat(14), paste("Does this work?"), "\r", paste("Does this work?")]);
+	});
+
 	test("dictated words go in a space apart, and wait for Return", () => {
 		const { sent, input, type } = made();
 		input.say("");

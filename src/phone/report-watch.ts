@@ -1,3 +1,4 @@
+import { type FieldEntry, type LoggedField, createFieldLog } from "./field-log";
 import { hasTextFocus, keyboardInset, keyboardIsOpen } from "./keyboard";
 import { type PageSample, type ReportLog, createReportLog } from "./report-log";
 import { SIDEWAYS_QUERY } from "./sideways";
@@ -8,7 +9,9 @@ import { SIDEWAYS_QUERY } from "./sideways";
  *
  * What goes in is the browser's numbers, the names of events, the screen's
  * name, and for a focus or a touch the element's tag, input type and classes.
- * Never a value, a text, a label, an address, a data attribute, or a key event.
+ * Of the hidden field the keyboard types into, and of no other, each change's
+ * kind, the field's length and what is selected (issue 1359, ./field-log.ts).
+ * Never a value's text, an event's data, a text, a label, an address, a data attribute, or a key event.
  * On the key row and the answer buttons not even the place of a touch: which
  * one was touched is what was typed.
  */
@@ -42,7 +45,7 @@ export function describeTarget(target: unknown): { words: string; placed: boolea
 /** The browser as the recorder sees it, or a test's stand-in. */
 export interface ReportPage {
 	window: EventTarget & { scrollY: number };
-	document: EventTarget & { visibilityState: string };
+	document: EventTarget & { visibilityState: string; activeElement?: unknown };
 	visual: (EventTarget & { offsetTop: number; pageTop: number }) | null;
 	orientation: EventTarget | null;
 	landscape: Pick<EventTarget, "addEventListener" | "removeEventListener">;
@@ -70,12 +73,20 @@ export interface ReportSnapshot {
 	screen: string;
 	now: PageSample;
 	entries: ReturnType<ReportLog["entries"]>;
+	/** The hidden field's last changes. */
+	field: FieldEntry[];
 }
+
+/** The id of the hidden field the keyboard types into (./screens/DirectKeys.tsx). */
+const TYPING_FIELD_ID = "terminal-typing";
+/** `target` when it is that field, else null. */
+const typingField = (target: unknown): LoggedField | null => (target as { id?: unknown } | null)?.id === TYPING_FIELD_ID ? target as LoggedField : null;
 
 type Heard = [target: ReportPage["landscape"] | null, name: string, act: (event: Event) => void];
 
 export function createReportRecorder(page: ReportPage): ReportRecorder {
 	const log = createReportLog(page.now);
+	const fieldLog = createFieldLog(page.now);
 	let keyboard: boolean | null = null;
 	let screen = "";
 	let waiting = false;
@@ -126,6 +137,23 @@ export function createReportRecorder(page: ReportPage): ReportRecorder {
 		told("screen", name);
 	}
 
+	/** Hear an event of the hidden field, and of nothing else. */
+	const ofField = (act: (field: LoggedField, event: InputEvent) => void) => (event: Event) => {
+		const field = typingField(event.target);
+		if (field !== null) act(field, event as InputEvent);
+	};
+	let composing = false;
+	const composition = (what: string, open: boolean) => ofField(field => {
+		composing = open;
+		fieldLog.composed(field, what, open);
+	});
+
+	/** Some browsers say a field's selection moved on the field, others on the document. */
+	function selected(event: Event): void {
+		const field = typingField(event.target === page.document ? page.document.activeElement : event.target);
+		if (field !== null) fieldLog.moved(field, composing);
+	}
+
 	const heard: Heard[] = [
 		[page.window, "orientationchange", () => turned("orientationchange")],
 		[page.orientation, "change", () => turned("screen orientation change")],
@@ -143,8 +171,14 @@ export function createReportRecorder(page: ReportPage): ReportRecorder {
 		[page.document, "touchmove", event => touched("touch move", event)],
 		[page.document, "touchend", event => touched("touch end", event)],
 		[page.document, "touchcancel", event => touched("touch cancel", event)],
+		[page.document, "beforeinput", ofField(field => fieldLog.before(field))],
+		[page.document, "input", ofField((field, { inputType, isComposing }) => fieldLog.changed(field, inputType || "input with no type", isComposing))],
+		[page.document, "compositionstart", composition("composition started", true)],
+		[page.document, "compositionend", composition("composition ended", false)],
+		[page.document, "selectionchange", selected],
 	];
-	// Capture, so that a part of the page that keeps an event to itself is heard too; passive, so that nothing waits.
+	// Capture, so that a part of the page that keeps an event to itself is heard too, and the field is read before the
+	// page fills it again or moves its caret; passive, so that nothing waits.
 	const options = { capture: true, passive: true };
 	// A scroll of a panel is not the page's: the window hears its own scroll without capture.
 	for (const [target, name, act] of heard) target?.addEventListener(name, act, name === "scroll" ? { passive: true } : options);
@@ -153,7 +187,7 @@ export function createReportRecorder(page: ReportPage): ReportRecorder {
 	look();
 
 	return {
-		snapshot: () => ({ at: page.now(), screen: page.screenName(), now: page.sample(), entries: log.entries() }),
+		snapshot: () => ({ at: page.now(), screen: page.screenName(), now: page.sample(), entries: log.entries(), field: fieldLog.entries() }),
 		note: what => log.add({ what }),
 		stop() {
 			for (const [target, name, act] of heard) target?.removeEventListener(name, act, name === "scroll" ? undefined : { capture: true });
