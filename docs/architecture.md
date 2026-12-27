@@ -16346,8 +16346,18 @@ X11 display, `gdk_x11_*` calls).
   tracked in
   [blackboardsh/electrobun#568](https://github.com/blackboardsh/electrobun/issues/568).
   Reports there say XWayland costs sharpness with fractional scaling and
-  smooth resizing at high resolutions and refresh rates. Neither was seen
-  here, and neither was looked for.
+  smooth resizing at high resolutions and refresh rates. The first follows
+  from how COSMIC scales X11 windows, below; the second was not seen here,
+  and was not looked for.
+- X11 has one scale for every monitor. COSMIC by default takes the one of
+  the Xwayland primary monitor and resizes X11 windows on monitors at another
+  scale, which softens all their text, whatever draws it. Read in
+  cosmic-comp's source and simulated, not seen on two monitors
+  (docs/verification/1219-pixelated-terminal.md).
+- At a fractional scale or zoom, at some pane sizes, a terminal's WebGL
+  canvas is shown a fraction of a device pixel off its size and is slightly
+  soft, as xterm.js cannot correct it in this WebKitGTK (same record; not
+  repaired yet).
 - Where the compositor leaves scaling to X11 windows, a fractional monitor
   scale does not reach the app, and everything is drawn too small. The zoom
   in Settings makes up for it (see [interface zoom](#interface-zoom)).
