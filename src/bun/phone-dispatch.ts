@@ -1,4 +1,4 @@
-import type { DispatchAnswer, DispatchRequest } from "../shared/dispatch";
+import { type DispatchAnswer, type DispatchRequest, judgedAgents } from "../shared/dispatch";
 import type { DispatchQueueAnswer, DispatchQueueRequest } from "../shared/dispatch-queue";
 import { dispatchedName } from "../shared/dispatch-offer";
 import type { Engine } from "../shared/engine";
@@ -37,15 +37,18 @@ export const NOT_LISTED_TO_DISPATCH = "One of these issues is not in a list read
  */
 async function whyNotAsShown(shared: Shared, repository: string, issues: PhoneIssues): Promise<string | null> {
 	const agents = await shared.readDispatchAgents();
-	const missing = issues.find(({ agent }) => agent !== null && !agents.some(one => one.name === agent && one.lookup.state === "found"));
-	if (missing !== undefined) return `${missing.agent} is not an agent the desktop can start. Nothing was started.`;
+	const named = issues.flatMap(({ agent, racers }) => racers?.map(racer => racer.agent) ?? agent ?? []);
+	const missing = named.find(name => !agents.some(one => one.name === name && one.lookup.state === "found"));
+	if (missing !== undefined) return `${missing} is not an agent the desktop can start. Nothing was started.`;
 	const list = issues.some(({ workflow }) => workflow !== null) ? await shared.listWorkflows(repository) : null;
 	if (list !== null && !list.ok) return `${list.message} Nothing was started.`;
 	const changed = issues.find(issue => {
-		const now = shownStart(issue, agents, list?.workflows.find(({ name }) => name === issue.workflow) ?? null);
+		const now = shownStart(issue, judgedAgents(agents), list?.workflows.find(({ name }) => name === issue.workflow) ?? null);
 		return now !== null && now !== issue.shown;
 	});
-	return changed === undefined ? null : `What ${dispatchedName(changed)} starts changed at the desktop. Read the commands again. Nothing was started.`;
+	if (changed === undefined) return null;
+	const what = changed.racers === undefined ? dispatchedName(changed) : `the race for ${changed.key}`;
+	return `What ${what} starts changed at the desktop. Read the commands again. Nothing was started.`;
 }
 
 async function dispatchListed(shared: Shared, parts: PhoneDispatchParts, request: DispatchRequest, whyGone: WhyNot): Promise<DispatchAnswer> {

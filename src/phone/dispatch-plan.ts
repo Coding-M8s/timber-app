@@ -1,4 +1,8 @@
-import { type DispatchAgent, type DispatchState, crewRolesOf } from "../shared/dispatch";
+import { type ArenaToolList, offeredArenaTools } from "../shared/arenas";
+import { type DispatchAgent, type DispatchRequest, type DispatchState, crewRolesOf, judgedAgents } from "../shared/dispatch";
+import { type NotOffered } from "../shared/dispatch-offer";
+import { describeNotDispatched } from "../shared/agent-rules";
+import { fitsOneMessage } from "../shared/phone/protocol";
 import type { SuggestedIssue } from "../shared/issue-search";
 import type { IssueTrackers } from "../shared/issue-trackers";
 import type { Repository } from "../shared/model";
@@ -6,6 +10,7 @@ import type { Workflow } from "../shared/workflows";
 import { startingAgent } from "../mainview/components/worktree-modes/agent-choice";
 import { type DispatchRow, type DispatchSources, type RowChoice, type RowChoices, UNTOUCHED, dispatchRows } from "../mainview/dispatch-format";
 import { freePlaces } from "../mainview/dispatch-queue-format";
+import type { RaceSources } from "../mainview/race-format";
 import { type RepositoryWorkflows, pickProblem, workflowOptions } from "./workflow-plan";
 
 /**
@@ -27,10 +32,39 @@ export interface PhoneDispatchReads {
 	/** The saved agents, and whether the newest read of them worked. */
 	agents: { saved: readonly DispatchAgent[]; read: boolean };
 	workflows: { result: RepositoryWorkflows | null; problem: string | null };
+	/** What a race is judged against (issue 1324): Timber's arena tools, null until read, and whether it has arenas at all. Left out, nothing can be raced. */
+	race?: { tools: ArenaToolList | null; unsupported: boolean };
+}
+
+/** Said when the request would not fit in one message to the desktop, which would close the connection. */
+export const DISPATCH_TOO_LARGE = "This dispatch is too large to send from a phone. Tick fewer issues, or dispatch them at the desktop.";
+
+/** Why this request cannot be sent, or null: a message over the bridge's limit closes the connection instead of being answered. */
+export const whyTooLarge = (request: DispatchRequest): string | null => fitsOneMessage(request) ? null : DISPATCH_TOO_LARGE;
+
+/** Why a saved agent is not there to start on the desktop, or null. */
+export function whyNotThere(name: string, lookup: DispatchAgent["lookup"] | null): string | null {
+	if (lookup === null || lookup.state === "found") return null;
+	return lookup.state === "unusable" ? lookup.message : `${name} was not found on the desktop.`;
+}
+
+/**
+ * The desktop dialog's rules for a race, over what a phone reads. No sign-in is
+ * sent: none keeps an agent out of Dispatch, and what the desktop does not
+ * offer is in its own list, asked first.
+ */
+function phoneRaceSources({ tools, unsupported }: NonNullable<PhoneDispatchReads["race"]>, saved: readonly DispatchAgent[], notOffered: readonly NotOffered[], limit: number): RaceSources {
+	const barred = (name: string) => {
+		const gone = whyNotThere(name, saved.find(agent => agent.name === name)?.lookup ?? null);
+		if (gone !== null) return gone;
+		const out = notOffered.find(agent => agent.name === name);
+		return out === undefined ? null : describeNotDispatched(name, out.why);
+	};
+	return { kinds: {}, tools: tools === null ? null : offeredArenaTools(tools), limit, unsupported, by: "dispatch", barred };
 }
 
 /** `crew` is the one picked for this Dispatch, or undefined for the repository's own. */
-export function phoneDispatchSources({ repository, trackers, dispatches, agents, workflows }: PhoneDispatchReads, limit: number, crew?: string, models?: DispatchSources["models"]): DispatchSources {
+export function phoneDispatchSources({ repository, trackers, dispatches, agents, workflows, race }: PhoneDispatchReads, limit: number, crew?: string, models?: DispatchSources["models"]): DispatchSources {
 	const fallback = workflows.result?.fallback;
 	return {
 		githubRepository: trackers?.ok ? trackers.githubRepository : null,
@@ -38,7 +72,7 @@ export function phoneDispatchSources({ repository, trackers, dispatches, agents,
 		starting: dispatches?.starting ?? [],
 		queue: dispatches?.queue ?? [],
 		free: freePlaces(dispatches ?? undefined, limit),
-		agents: agents.saved.map(({ name, command, agent }) => ({ name, command, ...(agent === undefined ? {} : { agent }) })),
+		agents: judgedAgents(agents.saved),
 		// Null until read, so a label rule's agent is not taken for one that is missing.
 		locations: agents.read ? agents.saved.map(({ name, command, lookup }) => ({ name, command, lookup })) : null,
 		// Not known, and not "names none": with no default agent, none of the others takes its place.
@@ -47,6 +81,7 @@ export function phoneDispatchSources({ repository, trackers, dispatches, agents,
 		notOffered: dispatches?.notOffered ?? [],
 		...crewRolesOf(dispatches, crew),
 		...(models === undefined ? {} : { models }),
+		...(race === undefined ? {} : { race: phoneRaceSources(race, agents.saved, dispatches?.notOffered ?? [], limit) }),
 	};
 }
 
@@ -75,6 +110,8 @@ function saidOnPhone(row: DispatchRow, reads: PhoneDispatchReads): string | null
 /** Why a ticked issue cannot be dispatched as it is chosen, or null. A picked workflow that left the list is never dropped without a word. */
 function problemOf(row: DispatchRow, choice: RowChoice, reads: PhoneDispatchReads): string | null {
 	if (!row.ticked) return null;
+	// A race runs no workflow and names its own agents, so only its own problem stands.
+	if (row.race !== null) return reads.agents.read ? row.problem : whyNoDefault(reads);
 	const gone = pickProblem(workflowOptions(reads.workflows), choice.workflow);
 	if (gone !== null) return gone;
 	// The provider's reason stands.

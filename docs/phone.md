@@ -400,15 +400,18 @@ and `removeRepository`, each in one exact shape of
 Issue 920 adds the reads `listArenas`, `inspectArena`, and
 `listSleepingAgents`, and the write `pickArena`, taken only in the shapes of
 `src/shared/phone/arena-params.ts` (see
-[Arenas](#issue-920-arenas)). The window's other arena calls are not on the
-list, so a phone cannot start an arena or an attempt's agent.
+[Arenas](#issue-920-arenas)). Issue 1324 adds the read `listArenaTools`,
+exactly one repository, which Dispatch judges a race against. The window's
+other arena calls are not on the list, so a phone starts an arena only as a
+race through Dispatch, and never an attempt's agent by itself.
 Issue 1190 adds the read `readMergedName`, with no arguments: the color of a
 merged worktree's name, and nothing else of the settings.
 Issue 1093 adds the reads `readShowOrchestration`, with no arguments, and
 `readDispatches`, exactly one repository (see
 [Orchestration](#issue-1093-the-orchestration-row-and-board)).
 Issue 1237 adds the reads `readDispatchAgents`, each saved agent's name,
-command, and whether it was found (never where), so Dispatch shows what starts
+command, whether it was found (never where), and whether it has a config folder
+of its own (issue 1324, never which), so Dispatch shows what starts
 before it runs, answered only while Orchestration is on at the desktop, and
 `listArenaModels`, a tool's models for a repository in the list. A command can
 hold tokens: it goes only over the encrypted connection, and is never logged or
@@ -1622,7 +1625,8 @@ list also shows while the current screen cannot be drawn.
 
 | Screen | Back goes to |
 | --- | --- |
-| Settings (from Workspace), Add repository, an arena, the issues, the Orchestration board | Workspace |
+| Settings (from Workspace), Add repository, the issues, the Orchestration board | Workspace |
+| An arena | The board it was opened from, else Workspace |
 | A worktree | The arena or the board it was opened from, else Workspace |
 | The comparison of an arena's attempts | That arena |
 | Dispatch, Plan work, and Review plan | The repository's board |
@@ -1785,7 +1789,8 @@ what the page holds.
   `readTerminal`, output, and sizes; typing in the demo goes to the mock
   engine's sessions.
   The demo also has a sample arena in timber (issue 920,
-  `src/phone/demo-arena.ts`), which can be compared and kept.
+  `src/phone/demo-arena.ts`), which can be compared and kept. Its two agents
+  are a race on the demo's board, with a recommendation (issue 1324).
   The mock engine is loaded when the demo starts, so a phone that never taps
   Try the demo does not load it.
 - **Its uploads, saves, and removals follow the desktop's rules (issue
@@ -3887,7 +3892,10 @@ only.
 ## Issue 920: arenas
 
 A phone can follow an arena, compare two of its attempts, and keep one.
-Starting an arena, or an attempt's agent, is done on the desktop.
+Starting an arena, or an attempt's agent, is done on the desktop, except for a
+race started from [Dispatch](#issue-1094-dispatch-from-the-phone) (issue
+1324). The board's race card opens its arena, and Back from there returns to
+the board.
 
 **In the list.** An arena's attempts sit together under "Arena <name>", as in
 the desktop's sidebar, each named by its label. Both pages group the rows with
@@ -4742,6 +4750,11 @@ list and told after (`src/phone/workspace-reads.ts`).
   a card with its brief as the title, and a line while it is queued. The brief
   itself crosses the bridge with the dispatched workers and the queue. Copy
   brief is the desktop's alone.
+- A race (issue 1324) is one card, as on the desktop: each agent's attempt and
+  state, its `timber crew ask` questions under it, "Open" for each, what the
+  orchestrator recommends, and "Open arena", where Keep picks. An agent's own
+  question takes its answer in its session, not on this card. Upright the card
+  is as tall as its agents need; sideways it is a square that scrolls inside.
 
 ### What the phone reads
 
@@ -4749,7 +4762,9 @@ list and told after (`src/phone/workspace-reads.ts`).
 - `readDispatches` answers the queue, the limit, and the dispatched workers of
   a repository in the app's list. A phone gets null for any other, and for all of
   them while Orchestration is off at the desktop. What went wrong with a dispatch
-  is left out (`dispatchesForPhone`), since it can hold what a command printed.
+  is left out (`dispatchesForPhone`), since it can hold what a command printed,
+  and so is what a worker reported and was answered. What the orchestrator
+  recommends of a race is sent (issue 1324).
 - Issue titles come from `readIssue`, one after another, once for each time the
   board opens.
 - The last lines come from `subscribeTerminal`, as on the Terminal screen. Only
@@ -4905,6 +4920,17 @@ Orchestration is on on this phone and at the desktop.
 - A saved agent Dispatch does not offer (issue 1232, Cursor) has no chip, and
   one line says why. A row on it, as the default agent or as a workflow's own
   command, says why and "Pick another agent.".
+- A ticked issue has a "Race" box (issue 1324), as the desktop's dialog has.
+  With it ticked, the workflow and the one agent give way to two or more
+  agents, each with its model and effort, "Add agent", and "Remove" once there
+  are more than two. An agent that cannot race is off in the list and a line
+  says why: not found, not offered, a command with its own arguments, path, or
+  config folder, or a Timber that does not run it in an arena. They are judged
+  by the desktop's rules (`src/mainview/race-format.ts`). With a Timber that
+  has no arenas, the box is off and says so. "Runs on the desktop" has the
+  race's `timber arena new` and what follows it.
+- A request too large for one message is not sent: Dispatch is off, and a line
+  says to tick fewer issues or to use the desktop.
 - The issues are read when the screen opens and again for a new connection,
   apart from the Issues screen's own list. The limit is sent only when it was
   picked here, so one changed at the desktop meanwhile stays.
@@ -4915,11 +4941,15 @@ Orchestration is on on this phone and at the desktop.
   agent or none, perhaps a model and an effort level, and perhaps the limit.
   Any other key is refused, so there is no command, prompt, base, or branch to
   send. A model or level that cannot be read is refused.
+- A raced issue (issue 1324) sends `racers` instead: from 2 to 8, each a saved
+  agent's name with perhaps a model and an effort, beside no agent, workflow,
+  model, or effort of the issue's own. Anything else in one is refused.
 - With each issue goes `shown`, a digest of the command and prompt the phone
   showed for it (`src/shared/phone/dispatch-shown.ts`; a digest, so the largest
   dispatch still fits one message). The desktop computes it again from its
   saved agents and the workflows as they are now. When they differ it starts
-  nothing, says what changed, and the phone reads both again. It is only
+  nothing, says what changed, and the phone reads both again. A race's digest
+  is of each attempt's tool, model, and effort (issue 1324). It is only
   compared, never run or kept. A queued issue that starts later uses the
   settings of that moment, as one dispatched at the desktop does.
 - The desktop runs its own Dispatch, on the one queue it keeps, so closing the
@@ -4956,8 +4986,10 @@ says why.
 
 ### Not checked on a real phone
 
+- A race's fields and its card (issue 1324): they were measured in headless
+  Chrome only.
 - The phone's own pickers for the tracker, the crew, a workflow, the effort,
-  and Workers at once.
+  a race's agents, and Workers at once.
 - Typing a model with a phone keyboard open over the list of models.
 - Scrolling a long list of issues over the buttons at the foot, with the
   phone's safe areas, and turning the phone with issues ticked.

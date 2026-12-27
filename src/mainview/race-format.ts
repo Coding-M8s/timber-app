@@ -38,6 +38,8 @@ export interface RaceSources {
 	unsupported: boolean;
 	/** `dispatch` for a person's own pick, `app` for a task of a plan the app starts. */
 	by: RaceRules["by"];
+	/** What else keeps a saved agent out, asked before the race's own rules, as a phone knows it (issue 1324). */
+	barred?: (agent: string) => string | null;
 }
 
 /** One agent of a race as its fields show it. */
@@ -58,6 +60,8 @@ const rulesOf = ({ kinds, tools, by }: RaceSources): RaceRules => ({ programOf: 
 
 /** Why a saved agent cannot race, or null. */
 export function whyCannotRace(name: string, agents: readonly AgentSetting[], sources: RaceSources): string | null {
+	const barred = sources.barred?.(name) ?? null;
+	if (barred !== null) return barred;
 	const judged = judgeRacer({ agent: name }, agents, rulesOf(sources));
 	return judged.ok ? null : judged.why;
 }

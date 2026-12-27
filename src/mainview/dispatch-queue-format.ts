@@ -31,7 +31,7 @@ export const PICK_AGENT = "Pick an agent";
 export const NO_OTHER_AGENT = "No other agent in Settings, Agents can take it.";
 export const HELD_ON_PHONE = "Give it another agent at the desktop, or remove it and dispatch it again.";
 /** The same for a held race (issue 1244), whose agents are not changed where it waits. */
-export const HELD_RACE_ON_PHONE = "Remove it and dispatch it again at the desktop.";
+export const HELD_RACE_ON_PHONE = "Remove it and dispatch it again.";
 
 /** The limits that can be chosen. */
 export const LIMIT_CHOICES: readonly number[] = Array.from({ length: WORKERS_AT_ONCE_MOST }, (_, index) => index + 1);

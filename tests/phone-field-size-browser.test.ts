@@ -53,7 +53,7 @@ const FIELDS = {
 	// The box for a `timber crew ask` question on a card of the Orchestration board (issue 1236).
 	crewQuestion: ["Your answer"],
 	// The Dispatch screen's choosers, a workflow's and an effort once its issue is ticked (issues 1094 and 1237).
-	dispatch: ["dispatch-tracker", "dispatch-workflow", "dispatch-effort"],
+	dispatch: ["dispatch-tracker", "dispatch-workflow", "dispatch-effort", "dispatch-racer"],
 	// Plan work's goal and tracker, and Review plan's fields for a task of each issue choice (issue 1243).
 	planStart: ["goal", "plan-work-tracker"],
 	planReview: ["plan-title", "plan-brief", "plan-issue-choice", "plan-branch", "plan-tracker", "plan-issue-key", "plan-issue-title", "plan-issue-body", "plan-comment"],
@@ -382,7 +382,11 @@ test.skipIf(browserPath === null)("Dispatch's choosers are 16px (issue 1094)", a
 	await page.until(`document.querySelector("[data-dispatch-issue] input:not(:disabled)")`, "the open issues showed");
 	await page.tap("[data-dispatch-issue]:has(input:not(:disabled)) .dispatch-tick");
 	await page.until(`document.querySelector("[name=dispatch-workflow]")`, "the ticked issue showed its workflow");
-	await expectFields([...SHARED_DISPATCH_FIELDS, ...FIELDS.dispatch]);
+	await expectFields([...SHARED_DISPATCH_FIELDS, ...FIELDS.dispatch.filter(name => name !== "dispatch-racer")]);
+	// A raced issue (issue 1324) has each agent's fields in place of the workflow and the agent.
+	await page.tap("[data-dispatch-issue]:has(input:not(:disabled)) .dispatch-race");
+	await page.until(`document.querySelector("[name=dispatch-racer]")`, "the race's agents showed");
+	await expectFields(["dispatch-racer", "field-input dispatch-effort"]);
 });
 
 test.skipIf(browserPath === null)("Plan work's fields are 16px (issue 1243)", async () => {

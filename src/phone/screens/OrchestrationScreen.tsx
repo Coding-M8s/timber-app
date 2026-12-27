@@ -24,6 +24,7 @@ import { CARD_LOST, type CardAsking, WorkerScreen } from "./CardQuestions";
 import { OrchestratorCard, type OrchestratorCardProps } from "./OrchestratorCard";
 import { ScreenHeader, type Status } from "./parts";
 import { PlanCard } from "./PlanCard";
+import { RaceCard } from "./RaceCard";
 
 /** Where a card's button goes: the worker's session, its worktree when it has none or is merged, or its pull request. */
 export type OpenWorker = (worktreeId: string, to: { session: string } | { tab: "sessions" | "pull-request" }) => void;
@@ -37,6 +38,8 @@ export interface OrchestrationScreenProps {
 	status: Status;
 	onBack: () => void;
 	onOpen: OpenWorker;
+	/** Open a race's arena (issue 1324). */
+	onOpenArena: (arena: string) => void;
 	/** Open the Dispatch screen (issue 1094). */
 	onDispatch: () => void;
 	/** Open the screen that plans work with the orchestrator, and the one that reviews its plan (issue 1243). */
@@ -86,7 +89,7 @@ function useAsking(engine: PhoneEngine | null, board: PhoneOrchestration, sessio
  * with Dispatch at the foot; sideways the same cards are one row that scrolls along, and Dispatch is in the header.
  * The orchestrator's card is first, and its plan's, while there is one, after it (issue 1243).
  */
-export function OrchestrationScreen({ engine, repository, board, workspace, status, onBack, onOpen, onDispatch, onPlan, onReview }: OrchestrationScreenProps) {
+export function OrchestrationScreen({ engine, repository, board, workspace, status, onBack, onOpen, onOpenArena, onDispatch, onPlan, onReview }: OrchestrationScreenProps) {
 	const scroller = useRef<HTMLDivElement>(null);
 	const live = liveEngine(engine, status);
 	const read = useOrchestration(board, live, repository, workspace.pullRequests);
@@ -110,10 +113,10 @@ export function OrchestrationScreen({ engine, repository, board, workspace, stat
 			<BoardNotice notice={read.notice} />
 			<div ref={scroller} className="scroller worker-board">
 				<HeadCards head={head} offer={read.offer} questions={view.orchestrator} screens={screens} board={board} engine={live} asking={asking} onOpen={onOpen} onPlan={onPlan} onReview={onReview} />
-				{view.groups.map(group => <Group key={group.group} group={group} screens={screens} asking={asking} onOpen={onOpen} changeQueue={changeQueue} />)}
+				<Groups groups={view.groups} screens={screens} asking={asking} onOpen={onOpen} onOpenArena={onOpenArena} changeQueue={changeQueue} />
 				<NoWorkers view={view} />
 			</div>
-			{!sideways && <div className="form-foot">{dispatch}</div>}
+			<BoardFoot sideways={sideways}>{dispatch}</BoardFoot>
 		</main>
 	);
 }
@@ -124,6 +127,9 @@ const liveEngine = (engine: PhoneEngine | null, status: Status): PhoneEngine | n
 /** Dispatch: at the foot upright, and in the header sideways. */
 const dispatchButton = (sideways: boolean, live: PhoneEngine | null, onDispatch: () => void) =>
 	<button type="button" className={sideways ? "button-small worker-dispatch" : "button-main"} data-dispatch="true" disabled={live === null} onClick={onDispatch}>{DISPATCH_LABEL}</button>;
+
+/** Upright, Dispatch is at the foot of the board. */
+const BoardFoot = ({ sideways, children }: { sideways: boolean; children: ReactNode }) => sideways ? null : <div className="form-foot">{children}</div>;
 
 /** Why something on the board did not do what was asked. */
 function BoardNotice({ notice }: { notice: string | null }) {
@@ -191,7 +197,13 @@ interface GroupProps {
 	screens: FollowedScreens;
 	asking: CardAsking;
 	onOpen: OpenWorker;
+	onOpenArena: (arena: string) => void;
 	changeQueue: ChangeQueue;
+}
+
+/** Each group with something in it, in the desktop's order. */
+function Groups({ groups, ...props }: Omit<GroupProps, "group"> & { groups: readonly PhoneBoardGroup[] }) {
+	return groups.map(group => <Group key={group.group} group={group} {...props} />);
 }
 
 function Group(props: GroupProps) {
@@ -206,10 +218,11 @@ function Group(props: GroupProps) {
 	);
 }
 
-function cardsOf({ group, screens, asking, onOpen, changeQueue }: GroupProps): ReactNode {
+function cardsOf({ group, screens, asking, onOpen, onOpenArena, changeQueue }: GroupProps): ReactNode {
 	if (group.group === "queued") return group.queued.map(row => <QueuedCard key={queuedCardKey(row)} row={row} changeQueue={changeQueue} />);
 	if (group.group === "merged") return group.workers.map(worker => <MergedCard key={worker.worktree.id} worker={worker} onOpen={onOpen} />);
 	return group.workers.map(worker => {
+		if (worker.race !== undefined) return <RaceCard key={worker.worktree.id} worker={worker} race={worker.race} asking={asking} onOpen={onOpen} onOpenArena={onOpenArena} />;
 		const id = worker.session?.id;
 		return <WorkerCard key={worker.worktree.id} worker={worker} lines={id === undefined ? undefined : screens.texts[id]} drawing={(id === undefined ? null : screens.drawings[id]) ?? null} asking={asking} onOpen={onOpen} />;
 	});

@@ -18,8 +18,14 @@ export interface ArenaPlace {
 	arena: string;
 }
 
-/** What a worktree was opened from, where Back goes: an arena, or a repository's Orchestration board (issue 1093), which has no `arena`. */
-type Origin = ArenaPlace | { repository: string; arena?: undefined };
+/** A repository's Orchestration board (issue 1093), which has no `arena`. */
+type BoardPlace = { repository: string; arena?: undefined };
+
+/** An arena's screen, and the board it was opened from (issue 1324), left out when it was opened from Workspace. */
+type ArenaScreenPlace = ArenaPlace & { from?: BoardPlace | undefined };
+
+/** What a worktree was opened from, where Back goes: an arena, or a board. */
+type Origin = ArenaScreenPlace | BoardPlace;
 
 export type Screen =
 	/** `note` says that nothing is saved here, when that is all that is known. */
@@ -30,9 +36,9 @@ export type Screen =
 	/** `restored` is the one the app came back to by itself (issue 911). `from` is the arena (issue 920) or the Orchestration board (issue 1093) it was opened from: Back goes there. */
 	| { name: "worktree"; id: string; session?: string | undefined; tab?: OpeningTab | undefined; restored?: boolean; from?: Origin | undefined }
 	/** An arena's attempts, opened from its header on Workspace (issue 920). */
-	| ({ name: "arena" } & ArenaPlace)
+	| ({ name: "arena" } & ArenaScreenPlace)
 	/** Two of an arena's attempts compared file by file, opened from the Arena screen. */
-	| ({ name: "arena-compare" } & ArenaPlace)
+	| ({ name: "arena-compare" } & ArenaScreenPlace)
 	/**
 	 * New worktree in a repository, by path, opened from the + on its header on Workspace. With `workflow`, opened from
 	 * the Workflows view of the worktree `from`, by id: that workflow is picked, and Back goes there (issue 918).
@@ -124,12 +130,12 @@ export const openingScreen = (left: string | null): { name: "workspace" } | { na
 /** The screen of what a worktree was opened from: its arena, its board, or Workspace. */
 function originScreen(origin: Origin | undefined): Screen {
 	if (origin === undefined) return { name: "workspace" };
-	return origin.arena === undefined ? { name: "orchestration", repository: origin.repository } : { name: "arena", repository: origin.repository, arena: origin.arena };
+	return origin.arena === undefined ? { name: "orchestration", repository: origin.repository } : { name: "arena", repository: origin.repository, arena: origin.arena, from: origin.from };
 }
 
 /** What a worktree opened on `screen` was opened from. */
 function originOf(screen: Screen): Origin | undefined {
-	if (screen.name === "arena") return { repository: screen.repository, arena: screen.arena };
+	if (screen.name === "arena") return { repository: screen.repository, arena: screen.arena, from: screen.from };
 	// The orchestrator opened from Plan work goes back to the board too.
 	return screen.name === "orchestration" || screen.name === "plan-start" ? { repository: screen.repository } : undefined;
 }
@@ -137,6 +143,8 @@ function originOf(screen: Screen): Origin | undefined {
 /** `target` with what it was opened from, when it was opened on `current`. */
 function openedOn(current: Screen, target: Target): Screen {
 	if (target.name === "worktree") return { ...target, from: originOf(current) };
+	if (target.name === "arena" && current.name === "orchestration") return { ...target, from: { repository: current.repository } };
+	if (target.name === "arena-compare" && current.name === "arena") return { ...target, from: current.from };
 	if (target.name === "new-worktree" && current.name === "worktree") return { ...target, from: current.id, origin: current.from };
 	return target;
 }
@@ -162,8 +170,10 @@ function backOf(screen: Screen): Screen | null {
 			return originScreen(screen.from);
 		case "new-worktree":
 			return newWorktreeBack(screen);
+		case "arena":
+			return originScreen(screen.from);
 		case "arena-compare":
-			return { name: "arena", repository: screen.repository, arena: screen.arena };
+			return { name: "arena", repository: screen.repository, arena: screen.arena, from: screen.from };
 		case "dispatch":
 		case "plan-start":
 		case "plan-review":

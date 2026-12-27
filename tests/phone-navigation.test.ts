@@ -72,6 +72,14 @@ describe("where Back goes", () => {
 		expect(backs(at(arena, worktree, { name: "worktree", id: "other", session: "s" }))).toEqual([WORKSPACE]);
 	});
 
+	test("to the board an arena was opened from, also after one of its attempts or the comparison (issue 1324)", () => {
+		const opened = { ...arena, from: { repository: "/r" } };
+		expect(backs(at(board, arena))).toEqual([board, WORKSPACE]);
+		expect(backs(at(board, arena, worktree))).toEqual([opened, board, WORKSPACE]);
+		expect(backs(at(board, arena, { ...arena, name: "arena-compare" }))).toEqual([opened, board, WORKSPACE]);
+		expect(backs(at(board, arena, worktree, { name: "new-worktree", repository: "/r", workflow: "build" }))).toEqual([{ ...worktree, tab: "workflows", from: { repository: "/r", arena: "a", from: { repository: "/r" } } }, opened, board, WORKSPACE]);
+	});
+
 	test("to the arena a worktree was opened from, and from the comparison to its arena", () => {
 		expect(backs(at(arena, worktree))).toEqual([arena, WORKSPACE]);
 		expect(backs(at(arena, { ...arena, name: "arena-compare" }))).toEqual([arena, WORKSPACE]);

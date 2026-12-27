@@ -6613,9 +6613,12 @@ so it goes on when the window reloads, and a phone can ask for it later
     loser's worktree going says nothing by itself.
   - **After a quit** in the middle of making one, the arena is found there and
     nothing is created again: the task fails naming it.
-  - **A phone** cannot send `racers`: its request reader refuses the key. The
-    queue line carries the race's `commands`, since a phone does not know the
-    agents' tools.
+  - **A phone** (issue 1324) sends `racers` with `dispatchIssues`, checked by
+    `src/shared/phone/dispatch-params.ts`. Its Dispatch screen judges them as
+    the dialog does, over `readDispatchAgents` (which marks an agent with a
+    config folder as `ownFolder`, and `judgedAgents` reads it) and
+    `listArenaTools`; the runner still has the last word. The queue line
+    carries the race's `commands`, which the phone's board shows as they are.
 - **What goes wrong.** `DispatchFailure`: `not-created` with Timber's reason, or
   whoever else has the issue; the other kinds name the worktree that is there.
   `closed` and `linked` say that an issue left the queue because it was closed

@@ -67,6 +67,11 @@ export function dispatchesSuite(engineName: string, factory: EngineFactory): voi
 			for (const agent of agents) expect(Object.keys(agent).filter(key => !["name", "command", "agent", "lookup"].includes(key))).toEqual([]);
 		});
 
+		test("arena tools are read only for a repository in the list (issue 1324)", async () => {
+			expect(await readOnly(() => engine().listArenaTools("/not/listed"))).toMatchObject({ state: "failed" });
+			expect((await readOnly(() => engine().listArenaTools(scene().primary))).state).not.toBe("failed");
+		});
+
 		test("models are listed only for a repository in the list (issue 1237)", async () => {
 			expect(await readOnly(() => engine().listArenaModels({ repository: "/not/listed", tool: "codex" }))).toMatchObject({ state: "failed" });
 		});

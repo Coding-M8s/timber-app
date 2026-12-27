@@ -2,16 +2,19 @@ import type { AgentSetting } from "../../shared/agent";
 import { type AgentLocation, lookupOf } from "../../shared/agent-lookup";
 import type { IssueTracker } from "../../shared/model";
 import type { Workflow } from "../../shared/workflows";
-import { DEFAULT_EFFORT, DISPATCH_TEXT, type DispatchRow, type RowChoice, describeFixedEffort, describeFixedModel, describeNotOffered, describeUnlisted, dispatchCommands, dispatchSubmitLabel, fieldOf, openIssuesHeading } from "../../mainview/dispatch-format";
+import { DEFAULT_EFFORT, DISPATCH_TEXT, type DispatchRow, type RowChoice, describeFixedEffort, describeFixedModel, describeNotOffered, describeUnlisted, dispatchCommands, dispatchSubmitLabel, fieldOf, openIssuesHeading, tickedRows } from "../../mainview/dispatch-format";
 import type { ModelFields } from "../../mainview/dispatch-models";
+import { RACE_TEXT } from "../../mainview/race-format";
+import { joinNames } from "../../mainview/start-work-format";
 import { boardTrackerChoices, boardTrackerOption, describeTruncated } from "../../mainview/issue-board-format";
 import { DispatchCrewField, DispatchLimitField, DispatchWorkflowOptions } from "../../mainview/components/DispatchFields";
 import { agentOptionLabel } from "../../mainview/components/worktree-modes/agent-choice";
 import { ModelField } from "../../mainview/components/worktree-modes/model-field";
 import { workflowOfOption } from "../../mainview/components/worktree-modes/workflow-choice";
 import { describeWorkflowAgent } from "../../mainview/workflows-panel-format";
-import { TICK_FOR_COMMAND, offeredWorkflows } from "../dispatch-plan";
+import { TICK_FOR_COMMAND, offeredWorkflows, whyNotThere } from "../dispatch-plan";
 import { type DispatchForm, type DispatchFormInput, useDispatchForm } from "../use-dispatch";
+import { RaceChoice, type Racing } from "./DispatchRace";
 import { Quiet } from "./IssuesScreen";
 import { FormScroller, ScreenHeader, type Status } from "./parts";
 
@@ -37,7 +40,8 @@ export function DispatchScreen({ status, onBack, ...input }: DispatchScreenProps
 				<DispatchCrewField state={form.dispatches} pick={form.crew} disabled={form.running} onPick={form.pickCrew} />
 				<OpenIssues form={form} />
 				{form.rows.length > 0 && <DispatchLimitField limit={form.limit} disabled={form.running} onLimit={form.setLimit} />}
-				<Commands commands={dispatchCommands(repository.path, form.issues)} steps={form.followUps} />
+				<Commands commands={dispatchCommands(repository.path, form.issues, form.racing?.agents)} steps={form.followUps} raced={tickedRows(form.rows).filter(row => row.race !== null).map(row => row.label)} />
+				{form.tooLarge !== null && <p className="field-error" role="alert" data-problem="size">{form.tooLarge}</p>}
 				{form.refused !== null && <p className="field-error" role="alert" data-problem="dispatch">{form.refused}</p>}
 			</FormScroller>
 			<div className="form-foot">
@@ -84,24 +88,20 @@ export interface AgentChip {
 
 /** Each saved agent Dispatch offers, one that is not there to start off and saying why. */
 export function agentChips(agents: readonly AgentSetting[], locations: readonly AgentLocation[] | null): AgentChip[] {
-	return agents.map(agent => {
-		const lookup = lookupOf(locations, agent);
-		const why = lookup === null || lookup.state === "found" ? null : lookup.state === "unusable" ? lookup.message : `${agent.name} was not found on the desktop.`;
-		return { name: agent.name, label: agentOptionLabel(agent, locations), why };
-	});
+	return agents.map(agent => ({ name: agent.name, label: agentOptionLabel(agent, locations), why: whyNotThere(agent.name, lookupOf(locations, agent)) }));
 }
 
-type RowsForm = Pick<DispatchForm, "found" | "rows" | "tracker" | "workflows" | "agents" | "locations" | "notOffered" | "running" | "change" | "pickWorkflow">;
+type RowsForm = Pick<DispatchForm, "found" | "rows" | "tracker" | "workflows" | "agents" | "locations" | "notOffered" | "running" | "change" | "pickWorkflow"> & Partial<Pick<DispatchForm, "racing">>;
 
 /** One row for each issue read. Holds no state. */
-export function IssueRows({ form: { found, rows, tracker, workflows, agents, locations, notOffered, running, change, pickWorkflow } }: { form: RowsForm }) {
+export function IssueRows({ form: { found, rows, tracker, workflows, agents, locations, notOffered, running, change, pickWorkflow, racing } }: { form: RowsForm }) {
 	const offered = offeredWorkflows(workflows.read);
 	const chips = agentChips(agents.filter(({ name }) => !notOffered.some(agent => agent.name === name)), locations);
 	return (
 		<section aria-labelledby="dispatch-issues">
 			<h2 id="dispatch-issues" className="commit-label dispatch-heading">{openIssuesHeading(rows.length)}</h2>
 			<ul className="dispatch-issues">
-				{rows.map(row => <IssueChoice key={row.key} row={row} workflows={offered.workflows} agents={chips} disabled={running} onChange={next => change(row.key, next)} onWorkflow={workflow => pickWorkflow(row.key, workflow)} />)}
+				{rows.map(row => <IssueChoice key={row.key} row={row} workflows={offered.workflows} agents={chips} racing={racing} disabled={running} onChange={next => change(row.key, next)} onWorkflow={workflow => pickWorkflow(row.key, workflow)} />)}
 			</ul>
 			{describeNotOffered(notOffered).map(line => <p key={line} className="field-hint">{line}</p>)}
 			{chips.flatMap(({ name, why }) => why === null ? [] : [<p key={name} className="field-hint" data-unusable={name}>{why}</p>])}
@@ -115,14 +115,17 @@ export interface IssueChoiceProps {
 	row: DispatchRow;
 	workflows: readonly Workflow[];
 	agents: readonly AgentChip[];
+	/** Left out, the issue cannot be raced. */
+	racing?: Racing | undefined;
 	disabled: boolean;
 	onChange: (change: Partial<RowChoice>) => void;
 	onWorkflow: (workflow: string | null) => void;
 }
 
-/** One issue: its tick, key, title, and note, and once ticked, its workflow, agent, model, and effort. Holds no state. */
+/** One issue: its tick, key, title, and note, and once ticked, its workflow, agent, model, and effort, or its race. Holds no state. */
 export function IssueChoice(props: IssueChoiceProps) {
-	const { row, disabled, onChange } = props;
+	const { row, racing, disabled, onChange } = props;
+	const alone = row.ticked && row.race === null;
 	return (
 		<li className="dispatch-issue" data-dispatch-issue={row.key}>
 			<label className="dispatch-tick">
@@ -133,9 +136,10 @@ export function IssueChoice(props: IssueChoiceProps) {
 					{row.crewNote !== null && <span className="field-hint" data-dispatch-crew="true">{row.crewNote}</span>}
 				</span>
 			</label>
-			{row.ticked && <WorkflowPick {...props} />}
-			{row.ticked && <AgentPick {...props} />}
-			{row.ticked && <ModelPicks {...props} />}
+			{row.ticked && racing !== undefined && <RaceChoice row={row} racing={racing} disabled={disabled} onChange={onChange} />}
+			{alone && <WorkflowPick {...props} />}
+			{alone && <AgentPick {...props} />}
+			{alone && <ModelPicks {...props} />}
 			{row.problem !== null && <p className="field-error" role="status" data-problem="agent">{row.problem}</p>}
 		</li>
 	);
@@ -200,8 +204,8 @@ function ModelPicks({ row: { key, issue, model: pick }, disabled, onChange }: Is
 	);
 }
 
-/** Runs on the desktop: each ticked issue's `timber new`, in the order they start, then setup and the agents. */
-function Commands({ commands, steps }: { commands: readonly string[]; steps: ReadonlyArray<{ note: string; command: string }> }) {
+/** Runs on the desktop: each ticked issue's `timber new` or `timber arena new`, in the order they start, then setup and the agents. */
+function Commands({ commands, steps, raced }: { commands: readonly string[]; steps: ReadonlyArray<{ note: string; command: string }>; raced: readonly string[] }) {
 	return (
 		<>
 			<div className="commit-label">Runs on the desktop</div>
@@ -213,6 +217,7 @@ function Commands({ commands, steps }: { commands: readonly string[]; steps: Rea
 					<pre className="commands" data-commands="then">{command}</pre>
 				</div>
 			))}
+			{raced.length > 0 && <p className="sheet-note" data-note="raced">{RACE_TEXT.then(joinNames(raced))}</p>}
 		</>
 	);
 }

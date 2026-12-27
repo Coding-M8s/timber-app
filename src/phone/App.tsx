@@ -1069,7 +1069,7 @@ function dispatchScreen({ phone }: ScreenView, { repository: path }: Extract<Scr
 	const repository = orchestratedRepository(phone, path);
 	const engine = engineOf(phone);
 	if (repository === undefined || engine === null) return null;
-	return <DispatchScreen key={path} engine={engine} repository={repository} board={orchestrationBoardOf(phone.orchestration.boards.current, path)} pullRequests={phone.workspace.pullRequests[path]} status={statusOf(phone)} onBack={() => phone.navigation.back()} onDone={() => phone.navigation.open({ name: "orchestration", repository: path })} />;
+	return <DispatchScreen key={path} engine={engine} repository={repository} board={orchestrationBoardOf(phone.orchestration.boards.current, path)} pullRequests={phone.workspace.pullRequests[path]} arenas={phone.workspace.arenas[path]} status={statusOf(phone)} onBack={() => phone.navigation.back()} onDone={() => phone.navigation.open({ name: "orchestration", repository: path })} />;
 }
 
 /** The two screens of the orchestrator's plan (issue 1243). Each goes back to the repository's board. */
@@ -1100,6 +1100,7 @@ function orchestrationScreen({ phone }: ScreenView, screen: Extract<Screen, { na
 			status={statusOf(phone)}
 			onBack={() => navigation.back()}
 			onOpen={(id, to) => navigation.open({ name: "worktree", id, ...to })}
+			onOpenArena={arena => navigation.open({ name: "arena", repository: path, arena })}
 			onDispatch={() => navigation.open({ name: "dispatch", repository: path })}
 			onPlan={() => navigation.open({ name: "plan-start", repository: path })}
 			onReview={() => navigation.open({ name: "plan-review", repository: path })}

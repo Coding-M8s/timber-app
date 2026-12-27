@@ -5,7 +5,7 @@ import { describeTruncated } from "../src/mainview/issue-board-format";
 import { createDemoEngine } from "../src/phone/demo-engine";
 import type { ArenaModelSuggestions } from "../src/mainview/arena-models-format";
 import { askModels, withModelRead } from "../src/mainview/use-model-reads";
-import { type PhoneDispatchReads, offeredWorkflows, phoneDispatchRows, phoneDispatchSources } from "../src/phone/dispatch-plan";
+import { DISPATCH_TOO_LARGE, type PhoneDispatchReads, offeredWorkflows, whyTooLarge, phoneDispatchRows, phoneDispatchSources } from "../src/phone/dispatch-plan";
 import { LOOK_BEFORE_AGAIN, sendDispatch, sendQueueChange } from "../src/phone/dispatch-send";
 import { createPhoneOrchestration } from "../src/phone/orchestration-reads";
 import { DispatchScreen, IssueChoice, IssueRows, agentChips } from "../src/phone/screens/DispatchScreen";
@@ -13,6 +13,8 @@ import { NOT_CONNECTED, writeUnknown } from "../src/phone/socket-engine";
 import type { DispatchAgent, DispatchCrew, DispatchState } from "../src/shared/dispatch";
 import { shownStart, startedWords } from "../src/shared/phone/dispatch-shown";
 import type { SuggestedIssue } from "../src/shared/issue-search";
+import type { ArenaToolList } from "../src/shared/arenas";
+import { RACE_TEXT } from "../src/mainview/race-format";
 import type { Workflow } from "../src/shared/workflows";
 
 /** The phone's Dispatch screen (issue 1094) without a page: its rows and commands, its one send, and what it draws. */
@@ -353,5 +355,75 @@ describe("the digest of what a phone showed", () => {
 	test("is nothing when nothing would start", () => {
 		expect(shownStart({ ...ask, agent: "Nobody" }, agents, null)).toBeNull();
 		expect(shownStart({ ...ask, agent: null }, agents, null)).toBeNull();
+	});
+});
+
+describe("racing an issue (issue 1324)", () => {
+	const tools: ArenaToolList = { state: "listed", tools: [{ tool: "codex", effort: true, interactive: true }, { tool: "claude", effort: true, interactive: true }] };
+	const agents: DispatchAgent[] = [
+		...saved(["Codex", "codex"], ["Claude Code", "claude"], ["Searching", "codex --search"], ["Cursor", "cursor-agent"]),
+		{ name: "Claude work", command: "claude", ownFolder: true, lookup: { state: "found", path: "" } },
+		{ name: "Gone", command: "claude", lookup: { state: "not-found" } },
+	];
+	const notOffered = [{ name: "Cursor", why: "Cursor's policy bars it." }];
+	const racing = (change: Partial<PhoneDispatchReads> = {}) => reads({ agents: { saved: agents, read: true }, dispatches: { ...queued, taken: 0, notOffered }, race: { tools, unsupported: false }, ...change });
+	const raced = (racers = [{ agent: "Codex" }, { agent: "Claude Code" }], choice: { workflow?: string } = {}): RowChoices => ({ "github:51": { ticked: true, turn: 1, workflow: choice.workflow ?? null, agent: undefined, racers } });
+	const row = (choices = raced(), from = racing(), limit = 3) => rowsOf([issue("51")], choices, from, limit)[0]!;
+	const drawn = (from = racing(), choices = raced()) => {
+		const sources = phoneDispatchSources(from, 3);
+		return renderToStaticMarkup(<IssueChoice row={row(choices, from)} workflows={workflows} agents={agentChips(sources.agents, sources.locations)} racing={{ sources: sources.race!, agents: sources.agents, locations: sources.locations, choices }} disabled={false} onChange={() => undefined} onWorkflow={() => undefined} />);
+	};
+
+	test("sends its agents and shows the arena's command before it runs", () => {
+		const from = racing();
+		const issues = dispatchedIssues([row()]);
+		expect(issues).toEqual([{ tracker: "github", key: "51", workflow: null, agent: null, racers: [{ agent: "Codex" }, { agent: "Claude Code" }] }]);
+		const commands = dispatchCommands(R, issues, phoneDispatchSources(from, 3).agents);
+		expect(commands[0]).toStartWith("timber arena new");
+		expect(row().problem).toBeNull();
+	});
+
+	test("shows each agent with its model and effort in place of the one agent's fields, and a way to add one", () => {
+		const markup = drawn();
+		expect(markup).toContain('aria-label="Race for #51"');
+		for (const field of ["Agent", "Model", "Effort"]) for (const at of [1, 2]) expect(markup).toContain(`aria-label="${field} for #51, racer ${at}"`);
+		expect(markup).toContain('data-action="add-racer"');
+		expect(markup).not.toContain('aria-label="Workflow for #51"');
+		expect(markup).not.toContain('data-field="agent"');
+		// Two is the fewest, so neither can be removed.
+		expect(markup).not.toContain("Remove for #51");
+	});
+
+	test("leaves out each agent that cannot race, with its reason", () => {
+		const markup = drawn();
+		const left = [...markup.matchAll(/data-left-out="true">([^<]*)</g)].map(([, why]) => why!.replaceAll("&#x27;", "'"));
+		expect(left).toEqual([
+			"Searching cannot race. Its command has its own arguments, path, or config folder, which an arena does not use.",
+			"Dispatch does not start Cursor. Cursor's policy bars it.",
+			"Claude work cannot race. Its command has its own arguments, path, or config folder, which an arena does not use.",
+			"Gone was not found on the desktop.",
+		]);
+		for (const name of ["Searching", "Cursor", "Claude work", "Gone"]) expect(markup).toMatch(new RegExp(`<option value="${name}" disabled=""`));
+		for (const name of ["Searching", "Cursor", "Claude work", "Gone"]) expect(row(raced([{ agent: "Codex" }, { agent: name }])).problem).not.toBeNull();
+		const older = racing({ race: { tools: { state: "listed", tools: [tools.tools[0]!] }, unsupported: false } });
+		expect(row(raced(), older).problem).toBe("Claude Code cannot race. The Timber found does not run it in an arena.");
+	});
+
+	test("only its own problem holds it: not a workflow that left the list, but agents not read, the limit, and a Timber without arenas", () => {
+		expect(row(raced(undefined, { workflow: "gone" })).problem).toBeNull();
+		expect(row(raced(), racing({ agents: { saved: [], read: false } })).problem).toBe("The desktop's agents are not read yet.");
+		expect(row(raced(), racing(), 1).problem).toBe("A race of 2 agents needs 2 places, and Workers at once is 1.");
+		const none = racing({ race: { tools: null, unsupported: true } });
+		expect(row(raced(), none).problem).toBe(RACE_TEXT.unsupported);
+		const off = drawn(none, ticked(["51"]));
+		expect(off).toMatch(/<input type="checkbox" aria-label="Race for #51" disabled=""/);
+		expect(off).toContain(RACE_TEXT.unsupported);
+	});
+
+	test("too much to fit one message is said, and not sent", () => {
+		expect(whyTooLarge({ repository: R, issues: dispatchedIssues([row()]) })).toBeNull();
+		const long = Array.from({ length: 8 }, () => ({ agent: "a".repeat(1000), model: "m".repeat(1000) }));
+		const issues = Array.from({ length: 4 }, (_, index) => ({ tracker: "github" as const, key: String(index + 1), workflow: null, agent: null, racers: long }));
+		expect(whyTooLarge({ repository: R, issues })).toBe(DISPATCH_TOO_LARGE);
 	});
 });

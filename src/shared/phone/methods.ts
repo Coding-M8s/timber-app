@@ -254,8 +254,12 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * window's own reads, the first two for a repository in the list, and
  * pickArena is the window's own Keep, run by the window itself, so the
  * winner's sessions sleep, move, and start again as they do there. The
- * window's other arena calls (newArena, the presets, tools, and models) are
- * not here, and openTerminal takes no attempt from a phone.
+ * window's other arena calls (newArena and the presets) are not here, and
+ * openTerminal takes no attempt from a phone.
+ *
+ * Issue 1324 (racing from the phone): listArenaTools is the window's own read,
+ * for a repository in the list, and dispatchIssues takes an issue's racers
+ * (./dispatch-params.ts). The arena is made by the desktop's own Dispatch.
  *
  * Issue 1164 (waking a sleeping session): listSleepingSessions and
  * wakeSession, taken only in the shapes of ./wake-params.ts. A phone names a sleeping session by its place and by the
@@ -405,6 +409,8 @@ export const PHONE_METHODS = {
 	listStartableAgents: { kind: "engine", writes: false, wait: "answer", params: none },
 	// Issue 1237: the saved agents with their commands, and a tool's models, for the Dispatch screen.
 	readDispatchAgents: { kind: "engine", writes: false, wait: "answer", params: none },
+	// Issue 1324: the tools Timber's arenas run, which the Dispatch screen judges a race's agents against.
+	listArenaTools: { kind: "engine", writes: false, wait: "read", waitMs: 60_000, params: (params: unknown) => checked(readRepositoryParam, params) },
 	listArenaModels: { kind: "engine", writes: false, wait: "read", waitMs: 60_000, params: (params: unknown) => checked(readArenaModelsParams, params) },
 	// Issue 950: what the start sheet offers, by name only: the found agents with their registry id for the icon, and the saved multiplexers.
 	listSessionStarts: { kind: "engine", writes: false, wait: "answer", params: none },

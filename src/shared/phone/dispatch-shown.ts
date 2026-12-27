@@ -3,6 +3,7 @@ import type { AgentSetting } from "../agent";
 import { applyModelChoice } from "../agent-model";
 import { type DispatchIssue, dispatchPrompt } from "../dispatch";
 import { dispatchedCommand } from "../dispatch-offer";
+import { raceRunsOf } from "../race";
 import type { Workflow } from "../workflows";
 
 /** The words of the command a dispatched issue starts, the model and effort chosen among them, or null when nothing would start. */
@@ -17,14 +18,23 @@ export function startedWords(issue: DispatchIssue, agents: readonly AgentSetting
  * prompt where an agent takes the place of the workflow's own. The phone sends
  * the digest of what it showed, and the desktop refuses the dispatch when its
  * own settings and workflows now come to another. A digest, so that the
- * largest dispatch still fits one message. Null when nothing would start,
- * which the dispatch is refused for in its own words. Pure.
+ * largest dispatch still fits one message. A race's (issue 1324) is of the
+ * tool, model, and effort of each of its attempts, which is what its `timber
+ * arena new` says. Null when nothing would start, which the dispatch is
+ * refused for in its own words. Pure.
  */
 export function shownStart(issue: DispatchIssue, agents: readonly AgentSetting[], workflow: Workflow | null): string | null {
+	if (issue.racers !== undefined) {
+		const runs = raceRunsOf(issue.racers, agents);
+		return runs === null ? null : digestOf(runs);
+	}
 	const words = startedWords(issue, agents, workflow);
 	if (words === null) return null;
-	const prompt = issue.agent === null ? "" : dispatchPrompt(workflow);
-	const hash = nacl.hash(new TextEncoder().encode(JSON.stringify([words, prompt])));
+	return digestOf([words, issue.agent === null ? "" : dispatchPrompt(workflow)]);
+}
+
+function digestOf(value: unknown): string {
+	const hash = nacl.hash(new TextEncoder().encode(JSON.stringify(value)));
 	return Array.from(hash.slice(0, SHOWN_BYTES), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 

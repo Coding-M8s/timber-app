@@ -55,6 +55,7 @@ describe("the allowlist", () => {
 			"hello",
 			"inspectArena",
 			"listArenaModels",
+			"listArenaTools",
 			"listArenas",
 			"listBranches",
 			"listChops",

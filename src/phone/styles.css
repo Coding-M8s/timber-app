@@ -6715,6 +6715,101 @@ textarea.plan-field {
 	background: var(--line);
 }
 
+/* A race (issue 1324): its box under a ticked issue, then each agent with its model and effort. */
+.dispatch-race {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-height: 44px;
+	font-size: 14px;
+}
+
+.dispatch-race input {
+	flex: none;
+	width: 18px;
+	height: 18px;
+	margin: 0;
+	accent-color: var(--ahead);
+}
+
+.dispatch-racers,
+.dispatch-racer {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.dispatch-racers {
+	gap: 16px;
+}
+
+.dispatch-racers .field-input,
+.dispatch-racers .button-second {
+	flex: none;
+	min-height: 44px;
+	height: 44px;
+}
+
+/* A race's one card on the board (issue 1324): as tall as its agents need while the board is stacked. */
+.worker-card.race-card {
+	aspect-ratio: auto;
+}
+
+.race-body {
+	position: relative;
+	flex: 1 1 auto;
+	min-height: 0;
+	padding: 0 12px;
+	border-top: 1px solid var(--line);
+}
+
+.race-members {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.race-member + .race-member {
+	border-top: 1px solid var(--line);
+}
+
+.race-member-line {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 44px;
+	padding: 4px 0;
+}
+
+.race-member-name {
+	flex: 1 1 0;
+	min-width: 0;
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+
+.race-member-line .button-small {
+	flex: none;
+	height: 44px;
+	color: var(--text);
+}
+
+/* What one of them asks sits under its line, and the card's own body scrolls. */
+.race-member .worker-screen.worker-asks {
+	flex: none;
+	margin: 0 -12px;
+	overflow: visible;
+}
+
+.race-recommended {
+	margin: 0;
+	padding: 8px 0;
+	border-top: 1px solid var(--line);
+	font-size: 12px;
+	color: var(--text-2);
+	overflow-wrap: anywhere;
+}
+
 @media (orientation: landscape) and (max-height: 500px) and (min-width: 560px) {
 	.worker-dispatch {
 		flex: none;
@@ -6729,6 +6824,12 @@ textarea.plan-field {
 	.worker-command {
 		flex: 1 1 0;
 		min-height: 0;
+		overflow-y: auto;
+	}
+
+	/* A race's card is a square too, and its agents scroll inside it. */
+	.race-body {
+		flex: 1 1 0;
 		overflow-y: auto;
 	}
 

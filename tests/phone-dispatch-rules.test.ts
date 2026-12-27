@@ -1,4 +1,3 @@
-import { readDispatchParams } from "../src/shared/phone/dispatch-params";
 import { describe, expect, test } from "bun:test";
 import { shownStart } from "../src/shared/phone/dispatch-shown";
 import { NOT_LISTED_TO_DISPATCH, ORCHESTRATION_OFF, dispatchHandlers } from "../src/bun/phone-dispatch";
@@ -164,7 +163,8 @@ describe("what the desktop runs for a phone", () => {
 	test("a phone is told a saved agent's name, command, kind, and whether it is found, and nothing else (issue 1237)", () => {
 		const setting = { name: "Claude work", command: "claude-work", agent: "claude" as const, configFolder: "~/work", planLimits: false as const };
 		const told = dispatchAgentsOf([setting], [{ name: "Claude work", command: "claude-work", lookup: { state: "found", path: "/home/someone/bin/claude-work" } }]);
-		expect(told).toStrictEqual([{ name: "Claude work", command: "claude-work", agent: "claude", lookup: { state: "found", path: "" } }]);
+		// That it has a config folder of its own is said, since that keeps it out of a race (issue 1324), and never where.
+		expect(told).toStrictEqual([{ name: "Claude work", command: "claude-work", agent: "claude", ownFolder: true, lookup: { state: "found", path: "" } }]);
 	});
 
 	test("Start now and Remove are the window's own", async () => {
@@ -210,8 +210,50 @@ describe("a phone's model and effort", () => {
 	});
 });
 
-// A race (issue 1244) starts at the desktop: a phone's request names one agent an issue, and nothing else.
-test("a phone cannot ask for a race", () => {
-	const raced = { tracker: "github", key: "51", workflow: null, agent: null, racers: [{ agent: "Codex" }, { agent: "Codex" }], shown: "x" };
-	expect(() => readDispatchParams({ repository: R, issues: [raced] })).toThrow("racers");
+describe("a phone's race (issue 1324)", () => {
+	const dispatch = (params: unknown) => PHONE_METHODS.dispatchIssues.params(params);
+	const racers = [{ agent: "Codex" }, { agent: "Codex", model: "gpt-6.2-sol", effort: "high" }];
+	const race = (change: Partial<DispatchIssue> = {}) => one({ agent: null, racers, ...change });
+
+	test("a request names its agents, each with any model and effort", () => {
+		const request = { repository: R, issues: [sent({ agent: null, racers })] };
+		expect(dispatch(request)).toEqual({ ok: true, value: request });
+	});
+
+	test("agents that cannot be read, are too few or too many, or stand beside one agent are refused", () => {
+		const refused = (issue: object) => expect(dispatch({ repository: R, issues: [{ ...sent({ agent: null, racers }), ...issue }] })).toMatchObject({ ok: false });
+		for (const bad of [undefined, null, "Codex", [], [racers[0]], Array(9).fill(racers[0])]) refused({ racers: bad });
+		for (const bad of [null, "Codex", {}, { agent: "" }, { agent: " " }, { agent: 7 }, { agent: "x".repeat(MAX_NAME_LENGTH + 1) }, { agent: "Codex", model: 7 }, { agent: "Codex", model: "--yolo" }, { agent: "Codex", effort: "High" }, { agent: "Codex", command: "rm" }]) refused({ racers: [racers[0], bad] });
+		for (const beside of [{ agent: "Codex" }, { workflow: "implement" }, { model: "opus" }, { effort: "high" }, { from: {} }]) refused(beside);
+	});
+
+	test("the digest is of what the arena runs, so another model, effort, or agent changes it", () => {
+		const agents = [{ name: "Codex", command: "codex" }, { name: "Claude Code", command: "claude" }];
+		const of = (list: NonNullable<DispatchIssue["racers"]>, saved = agents) => shownStart(race({ racers: list }), saved, null);
+		expect(of(racers)).toMatch(/^[0-9a-f]{16}$/);
+		expect(of(racers)).toBe(of(structuredClone(racers)));
+		expect(of([racers[0]!, racers[0]!])).not.toBe(of(racers));
+		expect(of([racers[0]!, { agent: "Claude Code" }])).not.toBe(of(racers));
+		expect(of(racers, [{ name: "Codex", command: "codex --model gpt-6.2" }])).not.toBe(of(racers));
+		// One that cannot race has nothing to show, and the desktop's own rules refuse it in their words.
+		expect(of(racers, [{ name: "Codex", command: "codex --search" }])).toBeNull();
+	});
+
+	test("a race of listed issues is the window's own, and one whose command changed or whose agent is not there starts nothing", async () => {
+		const { handlers, ran, now, refused } = setUp();
+		const request = { repository: R, issues: shown([race()]) };
+		expect(await handlers.dispatchIssues(request)).toEqual({ outcome: "started" });
+		expect(ran.splice(0)).toEqual([request]);
+		expect(await refused([race({ racers: [{ agent: "Codex" }, { agent: "Gone" }] })])).toBe("Gone is not an agent the desktop can start. Nothing was started.");
+		const before = shown([race()]);
+		now.command = "codex --model gpt-6.2-sol";
+		expect(await handlers.dispatchIssues({ repository: R, issues: before })).toEqual({ outcome: "refused", message: "What the race for 51 starts changed at the desktop. Read the commands again. Nothing was started." });
+		expect(ran).toEqual([]);
+	});
+
+	test("a phone removed while the desktop reads starts no race", async () => {
+		const removed = setUp();
+		removed.now.duringReads = () => void (removed.now.gone = "This phone is not connected. Connect again.");
+		expect(await removed.refused([race()])).toBe("This phone is not connected. Connect again.");
+	});
 });

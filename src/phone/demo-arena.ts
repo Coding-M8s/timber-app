@@ -34,9 +34,10 @@ const SAMPLE_CHANGES: Record<string, MockFileChange[]> = {
 
 /**
  * Makes the arena, saves each attempt's base so its changes since the base can be listed, gives each its sample
- * changes, and opens the two agents' sessions: Codex working and Claude Code done. Returns nothing; the engine keeps it.
+ * changes, and opens the two agents' sessions: Codex working and Claude Code done. Returns those two attempts, which
+ * the demo's Dispatch keeps as a race (issue 1324).
  */
-export async function addSampleArena(engine: MockEngine, repository: Repository): Promise<void> {
+export async function addSampleArena(engine: MockEngine, repository: Repository): Promise<{ label: string; path: string }[]> {
 	const made = await engine.newArena({
 		repository: repository.path, name: DEMO_ARENA, task: "Retry the request with a backoff.",
 		groups: [
@@ -59,6 +60,7 @@ export async function addSampleArena(engine: MockEngine, repository: Repository)
 	if (codex.outcome !== "opened" || claude.outcome !== "opened") throw new Error("The demo could not open its sample arena's agents.");
 	engine.agentStatus(codex.session.id, "state=working");
 	engine.agentStatus(claude.session.id, "state=done");
+	return [working!, done!];
 }
 
 /**
