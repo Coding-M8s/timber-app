@@ -1,9 +1,7 @@
 import { type CrewAnswerRequest, type CrewAnswerResult, type CrewAnswerer, type CrewCommandRequest, type CrewQuestion, HELD_FOR_ORCHESTRATOR, NOT_ORCHESTRATOR, answeredAlready, crewRefusalFile, whyNotAnswer } from "../../shared/crew";
-import type { CrewPlanRunner } from "../../shared/crew-plan-runner";
-import { workerAnswer } from "../../shared/dispatch";
-import type { DispatchRunner } from "../../shared/dispatch-runner";
-import { isRunningOrchestrator } from "../../shared/orchestrator";
+import { leadsRepository } from "../../shared/orchestrator";
 import type { Engine } from "../../shared/engine";
+import type { Orchestration } from "../../shared/orchestration-wiring";
 import type { TerminalChange, TerminalSession } from "../../shared/terminal";
 
 /** What a test or the browser's console does in place of an agent that runs `timber crew ask`. */
@@ -28,9 +26,6 @@ export interface CrewControls {
 	reportCrew(session: string, text: string): Promise<boolean>;
 }
 
-type Runner = Pick<CrewPlanRunner, "command" | "present" | "judge">;
-type Said = DispatchRunner["said"];
-
 /** A command without the id the app's side of it gets. */
 export type MockCrewCommand = CrewCommandRequest extends infer Each ? Each extends CrewCommandRequest ? Omit<Each, "id"> : never : never;
 
@@ -46,11 +41,10 @@ export function createMockCrew(
 	answer(request: CrewAnswerRequest, from: CrewAnswerer): Promise<CrewAnswerResult>;
 	/** Tell the questions again, as a change of who may answer them needs. */
 	retell(): void;
-	/** What answers the commands, once it is made, whether Orchestration is on, and what keeps a worker's words. */
-	answers(runner: Runner, enabled: () => boolean, said: Said): void;
+	/** What hears the folders, once it is made, and whether Orchestration is on. */
+	answers(heard: Orchestration["crew"], enabled: () => boolean): void;
 } {
-	let runner: Runner | null = null;
-	let said: Said | null = null;
+	let runner: Orchestration["crew"] | null = null;
 	const answeredBy = new Map<string, CrewAnswerer>();
 	let shows = () => false;
 	const commands = new Map<string, { session: string; repository: string; request: CrewCommandRequest; orchestrator: boolean }>();
@@ -85,7 +79,7 @@ export function createMockCrew(
 		answeredBy.set(id, from);
 		questions = questions.filter(question => question !== open);
 		await changed();
-		await said?.(open.repository, open.path, { lastAnswer: workerAnswer({ id, by: from, question: open.text, text: text.trim() }) });
+		await runner?.answered(open, from, text.trim());
 		return { outcome: "sent" };
 	}
 
@@ -98,8 +92,8 @@ export function createMockCrew(
 		},
 		async reportCrew(id, text) {
 			const session = await running(id);
-			if (session === null || said === null) return false;
-			await said(session.repository, session.path, { report: text });
+			if (session === null || runner === null) return false;
+			await runner.report(session, text);
 			return true;
 		},
 		async askCrew(id, text, waiting = true) {
@@ -117,10 +111,9 @@ export function createMockCrew(
 		crewAnswers: () => structuredClone(answers),
 		questions: () => structuredClone(questions),
 		has: session => seen.has(session) && !ended.has(session),
-		answers(made, enabled, keep) {
-			runner = made;
+		answers(heard, enabled) {
+			runner = heard;
 			shows = enabled;
-			said = keep;
 		},
 		async crewCommand(id, command) {
 			const session = await running(id);
@@ -129,7 +122,7 @@ export function createMockCrew(
 			const request = { ...command, id: asked.toString(16).padStart(32, "0") } as CrewCommandRequest;
 			seen.add(id);
 			repositories.set(id, session.repository);
-			commands.set(request.id, { session: id, repository: session.repository, request, orchestrator: isRunningOrchestrator(session) && session.path === session.repository });
+			commands.set(request.id, { session: id, repository: session.repository, request, orchestrator: leadsRepository(session) });
 			return request.id;
 		},
 		async crewReply(id) {

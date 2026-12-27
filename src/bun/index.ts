@@ -125,16 +125,10 @@ import { connectToastHost } from "./windows-toasts";
 import { createWindowReveal } from "./window-reveal";
 import { createWorktreeCommands } from "./worktree-commands";
 import { createDispatchedWorkers } from "./dispatched-workers";
-import { dispatchesForPhone, workerAnswer } from "../shared/dispatch";
-import { resumeAfterSave } from "../shared/dispatch-offer";
-import type { DispatchRunner } from "../shared/dispatch-runner";
-import type { FollowUpRunner } from "../shared/follow-up-runner";
-import type { OrchestratorSwitchRunner } from "../shared/orchestrator-switch-runner";
-import type { ReviewLoopRunner } from "../shared/review-loop-runner";
-import type { WorkerLimitRunner } from "../shared/worker-limit-runner";
-import type { CrewPlanRunner } from "../shared/crew-plan-runner";
+import { dispatchesForPhone } from "../shared/dispatch";
+import type { Orchestration } from "../shared/orchestration-wiring";
 import { type EngineCoreParts, createEngineCore, windowRequests } from "./engine-core";
-import { createCrewPlans, createDispatches, createFollowUps, createListParts, createOrchestratorSwitches, createReviewLoops, createScorecard, createSessionParts, createWakes, createWorkerLimits } from "./engine-parts";
+import { createAppOrchestration, createListParts, createSessionParts, createWakes } from "./engine-parts";
 import { createBackupCommands } from "./backups";
 import { createArenaCommands } from "./arenas";
 import { createAgentWorktreeParents, createAgentWorktreeReader } from "./agent-worktrees";
@@ -368,18 +362,11 @@ const events = createEventHub({
  * takes the sessions over and hands them to its window. `terminals` is made further down; no save runs before it is.
  */
 const sessionsFile = sessionsFilePath(settingsFile);
-/** Dispatch, made further down (issue 1092). What is heard before then needs no look: every queue is looked at once the kept sessions are known. */
-let madeDispatches: DispatchRunner | null = null;
-/** The orchestrator's plan (issue 1238), made with Dispatch. A crew command heard before then is asked again at the next beat. */
-let madeCrewPlans: CrewPlanRunner | null = null;
-/** The follow-ups that wait for workers (issue 1239), made with Dispatch. What is heard before then is looked at once the kept sessions are known. */
-let madeFollowUps: FollowUpRunner | null = null;
-/** Who takes over a worker stopped at a plan limit (issue 1247), made after the follow-ups. */
-let madeWorkerLimits: WorkerLimitRunner | null = null;
-/** The switch of an orchestrator (issue 1249), made after the orchestrator's plan. */
-let madeOrchestratorSwitches: OrchestratorSwitchRunner | null = null;
-/** The review loop (issue 1245), made after what it asks. */
-let madeReviewLoops: ReviewLoopRunner | null = null;
+/**
+ * The runners of Orchestration, made further down (see ../shared/orchestration-wiring.ts). What is heard before then needs no
+ * look: every queue is looked at once the kept sessions are known, and a crew command is asked again at the next beat.
+ */
+let madeOrchestration: Orchestration | null = null;
 const sessionLayout = createSessionLayout({
 	file: sessionsFile,
 	owner: createSessionsOwner({ file: sessionsFile }),
@@ -399,7 +386,7 @@ const sessionLayout = createSessionLayout({
 	sleepingChanged: worktrees => {
 		events.tellPhone("sleepingChanged", { worktrees });
 		// A sleeping chip that was closed frees its worker's place (issue 1092). Later, as this can be heard while a session is taken over.
-		queueMicrotask(() => madeDispatches?.resume(false));
+		queueMicrotask(() => madeOrchestration?.placesFreed());
 	},
 	// A phone lists the sleeping sessions of a worktree (issue 1164).
 	sleepingSessionsChanged: () => events.tellPhone("sleepingSessionsChanged", {}),
@@ -420,7 +407,7 @@ const layoutUntilQuit = {
 		quitting = false;
 		sessionLayout.resume();
 		// Places freed meanwhile were not heard.
-		madeDispatches?.resume(false);
+		madeOrchestration?.placesFreed();
 	},
 };
 /*
@@ -606,7 +593,7 @@ const fetcher = createFetcher({
 		events.tell("fetchChanged", status);
 		const before = lastFetches.get(status.repository);
 		lastFetches.set(status.repository, status);
-		if (fetchEnded(before, status)) madeDispatches?.fetched(status.repository);
+		if (fetchEnded(before, status)) madeOrchestration?.fetched(status.repository);
 	},
 	marks: await savedForcePushes.load(),
 	saveMarks: marks => void savedForcePushes.save(marks),
@@ -674,8 +661,7 @@ function marked(repository: Repository, marks: ForcePushMarks[string] | undefine
 
 /** Drop the dispatched workers whose worktree is gone, and tell the window, which would else show one on a new worktree at the same path. */
 async function forgetRemovedWorkers(listed: readonly Repository[], mark: number): Promise<void> {
-	for (const path of await dispatchedWorkers.forgetRemoved(listed, mark)) dispatches.workersChanged(path);
-	dispatches.listed(goodListings(listed));
+	orchestration.listed(goodListings(listed), await dispatchedWorkers.forgetRemoved(listed, mark));
 }
 
 /** Every listed repository with its force-push marks: what the window's `listRepositories` answers, and a phone's too. */
@@ -734,7 +720,7 @@ async function afterRepositoryRemoved(path: string): Promise<void> {
 	reviewsSeen.remove(path);
 	slackBots.forget(path);
 	botOverviews.forget(path);
-	dispatches.forget(path);
+	orchestration.repositoryRemoved(path);
 	await watchRepositories();
 }
 
@@ -1079,12 +1065,12 @@ const { fileChanges, terminals, crew, commitHistory, trialSections, textSearch: 
 	crew: {
 		mapFile: join(dirname(settingsFile), "crew-folders.json"),
 		enabled: async () => (await preferences.load()).showOrchestration,
-		command: async (caller, request) => madeCrewPlans === null ? null : madeCrewPlans.command(caller, request),
-		present: (caller, ids) => madeCrewPlans?.present(caller, ids),
+		command: async (caller, request) => madeOrchestration === null ? null : madeOrchestration.crew.command(caller, request),
+		present: (caller, ids) => madeOrchestration?.crew.present(caller, ids),
 		// Who may answer each question, the answers given, and the workers' reports (issue 1242).
-		judge: async question => madeCrewPlans === null ? {} : madeCrewPlans.judge(question),
-		answered: async ({ repository, path, id, text: question }, by, text) => madeDispatches?.said(repository, path, { lastAnswer: workerAnswer({ id, by, question, text }) }),
-		report: async ({ repository, path }, report) => madeDispatches?.said(repository, path, { report }),
+		judge: async question => madeOrchestration === null ? {} : madeOrchestration.crew.judge(question),
+		answered: async (question, by, text) => madeOrchestration?.crew.answered(question, by, text),
+		report: async (place, report) => madeOrchestration?.crew.report(place, report),
 		onChange: questions => {
 			events.tellWindow("crewQuestionsChanged", questions);
 			// As for Dispatch: a phone hears only while Orchestration is on (issue 1236).
@@ -1144,17 +1130,7 @@ const { fileChanges, terminals, crew, commitHistory, trialSections, textSearch: 
 		onActive: session => {
 			if (session.kind === "terminal") typedWatch.active(session.id);
 		},
-		// A worker sent back gives its place up with its turn, and what waits for it goes (issue 1239).
-		onTurn: (session, turn) => {
-			// A reviewer's turn is not its worker's (issue 1245).
-			if (session.reviewer === true) return madeReviewLoops?.reviewerTurn(session.repository, session.path, turn);
-			madeDispatches?.turn(session.repository, session.path, turn);
-			madeWorkerLimits?.turn(session.repository, session.path, turn);
-			if (turn !== "working") madeFollowUps?.ready(session.path);
-			void madeOrchestratorSwitches?.look(session.repository);
-			madeReviewLoops?.turn(session.repository, session.path, turn);
-			void madeFollowUps?.look(session.repository);
-		},
+		onTurn: (session, turn) => madeOrchestration?.turn(session, turn),
 		// A bell pushes phones on its own switch, for any session, a plain shell too, and also with the desktop in front (issue 825).
 		onBell: session => {
 			const notice = phoneBells.rang(session, phonePairing.enabled() && phonePairing.notifyBell(), Date.now());
@@ -1177,36 +1153,32 @@ const usage = createUsageReader({
 // What the window's readout was last given, which a paired phone shows (issue 1193): a phone's read never reaches `usage`.
 const shownLimits = createShownLimits(state => events.tellPhone("planLimitsChanged", state));
 void preferences.load().then(({ planLimitsColors }) => shownLimits.colorsSaved(planLimitsColors));
-/** Why another running copy of the app has the queue, or null when this one does. */
-function dispatchElsewhere(): string | null {
-	if (hostTaken || sessionLayout.elsewhere()) return "Another running copy of the app has the queue. Use that one, or close it and open this one again.";
-	return queuesElsewhere ? "This copy of the app opened while another one had the queue. Quit it and open it again to go on with the queue." : null;
-}
-// The workers Dispatch made, on their repository's entry in the settings file, and what makes them (issue 1091).
+// The workers Dispatch made, on their repository's entry in the settings file (issue 1091).
 const dispatchedWorkers = createDispatchedWorkers(settings);
 /** Whether Orchestration is on, as last saved: only then a phone hears where Dispatch stands (issue 1093), and the crew questions. */
 let orchestrationShown = false;
 void preferences.load().then(({ showOrchestration }) => (orchestrationShown = showOrchestration));
-const dispatches = createDispatches({ repositories, preferences, terminals }, {
+const readPullRequestHistory = createPullRequestHistoryReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
+const readCheckLog = createCheckLogReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
+// Dispatch and what works on its workers, linked in ../shared/orchestration-wiring.ts.
+const orchestration = createAppOrchestration({ repositories, preferences, terminals, crew }, {
 	saved: dispatchedWorkers,
 	create: request => worktrees.create(request),
 	workflows: repository => workflows.list(repository),
 	setupWait: repository => readSetupWait(repository),
-	tell: state => {
-		madeCrewPlans?.dispatchTold(state);
-		void madeFollowUps?.look(state.repository);
-		void madeWorkerLimits?.look(state.repository);
-		void madeReviewLoops?.look(state.repository);
-		events.tell("dispatchesChanged", state);
-		if (orchestrationShown) events.tellPhone("dispatchesTold", dispatchesForPhone(state));
-	},
 	changed: heard,
 	setMergeBase: createMergeBaseWriter(gitRunner),
 	// The kept sessions are known before anything is counted as ended.
-	ready: () => keptSessionsKnown && !quitting && !hostTaken && !queuesElsewhere,
-	elsewhere: () => dispatchElsewhere(),
+	copy: {
+		sessionsKnown: () => keptSessionsKnown,
+		quitting: () => quitting,
+		hostTaken: () => hostTaken,
+		sessionsElsewhere: () => sessionLayout.elsewhere(),
+		openedElsewhere: () => queuesElsewhere,
+	},
 	sleeping: () => sessionLayout.sleepingAgents(),
 	sleepingOrchestrators: () => sessionLayout.sleepingOrchestrators(),
+	sleepingOrchestratorWorktrees: () => sessionLayout.sleepingOrchestratorWorktrees(),
 	usage,
 	listIssues: request => issueLists.list(request),
 	readIssueDetails: request => issueDetails.read(request),
@@ -1214,114 +1186,34 @@ const dispatches = createDispatches({ repositories, preferences, terminals }, {
 	// A race (issue 1244) runs as an arena, and its issue is assigned by the tracker's update.
 	arenas: { list: repository => coloredArenas.list(repository), tools: repository => arenas.tools(repository), create: request => coloredArenas.create(request) },
 	updateIssue: (repository, key, update) => bots.updateIssue(repository, key, update),
-	sendBacks: async repository => madeFollowUps?.look(repository),
-	reviews: async repository => madeReviewLoops?.look(repository),
-});
-/** Every read of the pull requests, a phone's too, also tells Dispatch which workers have one (issue 1092). */
-async function readPullRequestsHeard(repository: string) {
-	const startedAt = Date.now();
-	const list = await pullRequests.read(repository);
-	// First, so a worker's rounds are noted before anything this read sets off (issue 1248).
-	void scorecard.pullRequestsRead(repository, list).catch(() => {});
-	// A failing check goes back to its worker (issue 1246), beside the answer.
-	void madeFollowUps?.checksRead(repository, list, startedAt).catch(() => {});
-	crewPlans.pullRequestsRead(repository, list);
-	dispatches.pullRequestsRead(repository, list);
-	workerLimits.pullRequestsRead(repository, list);
-	reviewLoops.pullRequestsRead(repository, list);
-	return list;
-}
-// What each model did, from the pull requests of the workers Dispatch made (issue 1248).
-const scorecard = createScorecard({ repositories, preferences }, {
-	saved: dispatchedWorkers,
-	workflows: repository => workflows.list(repository),
-	history: createPullRequestHistoryReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) }),
-	elsewhere: () => dispatchElsewhere(),
-});
-// What waits to be typed into a worker, by the person or the orchestrator (issue 1239).
-const followUps = createFollowUps({ repositories, preferences, terminals }, {
-	saved: dispatchedWorkers,
-	dispatch: dispatches,
-	ready: () => keptSessionsKnown && !quitting && !hostTaken && !queuesElsewhere,
-	elsewhere: () => dispatchElsewhere(),
-	sleeping: () => sessionLayout.sleepingAgents(),
-	tell: list => {
-		events.tell("followUpsChanged", list);
-		// A message removed or typed moves a review loop on.
-		void madeReviewLoops?.look(list.repository);
-	},
-	checkLog: createCheckLogReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) }),
-	// The window reads them again, also while it is hidden, and that read is heard above.
+	createIssue: (repository, request) => issueCreator.create(repository, request),
+	trackers: repository => issueTrackers.read(repository),
+	readPullRequests: repository => pullRequests.read(repository),
+	history: readPullRequestHistory,
+	readReview: request => reviewArtifacts.read(request),
+	checkLog: readCheckLog,
+	// The window reads them again, also while it is hidden, and that read is heard.
 	readAgain: repository => events.tellWindow("pullRequestsChanged", { repository }),
 	tellStuck(_repository, worktree, pull) {
 		if (!alertSettings.notify) return;
 		desktopNotices.show(stuckChecksNotice(worktree, pull), { withSound: false });
 	},
-});
-// A worker whose agent stopped at its plan limit, and who takes over (issue 1247).
-const workerLimits = createWorkerLimits({ repositories, preferences, terminals, crew }, {
-	saved: dispatchedWorkers,
-	dispatch: dispatches,
-	followUps,
-	workflows: repository => workflows.list(repository),
-	readPullRequests: repository => pullRequests.read(repository),
-	ready: () => keptSessionsKnown && !quitting && !hostTaken && !queuesElsewhere,
-	elsewhere: () => dispatchElsewhere(),
-	sleeping: () => sessionLayout.sleepingAgents(),
-	sleepingOrchestrators: () => sessionLayout.sleepingOrchestrators(),
-	usage,
-	tell: list => events.tell("workerLimitsChanged", list),
-});
-madeWorkerLimits = workerLimits;
-// A reviewer for each worker of an approved plan, and the worker sent back with what it found (issue 1245).
-const reviewLoops = createReviewLoops({ repositories, preferences, terminals, crew }, {
-	saved: dispatchedWorkers,
-	dispatch: dispatches,
-	followUps,
-	workerLimits,
-	readPullRequests: repository => readPullRequestsHeard(repository),
-	readReview: request => reviewArtifacts.read(request),
-	ready: () => keptSessionsKnown && !quitting && !hostTaken && !queuesElsewhere,
-	elsewhere: () => dispatchElsewhere(),
-	sleepingOrchestrators: () => sessionLayout.sleepingOrchestrators(),
-	usage,
-	tell: list => events.tell("reviewLoopsChanged", list),
-});
-madeReviewLoops = reviewLoops;
-// The orchestrator's plan, which hands its tasks to Dispatch's queue (issue 1238).
-const crewPlans = createCrewPlans({ repositories, preferences, terminals, crew }, {
-	saved: dispatchedWorkers,
-	dispatch: dispatches,
-	elsewhere: () => dispatchElsewhere(),
-	createIssue: (repository, request) => issueCreator.create(repository, request),
-	trackers: repository => issueTrackers.read(repository),
-	usage,
-	followUps,
-	sleeping: () => sessionLayout.sleepingAgents(),
-	tell: view => {
-		void madeWorkerLimits?.look(view.repository);
-		void madeOrchestratorSwitches?.look(view.repository);
-		void madeReviewLoops?.look(view.repository);
-		// An approval or Pause decides which of the orchestrator's messages, and which failing checks, go.
-		void madeFollowUps?.look(view.repository);
-		events.tellWindow("crewPlanChanged", view);
-		if (orchestrationShown) events.tellPhone("crewPlanChanged", view);
+	tell: {
+		dispatches: state => {
+			events.tell("dispatchesChanged", state);
+			if (orchestrationShown) events.tellPhone("dispatchesTold", dispatchesForPhone(state));
+		},
+		followUps: list => events.tell("followUpsChanged", list),
+		workerLimits: list => events.tell("workerLimitsChanged", list),
+		reviewLoops: list => events.tell("reviewLoopsChanged", list),
+		crewPlan: view => {
+			events.tellWindow("crewPlanChanged", view);
+			if (orchestrationShown) events.tellPhone("crewPlanChanged", view);
+		},
+		orchestratorSwitch: view => events.tell("orchestratorSwitchChanged", view),
 	},
 });
-madeCrewPlans = crewPlans;
-const orchestratorSwitches = createOrchestratorSwitches({ repositories, preferences, terminals, crew }, {
-	saved: dispatchedWorkers,
-	crewPlans,
-	// As for Dispatch: the kept sessions are known before one is closed or started.
-	ready: () => keptSessionsKnown && !quitting && !hostTaken && !queuesElsewhere,
-	elsewhere: () => dispatchElsewhere(),
-	sleeping: () => sessionLayout.sleepingOrchestratorWorktrees(),
-	usage,
-	tell: view => events.tell("orchestratorSwitchChanged", view),
-});
-madeOrchestratorSwitches = orchestratorSwitches;
-madeFollowUps = followUps;
-madeDispatches = dispatches;
+madeOrchestration = orchestration;
 // Turning a recorded clip into words on this computer (issue 922), off until the person turns it on in Settings, Speech.
 // Neither the audio nor the words are ever logged.
 const speechModel = createSpeechModelStore({ folder: speechFolder(settingsFile), model: SPEECH_MODEL });
@@ -1352,13 +1244,14 @@ const engineParts: EngineCoreParts = {
 	fileOverlaps,
 	phone: phoneParts,
 	worktrees,
-	dispatches,
-	crewPlans,
-	followUps,
-	workerLimits,
-	orchestratorSwitches,
-	reviewLoops,
-	scorecard,
+	orchestration,
+	dispatches: orchestration.dispatches,
+	crewPlans: orchestration.crewPlans,
+	followUps: orchestration.followUps,
+	workerLimits: orchestration.workerLimits,
+	orchestratorSwitches: orchestration.orchestratorSwitches,
+	reviewLoops: orchestration.reviewLoops,
+	scorecard: orchestration.scorecard,
 	speech,
 	keyPlaces,
 	unlockKeys: createKeyUnlock(Object.values(keyFiles), keyPlaces, () => followLateKeys()),
@@ -1401,7 +1294,7 @@ const engineParts: EngineCoreParts = {
 		readIssue: request => issues.read(request),
 		// Read-only, as listIssues: one issue's description, comments, and priority for its details panel (see ./issue-details.ts).
 		readIssueDetails: request => issueDetails.read(request),
-		readPullRequests: repository => readPullRequestsHeard(repository),
+		readPullRequests: repository => orchestration.readPullRequests(repository),
 		// Read-only: comments are other people's text, so the answer is never logged (see ./pull-request-comments.ts).
 		readPullRequestComments: request => pullRequestComments.read(request),
 		fetchStatuses: async () => fetcher.statuses(),
@@ -1423,14 +1316,7 @@ const engineParts: EngineCoreParts = {
 		shownLimits.colorsSaved(after.planLimitsColors);
 		applyZoom(after.zoom);
 		applyAlertPreferences(after);
-		// Turned on again, Orchestration lets the queues go on; the saved agents and their sign-ins decide what Dispatch holds back.
-		const resumed = resumeAfterSave(before, after);
-		if (resumed !== null) dispatches.resume(resumed.reread);
-		// The provider rules and Orchestration's switch decide what may be typed.
-		followUps.lookAll();
-		workerLimits.lookAll();
-		orchestratorSwitches.lookAll();
-		reviewLoops.lookAll();
+		orchestration.preferencesSaved(before, after);
 		followSpeechSwitch(speech, before, after);
 		recordings.turn(after.recordTerminals);
 		graphemes = after.terminalGraphemes;
@@ -1983,10 +1869,7 @@ if (hostClient !== null) {
 		const seen = { elsewhere: queuesElsewhere, attached: attached !== null, hostListens: existsSync(hostFolderPaths.socket), otherVersion: hostClient.otherVersion(), foreign: hostClient.foreign() };
 		if (knowsKeptSessions(seen)) crew.cleanup(new Set(terminals.list().map(session => session.id)));
 		keptSessionsKnown = true;
-		dispatches.resume(true);
-		workerLimits.lookAll();
-		orchestratorSwitches.lookAll();
-		reviewLoops.lookAll();
+		orchestration.launched();
 	});
 	pushHostSettings();
 	void restarter.launch().then(launch => {
@@ -1996,10 +1879,7 @@ if (hostClient !== null) {
 } else {
 	if (!queuesElsewhere) crew.cleanup(new Set());
 	keptSessionsKnown = true;
-	dispatches.resume(true);
-	workerLimits.lookAll();
-	orchestratorSwitches.lookAll();
-	reviewLoops.lookAll();
+	orchestration.launched();
 }
 
 /* The saved theme is on the page before it is first drawn (see docs/architecture.md, "Themes"). */

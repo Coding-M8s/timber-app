@@ -1,0 +1,379 @@
+import { type AgentLocation, defaultAgent } from "./agent-lookup";
+import type { ChopInput } from "./open-request";
+import type { CrewAnswerer, CrewQuestion } from "./crew";
+import { type CrewPlanParts, type CrewPlanRunner, createCrewPlanRunner } from "./crew-plan-runner";
+import { roleFor } from "./crews";
+import { workerAnswer } from "./dispatch";
+import { resumeAfterSave } from "./dispatch-offer";
+import { type DispatchParts, type DispatchRunner, createDispatchRunner } from "./dispatch-runner";
+import type { AgentTurn, FollowUpSession } from "./follow-up";
+import { type FollowUpParts, type FollowUpRunner, createFollowUpRunner } from "./follow-up-runner";
+import type { Repository } from "./model";
+import { leadsRepository } from "./orchestrator";
+import { type OrchestratorSwitchParts, type OrchestratorSwitchRunner, createOrchestratorSwitchRunner } from "./orchestrator-switch-runner";
+import type { Preferences } from "./preferences";
+import type { PullRequestList } from "./pull-requests";
+import { publishesUnasked } from "./review-loop";
+import { type ReviewLoopParts, type ReviewLoopRunner, createReviewLoopRunner } from "./review-loop-runner";
+import { type ScorecardParts, type ScorecardRunner, createScorecardRunner } from "./scorecard-runner";
+import type { OpenTerminalRequest, OpenTerminalResult, TerminalChange, TerminalSession } from "./terminal";
+import { typedAgentIn } from "./worker-limit";
+import { type WorkerLimitParts, type WorkerLimitRunner, createWorkerLimitRunner } from "./worker-limit-runner";
+
+/*
+ * Orchestration wiring (issue 1331): the runners of Orchestration, built and
+ * linked in one place for the main process (../bun/engine-parts.ts), its
+ * engine contract suites, and the mock engine (../mainview/engine/mock.ts).
+ * Who hears which event is written here only. The two sides give the facts of
+ * their machine (`OrchestrationMachine`) and pass on each outside event once
+ * (`Orchestration`).
+ */
+
+/** What says whether this running copy of the app may act. */
+export interface CopyFacts {
+	/** Whether the sessions the host kept were taken over, at launch. */
+	sessionsKnown(): boolean;
+	/** Whether the app is quitting. */
+	quitting(): boolean;
+	/** Whether another window took the kept sessions. */
+	hostTaken(): boolean;
+	/** Whether another running copy owns the sessions now. */
+	sessionsElsewhere(): boolean;
+	/**
+	 * Whether another copy owned them when this one opened. That does not
+	 * change once the other quits: this one read the queues before that copy
+	 * changed them.
+	 */
+	openedElsewhere(): boolean;
+}
+
+/**
+ * The one "may this copy act". `ready`: the sessions are known and stay, so
+ * work may start and places be freed. `elsewhere`: why another copy has the
+ * queue, or null.
+ */
+export function copyChecks(copy: CopyFacts): { ready(): boolean; elsewhere(): string | null } {
+	return {
+		ready: () => copy.sessionsKnown() && !copy.quitting() && !copy.hostTaken() && !copy.openedElsewhere(),
+		elsewhere: () => {
+			if (copy.hostTaken() || copy.sessionsElsewhere()) return "Another running copy of the app has the queue. Use that one, or close it and open this one again.";
+			return copy.openedElsewhere() ? "This copy of the app opened while another one had the queue. Quit it and open it again to go on with the queue." : null;
+		},
+	};
+}
+
+/** The text sent to an agent as it starts. */
+export type StartPrompt = Extract<ChopInput, { kind: "prompt" }>;
+
+/** The facts of the machine the runners work on: nothing here links one runner to another. */
+export type OrchestrationMachine =
+	& Pick<DispatchParts, "saved" | "repositories" | "includes" | "find" | "known" | "programOf" | "workflows" | "setupWait" | "create" | "sleeping" | "setMergeBase" | "changed" | "planFor" | "accountFor" | "arenas" | "updateIssue" | "listIssues" | "readIssueDetails" | "searchIssues" | "clock">
+	& Pick<FollowUpParts, "type" | "checkLog" | "readAgain" | "tellStuck">
+	& Pick<WorkerLimitParts, "installed" | "changes" | "reportsSaved" | "readPullRequests" | "close">
+	& Pick<ReviewLoopParts, "readReview" | "questions" | "newId">
+	& Pick<CrewPlanParts, "createIssue" | "trackers" | "has" | "answer">
+	& Pick<ScorecardParts, "history">
+	& {
+		preferences(): Promise<Preferences>;
+		/** The sessions there are now. */
+		sessions(): readonly TerminalSession[];
+		/** The agents running in a worktree, the newest first, reviewers left out. */
+		agentsIn(worktree: string): FollowUpSession[];
+		/** Open a session, with what its new agent is sent. */
+		open(request: OpenTerminalRequest, prompt?: StartPrompt): Promise<OpenTerminalResult>;
+		/** The saved agents of the orchestrators that run. */
+		orchestratorAgents(): readonly string[];
+		/** The saved agents of the orchestrators that sleep. */
+		sleepingOrchestrators(): readonly string[];
+		/** The worktrees where an orchestrator sleeps, by `Worktree.id`. */
+		sleepingOrchestratorWorktrees(): readonly string[];
+		locateAgents(): Promise<readonly AgentLocation[]>;
+		/** The default agent picked for a repository, or null. */
+		agentPick(repository: string): Promise<string | null>;
+		copy: CopyFacts;
+		/** Who hears what a runner tells, outside the runners. */
+		tell: {
+			dispatches: DispatchParts["tell"];
+			followUps: FollowUpParts["tell"];
+			workerLimits: WorkerLimitParts["tell"];
+			reviewLoops: ReviewLoopParts["tell"];
+			crewPlan: CrewPlanParts["tell"];
+			orchestratorSwitch: OrchestratorSwitchParts["tell"];
+		};
+	};
+
+/** Where a crew command's session works: its repository and its worktree, each by its path. */
+interface Place {
+	repository: string;
+	path: string;
+}
+
+export interface Orchestration {
+	dispatches: DispatchRunner;
+	followUps: FollowUpRunner;
+	workerLimits: WorkerLimitRunner;
+	reviewLoops: ReviewLoopRunner;
+	crewPlans: CrewPlanRunner;
+	orchestratorSwitches: OrchestratorSwitchRunner;
+	scorecard: ScorecardRunner;
+	/** A terminal session changed. */
+	terminalChanged(change: TerminalChange): void;
+	/** A session's agent started a turn or ended one. */
+	turn(session: Pick<TerminalSession, "repository" | "path" | "reviewer">, turn: AgentTurn): void;
+	/** Read a repository's pull requests, telling every runner that needs them. Every read a person or a phone asks for is this one. */
+	readPullRequests(repository: string): Promise<PullRequestList>;
+	preferencesSaved(before: Preferences, after: Preferences): void;
+	/** The kept sessions were taken over at launch. */
+	launched(): void;
+	/** A sleeping agent was let go, or places freed meanwhile were not heard. */
+	placesFreed(): void;
+	/** A fetch of the repository ended. */
+	fetched(repository: string): void;
+	/** A listing worked. `forgotten` are the worktrees whose saved workers it dropped. */
+	listed(repositories: readonly Repository[], forgotten?: readonly string[]): void;
+	repositoryRemoved(repository: string): void;
+	/** What the crew folders hear and ask. */
+	crew: {
+		command: CrewPlanRunner["command"];
+		present: CrewPlanRunner["present"];
+		judge: CrewPlanRunner["judge"];
+		answered(question: CrewQuestion, from: CrewAnswerer, text: string): Promise<void>;
+		report(place: Place, report: string): Promise<void>;
+	};
+}
+
+export function createOrchestration(machine: OrchestrationMachine): Orchestration {
+	const { saved, repositories, includes, find, workflows, programOf, installed, planFor, accountFor, questions, close, newId, clock } = machine;
+	const { ready, elsewhere } = copyChecks(machine.copy);
+	const preferences = () => machine.preferences();
+	const enabled = async () => (await preferences()).showOrchestration;
+	const knownOrRead = async (repository: string) => await machine.known(repository) ?? find(repository);
+	const orchestrators = () => [...machine.orchestratorAgents(), ...machine.sleepingOrchestrators()];
+	const sessions = (worktree: string) => machine.agentsIn(worktree);
+	/** The session of a repository's running orchestrator, or null. */
+	const leadOf = (repository: string) => machine.sessions().find(session => session.repository === repository && leadsRepository(session))?.id ?? null;
+	/** Whether one of the worktrees named asleep, by `Worktree.id`, is the one at `path`. */
+	const asleepAmong = (sleeping: () => readonly string[]) => async (repository: string, path: string) => {
+		const worktree = (await machine.known(repository))?.worktrees.find(each => each.path === path);
+		return worktree !== undefined && sleeping().includes(worktree.id);
+	};
+	const asleep = asleepAmong(() => machine.sleeping());
+	const orchestratorAsleep = asleepAmong(() => machine.sleepingOrchestratorWorktrees());
+	const openBriefed = (request: OpenTerminalRequest, brief: string) => machine.open(request, { kind: "prompt", text: brief, brief: true });
+
+	const dispatches: DispatchRunner = createDispatchRunner({
+		saved, repositories, includes, find, programOf, workflows, planFor, accountFor, ready, elsewhere, orchestrators,
+		known: repository => machine.known(repository),
+		preferences,
+		setupWait: repository => machine.setupWait(repository),
+		create: request => machine.create(request),
+		open: (request, brief) => brief === undefined ? machine.open(request) : openBriefed(request, brief),
+		sessions: () => machine.sessions(),
+		sleeping: () => machine.sleeping(),
+		setMergeBase: (...args) => machine.setMergeBase(...args),
+		changed: repository => machine.changed(repository),
+		arenas: machine.arenas,
+		updateIssue: (...args) => machine.updateIssue(...args),
+		listIssues: request => machine.listIssues(request),
+		readIssueDetails: request => machine.readIssueDetails(request),
+		searchIssues: request => machine.searchIssues(request),
+		...clock && { clock },
+		tell(state) {
+			crewPlans.dispatchTold(state);
+			void followUps.look(state.repository);
+			void workerLimits.look(state.repository);
+			void reviewLoops.look(state.repository);
+			machine.tell.dispatches(state);
+		},
+		sendBacks: repository => followUps.look(repository),
+		reviews: repository => reviewLoops.look(repository),
+	});
+
+	const followUps: FollowUpRunner = createFollowUpRunner({
+		saved, repositories, includes, find, sessions, asleep, ready, elsewhere, enabled, newId,
+		dispatch: dispatches,
+		type: (...args) => machine.type(...args),
+		reviewing: async () => (await preferences()).reviewRounds > 0,
+		async rules() {
+			const { agentSignInKinds, agentFollowUpsOff } = await preferences();
+			return { agentSignInKinds, agentFollowUpsOff };
+		},
+		backgroundFetches: async () => (await preferences()).fetch.background,
+		checkLog: (...args) => machine.checkLog(...args),
+		readAgain: repository => machine.readAgain(repository),
+		tellStuck: (...args) => machine.tellStuck(...args),
+		...clock && { clock },
+		tell(list) {
+			machine.tell.followUps(list);
+			// A message removed or typed moves a review loop on.
+			void reviewLoops.look(list.repository);
+		},
+	});
+
+	const workerLimits: WorkerLimitRunner = createWorkerLimitRunner({
+		saved, repositories, includes, find, workflows, programOf, installed, planFor, accountFor, orchestrators, sessions, asleep, close, questions, ready, elsewhere, preferences,
+		dispatch: dispatches,
+		followUps,
+		known: knownOrRead,
+		// Its own read tells nobody, or a look would set off another.
+		readPullRequests: repository => machine.readPullRequests(repository),
+		typedAgent: worktree => machine.sessions().some(session => typedAgentIn(session, worktree)),
+		reviewerIn: worktree => machine.sessions().some(session => session.path === worktree && session.reviewer === true && session.state.kind === "running" && session.endedAgent === undefined),
+		open: openBriefed,
+		changes: (...args) => machine.changes(...args),
+		reportsSaved: () => machine.reportsSaved(),
+		...clock && { clock },
+		tell: list => machine.tell.workerLimits(list),
+	});
+
+	const reviewLoops: ReviewLoopRunner = createReviewLoopRunner({
+		saved, repositories, includes, find, programOf, installed, planFor, accountFor, orchestrators, sessions, close, questions, ready, elsewhere, preferences, newId,
+		dispatch: dispatches,
+		followUps,
+		workerLimits,
+		known: knownOrRead,
+		readPullRequests: repository => readPullRequests(repository),
+		reviewers: () => machine.sessions().filter(session => session.reviewer === true),
+		open: openBriefed,
+		readReview: request => machine.readReview(request),
+		...clock && { clock },
+		tell: list => machine.tell.reviewLoops(list),
+	});
+
+	const crewPlans: CrewPlanRunner = createCrewPlanRunner({
+		saved, includes, find, elsewhere, programOf, planFor, questions, sessions, asleep,
+		dispatch: dispatches,
+		followUps,
+		followUpsOff: async () => (await preferences()).agentFollowUpsOff,
+		agents: async () => (await preferences()).agents,
+		signInKinds: async () => (await preferences()).agentSignInKinds,
+		implementer: async repository => roleFor((await preferences()).crews, repository, "implementer"),
+		reviewer: async repository => roleFor((await preferences()).crews, repository, "reviewer"),
+		async reviewing() {
+			const { reviewRounds, agentReviews } = await preferences();
+			return { rounds: reviewRounds, unasked: publishesUnasked(agentReviews) };
+		},
+		async defaultAgent(repository) {
+			const [{ agents }, locations, pick] = await Promise.all([preferences(), machine.locateAgents(), machine.agentPick(repository)]);
+			return defaultAgent(agents, locations, pick)?.name ?? null;
+		},
+		createIssue: (...args) => machine.createIssue(...args),
+		trackers: repository => machine.trackers(repository),
+		answerers: async () => (await preferences()).crewAnswerers,
+		orchestrator: async repository => leadOf(repository),
+		has: session => machine.has(session),
+		answer: (...args) => machine.answer(...args),
+		tell(view) {
+			void workerLimits.look(view.repository);
+			void orchestratorSwitches.look(view.repository);
+			void reviewLoops.look(view.repository);
+			// An approval or Pause decides which of the orchestrator's messages, and which failing checks, go.
+			void followUps.look(view.repository);
+			machine.tell.crewPlan(view);
+		},
+	});
+
+	const orchestratorSwitches: OrchestratorSwitchRunner = createOrchestratorSwitchRunner({
+		saved, repositories, includes, programOf, installed, planFor, accountFor, close, questions, ready, elsewhere, preferences,
+		crewPlans,
+		async orchestrator(repository) {
+			const id = leadOf(repository);
+			return id === null ? null : sessions(repository).find(session => session.id === id) ?? null;
+		},
+		asleep: repository => orchestratorAsleep(repository, repository),
+		open: (request, brief) => machine.open(request, { kind: "prompt", text: brief, orchestrator: true }),
+		leftSaved: () => machine.reportsSaved(),
+		...clock && { clock },
+		tell: view => machine.tell.orchestratorSwitch(view),
+	});
+
+	const scorecard: ScorecardRunner = createScorecardRunner({
+		saved, includes, preferences, workflows, elsewhere,
+		history: (...args) => machine.history(...args),
+	});
+
+	async function readPullRequests(repository: string): Promise<PullRequestList> {
+		const startedAt = Date.now();
+		const list = await machine.readPullRequests(repository);
+		// First, so a worker's rounds are noted before anything this read sets off (issue 1248).
+		void scorecard.pullRequestsRead(repository, list).catch(() => {});
+		// A failing check goes back to its worker (issue 1246), beside the answer.
+		void followUps.checksRead(repository, list, startedAt).catch(() => {});
+		crewPlans.pullRequestsRead(repository, list);
+		dispatches.pullRequestsRead(repository, list);
+		workerLimits.pullRequestsRead(repository, list);
+		reviewLoops.pullRequestsRead(repository, list);
+		return list;
+	}
+
+	return {
+		dispatches,
+		followUps,
+		workerLimits,
+		reviewLoops,
+		crewPlans,
+		orchestratorSwitches,
+		scorecard,
+		readPullRequests,
+		terminalChanged(change) {
+			// Setup that ended lets a dispatched agent that waits for it start.
+			dispatches.terminalChanged(change);
+			crewPlans.terminalChanged(change);
+			// What an agent reports, or its end, decides when a follow-up goes.
+			if (change.session === null) {
+				followUps.lookAll();
+				workerLimits.lookAll();
+				orchestratorSwitches.lookAll();
+				reviewLoops.lookAll();
+				return;
+			}
+			const { repository } = change.session;
+			void followUps.look(repository);
+			void workerLimits.look(repository);
+			void orchestratorSwitches.look(repository);
+			void reviewLoops.look(repository);
+		},
+		// A worker sent back gives its place up with its turn, and what waits for it goes (issue 1239).
+		turn({ repository, path, reviewer }, turn) {
+			// A reviewer's turn is not its worker's (issue 1245).
+			if (reviewer === true) return reviewLoops.reviewerTurn(repository, path, turn);
+			dispatches.turn(repository, path, turn);
+			workerLimits.turn(repository, path, turn);
+			if (turn !== "working") followUps.ready(path);
+			void orchestratorSwitches.look(repository);
+			reviewLoops.turn(repository, path, turn);
+			void followUps.look(repository);
+		},
+		preferencesSaved(before, after) {
+			// Turned on again, Orchestration lets the queues go on; the saved agents and their sign-ins decide what Dispatch holds back.
+			const resumed = resumeAfterSave(before, after);
+			if (resumed !== null) dispatches.resume(resumed.reread);
+			// The provider rules and Orchestration's switch decide what may be typed.
+			followUps.lookAll();
+			workerLimits.lookAll();
+			orchestratorSwitches.lookAll();
+			reviewLoops.lookAll();
+		},
+		launched() {
+			// The follow-ups are not looked at here: each queue's look tells them.
+			dispatches.resume(true);
+			workerLimits.lookAll();
+			orchestratorSwitches.lookAll();
+			reviewLoops.lookAll();
+		},
+		placesFreed: () => void dispatches.resume(false),
+		fetched: repository => dispatches.fetched(repository),
+		listed(listedNow, forgotten = []) {
+			for (const path of forgotten) dispatches.workersChanged(path);
+			dispatches.listed(listedNow);
+		},
+		repositoryRemoved: repository => dispatches.forget(repository),
+		crew: {
+			command: (caller, request) => crewPlans.command(caller, request),
+			present: (caller, ids) => crewPlans.present(caller, ids),
+			judge: question => crewPlans.judge(question),
+			answered: ({ repository, path, id, text: question }, by, text) => dispatches.said(repository, path, { lastAnswer: workerAnswer({ id, by, question, text }) }),
+			report: ({ repository, path }, report) => dispatches.said(repository, path, { report }),
+		},
+	};
+}

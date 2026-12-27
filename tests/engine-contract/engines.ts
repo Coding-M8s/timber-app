@@ -14,7 +14,7 @@ import { type By, type WindowCore, createEngineCore } from "../../src/bun/engine
 import type { PhoneCore } from "../../src/bun/phone-handlers";
 import { createDispatchedWorkers } from "../../src/bun/dispatched-workers";
 import { createShownLimits } from "../../src/bun/shown-limits";
-import { createCrewPlans, createDispatches, createFollowUps, createOrchestratorSwitches, createReviewLoops, createScorecard, createWorkerLimits, createListParts, createSessionParts } from "../../src/bun/engine-parts";
+import { createAppOrchestration, createListParts, createSessionParts } from "../../src/bun/engine-parts";
 import { createSettingsHolder } from "../../src/bun/settings";
 import { readBranches } from "../../src/bun/git-engine";
 import { createBaseRefs } from "../../src/bun/base-refs";
@@ -332,94 +332,34 @@ function bunEngineBy(by: By): EngineFactory {
 		const contractPreferences = { ...preferences, load: async () => ({ ...await preferences.load(), agents: CONTRACT_AGENTS }) };
 		const dispatched = createDispatchedWorkers(settings, environment);
 		const arenaCommands = createArenaCommands({ timber: async () => timber, isListed: path => repositories.includes(path), endSessionsIn: async () => [], runningIn: async () => [], environment });
-		// The scene has no tracker, so no issue can be dispatched there: the suites check the refusals and the reads. What a dispatch does is tests/dispatch-runner.test.ts's.
-		const dispatches = createDispatches({ repositories, preferences: contractPreferences, terminals: sessionParts.terminals }, {
+		// The reads, the refusals, and Pause: the scene has no tracker, so no issue can be dispatched there. What each runner does is
+		// its own tests', and how they are linked tests/orchestration-wiring.test.ts's.
+		const orchestration = createAppOrchestration({ repositories, preferences: contractPreferences, terminals: sessionParts.terminals, crew: sessionParts.crew }, {
 			saved: dispatched,
 			create: async () => { throw new Error("The suites run no timber new."); },
 			workflows: async () => CONTRACT_WORKFLOWS,
 			setupWait: async () => null,
-			tell: () => {},
 			changed: () => {},
 			setMergeBase: async () => true,
-			ready: () => true,
-			elsewhere: () => null,
+			copy: { sessionsKnown: () => true, quitting: () => false, hostTaken: () => false, sessionsElsewhere: () => false, openedElsewhere: () => false },
 			sleeping: () => [],
 			sleepingOrchestrators: () => [],
+			sleepingOrchestratorWorktrees: () => [],
 			usage: { planFor: async () => null, accountFor: () => null },
 			listIssues: noTracker,
 			readIssueDetails: noTracker,
 			searchIssues: noTracker,
 			arenas: arenaCommands,
 			updateIssue: async () => ({ outcome: "failed", reason: "failed", message: "The scene has no tracker.", detail: null }),
-		});
-		// The reads and the refusals. When one is typed is tests/follow-up-runner.test.ts's.
-		const followUps = createFollowUps({ repositories, preferences: contractPreferences, terminals: sessionParts.terminals }, {
-			saved: dispatched,
-			dispatch: dispatches,
-			ready: () => true,
-			elsewhere: () => null,
-			sleeping: () => [],
-			tell: () => {},
+			createIssue: async () => ({ outcome: "unsupported" }),
+			trackers: async () => ({ ok: false, message: "The scene has no tracker." }),
+			readPullRequests: async () => ({ ok: false, message: "The scene reads no pull request." }),
+			history: async () => ({ ok: false, message: "The scene reads no history." }),
+			readReview: async () => ({ ok: false, reason: null, message: "The scene reads no review.", unsupported: true }),
 			checkLog: async () => null,
 			readAgain: () => {},
 			tellStuck: () => {},
-		});
-		// The reads and the refusals. What a switch does is tests/worker-limit-runner.test.ts's.
-		const workerLimits = createWorkerLimits({ repositories, preferences: contractPreferences, terminals: sessionParts.terminals, crew: sessionParts.crew }, {
-			saved: dispatched,
-			dispatch: dispatches,
-			followUps,
-			workflows: async () => ({ ok: true, workflows: [] }),
-			readPullRequests: async () => ({ ok: false, message: "The scene reads no pull request." }),
-			ready: () => true,
-			elsewhere: () => null,
-			sleeping: () => [],
-			sleepingOrchestrators: () => [],
-			usage: { planFor: async () => null, accountFor: () => null },
-			tell: () => {},
-		});
-		// The reads and the refusals. What the loop does is tests/review-loop-runner.test.ts's.
-		const reviewLoops = createReviewLoops({ repositories, preferences: contractPreferences, terminals: sessionParts.terminals, crew: sessionParts.crew }, {
-			saved: dispatched,
-			dispatch: dispatches,
-			followUps,
-			workerLimits,
-			readPullRequests: async () => ({ ok: false, message: "The scene reads no pull request." }),
-			readReview: async () => ({ ok: false, reason: null, message: "The scene reads no review.", unsupported: true }),
-			ready: () => true,
-			elsewhere: () => null,
-			sleepingOrchestrators: () => [],
-			usage: { planFor: async () => null, accountFor: () => null },
-			tell: () => {},
-		});
-		// The reads and the refusals. What is counted is tests/scorecard-runner.test.ts's.
-		const scorecard = createScorecard({ repositories, preferences: contractPreferences }, {
-			saved: dispatched,
-			workflows: async () => ({ ok: true, workflows: [] }),
-			history: async () => ({ ok: false, message: "The scene reads no history." }),
-			elsewhere: () => null,
-		});
-		// The reads, the refusals, and Pause. What the orchestrator's commands do is tests/crew-plan-runner.test.ts's.
-		const crewPlans = createCrewPlans({ repositories, preferences: contractPreferences, terminals: sessionParts.terminals, crew: sessionParts.crew }, {
-			saved: dispatched,
-			dispatch: dispatches,
-			elsewhere: () => null,
-			createIssue: async () => ({ outcome: "unsupported" }),
-			trackers: async () => ({ ok: false, message: "The scene has no tracker." }),
-			followUps,
-			sleeping: () => [],
-			tell: () => {},
-			usage: { planFor: async () => null },
-		});
-		// The reads and the refusals. What a switch does is tests/orchestrator-switch.test.tsx's.
-		const orchestratorSwitches = createOrchestratorSwitches({ repositories, preferences: contractPreferences, terminals: sessionParts.terminals, crew: sessionParts.crew }, {
-			saved: dispatched,
-			crewPlans,
-			ready: () => true,
-			elsewhere: () => null,
-			sleeping: () => [],
-			usage: { planFor: async () => null, accountFor: () => null },
-			tell: () => {},
+			tell: { dispatches: () => {}, followUps: () => {}, workerLimits: () => {}, reviewLoops: () => {}, crewPlan: () => {}, orchestratorSwitch: () => {} },
 		});
 		const phoneReports = createPhoneReports({ folder: phoneReportsFolder(settingsFile), version: "0.0.0" });
 		const parts = fakeEngineParts({
@@ -454,13 +394,14 @@ function bunEngineBy(by: By): EngineFactory {
 			afterPreferencesSaved: (before, after) => followSpeechSwitch(speech.service, before, after),
 			recordings,
 			botOverviews,
-			dispatches,
-			crewPlans,
-			followUps,
-			workerLimits,
-			orchestratorSwitches,
-			reviewLoops,
-			scorecard,
+			orchestration,
+			dispatches: orchestration.dispatches,
+			crewPlans: orchestration.crewPlans,
+			followUps: orchestration.followUps,
+			workerLimits: orchestration.workerLimits,
+			orchestratorSwitches: orchestration.orchestratorSwitches,
+			reviewLoops: orchestration.reviewLoops,
+			scorecard: orchestration.scorecard,
 			sessionLayout: { attend: () => {}, changed: () => void (heard.layoutSaves += 1), sleepingOrchestratorWorktrees: () => [], asleep: () => asked === null || woken.has(asked) ? [] : [{ worktree: asked, snoozed: false, sessions: [{ index: 0, session: { kind: "terminal", name: ASLEEP } }] }] },
 			phoneAlerts: { changed: change => void heard.phoneAlerts.push(change), review: () => {} },
 		});

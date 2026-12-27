@@ -21,6 +21,7 @@ import type { BotOverviews } from "./bot-overviews";
 import type { CommitHistory } from "./commit-history";
 import type { DispatchRunner } from "../shared/dispatch-runner";
 import type { FollowUpRunner } from "../shared/follow-up-runner";
+import type { Orchestration } from "../shared/orchestration-wiring";
 import type { OrchestratorSwitchRunner } from "../shared/orchestrator-switch-runner";
 import type { ScorecardRunner } from "../shared/scorecard-runner";
 import type { ReviewLoopRunner } from "../shared/review-loop-runner";
@@ -120,18 +121,20 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	};
 	sidebarTags: Pick<SidebarTagStore, "list" | "setWorktreeTag" | "setHeaderColor">;
 	worktrees: Pick<WorktreeCommands, "create" | "open" | "rebase" | "headSubject">;
-	/** Dispatch (issue 1091), which also hears every terminal change (see ../shared/dispatch-runner.ts). */
-	dispatches: Pick<DispatchRunner, "dispatch" | "read" | "changeQueue" | "terminalChanged">;
+	/** The runners of Orchestration hear every terminal change (../shared/orchestration-wiring.ts). */
+	orchestration: Pick<Orchestration, "terminalChanged">;
+	/** Dispatch (issue 1091, see ../shared/dispatch-runner.ts). */
+	dispatches: Pick<DispatchRunner, "dispatch" | "read" | "changeQueue">;
 	/** The questions agents ask with `timber crew ask` (issue 1235, ./crew.ts). */
 	crew: Pick<CrewAsks, "questions" | "answer">;
-	/** The orchestrator's plan (issue 1238, ../shared/crew-plan-runner.ts), which also hears every terminal change. */
-	crewPlans: Pick<CrewPlanRunner, "read" | "decide" | "decideAsk" | "pause" | "terminalChanged">;
+	/** The orchestrator's plan (issue 1238, ../shared/crew-plan-runner.ts). */
+	crewPlans: Pick<CrewPlanRunner, "read" | "decide" | "decideAsk" | "pause">;
 	/** The follow-ups that wait for workers (issue 1239, ../shared/follow-up-runner.ts). */
-	followUps: Pick<FollowUpRunner, "read" | "change" | "look" | "lookAll">;
-	workerLimits: Pick<WorkerLimitRunner, "read" | "change" | "look" | "lookAll">;
-	orchestratorSwitches: Pick<OrchestratorSwitchRunner, "read" | "change" | "look" | "lookAll">;
+	followUps: Pick<FollowUpRunner, "read" | "change">;
+	workerLimits: Pick<WorkerLimitRunner, "read" | "change">;
+	orchestratorSwitches: Pick<OrchestratorSwitchRunner, "read" | "change">;
 	/** The review loop over the workers of an approved plan (issue 1245, ../shared/review-loop-runner.ts). */
-	reviewLoops: Pick<ReviewLoopRunner, "read" | "change" | "look" | "lookAll">;
+	reviewLoops: Pick<ReviewLoopRunner, "read" | "change">;
 	/** What each model did in a repository (issue 1248, ../shared/scorecard-runner.ts). */
 	scorecard: Pick<ScorecardRunner, "read" | "clear">;
 	/** Turning a clip into words (issue 922, ../shared/speech-service.ts). */
@@ -368,21 +371,7 @@ export function createEngineCore(parts: EngineCoreParts, { by }: { by: By }): Wi
 			// A Done push never holds the program's own message; the desktop's notice above keeps it.
 			parts.phoneAlerts.changed(withoutDoneMessage(change));
 			parts.phoneBells.changed(change);
-			// Setup that ended lets a dispatched agent that waits for it start.
-			parts.dispatches.terminalChanged(change);
-			parts.crewPlans.terminalChanged(change);
-			// What an agent reports, or its end, decides when a follow-up goes.
-			if (change.session === null) {
-				parts.followUps.lookAll();
-				parts.workerLimits.lookAll();
-				parts.orchestratorSwitches.lookAll();
-				parts.reviewLoops.lookAll();
-			} else {
-				void parts.followUps.look(change.session.repository);
-				void parts.workerLimits.look(change.session.repository);
-				void parts.orchestratorSwitches.look(change.session.repository);
-				void parts.reviewLoops.look(change.session.repository);
-			}
+			parts.orchestration.terminalChanged(change);
 		},
 	};
 }

@@ -73,6 +73,7 @@ export function fakeEngineParts(overrides: PartsOverrides = {}): EngineCoreParts
 		alerts: { changed: quiet, review: quiet },
 		phoneAlerts: { changed: quiet, review: quiet },
 		phoneBells: { changed: quiet },
+		orchestration: { terminalChanged: quiet },
 		seeSession: quiet,
 		watching: { window: quiet },
 		worktreeEdits: { want: async () => undefined },
