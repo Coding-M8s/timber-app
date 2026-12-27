@@ -1728,7 +1728,19 @@ desktop keeps it as a file an agent can read.
   the screen's name, `http` or `https` and nothing more of the address,
   home-screen app or browser tab, the user agent with what can be told of the iOS
   version (from iOS 26 the user agent keeps saying 18.6), the phone's switches,
-  the page's sizes now, and the last minute.
+  the page's sizes now, the hidden field's last changes, and the last minute.
+- **The hidden field's last changes** (issue 1359). The newest 100 changes to
+  the field the keyboard types into (`#terminal-typing`, `src/phone/field-log.ts`):
+  each with its age, the browser's `inputType`, the field's length before and
+  after, what was selected before it (nothing is said for a caret at the end),
+  and whether a word was being composed. A composition's start and end, and a
+  selection moved, have a line each. Letters typed one by one, a held Backspace,
+  and a caret dragged along, fold into one line. They have no age limit, so they are still
+  there after going to Settings to report. An empty field is 64 long, so a
+  length that falls back to 64 is the page filling it again. Lengths and timing
+  are enough to tell how long something typed was, a password too; the text is
+  never there. This is what a report from a real iPhone needs to show how its
+  dictation writes.
 - **The last minute.** The page always keeps it, in memory only, so a page that
   loads again starts with none (`src/phone/report-log.ts` and
   `report-watch.ts`). Window and visual viewport sizes, the viewport's offset and
@@ -1737,8 +1749,10 @@ desktop keeps it as a file an agent can read.
   each time the turn repair writes the viewport tag again (issue 1159). After a
   turn it looks again at 250, 750, 1500 and 4500 ms. A turn's line says the
   sizes from before it and the sizes now.
-- **What it never holds.** No key or input event is listened to, and nothing is
-  read of a value, a text, a label, an address, or a data attribute. A focus or a
+- **What it never holds.** No key event is listened to, and nothing is
+  read of a text, a label, an address, or a data attribute. Input events are
+  heard for the hidden field alone: their kind, never their data, and of the
+  field's value only its length. A focus or a
   touch is the element's tag, input type and classes, and a touch's place. On the
   key row and the answer buttons not even the place is kept, since which one was
   touched is what was typed: it says "key row" or "answers". The note and the
@@ -2324,7 +2338,34 @@ screen.
 
 The keyboard's microphone key dictates into the terminal on any address, plain
 http included. To the page the words are typing like any other, so they show at
-the terminal's cursor and wait for Enter.
+the terminal's cursor and wait for Enter. A rewrite of them while the phone
+listens is sent as Backspaces and the new text.
+
+**Words typed twice (issue 1359).** A dictated sentence once reached an agent
+twice, with no space between the copies. An iPhone's dictation writes with input
+events and no composition
+([WebKit 261764](https://bugs.webkit.org/show_bug.cgi?id=261764)), and rewrites
+what it wrote by selecting it and inserting the new version over it. WebKit's
+code can do that in one step, or in two: a replacement with no text leaves the
+words selected, and a separate insert then follows. The page moved any
+selection in the hidden field to the end as soon as it heard of it, so in two
+steps, which may be how a phrase ends, the new version would go behind the old
+one and be typed again. Now a
+selection of what was typed is left alone (`strayed` in
+`src/phone/typing-field.ts`); only a caret, or a selection that reaches into the
+spaces nobody typed, goes back to the end.
+
+Confirmed: the page did that, and the two steps replayed in Chrome type the
+sentence twice without the change. Not confirmed: that an iPhone takes those two
+steps, or that this is what happened that time. The sequence is taken from
+documentation and WebKit's source, not recorded on a phone. A report from the
+phone shows what it does (the hidden field's last changes, under
+[report a problem](#issue-1188-report-a-problem)).
+
+One case is left: a Return while the iPhone is still listening. The field starts
+over, and a final version of the phrase inserted after that would be typed
+again. It is not known whether an iPhone does it. The page does not drop words
+that repeat, since saying the same words twice must type them twice.
 
 - **iPhone.** Tap the terminal, then tap the microphone key on the keyboard. If
   there is no microphone key, turn on Settings, General, Keyboard, Enable
@@ -2428,6 +2469,8 @@ None of this has been tried on a real phone. Not known yet:
   listens again, and otherwise the quiet time just runs out.
 - Whether Enter during keyboard dictation brings words back on iPhone.
 - The keyboard dictation steps above on either phone, and Gboard's.
+- How an iPhone's dictation writes into the hidden field, and whether words are
+  still typed twice (issue 1359).
 - Whether Chrome on Android, listening continuously, repeats words it already
   gave in later results. The page joins every result, so repeats would show
   twice.
@@ -5076,7 +5119,9 @@ made it the only way.
   field with what it held before, and sends Backspaces for what went and the
   text that came (`src/phone/typing-field.ts`, `src/phone/direct-typing.ts`).
   Autocorrect, swiped words, emoji, accents, and a word still being composed all
-  arrive that way, once.
+  arrive that way, once. The caret is kept at the field's end; a selection the
+  keyboard makes of what was typed is left, so that what it inserts replaces it
+  ([issue 1359](#the-phone-keyboards-own-dictation)).
 - **Backspace always has something to delete.** The field begins with 64
   spaces that are never sent, so a held Backspace goes on past what was typed
   here. The field starts over after Return, a key of the row, or a paste, since

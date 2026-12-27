@@ -237,6 +237,46 @@ describe.skipIf(browserPath === null)("typing straight into the terminal (issue 
 		await wrote(1, "t", "e", "h", "\x7f\x7f", "he", " ", "swiped", "\u{1f600}", "\u00e9", "\x7f", "\r", "\x7f", "\x7f");
 	});
 
+	/*
+	 * Issue 1359: an iPhone's keyboard dictation, taken from documentation and not recorded on a phone. The words are
+	 * inserted with no key and no composition, and rewritten by selecting them and inserting over them; the selection and
+	 * the insert can come as two calls, with the page's own events between them.
+	 */
+	test("dictation that selects its words and inserts over them types them once, after Backspaces too, and Cmd+A still collapses", async () => {
+		await openSession(startBridge().link, shellId, `localStorage.setItem("timber-phone-report-button", "on");`);
+		await tapAt(await placeOf(null));
+		/** Insert `text` over the last `over` characters, a moment after they are selected, or in the same turn. */
+		const dictate = (text: string, over = 0, apart = true) => phone!.evaluate(`(async () => {
+			const field = document.querySelector("#terminal-typing");
+			if (${over} > 0) field.setSelectionRange(field.value.length - ${over}, field.value.length);
+			if (${apart}) await new Promise(done => setTimeout(done, 100));
+			document.execCommand("insertText", false, ${JSON.stringify(text)});
+		})()`);
+		await phone!.press("Backspace");
+		await phone!.press("Backspace");
+		await dictate("dose this work?");
+		await dictate("does this work?", 15, false);
+		await dictate("does this work?", 15);
+		await phone!.press("Enter");
+		await wrote(1, "\x7f", "\x7f", "dose this work?", "\x7f".repeat(13), "es this work?", "\r");
+		const selected = await phone!.evaluate<number[]>(`(async () => {
+			const field = document.querySelector("#terminal-typing");
+			field.select();
+			await new Promise(done => setTimeout(done, 100));
+			return [field.selectionStart, field.selectionEnd, field.value.length];
+		})()`);
+		expect(selected).toEqual([64, 64, 64]);
+		// A problem report tells what the field did, and never its words.
+		await phone!.tap(".report-button");
+		await onScreen("report");
+		const report = await phone!.evaluate<string>(`document.querySelector(".report-preview").textContent`);
+		// Chrome says nothing before an insert a script makes, so that line has no length from before it. WebKit does.
+		expect(report).toContain("deleteContentBackward: 64 to 62 long (2 times");
+		expect(report).toMatch(/insertText: (62 to )?77 long\n/);
+		expect(report).toContain("selection moved: 77 long, selected 62-77");
+		expect(report).not.toContain("work?");
+	});
+
 	test("Ctrl holds for the next letter, Clear and Paste send theirs, and a paste is one paste", async () => {
 		await openSession(startBridge().link, shellId);
 		await tapAt(await placeOf(null));

@@ -36,6 +36,8 @@ export interface DirectInputParts extends Pick<WaitingReturnParts, "files" | "in
 export interface DirectInput {
 	/** The hidden field changed. */
 	changed(change: FieldChange): void;
+	/** The hidden field's caret or selection moved: whether it belongs back at the end (`TypingField.strayed`). */
+	strayed(start: number, end: number, length: number): boolean;
 	/** A real key went down, one the field does not take (`hardwareKey`). */
 	keyDown(event: HardwareKey): void;
 	/** A key of the row. */
@@ -160,6 +162,7 @@ export function createDirectInput(parts: DirectInputParts): DirectInput {
 			field.changed(change);
 			returns.changed();
 		},
+		strayed: field.strayed,
 		keyDown(event) {
 			const real = hardwareKey(event);
 			if (real === null) return;

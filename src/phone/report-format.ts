@@ -1,4 +1,5 @@
 import { sentBytes, MAX_REPORT_TEXT_BYTES } from "../shared/phone/reports";
+import type { FieldEntry } from "./field-log";
 import type { LogEntry, PageSample } from "./report-log";
 import type { ReportSnapshot } from "./report-watch";
 
@@ -68,6 +69,20 @@ function entryLines(entry: LogEntry, now: PageSample, at: number): string {
 	return `${line}\n  before this turn: ${describeSample(entry.before)}\n  now: ${describeSample(now)}`;
 }
 
+function fieldLine(entry: FieldEntry, at: number): string {
+	const length = entry.from === null ? `${entry.length} long` : `${entry.from} to ${entry.length} long`;
+	const [start, end] = entry.selected ?? [0, 0];
+	const selected = entry.selected === null ? "" : start === end ? `, caret at ${start}` : `, selected ${start}-${end}`;
+	const repeats = entry.count > 1 ? ` (${entry.count} times, last ${ago(entry.until, at)})` : "";
+	return `${ago(entry.at, at)} ${entry.what}: ${length}${selected}${entry.composing ? ", composing" : ""}${repeats}`;
+}
+
+/** The hidden field's last changes, or nothing on a page it was never typed into. */
+function fieldSection(entries: readonly FieldEntry[], at: number): string[] {
+	if (entries.length === 0) return [];
+	return ["The hidden field's last changes, oldest first (lengths only; 64 is the field with nothing typed):", ...entries.map(entry => fieldLine(entry, at)), ""];
+}
+
 /** Touches and scrolls go first when a report is too long: the sizes tell more. */
 const isTouch = (entry: LogEntry): boolean => entry.what.startsWith("touch") || entry.what.endsWith("scroll");
 
@@ -107,6 +122,7 @@ export function reportText(facts: ReportFacts, snapshot: ReportSnapshot): string
 		"",
 		`Now: ${describeSample(snapshot.now)}`,
 		"",
+		...fieldSection(snapshot.field, snapshot.at),
 		"The last minute, oldest first, in seconds before the report:",
 	].join("\n");
 	const { lines, left } = fitted(snapshot.entries, snapshot.now, snapshot.at, MAX_REPORT_TEXT_BYTES - sentBytes(head) - LEFT_OUT_ROOM);

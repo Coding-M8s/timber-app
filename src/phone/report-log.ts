@@ -3,7 +3,8 @@
  * 1188, see docs/phone.md): sizes, turns, the keyboard, focus and touches.
  * Held in memory only, so a page that loads again starts with none. It never
  * holds typed text, keys, or anything read from the page's content
- * (src/phone/report-watch.ts says what goes in). Pure.
+ * (src/phone/report-watch.ts says what goes in). The hidden field's changes, by their lengths, are kept apart
+ * (./field-log.ts). Pure.
  */
 
 /** What the page said of its size and the way it is held, at one moment. */

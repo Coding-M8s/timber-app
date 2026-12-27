@@ -44,6 +44,12 @@ export interface TypingField {
 	/** Something else went to the terminal just before `text`, the last that was typed: only `text` is edited from here on, also while it is composed. */
 	keepLast(text: string): void;
 	composing(): boolean;
+	/**
+	 * Whether the caret, or a selection the keyboard made, belongs back at the field's end. A selection of what was typed
+	 * stays: an iPhone's dictation selects the words it wrote and then inserts their new version over them, and with the
+	 * selection collapsed in between, the new version went behind the old one and was typed twice (issue 1359).
+	 */
+	strayed(start: number, end: number, length: number): boolean;
 }
 
 const BREAKS = ["insertLineBreak", "insertParagraph"];
@@ -123,5 +129,7 @@ export function createTypingField({ set, edit, enter }: TypingFieldParts): Typin
 			base = Math.max(base, value.length - text.length);
 		},
 		composing: () => composing,
+		// Backspaces past what was typed shorten the filler, and words then start in it: `base` says where.
+		strayed: (start, end, length) => start !== length && (start === end || start < Math.min(base, FILLER.length)),
 	};
 }
