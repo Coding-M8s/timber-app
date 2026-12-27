@@ -33,7 +33,7 @@ export interface SessionInputState {
 	session: TerminalSession;
 	/** The agent of the registry it runs, or null. */
 	program: AgentId | null;
-	records: StatusRecords;
+	records: Pick<StatusRecords, "root" | "children">;
 	/** Whether its program asked for bracketed paste. */
 	pasteOn: boolean;
 	/** The prompt or review it was started with is not sent yet. */

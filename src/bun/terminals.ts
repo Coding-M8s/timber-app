@@ -23,15 +23,16 @@ import { type ShownStatusKind, recordsForWindow, shownStatus, withRecordChange, 
 import { PROMPT_BUSY_MILLISECONDS, PROMPT_ENTER_MILLISECONDS, PROMPT_QUIET_MILLISECONDS, PROMPT_WAIT_MILLISECONDS, type DeliveredText, isReadyForPrompt, promptEndedMessage, promptQuitMessage, promptNotReadyMessage, waitsForReport } from "../shared/agent-prompt";
 import type { AgentRuleChoices } from "../shared/agent-rules";
 import { ORCHESTRATOR_NAME, type PlanResult, type PlanSessionRequest, checkPlanSession, isRunningOrchestrator, orchestratorPrompt, orchestratorStart, plannedRecord, readPlan, whyNotOrchestrator, withoutLostPlan } from "../shared/orchestrator";
-import { PROBE_ANSWER, type StatusEvent, type StatusRecords, type StatusScanner, createStatusRecords, createStatusScanner } from "../shared/program-status";
+import { PROBE_ANSWER } from "../shared/program-status";
+import { type StatusTracker, createStatusTracker } from "../shared/status-tracker";
 import { type AgentReviewSetting, AGENT_REVIEWS_VARIABLE, REVIEW_PUBLISH_VARIABLE, agentReviewVariables, defaultAgentReviewSetting } from "../shared/agent-review-setting";
 import { HANDOFF_SETUP_VARIABLE, HANDOFF_VARIABLE, HANDOFF_VARIABLES } from "../shared/handoff";
-import { STATUS_VARIABLE, type StatusLine, statusFromLine } from "../shared/status-hooks";
+import { STATUS_VARIABLE } from "../shared/status-hooks";
 import { CREW_VARIABLE } from "../shared/crew";
 import { type AgentTurn, type FollowUpSession, type FollowUpSettled, type FollowUpTyped, type InputMarks, NO_MARKS } from "../shared/follow-up";
 import { SESSION_GONE, type SessionInput, type SessionInputHost, createSessionInput } from "../shared/session-input";
 import type { CrewAsks } from "./crew";
-import { type StatusFileLine, applyTaskLine, isTaskLine } from "../shared/task-lines";
+import type { StatusFileLine } from "../shared/task-lines";
 import { asWin32KeyEvents } from "../shared/win32-input";
 import { type StartGate, type StartPreview } from "../shared/sleeping-sessions";
 import { type RestoreTag, type SavedTyped, isRestoreTag } from "../shared/saved-sessions";
@@ -73,8 +74,6 @@ export const PART_LIMIT = 64 * 1024;
  * cannot bury the window, and Ctrl+C still gets through.
  */
 const UNDRAWN_LIMIT = 1024 * 1024;
-/** The least time between two answers to the status probe of one session. */
-const PROBE_INTERVAL_MILLISECONDS = 100;
 /** After the shell ended, how long to wait for the last output still in the terminal. */
 const DRAIN_MILLISECONDS = 250;
 /**
@@ -556,22 +555,12 @@ interface Live {
 	redraws: PaneSizes | null;
 	/** What the session was launched as: the agent's name in Settings, the workflow's, or the attempt's label. */
 	launchName: string;
-	/** Reads OSC 7501 reports, OSC 133 prompts, and full resets out of the output. */
-	scanner: StatusScanner;
-	records: StatusRecords;
+	/** What is read of its status, out of its output and its hooks' and tasks' lines (../shared/status-tracker.ts). */
+	tracker: StatusTracker;
 	/** Whether the program asked for bracketed paste (mode 2004), read from all of its output. */
 	pasteMode: PasteModeScanner;
-	/** When the last probe was answered. A flood of probes, such as from a file shown with `cat`, gets one answer at a time. */
-	probedAt: number;
 	/** A record, the root or a child, changed since the window was last told. Told with the next flush, so a stream of progress is one change per part. */
 	statusChanged: boolean;
-	/**
-	 * The program in the session reported through its own stream since it
-	 * started, or since the last new prompt or full reset. A status hook's
-	 * line is dropped meanwhile: the agent reports natively. A task line is
-	 * still taken, and never sets this.
-	 */
-	native: boolean;
 	/** A chop's text still to type, and the timer that types it line by line if bracketed paste never comes. Null once typed, or for any other session. */
 	chop: { text: string; timer: ReturnType<typeof setTimeout> | null; deadline: number } | null;
 	/** The agent's name in Settings, or null for a shell or a Timber command. */
@@ -947,7 +936,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		live.pasteMode.scan(text);
 		if (live.prompt !== null) live.prompt.lastOutput = Date.now();
 		takeChop(live);
-		for (const event of live.scanner.scan(text)) takeEvent(live, event, true);
+		live.tracker.take(text);
 		live.pending += text;
 		if (live.prompt !== null) considerPrompt(live);
 	}
@@ -961,29 +950,25 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		else waitForChop(live, Math.min(chopQuietMilliseconds, live.chop.deadline - Date.now()));
 	}
 
-	/**
-	 * Take one status sequence read out of a session's output: answer a probe, or apply a report, a prompt, or a reset.
-	 * A bell is no status: it touches no record, and rings only when `printed` is true, output as it printed, never when
-	 * the output is read again from what a kept session held.
-	 */
-	function takeEvent(live: Live, event: StatusEvent, printed: boolean): void {
-		if (event.type === "probe") {
-			answerProbe(live);
-			return;
-		}
-		if (event.type === "bell") {
-			if (printed && sessions.get(live.session.id) === live) onBell?.({ ...live.session });
-			return;
-		}
-		// A report from the stream says the program reports natively; a new prompt or a reset ends that, as it ends the records.
-		if (event.type === "report" && event.report !== null) live.native = true;
-		else if (event.type === "prompt" || event.type === "reset") live.native = false;
-		if (live.records.apply(event)) {
-			live.statusChanged = true;
-			forgetSeen(live);
-			live.input.noteTurn();
-		}
-		live.input.forgetAnswered();
+	/** How one session's status is read, `seed` being what a taken over one had reported. A bell rings only for output as it printed. */
+	function trackerOf(live: Live, seed?: HostStatus): StatusTracker {
+		return createStatusTracker({
+			// The host answers every probe of a session it keeps, whether the app is attached or not.
+			answers: () => !live.kept && live.session.state.kind === "running",
+			answer: () => live.process.write(probeAnswer),
+			probed: () => {
+				if (live.prompt !== null) live.prompt.probed = true;
+			},
+			bell: () => {
+				if (sessions.get(live.session.id) === live) onBell?.({ ...live.session });
+			},
+			changed: () => {
+				live.statusChanged = true;
+				forgetSeen(live);
+				live.input.noteTurn();
+			},
+			read: () => live.input.forgetAnswered(),
+		}, seed);
 	}
 
 	/**
@@ -993,7 +978,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	 */
 	function forgetSeen(live: Live): void {
 		if (live.session.seen === undefined) return;
-		if (shownStatus({ ...live.session, ...recordsForWindow(live.records) }).kind === live.session.seen) return;
+		if (shownStatus({ ...live.session, ...recordsForWindow(live.tracker) }).kind === live.session.seen) return;
 		const { seen: _gone, ...rest } = live.session;
 		live.session = rest;
 	}
@@ -1002,7 +987,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	function inputHost(live: Live): SessionInputHost {
 		const listed = () => sessions.get(live.session.id) === live;
 		return {
-			state: () => ({ session: live.session, program: live.program, records: live.records, pasteOn: live.pasteMode.on(), promptWaits: live.prompt !== null, chopWaits: live.chop !== null }),
+			state: () => ({ session: live.session, program: live.program, records: live.tracker, pasteOn: live.pasteMode.on(), promptWaits: live.prompt !== null, chopWaits: live.chop !== null }),
 			recipient: () => listed() && live.session.state.kind === "running" ? live.process : null,
 			write: bytes => live.process.write(bytes),
 			active: () => touch(live),
@@ -1017,22 +1002,11 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	}
 
 	/** A session with its input, `known` being what a taken over one knew of it. */
-	function withInput(fields: Omit<Live, "input">, known?: Parameters<typeof createSessionInput>[1]): Live {
+	function withInput(fields: Omit<Live, "input" | "tracker">, known?: Parameters<typeof createSessionInput>[1], reported?: HostStatus): Live {
 		const live = fields as Live;
+		live.tracker = trackerOf(live, reported);
 		live.input = createSessionInput(inputHost(live), known);
 		return live;
-	}
-
-	/** Answer a probe on the session's input, at most once a while. */
-	function answerProbe(live: Live): void {
-		if (live.prompt !== null) live.prompt.probed = true;
-		// The host answers every probe of a session it keeps, whether the app is attached or not.
-		if (live.kept) return;
-		const now = Date.now();
-		if (live.session.state.kind === "running" && now - live.probedAt >= PROBE_INTERVAL_MILLISECONDS) {
-			live.probedAt = now;
-			live.process.write(probeAnswer);
-		}
 	}
 
 	/** The session that runs and can take text now, or why none does. */
@@ -1078,7 +1052,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		if (!pasteOn) prompt.pasteOnSince = null;
 		else prompt.pasteOnSince ??= now;
 		const pasteOnFor = prompt.pasteOnSince === null ? 0 : now - prompt.pasteOnSince;
-		const reported = { probed: prompt.probed, status: live.records.root(), silentUntilInput: silentUntilInput(live) };
+		const reported = { probed: prompt.probed, status: live.tracker.root(), silentUntilInput: silentUntilInput(live) };
 		const ready = isReadyForPrompt({ ...reported, pasteOn, quietMilliseconds: quiet, pasteOnMilliseconds: pasteOnFor }, promptQuietMilliseconds, promptBusyMilliseconds);
 		if (ready && sendPrompt(live, prompt)) return;
 		const left = prompt.deadline - now;
@@ -1141,7 +1115,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		if (live.statusChanged) {
 			live.statusChanged = false;
 			// A session closed meanwhile is already gone and stays gone.
-			if (sessions.get(live.session.id) === live) changed(live, { ...live.session, ...recordsForWindow(live.records) });
+			if (sessions.get(live.session.id) === live) changed(live, { ...live.session, ...recordsForWindow(live.tracker) });
 		}
 		if (live.pending === "") return;
 		const data = live.pending;
@@ -1300,8 +1274,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		if (keptChild === null) hangUp(live);
 		live.leftovers = keptChild === null ? sessionMembers(child.pid) ?? [] : keptChild.leftovers() ?? [];
 		// The exit is told in one change with the status: working and blocked end with the process.
-		live.records.exited();
-		live.native = false;
+		live.tracker.exited();
 		live.statusChanged = false;
 		dropRedraw(live);
 		flush(live);
@@ -1330,7 +1303,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			live.pasteMode.reset();
 			releaseSessionFiles(live);
 			const ending = endedRecord(live);
-			changed(live, { ...ending, state: { kind: "exited", ...end }, ...recordsForWindow(live.records), ...notSent });
+			changed(live, { ...ending, state: { kind: "exited", ...end }, ...recordsForWindow(live.tracker), ...notSent });
 		});
 	}
 
@@ -1422,12 +1395,9 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		live.process = started.child;
 		live.ended = started.ended;
 		live.leftovers = null;
-		live.scanner = createStatusScanner();
-		live.records = createStatusRecords();
+		live.tracker.reset();
 		live.input.reset();
-		live.native = false;
 		live.pasteMode.reset();
-		live.probedAt = Number.NEGATIVE_INFINITY;
 		live.statusChanged = false;
 		live.agent = null;
 		live.resumable = null;
@@ -1672,7 +1642,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		return withInput({
 			session: made.session, process: made.child, kept: made.kept, scrollback: createScrollback(), pending: "", flushTimer: null, undrawn: [], undrawnSize: 0, held: false, leftovers: null, former: null, ended: made.ended,
 			environment: made.environment, cols: made.cols, rows: made.rows, redraws: null, launchName: start.base,
-			scanner: createStatusScanner(), records: createStatusRecords(), pasteMode: createPasteModeScanner(), statusChanged: false, native: false, probedAt: Number.NEGATIVE_INFINITY, chop: null, prompt: null,
+			pasteMode: createPasteModeScanner(), statusChanged: false, chop: null, prompt: null,
 			agent: plan.agent?.name ?? null, choice: plan.agent === null ? {} : choiceOf(plan.request), resumable: start.resumable, program: start.program, conversation: start.conversation, conversationFolder: start.conversationFolder, startedAt: now(), lastActive: now(), renamed: saved.name !== null, terminalBase: sessionNameBase(plan.naming, "Terminal", plan.worktree.branch, false), restored: saved.restored, typed: saved.typed,
 			attempt: saved.attempt,
 			workflow: saved.workflow,
@@ -1755,19 +1725,9 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		};
 	}
 
-	/**
-	 * The status of a session the app fell behind on. The host read all of it,
-	 * so its word is taken: the report that an agent works, sent once at the
-	 * start of a turn, can be older than the output kept, and a hook's or a
-	 * task's line is never in it (issue 897). The text is scanned all the same,
-	 * for a sequence cut at its end and for a probe. A host before version 4
-	 * says no status, so it is read again from what is kept.
-	 */
+	/** The status of a session the app fell behind on, as `StatusTracker.reread` takes it from the host. */
 	function readKeptStatus(live: Live, text: string, status: HostStatus | undefined): void {
-		live.scanner = createStatusScanner();
-		live.records = createStatusRecords(status);
-		live.native = status?.native ?? false;
-		for (const event of live.scanner.scan(text)) if (status === undefined || event.type === "probe") takeEvent(live, event, false);
+		live.tracker.reread(text, status);
 		if (status !== undefined) {
 			live.statusChanged = true;
 			live.input.noteTurn();
@@ -1828,14 +1788,13 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			// Its agent ended here, so a later session's search never takes its conversation.
 			noteEnded(live);
 			live.pending += live.session.kind === "agent" ? HOST_LOST_AGENT_NOTE : HOST_LOST_NOTE;
-			live.records.exited();
-			live.native = false;
+			live.tracker.exited();
 			live.statusChanged = false;
 			flush(live);
 			if (sessions.get(live.session.id) !== live) continue;
 			releaseSessionFiles(live);
 			const ending = endedRecord(live);
-			changed(live, { ...ending, state: { kind: "exited", exitCode: null, signal: null }, ...recordsForWindow(live.records) });
+			changed(live, { ...ending, state: { kind: "exited", exitCode: null, signal: null }, ...recordsForWindow(live.tracker) });
 		}
 	}
 
@@ -1976,21 +1935,12 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	function hookLine(id: string, line: StatusFileLine): void {
 		const live = sessions.get(id);
 		if (!live || live.session.state.kind !== "running") return;
-		if (isTaskLine(line) ? applyTaskLine(live.records, line.task) : hookReport(live, line)) {
+		if (live.tracker.hook(line, live.program)) {
 			forgetSeen(live);
 			live.input.noteTurn();
 			live.statusChanged = true;
 			live.flushTimer ??= setTimeout(() => flush(live), flushMilliseconds);
 		}
-	}
-
-	/** A status hook's line as a report of the root record. True when a record changed. */
-	function hookReport(live: Live, line: StatusLine): boolean {
-		if (live.native) return false;
-		// Another agent's hook can run where that agent's settings are shared, as Grok Build runs Cursor's.
-		if (live.program !== null && live.program !== line.agent) return false;
-		const report = statusFromLine(line);
-		return report !== null && live.records.apply({ type: "report", report: { id: null, ...report } });
 	}
 
 	/** Kill the shell, if it still runs, and what is left in its session. */
@@ -2079,11 +2029,11 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		return withInput({
 			session: made.session, process: made.child, kept: true, scrollback, pending: "", flushTimer: null, undrawn: [], undrawnSize: 0, held: false, leftovers: item.leftovers, former: null, ended: made.ended,
 			environment: made.environment, cols, rows, redraws: null, launchName: known.agent ?? item.session.name,
-			scanner: createStatusScanner(), records: createStatusRecords(item.status), pasteMode: createPasteModeScanner(item.pasteMode), statusChanged: false, native: item.status.native, probedAt: Number.NEGATIVE_INFINITY, chop: null, prompt: null,
+			pasteMode: createPasteModeScanner(item.pasteMode), statusChanged: false, chop: null, prompt: null,
 			...known, choice: choiceOf(from ?? {}), program: item.session.program ?? null, lastActive: now(),
 			// The host's word first: a name the file holds may be a workflow's or an arena attempt's, which nobody typed.
 			renamed: item.carry?.renamed ?? from?.name != null, restored: from?.restored ?? null,
-		}, { marks, turnState: item.status.root?.state ?? null });
+		}, { marks, turnState: item.status.root?.state ?? null }, item.status);
 	}
 
 	/** Take over one session the host held, and tell the window. */
@@ -2320,7 +2270,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		activity: () => [...sessions.values()].flatMap(live => {
 			const { session } = live;
 			if (session.kind !== "terminal" && session.kind !== "agent") return [];
-			return [{ id: session.id, running: session.state.kind === "running", status: live.records.root(), children: live.records.children(), lastActive: live.lastActive }];
+			return [{ id: session.id, running: session.state.kind === "running", status: live.tracker.root(), children: live.tracker.children(), lastActive: live.lastActive }];
 		}),
 		knownAgents: () => lastAgents,
 		markTyped(id, typed) {
@@ -2328,10 +2278,9 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			if (!live || live.session.state.kind !== "running" || live.session.kind !== "terminal") return;
 			if (sameTypedMark(live.session.typed, typed)) return;
 			const { typed: _old, ...plain } = live.session;
-			// What runs in front changed, as at a new prompt: what the program before said it was doing ends (working, needs you, idle), so neither the chip nor the working agents keep a turn it never finished, and an agent typed next starts with none (issue 693). Done and error stay, as they do at a prompt. An agent that hands the terminal to a program of its own, such as an editor, loses its Working until it reports again: the watch cannot tell that from leaving.
-			live.records.apply({ type: "prompt" });
-			live.native = false;
-			changed(live, { ...plain, ...recordsForWindow(live.records), ...(typed === null ? {} : { typed }) });
+			// What runs in front changed (see `StatusTracker.frontChanged`). An agent that hands the terminal to a program of its own, such as an editor, loses its Working until it reports again: the watch cannot tell that from leaving.
+			live.tracker.frontChanged();
+			changed(live, { ...plain, ...recordsForWindow(live.tracker), ...(typed === null ? {} : { typed }) });
 		},
 		endedAgents: () => new Map(agentsEnded),
 	};

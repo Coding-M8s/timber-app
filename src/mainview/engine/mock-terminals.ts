@@ -21,7 +21,8 @@ import { type ShownStatusKind, recordsForWindow, withRecordChange, withSeen } fr
 import { agentByExecutable, agentById } from "../../shared/agent-registry";
 import { typedAgent } from "../../shared/typed-agent";
 import { PROMPT_ENTER_MILLISECONDS, promptEndedMessage } from "../../shared/agent-prompt";
-import { PROBE_ANSWER, type StatusRecords, type StatusScanner, createStatusRecords, createStatusScanner } from "../../shared/program-status";
+import { PROBE_ANSWER } from "../../shared/program-status";
+import { type StatusTracker, createStatusTracker } from "../../shared/status-tracker";
 import {
 	type AgentTurn, type FollowUpSession, type FollowUpSettled, type FollowUpTyped,
 } from "../../shared/follow-up";
@@ -231,8 +232,8 @@ interface Acted {
 	/** The size the window last asked for. */
 	size: { cols: number; rows: number };
 	drawn: number;
-	scanner: StatusScanner;
-	records: StatusRecords;
+	/** What is read of its status, as in the main process (../../shared/status-tracker.ts). */
+	tracker: StatusTracker;
 	answers: string[];
 	/** Whether the pretend program asked for bracketed paste, read from what it printed as the main process reads it. */
 	pasteMode: PasteModeScanner;
@@ -451,13 +452,13 @@ export function greetingOf(session: TerminalSession, { start, attempt }: Pick<La
 export function actedOf(
 	session: TerminalSession, request: OpenTerminalRequest, parts: Pick<MockSessionParts, "chop" | "agent" | "launched">, terminalBase: string,
 	reviews: AgentReviewSetting = defaultAgentReviewSetting(),
-): Omit<Acted, "input"> {
+): Omit<Acted, "input" | "tracker"> {
 	const { chop, agent, launched: { start, typed, saved, attempt, workflow } } = parts;
 	// A new Codex or Cursor CLI conversation has no id of the app's choosing; this one stands in for what the main process reads from the agent's files at quit.
 	const conversation = start.conversation ?? (start.resumable === null ? null : conversationId());
 	return {
 		session: saved.restored === null ? session : { ...session, restored: saved.restored }, scrollback: createScrollback(), line: "", typed: "", program: {}, lastPasted: "", size: { cols: request.cols, rows: request.rows }, drawn: 0,
-		scanner: createStatusScanner(), records: createStatusRecords(), answers: [], pasteMode: createPasteModeScanner(), pasted: [], prompts: [],
+		answers: [], pasteMode: createPasteModeScanner(), pasted: [], prompts: [],
 		agent: agent?.name ?? null, choice: agent === null ? {} : choiceOf(request), launchName: start.base, resumable: start.resumable, conversation,
 		renamed: saved.name !== null, terminalBase, restored: saved.restored,
 		waiting: chop?.kind === "prompt" ? { text: chop.text, review: chop.review === true } : null,
@@ -622,18 +623,10 @@ export function createMockTerminals(
 	function print(acted: Acted, data: string): void {
 		acted.pasteMode.scan(data);
 		// What the program prints is read for status first, as the main process does.
-		let statusChanged = false;
-		for (const event of acted.scanner.scan(data)) {
-			if (event.type === "probe") {
-				if (acted.session.state.kind === "running") acted.answers.push(PROBE_ANSWER);
-			} else if (acted.records.apply(event)) {
-				statusChanged = true;
-				acted.input.noteTurn();
-			}
-		}
+		const statusChanged = acted.tracker.take(data);
 		if (statusChanged && acted.session.state.kind === "running") {
 			// Stamped as the main process does: when it became Working, kept while it works, which the spread carries.
-			acted.session = withRecordChange(null, { ...acted.session, ...recordsForWindow(acted.records) }, Date.now());
+			acted.session = withRecordChange(null, { ...acted.session, ...recordsForWindow(acted.tracker) }, Date.now());
 			announce({ id: acted.session.id, session: acted.session });
 		}
 		acted.input.printed();
@@ -654,7 +647,7 @@ export function createMockTerminals(
 
 	function end(acted: Acted, exitCode: number): void {
 		if (acted.session.state.kind !== "running") return;
-		acted.records.exited();
+		acted.tracker.exited();
 		acted.pasteMode.reset();
 		const unsent = acted.waiting;
 		acted.waiting = null;
@@ -667,7 +660,7 @@ export function createMockTerminals(
 		// A Timber command that stays ended says how it ended below its message, as the main process has it do.
 		if (acted.session.kind === "timber") print(acted, timberEndedNote({ exitCode, signal: null }));
 		const { typed: _typedMark, ...ending } = acted.session;
-		acted.session = withRecordChange(null, { ...ending, state: { kind: "exited", exitCode, signal: null }, ...recordsForWindow(acted.records), ...dropped }, Date.now());
+		acted.session = withRecordChange(null, { ...ending, state: { kind: "exited", exitCode, signal: null }, ...recordsForWindow(acted.tracker), ...dropped }, Date.now());
 		announce({ id: acted.session.id, session: acted.session });
 	}
 
@@ -684,10 +677,9 @@ export function createMockTerminals(
 		};
 		// Only an agent leaves its mark on the shell, and setup how it ended; an editor that quit leaves a plain shell.
 		const mark = acted.session.kind === "agent" ? { endedAgent } : runsSetup(acted) ? { endedSetup: { command: acted.session.command, exitCode, signal: null } } : {};
-		acted.records = createStatusRecords();
+		acted.tracker.reset();
 		acted.input.reset();
 		acted.program = {};
-		acted.scanner = createStatusScanner();
 		acted.agent = null;
 		acted.workflow = null;
 		acted.typedRun = null;
@@ -737,11 +729,11 @@ export function createMockTerminals(
 	 */
 	function typeToAgent(acted: Acted, typed: TypedMark, name: string | undefined): void {
 		if (name === "exit" || name === "/exit") {
-			acted.records.apply({ type: "prompt" });
+			acted.tracker.frontChanged();
 			acted.typedRun = null;
 			acted.conversation = null;
 			const { typed: _left, ...shell } = acted.session;
-			acted.session = withRecordChange(acted.session, { ...shell, ...recordsForWindow(acted.records) }, Date.now());
+			acted.session = withRecordChange(acted.session, { ...shell, ...recordsForWindow(acted.tracker) }, Date.now());
 			announce({ id: acted.session.id, session: acted.session });
 			print(acted, `\r\n${prompt(acted)}`);
 			return;
@@ -761,8 +753,8 @@ export function createMockTerminals(
 		// The pretend agent writes its conversation at once, when it is one that can go back to it.
 		acted.conversation = agentById(typed.program).resume === null ? null : conversationId();
 		// What ran before ends, as the main process ends it when the mark comes (issue 693).
-		acted.records.apply({ type: "prompt" });
-		acted.session = withRecordChange(acted.session, { ...acted.session, ...recordsForWindow(acted.records), typed }, Date.now());
+		acted.tracker.frontChanged();
+		acted.session = withRecordChange(acted.session, { ...acted.session, ...recordsForWindow(acted.tracker), typed }, Date.now());
 		announce({ id: acted.session.id, session: acted.session });
 		print(acted, `\r\nA pretend ${agentById(typed.program).name} typed in the browser. Type exit to leave it.\r\n`);
 		return true;
@@ -929,7 +921,7 @@ export function createMockTerminals(
 	function inputHost(acted: Acted): SessionInputHost {
 		return {
 			// A pretend shell types its chop at once, so none ever waits.
-			state: () => ({ session: acted.session, program: acted.session.program ?? null, records: acted.records, pasteOn: acted.pasteMode.on(), promptWaits: acted.waiting !== null, chopWaits: false }),
+			state: () => ({ session: acted.session, program: acted.session.program ?? null, records: acted.tracker, pasteOn: acted.pasteMode.on(), promptWaits: acted.waiting !== null, chopWaits: false }),
 			recipient: () => sessions.get(acted.session.id) === acted && acted.session.state.kind === "running" ? acted.program : null,
 			write: (bytes, kind) => receive(acted, bytes, kind),
 			// Nothing is put to sleep for being idle here, and no session host holds what is known.
@@ -957,9 +949,19 @@ export function createMockTerminals(
 		.reverse()
 		.map(acted => ({ id: acted.session.id, agent: acted.session.program ?? null, name: acted.agent, conversation: acted.conversation, ...acted.input.followState(), ...(acted.choice.model === undefined ? {} : { model: acted.choice.model }) }));
 
-	/** A new session with its input. */
-	function withInput(fields: Omit<Acted, "input">): Acted {
+	/** How a session's status is read. It answers its own probes, and no hook or kept session tells it anything. */
+	function trackerOf(acted: Acted): StatusTracker {
+		return createStatusTracker({
+			answers: () => acted.session.state.kind === "running",
+			answer: () => void acted.answers.push(PROBE_ANSWER),
+			changed: () => acted.input.noteTurn(),
+		});
+	}
+
+	/** A new session with what reads its status and its input. */
+	function withInput(fields: Omit<Acted, "input" | "tracker">): Acted {
 		const acted = fields as Acted;
+		acted.tracker = trackerOf(acted);
 		acted.input = createSessionInput(inputHost(acted));
 		return acted;
 	}

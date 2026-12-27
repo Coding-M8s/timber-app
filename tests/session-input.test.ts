@@ -12,7 +12,8 @@ const agent: TerminalSession = {
 
 /** A pretend session: what was written into it, and the Enters still to come. No pseudo terminal. */
 function pretend(more: Partial<SessionInputState> = {}, known?: Parameters<typeof createSessionInput>[1]) {
-	const state: SessionInputState = { session: agent, program: "claude", records: createStatusRecords(), pasteOn: true, promptWaits: false, chopWaits: false, ...more };
+	const records = createStatusRecords();
+	const state: SessionInputState = { session: agent, program: "claude", records, pasteOn: true, promptWaits: false, chopWaits: false, ...more };
 	const written: [InputKind, string][] = [];
 	const turns: string[] = [];
 	const later: (() => void)[] = [];
@@ -34,7 +35,7 @@ function pretend(more: Partial<SessionInputState> = {}, known?: Parameters<typeo
 		input, state, written, turns, later, seen,
 		/** The program reports its status. */
 		says(report: string) {
-			for (const event of scanner.scan(`\x1b]7501;${report}\x1b\\`)) state.records.apply(event);
+			for (const event of scanner.scan(`\x1b]7501;${report}\x1b\\`)) records.apply(event);
 			input.noteTurn();
 			input.forgetAnswered();
 		},

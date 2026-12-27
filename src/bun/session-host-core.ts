@@ -3,8 +3,8 @@
  * sessions' pseudo terminals while the app is away (see
  * docs/decision-kept-sessions.md). It passes output on unchanged, keeps the
  * last `SCROLLBACK_LIMIT` of it per session, reads status out of it
- * (./session-host-alerts.ts), and speaks to one app at a time over a private
- * Unix socket, with the frames of ../shared/host-protocol.ts.
+ * (../shared/status-tracker.ts), and speaks to one app at a time over a
+ * private Unix socket, with the frames of ../shared/host-protocol.ts.
  *
  * This module is importable, so a test runs it in process; the entry that
  * runs it as a program is ./session-host.ts. It loads no Electrobun.
@@ -16,14 +16,16 @@ import {
 	createFrameReader, encodeProtocolMessage, isClientMessageType, parseClientMessage,
 } from "../shared/host-protocol";
 import type { WorktreeHandoff } from "../shared/handoff";
-import { type Scrollback, type TerminalSession, SCROLLBACK_LIMIT, createScrollback, partsOf, sameTypedMark } from "../shared/terminal";
+import { PROBE_ANSWER } from "../shared/program-status";
+import { type StatusTracker, createStatusTracker } from "../shared/status-tracker";
+import { type PasteModeScanner, type Scrollback, type TerminalSession, SCROLLBACK_LIMIT, createPasteModeScanner, createScrollback, partsOf, sameTypedMark } from "../shared/terminal";
 import { messageOf } from "../shared/error-message";
 import { isTaskLine } from "../shared/task-lines";
-import { withoutStaleSeen } from "../shared/session-status";
+import { recordsForWindow, withoutStaleSeen } from "../shared/session-status";
 import { type HandoffFolder, openHandoffFolder } from "./handoffs";
 import { membersOf, sessionMembers, signalEach, signalGroup } from "./process-session";
 import type { PseudoTerminal, StartPseudoTerminal } from "./pseudo-terminal";
-import { type AwayAlerts, type SessionTracker, createSessionTracker } from "./session-host-alerts";
+import type { AwayAlerts } from "./session-host-alerts";
 import { type StatusFolder, openStatusFolder } from "./status-files";
 
 /** How long a closed session's processes get to end after a hang-up, before they are killed. */
@@ -79,7 +81,10 @@ interface Entry {
 	process: PseudoTerminal;
 	/** What the app last said about the session. */
 	session: TerminalSession;
-	tracker: SessionTracker;
+	/** What is read of its status (../shared/status-tracker.ts). */
+	tracker: StatusTracker;
+	/** Whether its program asked for bracketed paste (mode 2004), read from all of its output. */
+	paste: PasteModeScanner;
 	ring: Scrollback;
 	cols: number;
 	rows: number;
@@ -224,12 +229,14 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 	// Sessions
 
 	/** The session as the host's tell of it: what the app said, with the status and state the host read. */
-	const shown = (entry: Entry) => entry.tracker.shown(entry.session, entry.exit);
+	const shown = (entry: Entry): TerminalSession => ({
+		...entry.session, ...recordsForWindow(entry.tracker), state: entry.exit === null ? { kind: "running" } : { kind: "exited", ...entry.exit },
+	});
 
 	function aboutSession(entry: Entry): HostSession {
 		const snapshot = entry.ring.snapshot();
 		return {
-			id: entry.id, pid: entry.process.pid, session: shown(entry), status: entry.tracker.status(), pasteMode: entry.tracker.pasteMode(),
+			id: entry.id, pid: entry.process.pid, session: shown(entry), status: entry.tracker.status(), pasteMode: entry.paste.on(),
 			exit: entry.exit, leftovers: entry.leftovers, bytes: snapshot.data.length, carry: entry.carry, cols: entry.cols, rows: entry.rows,
 			...(entry.session.seen === undefined ? {} : { seen: entry.session.seen }),
 		};
@@ -265,6 +272,7 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 	function output(entry: Entry, child: PseudoTerminal, text: string): void {
 		if (entries.get(entry.id) !== entry || entry.process !== child) return;
 		entry.ring.append(text);
+		entry.paste.scan(text);
 		const changed = entry.tracker.take(text);
 		if (client !== null) sendOutput(client, entry.id, text);
 		else if (changed) changedWhileAway(entry);
@@ -290,6 +298,7 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 			current.leftovers = sessionMembers(child.pid) ?? [];
 			current.exit = child.ended() ?? { exitCode: null, signal: null };
 			current.tracker.exited();
+			current.paste.reset();
 			forgetStaleSeen(current);
 			send(client, { type: "exit", id: current.id, exitCode: current.exit.exitCode, signal: current.exit.signal, leftovers: current.leftovers });
 			changedWhileAway(current);
@@ -317,6 +326,7 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 		entry.former = former;
 		entry.ended = started.ended;
 		entry.tracker.reset();
+		entry.paste.reset();
 		forgetStaleSeen(entry);
 	}
 
@@ -325,8 +335,10 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 		const created: Entry = {
 			id: request.id, process: started.child, session: request.session, ring: old?.ring ?? createScrollback(SCROLLBACK_LIMIT), cols: request.cols, rows: request.rows, carry: null,
 			exit: null, leftovers: null, former, closing: false, ended: started.ended, statusFile: request.statusFile,
-			tracker: createSessionTracker({
-				write: text => started.child.write(text), running: () => created.exit === null && created.process.ended() === null, changed: () => forgetStaleSeen(created),
+			paste: createPasteModeScanner(),
+			tracker: createStatusTracker({
+				// The program the session runs now: a shell takes over from an agent that ended.
+				answer: () => created.process.write(PROBE_ANSWER), answers: () => created.exit === null && created.process.ended() === null, changed: () => forgetStaleSeen(created),
 				...(dependencies.now ? { now: dependencies.now } : {}),
 			}),
 		};
@@ -634,7 +646,10 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 				onLine: (id, line) => {
 					const entry = entries.get(id);
 					if (!entry || entry.exit !== null) return;
-					if (entry.tracker.hook(line, entry.session.program ?? null)) changedWhileAway(entry);
+					if (entry.tracker.hook(line, entry.session.program ?? null)) {
+						forgetStaleSeen(entry);
+						changedWhileAway(entry);
+					}
 					send(client, isTaskLine(line) ? { type: "task", id, line: line.text } : { type: "hook", id, line });
 				},
 			});

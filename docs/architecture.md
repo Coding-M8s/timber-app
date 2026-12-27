@@ -14526,10 +14526,15 @@ See [docs/phone.md](phone.md#issue-1163-answering-an-agents-question).
   children, or every record without an id.
 - **Where it is read.** `createStatusScanner` in
   `src/shared/program-status.ts`, a pure state machine fed every part of
-  every session's output in `src/bun/terminals.ts`, hidden sessions
-  included, before the part is batched. A kept session the app fell behind
-  on takes the status its host read (`readKeptStatus`, issue 897), since an
-  agent says it works only once in a turn. It reads sequences split across
+  every session's output, hidden sessions included, before the part is
+  batched. What is made of it, with hooks' and tasks' lines, native reports,
+  probes, and resets, is `createStatusTracker` in
+  `src/shared/status-tracker.ts` (issue 1402), which the app
+  (`src/bun/terminals.ts`), the session host
+  (`src/bun/session-host-core.ts`), and the mock engine all use. A kept
+  session the app fell behind on takes the status its host read (`reread`,
+  issue 897), since an agent says it works only once in a turn. The scanner
+  reads sequences split across
   parts, the 8-bit OSC and ST that xterm.js also reads, and stops an OSC at
   any other escape or at CAN or SUB, as xterm.js does. An OSC of another kind,
   such as a clipboard write, is never kept.
@@ -15164,9 +15169,9 @@ status file instead: one line appended to the file named in
   dropped, so a flood of them never pushes out a record, and the program's
   own reports keep the other half before the one updated longest ago, which
   may be the root, goes; a known path still updates and `clear` makes room.
-  `applyTaskLine` does this for the app (`hookLine` in
-  `src/bun/terminals.ts`) and the session host (`createSessionTracker` in
-  `src/bun/session-host-alerts.ts`) alike.
+  `applyTaskLine` does this for the app and the session host alike, both
+  through `hook` of `createStatusTracker`
+  (`src/shared/status-tracker.ts`).
 - **Lifetime.** As for any task: `working`, `blocked`, and `idle` end with
   the process or a new prompt, `done` and `error` stay, and `clear` removes
   the task and its descendants. In an agent session there is no prompt

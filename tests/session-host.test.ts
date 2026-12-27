@@ -421,6 +421,39 @@ describe.skipIf(!linux)("the session host", () => {
 		expect(await until(() => peer.closed())).toBe(true);
 	});
 
+	test("a probe of the program that took a session over is answered into that program", async () => {
+		const peer = await client();
+		peer.send(startOf(one, "exit 0"));
+		await started(peer, one);
+		expect(await until(() => peer.has("exit", one))).toBe(true);
+		// The terminal echoes what is typed into it, so the answer shows in the output.
+		peer.send(startOf(one, "printf '\\033]7501;?\\033\\\\'; sleep 30", { replaces: one }));
+		expect(await until(() => peer.messages.filter(message => message.type === "started").length === 2)).toBe(true);
+		pids.push((peer.messages.filter(message => message.type === "started").at(-1) as Extract<HostMessage, { type: "started" }>).pid);
+		expect(await until(() => peer.text(one).includes("7501;?:states="))).toBe(true);
+	});
+
+	test("says whether a session's program asked for bracketed paste, which ends with the program", async () => {
+		const peer = await client();
+		const pasteMode = async () => {
+			// A second app takes over, and its hello says what the host read.
+			const next = await client();
+			return (next.messages.find(message => message.type === "hello") as Extract<HostMessage, { type: "hello" }>).sessions[0]!.pasteMode;
+		};
+		peer.send(startOf(one, "printf '\\033[?2004hasked'; read go; exit 0"));
+		await started(peer, one);
+		expect(await until(() => peer.text(one).includes("asked"))).toBe(true);
+		expect(await pasteMode()).toBe(true);
+		const app = await client();
+		app.send({ type: "write", id: one, data: "go\n" });
+		expect(await until(() => app.has("exit", one))).toBe(true);
+		expect(await pasteMode()).toBe(false);
+		const last = await client();
+		last.send(startOf(one, "sleep 30", { replaces: one }));
+		await started(last, one);
+		expect(await pasteMode()).toBe(false);
+	});
+
 	test("answers a status probe of its session whether or not an app is connected", async () => {
 		const peer = await client();
 		// The terminal echoes what is typed into it, so the answer shows in the output.

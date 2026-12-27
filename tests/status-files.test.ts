@@ -314,6 +314,24 @@ describe.skipIf(!posix)("status hook lines in a real session", () => {
 		expect(statusOf(session.id)?.state).toBe("done");
 	});
 
+	test("a wrapper with no terminal reports its tasks through the status file, beside a native root", async () => {
+		await start();
+		const session = await opened();
+		// The wrapper runs in a session of its own, with no controlling terminal, its input and output taken from it, as a headless agent run is.
+		const wrapper = [
+			"setsid sh -c '",
+			"report() { if [ -n \"$TIMBER_APP_STATUS\" ]; then printf \"%s\\n\" \"$1\" >> \"$TIMBER_APP_STATUS\" 2>/dev/null || true; fi; };",
+			"report id=advisor-review:state=working; report id=final-review:state=working; report id=other:state=working;",
+			"report id=final-review:state=error; report id=other:state=clear",
+			"' </dev/null >/dev/null 2>&1",
+		].join(" ");
+		await run(session.id, `printf '\\033]7501;state=working:app=claude\\007'; ${wrapper}; echo sent1`, "sent1\r\n");
+		const children = () => changes.filter(change => change.id === session.id).at(-1)?.session?.children?.map(child => [child.id, child.state]);
+		const expected = [["advisor-review", "working"], ["final-review", "error"]];
+		expect(await until(() => Bun.deepEquals(children(), expected))).toBe(true);
+		expect(statusOf(session.id)).toMatchObject({ state: "working", app: "claude" });
+	});
+
 	test("a line of another agent is dropped in a session that runs a different one", async () => {
 		await start([{ name: "Claude Code", command: "claude" }]);
 		const session = await opened("Claude Code");
