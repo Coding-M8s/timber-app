@@ -14,9 +14,10 @@
     "noUnusedParameters": true,
     "verbatimModuleSyntax": true,
     "isolatedModules": true,
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "tests", "types"],
+  "include": ["src", "tests", "types", "vite*.ts"],
   "exclude": ["node_modules", "dist", "build", "src/bun/index.ts"]
 }

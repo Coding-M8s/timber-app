@@ -139,7 +139,9 @@ files. Bun ignores a `timeout` key in `bunfig.toml`, so the flag is in
 `package.json`. A file that calls `setDefaultTimeout` sets its own.
 
 CI runs the Linux tests as eight shards (`bun run test --shard=N/8`) on
-separate runners, with the build in a job of its own, and the desktop test
+separate runners, with the build in a job of its own, which fails when it
+prints any warning (`bun run check:build`; fix the cause, do not filter the
+warning out), and the desktop test
 (`bun run test:desktop`, [the desktop test](docs/architecture.md#the-desktop-test))
 in another, which builds the app and needs WebKitGTK and xvfb. `tests/timings.json`
 holds each file's duration as measured in CI, so Bun balances the shards by

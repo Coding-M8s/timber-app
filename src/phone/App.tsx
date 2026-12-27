@@ -1,5 +1,5 @@
 import { removalOf } from "../shared/removals";
-import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type Dispatch, type ReactNode, type SetStateAction, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { fingerprint } from "../shared/phone/fingerprint";
 import type { PhoneEngine } from "../shared/phone/methods";
 import { OFFER_PATH } from "../shared/phone/offer";
@@ -24,12 +24,10 @@ import { useKept } from "./use-kept";
 import { REMOVED_REASON, USED_REASON, hasHeader, answersWithin, type OpenedScreen, openedAway, openedEffectPlan, settledRead, shownWorktree, socketHeld, codeStepOffer, comeBackStep, reconnectWish, keptProblem, linkStep, probeOutcome, typedCode, unreachableReason, workspaceProblem } from "./app-parts";
 import type { TerminalSession } from "../shared/terminal";
 import { useBadge } from "./use-badge";
-import { usePermissions } from "./use-permissions";
 import { type PhoneRemovalsView, useRemovals } from "./use-removals";
 import { usePush } from "./use-push";
 import { closeNotice, stopPush } from "./push-sync";
 import { EMPTY, type FetchAnswer, type Workspace, type WorkspaceReads, createWorkspaceReads, withTerminalChange } from "./workspace-reads";
-import { createDemoEngine } from "./demo-engine";
 import { readSwitch, writeSwitch } from "./terminal-switches";
 import { useKeptSwitch } from "./screens/SwitchRow";
 import { useMedia } from "./use-media";
@@ -56,17 +54,9 @@ import { type PhoneIssueBoard, createPhoneIssueBoard } from "./issue-board";
 import { type IssueWrites, createIssueWrites } from "./issue-writes";
 import { orchestrationOn, readOrchestrationChoice, writeOrchestrationChoice } from "./orchestration";
 import { type PhoneOrchestration, createPhoneOrchestration } from "./orchestration-reads";
-import { IssuesScreen, type IssuesScreenProps } from "./screens/IssuesScreen";
-import { DispatchScreen } from "./screens/DispatchScreen";
-import { OrchestrationScreen } from "./screens/OrchestrationScreen";
-import { PlanReviewScreen } from "./screens/PlanReviewScreen";
-import { PlanStartScreen } from "./screens/PlanStartScreen";
+import { drawLater } from "./screens/LaterScreen";
+import { type LaterScreens, useLaterScreens } from "./use-later-screens";
 import { withListed } from "./repository-words";
-import { AddRepositoryScreen } from "./screens/AddRepositoryScreen";
-import { NewWorktreeScreen } from "./screens/NewWorktreeScreen";
-import { WorktreeScreen } from "./screens/WorktreeScreen";
-import { ArenaScreen } from "./screens/ArenaScreen";
-import { ArenaCompareScreen } from "./screens/ArenaCompareScreen";
 import type { KeepOutcome } from "./arena-view";
 import { type ArenaPlace, type Navigation, type NavigationHost, type Screen, type Snapshot, type Target, createNavigation, openingScreen } from "./navigation";
 
@@ -183,7 +173,8 @@ function ReportLayer({ reports, phone, platform }: { reports: Reports; phone: Ph
  * The screen the page shows, held still while Settings (issue 1192) or the plan limits (issue 1193) lie over it. The
  * limits can be opened from Settings too, and then lie over both.
  */
-function ScreenUnderSettings({ view }: { view: ScreenView }) {
+function ScreenUnderSettings({ view: page }: { view: Omit<ScreenView, "later"> }) {
+	const view = { ...page, later: useLaterScreens() };
 	const settings = useSettingsOver(view.phone.screen);
 	const limits = useSettingsOver(view.phone.screen);
 	const theme = usePhoneTheme(view.appearance.appearance);
@@ -400,7 +391,7 @@ function useCurrentDesktop({ platform, build, log, cameBack, navigation, setWork
 				build,
 				onSeen: session => void closeNotice(platform.push, session),
 			}),
-			createDemoEngine: () => createDemoEngine(() => readSwitch(platform.answers.get())),
+			createDemoEngine: async () => (await import("./demo-engine")).createDemoEngine(() => readSwitch(platform.answers.get())),
 			reads: () => reads!,
 			terminalChanged: change => setWorkspace(before => ({ ...before, sessions: withTerminalChange(before.sessions, change) })),
 			log,
@@ -874,6 +865,8 @@ interface ScreenView {
 	/** The page has looked for a tapped notification since it opened. */
 	looked: boolean;
 	reports: Reports;
+	/** The screens loaded after the first draw. */
+	later: LaterScreens;
 }
 
 /** What the screens show for the connection. */
@@ -886,6 +879,11 @@ function screenOf(view: ScreenView) {
 	if (screen.name === "welcome") return welcomeScreen(view, screen);
 	if (screen.name === "confirm") return confirmScreen(view, screen);
 	return deeperScreen(view, screen) ?? workspaceScreen(view);
+}
+
+/** A screen loaded after the first draw, drawn by `draw` once it is here (see `drawLater`). */
+function fromLater({ later, phone }: ScreenView, draw: (screens: Exclude<LaterScreens, string>) => ReactNode): ReactNode {
+	return drawLater(later, statusOf(phone), () => phone.navigation.back(), draw);
 }
 
 /** A screen below Workspace, or null when its repository or worktree is not in the list. */
@@ -914,16 +912,17 @@ function listlessScreen(view: ScreenView, screen: Screen) {
 }
 
 /** Add repository, or null while there is no engine. Added goes to Workspace with the repository's row in the list, opened and in view. */
-function addRepositoryScreen({ phone, platform }: ScreenView) {
+function addRepositoryScreen(view: ScreenView) {
+	const { phone, platform } = view;
 	const engine = engineOf(phone);
 	if (engine === null) return null;
 	const { navigation, setWorkspace, workspace } = phone;
-	return <AddRepositoryScreen engine={engine} repositories={workspace.repositories} status={statusOf(phone)} onBack={() => navigation.back()} onAdded={repository => {
+	return fromLater(view, ({ AddRepositoryScreen }) => <AddRepositoryScreen engine={engine} repositories={workspace.repositories} status={statusOf(phone)} onBack={() => navigation.back()} onAdded={repository => {
 		// The row is there at once; the desktop's own change reads the list again after it.
 		setWorkspace(before => ({ ...before, repositories: withListed(before.repositories, repository) }));
 		changeFolds(phone, platform, paths => openAround(paths, repository.path, workspace.groups));
 		navigation.open({ name: "workspace" }, { reveal: repository.path });
-	}} />;
+	}} />);
 }
 
 /** An arena, or the comparison of its attempts. */
@@ -956,12 +955,13 @@ function settingsScreen({ phone, platform, push, colors, everywhere, limitsButto
 }
 
 /** The worktree screen, or null when the page is not on one, its worktree is not in the list, or a tapped notification may still take its place. */
-function worktreeScreen({ removals, phone, platform, appearance, reload, looked }: ScreenView, screen: Screen) {
+function worktreeScreen(view: ScreenView, screen: Screen) {
+	const { removals, phone, platform, appearance, reload, looked } = view;
 	const found = shownWorktree(phone.workspace.repositories, screen, looked);
 	const engine = engineOf(phone);
 	if (found === null || engine === null) return null;
 	const { workspace, navigation, setupWaits, reloadTick } = phone;
-	return <WorktreeScreen key={found.key} engine={engine} place={phone.demoActive ? undefined : phone.places.worktree(found.worktree.id)} restored={found.restored} openSession={found.session} initialTab={found.tab} recentFiles={phone.recentFiles} drafts={phone.fileDrafts} pullRequests={workspace.pullRequests[found.repository.path]} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} snoozed={workspace.asleep?.[found.worktree.id]?.snoozed === true} removing={removalOf(removals.rows, found.repository.path, found.worktree.path) !== null} status={statusOf(phone)} appearance={appearance.appearance} device={platform} onBack={() => navigation.back()} leaveFromSession={fromBoard(screen)} onReload={() => void reload(engine, found.repository.path)} onRemoved={() => leaveRemoved(phone, found.worktree.id, () => void reload(engine, found.repository.path))} onSession={session => applySession(phone, session)} onWaiting={waiting => setupWaits.run(engine, () => engineOf(phone), { notes: [], waiting })} onNewWorktree={workflow => navigation.open({ name: "new-worktree", repository: found.repository.path, workflow })} onNewBranch={session => navigation.open({ name: "new-worktree", repository: found.repository.path, base: startBaseOf(found.worktree), session })} onOpenElsewhere={session => navigation.open({ name: "worktree", id: session.worktree, session: session.id })} />;
+	return fromLater(view, ({ WorktreeScreen }) => <WorktreeScreen key={found.key} engine={engine} place={phone.demoActive ? undefined : phone.places.worktree(found.worktree.id)} restored={found.restored} openSession={found.session} initialTab={found.tab} recentFiles={phone.recentFiles} drafts={phone.fileDrafts} pullRequests={workspace.pullRequests[found.repository.path]} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} snoozed={workspace.asleep?.[found.worktree.id]?.snoozed === true} removing={removalOf(removals.rows, found.repository.path, found.worktree.path) !== null} status={statusOf(phone)} appearance={appearance.appearance} device={platform} onBack={() => navigation.back()} leaveFromSession={fromBoard(screen)} onReload={() => void reload(engine, found.repository.path)} onRemoved={() => leaveRemoved(phone, found.worktree.id, () => void reload(engine, found.repository.path))} onSession={session => applySession(phone, session)} onWaiting={waiting => setupWaits.run(engine, () => engineOf(phone), { notes: [], waiting })} onNewWorktree={workflow => navigation.open({ name: "new-worktree", repository: found.repository.path, workflow })} onNewBranch={session => navigation.open({ name: "new-worktree", repository: found.repository.path, base: startBaseOf(found.worktree), session })} onOpenElsewhere={session => navigation.open({ name: "worktree", id: session.worktree, session: session.id })} />);
 }
 
 /** Done removed a worktree (issue 458): its screen goes to Workspace, and its repository is read again. */
@@ -987,7 +987,7 @@ function arenaScreen(view: ScreenView, screen: Extract<Screen, { name: "arena" }
 	const { phone, reload, readArenas } = view;
 	const { workspace, navigation, setKeepNotice } = phone;
 	const { repository, engine } = place;
-	return (
+	return fromLater(view, ({ ArenaScreen }) => (
 		<ArenaScreen
 			key={`${repository.path}\0${screen.arena}`}
 			engine={engine} repository={repository} arena={screen.arena}
@@ -1004,7 +1004,7 @@ function arenaScreen(view: ScreenView, screen: Extract<Screen, { name: "arena" }
 				navigation.open({ name: "workspace" });
 			}}
 		/>
-	);
+	));
 }
 
 /** Two of an arena's attempts compared (issue 920), or null while its repository is not listed. */
@@ -1012,14 +1012,14 @@ function arenaCompareScreen(view: ScreenView, screen: Extract<Screen, { name: "a
 	const place = arenaPlace(view, screen);
 	if (place === null) return null;
 	const { phone } = view;
-	return (
+	return fromLater(view, ({ ArenaCompareScreen }) => (
 		<ArenaCompareScreen
 			key={`${place.repository.path}\0${screen.arena}`}
 			engine={place.engine} repository={place.repository} arena={screen.arena} arenas={phone.workspace.arenas[place.repository.path]}
 			status={statusOf(phone)} reloadTick={phone.reloadTick}
 			onBack={() => phone.navigation.back()}
 		/>
-	);
+	));
 }
 
 /** A session the page started: put in the list at once, as the desktop's own change will do again. */
@@ -1028,35 +1028,31 @@ function applySession({ setWorkspace }: PhoneState, session: TerminalSession) {
 }
 
 /** New worktree for the repository the screen names, or null when the list no longer has it. Done goes to Workspace, with a note for what did not start. */
-function newWorktreeScreen({ phone, platform, reload }: ScreenView, screen: Extract<Screen, { name: "new-worktree" }>) {
+function newWorktreeScreen(view: ScreenView, screen: Extract<Screen, { name: "new-worktree" }>) {
+	const { phone, platform, reload } = view;
 	const repository = phone.workspace.repositories?.find(each => each.path === screen.repository);
 	const engine = engineOf(phone);
 	if (repository === undefined || engine === null) return null;
 	const { navigation, setupWaits, workspace } = phone;
-	return <NewWorktreeScreen key={repository.path} engine={engine} repository={repository} workflow={screen.workflow} tags={workspace.tags} status={statusOf(phone)} startName={screen.issue} startBase={screen.base} onBack={() => navigation.back()} onChanged={() => void reload(engine, repository.path)} onDone={run => {
+	return fromLater(view, ({ NewWorktreeScreen }) => <NewWorktreeScreen key={repository.path} engine={engine} repository={repository} workflow={screen.workflow} tags={workspace.tags} status={statusOf(phone)} startName={screen.issue} startBase={screen.base} onBack={() => navigation.back()} onChanged={() => void reload(engine, repository.path)} onDone={run => {
 		// A folded repository, and every group around it, opens for the new row, which is saved like a tap.
 		if (run.made !== null) changeFolds(phone, platform, paths => openAround(paths, repository.path, workspace.groups));
 		navigation.open({ name: "workspace" }, { reveal: run.made });
 		setupWaits.run(engine, () => engineOf(phone), run);
-	}} />;
-}
-
-/** The issues screen, with making and changing issues only while the desktop allows it (issue 1166). */
-function AllowedIssuesScreen({ engine, writes, ...props }: Omit<IssuesScreenProps, "engine"> & { engine: PhoneEngine | null }) {
-	const permissions = usePermissions(engine, props.status !== "not-connected");
-	return <IssuesScreen {...props} engine={engine} writes={permissions?.issues === true ? writes : null} />;
+	}} />);
 }
 
 /**
  * The issues of the repository the screen names, or null when the list no longer has it. Its board is kept until the
  * desktop changes, so Back from New worktree shows the same issue.
  */
-function issuesScreen({ phone }: ScreenView, screen: Extract<Screen, { name: "issues" }>) {
+function issuesScreen(view: ScreenView, screen: Extract<Screen, { name: "issues" }>) {
+	const { phone } = view;
 	const repository = phone.workspace.repositories?.find(each => each.path === screen.repository);
 	if (repository === undefined) return null;
 	const { navigation } = phone;
 	const { board, writes } = issuesOf(phone, repository.path);
-	return (
+	return fromLater(view, ({ AllowedIssuesScreen }) => (
 		<AllowedIssuesScreen
 			key={repository.path}
 			repository={repository}
@@ -1068,7 +1064,7 @@ function issuesScreen({ phone }: ScreenView, screen: Extract<Screen, { name: "is
 			onStart={issue => navigation.open({ name: "new-worktree", repository: repository.path, issue })}
 			onOpenWorktree={id => navigation.open({ name: "worktree", id })}
 		/>
-	);
+	));
 }
 
 /** The repository of an Orchestration screen, or undefined while the list has it not or Orchestration is off on this phone or at the desktop: Workspace shows then. */
@@ -1077,32 +1073,36 @@ function orchestratedRepository({ workspace, orchestration }: PhoneState, path: 
 }
 
 /** Dispatch issues (issue 1094). It goes back to the repository's board, which says how a dispatch with no answer went. */
-function dispatchScreen({ phone }: ScreenView, { repository: path }: Extract<Screen, { name: "dispatch" }>) {
+function dispatchScreen(view: ScreenView, { repository: path }: Extract<Screen, { name: "dispatch" }>) {
+	const { phone } = view;
 	const repository = orchestratedRepository(phone, path);
 	const engine = engineOf(phone);
 	if (repository === undefined || engine === null) return null;
-	return <DispatchScreen key={path} engine={engine} repository={repository} board={orchestrationBoardOf(phone.orchestration.boards.current, path)} pullRequests={phone.workspace.pullRequests[path]} arenas={phone.workspace.arenas[path]} status={statusOf(phone)} onBack={() => phone.navigation.back()} onDone={() => phone.navigation.open({ name: "orchestration", repository: path })} />;
+	return fromLater(view, ({ DispatchScreen }) => <DispatchScreen key={path} engine={engine} repository={repository} board={orchestrationBoardOf(phone.orchestration.boards.current, path)} pullRequests={phone.workspace.pullRequests[path]} arenas={phone.workspace.arenas[path]} status={statusOf(phone)} onBack={() => phone.navigation.back()} onDone={() => phone.navigation.open({ name: "orchestration", repository: path })} />);
 }
 
 /** The two screens of the orchestrator's plan (issue 1243). Each goes back to the repository's board. */
-function planScreen({ phone }: ScreenView, { name, repository: path }: Extract<Screen, { name: "plan-start" | "plan-review" }>) {
+function planScreen(view: ScreenView, { name, repository: path }: Extract<Screen, { name: "plan-start" | "plan-review" }>) {
+	const { phone } = view;
 	const repository = orchestratedRepository(phone, path);
 	const engine = engineOf(phone);
 	if (repository === undefined || engine === null) return null;
 	const { workspace, navigation } = phone;
 	const board = orchestrationBoardOf(phone.orchestration.boards.current, path);
 	const shared = { key: path, engine, repository, board, pullRequests: workspace.pullRequests[path], status: statusOf(phone), onBack: () => navigation.back() };
-	if (name === "plan-review") return <PlanReviewScreen {...shared} />;
-	return <PlanStartScreen {...shared} sessions={workspace.sessions} sleeping={workspace.sleeping ?? []} onOpen={(id, session) => navigation.open({ name: "worktree", id, session })} />;
+	return fromLater(view, ({ PlanReviewScreen, PlanStartScreen }) => name === "plan-review"
+		? <PlanReviewScreen {...shared} />
+		: <PlanStartScreen {...shared} sessions={workspace.sessions} sleeping={workspace.sleeping ?? []} onOpen={(id, session) => navigation.open({ name: "worktree", id, session })} />);
 }
 
 /** A repository's Orchestration board (issue 1093), or null. A worker opened from it comes back to it. */
-function orchestrationScreen({ phone }: ScreenView, screen: Extract<Screen, { name: "orchestration" }>) {
+function orchestrationScreen(view: ScreenView, screen: Extract<Screen, { name: "orchestration" }>) {
+	const { phone } = view;
 	const { workspace, navigation } = phone;
 	const repository = orchestratedRepository(phone, screen.repository);
 	if (repository === undefined) return null;
 	const { path } = repository;
-	return (
+	return fromLater(view, ({ OrchestrationScreen }) => (
 		<OrchestrationScreen
 			key={path}
 			engine={engineOf(phone)}
@@ -1117,7 +1117,7 @@ function orchestrationScreen({ phone }: ScreenView, screen: Extract<Screen, { na
 			onPlan={() => navigation.open({ name: "plan-start", repository: path })}
 			onReview={() => navigation.open({ name: "plan-review", repository: path })}
 		/>
-	);
+	));
 }
 
 /** What a repository's Orchestration board reads, made the first time it is opened. */

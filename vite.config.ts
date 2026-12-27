@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Alias } from "vite";
-import { fileIcons } from "./vite.file-icons";
+import { fileIcons } from "./vite.file-icons.ts";
 
 const projectRoot = import.meta.dirname;
 const devkitRoot = resolve(projectRoot, ".hutch/devkit");
@@ -40,6 +40,9 @@ export default defineConfig({
 	build: {
 		outDir: "../../dist",
 		emptyOutDir: true,
+		// The window loads from disk, so one large script costs it little. The limit, in kB, sits a little above the
+		// largest chunk, so that a jump in size is noticed. When it trips, look at what grew before raising it.
+		chunkSizeWarningLimit: 3000,
 	},
 	server: {
 		port: 5173,

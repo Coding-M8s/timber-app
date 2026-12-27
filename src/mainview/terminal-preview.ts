@@ -8,7 +8,7 @@ import { TERMINAL_MINIMUM_CONTRAST, terminalColors, watchTerminalColors } from "
 import { createShownDraws } from "./terminal-feed";
 import { terminalAppearance, watchTerminalAppearance } from "./terminal-look";
 import { createDrawWriter } from "./terminal-replies";
-import { terminalFontReady } from "./terminal-view";
+import { terminalFontReady } from "./terminal-font";
 import { followTerminalWidths } from "./terminal-widths";
 
 /**

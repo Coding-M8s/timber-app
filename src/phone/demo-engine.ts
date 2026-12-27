@@ -3,7 +3,8 @@ import { worktreeLabel } from "../shared/worktree-label";
 import type { EndedRemovals, PhoneRemovalCalls, PhoneRemovals, StartRemovals } from "../shared/removals";
 import type { Engine } from "../shared/engine";
 import type { Repository, Worktree } from "../shared/model";
-import type { MockEngine } from "../mainview/engine/mock";
+import { type MockEngine, browserSampleTags, createMockEngine, sampleRepositories } from "../mainview/engine/mock";
+import { conflictedSample, modifiedSample } from "../mainview/engine/mock-file-changes";
 import { type MockSessionStorage, memorySessionStorage } from "../mainview/engine/mock-session-storage";
 import type { PhoneEngine, PhoneHandover, PhoneLive, PhonePush, PhoneTerminals } from "../shared/phone/methods";
 import { type PhoneFileEditing, saveIfUnchanged } from "../shared/phone/file-saves";
@@ -23,8 +24,8 @@ export const DEMO_CONFLICT_WORKTREE = "/work/api-server-worktrees/feat-rate-limi
 /**
  * The phone page's demo: the mock engine of `bun run dev:web`, on its sample
  * repositories, with a few sample sessions open. It is held in memory only,
- * so no socket is opened and nothing is saved (see docs/phone.md). It is
- * imported when the demo starts, so the page a phone loads from a desktop does
+ * so no socket is opened and nothing is saved (see docs/phone.md). The page
+ * imports it when the demo starts, so what a phone loads from a desktop does
  * not carry it until then. It has the browser build's sample tags and header colors, so Worktree colors show.
  *
  * It answers as the whole mock engine, typed as the phone's `PhoneEngine`, so
@@ -36,7 +37,6 @@ export const DEMO_CONFLICT_WORKTREE = "/work/api-server-worktrees/feat-rate-limi
  * writes for a phone, its bots (issue 917), is in ./demo-bots.ts.
  */
 export async function createDemoEngine(answers: () => boolean = () => false): Promise<PhoneEngine> {
-	const [{ browserSampleTags, createMockEngine, sampleRepositories }, { conflictedSample, modifiedSample }] = await Promise.all([import("../mainview/engine/mock"), import("../mainview/engine/mock-file-changes")]);
 	// The browser build's own tags, a colored header, and a colored group (issue 912), so the demo shows the list in color.
 	const engine = createMockEngine(sampleRepositories, undefined, { sidebar: browserSampleTags, savedSessions: sampleSleeping(sampleRepositories) });
 	engine.missingConversations([GONE_CONVERSATION]);

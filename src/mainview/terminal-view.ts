@@ -6,6 +6,8 @@ import { shortcutChord } from "../shared/shortcuts";
 import { terminalLeavesToApp } from "./terminal-app-keys";
 import type { AppStore } from "./store/store";
 import { TERMINAL_LINE_HEIGHT, type TerminalAppearance, terminalFontStack } from "../shared/terminal-appearance";
+import { terminalFontReady } from "./terminal-font";
+import { terminals } from "./terminal-registry";
 import { TERMINAL_MINIMUM_CONTRAST, terminalColors, watchTerminalColors } from "./terminal-colors";
 import { terminalAppearance, watchTerminalAppearance } from "./terminal-look";
 import { NEW_LINE_INPUT, clipboardKey, ctrlClipboardKey, newLineKey, sessionChipId, sessionKey } from "./terminal-format";
@@ -63,35 +65,10 @@ export interface TerminalView {
 }
 
 const views = new Map<string, TerminalView>();
-/** The xterm Terminal of each session, once its view exists (read by the pane menu and expand). */
-const terminals = new Map<string, Terminal>();
 /** The tiling keys; true means the key is the app's and the program must not get it. */
 export const tilingKeyHook: { current: ((event: KeyboardEvent) => boolean) | null } = { current: null };
-/** The xterm Terminal of a session, once its view exists. */
+/** The xterm Terminal of a session, once its view exists (read by the pane menu and expand). */
 export const sessionTerminal = (id: string): Terminal | undefined => terminals.get(id);
-
-/** The xterm Terminal of the session whose terminal holds `element`, such as the focused one, or undefined. */
-export function terminalHolding(element: Element): Terminal | undefined {
-	for (const terminal of terminals.values()) if (terminal.element?.contains(element)) return terminal;
-	return undefined;
-}
-
-/** How long a terminal waits for its font before it draws with whatever is there. */
-const FONT_WAIT_MILLISECONDS = 1500;
-
-/**
- * Resolves once the terminal's font is loaded, or after a short wait. xterm
- * measures a cell when it opens: measured with a stand-in font, every cell is
- * the wrong width and the text looks cut. Never rejects.
- */
-export function terminalFontReady(appearance: TerminalAppearance = terminalAppearance()): Promise<void> {
-	const fonts = typeof document === "undefined" ? undefined : document.fonts;
-	if (!fonts) return Promise.resolve();
-	const family = terminalFontStack(appearance.fontFamily);
-	const size = appearance.fontSize;
-	const loaded = Promise.all([fonts.load(`${size}px ${family}`), fonts.load(`600 ${size}px ${family}`)]).then(() => {}, () => {});
-	return Promise.race([loaded, new Promise<void>(resolve => setTimeout(resolve, FONT_WAIT_MILLISECONDS))]);
-}
 
 /**
  * The xterm options for an appearance. A bar stays a bar while the terminal

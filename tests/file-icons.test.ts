@@ -130,7 +130,7 @@ describe("the icon files", () => {
 		const root = join(import.meta.dir, "..");
 		for (const config of ["vite.config.ts", "vite.phone.config.ts"]) {
 			const source = readFileSync(join(root, config), "utf8");
-			expect(source, config).toContain('from "./vite.file-icons"');
+			expect(source, config).toContain('from "./vite.file-icons.ts"');
 			expect(source, config).toContain("fileIcons()");
 		}
 		expect(readFileSync(join(root, "vite.config.ts"), "utf8")).not.toContain("function fileIcons");
