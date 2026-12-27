@@ -251,6 +251,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   the same repository asked for before it. Not the phone's
   `OrchestrationReads`, which is what a phone's board reads from the desktop.
   src/mainview/store/orchestration-reads.ts.
+- **Orchestration wiring.** The one place that builds the runners behind the
+  Orchestration board and says who hears which outside event, for the app and
+  the mock engine alike; each gives it only its machine's facts.
+  src/shared/orchestration-wiring.ts.
 - **Orchestrator.** A repository's planning agent (issue 1229): an ordinary
   agent session in the primary checkout, shown in the first tile of the
   Orchestration board (a phone's first card), which you type to like any other.

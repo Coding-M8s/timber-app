@@ -136,6 +136,9 @@ export function plannedRecord(session: TerminalSession, typed: boolean): Termina
 /** Whether a session is an orchestrator that runs. The mark stays on the shell an ended one left, which is not. */
 export const isRunningOrchestrator = (session: TerminalSession): boolean => session.orchestrator === true && session.kind === "agent" && session.state.kind === "running";
 
+/** Whether a session is the running orchestrator of its repository, at work in the primary checkout: only that one may hand out work. */
+export const leadsRepository = (session: TerminalSession): boolean => isRunningOrchestrator(session) && session.path === session.repository;
+
 /** The mark as a record holds it: there only when it is set. */
 export const orchestratorMark = (value: unknown): { orchestrator?: true } => value === true ? { orchestrator: true } : {};
 

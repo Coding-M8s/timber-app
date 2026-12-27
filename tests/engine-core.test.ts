@@ -22,12 +22,7 @@ function listening() {
 		alerts: { changed: tell("alerts changed"), review: tell("alerts review") },
 		phoneAlerts: { changed: change => void heard.push(`phone alerts changed ${change.session?.status?.message ?? "none"}`), review: tell("phone alerts review") },
 		phoneBells: { changed: tell("bells changed") },
-		dispatches: { terminalChanged: tell("dispatches changed") },
-		crewPlans: { terminalChanged: tell("plans changed") },
-		followUps: { lookAll: tell("follow-ups looked at"), look: async repository => void heard.push(`follow-ups of ${repository}`) },
-		workerLimits: { lookAll: tell("limits looked at"), look: async repository => void heard.push(`limits of ${repository}`) },
-		orchestratorSwitches: { lookAll: tell("switches looked at"), look: async repository => void heard.push(`switches of ${repository}`) },
-		reviewLoops: { lookAll: tell("reviews looked at"), look: async repository => void heard.push(`reviews of ${repository}`) },
+		orchestration: { terminalChanged: change => void heard.push(`runners changed ${change.session?.repository ?? "none"}`) },
 		seeSession: id => void heard.push(`seen ${id}`),
 		watching: { window: tell("watching") },
 		worktreeEdits: { want: async (owner, place) => void heard.push(`edits ${owner} ${place?.worktree ?? "none"}`) },
@@ -36,16 +31,14 @@ function listening() {
 }
 
 describe("the window's build of the one handler set (issue 1036)", () => {
-	test("a terminal change reaches the window, the save of the sessions, the alerts of the desktop and the phones, Dispatch, the orchestrator's plan, the follow-ups, the plan limits, and the review loops", () => {
+	test("a terminal change reaches the window, the save of the sessions, the alerts of the desktop and the phones, and the runners of Orchestration", () => {
 		const { heard, core } = listening();
 		const change: TerminalChange = { id: "s1", session: null };
 		core.terminalChanged(change);
-		expect(heard).toEqual(["window terminalChanged", "layout save", "alerts changed", "phone alerts changed none", "bells changed", "dispatches changed", "plans changed", "follow-ups looked at", "limits looked at", "switches looked at", "reviews looked at"]);
+		expect(heard).toEqual(["window terminalChanged", "layout save", "alerts changed", "phone alerts changed none", "bells changed", "runners changed none"]);
 		heard.length = 0;
 		core.terminalChanged({ id: "s1", session: { id: "s1", repository: "/r", status: null, children: [] } as unknown as TerminalSession });
-		expect(heard).toContain("follow-ups of /r");
-		expect(heard).toContain("limits of /r");
-		expect(heard).toContain("reviews of /r");
+		expect(heard).toContain("runners changed /r");
 	});
 
 	test("the window's attention is kept, followed by the saved sessions, the alerts, what is watched, and its edits, and a session coming forward is seen", () => {

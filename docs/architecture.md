@@ -285,7 +285,9 @@ its own scene, since some cases write.
   changes with the Git writes, the terminal sessions, the history, and the
   text search) are built in one place, `src/bun/engine-parts.ts`, in two
   stages (`createListParts`, `createSessionParts`) that `index.ts` and
-  `tests/engine-contract/engines.ts` both call. The suites give every other
+  `tests/engine-contract/engines.ts` both call, as they do
+  `createAppOrchestration` there for the runners of Orchestration (see
+  [Orchestration wiring](#orchestration-wiring)). The suites give every other
   part a stand-in from `tests/support/engine-parts.ts`. Left out of the
   building: the repository watch and the listing pace, so the kept listing
   of issue 867 is not used, and what a Git write tells the watch. Left out
@@ -6228,6 +6230,37 @@ join the sprint and the assigned list as the main process does, so GitHub's
 done issue 7 drops out and the board says the list may be incomplete
 (`true` undoes it).
 
+### Orchestration wiring
+
+The runners of Orchestration (Dispatch, follow-ups, the plan limit switch, the
+review loop, the orchestrator's plan, the orchestrator switch, and the
+scorecard) are built and linked in `src/shared/orchestration-wiring.ts`
+(issue 1331), and nowhere else. The main process (`createAppOrchestration` in
+`src/bun/engine-parts.ts`), the engine contract suites, which call the same,
+and the mock engine each give it only the facts of their machine
+(`OrchestrationMachine`): the saved workers, the repositories, the sessions,
+the settings, what runs Timber, who hears what a runner tells, and which copy
+this is.
+
+- **Each outside event once.** The app and the mock call one method for each
+  event they have (only the app has a launch):
+  `terminalChanged`, `turn` (an agent's turn started or ended),
+  `readPullRequests` (the one read that tells the runners), `preferencesSaved`,
+  `launched` (the kept sessions were taken over), `placesFreed`, `fetched`,
+  `listed`, `repositoryRemoved`, and `crew` (what the crew folders hear and
+  ask). Which runners hear it, and in what order, is written there, so a
+  runner added to an event reaches both.
+- **The runners to each other.** What a runner tells that another needs, such
+  as Dispatch telling the queue changed, or a follow-up typed, is linked there
+  too.
+- **May this copy act.** `copyChecks` answers it from five facts (`CopyFacts`):
+  whether the sessions are known, the app is quitting, another window took
+  them, another copy owns them now, or one did when this copy opened.
+
+`tests/orchestration-wiring.test.ts` checks who hears each event and drives
+the linked runners over a fake machine; `tests/mock-orchestration.test.ts`
+checks events the mock engine once did not pass on.
+
 ### Orchestration board
 
 A repository's workers on one screen (issue 1090; docs/design.md,
@@ -6420,8 +6453,9 @@ so it goes on when the window reloads, and a phone can ask for it later
   `timber new` then fails, the issue is in the tracker's list and can be
   dispatched again.
 - **The runner.** `createDispatchRunner` in `src/shared/dispatch-runner.ts`
-  has no Bun or Node import: `createDispatches` in `src/bun/engine-parts.ts`
-  runs it over the app's parts, and the mock engine over its own. Every
+  has no Bun or Node import: it is built and linked in
+  [Orchestration wiring](#orchestration-wiring), over the app's parts or the
+  mock engine's. Every
   dispatched issue joins its repository's saved queue. One loop for each
   repository (`work`) takes the first issue that may start: it reads the
   tracker, lists the repository, reads the agents and workflows again, runs
@@ -6554,7 +6588,8 @@ so it goes on when the window reloads, and a phone can ask for it later
   opens, after a dispatch, at launch, and right before an issue starts. A
   failed read keeps what was known and says why. Blockers are only shown,
   never followed, so issues that block each other just wait.
-- **Which copy, and when.** `ready` in `src/bun/index.ts` is false until the
+- **Which copy, and when.** `ready`, of `copyChecks` in
+  `src/shared/orchestration-wiring.ts`, is false until the
   sessions the host kept are known, and from the save at quit on, so
   sessions that end with the app free no place. Only the copy of the app
   that owned the saved sessions at launch has the queues; another, or one
