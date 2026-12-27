@@ -437,6 +437,20 @@ export function parsePlanFile(text: string): Read<{ goal: string; tasks: PlanTas
 	return twice === null ? { ok: true, value: { goal, tasks } } : no(`Two tasks are for ${twice}.`);
 }
 
+/**
+ * A proposed plan as the file `propose` takes, so another orchestrator can
+ * propose it again (issue 1249). From the saved rows: an issue a half finished
+ * approval made is used, not made twice, and one that may exist says so.
+ */
+export function planFileOf({ goal, rows }: Pick<ProposedPlan, "goal" | "rows">) {
+	const issueOf = ({ issue }: CrewRow) => {
+		if (issue.kind === "use") return { issue: issueWorker(issue.tracker, issue.key) };
+		return issue.kind === "none" ? { branch: issue.branch } : { newIssue: { title: issue.title, body: issue.body, ...(issue.tracker === null ? {} : { tracker: issue.tracker }) } };
+	};
+	const tasks = rows.map(row => ({ title: row.title, brief: row.brief, ...issueOf(row), ...(row.racers === undefined ? { agent: row.agent, ...choiceOf(row) } : racersOf(row)), ...(row.unsure === undefined ? {} : { mayExist: row.unsure }) }));
+	return { ...(goal === "" ? {} : { goal }), tasks };
+}
+
 /** The approved plan as the orchestrator is sent it: each task with its worker and the brief to delegate. */
 export function approvedPlanText({ goal, rows }: Pick<ApprovedPlan, "goal" | "rows">): string {
 	const tasks = rows.map(row => ({ worker: rowWorker(row), title: row.title, brief: row.brief, ...(row.racers === undefined ? { agent: row.agent, ...choiceOf(row) } : racersOf(row)) }));

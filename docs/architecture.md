@@ -12614,7 +12614,7 @@ reads the plan file and says what a plan, a row, and a delegation are, and
 
 - **Who may ask.** `src/bun/crew.ts` refuses a command of any session but the
   running orchestrator of the primary checkout, so a worker cannot propose or
-  delegate. A command is acted on beside the folder's beat, never awaited by
+  delegate, and the runner asks again when it acts. A command is acted on beside the folder's beat, never awaited by
   it, and tried again at the next beat while it has no reply. The `app` file
   lists the commands the app answers.
 - **What is saved.** `crewPlan` in the repository's settings entry, beside the
@@ -12791,8 +12791,35 @@ tells the list.
 - **The plan.** An approved row keeps its agent; checks against the plan take
   the newest in the history (`takenOverBy`).
 - **The handover** reads Git only (`src/bun/handover-changes.ts`), and carries
-  no control characters. It does not depend on a worker, so a switch of the
-  orchestrator (issue 1249) can compose one too.
+  no control characters. The orchestrator's switch composes its own with it.
+
+### Switching the orchestrator
+
+Another agent takes over the lead (issue 1249; docs/design.md, Switching the
+orchestrator). `src/shared/orchestrator-switch.ts` (pure) says who may take
+over and what the new one is told, and
+`src/shared/orchestrator-switch-runner.ts` notices a stopped orchestrator and
+switches, the same in both engines. `Engine.readOrchestratorSwitch` and
+`changeOrchestrator` are the window's requests, and
+`orchestratorSwitchChanged` tells the view.
+
+- **One orchestrator.** The runner of the orchestrator's plan refuses a command
+  unless its session is the running orchestrator when it is acted on, besides
+  the check `src/bun/crew.ts` makes when it is read.
+- **A switch.** Everything that can refuse is asked first, with the session the
+  person saw. The record is saved as pending. Then, in the crew plan's turn so
+  no command lands in between, the old session is closed, its folder's last
+  content is saved, the facts are read (`CrewPlanRunner.facts`), and the new
+  session starts with the starting prompt and the handover as its prompt chop,
+  the one chop an orchestrator may start with.
+- **The last read.** A crew folder is listed once more before it goes
+  (`src/bun/crew.ts`), so a `wait` reply read just before a session ended is
+  known as read and its event is not told again. One not read is told again.
+- **Status.** `status` answers the proposed plan and each worker's last report
+  only while the reply stays under its limit, and names what it left out.
+- **What is saved.** `lead` in the repository's settings entry, beside the
+  queue: who led, with provider and account, the last session, a switch not
+  finished, and what was sent. Another agent started by hand begins it again.
 
 ### Roles and crews
 

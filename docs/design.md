@@ -2512,7 +2512,49 @@ says which limit and when it resets, and offers who can go on (issue 1247).
   Claude Code."
 - **Limits.** An agent whose plan limits Timber cannot read gets no offer. An
   agent asleep at its limit says to wake it or close its chip. The primary
-  checkout and phones have no switch.
+  checkout has the orchestrator's switch instead (below), and phones have no
+  switch.
+
+### Switching the orchestrator
+
+A run goes on when its orchestrator hits its limit: another agent takes over
+the lead (issue 1249). The orchestrator's tile has "Switch orchestrator", at a
+limit or without one, and shows the switch by itself once the orchestrator
+stopped at its plan limit.
+
+- **Only you switch it.** Timber never does by itself. A crew's fallback for
+  the orchestrator is offered first, with its model and effort.
+- **Who is offered.** Every other saved agent that is installed, that its
+  provider's rules allow as orchestrator, and that is not at its plan limit.
+  Once an orchestrator's limit is used up, or cannot be read, a second account
+  of its provider is never offered. "Continue with Codex" shows the command
+  before the press, and the panel says whom it takes over from.
+- **What the new one gets.** The usual starting prompt, then the run: the
+  goal, the plan's workers and tasks with each state, pull request, checks,
+  last report and last answer, the questions with no answer, what you decided
+  that the old one never read, and what waits for your press. Not the old
+  conversation. `timber crew status --json` has each brief. "Copy handover"
+  keeps what was sent.
+- **The old one is closed first**, and only it: no worker is stopped. One in
+  the middle of a turn is closed too, and the panel says so before the press.
+  A closed session's commands go with its crew folder, and a command of any
+  session but the running orchestrator is refused, so only one agent leads.
+  An agent you started yourself in the primary checkout, with no orchestrator
+  mark, is never closed.
+- **Nothing is lost or done twice.** Results and questions not read by
+  `timber crew wait` stay, and go to the new one there, once. A question the
+  old one asked you with `timber crew ask` is named in the new one's prompt.
+- **What you approved stays approved**, and allows the new one no more: the
+  plan keeps each task's agent, model and brief, and what is outside it still
+  waits for you. A proposed plan stays on the card; the new one is told to
+  propose it again, so your decision reaches it.
+- **A closed orchestrator** can be taken over from too, while there is a plan,
+  a task outside it, or a worker it handed out. One that sleeps is woken or
+  closed first.
+- **A switch that did not finish**, as when the app closed or the start
+  failed, is said under the tile with "Continue with" and "Dismiss". It never
+  starts by itself.
+- **Phones** have no switch.
 
 ### Failing checks
 

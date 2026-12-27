@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { CrewCommandRequest, CrewQuestion } from "../src/shared/crew";
+import { type CrewCommandRequest, type CrewQuestion, CREW_RECORD_LIMIT, NOT_ORCHESTRATOR } from "../src/shared/crew";
 import { type CrewPlanView, type CrewRow, PAUSED, REPORT_BRIEF, approvedPlanText } from "../src/shared/crew-plan";
 import { type CrewPlanParts, createCrewPlanRunner } from "../src/shared/crew-plan-runner";
 import type { Role } from "../src/shared/crews";
@@ -35,7 +35,7 @@ function scene(options: SceneOptions = {}) {
 	const questions: CrewQuestion[] = [];
 	const alive = new Set(["orchestrator"]);
 	// Who may answer the questions, whether the orchestrator runs, and what it answered.
-	const asking = { answerers: "both" as CrewAnswerers, runs: true, answers: [] as [string, string, string][] };
+	const asking = { answerers: "both" as CrewAnswerers, runs: true, session: "orchestrator", answers: [] as [string, string, string][] };
 	const state = { implementer: options.implementer ?? null, defaultAgent: "Codex" as string | null, defaultTracker: "github" as const };
 	// Where each `send` went, and the agents it is judged by, changed by a test.
 	const sent: OrchestratorFollowUp[] = [];
@@ -61,7 +61,7 @@ function scene(options: SceneOptions = {}) {
 		has: session => alive.has(session),
 		followUpsOff: async () => running.followUpsOff,
 		answerers: async () => asking.answerers,
-		orchestratorRuns: async () => asking.runs,
+		orchestrator: async () => asking.runs ? asking.session : null,
 		async answer({ session, id, text }, from) {
 			const open = questions.findIndex(question => question.session === session && question.id === id);
 			if (open < 0) return { outcome: "refused", message: "This question was answered already." };
@@ -344,7 +344,7 @@ describe("a delegation outside the approved plan", () => {
 		const request = one.delegate("GH-13", "New work.");
 		await request.run();
 		await one.crew.decideAsk({ repository: REPOSITORY, id: request.id, approve: false });
-		expect(await request.run()).toMatchObject({ outcome: "refused", reason: "The person refused it." });
+		expect(await request.run()).toMatchObject({ outcome: "refused", reason: "The person refused it: GH-13." });
 		expect(one.dispatch.created).toEqual([]);
 	});
 
@@ -548,6 +548,13 @@ describe("wait and status", () => {
 		expect(await waited(one)).toEqual({ type: "failed", worker: "GH-13", text: "The issue was closed before it started." });
 	});
 
+	test("an orchestrator another one took over from is refused (issue 1249)", async () => {
+		const one = await started();
+		one.asking.session = "next";
+		expect(await one.ask({ command: "status" }).run()).toMatchObject({ outcome: "refused", reason: NOT_ORCHESTRATOR });
+		expect(await one.ask({ command: "status" }, { session: "next", repository: REPOSITORY }).run()).toMatchObject({ outcome: "answered" });
+	});
+
 	test("a reply is forgotten once its request is gone", async () => {
 		const one = await started();
 		expect(one.dispatch.saved().crewPlan!.replies.length).toBeGreaterThan(0);
@@ -715,6 +722,7 @@ describe("a worker's question (issue 1242)", () => {
 		await received(one);
 		one.alive.clear();
 		one.alive.add("next");
+		one.asking.session = "next";
 		const request = one.ask({ command: "wait" }, { session: "next", repository: REPOSITORY });
 		expect((await request.run())!.event).toMatchObject({ questionId: first.id });
 		one.crew.present({ session: "next", repository: REPOSITORY }, new Set());
@@ -727,6 +735,7 @@ describe("a worker's question (issue 1242)", () => {
 		await wait(one);
 		await received(one);
 		one.alive.add("next");
+		one.asking.session = "next";
 		expect((await one.ask({ command: "wait" }, { session: "next", repository: REPOSITORY }).run())!.event).toMatchObject({ questionId: first.id });
 	});
 
@@ -744,6 +753,7 @@ describe("a worker's question (issue 1242)", () => {
 		const { one, first } = await asked();
 		await wait(one);
 		one.questions.splice(0);
+		one.asking.session = "next";
 		expect(await one.ask({ command: "wait" }, { session: "next", repository: REPOSITORY }).run()).toBeNull();
 		expect(one.dispatch.saved().crewPlan).toMatchObject({ events: [] });
 		expect(first.id).toBeDefined();
@@ -824,6 +834,79 @@ describe("a worker's question (issue 1242)", () => {
 		one.restart();
 		await settle();
 		expect(await one.crew.judge(first)).toEqual({ passed: true });
+	});
+});
+
+describe("for an orchestrator that takes over (issue 1249)", () => {
+	const next = { session: "next", repository: REPOSITORY };
+	const status = async (one: ReturnType<typeof scene>) => (await one.ask({ command: "status" }, next).run())!.status as Record<string, unknown>;
+
+	test("the facts name the plan, each task, and the plan sent back that nobody read", async () => {
+		const one = scene();
+		const { proposed } = await one.propose(TASK);
+		await one.crew.decide({ repository: REPOSITORY, planId: proposed.id, decision: "send-back", revision: proposed.revision, comment: "Split it." });
+		expect((await one.crew.facts(REPOSITORY, "orchestrator")).decisions).toEqual(["The person sent the plan back with: Split it."]);
+		// Another session's replies are not its decisions.
+		expect((await one.crew.facts(REPOSITORY, "someone else")).decisions).toEqual([]);
+	});
+
+	test("a question left to the person is said to be theirs, and never given to the new one", async () => {
+		const one = await approved([{ ...TASK, agent: "Codex" }]);
+		await one.delegate("GH-12", TASK.brief).run();
+		one.running.sessions.set(pathOf("12"), [{ id: "Codex", agent: "codex", name: "Codex", conversation: null, block: null, state: null, worked: false, asks: false }]);
+		const question: CrewQuestion = { session: "Codex", id: id(901), repository: REPOSITORY, worktree: `id:${pathOf("12")}`, path: pathOf("12"), name: "Codex", text: "Which port?", askedAt: 1, waiting: true };
+		one.questions.push(question);
+		one.asking.answerers = "orchestrator";
+		await one.ask({ command: "send", worker: "GH-12", text: PASS_WORDS, questionId: question.id }).run();
+		expect((await one.crew.facts(REPOSITORY, "orchestrator")).questions).toEqual([{ id: question.id, worker: "GH-12", text: "Which port?", passed: true }]);
+		one.asking.session = "next";
+		expect(await one.ask({ command: "wait" }, next).run()).toBeNull();
+	});
+
+	test("the facts say what each task is at", async () => {
+		const one = await approved([TASK, { ...TASK, title: "Then", issue: "GH-13" }]);
+		await one.delegate("GH-12", "Make the port 8080.").run();
+		await one.dispatch.runner.said(REPOSITORY, pathOf("12"), { report: "Half done." });
+		const { tasks, proposed, goal } = await one.crew.facts(REPOSITORY, null);
+		expect([goal, proposed]).toEqual(["Fix the port.", false]);
+		expect(tasks).toMatchObject([{ worker: "GH-12", state: "running", report: "Half done.", agent: "Codex" }, { worker: "GH-13", state: "not handed out", report: null }]);
+	});
+
+	test("the facts name who took a worker over, and tell a queued message from one that waits", async () => {
+		const one = await approved([{ ...TASK, agent: "Codex" }]);
+		await one.delegate("GH-12", TASK.brief).run();
+		await one.dispatch.parts.saved.change(REPOSITORY, saved => ({
+			...saved,
+			workers: saved.workers.map(worker => ({ ...worker, agent: "Claude Code" })),
+			followUps: [{ id: "a", worktree: pathOf("12"), from: "orchestrator", text: "Fix it." }, { id: "b", worktree: pathOf("12"), from: "orchestrator", text: "Rewrite it.", ask: { session: "orchestrator", why: "Outside." } }],
+		}));
+		const { tasks, waiting } = await one.crew.facts(REPOSITORY, null);
+		expect(tasks).toMatchObject([{ worker: "GH-12", agent: "Claude Code" }]);
+		expect(waiting).toEqual([`Queued, it goes by itself: a message to the worker in ${pathOf("12")}: Fix it.`, `For the person: a message to the worker in ${pathOf("12")}: Rewrite it.`]);
+	});
+
+	test("a plan a newer one replaced is nothing the person decided", async () => {
+		const one = scene();
+		await one.propose(TASK);
+		await one.propose(FIX_TASK);
+		expect((await one.crew.facts(REPOSITORY, "orchestrator")).decisions).toEqual([]);
+	});
+
+	test("status has the proposed plan and the reports, and says what a reply too long leaves out", async () => {
+		const one = await approved();
+		await one.delegate("GH-12", "Make the port 8080.").run();
+		await one.dispatch.runner.said(REPOSITORY, pathOf("12"), { report: "Half done." });
+		await one.propose(FIX_TASK);
+		one.asking.session = "next";
+		const all = await status(one);
+		expect(all).toMatchObject({ workers: [{ worker: "GH-12", report: "Half done." }], proposed: { tasks: [{ branch: "fix-typo" }] } });
+		expect(all).not.toHaveProperty("omitted");
+		await one.dispatch.runner.said(REPOSITORY, pathOf("12"), { report: "x".repeat(CREW_RECORD_LIMIT) });
+		const short = await status(one);
+		expect(short.omitted).toEqual(["reports"]);
+		expect(short.workers).toMatchObject([{ worker: "GH-12" }]);
+		expect((short.workers as Record<string, unknown>[])[0]).not.toHaveProperty("report");
+		expect(short).toHaveProperty("proposed");
 	});
 });
 

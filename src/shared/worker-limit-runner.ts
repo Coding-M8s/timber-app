@@ -23,7 +23,7 @@ import { createTurns } from "./turns";
 import type { WorkflowList } from "./workflows";
 import {
 	CUT_SHORT, type Candidate, type OfferSources, RESET_MESSAGE, type Stopped, type SwitchRecord, type SwitchTarget, type WorkedOn, type WorkerLimit, type WorkerLimitAnswer, type WorkerLimitList, type WorkerOffer,
-	offerOf, readWorkerLimitRequest, stoppedBy, usedUp, whyNoWait, whyNoTakingOver, workedOn,
+	offerOf, offerSources, readWorkerLimitRequest, stoppedBy, usedUp, whyNoWait, whyNoTakingOver, workedOn,
 } from "./worker-limit";
 
 /**
@@ -208,11 +208,7 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 
 	async function sourcesOf(): Promise<{ settings: Settings; sources: OfferSources }> {
 		const settings = await parts.preferences();
-		const sources: OfferSources = {
-			agents: settings.agents, agentSignInKinds: settings.agentSignInKinds, agentFollowUpsOff: [],
-			programOf: parts.programOf, installed: setting => parts.installed(setting), accountFor: row => parts.accountFor(row),
-		};
-		return { settings, sources };
+		return { settings, sources: offerSources(settings, parts) };
 	}
 
 	async function judged(repository: string, worktree: Worktree): Promise<Judged> {

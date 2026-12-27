@@ -1170,7 +1170,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		return [...sessions.values()]
 			.filter(live => runsItsAgent(live) && live.session.path === worktreePath)
 			.sort((one, other) => other.startedAt - one.startedAt)
-			.map(live => ({ id: live.session.id, agent: live.program, name: live.agent, conversation: live.conversation, block: blockOf(live), state: live.records.root()?.state ?? null, worked: live.marks.worked, asks: asksAnything(live) }));
+			.map(live => ({ id: live.session.id, agent: live.program, name: live.agent, conversation: live.conversation, block: blockOf(live), state: live.records.root()?.state ?? null, worked: live.marks.worked, asks: asksAnything(live), ...(live.choice.model === undefined ? {} : { model: live.choice.model }) }));
 	}
 
 	function followUp(id: string, text: string, enter: boolean, settled?: (outcome: FollowUpSettled) => void): FollowUpTyped {
@@ -2030,7 +2030,9 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		if (request.orchestrator === undefined || agent === null) return { ok: true, plan };
 		const start = orchestratorStart(request, orchestratorRuns(request.repository), () => rules === null ? RULES_UNREAD : whyNotOrchestrator(program, agent.name, rules));
 		if (!start.ok) return start;
-		const chop = start.prompt === null ? {} : { chop: { kind: "prompt" as const, text: start.prompt, orchestrator: true as const } };
+		// One that takes over from another comes with its own prompt (issue 1249, ../shared/orchestrator-switch-runner.ts).
+		const given = plan.chop?.kind === "prompt" && plan.chop.orchestrator === true;
+		const chop = start.prompt === null || given ? {} : { chop: { kind: "prompt" as const, text: start.prompt, orchestrator: true as const } };
 		return { ok: true, plan: { ...plan, orchestrator: start.marked, ...chop } };
 	}
 

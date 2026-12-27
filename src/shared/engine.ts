@@ -1,4 +1,5 @@
 import type { FollowUpAnswer, FollowUpList, FollowUpRequest } from "./follow-up";
+import type { OrchestratorChangeAnswer, OrchestratorChangeRequest, OrchestratorSwitchView } from "./orchestrator-switch";
 import type { WorkerLimitAnswer, WorkerLimitList, WorkerLimitRequest } from "./worker-limit";
 import type { MergedNameColor } from "./merged-name";
 import type { SessionStarts } from "./session-starts";
@@ -473,6 +474,19 @@ export interface Engine extends EngineEventSubscriptions {
 	 * starts the other in the same worktree. Not safe to call again blindly.
 	 */
 	changeWorkerLimit(request: WorkerLimitRequest): Promise<WorkerLimitAnswer>;
+	/**
+	 * A repository's orchestrator as it can be switched (issue 1249,
+	 * ./orchestrator-switch.ts), with who can take over when `offers`; null for
+	 * a repository not in the list. `onOrchestratorSwitchChanged` tells it again
+	 * when it changes.
+	 */
+	readOrchestratorSwitch(repository: string, offers: boolean): Promise<OrchestratorSwitchView | null>;
+	/**
+	 * Close the orchestrator and start another agent in its place, or drop a
+	 * switch that did not finish. No worker is touched. Not safe to call again
+	 * blindly.
+	 */
+	changeOrchestrator(request: OrchestratorChangeRequest): Promise<OrchestratorChangeAnswer>;
 	/**
 	 * Open a branch or an existing worktree by running `timber open` in a
 	 * repository from the list, with setup run again when asked. The command is

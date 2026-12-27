@@ -128,10 +128,11 @@ import { dispatchesForPhone, workerAnswer } from "../shared/dispatch";
 import { resumeAfterSave } from "../shared/dispatch-offer";
 import type { DispatchRunner } from "../shared/dispatch-runner";
 import type { FollowUpRunner } from "../shared/follow-up-runner";
+import type { OrchestratorSwitchRunner } from "../shared/orchestrator-switch-runner";
 import type { WorkerLimitRunner } from "../shared/worker-limit-runner";
 import type { CrewPlanRunner } from "../shared/crew-plan-runner";
 import { type EngineCoreParts, createEngineCore, windowRequests } from "./engine-core";
-import { createCrewPlans, createDispatches, createFollowUps, createListParts, createSessionParts, createWakes, createWorkerLimits } from "./engine-parts";
+import { createCrewPlans, createDispatches, createFollowUps, createListParts, createOrchestratorSwitches, createSessionParts, createWakes, createWorkerLimits } from "./engine-parts";
 import { createBackupCommands } from "./backups";
 import { createArenaCommands } from "./arenas";
 import { createAgentWorktreeParents, createAgentWorktreeReader } from "./agent-worktrees";
@@ -378,6 +379,8 @@ let madeCrewPlans: CrewPlanRunner | null = null;
 let madeFollowUps: FollowUpRunner | null = null;
 /** Who takes over a worker stopped at a plan limit (issue 1247), made after the follow-ups. */
 let madeWorkerLimits: WorkerLimitRunner | null = null;
+/** The switch of an orchestrator (issue 1249), made after the orchestrator's plan. */
+let madeOrchestratorSwitches: OrchestratorSwitchRunner | null = null;
 const sessionLayout = createSessionLayout({
 	file: sessionsFile,
 	owner: createSessionsOwner({ file: sessionsFile }),
@@ -1147,6 +1150,7 @@ const { fileChanges, terminals, crew, commitHistory, trialSections, textSearch: 
 			madeDispatches?.turn(session.repository, session.path, turn);
 			madeWorkerLimits?.turn(session.repository, session.path, turn);
 			if (turn !== "working") madeFollowUps?.ready(session.path);
+			void madeOrchestratorSwitches?.look(session.repository);
 			void madeFollowUps?.look(session.repository);
 		},
 		// A bell pushes phones on its own switch, for any session, a plain shell too, and also with the desktop in front (issue 825).
@@ -1263,6 +1267,7 @@ const crewPlans = createCrewPlans({ repositories, preferences, terminals, crew }
 	sleeping: () => sessionLayout.sleepingAgents(),
 	tell: view => {
 		void madeWorkerLimits?.look(view.repository);
+		void madeOrchestratorSwitches?.look(view.repository);
 		// An approval or Pause decides which of the orchestrator's messages, and which failing checks, go.
 		void madeFollowUps?.look(view.repository);
 		events.tellWindow("crewPlanChanged", view);
@@ -1270,6 +1275,17 @@ const crewPlans = createCrewPlans({ repositories, preferences, terminals, crew }
 	},
 });
 madeCrewPlans = crewPlans;
+const orchestratorSwitches = createOrchestratorSwitches({ repositories, preferences, terminals, crew }, {
+	saved: dispatchedWorkers,
+	crewPlans,
+	// As for Dispatch: the kept sessions are known before one is closed or started.
+	ready: () => keptSessionsKnown && !quitting && !hostTaken && !queuesElsewhere,
+	elsewhere: () => dispatchElsewhere(),
+	sleeping: () => sessionLayout.sleepingOrchestratorWorktrees(),
+	usage,
+	tell: view => events.tell("orchestratorSwitchChanged", view),
+});
+madeOrchestratorSwitches = orchestratorSwitches;
 madeFollowUps = followUps;
 madeDispatches = dispatches;
 // Turning a recorded clip into words on this computer (issue 922), off until the person turns it on in Settings, Speech.
@@ -1306,6 +1322,7 @@ const engineParts: EngineCoreParts = {
 	crewPlans,
 	followUps,
 	workerLimits,
+	orchestratorSwitches,
 	speech,
 	keyPlaces,
 	unlockKeys: createKeyUnlock(Object.values(keyFiles), keyPlaces, () => followLateKeys()),
@@ -1376,6 +1393,7 @@ const engineParts: EngineCoreParts = {
 		// The provider rules and Orchestration's switch decide what may be typed.
 		followUps.lookAll();
 		workerLimits.lookAll();
+		orchestratorSwitches.lookAll();
 		followSpeechSwitch(speech, before, after);
 		recordings.turn(after.recordTerminals);
 		graphemes = after.terminalGraphemes;
@@ -1932,6 +1950,7 @@ if (hostClient !== null) {
 		keptSessionsKnown = true;
 		dispatches.resume(true);
 		workerLimits.lookAll();
+		orchestratorSwitches.lookAll();
 	});
 	pushHostSettings();
 	void restarter.launch().then(launch => {
@@ -1943,6 +1962,7 @@ if (hostClient !== null) {
 	keptSessionsKnown = true;
 	dispatches.resume(true);
 	workerLimits.lookAll();
+	orchestratorSwitches.lookAll();
 }
 
 /* The saved theme is on the page before it is first drawn (see docs/architecture.md, "Themes"). */

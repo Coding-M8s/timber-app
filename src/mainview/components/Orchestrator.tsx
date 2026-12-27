@@ -8,6 +8,7 @@ import { useAppState, useStore } from "../store/react";
 import { type AppState, repositoryPick, sessionsOf, sleepingOf } from "../store/state";
 import type { AppStore } from "../store/store";
 import { CrewQuestions } from "./card-addons/CrewQuestion";
+import { useOrchestratorSwitch } from "./OrchestratorSwitch";
 import { ScreenTile, SessionScreen } from "./ScreenTile";
 
 /** The orchestrator's tile of one repository, as the store holds it now. */
@@ -48,10 +49,12 @@ export interface OrchestratorViewProps {
 	onPlan: () => void;
 	/** The questions that wait on the tile (issue 1235), oldest first. */
 	questions?: readonly CrewQuestion[];
+	/** Switching to another agent (issue 1249): its button among the tile's, and what shows under it. */
+	switcher?: { button: ReactNode; panel: ReactNode };
 }
 
 /** What the tile's buttons do, by where its conversation stands. */
-function actions({ tile, busy, onStart, onOpen, onStop, onPlan }: OrchestratorViewProps) {
+function ownActions({ tile, busy, onStart, onOpen, onStop, onPlan }: OrchestratorViewProps) {
 	const { target } = tile;
 	const button = (label: string, press: () => void, disabled = false) => (
 		<button key={label} type="button" className="text-button" aria-label={`${label.replace("…", "")} orchestrator`} disabled={disabled} onClick={press}>{label}</button>
@@ -64,8 +67,10 @@ function actions({ tile, busy, onStart, onOpen, onStop, onPlan }: OrchestratorVi
 	return [first, button(ORCHESTRATOR_TEXT.stop, () => onStop(id)), plan];
 }
 
+const actions = (props: OrchestratorViewProps) => [...ownActions(props), props.switcher?.button];
+
 /** Under the tile: what a press would run and send, and why something did not happen. */
-function under({ tile, failure, screen, questions = [] }: OrchestratorViewProps) {
+function under({ tile, failure, screen, questions = [], switcher }: OrchestratorViewProps) {
 	// With no screen the tile's note says it already.
 	const problem = failure ?? (screen === null ? null : tile.note);
 	// With no target the note says why nothing can start.
@@ -82,6 +87,7 @@ function under({ tile, failure, screen, questions = [] }: OrchestratorViewProps)
 			)}
 			{blocked !== null && <p className="orchestrator-note">{blocked}</p>}
 			{problem !== null && <p className="orchestrator-problem" role="alert">{problem}</p>}
+			{switcher?.panel}
 		</>
 	);
 }
@@ -141,6 +147,7 @@ export function OrchestratorSection({ repository }: { repository: string }) {
 	const state = useAppState();
 	const tile = orchestratorIn(state, repository);
 	const { busy, failure, start } = useStart(store, repository);
+	const switcher = useOrchestratorSwitch(repository);
 	// Which agents are installed decides the one that starts.
 	useEffect(() => {
 		void store.locateAgents();
@@ -151,6 +158,7 @@ export function OrchestratorSection({ repository }: { repository: string }) {
 			tile={tile}
 			busy={busy}
 			failure={failure}
+			switcher={switcher}
 			questions={orchestratorQuestions(state, repository)}
 			screen={target?.kind === "running" ? <SessionScreen key={target.session.id} store={store} id={target.session.id} /> : null}
 			onStart={pressed => void start(pressed)}

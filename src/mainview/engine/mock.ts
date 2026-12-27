@@ -16,6 +16,7 @@ import { createCrewPlanRunner } from "../../shared/crew-plan-runner";
 import { isRunningOrchestrator } from "../../shared/orchestrator";
 import { createFollowUpRunner } from "../../shared/follow-up-runner";
 import { typedAgentIn } from "../../shared/worker-limit";
+import { type OrchestratorSwitchRunner, createOrchestratorSwitchRunner } from "../../shared/orchestrator-switch-runner";
 import { type WorkerLimitRunner, createWorkerLimitRunner } from "../../shared/worker-limit-runner";
 import { orchestratorOffer } from "../../shared/orchestrator-start";
 import { type DispatchParts, createDispatchRunner } from "../../shared/dispatch-runner";
@@ -2027,7 +2028,7 @@ export function createMockEngine(
 		questions: () => mockCrew.questions(),
 		has: session => mockCrew.has(session),
 		answerers: async () => preferences.crewAnswerers,
-		orchestratorRuns: async repository => (await terminals.listTerminals()).some(session => session.repository === repository && session.path === repository && isRunningOrchestrator(session)),
+		orchestrator: async repository => orchestratorOf(repository),
 		answer: (request, from) => mockCrew.answer(request, from),
 		followUpsOff: async () => preferences.agentFollowUpsOff,
 		followUps,
@@ -2036,6 +2037,7 @@ export function createMockEngine(
 		tell: view => {
 			void followUps.look(view.repository);
 			void workerLimits.look(view.repository);
+			void switches.look(view.repository);
 			retellCrew();
 			emit("crewPlanChanged", view);
 		},
@@ -2045,6 +2047,33 @@ export function createMockEngine(
 	subscriptions.onTerminalChanged(change => dispatches.terminalChanged(change));
 	subscriptions.onTerminalChanged(change => void (change.session === null ? followUps.lookAll() : followUps.look(change.session.repository)));
 	subscriptions.onTerminalChanged(change => void (change.session === null ? workerLimits.lookAll() : workerLimits.look(change.session.repository)));
+	const orchestratorOf = (repository: string) => openSessions().find(session => session.repository === repository && session.path === repository && isRunningOrchestrator(session))?.id ?? null;
+	// The switch of the orchestrator, with the main process's runner (issue 1249).
+	const switches: OrchestratorSwitchRunner = createOrchestratorSwitchRunner({
+		saved: dispatchStore,
+		crewPlans,
+		repositories: async () => current.map(repository => repository.path),
+		includes: async path => current.some(repository => repository.path === path),
+		preferences: async () => preferences,
+		programOf: programByName,
+		// Every saved agent of the mock is there to start.
+		installed: () => true,
+		planFor: row => plans.planFor(row),
+		accountFor: row => plans.accountFor(row),
+		orchestrator: async repository => followUpSessions(repository).find(session => session.id === orchestratorOf(repository)) ?? null,
+		asleep: async repository => {
+			const primary = current.find(candidate => candidate.path === repository)?.worktrees.find(worktree => worktree.path === repository);
+			return primary !== undefined && sleepingOrchestratorWorktrees().includes(primary.id);
+		},
+		close: session => terminals.closeTerminal(session),
+		open: (request, brief) => terminals.openChopTerminal(request, { kind: "prompt", text: brief, orchestrator: true }),
+		questions: () => mockCrew.questions(),
+		leftSaved: async () => {},
+		ready: () => true,
+		elsewhere: () => null,
+		tell: view => emit("orchestratorSwitchChanged", view),
+	});
+	subscriptions.onTerminalChanged(change => void (change.session === null ? switches.lookAll() : switches.look(change.session.repository)));
 	subscriptions.onFetchChanged(status => {
 		if (!status.fetching) dispatches.fetched(status.repository);
 	});
@@ -2071,6 +2100,8 @@ export function createMockEngine(
 		changeFollowUp: request => followUps.change(request),
 		readWorkerLimits: repository => workerLimits.read(repository),
 		changeWorkerLimit: request => workerLimits.change(request),
+		readOrchestratorSwitch: (repository, offers) => switches.read(repository, offers),
+		changeOrchestrator: request => switches.change(request),
 		// As the main process does, from the latest listing: what the transcripts of the sample would say.
 		agentWorktreeParents: async repository => {
 			const listed = current.find(candidate => candidate.path === repository);

@@ -1,4 +1,5 @@
 import type { FollowUpList } from "./follow-up";
+import type { OrchestratorSwitchView } from "./orchestrator-switch";
 import type { WorkerLimitList } from "./worker-limit";
 import type { AppUpdateState } from "./app-update";
 import type { CrewQuestion } from "./crew";
@@ -99,6 +100,8 @@ export const ENGINE_EVENTS = {
 	followUpsChanged: { audience: "window", open: asIs<FollowUpList>() },
 	/** A repository's stopped and switched workers changed (issue 1247): it carries the whole list, as `Engine.readWorkerLimits` answers it. */
 	workerLimitsChanged: { audience: "window", open: asIs<WorkerLimitList>() },
+	/** A repository's orchestrator stopped, was switched, or went (issue 1249): the view, as `Engine.readOrchestratorSwitch` answers it, with no offers unless it stopped or a switch did not finish. */
+	orchestratorSwitchChanged: { audience: "window", open: asIs<OrchestratorSwitchView>() },
 	/**
 	 * What a Slack bot did on this machine, for its log (issue 672): who
 	 * called it or was refused, by name, and whether a reply was posted or

@@ -3,6 +3,7 @@ import type { CrewPlanSaved } from "./crew-plan";
 import type { CheckReturn } from "./check-return";
 import type { FollowUp } from "./follow-up";
 import { type DispatchFix, type DispatchIssue, type DispatchTask, type DispatchedWorker, type TaskRef, isFix, isWorkerLimit, plannedOf, readSavedTask, sameTask } from "./dispatch";
+import type { LeadRecord } from "./orchestrator-switch";
 import type { SwitchRecord } from "./worker-limit";
 import { ISSUE_TRACKERS, issueLinkSelector } from "./issue-trackers";
 import type { Blocker, SuggestedIssue } from "./issue-search";
@@ -60,6 +61,8 @@ export interface SavedDispatches {
 	switches?: SwitchRecord[];
 	/** What was sent for each worker's failing checks (issue 1246). */
 	checkReturns?: CheckReturn[];
+	/** Who led the orchestrator's run (issue 1249, ./orchestrator-switch.ts). Left out with none. */
+	lead?: LeadRecord;
 }
 
 /** One change to a repository's queue. `recheck` reads again what the waiting issues wait for. `agent` gives an issue Dispatch holds back another saved agent (issue 1232). */

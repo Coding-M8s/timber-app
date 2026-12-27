@@ -1,6 +1,7 @@
 import type { KeyPlaces } from "../../shared/key-places";
 import type { CrewAnswerRequest, CrewAnswerResult, CrewQuestion } from "../../shared/crew";
 import type { FollowUpAnswer, FollowUpList, FollowUpRequest } from "../../shared/follow-up";
+import type { OrchestratorChangeAnswer, OrchestratorChangeRequest, OrchestratorSwitch, OrchestratorSwitchView } from "../../shared/orchestrator-switch";
 import type { WorkerLimitAnswer, WorkerLimitList, WorkerLimitRequest } from "../../shared/worker-limit";
 import type { CrewAskDecision, CrewDecisionAnswer, CrewPauseRequest, CrewPlanDecision, CrewPlanView } from "../../shared/crew-plan";
 import type { KeptPlanDraft } from "../crew-plan-format";
@@ -422,6 +423,9 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	readWorkerLimits(repository: string): Promise<void>;
 	/** Switch such a worker to another agent, wait for the reset, or drop a switch that did not finish. */
 	changeWorkerLimit(request: WorkerLimitRequest): Promise<WorkerLimitAnswer>;
+	/** Read how a repository's orchestrator can be switched (issue 1249). With `offers`, answers it with who can take over; else keeps it in the state. */
+	readOrchestratorSwitch(repository: string, offers: boolean): Promise<OrchestratorSwitch | null>;
+	changeOrchestrator(request: OrchestratorChangeRequest): Promise<OrchestratorChangeAnswer>;
 	/** What is written for a worktree and not sent yet, kept while its card is rebuilt. */
 	followUpDraft(worktree: string): string;
 	keepFollowUpDraft(worktree: string, text: string): void;
@@ -4544,6 +4548,25 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	const changeWorkerLimit = (request: WorkerLimitRequest): Promise<WorkerLimitAnswer> => engine.changeWorkerLimit(request)
 		.catch((error: unknown): WorkerLimitAnswer => ({ outcome: "refused", message: `${unheard("the change", error)}. Look at the card before trying again.` }));
 
+	// As the plan limits above.
+	const orchestratorSwitchesHeard = new Map<string, number>();
+
+	function orchestratorSwitchChanged({ repository, lead }: OrchestratorSwitchView): void {
+		orchestratorSwitchesHeard.set(repository, (orchestratorSwitchesHeard.get(repository) ?? 0) + 1);
+		update({ orchestratorSwitches: { ...state.orchestratorSwitches, [repository]: lead } });
+	}
+
+	async function readOrchestratorSwitch(repository: string, offers: boolean): Promise<OrchestratorSwitch | null> {
+		const heard = orchestratorSwitchesHeard.get(repository);
+		const view = await engine.readOrchestratorSwitch(repository, offers).catch(() => null);
+		if (view === null) return null;
+		if (!offers && heard === orchestratorSwitchesHeard.get(repository)) update({ orchestratorSwitches: { ...state.orchestratorSwitches, [repository]: view.lead } });
+		return view.lead;
+	}
+
+	const changeOrchestrator = (request: OrchestratorChangeRequest): Promise<OrchestratorChangeAnswer> => engine.changeOrchestrator(request)
+		.catch((error: unknown): OrchestratorChangeAnswer => ({ outcome: "refused", message: `${unheard("the switch", error)}. Look at the orchestrator before trying again.` }));
+
 	// How many times where Dispatch stands was heard, so an answer asked for before the latest never takes its place.
 	let dispatchesHeard = 0;
 	// The failures dismissed in this window, until it reloads. One the main process no longer has is forgotten, so it shows when it happens again.
@@ -5755,6 +5778,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				engine.onCrewPlanChanged(crewPlanChanged),
 				engine.onFollowUpsChanged(followUpsChanged),
 				engine.onWorkerLimitsChanged(workerLimitsChanged),
+				engine.onOrchestratorSwitchChanged(orchestratorSwitchChanged),
 				// A folder the file explorer shows changed: read it again, if it still shows.
 				engine.onWorktreeFolderChanged(change => fileTree.heard(change)),
 				// A file a file tab shows changed on disk: check the shown files (issues 923 and 1041).
@@ -5939,6 +5963,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		changeFollowUp,
 		readWorkerLimits,
 		changeWorkerLimit,
+		readOrchestratorSwitch,
+		changeOrchestrator,
 		followUpDraft: worktree => followUpDrafts.get(worktree) ?? "",
 		keepFollowUpDraft: (worktree, text) => void (text === "" ? followUpDrafts.delete(worktree) : followUpDrafts.set(worktree, text)),
 		readCrewPlan,

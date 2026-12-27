@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { CrewCommandRequest, CrewQuestion } from "../src/shared/crew";
 import { whyOutsidePlan } from "../src/shared/crew-outside-plan";
-import { type CrewRow, approvedPlanText, rowProblem } from "../src/shared/crew-plan";
+import { type CrewRow, approvedPlanText, planFileOf, rowProblem } from "../src/shared/crew-plan";
 import { type CrewPlanParts, createCrewPlanRunner } from "../src/shared/crew-plan-runner";
 import { programByName } from "../src/shared/dispatch-offer";
 import { type FollowUpParts, createFollowUpRunner } from "../src/shared/follow-up-runner";
@@ -37,7 +37,7 @@ function scene() {
 		planFor: async () => null,
 		questions: () => questions,
 		answerers: async () => "both",
-		orchestratorRuns: async () => true,
+		orchestrator: async () => ORCHESTRATOR.session,
 		has: () => true,
 		sessions: (path: string) => sessions.filter(session => session.path === path),
 		get followUps() { return followUps; },
@@ -80,7 +80,9 @@ function scene() {
 		}
 	};
 	const delegate = () => command({ id: id(2), command: "delegate", worker: "GH-12", text: BRIEF });
-	return { dispatch, questions, sessions, typed, command, approve, events, stopAll, delegate };
+	return {
+		facts: () => crew.facts(REPOSITORY, null),
+		dispatch, questions, sessions, typed, command, approve, events, stopAll, delegate };
 }
 
 describe("a race in the plan", () => {
@@ -155,6 +157,20 @@ describe("a race in the plan", () => {
 		expect(await one.command({ id: id(3), command: "send", worker: "GH-12", text: "8080", questionId: id(9) })).toContain("The person answers a race's questions.");
 		const { status } = JSON.parse((await one.command({ id: id(4), command: "status" }))!) as { status: { workers: unknown[] } };
 		expect(status.workers).toMatchObject([{ worker: "GH-12", state: "waiting", agent: null, attempts: [{ label: "claude-1", state: "running" }, { label: "codex-1", state: "waiting" }] }]);
+	});
+
+	test("is told to an orchestrator that takes over as a race, without the racers' questions (issue 1249)", async () => {
+		const one = scene();
+		await one.approve([RACED]);
+		await one.delegate();
+		await settle();
+		await one.dispatch.runner.said(REPOSITORY, attemptPath("gh-12", "codex-1"), { report: "Changed the port." });
+		one.questions.push({ id: id(9), session: "s1", repository: REPOSITORY, path: attemptPath("gh-12", "codex-1"), worktree: attemptPath("gh-12", "codex-1"), text: "Which port?" } as unknown as CrewQuestion);
+		const { questions, tasks } = await one.facts();
+		expect(questions).toEqual([]);
+		expect(tasks).toMatchObject([{ worker: "GH-12", agent: "a race of Claude Code and Codex", report: "claude-1 (Claude Code): It left no report.\ncodex-1 (Codex): Changed the port.", answered: null }]);
+		// A proposed race goes back into a plan file with its racers and no one agent.
+		expect(planFileOf({ goal: "", rows: [RACED] }).tasks).toEqual([{ title: "Fix the port", brief: BRIEF, issue: "GH-12", racers: RACERS }]);
 	});
 
 	test("sends the winner more once the person picked, inside the plan", async () => {

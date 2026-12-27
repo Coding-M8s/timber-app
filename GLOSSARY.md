@@ -295,7 +295,12 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   src/shared/crews.ts.
 - **Handover.** What the agent taking over is told (issue 1247): the task, the
   last report, the changes so far, and the open questions, not the old
-  conversation. src/shared/handover.ts.
+  conversation. For the orchestrator (issue 1249), the run: the plan, each
+  worker's state and report, the open questions, and what you decided.
+  src/shared/handover.ts, src/shared/orchestrator-switch.ts.
+- **Switch orchestrator.** Closing a repository's **orchestrator** and starting
+  another agent in its place with a **handover**, only by a press (issue 1249).
+  src/shared/orchestrator-switch-runner.ts.
 - **Failing checks sent back.** A follow-up the app writes about a failing
   check of a worker's pull request (issue 1246): by itself in an approved
   plan, else on a press. A **try** is one such message that was entered; a

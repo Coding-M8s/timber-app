@@ -1,8 +1,10 @@
+import type { AgentSetting } from "../shared/agent";
 import { roleFor } from "../shared/crews";
 import { defaultAgent } from "../shared/agent-lookup";
 import { type CrewPlanParts, type CrewPlanRunner, createCrewPlanRunner } from "../shared/crew-plan-runner";
 import type { TerminalSession } from "../shared/terminal";
 import { isRunningOrchestrator } from "../shared/orchestrator";
+import { type OrchestratorSwitchParts, type OrchestratorSwitchRunner, createOrchestratorSwitchRunner } from "../shared/orchestrator-switch-runner";
 import { type WorkerLimitParts, type WorkerLimitRunner, createWorkerLimitRunner } from "../shared/worker-limit-runner";
 import { typedAgentIn } from "../shared/worker-limit";
 import { createHandoverChanges } from "./handover-changes";
@@ -225,6 +227,15 @@ export function createFollowUps(
 	});
 }
 
+/** What both take-overs, a worker's and the orchestrator's, ask of the preferences, the terminals, and the plan limits. */
+const takeOverParts = (preferences: ListParts["preferences"], terminals: TerminalSessions, usage: Pick<UsageReader, "planFor" | "accountFor">) => ({
+	preferences: () => preferences.load(),
+	programOf: ((executable, args, chosen) => terminals.commandProgram(executable, args, chosen)) as WorkerLimitParts["programOf"],
+	installed: (setting: AgentSetting) => terminals.locateAgent(setting).state === "found",
+	planFor: (row: AgentSetting) => usage.planFor(row),
+	accountFor: (row: AgentSetting) => usage.accountFor(row),
+});
+
 /**
  * The workers stopped at a plan limit over the list, the preferences, and the sessions of the parts above (see ../shared/worker-limit-runner.ts).
  */
@@ -240,11 +251,7 @@ export function createWorkerLimits(
 		...options,
 		...listedRepositories(repositories),
 		known: async repository => await repositories.findKnown(repository) ?? repositories.find(repository),
-		preferences: () => preferences.load(),
-		programOf: (executable, args, chosen) => terminals.commandProgram(executable, args, chosen),
-		installed: setting => terminals.locateAgent(setting).state === "found",
-		planFor: row => usage.planFor(row),
-		accountFor: row => usage.accountFor(row),
+		...takeOverParts(preferences, terminals, usage),
 		orchestrators: () => [...terminals.orchestratorAgents(), ...sleepingOrchestrators()],
 		sessions: worktree => terminals.followUpSessions(worktree),
 		typedAgent: worktree => terminals.list().some(session => typedAgentIn(session, worktree)),
@@ -254,6 +261,38 @@ export function createWorkerLimits(
 		questions: () => crew.questions(),
 		reportsSaved: () => crew.reportsSaved(),
 		changes: createHandoverChanges(),
+	});
+}
+
+/** The session of a repository's running orchestrator, or null. */
+const orchestratorIn = (terminals: Pick<TerminalSessions, "list">, repository: string): string | null =>
+	terminals.list().find(session => session.repository === repository && crewSessionOf(session).orchestrator === true)?.id ?? null;
+
+/**
+ * The switch of a repository's orchestrator over the list, the preferences, and the sessions of the parts above (see ../shared/orchestrator-switch-runner.ts).
+ * `sleeping` names the worktrees where the orchestrator sleeps, by `Worktree.id`.
+ */
+export function createOrchestratorSwitches(
+	{ repositories, preferences, terminals, crew }: Pick<ListParts, "repositories" | "preferences"> & Pick<SessionParts, "terminals" | "crew">,
+	{ usage, sleeping, ...options }: Pick<OrchestratorSwitchParts, "saved" | "crewPlans" | "ready" | "elsewhere" | "tell"> & {
+		sleeping: () => readonly string[];
+		usage: Pick<UsageReader, "planFor" | "accountFor">;
+	},
+): OrchestratorSwitchRunner {
+	const asleep = asleepIn(repositories, sleeping);
+	return createOrchestratorSwitchRunner({
+		...options,
+		...listedRepositories(repositories),
+		...takeOverParts(preferences, terminals, usage),
+		orchestrator: async repository => {
+			const id = orchestratorIn(terminals, repository);
+			return id === null ? null : terminals.followUpSessions(repository).find(session => session.id === id) ?? null;
+		},
+		asleep: repository => asleep(repository, repository),
+		close: session => terminals.close(session),
+		open: (request, brief) => terminals.open(request, { kind: "prompt", text: brief, orchestrator: true }),
+		questions: () => crew.questions(),
+		leftSaved: () => crew.reportsSaved(),
 	});
 }
 
@@ -287,7 +326,7 @@ export function createCrewPlans(
 		questions: () => crew.questions(),
 		has: session => crew.has(session),
 		answerers: async () => (await preferences.load()).crewAnswerers,
-		orchestratorRuns: async repository => terminals.list().some(session => session.repository === repository && crewSessionOf(session).orchestrator === true),
+		orchestrator: async repository => orchestratorIn(terminals, repository),
 		answer: (request, from) => crew.answer(request, from),
 	});
 }

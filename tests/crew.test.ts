@@ -421,6 +421,43 @@ describe.skipIf(!posix)("the sessions' crew folders", () => {
 		expect(seen.slice(-2)).toEqual([[id("a")], []]);
 	});
 
+	test("a folder that goes is told a last time, so a reply read just before is not given again (issue 1249)", async () => {
+		const seen: string[][] = [];
+		const { crew, folder } = await session(start({ session: () => ({ ...running, orchestrator: true }), command: async () => null, present: (_caller, ids) => void seen.push([...ids]) }));
+		crew.keep(SESSION);
+		const request = command(folder, { command: "wait" });
+		await crew.beat();
+		// Read, and the session closed before the next beat.
+		rmSync(request);
+		crew.remove(SESSION);
+		await crew.reportsSaved();
+		expect(seen.at(-1)).toEqual([]);
+	});
+
+	test("a folder that goes with a reply not read yet still says its request is there", async () => {
+		const seen: string[][] = [];
+		const { crew, folder } = await session(start({ session: () => ({ ...running, orchestrator: true }), command: async () => null, present: (_caller, ids) => void seen.push([...ids]) }));
+		crew.keep(SESSION);
+		command(folder, { command: "wait" });
+		await crew.beat();
+		crew.remove(SESSION);
+		await crew.reportsSaved();
+		expect(seen.at(-1)).toEqual([id("a")]);
+	});
+
+	test("the folder of a kept orchestrator that ended while the app was closed is told of at the launch", async () => {
+		const first = start();
+		const folder = first.add(SESSION)!;
+		first.keep(SESSION);
+		command(folder, { command: "wait" });
+		first.stop();
+		const seen: unknown[] = [];
+		const next = start({ present: (caller, ids) => void seen.push([caller, [...ids]]) });
+		next.cleanup(new Set());
+		await next.reportsSaved();
+		expect(seen).toEqual([[{ session: SESSION, repository: running.repository }, [id("a")]]]);
+	});
+
 	test("a folder that is not the orchestrator's is not told of", async () => {
 		const seen: string[][] = [];
 		const { crew } = await session(start({ session: () => running, command: async () => null, present: (_caller, ids) => void seen.push([...ids]) }));

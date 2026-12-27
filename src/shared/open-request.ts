@@ -136,7 +136,9 @@ function promptChopProblem(request: OpenTerminalRequest, chop: Extract<ChopInput
 
 /** Whether the request also asks for something an orchestrator does not start with. */
 function asksMoreThanAgent(request: OpenTerminalRequest, chop: ChopInput | undefined, editor: unknown): boolean {
-	return chop !== undefined || editor !== undefined || startsOther(request) || request.multiplexer !== undefined
+	// The app's own prompt, as for one that takes over (issue 1249), is the one chop an orchestrator starts with.
+	const other = chop !== undefined && !(chop.kind === "prompt" && chop.orchestrator === true);
+	return other || editor !== undefined || startsOther(request) || request.multiplexer !== undefined
 		|| request.command !== undefined || request.review !== undefined || request.signIn !== undefined;
 }
 
