@@ -20,9 +20,9 @@ import { OperationDialog } from "./OperationDialog";
 import { TimberFailureDetails } from "./TimberFailureDetails";
 
 /**
- * The warning about sessions that run in the worktree. Removing the
- * worktree ends them: the store closes every session once Timber says the
- * worktree is removed (`applyDone` in ../store/store.ts).
+ * The warning about sessions that run in the worktree. Remove ends them, and
+ * waits for them to exit, before Timber runs (`apply` in src/bun/done.ts,
+ * issue 1367), and a removal that then fails does not bring them back.
  */
 function LiveSessionsWarning({ running }: { running: number }) {
 	if (running === 0) return null;

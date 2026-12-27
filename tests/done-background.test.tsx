@@ -163,6 +163,43 @@ describe("a removal that runs in the background", () => {
 	});
 });
 
+describe("the worktree's sessions end before Timber runs (issue 1367)", () => {
+	test("Remove ends every session of the worktree first, and none of another", async () => {
+		const { store, engine } = await startedStore();
+		await store.openTerminal({ repository: TIMBER, worktree: FEATURE, cols: 80, rows: 24 });
+		await store.openTerminal({ repository: TIMBER, worktree: FEATURE, cols: 80, rows: 24 });
+		await store.openTerminal({ repository: TIMBER, worktree: SPIKE, cols: 80, rows: 24 });
+		// What the engine has running once its removal answers, before the window closes anything itself.
+		let runningAtRemoval = null as string[] | null;
+		const applyDone = engine.applyDone;
+		engine.applyDone = async request => {
+			const result = await applyDone(request);
+			runningAtRemoval ??= (await engine.listTerminals()).map(session => session.path);
+			return result;
+		};
+		const { removal } = await startRemoval(store, FEATURE);
+		expect(await removal).toEqual({ outcome: "removed", review: null });
+		expect(runningAtRemoval).toEqual([SPIKE]);
+		await settle();
+		expect(store.getState().terminals.map(session => session.path)).toEqual([SPIKE]);
+	});
+
+	test("a removal Timber refuses does not bring the sessions back, and one with no approved preview ends none", async () => {
+		const { store, engine } = await startedStore();
+		await store.openTerminal({ repository: TIMBER, worktree: FEATURE, cols: 80, rows: 24 });
+		const notApproved = await store.applyDone({ repository: TIMBER, path: FEATURE, preview: "no such preview" });
+		expect(notApproved).toMatchObject({ outcome: "failed", ran: false });
+		expect(store.getState().terminals.map(session => session.path)).toEqual([FEATURE]);
+
+		const { removal } = await startRemoval(store, FEATURE);
+		engine.setChanges(FEATURE, { untracked: ["late.txt"] });
+		expect(await removal).toMatchObject({ outcome: "failed", ran: true });
+		await settle();
+		expect(listed(store, FEATURE)).not.toBeNull();
+		expect(store.getState().terminals).toEqual([]);
+	});
+});
+
 describe("a removal that failed while its dialog was closed", () => {
 	test("a change between preview and Remove: the row says so, a toast points there, and the dialog shows the details", async () => {
 		const { store, engine } = await startedStore();
@@ -243,15 +280,17 @@ describe("a removal that failed while its dialog was closed", () => {
 	test("a partial failure: the worktree left the list, the failure stays in its repository, and the details are reachable", async () => {
 		const { store, engine } = await startedStore();
 		engine.failBranchDeletion(true);
-		// A session runs in the worktree. Its folder is gone after the partial failure, so the reload ends it with a toast of its own.
+		// A session runs in the worktree. It ends before Timber runs (issue 1367), so the reload after the partial failure finds none to end.
 		await store.openTerminal({ repository: TIMBER, worktree: SPIKE, cols: 80, rows: 24 });
+		expect(store.getState().terminals.map(session => session.path)).toEqual([SPIKE]);
 		const { removal } = await startRemoval(store, SPIKE);
 		const result = await removal;
 		expect(result?.outcome === "failed" && result.failure.diagnostic).toContain("but local branch spike/new-idea was not deleted");
 		expect(listed(store, SPIKE)).toBeNull();
 		expect(store.getState().removals).toMatchObject([{ worktree: { path: SPIKE, id: sample(SPIKE).id }, status: { kind: "failed", gone: true } }]);
 		expect(store.getState().toasts.filter(toast => toast.problem)).toMatchObject([{ text: describeRemovalFailed("spike/new-idea", true) }]);
-		expect(store.getState().toasts).toHaveLength(2);
+		expect(store.getState().toasts).toHaveLength(1);
+		expect(store.getState().terminals).toEqual([]);
 
 		// Shown whatever the filter, and with the group collapsed.
 		store.toggleGroup(TIMBER);

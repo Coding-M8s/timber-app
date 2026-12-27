@@ -413,11 +413,11 @@ export function describeRunningSessions(count: number): string {
 	return count === 1 ? "1 session running" : `${count} sessions running`;
 }
 
-/** The warning in the Done dialog for a worktree where sessions still run. */
+/** The warning in the Done dialog for a worktree where sessions still run. They end before Timber runs (issue 1367). */
 export function describeDoneSessionsWarning(running: number): string {
 	return running === 1
-		? "A session is running in this worktree. Removing the worktree ends it and everything running in it."
-		: `${running} sessions are running in this worktree. Removing the worktree ends them and everything running in them.`;
+		? "A session is running in this worktree. Remove ends it and everything running in it first, and it stays ended if the removal then fails."
+		: `${running} sessions are running in this worktree. Remove ends them and everything running in them first, and they stay ended if the removal then fails.`;
 }
 
 /** The toast when running sessions ended because their worktree is no longer listed. One per worktree. */

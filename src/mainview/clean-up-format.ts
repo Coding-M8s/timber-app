@@ -189,11 +189,12 @@ export function describeReadyEffect(worktree: Worktree): string {
  */
 export function describeReadySessions(running: number): string | null {
 	if (running === 0) return null;
-	return running === 1 ? "A session is running in it. Removing it ends the session and everything running in it." : `${running} sessions are running in it. Removing it ends them and everything running in them.`;
+	return running === 1 ? "A session is running in it. Removing it ends the session and everything running in it first." : `${running} sessions are running in it. Removing it ends them and everything running in them first.`;
 }
 
 /** What the dialog says above Remove about every session Remove ends, or null when none runs in a ticked Ready worktree. */
 export function describeCleanUpSessionsTotal(running: number): string | null {
 	if (running === 0) return null;
-	return `Remove ends ${counted(running, "running session")} in the ticked worktrees, and everything running in ${running === 1 ? "it" : "them"}. A worktree that is not removed keeps its sessions.`;
+	const it = running === 1 ? "it" : "them";
+	return `Remove ends ${counted(running, "running session")} in the ticked worktrees, and everything running in ${it}, before each worktree is removed. ${running === 1 ? "It stays" : "They stay"} ended if a removal fails.`;
 }

@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, sp
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { type Done, HELD_PREVIEWS, createDone } from "../src/bun/done";
+import { type Done, type DoneDependencies, HELD_PREVIEWS, createDone } from "../src/bun/done";
 import { CLEAN_UP_LIMIT } from "../src/shared/removals";
 import { createRecentListings, REUSE_MILLISECONDS } from "../src/bun/recent-listings";
 import { createRepositoryList } from "../src/bun/repository-list";
@@ -11,7 +11,7 @@ import { runTimberWithResultFile } from "../src/bun/timber-run";
 import { quoteWord } from "../src/shared/command-line";
 import type { Repository, TimberStatus } from "../src/shared/model";
 import { serializeSettings } from "../src/shared/settings";
-import { DEFAULT_DONE_OPTIONS, type DoneOptions, doneApplyArguments } from "../src/shared/timber-done";
+import { DEFAULT_DONE_OPTIONS, type DoneOptions, type DonePreviewResult, doneApplyArguments } from "../src/shared/timber-done";
 
 /** The options the recorded Timber 0.1.1 previews are for: no review flag, which 0.1.1 did not have. */
 const RECORDED_OPTIONS: DoneOptions = { ...DEFAULT_DONE_OPTIONS, review: "default" };
@@ -420,15 +420,15 @@ describe("with a stand-in for Timber", () => {
 	/** Finders that all answer with what `found` gives, as a list with no kept listing does. */
 	const answering = (found: () => Repository | null) => ({ findRepository: async () => found(), previewFinders: { known: async () => null, fresh: async () => found() } });
 
-	function standIn(run: StandInRun, found: Repository | null = listed([worktree]), status?: TimberStatus) {
+	function standIn(run: StandInRun, found: Repository | null = listed([worktree]), status?: TimberStatus, more: Pick<DoneDependencies, "endSessions"> = {}) {
 		const timber = standInResultTimber(root, `stand-in-${++count}`, run);
-		const done = createDone({ timber: async () => status ?? ready(timber.path), ...answering(() => found), temporaryRoot: scratch, now: recordedNow });
+		const done = createDone({ timber: async () => status ?? ready(timber.path), ...answering(() => found), temporaryRoot: scratch, now: recordedNow, ...more });
 		const request = { repository, path: worktree };
 		return {
 			timber,
 			ran: () => existsSync(join(dirname(timber.path), "notes.json")),
 			preview: (options: Partial<DoneOptions> = {}) => done.preview({ ...request, options: { ...RECORDED_OPTIONS, ...options } }),
-			apply: (id: string) => done.apply({ ...request, preview: id }),
+			apply: (id: string, whyNot?: () => string | null) => done.apply({ ...request, preview: id }, whyNot),
 		};
 	}
 
@@ -585,6 +585,109 @@ describe("with a stand-in for Timber", () => {
 			},
 		});
 		expect(diagnostic).toContain("was removed from");
+	});
+
+	describe("the worktree's sessions end before Timber removes it (issue 1367)", () => {
+		/** A stand-in whose `endSessions` records each call, and whether Timber had run the removal by then. */
+		function ending(run: StandInRun, stillRunning: string[] = [], found: Repository | null = listed([worktree]), status?: TimberStatus) {
+			const calls: { repository: string; path: string; applied: boolean }[] = [];
+			let removing: () => boolean = () => false;
+			const stand = standIn(run, found, status, {
+				endSessions: async (asked, path) => {
+					calls.push({ repository: asked, path, applied: removing() });
+					return stillRunning;
+				},
+			});
+			removing = () => stand.ran() && stand.timber.notes().arguments[1] === "apply";
+			return { ...stand, calls, removing: () => removing() };
+		}
+		const previewOf = async (stand: { preview: () => Promise<DonePreviewResult> }) => {
+			const result = await stand.preview();
+			if (result.outcome !== "previewed") throw new Error(result.failure.diagnostic);
+			return result.id;
+		};
+
+		test("an approved removal ends the worktree's sessions, and they have ended before Timber starts", async () => {
+			const stand = ending({ result: here(recordedDone.results.removed), stdout: here(recordedDone.previews.dirty) });
+			const id = await previewOf(stand);
+			expect(stand.calls).toEqual([]);
+			expect(await stand.apply(id)).toEqual({ outcome: "removed", review: null });
+			expect(stand.calls).toEqual([{ repository, path: worktree, applied: false }]);
+			expect(stand.removing()).toBe(true);
+		});
+
+		test("a session that does not end stops the removal by name, and Timber is not run", async () => {
+			for (const [names, words] of [
+				[["Terminal"], `The session Terminal in ${worktree} did not end, and the worktree cannot be removed while a session runs in it. Nothing was run, and this preview is used up. Close it, then remove the worktree again.`],
+				[["Terminal", "Claude"], `These sessions in ${worktree} did not end: Terminal, Claude, and the worktree cannot be removed while a session runs in it. Nothing was run, and this preview is used up. Close them, then remove the worktree again.`],
+			] as const) {
+				const stand = ending({ result: here(recordedDone.results.removed), stdout: here(recordedDone.previews.dirty) }, [...names]);
+				const id = await previewOf(stand);
+				expect(await stand.apply(id)).toEqual({ outcome: "failed", ran: false, failure: { command: null, diagnostic: words, output: null } });
+				expect(stand.removing()).toBe(false);
+				// The preview is used up.
+				expect(await stand.apply(id)).toMatchObject({ outcome: "failed", ran: false });
+				expect(stand.calls.length).toBe(1);
+			}
+		});
+
+		test("nothing ends for a preview that is unknown, for another worktree, or expired, or while Timber is not ready or no longer lists the worktree", async () => {
+			const unknown = ending({ result: here(recordedDone.results.removed), stdout: here(recordedDone.previews.dirty) });
+			expect(await unknown.apply("no such preview")).toMatchObject({ outcome: "failed", ran: false });
+			expect(unknown.calls).toEqual([]);
+
+			let found: Repository | null = listed([worktree]);
+			const timber = standInResultTimber(root, `stand-in-${++count}`, { result: here(recordedDone.results.removed), stdout: here(recordedDone.previews.dirty) });
+			let clock = recordedNow();
+			let status: TimberStatus = ready(timber.path);
+			const calls: string[] = [];
+			const done = createDone({ timber: async () => status, ...answering(() => found), temporaryRoot: scratch, now: () => clock, endSessions: async (_repository, path) => (calls.push(path), []) });
+			const previewed = async () => {
+				const result = await done.preview({ repository, path: worktree, options: RECORDED_OPTIONS });
+				if (result.outcome !== "previewed") throw new Error(result.failure.diagnostic);
+				return result.id;
+			};
+			const other = join(root, "sample-worktrees", "feat-other");
+			expect(await done.apply({ repository, path: other, preview: await previewed() })).toMatchObject({ outcome: "failed", ran: false });
+			const expiring = await previewed();
+			clock += 24 * 60 * 60_000;
+			expect(await done.apply({ repository, path: worktree, preview: expiring })).toMatchObject({ outcome: "failed", ran: false });
+			clock = recordedNow();
+			const notReady = await previewed();
+			status = { state: "not-found", source: "path", path: null };
+			expect(await done.apply({ repository, path: worktree, preview: notReady })).toMatchObject({ outcome: "failed", ran: false });
+			status = ready(timber.path);
+			const unlisted = await previewed();
+			found = listed([]);
+			expect(await done.apply({ repository, path: worktree, preview: unlisted })).toMatchObject({ outcome: "failed", ran: false });
+			expect(calls).toEqual([]);
+			expect(timber.notes().arguments[1]).toBe("preview");
+		});
+
+		test("a phone's refusal comes before any session ends", async () => {
+			const stand = ending({ result: here(recordedDone.results.removed), stdout: here(recordedDone.previews.dirty) });
+			const id = await previewOf(stand);
+			expect(await stand.apply(id, () => "This phone is not connected.")).toEqual({
+				outcome: "failed", ran: false, failure: { command: null, diagnostic: "This phone is not connected. Nothing was run, and this preview is used up.", output: null },
+			});
+			expect(stand.calls).toEqual([]);
+			expect(stand.removing()).toBe(false);
+		});
+
+		test("a removal that fails after the sessions ended does not bring them back: they are asked to end once, before", async () => {
+			const partial = here(recordedDone.results.partial);
+			const diagnostic = (JSON.parse(partial) as { diagnostic: string }).diagnostic;
+			const previewing = standInResultTimber(root, `stand-in-${++count}`, { result: null, stdout: here(recordedDone.previews.dirty) });
+			const removing = standInResultTimber(root, `stand-in-${++count}`, { result: partial, stderr: `error: ${diagnostic}\n`, exitCode: 1 });
+			let executable = previewing.path;
+			const calls: string[] = [];
+			const done = createDone({ timber: async () => ready(executable), ...answering(() => listed([worktree])), temporaryRoot: scratch, now: recordedNow, endSessions: async (_repository, path) => (calls.push(path), []) });
+			const result = await done.preview({ repository, path: worktree, options: RECORDED_OPTIONS });
+			if (result.outcome !== "previewed") throw new Error(result.failure.diagnostic);
+			executable = removing.path;
+			expect(await done.apply({ repository, path: worktree, preview: result.id })).toMatchObject({ outcome: "failed", ran: true });
+			expect(calls).toEqual([worktree]);
+		});
 	});
 
 	test("a result with another exit code than the process had is not trusted", async () => {

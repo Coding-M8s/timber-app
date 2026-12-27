@@ -1180,13 +1180,29 @@ decides, both when it previews and again when it removes.
   records live in the window only: reloading the window forgets them, while
   Timber goes on in the main process.
 - **Live sessions.** When a terminal runs in the worktree, the dialog says
-  that removing the worktree ends it (`LiveSessionsWarning` in
-  `src/mainview/components/DoneDialog.tsx`). Once Timber says the worktree is
-  removed, the store closes that terminal (`applyDone` in
-  `src/mainview/store/store.ts`). A failed removal leaves it running,
-  unless only the review's cleanup failed (`doneRemovedWorktree` in
-  `src/shared/timber-done.ts`): Timber starts that once the worktree and its
-  branch are gone, so the terminal closes then too.
+  that Remove ends it first, and that it stays ended if the removal then
+  fails (`LiveSessionsWarning` in `src/mainview/components/DoneDialog.tsx`).
+  Every session of the worktree, kept ones included, ends before Timber runs,
+  whoever asks, the window or a phone (issue 1367): `apply` in
+  `src/bun/done.ts` asks `endWorktreeSessions`
+  (`src/bun/worktree-sessions.ts`) once the preview is approved, Timber is
+  ready, and the worktree is listed, and waits until each session's shell
+  has exited. Windows does not delete a folder that a running process has as
+  its current folder, so a shell left in the worktree made the removal stop
+  halfway, with the folder and the branch left; every platform does the same,
+  so there is one rule. A removal that is refused before that point, such as
+  an unknown or expired preview, ends nothing. A phone's refusal (`whyNot`)
+  is asked right before the sessions end, and again right before Timber
+  starts. A session whose close fails, or takes longer than 15 seconds
+  (`END_SESSION_LIMIT_MS`), stops the removal before Timber runs, with its
+  name and nothing removed: running Timber into a folder that is still in
+  use would leave it half removed. A removal Timber refuses or fails after
+  the sessions ended does not bring them back; the person approved the
+  preview, so that is rare. Once Timber says the worktree is removed, the
+  store drops its sleeping chips and pane layout and closes any session
+  still there (`closeTerminalsOf`, from `applyDone` in
+  `src/mainview/store/store.ts`), also when only the review's cleanup failed
+  (`doneRemovedWorktree` in `src/shared/timber-done.ts`).
 
 ### Cleaning up merged worktrees
 
@@ -1273,7 +1289,8 @@ hands the ticked rows to the main process (issue 1346); see
   Remove is the most it ends. A session may commit
   after the preview, or while the worktree waits its turn: Timber then
   refuses the apply, since the worktree no longer matches the snapshot, and
-  the row keeps a failure record with Details and its sessions.
+  the row keeps a failure record with Details. Its sessions ended before
+  Timber ran, and stay ended.
 - **A deleted upstream is Ready.** That is the usual state after a pull
   request merged and its branch was deleted on GitHub. Timber's apply then
   discards local commits without asking, as `timber done` does, and does not
@@ -1307,10 +1324,11 @@ hands the ticked rows to the main process (issue 1346); see
   run that rejected never holds the next one back. A phone's queue (below) does
   not wait for them. Before each turn it looks the worktree up again: one that left
   the list is passed over. A running session never holds a turn back: each
-  removal goes through `applyDone`, which closes the worktree's sessions
-  (`closeTerminalsOf`) only once Timber reports it removed, so a worktree
-  whose removal fails keeps its sessions. The repository is read again after
-  every outcome.
+  removal goes through `applyDone`, whose main process side ends the
+  worktree's sessions and waits for them to exit before Timber runs, as Done
+  does (see "Live sessions" above, issue 1367). A worktree whose removal then
+  fails does not get them back. The repository is read again after every
+  outcome.
 - **Outcomes.** Each worktree ends as a Done removal does, without its own
   toast: removed, or a failure record with Details, including a refusal
   (such as a preview that expired while earlier ones ran, or a worktree that
@@ -11064,7 +11082,8 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   a worktree that a full read no longer lists, such as one removed from
   inside its own terminal, or of a repository that left the app's list, with
   one toast per worktree. Done and Clean up merged warn with the number of
-  running sessions and end all of them after a removal. A repository whose worktrees Timber could not list, or whose folder
+  running sessions and end all of them, and wait for them to exit, right
+  before Timber removes the worktree (issue 1367). A repository whose worktrees Timber could not list, or whose folder
   Git cannot read, keeps its terminals.
 - **Quitting.** While a terminal runs, the main process says no to
   Electrobun's `before-quit` and to the window's `will-close`, and asks the

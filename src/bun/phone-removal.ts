@@ -13,8 +13,9 @@ import type { WhyNot } from "./repository-list";
  * what is no longer as it was shown. No rule about what may be removed is
  * here. A phone's call adds one question, asked right before Timber or Git
  * runs (`whyNoRemoval`), and what the window's store does after its own
- * removal: the sessions of the worktree that is gone are closed. They are
- * never closed before, so a removal that is refused or fails ends nothing.
+ * removal: the sessions of the worktree that is gone are closed. The
+ * window's Done already ended the worktree's sessions right before Timber ran
+ * (issue 1367), so this closes only one started since.
  *
  * A removal holds its worktree (./removals.ts), so no second one runs beside
  * it. The queue of a phone's Clean up merged runs `applyForPhone` too.

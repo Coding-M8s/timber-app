@@ -179,11 +179,11 @@ describe("sorting previews into Ready and Skipped", () => {
 
 	test("the words for sessions that Remove ends, per row and in total, and none when nothing runs", () => {
 		expect(describeReadySessions(0)).toBeNull();
-		expect(describeReadySessions(1)).toBe("A session is running in it. Removing it ends the session and everything running in it.");
-		expect(describeReadySessions(2)).toBe("2 sessions are running in it. Removing it ends them and everything running in them.");
+		expect(describeReadySessions(1)).toBe("A session is running in it. Removing it ends the session and everything running in it first.");
+		expect(describeReadySessions(2)).toBe("2 sessions are running in it. Removing it ends them and everything running in them first.");
 		expect(describeCleanUpSessionsTotal(0)).toBeNull();
-		expect(describeCleanUpSessionsTotal(1)).toBe("Remove ends 1 running session in the ticked worktrees, and everything running in it. A worktree that is not removed keeps its sessions.");
-		expect(describeCleanUpSessionsTotal(3)).toBe("Remove ends 3 running sessions in the ticked worktrees, and everything running in them. A worktree that is not removed keeps its sessions.");
+		expect(describeCleanUpSessionsTotal(1)).toBe("Remove ends 1 running session in the ticked worktrees, and everything running in it, before each worktree is removed. It stays ended if a removal fails.");
+		expect(describeCleanUpSessionsTotal(3)).toBe("Remove ends 3 running sessions in the ticked worktrees, and everything running in them, before each worktree is removed. They stay ended if a removal fails.");
 	});
 
 	test("the commands are one apply per ticked worktree, Remove counts them, and the toast counts every ending", () => {
@@ -348,7 +348,7 @@ describe("removing the Ready worktrees", () => {
 		expect(after).toContain(">removal failed</span>");
 	});
 
-	test("the sessions of each removed worktree close after Timber reports it removed, and every other worktree keeps its own", async () => {
+	test("the sessions of each ticked worktree end before Timber runs, also of one it then refuses, and a skipped worktree keeps its own", async () => {
 		const { store } = await startedStore();
 		// ROUNDING is Ready but Timber refuses its removal; CART is Skipped for its files.
 		for (const worktree of [CI_CACHE, CI_CACHE, ROUNDING, CART]) await store.openTerminal({ repository: STOREFRONT, worktree, cols: 80, rows: 24 });
@@ -364,9 +364,10 @@ describe("removing the Ready worktrees", () => {
 		for (let turn = 0; turn < 5; turn++) await settle();
 		expect(listed(store, CI_CACHE)).toBeNull();
 		expect(ids(CI_CACHE)).toEqual([]);
-		// The refused one and the skipped one are still listed, with their sessions running.
+		// The refused one is still listed, and its sessions ended before Timber refused it (issue 1367). The skipped one keeps its sessions.
 		expect(listed(store, ROUNDING)).not.toBeNull();
-		expect(ids(ROUNDING)).toEqual(rounding);
+		expect(rounding).toHaveLength(1);
+		expect(ids(ROUNDING)).toEqual([]);
 		expect(ids(CART)).toEqual(cart);
 		expect(store.getState().terminals.every(terminal => terminal.state.kind === "running")).toBe(true);
 		expect(store.getState().toasts).toMatchObject([{ text: describeCleanUpEnded("storefront", 2, 1), problem: true }]);
