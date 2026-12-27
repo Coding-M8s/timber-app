@@ -93,7 +93,7 @@ export interface DispatchSources {
 	queue: readonly TaskRef[];
 	/** How many more issues can start at once, with the limit in the dialog. */
 	free: number;
-	/** What a race (issue 1244) is judged against. Left out where nothing is raced, as on a phone. */
+	/** What a race (issue 1244) is judged against. Left out where nothing can be raced. */
 	race?: RaceSources;
 	agents: readonly AgentSetting[];
 	locations: readonly AgentLocation[] | null;
@@ -279,7 +279,7 @@ function askedOfRow(choice: Chosen, planned: RowPlan, match: LabelMatch, sources
 function plannedRacer({ agent, fields }: RacerDraft, sources: DispatchSources, race: RaceSources): PlannedRacer {
 	const { model, choice, problem } = plannedStart({ workflow: null, agent, fields }, true, sources);
 	const judged = judgeRacer({ agent, ...choice }, sources.agents, { programOf: programByName, kinds: race.kinds, tools: race.tools, by: race.by });
-	return { agent, model, choice, problem: judged.ok ? problem : judged.why };
+	return { agent, model, choice, problem: race.barred?.(agent) ?? (judged.ok ? problem : judged.why) };
 }
 
 /** A race as its fields show it, and why it cannot start. */

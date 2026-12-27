@@ -141,7 +141,7 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	fileList: Pick<WorktreeFileList, "list">;
 	/** The arenas as the window lists them, remembering which can take a header color (see ./sidebar-tags.ts). */
 	listArenas: Engine["listArenas"];
-	arenas: Pick<ArenaCommands, "inspect" | "pick" | "models">;
+	arenas: Pick<ArenaCommands, "inspect" | "pick" | "models" | "tools">;
 	/** The window's own pick, which a phone's pick runs through (see ./window-pick.ts). */
 	windowPick: Pick<WindowPick, "pick" | "whyNot">;
 	/** The confined add of a folder, with what follows it. `whyNot` is asked right before the save. */
@@ -274,6 +274,7 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 		searchWorktreeText: request => parts.textSearch.search(request),
 		listArenas: repository => parts.listArenas(repository),
 		inspectArena: request => parts.arenas.inspect(request),
+		listArenaTools: repository => parts.arenas.tools(repository),
 		// Timber may run the tool to ask it; it never starts a task (see ./arenas.ts).
 		listArenaModels: request => parts.arenas.models(request),
 		pickArena: request => parts.wakes.duringPick(request.repository, () => parts.arenas.pick(request, parts.windowPick.whyNot(request))),

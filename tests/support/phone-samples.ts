@@ -49,6 +49,7 @@ export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
 	listStartableAgents: undefined,
 	readDispatchAgents: undefined,
 	listArenaModels: { repository: "/work/sample", tool: "codex" },
+	listArenaTools: "/work/sample",
 	listSessionStarts: undefined,
 	readSetupWait: "/work/sample",
 	readHeadSubject: place,

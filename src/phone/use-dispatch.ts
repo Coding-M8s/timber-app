@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { ArenaList, ArenaToolList } from "../shared/arenas";
 import type { DispatchIssue, DispatchRequest } from "../shared/dispatch";
 import type { SuggestedIssue } from "../shared/issue-search";
 import type { IssueTracker, Repository } from "../shared/model";
@@ -11,7 +12,7 @@ import { limitOf } from "../mainview/dispatch-queue-format";
 import { boardBodyOf } from "../mainview/issue-board-body";
 import { useModelReads } from "../mainview/use-model-reads";
 import { useRowPicks } from "../mainview/use-row-picks";
-import { type PhoneDispatchReads, phoneDispatchRows, phoneDispatchSources } from "./dispatch-plan";
+import { type PhoneDispatchReads, phoneDispatchRows, phoneDispatchSources, whyTooLarge } from "./dispatch-plan";
 import { sendDispatch } from "./dispatch-send";
 import { createPhoneIssueBoard } from "./issue-board";
 import type { PhoneOrchestration } from "./orchestration-reads";
@@ -42,6 +43,44 @@ function useSetupWait(engine: PhoneEngine, repository: string): SetupWait | null
 	return wait;
 }
 
+/** The tools Timber's arenas run (issue 1324), or null until read and after a read that got no answer, when Timber says for itself. */
+function useArenaTools(engine: PhoneEngine, repository: string, again: number): ArenaToolList | null {
+	const [tools, setTools] = useState<ArenaToolList | null>(null);
+	useEffect(() => {
+		let alive = true;
+		engine.listArenaTools(repository).then(read => alive && setTools(read), () => alive && setTools(null));
+		return () => {
+			alive = false;
+		};
+	}, [engine, repository, again]);
+	return tools;
+}
+
+/** What a race is judged against from the desktop (issue 1324): the arena tools, and whether its Timber has arenas. */
+const useRaceReads = (engine: PhoneEngine, repository: string, again: number, arenas: ArenaList | undefined) =>
+	({ tools: useArenaTools(engine, repository, again), unsupported: arenas?.state === "unsupported" });
+
+/** The dispatch as it would be sent, and why it cannot be. The limit goes along only when it was picked here, so one changed at the desktop meanwhile stays. */
+function dispatchOf(repository: string, issues: readonly DispatchIssue[], sources: ReturnType<typeof phoneDispatchSources>, limit: number | null) {
+	const request = { issues: asShown(issues, sources), ...limit === null ? {} : { limit } };
+	return { request, tooLarge: whyTooLarge({ repository, ...request }) };
+}
+
+/** Whether something is ticked, every row can start as chosen, and the request fits. */
+const canSend = (issues: readonly DispatchIssue[], rows: ReturnType<typeof phoneDispatchRows>, tooLarge: string | null) =>
+	tooLarge === null && issues.length > 0 && rows.every(row => row.problem === null);
+
+/** Workers at once: the desktop's, until one is picked here. */
+function useLimit(dispatches: ReturnType<typeof useOrchestration>["dispatches"]) {
+	const [picked, setLimit] = useState<number | null>(null);
+	return { picked, limit: picked ?? limitOf(dispatches ?? undefined), setLimit };
+}
+
+/** What each row's Race box and its agents are drawn from, or undefined where nothing can be raced. */
+function racingOf({ race, agents, locations }: ReturnType<typeof phoneDispatchSources>, choices: ReturnType<typeof useRowPicks>["choices"]) {
+	return race === undefined ? undefined : { sources: race, agents, locations, choices };
+}
+
 /** The open issues of the tracker picked, read for this screen alone: the Issues screen keeps its own list and tracker. */
 export function useOpenIssues(engine: PhoneEngine, repository: string, connected: boolean) {
 	const current = useRef(engine);
@@ -63,6 +102,8 @@ export interface DispatchFormInput {
 	/** The repository's board, whose queue the notes are read against, and which says how a dispatch with no answer went. */
 	board: PhoneOrchestration;
 	pullRequests: PullRequestList | undefined;
+	/** The repository's arenas, which say whether the Timber found has any, so whether an issue can be raced. */
+	arenas?: ArenaList | undefined;
 	connected: boolean;
 	/** The dispatch began, or may have: back to the board. */
 	onDone: () => void;
@@ -100,13 +141,13 @@ function usePhoneRows(engine: PhoneEngine, issues: readonly SuggestedIssue[], re
 	const { lists, read } = useModelReads(reads.repository.path, engine.listArenaModels);
 	const sources = phoneDispatchSources(reads, limit, crew, lists);
 	const rows = phoneDispatchRows(issues, choices, reads, sources);
-	const tools = rows.flatMap(row => row.model?.tool ?? []).join(" ");
+	const tools = rows.flatMap(row => [row, ...row.race?.racers ?? []]).flatMap(each => each.model?.tool ?? []).join(" ");
 	useEffect(() => read(tools), [read, tools]);
 	return { sources, rows };
 }
 
 /** What the Dispatch screen (issue 1094) holds and does: each issue's choices, the limit, and the one send, over what it reads. */
-export function useDispatchForm({ engine, repository, board, pullRequests, connected, onDone }: DispatchFormInput) {
+export function useDispatchForm({ engine, repository, board, pullRequests, arenas, connected, onDone }: DispatchFormInput) {
 	const { path } = repository;
 	const reading = useConnectedEngine(engine, connected);
 	const open = useOpenIssues(reading, path, connected);
@@ -115,23 +156,24 @@ export function useDispatchForm({ engine, repository, board, pullRequests, conne
 	const agents = useDispatchAgents(reading, send.again);
 	const workflows = useWorkflows(reading, path, true, send.again);
 	const wait = useSetupWait(reading, path);
+	const race = useRaceReads(reading, path, send.again, arenas);
 	const picks = useRowPicks(send.forget);
-	const [picked, setLimit] = useState<number | null>(null);
-	const limit = picked ?? limitOf(dispatches ?? undefined);
-	const reads = { repository, trackers: open.board.trackers, dispatches, agents, workflows: workflows.read };
+	const { picked, limit, setLimit } = useLimit(dispatches);
+	const reads = { repository, trackers: open.board.trackers, dispatches, agents, workflows: workflows.read, race };
 	const { sources, rows } = usePhoneRows(reading, open.found?.issues ?? [], reads, limit, picks);
 	const issues = dispatchedIssues(rows);
 	const { running, refused } = send;
-	const { change, crew, pickCrew } = picks;
+	const { change, crew, pickCrew, choices } = picks;
+	const { request, tooLarge } = dispatchOf(path, issues, sources, picked);
 	return {
 		...open, workflows, rows, issues, notOffered: sources.notOffered, agents: sources.agents, locations: sources.locations,
-		dispatches, crew, pickCrew,
+		dispatches, crew, pickCrew, tooLarge,
+		racing: racingOf(sources, choices),
 		limit, setLimit, running, refused, change,
 		followUps: dispatchFollowUps(rows, wait ?? undefined),
 		pickWorkflow: (key: string, workflow: string | null) => change(key, workflowPicked(workflow, sources)),
-		ready: connected && !running && issues.length > 0 && rows.every(row => row.problem === null),
-		// The limit goes along only when it was picked here, so one changed at the desktop meanwhile stays.
-		submit: () => void send.submit({ issues: asShown(issues, sources), ...picked === null ? {} : { limit: picked } }),
+		ready: connected && !running && canSend(issues, rows, tooLarge),
+		submit: () => void send.submit(request),
 	};
 }
 export type DispatchForm = ReturnType<typeof useDispatchForm>;

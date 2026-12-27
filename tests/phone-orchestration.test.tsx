@@ -18,6 +18,8 @@ import type { IssueLookup } from "../src/shared/issues";
 import type { Repository } from "../src/shared/model";
 import { PHONE_METHODS, type PhoneEngine } from "../src/shared/phone/methods";
 import { MAX_PATH_LENGTH } from "../src/shared/phone/action-params";
+import type { CrewQuestion } from "../src/shared/crew";
+import { dispatchesForPhone } from "../src/shared/dispatch";
 
 /** The phone's Orchestration row, board, and switch (issue 1093), over the demo's own data, without a page. */
 
@@ -45,10 +47,10 @@ const withMerged = (sources: Awaited<ReturnType<typeof demo>>["sources"], branch
 	pullRequests: sources.pullRequests.ok ? { ...sources.pullRequests, worktrees: sources.pullRequests.worktrees.map(entry => entry.branch === branch && entry.outcome === "found" ? { ...entry, pullRequest: { ...entry.pullRequest, state: "merged" as const } } : entry) } : sources.pullRequests,
 });
 
-function render(engine: PhoneEngine, repository: Repository, sources: Awaited<ReturnType<typeof demo>>["sources"], read = true, notice: string | null = null) {
+function render(engine: PhoneEngine, repository: Repository, sources: Awaited<ReturnType<typeof demo>>["sources"] & Pick<PhoneWorkerSources, "questions">, read = true, notice: string | null = null) {
 	const board = createPhoneOrchestration(TIMBER);
 	const state = { dispatches: read ? sources.dispatches : undefined, pullRequests: sources.pullRequests, issues: {}, notice, plan: null, offer: null };
-	return renderToStaticMarkup(<OrchestrationScreen engine={engine} repository={repository} board={{ ...board, getState: () => state }} workspace={sources} status="demo" onBack={() => undefined} onOpen={() => undefined} onDispatch={() => undefined} onPlan={() => undefined} onReview={() => undefined} />);
+	return renderToStaticMarkup(<OrchestrationScreen engine={engine} repository={repository} board={{ ...board, getState: () => state }} workspace={sources} status="demo" onBack={() => undefined} onOpen={() => undefined} onOpenArena={() => undefined} onDispatch={() => undefined} onPlan={() => undefined} onReview={() => undefined} />);
 }
 
 /** Each group's name and count, in the order they are drawn. */
@@ -88,7 +90,7 @@ describe("the board", () => {
 			const phone = render(engine, repository, sources);
 			const groups = groupsIn(phone, /class="worker-group-name">([^<]+)<span class="worker-group-count">(\d+)/g);
 			expect(groups).toEqual(groupsIn(desktop, /class="orchestration-group-title">([^<]+)<span class="orchestration-group-count">(\d+)/g));
-			expect(groups.map(([name]) => name)).toEqual(sources === read ? ["Needs you", "Pull request open", "Queued"] : ["Needs you", "Queued", "Merged"]);
+			expect(groups.map(([name]) => name)).toEqual(sources === read ? ["Needs you", "Pull request open", "Working", "Queued"] : ["Needs you", "Working", "Queued", "Merged"]);
 			const summary = /class="orchestration-summary" role="status">([^<]+)/.exec(desktop)![1]!;
 			expect(phone).toContain(`data-worker-summary="true">${summary}<`);
 		}
@@ -99,10 +101,17 @@ describe("the board", () => {
 		const phone = render(engine, repository, sources);
 		expect(phone.match(/data-buttons="2"/g)).toHaveLength(2);
 		expect(phone.match(/worker-card highlighted/g)).toHaveLength(1);
-		expect(phone).toContain("Workers run <code>implement</code>, at most 3 at once");
+		// The demo's race runs no workflow, so no one workflow is every worker's.
+		expect(phone).toContain("At most 5 at once");
 		expect(phone).toContain("Blocked in Jira");
 		expect(phone).toContain("Waits for TIM-91");
 		expect(phone).not.toContain("<select");
+	});
+
+	test("names the one workflow every dispatched worker runs, over the workers-at-once count", async () => {
+		const { engine, repository, sources } = await demo();
+		const dispatches = { ...sources.dispatches!, workers: sources.dispatches!.workers.filter(worker => worker.attempt === undefined) };
+		expect(render(engine, repository, { ...sources, dispatches })).toContain("Workers run <code>implement</code>, at most 5 at once");
 	});
 
 	test("a queued card has the command it runs and Start now and Remove, off while it starts, and Dispatch is under the board (issue 1094)", async () => {
@@ -177,13 +186,50 @@ describe("the board", () => {
 		const before = phoneBoard(repository, sources).groups;
 		expect(boardLayout(before)).toBe(boardLayout(phoneBoard(repository, sources).groups));
 		expect(boardLayout(phoneBoard(repository, { ...sources, sessions: [] }).groups)).not.toBe(boardLayout(before));
-		expect(phoneWorkers(repository, { ...sources, sessions: [], sleeping: repository.worktrees.map(worktree => worktree.id) }).every(worker => worker.words === "Asleep")).toBe(true);
+		expect(phoneWorkers(repository, { ...sources, sessions: [], sleeping: repository.worktrees.map(worktree => worktree.id) }).flatMap(worker => worker.race?.members.map(member => member.worker) ?? worker).every(worker => worker.words === "Asleep")).toBe(true);
 	});
 
 	test("draws a screen's last lines: down to the cursor or the last text, without the blank rows above", () => {
 		expect(lastLines(0, ["", "", ""])).toBe("");
 		expect(lastLines(1, ["", "one", "two", "", ""])).toBe("one\ntwo");
 		expect(lastLines(3, ["one", "", "", "", ""])).toBe("one\n\n\n");
+	});
+});
+
+describe("a race on the board (issue 1324)", () => {
+	const raceCard = (markup: string) => /<li class="worker-card race-card[\s\S]*?data-open-arena="[^"]*"[^>]*>[^<]*<\/button>/.exec(markup)?.[0] ?? "";
+
+	test("is one card with each agent's state, what the orchestrator recommends, and its arena", async () => {
+		const { engine, repository, sources } = await demo();
+		const phone = render(engine, repository, sources);
+		expect(phone.match(/data-race="retry-backoff"/g)).toHaveLength(1);
+		const card = raceCard(phone);
+		expect(card).toContain("2 agents racing");
+		expect([...card.matchAll(/data-racer="([^"]+)"/g)].map(([, label]) => label)).toEqual(["claude-1", "codex-1"]);
+		expect(card).toContain("Done");
+		expect(card).toContain("Working");
+		expect(card).toContain("The orchestrator recommends claude-1: It tests the backoff it added.");
+		expect(card.match(/data-open-worker=/g)).toHaveLength(2);
+		expect(card).toContain('data-open-arena="retry-backoff"');
+		// Its agents have no cards of their own.
+		expect(phone.match(/data-worker="[^"]*arena-retry-backoff/g)).toBeNull();
+	});
+
+	test("shows what one of its agents asks under that agent, to be answered there", async () => {
+		const { engine, repository, sources } = await demo();
+		const asker = repository.worktrees.find(worktree => worktree.path.endsWith("retry-backoff-codex-1"))!;
+		const session = sources.sessions.find(each => each.path === asker.path)!;
+		const questions = [{ id: "0".repeat(32), session: session.id, worktree: asker.id, name: "Codex", text: "Keep the old delay?", choices: [], held: false }] as unknown as CrewQuestion[];
+		const card = raceCard(render(engine, repository, { ...sources, questions }));
+		const codex = /data-racer="codex-1"[\s\S]*$/.exec(card)![0];
+		expect(codex).toContain("Keep the old delay?");
+		expect(card.split('data-racer="codex-1"')[0]).not.toContain("Keep the old delay?");
+	});
+
+	test("is told to a phone with its recommendation, and still without what workers reported", () => {
+		const attempt = { arena: "a", label: "codex-1", recommended: { label: "codex-1", reason: "Smaller." } };
+		const state = { repository: TIMBER, starting: [], failures: [], queue: [], limit: 3, taken: 0, notOffered: [], workers: [{ tracker: "github", key: "1", workflow: null, agent: null, worktree: "/w", attempt, report: "secret", lastAnswer: { id: "1", by: "person", question: "q", text: "t" } }] } as DispatchState;
+		expect(dispatchesForPhone(state).workers).toEqual([{ tracker: "github", key: "1", workflow: null, agent: null, worktree: "/w", attempt }]);
 	});
 });
 

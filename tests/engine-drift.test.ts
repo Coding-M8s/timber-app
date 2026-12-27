@@ -99,7 +99,7 @@ const CASES: { [Method in PhoneEngineMethod]: Parameters<Engine[Method]> } = {
 	readCommitHistory: [request()], readCommitFiles: [request()], readCommitFileDiff: [request()],
 	readTerminal: ["s1"], writeTerminal: ["s1", "ls\r"], answerTerminal: [request({ id: "s1", seq: 1, question: "q", key: "1" })], readPullSetting: [],
 	stageFiles: [request()], unstageFiles: [request()], commitStaged: [request()], runSyncAction: [request()],
-	resolveConflict: [request()], finishOperation: [request()], listStartableAgents: [], readDispatchAgents: [], listArenaModels: [request({ tool: "codex" })], listSessionStarts: [],
+	resolveConflict: [request()], finishOperation: [request()], listStartableAgents: [], readDispatchAgents: [], listArenaModels: [request({ tool: "codex" })], listArenaTools: [REPOSITORY], listSessionStarts: [],
 	readSetupWait: [REPOSITORY], readHeadSubject: [request()], newWorktree: [request()], setWorktreeTag: [request({ tag: "work" })],
 	setHeaderColor: [{ kind: "repository", path: REPOSITORY }, 2], openTerminal: [request({ cols: 80, rows: 24 })], closeTerminal: ["s1"],
 	rebaseWorktree: [request()], createPullRequest: [request()], previewDone: [request()], applyDone: [request()], discardFiles: [request()],

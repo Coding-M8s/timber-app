@@ -506,6 +506,6 @@ describe("a queued race (issue 1244)", () => {
 
 	test("a held one on a phone says nothing of another agent", () => {
 		const [row] = rows({ held: "Orchestration is off." });
-		expect(describeQueuedWait(row!)).toBe("Orchestration is off. Remove it and dispatch it again at the desktop.");
+		expect(describeQueuedWait(row!)).toBe("Orchestration is off. Remove it and dispatch it again.");
 	});
 });

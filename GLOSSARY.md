@@ -334,7 +334,9 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   attempt of one arena, until the person picks a winner (issue 1244). A
   racer is one of them. `racers` on a queued task names the agents, and
   `attempt` on a dispatched worker the arena and attempt it got.
-  src/shared/race.ts, race-runner.ts, and race-settle.ts. See arena, pick.
+  src/shared/race.ts, race-runner.ts, and race-settle.ts. The desktop's
+  dialog and the phone's Dispatch screen both start one, and both boards show
+  it as one card. See arena, pick.
 - **Pinned worktree.** A row the person pinned from its menu (issue 848): it
   sits first in its repository, with the other pinned rows in their saved
   order, and moves only among them. Kept in the window's layout per

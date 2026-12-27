@@ -12,7 +12,7 @@ import { createUploadLedger } from "../shared/phone/upload-ledger";
 import { demoBots } from "./demo-bots";
 import type { PhoneReporting } from "../shared/phone/reports";
 import { type PhoneUploads, readUploadPartParams, readUploadSendParams, readUploadStartParams } from "../shared/phone/uploads";
-import { addSampleArena, demoPick } from "./demo-arena";
+import { DEMO_ARENA, addSampleArena, demoPick } from "./demo-arena";
 
 /** The sample worktree the demo leaves in the middle of a merge. */
 export const DEMO_CONFLICT_WORKTREE = "/work/api-server-worktrees/feat-rate-limit-headers";
@@ -51,8 +51,8 @@ export async function createDemoEngine(answers: () => boolean = () => false): Pr
 	const asking = await startSampleAgents(engine, agent.session.id, sampleRepositories, timber, worktree.path);
 	// An empty group beside the sample's own (issue 913): a repository can be moved into it, and the two groups past each other.
 	await engine.createRepositoryGroup("Tools");
-	await addSampleArena(engine, timber);
-	await addSampleQueue(engine, timber.path, worktree);
+	const raced = await addSampleArena(engine, timber);
+	await addSampleQueue(engine, timber.path, worktree, raced);
 	const { readTerminal, terminalSize, see } = engine;
 	const bots = await demoBots(engine, timber.path, worktree);
 	const { removeRepository, listTerminals, closeTerminal } = engine;
@@ -129,18 +129,26 @@ function demoQuestion(engine: Pick<MockEngine, "readTerminal" | "printInto">, as
 /**
  * What Dispatch keeps for timber, for the Orchestration board (issue 1093): the first worktree is a worker it made, and
  * two issues wait, each blocked in the tracker, one by another issue. Orchestration is on in the mock's own settings,
- * so Dispatch and Start now work as at a desktop (issue 1094), and the two start only when the person says so.
+ * so Dispatch and Start now work as at a desktop (issue 1094), and the two start only when the person says so. The
+ * sample arena's two agents are a race (issue 1324), with what the orchestrator recommends of it.
  */
-async function addSampleQueue(engine: Pick<MockEngine, "setDispatches" | "savePreferences">, repository: string, { path }: Worktree): Promise<void> {
+async function addSampleQueue(engine: Pick<MockEngine, "setDispatches" | "savePreferences">, repository: string, { path }: Worktree, raced: readonly { label: string; path: string }[]): Promise<void> {
 	const chosen = { tracker: "jira", workflow: "explore", agent: "Claude Code", unread: null } as const;
 	const url = (key: string) => `https://example.atlassian.net/browse/${key}`;
+	const racers = [{ agent: "Codex" }, { agent: "Claude Code" }];
+	const recommended = { label: "claude-1", reason: "It tests the backoff it added." };
+	const race = raced.map(attempt => ({
+		branch: DEMO_ARENA, brief: "Retry the request with a backoff.", agent: null, workflow: null, racers, worktree: attempt.path,
+		attempt: { arena: DEMO_ARENA, label: attempt.label, worked: true as const, recommended },
+	}));
 	await engine.setDispatches(repository, {
-		workers: [{ tracker: "github", key: "41", workflow: "implement", agent: "Claude Code", worktree: path }],
+		workers: [{ tracker: "github", key: "41", workflow: "implement", agent: "Claude Code", worktree: path }, ...race],
 		queue: [
 			{ ...chosen, key: "TIM-95", title: "Ports list misses services started by a second Compose file in a nested folder of the worktree", url: url("TIM-95"), wait: { on: "tracker" } },
 			{ ...chosen, key: "TIM-96", title: "Retry the proxy login after a timeout", url: url("TIM-96"), wait: { on: "blockers", blockers: [{ key: "TIM-91", url: url("TIM-91") }] } },
 		],
-		limit: 3,
+		// The race takes a place for each agent, and one more worker leaves room to dispatch.
+		limit: 5,
 	});
 	await engine.savePreferences({ showOrchestration: true });
 }

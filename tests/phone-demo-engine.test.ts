@@ -383,8 +383,9 @@ test("the demo says Orchestration is on and has two issues queued, both blocked,
 	await engine.readPullRequests(REPOSITORY);
 	for (let turn = 0; turn < 20; turn += 1) await new Promise(resolve => setTimeout(resolve, 0));
 	const state = await engine.readDispatches(REPOSITORY);
-	expect([state?.limit, state?.starting, state?.queue.map(line => [taskName(line), line.wait])]).toEqual([3, [], [["TIM-95", { on: "tracker" }], ["TIM-96", { on: "blockers", blockers: [{ key: "TIM-91", url: "https://example.atlassian.net/browse/TIM-91" }] }]]]);
-	expect(state?.workers.map(worker => [taskName(worker), worker.workflow])).toEqual([["41", "implement"]]);
+	expect([state?.limit, state?.starting, state?.queue.map(line => [taskName(line), line.wait])]).toEqual([5, [], [["TIM-95", { on: "tracker" }], ["TIM-96", { on: "blockers", blockers: [{ key: "TIM-91", url: "https://example.atlassian.net/browse/TIM-91" }] }]]]);
+	// The sample arena's two agents are a race (issue 1324).
+	expect(state?.workers.map(worker => [taskName(worker), worker.workflow, worker.attempt?.label])).toEqual([["41", "implement", undefined], ["retry-backoff", null, "codex-1"], ["retry-backoff", null, "claude-1"]]);
 });
 
 test("the demo's desktop turns a recording into its sample words, and gives one up (issue 829)", async () => {
@@ -410,7 +411,7 @@ test("the demo dispatches and starts a queued issue as a desktop does, and remov
 	expect(await engine.changeDispatchQueue({ repository: REPOSITORY, change: { kind: "remove", issue: at("TIM-95") } })).toEqual({ outcome: "changed" });
 	await settle(now => now.workers.some(worker => taskName(worker) === "42") && now.queue.every(line => taskName(line) !== "TIM-95"));
 	expect((await state()).queue).toEqual([]);
-	expect((await state()).workers.map(taskName)).toEqual(["41", "TIM-96", "42"]);
+	expect((await state()).workers.map(taskName)).toEqual(["41", "retry-backoff", "retry-backoff", "TIM-96", "42"]);
 });
 
 test("one worktree of the demo has sleeping sessions: an agent in its conversation, one whose conversation is gone, and a shell, and one wakes (issue 1164)", async () => {
@@ -423,4 +424,17 @@ test("one worktree of the demo has sleeping sessions: an agent in its conversati
 	]);
 	expect(await engine.wakeSession({ ...place, index: 0, key: asleep[0]!.key })).toMatchObject({ outcome: "opened", session: { name: "Port docs" } });
 	expect((await engine.listSleepingSessions(place)).map(({ name }) => name)).toEqual(["Codex", "Logs"]);
+});
+
+test("the demo races an issue from Dispatch, as a desktop does (issue 1324)", async () => {
+	const engine = await createDemoEngine();
+	expect((await engine.listArenaTools(REPOSITORY)).state).toBe("listed");
+	const racers = [{ agent: "Codex" }, { agent: "Claude Code" }];
+	expect(await engine.dispatchIssues({ repository: REPOSITORY, issues: [{ tracker: "github", key: "42", workflow: null, agent: null, racers }] })).toEqual({ outcome: "started" });
+	for (let turn = 0; turn < 200; turn += 1) {
+		const state = await engine.readDispatches(REPOSITORY);
+		if (state?.workers.filter(worker => worker.attempt?.arena === "gh-42").length === 2) return;
+		await new Promise(resolve => setTimeout(resolve, 5));
+	}
+	throw new Error("The demo's race did not start.");
 });

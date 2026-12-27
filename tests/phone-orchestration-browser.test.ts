@@ -252,8 +252,8 @@ describe.skipIf(browserPath === null)("the Orchestration row and board on a phon
 		expect(await has(ROW)).toBe(false);
 		await turnSwitch("on");
 		await openBoard();
-		await phone.until(`document.querySelectorAll(".worker-group").length === 4 && document.querySelector("[data-worker-limit]")`, "the orchestrator and the three groups");
-		expect(await groups()).toEqual(["Orchestrator", "Needs you 1", "Pull request open 1", "Queued 2"]);
+		await phone.until(`document.querySelectorAll(".worker-group").length === 5 && document.querySelector("[data-worker-limit]")`, "the orchestrator and the four groups");
+		expect(await groups()).toEqual(["Orchestrator", "Needs you 1", "Pull request open 1", "Working 1", "Queued 2"]);
 		expect(await layout()).toMatchObject({ page: true, down: false, notSquare: [], small: [], apart: [12, 24] });
 		await phone.until(`[...document.querySelectorAll(".worker-screen pre")].every(each => each.textContent !== "")`, "the sample agents' last lines");
 		const foot = () => phone!.evaluate<boolean[]>(`[...document.querySelectorAll("[data-buttons='2'] .worker-foot-text")].map(each => each.checkVisibility())`);

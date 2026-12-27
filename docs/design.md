@@ -2893,9 +2893,9 @@ plan, has a "Race" box.
   racers nothing else, and their questions go to you alone. Once you pick,
   the rest of the plan goes on with the winner's branch.
 - **On a phone** a plan's race is shown with its agents, models, and effort,
-  and approved as it is; its agents are changed at the desktop. A race cannot
-  be started from the phone's Dispatch screen, and the phone board has no
-  race card of its own yet.
+  and approved as it is; its agents are changed at the desktop. The phone's
+  Dispatch screen starts a race too, and its board has the race's card (see
+  [Phone](#phone)).
 
 ## Workspace
 
@@ -6273,6 +6273,13 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   queued one's command scrolls in the room that is left, and "Dispatch…" is a
   44px button at the right of the header, before the connection's state as other
   header buttons are.
+  A race (issue 1324) is one card, under Working or Needs you: the head with the
+  issue, its state, and "Arena <name>"; then a row for each agent with its
+  attempt and agent in 13px, its state with the mark, and "Open" 44px high,
+  with that agent's crew questions under its row, between 1px lines; then what
+  the orchestrator recommends in 12px `text2`; and "Open arena" at the foot.
+  Upright it is as tall as its agents need, not square. Sideways it is a square
+  like the others, and the agents scroll inside it.
 - **The orchestrator and its plan** (issue 1243). The first card, under
   "Orchestrator", is there whether or not one runs: its state with the mark,
   its agent and "Main checkout", its last lines or what it asks, "Plan…" and,
@@ -6305,7 +6312,11 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   "Open issues, 6" over a row per issue with a `line` divider: a tick at least
   44px high, the key in weight 600 with the title in 14px, and the note in 13px
   `text2`. A ticked issue has a Workflow picker and, under "Agent", chips or the
-  workflow's own agent; why it cannot start is in `error`. Then Workers at once
+  workflow's own agent; why it cannot start is in `error`. A "Race" box, 44px
+  high, puts two or more agents in their place (issue 1324), each a picker with
+  its Model and Effort, with "Add agent" and, over two, "Remove", all 44px
+  high, then the desktop's hint and a line for each agent that cannot race.
+  Then Workers at once
   with its hint, and "Runs on the desktop" with a commands box for each issue,
   or "Tick an issue to see its command."
 - **Issue** (issue 919), over the Issues screen: Back and the key, then the

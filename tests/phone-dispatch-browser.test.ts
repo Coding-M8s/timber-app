@@ -88,6 +88,7 @@ async function pairedDesktop(answered: (answer: Promise<DispatchAnswer>) => Prom
 	engine.onTerminalChanged(change => bridge?.send("terminalChanged", change));
 	engine.onDispatchesChanged(state => bridge?.send("dispatchesTold", state));
 	engine.onRepositoryChanged(path => bridge?.send("repositoryChanged", { path }));
+	engine.onCrewQuestionsChanged(questions => bridge?.send("crewQuestionsChanged", questions));
 	phone = await openPhonePage(bridge!.newOffer().link);
 	await screen("confirm");
 	await tap(".button-main");
@@ -139,7 +140,7 @@ async function openDispatch(): Promise<void> {
 /** Whether the page itself moves, and what can be tapped on the screen under 44px: a tick by its whole row. */
 const layout = (name: string) => phone!.evaluate<{ page: boolean; small: string[] }>(`(() => {
 	const page = document.scrollingElement;
-	const touched = [...document.querySelectorAll("[data-screen=${name}] :is(button:not(.status), select, input:not([type=checkbox]), .dispatch-tick)")];
+	const touched = [...document.querySelectorAll("[data-screen=${name}] :is(button:not(.status), select, input:not([type=checkbox]), .dispatch-tick, .dispatch-race)")];
 	return {
 		page: page.scrollWidth <= innerWidth && page.scrollHeight <= innerHeight,
 		small: touched.filter(each => { const { width, height } = each.getBoundingClientRect(); return width < 43.5 || height < 43.5; }).map(each => each.className + " " + each.textContent),
@@ -271,6 +272,63 @@ describe.skipIf(browserPath === null)("Dispatch on a phone", () => {
 		expect((await state()).queue).toEqual([]);
 		bridge!.send("orchestrationChanged", { shown: false });
 		await screen("workspace");
+	});
+
+	test("a race starts with the commands shown, is one card on the board, and opens its arena, upright and sideways (issue 1324)", async () => {
+		const { engine, asked, state, desktop } = await pairedDesktop();
+		await phone!.turn("upright");
+		await openDispatch();
+		await tick("github:42");
+		await tap(`${rowOf("github:42")} .dispatch-race`);
+		await shown(`${rowOf("github:42")} [data-racer="2"]`, "two agents of the race");
+		await gone(`${rowOf("github:42")} [data-agent]`, "the one agent's fields");
+		await phone!.until(`document.querySelector("[data-commands=new]")?.textContent.startsWith("timber arena new")`, "the arena's command");
+		expect(await texts("[data-note=raced]")).toHaveLength(1);
+		// Each agent is picked, one is added and one removed, and a model and effort are chosen.
+		const racer = (at: number) => `${rowOf("github:42")} [data-racer="${at}"]`;
+		await pick(`${racer(1)} [name=dispatch-racer]`, "Codex");
+		await pick(`${racer(2)} [name=dispatch-racer]`, "Claude Code");
+		await tap(`${rowOf("github:42")} [data-action=add-racer]`);
+		await shown(racer(3), "a third agent");
+		await pick(`${racer(3)} [name=dispatch-racer]`, "Codex");
+		await tap(`${racer(1)} [aria-label="Remove for #42, racer 1"]`);
+		await gone(racer(3), "two agents again");
+		await phone!.evaluate(`(() => { const field = document.querySelector(${JSON.stringify(`${racer(2)} [role=combobox]`)}); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, "gpt-6"); field.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+		await pick(`${racer(2)} .dispatch-effort`, "high");
+		await phone!.until(`/gpt-6.*high/.test(document.querySelector("[data-commands=new]")?.textContent ?? "")`, "the command has the model and effort chosen");
+		const [command] = await texts("[data-commands=new]");
+		expect(await layout("dispatch")).toEqual({ page: true, small: [] });
+		await phone!.turn("sideways");
+		expect(await layout("dispatch")).toEqual({ page: true, small: [] });
+		await phone!.until(`!document.querySelector("[data-action=dispatch]").disabled`, "Dispatch can be pressed");
+		await tap("[data-action=dispatch]");
+		await screen("orchestration");
+		await desktop(now => now.workers.filter(worker => worker.attempt !== undefined).length === 2);
+		expect(command).toStartWith("timber arena new");
+		expect(asked[0]!.issues[0]!.racers).toEqual([{ agent: "Claude Code" }, { agent: "Codex", model: "gpt-6", effort: "high" }]);
+		expect((await state()).failures).toEqual([]);
+		await shown("[data-race] [data-racer]", "the race's card");
+		expect(await texts("[data-race]")).toHaveLength(1);
+		expect(await texts("[data-race] [data-racer]")).toHaveLength(2);
+		// The card stays in the board, and its agents scroll inside it where they do not fit.
+		const inside = () => phone!.evaluate<boolean>(`(() => { const box = document.querySelector("[data-race]").getBoundingClientRect(); const open = document.querySelector("[data-open-arena]").getBoundingClientRect(); return open.bottom <= box.bottom && open.right <= box.right; })()`);
+		expect(await inside()).toBe(true);
+		expect(await layout("orchestration")).toEqual({ page: true, small: [] });
+		// What one of them asks is under its own line, and the card keeps its shape around it.
+		const attempt = (await state()).workers.find(worker => worker.attempt?.label.startsWith("codex"))!;
+		const session = (await engine.listTerminals()).find(each => each.path === attempt.worktree)!;
+		await engine.askCrew(session.id, "Keep the old delay, or double it on each try and cap it at a minute?");
+		await shown(`[data-race] [data-racer="${attempt.attempt!.label}"] .worker-asks`, "the racer's question");
+		expect(await inside()).toBe(true);
+		expect(await layout("orchestration")).toEqual({ page: true, small: [] });
+		await phone!.turn("upright");
+		await phone!.until("innerHeight > innerWidth", "upright again");
+		expect(await inside()).toBe(true);
+		expect(await layout("orchestration")).toEqual({ page: true, small: [] });
+		await tap("[data-open-arena]");
+		await screen("arena");
+		await tap("button.back");
+		await screen("orchestration");
 	});
 
 	test("the demo dispatches upright and sideways, with everything to tap at least 44px and only the panels scrolling", async () => {

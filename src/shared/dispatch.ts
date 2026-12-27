@@ -216,28 +216,36 @@ export type ImplementerRule = LabelRule & Implementer;
  */
 export interface DispatchAgent extends Pick<AgentSetting, "name" | "command" | "agent"> {
 	lookup: AgentLookup;
+	/** Set where the saved agent has a config folder of its own, which keeps it out of a race (issue 1324). The folder stays on the desktop. */
+	ownFolder?: true;
 }
+
+/**
+ * The agents as the rules of ./race.ts and ./dispatch-offer.ts read them, from
+ * what the Dispatch screen is told. The screen and the desktop's check of what
+ * it showed both judge through this, so the two cannot come apart. An own
+ * config folder is marked, never named.
+ */
+export const judgedAgents = (agents: readonly DispatchAgent[]): AgentSetting[] =>
+	agents.map(({ name, command, agent, ownFolder }) => ({ name, command, ...(agent === undefined ? {} : { agent }), ...(ownFolder === undefined ? {} : { configFolder: "" }) }));
 
 /** The saved agents for the Dispatch screen, each built by name, so no other setting of an agent goes along. */
 export function dispatchAgentsOf(agents: readonly AgentSetting[], locations: readonly AgentLocation[]): DispatchAgent[] {
 	return agents.map(setting => {
-		const { name, command, agent } = setting;
+		const { name, command, agent, configFolder } = setting;
 		const found = lookupOf(locations, setting) ?? { state: "not-found" as const };
-		return { name, command, ...(agent === undefined ? {} : { agent }), lookup: found.state === "found" ? { state: "found" as const, path: "" } : found };
+		return { name, command, ...(agent === undefined ? {} : { agent }), ...(configFolder === undefined ? {} : { ownFolder: true as const }), lookup: found.state === "found" ? { state: "found" as const, path: "" } : found };
 	});
 }
 
 /**
  * Where Dispatch stands as a phone is told it (issue 1093): without what went
  * wrong, which holds what commands printed, and without what workers reported
- * and were answered (issue 1242), and what the orchestrator recommends of a
- * race (issue 1244), none of which the phone's board shows.
+ * and were answered (issue 1242), none of which the phone's board shows. What
+ * the orchestrator recommends of a race goes along: its card says it (issue
+ * 1324).
  */
-export const dispatchesForPhone = (state: DispatchState): DispatchState => ({ ...state, failures: [], workers: state.workers.map(({ report: _report, lastAnswer: _answer, attempt, ...worker }) => {
-	if (attempt === undefined) return worker;
-	const { recommended: _recommended, ...shown } = attempt;
-	return { ...worker, attempt: shown };
-}) });
+export const dispatchesForPhone = (state: DispatchState): DispatchState => ({ ...state, failures: [], workers: state.workers.map(({ report: _report, lastAnswer: _answer, ...worker }) => worker) });
 
 /** The plan limit that keeps a queued task from starting (issue 1230): why, and when it resets, or null when the client did not say. */
 export interface PlanLimit {
