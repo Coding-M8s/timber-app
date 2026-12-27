@@ -49,6 +49,10 @@ async function scene() {
 		newId: () => `f${ids += 1}`,
 		tell: () => {},
 		now: () => PLAN_NOW,
+		checkLog: async () => null,
+		readAgain: () => {},
+		backgroundFetches: async () => true,
+		tellStuck: () => {},
 	});
 
 	const parts: WorkerLimitParts = {

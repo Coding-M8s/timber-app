@@ -1,3 +1,4 @@
+import type { CheckReturnView } from "../../shared/check-return";
 import type { FollowUpView } from "../../shared/follow-up";
 import type { WorkerLimit } from "../../shared/worker-limit";
 import type { DispatchFix } from "../../shared/quick-fix";
@@ -1200,6 +1201,8 @@ export interface AppState {
 	followUps: Readonly<Record<string, readonly FollowUpView[]>>;
 	/** Each repository's workers stopped at a plan limit or switched to another agent (issue 1247), by the path of its primary checkout. Missing until its board first shows, or one changes. */
 	workerLimits: Readonly<Record<string, readonly WorkerLimit[]>>;
+	/** What each repository's worker cards say of failing checks (issue 1246). */
+	checkViews: Readonly<Record<string, readonly CheckReturnView[]>>;
 	/**
 	 * The form in the Pull request tab of each worktree that has no pull
 	 * request yet, by worktree id, with its run and how the last one ended.
@@ -1358,6 +1361,7 @@ export const initialState: AppState = {
 	crewPlans: {},
 	followUps: {},
 	workerLimits: {},
+	checkViews: {},
 	backups: {},
 	arenas: {},
 	fileOverlaps: {},

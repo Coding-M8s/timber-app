@@ -1,5 +1,6 @@
 import { choiceOf } from "./agent-model";
 import type { CrewPlanSaved } from "./crew-plan";
+import type { CheckReturn } from "./check-return";
 import type { FollowUp } from "./follow-up";
 import { type DispatchFix, type DispatchIssue, type DispatchTask, type DispatchedWorker, type TaskRef, isFix, isWorkerLimit, plannedOf, readSavedTask, sameTask } from "./dispatch";
 import type { SwitchRecord } from "./worker-limit";
@@ -56,6 +57,8 @@ export interface SavedDispatches {
 	followUps?: FollowUp[];
 	/** The workers whose agent was switched (issue 1247, ./worker-limit.ts). Left out with none. */
 	switches?: SwitchRecord[];
+	/** What was sent for each worker's failing checks (issue 1246). */
+	checkReturns?: CheckReturn[];
 }
 
 /** One change to a repository's queue. `recheck` reads again what the waiting issues wait for. `agent` gives an issue Dispatch holds back another saved agent (issue 1232). */

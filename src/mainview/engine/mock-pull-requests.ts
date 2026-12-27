@@ -54,6 +54,9 @@ const build = (name: string, status: CheckRun["status"]): CheckRun => ({
 	url: `https://bitbucket.org/example/billing/pipelines/results/${encodeURIComponent(name)}`,
 });
 
+/** The end of the log every failing check has in the browser build (issue 1246). */
+export const sampleCheckLog = "2026-01-05T10:00:00.0000000Z expected 2 to be 3\n2026-01-05T10:00:01.0000000Z ##[error]Process completed with exit code 1.";
+
 const SAMPLE_RUNS: CheckRun[] = [run("test", "passing"), run("lint", "passing"), run("typecheck", "passing")];
 
 /** A sample pull request. The check counts come from its runs, as the parser counts them. */
@@ -73,6 +76,7 @@ const pullRequest = (number: number, branch: string, title: string, fields: Samp
 		description: "",
 		// The browser build plays the signed-in login, who opened every sample unless it says otherwise.
 		viewerIsAuthor: true,
+		headCommit: number.toString(16).padStart(40, "a"),
 		...rest,
 	};
 };

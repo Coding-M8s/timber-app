@@ -58,7 +58,7 @@ export function crewSuite(engineName: string, factory: EngineFactory): void {
 		test("a follow-up for a worker with no agent is kept, says why it waits, and can be edited and removed", async () => {
 			const { primary: repository, linked: worktree } = scene();
 			const read = async () => (await engine().readFollowUps(repository))!.followUps;
-			expect(await readOnly(() => engine().readFollowUps(repository))).toEqual({ repository, followUps: [] });
+			expect(await readOnly(() => engine().readFollowUps(repository))).toEqual({ repository, followUps: [], checks: [] });
 			expect(await engine().readFollowUps("/not/listed")).toBeNull();
 			expect(await engine().changeFollowUp({ repository, change: { kind: "add", worktree, session: null, text: "Fix it." } })).toEqual({ outcome: "done" });
 			const [waiting] = await read();
@@ -67,6 +67,13 @@ export function crewSuite(engineName: string, factory: EngineFactory): void {
 			expect(await read()).toMatchObject([{ text: "Fix the check." }]);
 			expect(await engine().changeFollowUp({ repository, change: { kind: "remove", id: waiting!.id } })).toEqual({ outcome: "done" });
 			expect(await read()).toEqual([]);
+		});
+
+		test("sending failing checks of a pull request that was not read is refused, and says why", async () => {
+			const { primary: repository, linked: worktree } = scene();
+			const send = { kind: "checks", worktree, session: null } as const;
+			expect(await readOnly(() => engine().changeFollowUp({ repository, change: send }))).toEqual({ outcome: "refused", message: "Its pull request is not read yet. Press Fetch now." });
+			expect(await readOnly(() => engine().changeFollowUp({ repository: "/not/listed", change: send }))).toEqual({ outcome: "refused", message: "That repository is not in this app's list." });
 		});
 
 		test("a follow-up for no worker is refused, and says why", async () => {

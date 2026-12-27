@@ -62,6 +62,8 @@ export const REQUEST_TIME_LIMITS = {
 	readIssueTrackers: 60_000,
 	// The main process stops a stuck read after 30 seconds.
 	readPullRequests: 60_000,
+	// The button for failing checks reads their logs first, 20 seconds each at most, side by side.
+	changeFollowUp: 60_000,
 	readPullRequestComments: 60_000,
 	readIssue: 60_000,
 	// The main process stops a stuck read after 30 seconds.

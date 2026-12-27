@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { CrewQuestionView, type CrewQuestionViewProps } from "../src/mainview/components/card-addons/CrewQuestion";
+import { FailingChecksView } from "../src/mainview/components/card-addons/FailingChecks";
 import { FollowUpsView, type FollowUpsViewProps, saveEdit } from "../src/mainview/components/card-addons/FollowUp";
 import { NOT_WAITING } from "../src/shared/crew";
 import { OrchestrationBoardView, type OrchestrationBoardViewProps } from "../src/mainview/components/OrchestrationBoard";
@@ -223,6 +224,20 @@ describe("a worktree whose agent asks (issue 1235)", () => {
 		expect(writing).toContain('aria-label="Follow-up"');
 		expect(writing).toMatch(/disabled="">Send<\/button>/);
 		expect(writing).toContain("not there any more.");
+	});
+
+	test("a card says what happens with failing checks, and its button names the command it runs (issue 1246)", () => {
+		const view = (canSend: boolean, more: Partial<Parameters<typeof FailingChecksView>[0]> = {}) => renderToStaticMarkup(
+			<FailingChecksView view={{ worktree: "/w/a", words: "1 check fails. 3 tries left.", canSend, command: canSend ? "timber __app-pr log --url https://x --json" : "" }} canPress busy={false} failure={null} onSend={() => {}} {...more} />,
+		);
+		expect(view(true)).toContain("1 check fails. 3 tries left.");
+		expect(view(true)).toContain(">Send failing checks</button>");
+		expect(view(true)).toContain("Runs: timber __app-pr log --url https://x --json");
+		expect(view(true)).toContain('title="timber __app-pr log --url https://x --json"');
+		expect(view(false)).not.toContain("<button");
+		expect(view(true, { canPress: false })).not.toContain("<button");
+		expect(view(true, { busy: true })).toContain('disabled=""');
+		expect(view(true, { failure: "Sent 3 times already." })).toContain("Sent 3 times already.");
 	});
 
 	test("leaving a follow-up's field releases it only once its new words are saved (issue 1239)", async () => {

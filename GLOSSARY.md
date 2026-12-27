@@ -296,6 +296,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Handover.** What the agent taking over is told (issue 1247): the task, the
   last report, the changes so far, and the open questions, not the old
   conversation. src/shared/handover.ts.
+- **Failing checks sent back.** A follow-up the app writes about a failing
+  check of a worker's pull request (issue 1246): by itself in an approved
+  plan, else on a press. A **try** is one such message that was entered; a
+  pull request gets three. src/shared/check-return.ts.
 - **File overlap.** A file two workers both change, committed since each one's
   saved base or not (issue 1234): a likely merge conflict. Both cards name the
   file and the other worker, until one of them no longer changes it or its pull

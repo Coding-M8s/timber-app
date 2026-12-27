@@ -354,6 +354,9 @@ function bunEngineBy(by: By): EngineFactory {
 			elsewhere: () => null,
 			sleeping: () => [],
 			tell: () => {},
+			checkLog: async () => null,
+			readAgain: () => {},
+			tellStuck: () => {},
 		});
 		// The reads and the refusals. What a switch does is tests/worker-limit-runner.test.ts's.
 		const workerLimits = createWorkerLimits({ repositories, preferences: contractPreferences, terminals: sessionParts.terminals, crew: sessionParts.crew }, {

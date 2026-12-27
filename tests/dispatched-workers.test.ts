@@ -8,6 +8,7 @@ import { type DispatchedWorker, withDispatchedWorker } from "../src/shared/dispa
 import { asQueued } from "../src/shared/dispatch-queue";
 import type { Repository } from "../src/shared/model";
 import { crewRefusalFile } from "../src/shared/crew";
+import type { CheckReturn } from "../src/shared/check-return";
 import type { FollowUp } from "../src/shared/follow-up";
 
 /** The dispatched workers in the settings file (issue 1091), over a real file. */
@@ -70,6 +71,19 @@ describe("the saved dispatched workers", () => {
 		expect(after.followUps!.map(each => each.id)).toEqual(["kept", "late"]);
 		expect(after.crewPlan!.replies).toEqual([{ id: "asked", session: "orchestrator", text: crewRefusalFile("asked", "The worker's worktree was removed.") }]);
 		expect((await open().read(REPOSITORY)).followUps).toEqual(after.followUps);
+	});
+
+	test("what was sent for a worker's failing checks is there after a restart, and goes with its worktree (issue 1246)", async () => {
+		const workers = open();
+		const sent = (path: string): CheckReturn => ({ worktree: path, pull: 5, tries: 3, commits: [{ commit: "abcdef1", sent: ["test"] }], told: true });
+		const waiting: FollowUp = { id: "f", worktree: "/w/51", from: "checks", text: "A check failed.", check: { pull: 5, commit: "abcdef1", names: ["test"] } };
+		await workers.change(REPOSITORY, kept => ({ ...kept, followUps: [waiting], checkReturns: [sent("/w/51"), sent("/w/52")] }));
+		expect((await open().read(REPOSITORY)).checkReturns).toEqual([sent("/w/51"), sent("/w/52")]);
+		expect((await open().read(REPOSITORY)).followUps).toEqual([waiting]);
+		expect(await workers.forgetRemoved(listing(["/w/51"]), workers.mark())).toEqual([REPOSITORY]);
+		expect((await open().read(REPOSITORY)).checkReturns).toEqual([sent("/w/51")]);
+		await workers.forgetRemoved(listing([]), workers.mark());
+		expect(saved()).toEqual({ path: REPOSITORY, commonDir: `${REPOSITORY}/.git` });
 	});
 
 	test("one that cannot be read is dropped on its own", async () => {

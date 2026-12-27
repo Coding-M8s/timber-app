@@ -100,7 +100,7 @@ import { type IssueMoveControls, createMockIssueMoves } from "./mock-issue-moves
 import { type MockSignInControls, createMockSignIns } from "./mock-sign-in";
 import { type MockUsageControls, createMockUsage } from "./mock-usage";
 import { type MockGenerateControls, createMockGenerate } from "./mock-generate";
-import { type PullRequestControls, agentPullRequest, createMockPullRequests } from "./mock-pull-requests";
+import { type PullRequestControls, agentPullRequest, createMockPullRequests, sampleCheckLog } from "./mock-pull-requests";
 import { type PullRequestCommentControls, createMockPullRequestComments } from "./mock-pull-request-comments";
 import { type BackupControls, createMockBackups } from "./mock-backups";
 import { type ArenaControls, createMockArenas } from "./mock-arenas";
@@ -1695,6 +1695,7 @@ export function createMockEngine(
 		// As the main process hears it: a worker sent back gives its place up with its turn, and what waits for it goes (issue 1239).
 		onTurn: (session, turn) => {
 			dispatches.turn(session.repository, session.path, turn);
+			if (turn !== "working") followUps.ready(session.path);
 			void followUps.look(session.repository);
 		},
 		unsavedFiles: () => unsaved,
@@ -1957,6 +1958,11 @@ export function createMockEngine(
 		rules: async () => ({ agentSignInKinds: preferences.agentSignInKinds, agentFollowUpsOff: preferences.agentFollowUpsOff }),
 		newId: () => `follow-up-${(followUpCount += 1)}`,
 		tell: list => emit("followUpsChanged", list),
+		// A failing check sent back (issue 1246): every log is the sample one.
+		checkLog: async () => sampleCheckLog,
+		readAgain: repository => emit("pullRequestsChanged", repository),
+		backgroundFetches: async () => preferences.fetch.background,
+		tellStuck: () => {},
 	});
 	// A worker stopped at its plan limit, and who takes over, with the main process's runner (issue 1247).
 	const workerLimits: WorkerLimitRunner = createWorkerLimitRunner({
@@ -2125,7 +2131,9 @@ export function createMockEngine(
 		...pullRequests,
 		// As the main process: every read tells Dispatch which workers have a pull request.
 		async readPullRequests(repository) {
+			const startedAt = Date.now();
 			const list = await pullRequests.readPullRequests(repository);
+			void followUps.checksRead(repository, list, startedAt).catch(() => {});
 			crewPlans.pullRequestsRead(repository, list);
 			dispatches.pullRequestsRead(repository, list);
 			return list;

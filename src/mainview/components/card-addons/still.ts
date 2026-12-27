@@ -1,4 +1,4 @@
-import { type RefObject, useCallback, useEffect, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { ANSWER_NEW_MILLISECONDS } from "../../../shared/answer-question";
 
 /** Where something is on the page, and since when it has been there. */
@@ -53,4 +53,25 @@ export function useStillPress(element: RefObject<HTMLElement | null>, send: (tex
 	return text => {
 		if (still()) void send(text);
 	};
+}
+
+/**
+ * A card part's presses that are answered: one at a time, only once the
+ * part's controls have kept their place (see `useStill`), with why the last
+ * one was refused.
+ */
+export function useCardPress() {
+	const [busy, setBusy] = useState(false);
+	const [failure, setFailure] = useState<string | null>(null);
+	const controls = useRef<HTMLDivElement>(null);
+	const still = useStill(controls, true);
+	const press = async (send: () => Promise<{ outcome: "done" } | { outcome: "refused"; message: string }>) => {
+		if (busy || !still()) return;
+		setBusy(true);
+		setFailure(null);
+		const answer = await send();
+		setBusy(false);
+		if (answer.outcome === "refused") setFailure(answer.message);
+	};
+	return { busy, failure, controls, press };
 }

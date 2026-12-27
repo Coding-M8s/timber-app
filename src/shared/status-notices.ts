@@ -483,6 +483,19 @@ export function isBotNoticeId(id: string): boolean {
 	return id.startsWith(BOT_NOTICE_PREFIX);
 }
 
+const CHECKS_NOTICE_PREFIX = "checks:";
+
+/** The notice that a worker's pull request still fails after the last try (issue 1246). Its id names the worktree, never a session, so no status notice replaces or withdraws it. */
+export function stuckChecksNotice(worktree: string, pull: number): StatusNotice {
+	return { session: `${CHECKS_NOTICE_PREFIX}${worktree}`, title: `Pull request #${pull} still fails`, body: `In ${folderName(worktree)}: Timber sends its failing checks no more. Look at it, or write in Follow up on its card.` };
+}
+
+/** The session a click on a notice shows: the one it names, for one about a pull request's checks the first in its worktree, and none for a bot's. */
+export function clickedNoticeSession(id: string, sessionsIn: (worktree: string) => readonly { id: string }[]): string | null {
+	if (isBotNoticeId(id)) return null;
+	return id.startsWith(CHECKS_NOTICE_PREFIX) ? sessionsIn(id.slice(CHECKS_NOTICE_PREFIX.length))[0]?.id ?? null : id;
+}
+
 const BOT_NOTICE_HEADLINES: Record<BotItem["kind"], string> = {
 	"staged": "staged",
 	"notify": "found",

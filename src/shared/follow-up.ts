@@ -1,4 +1,5 @@
 import { type AgentId, isAgentId } from "./agent-registry";
+import type { CheckReturnView } from "./check-return";
 import type { ProgramStatus, StatusState } from "./program-status";
 import { pasteProblem } from "./terminal";
 import { onlyReports } from "./terminal-answer";
@@ -25,8 +26,11 @@ export interface FollowUp {
 	id: string;
 	/** The worker's worktree, by its path. */
 	worktree: string;
-	from: "person" | "orchestrator";
+	/** `checks` is the app's own, about a failing check (issue 1246). */
+	from: "person" | "orchestrator" | "checks";
 	text: string;
+	/** What a message about failing checks was written for. Kept when the person edits it, so it still counts as a try. */
+	check?: { pull: number; commit: string; names: string[] };
 	/** The session it was written to, and what ran there then. Left out when none ran. */
 	target?: FollowUpTarget;
 	/** An orchestrator's `send` that is not answered: it waits for the person, for the reason `why`. */
@@ -141,7 +145,7 @@ export const followUpPaste = ({ from, text }: Pick<FollowUp, "from" | "text">): 
 	from === "orchestrator" ? `${ORCHESTRATOR_FOLLOW_UP}\n\n${text.trim()}` : text.trim();
 
 /** Why a follow-up waits, as its card says it. */
-export const FOLLOW_UP_WAITS: Record<InputBlock | "gone" | "asleep" | "asleepUnknown" | "fresh" | "ended" | "place" | "paused" | "held" | "reset" | "queued" | "other" | "sending", string> = {
+export const FOLLOW_UP_WAITS: Record<InputBlock | "gone" | "asleep" | "asleepUnknown" | "fresh" | "ended" | "place" | "paused" | "held" | "reset" | "queued" | "other" | "sending" | "unread" | "unreadOff", string> = {
 	starting: "Its agent is still starting.",
 	asking: "It shows a question. The message waits until that is answered.",
 	busy: "It is working. The message goes when it is done.",
@@ -161,6 +165,8 @@ export const FOLLOW_UP_WAITS: Record<InputBlock | "gone" | "asleep" | "asleepUnk
 	queued: "Goes after the message above.",
 	other: "Another conversation runs there now.",
 	sending: "Sending.",
+	unread: "Waiting for the pull request to be read again.",
+	unreadOff: "Background fetching is off. It goes after Fetch now reads the pull request again.",
 };
 
 /** A running agent session as a follow-up sees it. */
@@ -233,11 +239,15 @@ export interface FollowUpView {
 export interface FollowUpList {
 	repository: string;
 	followUps: FollowUpView[];
+	/** What each worker's card says of its failing checks (issue 1246). */
+	checks: CheckReturnView[];
 }
 
 /** One change the person makes to a worker's follow-ups. */
 export type FollowUpChange =
 	| { kind: "add"; worktree: string; session: string | null; text: string }
+	/** Send the worker its pull request's failing checks (issue 1246). */
+	| { kind: "checks"; worktree: string; session: string | null }
 	| { kind: "edit"; id: string; text: string }
 	| { kind: "hold"; id: string; held: boolean }
 	/** `paste` types it with no Enter, over what stops Enter. */
@@ -259,10 +269,16 @@ function readAdd(change: Record<string, unknown>): FollowUpChange | null {
 	return isText(worktree) && isText(text) && (session === null || isText(session)) ? { kind: "add", worktree, session, text } : null;
 }
 
+function readSendChecks(change: Record<string, unknown>): FollowUpChange | null {
+	const { worktree, session } = change;
+	return isText(worktree) && (session === null || isText(session)) ? { kind: "checks", worktree, session } : null;
+}
+
 function readChange(value: unknown): FollowUpChange | null {
 	if (!isFields(value)) return null;
 	const { kind, id, text, held, paste } = value;
 	if (kind === "add") return readAdd(value);
+	if (kind === "checks") return readSendChecks(value);
 	if (!isText(id)) return null;
 	if (kind === "remove") return { kind, id };
 	if (kind === "send") return typeof paste === "boolean" ? { kind, id, paste } : null;
@@ -289,13 +305,20 @@ function readAsk(value: unknown): FollowUp["ask"] {
 
 const readProblem = (value: unknown): FollowUpProblem | undefined => isText(value) && Object.hasOwn(FOLLOW_UP_PROBLEMS, value) ? value as FollowUpProblem : undefined;
 
+function readCheck(value: unknown): FollowUp["check"] {
+	if (!isFields(value) || typeof value.pull !== "number" || !isText(value.commit) || !Array.isArray(value.names)) return undefined;
+	return { pull: value.pull, commit: value.commit, names: value.names.filter(isText) };
+}
+
 const flag = <Name extends string>(name: Name, value: unknown) => (value === true ? { [name]: true } : {}) as Partial<Record<Name, true>>;
 
 function readMarks(value: Record<string, unknown>): Partial<FollowUp> {
 	const target = readTarget(value.target);
 	const ask = readAsk(value.ask);
 	const problem = readProblem(value.problem);
+	const check = readCheck(value.check);
 	return {
+		...(check === undefined ? {} : { check }),
 		...(target === null ? {} : { target }),
 		...(ask === undefined ? {} : { ask }),
 		...(problem === undefined ? {} : { problem }),
@@ -309,7 +332,7 @@ function readMarks(value: Record<string, unknown>): Partial<FollowUp> {
 function readFollowUp(value: unknown): FollowUp | null {
 	if (!isFields(value)) return null;
 	const { id, worktree, from, text } = value;
-	if (!isText(id) || !isText(worktree) || (from !== "person" && from !== "orchestrator") || !isText(text) || followUpTextProblem(text) !== null) return null;
+	if (!isText(id) || !isText(worktree) || (from !== "person" && from !== "orchestrator" && from !== "checks") || !isText(text) || followUpTextProblem(text) !== null) return null;
 	return { id, worktree, from, text, ...readMarks(value) };
 }
 
