@@ -7,7 +7,8 @@ its Git history.
 
 Since issue 1285 the order of the checks on an open request is one module too:
 [decision 0005](0005-session-start.md), and since issue 1286 so is what gets
-launched.
+launched. Since issue 1334 so is what may be typed into a session
+(`src/shared/session-input.ts`): turns, input marks, and delivery.
 
 ## The question
 
@@ -113,8 +114,8 @@ the rule. Rows marked "not compared line by line" were read but not diffed.
 | Status: probe answer, reports, prompts, resets | `takeEvent`, `answerProbe` | `print` | Shared scanner and records (`src/shared/program-status.ts`); the probe's rate limit is in terminals.ts and again in session-host-alerts.ts, not in the mock |
 | When a session became Working | `changed` | `print`, `end`, `goOnAsShell` | Shared: `withWorkingSince`, `recordsForWindow` |
 | A prompt chop or review waits until the agent is ready | `considerPrompt` | `startChop`, `holdNewAgents`, `agentReady` | `isReadyForPrompt` is in `src/shared/agent-prompt.ts`, but only the main process calls it; the mock is ready at once unless held |
-| Deliver: paste, then Enter a moment later | `deliver` | `deliver` | Bytes shared (`pasteProblem`, `promptBytes`); the steps twice |
-| Paste and send prompt refusals: gone, not an agent here, still starting | `paste`, `sendPrompt`, `takingText` | `pasteTerminal`, `sendPrompt` | Twice, the same checks and words |
+| Deliver: paste, then Enter a moment later | `inputHost` | `inputHost` | Shared: `createSessionInput` (`src/shared/session-input.ts`, issue 1334) |
+| Paste and send prompt refusals: gone, not an agent here, still starting | `paste`, `sendPrompt`, `takingText` | `pasteTerminal`, `sendPrompt`, `takingText` | Shared: `createSessionInput` (issue 1334) |
 | A command chop: one bracketed paste, else line by line once quiet | `takeChop`, `typeChop`, `waitForChop` | `startChop` | Bytes shared (`chopRunBytes`); the wait main only, since the pretend shell never asks for bracketed paste |
 | An agent, an editor, or setup that ends goes on as a shell | `goesOnAsShell`, `continueAsShell`, `swapToShell` | `end`, `goOnAsShell` | Twice: `endedAgent`, the mark, the numbered name are near the same lines |
 | Whether a session runs setup | `runsSetup` | `runsSetup` | Twice, the same line |

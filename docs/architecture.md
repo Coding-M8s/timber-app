@@ -4076,7 +4076,9 @@ every machine agrees. The rules are pure, in
     `pasteBytes` builds it, so a text with a line break goes only as one
     bracketed paste, then Enter written 100 ms later, once the agent read
     the paste whole. Reviews and prompts both write through one function
-    in `src/bun/terminals.ts` (`deliver`); a review sends no Enter.
+    (`deliver`, in [session input](../GLOSSARY.md),
+    `src/shared/session-input.ts`, which the app and the mock engine share);
+    a review sends no Enter.
   - *No agent saved*: the window offers "Copy prompt", which puts the
     listed chop's text on the clipboard as it is (`writeClipboard`) and
     sends nothing, also when an agent of a workflow or an arena runs.

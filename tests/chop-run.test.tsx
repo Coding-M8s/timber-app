@@ -15,6 +15,7 @@ import {
 } from "../src/shared/chops";
 import { parseSettings, serializeSettings } from "../src/shared/settings";
 import { PASTE_NOT_READY, bracketedPaste, chopRunBytes, pasteBytes } from "../src/shared/terminal";
+import { pastEnter } from "./support/enter";
 
 const settle = async () => {
 	for (let round = 0; round < 5; round += 1) await Bun.sleep(0);
@@ -302,6 +303,7 @@ describe("prompt chops in the app (mock engine)", () => {
 		expect(entry.disabledReason).toBeNull();
 		runPaletteEntry(store, entry, size);
 		await settle();
+		await pastEnter();
 		const session = store.getState().terminals.find(candidate => candidate.kind === "agent")!;
 		expect(session).toMatchObject({ name: "Codex", worktree: FEATURE.id, prompt: { state: "sent" } });
 		// The prompt never appears on a command line.
@@ -379,6 +381,7 @@ describe("prompt chops in the app (mock engine)", () => {
 		const running = store.getState().terminals[0]!;
 		await store.runChop(TIMBER, FEATURE.id, "Ask", size());
 		await settle();
+		await pastEnter();
 		expect(store.getState().terminals).toHaveLength(1);
 		expect(engine.promptsSentTo(running.id)).toEqual([ASK]);
 		expect(store.getState().shownSessions[FEATURE.id]).toBe(running.id);
@@ -396,16 +399,18 @@ describe("prompt chops in the app (mock engine)", () => {
 		const markup = renderToStaticMarkup(<App store={store} />);
 		expect(markup).toContain("Send Ask");
 		expect(markup).toContain("A new Codex");
-		expect(engine.promptsSentTo(claude!.id)).toEqual([]);
+		expect(engine.pastedInto(claude!.id)).toEqual([]);
 
 		store.closeDialog();
 		await store.runChop(TIMBER, FEATURE.id, "Ask", size(), { target: { session: codex!.id } });
 		await settle();
+		await pastEnter();
 		expect(engine.promptsSentTo(codex!.id)).toEqual([ASK]);
-		expect(engine.promptsSentTo(claude!.id)).toEqual([]);
+		expect(engine.pastedInto(claude!.id)).toEqual([]);
 
 		await store.runChop(TIMBER, FEATURE.id, "Ask", size(), { target: { session: null } });
 		await settle();
+		await pastEnter();
 		expect(store.getState().terminals).toHaveLength(3);
 		expect(engine.promptsSentTo(store.getState().terminals[2]!.id)).toEqual([ASK]);
 	});
@@ -435,7 +440,7 @@ describe("prompt chops in the app (mock engine)", () => {
 		await settle();
 		await store.runChop(TIMBER, FEATURE.id, "Ask", size());
 		expect(store.getState().dialog).toMatchObject({ kind: "send-prompt" });
-		expect(engine.promptsSentTo(running.id)).toEqual([]);
+		expect(engine.pastedInto(running.id)).toEqual([]);
 		expect(renderToStaticMarkup(<App store={store} />)).toContain("A new Codex");
 	});
 
@@ -481,6 +486,7 @@ describe("prompt chops in the app (mock engine)", () => {
 		store.closeDialog();
 		await store.runChop(TIMBER, FEATURE.id, "Review the diff", size(), { approve: text, target: { session: null } });
 		await settle();
+		await pastEnter();
 		const session = store.getState().terminals[0]!;
 		expect(session.name).toBe("Claude Code");
 		expect(engine.promptsSentTo(session.id)).toEqual([text]);

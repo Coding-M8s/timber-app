@@ -6,6 +6,7 @@ import { SEND_TO_AGENT, backupNotMade, conflictsWords, describeBackupMade, descr
 import type { TimberSettingsReadResult, TimberValues } from "../src/shared/timber-config";
 import { sessionsOf } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
+import { pastEnter } from "./support/enter";
 
 /**
  * Send to agent (issue 779): with no resolve handoff, the app backs the
@@ -74,6 +75,7 @@ describe("Send to agent", () => {
 		expect(sent.backup).not.toBeNull();
 		expect(engine.pausedRebaseBackups()).toBe(1);
 		expect(engine.pastedInto(agent.id)).toEqual([message]);
+		await pastEnter();
 		expect(engine.promptsSentTo(agent.id)).toEqual([]);
 		expect(store.getState().dialog).toBeNull();
 		expect(store.getState().toasts.map(toast => toast.text)).toContain(conflictsWords(sent.backup!).sent("Claude Code"));
@@ -155,6 +157,7 @@ describe("Send to agent", () => {
 		await settle();
 		await settle();
 		expect(engine.pastedInto(started.id)).toEqual([message]);
+		await pastEnter();
 		expect(engine.promptsSentTo(started.id)).toEqual([]);
 		expect(store.getState().toasts.map(toast => toast.text)).toContain(conflictsWords(sent.backup!).sent(started.name));
 	});

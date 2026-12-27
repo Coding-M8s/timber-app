@@ -17,6 +17,7 @@ import { boardShown, onScreen } from "../src/mainview/on-screen";
 import { createAppStore } from "../src/mainview/store/store";
 import { isWaitingShortcut } from "../src/mainview/waiting";
 import { DEFAULT_CHOPS_WIDTH, MAX_CHOPS_WIDTH, MIN_CHOPS_WIDTH } from "../src/shared/layout";
+import { pastEnter } from "./support/enter";
 
 const settle = async () => {
 	for (let round = 0; round < 5; round += 1) await Bun.sleep(0);
@@ -420,6 +421,7 @@ describe("running a chop from the panel (mock engine)", () => {
 		store.closeDialog();
 		await store.runChop(TIMBER, FEATURE.id, "Review the diff", size(), { approve: "Review the changes on this branch against main.\nList risks and missing tests, most serious first.", target: { session: running.id } });
 		await settle();
+		await pastEnter();
 		expect(store.getState().terminals).toHaveLength(1);
 		expect(engine.promptsSentTo(running.id)).toHaveLength(1);
 	});
