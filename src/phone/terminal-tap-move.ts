@@ -126,6 +126,21 @@ export function createTapMoves({ terminal, agent, screen, now, later }: TapMoves
 	};
 }
 
+/**
+ * The cell of the program's screen behind a point of the page, or null for one that is not on it: in the history, or
+ * on no row of its. Read where the display is scrolled to, so a tall dialog that was wrapped to the phone is found
+ * while its top is scrolled into view.
+ */
+export function programCellAt(point: Point, { source, display, cells, screen }: Omit<CaretParts, "host" | "now">): { row: number; col: number } | null {
+	const box = screen().getBoundingClientRect();
+	const col = Math.floor((point.x - box.left) / box.width * display.cols);
+	const row = Math.floor((point.y - box.top) / box.height * display.rows);
+	if (!(col >= 0 && col < display.cols && row >= 0 && row < display.rows)) return null;
+	const under = cells.toSource({ row: display.buffer.active.viewportY + row, col });
+	const at = under === null ? -1 : under.row - source.buffer.active.baseY;
+	return under === null || at < 0 || at >= source.rows ? null : { row: at, col: under.col };
+}
+
 /** The ring around the cursor, so it is found at a glance. An element of the page over xterm's screen, in the way of no finger. */
 export function createCursorRing(host: HTMLElement, screen: () => Element, moves: Pick<TapMoves, "caret">, size: () => { cols: number; rows: number }) {
 	const ring = document.createElement("div");

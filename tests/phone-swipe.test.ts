@@ -3,7 +3,7 @@ import { Terminal } from "@xterm/xterm";
 import { type Axis, glideStep, glides, liftSpeed, paneBy, scrolledBy, swipeAxis } from "../src/phone/swipe";
 import { createScroller, goToLine, goToNewest } from "../src/phone/terminal-scroll";
 import { watchSwipe } from "../src/phone/terminal-swipe";
-import { takesWheel, watchWheelForm, wheelReport, wheelTurns } from "../src/phone/terminal-wheel";
+import { clickAt, clickReport, takesWheel, watchWheelForm, wheelReport, wheelTurns } from "../src/phone/terminal-wheel";
 
 /* Issue 1160: one finger that scrolls the phone's terminal, with a stand-in page and clock. What a browser does with it is in phone-pinch-browser.test.ts. */
 
@@ -34,6 +34,35 @@ describe("where a swipe goes", () => {
 		expect(next.by).toBeGreaterThan(0);
 		expect([glides(2), glides(-2), glides(0.01)]).toEqual([true, true, false]);
 	});
+});
+
+describe("a click of a program (issue 1209)", () => {
+	const at = { col: 12, row: 3 };
+
+	test("is a press and a release in the form asked for, and only the press for the oldest tracking", () => {
+		expect(clickReport("cells", "vt200", at)).toBe("\x1b[<0;12;3M\x1b[<0;12;3m");
+		expect(clickReport("characters", "any", at)).toBe("\x1b[M ,#\x1b[M#,#");
+		expect(clickReport("cells", "x10", at)).toBe("\x1b[<0;12;3M");
+	});
+
+	test("is nothing for no mouse, for pixels, and past what the oldest form can say", () => {
+		expect(clickReport("cells", "none", at)).toBeNull();
+		expect(clickReport("pixels", "drag", at)).toBeNull();
+		expect([clickReport("characters", "vt200", { col: 96, row: 3 }), clickReport("characters", "vt200", { col: 3, row: 96 })]).toEqual([null, null]);
+		expect(clickReport("cells", "vt200", { col: 200, row: 96 })).toBe("\x1b[<0;200;96M\x1b[<0;200;96m");
+	});
+});
+
+test("a tap clicks the cell the finger went down and up on, where the program takes it (issue 1209)", () => {
+	const written: string[] = [];
+	const program = { modes: () => ({ mouseTrackingMode: "vt200" }) as ReturnType<Parameters<typeof clickAt>[2]["modes"]>, form: () => "cells" as const, write: (bytes: string) => void written.push(bytes) };
+	const cell = { row: 2, col: 4 };
+	clickAt(cell, { ...cell }, program);
+	for (const lifted of [null, { row: 3, col: 4 }, { row: 2, col: 5 }]) clickAt(cell, lifted, program);
+	clickAt(null, cell, program);
+	clickAt(cell, cell, { ...program, write: undefined });
+	clickAt(cell, cell, { ...program, form: () => "pixels" as const });
+	expect(written).toEqual(["\x1b[<0;5;3M\x1b[<0;5;3m"]);
 });
 
 describe("the wheel of a program", () => {

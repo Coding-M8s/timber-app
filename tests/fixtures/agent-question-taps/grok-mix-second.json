@@ -1,0 +1,42 @@
+{
+	"recorded": "Grok Build 1.0.116 on Linux on 2026-12-27",
+	"agent": "grok",
+	"kind": "question",
+	"cols": 80,
+	"cursor": [
+		6,
+		15
+	],
+	"screen": [
+		"",
+		"  ~/code/shop                                        1.5k / 100k │ [Dashboard]",
+		"",
+		"",
+		"     ❯ STUBTOOL:ask_user_question:eyJxdWVzdGlvbnMiOlt7InF1ZXN0aW9u   3:08 PM",
+		"       IjoiV2hpY2ggZmlsZXM/",
+		"       IiwibXVsdGlfc2VsZWN0Ijp0cnVlLCJvcHRpb25zIjpbeyJsYWJlbCI6I …",
+		"",
+		"",
+		"     ◆ Ask 2 questions",
+		"",
+		"",
+		"",
+		"",
+		"",
+		"    ◆ Waiting for answers: 2 questions…                     0.1s ⇣1.50k [stop]",
+		"",
+		"  ┃",
+		"  ┃  How big should it be?",
+		"  ┃",
+		"  ┃",
+		"  ┃  1 (○) Small  32px",
+		"  ┃  2 (○) Large  48px",
+		"  ┃  z (○) Type your answer here",
+		"  ┃",
+		"  ┃  [2/2] ↑/↓ navigate · ←/→ question · y copy               Enter:submit",
+		"  ┃",
+		"",
+		"  Tab:next answer  │  Esc:scrollback  │  Shift+x:dismiss",
+		""
+	]
+}

@@ -1,7 +1,7 @@
 /**
- * Answering an agent's question with one key, from buttons that showed its choices: a phone's (issue 1163, see
- * docs/phone.md), or a card's on the Orchestration board (issue 1228). Pure, so the main process and the mock engine
- * keep one rule and it is tested without a session.
+ * Answering an agent's question with one key, from what showed its choices: a phone's buttons (issue 1163, see
+ * docs/phone.md), a tap on the choice in its terminal (issue 1209), or a card's buttons on the Orchestration board
+ * (issue 1228). Pure, so the main process and the mock engine keep one rule and it is tested without a session.
  *
  * The one who asks saw the question on a screen; the main process never reads one. It compares: the key goes to the
  * session only while nothing was printed after what was seen, so the question that was seen is the one on the screen.
@@ -13,12 +13,20 @@ export interface AnswerTerminalRequest {
 	seq: number;
 	/** Which question it was, as text that is the same for the same question however it is wrapped. Kept only to refuse a second answer to it. */
 	question: string;
-	/** The one key that picks the choice: "1" to "9". */
+	/** The one key, of `ANSWER_KEYS`: a choice's digit, or what moves the agent's mark, goes on, or sends. */
 	key: string;
+	/** The key does not answer: it ticks a box, moves the mark, opens a field, or goes to the next question. */
+	step?: true;
+	/** What the sender's last `step` answered as `input`. While nothing was typed since, this key does not wait. */
+	after?: number;
 }
 
+/** The keys a question takes (issue 1209): a digit, Enter, Tab, `z` (Grok Build's typed answer), and the arrows Up and Down. */
+export const ANSWER_KEYS: readonly string[] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "\r", "\t", "z", "\x1b[A", "\x1b[B"];
+
 export type AnswerTerminalResult =
-	| { outcome: "sent" }
+	/** `input` comes with a step: which input this was, to give as `after` with the next key. */
+	| { outcome: "sent"; input?: number }
 	/** The session printed something since. Nothing was sent: look again, and ask again if the question is the same. */
 	| { outcome: "moved" }
 	/** Something else was typed a moment ago, and what comes of it may still be on its way. Nothing was sent. */
@@ -42,11 +50,13 @@ export interface AnswerState {
 	running: boolean;
 	/** Its program's own report is that it waits for the person. */
 	blocked: boolean;
-	/** The app itself still has text to type into it, such as the prompt it was started with. */
+	/** The app itself still has a command to type into it. A prompt that waits is no reason: it goes in only once the agent is idle. */
 	expectsText: boolean;
 	/** The last part of its output. */
 	seq: number;
 	typed: TypedState;
+	/** How many times something was typed into it. */
+	inputs: number;
 	/** The question answered last, until the agent says it goes on. */
 	answered: string | null;
 	now: number;
@@ -61,11 +71,12 @@ export interface TypedState {
 export const NOTHING_TYPED: TypedState = { at: Number.NEGATIVE_INFINITY, heard: true };
 
 /** Why an answer does not go in, or null when it may. */
-export function whyNoAnswer(state: AnswerState, request: Pick<AnswerTerminalRequest, "seq" | "question">): Exclude<AnswerTerminalResult, { outcome: "sent" }> | null {
+export function whyNoAnswer(state: AnswerState, request: Pick<AnswerTerminalRequest, "seq" | "question" | "after">): Exclude<AnswerTerminalResult, { outcome: "sent" }> | null {
 	if (!state.running) return { outcome: "gone", message: ANSWER_GONE };
 	if (!state.blocked || state.expectsText) return { outcome: "refused", message: NOT_ASKING };
 	if (state.answered === request.question) return { outcome: "refused", message: ANSWERED_ALREADY };
-	if (state.now - state.typed.at < (state.typed.heard ? ANSWER_AFTER_TYPED_MILLISECONDS : ANSWER_AFTER_UNHEARD_MILLISECONDS)) return { outcome: "typed" };
+	// The sender's own step was the last thing typed, and it sends again only once its screen shows what that step did.
+	if (request.after !== state.inputs && state.now - state.typed.at < (state.typed.heard ? ANSWER_AFTER_TYPED_MILLISECONDS : ANSWER_AFTER_UNHEARD_MILLISECONDS)) return { outcome: "typed" };
 	return state.seq === request.seq ? null : { outcome: "moved" };
 }
 

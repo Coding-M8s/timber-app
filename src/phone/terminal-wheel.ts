@@ -31,6 +31,36 @@ export function wheelReport(form: WheelForm, way: "up" | "down", { col, row, x, 
 	return `\x1b[<${button};${across};${down}M`;
 }
 
+/** The left button going down and up at a cell, as xterm reports them. */
+const CLICK = { cells: ["\x1b[<0;", "M", "m"] } as const;
+
+/**
+ * A left click at a cell, counted from 1 (issue 1209), or null for a program that asked for no mouse, or for a click
+ * that cannot be said truly: in pixels, as the phone's pixels are not the program's, and past the last column or row
+ * the oldest form can say. The oldest tracking hears only the press.
+ */
+export function clickReport(form: WheelForm, tracking: Terminal["modes"]["mouseTrackingMode"], { col, row }: { col: number; row: number }): string | null {
+	if (tracking === "none" || form === "pixels") return null;
+	const release = tracking !== "x10";
+	if (form === "cells") {
+		const [start, down, up] = CLICK.cells;
+		return `${start}${col};${row}${down}${release ? `${start}${col};${row}${up}` : ""}`;
+	}
+	if (col > LAST_CHARACTER || row > LAST_CHARACTER) return null;
+	const at = `${character(col)}${character(row)}`;
+	return `\x1b[M${character(0)}${at}${release ? `\x1b[M${character(3)}${at}` : ""}`;
+}
+
+/** A cell of the program's screen, or null for no such cell. */
+export type ProgramCell = { row: number; col: number } | null;
+
+/** Clicks the program's cell under a tap (issue 1209), the same one as the finger went down and up, where it asked for the mouse. */
+export function clickAt(down: ProgramCell, lifted: ProgramCell, program: { modes(): Terminal["modes"]; form(): WheelForm; write: ((bytes: string) => void) | undefined }): void {
+	if (program.write === undefined || down === null || lifted?.row !== down.row || lifted.col !== down.col) return;
+	const bytes = clickReport(program.form(), program.modes().mouseTrackingMode, { col: down.col + 1, row: down.row + 1 });
+	if (bytes !== null) program.write(bytes);
+}
+
 /** Whether a program asked for the wheel: every kind of mouse tracking but the oldest, which knows only presses. */
 export const takesWheel = (tracking: Terminal["modes"]["mouseTrackingMode"]): boolean => tracking !== "none" && tracking !== "x10";
 

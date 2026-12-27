@@ -22,7 +22,7 @@ export const ANSWER_NEW_MILLISECONDS = 500;
 
 export interface AnswerParts {
 	/** The question on the screen now, null for none, or undefined while output is still being drawn. */
-	read(): AgentQuestion | null | undefined;
+	read(): Pick<AgentQuestion, "id"> | null | undefined;
 	/** The last part of the output that is on the screen, or null before there is one. */
 	seq(): number | null;
 	send(seq: number): Promise<AnswerTerminalResult>;
@@ -62,19 +62,20 @@ function partShowing(parts: AnswerParts, question: string): number | null | "cha
 }
 
 /**
- * Whether the session takes an answer from a card: it runs, and the app has no prompt of its own still to type into
- * it, while which the main process refuses one (`whyNoAnswer` in ./terminal-answer.ts).
+ * Whether the session takes an answer from a card: it runs, and the app has no prompt of its own still to type into it.
+ * The main process takes one then too (`whyNoAnswer` in ./terminal-answer.ts), for the questions an agent asks as it
+ * starts, which a tap on the terminal answers. A card reads none of those, so it keeps waiting.
  */
 export const takesAnswers = (session: Pick<TerminalSession, "state" | "prompt">) => session.state.kind === "running" && session.prompt?.state !== "pending";
 
 /** A question, and since when it shows. */
-export interface ShownQuestion {
-	question: AgentQuestion;
+export interface ShownQuestion<Question = AgentQuestion> {
+	question: Question;
 	since: number;
 }
 
 /** Whether there is a question that takes a tap now. */
-export const takesTap = (shown: ShownQuestion | null, now: number): shown is ShownQuestion => shown !== null && now - shown.since >= ANSWER_NEW_MILLISECONDS;
+export const takesTap = <Question>(shown: ShownQuestion<Question> | null, now: number): shown is ShownQuestion<Question> => shown !== null && now - shown.since >= ANSWER_NEW_MILLISECONDS;
 
 /** Whether the question is over for this phone after a tap: its answer was sent, or may have arrived, so it is never offered again. */
 export const isOver = (problem: string | null): boolean => problem === null || problem === ANSWER_TEXT.lost;

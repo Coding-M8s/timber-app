@@ -51,6 +51,41 @@ function pretend(more: Partial<SessionInputState> = {}, known?: Parameters<typeo
 
 const PASTE = "\x1b[200~Fix it.\x1b[201~";
 
+describe("an answer of several keys (issue 1209)", () => {
+	const answer = { id: "session-1", seq: 3, question: "q" };
+
+	test("a step does not answer the question, and only the sender of the last one goes on at once", () => {
+		const session = pretend();
+		session.says("state=blocked:kind=question");
+		const step = session.input.answer({ ...answer, key: "1", step: true }, 3);
+		expect(step).toEqual({ outcome: "sent", input: 1 });
+		// Another sender, such as a card on the desktop, waits.
+		expect(session.input.answer({ ...answer, key: "2" }, 3)).toEqual({ outcome: "typed" });
+		expect(session.input.answer({ ...answer, key: "\r", after: 1 }, 3)).toEqual({ outcome: "sent" });
+		expect(session.written.map(([, bytes]) => bytes)).toEqual(["1", "\r"]);
+		// Answered now.
+		session.wait(5000);
+		expect(session.input.answer({ ...answer, key: "1" }, 3).outcome).toBe("refused");
+	});
+
+	test("something else typed after the step makes the next key wait", () => {
+		const session = pretend();
+		session.says("state=blocked:kind=question");
+		session.input.answer({ ...answer, key: "1", step: true }, 3);
+		session.input.type("x");
+		expect(session.input.answer({ ...answer, key: "\r", after: 1 }, 3)).toEqual({ outcome: "typed" });
+	});
+
+	test("a prompt that waits is no reason to refuse, a command that waits is", () => {
+		const trust = pretend({ promptWaits: true });
+		trust.says("state=blocked:kind=permission");
+		expect(trust.input.answer({ ...answer, key: "\r" }, 3)).toEqual({ outcome: "sent" });
+		const chop = pretend({ chopWaits: true });
+		chop.says("state=blocked:kind=permission");
+		expect(chop.input.answer({ ...answer, key: "\r" }, 3).outcome).toBe("refused");
+	});
+});
+
 describe("delivery (issue 1334)", () => {
 	test("pastes at once, and presses Enter a moment later", () => {
 		const session = pretend();

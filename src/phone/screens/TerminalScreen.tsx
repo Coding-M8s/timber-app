@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { messageOf } from "../../shared/error-message";
 import type { Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import { type ShownStatusKind, canBeSeen, shownStatus } from "../../shared/session-status";
-import { type TerminalSession, agentRuns } from "../../shared/terminal";
+import { type TerminalSession, agentRuns, runningAgent } from "../../shared/terminal";
 import type { Theme } from "../../shared/theme";
 import { type PhoneAppearance, appearanceTheme } from "../appearance";
 import { type FollowState, terminalNotice, terminalSubtitle, terminalTakesInput, worktreeName } from "../phone-format";
@@ -14,12 +14,14 @@ import { DEFAULT_SIZE, type TextSizeChoice, biggerSize, canBigger, canSmaller, r
 import { INTERRUPT } from "../terminal-keys";
 import { readSwitch } from "../terminal-switches";
 import type { Arrows } from "../cursor-move";
-import { type TypedOutput, createTerminalOutput } from "../terminal-output";
+import { type HeldOutput, createTerminalOutput } from "../terminal-output";
 import { useAttachments } from "../use-attachments";
 import { useTerminalSelection } from "../use-terminal-selection";
 import { useVisiblePart } from "../use-visible-part";
 import { useMedia } from "../use-media";
-import { AnswerButtons } from "./AnswerButtons";
+import { showsQuestion } from "../../shared/question-taps";
+import { type TapAnswerView, useTapAnswer } from "../use-tap-answer";
+import { AnswerButtons, AnswerList } from "./AnswerButtons";
 import { DirectKeys } from "./DirectKeys";
 import { keepFocus } from "./KeyBar";
 import { BranchButton, Chevron, HeaderButtons, type Status } from "./parts";
@@ -73,8 +75,7 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 	const notice = terminalNotice(session, follow);
 	const theme = appearanceTheme(appearance, useMedia("(prefers-color-scheme: dark)"));
 	const switches = switchesOf(device, session);
-	// Everything typed goes through one output, which holds a late carriage return (issue 865) until it is due, or drops it.
-	const out = useTypedOutput(engine, session.id, takes, drawing);
+	const { out, tapping, beforeAnswer } = useAnswering({ engine, session, takes, drawing, seq, stopListening });
 	const files = useAttachments({ engine, live });
 	const typing = useTyping();
 	const stop = () => {
@@ -97,17 +98,12 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 				key={String(switches.tapMoves)}
 				switches={switches}
 				spot={device?.spot} theme={theme} size={size} drawing={drawing} onReady={setDrawing} selection={selection}
-				taps={{ onLink: links.open, onTap: typing.onTap, onWheel: wheelOf(engine, session.id, takes) }}
+				taps={{ onLink: links.open, onTap: typing.onTap, onWheel: wheelOf(engine, session.id, takes), onClick: clickOf(session, takes, drawing, out), aim: aimOf(tapping, typing) }}
 			/>
 			<SelectionFoot selection={selection}>
-				<AnswerButtons
-					store={device?.answers} engine={engine} session={session} takes={takes} drawing={drawing} seq={seq}
-					before={() => {
-						stopListening.current();
-						out.flush();
-						drawing?.sent();
-					}}
-				/>
+				{/* Why a tap on a choice did not all go, also with the buttons off. */}
+				<AnswerList question={null} disabled note={tapping.note} answer={() => undefined} />
+				<AnswerButtons store={device?.answers} engine={engine} session={session} takes={takes} drawing={drawing} seq={seq} before={beforeAnswer} />
 				<DirectKeys
 					engine={engine} session={session} disabled={!takes} out={out} files={files} drawing={drawing} dictation={device?.dictation} clipboard={device?.clipboard} keyRow={device?.keyRow}
 					stopListening={stopListening} stopped={typing.stopped} moved={typing.moved} field={typing.field} keyboardOpen={typing.keyboardOpen} focusField={more.focusField}
@@ -118,8 +114,45 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 	);
 }
 
+/**
+ * What is typed and what answers: everything typed goes through one output, which holds a late carriage return (issue
+ * 865) until it is due, or drops it. A tap on a choice of the agent's question answers it (issue 1209), with the answer
+ * buttons on or off, and typing gives up the taps that still wait.
+ */
+function useAnswering({ engine, session, takes, drawing, seq, stopListening }: { engine: PhoneEngine; session: TerminalSession; takes: boolean; drawing: TerminalDrawing | null; seq: () => number | null; stopListening: RefObject<() => void> }) {
+	const givenUp = useRef<() => void>(() => undefined);
+	const out = useTypedOutput(engine, session.id, takes, drawing, givenUp);
+	/** What goes before an answer: words still being heard stop, and a late Return goes. */
+	const beforeAnswer = () => {
+		stopListening.current();
+		out.flush();
+		drawing?.sent();
+	};
+	const tapping = useTapAnswer({ engine, session, takes, drawing, seq, before: beforeAnswer, hold: () => out.hold() });
+	givenUp.current = tapping.typed;
+	return { out, tapping, beforeAnswer };
+}
+
 /** What a swipe over a program that takes the mouse wheel writes with (issue 1160). Not the screen's output, which would send a Return that waits too early: a turn of the wheel is nothing typed. */
 const wheelOf = (engine: PhoneEngine, id: string, takes: boolean) => takes ? (bytes: string) => engine.writeTerminal(id, bytes) : undefined;
+
+/** A tap on a choice of the agent's question, which opens the keyboard where the choice takes typed text. */
+const aimOf = (tapping: TapAnswerView, typing: { field: RefObject<HTMLTextAreaElement | null>; keyboardOpen: boolean }): TerminalTaps["aim"] => cell => {
+	const choice = tapping.aim(cell);
+	return choice && (lifted => choice(lifted, () => showKeyboard(typing.field.current, typing.keyboardOpen)));
+};
+
+/**
+ * What a tap over a program that asked for the mouse writes its click with (issue 1209). None while the agent says that
+ * it waits, nor while the screen shows a question it has not said yet: a click there would answer it unchecked.
+ */
+function clickOf(session: TerminalSession, takes: boolean, drawing: TerminalDrawing | null, out: HeldOutput): ((bytes: string) => void) | undefined {
+	if (!takes || session.status?.state === "blocked") return undefined;
+	return bytes => {
+		const screen = drawing?.screen() ?? null;
+		if (screen !== null && !showsQuestion(runningAgent(session), screen)) out.send(bytes);
+	};
+}
 
 interface ShownTerminalProps {
 	switches: SwitchedOn;
@@ -129,7 +162,7 @@ interface ShownTerminalProps {
 	drawing: TerminalDrawing | null;
 	onReady: (drawing: TerminalDrawing | null) => void;
 	selection: ReturnType<typeof useTerminalSelection>;
-	taps: Pick<TerminalTaps, "onLink" | "onTap" | "onWheel">;
+	taps: Pick<TerminalTaps, "onLink" | "onTap" | "onWheel" | "onClick" | "aim">;
 }
 
 /** The terminal, and over it the buttons back to the fitted size and to the newest line (issue 1160), which go while text is selected. */
@@ -189,10 +222,11 @@ export function switchesOf(device: Pick<TerminalDevice, "tapCursor"> | undefined
 }
 
 /** The screen's one output (see `createTerminalOutput`): a late carriage return is dropped when the screen goes, the session changes, or the keys turn off. */
-function useTypedOutput(engine: PhoneEngine, id: string, takes: boolean, drawing: TerminalDrawing | null): TypedOutput {
+function useTypedOutput(engine: PhoneEngine, id: string, takes: boolean, drawing: TerminalDrawing | null, typed: RefObject<() => void>): HeldOutput {
 	const shown = useRef(drawing);
 	shown.current = drawing;
 	const out = useMemo(() => createTerminalOutput(bytes => {
+		typed.current();
 		engine.writeTerminal(id, bytes);
 		shown.current?.sent();
 	}), [engine, id]);

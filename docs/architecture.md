@@ -14476,6 +14476,8 @@ A phone is the one exception, on its own screen only (issue 1163): with its "Ans
 buttons" switch on, it reads the choices of a question that Claude Code or Codex waits on
 from the terminal it draws. The main process still reads no text. It compares output
 numbers before it types the answer (`answerTerminal`, `src/shared/terminal-answer.ts`).
+A tap on a choice drawn in the terminal is read and answered the same way, with the switch
+on or off (issue 1209, `src/shared/question-taps.ts`).
 See [docs/phone.md](phone.md#issue-1163-answering-an-agents-question).
 
 - **Probe.** A program writes `ESC ] 7501 ; ? ESC \`. The main process

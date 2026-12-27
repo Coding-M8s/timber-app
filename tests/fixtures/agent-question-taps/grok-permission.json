@@ -1,0 +1,42 @@
+{
+	"recorded": "Grok Build 1.0.116 on Linux on 2026-12-27",
+	"agent": "grok",
+	"kind": "permission",
+	"cols": 80,
+	"cursor": [
+		6,
+		14
+	],
+	"screen": [
+		"",
+		"  ~/code/shop                                        1.4k / 100k │ [Dashboard]",
+		"",
+		"",
+		"     ❯ STUBTOOL:run_terminal_command:eyJjb21tYW5kIjoidG91Y2ggL3Rtc   3:09 PM",
+		"       C9vcmRlcnMtZXhwb3J0LWZpbGUgJiYgY3VybCBodHRwOi8vMTI3LjAuMC4x",
+		"       OjkveCIsImRlc2NyaXB0aW9uIjoiVHJ5IGEgY29tbWFuZCJ9",
+		"",
+		"",
+		"     ◆ Running try a command",
+		"",
+		"",
+		"",
+		"",
+		"    ◆ Try a command… 4.9s                                5.0s ⇣1.41k [↓][stop]",
+		"",
+		"  ┃",
+		"  ┃  ›  Try a command",
+		"  ┃  │ touch /tmp/orders-export-file && curl http://127.0.0.1:9/x",
+		"  ┃  ← widen scope · e edit pattern",
+		"  ┃",
+		"  ┃  2 (●) Yes, proceed",
+		"  ┃  3 (○) No, reject (type to add feedback)",
+		"  ┃  4 (○) Never allow: curl http://127.0.0.1:9/x",
+		"  ┃  5 (○) Always allow: curl http://127.0.0.1:9/x",
+		"  ┃    (○) Yes, and don't ask again for anything (always-approve mode)",
+		"  ┃",
+		"",
+		"  2/5:select  │  Tab:next option  │  ←:scope  │  e:edit pattern",
+		""
+	]
+}

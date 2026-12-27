@@ -136,6 +136,8 @@ export function createSessionInput(host: SessionInputHost, from: { marks?: Input
 	let turnState = from.turnState ?? null;
 	/** What was typed last, by the window, a phone, or the app (issue 1163). */
 	let typedLast: TypedState = NOTHING_TYPED;
+	/** How many times something was typed, which tells a step of an answer whether it was the last (issue 1209). */
+	let inputs = 0;
 	/** The question a phone answered, until the agent says it goes on. */
 	let answered: string | null = null;
 
@@ -158,6 +160,7 @@ export function createSessionInput(host: SessionInputHost, from: { marks?: Input
 	/** Write what a person or the app types. An answer to a question waits until what came of it is drawn. */
 	function type(bytes: string, kind: InputKind = "keys"): void {
 		typedLast = { at: host.now(), heard: false };
+		inputs += 1;
 		setMarks(marksAfterTyping(marks, bytes, asks()));
 		host.write(bytes, kind);
 	}
@@ -295,16 +298,15 @@ export function createSessionInput(host: SessionInputHost, from: { marks?: Input
 		},
 		followState: () => ({ block: block(), state: host.state().records.root()?.state ?? null, worked: marks.worked, asks: asksAnything() }),
 		answer(request, seq) {
-			const { promptWaits, chopWaits } = host.state();
 			const refused = whyNoAnswer({
-				running: running(), blocked: asks(), expectsText: promptWaits || chopWaits,
-				seq, typed: typedLast, answered, now: host.now(),
+				running: running(), blocked: asks(), expectsText: host.state().chopWaits,
+				seq, typed: typedLast, inputs, answered, now: host.now(),
 			}, request);
 			if (refused !== null) return refused;
 			host.active();
-			answered = request.question;
+			if (request.step !== true) answered = request.question;
 			type(request.key, "answer");
-			return { outcome: "sent" };
+			return request.step === true ? { outcome: "sent", input: inputs } : { outcome: "sent" };
 		},
 	};
 }

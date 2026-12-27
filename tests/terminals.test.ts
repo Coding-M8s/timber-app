@@ -1140,6 +1140,10 @@ printf ' done\r\n'
 sleep 5
 `);
 			chmodSync(reporter, 0o755);
+			// The same, but it waits at its question until it is given a key.
+			const truster = join(bin, "fake-truster");
+			writeFileSync(truster, readFileSync(reporter, "utf8").replace("sleep 0.6", "head -c 1 > /dev/null"));
+			chmodSync(truster, 0o755);
 			// Probes and reads the answer, asks for bracketed paste, and then reports nothing, as Amp does until its first input;
 			// prints in hex the first bytes it is given. `amp` is named as Amp, `fake-silent` is an agent of no known name.
 			const silentBody = String.raw`#!/bin/sh
@@ -1173,6 +1177,7 @@ sleep 5
 			{ name: "Attached", command: `fake-paster ${ATTACHED_WITH_TEXT.length}` },
 			{ name: "Attached bare", command: `fake-paster ${ATTACHED_BARE.length}` },
 			{ name: "Reporter", command: `fake-reporter ${bracketedPaste(PROMPT).length + 1}` },
+			{ name: "Truster", command: `fake-truster ${bracketedPaste(PROMPT).length + 1}` },
 			{ name: "Amp", command: `amp ${bracketedPaste(PROMPT).length + 1}` },
 			{ name: "Silent", command: `fake-silent ${bracketedPaste(PROMPT).length + 1}` },
 		];
@@ -1687,6 +1692,19 @@ sleep 5
 				expect(promptOf(session.id)).toEqual({ state: "pending" });
 				await seen(session.id, " done");
 				expect(printed(session.id)).toContain(sent);
+				expect(await until(() => promptOf(session.id)?.state === "sent")).toBe(true);
+			});
+
+			test("a question it starts at can be answered while the prompt waits, which then goes in once (issue 1209)", async () => {
+				startWithAgents({ promptQuietMilliseconds: 50, promptEnterMilliseconds: 20 });
+				const session = await openedWithPrompt("Truster");
+				await seen(session.id, "trust this folder?");
+				const answer = () => sessions.answer({ id: session.id, seq: sessions.read(session.id)!.seq, question: "trust", key: "\r" }).outcome;
+				expect(await until(() => answer() === "sent")).toBe(true);
+				expect(promptOf(session.id)).toEqual({ state: "pending" });
+				await seen(session.id, " done");
+				expect(printed(session.id)).toContain(sent);
+				expect(printed(session.id).split(sent)).toHaveLength(2);
 				expect(await until(() => promptOf(session.id)?.state === "sent")).toBe(true);
 			});
 
