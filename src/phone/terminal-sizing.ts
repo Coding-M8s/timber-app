@@ -1,11 +1,11 @@
 import type { Terminal } from "@xterm/xterm";
 import { type Place, scaledScroll } from "./terminal-place";
-import { STANDARD_SIZE, type TextSizeChoice, fitSize, nextFit, stepDown } from "./text-size";
+import { DEFAULT_SIZE, type TextSizeChoice, fitSize, nextFit, stepDown } from "./text-size";
 
 /**
  * Puts the Terminal screen's text size (issue 811) on xterm and keeps the pane's place through it. The decisions
  * are in text-size.ts and terminal-place.ts; this is the part that touches the page. Changing the text size never
- * changes the pseudo terminal's columns or rows: only the font xterm draws them in.
+ * changes the pseudo terminal's columns or rows: only the font, and with it where the phone wraps the lines.
  */
 
 /** How many times a fit measures again after setting a size: xterm rounds what it draws, so the maths alone can miss. */
@@ -41,11 +41,10 @@ export interface TextSizing {
 	/** Fits again after the columns or the pane's width changed, while the mode is fit. */
 	refit(): void;
 	/**
-	 * A cell's width at exactly 12px, whatever size is shown, or null while xterm has drawn none. Sets the size away
-	 * and to 12 so that xterm measures again with the font it has now, which a font that loaded late changes; the
-	 * caller applies the choice after. It is all one task, so nothing is painted at 12px.
+	 * Has xterm measure a cell again with the font it has now, which a font that loaded late changes: it measures only
+	 * as the size changes. The caller applies the choice after, all in one task, so nothing is painted meanwhile.
 	 */
-	standardCell(): number | null;
+	remeasure(): void;
 	/** Whether the pane still scrolls sideways. */
 	overflows(): boolean;
 	/** The width of xterm's screen now, and the size it is drawn at. */
@@ -55,7 +54,7 @@ export interface TextSizing {
 
 export function createTextSizing(parts: SizingParts): TextSizing {
 	const { terminal, scroller, host, rowHeight, place, hush, settle, report } = parts;
-	// 0 once xterm has gone: the screen may ask for columns in the render that draws the terminal anew for a switch (issue 1192), and gets none.
+	// 0 once xterm has gone.
 	const screenWidth = () => host.querySelector(".xterm-screen")?.getBoundingClientRect().width ?? 0;
 	const size = () => terminal.options.fontSize ?? 0;
 	const padding = (side: "Left" | "Right") => Number.parseFloat(getComputedStyle(host)[`padding${side}`]) || 0;
@@ -95,12 +94,10 @@ export function createTextSizing(parts: SizingParts): TextSizing {
 		report(size());
 	}
 
-	function standardCell() {
-		terminal.options.fontSize = STANDARD_SIZE + 0.01;
-		terminal.options.fontSize = STANDARD_SIZE;
-		const width = screenWidth();
-		return width > 0 && terminal.cols > 0 ? width / terminal.cols : null;
+	function remeasure() {
+		terminal.options.fontSize = DEFAULT_SIZE + 0.01;
+		terminal.options.fontSize = DEFAULT_SIZE;
 	}
 
-	return { apply, anchor, refit: () => apply({ kind: "fit" }), standardCell, overflows, screenWidth, size };
+	return { apply, anchor, refit: () => apply({ kind: "fit" }), remeasure, overflows, screenWidth, size };
 }

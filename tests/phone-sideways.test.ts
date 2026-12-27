@@ -2,8 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { NO_KEYBOARD, keyboardInset, keyboardIsOpen, keyboardMark, viewportReader, visiblePart } from "../src/phone/keyboard";
-import { SIDEWAYS_QUERY, fittingColumns, wantsToLend } from "../src/phone/sideways";
-import { MAX_LENT_COLUMNS } from "../src/shared/phone/methods";
+import { SIDEWAYS_QUERY, fittingColumns } from "../src/phone/sideways";
 import { appRule, phoneStyles } from "./support/phone-app-rule";
 
 describe("the sideways query", () => {
@@ -12,11 +11,6 @@ describe("the sideways query", () => {
 		expect(css).toContain(`@media ${SIDEWAYS_QUERY} {`);
 	});
 
-	test("lends only turned sideways and followed", () => {
-		expect([wantsToLend(true, true), wantsToLend(false, true), wantsToLend(true, false)]).toEqual([true, false, false]);
-		// With this phone's own width wanted (issue 1161), upright too.
-		expect([wantsToLend(false, true, true), wantsToLend(false, false, true)]).toEqual([true, false]);
-	});
 });
 
 describe("the home-screen app's height (issue 1187)", () => {
@@ -34,9 +28,8 @@ describe("the columns that fit", () => {
 		expect(fittingColumns({ paneWidth: 844, hostPadding: 110, cellWidth: 7.2 })).toBe(101);
 	});
 
-	test("are never fewer than one nor more than a phone may lend, and null before the cell is measured", () => {
+	test("are never fewer than one, and null before the cell is measured", () => {
 		expect(fittingColumns({ paneWidth: 5, hostPadding: 110, cellWidth: 7 })).toBe(1);
-		expect(fittingColumns({ paneWidth: 9000, hostPadding: 0, cellWidth: 7 })).toBe(MAX_LENT_COLUMNS);
 		expect(fittingColumns({ paneWidth: 844, hostPadding: 0, cellWidth: 0 })).toBeNull();
 	});
 });

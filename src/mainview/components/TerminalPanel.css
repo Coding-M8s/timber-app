@@ -311,37 +311,6 @@
 	height: 100%;
 }
 
-/*
- * A phone turned sideways lends the session more columns than the pane has (issue 862). The host stays as wide as
- * the pane, so fitting measures the pane and not the wide screen, and the pane scrolls sideways within itself with
- * no scrollbar: rows never change, and the window never scrolls (docs/decision-window-never-scrolls.md). The terminal
- * inside takes its width in terminal-xterm.css.
- */
-.terminal-screen:has(.lent) {
-	overflow-x: auto;
-	scrollbar-width: none;
-}
-
-/* A phone has the session at its own width (issue 1161): said over the pane's corner, and never in the way of a press. */
-.terminal-phone-note {
-	position: absolute;
-	z-index: 1;
-	right: 8px;
-	bottom: 8px;
-	display: none;
-	margin: 0;
-	padding: 4px 8px;
-	border: 1px solid var(--line);
-	border-radius: 6px;
-	background: var(--bg-raised);
-	font-size: 12px;
-	color: var(--text-2);
-	pointer-events: none;
-}
-
-.terminal-host.phone-fits > .terminal-phone-note {
-	display: block;
-}
 
 .session-ended {
 	display: flex;

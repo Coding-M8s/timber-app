@@ -561,15 +561,12 @@ describe.skipIf(!posix)("terminal sessions in a real temporary repository", () =
 		expect(sessions.leaders().every(leader => Number.isInteger(leader.pid) && leader.pid > 0)).toBe(true);
 	});
 
-	test("every size a session's pseudo terminal gets is told, for the recordings: the window's, and a phone's wider one (issue 900)", async () => {
+	test("every size a session's pseudo terminal gets is told, for the recordings: for a phone too (issue 900)", async () => {
 		const sizes: string[] = [];
 		start({ onSize: (id, cols, rows) => sizes.push(`${id === session.id} ${cols}x${rows}`) });
 		const { session } = await opened();
 		sessions.resize(session.id, 90, 20);
-		sessions.lend(session.id, 120);
-		sessions.lend(session.id, 120);
-		sessions.lend(session.id, null);
-		expect(sizes).toEqual(["true 90x20", "true 120x20", "true 90x20"]);
+		expect(sizes).toEqual(["true 90x20"]);
 	});
 
 	describe("a full-screen program drawn again for a phone (issue 1123)", () => {
@@ -626,15 +623,13 @@ while :; do sleep 0.02; done
 			expect(sizes.slice(2)).toEqual(["80x23", "80x24"]);
 		});
 
-		test("a size the window or a phone gives meanwhile goes through at once, and is the one that stays", async () => {
+		test("a size the window gives meanwhile goes through at once, and is the one that stays", async () => {
 			const { id, sizes } = await idleAgent();
 			sessions.redraw(id);
 			sessions.resize(id, 90, 30);
-			sessions.lend(id, 120);
-			expect(sizes).toEqual(["80x23", "90x30", "120x30"]);
-			expect(await until(() => sizes.length > 3)).toBe(true);
-			expect(sizes.at(-1)).toBe("120x30");
-			expect(await until(() => printed(id).includes("whole 30 120"))).toBe(true);
+			expect(sizes).toEqual(["80x23", "90x30"]);
+			expect(await until(() => printed(id).includes("whole 30 90"))).toBe(true);
+			expect(sizes.at(-1)).toBe("90x30");
 		});
 
 		test("a shell at its prompt is left alone, one with a program on the alternate screen is not", async () => {
@@ -727,90 +722,6 @@ while :; do sleep 0.02; done
 		expect(relative.outcome).toBe("not-listed");
 		expect(sessions.list()).toEqual([]);
 		expect(changes).toEqual([]);
-	});
-
-	describe("columns a phone lends (issue 862)", () => {
-		const lentOf = (id: string) => sessions.list().find(session => session.id === id)?.phoneColumns;
-
-		test("the pseudo terminal is as wide as the window's pane or the lent columns, never fewer, with the window's rows", async () => {
-			start();
-			const { session } = await opened(worktree, { cols: 100, rows: 30 });
-			sessions.lend(session.id, 140);
-			await run(session.id, "stty size", "30 140");
-			expect(sessions.size(session.id)).toEqual({ cols: 140, rows: 30 });
-			expect(sessions.read(session.id)).toMatchObject({ cols: 140, rows: 30 });
-			expect(lentOf(session.id)).toBe(140);
-			// Fewer than the pane's own is no change to anything the window sees.
-			sessions.lend(session.id, 60);
-			expect(sessions.size(session.id)).toEqual({ cols: 100, rows: 30 });
-			expect(lentOf(session.id)).toBeUndefined();
-		});
-
-		test("the window resizing while lent keeps its own size apart, and takes the lent columns over once it is wider", async () => {
-			start();
-			const { session } = await opened(worktree, { cols: 100, rows: 30 });
-			sessions.lend(session.id, 140);
-			sessions.resize(session.id, 120, 40);
-			expect(sessions.size(session.id)).toEqual({ cols: 140, rows: 40 });
-			expect(lentOf(session.id)).toBe(140);
-			sessions.resize(session.id, 160, 40);
-			expect(sessions.size(session.id)).toEqual({ cols: 160, rows: 40 });
-			expect(lentOf(session.id)).toBeUndefined();
-			// Narrower again: the lent columns are still asked for.
-			sessions.resize(session.id, 100, 40);
-			expect(sessions.size(session.id)).toEqual({ cols: 140, rows: 40 });
-			expect(lentOf(session.id)).toBe(140);
-			await run(session.id, "stty size", "40 140");
-		});
-
-		test("a phone's own width is exact, narrower too, whatever the window does, and the record says so (issue 1161)", async () => {
-			start();
-			const { session } = await opened(worktree, { cols: 100, rows: 30 });
-			const record = () => sessions.list().find(each => each.id === session.id)!;
-			sessions.lend(session.id, 51, true);
-			await run(session.id, "stty size", "30 51");
-			expect(record()).toMatchObject({ phoneColumns: 51, phoneFits: true });
-			sessions.resize(session.id, 120, 40);
-			expect(sessions.size(session.id)).toEqual({ cols: 51, rows: 40 });
-			// As wide as the window's by chance, it is still the phone's.
-			sessions.lend(session.id, 120, true);
-			expect(record()).toMatchObject({ phoneColumns: 120, phoneFits: true });
-			sessions.lend(session.id, null);
-			expect(sessions.size(session.id)).toEqual({ cols: 120, rows: 40 });
-			expect(record().phoneFits).toBeUndefined();
-			expect(record().phoneColumns).toBeUndefined();
-		});
-
-		test("giving them back returns the window's width, and the window and phones are told only when something changed", async () => {
-			start();
-			const { session } = await opened(worktree, { cols: 100, rows: 30 });
-			const told = () => changes.filter(change => change.id === session.id && change.session?.phoneColumns !== undefined).length;
-			sessions.lend(session.id, 140);
-			sessions.lend(session.id, 140);
-			expect(told()).toBe(1);
-			sessions.lend(session.id, 150);
-			expect(told()).toBe(2);
-			const before = changes.length;
-			sessions.lend(session.id, null);
-			expect(changes.length).toBe(before + 1);
-			expect(changes.at(-1)!.session!.phoneColumns).toBeUndefined();
-			sessions.lend(session.id, null);
-			expect(changes.length).toBe(before + 1);
-			await run(session.id, "stty size", "30 100");
-			expect(() => sessions.lend("gone", 140)).not.toThrow();
-		});
-
-		test("a session that exits has nothing lent any more, and is lent nothing after", async () => {
-			start();
-			const { session } = await opened(worktree, { cols: 100, rows: 30 });
-			sessions.lend(session.id, 140);
-			sessions.write(session.id, "exit\r");
-			expect(await until(() => sessions.list().find(each => each.id === session.id)?.state.kind === "exited")).toBe(true);
-			expect(lentOf(session.id)).toBeUndefined();
-			sessions.lend(session.id, 150);
-			expect(lentOf(session.id)).toBeUndefined();
-			expect(sessions.size(session.id)!.cols).toBe(100);
-		});
 	});
 
 	test("input reaches an interactive program, and resizing reaches the terminal", async () => {
@@ -1544,19 +1455,6 @@ sleep 5
 			expect(await until(() => sessions.list().find(session => session.id === codex.id)?.kind === "terminal")).toBe(true);
 			expect(sessions.list()[0]!.state).toEqual({ kind: "running" });
 			expect(sessions.list()[0]!.endedAgent).toMatchObject({ exitCode: 0, signal: null });
-		});
-
-		test("the shell that takes an ended agent's place keeps the columns lent, and starts that wide (issue 862)", async () => {
-			startWithAgents();
-			const codex = await openedAgent("Codex");
-			await seen(codex.id, "fake-codex in");
-			sessions.lend(codex.id, 140);
-			sessions.write(codex.id, "\x04");
-			expect(await until(() => sessions.list().find(session => session.id === codex.id)?.kind === "terminal")).toBe(true);
-			expect(sessions.list()[0]!.phoneColumns).toBe(140);
-			expect(sessions.size(codex.id)).toEqual({ cols: 140, rows: 24 });
-			sessions.write(codex.id, "stty size\r");
-			expect(await until(() => printed(codex.id).includes("24 140"))).toBe(true);
 		});
 
 		describe("pasting a review", () => {

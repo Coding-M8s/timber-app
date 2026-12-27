@@ -6356,8 +6356,7 @@ and Dispatch and the plan an event each.
   the same question is there. A phone's buttons are always on one session;
   a board has many cards that move, so a card also refuses a press while
   its buttons have just moved (`card-addons/still.ts`). The preview takes
-  the session's size as it starts, so `SessionScreen` starts it again when a
-  phone lends or takes back columns.
+  the session's size as it starts.
 - **The mock.** `bun run dev:web` lists `browserTimberRepository`, the
   timber sample with spike/new-idea linked to issue 51 and two worktrees
   more at its end, fix/sidebar-search (idle, its issue's title unread) and
@@ -15310,46 +15309,21 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   own `createPaneSizes`: one row fewer, and the size back once the program
   drew. A nudge while one is under way does nothing, so phones that open a
   session at once cause one. `size` and the phones are not told of the moment's
-  smaller size, only the recordings are. A size from the window or a lending
-  phone goes through at once, and is the one given back at the end. The end of
+  smaller size, only the recordings are. A size from the window goes through
+  at once, and is the one given back at the end. The end of
   the program drops the nudge, and a quit first gives a kept session its row
   back. The redraw is output like any other: it marks the chip of a session
   not on screen in the window as unseen, and counts as activity for putting
   idle agents to sleep.
-- **Lent columns (issue 862).** `widenTerminal` (`{ id, cols }`, or null
-  columns to give them back) is a call the bridge answers itself. It keeps
-  what each phone asks on that phone's subscription, and `settleLending`
-  tells `TerminalSessions.lend` the most that any connected phone asks,
-  whenever that changes. Every end of a subscription goes through
-  `endSubscriptions`, which settles again, so no phone leaves columns behind:
-  an unsubscribe, a new subscribe, a closed or replaced socket, a revoke, a
-  closed session, and the bridge stopping. `Live` keeps the window's own size
-  (`cols`, `rows`) apart from `lent`; the pseudo terminal is
-  `max(cols, lent)` wide, which `size` and `read` answer. While that is more
-  than the window's own, the session's record carries `phoneColumns`, told
-  through `terminalChanged`, so a window that loads later knows it too. The
-  record sent to the session host leaves it out, and an ended session drops
-  it. A quit gives a kept session its own width back before the app lets go of
-  it. If the app crashes while columns are lent to a kept session, the
-  program stays that wide until the window first fits the terminal again.
-  In the window, `fit` in `src/mainview/terminal-view.ts` works out the
-  pane's own size and sends only that, never the width xterm has, and xterm
-  takes `phoneColumns` at once, on screen or not, so what is printed at that
-  width is drawn at it.
-- **A session at a phone's own width (issue 1161).** `widenTerminal` with `fit`
-  makes the pseudo terminal exactly that wide, narrower than the window's pane
-  too. `lendingOf` in `src/bun/phone-bridge.ts` takes the narrowest of the
-  phones that ask so, before any that only lends. `Live.fits` says it beside
-  `lent`, and the record carries `phoneFits` (`withPhoneColumns` in
-  `src/shared/terminal.ts`), which is left out and dropped wherever
-  `phoneColumns` is. The window sends `terminalUsed` when a key the program
-  gets, a paste, or a click lands in such a terminal (`usesTerminal` in
-  `src/mainview/terminal-view.ts`), never for what xterm writes by itself. The
-  bridge's `takeBack` then ends every phone's fit and tells each with `taken`
-  on its `terminalSize`. A `keep` does nothing after that; only
-  a `take` does. The bridge remembers it for phones that are away too, and the
-  window says `terminalUsed` once more after a phone's width went. See
-  [phone.md](phone.md#issue-1161-a-session-at-the-phones-width-and-a-tap-that-moves-the-cursor).
+- **The phone's two terminals (issue 1220).** A phone never changes the size
+  of a pseudo terminal. `src/phone/mirror.ts` feeds the output to an xterm with
+  the desktop's columns and rows that is on no page, and writes the one on the
+  page from its cells, wrapped again by `src/phone/reflow.ts` (plain functions,
+  tested without xterm). Every column drawn remembers the cell it came from, so
+  selecting, taps, the answer buttons, and the wheel work on what shows and ask
+  the first terminal what it means; `terminal-wrapped.ts` is what the pane
+  asks of the two. See
+  [phone.md](phone.md#issue-1220-the-desktop-keeps-its-size).
 - **Writes (issue 454).** `stageFiles`, `unstageFiles`, `commitStaged`, and
   `runSyncAction` are on the list with `writes: true`, and `readPullSetting` is
   a read that answers `Preferences.pull` only. Their `params` are

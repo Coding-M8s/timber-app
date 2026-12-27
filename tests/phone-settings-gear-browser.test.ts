@@ -384,7 +384,7 @@ describe.skipIf(browserPath === null)("Settings on every screen", () => {
 		await phone!.finger.down(point);
 		await until(`document.querySelector(".under .selection-bar")`, "the text was selected");
 		await phone!.finger.up();
-		await changeSwitch("data-fit-width");
+		await changeSwitch("data-tap-cursor");
 		expect(await evaluate(`[document.querySelector(".under .selection-bar"), document.querySelector(".under .terminal-input").closest("[inert]")]`)).toEqual([null, null]);
 	});
 

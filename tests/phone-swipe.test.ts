@@ -123,6 +123,7 @@ describe("what a swipe moves", () => {
 		const moved: string[] = [];
 		const scroller = createScroller({
 			terminal: terminal as never, pane: pane as unknown as HTMLElement, screen: () => ({ left: 0, top: 0, width: 800, height: 300 }) as DOMRect,
+			program: { modes: () => terminal.modes, cell: (col, row) => ({ col, row }) },
 			form: () => "cells", tell: () => takesInput ? bytes => void said.push(bytes) : undefined, hush: () => {}, moved: what => void moved.push(what),
 		});
 		const by = (pixels: number, axis: Axis = "y") => scroller.by(axis, pixels, { x: 15, y: 25 });

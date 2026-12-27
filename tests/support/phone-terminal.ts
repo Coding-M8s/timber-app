@@ -110,11 +110,6 @@ export function startBridge(options: { port?: number; pairing?: PhonePairing; ha
 		}), ...options.handlers },
 		terminals: {
 			snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(), redraw: id => terminals.redraw(id), graphemes: () => graphemes,
-			// As the main process wires it: the session's record carries the lent columns, and the phones hear the size.
-			lend: (id, cols) => {
-				terminals.lend(id, cols);
-				bridge?.resized(id);
-			},
 		},
 		log: () => {},
 		pairing,

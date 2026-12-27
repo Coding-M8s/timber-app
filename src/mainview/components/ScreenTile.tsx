@@ -1,7 +1,6 @@
 import { type ReactNode, useEffect, useRef } from "react";
 import { previewPlacement } from "../arena-dashboard-format";
 import type { ShownStatus } from "../../shared/session-status";
-import { useAppState } from "../store/react";
 import type { AppStore } from "../store/store";
 import type { TerminalPreview } from "../terminal-preview";
 import { NotStartedGlyph, StatusGlyph } from "./StatusGlyph";
@@ -89,9 +88,6 @@ export function ScreenTile(props: ScreenTileProps) {
 export function SessionScreen({ store, id, onDrawing }: { store: AppStore; id: string; onDrawing?: (drawing: TerminalPreview | null) => void }) {
 	const frame = useRef<HTMLDivElement>(null);
 	const host = useRef<HTMLDivElement>(null);
-	// A phone that lends or takes back columns changes the session's size, which a terminal reads only as it starts.
-	const session = useAppState().terminals.find(candidate => candidate.id === id);
-	const width = `${session?.phoneColumns ?? 0} ${session?.phoneFits === true}`;
 	useEffect(() => {
 		const box = frame.current;
 		const inner = host.current;
@@ -131,7 +127,7 @@ export function SessionScreen({ store, id, onDrawing }: { store: AppStore; id: s
 			onDrawing?.(null);
 			preview?.dispose();
 		};
-	}, [store, id, width, onDrawing]);
+	}, [store, id, onDrawing]);
 	return (
 		<div className="screen-tile-frame" ref={frame}>
 			<div className="screen-tile-terminal" ref={host} />

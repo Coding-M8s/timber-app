@@ -83,18 +83,19 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 	});
 
 	test("counts emoji as the desktop's setting said when the terminal opened, in the history and in what comes after (issue 1124)", async () => {
+		// At "Fit to width" nothing is wrapped anew (issue 1220), so the desktop's rows show as they are.
 		// 100 columns: with two cells for each of the 20 joined emoji the line fits in one row, and with xterm's own three it does not.
 		const line = (name: string) => `${name}-start${"\u{1f468}\u200d\u{1f469}\u200d\u{1f467}".repeat(20)}${"x".repeat(35)}${name}-end\r\n`;
 		const inOneRow = (name: string) => phone!.evaluate<boolean>(`[...document.querySelectorAll(".xterm-rows > div")].some(row => row.textContent.includes("${name}-start") && row.textContent.includes("${name}-end"))`);
 		agent().print(line("history"));
-		await openAgent(startBridge().link);
+		await openAgent(startBridge().link, { textSize: "fit" });
 		await showing("history-end");
 		expect(await inOneRow("history")).toBe(false);
 		await phone!.close();
 		bridge!.stop();
 		setGraphemes(true);
 		const { link, port, pairing } = startBridge();
-		await openAgent(link);
+		await openAgent(link, { textSize: "fit" });
 		await showing("history-end");
 		expect(await inOneRow("history")).toBe(true);
 		agent().print(line("later"));

@@ -187,16 +187,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   Backups as not usable. It cannot be restored and can hold copies of ignored
   files. Timber says which ones it can remove, and the app's Remove asks
   Timber to. `LeftoverName` in src/shared/backups.ts.
-- **Lent columns.** The extra columns a phone turned sideways gives a
-  session it shows, taken back when it turns upright or goes away. They only
-  make the terminal wider, never narrower. `widenTerminal` in
-  src/shared/phone/methods.ts, `phoneColumns` on `TerminalSession`.
-- **A phone's own width, fit.** A session exactly as wide as the phone that
-  uses it, narrower than the window's pane too, while the phone's switch for
-  it is on. The desktop **takes it back** when a person types or clicks
-  there, and then only a person's act on the phone takes it again.
-  `PhoneFit` in src/shared/phone/methods.ts, `phoneFits` on
-  `TerminalSession`.
+- **Wrapped for the phone.** How the phone shows a terminal: the desktop's size
+  stays, and the phone lays the prose out again at its own width, keeping
+  tables, boxes, and diffs as they are. src/phone/mirror.ts and
+  src/phone/reflow.ts.
 - **Handler set, build.** The main process's answers to the `Engine`
   requests that the window and the phones both ask, built once from the same
   parts by `createEngineCore` in src/bun/engine-core.ts. The window's build

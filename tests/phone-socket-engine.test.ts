@@ -584,12 +584,11 @@ describe("terminals (issue 450)", () => {
 		engine.close();
 	});
 
-	test("answering whether it shows a session, unsubscribing, and lending columns swallow a failure", async () => {
+	test("answering whether it shows a session, and unsubscribing swallow a failure", async () => {
 		const { engine } = await connected();
 		engine.close();
 		expect(() => engine.answerShown(4, false)).not.toThrow();
 		expect(() => engine.unsubscribeTerminal("s1")).not.toThrow();
-		expect(await engine.widenTerminal("s1", 140)).toBe(false);
 		// A failure it did not swallow would be an unhandled rejection by now.
 		await flush();
 	});
@@ -693,7 +692,7 @@ describe("how long each request waits, and what it says when no answer comes (is
 		listSleepingAgents: ["answer", "plain"], fetchStatuses: ["answer", "plain"], readBotOverview: ["answer", "plain"], listChops: ["answer", "plain"],
 		readChopOptions: ["answer", "plain"], subscribeTerminal: ["answer", "plain"], readPermissions: ["answer", "plain"], readPush: ["answer", "plain"],
 		watchWorktree: ["answer", "plain"], startUpload: ["answer", "plain"], uploadPart: ["answer", "plain"], dropUpload: ["answer", "plain"], newAppCode: ["answer", "plain"],
-		writeTerminal: ["answer", "quiet"], unsubscribeTerminal: ["answer", "quiet"], widenTerminal: ["answer", "quiet"], seeTerminal: ["answer", "quiet"], answerShown: ["answer", "quiet"],
+		writeTerminal: ["answer", "quiet"], unsubscribeTerminal: ["answer", "quiet"], seeTerminal: ["answer", "quiet"], answerShown: ["answer", "quiet"],
 		readFileChanges: ["read", "plain"], readFileDiff: ["read", "plain"], readChangedFile: ["read", "plain"], readCommitHistory: ["read", "plain"],
 		readCommitFiles: ["read", "plain"], readCommitFileDiff: ["read", "plain"], listWorktreeFolder: ["read", "plain"], listWorktreeFiles: ["read", "plain"],
 		readWorktreeFile: ["read", "plain"], readImageFile: ["read", "plain"], searchWorktreeText: ["read", "plain"], readFileStamp: ["read", "plain"],
@@ -822,11 +821,10 @@ describe("what each request sends, and what it gives back (issue 1083)", () => {
 	/** The calls of the page's Engine that take their request's fields one by one, though their entry names no `args`. */
 	const SPREAD: Partial<Record<keyof typeof PHONE_SAMPLES, (sample: never) => unknown[]>> = {
 		writeTerminal: ({ id, data }: { id: string; data: string }) => [id, data],
-		widenTerminal: ({ id, cols }: { id: string; cols: number }) => [id, cols],
 		answerShown: ({ ask, shown }: { ask: number; shown: boolean }) => [ask, shown],
 	};
 	/** The calls the page does not wait on. */
-	const QUIET = ["writeTerminal", "unsubscribeTerminal", "widenTerminal", "seeTerminal", "answerShown"];
+	const QUIET = ["writeTerminal", "unsubscribeTerminal", "seeTerminal", "answerShown"];
 	/** The calls whose answer the page drops: they only say they are done. */
 	const DONE_ONLY = ["uploadPart", "dropUpload", "watchWorktree"];
 

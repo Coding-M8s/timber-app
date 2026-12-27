@@ -13,7 +13,7 @@ import { countEmoji } from "./terminal-emoji";
  * The question an agent waits on is read from the same terminal (issue 1236), which `offer` hands out for that.
  *
  * As for every phone that starts to follow a session, the desktop has a full-screen program draw its whole screen again
- * (issue 1123), or an idle worker's card could hold only a few digits. Beside that it only looks: it never says the session was seen, lends no columns, and answers that this phone does not show the
+ * (issue 1123), or an idle worker's card could hold only a few digits. Beside that it only looks: it never says the session was seen, and answers that this phone does not show the
  * session, so a notification still comes for a worker that is only a card here.
  */
 export type LinesEngine = Pick<PhoneEngine, "subscribeTerminal" | "unsubscribeTerminal" | "onTerminalOutput" | "onTerminalSize" | "onShownAsked" | "answerShown">;

@@ -77,7 +77,7 @@ async function pairedDesktop() {
 	bridge = startPhoneBridge({
 		host: "127.0.0.1", port: 0, pageFolder, log: () => {}, pairing,
 		handlers: { ...otherReads, ...phoneHandlers(engine as unknown as PhoneCore) },
-		terminals: { unsupported: null, lend: () => undefined, redraw: () => undefined, size: () => ({ cols: 80, rows: 24 }), snapshot: () => ({ data: "", seq: 1 }) },
+		terminals: { unsupported: null, redraw: () => undefined, size: () => ({ cols: 80, rows: 24 }), snapshot: () => ({ data: "", seq: 1 }) },
 	});
 	engine.onSidebarChanged(state => bridge?.send("sidebarChanged", state));
 	phone = await openPhonePage(bridge.newOffer().link);

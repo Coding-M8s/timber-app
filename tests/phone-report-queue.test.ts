@@ -231,11 +231,11 @@ test("a picked screenshot is held in base64, unless it would not fit what the ph
 
 test("the report says each switch of the phone", () => {
 	const store = (value: string | null) => ({ get: () => value, set: () => {} });
-	const platform = { keyRow: store(`{"on":true}`), fitWidth: store("on"), tapCursor: store(null), answers: store("off"), settingsEverywhere: store("on"), planLimitsButton: store(null), dictation: { settings: store(`{"quietSeconds":2,"throughDesktop":true}`) } } as unknown as Parameters<typeof reportSwitches>[0];
+	const platform = { keyRow: store(`{"on":true}`), tapCursor: store(null), answers: store("off"), settingsEverywhere: store("on"), planLimitsButton: store(null), dictation: { settings: store(`{"quietSeconds":2,"throughDesktop":true}`) } } as unknown as Parameters<typeof reportSwitches>[0];
 	const shown = { orchestration: true, colors: "edge", appearance: "dark", notify: { kind: "switch", on: false, ready: true }, reportButton: true } as const;
 	expect(reportSwitches(platform, shown)).toEqual([
 		["Orchestration", "on"], ["Notify this phone", "off"], ["Theme", "dark"], ["Worktree colors", "edge"], ["Key row arranged", "on"],
-		["Fit terminals to this phone", "on"], ["Tap to move the cursor", "off"], ["Answer buttons", "off"], ["Dictate through the desktop", "on"], ["Report button", "on"],
+		["Tap to move the cursor", "off"], ["Answer buttons", "off"], ["Dictate through the desktop", "on"], ["Report button", "on"],
 		["Settings on every screen", "on"], ["Plan limits on every screen", "off"],
 	]);
 	expect(reportSwitches(platform, { ...shown, notify: undefined })[1]).toEqual(["Notify this phone", "none"]);

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { sessionMenuItemLook } from "../src/mainview/components/TerminalPanel";
-import { bufferRow, drawnSize, releasedSelection, showTerminalSize, usesTerminal, wholeSize } from "../src/mainview/terminal-view";
+import { bufferRow, drawnSize, releasedSelection, wholeSize } from "../src/mainview/terminal-view";
 
 const line = (text: string, isWrapped = false) => ({
 	length: text.length,
@@ -48,49 +48,4 @@ test("drawnSize measures only a pane that is drawn", () => {
 	expect(asked).toBe(0);
 	expect(drawnSize(drawn, propose)).toEqual({ cols: 80, rows: 24 });
 	expect(drawnSize(drawn, () => undefined)).toBeNull();
-});
-
-test("showTerminalSize draws the lent columns when they are more than the pane's, and goes back to the pane's own (issue 862)", () => {
-	const resizes: [number, number][] = [];
-	const terminal = {
-		cols: 80,
-		rows: 24,
-		resize(cols: number, rows: number) {
-			resizes.push([cols, rows]);
-			this.cols = cols;
-			this.rows = rows;
-		},
-	};
-	const classes = new Map<string, boolean>();
-	const classList = { toggle: (name: string, on?: boolean) => (classes.set(name, on === true), on === true) };
-	const pane = { scrollLeft: 30 };
-	const host = { classList, parentElement: pane };
-	const own = { cols: 80, rows: 24 };
-
-	showTerminalSize(terminal, host, own, 100);
-	expect([resizes, classes.get("lent"), pane.scrollLeft]).toEqual([[[100, 24]], true, 30]);
-	// The same again resizes nothing.
-	showTerminalSize(terminal, host, own, 100);
-	expect(resizes).toHaveLength(1);
-	// Fewer than the pane has never make it narrower.
-	showTerminalSize(terminal, host, own, 60);
-	expect([resizes.at(-1), classes.get("lent"), pane.scrollLeft]).toEqual([[80, 24], false, 0]);
-	// At a phone's own width (issue 1161), it is exact.
-	showTerminalSize(terminal, host, own, 51, true);
-	expect([resizes.at(-1), classes.get("lent"), classes.get("phone-fits")]).toEqual([[51, 24], false, true]);
-	// Off screen there is no pane to scroll, and the rows are the pane's own.
-	showTerminalSize(terminal, { classList, parentElement: null }, { cols: 80, rows: 30 }, 0);
-	expect(resizes.at(-1)).toEqual([80, 30]);
-});
-
-test("usesTerminal takes a key the program gets, a paste, and a line break for use, not a held key, a shortcut, or a copy (issue 1161)", () => {
-	const key = (name: string, more: Partial<KeyboardEvent> = {}) => ({ type: "keydown", key: name, code: "", ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, ...more }) as KeyboardEvent;
-	expect(usesTerminal(key("a"), false, false, false)).toBe(true);
-	expect(usesTerminal(key("a", { type: "keyup" }), false, false, false)).toBe(false);
-	expect(usesTerminal(key("Shift", { shiftKey: true }), false, false, false)).toBe(false);
-	expect(usesTerminal(key("p", { ctrlKey: true }), true, false, false)).toBe(false);
-	expect(usesTerminal(key("Enter", { shiftKey: true }), true, false, false)).toBe(true);
-	expect(usesTerminal(key("V", { code: "KeyV", ctrlKey: true, shiftKey: true }), true, false, false)).toBe(true);
-	expect(usesTerminal(key("C", { code: "KeyC", ctrlKey: true, shiftKey: true }), true, false, false)).toBe(false);
-	expect(usesTerminal(key("v", { code: "KeyV", ctrlKey: true }), true, false, true)).toBe(true);
 });

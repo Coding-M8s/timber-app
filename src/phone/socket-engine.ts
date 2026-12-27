@@ -389,7 +389,6 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		},
 		subscribeTerminal: id => ask("subscribeTerminal", id),
 		unsubscribeTerminal: id => void request("unsubscribeTerminal", id).catch(() => undefined),
-		widenTerminal: (id, cols, fit) => request("widenTerminal", { id, cols, ...(fit === undefined ? {} : { fit }) }).then(() => true, () => false),
 		seeTerminal: id => {
 			try {
 				options.onSeen?.(id);

@@ -100,7 +100,7 @@ async function desktop() {
 			repositories: { includes: async path => path === repository.path },
 			terminals: { list: () => sessions.list(), read: id => sessions.read(id), write: (id, data) => sessions.write(id, data), answer: request => sessions.answer(request), open: request => sessions.open(request), close: id => sessions.close(id) },
 		}),
-		terminals: { snapshot: id => sessions.read(id), size: id => sessions.size(id), unsupported: sessions.unsupported(), redraw: id => sessions.redraw(id), graphemes: () => false, lend: () => {} },
+		terminals: { snapshot: id => sessions.read(id), size: id => sessions.size(id), unsupported: sessions.unsupported(), redraw: id => sessions.redraw(id), graphemes: () => false },
 		pairing: createPhonePairing({ file: join(folder, "phone.json"), desktopName: "Test desktop" }),
 	});
 	return { session: opened.session, typed, print: (data: string) => print(data) };

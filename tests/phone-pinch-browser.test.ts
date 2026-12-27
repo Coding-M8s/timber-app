@@ -106,7 +106,7 @@ async function openWorkspace(before: string): Promise<void> {
 			repositories: { includes: async path => path === repository.path },
 			terminals: { list: () => terminals.list(), read: id => terminals.read(id), write: (id, data) => terminals.write(id, data), open: request => terminals.open(request), close: id => terminals.close(id) },
 		}),
-		terminals: { snapshot: id => terminals.read(id), size: id => terminals.size(id), lend: (id, cols) => terminals.lend(id, cols), redraw: id => terminals.redraw(id), unsupported: terminals.unsupported() },
+		terminals: { snapshot: id => terminals.read(id), size: id => terminals.size(id), redraw: id => terminals.redraw(id), unsupported: terminals.unsupported() },
 	});
 	phone = await openPhonePage(bridge.newOffer().link, { before });
 	await onScreen("confirm");
@@ -185,6 +185,9 @@ describe.skipIf(browserPath === null)("two fingers on the phone (issue 954)", ()
 	test("scrolled up to read, the same row stays at the top through a pinch, and the pane where it was sideways", async () => {
 		await openWorkspace(`localStorage.setItem("timber-phone-terminal-text-size", "20");`);
 		await openTerminal();
+		// A table's row, which is not wrapped, so there is something to the side (issue 1220).
+		print(`\r\n\u2502 ${"wide ".repeat(18)}\u2502\r\ntable-drawn`);
+		await phone!.until(`document.querySelector(".xterm-rows").textContent.includes("table-drawn")`, "the wide row showed");
 		const place = () => phone!.evaluate<number>(`(() => {
 			const pane = document.querySelector(".terminal-pane").getBoundingClientRect();
 			const screen = document.querySelector(".xterm-screen").getBoundingClientRect();
@@ -409,8 +412,8 @@ describe.skipIf(browserPath === null)("one finger that swipes (issue 1160)", () 
 		await drag(-250);
 		expect(written.join("")).toMatch(/^(\x1b\[<65;\d+;\d+M)+$/);
 		written.length = 0;
-		print("\x1b[?1000l");
-		await phone!.until(`!document.querySelector(".xterm").classList.contains("enable-mouse-events")`, "the program let the mouse go");
+		print("\x1b[?1000l\r\nlet-go");
+		await phone!.until(`document.querySelector(".xterm-rows").textContent.includes("let-go")`, "the program let the mouse go");
 		await drag(250);
 		await drag(-250);
 		expect(written).toEqual([]);

@@ -118,9 +118,8 @@ the rule. Rows marked "not compared line by line" were read but not diffed.
 | A command chop: one bracketed paste, else line by line once quiet | `takeChop`, `typeChop`, `waitForChop` | `startChop` | Bytes shared (`chopRunBytes`); the wait main only, since the pretend shell never asks for bracketed paste |
 | An agent, an editor, or setup that ends goes on as a shell | `goesOnAsShell`, `continueAsShell`, `swapToShell` | `end`, `goOnAsShell` | Twice: `endedAgent`, the mark, the numbered name are near the same lines |
 | Whether a session runs setup | `runsSetup` | `runsSetup` | Twice, the same line |
-| The record of an ended session: no typed mark, no lent columns | `endedRecord`, `watch` | `end` | Twice |
+| The record of an ended session: no typed mark | `endedRecord`, `watch` | `end` | Twice |
 | An unsent prompt is reported as not sent when the program ends | `watch` | `end` | Twice; words shared (`promptEndedMessage`) |
-| Lent columns from a phone turned sideways | `ptyCols`, `noteLent` | `ptySize`, `noteLent` | Twice |
 | Sleep refusal: an agent must know its conversation | `sleepRefusal`, `agentSleepRefusal` in session-layout.ts | `sleepRefusal` | Words and `readsAsTyped` shared (`src/shared/sleep.ts`); the composition twice, not compared line by line |
 | Snooze: all sessions of a worktree sleep, or none | `sleepOwned` in session-layout.ts | `sleepSessions` | Carry shared (`createSavedCarry`); the steps twice |
 | Idle agents put to sleep | `session-sleep.ts`, `src/shared/idle-sleep.ts` | none | Main only |

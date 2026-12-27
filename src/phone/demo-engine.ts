@@ -2,7 +2,7 @@ import type { Engine } from "../shared/engine";
 import type { Repository, Worktree } from "../shared/model";
 import type { MockEngine } from "../mainview/engine/mock";
 import { type MockSessionStorage, memorySessionStorage } from "../mainview/engine/mock-session-storage";
-import type { PhoneEngine, PhoneHandover, PhoneLive, PhonePush, PhoneTerminalSize, PhoneTerminals } from "../shared/phone/methods";
+import type { PhoneEngine, PhoneHandover, PhoneLive, PhonePush, PhoneTerminals } from "../shared/phone/methods";
 import { type PhoneFileEditing, saveIfUnchanged } from "../shared/phone/file-saves";
 import type { PhoneClips } from "../shared/phone/clips";
 import { planAccount } from "../shared/plan-limits-shown";
@@ -53,15 +53,14 @@ export async function createDemoEngine(answers: () => boolean = () => false): Pr
 	await engine.createRepositoryGroup("Tools");
 	await addSampleArena(engine, timber);
 	await addSampleQueue(engine, timber.path, worktree);
-	// The mock's own calls, taken before the demo's `widenTerminal` replaces the mock's on the same object.
-	const { readTerminal, terminalSize, widenTerminal, see } = engine;
+	const { readTerminal, terminalSize, see } = engine;
 	const bots = await demoBots(engine, timber.path, worktree);
 	const { removeRepository, listTerminals, closeTerminal } = engine;
 	/** The sessions of a removed repository end with it, by the desktop's own rule for a phone (issue 914). The mock leaves that to the window, as the desktop does for its own. */
 	const removing: Pick<Engine, "removeRepository"> = {
 		removeRepository: path => removeWithSessions({ removeRepository, listTerminals, closeTerminal }, path),
 	};
-	return Object.assign(engine, removing, bots, demoTerminals({ readTerminal: demoQuestion({ readTerminal, printInto: engine.printInto }, asking, answers), terminalSize, widenTerminal, see }), demoPush(), demoUploads(), demoReporting(), demoFileEditing(engine), await demoDictation(engine), demoLive(engine), demoAttempts(), { pickArena: demoPick(engine) });
+	return Object.assign(engine, removing, bots, demoTerminals({ readTerminal: demoQuestion({ readTerminal, printInto: engine.printInto }, asking, answers), terminalSize, see }), demoPush(), demoUploads(), demoReporting(), demoFileEditing(engine), await demoDictation(engine), demoLive(engine), demoAttempts(), { pickArena: demoPick(engine) });
 }
 
 /** A conversation the demo's desktop no longer has. */
@@ -148,18 +147,15 @@ async function addSampleQueue(engine: Pick<MockEngine, "setDispatches" | "savePr
 
 /**
  * Following a terminal in the demo, as the bridge answers it: the snapshot from `readTerminal` with the size the
- * session has, then every part the mock engine prints. A phone turned sideways lends columns with `widenTerminal`,
- * and the listeners of `onTerminalSize` hear the size that gives.
+ * session has, then every part the mock engine prints.
  */
 export function demoTerminals(
 	engine: Pick<Engine, "readTerminal"> & {
 		terminalSize(id: string): { cols: number; rows: number } | null;
-		widenTerminal(id: string, cols: number | null, fits?: boolean): void;
 		/** The mock's `see`: a session seen on a phone is read on every other screen too (issue 815). */
 		see(id: string): void;
 	},
 ): PhoneTerminals {
-	const listeners = new Set<(size: PhoneTerminalSize) => void>();
 	return {
 		async subscribeTerminal(id) {
 			const snapshot = await engine.readTerminal(id);
@@ -169,18 +165,8 @@ export function demoTerminals(
 		},
 		unsubscribeTerminal: () => undefined,
 		seeTerminal: id => engine.see(id),
-		async widenTerminal(id, cols, fit) {
-			const before = engine.terminalSize(id);
-			engine.widenTerminal(id, cols, fit !== undefined);
-			const after = engine.terminalSize(id);
-			if (after === null || (before !== null && before.cols === after.cols && before.rows === after.rows)) return true;
-			for (const listener of [...listeners]) listener({ id, ...after });
-			return true;
-		},
-		onTerminalSize(listener) {
-			listeners.add(listener);
-			return () => void listeners.delete(listener);
-		},
+		// Only the desktop sizes a terminal, and the demo has none.
+		onTerminalSize: () => () => undefined,
 		onShownAsked: () => () => undefined,
 		// The demo has no connection to lose.
 		onTypingLost: () => () => undefined,

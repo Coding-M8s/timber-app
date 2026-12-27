@@ -53,7 +53,7 @@ describe.skipIf(browserPath === null)("the orchestrator and its plan on a phone"
 		bridge = startPhoneBridge({
 			host: "127.0.0.1", port: 0, pageFolder, log: () => {}, pairing,
 			handlers: { ...otherReads, ...phoneHandlers(phoneCore(engine, parts)) },
-			terminals: { unsupported: null, lend: () => undefined, redraw: () => undefined, size: () => ({ cols: 80, rows: 24 }), snapshot: () => ({ data: "the orchestrator\r\nis planning", seq: 1 }) },
+			terminals: { unsupported: null, redraw: () => undefined, size: () => ({ cols: 80, rows: 24 }), snapshot: () => ({ data: "the orchestrator\r\nis planning", seq: 1 }) },
 		});
 		engine.onTerminalChanged(change => bridge.send("terminalChanged", change));
 		engine.onCrewPlanChanged(view => void (told && bridge.send("crewPlanChanged", view)));

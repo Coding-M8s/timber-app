@@ -7,9 +7,8 @@
 
 export const MIN_SIZE = 8;
 export const MAX_SIZE = 24;
-/** Today's size, and the one the columns a sideways phone lends are worked out at, whatever size is shown. */
+/** Today's size, and the one xterm is made at. */
 export const DEFAULT_SIZE = 12;
-export const STANDARD_SIZE = DEFAULT_SIZE;
 /** The least a fit may pick: xterm cannot draw a smaller font. */
 const FIT_FLOOR = 1;
 
