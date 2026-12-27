@@ -641,6 +641,9 @@ export interface MockEngine extends Engine, CrewControls, TerminalControls, Timb
 	 * "failed" decides both. See ./mock-sync.ts for what each one acts out.
 	 */
 	endSyncActions(ending: SyncEnding): void;
+	/** Hold every sync action until `releaseSyncActions`, as a slow remote would. */
+	holdSyncActions(): void;
+	releaseSyncActions(): void;
 	/** Every sync action asked for, in order. */
 	syncActionRequests(): SyncActionRequest[];
 	/**
@@ -1650,6 +1653,8 @@ export function createMockEngine(
 	const pausedRebases = new Map<string, readonly string[]>();
 	const syncEndingOf: Record<SyncActionKind, SyncEnding> = { pull: "pulled", push: "pushed" };
 	const syncRequests: SyncActionRequest[] = [];
+	let syncGate: PromiseWithResolvers<void> | null = null;
+	const syncHeld = () => syncGate?.promise;
 	let pullRequestEnding: PullRequestEnding = "created";
 	const headSubjects = new Map<string, string | null>();
 	const branchLists = new Map<string, BranchSuggestion[] | null>();
@@ -2222,6 +2227,7 @@ export function createMockEngine(
 			syncRequests.push(structuredClone(request));
 			if (!isSyncActionKind(request.action)) return syncNotRun("pull", "The request names no sync action this app knows.");
 			if (commandMilliseconds > 0) await new Promise(resolve => setTimeout(resolve, commandMilliseconds));
+			await syncHeld();
 			// As the main process does: a repository from the list, and a worktree it lists with its folder there.
 			const repository = current.find(candidate => candidate.path === request.repository && candidate.available);
 			if (!repository) return syncNotRun(request.action, `${request.repository} is not a repository in this app's list.`);
@@ -2358,6 +2364,13 @@ export function createMockEngine(
 			for (const action of actionsOfEnding(next)) syncEndingOf[action] = next;
 		},
 		syncActionRequests: () => structuredClone(syncRequests),
+		holdSyncActions() {
+			syncGate ??= Promise.withResolvers<void>();
+		},
+		releaseSyncActions() {
+			syncGate?.resolve();
+			syncGate = null;
+		},
 		endRebaseResults(next) {
 			// Called from the browser console too, where nothing checks the word.
 			if (!isRebaseEnding(next)) throw new Error(`Unknown ending: ${String(next)}`);

@@ -138,7 +138,7 @@ export function SyncActionDialog({ request }: { request: Extract<DialogRequest, 
 			submission={syncDialogSubmission(ended, submissionState)}
 			{...(offerSkip ? { skipChoice: { repository: repositoryName, checked: skipTicked, onChange: setSkipTicked } } : {})}
 			onSubmit={run}
-			onClose={() => store.closeDialog()}
+			onClose={() => request.ended === undefined ? store.closeDialog() : closeAndFocusRow(store, path)}
 		/>
 	);
 }
@@ -155,10 +155,10 @@ function useSkipChoice(request: SyncRequest, pull: AppState["preferences"]["pull
 	return { offerSkip, skipTicked, setSkipTicked, skipSaved, setSkipSaved };
 }
 
-/** Closes the dialog once the action worked. */
+/** Closes the dialog once the action worked, or a refusal of a pull that ran without it was read. */
 function closeAndFocusRow(store: AppStore, path: string) {
 	store.closeDialog();
-	// The control that opened the dialog is gone once the branch caught up, so the keyboard goes to the row instead of nowhere.
+	// The control the keyboard was on is gone once the branch caught up, or with a pull's mark, so it goes to the row instead of nowhere.
 	setTimeout(() => {
 		if (path !== "" && (document.activeElement === null || document.activeElement === document.body)) focusWorktreeRow(path);
 	}, 0);

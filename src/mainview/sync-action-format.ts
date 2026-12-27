@@ -115,6 +115,26 @@ export function describeSyncControls(worktree: Worktree, options: SyncOptions = 
 	});
 }
 
+/** The row's mark of a running pull where no count stands for it: no count, only the turning mark. */
+export function pullingControl(worktree: Worktree): SyncControl {
+	const name = worktreeLabel(worktree);
+	// The list may be read again while the pull runs, and no longer name an upstream.
+	const from = worktree.sync?.kind === "tracking" ? `Pulling ${worktree.sync.upstream} into ${name}` : `Pulling into ${name}`;
+	return { action: "pull", text: "", label: from, title: `${from}.`, opensDialog: false, busy: true };
+}
+
+/**
+ * `describeSyncControls`, plus the mark of a pull that runs where no Pull
+ * control applies: one started from a menu or the palette, or one whose
+ * branch caught up before the pull ended. Only the sidebar's row asks this,
+ * so menus and the palette never list it.
+ */
+export function describeRowSyncControls(worktree: Worktree, options: SyncOptions = ASKING_SYNC): SyncControl[] {
+	const controls = describeSyncControls(worktree, options);
+	if (!options.pulling || controls.some(control => control.action === "pull")) return controls;
+	return [pullingControl(worktree), ...controls];
+}
+
 /** One sync action offered in a menu or the palette. */
 export interface SyncMenuEntry {
 	action: SyncActionKind;
