@@ -41,7 +41,8 @@ export const limitOf = (state: Pick<DispatchState, "limit"> | undefined) => stat
 
 /** The words around the limit in the board's header: the one workflow every dispatched worker runs is named. */
 export function limitWords(state: Pick<DispatchState, "workers"> | undefined): { workflow: string | null; before: string } {
-	const workflows = new Set((state?.workers ?? []).map(worker => worker.workflow));
+	// One added to the plan that Dispatch did not make (issue 1341) runs no workflow of Dispatch's.
+	const workflows = new Set((state?.workers ?? []).flatMap(worker => worker.added === "outside" ? [] : [worker.workflow]));
 	const [only] = workflows;
 	return workflows.size === 1 && typeof only === "string" ? { workflow: only, before: "at most" } : { workflow: null, before: "At most" };
 }

@@ -190,7 +190,8 @@ function ended(entry: ScorecardEntry, state: "merged" | "closed", sawOpen: boole
 export function withSeenPull(entries: readonly ScorecardEntry[], records: WorkerRecords, seen: SeenPull, now: string): ScorecardEntry[] {
 	const worker = records.workers.find(each => each.worktree === seen.worktree);
 	const known = entries.find(entry => entry.url === seen.pull.url);
-	if (worker === undefined || isRacing(worker) || known?.state === "skipped" || known?.state === "merged") {
+	// One added to the plan that Dispatch did not make (issue 1341) is not counted.
+	if (worker === undefined || worker.added === "outside" || isRacing(worker) || known?.state === "skipped" || known?.state === "merged") {
 		return known === undefined ? [...entries] : withEntry(entries, withWorkerFacts(known, records, entries));
 	}
 	const state = stateOf(seen.pull.state);

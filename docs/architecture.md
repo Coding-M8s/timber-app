@@ -12772,6 +12772,20 @@ reads the plan file and says what a plan, a row, and a delegation are, and
 - **The card** is `components/CrewPlanCard.tsx`, with its words and commands in
   `src/mainview/crew-plan-format.ts` (pure). The commands come from
   `dispatchWorktreeRequest`, which the runner creates the worktree with.
+- **Added workers (issue 1341).** `Engine.changeCrewWorkers` adds or removes,
+  and only the window asks it. `src/shared/crew-added.ts` (pure) says who may
+  be added (`judgeAdd`, which the card and the runner both ask) and what is
+  saved. An added worker is the two records a delegation makes, so
+  everything that reads delegations needs nothing new: a `CrewRow` with
+  `added` and `delegatedBy` "added", and a `DispatchedWorker` with
+  `delegated`. The row keeps what it said before, for "Remove from plan",
+  until a later plan is approved: that task belongs to the plan replaced.
+  `DispatchedWorker.added` says whether Dispatch made the worker:
+  `"outside"` ones are records of nothing Dispatch started, so they hold no
+  place (`holds` in `dispatch-runner.ts`), name no workflow, and are left out
+  of the scorecard. Adding saves all the named workers in one change, or
+  none. Removing also drops the orchestrator's waiting follow-ups
+  (`FollowUpRunner.dropFromOrchestrator`), in the follow-up runner's turn.
 
 ### Follow-ups
 

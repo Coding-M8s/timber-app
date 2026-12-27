@@ -27,7 +27,7 @@ function card(change: Partial<CrewPlanViewProps> & { view: CrewPlanView }): stri
 		<CrewPlanBoard
 			dispatches={undefined} draft={{ rows: change.view.proposed?.rows ?? [], comment: "" }} busy={false} failure={null}
 			agents={[{ name: "Codex", command: "codex" }]} locations={null} signIns={null} kinds={{}} lists={{}}
-			onDraft={nothing} onApprove={nothing} onSendBack={nothing} onClear={nothing} onAsk={nothing} onPause={nothing}
+			onDraft={nothing} onApprove={nothing} onSendBack={nothing} onClear={nothing} onRemoveAdded={nothing} onAsk={nothing} onPause={nothing}
 			{...change}
 		/>,
 	);

@@ -5,7 +5,10 @@ import { type CrewPlanParts, createCrewPlanRunner } from "../src/shared/crew-pla
 import type { Role } from "../src/shared/crews";
 import { dispatchWorktreeRequest } from "../src/shared/dispatch";
 import type { IssueCreateRequest, IssueCreateResult } from "../src/shared/issue-create";
-import type { WorktreeCommandResult } from "../src/shared/model";
+import type { Worktree, WorktreeCommandResult } from "../src/shared/model";
+import type { PullRequestEntry } from "../src/shared/pull-requests";
+import type { TerminalSession } from "../src/shared/terminal";
+import { ADDED_BRIEF, NOT_ADDED, addedNote } from "../src/shared/crew-added";
 import { REPOSITORY, issue, linked, listedIssue, made, madeFix, pathOf, setUp, settle, unlinked } from "./support/dispatch-scene";
 import type { AgentId } from "../src/shared/agent-registry";
 import type { FollowUpSession } from "../src/shared/follow-up";
@@ -40,6 +43,10 @@ function scene(options: SceneOptions = {}) {
 	// Where each `send` went, and the agents it is judged by, changed by a test.
 	const sent: OrchestratorFollowUp[] = [];
 	const running = { sessions: new Map<string, FollowUpSession[]>(), asleep: false, followUpsOff: [] as AgentId[], fails: null as string | null };
+	const dropped: string[] = [];
+	const pullRequests: PullRequestEntry[] = [];
+	const reports = new Map<string, string>();
+	let plans = 0;
 	const parts: CrewPlanParts = {
 		saved: dispatch.parts.saved,
 		get dispatch() { return dispatch.runner; },
@@ -80,7 +87,18 @@ function scene(options: SceneOptions = {}) {
 				await dispatch.parts.saved.change(repository, saved => ({ ...saved, followUps: [...saved.followUps ?? [], { id: send.id, worktree: send.worktree, from: "orchestrator", text: send.text }] }));
 				return null;
 			},
+			dropFromOrchestrator: async (_repository, worktree) => void dropped.push(worktree),
 		},
+		arenas: repository => dispatch.parts.arenas.list(repository),
+		terminals: () => dispatch.sessions,
+		readPullRequests: async () => {
+			const list = { ok: true as const, worktrees: pullRequests };
+			dispatch.runner.pullRequestsRead(REPOSITORY, list);
+			crew.pullRequestsRead(REPOSITORY, list);
+			return list;
+		},
+		reportOf: worktree => reports.get(worktree),
+		newId: () => `plan-${(plans += 1)}`,
 		sessions: worktree => running.sessions.get(worktree) ?? [],
 		asleep: async () => running.asleep,
 		tell: view => void views.push(view),
@@ -99,7 +117,7 @@ function scene(options: SceneOptions = {}) {
 	};
 	const view = async () => (await crew.read(REPOSITORY))!;
 	return {
-		dispatch, issues, views, questions, alive, asking, state, ask, view, sent, running,
+		dispatch, issues, views, questions, alive, asking, state, ask, view, sent, running, dropped, pullRequests, reports,
 		get crew() { return crew; },
 		/** Quit and open the app again: the plan and the queue are what was saved. */
 		restart() {
@@ -119,6 +137,31 @@ function scene(options: SceneOptions = {}) {
 			return answer;
 		},
 		delegate: (worker: string, text: string, more: object = {}) => ask({ command: "delegate", worker, text, ...more }),
+		/** A worktree made outside Dispatch, with agents running in it. */
+		start(worktree: Worktree, ...agents: string[]) {
+			dispatch.worktrees.push(worktree);
+			const sessions = agents.map((name, at) => ({ id: `${worktree.branch}-${at}`, repository: REPOSITORY, path: worktree.path, worktree: worktree.id, kind: "agent", name, state: { kind: "running" }, status: null }) as unknown as TerminalSession);
+			dispatch.sessions.push(...sessions);
+			running.sessions.set(worktree.path, sessions.map((session, at) => ({ id: session.id, agent: "codex", name: agents[at]!, conversation: null, block: null, state: null, worked: false, asks: false })));
+			return sessions;
+		},
+		async add(...worktrees: string[]) {
+			const answer = await crew.changeWorkers({ repository: REPOSITORY, change: { kind: "add", worktrees } });
+			await settle();
+			return answer;
+		},
+		async remove(worker: string) {
+			const answer = await crew.changeWorkers({ repository: REPOSITORY, change: { kind: "remove", worker } });
+			await settle();
+			return answer;
+		},
+		/** The next `wait`'s event, or null while there is none. */
+		async wait() {
+			const request = ask({ command: "wait" });
+			const reply = await request.run();
+			await crew.present(ORCHESTRATOR, new Set());
+			return reply === null ? null : reply.event as Record<string, unknown>;
+		},
 	};
 }
 
@@ -603,7 +646,7 @@ describe("wait and status", () => {
 		const { status } = (await one.ask({ command: "status" }).run()) as { status: Record<string, unknown> };
 		expect(status).toEqual({
 			schemaVersion: 1,
-			workers: [{ worker: "GH-12", state: "running", role: "implementer", agent: "Codex", model: null, questionId: null }],
+			workers: [{ worker: "GH-12", state: "running", role: "implementer", branch: "GH-12", agent: "Codex", model: null, questionId: null }],
 			queue: [], pullRequests: [], checks: [], limits: [],
 			plan: [{ worker: "GH-12", title: "Fix the port", brief: "Make the port 8080.", agent: "Codex", handedOut: true }],
 			paused: false,
@@ -1042,5 +1085,186 @@ describe("a race at approval (issue 1325)", () => {
 		expect((await one.delegate("GH-12", TASK.brief).run())!.reason).toBe("A race of 2 agents needs 2 places, and Workers at once is 1. Raise it or pick fewer agents.");
 		expect(one.dispatch.saved().queue).toEqual([]);
 		expect(one.dispatch.arenas.asked).toEqual([]);
+	});
+});
+
+describe("a worker added while it runs (issue 1341)", () => {
+	const PULL = (key: string, change: object = {}) => ({ path: pathOf(key), branch: `GH-${key}`, outcome: "found", pullRequest: { number: 7, url: "https://example.test/7", state: "open", headCommit: "abcdef1", checks: { summary: "passing", runs: [], pending: 0 }, ...change } }) as unknown as PullRequestEntry;
+
+	test("makes a plan of only it, handed out, and starts, types and closes nothing", async () => {
+		const one = scene();
+		one.start(linked("12"), "Claude Code");
+		expect(await one.add(pathOf("12"))).toEqual({ outcome: "done" });
+		expect((await one.view()).approved).toEqual({
+			id: "plan-1", goal: "",
+			rows: [{ id: 1, title: "GH-12", brief: ADDED_BRIEF, issue: { kind: "use", tracker: "github", key: "12" }, agent: "Claude Code", delegatedBy: "added", added: {} }],
+		});
+		expect(one.dispatch.saved().workers).toMatchObject([{ worktree: pathOf("12"), delegated: "GH-12", added: "outside", place: true }]);
+		expect([one.dispatch.created, one.dispatch.opened, one.sent]).toEqual([[], [], []]);
+		expect((await one.ask({ command: "status" }).run())!.status).toMatchObject({ workers: [{ worker: "GH-12", state: "running", agent: "Claude Code", role: "implementer" }], plan: [{ worker: "GH-12", handedOut: true }] });
+	});
+
+	test("takes no place", async () => {
+		const one = scene();
+		one.start(linked("12"), "Codex");
+		const before = (await one.dispatch.state()).taken;
+		await one.add(pathOf("12"));
+		expect((await one.dispatch.state()).taken).toBe(before);
+	});
+
+	test("joins an approved plan beside its tasks, and holds after a restart", async () => {
+		const one = await approved([FIX_TASK]);
+		one.start(linked("12"), "Codex");
+		expect(await one.add(pathOf("12"))).toEqual({ outcome: "done" });
+		one.restart();
+		expect((await one.view()).approved!.rows.map(row => [row.title, row.added])).toEqual([["Fix a typo", undefined], ["GH-12", {}]]);
+	});
+
+	test("that the plan already held keeps that task, which Remove puts back", async () => {
+		const one = await approved([TASK]);
+		const task = (await one.view()).approved!.rows[0]!;
+		one.start(linked("12"), "Claude Code");
+		expect(await one.add(pathOf("12"))).toEqual({ outcome: "done" });
+		expect((await one.view()).approved!.rows).toMatchObject([{ id: 1, title: "Fix the port", agent: "Claude Code", delegatedBy: "added" }]);
+		expect(await one.remove("GH-12")).toEqual({ outcome: "done" });
+		expect((await one.view()).approved!.rows).toEqual([task]);
+		expect(one.dispatch.saved().workers).toEqual([]);
+	});
+
+	test("is refused with why, and one refused adds none", async () => {
+		const one = scene();
+		one.start(linked("12"), "Codex");
+		one.start(linked("13"));
+		one.start(linked("14"), "Codex", "Claude Code");
+		one.start({ ...unlinked("own"), path: REPOSITORY }, "Codex");
+		one.start(unlinked("by-hand"), "Codex");
+		const why = async (...paths: string[]) => (await one.add(...paths) as { message?: string }).message;
+		expect(await why(pathOf("12"), pathOf("13"))).toBe(`GH-13: ${NOT_ADDED.none}`);
+		expect(await why(pathOf("14"))).toBe(`GH-14: ${NOT_ADDED.several}`);
+		expect(await why(REPOSITORY)).toBe(`own: ${NOT_ADDED.primary}`);
+		expect(await why("/w/by-hand")).toBe(`by-hand: ${NOT_ADDED.notWorker}`);
+		expect(await why("/w/gone")).toBe(NOT_ADDED.gone);
+		one.running.asleep = true;
+		expect(await why(pathOf("13"))).toBe(`GH-13: ${NOT_ADDED.asleep}`);
+		expect((await one.view()).approved).toBeNull();
+		expect(one.dispatch.saved().workers).toEqual([]);
+	});
+
+	test("is refused a second worktree of one issue, and delegate is refused for it", async () => {
+		const one = scene();
+		one.start(linked("12"), "Codex");
+		one.start({ ...linked("12"), id: "/w/again", path: "/w/again", branch: "again" }, "Codex");
+		await one.add(pathOf("12"));
+		expect(await one.add("/w/again")).toEqual({ outcome: "refused", message: `again: GH-12 is the worker in ${pathOf("12")} already.` });
+		expect(await one.delegate("GH-12", "Do it.").run()).toMatchObject({ outcome: "refused", reason: "GH-12 has a worker already. Ask the person." });
+		expect(one.dispatch.created).toEqual([]);
+	});
+
+	test("has its questions and its finish told, each once, with no report said", async () => {
+		const one = scene();
+		const [session] = one.start(linked("12"), "Codex");
+		one.questions.push({ session: session!.id, id: "q1", repository: REPOSITORY, path: pathOf("12"), worktree: pathOf("12"), text: "Which port?" } as CrewQuestion);
+		await one.add(pathOf("12"));
+		expect(await one.wait()).toMatchObject({ type: "question", worker: "GH-12", text: "Which port?" });
+		expect(await one.wait()).toBeNull();
+		one.dispatch.sessions.splice(0);
+		one.dispatch.runner.terminalChanged({ id: session!.id, session: null });
+		await settle();
+		const finished = await one.wait();
+		expect(finished).toMatchObject({ type: "finished", worker: "GH-12" });
+		expect(finished!.text).toEndWith("It left no report.");
+		expect(await one.wait()).toBeNull();
+	});
+
+	test("with a pull request already is told of once, with the report it wrote, and its failing checks are not sent", async () => {
+		const one = scene();
+		one.pullRequests.push(PULL("12", { checks: { summary: "failing", runs: [{ name: "test", status: "failing", url: null }], pending: 0 } }));
+		one.reports.set(pathOf("12"), "Done.");
+		one.start(linked("12"), "Codex");
+		await one.add(pathOf("12"));
+		expect((await one.ask({ command: "status" }).run())!.status).toMatchObject({ workers: [{ worker: "GH-12", branch: linked("12").branch }], pullRequests: [{ worker: "GH-12", number: 7 }] });
+		expect(await one.wait()).toMatchObject({ type: "finished", worker: "GH-12", report: "Done.", pullRequest: { number: 7 } });
+		expect(await one.wait()).toBeNull();
+		expect(one.dispatch.saved().checkReturns).toEqual([{ worktree: pathOf("12"), pull: 7, tries: 0, commits: [{ commit: "abcdef1", sent: [] }] }]);
+	});
+
+	test("is sent a follow-up by the plan's rules", async () => {
+		const one = scene();
+		one.start(linked("12"), "Codex");
+		await one.add(pathOf("12"));
+		await one.ask({ command: "send", worker: "GH-12", text: "Also fix the test." }).run();
+		expect(one.sent).toMatchObject([{ worktree: pathOf("12"), agent: "Codex", why: null }]);
+	});
+
+	test("removed, is heard of no more, and nothing of it stops", async () => {
+		const one = scene();
+		const [session] = one.start(linked("12"), "Codex");
+		await one.add(pathOf("12"));
+		const before = one.dispatch.told.at(-1)!;
+		expect(await one.remove("GH-12")).toEqual({ outcome: "done" });
+		// Dispatch's state from before the Remove.
+		one.crew.dispatchTold(before);
+		await settle();
+		expect([one.dispatch.saved().workers, one.dispatch.saved().crewPlan, one.dropped]).toEqual([[], { asks: [], replies: [], events: [], running: [], reported: [], asked: [], passed: [] }, [pathOf("12")]]);
+		expect(one.dispatch.sessions).toEqual([session!]);
+		one.dispatch.sessions.splice(0);
+		one.dispatch.runner.terminalChanged({ id: session!.id, session: null });
+		await settle();
+		expect(await one.wait()).toBeNull();
+		expect(await one.remove("GH-12")).toEqual({ outcome: "refused", message: "GH-12 was not added to the plan." });
+	});
+
+	test("removed, is not told of a failure from before", async () => {
+		const one = scene();
+		one.start(linked("12"), "Codex");
+		await one.add(pathOf("12"));
+		const before = one.dispatch.told.at(-1)!;
+		await one.remove("GH-12");
+		one.crew.dispatchTold({ ...before, workers: [], failures: [{ ...issue("12"), kind: "agent", message: "It did not start.", worktree: pathOf("12"), delegated: "GH-12" }] } as never);
+		await settle();
+		expect(one.dispatch.saved().crewPlan!.events).toEqual([]);
+	});
+
+	test("removed, mutes no worker handed out later at the same path", async () => {
+		const one = await approved([TASK]);
+		one.start(linked("12"), "Codex");
+		await one.add(pathOf("12"));
+		await one.remove("GH-12");
+		one.dispatch.worktrees.splice(0);
+		one.dispatch.sessions.splice(0);
+		await one.delegate("GH-12", TASK.brief).run();
+		const [worker] = one.dispatch.saved().workers;
+		expect(worker).toMatchObject({ worktree: pathOf("12"), delegated: "GH-12" });
+		for (const session of one.dispatch.sessions.splice(0)) one.dispatch.runner.terminalChanged({ id: session.id, session: null });
+		await settle();
+		expect(await one.wait()).toMatchObject({ type: "finished", worker: "GH-12" });
+	});
+
+	test("that Dispatch started goes back to what it was when removed or the plan is cleared", async () => {
+		const one = scene();
+		await one.dispatch.dispatch(issue("12"));
+		await settle();
+		const [before] = one.dispatch.saved().workers;
+		one.running.sessions.set(pathOf("12"), [{ id: "s1", agent: "codex", name: "Codex", conversation: null, block: null, state: null, worked: false, asks: false }]);
+		one.dispatch.sessions.forEach(session => void Object.assign(session, { status: null }));
+		expect(await one.add(pathOf("12"))).toEqual({ outcome: "done" });
+		expect(one.dispatch.saved().workers).toMatchObject([{ delegated: "GH-12", added: "dispatch" }]);
+		const { id: planId } = (await one.view()).approved!;
+		expect(await one.crew.decide({ repository: REPOSITORY, planId, decision: "clear" })).toEqual({ outcome: "done" });
+		expect(one.dispatch.saved().workers).toEqual([before!]);
+		expect((await one.view()).approved).toBeNull();
+	});
+
+	test("is kept by a plan approved later, which says so and drops a task for the same worker", async () => {
+		const one = scene();
+		one.start(linked("12"), "Codex");
+		await one.add(pathOf("12"));
+		const { proposed, request } = await one.propose(FIX_TASK, TASK);
+		expect(addedNote(await one.view())).toBe("Approving keeps the workers you added: GH-12. It drops the proposed task for the same: Fix the port.");
+		expect(await one.approve(proposed.id)).toEqual({ outcome: "done" });
+		expect((await one.view()).approved!.rows.map(row => [row.id, row.title, row.added !== undefined])).toEqual([[1, "Fix a typo", false], [3, "GH-12", true]]);
+		const reply = await request.run();
+		expect(reply!.decision).toBe("changed");
+		expect(String(reply!.text)).not.toContain("GH-12");
 	});
 });

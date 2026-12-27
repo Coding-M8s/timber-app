@@ -426,6 +426,22 @@ describe("a follow-up of the orchestrator's", () => {
 		expect(at.typed).toHaveLength(kind === "send" ? 1 : 0);
 	});
 
+	test("is dropped, with its answer, when the person removes the worker from the plan (issue 1341)", async () => {
+		const at = await scene();
+		await at.write("Mine.");
+		await at.enter();
+		at.typed.length = 0;
+		await send(at, "No plan is approved.", "r1");
+		await at.runner.dropFromOrchestrator(REPOSITORY, WORKTREE);
+		expect(at.saved()).toEqual([]);
+		expect(at.dispatch.saved().crewPlan!.replies).toEqual([{ id: "r1", session: "orchestrator", text: crewRefusalFile("r1", "The person removed the worker from the plan.") }]);
+		// The person's own waiting message stays.
+		await at.becomes("busy");
+		await at.write("Still mine.");
+		await at.runner.dropFromOrchestrator(REPOSITORY, WORKTREE);
+		expect(at.saved()).toMatchObject([{ from: "person", text: "Still mine." }]);
+	});
+
 	test("is refused when too many wait or it cannot be saved", async () => {
 		const at = await scene();
 		at.state.failSave = true;

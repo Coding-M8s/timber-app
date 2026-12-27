@@ -104,6 +104,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		readOrchestrator: async () => null,
 		decideCrewPlan: async () => ({ outcome: "done" }),
 		decideCrewTask: async () => ({ outcome: "done" }),
+		changeCrewWorkers: async () => ({ outcome: "done" }),
 		pauseCrew: async () => ({ outcome: "done" }),
 		readFollowUps: async () => null,
 		changeFollowUp: async () => ({ outcome: "done" }),

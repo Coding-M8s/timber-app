@@ -57,7 +57,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
@@ -128,7 +128,7 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	/** The questions agents ask with `timber crew ask` (issue 1235, ./crew.ts). */
 	crew: Pick<CrewAsks, "questions" | "answer">;
 	/** The orchestrator's plan (issue 1238, ../shared/crew-plan-runner.ts). */
-	crewPlans: Pick<CrewPlanRunner, "read" | "decide" | "decideAsk" | "pause">;
+	crewPlans: Pick<CrewPlanRunner, "read" | "decide" | "decideAsk" | "changeWorkers" | "pause">;
 	/** The follow-ups that wait for workers (issue 1239, ../shared/follow-up-runner.ts). */
 	followUps: Pick<FollowUpRunner, "read" | "change">;
 	workerLimits: Pick<WorkerLimitRunner, "read" | "change">;
@@ -292,6 +292,7 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 		readCrewPlan: repository => parts.crewPlans.read(repository),
 		decideCrewPlan: decision => parts.crewPlans.decide(decision),
 		decideCrewTask: decision => parts.crewPlans.decideAsk(decision),
+		changeCrewWorkers: request => parts.crewPlans.changeWorkers(request),
 		pauseCrew: request => parts.crewPlans.pause(request),
 		readFollowUps: repository => parts.followUps.read(repository),
 		changeFollowUp: request => parts.followUps.change(request),

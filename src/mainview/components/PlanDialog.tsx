@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ADD_EXPLANATION } from "../../shared/crew-added";
 import type { IssueRef } from "../../shared/dispatch";
 import { sameIssue } from "../../shared/dispatch";
 import type { IssueTracker, Repository } from "../../shared/model";
@@ -6,12 +7,15 @@ import { GOAL_LIMIT, type OrchestratorPlan, orchestratorPrompt, readPlan } from 
 import { boardTracker, describeTruncated } from "../issue-board-format";
 import { issueKeyLabel } from "../issue-format";
 import { ORCHESTRATOR_TEXT, PLAN_BOX_TEXT, type OrchestratorTarget, type OrchestratorTile } from "../orchestrator-format";
+import { describeWorkerIssue } from "../orchestration-format";
+import { MEMBERSHIP_TEXT, type Membership, membershipOf } from "../plan-membership-format";
 import { emptyBoard } from "../store/issue-board";
 import { useAppState, useStore, useSubmission } from "../store/react";
 import { type AppState, sessionsOf } from "../store/state";
 import type { SubmissionOutcome } from "../store/submission";
 import { dispatchBody, noIssuesPart, trackerField } from "./DispatchDialog";
 import { OperationDialog } from "./OperationDialog";
+import { workersIn } from "./OrchestrationBoard";
 import { orchestratorIn } from "./Orchestrator";
 
 export { PLAN_BOX_TEXT as PLAN_TEXT };
@@ -112,6 +116,69 @@ function notes(tile: OrchestratorTile, changed: boolean) {
 	];
 }
 
+/** A worker that runs, as the Plan box lists it. */
+export interface RunningWorker {
+	path: string;
+	label: string;
+	name: string;
+	membership: Membership;
+}
+
+/** Why a listed worker has no tick to give. */
+const whyNoTick = (membership: Membership) => membership.kind === "added" ? MEMBERSHIP_TEXT.added : membership.kind === "not" ? membership.why : null;
+
+/** The board's workers with a tick each (issue 1341), what adding one means, and its own button: nothing of it goes to the orchestrator. */
+export function RunningWorkers({ workers, busy, failure, onAdd }: { workers: readonly RunningWorker[]; busy: boolean; failure: string | null; onAdd: (worktrees: string[]) => void }) {
+	const [ticked, setTicked] = useState<string[]>([]);
+	// One that can be added no more is no longer ticked.
+	const chosen = ticked.filter(path => workers.some(worker => worker.path === path && worker.membership.kind === "addable"));
+	if (workers.length === 0) return null;
+	return (
+		<fieldset className="plan-workers">
+			<legend className="field-label">{MEMBERSHIP_TEXT.running}</legend>
+			<ul className="plan-issues" aria-label={MEMBERSHIP_TEXT.running}>
+				{workers.map(({ path, label, name, membership }) => {
+					const why = whyNoTick(membership);
+					return (
+						<li key={path}>
+							<label>
+								<input type="checkbox" disabled={why !== null} checked={chosen.includes(path)} onChange={event => setTicked(event.target.checked ? [...chosen, path] : chosen.filter(other => other !== path))} />
+								<span><span className="dispatch-key">{label}</span> {name}{why !== null && <span className="plan-worker-why">{why}</span>}</span>
+							</label>
+						</li>
+					);
+				})}
+			</ul>
+			<p className="dialog-note">{ADD_EXPLANATION}</p>
+			<button type="button" className="button" disabled={busy || chosen.length === 0} onClick={() => onAdd(chosen)}>{MEMBERSHIP_TEXT.add}</button>
+			{failure !== null && <p className="dialog-note" role="alert">{failure}</p>}
+		</fieldset>
+	);
+}
+
+/** The running workers of a repository, and the press that adds the ticked ones to the plan. */
+function AddRunning({ repository }: { repository: string }) {
+	const store = useStore();
+	const state = useAppState();
+	const [busy, setBusy] = useState(false);
+	const [failure, setFailure] = useState<string | null>(null);
+	useEffect(() => {
+		void store.readCrewPlan(repository);
+	}, [store, repository]);
+	const workers = workersIn(state, repository).flatMap(worker => {
+		const membership = membershipOf(state, repository, worker.worktree);
+		return membership === null ? [] : [{ path: worker.worktree.path, label: describeWorkerIssue(worker), name: worker.name, membership }];
+	});
+	const add = async (worktrees: string[]) => {
+		setBusy(true);
+		setFailure(null);
+		const answer = await store.changeCrewWorkers({ repository, change: { kind: "add", worktrees } });
+		setBusy(false);
+		if (answer.outcome === "refused") setFailure(answer.message);
+	};
+	return <RunningWorkers workers={workers} busy={busy} failure={failure} onAdd={worktrees => void add(worktrees)} />;
+}
+
 /**
  * The Plan box (issue 1229), from the orchestrator's tile: tick open issues,
  * describe a goal, or both, read what will be sent, and send it. It goes to
@@ -157,6 +224,7 @@ export function PlanDialog({ repository }: { repository: Repository }) {
 			</label>
 			{trackerField(list.trackers, list.tracker, list.setPicked)}
 			{issueList(list, plan, tick, () => store.openDialog({ kind: "settings", section: "repository", repository: path, group: "tracking" }))}
+			<AddRunning repository={path} />
 			{notes(tile, changed).map(note => <p key={note} className="dialog-note">{note}</p>)}
 			{!read.ok && <p className="dialog-note" role="status">{empty ? PLAN_BOX_TEXT.empty : read.message}</p>}
 			{read.ok && (

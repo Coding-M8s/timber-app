@@ -2478,6 +2478,44 @@ started before you approve.
   and approved on a screen of its own (issue 1243; see Phone orchestration
   below). "Clear plan" stays on the desktop.
 
+#### Workers that already run
+
+A worker you started yourself, with Start work, Dispatch, or `timber new`
+outside the board, can join the orchestrator's plan (issue 1341). "Add to
+plan" is on its card, and the Plan box lists the workers with a tick each.
+Before the press the app says what the orchestrator may do with it from then
+on. Adding closes, restarts, and types nothing, and changes nothing in the
+worktree.
+
+- **It joins as a task already handed out.** With no approved plan, adding
+  makes one that holds only the added workers. `timber crew status` lists it
+  with its agent, branch, and pull request. `timber crew wait` gives its
+  questions and its finish, each once, a finish or pull request it had already
+  included. `timber crew send` follows the same rules as for any worker, and
+  an open question it already had can be answered by you or the orchestrator,
+  whichever is first. Delegating its issue again is refused.
+- **What the plan does for its tasks, it does for this one.** The app sends it
+  the pull request's later failing checks, and where the plan has a reviewer,
+  reviews its pull request, which can start soon after the add. Checks that
+  already failed are not sent by the add.
+- **Places.** A worker counts toward "Workers at once" as it did before. One
+  Dispatch did not start never takes a place for itself, also when you send it
+  a follow-up. A reviewer of it takes one, as any reviewer does.
+- **Not offered,** with the reason on the card and in the Plan box: the
+  orchestrator's own checkout, an arena's attempt, a worktree with no agent,
+  with an agent asleep, with more than one agent, or with an agent typed into
+  a terminal. A worktree linked to no issue that Dispatch did not make, such
+  as `timber new` with a plain branch name, is no worker and has no card.
+- **A new plan keeps them.** A proposed plan's card says which added workers
+  approving keeps, and which proposed tasks it drops as the same work. The
+  orchestrator is then told the plan was changed.
+- **"Remove from plan"** is on its card and on its row in the plan, which is
+  also there once its worktree is gone. It stops nothing: the worker runs on,
+  and the orchestrator hears no more of it. Its messages that were still
+  waiting are dropped, and a review of it that was open is closed.
+- **Phones** show an added task and the note on a new plan. Adding and
+  removing stay on the desktop.
+
 ### Follow-ups
 
 You can send a worker that already started something more to do (issue 1239).

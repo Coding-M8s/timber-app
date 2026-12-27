@@ -81,6 +81,12 @@ export interface FollowUpRunner {
 	dropWaits(repository: string, worktree: string): Promise<void>;
 	/** Queue the orchestrator's message. Answers why not, or null. */
 	fromOrchestrator(repository: string, send: OrchestratorFollowUp): Promise<string | null>;
+	/**
+	 * Drop the orchestrator's messages that wait for a worker the person took
+	 * out of its plan (issue 1341), answering each. One whose text may be in
+	 * the input already is left for the person.
+	 */
+	dropFromOrchestrator(repository: string, worktree: string): Promise<void>;
 	/** Type what can be typed now, and tell where each stands. */
 	look(repository: string): Promise<void>;
 	/** Look at every repository. */
@@ -473,6 +479,15 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 			const dropped = (saved: SavedDispatches) => withoutResetWaits(saved, worktree, now(), inFlight);
 			const saved = await parts.saved.read(repository);
 			if (followUpsOf(dropped(saved)).length === followUpsOf(saved).length) return;
+			await change(repository, dropped);
+			await lookNow(repository);
+		}),
+		dropFromOrchestrator: (repository, worktree) => turn(repository, async () => {
+			const waits = (entry: FollowUp) => entry.from === "orchestrator" && entry.worktree === worktree && !inFlight.has(entry.id) && problemOf(entry) === undefined;
+			const dropped = (saved: SavedDispatches) => followUpsOf(saved).filter(waits).reduce(
+				(next, entry) => answered(withoutFollowUps(next, each => each.id === entry.id), entry, crewRefusalFile(entry.id, "The person removed the worker from the plan.")), saved);
+			const saved = await parts.saved.read(repository);
+			if (!followUpsOf(saved).some(waits)) return;
 			await change(repository, dropped);
 			await lookNow(repository);
 		}),

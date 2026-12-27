@@ -46,6 +46,17 @@ export function crewSuite(engineName: string, factory: EngineFactory): void {
 			expect(await readOnly(() => engine().pauseCrew({ repository: "/not/listed", paused: true }))).toEqual({ outcome: "refused", message: "That repository is not in this app's list." });
 		});
 
+		test("a worktree with no agent is not added to the plan, and nothing is removed that was not added", async () => {
+			const { primary: repository, linked: worktree } = scene();
+			const add = (path: string) => readOnly(() => engine().changeCrewWorkers({ repository, change: { kind: "add", worktrees: [path] } }));
+			expect(await add(worktree)).toMatchObject({ outcome: "refused" });
+			expect(await add(repository)).toMatchObject({ outcome: "refused", message: expect.stringContaining("It is the orchestrator's own checkout.") });
+			expect(await readOnly(() => engine().changeCrewWorkers({ repository, change: { kind: "remove", worker: "GH-12" } }))).toEqual({ outcome: "refused", message: "GH-12 was not added to the plan." });
+			expect(await readOnly(() => engine().changeCrewWorkers({ repository: "/not/listed", change: { kind: "remove", worker: "GH-12" } })))
+				.toEqual({ outcome: "refused", message: "That repository is not in this app's list." });
+			expect((await engine().readCrewPlan(repository))!.approved).toBeNull();
+		});
+
 		test("a worktree with no agent has no plan limit to act on, and a change there is refused", async () => {
 			const { primary: repository, linked: worktree } = scene();
 			expect(await readOnly(() => engine().readWorkerLimits(repository))).toEqual({ repository, workers: [] });

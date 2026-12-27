@@ -159,6 +159,8 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 	};
 	const asleep = asleepAmong(() => machine.sleeping());
 	const orchestratorAsleep = asleepAmong(() => machine.sleepingOrchestratorWorktrees());
+	/** The last report written in each worktree, for a worker added to the plan after it wrote one (issue 1341). */
+	const reports = new Map<string, { repository: string; report: string }>();
 	const openBriefed = (request: OpenTerminalRequest, brief: string) => machine.open(request, { kind: "prompt", text: brief, brief: true });
 
 	const dispatches: DispatchRunner = createDispatchRunner({
@@ -241,9 +243,13 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 	});
 
 	const crewPlans: CrewPlanRunner = createCrewPlanRunner({
-		saved, includes, find, elsewhere, programOf, planFor, questions, sessions, asleep,
+		saved, includes, find, elsewhere, programOf, planFor, questions, sessions, asleep, newId,
 		dispatch: dispatches,
 		followUps,
+		arenas: repository => machine.arenas.list(repository),
+		terminals: () => machine.sessions(),
+		readPullRequests: repository => readPullRequests(repository),
+		reportOf: worktree => reports.get(worktree)?.report,
 		followUpsOff: async () => (await preferences()).agentFollowUpsOff,
 		agents: async () => (await preferences()).agents,
 		signInKinds: async () => (await preferences()).agentSignInKinds,
@@ -366,6 +372,11 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 		listed(listedNow, forgotten = []) {
 			for (const path of forgotten) dispatches.workersChanged(path);
 			dispatches.listed(listedNow);
+			// A worktree made again at a path gone before is another worker's.
+			for (const { path, failure, worktrees } of listedNow) {
+				if (failure !== null) continue;
+				for (const [worktree, said] of reports) if (said.repository === path && !worktrees.some(each => each.path === worktree)) reports.delete(worktree);
+			}
 		},
 		repositoryRemoved: repository => dispatches.forget(repository),
 		crew: {
@@ -373,7 +384,10 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 			present: (caller, ids) => crewPlans.present(caller, ids),
 			judge: question => crewPlans.judge(question),
 			answered: ({ repository, path, id, text: question }, by, text) => dispatches.said(repository, path, { lastAnswer: workerAnswer({ id, by, question, text }) }),
-			report: ({ repository, path }, report) => dispatches.said(repository, path, { report }),
+			report({ repository, path }, report) {
+				reports.set(path, { repository, report });
+				return dispatches.said(repository, path, { report });
+			},
 		},
 	};
 }

@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { PLAN_TEXT } from "../src/mainview/crew-plan-format";
+import { MEMBERSHIP_TEXT } from "../src/mainview/plan-membership-format";
+import { ADD_EXPLANATION } from "../src/shared/crew-added";
 import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
 
 /*
@@ -106,5 +108,27 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the orche
 		await page.until(`!document.querySelector(${JSON.stringify(`${CARD} [aria-label="${PLAN_TEXT.asks}"]`)})`, "the question went");
 		expect(await reply(asked)).toMatchObject({ outcome: "refused" });
 		expect(await windowHeight()).toEqual([800, 800]);
+	});
+
+	test("a worker that runs is added from its card, after saying what that means, and removed", async () => {
+		await page.evaluate(`(async () => {
+			await ${ENGINE}.newWorktree({ repository: ${JSON.stringify(REPOSITORY)}, name: "github:41", base: null });
+			await ${STORE}.refresh();
+		})()`);
+		await page.until(`${STORE}.getState().repositories.find(one => one.path === ${JSON.stringify(REPOSITORY)}).worktrees.some(one => one.issue?.key === "41")`, "the worktree");
+		const path = await page.evaluate<string>(`${STORE}.getState().repositories.find(one => one.path === ${JSON.stringify(REPOSITORY)}).worktrees.find(one => one.issue?.key === "41").path`);
+		await page.evaluate(`${STORE}.openTerminal({ repository: ${JSON.stringify(REPOSITORY)}, worktree: ${JSON.stringify(path)}, cols: 80, rows: 24, agent: "Claude Code" })`);
+		const shown = (words: string) => `[...document.querySelectorAll(".card-plan button")].find(one => one.getAttribute("aria-label")?.startsWith(${JSON.stringify(`${words}: `)}) && one.getAttribute("aria-label").includes("41") && !one.disabled)`;
+		await page.until(shown(MEMBERSHIP_TEXT.add), "Add to plan");
+		await page.evaluate(`${shown(MEMBERSHIP_TEXT.add)}.click()`);
+		await page.until(shown(MEMBERSHIP_TEXT.confirm), "the confirmation");
+		expect(await page.evaluate<boolean>(`document.body.textContent.includes(${JSON.stringify(ADD_EXPLANATION)})`)).toBe(true);
+		await page.evaluate(`${shown(MEMBERSHIP_TEXT.confirm)}.click()`);
+		await page.until(`document.querySelector("${CARD}").textContent.includes(${JSON.stringify(PLAN_TEXT.added)})`, "the added task");
+		expect(await windowHeight()).toEqual([800, 800]);
+		await page.until(shown(MEMBERSHIP_TEXT.remove), "Remove from plan");
+		await page.evaluate(`${shown(MEMBERSHIP_TEXT.remove)}.click()`);
+		await page.until(`!document.querySelector("${CARD}").textContent.includes(${JSON.stringify(PLAN_TEXT.added)})`, "the task is gone");
+		expect(await page.evaluate<boolean>(`${STORE}.getState().terminals.some(one => one.path === ${JSON.stringify(path)} && one.state.kind === "running")`)).toBe(true);
 	});
 });

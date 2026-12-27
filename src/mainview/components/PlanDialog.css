@@ -43,3 +43,24 @@
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
+
+/* The workers that run, each with a tick to add it to the plan (issue 1341). */
+.plan-dialog .plan-workers {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.plan-workers .plan-issues {
+	align-self: stretch;
+}
+
+.plan-worker-why {
+	display: block;
+	color: var(--text-2);
+	font-size: 12px;
+}

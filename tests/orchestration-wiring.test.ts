@@ -19,7 +19,7 @@ import { REPOSITORY, issue, linked, pathOf, settle } from "./support/dispatch-sc
 /* Who hears which outside event, and how the runners are linked (issue 1331, ../src/shared/orchestration-wiring.ts). */
 
 const WORKTREE = pathOf("12");
-const LISTED = { path: REPOSITORY, available: true, worktrees: [linked("12")] } as unknown as Repository;
+const LISTED = { path: REPOSITORY, available: true, failure: null, worktrees: [linked("12")] } as unknown as Repository;
 
 const restores: (() => void)[] = [];
 afterEach(() => restores.splice(0).forEach(restore => restore()));
@@ -135,6 +135,17 @@ describe("who hears each outside event, in order", () => {
 		orchestration.listed([], [WORKTREE]);
 		orchestration.repositoryRemoved(REPOSITORY);
 		expect(asked).toEqual(["dispatch.resume", "dispatch.fetched", "dispatch.workersChanged", "dispatch.listed", "dispatch.forget"]);
+	});
+
+	test("a report is kept for a worker added later, until a listing no longer has its worktree (issue 1341)", () => {
+		const { orchestration, built } = noted();
+		const reportOf = () => built["plans"]!["reportOf"]!(WORKTREE as never);
+		orchestration.crew.report({ repository: REPOSITORY, path: WORKTREE } as never, "Done.");
+		orchestration.listed([LISTED]);
+		orchestration.listed([{ ...LISTED, failure: "Timber did not answer.", worktrees: [] } as never]);
+		expect(reportOf()).toBe("Done.");
+		orchestration.listed([{ ...LISTED, worktrees: [] } as never]);
+		expect(reportOf()).toBeUndefined();
 	});
 
 	test("what each runner tells reaches the others before or after the outside, as it did", () => {
