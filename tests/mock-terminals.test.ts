@@ -8,7 +8,9 @@ import type { ArenaLaunch } from "../src/shared/arenas";
 import { type LaunchPlace, type LaunchPlan, launchSessionStart } from "../src/shared/session-launch";
 import type { AgentSetting } from "../src/shared/agent";
 import { SLEEP_REFUSALS } from "../src/shared/sleep";
-import type { OpenTerminalRequest } from "../src/shared/terminal";
+import { pastEnter } from "./support/enter";
+import { until } from "./support/runtime";
+import type { OpenTerminalRequest, TerminalChange } from "../src/shared/terminal";
 import type { WorkflowList } from "../src/shared/workflows";
 
 const worktree = sampleRepositories[0]!.worktrees[1]!;
@@ -437,8 +439,73 @@ describe("the mock's follow-ups go by the same rules as the main process's (issu
 		expect(block()).toBeNull();
 		const settled: string[] = [];
 		expect(mock.followUp(id, "Fix it.", true, outcome => void settled.push(outcome))).toEqual({ outcome: "typed" });
-		await Bun.sleep(5);
-		expect([mock.pastedInto(id), settled]).toEqual([["Fix it."], ["entered"]]);
+		// Enter goes a moment after the paste, as in the main process.
+		expect([mock.pastedInto(id), mock.promptsSentTo(id), settled]).toEqual([["Fix it."], [], []]);
+		await until(() => settled.length > 0);
+		expect([mock.promptsSentTo(id), settled]).toEqual([["Fix it."], ["entered"]]);
 		expect(mock.followUp("gone", "Fix it.", true)).toEqual({ outcome: "waits", block: "gone" });
+	});
+
+	test("Enter is not pressed when a question, its own or a child's, arrives after the paste (issue 1334)", async () => {
+		for (const question of [report("blocked:kind=permission"), report("blocked:kind=permission:id=review")]) {
+			const mock = createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), agents);
+			const opened = await mock.openTerminal(asked({ agent: "Claude" }));
+			if (opened.outcome !== "opened") throw new Error("not opened");
+			const { id } = opened.session;
+			mock.printInto(id, report("done"));
+			const settled: string[] = [];
+			expect(mock.followUp(id, "Fix it.\nThen test.", true, outcome => void settled.push(outcome))).toEqual({ outcome: "typed" });
+			mock.printInto(id, question);
+			await until(() => settled.length > 0);
+			expect([mock.pastedInto(id), mock.promptsSentTo(id), settled]).toEqual([["Fix it.\nThen test."], [], ["asked"]]);
+		}
+	});
+
+	test("a prompt that was waiting says why when no Enter went: asked, ended, or nothing for a closed session (issue 1334)", async () => {
+		const changes: TerminalChange[] = [];
+		const mock = createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), agents, undefined, undefined, undefined, undefined, {
+			emit: (event, ...told) => {
+				if (event === "terminalChanged") changes.push(told[0] as TerminalChange);
+			},
+		});
+		mock.holdNewAgents(true);
+		const start = async () => {
+			const opened = await mock.openChopTerminal(asked({ agent: "Claude" }), { kind: "prompt", text: "Fix it.\nThen test." });
+			if (opened.outcome !== "opened") throw new Error(JSON.stringify(opened));
+			mock.agentReady(opened.session.id);
+			return opened.session.id;
+		};
+		const promptOf = async (id: string) => (await mock.listTerminals()).find(session => session.id === id)?.prompt;
+
+		const asking = await start();
+		expect(await promptOf(asking)).toEqual({ state: "pending" });
+		mock.agentStatus(asking, "state=blocked:kind=permission");
+		await until(async () => (await promptOf(asking))?.state !== "pending");
+		expect(await promptOf(asking)).toMatchObject({ state: "not-sent", message: expect.stringContaining("asked a question") });
+		expect(mock.promptsSentTo(asking)).toEqual([]);
+
+		const ending = await start();
+		mock.endTerminal(ending, 1);
+		await until(async () => (await promptOf(ending))?.state !== "pending");
+		// It went on as a shell, which the outcome is told on.
+		expect((await mock.listTerminals()).find(session => session.id === ending)).toMatchObject({ kind: "terminal", prompt: { state: "not-sent", message: expect.stringContaining("ended before") } });
+		expect(mock.promptsSentTo(ending)).toEqual([]);
+
+		const closing = await start();
+		await mock.closeTerminal(closing);
+		await pastEnter();
+		// The late outcome is not told: the window would show the closed session again.
+		expect(changes.filter(change => change.id === closing).at(-1)).toEqual({ id: closing, session: null });
+	});
+
+	test("two prompts sent within the Enter's delay are both recorded (issue 1334)", async () => {
+		const mock = createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), agents);
+		const opened = await mock.openTerminal(asked({ agent: "Claude" }));
+		if (opened.outcome !== "opened") throw new Error("not opened");
+		const { id } = opened.session;
+		mock.sendPrompt(id, base.repository, worktree.path, "one");
+		mock.sendPrompt(id, base.repository, worktree.path, "two");
+		await pastEnter();
+		expect(mock.promptsSentTo(id)).toEqual(["one", "two"]);
 	});
 });

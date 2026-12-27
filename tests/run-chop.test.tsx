@@ -14,6 +14,7 @@ import {
 import { createAppStore } from "../src/mainview/store/store";
 import type { ArrangedChop } from "../src/shared/chop-order";
 import type { ListedChop } from "../src/shared/chops";
+import { pastEnter } from "./support/enter";
 
 const settle = async () => {
 	for (let round = 0; round < 5; round += 1) await Bun.sleep(0);
@@ -276,6 +277,7 @@ describe("running from the chop search", () => {
 		const { engine, store } = await chopStore();
 		await store.runChop(TIMBER, FEATURE.id, "Ask", size(), { text: "Write one test." });
 		await settle();
+		await pastEnter();
 		const agent = store.getState().terminals.find(candidate => candidate.name === "Claude Code")!;
 		expect(engine.promptsSentTo(agent.id)).toEqual(["Write one test."]);
 	});
@@ -293,6 +295,7 @@ describe("running from the chop search", () => {
 		store.closeDialog();
 		await store.runChop(TIMBER, FEATURE.id, "Ask", size(), { target: { session: codex.id }, text: "Edited ask." });
 		await settle();
+		await pastEnter();
 		expect(engine.promptsSentTo(codex.id)).toEqual(["Edited ask."]);
 	});
 

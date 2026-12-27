@@ -17,6 +17,7 @@ import { defaultLayout } from "../src/shared/layout";
 import type { DiffLine, FileChange } from "../src/shared/file-changes";
 import { OUTDATED_MARK, notedLines } from "../src/shared/review";
 import { PASTE_NOT_READY } from "../src/shared/terminal";
+import { pastEnter } from "./support/enter";
 
 const settle = () => Bun.sleep(0);
 const TIMBER = "/work/timber";
@@ -518,6 +519,7 @@ describe("sending a review to a new agent", () => {
 		await settle();
 		expect(engine.pastedInto(agent!.id)).toEqual([preview]);
 		// One bracketed paste, and nothing after it: no Enter.
+		await pastEnter();
 		expect(engine.typedInto(agent!.id)).toBe(`\x1b[200~${preview.replaceAll("\n", "\r")}\x1b[201~`);
 		expect(engine.promptsSentTo(agent!.id)).toEqual([]);
 		expect(store.getState().reviews[FEATURE.id]).toBeUndefined();

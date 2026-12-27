@@ -1,5 +1,5 @@
 import { RECORDING_GONE, RECORDING_OFF } from "../../shared/terminal-recording";
-import { ANSWER_GONE, NOTHING_TYPED, type TypedState, whyNoAnswer } from "../../shared/terminal-answer";
+import { ANSWER_GONE } from "../../shared/terminal-answer";
 import { type AgentReviewSetting, agentReviewVariables, defaultAgentReviewSetting } from "../../shared/agent-review-setting";
 import { SLEEP_REFUSALS, type SessionsSlept, type SleepOutcome, readsAsTyped, workflowSleepRefusal } from "../../shared/sleep";
 import { agentWrappedPath, currentFolderReport, terminalSample, testFailures } from "../terminal-sample";
@@ -15,21 +15,22 @@ import type { Engine } from "../../shared/engine";
 import type { EmitEngineEvent } from "../../shared/engine-events";
 import type { TimberStatus, Worktree } from "../../shared/model";
 import {
-	type EndedAgent, type OpenTerminalResult, type PromptDelivery, type QuitRequest, type Scrollback, type TerminalChange, type TerminalSession, type TypedMark, cleanSessionName, createScrollback, agentEndedNote, timberEndedNote, defaultSessionName, isWebLink, type SessionNaming, sessionNameBase, WORKTREE_SETUP_SESSION_NAME, type PasteModeScanner, PASTE_NOT_READY, CHOP_NOT_TYPED, type OpenTerminalRequest, type PasteResult, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes, quitGroupsOf,
+	type EndedAgent, type OpenTerminalResult, type PromptDelivery, type QuitRequest, type Scrollback, type TerminalChange, type TerminalSession, type TypedMark, cleanSessionName, createScrollback, agentEndedNote, timberEndedNote, defaultSessionName, isWebLink, type SessionNaming, sessionNameBase, WORKTREE_SETUP_SESSION_NAME, type PasteModeScanner, CHOP_NOT_TYPED, type OpenTerminalRequest, type PasteResult, chopRunBytes, createPasteModeScanner, quitGroupsOf,
 } from "../../shared/terminal";
 import { type ShownStatusKind, recordsForWindow, withRecordChange, withSeen } from "../../shared/session-status";
 import { agentByExecutable, agentById } from "../../shared/agent-registry";
 import { typedAgent } from "../../shared/typed-agent";
-import { PROMPT_STILL_STARTING, promptEndedMessage } from "../../shared/agent-prompt";
-import { PROBE_ANSWER, type StatusRecords, type StatusScanner, type StatusState, createStatusRecords, createStatusScanner } from "../../shared/program-status";
+import { PROMPT_ENTER_MILLISECONDS, promptEndedMessage } from "../../shared/agent-prompt";
+import { PROBE_ANSWER, type StatusRecords, type StatusScanner, createStatusRecords, createStatusScanner } from "../../shared/program-status";
 import {
-	type AgentTurn, type FollowUpSession, type FollowUpSettled, type FollowUpTyped, type InputBlock, type InputMarks, NO_MARKS, TYPING_WHILE_ASKING, inputBlock, marksAfterAppText, marksAfterState, marksAfterTyping, pressOverrides,
+	type AgentTurn, type FollowUpSession, type FollowUpSettled, type FollowUpTyped,
 } from "../../shared/follow-up";
 import {
 	type LiveSession, type RestoreTag, type SavedSessions, type SavedTyped, buildSavedSessions, createSavedCarry, isRestoreTag, isSavedAgent, parseSavedSessions, savedSessionOf, savedSessionsText,
 } from "../../shared/saved-sessions";
 import type { WorkflowList } from "../../shared/workflows";
 import { type ChopInput, type OpenRefusal, overridesWorkflow } from "../../shared/open-request";
+import { type InputKind, SESSION_GONE, type SessionInput, type SessionInputHost, createSessionInput } from "../../shared/session-input";
 import { type Fact, type SessionStartPlan, type SignInRow, type StartFacts, type StartWants, readSessionStart, resolveSessionStart } from "../../shared/session-start-rules";
 import { createSessionWakes } from "../../shared/session-wakes";
 import { type StartGate, type StartPreview, asleepWorktrees, sleepingWorktrees } from "../../shared/sleeping-sessions";
@@ -221,9 +222,12 @@ interface Acted {
 	scrollback: Scrollback;
 	line: string;
 	typed: string;
-	/** What was typed last, and the question answered last, as the main process keeps them (issue 1163). */
-	typedLast: TypedState;
-	answered: string | null;
+	/** What is known of its input, and the one way text goes in, as in the main process (../../shared/session-input.ts). */
+	input: SessionInput;
+	/** The pretend program that takes input now: another object once a shell goes on in its place. */
+	program: object;
+	/** The text pasted last, which the Enter after it sends. */
+	lastPasted: string;
 	/** The size the window last asked for. */
 	size: { cols: number; rows: number };
 	drawn: number;
@@ -260,10 +264,6 @@ interface Acted {
 	typedRun: TypedRun | null;
 	/** The variables the app told it as it started, as the main process sets them (`sessionEnvironment`): how agents review. */
 	environment: Readonly<Record<string, string>>;
-	/** What was typed into it and what its agent did since, for follow-ups (issue 1239). */
-	marks: InputMarks;
-	/** The root record's state as last looked at, to tell when a turn starts and ends. */
-	turnState: StatusState | null;
 }
 
 /** A new id for a conversation. A phone's plain http page has no crypto.randomUUID, so the demo falls back to random bytes. */
@@ -451,18 +451,18 @@ export function greetingOf(session: TerminalSession, { start, attempt }: Pick<La
 export function actedOf(
 	session: TerminalSession, request: OpenTerminalRequest, parts: Pick<MockSessionParts, "chop" | "agent" | "launched">, terminalBase: string,
 	reviews: AgentReviewSetting = defaultAgentReviewSetting(),
-): Acted {
+): Omit<Acted, "input"> {
 	const { chop, agent, launched: { start, typed, saved, attempt, workflow } } = parts;
 	// A new Codex or Cursor CLI conversation has no id of the app's choosing; this one stands in for what the main process reads from the agent's files at quit.
 	const conversation = start.conversation ?? (start.resumable === null ? null : conversationId());
 	return {
-		session: saved.restored === null ? session : { ...session, restored: saved.restored }, scrollback: createScrollback(), line: "", typed: "", typedLast: NOTHING_TYPED, answered: null, size: { cols: request.cols, rows: request.rows }, drawn: 0,
+		session: saved.restored === null ? session : { ...session, restored: saved.restored }, scrollback: createScrollback(), line: "", typed: "", program: {}, lastPasted: "", size: { cols: request.cols, rows: request.rows }, drawn: 0,
 		scanner: createStatusScanner(), records: createStatusRecords(), answers: [], pasteMode: createPasteModeScanner(), pasted: [], prompts: [],
 		agent: agent?.name ?? null, choice: agent === null ? {} : choiceOf(request), launchName: start.base, resumable: start.resumable, conversation,
 		renamed: saved.name !== null, terminalBase, restored: saved.restored,
 		waiting: chop?.kind === "prompt" ? { text: chop.text, review: chop.review === true } : null,
 		attempt, typedRun: typed, workflow,
-		environment: { ...agentReviewVariables(reviews) }, marks: NO_MARKS, turnState: null,
+		environment: { ...agentReviewVariables(reviews) },
 	};
 }
 
@@ -628,7 +628,7 @@ export function createMockTerminals(
 				if (acted.session.state.kind === "running") acted.answers.push(PROBE_ANSWER);
 			} else if (acted.records.apply(event)) {
 				statusChanged = true;
-				noteTurn(acted);
+				acted.input.noteTurn();
 			}
 		}
 		if (statusChanged && acted.session.state.kind === "running") {
@@ -636,8 +636,8 @@ export function createMockTerminals(
 			acted.session = withRecordChange(null, { ...acted.session, ...recordsForWindow(acted.records) }, Date.now());
 			announce({ id: acted.session.id, session: acted.session });
 		}
-		acted.typedLast = { ...acted.typedLast, heard: true };
-		if (acted.records.root()?.state !== "blocked") acted.answered = null;
+		acted.input.printed();
+		acted.input.forgetAnswered();
 		const seq = acted.scrollback.append(data);
 		const part = { id: acted.session.id, seq, data };
 		later(() => {
@@ -685,8 +685,8 @@ export function createMockTerminals(
 		// Only an agent leaves its mark on the shell, and setup how it ended; an editor that quit leaves a plain shell.
 		const mark = acted.session.kind === "agent" ? { endedAgent } : runsSetup(acted) ? { endedSetup: { command: acted.session.command, exitCode, signal: null } } : {};
 		acted.records = createStatusRecords();
-		acted.marks = NO_MARKS;
-		acted.turnState = null;
+		acted.input.reset();
+		acted.program = {};
 		acted.scanner = createStatusScanner();
 		acted.agent = null;
 		acted.workflow = null;
@@ -872,7 +872,7 @@ export function createMockTerminals(
 		const taken = [...sessions.values()].filter(acted => acted.session.worktree === worktree.id).map(acted => acted.session.name);
 		const opened = sessionOf(`mock-terminal-${++lastId}`, request, worktree, parts, taken, sessionNaming);
 		const session = keptIfWanted(opened);
-		const acted = actedOf(session, request, parts, sessionNameBase(sessionNaming(), "Terminal", worktree.branch, false), agentReviews());
+		const acted = withInput(actedOf(session, request, parts, sessionNameBase(sessionNaming(), "Terminal", worktree.branch, false), agentReviews()));
 		sessions.set(session.id, acted);
 		announce({ id: session.id, session: acted.session });
 		greet(acted, request, parts, startNoteOf(parts));
@@ -896,60 +896,93 @@ export function createMockTerminals(
 		return { ok: true, parts: { ...parts, orchestrator: start.marked, ...chop } };
 	}
 
-	/** Whether a turn started or ended, as the main process looks at it as each report is applied. */
-	function noteTurn(acted: Acted): void {
-		const state = acted.records.root()?.state ?? null;
-		if (state === acted.turnState) return;
-		acted.turnState = state;
-		const { marks, turn } = marksAfterState(acted.marks, state ?? undefined);
-		acted.marks = marks;
-		if (turn !== null) {
-			const session = structuredClone(acted.session);
-			later(() => options.onTurn?.(session, turn));
+	/** The text of a paste as the app wrote it: `bracketedPaste` marks it and turns each line break into Enter's byte. */
+	const pastedText = (bytes: string) => bytes.startsWith("\x1b[200~") ? bytes.slice("\x1b[200~".length, -"\x1b[201~".length).replace(/\r/g, "\n") : bytes;
+
+	/**
+	 * What the pretend program does with what is written into it. Keys run the
+	 * pretend shell. A paste is shown in its input and not run, and the Enter
+	 * after it sends it: the whole paste is one line to it. A terminal's report
+	 * and the key that answers a question are only recorded.
+	 */
+	function receive(acted: Acted, bytes: string, kind: InputKind): void {
+		if (kind === "keys") {
+			type(acted, bytes);
+			return;
+		}
+		acted.typed += bytes;
+		if (kind === "paste") {
+			const text = pastedText(bytes);
+			acted.pasted.push(text);
+			acted.lastPasted = text;
+			acted.line += text;
+			print(acted, text.replace(/\n/g, "\r\n"));
+		} else if (kind === "enter") {
+			acted.prompts.push(acted.lastPasted);
+			print(acted, "\r\n");
+			acted.line = "";
+			print(acted, prompt(acted));
 		}
 	}
 
-	const asksAnything = (acted: Acted) => acted.records.root()?.state === "blocked" || acted.records.children().some(child => child.state === "blocked");
-
-	const runsItsAgent = ({ session }: Acted) => session.kind === "agent" && session.endedAgent === undefined && session.state.kind === "running";
-
-	/** Why a running agent session cannot take a follow-up now, or null. */
-	function blockOf(acted: Acted): InputBlock | null {
-		const program = acted.session.program ?? null;
-		const status = program === null ? null : agentById(program).status;
-		return inputBlock({
-			starting: acted.waiting !== null, status: acted.records.root(), childAsks: acted.records.children().some(child => child.state === "blocked"),
-			pasteOn: acted.pasteMode.on(), marks: acted.marks, idleMayAsk: status?.source === "osc-7501" && status.idleMayAsk === true,
-		});
+	/** How a session's input reaches it, as the main process's `inputHost` does. */
+	function inputHost(acted: Acted): SessionInputHost {
+		return {
+			// A pretend shell types its chop at once, so none ever waits.
+			state: () => ({ session: acted.session, program: acted.session.program ?? null, records: acted.records, pasteOn: acted.pasteMode.on(), promptWaits: acted.waiting !== null, chopWaits: false }),
+			recipient: () => sessions.get(acted.session.id) === acted && acted.session.state.kind === "running" ? acted.program : null,
+			write: (bytes, kind) => receive(acted, bytes, kind),
+			// Nothing is put to sleep for being idle here, and no session host holds what is known.
+			active: () => {},
+			marksChanged: () => {},
+			turn(turn) {
+				const session = structuredClone(acted.session);
+				later(() => options.onTurn?.(session, turn));
+			},
+			// Each Enter sends the text pasted just before it, also when another paste came meanwhile.
+			afterPaste(task) {
+				const text = acted.lastPasted;
+				setTimeout(() => {
+					acted.lastPasted = text;
+					task();
+				}, PROMPT_ENTER_MILLISECONDS);
+			},
+			now: () => Date.now(),
+		};
 	}
 
 	/** The agents running in a worktree, the newest first, as `TerminalSessions.followUpSessions` answers. */
 	const followUpSessions = (worktreePath: string): FollowUpSession[] => [...sessions.values()]
-		.filter(acted => runsItsAgent(acted) && acted.session.path === worktreePath && acted.session.reviewer !== true)
+		.filter(acted => acted.input.runsItsAgent() && acted.session.path === worktreePath && acted.session.reviewer !== true)
 		.reverse()
-		.map(acted => ({ id: acted.session.id, agent: acted.session.program ?? null, name: acted.agent, conversation: acted.conversation, block: blockOf(acted), state: acted.records.root()?.state ?? null, worked: acted.marks.worked, asks: acted.records.root()?.state === "blocked" || acted.records.children().some(child => child.state === "blocked"), ...(acted.choice.model === undefined ? {} : { model: acted.choice.model }) }));
+		.map(acted => ({ id: acted.session.id, agent: acted.session.program ?? null, name: acted.agent, conversation: acted.conversation, ...acted.input.followState(), ...(acted.choice.model === undefined ? {} : { model: acted.choice.model }) }));
 
-	function followUp(id: string, text: string, enter: boolean, settled?: (outcome: FollowUpSettled) => void): FollowUpTyped {
+	/** A new session with its input. */
+	function withInput(fields: Omit<Acted, "input">): Acted {
+		const acted = fields as Acted;
+		acted.input = createSessionInput(inputHost(acted));
+		return acted;
+	}
+
+	const followUp = (id: string, text: string, enter: boolean, settled?: (outcome: FollowUpSettled) => void): FollowUpTyped => sessions.get(id)?.input.followUp(text, enter, settled) ?? { outcome: "waits", block: "gone" };
+
+	/** The running session that can take text now, or why it cannot, as the main process's `takingText`. */
+	function takingText(id: string): Acted | Exclude<PasteResult, { outcome: "pasted" }> {
 		const acted = sessions.get(id);
-		if (!acted || !runsItsAgent(acted)) return { outcome: "waits", block: "gone" };
-		const block = blockOf(acted);
-		if (block !== null && (enter || !pressOverrides(block))) return { outcome: "waits", block };
-		if (deliver(acted, text, enter).outcome !== "pasted") return { outcome: "waits", block: "no-paste" };
-		if (enter) later(() => settled?.("entered"));
-		return { outcome: "typed" };
+		if (!acted) return SESSION_GONE;
+		return acted.input.taking() ?? acted;
 	}
 
 	/** Send a plan to a running session, as the main process does (`TerminalSessions.plan`). */
 	async function planWithOrchestrator(request: PlanSessionRequest): Promise<PlanResult> {
 		const read = readPlan(request);
 		if (!read.ok) return { outcome: "refused", message: read.message };
-		const acted = sessions.get(request.session);
-		if (!acted || acted.session.state.kind !== "running") return { outcome: "gone", message: "The session has ended." };
-		if (acted.waiting !== null) return { outcome: "not-ready", message: PROMPT_STILL_STARTING };
-		const asking = acted.records.root()?.state === "blocked";
+		const acted = takingText(request.session);
+		if ("outcome" in acted) return acted;
+		const asking = acted.input.asks();
 		const checked = checkPlanSession({ session: acted.session, program: acted.session.program ?? null, name: acted.launchName, otherRuns: orchestratorRuns(request.repository, request.session), asking }, request.repository, agentRules());
 		if (!checked.ok) return checked.refusal;
-		const sent = deliver(acted, orchestratorPrompt(read.plan), !checked.typed);
+		const sent = acted.input.deliver(orchestratorPrompt(read.plan), !checked.typed);
 		if (sent.outcome !== "pasted") return sent;
 		recordPlanned(acted, checked.typed);
 		return checked.typed ? { outcome: "pasted", waitsForEnter: true } : { outcome: "pasted" };
@@ -1035,7 +1068,7 @@ export function createMockTerminals(
 		if (chop?.kind === "command") {
 			const bytes = chopRunBytes(chop.text, acted.pasteMode.on());
 			if (bytes === null) print(acted, `\r\n\x1b[2m${CHOP_NOT_TYPED}\x1b[0m\r\n`);
-			else type(acted, bytes);
+			else acted.input.type(bytes);
 		}
 	}
 
@@ -1043,36 +1076,17 @@ export function createMockTerminals(
 	function sendWaiting(acted: Acted): void {
 		const waiting = acted.waiting;
 		if (waiting === null || acted.session.state.kind !== "running" || !sessions.has(acted.session.id)) return;
+		const changed = (delivery: PromptDelivery) => {
+			// The outcome of the Enter comes later: a session closed meanwhile stays closed.
+			if (sessions.get(acted.session.id) !== acted) return;
+			acted.session = { ...acted.session, prompt: delivery };
+			announce({ id: acted.session.id, session: acted.session });
+		};
+		const sent = acted.input.deliverPrompt(waiting.text, waiting.review ? "review" : "prompt", () => { acted.waiting = null; }, changed);
+		if (sent.outcome === "pasted") return;
+		// The main process looks again until a deadline (its `considerPrompt`); the pretend agent has none, so it says so now.
 		acted.waiting = null;
-		const sent = deliver(acted, waiting.text, !waiting.review);
-		const tag = waiting.review ? { what: "review" as const } : {};
-		acted.session = { ...acted.session, prompt: sent.outcome === "pasted" ? { state: "sent", ...tag } : { state: "not-sent", message: sent.message, ...tag } };
-		announce({ id: acted.session.id, session: acted.session });
-	}
-
-	/** Paste text in, as the main process's `deliver` does, and with `enter`, Enter after it. */
-	function deliver(acted: Acted, text: string, enter: boolean): PasteResult {
-		const problem = pasteProblem(text);
-		if (problem !== null) return { outcome: "refused", message: problem };
-		if (asksAnything(acted)) return { outcome: "not-ready", message: TYPING_WHILE_ASKING };
-		const bytes = promptBytes(text, acted.pasteMode.on());
-		if (bytes === null) return { outcome: "not-ready", message: PASTE_NOT_READY };
-		if (runsItsAgent(acted)) acted.marks = marksAfterAppText(acted.marks, acted.records.root()?.state);
-		if (!enter) acted.marks = { ...acted.marks, draft: true, touched: true };
-		acted.pasted.push(text);
-		acted.typed += bytes.paste;
-		// Shown in the pretend input, line by line, and not run until Enter.
-		acted.line += text;
-		print(acted, text.replace(/\n/g, "\r\n"));
-		if (enter) {
-			acted.prompts.push(text);
-			// The pretend program takes the whole paste as one line.
-			acted.typed += bytes.enter;
-			print(acted, "\r\n");
-			acted.line = "";
-			print(acted, prompt(acted));
-		}
-		return { outcome: "pasted" };
+		changed({ state: "not-sent", message: sent.message, ...(waiting.review ? { what: "review" as const } : {}) });
 	}
 
 	const openSessions = () => [...sessions.values()].map(acted => structuredClone(acted.session));
@@ -1193,13 +1207,7 @@ export function createMockTerminals(
 		},
 		openChopTerminal: (request, chop) => open(request, chop),
 		openEditorTerminal: (request, editor) => open(request, undefined, editor),
-		sendPrompt(id, repository, worktreePath, text) {
-			const acted = sessions.get(id);
-			if (!acted || acted.session.state.kind !== "running") return { outcome: "gone", message: "The session has ended." };
-			if (acted.session.kind !== "agent" || acted.session.path !== worktreePath || acted.session.repository !== repository) return { outcome: "not-agent", message: "That session is not an agent of this worktree." };
-			if (acted.waiting !== null) return { outcome: "not-ready", message: PROMPT_STILL_STARTING };
-			return deliver(acted, text, true);
-		},
+		sendPrompt: (id, repository, worktreePath, text) => sessions.get(id)?.input.sendPrompt(repository, worktreePath, text) ?? SESSION_GONE,
 		sessionById: id => {
 			const acted = sessions.get(id);
 			return acted ? structuredClone(acted.session) : null;
@@ -1236,34 +1244,19 @@ export function createMockTerminals(
 			rebaseResolveExit = exitCode;
 		},
 		writeTerminal(id, data) {
-			const acted = sessions.get(id);
-			if (!acted || acted.session.state.kind !== "running") return;
-			acted.typedLast = { at: Date.now(), heard: false };
-			acted.marks = marksAfterTyping(acted.marks, data, acted.records.root()?.state === "blocked");
-			type(acted, data);
+			sessions.get(id)?.input.write(data);
 		},
 		async answerTerminal(request) {
 			const acted = sessions.get(request.id);
 			if (!acted) return { outcome: "gone", message: ANSWER_GONE };
-			const refused = whyNoAnswer({
-				running: acted.session.state.kind === "running", blocked: acted.records.root()?.state === "blocked", expectsText: acted.waiting !== null,
-				seq: acted.scrollback.snapshot().seq, typed: acted.typedLast, answered: acted.answered, now: Date.now(),
-			}, request);
-			if (refused !== null) return refused;
-			acted.answered = request.question;
-			acted.typed += request.key;
-			acted.typedLast = { at: Date.now(), heard: false };
+			const result = acted.input.answer(request, acted.scrollback.snapshot().seq);
 			// The pretend agent goes on, as a real one does.
-			print(acted, `\x1b[2J\x1b[H${osc7501(`state=working:msg=${base64("Going on")}`)}Answered with ${request.key}.\r\n`);
-			return { outcome: "sent" };
+			if (result.outcome === "sent") print(acted, `\x1b[2J\x1b[H${osc7501(`state=working:msg=${base64("Going on")}`)}Answered with ${request.key}.\r\n`);
+			return result;
 		},
 		planWithOrchestrator,
 		async pasteTerminal(id, text) {
-			const acted = sessions.get(id);
-			if (!acted || acted.session.state.kind !== "running") return { outcome: "gone", message: "The session has ended." };
-			// As the main process does: an agent still waiting for the text it was started with may be on a first-run screen.
-			if (acted.waiting !== null) return { outcome: "not-ready", message: PROMPT_STILL_STARTING };
-			return deliver(acted, text, false);
+			return sessions.get(id)?.input.paste(text) ?? SESSION_GONE;
 		},
 		pastedInto: id => [...(sessions.get(id)?.pasted ?? [])],
 		printInto(id, data) {

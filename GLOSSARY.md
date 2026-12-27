@@ -433,6 +433,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   the session as people see it. `TerminalSession` and `SessionKind` in
   src/shared/terminal.ts. "Chip" also names small labels, such as the review
   chip.
+- **Session input.** What a session knows about its input, and the one way
+  text goes into it: its turns, its input marks (such as text typed and not
+  sent), why a follow-up cannot go now, and delivery, a paste and then Enter
+  a moment later, never into a question. One module for the app and the mock
+  engine. `createSessionInput` in src/shared/session-input.ts.
 - **Session start.** What a request to open a session may start and what gets
   launched for it: the checks on it and their order, then the executable, the
   conversation, and the preview, the same for the app and the mock engine. It

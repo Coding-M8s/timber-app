@@ -15,21 +15,21 @@ import type { TimberStatus, Worktree } from "../shared/model";
 import {
 	type EndedAgent, type OpenTerminalRequest, type OpenTerminalResult, type PasteModeScanner, type PasteResult, type PromptDelivery, type Scrollback, type SessionNaming, type TerminalChange, type TerminalOutput, type TerminalSession,
 	type StopKeptResult, type TerminalReading, type TypedMark, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, SCROLLBACK_LIMIT, clampTerminalSize, cleanSessionName, createScrollback, defaultSessionName, pickShell, sessionNameBase,
-	pickWindowsShell, agentEndedNote, timberEndedNote, PASTE_NOT_READY, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes, sameTypedMark, bracketedPaste, pasteBytes,
+	pickWindowsShell, agentEndedNote, timberEndedNote, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, sameTypedMark,
 } from "../shared/terminal";
-import { ANSWER_GONE, type AnswerTerminalRequest, type AnswerTerminalResult, NOTHING_TYPED, type TypedState, onlyReports, whyNoAnswer } from "../shared/terminal-answer";
+import { ANSWER_GONE, type AnswerTerminalRequest, type AnswerTerminalResult } from "../shared/terminal-answer";
 import { type PaneSizes, createPaneSizes, redrawsAfter } from "../shared/terminal-redraw";
-import { shellQuote } from "../shared/shell-quote";
 import { type ShownStatusKind, recordsForWindow, shownStatus, withRecordChange, withSeen } from "../shared/session-status";
-import { PROMPT_BUSY_MILLISECONDS, PROMPT_ENTER_MILLISECONDS, PROMPT_QUIET_MILLISECONDS, PROMPT_STILL_STARTING, PROMPT_WAIT_MILLISECONDS, type DeliveredText, isReadyForPrompt, promptAskedMessage, promptEndedMessage, promptQuitMessage, promptNotReadyMessage, waitsForReport } from "../shared/agent-prompt";
+import { PROMPT_BUSY_MILLISECONDS, PROMPT_ENTER_MILLISECONDS, PROMPT_QUIET_MILLISECONDS, PROMPT_WAIT_MILLISECONDS, type DeliveredText, isReadyForPrompt, promptEndedMessage, promptQuitMessage, promptNotReadyMessage, waitsForReport } from "../shared/agent-prompt";
 import type { AgentRuleChoices } from "../shared/agent-rules";
 import { ORCHESTRATOR_NAME, type PlanResult, type PlanSessionRequest, checkPlanSession, isRunningOrchestrator, orchestratorPrompt, orchestratorStart, plannedRecord, readPlan, whyNotOrchestrator, withoutLostPlan } from "../shared/orchestrator";
-import { PROBE_ANSWER, type StatusEvent, type StatusRecords, type StatusScanner, type StatusState, createStatusRecords, createStatusScanner } from "../shared/program-status";
+import { PROBE_ANSWER, type StatusEvent, type StatusRecords, type StatusScanner, createStatusRecords, createStatusScanner } from "../shared/program-status";
 import { type AgentReviewSetting, AGENT_REVIEWS_VARIABLE, REVIEW_PUBLISH_VARIABLE, agentReviewVariables, defaultAgentReviewSetting } from "../shared/agent-review-setting";
 import { HANDOFF_SETUP_VARIABLE, HANDOFF_VARIABLE, HANDOFF_VARIABLES } from "../shared/handoff";
 import { STATUS_VARIABLE, type StatusLine, statusFromLine } from "../shared/status-hooks";
 import { CREW_VARIABLE } from "../shared/crew";
-import { type AgentTurn, type FollowUpSession, type FollowUpSettled, type FollowUpTyped, type InputBlock, type InputMarks, NO_MARKS, TYPING_WHILE_ASKING, inputBlock, isReadyState, marksAfterAppText, marksAfterState, marksAfterTyping, pressOverrides } from "../shared/follow-up";
+import { type AgentTurn, type FollowUpSession, type FollowUpSettled, type FollowUpTyped, type InputMarks, NO_MARKS } from "../shared/follow-up";
+import { SESSION_GONE, type SessionInput, type SessionInputHost, createSessionInput } from "../shared/session-input";
 import type { CrewAsks } from "./crew";
 import { type StatusFileLine, applyTaskLine, isTaskLine } from "../shared/task-lines";
 import { asWin32KeyEvents } from "../shared/win32-input";
@@ -584,14 +584,8 @@ interface Live {
 	startedAt: number;
 	/** When it last printed something or was typed into, for putting idle agents to sleep (issue 533). */
 	lastActive: number;
-	/** What was typed into it last, by the window, a phone, or the app (issue 1163). */
-	typedLast: TypedState;
-	/** The question a phone answered, until the agent says it goes on. */
-	answered: string | null;
-	/** What was typed into it and what its agent did since, for follow-ups (issue 1239). */
-	marks: InputMarks;
-	/** The root record's state as last looked at, to tell when a turn starts and ends. */
-	turnState: StatusState | null;
+	/** What is known of its input, and the one way text goes in (issue 1334, see ../shared/session-input.ts). */
+	input: SessionInput;
 	/** Whether the name is one the person gave, not a default. */
 	renamed: boolean;
 	/** What a terminal of this worktree is called before it is numbered, for the name a chip takes once its agent ended and a shell went on. */
@@ -946,7 +940,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	function take(live: Live, text: string): void {
 		if (text !== "") {
 			touch(live);
-			live.typedLast = { ...live.typedLast, heard: true };
+			live.input.printed();
 		}
 		if (live.redraws?.holding()) live.redraws.heard(text);
 		live.pasteMode.scan(text);
@@ -986,9 +980,9 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		if (live.records.apply(event)) {
 			live.statusChanged = true;
 			forgetSeen(live);
-			noteTurn(live);
+			live.input.noteTurn();
 		}
-		forgetAnswered(live);
+		live.input.forgetAnswered();
 	}
 
 	/**
@@ -1003,49 +997,29 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		live.session = rest;
 	}
 
-	/** Whether the session's program says that it waits for the person. */
-	const asks = (live: Live) => live.records.root()?.state === "blocked";
-	/** An agent that goes on may ask the same question again later. */
-	function forgetAnswered(live: Live): void {
-		if (!asks(live)) live.answered = null;
+	/** How `input` reaches one session. */
+	function inputHost(live: Live): SessionInputHost {
+		const listed = () => sessions.get(live.session.id) === live;
+		return {
+			state: () => ({ session: live.session, program: live.program, records: live.records, pasteOn: live.pasteMode.on(), promptWaits: live.prompt !== null, chopWaits: live.chop !== null }),
+			recipient: () => listed() && live.session.state.kind === "running" ? live.process : null,
+			write: bytes => live.process.write(bytes),
+			active: () => touch(live),
+			// The host of a kept session is told, so what is known holds over a restart.
+			marksChanged: () => {
+				if (live.kept && listed()) keptOf(live).meta({ ...live.session }, carryOf(live));
+			},
+			turn: turn => onTurn?.({ ...live.session }, turn),
+			afterPaste: task => void setTimeout(task, promptEnterMilliseconds),
+			now,
+		};
 	}
 
-	/** Write what a person or the app types. An answer to a question waits until what came of it is drawn. */
-	function typeInto(live: Live, bytes: string): void {
-		live.typedLast = { at: now(), heard: false };
-		setMarks(live, marksAfterTyping(live.marks, bytes, asks(live)));
-		live.process.write(bytes);
-	}
-
-	/** Change what is known of a session's input, and tell the host of a kept one, so it holds over a restart. */
-	function setMarks(live: Live, marks: InputMarks): void {
-		if ((Object.keys(marks) as (keyof InputMarks)[]).every(name => live.marks[name] === marks[name])) return;
-		live.marks = marks;
-		if (live.kept && sessions.get(live.session.id) === live) keptOf(live).meta({ ...live.session }, carryOf(live));
-	}
-
-	/**
-	 * See whether a turn started or ended. Looked at as each report is applied,
-	 * so a whole turn told in one change is still seen.
-	 */
-	function noteTurn(live: Live): void {
-		const state = live.records.root()?.state ?? null;
-		if (state === live.turnState) return;
-		live.turnState = state;
-		const { marks, turn } = marksAfterState(live.marks, state ?? undefined);
-		setMarks(live, marks);
-		if (turn !== null) onTurn?.({ ...live.session }, turn);
-	}
-
-	/** Whether the session's program, or a child of it, says that it asks something. */
-	const asksAnything = (live: Live) => asks(live) || live.records.children().some(child => child.state === "blocked");
-
-	/** Whether the session's agent runs, so text typed there reaches an agent and never a shell. */
-	const runsItsAgent = (live: Live) => live.session.kind === "agent" && live.session.endedAgent === undefined && live.session.state.kind === "running";
-
-	/** The app typed text for the agent to start on. */
-	function awaitTurn(live: Live): void {
-		if (runsItsAgent(live)) setMarks(live, marksAfterAppText(live.marks, live.records.root()?.state));
+	/** A session with its input, `known` being what a taken over one knew of it. */
+	function withInput(fields: Omit<Live, "input">, known?: Parameters<typeof createSessionInput>[1]): Live {
+		const live = fields as Live;
+		live.input = createSessionInput(inputHost(live), known);
+		return live;
 	}
 
 	/** Answer a probe on the session's input, at most once a while. */
@@ -1060,113 +1034,18 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		}
 	}
 
-	/**
-	 * Write text into a running session as a paste, and with `enter`, Enter a
-	 * moment later, once the program read the paste whole. The one way text
-	 * goes to an agent: a review (with no Enter) and a prompt chop both come
-	 * here. `onEntered` hears whether the Enter went, which it does not when
-	 * the session ended or closed meanwhile.
-	 */
-	function deliver(live: Live, text: string, enter: boolean, onEntered?: (outcome: FollowUpSettled) => void): PasteResult {
-		const problem = pasteProblem(text);
-		if (problem !== null) return { outcome: "refused", message: problem };
-		// What is typed into a question may be taken as its answer.
-		if (asksAnything(live)) return { outcome: "not-ready", message: TYPING_WHILE_ASKING };
-		const bytes = promptBytes(text, live.pasteMode.on());
-		if (bytes === null) return { outcome: "not-ready", message: PASTE_NOT_READY };
-		touch(live);
-		awaitTurn(live);
-		typeInto(live, bytes.paste);
-		if (enter) pressEnter(live, bytes.enter, onEntered);
-		return { outcome: "pasted" };
-	}
-
-	/**
-	 * Enter a moment after a paste, once the program read the paste whole. It
-	 * belongs to the program that got the paste, not to a shell that took the
-	 * session over, and it never answers a question that came meanwhile.
-	 */
-	function pressEnter(live: Live, enter: string, onEntered?: (outcome: FollowUpSettled) => void): void {
-		const target = live.process;
-		setTimeout(() => {
-			const still = sessions.get(live.session.id) === live && live.session.state.kind === "running" && live.process === target;
-			const outcome = !still ? "ended" : asksAnything(live) ? "asked" : "entered";
-			if (outcome === "entered") typeInto(live, enter);
-			onEntered?.(outcome);
-		}, promptEnterMilliseconds);
-	}
-
-	/** The running session that can take text now, or why it cannot. An agent still waiting for the text it was started with may be on a first-run screen. */
+	/** The session that runs and can take text now, or why none does. */
 	function takingText(id: string): Live | Exclude<PasteResult, { outcome: "pasted" }> {
 		const live = sessions.get(id);
-		if (!live || live.session.state.kind !== "running") return { outcome: "gone", message: "The session has ended." };
-		return live.prompt === null ? live : { outcome: "not-ready", message: PROMPT_STILL_STARTING };
-	}
-
-	/** The text typed with a phone's files and each path's paste, or why nothing can be typed. Writes nothing. */
-	function attachmentPastes(paths: string[], text: string): { pastes: string[] } | { refused: string } {
-		const blank = text.trim() === "";
-		const problem = blank ? null : pasteProblem(text);
-		if (problem !== null) return { refused: problem };
-		const pastes = paths.map(path => `${shellQuote(path)} `);
-		for (const paste of pastes) {
-			const refused = pasteProblem(paste);
-			if (refused !== null) return { refused };
-		}
-		return { pastes: blank ? pastes : [...pastes, text] };
-	}
-
-	/** Type each paste at the cursor, with no Enter. An agent that has not asked for bracketed paste is on a screen of its own, not at its prompt. */
-	function insertPastes(live: Live, pastes: string[]): PasteResult {
-		const asked = live.pasteMode.on();
-		const runsAgent = live.session.kind === "agent" && live.session.endedAgent === undefined;
-		const writes = pastes.map(paste => pasteBytes(paste, asked));
-		if ((runsAgent && !asked) || writes.includes(null)) return { outcome: "not-ready", message: PASTE_NOT_READY };
-		touch(live);
-		for (const bytes of writes) if (bytes !== null) typeInto(live, bytes);
-		return { outcome: "pasted" };
-	}
-
-	/** Type a phone's files into a running session (`sendAttachments`). */
-	function attach(live: Live, paths: string[], text: string, enter: boolean): PasteResult {
-		const typed = attachmentPastes(paths, text);
-		if ("refused" in typed) return { outcome: "refused", message: typed.refused };
-		if (!enter) return insertPastes(live, typed.pastes);
-		if (live.session.kind !== "agent") {
-			const line = [...(text.trim() === "" ? [] : [text]), ...paths.map(shellQuote)].join(" ");
-			return deliver(live, line, true);
-		}
-		if (!live.pasteMode.on()) return { outcome: "not-ready", message: PASTE_NOT_READY };
-		if (asksAnything(live)) return { outcome: "not-ready", message: TYPING_WHILE_ASKING };
-		touch(live);
-		awaitTurn(live);
-		for (const paste of typed.pastes) typeInto(live, bracketedPaste(paste));
-		pressEnter(live, "\r");
-		return { outcome: "pasted" };
-	}
-
-	/** Why a running agent session cannot take a follow-up now, or null. */
-	function blockOf(live: Live): InputBlock | null {
-		const status = live.program === null ? null : agentById(live.program).status;
-		return inputBlock({
-			starting: live.prompt !== null || live.chop !== null, status: live.records.root(), childAsks: live.records.children().some(child => child.state === "blocked"),
-			pasteOn: live.pasteMode.on(), marks: live.marks, idleMayAsk: status?.source === "osc-7501" && status.idleMayAsk === true,
-		});
+		if (!live) return SESSION_GONE;
+		return live.input.taking() ?? live;
 	}
 
 	function followUpSessions(worktreePath: string): FollowUpSession[] {
 		return [...sessions.values()]
-			.filter(live => runsItsAgent(live) && live.session.path === worktreePath && live.session.reviewer !== true)
+			.filter(live => live.input.runsItsAgent() && live.session.path === worktreePath && live.session.reviewer !== true)
 			.sort((one, other) => other.startedAt - one.startedAt)
-			.map(live => ({ id: live.session.id, agent: live.program, name: live.agent, conversation: live.conversation, block: blockOf(live), state: live.records.root()?.state ?? null, worked: live.marks.worked, asks: asksAnything(live), ...(live.choice.model === undefined ? {} : { model: live.choice.model }) }));
-	}
-
-	function followUp(id: string, text: string, enter: boolean, settled?: (outcome: FollowUpSettled) => void): FollowUpTyped {
-		const live = sessions.get(id);
-		if (!live || !runsItsAgent(live)) return { outcome: "waits", block: "gone" };
-		const block = blockOf(live);
-		if (block !== null && (enter || !pressOverrides(block))) return { outcome: "waits", block };
-		return deliver(live, text, enter, settled).outcome === "pasted" ? { outcome: "typed" } : { outcome: "waits", block: "no-paste" };
+			.map(live => ({ id: live.session.id, agent: live.program, name: live.agent, conversation: live.conversation, ...live.input.followState(), ...(live.choice.model === undefined ? {} : { model: live.choice.model }) }));
 	}
 
 	/** Say how a session's prompt stands, unless the session is gone. */
@@ -1214,15 +1093,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 
 	/** Paste a ready agent's prompt, or its review. False when the paste could not go yet. */
 	function sendPrompt(live: Live, prompt: NonNullable<Live["prompt"]>): boolean {
-		const review = prompt.what === "review";
-		// A review is pasted with no Enter: it is sent once the paste is written.
-		const notSent = (outcome: FollowUpSettled) => ({ state: "not-sent" as const, message: outcome === "asked" ? promptAskedMessage(live.session.name) : promptEndedMessage(live.session.name) });
-		const sent = deliver(live, prompt.text, !review, outcome => promptChanged(live, outcome === "entered" ? { state: "sent" } : notSent(outcome)));
 		// A prompt with a line break waits for bracketed paste, until the deadline.
-		if (sent.outcome !== "pasted") return false;
-		live.prompt = null;
-		if (review) promptChanged(live, { state: "sent", ...reviewTag(prompt.what) });
-		return true;
+		return live.input.deliverPrompt(prompt.text, prompt.what, () => { live.prompt = null; }, delivery => promptChanged(live, delivery)).outcome === "pasted";
 	}
 
 	/**
@@ -1237,7 +1109,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		live.chop = null;
 		const bytes = chopRunBytes(chop.text, live.pasteMode.on());
 		if (bytes !== null) {
-			typeInto(live, bytes);
+			live.input.type(bytes);
 			return;
 		}
 		live.pending += `\r\n\x1b[2m${CHOP_NOT_TYPED}\x1b[0m\r\n`;
@@ -1281,11 +1153,12 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	/** What the host keeps of a session beside its record, for the app that takes it over. */
 	function carryOf(live: Live): KeptCarry {
 		const { typed } = live;
+		const marks = live.input.marks();
 		return {
 			agent: live.agent, resumable: live.resumable, conversation: live.conversation, conversationFolder: live.conversationFolder,
 			typed: typed === null ? null : { program: typed.program, row: typed.row, executable: typed.executable, ...(typed.folder === undefined ? {} : { folder: typed.folder }) },
 			startedAt: live.startedAt, attempt: live.attempt, workflow: live.workflow, terminalBase: live.terminalBase, renamed: live.renamed,
-			input: { draft: live.marks.draft, touched: live.marks.touched, awaiting: live.marks.awaiting, worked: live.marks.worked },
+			input: { draft: marks.draft, touched: marks.touched, awaiting: marks.awaiting, worked: marks.worked },
 		};
 	}
 
@@ -1550,8 +1423,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		live.leftovers = null;
 		live.scanner = createStatusScanner();
 		live.records = createStatusRecords();
-		live.marks = NO_MARKS;
-		live.turnState = null;
+		live.input.reset();
 		live.native = false;
 		live.pasteMode.reset();
 		live.probedAt = Number.NEGATIVE_INFINITY;
@@ -1790,14 +1662,14 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		plan: OpenPlan, start: Start, saved: Carried,
 		made: { session: TerminalSession; child: PseudoTerminal; ended: Promise<void>; environment: Record<string, string | undefined>; cols: number; rows: number; kept: boolean },
 	): Live {
-		return {
+		return withInput({
 			session: made.session, process: made.child, kept: made.kept, scrollback: createScrollback(), pending: "", flushTimer: null, undrawn: [], undrawnSize: 0, held: false, leftovers: null, former: null, ended: made.ended,
 			environment: made.environment, cols: made.cols, rows: made.rows, redraws: null, launchName: start.base,
 			scanner: createStatusScanner(), records: createStatusRecords(), pasteMode: createPasteModeScanner(), statusChanged: false, native: false, probedAt: Number.NEGATIVE_INFINITY, chop: null, prompt: null,
-			agent: plan.agent?.name ?? null, choice: plan.agent === null ? {} : choiceOf(plan.request), resumable: start.resumable, program: start.program, conversation: start.conversation, conversationFolder: start.conversationFolder, startedAt: now(), lastActive: now(), typedLast: NOTHING_TYPED, answered: null, marks: NO_MARKS, turnState: null, renamed: saved.name !== null, terminalBase: sessionNameBase(plan.naming, "Terminal", plan.worktree.branch, false), restored: saved.restored, typed: saved.typed,
+			agent: plan.agent?.name ?? null, choice: plan.agent === null ? {} : choiceOf(plan.request), resumable: start.resumable, program: start.program, conversation: start.conversation, conversationFolder: start.conversationFolder, startedAt: now(), lastActive: now(), renamed: saved.name !== null, terminalBase: sessionNameBase(plan.naming, "Terminal", plan.worktree.branch, false), restored: saved.restored, typed: saved.typed,
 			attempt: saved.attempt,
 			workflow: saved.workflow,
-		};
+		});
 	}
 
 	/**
@@ -1891,7 +1763,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		for (const event of live.scanner.scan(text)) if (status === undefined || event.type === "probe") takeEvent(live, event, false);
 		if (status !== undefined) {
 			live.statusChanged = true;
-			noteTurn(live);
+			live.input.noteTurn();
 		}
 	}
 
@@ -2014,10 +1886,10 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		// From here to the paste nothing waits.
 		const live = takingText(request.session);
 		if ("outcome" in live) return live;
-		const checked = checkPlanSession({ session: live.session, program: live.program, name: live.launchName, otherRuns: orchestratorRuns(request.repository, request.session), asking: asks(live) }, request.repository, choices);
+		const checked = checkPlanSession({ session: live.session, program: live.program, name: live.launchName, otherRuns: orchestratorRuns(request.repository, request.session), asking: live.input.asks() }, request.repository, choices);
 		if (!checked.ok) return checked.refusal;
 		// An agent typed into a shell may have just ended: with no Enter, nothing of the plan can run there.
-		const sent = deliver(live, orchestratorPrompt(read.plan), !checked.typed);
+		const sent = live.input.deliver(orchestratorPrompt(read.plan), !checked.typed);
 		if (sent.outcome !== "pasted") return sent;
 		const record = plannedRecord(live.session, checked.typed);
 		if (record !== live.session) changed(live, record);
@@ -2099,7 +1971,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		if (!live || live.session.state.kind !== "running") return;
 		if (isTaskLine(line) ? applyTaskLine(live.records, line.task) : hookReport(live, line)) {
 			forgetSeen(live);
-			noteTurn(live);
+			live.input.noteTurn();
 			live.statusChanged = true;
 			live.flushTimer ??= setTimeout(() => flush(live), flushMilliseconds);
 		}
@@ -2197,14 +2069,14 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const input = item.carry?.input;
 		// With no word of its input, nothing is known until it reports ready.
 		const marks: InputMarks = input === undefined ? { ...NO_MARKS, unsure: true, worked: item.session.worked !== undefined } : { ...input, unsure: false };
-		return {
+		return withInput({
 			session: made.session, process: made.child, kept: true, scrollback, pending: "", flushTimer: null, undrawn: [], undrawnSize: 0, held: false, leftovers: item.leftovers, former: null, ended: made.ended,
 			environment: made.environment, cols, rows, redraws: null, launchName: known.agent ?? item.session.name,
 			scanner: createStatusScanner(), records: createStatusRecords(item.status), pasteMode: createPasteModeScanner(item.pasteMode), statusChanged: false, native: item.status.native, probedAt: Number.NEGATIVE_INFINITY, chop: null, prompt: null,
-			...known, choice: choiceOf(from ?? {}), program: item.session.program ?? null, lastActive: now(), typedLast: NOTHING_TYPED, answered: null, marks, turnState: item.status.root?.state ?? null,
+			...known, choice: choiceOf(from ?? {}), program: item.session.program ?? null, lastActive: now(),
 			// The host's word first: a name the file holds may be a workflow's or an arena attempt's, which nobody typed.
 			renamed: item.carry?.renamed ?? from?.name != null, restored: from?.restored ?? null,
-		};
+		}, { marks, turnState: item.status.root?.state ?? null });
 	}
 
 	/** Take over one session the host held, and tell the window. */
@@ -2224,7 +2096,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		changed(live, live.session);
 		sink.bind(child);
 		// A turn that ended while the app was closed is told of now.
-		if (isReadyState(live.turnState ?? undefined) && !live.marks.awaiting) onTurn?.({ ...live.session }, "restored");
+		if (live.input.atPrompt()) onTurn?.({ ...live.session }, "restored");
 		// What it ran in front of its shell printed before the app came, so its foreground is checked now, not at the next safety check.
 		onActive?.(live.session);
 		return { ...live.session };
@@ -2355,44 +2227,26 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			return live ? { cols: live.cols, rows: live.rows } : null;
 		},
 		write(id, data) {
-			const live = sessions.get(id);
-			if (!live || live.session.state.kind !== "running" || typeof data !== "string" || data === "") return;
-			touch(live);
-			if (onlyReports(data)) live.process.write(data);
-			else typeInto(live, data);
+			sessions.get(id)?.input.write(data);
 		},
 		answer(request) {
 			const live = sessions.get(request.id);
 			if (!live) return { outcome: "gone", message: ANSWER_GONE };
 			// What it printed and did not tell yet is newer than anything a phone saw.
 			flush(live);
-			const refused = whyNoAnswer({
-				running: live.session.state.kind === "running", blocked: asks(live), expectsText: live.prompt !== null || live.chop !== null,
-				seq: live.scrollback.snapshot().seq, typed: live.typedLast, answered: live.answered, now: now(),
-			}, request);
-			if (refused !== null) return refused;
-			touch(live);
-			live.answered = request.question;
-			typeInto(live, request.key);
-			return { outcome: "sent" };
+			return live.input.answer(request, live.scrollback.snapshot().seq);
 		},
 		paste(id, text) {
-			const taking = takingText(id);
-			return "outcome" in taking ? taking : deliver(taking, text, false);
+			return sessions.get(id)?.input.paste(text) ?? SESSION_GONE;
 		},
 		plan: sendPlan,
 		followUpSessions,
-		followUp,
+		followUp: (id, text, enter, settled) => sessions.get(id)?.input.followUp(text, enter, settled) ?? { outcome: "waits", block: "gone" },
 		sendPrompt(id, repository, worktreePath, text) {
-			const live = sessions.get(id);
-			if (!live || live.session.state.kind !== "running") return { outcome: "gone", message: "The session has ended." };
-			if (live.session.kind !== "agent" || live.session.path !== worktreePath || live.session.repository !== repository) return { outcome: "not-agent", message: "That session is not an agent of this worktree." };
-			if (live.prompt !== null) return { outcome: "not-ready", message: PROMPT_STILL_STARTING };
-			return deliver(live, text, true);
+			return sessions.get(id)?.input.sendPrompt(repository, worktreePath, text) ?? SESSION_GONE;
 		},
 		sendAttachments(id, paths, text, enter = true) {
-			const taking = takingText(id);
-			return "outcome" in taking ? taking : attach(taking, paths, text, enter);
+			return sessions.get(id)?.input.attach(paths, text, enter) ?? SESSION_GONE;
 		},
 		resize(id, cols, rows) {
 			const live = sessions.get(id);
