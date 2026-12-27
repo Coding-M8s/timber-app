@@ -30,9 +30,12 @@ drew again, without a reload from the app.
 - `bun run test tests/window-recovery.test.ts`: 4 pass, 0 fail.
 - `bun run typecheck`: no errors.
 - `bun run check:fallow:quick`: no issues.
-- `bunx --no-install fallow audit --base origin/main`: exit 0 before the
-  commit, on the working tree that `fallow` compared as 4 changed files.
+- `bunx --no-install fallow audit --base origin/main`: exit 0, 5 changed
+  files vs `origin/main` (`a4d45850..HEAD`), no issues.
 - `bun run build`: `build/stable-macos-arm64/Timber.app`.
+
+The same test, typecheck, and quick Fallow commands were run again after the
+commit, with the same results.
 
 ## On this Mac
 
