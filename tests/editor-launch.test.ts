@@ -145,12 +145,12 @@ describe.skipIf(windows)("opening a worktree in an editor, with stand-in editors
 			outcome: "not-found",
 			command: `no-such-editor --new '${worktree}'`,
 			executable: "no-such-editor",
-			message: `Could not start the editor. "no-such-editor" was not found on the PATH the app was started with: ${bin}:/usr/bin:/bin. A change to PATH needs a restart of the app, or use the full path in Settings, Editor.`,
+			message: `Could not start the editor. "no-such-editor" was not found on the PATH the app was started with: ${bin}:/usr/bin:/bin. Use the full path in Settings, Editor.`,
 		});
 		const long = [bin, ...Array.from({ length: 22 }, (_, index) => join(root, `tools ${index}`, "bin"))].join(":");
 		const crowded = await launcher({ command: "no-such-editor", terminal: false }, listed([worktree]), { environment: { PATH: long } }).open(request());
 		expect(crowded.outcome === "not-found" && crowded.message).toBe(
-			`Could not start the editor. "no-such-editor" was not found on the PATH the app was started with: ${bin}:${join(root, "tools 0", "bin")}:${join(root, "tools 1", "bin")} and 20 more folders. A change to PATH needs a restart of the app, or use the full path in Settings, Editor.`,
+			`Could not start the editor. "no-such-editor" was not found on the PATH the app was started with: ${bin}:${join(root, "tools 0", "bin")}:${join(root, "tools 1", "bin")} and 20 more folders. Use the full path in Settings, Editor.`,
 		);
 		const empty = await launcher({ command: "code", terminal: false }, listed([worktree]), { environment: { HOME: root } }).open(request());
 		expect(empty.outcome === "not-found" && empty.message).toContain("the PATH the app was started with: (empty).");
@@ -225,7 +225,7 @@ describe.skipIf(windows)("opening a worktree in an editor, with stand-in editors
 			outcome: "not-found",
 			command: `zed --new '${worktree}'`,
 			executable: "zed",
-			message: `Could not start the editor. Neither "zed" nor "zeditor" was found on the PATH the app was started with: ${bare.folder}. A change to PATH needs a restart of the app, or use the full path in Settings, Editor.`,
+			message: `Could not start the editor. Neither "zed" nor "zeditor" was found on the PATH the app was started with: ${bare.folder}. Use the full path in Settings, Editor.`,
 		});
 	});
 

@@ -171,11 +171,14 @@ import { messageOf } from "../shared/error-message";
 import { createReviewLinkInbox } from "./review-link-inbox";
 import { listRemotes } from "./remotes";
 import { TEST_CONTROL_VARIABLE, startTestControlFor } from "./test-control";
+import { applyLoginPath } from "./login-path";
 
 // A handoff folder inherited from the terminal the app was started in belongs to another run: no command the app runs gets it.
 forgetInheritedHandoff(process.env);
 // As is the crew folder of a session of another run.
 delete process.env[CREW_VARIABLE];
+// macOS: the Dock starts the app with a short PATH. Take the login shell's before anything looks for a program (issue 1053).
+await applyLoginPath(process.env);
 
 // A clicked timber:// review link (issue 676; Electrobun hands these over on macOS only) can arrive as the app starts,
 // so it is heard before anything else, and waits until the window takes it (see ./review-link-inbox.ts).

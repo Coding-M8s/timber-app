@@ -72,7 +72,7 @@ export function findExecutableOn(which: Which, windows: boolean, executable: str
 		const other = which(name, searchPath);
 		if (other !== null) return { ok: true, path: other, executable: name };
 	}
-	const where = `${notFoundOnPath([executable, ...otherNames], searchPath, windows ? ";" : ":")} A change to PATH needs a restart of the app, or use the full path in ${words.section}.`;
+	const where = `${notFoundOnPath([executable, ...otherNames], searchPath, windows ? ";" : ":")} Use the full path in ${words.section}.`;
 	return { ok: false, reason: "not-found", message: `Could not start ${words.what}. ${where}` };
 }
 

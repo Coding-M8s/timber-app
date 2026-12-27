@@ -333,7 +333,7 @@ describe("the New worktree and Start work dialogs with a pick", () => {
 	test("pick nothing when it cannot start, and name it", () => {
 		const missing = located({ Codex: "not-found" });
 		expect(chosenAgent(DEFAULT_AGENTS, undefined, missing, "Codex")).toBeNull();
-		expect(agentPickHint(DEFAULT_AGENTS, missing, planned(null), "Codex")).toBe("Codex, this repository's default agent, was not found on the PATH the app was started with, so none is picked. Install it, or give its full path in Settings, Agents. A change to PATH needs a restart of the app.");
+		expect(agentPickHint(DEFAULT_AGENTS, missing, planned(null), "Codex")).toBe("Codex, this repository's default agent, was not found on the PATH the app was started with, so none is picked. Install it, or give its full path in Settings, Agents.");
 		expect(agentPickHint(DEFAULT_AGENTS, located({ Codex: "unusable" }), planned(null), "Codex")).toBe("Codex, this repository's default agent, cannot start, so none is picked. Settings, Agents says why.");
 		expect(agentPickHint(DEFAULT_AGENTS, located(), planned(null), "Aider")).toBe("Aider, this repository's default agent, is not saved in Settings, Agents, so none is picked. Choose another there.");
 		const full = { name: "Codex", command: "/opt/codex" };
