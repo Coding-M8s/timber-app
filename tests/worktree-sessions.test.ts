@@ -58,7 +58,7 @@ describe("ending a worktree's sessions before its removal", () => {
 	});
 
 	test("the refusal names the sessions that did not end", () => {
-		expect(describeSessionsNotEnded(["Terminal"], "/w")).toBe("The session Terminal in /w did not end, and the worktree cannot be removed while a session runs in it. Nothing was run, and this preview is used up. Close it, then remove the worktree again.");
-		expect(describeSessionsNotEnded(["Terminal", "Claude"], "/w")).toBe("These sessions in /w did not end: Terminal, Claude, and the worktree cannot be removed while a session runs in it. Nothing was run, and this preview is used up. Close them, then remove the worktree again.");
+		expect(describeSessionsNotEnded(["Terminal"], "/w")).toBe("The session Terminal in /w did not end, and a worktree cannot be removed while a program runs in it. Nothing was run, and this preview is used up. End what still runs there, then remove the worktree again.");
+		expect(describeSessionsNotEnded(["Terminal", "Claude"], "/w")).toBe("These sessions in /w did not end: Terminal, Claude, and a worktree cannot be removed while a program runs in it. Nothing was run, and this preview is used up. End what still runs there, then remove the worktree again.");
 	});
 });

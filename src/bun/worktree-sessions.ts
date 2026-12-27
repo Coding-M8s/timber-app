@@ -44,6 +44,5 @@ async function endedWithin(closing: Promise<void>, limitMs: number): Promise<boo
 /** The refusal when sessions did not end, so nothing was run. */
 export function describeSessionsNotEnded(names: readonly string[], worktree: string): string {
 	const which = names.length === 1 ? `The session ${names[0]} in ${worktree} did not end` : `These sessions in ${worktree} did not end: ${names.join(", ")}`;
-	const close = names.length === 1 ? "Close it" : "Close them";
-	return `${which}, and the worktree cannot be removed while a session runs in it. Nothing was run, and this preview is used up. ${close}, then remove the worktree again.`;
+	return `${which}, and a worktree cannot be removed while a program runs in it. Nothing was run, and this preview is used up. End what still runs there, then remove the worktree again.`;
 }
