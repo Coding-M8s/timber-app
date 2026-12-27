@@ -11,6 +11,7 @@ import { SettingsScreen } from "../src/phone/screens/SettingsScreen";
 import { WorkspaceList, type WorkspaceListProps } from "../src/phone/screens/WorkspaceRows";
 import { type RepositoryGroups } from "../src/shared/repository-groups";
 import { type SidebarTags, emptySidebarTags } from "../src/shared/worktree-tags";
+import { noRemovals } from "./support/phone-removals";
 
 /*
  * The Workspace list's colors and the sheet that picks them (issue 912), as markup and as data, with no page: what a
@@ -26,7 +27,7 @@ const theme = appearanceTheme("light", false);
 
 const listProps = (over: Partial<WorkspaceListProps> = {}): WorkspaceListProps => ({
 	repositories: sampleRepositories, sessions: [], tags: browserSampleTags.tags, sidebarTags: browserSampleTags.sidebarTags, pullRequests: {}, fetches: {}, arenas: {}, dispatches: {}, groups,
-	fetchAsked: new Set(), fetchNotes: {}, connected: true, now: Date.now(), onOpen: ignore, onOpenArena: ignore, onOpenPullRequest: ignore, onPush: ignore, onFetch: ignore, onNewWorktree: ignore, onIssues: ignore,
+	fetchAsked: new Set(), fetchNotes: {}, connected: true, now: Date.now(), onOpen: ignore, onOpenArena: ignore, onOpenPullRequest: ignore, onPush: ignore, onFetch: ignore, onNewWorktree: ignore, onIssues: ignore, removals: [], permissions: null, cleanUpAsked: null, onCleanUp: ignore,
 	folded: [], onToggleFold: ignore, theme, look: NO_DRAG, onPress: ignore, ...over,
 });
 
@@ -160,7 +161,7 @@ describe("the sheet of a worktree and of a header (issue 912)", () => {
 		// The host draws the sheet only while something is pressed.
 		const moves = { running: false, problem: null, said: "", run: async () => {}, step: async () => {}, note: ignore, dismiss: ignore };
 		const host = (pressed: PressedPart | null, problem: string | null = null) => renderToStaticMarkup(
-			<ColorSheetHost tags={props.tags} sidebarTags={props.sidebarTags} engine={null} connected sessions={[]} pullRequests={{}} drafts={createFileDrafts(memoryDrafts())} onReadAgain={ignore} press={{ list: props.move.list, look: NO_DRAG, moves: { ...moves, problem }, part: pressed, open: ignore, close: ignore }} />,
+			<ColorSheetHost tags={props.tags} sidebarTags={props.sidebarTags} engine={null} connected sessions={[]} pullRequests={{}} drafts={createFileDrafts(memoryDrafts())} removals={noRemovals} onReadAgain={ignore} press={{ list: props.move.list, look: NO_DRAG, moves: { ...moves, problem }, part: pressed, open: ignore, close: ignore }} />,
 		);
 		expect(host(null)).not.toContain("data-sheet");
 		expect(host(part)).toContain('data-sheet="color"');

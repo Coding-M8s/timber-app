@@ -1,3 +1,4 @@
+import { removalOf } from "../shared/removals";
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { fingerprint } from "../shared/phone/fingerprint";
 import type { PhoneEngine } from "../shared/phone/methods";
@@ -24,6 +25,7 @@ import { REMOVED_REASON, USED_REASON, hasHeader, answersWithin, type OpenedScree
 import type { TerminalSession } from "../shared/terminal";
 import { useBadge } from "./use-badge";
 import { usePermissions } from "./use-permissions";
+import { type PhoneRemovalsView, useRemovals } from "./use-removals";
 import { usePush } from "./use-push";
 import { closeNotice, stopPush } from "./push-sync";
 import { EMPTY, type FetchAnswer, type Workspace, type WorkspaceReads, createWorkspaceReads, withTerminalChange } from "./workspace-reads";
@@ -129,7 +131,7 @@ export function App({ platform, build, startInDemo = false, recorder }: AppProps
 	const phone = usePhoneState(platform, build);
 	// Before the first connect, so that what it keeps leaves with its desktop.
 	const reports = useProblemReports(phone, platform, build, recorder, () => ({ colors: colors.colors, appearance: appearance.appearance, notify: push?.row }));
-	const { load, reload, connect, readPulls, readArenas, fetchNow } = useConnection(phone, platform);
+	const { load, reload, connect, readPulls, readArenas, fetchNow, removals } = useConnection(phone, platform);
 	const openLink = useLink(phone);
 	const startDemo = useDemo(phone);
 	useOpening(phone, platform, connect, openLink, startInDemo ? startDemo : null);
@@ -141,7 +143,7 @@ export function App({ platform, build, startInDemo = false, recorder }: AppProps
 	const home = useHomeScreen(platform, () => engineOf(phone), desktopConnected(phone));
 	const { appearance, colors, everywhere, limitsButton } = usePhoneLooks(platform, hasHeader(phone.screen.name));
 	const log = useConnectionLog(phone.log, phone.screen);
-	const view = { phone, platform, load, reload, readPulls, readArenas, fetchNow, connect, openLink, startDemo, appearance, colors, push, home, looked, everywhere, limitsButton, reports };
+	const view = { removals, phone, platform, load, reload, readPulls, readArenas, fetchNow, connect, openLink, startDemo, appearance, colors, push, home, looked, everywhere, limitsButton, reports };
 	return (
 		<ConnectionLogContext value={log}>
 			<ScreenUnderSettings view={view} />
@@ -553,7 +555,15 @@ function useConnection(phone: PhoneState, platform: PhonePlatform) {
 		showOutcome(phone, platform, outcome, pairing);
 	}, [load, platform]);
 
-	return { load, reload, connect, readPulls, readArenas, fetchNow };
+	// What the desktop removes (issue 1346), followed on every screen, so a held worktree says so wherever it is open.
+	const removals = useRemovals(statusOf(phone) === "not-connected" ? null : engineOf(phone), inDemo(phone) ? "demo" : phone.desktop.desktopKey(), phone.workspace.repositories, path => {
+		const engine = engineOf(phone);
+		if (engine === null) return;
+		void reload(engine, path);
+		void readPulls(engine, path);
+	});
+
+	return { load, reload, connect, readPulls, readArenas, fetchNow, removals };
 }
 
 /** The screen for how a connect that did not connect ended. */
@@ -841,6 +851,8 @@ function startOpenedRead(id: string, phone: PhoneState, load: () => Promise<void
 }
 
 interface ScreenView {
+	/** What the desktop removes (issue 1346). */
+	removals: PhoneRemovalsView;
 	phone: PhoneState;
 	platform: PhonePlatform;
 	load: () => Promise<void>;
@@ -944,12 +956,12 @@ function settingsScreen({ phone, platform, push, colors, everywhere, limitsButto
 }
 
 /** The worktree screen, or null when the page is not on one, its worktree is not in the list, or a tapped notification may still take its place. */
-function worktreeScreen({ phone, platform, appearance, reload, looked }: ScreenView, screen: Screen) {
+function worktreeScreen({ removals, phone, platform, appearance, reload, looked }: ScreenView, screen: Screen) {
 	const found = shownWorktree(phone.workspace.repositories, screen, looked);
 	const engine = engineOf(phone);
 	if (found === null || engine === null) return null;
 	const { workspace, navigation, setupWaits, reloadTick } = phone;
-	return <WorktreeScreen key={found.key} engine={engine} place={phone.demoActive ? undefined : phone.places.worktree(found.worktree.id)} restored={found.restored} openSession={found.session} initialTab={found.tab} recentFiles={phone.recentFiles} drafts={phone.fileDrafts} pullRequests={workspace.pullRequests[found.repository.path]} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} snoozed={workspace.asleep?.[found.worktree.id]?.snoozed === true} status={statusOf(phone)} appearance={appearance.appearance} device={platform} onBack={() => navigation.back()} leaveFromSession={fromBoard(screen)} onReload={() => void reload(engine, found.repository.path)} onRemoved={() => leaveRemoved(phone, found.worktree.id, () => void reload(engine, found.repository.path))} onSession={session => applySession(phone, session)} onWaiting={waiting => setupWaits.run(engine, () => engineOf(phone), { notes: [], waiting })} onNewWorktree={workflow => navigation.open({ name: "new-worktree", repository: found.repository.path, workflow })} onNewBranch={session => navigation.open({ name: "new-worktree", repository: found.repository.path, base: startBaseOf(found.worktree), session })} onOpenElsewhere={session => navigation.open({ name: "worktree", id: session.worktree, session: session.id })} />;
+	return <WorktreeScreen key={found.key} engine={engine} place={phone.demoActive ? undefined : phone.places.worktree(found.worktree.id)} restored={found.restored} openSession={found.session} initialTab={found.tab} recentFiles={phone.recentFiles} drafts={phone.fileDrafts} pullRequests={workspace.pullRequests[found.repository.path]} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} snoozed={workspace.asleep?.[found.worktree.id]?.snoozed === true} removing={removalOf(removals.rows, found.repository.path, found.worktree.path) !== null} status={statusOf(phone)} appearance={appearance.appearance} device={platform} onBack={() => navigation.back()} leaveFromSession={fromBoard(screen)} onReload={() => void reload(engine, found.repository.path)} onRemoved={() => leaveRemoved(phone, found.worktree.id, () => void reload(engine, found.repository.path))} onSession={session => applySession(phone, session)} onWaiting={waiting => setupWaits.run(engine, () => engineOf(phone), { notes: [], waiting })} onNewWorktree={workflow => navigation.open({ name: "new-worktree", repository: found.repository.path, workflow })} onNewBranch={session => navigation.open({ name: "new-worktree", repository: found.repository.path, base: startBaseOf(found.worktree), session })} onOpenElsewhere={session => navigation.open({ name: "worktree", id: session.worktree, session: session.id })} />;
 }
 
 /** Done removed a worktree (issue 458): its screen goes to Workspace, and its repository is read again. */
@@ -1199,7 +1211,7 @@ function disconnect(phone: PhoneState, platform: PhonePlatform) {
 	phone.navigation.open({ name: "welcome", reason: null });
 }
 
-function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, connect, appearance, colors, home }: ScreenView) {
+function workspaceScreen({ removals, phone, platform, load, reload, readPulls, fetchNow, connect, appearance, colors, home }: ScreenView) {
 	const { workspace, connection, navigation, reveal } = phone;
 	const status = statusOf(phone);
 	const engine = engineOf(phone);
@@ -1214,6 +1226,7 @@ function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, c
 			mergedName={workspace.mergedName}
 			pullRequests={workspace.pullRequests}
 			drafts={phone.fileDrafts}
+			removals={removals}
 			fetches={workspace.fetches}
 			arenas={workspace.arenas}
 			dispatches={workspace.dispatches}

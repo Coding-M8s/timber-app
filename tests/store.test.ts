@@ -329,6 +329,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		watchShownFiles: () => {},
 		onShownFileNews: () => () => {},
 		reportUnsavedFiles: () => {},
+		reportRemovals: () => {},
 		listChops: async () => ({ outcome: "listed", file: { state: "missing" }, path: "/work/app/.timber/chops.json", chops: [], overridden: [] }),
 		onChopsChanged: () => () => {},
 		readChopOptions: async () => null,

@@ -4049,6 +4049,40 @@ select.field-input {
 	color: var(--behind);
 }
 
+/* Clean up merged on a repository's header (issue 1346): a trash icon and how many, 44px each way in the 44px header. */
+.group-clean-up {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 3px;
+	min-width: 44px;
+	height: 44px;
+	margin-top: -4px;
+	padding: 4px 4px 0;
+	border: none;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--text-2);
+	font-family: var(--mono);
+	font-size: 11px;
+}
+
+.group-clean-up[aria-disabled="true"] {
+	opacity: 0.4;
+}
+
+/* Why a worktree was not removed, with the lines Timber printed. */
+[data-removal-notice] .clean-up-error {
+	white-space: pre-wrap;
+}
+
+/* What a worktree's row says while its worktree waits to be removed or goes. */
+.row-removal {
+	color: var(--ahead);
+	white-space: nowrap;
+}
+
 .group-count,
 .repository-group-count,
 .commit-hash {

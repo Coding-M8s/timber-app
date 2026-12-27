@@ -79,6 +79,8 @@ export function fakeEngineParts(overrides: PartsOverrides = {}): EngineCoreParts
 		worktreeEdits: { want: async () => undefined },
 		afterPreferencesSaved: quiet,
 		changed: quiet,
+		// Holds nothing: the app's own record is tried in tests/removals.test.ts and tests/phone-removal.test.ts.
+		removals: { run: (_request, _by, work) => work() },
 		...rest,
 		...objects,
 		phone: { commitHistory: notGiven("phone.commitHistory"), textSearch: notGiven("phone.textSearch"), ...phone },

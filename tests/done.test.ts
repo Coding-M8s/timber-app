@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type Done, HELD_PREVIEWS, createDone } from "../src/bun/done";
-import { CLEAN_UP_LIMIT } from "../src/mainview/clean-up-format";
+import { CLEAN_UP_LIMIT } from "../src/shared/removals";
 import { createRecentListings, REUSE_MILLISECONDS } from "../src/bun/recent-listings";
 import { createRepositoryList } from "../src/bun/repository-list";
 import { createRepositoryReader } from "../src/bun/repository-reader";

@@ -5,6 +5,7 @@ import type { CapturedOutput, Repository, SyncState, TimberStatus, Worktree, Wor
 import type { PullRequest, PullRequestEntry, PullRequestHost } from "../shared/pull-requests";
 import { MAX_GROUP_DEPTH } from "../shared/repository-groups";
 import { TIMBER_LS_COMMAND } from "../shared/timber-ls";
+import { worktreeLabel } from "../shared/worktree-label";
 import { notFromTimber } from "../shared/worktree-origin";
 import { TIMBER_OVERRIDE_VARIABLE } from "../shared/timber-version";
 import { SAVED_BASE_UNKNOWN, describeBaseCounts, describeInvalidBase } from "./base-format";
@@ -12,6 +13,8 @@ import { NOT_FROM_TIMBER_FLAG, NOT_FROM_TIMBER_SENTENCE } from "./adopt-format";
 import { conflictingPullRequest, describePullRequestConflict, describePullRequestMarkers } from "./pull-request-format";
 import type { GroupNameProblem, ListNotice, RemovalStatus } from "./store/state";
 import { describeNewReview } from "../shared/review-rounds";
+
+export { worktreeLabel };
 
 /** The command Timber's own quick start gives for installing and for updating. */
 export const TIMBER_INSTALL_COMMAND = "curl -fsSL https://github.com/Coding-M8s/timber/releases/latest/download/install.sh | sh";
@@ -177,12 +180,6 @@ export function describeListNotice(
 				problem: true,
 			};
 	}
-}
-
-/** The name shown for a worktree: its branch, or a short commit when detached. */
-export function worktreeLabel(worktree: Worktree): string {
-	if (worktree.branch) return worktree.branch;
-	return worktree.head ? `detached at ${worktree.head.slice(0, 7)}` : "detached";
 }
 
 /** One plain sentence for how a branch stands against its upstream. */

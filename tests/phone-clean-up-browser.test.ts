@@ -3,19 +3,21 @@ import { RUN_GUARD_MS } from "../src/phone/run-guard";
 import { type PhonePage, browserPath, openPhoneTestPage } from "./support/browser";
 
 /*
- * The phone's Clean up merged sheet (issue 1263) in headless Chrome, on the smallest phone, upright and sideways, and
- * under the back gesture (./support/phone-clean-up-page.tsx). What it removes and when is in phone-clean-up.test.tsx.
+ * The phone's Clean up merged (issues 1263 and 1346) in headless Chrome, on the smallest phone, upright and sideways:
+ * the button on the repository's header, the sheet under it, and what the list says while the desktop removes
+ * (./support/phone-clean-up-page.tsx). What it removes and when is in phone-clean-up.test.tsx and removals.test.ts.
  */
 
 setDefaultTimeout(90_000);
 
 let phone: PhonePage;
+const BUTTON = ".group-clean-up";
 const SHEET = "[data-sheet=clean-up] .sheet";
 const REMOVE = `${SHEET} [data-action=remove]`;
 
 async function openSheet(): Promise<void> {
-	await phone.until(`document.querySelector("[data-action=clean-up-merged][aria-disabled=false]")`, "the repository's sheet offered Clean up merged");
-	await phone.tap("[data-action=clean-up-merged]");
+	await phone.until(`document.querySelector("${BUTTON}[aria-disabled=false]")`, "the header offered Clean up merged");
+	await phone.tap(BUTTON);
 	await phone.until(`document.querySelector("${REMOVE}:not([disabled])")`, "every preview answered");
 }
 
@@ -41,15 +43,48 @@ const reachable = (selector: string) => phone.evaluate<boolean>(`(() => {
 	return box.top >= -1 && box.bottom <= innerHeight + 1;
 })()`);
 
+const count = () => phone.evaluate<string | null>(`document.querySelector("${BUTTON}")?.getAttribute("aria-label") ?? null`);
+
 describe.skipIf(browserPath === null)("Clean up merged on a phone", () => {
 	beforeEach(async () => {
 		phone = await openPhoneTestPage("phone-clean-up-page.tsx");
 		await phone.until("window.cleanUpTest !== undefined", "the page drew");
-		await openSheet();
 	});
 	afterEach(() => phone.close());
 
-	test("fits 320 pixels wide, upright and sideways, with the long list scrolling inside the sheet", async () => {
+	test("the header button says its count, is 44px each way, and stays on a 320 pixel screen beside a long name", async () => {
+		await phone.until(`document.querySelector("${BUTTON}")`, "the header had its button");
+		// The desktop counts every merged worktree, also the one the sheet then skips.
+		expect(await count()).toBe("Clean up 4 merged worktrees");
+		for (const way of ["upright", "sideways"] as const) {
+			await phone.turn(way, true);
+			const box = await phone.evaluate<{ width: number; height: number; inside: boolean; page: boolean; overlaps: boolean }>(`(() => {
+				const button = document.querySelector("${BUTTON}").getBoundingClientRect();
+				const others = [...document.querySelector("${BUTTON}").parentElement.children].filter(each => !each.matches("${BUTTON}")).map(each => each.getBoundingClientRect());
+				return {
+					width: button.width,
+					height: button.height,
+					inside: button.left >= 0 && button.right <= innerWidth,
+					page: document.documentElement.scrollWidth <= innerWidth,
+					overlaps: others.some(other => other.width > 0 && other.left < button.right - 0.5 && other.right > button.left + 0.5),
+				};
+			})()`);
+			expect([way, box.width >= 44, box.height >= 44, box.inside, box.page, box.overlaps]).toEqual([way, true, true, true, true, false]);
+		}
+	});
+
+	test("with the permission off it is off, and a tap says why and opens nothing", async () => {
+		await phone.until(`document.querySelector("${BUTTON}[aria-disabled=false]")`, "the header offered Clean up merged");
+		await phone.evaluate("window.cleanUpTest.allow(false)");
+		await phone.until(`document.querySelector("${BUTTON}[aria-disabled=true]")`, "the button went off");
+		expect(await phone.evaluate<boolean>(`document.querySelector("[data-note=clean-up-off]") === null`)).toBe(true);
+		await phone.tap(BUTTON);
+		await phone.until(`document.querySelector("[data-note=clean-up-off]")?.textContent.length > 0`, "the reason was said");
+		expect(await phone.evaluate<boolean>(`document.querySelector("[data-sheet]") === null`)).toBe(true);
+	});
+
+	test("the sheet fits 320 pixels wide, upright and sideways, with the long list scrolling inside it", async () => {
+		await openSheet();
 		for (const way of ["upright", "sideways"] as const) {
 			await phone.turn(way, true);
 			expect([way, await misfits()]).toEqual([way, []]);
@@ -58,29 +93,33 @@ describe.skipIf(browserPath === null)("Clean up merged on a phone", () => {
 		}
 	});
 
-	test("the back gesture closes it while nothing is removed", async () => {
+	test("the back gesture closes it", async () => {
+		await openSheet();
 		await phone.evaluate("history.back()");
 		await phone.until(`document.querySelector("[data-sheet]") === null`, "the sheet closed");
 	});
 
-	test("the back gesture and Close do not close it while removals run", async () => {
+	test("Remove closes the sheet at once, the rows say what waits and goes, and one message sums up at the end", async () => {
+		await openSheet();
 		await Bun.sleep(RUN_GUARD_MS);
 		await phone.tap(REMOVE);
+		await phone.until(`document.querySelector("[data-sheet]") === null`, "the sheet closed");
 		await phone.until("window.cleanUpTest.waiting() === 1", "the first removal was sent");
-		// The sheet pushes its history entry again when it refuses the gesture.
-		await phone.evaluate(`(push => {
-			window.entries = 0;
-			history.pushState = (...args) => (window.entries += 1, push(...args));
-		})(history.pushState.bind(history))`);
-		await phone.evaluate("history.back()");
-		await phone.until("window.entries === 1", "the gesture was refused");
-		expect(await phone.evaluate<boolean>(`document.querySelector("${SHEET} [data-action=cancel]").disabled`)).toBe(true);
+		await phone.until(`document.querySelectorAll("[data-removal=waiting]").length === 2 && document.querySelectorAll("[data-removal=removing]").length === 1`, "the rows said where they stand");
+		// The three that are held are not counted.
+		expect(await count()).toBe("Clean up 1 merged worktree");
 		for (const sent of [1, 2, 3]) {
 			await phone.until("window.cleanUpTest.waiting() === 1", `removal ${sent} was sent`);
 			await phone.evaluate("window.cleanUpTest.release()");
 		}
-		await phone.until(`document.querySelector("${SHEET} [data-action=cancel]:not([disabled])")`, "the run ended");
-		await phone.tap(`${SHEET} [data-action=cancel]`);
-		await phone.until(`document.querySelector("[data-sheet]") === null`, "the sheet closed");
+		await phone.until(`document.querySelector("[data-removal-notice=ended]")`, "the run ended");
+		await phone.until(`document.querySelector("[data-removal]") === null`, "no row waits");
+		// The mock's Done refuses one of the sample's worktrees, so the message names it, and the header counts it again.
+		const message = await phone.evaluate<string>(`document.querySelector("[data-removal-notice=ended]").textContent`);
+		expect(message).toContain("Removed 2 of 3 merged worktrees from a-very-long-repository-name");
+		expect(message).toContain("fix/currency-rounding");
+		expect(await count()).toBe("Clean up 2 merged worktrees");
+		await phone.tap("[data-removal-notice=ended] [data-action=dismiss-removal]");
+		await phone.until(`document.querySelector("[data-removal-notice]") === null`, "the message went");
 	});
 });

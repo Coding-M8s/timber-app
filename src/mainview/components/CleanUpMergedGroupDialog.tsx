@@ -1,7 +1,8 @@
 import { useEffect, useReducer, useState } from "react";
 import type { Worktree } from "../../shared/model";
 import { groupLabel, itemsInGroup } from "../../shared/repository-groups";
-import { CLEAN_UP_LIMIT, cleanUpRepositories, describeCleanUpSessionsTotal, describeCleanUpTitle, mergedCandidates } from "../clean-up-format";
+import { cleanUpRepositories, describeCleanUpSessionsTotal, describeCleanUpTitle, mergedCandidates } from "../clean-up-format";
+import { CLEAN_UP_LIMIT } from "../../shared/removals";
 import { useAppState, useStore } from "../store/react";
 import { type CleanUpItem, type CleanUpRow, type CleanUpSession, type CleanUpSessionState, type SharedPreviews, createCleanUpSession, previewedRows, readyRows, sharePreviews, tickedRows } from "../store/clean-up-session";
 import { type DialogRequest, isBeingRemoved, runningSessionCount } from "../store/state";

@@ -1,10 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import {
-	CLEAN_UP_LIMIT, EMPTY_GROUP_REASON, GROUP_PULL_REQUESTS_UNREAD_REASON, GROUP_UNAVAILABLE_REASON, NO_MERGED_IN_GROUP_REASON, OVER_LIMIT_REASON,
-	groupCleanUpUnavailableReason, mergedCandidates,
-} from "../src/mainview/clean-up-format";
+import { EMPTY_GROUP_REASON, GROUP_PULL_REQUESTS_UNREAD_REASON, GROUP_UNAVAILABLE_REASON, NO_MERGED_IN_GROUP_REASON, OVER_LIMIT_REASON, groupCleanUpUnavailableReason, mergedCandidates } from "../src/mainview/clean-up-format";
+import { CLEAN_UP_LIMIT } from "../src/shared/removals";
 import { CleanUpMergedGroupDialogView, openGroupCleanUp, removeTicked, sectionsNow } from "../src/mainview/components/CleanUpMergedGroupDialog";
 import { createMockEngine, sampleMergedAdminRepository, sampleMergedRepository, sampleRepositories, sampleUnavailableRepository } from "../src/mainview/engine/mock";
 import { paletteEntries, rowTarget } from "../src/mainview/palette";

@@ -1,3 +1,4 @@
+import { type RemovalRow, removalOf } from "../../shared/removals";
 import type { KeyPlaces } from "../../shared/key-places";
 import type { CrewAnswerRequest, CrewAnswerResult } from "../../shared/crew";
 import type { FollowUpAnswer, FollowUpRequest } from "../../shared/follow-up";
@@ -113,6 +114,7 @@ import { liveTerminalCount } from "../terminal-format";
 import { installStepOf } from "../app-update-format";
 import { BEING_REMOVED_REASON, type ReviewLeft, describeDone, describeRemovalFailed, describeReviewOutcome, describeReviewsLeft, withReviewOutcome } from "../done-format";
 import { describeCleanUpEnded } from "../clean-up-format";
+import { BEING_REMOVED_ALREADY } from "../../shared/removals";
 import { describePickedEnded } from "../sidebar-picks";
 import { describeOpenedInEditor } from "../editor-format";
 import { describeHandoffNotListed, handoffSession, handoffSessions } from "../handoff-format";
@@ -2113,6 +2115,36 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 	}
 
+	/** What was last told the main process of the window's removals, or null before the first time. */
+	let reportedRemovals: string | null = null;
+
+	/** The main process keeps phones off what the window removes or has waiting (issue 1346). */
+	function reportRemovals(): void {
+		const rows = state.removals.flatMap(({ repository, worktree, status }): RemovalRow[] => status.kind === "failed" ? [] : [{ repository, path: worktree.path, status: status.kind === "running" ? "removing" : "waiting" }]);
+		const report = JSON.stringify(rows);
+		if (report === reportedRemovals) return;
+		reportedRemovals = report;
+		try {
+			engine.reportRemovals(rows);
+		} catch {
+			// Told again with the next change.
+			reportedRemovals = null;
+		}
+	}
+
+	/**
+	 * What the phones have waiting or removing now. A worktree that left it is
+	 * held until its repository was read again, so a removed one never shows as
+	 * one to remove.
+	 */
+	async function followPhoneRemovals(rows: readonly RemovalRow[]): Promise<void> {
+		const gone = state.phoneRemovals.filter(was => removalOf(rows, was.repository, was.path) === null);
+		update({ phoneRemovals: [...rows, ...gone] });
+		if (gone.length === 0) return;
+		await Promise.all([...new Set(gone.map(row => row.repository))].map(reloadOne));
+		update({ phoneRemovals: state.phoneRemovals.filter(row => !gone.includes(row)) });
+	}
+
 	/** A changed list takes sessions and chips away, and a worktree that can be read now may have sessions asleep with no chip yet (issue 1221). */
 	function followList(): void {
 		dropUnlisted();
@@ -2233,6 +2265,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		botsHear(change);
 		suggestionsHear(change);
 		settleUnsaved(change);
+		if (change.removals !== undefined) reportRemovals();
 		if (change.repositories) followList();
 		// A change to the list, or to Timber, may bring links to read or take some away.
 		if (change.repositories || change.timber) catchUpIssues();
@@ -4597,6 +4630,12 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return listedRepository !== undefined;
 	}
 
+	/** `applyDone`, but none for a worktree a phone has waiting or removing. The main process refuses that one too. */
+	async function applyUnlessPhoneHolds(request: DoneApplyRequest): Promise<DoneApplyResult> {
+		if (removalOf(state.phoneRemovals, request.repository, request.path) === null) return applyDone(request);
+		return { outcome: "failed", ran: false, failure: { command: null, diagnostic: BEING_REMOVED_ALREADY, output: null } };
+	}
+
 	async function removeWorktree(request: { repository: string; worktree: Worktree; preview: string; toast: string; announce?: boolean }): Promise<DoneApplyResult | null> {
 		const { repository, worktree, preview, toast, announce = true } = request;
 		const { path } = worktree;
@@ -4608,7 +4647,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const queued = removalAt(state, repository, path);
 		const removals = queued ? state.removals.map(removal => removal === queued ? record : removal) : [...state.removals, record];
 		update({ removals, dialog: closing ? null : state.dialog });
-		const result = await applyDone({ repository, path, preview });
+		const result = await applyUnlessPhoneHolds({ repository, path, preview });
 		// A Done dialog opened for the worktree meanwhile, such as one for a failure before, shows the end itself.
 		const watching = doneDialogShows(repository, worktree);
 		if (result.outcome === "removed") {
@@ -4624,8 +4663,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	/**
 	 * The last run of Clean up merged, in any repository, so the next one waits
-	 * for it: removals never run side by side, so scripts that run before
-	 * deletion never compete, even across repositories (issue 690).
+	 * for it: this window's runs never run side by side, so their scripts that
+	 * run before deletion never compete, even across repositories (issue 690).
+	 * The phones' queue (src/bun/removals.ts) does not wait for them.
 	 */
 	let lastCleanUp: Promise<void> | null = null;
 
@@ -5611,8 +5651,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		start() {
 			// Told even when nothing is unsaved: after a reload the main process still has what the page before it said.
 			reportUnsaved();
+			reportRemovals();
 			let heard: TerminalChange[] | null = [];
 			const stops = [
+				engine.onPhoneRemovalsChanged(rows => void followPhoneRemovals(rows)),
 				// The main checkout's chops file changed: list them again, if they are on screen.
 				engine.onChopsChanged(repository => {
 					if (state.chops?.repository === repository) void readChops(repository);

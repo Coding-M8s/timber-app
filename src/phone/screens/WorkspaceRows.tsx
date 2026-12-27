@@ -5,6 +5,8 @@ import type { ArenaList } from "../../shared/arenas";
 import type { CrewQuestion } from "../../shared/crew";
 import type { DispatchState } from "../../shared/dispatch";
 import type { RepositoryFetch } from "../../shared/git-fetch";
+import type { PhonePermissions } from "../../shared/phone/settings";
+import type { RemovalRow } from "../../shared/removals";
 import type { Repository, Worktree } from "../../shared/model";
 import type { PullRequestList } from "../../shared/pull-requests";
 import type { RepositoryGroups } from "../../shared/repository-groups";
@@ -32,6 +34,7 @@ import { type PhoneRowLook, phoneRowLook } from "../workspace-rows";
 import { repositoryProblem, worktreeName, worktreeTag } from "../phone-format";
 import { type PressTarget, movableOf } from "../press";
 import { Chevron } from "./parts";
+import { RowRemoval, cleanUpButton } from "./Removals";
 
 /**
  * The Workspace list as the sidebar draws it (issue 464): repositories under
@@ -77,6 +80,14 @@ export interface WorkspaceListProps {
 	onFetch: (path: string) => void;
 	/** Open New worktree for the repository at this path. */
 	onNewWorktree: (path: string) => void;
+	/** What waits to be removed or is being removed, by anyone (issue 1346). */
+	removals: readonly RemovalRow[];
+	/** What the desktop lets phones do, or null while it is not known. */
+	permissions: PhonePermissions | null;
+	/** The repository whose Clean up merged was tapped while it was off. */
+	cleanUpAsked: string | null;
+	/** A tap on Clean up merged of the repository at this path: `off` is why nothing opens, or null. */
+	onCleanUp: (path: string, off: string | null) => void;
 	/** Open the repository's issues (issue 919). */
 	onIssues: (path: string) => void;
 	/** Open the repository's Orchestration board (issue 1093). Absent while its row does not show. */
@@ -273,6 +284,7 @@ function RepositoryHead({ repository, isFolded, ...props }: WorkspaceListProps &
 	const notes = [fetchMarker?.tooltip, pullProblem?.tooltip, fetchNotes[repository.path]].filter((note): note is string => note !== undefined);
 	const { words, urgent } = foldedSummary(repository, props.sessions, isFolded);
 	const color = headerColor(props.sidebarTags, { kind: "repository", path: repository.path });
+	const cleanUp = cleanUpButton({ repository, pullRequests: pullRequests[repository.path], removals: props.removals, permissions: props.permissions, connected, asked: props.cleanUpAsked, onTap: props.onCleanUp });
 	return (
 		<>
 		<div {...headerLook(color, props.theme, words === "" ? "repository-head" : "repository-head summarized")} data-press="repository" data-press-repository={repository.path}>
@@ -283,10 +295,12 @@ function RepositoryHead({ repository, isFolded, ...props }: WorkspaceListProps &
 			{repository.available
 				? <span className="group-count">{repository.worktrees.length}</span>
 				: <span className="group-flag">unavailable</span>}
+			{cleanUp.button}
 			{repository.available && <HeadButtons repository={repository} head={head} connected={connected} onFetch={onFetch} onNewWorktree={onNewWorktree} />}
 		</div>
 		<MoreButton target={{ kind: "repository", repository: repository.path }} name={repository.name} onPress={props.onPress} />
 		{notes.map(note => <p key={note} className="repository-note" data-note="repository">{note}</p>)}
+		{cleanUp.why}
 		</>
 	);
 }
@@ -483,6 +497,7 @@ function WorktreeItem({ repository, worktree, label, ...props }: WorkspaceListPr
 			<div className="row-line row-meta" onClick={open}>
 				{/* The parts in a box of their own, which cuts off the dot of a part that starts a line (issue 1190), while the line around it still takes a tap at its edge. */}
 				<div className="row-parts">
+					<RowRemoval removals={props.removals} repository={repository.path} worktree={worktree.path} />
 					{look.progress !== null && <ProgressMark progress={look.progress} />}
 					<Lead row={row} onOpenPullRequest={() => onOpenPullRequest(worktree.id)} />
 					{drawMarkers(look, "review", row.host, undefined, replaced)}

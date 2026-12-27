@@ -22,7 +22,7 @@ describe("doneDialogTarget", () => {
 
 	test("finds the listed worktree and its removal by registered path", () => {
 		const removal = removalOf({ kind: "running" });
-		const target = doneDialogTarget({ repositories: sampleRepositories, removals: [removal] }, request);
+		const target = doneDialogTarget({ repositories: sampleRepositories, removals: [removal], phoneRemovals: [] }, request);
 		expect(target.repository).toBe(repository);
 		expect(target.listed).toBe(worktree);
 		expect(target.removal).toBe(removal);
@@ -31,13 +31,13 @@ describe("doneDialogTarget", () => {
 	test("a worktree that left the list is found in the removals by identity", () => {
 		const gone = { ...worktree, id: "gone-id", path: "/elsewhere" };
 		const removal = removalOf({ kind: "failed", failure, gone: true }, gone);
-		const target = doneDialogTarget({ repositories: sampleRepositories, removals: [removal] }, { ...request, worktree: "gone-id" });
+		const target = doneDialogTarget({ repositories: sampleRepositories, removals: [removal], phoneRemovals: [] }, { ...request, worktree: "gone-id" });
 		expect(target.listed).toBeNull();
 		expect(target.removal).toBe(removal);
 	});
 
 	test("nothing listed and nothing on record", () => {
-		const target = doneDialogTarget({ repositories: sampleRepositories, removals: [] }, { ...request, repository: "/no/such" });
+		const target = doneDialogTarget({ repositories: sampleRepositories, removals: [], phoneRemovals: [] }, { ...request, repository: "/no/such" });
 		expect(target).toEqual({ repository: undefined, listed: null, removal: null });
 	});
 });

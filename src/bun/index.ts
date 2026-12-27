@@ -128,6 +128,8 @@ import { createDispatchedWorkers } from "./dispatched-workers";
 import { dispatchesForPhone } from "../shared/dispatch";
 import type { Orchestration } from "../shared/orchestration-wiring";
 import { type EngineCoreParts, createEngineCore, windowRequests } from "./engine-core";
+import { applyForPhone } from "./phone-removal";
+import { createRemovals } from "./removals";
 import { createAppOrchestration, createListParts, createSessionParts, createWakes } from "./engine-parts";
 import { createBackupCommands } from "./backups";
 import { createArenaCommands } from "./arenas";
@@ -158,8 +160,8 @@ import { createPhonePairing, phoneFilePath, phonesNotified, setNotifyFor, setPer
 import { createBellLimiter, createPhonePush, phoneAlertSettings } from "./phone-push";
 import { createPhoneSwitch } from "./phone-switch";
 import { createTailscale, phoneTlsFolder } from "./tailscale";
-import { type PairedPhone, type PhoneBridgeStatus, type PhonePermission, type PhoneTrigger } from "../shared/phone/settings";
-import { phoneHandlers } from "./phone-handlers";
+import { PERMISSION_REFUSED, type PairedPhone, type PhoneBridgeStatus, type PhonePermission, type PhoneTrigger } from "../shared/phone/settings";
+import { phoneHandlers, phoneRemovalSources } from "./phone-handlers";
 import { WINDOW_PICK_TIME_LIMIT_MS, createWindowPick } from "./window-pick";
 import { createWatching } from "./watching";
 import { messageOf } from "../shared/error-message";
@@ -329,6 +331,7 @@ const phoneSwitch = createPhoneSwitch({
 		fileSaves: phoneFileSaves,
 		clips: createPhoneClips(speech),
 		attempts: phoneAttempts,
+		removals,
 		edits: worktreeEdits,
 		onChange: () => {
 			tellPhones();
@@ -338,7 +341,11 @@ const phoneSwitch = createPhoneSwitch({
 	tailscale: createTailscale({ folder: phoneTlsFolder(settingsFile) }),
 	warn: text => console.warn(text),
 	onSwitch: () => phoneAlerts.review(),
-	onOff: () => tellPhones(),
+	onOff: () => {
+		// Let phones connect was turned off: what a phone had waiting does not start (issue 1346).
+		removals.recheck();
+		tellPhones();
+	},
 	onStop: () => watchPhones(),
 	onCheck: () => tellPhoneStatus(),
 });
@@ -1333,6 +1340,8 @@ const engineParts: EngineCoreParts = {
 	unsavedOnDesktop: () => unsavedFiles,
 	unsavedWorktrees: () => unsavedWorktrees,
 	changed: heard,
+	// Made further down, and asked only once a removal does.
+	removals: { run: (request, by, work) => removals.run(request, by, work) },
 };
 // The window's build of the one handler set, as the engine contract suites check it (see ./engine-core.ts).
 const core = createEngineCore(engineParts, { by: "window" });
@@ -1670,7 +1679,10 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 				phoneUploads.forget(id);
 				const phoneBridge = phoneSwitch.bridge();
 				if (phoneBridge) phoneBridge.revoke(id);
-				else if (phonePairing.revoke(id)) tellPhones();
+				else if (phonePairing.revoke(id)) {
+					removals.recheck();
+					tellPhones();
+				}
 				return phonesNow();
 			},
 			// Writes only the session's input, as one bracketed paste (see ./terminals.ts).
@@ -1686,7 +1698,11 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			terminalDrawn: ({ id, seq }) => terminals.drawn(id, seq),
 			// The saved sessions, the alerts, and what is watched follow the window (see ./engine-core.ts).
 			attend: next => core.attend(next),
-			windowReady: () => windowReveal.ready(),
+			windowReady: () => {
+				windowReveal.ready();
+				// A page that loaded again hears what the phones still have waiting (issue 1346).
+				events.tell("phoneRemovalsChanged", removals.phoneRows());
+			},
 			watchWorktreeFolders: ({ folders }) => void worktreeFolders.watch(folders),
 			watchShownFiles: watch => void shownFiles.watch(watch).catch(error => console.warn(`Could not watch the files in tabs: ${messageOf(error)}`)),
 			stopWorktreeTextSearch: () => worktreeTextSearch.stop(),
@@ -1694,6 +1710,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 				unsavedFiles = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
 				unsavedWorktrees = worktrees;
 			},
+			removing: ({ rows }) => removals.windowRemoving(rows),
 			forcePushSeen: ({ repository, branch, at }) => {
 				if (fetcher.acknowledge(repository, branch, at)) refreshPolicy.changed(repository);
 			},
@@ -1758,6 +1775,20 @@ const tellPhoneStatus = () => events.tell("phoneStatusChanged", phoneStatus());
 /** A paired phone watches the workspace: while one is connected, changes reach it with the window hidden. */
 const watchPhones = () => watching.phone((phoneSwitch.bridge()?.connectedIds().size ?? 0) > 0);
 
+/*
+ * Which worktrees are being removed, and the queue of the phones' Clean up merged (issue 1346, ./removals.ts). Kept over a
+ * bridge that stops and starts, so a run goes on while no phone is connected. It stops only for what a person turned off.
+ */
+const removals = createRemovals({
+	apply: (request, whyNot) => applyForPhone(phoneRemovalSources(engineParts), request, whyNot),
+	paired: deviceId => phonePairing.device(deviceId) !== null,
+	whyStopped: () => !phonePairing.enabled() ? "Let phones connect is off on the desktop." : phonePairing.permissions().removal ? null : PERMISSION_REFUSED.removal,
+	describe: repository => repositories.find(repository),
+	settled: heard,
+	tellWindow: () => events.tell("phoneRemovalsChanged", removals.phoneRows()),
+	tellPhones: () => phoneSwitch.bridge()?.removalsChanged(),
+});
+
 // Kept over a bridge that stops and starts, so an issue a phone made before is not made again.
 const phoneAttempts = createPhoneAttempts();
 
@@ -1773,6 +1804,8 @@ function setPhoneNotifyNow(trigger: PhoneTrigger, enabled: boolean): PhoneBridge
 function setPhonePermissionNow(permission: PhonePermission, enabled: boolean): PhoneBridgeStatus {
 	if (!setPermissionFor(phonePairing, permission, enabled)) return phoneStatus();
 	events.tellPhone("permissionsChanged", phonePairing.permissions());
+	// Done and Discard turned off: what a phone had waiting does not start.
+	removals.recheck();
 	tellPhoneStatus();
 	return phoneStatus();
 }

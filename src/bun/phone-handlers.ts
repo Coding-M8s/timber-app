@@ -18,7 +18,8 @@ import type { CrewPlanRunner } from "../shared/crew-plan-runner";
 import { crewHandlers } from "./phone-crew";
 import { ORCHESTRATION_OFF, dispatchHandlers } from "./phone-dispatch";
 import { createListedIssues } from "./phone-issues";
-import { removalHandlers } from "./phone-removal";
+import { type PhoneRemovalSources, removalHandlers } from "./phone-removal";
+import type { Removals } from "./removals";
 import type { WhyNot } from "./repository-list";
 import type { TerminalSessions } from "./terminals";
 import type { WindowPick } from "./window-pick";
@@ -65,6 +66,8 @@ export interface PhoneRuleParts {
 	unsavedWorktrees(): readonly string[];
 	/** A repository changed: what was read of it before is not used again, and the window and the phones hear it. */
 	changed(repository: string): void;
+	/** Which worktrees are being removed, whoever asked (./removals.ts). */
+	removals: Pick<Removals, "run">;
 }
 
 /** The window's sessions, as the shared removal rules end them (src/shared/phone/remove-with-sessions.ts). */
@@ -219,13 +222,19 @@ function phoneRules(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRulePar
 		addRepositoryFolder: (request, whyGone) => parts.addRepositoryFolder(request, whyGone),
 		removeRepository: (path, whyGone) => removeListed(parts, path, whyGone),
 		// Issue 458. The window's own Done and Discard decide what may go; what a phone's call adds is in ./phone-removal.ts.
-		...removalHandlers({
-			done: parts.done,
-			discard: (request, whyNot) => parts.fileChanges.discard(request, whyNot),
-			unsavedWorktrees: () => parts.unsavedWorktrees(),
-			closeSessions: (repository, worktree) => closeSessionsOf(sessionsOf(parts.terminals), repository, worktree),
-			changed: repository => parts.changed(repository),
-		}),
+		...removalHandlers(phoneRemovalSources(parts)),
+	};
+}
+
+/** What a phone's removal asks of the parts, for its own Done and for the queue of its Clean up merged. */
+export function phoneRemovalSources(parts: PhoneRuleParts): PhoneRemovalSources {
+	return {
+		done: parts.done,
+		discard: (request, whyNot) => parts.fileChanges.discard(request, whyNot),
+		unsavedWorktrees: () => parts.unsavedWorktrees(),
+		closeSessions: (repository, worktree) => closeSessionsOf(sessionsOf(parts.terminals), repository, worktree),
+		changed: repository => parts.changed(repository),
+		removals: parts.removals,
 	};
 }
 

@@ -1,3 +1,4 @@
+import { type RemovalRow, removalOf } from "../../shared/removals";
 import type { CheckReturnView } from "../../shared/check-return";
 import type { FollowUpView } from "../../shared/follow-up";
 import type { OrchestratorSwitch } from "../../shared/orchestrator-switch";
@@ -815,6 +816,12 @@ export interface AppState {
 	 */
 	removals: readonly Removal[];
 	/**
+	 * What paired phones have waiting or removing (issue 1346), as the main
+	 * process last said. Those rows say so and their actions are off, as for
+	 * the window's own; the window neither runs them nor reports them back.
+	 */
+	phoneRemovals: readonly RemovalRow[];
+	/**
 	 * The run that deletes several reviews (issue 1184), by primary checkout:
 	 * the one under way, or how the last one ended until it is put away. Kept
 	 * in the window only.
@@ -1285,6 +1292,7 @@ export const initialState: AppState = {
 	sidebarTags: emptySidebarTags(),
 	toasts: [],
 	removals: [],
+	phoneRemovals: [],
 	reviewRuns: {},
 	layout: defaultLayout(),
 	layoutProblem: null,
@@ -1948,10 +1956,6 @@ export function removalAt(state: Pick<AppState, "removals">, repository: string,
 	return state.removals.find(removal => removal.repository === repository && removal.worktree.path === path) ?? null;
 }
 
-/**
- * Whether Timber is removing the worktree at this registered path right now,
- * or Clean up merged has it queued. Its actions are off meanwhile.
- */
 /** How Pull behaves for a worktree: whether it asks first in its repository, and whether a pull without a dialog runs there now. */
 export function syncOptionsOf(state: Pick<AppState, "preferences" | "operations">, repository: string, worktree: string): SyncOptions {
 	return {
@@ -1960,8 +1964,22 @@ export function syncOptionsOf(state: Pick<AppState, "preferences" | "operations"
 	};
 }
 
-export function isBeingRemoved(state: Pick<AppState, "removals">, repository: string, path: string): boolean {
-	const kind = removalAt(state, repository, path)?.status.kind;
+/** How the removal of the worktree at this registered path stands, the window's own or a phone's, or null when there is none. */
+export function removalStatusOf(state: Pick<AppState, "removals" | "phoneRemovals">, repository: string, path: string): RemovalStatus | null {
+	const own = removalAt(state, repository, path)?.status;
+	if (own !== undefined && own.kind !== "failed") return own;
+	const phone = removalOf(state.phoneRemovals, repository, path);
+	if (phone === null) return own ?? null;
+	return { kind: phone === "removing" ? "running" : "waiting" };
+}
+
+/**
+ * Whether Timber is removing the worktree at this registered path right now,
+ * or a Clean up merged, here or on a phone, has it queued. Its actions are off
+ * meanwhile.
+ */
+export function isBeingRemoved(state: Pick<AppState, "removals" | "phoneRemovals">, repository: string, path: string): boolean {
+	const kind = removalStatusOf(state, repository, path)?.kind;
 	return kind === "running" || kind === "waiting";
 }
 

@@ -1,3 +1,4 @@
+import type { RemovalRow } from "./removals";
 import type { RPCSchema } from "electrobun/view";
 import type { Attention } from "./attention";
 import type { PickArenaRequest, PickArenaResult } from "./arenas";
@@ -59,6 +60,8 @@ export type AppRPC = {
 			windowReady: {};
 			/** How many files the window holds unsaved edits of, and the folders of their worktrees (see `Engine.reportUnsavedFiles`). */
 			unsavedFiles: { count: number; worktrees: string[] };
+			/** What the window removes or has waiting (see `Engine.reportRemovals`). */
+			removing: { rows: RemovalRow[] };
 			/** The folders the file explorer shows (see `Engine.watchWorktreeFolders`). */
 			watchWorktreeFolders: { folders: WorktreeFolderWatch | null };
 			/** The files of the file tabs in sight (see `Engine.watchShownFiles`). */

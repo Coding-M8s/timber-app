@@ -28,7 +28,10 @@ import { useListPress } from "../use-list-press";
 import type { WorktreeColors } from "../worktree-colors";
 import { ConnectionStatus, GearIcon, PlanLimitsButton, PullStrip, type Status, SunIcon, logo } from "./parts";
 import type { KeepOutcome } from "../arena-view";
+import type { PhoneRemovalsView } from "../use-removals";
+import { HeaderCleanUpSheet } from "./CleanUpSheet";
 import { ColorSheetHost } from "./ColorSheet";
+import { RemovalNotices, useHeaderCleanUp } from "./Removals";
 import { KeepOutcomeView } from "./KeepSheet";
 import { SyncSheet } from "./SyncSheet";
 import { WorkspaceList, type WorkspaceListProps } from "./WorkspaceRows";
@@ -42,6 +45,8 @@ export interface WorkspaceScreenProps {
 	pullRequests: Record<string, PullRequestList>;
 	/** This phone's edits not saved yet, which Clean up merged does not remove (issue 1263). */
 	drafts: HeldDrafts;
+	/** What the desktop removes and how this phone's runs ended (issue 1346). */
+	removals: PhoneRemovalsView;
 	fetches: Record<string, RepositoryFetch>;
 	/** Each repository's arenas (issue 920). */
 	arenas: Record<string, ArenaList>;
@@ -118,11 +123,9 @@ export interface HomeView {
 	onReload: () => void;
 }
 
-export function WorkspaceScreen(props: WorkspaceScreenProps) {
-	const { repositories, sessions, tags, sidebarTags, pullRequests, drafts, fetches, arenas, dispatches, sleeping, asleep, crewQuestions, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenArena, keepNotice, onDismissKeepNotice, onOpenPullRequest, onFetch, onNewWorktree, onIssues, onOrchestration, onReadAgain, vibrate, folded, onToggleFold, reveal, onRevealed, onSynced, onAddRepository, onSettings, spot, appearance, onChangeAppearance, home = null, colors, mergedName } = props;
-	const scroller = useRef<HTMLDivElement>(null);
+/** The Fetch buttons pressed: which are still asked, and what to say of one that got no answer. */
+function useFetchPresses(onFetch: WorkspaceScreenProps["onFetch"]) {
 	const [fetchAsked, setFetchAsked] = useState<ReadonlySet<string>>(new Set());
-	const [pushing, setPushing] = useState<Pushing | null>(null);
 	const [fetchNotes, setFetchNotes] = useState<Record<string, string>>({});
 	const fetchPressed = (path: string) => {
 		setFetchAsked(before => new Set(before).add(path));
@@ -132,9 +135,18 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 			if (answer?.outcome === "unheard") setFetchNotes(before => ({ ...before, [path]: `The fetch may still have run on the desktop: ${answer.message}` }));
 		}).finally(() => setFetchAsked(before => new Set([...before].filter(each => each !== path))));
 	};
+	return { fetchAsked, fetchNotes, fetchPressed };
+}
+
+export function WorkspaceScreen(props: WorkspaceScreenProps) {
+	const { repositories, sessions, tags, sidebarTags, pullRequests, drafts, removals, fetches, arenas, dispatches, sleeping, asleep, crewQuestions, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenArena, keepNotice, onDismissKeepNotice, onOpenPullRequest, onFetch, onNewWorktree, onIssues, onOrchestration, onReadAgain, vibrate, folded, onToggleFold, reveal, onRevealed, onSynced, onAddRepository, onSettings, spot, appearance, onChangeAppearance, home = null, colors, mergedName } = props;
+	const scroller = useRef<HTMLDivElement>(null);
+	const { fetchAsked, fetchNotes, fetchPressed } = useFetchPresses(onFetch);
+	const [pushing, setPushing] = useState<Pushing | null>(null);
 	// Pull down from the top to read the list again. The scroller keeps the browser's own pull (overscroll-behavior).
 	const { pull, touch, cancel: cancelPull } = usePull(scroller, onRefresh);
 	const connected = engine !== null && status !== "not-connected";
+	const cleanUp = useHeaderCleanUp(engine, connected);
 	// A press and hold on a row or header opens its sheet (issue 912), or drags it once the finger moves (issue 913). The rest of that touch must not pull the list.
 	const press = useListPress({ scroller, repositories, arenas, groups, folded, engine, connected, vibrate, cancelPull, onReadAgain });
 	const theme = appearanceTheme(appearance, useMedia("(prefers-color-scheme: dark)"));
@@ -177,15 +189,18 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 				<Problem problem={problem} />
 				{home !== null && <HomeScreenHint {...home} />}
 				<KeepNotice outcome={keepNotice} onDismiss={onDismissKeepNotice} />
+				<RemovalNotices removals={removals} />
 				{notice.map((line, index) => <p key={index} className="note" role="status" data-note="new-worktree">{line}</p>)}
 				<Repositories
 					repositories={repositories} problem={problem} sessions={sessions} tags={tags} sidebarTags={sidebarTags} pullRequests={pullRequests} fetches={fetches} arenas={arenas} dispatches={dispatches} sleeping={sleeping} asleep={asleep} crewQuestions={crewQuestions} groups={groups}
 					fetchAsked={fetchAsked} fetchNotes={fetchNotes} connected={connected} theme={theme} look={press.look} onPress={press.open} onOpen={onOpen} onOpenArena={onOpenArena} onOpenPullRequest={onOpenPullRequest} onFetch={fetchPressed} onNewWorktree={onNewWorktree} onIssues={onIssues} onOrchestration={onOrchestration} folded={folded} onToggleFold={onToggleFold}
+					removals={removals.rows} permissions={cleanUp.permissions} cleanUpAsked={cleanUp.asked} onCleanUp={cleanUp.tap}
 					onPush={(repository, worktree) => setPushing(before => ({ key: (before?.key ?? 0) + 1, repository, worktree }))}
 				/>
 				<AddRepositoryButton listed={repositories !== null} connected={connected} onAdd={onAddRepository} />
 			</div>
-			<ColorSheetHost press={press} tags={tags} sidebarTags={sidebarTags} engine={engine} connected={connected} sessions={sessions} pullRequests={pullRequests} drafts={drafts} onReadAgain={onSynced} />
+			<ColorSheetHost press={press} tags={tags} sidebarTags={sidebarTags} engine={engine} connected={connected} sessions={sessions} pullRequests={pullRequests} drafts={drafts} removals={removals} onReadAgain={onSynced} />
+			<HeaderCleanUpSheet cleanUp={cleanUp} repositories={repositories} pullRequests={pullRequests} sessions={sessions} drafts={drafts} removals={removals} onReadAgain={onSynced} />
 			{engine !== null && pushing !== null && <PushSheetHost key={pushing.key} engine={engine} pushing={pushing} onSynced={onSynced} onClose={() => setPushing(null)} />}
 		</main>
 	);

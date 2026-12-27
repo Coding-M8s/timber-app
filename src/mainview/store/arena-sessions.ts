@@ -40,7 +40,7 @@ export type ArenaSessionsEngine = Pick<Engine, "listArenas" | "newArena" | "pick
 
 /** The parts of the app's state the module reads. */
 export type ArenaSessionsState = Pick<AppState,
-	"arenas" | "repositories" | "timber" | "main" | "terminals" | "removals">;
+	"arenas" | "repositories" | "timber" | "main" | "terminals" | "removals" | "phoneRemovals">;
 
 /** An arena attempt's agent to start in its worktree, as the dashboard and the sidebar ask. */
 export interface AttemptAgentRequest {

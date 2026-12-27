@@ -5957,7 +5957,11 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   urgent state, shrinking before the name does down to the room "1 needs you"
   takes; then a quiet word for a failed fetch or
   unreadable pull requests (its sentence written in full under the header,
-  for touch has no tooltip), the worktree count, Fetch, whose arrow is
+  for touch has no tooltip), the worktree count, Clean up merged (issue 1346:
+  a 14px trash can and the number of merged worktrees no removal has, at least
+  44px each way in `text2`, hidden at none, with the spoken name "Clean up n
+  merged worktrees"; while not connected or not allowed at 40% opacity, and a
+  tap writes why under the header), Fetch, whose arrow is
   in the working color with the word "fetching" while it runs, and still
   for reduced motion, and + for New worktree after it (issue 806): the same
   36px icon button in `text2` with the desktop's 11px plus, and while the
@@ -6007,10 +6011,13 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   (n)" with each reason; what stays on the remote and how long previews hold;
   the preview commands, "Preview again", the `apply` commands, the total of
   sessions that end, "Remove n worktrees" outlined in `error`, and Cancel.
-  The whole sheet scrolls, not a list inside it. While removals run it shows
-  "Removing 2 of 3." and each worktree with its state, and nothing closes it.
-  At the end: "Removed 2 of 3 merged worktrees from name.", each failure's
-  reason in `error`, and Close.
+  The whole sheet scrolls, not a list inside it. Remove closes it at once
+  (issue 1346). The desktop removes one worktree at a time: a row that waits or
+  goes says "Waiting to be removed" or "Removing…" on its second line in the
+  `ahead` color, and Done in that worktree's Branch sheet is off with the
+  reason. When the run ends, a notice above the list says "Removed 2 of 3 merged
+  worktrees from name.", each worktree that was not removed with its reason in
+  `error`, and Dismiss. A Remove that started nothing says so there too.
   "Remove repository" replaces the sheet in place with the confirm
   sheet, which is the Close session sheet's shape: the title "Remove name?",
   the repository's path in mono (wrapping anywhere, so it never widens the
