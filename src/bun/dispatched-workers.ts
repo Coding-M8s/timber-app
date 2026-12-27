@@ -1,6 +1,7 @@
 import { crewRefusalFile } from "../shared/crew";
 import { isEmptyCrewPlan, noCrewPlan, withCrewReply } from "../shared/crew-plan";
 import { type SavedDispatches, WORKERS_AT_ONCE } from "../shared/dispatch-queue";
+import { withoutFollowUps } from "../shared/follow-up-queue";
 import type { Repository } from "../shared/model";
 import { scorecardAfterRemoval } from "../shared/scorecard";
 import type { SavedRepository, Settings } from "../shared/settings";
@@ -114,10 +115,9 @@ export function createDispatchedWorkers(holder: SettingsHolder, environment: Rec
 		const unanswered = gone.flatMap(each => each.ask === undefined ? [] : [{ id: each.id, session: each.ask.session }]);
 		const crewPlan = unanswered.reduce((plan, request) => withCrewReply(plan, request, crewRefusalFile(request.id, "The worker's worktree was removed.")), saved.crewPlan ?? noCrewPlan());
 		return {
-			...saved,
+			...withoutFollowUps(saved, each => gone.includes(each)),
 			// A race's (issue 1244) are settled from its arena: a pick can move the winner's folder.
 			workers: saved.workers.filter(worker => worker.attempt !== undefined || still(worker.worktree, worker.worktree)),
-			...(saved.followUps === undefined ? {} : { followUps: saved.followUps.filter(each => !gone.includes(each)) }),
 			...(saved.switches === undefined ? {} : { switches: saved.switches.filter(each => still(each.worktree, each.worktree)) }),
 			...(saved.checkReturns === undefined ? {} : { checkReturns: saved.checkReturns.filter(each => still(each.worktree, checksKey(each.worktree))) }),
 			...(saved.reviews === undefined ? {} : { reviews: saved.reviews.filter(each => still(each.worktree, each.worktree)) }),

@@ -292,8 +292,13 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   written on its card, sent by the orchestrator with `timber crew send`, or
   by the review loop. It waits until the agent can read it, and is never typed into a question.
   src/shared/follow-up.ts. A worker **sent back** with one takes a place
-  again until its turn ends. Not the one follow-up run the window makes after
-  a reload.
+  again until its turn ends. It waits in the **follow-up queue**. Not the one
+  follow-up run the window makes after a reload.
+- **Follow-up queue.** The messages that wait for each worker, in the order
+  written, at most 10 per worker. The review loop's message is exempt from
+  that limit, so it is always queued, but it counts toward the limit for the
+  others. The only writer of `followUps`.
+  src/shared/follow-up-queue.ts.
 - **Review loop.** The app reviewing a worker's pull request and sending the
   worker back until it passes or the rounds run out (issue 1245). It never
   merges. src/shared/review-loop.ts.

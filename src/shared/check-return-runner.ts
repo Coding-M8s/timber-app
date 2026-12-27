@@ -5,7 +5,8 @@ import {
 import { whyOutsidePlan } from "./crew-outside-plan";
 import type { SavedDispatches } from "./dispatch-queue";
 import { type DispatchClock, SYSTEM_CLOCK } from "./dispatch-runner";
-import { FOLLOW_UP_LIMIT, FOLLOW_UP_WAITS, type FollowUp, type FollowUpAnswer, type FollowUpSession, type FollowUpTarget, hasResetWait } from "./follow-up";
+import { FOLLOW_UP_WAITS, type FollowUp, type FollowUpAnswer, type FollowUpSession, type FollowUpTarget, hasResetWait } from "./follow-up";
+import { followUpsOf, queueFollowUp, removeOneFirst, whyNoRoom, withoutFollowUps } from "./follow-up-queue";
 import type { CheckRun, PullRequest, PullRequestEntry, PullRequestList } from "./pull-requests";
 import { loopOf } from "./review-loop";
 import { takenOverBy } from "./worker-limit";
@@ -84,7 +85,6 @@ interface Waiting {
 
 const refused = (message: string): FollowUpAnswer => ({ outcome: "refused", message });
 const recordsOf = (saved: SavedDispatches) => saved.checkReturns ?? [];
-const followUpsOf = (saved: SavedDispatches) => saved.followUps ?? [];
 /** The message about a worktree's checks that waits, also one the person edited. */
 const waitingFor = (saved: SavedDispatches, worktree: string) => followUpsOf(saved).find(entry => entry.worktree === worktree && entry.check !== undefined);
 /** One whose text may be in the agent's input already, which is never dropped. */
@@ -161,8 +161,7 @@ export function createCheckReturns(host: CheckReturnHost) {
 		await host.change(repository, current => stale.reduce((next, { id, worktree, check }) => {
 			const record = recordsOf(next).find(each => each.worktree === worktree && each.pull === check!.pull);
 			return {
-				...next,
-				followUps: followUpsOf(next).filter(each => each.id !== id),
+				...withoutFollowUps(next, each => each.id === id),
 				...(record === undefined ? {} : { checkReturns: withRecord(recordsOf(next), dropped(record, check!.commit)) }),
 			};
 		}, current));
@@ -195,8 +194,8 @@ export function createCheckReturns(host: CheckReturnHost) {
 		if (unsentChecks(record, pull).length === 0) return "No check fails that was not sent for this commit.";
 		if (record.tries >= CHECK_TRY_LIMIT) return `Sent ${CHECK_TRY_LIMIT} times already.`;
 		if (waitingFor(saved, worktree) !== undefined) return "A message about these checks waits already.";
-		const waiting = followUpsOf(saved).filter(entry => entry.worktree === worktree).length;
-		return waiting < FOLLOW_UP_LIMIT ? null : `${FOLLOW_UP_LIMIT} messages wait for this worker already. Remove one first.`;
+		const full = whyNoRoom(saved, { worktree, from: "checks" });
+		return full === null ? null : removeOneFirst(full);
 	}
 
 	/**
@@ -225,11 +224,12 @@ export function createCheckReturns(host: CheckReturnHost) {
 				if (!sameCommit(now!.headCommit!, commit) || checks.length === 0) return refused("The checks changed meanwhile. Nothing was sent.");
 				const check: CheckSent = { pull: now!.number, commit: now!.headCommit!, names: checks.map(({ run }) => run.name) };
 				const entry: FollowUp = { id: host.newId(), worktree, from: "checks", text: checkMessage(now!.number, checks), check, ...entryOf(saved) };
-				await host.change(repository, current => ({
+				const full = await queueFollowUp(host, repository, entry, current => ({
 					...current,
-					followUps: [...followUpsOf(current), entry],
 					checkReturns: withRecord(recordsOf(current), queued(sentFor(current, worktree, check.pull), check.commit)),
 				}));
+				// The review loop, which the limit does not stop, may have filled it since it was judged.
+				if (full !== null) return refused(removeOneFirst(full));
 				await host.lookNow(repository, press ? entry.id : undefined);
 				return { outcome: "done" } as const;
 			});
