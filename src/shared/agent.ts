@@ -1,6 +1,7 @@
 import { AGENTS, type AgentDefinition, type AgentId, type AgentResume, agentByExecutable } from "./agent-registry";
 import { isFullPath } from "./agent-lookup";
 import { describeCommandLine, splitCommandLine } from "./command-line";
+import { commandStyle } from "./command-style";
 import { cleanSessionName, sessionKindName } from "./terminal";
 
 /**
@@ -79,6 +80,11 @@ export function agentCommand(setting: Pick<AgentSetting, "command">): AgentComma
 export function describeAgentCommand(setting: Pick<AgentSetting, "command">): string | null {
 	const command = agentCommand(setting);
 	return command.ok ? describeCommandLine([command.executable, ...command.arguments]) : null;
+}
+
+/** A saved command as it is typed, for a line that says what runs. On Windows it is written for PowerShell, which reads quotes its own way. */
+export function describeTypedCommand(setting: Pick<AgentSetting, "command">): string {
+	return commandStyle() === "powershell" ? describeAgentCommand(setting) ?? setting.command : setting.command;
 }
 
 const folded = (name: string) => name.toLocaleLowerCase();

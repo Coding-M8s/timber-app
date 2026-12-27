@@ -1,3 +1,4 @@
+import { describePlainCommand } from "./command-line";
 import { isFields, openRecord } from "./timber-record";
 
 /**
@@ -7,7 +8,7 @@ import { isFields, openRecord } from "./timber-record";
  */
 export const checkLogArguments = (url: string): string[] => ["__app-pr", "log", "--url", url, "--json"];
 /** The command as the person reads it. */
-export const checkLogCommand = (url: string): string => `timber ${checkLogArguments(url).join(" ")}`;
+export const checkLogCommand = (url: string): string => describePlainCommand(["timber", ...checkLogArguments(url)]);
 const SUPPORTED_SCHEMA_VERSION = 1;
 
 /**

@@ -1,4 +1,5 @@
 import nacl from "tweetnacl";
+import type { CommandStyle } from "../command-style";
 import { readJson } from "./protocol";
 
 /**
@@ -71,7 +72,7 @@ export interface HelloFrame {
 /** What the phone learns from the desktop's answer to hello. */
 export type WelcomeRead =
 	/** `commit` answers a phone that asked: the desktop's commitment to its part of the check (./check.ts). */
-	| { t: "welcome"; build: string; stale: boolean; session: Uint8Array; commit?: Uint8Array }
+	| { t: "welcome"; build: string; stale: boolean; commands: CommandStyle; session: Uint8Array; commit?: Uint8Array }
 	| { t: "refused"; revoked: boolean };
 
 export function makeSessionKeys(): SessionKeys {
@@ -148,11 +149,13 @@ export function makeWelcome(input: {
 	echo: Uint8Array;
 	build: string;
 	stale: boolean;
+	/** How the desktop writes the commands it shows. POSIX when left out. */
+	commands?: CommandStyle;
 	commit?: Uint8Array;
 }): { frame: string; session: SessionKeys } {
 	const session = makeSessionKeys();
 	const { nonce, box } = sealJson(
-		{ t: "welcome", echo: b64(input.echo), session: b64(session.publicKey), build: input.build, stale: input.stale, ...(input.commit ? { ask: b64(input.commit) } : {}) },
+		{ t: "welcome", echo: b64(input.echo), session: b64(session.publicKey), build: input.build, stale: input.stale, commands: input.commands ?? "posix", ...(input.commit ? { ask: b64(input.commit) } : {}) },
 		input.phoneKey,
 		input.desktopSecret,
 	);
@@ -183,7 +186,7 @@ export function openWelcome(text: string, desktopKey: Uint8Array, phoneSecret: U
 	const session = fromB64(inner.session);
 	if (session === null || session.length !== nacl.box.publicKeyLength) return null;
 	const commit = typeof inner.ask === "string" ? fromB64(inner.ask) : null;
-	return { t: "welcome", build: inner.build, stale: inner.stale, session, ...(commit === null ? {} : { commit }) };
+	return { t: "welcome", build: inner.build, stale: inner.stale, commands: inner.commands === "powershell" ? "powershell" : "posix", session, ...(commit === null ? {} : { commit }) };
 }
 
 /** A sealed and opened side of one connection. `open` answers null when the socket must close. */

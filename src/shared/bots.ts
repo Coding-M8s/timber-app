@@ -1,3 +1,4 @@
+import { describePlainCommand } from "./command-line";
 import { type Fields, isFields, isTextOrNull } from "./timber-ls";
 import { describeFailedRun, displayText, readEnvelope } from "./timber-record";
 import { type AgentSetting, findAgent } from "./agent";
@@ -372,11 +373,12 @@ function issueUpdateOptions(update: IssueUpdate, hidden: boolean): string[] {
  * logged by the app.
  */
 export function issueUpdateCommand(key: string, update: IssueUpdate): string {
-	return `timber __app-issue-update ${[...issueUpdateOptions(update, true), "--", key].join(" ")}`;
+	const hidden = [...Object.keys(update.fields ?? {}).map(name => `--field=${name}=<value>`), "--comment=<comment>"];
+	return describePlainCommand(["timber", "__app-issue-update", ...issueUpdateOptions(update, true), "--", key], hidden);
 }
 
 /** The command a bot action runs, as it is shown. */
-export const botCommand = (args: readonly string[]) => `timber ${args.join(" ")}`;
+export const botCommand = (args: readonly string[]) => describePlainCommand(["timber", ...args], ["<name>"]);
 
 /** Whether an optional text of an update is left out, null, or text. */
 const isAbsentOrText = (value: unknown) => value === undefined || value === null || typeof value === "string";
@@ -1301,7 +1303,7 @@ function readMismatch(value: unknown): { path: string; expected: "content" | "de
 
 /** Read what one run of `timber __app-bot verify <name> <worktree>` printed. */
 export function readBotVerify(stdout: string, stderr: string, exitCode: number | null, name: string, worktree: string): BotVerify {
-	const command = `timber __app-bot verify ${name} ${worktree}`;
+	const command = botCommand(["__app-bot", "verify", name, worktree]);
 	const opened = open(stdout, stderr, exitCode, command, "");
 	if (!opened.ok) return { outcome: "failed", ...opened.failure, pullRequest: null };
 	const { record } = opened;

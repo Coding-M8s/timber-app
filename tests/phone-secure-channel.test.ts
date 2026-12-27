@@ -32,6 +32,13 @@ describe("base64 helpers", () => {
 });
 
 describe("hello and welcome", () => {
+	test("the welcome says how the desktop writes commands, POSIX when it does not say (issue 1372)", () => {
+		const { desktop, phone, hello, inner, read } = setup();
+		expect(read.commands).toBe("posix");
+		const welcome = makeWelcome({ phoneKey: phone.publicKey, desktopSecret: desktop.secretKey, echo: inner.session, build: "b1", stale: false, commands: "powershell" });
+		expect(openWelcome(welcome.frame, desktop.publicKey, phone.secretKey, hello.session)).toMatchObject({ t: "welcome", commands: "powershell" });
+	});
+
 	test("the hello opens on the desktop and carries what the phone said", () => {
 		const { frame, inner, hello, phone } = setup();
 		expect(frame.deviceId).toBe("dev");

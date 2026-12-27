@@ -1,4 +1,4 @@
-import { type AgentSetting, agentCommand, findAgent, rowAgent } from "./agent";
+import { type AgentSetting, agentCommand, describeTypedCommand, findAgent, rowAgent } from "./agent";
 import { type AgentLocation, type RepositoryPick, defaultAgent, describeNoDefaultAgent, lookupOf, whyNoDefaultAgent } from "./agent-lookup";
 import { type ModelChoice, applyModelChoice, choiceOf, hasChoice } from "./agent-model";
 import type { AgentId } from "./agent-registry";
@@ -45,9 +45,9 @@ export const orchestratorRules = (signInKinds: AgentSignInKinds) => ({ agentFoll
 /** A saved agent's command with a model and effort, as it then runs, and why they are left out of it when they are. */
 function commandWith(setting: AgentSetting, choice: ModelChoice): { command: string; choice: ModelChoice; problem: string | null } {
 	const read = agentCommand(setting);
-	if (!read.ok || !hasChoice(choice)) return { command: setting.command, choice: {}, problem: null };
+	if (!read.ok || !hasChoice(choice)) return { command: describeTypedCommand(setting), choice: {}, problem: null };
 	const applied = applyModelChoice(read.executable, read.arguments, setting.agent, choice);
-	if (applied.problem !== null) return { command: setting.command, choice: {}, problem: applied.problem };
+	if (applied.problem !== null) return { command: describeTypedCommand(setting), choice: {}, problem: applied.problem };
 	return { command: describeCommandLine([read.executable, ...applied.arguments]), choice, problem: null };
 }
 

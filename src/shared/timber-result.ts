@@ -1,3 +1,4 @@
+import { describeCommandLine } from "./command-line";
 import type { CapturedOutput, TimberFailure } from "./model";
 import { type Fields, type ListedRepository, type ListedWorktree, SUPPORTED_SCHEMA_VERSION, isTextOrNull, readRepository, readWorktree } from "./timber-ls";
 import { describeExit, readEnvelope } from "./timber-record";
@@ -95,21 +96,13 @@ export interface TimberRun {
 	stopped?: string;
 }
 
-const PLAIN_ARGUMENT = /^[A-Za-z0-9_@%+=:,./-]+$/;
-
 /**
  * A Timber command as one line of text, for showing before it runs and
- * beside a failure. Quoted as a POSIX shell would need, but for reading only:
+ * beside a failure, quoted as `describeCommandLine` quotes. For reading only:
  * Timber is always run from the argument array, never from this text.
  */
 export function describeTimberCommand(timberArguments: readonly string[]): string {
-	const shown = timberArguments.map(argument => PLACEHOLDERS.includes(argument) ? argument : shownWord(argument));
-	return ["timber", ...shown].join(" ");
-}
-
-/** One word as a POSIX shell would need it quoted, for reading only. */
-export function shownWord(word: string): string {
-	return PLAIN_ARGUMENT.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
+	return describeCommandLine(["timber", ...timberArguments], PLACEHOLDERS);
 }
 
 /**

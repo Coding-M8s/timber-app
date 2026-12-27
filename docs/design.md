@@ -5372,7 +5372,8 @@ plan, has a "Race" box.
   leaves it alone."; the shared folder adds "Read by <agents>."; the path
   is under it, in code. Then each button with the commands it runs above it
   (`timber skills install --global` or `timber skills remove --global`, and
-  one more line, `CLAUDE_CONFIG_DIR=<folder> timber skills ...`, per
+  one more line, `CLAUDE_CONFIG_DIR=<folder> timber skills ...`, or on
+  Windows `$env:CLAUDE_CONFIG_DIR = '<folder>'; timber skills ...`, per
   Config folder; named "Commands <label> runs" when there is more than one):
   Update when a stub is from an older Timber, else Install when a found
   agent's is missing, and Remove when a stub Timber wrote is there (an

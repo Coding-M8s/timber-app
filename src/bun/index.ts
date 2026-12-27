@@ -7,6 +7,7 @@ import Electrobun, { BrowserView, BrowserWindow, Screen, Updater, Utils } from "
 import type { AgentSetting } from "../shared/agent";
 import { APP_IDENTIFIER, APP_NAME, APP_VERSION } from "../shared/app-info";
 import { type ForcePushMarks, type RepositoryFetch, fetchEnded, withForcePushes } from "../shared/git-fetch";
+import { commandStyleOn, setCommandStyle } from "../shared/command-style";
 import type { RemoveRepositoryResult, Repository } from "../shared/model";
 import type { BotList } from "../shared/bots";
 import { type Preferences, defaultPreferences } from "../shared/preferences";
@@ -176,6 +177,9 @@ import { TEST_CONTROL_VARIABLE, startTestControlFor } from "./test-control";
 forgetInheritedHandoff(process.env);
 // As is the crew folder of a session of another run.
 delete process.env[CREW_VARIABLE];
+
+// Before anything writes a command: the window does the same, and a phone is told.
+setCommandStyle(commandStyleOn(process.platform));
 
 // A clicked timber:// review link (issue 676; Electrobun hands these over on macOS only) can arrive as the app starts,
 // so it is heard before anything else, and waits until the window takes it (see ./review-link-inbox.ts).

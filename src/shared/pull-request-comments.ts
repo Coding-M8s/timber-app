@@ -1,3 +1,4 @@
+import { describePlainCommand } from "./command-line";
 import type { PullRequestFailureReason, PullRequestHost } from "./pull-requests";
 import { FORBIDDEN_IN_TEXT, cleanLine } from "./safe-text";
 import { describeExit, failureText, type Fields, isFields, openRecord } from "./timber-record";
@@ -20,7 +21,7 @@ export const SUPPORTED_APP_PR_COMMENTS_SCHEMA_VERSION = 1;
 export const appPrCommentsArguments = (branch: string): string[] => ["__app-pr", "comments", "--branch", branch, "--json"];
 
 /** The command as the person reads it, for a branch: `timber __app-pr comments --branch feat/login --json`. */
-export const appPrCommentsCommand = (branch: string) => `timber ${appPrCommentsArguments(branch).join(" ")}`;
+export const appPrCommentsCommand = (branch: string) => describePlainCommand(["timber", ...appPrCommentsArguments(branch)]);
 
 /** Which worktree's comments to read: the primary checkout of a repository in the list, and the full path of one of its worktrees. */
 export interface PullRequestCommentsRequest {

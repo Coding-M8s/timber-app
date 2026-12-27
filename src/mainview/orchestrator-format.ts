@@ -1,4 +1,4 @@
-import { type AgentSetting, agentCommand, findAgent } from "../shared/agent";
+import { type AgentSetting, agentCommand, describeTypedCommand, findAgent } from "../shared/agent";
 import { type ModelChoice, applyModelChoice, choiceOf } from "../shared/agent-model";
 import { agentById } from "../shared/agent-registry";
 import { describeCommandLine } from "../shared/command-line";
@@ -151,7 +151,7 @@ function wakeCommand(setting: AgentSetting, choice: ModelChoice): string {
 	const read = agentCommand(setting);
 	if (!read.ok) return setting.command;
 	const { arguments: args } = applyModelChoice(read.executable, read.arguments, setting.agent, choice);
-	return args.length === read.arguments.length ? setting.command : describeCommandLine([read.executable, ...args]);
+	return args.length === read.arguments.length ? describeTypedCommand(setting) : describeCommandLine([read.executable, ...args]);
 }
 
 /** The tile of a sleeping one. */

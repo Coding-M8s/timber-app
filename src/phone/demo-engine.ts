@@ -1,6 +1,7 @@
 import { REMOVAL_OUTPUT_LIMIT, failureText } from "../shared/failure-text";
 import { worktreeLabel } from "../shared/worktree-label";
 import type { EndedRemovals, PhoneRemovalCalls, PhoneRemovals, StartRemovals } from "../shared/removals";
+import { setCommandStyle } from "../shared/command-style";
 import type { Engine } from "../shared/engine";
 import type { Repository, Worktree } from "../shared/model";
 import { type MockEngine, browserSampleTags, createMockEngine, sampleRepositories } from "../mainview/engine/mock";
@@ -37,6 +38,8 @@ export const DEMO_CONFLICT_WORKTREE = "/work/api-server-worktrees/feat-rate-limi
  * writes for a phone, its bots (issue 917), is in ./demo-bots.ts.
  */
 export async function createDemoEngine(answers: () => boolean = () => false): Promise<PhoneEngine> {
+	// The sample folders are POSIX ones, whatever desktop was connected before.
+	setCommandStyle("posix");
 	// The browser build's own tags, a colored header, and a colored group (issue 912), so the demo shows the list in color.
 	const engine = createMockEngine(sampleRepositories, undefined, { sidebar: browserSampleTags, savedSessions: sampleSleeping(sampleRepositories) });
 	engine.missingConversations([GONE_CONVERSATION]);

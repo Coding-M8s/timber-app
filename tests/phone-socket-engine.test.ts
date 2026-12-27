@@ -3,6 +3,7 @@ import { TRANSCRIBE_LIMIT_MILLISECONDS } from "../src/shared/speech-service";
 import { UPLOAD_PART_BYTES } from "../src/shared/phone/uploads";
 import { PHONE_METHODS } from "../src/shared/phone/methods";
 import { afterEach, describe, expect, test } from "bun:test";
+import { commandStyle, setCommandStyle } from "../src/shared/command-style";
 import type { ServerWebSocket } from "bun";
 import nacl from "tweetnacl";
 import { type Connection, NOT_CONNECTED, type SocketEngine, createSocketEngine, writeUnknown } from "../src/phone/socket-engine";
@@ -24,7 +25,7 @@ import { PHONE_EVENT_SAMPLES, PHONE_SAMPLES } from "./support/phone-samples";
  * The stand-in desktop holds an answer until it is told to let it go, so a call is known to be waiting.
  */
 
-type Outcome = "pair" | "refused" | "refused-revoked" | "stale" | "bare-4401" | "silent";
+type Outcome = "pair" | "pair-windows" | "refused" | "refused-revoked" | "stale" | "bare-4401" | "silent";
 
 interface Fake {
 	origin: string;
@@ -50,6 +51,7 @@ interface State {
 const servers: Fake[] = [];
 afterEach(() => {
 	for (const server of servers.splice(0)) server.stop();
+	setCommandStyle("posix");
 });
 
 const desktop = nacl.box.keyPair();
@@ -67,6 +69,9 @@ const answers: Record<string, unknown> = {
 const methodsAsked: string[] = [];
 /** The params of each request the fake desktop was asked. */
 const asked: unknown[] = [];
+
+/** How the fake desktop writes the commands it shows. */
+const writes = (outcome: Outcome) => outcome === "pair-windows" ? "powershell" : "posix";
 
 /** The fake desktop's answer to a hello: open it, record it, and answer as `outcome` says, signing with `signWith`. */
 function answerHello(socket: ServerWebSocket<State>, text: string, outcome: Outcome, signWith: nacl.BoxKeyPair, hellos: HelloInner[]): void {
@@ -87,7 +92,7 @@ function answerHello(socket: ServerWebSocket<State>, text: string, outcome: Outc
 		socket.close(PHONE_CLOSE.refused);
 		return;
 	}
-	const welcome = makeWelcome({ phoneKey: frame.phoneKey, desktopSecret: signWith.secretKey, echo: inner.session, build: "b1", stale: outcome === "stale" });
+	const welcome = makeWelcome({ phoneKey: frame.phoneKey, desktopSecret: signWith.secretKey, echo: inner.session, build: "b1", stale: outcome === "stale", commands: writes(outcome) });
 	socket.send(welcome.frame);
 	if (outcome === "stale") {
 		socket.close(PHONE_CLOSE.stale);
@@ -238,6 +243,17 @@ describe("the page's Engine over the secure socket", () => {
 		expect(fake.hellos).toHaveLength(1);
 		expect(fake.hellos[0]).toMatchObject({ token: "tok1", name: "iPhone", build: "b1" });
 		engine.close();
+	});
+
+	test("commands are written as the connected desktop writes them, and as the next one does (issue 1372)", async () => {
+		const windows = engineFor(fakeDesktop("pair-windows").origin);
+		expect(await windows.connect()).toEqual({ state: "connected" });
+		expect(commandStyle()).toBe("powershell");
+		windows.close();
+		const linux = engineFor(fakeDesktop("pair").origin);
+		expect(await linux.connect()).toEqual({ state: "connected" });
+		expect(commandStyle()).toBe("posix");
+		linux.close();
 	});
 
 	test("what phones may do is read as the event is: an answer without every permission allows nothing (issues 817 and 823)", async () => {
