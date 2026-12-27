@@ -15,7 +15,7 @@ export interface DoneDialogTarget {
 	removal: Removal | null;
 }
 
-export function doneDialogTarget(state: Pick<AppState, "repositories" | "removals">, request: Extract<DialogRequest, { kind: "done-worktree" }>): DoneDialogTarget {
+export function doneDialogTarget(state: Pick<AppState, "repositories" | "removals" | "phoneRemovals">, request: Extract<DialogRequest, { kind: "done-worktree" }>): DoneDialogTarget {
 	const repository = state.repositories.find(candidate => candidate.path === request.repository);
 	const listed = repository?.worktrees.find(candidate => candidate.id === request.worktree) ?? null;
 	// The removal is named by the registered path, which stays while the worktree's identity can change.

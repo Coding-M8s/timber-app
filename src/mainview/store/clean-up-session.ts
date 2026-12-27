@@ -1,6 +1,7 @@
 import type { TimberFailure, Worktree } from "../../shared/model";
 import { DEFAULT_DONE_OPTIONS, type DoneOptions, type DonePreview, type DonePreviewRequest, type DonePreviewResult, type DoneReviewOption, previewMatchesOptions } from "../../shared/timber-done";
-import { BEING_REMOVED_ALREADY, CLEAN_UP_LIMIT, CLEAN_UP_PREVIEWS_AT_ONCE, OVER_LIMIT_REASON, describeReadyWarning, lossOf } from "../clean-up-format";
+import { CLEAN_UP_PREVIEWS_AT_ONCE, OVER_LIMIT_REASON, describeReadyWarning, lossOf } from "../clean-up-format";
+import { BEING_REMOVED_ALREADY, CLEAN_UP_LIMIT } from "../../shared/removals";
 import { DONE_EXPIRED_NOTE } from "../done-format";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 

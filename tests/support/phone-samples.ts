@@ -127,6 +127,9 @@ export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
 	startUpload: { name: "a.png", size: 5 },
 	uploadPart: { id: "u1", offset: 0, data: "AAAAAAA=" },
 	dropUpload: "u1",
+	startRemovals: { repository: "/work/sample", worktrees: [{ path: "/work/sample-worktrees/feat", preview: "p1" }] },
+	readRemovals: undefined,
+	dismissRemovals: "run-1",
 	sendUploads: { session: "s1", text: "look", ids: ["u1"] },
 	speechStatus: undefined,
 	startClip: { size: 2 },
@@ -139,6 +142,12 @@ export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
 	runChop: { ...place, chop: "Test", cols: 80, rows: 24, shown: { kind: "command", text: "bun test", agent: null } },
 	sendProblemReport: { id: "r".repeat(22), note: "The screen did not turn", text: "Screen: workspace" },
 	newAppCode: undefined,
+};
+
+/** Removals as the desktop tells them to a phone (issue 1346). */
+const removalsTold = {
+	active: [{ repository: "/r", path: "/w", status: "waiting" as const }],
+	ended: [{ id: "1", repository: "/r", name: "r", removed: 1, failures: [{ label: "feat", problem: "no" }] }],
 };
 
 /** A Workspace list state as the desktop sends it with sidebarChanged. */
@@ -225,6 +234,11 @@ export const PHONE_EVENT_SAMPLES: Record<PhoneEventName, PhoneEventSample> = {
 		],
 		heard: [{ conflicts: true, edit: false, repositories: true, issues: true, removal: false }],
 		bad: [{ conflicts: "yes", edit: true, repositories: true, issues: false, removal: true }, { conflicts: true, edit: true, repositories: true }, { conflicts: true, edit: true, repositories: true, issues: false, removal: 1 }, {}, null],
+	},
+	removalsChanged: {
+		reads: [[removalsTold, removalsTold]],
+		heard: [removalsTold],
+		bad: [{ ...removalsTold, active: [{ repository: "/r", path: "/w", status: "done" }] }, { ...removalsTold, ended: [{ id: "1" }] }, { active: [] }, null],
 	},
 	worktreeEdited: {
 		reads: [[{ repository: "/r", worktree: "/w", extra: 1 }, { repository: "/r", worktree: "/w" }]],

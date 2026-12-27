@@ -15,6 +15,7 @@ import type { ListPress } from "../use-list-press";
 import { cleanUpOff } from "../clean-up";
 import type { HeldDrafts } from "../use-held-edits";
 import { usePermissions } from "../use-permissions";
+import type { PhoneRemovalsView } from "../use-removals";
 import { CleanUpHost, CleanUpMergedRow } from "./CleanUpSheet";
 import { MoveOutcome, MoveRows, type MoveRowsProps } from "./MoveRows";
 import { RemoveRepositoryHost, RemoveRow } from "./RemoveRepositorySheet";
@@ -43,6 +44,8 @@ export interface ColorSheetProps {
 interface TurnsInto {
 	sessions: readonly TerminalSession[];
 	drafts: HeldDrafts;
+	/** What waits to be removed or is being removed, and Remove of Clean up merged (issue 1346). */
+	removals: Pick<PhoneRemovalsView, "rows" | "start">;
 	/** Read the repository and its pull requests again. */
 	onReadAgain: (path: string) => void;
 }
@@ -51,11 +54,11 @@ interface TurnsInto {
  * The open sheet: a thing's own, or once Clean up merged or Remove repository was chosen in a repository's, that one. Its
  * thing is the one it was opened for, by path, as the list has it now; the key starts another thing's sheet afresh.
  */
-function PressedSheet({ sessions, drafts, onReadAgain, ...props }: Omit<ColorSheetProps, "onCleanUp" | "onRemove"> & TurnsInto) {
+function PressedSheet({ sessions, drafts, removals, onReadAgain, ...props }: Omit<ColorSheetProps, "onCleanUp" | "onRemove"> & TurnsInto) {
 	const [chosen, setChosen] = useState<"clean-up" | "remove" | null>(null);
 	const { part, engine, connected, pullRequests, onClose } = props;
 	// Clean up merged stays over a lost connection, which it has words for.
-	if (chosen === "clean-up" && part.kind === "repository") return <CleanUpHost engine={connected ? engine : null} repository={part.repository} pullRequests={pullRequests} sessions={sessions} drafts={drafts} onReadAgain={() => onReadAgain(part.repository.path)} onClose={onClose} />;
+	if (chosen === "clean-up" && part.kind === "repository") return <CleanUpHost engine={connected ? engine : null} repository={part.repository} pullRequests={pullRequests} sessions={sessions} drafts={drafts} removals={removals.rows} onSend={removals.start} onReadAgain={() => onReadAgain(part.repository.path)} onClose={onClose} />;
 	if (chosen === "remove" && part.kind === "repository" && engine !== null) return <RemoveRepositoryHost engine={engine} repository={part.repository} sessions={sessions} onClose={onClose} />;
 	return <ColorSheet {...props} onCleanUp={() => setChosen("clean-up")} onRemove={() => setChosen("remove")} />;
 }

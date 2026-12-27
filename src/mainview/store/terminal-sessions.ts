@@ -33,7 +33,7 @@ export type TerminalSessionsEngine = Pick<Engine,
 
 /** The parts of the app's state the module reads. */
 export type TerminalSessionsState = Pick<AppState,
-	"repositories" | "terminals" | "operations" | "removals" | "savedChips" | "settledChips" | "shownSessions" | "shownDocs" | "unseenSessions" | "snoozed"
+	"repositories" | "terminals" | "operations" | "removals" | "phoneRemovals" | "savedChips" | "settledChips" | "shownSessions" | "shownDocs" | "unseenSessions" | "snoozed"
 	| "sleepRefusals" | "terminalProblem" | "selection" | "tab" | "loaded" | "preferences" | "setupWaits" | "agentStarts">;
 
 /** What the store gives the module. */

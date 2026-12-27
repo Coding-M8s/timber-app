@@ -1,48 +1,61 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createMockEngine, sampleMergedRepository } from "../../src/mainview/engine/mock";
 import { showAppearance } from "../../src/phone/App";
 import { readAppearance } from "../../src/phone/appearance";
+import { demoRemovals } from "../../src/phone/demo-engine";
 import { createFileDrafts, memoryDrafts } from "../../src/phone/file-drafts";
-import { ColorSheetHost } from "../../src/phone/screens/ColorSheet";
-import { NO_DRAG } from "../../src/phone/move-held";
+import { WorkspaceScreen } from "../../src/phone/screens/WorkspaceScreen";
+import { useRemovals } from "../../src/phone/use-removals";
 import type { PhoneEngine } from "../../src/shared/phone/methods";
 import { emptyGroups } from "../../src/shared/repository-groups";
-import { emptySidebarTags } from "../../src/shared/worktree-tags";
+import { DEFAULT_TAGS, emptySidebarTags } from "../../src/shared/worktree-tags";
 import "../../src/phone/styles.css";
 import "../../src/mainview/status-colors.css";
 
 /**
- * The sheet of a press and hold on a repository with merged pull requests, over the mock engine, for the tests of Clean
- * up merged (issue 1263, see ../phone-clean-up-browser.test.ts). Each removal waits until the test lets it go.
+ * The phone's Workspace list with a repository that has merged pull requests and a long name, over the mock engine, for
+ * the tests of Clean up merged (issues 1263 and 1346, see ../phone-clean-up-browser.test.ts). Each removal waits until
+ * the test lets it go.
  */
-const repository = sampleMergedRepository;
+const repository = { ...sampleMergedRepository, name: "a-very-long-repository-name-that-cannot-fit-on-any-phone" };
 const mock = createMockEngine([repository]);
 const pullRequests = await mock.readPullRequests(repository.path);
 
 const waiting: (() => void)[] = [];
-const applyDone = mock.applyDone;
-const engine = Object.assign(mock, {
-	readPermissions: async () => ({ conflicts: true, edit: true, edits: true, repositories: true, issues: true, sleeping: true, removal: true }),
-	onPermissionsChanged: () => () => {},
-	applyDone: async (request: Parameters<typeof applyDone>[0]) => {
+const desktop = demoRemovals({
+	listRepositories: () => mock.listRepositories(),
+	applyDone: async request => {
 		await new Promise<void>(go => waiting.push(go));
-		return applyDone(request);
+		return mock.applyDone(request);
+	},
+});
+let allowed = true;
+const permissionListeners = new Set<(permissions: { removal: boolean }) => void>();
+const permissions = () => ({ conflicts: true, edit: true, edits: true, repositories: true, issues: true, sleeping: true, removal: allowed });
+const engine = Object.assign(mock, desktop, {
+	readPermissions: async () => permissions(),
+	onPermissionsChanged: (listener: (value: { removal: boolean }) => void) => {
+		permissionListeners.add(listener);
+		return () => void permissionListeners.delete(listener);
 	},
 }) as unknown as PhoneEngine;
 
 const ignore = () => undefined;
 const drafts = createFileDrafts(memoryDrafts());
-const list = { repositories: [repository], groups: emptyGroups(), arenas: {}, folded: [] };
-const moves = { running: false, problem: null, said: "", run: async () => {}, step: async () => {}, note: ignore, dismiss: ignore };
 
 function Page() {
-	const [open, setOpen] = useState(true);
+	const [repositories, setRepositories] = useState([repository]);
+	const read = () => void mock.listRepositories().then(setRepositories);
+	const removals = useRemovals(engine, "desk", repositories, read);
+	useEffect(read, []);
 	return (
-		<ColorSheetHost
-			tags={[]} sidebarTags={emptySidebarTags()} engine={engine} connected sessions={[]} drafts={drafts} onReadAgain={ignore}
-			pullRequests={{ [repository.path]: pullRequests }}
-			press={{ list, look: NO_DRAG, moves, part: open ? { kind: "repository", repository } : null, open: ignore, close: () => setOpen(false) }}
+		<WorkspaceScreen
+			repositories={repositories} sessions={[]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} pullRequests={{ [repository.path]: pullRequests }} drafts={drafts} removals={removals}
+			fetches={{}} arenas={{}} dispatches={{}} groups={emptyGroups()} engine={engine} waitingOrder={[]} problem={null} status="connected" notice={[]} refreshing={false} onRefresh={ignore}
+			onOpen={ignore} onOpenArena={ignore} keepNotice={null} onDismissKeepNotice={ignore} onOpenPullRequest={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={ignore} folded={[]}
+			onToggleFold={ignore} onReadAgain={ignore} vibrate={ignore} reveal={null} onRevealed={ignore} onSynced={read} onAddRepository={ignore} onSettings={ignore} appearance="light"
+			onChangeAppearance={ignore} colors="full" mergedName="purple"
 		/>
 	);
 }
@@ -53,6 +66,11 @@ Object.assign(window, {
 		waiting: () => waiting.length,
 		/** Let the next removal go. */
 		release: () => waiting.shift()?.(),
+		/** Turn "Allow Done and Discard from phones" on or off. */
+		allow(value: boolean) {
+			allowed = value;
+			for (const listener of permissionListeners) listener(permissions());
+		},
 	},
 });
 showAppearance(readAppearance(null), true);

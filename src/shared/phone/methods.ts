@@ -19,7 +19,8 @@ import { readAddFolderParams, readHostFoldersParams, readRemovePathParams } from
 import { readBotSwitchParams } from "./bot-params";
 import { crewPlanPermission, readCrewAnswerParams, readCrewPauseParams, readCrewPlanDecisionParams, readCrewTaskParams, readPlanSessionParams } from "./crew-params";
 import { readArenaModelsParams, readDispatchParams, readQueueChangeParams } from "./dispatch-params";
-import { readDoneApplyParams, readDonePreviewParams } from "./done-params";
+import { readDoneApplyParams, readDonePreviewParams, readStartRemovalsParams } from "./done-params";
+import type { PhoneRemovalCalls, PhoneRemovals } from "../removals";
 import { type PushState, type PushSubscriptionData, readPushParams } from "./push";
 import { type PhoneFileEditing, type PhoneFileSaveCalls, readFileSavePartParams, readFileSaveStartParams } from "./file-saves";
 import { FINISH_CLIP_WAIT_MS, type PhoneClipCalls, type PhoneClips, readClipPartParams, readClipStartParams } from "./clips";
@@ -292,6 +293,12 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * previewDone changes nothing but is marked as a write on purpose: the bridge
  * shares equal reads in flight, which would give two callers one single-use
  * preview.
+ *
+ * Issue 1346 (Clean up merged in the background): startRemovals takes the
+ * ticked worktrees of one repository, each with a preview handed to a phone,
+ * and needs `removal`; the desktop removes them one at a time
+ * (src/bun/removals.ts). readRemovals answers what waits or runs, and how this
+ * phone's own runs ended; dismissRemovals forgets one of those ends.
  */
 const none = (): { ok: true; value: undefined } => ({ ok: true, value: undefined });
 /** Runs a reader that throws on a shape it does not take, keeping its message as the reason. */
@@ -438,6 +445,10 @@ export const PHONE_METHODS = {
 	previewDone: { kind: "engine", writes: true, wait: "write", waitMs: 60_000, permission: "removal", params: (params: unknown) => checked(readDonePreviewParams, params) },
 	applyDone: { kind: "engine", writes: true, wait: "write", permission: "removal", asksAgain: true, params: (params: unknown) => checked(readDoneApplyParams, params) },
 	discardFiles: { kind: "engine", writes: true, wait: "write", permission: "removal", asksAgain: true, params: (params: unknown) => checked(readIndexWriteParams, params) },
+	// Issue 1346: Clean up merged, queued on the desktop. The bridge answers these, since each run belongs to the phone that started it.
+	startRemovals: { kind: "socket", writes: true, wait: "write", waitMs: 15_000, permission: "removal", params: (params: unknown) => checked(readStartRemovalsParams, params) },
+	readRemovals: { kind: "socket", writes: false, wait: "answer", params: none },
+	dismissRemovals: { kind: "socket", writes: true, wait: "answer", params: path },
 	// Issue 821: a new worktree from an issue (the trackers and issues the window's New worktree dialog reads) or from an existing branch.
 	readIssueTrackers: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readRepositoryParam, params) },
 	listIssues: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readIssueListParams, params) },
@@ -628,6 +639,8 @@ interface PhoneDirectEvents {
 	shownAsked: PhoneShownAsked;
 	/** Files of the worktree this phone watches changed (see `watchWorktree`). Only to a phone that watches that worktree. */
 	worktreeEdited: WatchedWorktree;
+	/** What `readRemovals` answers now (issue 1346). Each phone gets its own, since the ends are its own. */
+	removalsChanged: PhoneRemovals;
 }
 
 /** The events the map sends to phones too, with their wire payloads. */
@@ -640,7 +653,8 @@ type PhoneEngineEvents = { [Name in PhoneEngineEventName]: EngineEventWire<Name>
  * `pullRequestsChanged`, `botsChanged`, `chopsChanged`, `crewQuestionsChanged`), the phone-only
  * broadcasts (`noticeCleared`, `agentsChanged`, `chopOptionsChanged`,
  * `sleepingChanged`, `sleepingSessionsChanged`, `orchestrationChanged`, `dispatchesTold`, `planLimitsChanged`, `pushChanged`, `permissionsChanged`), and the per-socket
- * events (`terminalOutput`, `terminalSize`, `shownAsked`, `worktreeEdited`).
+ * events (`terminalOutput`, `terminalSize`, `shownAsked`, `worktreeEdited`,
+ * `removalsChanged`).
  */
 export type PhoneEvents = PhoneEngineEvents & PhoneOwnBroadcasts & PhoneDirectEvents;
 
@@ -734,13 +748,13 @@ export interface PhoneHandover {
  * Every call the bridge answers itself, as the page makes it: the phone's own interfaces, and the calls a save makes
  * in turn. Each socket method must be one of these, or `PhoneSocketResult` does not compile.
  */
-type PhoneSocketCalls = PhoneTerminals & PhonePush & PhoneUploads & PhoneFileSaveCalls & PhoneClipCalls & Pick<PhoneLive, "readPermissions" | "watchWorktree"> & PhoneHandover & Pick<PhoneIssueWrites, "readIssueAttempt"> & PhoneReporting;
+type PhoneSocketCalls = PhoneTerminals & PhonePush & PhoneUploads & PhoneFileSaveCalls & PhoneClipCalls & Pick<PhoneLive, "readPermissions" | "watchWorktree"> & PhoneHandover & Pick<PhoneIssueWrites, "readIssueAttempt"> & PhoneReporting & Omit<PhoneRemovalCalls, "onRemovalsChanged">;
 
 /** What the bridge answers a socket method with, and what the page reads its answer as (issue 1081). */
 export type PhoneSocketResult<Method extends PhoneSocketMethod> = Awaited<ReturnType<PhoneSocketCalls[Method]>>;
 
 /** What the phone page may call of the desktop. Its screens take this, never the socket. */
-export type PhoneEngine = Pick<Engine, PhoneEngineMethod | PhoneEngineListener> & PhoneTerminals & PhonePush & PhoneUploads & PhoneFileEditing & PhoneClips & PhoneLive & PhoneHandover & PhoneIssueWrites & PhoneReporting;
+export type PhoneEngine = Pick<Engine, PhoneEngineMethod | PhoneEngineListener> & PhoneTerminals & PhonePush & PhoneUploads & PhoneFileEditing & PhoneClips & PhoneLive & PhoneHandover & PhoneIssueWrites & PhoneReporting & PhoneRemovalCalls;
 
 /** Whether `name` is on the allowlist. Only its own keys count, never what every object has. */
 export function isPhoneMethod(name: string): name is PhoneMethod {

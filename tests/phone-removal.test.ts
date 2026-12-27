@@ -7,7 +7,9 @@ import { type Done, createDone } from "../src/bun/done";
 import { createFileChanges } from "../src/bun/file-changes";
 import { createGitWrites } from "../src/bun/git-writes";
 import { type PhoneHandlers } from "../src/bun/phone-bridge";
-import { whyNoRemoval } from "../src/bun/phone-removal";
+import { phoneRemovalSources } from "../src/bun/phone-handlers";
+import { applyForPhone, whyNoRemoval } from "../src/bun/phone-removal";
+import { type Removals, createRemovals } from "../src/bun/removals";
 import { createRepositoryList } from "../src/bun/repository-list";
 import { createRepositoryReader } from "../src/bun/repository-reader";
 import { createRepositoryTurns } from "../src/bun/repository-turns";
@@ -19,10 +21,11 @@ import { discardCommand } from "../src/shared/discard-files";
 import type { Repository } from "../src/shared/model";
 import { PHONE_METHODS, type PhoneEngineMethod } from "../src/shared/phone/methods";
 import type { PullRequestList } from "../src/shared/pull-requests";
+import type { StartRemovals } from "../src/shared/removals";
 import type { TerminalSession } from "../src/shared/terminal";
 import type { DoneApplyResult, DonePreviewResult } from "../src/shared/timber-done";
 import type { EngineCoreParts } from "../src/bun/engine-core";
-import { type PartsOverrides, phoneTable } from "./support/engine-parts";
+import { type PartsOverrides, fakeEngineParts, phoneTable } from "./support/engine-parts";
 import { noTerminals } from "./support/phone";
 import { windows } from "./support/runtime";
 import { REAL_TIMBER_TIMEOUT_MS, fingerprint, git, gitWith, isolatedEnvironment, listedWorktrees, makeRepository, ready, realTimber } from "./support/timber";
@@ -356,6 +359,20 @@ describe.skipIf(windows || realTimber === null)("the phone's Done removes what i
 		return { path, branch };
 	}
 	const hasBranch = (branch: string) => git(primary, "branch", "--list", branch).trim() !== "";
+	/** The app's queue of removals (issue 1346) over the phone's own Done rules and the same real Done. */
+	const queue = () => {
+		const parts = fakeEngineParts({ ...removalParts, terminals: terminalsOver(() => sessions, async id => void closed.push(id)), done, unsavedWorktrees: () => held.unsaved, changed: repository => void told.push(repository) });
+		const registry: Removals = createRemovals({
+			apply: (request, whyNot) => applyForPhone(phoneRemovalSources(parts), request, whyNot),
+			paired: () => true,
+			whyStopped: () => null,
+			describe: listed,
+			settled: () => undefined,
+			tellWindow: () => undefined,
+			tellPhones: () => undefined,
+		});
+		return registry;
+	};
 	const previewOf = async (path: string, options = { keepBranch: false, keepIgnored: false }) =>
 		await send(handlers, "previewDone", { repository: primary, path, options: { ...options, ...CHOICES } }) as DonePreviewResult;
 
@@ -414,35 +431,60 @@ describe.skipIf(windows || realTimber === null)("the phone's Done removes what i
 			})),
 		};
 		sessions = [session("t1", primary, first.path), session("t2", primary, unticked.path)];
-		let ran = 0;
-		const phone = createPhoneCleanUp({ drafts: createFileDrafts(memoryDrafts()), changed: () => {}, hidden: () => false, onRan: () => void ran++, schedule: () => () => {} });
+		const registry = queue();
+		const sent: StartRemovals[] = [];
+		const phone = createPhoneCleanUp({ drafts: createFileDrafts(memoryDrafts()), changed: () => {}, send: request => void sent.push(request), schedule: () => () => {} });
 		phone.look({
-			engine: {
-				previewDone: async request => await send(handlers, "previewDone", request) as DonePreviewResult,
-				applyDone: async request => await send(handlers, "applyDone", request) as DoneApplyResult,
-			},
+			engine: { previewDone: async request => await send(handlers, "previewDone", request) as DonePreviewResult },
 			repository,
 			pullRequests,
+			held: new Set(),
 		});
 		const until = async (done: () => boolean) => {
 			while (!done()) await Bun.sleep(20);
 		};
 		const rows = () => {
-			const { standing } = phone.read();
+			const standing = phone.read();
 			return standing.kind === "choosing" ? standing.session.rows : [];
 		};
 		await until(() => rows().length === 4 && rows().every(row => row.kind !== "loading"));
 		expect(Object.fromEntries(rows().map(row => [row.worktree.path, row.kind]))).toEqual({ [first.path]: "ready", [second.path]: "ready", [unticked.path]: "ready", [dirty.path]: "skipped" });
 		expect(all.every(made => existsSync(made.path))).toBe(true);
 		phone.tick(unticked.path, false);
-		phone.remove(new Set());
-		await until(() => phone.read().run?.running === false);
-		expect(phone.read().run!.rows.map(row => [row.worktree.path, row.status.kind]).sort()).toEqual([[first.path, "removed"], [second.path, "removed"]].sort());
+		expect(phone.remove(new Set())).toBe(true);
+		expect(all.every(made => existsSync(made.path))).toBe(true);
+		const checked = PHONE_METHODS.startRemovals.params(sent[0]);
+		if (!checked.ok) throw new Error("The bridge would refuse startRemovals.");
+		expect(registry.start("phone", checked.value as StartRemovals)).toEqual({ outcome: "started" });
+		await until(() => registry.read("phone").ended.length === 1);
+		expect(registry.read("phone")).toMatchObject({ active: [], ended: [{ removed: 2, failures: [] }] });
 		for (const made of [first, second]) expect([existsSync(made.path), hasBranch(made.branch)]).toEqual([false, false]);
 		for (const made of [unticked, dirty, open]) expect([existsSync(made.path), hasBranch(made.branch)]).toEqual([true, true]);
 		expect(closed).toEqual(["t1"]);
-		expect(ran).toBe(1);
+		expect(told).toEqual([primary, primary]);
 		git(primary, "remote", "remove", "origin");
+	});
+
+	test("a queued run removes each worktree with its own preview, and one that changed since is kept and says why without stopping the others", async () => {
+		const [first, changed, unsaved, expired, last] = [tree("queued"), tree("changed"), tree("unsaved"), tree("expired"), tree("queued-last")];
+		const registry = queue();
+		const previewed = async (path: string) => {
+			const result = await previewOf(path);
+			if (result.outcome !== "previewed") throw new Error(result.failure.diagnostic);
+			return { path, preview: result.id };
+		};
+		const worktrees = [await previewed(first.path), await previewed(changed.path), await previewed(unsaved.path), { path: expired.path, preview: "no-such-preview" }, await previewed(last.path)];
+		writeFileSync(join(changed.path, "after-the-preview.txt"), "new\n");
+		held.unsaved = [unsaved.path];
+		expect(registry.start("phone", { repository: primary, worktrees })).toEqual({ outcome: "started" });
+		while (registry.read("phone").ended.length === 0) await Bun.sleep(20);
+		const end = registry.read("phone").ended[0]!;
+		expect([end.removed, end.failures.map(failure => failure.label)]).toEqual([2, [changed.branch, unsaved.branch, expired.branch]]);
+		expect(end.failures.every(failure => failure.problem !== "")).toBe(true);
+		expect(end.failures[1]!.problem).toStartWith(unsavedIn(basename(unsaved.path)));
+		for (const made of [first, last]) expect([existsSync(made.path), hasBranch(made.branch)]).toEqual([false, false]);
+		for (const made of [changed, unsaved, expired]) expect([existsSync(made.path), hasBranch(made.branch)]).toEqual([true, true]);
+		expect(readFileSync(join(changed.path, "after-the-preview.txt"), "utf8")).toBe("new\n");
 	});
 
 	test("keepBranch removes the folder and keeps the branch", async () => {

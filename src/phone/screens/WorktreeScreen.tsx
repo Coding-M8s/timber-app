@@ -80,6 +80,8 @@ export interface WorktreeScreenProps {
 	onOpenElsewhere: (session: TerminalSession) => void;
 	/** Whether the worktree is snoozed, so one button wakes its sleeping sessions (issue 1221). */
 	snoozed?: boolean;
+	/** It waits to be removed or is being removed (issue 1346), so Done is off. */
+	removing?: boolean;
 	/** Done removed this worktree (issue 458): go to Workspace, whatever this screen was opened from, and read the repository again. Called also when the list lost the worktree first, and this screen is gone. */
 	onRemoved: () => void;
 	/** This repository's pull requests, as the Workspace list has them (issue 819). Undefined before the first read. */
@@ -107,7 +109,7 @@ export interface WorktreeScreenProps {
  * with a note. More, at the end of the tabs, opens the other views of the desktop's side panel (issue 916).
  */
 export function WorktreeScreen(props: WorktreeScreenProps) {
-	const { engine, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onNewBranch, onRemoved, onWaiting, onNewWorktree, onOpenElsewhere, onSession, snoozed, pullRequests, recentFiles, drafts } = props;
+	const { engine, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onNewBranch, onRemoved, onWaiting, onNewWorktree, onOpenElsewhere, onSession, snoozed, pullRequests, recentFiles, drafts, removing = false } = props;
 	const { place, start } = useStart(props);
 	const [tab, setTab] = useState<WorktreeTab>(start.tab);
 	const { shownSession, closedNote, open, fresh, started, opened, closeShown } = useShownSession(props, start.session, place);
@@ -143,7 +145,7 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 					{views.sheet}
 				</main>
 			)}
-			<BranchSheet engine={engine} repository={repository} worktree={worktree} branch={branch} onSession={opened} onNewBranch={() => onNewBranch(shownSession?.id)} onReload={onReload} sessions={sessions} permissions={conflicts.permissions} drafts={drafts} connected={status !== "not-connected"} onRemoved={onRemoved} />
+			<BranchSheet engine={engine} repository={repository} worktree={worktree} branch={branch} onSession={opened} onNewBranch={() => onNewBranch(shownSession?.id)} onReload={onReload} sessions={sessions} permissions={conflicts.permissions} drafts={drafts} connected={status !== "not-connected"} removing={removing} onRemoved={onRemoved} />
 			<ConflictSheetView conflicts={conflicts} />
 		</>
 	);

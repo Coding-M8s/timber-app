@@ -18,6 +18,7 @@ import { WorktreeScreen } from "../src/phone/screens/WorktreeScreen";
 import { emptyGroups } from "../src/shared/repository-groups";
 import { DEFAULT_TAGS, emptySidebarTags } from "../src/shared/worktree-tags";
 import { withMatchMedia } from "./support/match-media";
+import { noRemovals } from "./support/phone-removals";
 
 /**
  * The Commit screen and the Changes tab as they first draw, in Bun, so the
@@ -139,7 +140,7 @@ describe("the Changes tab and the worktree", () => {
 		const row = (status: "connected" | "not-connected") =>
 			renderToStaticMarkup(<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[done]} status={status} reloadTick={0} drafts={drafts} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} onWaiting={ignore} onNewWorktree={ignore} onNewBranch={ignore} onOpenElsewhere={ignore} onRemoved={ignore} />).match(/<button[^>]*data-mark-read[^>]*>/)![0];
 		const all = (status: "connected" | "not-connected") =>
-			withMatchMedia(() => renderToStaticMarkup(<WorkspaceScreen repositories={[{ ...repository, worktrees: [worktree] }]} sessions={[done]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} pullRequests={{}} drafts={createFileDrafts(memoryDrafts())} fetches={{}} arenas={{}} dispatches={{}} groups={emptyGroups()} engine={engine} waitingOrder={[]} problem={null} status={status} notice={[]} refreshing={false} onRefresh={ignore} onOpen={ignore} onOpenArena={ignore} keepNotice={null} onDismissKeepNotice={ignore} onOpenPullRequest={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={ignore} folded={[]} onToggleFold={ignore} onReadAgain={ignore} vibrate={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onAddRepository={ignore} onSettings={ignore} appearance="light" onChangeAppearance={ignore} colors="full" mergedName="purple" />)).match(/<button[^>]*data-mark-all-read[^>]*>/)![0];
+			withMatchMedia(() => renderToStaticMarkup(<WorkspaceScreen repositories={[{ ...repository, worktrees: [worktree] }]} sessions={[done]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} pullRequests={{}} drafts={createFileDrafts(memoryDrafts())} removals={noRemovals} fetches={{}} arenas={{}} dispatches={{}} groups={emptyGroups()} engine={engine} waitingOrder={[]} problem={null} status={status} notice={[]} refreshing={false} onRefresh={ignore} onOpen={ignore} onOpenArena={ignore} keepNotice={null} onDismissKeepNotice={ignore} onOpenPullRequest={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={ignore} folded={[]} onToggleFold={ignore} onReadAgain={ignore} vibrate={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onAddRepository={ignore} onSettings={ignore} appearance="light" onChangeAppearance={ignore} colors="full" mergedName="purple" />)).match(/<button[^>]*data-mark-all-read[^>]*>/)![0];
 		for (const button of [row("not-connected"), all("not-connected")]) {
 			expect(button).toContain('aria-disabled="true"');
 			expect(button).toContain('title="Not connected to Timber, so nothing can be marked read."');
@@ -216,7 +217,7 @@ describe("the Changes tab and the worktree", () => {
 });
 
 describe("the Workspace list's screen and Push sheet", () => {
-	const listProps = { repositories: sampleRepositories, sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: {}, drafts: createFileDrafts(memoryDrafts()), fetches: {}, arenas: {}, dispatches: {}, groups: emptyGroups(), engine, waitingOrder: [], problem: null, status: "connected" as const, notice: [], refreshing: false, appearance: "light" as const, colors: "full" as const, mergedName: "purple" as const };
+	const listProps = { repositories: sampleRepositories, sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: {}, drafts: createFileDrafts(memoryDrafts()), removals: noRemovals, fetches: {}, arenas: {}, dispatches: {}, groups: emptyGroups(), engine, waitingOrder: [], problem: null, status: "connected" as const, notice: [], refreshing: false, appearance: "light" as const, colors: "full" as const, mergedName: "purple" as const };
 
 	test("draws a row for every worktree, the repository's header with Fetch, and no sheet until a box is pressed", () => {
 		const markup = withMatchMedia(() => renderToStaticMarkup(

@@ -1,3 +1,5 @@
+import { CLEAN_UP_LIMIT } from "../removals";
+import type { StartRemovals } from "../removals";
 import type { DoneApplyRequest, DonePreviewRequest } from "../timber-done";
 import { MAX_NAME_LENGTH, asRecord, limited, only, path } from "./action-params";
 
@@ -37,4 +39,23 @@ export function readDoneApplyParams(params: unknown): DoneApplyRequest {
 	const record = asRecord(params, "Done");
 	only(record, ["repository", "path", "preview"], "Done");
 	return { repository: path(record, "repository"), path: path(record, "path"), preview: limited(record, "preview", MAX_NAME_LENGTH) };
+}
+
+/** The most the paths of one press of Remove may take, in bytes, so the message stays inside what the bridge takes. */
+const MAX_REMOVAL_PATH_BYTES = 40_000;
+
+/** A phone's Clean up merged: each ticked worktree once, with its preview's id. Throws when it is not exactly that. */
+export function readStartRemovalsParams(params: unknown): StartRemovals {
+	const record = asRecord(params, "Clean up merged");
+	only(record, ["repository", "worktrees"], "Clean up merged");
+	const { worktrees } = record;
+	if (!Array.isArray(worktrees) || worktrees.length === 0 || worktrees.length > CLEAN_UP_LIMIT) throw new Error(`Clean up merged takes 1 to ${CLEAN_UP_LIMIT} worktrees.`);
+	const read = worktrees.map(each => {
+		const worktree = asRecord(each, "a worktree of Clean up merged");
+		only(worktree, ["path", "preview"], "a worktree of Clean up merged");
+		return { path: path(worktree, "path"), preview: limited(worktree, "preview", MAX_NAME_LENGTH) };
+	});
+	if (new Set(read.map(each => each.path)).size !== read.length) throw new Error("Clean up merged names a worktree twice.");
+	if (new TextEncoder().encode(read.map(each => each.path).join("")).length > MAX_REMOVAL_PATH_BYTES) throw new Error("These worktree paths are too long to send together. Tick fewer.");
+	return { repository: path(record, "repository"), worktrees: read };
 }

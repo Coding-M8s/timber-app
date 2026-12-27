@@ -1,3 +1,4 @@
+import { BEING_REMOVED_ALREADY } from "../../shared/removals";
 import { type MouseEvent, useEffect, useRef } from "react";
 import type { Repository, Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
@@ -45,12 +46,14 @@ export interface BranchSheetProps {
 	drafts: FileDrafts;
 	/** Whether the desktop can be asked now. */
 	connected: boolean;
+	/** The worktree waits to be removed or is being removed (issue 1346): Done is off. */
+	removing?: boolean;
 	/** Done removed the worktree: go to Workspace and read the repository again. */
 	onRemoved: () => void;
 }
 
 /** The Branch sheet, with Rebase, New branch, Open pull request, and Done (issue 458) in it, or the sheet of the one chosen, which replaces it. New branch closes it and goes to its own screen. */
-export function BranchSheet({ engine, repository, worktree, branch, onSession, onNewBranch, onReload, sessions, permissions, drafts, connected, onRemoved }: BranchSheetProps) {
+export function BranchSheet({ engine, repository, worktree, branch, onSession, onNewBranch, onReload, sessions, permissions, drafts, connected, removing = false, onRemoved }: BranchSheetProps) {
 	const { sheet, close, choose, running } = branch;
 	if (sheet === null) return null;
 	const sheetProps = { engine, repository, worktree, onChanged: onReload, onCancel: close, onRunning: (now: boolean) => { running.current = now; } };
@@ -70,7 +73,7 @@ export function BranchSheet({ engine, repository, worktree, branch, onSession, o
 			<div className="sheet" role="dialog" aria-label="Branch">
 				<h2 className="sheet-title">Branch</h2>
 				<div className="sheet-rows">
-					<ActionRows rows={branchSheetRows(worktree, doneOff(permissions))} busy={false} onChoose={chosen} />
+					<ActionRows rows={branchSheetRows(worktree, removing ? BEING_REMOVED_ALREADY : doneOff(permissions))} busy={false} onChoose={chosen} />
 				</div>
 				<button type="button" className="button-second" data-action="cancel" onClick={close}>Cancel</button>
 			</div>

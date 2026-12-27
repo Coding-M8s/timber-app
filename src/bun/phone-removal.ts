@@ -4,6 +4,7 @@ import type { DoneApplyRequest, DoneApplyResult } from "../shared/timber-done";
 import { unsavedOnDesktop } from "../shared/unsaved-text";
 import type { Done } from "./done";
 import type { PhoneHandlers } from "./phone-bridge";
+import type { Removals } from "./removals";
 import type { WhyNot } from "./repository-list";
 
 /**
@@ -14,6 +15,9 @@ import type { WhyNot } from "./repository-list";
  * runs (`whyNoRemoval`), and what the window's store does after its own
  * removal: the sessions of the worktree that is gone are closed. They are
  * never closed before, so a removal that is refused or fails ends nothing.
+ *
+ * A removal holds its worktree (./removals.ts), so no second one runs beside
+ * it. The queue of a phone's Clean up merged runs `applyForPhone` too.
  */
 export interface PhoneRemovalSources {
 	/** The window's own Done. */
@@ -26,6 +30,8 @@ export interface PhoneRemovalSources {
 	closeSessions(repository: string, worktree: string): Promise<void>;
 	/** A repository changed: what was read of it before is not used again, and the window and the phones hear it. */
 	changed(repository: string): void;
+	/** Holds the worktree while it is removed. */
+	removals: Pick<Removals, "run">;
 }
 
 /** Why a phone's removal may not run now: the bridge refuses it (the phone is gone or `removal` is off), or the window holds text there that is not saved, which Done would lose and a discard would change the file under. Null when it may. */
@@ -33,16 +39,19 @@ export function whyNoRemoval(sources: Pick<PhoneRemovalSources, "unsavedWorktree
 	return whyGone() ?? unsavedOnDesktop(sources.unsavedWorktrees().includes(worktree) ? [basename(worktree)] : []);
 }
 
+/** One phone's Done, with what a phone's call adds to the window's own. */
+export async function applyForPhone(sources: Pick<PhoneRemovalSources, "done" | "unsavedWorktrees" | "closeSessions" | "changed">, request: DoneApplyRequest, whyGone: WhyNot): Promise<DoneApplyResult> {
+	const result = await sources.done.apply(request, () => whyNoRemoval(sources, request.path, whyGone));
+	if (result.outcome === "removed") await sources.closeSessions(request.repository, request.path);
+	// One that failed may have run in part.
+	if (result.outcome === "removed" || result.ran) sources.changed(request.repository);
+	return result;
+}
+
 export function removalHandlers(sources: PhoneRemovalSources): Pick<PhoneHandlers, "previewDone" | "applyDone" | "discardFiles"> {
 	return {
 		previewDone: request => sources.done.preview(request),
-		async applyDone(request: DoneApplyRequest, whyGone: WhyNot): Promise<DoneApplyResult> {
-			const result = await sources.done.apply(request, () => whyNoRemoval(sources, request.path, whyGone));
-			if (result.outcome === "removed") await sources.closeSessions(request.repository, request.path);
-			// One that failed may have run in part.
-			if (result.outcome === "removed" || result.ran) sources.changed(request.repository);
-			return result;
-		},
+		applyDone: (request, whyGone) => sources.removals.run(request, "phone", () => applyForPhone(sources, request, whyGone)),
 		// Git's own write tells of the change (./git-writes.ts).
 		discardFiles: (request, whyGone) => sources.discard(request, () => whyNoRemoval(sources, request.worktree, whyGone)),
 	};

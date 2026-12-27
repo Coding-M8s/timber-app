@@ -1,4 +1,5 @@
 import type { FollowUpAnswer, FollowUpList, FollowUpRequest } from "./follow-up";
+import type { RemovalRow } from "./removals";
 import type { OrchestratorChangeAnswer, OrchestratorChangeRequest, OrchestratorSwitchView } from "./orchestrator-switch";
 import type { ReviewLoopAnswer, ReviewLoopList, ReviewLoopRequest } from "./review-loop";
 import type { ClearScorecardAnswer, ScorecardRecord } from "./scorecard";
@@ -1812,6 +1813,14 @@ export interface Engine extends EngineEventSubscriptions {
 	 * reload said is forgotten. Safe to call with the same answer again.
 	 */
 	reportUnsavedFiles(count: number, worktrees: readonly string[]): void;
+
+	/**
+	 * Every worktree the window removes or has waiting, each time that changes
+	 * (issue 1346), so no phone removes one of them and none counts it. The
+	 * window calls it as it starts too, before `windowReady`, so what the page
+	 * before a reload said does not stay.
+	 */
+	reportRemovals(rows: readonly RemovalRow[]): void;
 	/**
 	 * The ports a worktree of a repository in the list has open: what the
 	 * running containers of its Compose project publish (`docker ps` and

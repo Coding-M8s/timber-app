@@ -443,6 +443,10 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		sendProblemReport: report => ask("sendProblemReport", report),
 		newAppCode: () => ask("newAppCode"),
 		readIssueAttempt: attempt => ask("readIssueAttempt", attempt),
+		startRemovals: removals => ask("startRemovals", removals),
+		readRemovals: () => ask("readRemovals"),
+		dismissRemovals: id => request("dismissRemovals", id).then(() => undefined),
+		onRemovalsChanged: listener => listen("removalsChanged", listener),
 		// Issue 829: a recording in parts, then its words. One given up, by the person or by a lost answer, is dropped on the desktop too.
 		async dictateClip(clip, signal) {
 			const { id } = await ask("startClip", { size: clip.length });
@@ -464,6 +468,28 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 			}
 		},
 	};
+}
+
+/** A removal that waits or runs (issue 1346). */
+function isRemovalRow(value: unknown): boolean {
+	const row = value as { repository?: unknown; path?: unknown; status?: unknown } | null;
+	return typeof row?.repository === "string" && typeof row.path === "string" && (row.status === "waiting" || row.status === "removing");
+}
+
+/** How one press of Remove ended. */
+function isEndedRemovals(value: unknown): boolean {
+	const end = value as Partial<Record<"id" | "repository" | "name" | "removed" | "failures", unknown>> | null;
+	if (typeof end?.id !== "string" || typeof end.repository !== "string" || typeof end.name !== "string" || !isCount(end.removed) || !Array.isArray(end.failures)) return false;
+	return end.failures.every(failure => {
+		const { label, problem } = (failure ?? {}) as { label?: unknown; problem?: unknown };
+		return typeof label === "string" && typeof problem === "string";
+	});
+}
+
+/** The removals as the desktop tells them: what waits or runs, and this phone's ends. Anything else is null. */
+function readPhoneRemovals(data: unknown): PhoneEvents["removalsChanged"] | null {
+	const state = data as { active?: unknown; ended?: unknown } | null;
+	return Array.isArray(state?.active) && state.active.every(isRemovalRow) && Array.isArray(state.ended) && state.ended.every(isEndedRemovals) ? data as PhoneEvents["removalsChanged"] : null;
 }
 
 /** An event that only names a repository. Anything else is null. */
@@ -574,6 +600,7 @@ export const EVENT_READERS: { [Name in PhoneEventName]-?: (data: unknown) => Pho
 		return typeof enabled === "boolean" ? { enabled } : null;
 	},
 	permissionsChanged: data => permissionsOf(data),
+	removalsChanged: data => readPhoneRemovals(data),
 	worktreeEdited: data => {
 		const place = data as { repository?: unknown; worktree?: unknown } | null;
 		return typeof place?.repository === "string" && place.repository !== "" && typeof place.worktree === "string" && place.worktree !== "" ? { repository: place.repository, worktree: place.worktree } : null;

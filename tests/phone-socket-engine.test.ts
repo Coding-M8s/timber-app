@@ -826,7 +826,7 @@ describe("what each request sends, and what it gives back (issue 1083)", () => {
 	/** The calls the page does not wait on. */
 	const QUIET = ["writeTerminal", "unsubscribeTerminal", "seeTerminal", "answerShown"];
 	/** The calls whose answer the page drops: they only say they are done. */
-	const DONE_ONLY = ["uploadPart", "dropUpload", "watchWorktree"];
+	const DONE_ONLY = ["uploadPart", "dropUpload", "watchWorktree", "dismissRemovals"];
 
 	/** The arguments the page's Engine is called with to send `sample`: the fields of an entry's `args` in order, else the one argument. */
 	function argumentsOf(method: keyof typeof PHONE_SAMPLES): unknown[] {

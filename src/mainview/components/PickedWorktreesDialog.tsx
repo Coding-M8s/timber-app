@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Repository, Worktree } from "../../shared/model";
-import { CLEAN_UP_LIMIT } from "../clean-up-format";
+import { CLEAN_UP_LIMIT } from "../../shared/removals";
 import { worktreeLabel } from "../format";
 import { snoozeEntry } from "../sleep-format";
 import { describeNestedChoice, describePickedDoneHeading, describePickedOverLimit, describeSleepConfirmTitle, describeSleepEffect, describeSleepSubmit, pickedDoneReason } from "../sidebar-picks";

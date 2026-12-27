@@ -1,5 +1,6 @@
 import { createPhoneAttempts } from "../src/bun/phone-attempts";
 import { createPhoneClips } from "../src/bun/phone-clips";
+import { createRemovals } from "../src/bun/removals";
 import { doneOptionsOf } from "../src/phone/done-format";
 import { PERMISSION_REFUSED, PHONE_PERMISSIONS } from "../src/shared/phone/settings";
 import { createPhoneFileSaves } from "../src/bun/phone-file-saves";
@@ -324,7 +325,7 @@ describe("choosing the address and the handlers", () => {
 
 	test("the Changes reads and the terminal reads write nothing; typing, staging, committing, Pull and Push, the Actions, and a bot's switch write, and resizing is not allowed", () => {
 		for (const name of ["readCommitHistory", "readCommitFiles", "readCommitFileDiff"] as const) expect(PHONE_METHODS[name]).toMatchObject({ kind: "engine", writes: false });
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["addRepositoryFolder", "answerCrewQuestion", "answerTerminal", "applyDone", "changeDispatchQueue", "clipPart", "closeTerminal", "commitStaged", "createIssue", "createPullRequest", "decideCrewPlan", "decideCrewTask", "discardFiles", "dispatchIssues", "dropClip", "dropUpload", "fetchNow", "fileSavePart", "finishClip", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "pauseCrew", "pickArena", "placeRepository", "planWithOrchestrator", "previewDone", "rebaseWorktree", "removeRepository", "reorderRepositories", "reorderWorktrees", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendProblemReport", "sendUploads", "setBotEnabled", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startClip", "startFileSave", "startUpload", "unstageFiles", "updateIssue", "uploadPart", "wakeSession", "writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["addRepositoryFolder", "answerCrewQuestion", "answerTerminal", "applyDone", "changeDispatchQueue", "clipPart", "closeTerminal", "commitStaged", "createIssue", "createPullRequest", "decideCrewPlan", "decideCrewTask", "discardFiles", "dismissRemovals", "dispatchIssues", "dropClip", "dropUpload", "fetchNow", "fileSavePart", "finishClip", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "pauseCrew", "pickArena", "placeRepository", "planWithOrchestrator", "previewDone", "rebaseWorktree", "removeRepository", "reorderRepositories", "reorderWorktrees", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendProblemReport", "sendUploads", "setBotEnabled", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startClip", "startFileSave", "startRemovals", "startUpload", "unstageFiles", "updateIssue", "uploadPart", "wakeSession", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -885,8 +886,9 @@ describe("what Settings, Phone allows (issue 1083)", () => {
 			started.pairing.setPermission(permission, true);
 			expect(await allowed()).toMatchObject({ [permission]: true });
 			for (const method of guarded) {
-				// A save call is the bridge's own: this bridge has no saves, so once allowed it says that instead.
-				const answer = PHONE_METHODS[method].kind === "engine" ? { result: null } : { error: "Saving files is not available on this desktop." };
+				// A save call and a queue of removals are the bridge's own: this bridge has neither, so once allowed it says that instead.
+				const unavailable = method === "startRemovals" ? "Clean up merged is not available on this desktop." : "Saving files is not available on this desktop.";
+				const answer = PHONE_METHODS[method].kind === "engine" ? { result: null } : { error: unavailable };
 				expect({ method, answer: await client.ask(method, PHONE_SAMPLES[method]) }).toMatchObject({ method, answer });
 			}
 			expect(called.map(([method]) => method)).toEqual(guarded.filter(method => PHONE_METHODS[method].kind === "engine"));
@@ -3042,5 +3044,96 @@ describe("the log of refusals (issue 860)", () => {
 		const started = start();
 		await connect(started.socketUrl, { ...scan(started), deviceId: "nobody" });
 		expect(started.logged).toHaveLength(1);
+	});
+});
+
+describe("Clean up merged from a phone, queued on the desktop (issue 1346)", () => {
+	const repository = "/work/sample";
+	const request = { repository, worktrees: [{ path: "/work/sample-worktrees/a", preview: "p1" }, { path: "/work/sample-worktrees/b", preview: "p2" }] };
+	const result = (value: unknown) => (value as { result: unknown }).result;
+	const active = (value: unknown) => (result(value) as { active: unknown[] }).active;
+
+	/** A bridge over the app's queue, whose removals wait until the test lets each go. */
+	function queued() {
+		const finish: (() => void)[] = [];
+		const applied: string[] = [];
+		let pairing: PhonePairing;
+		let bridge: PhoneBridge;
+		const removals = createRemovals({
+			apply: ({ path }) => new Promise(done => {
+				applied.push(path);
+				finish.push(() => done({ outcome: "removed", review: null }));
+			}),
+			paired: id => pairing.device(id) !== null,
+			whyStopped: () => pairing.permissions().removal ? null : PERMISSION_REFUSED.removal,
+			describe: async () => null,
+			settled: () => undefined,
+			tellWindow: () => undefined,
+			tellPhones: () => bridge.removalsChanged(),
+		});
+		const serve = (kept?: PhonePairing) => {
+			const started = start({ removals, ...(kept && { pairing: kept }) });
+			({ bridge, pairing } = started);
+			return started;
+		};
+		return { removals, applied, serve, end: async () => (await until(() => finish.length > 0), finish.shift()!(), flush()) };
+	}
+
+	test("each phone is told and reads what waits, and only the phone that asked gets the end", async () => {
+		const queue = queued();
+		const started = queue.serve();
+		started.pairing.setPermission("removal", true);
+		const one = await connect(started.socketUrl, scan(started));
+		const two = await connect(started.socketUrl, scan(started));
+		expect(result(await one.ask("startRemovals", request))).toEqual({ outcome: "started" });
+		expect(active(await two.ask("readRemovals"))).toHaveLength(2);
+		expect(eventsIn(two).some(event => (event as { event: string }).event === "removalsChanged")).toBe(true);
+		await queue.end();
+		await queue.end();
+		await until(async () => active(await one.ask("readRemovals")).length === 0);
+		const ended = (value: unknown) => (result(value) as { ended: { id: string; removed: number }[] }).ended;
+		expect(ended(await two.ask("readRemovals"))).toEqual([]);
+		const [end] = ended(await one.ask("readRemovals"));
+		expect(end).toMatchObject({ removed: 2, failures: [] });
+		await one.ask("dismissRemovals", end!.id);
+		expect(ended(await one.ask("readRemovals"))).toEqual([]);
+	});
+
+	test("with the permission off nothing is queued", async () => {
+		const queue = queued();
+		const started = queue.serve();
+		started.pairing.setPermission("removal", false);
+		const client = await connect(started.socketUrl, scan(started));
+		expect(await client.ask("startRemovals", request)).toMatchObject({ error: PERMISSION_REFUSED.removal });
+		expect(queue.applied).toEqual([]);
+	});
+
+	test("a run goes on while the bridge is stopped, and the phone reads its end from the next bridge", async () => {
+		const queue = queued();
+		const first = queue.serve();
+		first.pairing.setPermission("removal", true);
+		const held = scan(first);
+		const client = await connect(first.socketUrl, held);
+		await client.ask("startRemovals", request);
+		first.bridge.stop();
+		await queue.end();
+		await queue.end();
+		expect(queue.applied).toEqual(request.worktrees.map(worktree => worktree.path));
+		const second = queue.serve(first.pairing);
+		const again = await connect(second.socketUrl, held);
+		expect(result(await again.ask("readRemovals"))).toMatchObject({ active: [], ended: [{ removed: 2 }] });
+	});
+
+	test("removing the phone ends what has not started", async () => {
+		const queue = queued();
+		const started = queue.serve();
+		started.pairing.setPermission("removal", true);
+		const held = scan(started);
+		const client = await connect(started.socketUrl, held);
+		await client.ask("startRemovals", request);
+		started.bridge.revoke(held.deviceId);
+		await queue.end();
+		expect(queue.applied).toEqual([request.worktrees[0]!.path]);
+		expect(queue.removals.read(held.deviceId)).toEqual({ active: [], ended: [] });
 	});
 });

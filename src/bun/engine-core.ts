@@ -207,7 +207,7 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 		addRepositoryFolder: request => parts.addRepositoryFolder(request),
 		removeRepository: path => parts.removeRepository(path),
 		previewDone: request => parts.done.preview(request),
-		applyDone: request => parts.done.apply(request),
+		applyDone: request => parts.removals.run(request, "window", () => parts.done.apply(request)),
 		listSidebarTags: () => parts.sidebarTags.list(),
 		setWorktreeTag: request => parts.sidebarTags.setWorktreeTag(request),
 		setHeaderColor: (target, color) => parts.sidebarTags.setHeaderColor(target, color),

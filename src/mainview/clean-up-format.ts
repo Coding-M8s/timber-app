@@ -1,3 +1,4 @@
+import { CLEAN_UP_LIMIT } from "../shared/removals";
 import type { Repository, Worktree } from "../shared/model";
 import { type PullRequestList, pullRequestOf } from "../shared/pull-requests";
 import { DONE_PREVIEW_MINUTES, type DonePreview, describeDoneApply } from "../shared/timber-done";
@@ -18,19 +19,11 @@ export const CLEAN_UP_LABEL = "Clean up merged";
 /** What the action does, as its tooltip wherever it is offered. */
 export const CLEAN_UP_TITLE = "Remove the worktrees of this repository whose pull request merged, after a preview of each";
 
-/**
- * How many worktrees one run previews at most. The main process holds 128
- * previews (`HELD_PREVIEWS` in src/bun/done.ts), and dialogs opened while a
- * run waits take some of them, as does each Preview again and each flip of
- * the review switch, so a run uses no more than a quarter.
- */
-export const CLEAN_UP_LIMIT = 32;
 
 export const NO_MERGED_REASON = "No linked worktree in this repository has a merged pull request.";
 export const PULL_REQUESTS_UNREAD_REASON = "The pull requests of this repository have not been read, so none is known to be merged.";
 export const REPOSITORY_UNAVAILABLE_REASON = "The repository's folder is missing, so nothing in it can be removed.";
 export const OVER_LIMIT_REASON = `Only ${CLEAN_UP_LIMIT} worktrees are previewed at a time. Run ${CLEAN_UP_LABEL} again once these are done.`;
-export const BEING_REMOVED_ALREADY = "Timber is removing this worktree already.";
 export const LIST_OLDER_REASON = "Its branch is at another commit than the list says, so the list may not show commits that would be lost. Refresh the list and preview again.";
 
 /** How many previews are asked for at once. Each is a process with a time limit, so a long list waits its turn. */

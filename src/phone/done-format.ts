@@ -6,7 +6,7 @@ import type { TerminalSession } from "../shared/terminal";
 import { type DoneApplyResult, type DoneOptions, type DonePreview, DONE_PREVIEW_MINUTES, describeDoneApply, describeDonePreview } from "../shared/timber-done";
 import { DONE_PREVIEW_COMMAND_LABEL, DONE_REVIEW_STAYS, describeBranchEffect, describeIgnoredEffect, describeUnpublishedCommits } from "../mainview/done-format";
 import { describeDoneSessionsWarning } from "../mainview/terminal-format";
-import { failureText } from "./action-plan";
+import { failureText } from "../shared/failure-text";
 import { worktreeName } from "./phone-format";
 
 /**

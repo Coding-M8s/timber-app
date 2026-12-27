@@ -29,6 +29,7 @@ import type { PhoneAttempts } from "./phone-attempts";
 import type { PhoneClipStore } from "./phone-clips";
 import type { PhoneUploadStore } from "./phone-uploads";
 import type { PhoneReportStore } from "./phone-reports";
+import type { Removals } from "./removals";
 import type { ProblemReport } from "../shared/phone/reports";
 
 /**
@@ -158,6 +159,8 @@ export interface PhoneBridgeOptions {
 	fileSaves?: PhoneFileSaves;
 	/** The clips phones record for the desktop to turn into words (issue 829). Without it, every clip call answers that dictation is not available. */
 	clips?: PhoneClipStore;
+	/** The queue of the phones' Clean up merged (issue 1346). Without it, every call of it answers that it is not available. */
+	removals?: Removals;
 	/** The issues and comments phones asked for (issue 1166), to say how one went. Without it, every one is unknown. */
 	attempts?: Pick<PhoneAttempts, "read">;
 	/** Tests change the limit, and act out a phone's socket with this much waiting, by device id. */
@@ -207,6 +210,8 @@ export interface PhoneBridge {
 	send<Name extends PhoneBroadcast>(event: Name, data: PhoneEvents[Name]): void;
 	/** Files of a worktree were edited: told to every paired phone that watches it (`watchWorktree`), and no other. */
 	edited(place: WatchedWorktree): void;
+	/** The removals that wait or run changed, or an end came: each paired phone is told its own (issue 1346). */
+	removalsChanged(): void;
 	/** A part appended to a session's scrollback: to every phone that follows the session, as its back-pressure allows. */
 	output(part: TerminalOutput): void;
 	/** A session's pseudo terminal may have a new size: told to every phone that follows it, when it changed. */
@@ -641,6 +646,13 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		return options.uploads;
 	}
 
+	/** The queue of removals, when this socket is the phone's live one and the phone is still paired. Throws the plain reason otherwise. */
+	function removalsFor(socket: Socket): Removals {
+		if (options.removals === undefined) throw new Error("Clean up merged is not available on this desktop.");
+		if (!stillConnected(socket)) throw new Error(NOT_CONNECTED_AGAIN);
+		return options.removals;
+	}
+
 	/** Save a phone's problem report, when this socket is the phone's live one and the phone is still paired. Throws the plain reason otherwise. */
 	function saveReport(socket: Socket, report: ProblemReport): void {
 		if (options.reports === undefined) throw new Error("Problem reports are not available on this desktop.");
@@ -719,6 +731,11 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			uploadsFor(socket).drop(socket.data.deviceId, id);
 		},
 		sendUploads: (socket, send) => uploadsFor(socket).send(socket.data.deviceId, send),
+		startRemovals: (socket, request) => removalsFor(socket).start(socket.data.deviceId, request),
+		readRemovals: socket => removalsFor(socket).read(socket.data.deviceId),
+		dismissRemovals: (socket, id) => {
+			removalsFor(socket).dismiss(socket.data.deviceId, id);
+		},
 		// Another phone cannot name an attempt: its id is random and only the page that made it has it.
 		readIssueAttempt: async (socket, attempt) => {
 			if (!stillConnected(socket)) throw new Error(NOT_CONNECTED_AGAIN);
@@ -1083,6 +1100,11 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 				if (wanted?.repository === place.repository && wanted.worktree === place.worktree) sendSealed(socket, { event: "worktreeEdited", data: { repository: place.repository, worktree: place.worktree } });
 			}
 		},
+		removalsChanged() {
+			const { removals } = options;
+			if (removals === undefined) return;
+			for (const socket of connected.values()) sendSealed(socket, { event: "removalsChanged", data: removals.read(socket.data.deviceId) });
+		},
 		output(part) {
 			for (const socket of connected.values()) outputTo(socket, part);
 		},
@@ -1102,6 +1124,8 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			const socket = connected.get(id);
 			if (!pairing.revoke(id)) return false;
 			options.uploads?.forget(id);
+			// What it has waiting does not start (issue 1346).
+			options.removals?.recheck();
 			if (socket) {
 				endSubscriptions(socket);
 				stopCatching(socket);

@@ -54,6 +54,7 @@ export function createDesktopEngine(): Engine {
 		attend: attention => rpc.send.attend(attention),
 		windowReady: () => rpc.send.windowReady({}),
 		reportUnsavedFiles: (count, worktrees) => rpc.send.unsavedFiles({ count, worktrees: [...worktrees] }),
+		reportRemovals: rows => rpc.send.removing({ rows: [...rows] }),
 		forcePushSeen: seen => rpc.send.forcePushSeen(seen),
 		statusSeen: seen => rpc.send.statusSeen(seen),
 		reviewSeen: seen => rpc.send.reviewSeen(seen),

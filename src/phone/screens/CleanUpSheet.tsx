@@ -1,6 +1,6 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import {
-	CLEAN_UP_EXPIRY_NOTE, CLEAN_UP_IGNORED_NOTE, CLEAN_UP_LABEL, describeCleanUpCommands, describeCleanUpCount, describeCleanUpSessionsTotal, describeCleanUpSubmit, describeCleanUpTitle, describeReadyEffect,
+	CLEAN_UP_EXPIRY_NOTE, CLEAN_UP_IGNORED_NOTE, CLEAN_UP_LABEL, describeCleanUpCommands, describeCleanUpSessionsTotal, describeCleanUpSubmit, describeCleanUpTitle, describeReadyEffect,
 	describeReadySessions,
 } from "../../mainview/clean-up-format";
 import { DONE_REMOTE_NOTE } from "../../mainview/done-format";
@@ -11,7 +11,9 @@ import type { PhoneEngine } from "../../shared/phone/methods";
 import type { PullRequestList } from "../../shared/pull-requests";
 import type { TerminalSession } from "../../shared/terminal";
 import { describeDonePreview } from "../../shared/timber-done";
-import type { CleanUpRun, CleanUpSnapshot, CleanUpStanding, RunStatus } from "../clean-up";
+import type { RemovalRow, StartRemovals } from "../../shared/removals";
+import type { CleanUpStanding } from "../clean-up";
+import type { PhoneRemovalsView } from "../use-removals";
 import { DONE_REVIEW_LINE } from "../done-format";
 import { useBackCloses } from "../use-back-closes";
 import { useCleanUp } from "../use-clean-up";
@@ -42,17 +44,20 @@ export interface CleanUpHostProps {
 	sessions: readonly TerminalSession[];
 	/** This phone's edits not saved yet: a worktree with some is not removed. */
 	drafts: HeldDrafts;
+	/** What waits to be removed or is being removed, by anyone (issue 1346). */
+	removals: readonly RemovalRow[];
+	/** Hand the ticked worktrees to the desktop. The sheet closes right after. */
+	onSend: (request: StartRemovals) => void;
 	/** Read the repository and its pull requests again. */
 	onReadAgain: () => void;
 	onClose: () => void;
 }
 
-/** The Clean up merged sheet in place of a repository's sheet. The back gesture closes it unless removals run. */
-export function CleanUpHost({ engine, repository, pullRequests, sessions, drafts, onReadAgain, onClose }: CleanUpHostProps) {
-	const { snapshot, controller } = useCleanUp({ engine, repository, pullRequests, drafts, onRan: onReadAgain });
-	const running = snapshot.run?.running === true;
+/** The Clean up merged sheet, as a repository's header button and its own sheet open it. The back gesture closes it. */
+export function CleanUpHost({ engine, repository, pullRequests, sessions, drafts, removals, onSend, onReadAgain, onClose }: CleanUpHostProps) {
+	const held = useMemo(() => new Set(removals.filter(row => row.repository === repository.path).map(row => row.path)), [removals, repository.path]);
+	const { standing, controller } = useCleanUp({ engine, repository, pullRequests, held, drafts, send: onSend });
 	useBackCloses(true, () => {
-		if (running) return false;
 		onClose();
 		return true;
 	});
@@ -64,23 +69,40 @@ export function CleanUpHost({ engine, repository, pullRequests, sessions, drafts
 	return (
 		<CleanUpView
 			repository={repository.name}
-			snapshot={snapshot}
+			standing={standing}
 			runningIn={runningIn}
 			blocked={controller.blocked}
 			onTick={controller.tick}
 			onTickAll={controller.tickAll}
 			onRefresh={controller.refresh}
 			onReadAgain={onReadAgain}
-			onRemove={controller.remove}
+			onRemove={blocked => {
+				if (controller.remove(blocked)) onClose();
+			}}
 			onClose={onClose}
 		/>
 	);
 }
 
+export interface HeaderCleanUpProps extends Pick<CleanUpHostProps, "sessions" | "drafts"> {
+	cleanUp: { engine: PhoneEngine | null; opened: string | null; close: () => void };
+	repositories: readonly Repository[] | null;
+	pullRequests: Readonly<Record<string, PullRequestList>>;
+	removals: Pick<PhoneRemovalsView, "rows" | "start">;
+	onReadAgain: (repository: string) => void;
+}
+
+/** The sheet a repository's header button opened, while that repository is listed. */
+export function HeaderCleanUpSheet({ cleanUp, repositories, pullRequests, removals, onReadAgain, ...host }: HeaderCleanUpProps) {
+	const repository = repositories?.find(each => each.path === cleanUp.opened);
+	if (repository === undefined) return null;
+	return <CleanUpHost {...host} engine={cleanUp.engine} repository={repository} pullRequests={pullRequests[repository.path]} removals={removals.rows} onSend={removals.start} onReadAgain={() => onReadAgain(repository.path)} onClose={cleanUp.close} />;
+}
+
 export interface CleanUpViewProps {
 	/** The repository's name in the list. */
 	repository: string;
-	snapshot: CleanUpSnapshot;
+	standing: CleanUpStanding;
 	/** How many sessions run in the worktree now, which removing it ends. */
 	runningIn: (worktree: Worktree) => number;
 	/** Why this phone does not remove the worktree at this path, or null. */
@@ -94,58 +116,26 @@ export interface CleanUpViewProps {
 	onClose: () => void;
 }
 
-/** What the sheet draws of its snapshot, so a test can draw every state. */
-export function CleanUpView({ repository, snapshot, onClose, ...rest }: CleanUpViewProps) {
+/** What the sheet draws of where it stands, so a test can draw every state. */
+export function CleanUpView({ repository, onClose, ...rest }: CleanUpViewProps) {
 	const sheet = useRef<HTMLDivElement>(null);
 	// The focus goes in, to the sheet itself, as it did for the sheet this one takes the place of.
 	useEffect(() => sheet.current?.focus(), []);
-	const { run, standing } = snapshot;
-	const running = run?.running === true;
 	const title = describeCleanUpTitle(repository);
 	return (
-		<div className="sheet-backdrop" data-sheet="clean-up" onClick={event => event.target === event.currentTarget && !running && onClose()}>
+		<div className="sheet-backdrop" data-sheet="clean-up" onClick={event => event.target === event.currentTarget && onClose()}>
 			<div ref={sheet} className="sheet" role="dialog" aria-modal="true" tabIndex={-1} aria-label={title}>
 				<h2 className="sheet-title">{title}</h2>
-				{run !== null && <Report repository={repository} run={run} />}
-				<Standing standing={standing} {...rest} />
-				<button type="button" className="button-second" data-action="cancel" disabled={running} onClick={onClose}>{run === null ? "Cancel" : "Close"}</button>
+				<Standing {...rest} />
+				<button type="button" className="button-second" data-action="cancel" onClick={onClose}>Cancel</button>
 			</div>
 		</div>
 	);
 }
 
-const STATUS_WORDS: Record<RunStatus["kind"], string> = { waiting: "Waiting", removing: "Removing…", removed: "Removed", "not-started": "Not started", failed: "Not removed", unheard: "No answer" };
+type StandingProps = Omit<CleanUpViewProps, "repository" | "onClose">;
 
-/** How far a run is, or how it ended. */
-function runLine(repository: string, { rows, running }: CleanUpRun): string {
-	const done = rows.filter(row => row.status.kind !== "waiting" && row.status.kind !== "removing").length;
-	if (running) return `Removing ${Math.min(done + 1, rows.length)} of ${rows.length}. One already sent finishes on the desktop, also when this phone is locked.`;
-	return describeCleanUpCount(repository, rows.filter(row => row.status.kind === "removed").length, rows.length);
-}
-
-/** Each worktree sent to Remove with how it stands, and why the ones that did not go. */
-function Report({ repository, run }: { repository: string; run: CleanUpRun }) {
-	const skipped = run.running ? 0 : run.rows.filter(row => row.status.kind === "not-started").length;
-	return (
-		<>
-			<p className="sheet-note" role="status" data-run="line">{runLine(repository, run)}</p>
-			{skipped > 0 && <p className="sheet-note sheet-warning" data-run="stopped">{skipped === 1 ? "1 was" : `${skipped} were`} not started, because the connection was lost or the page was left.</p>}
-			<ul className="clean-up-rows" aria-label="Removals">
-				{run.rows.map(({ worktree, status }) => (
-					<li key={worktree.path} className="clean-up-item" data-run-row={status.kind} data-path={worktree.path}>
-						<span className="clean-up-name">{worktreeLabel(worktree)}</span>
-						<span className="clean-up-detail">{STATUS_WORDS[status.kind]}</span>
-						{"problem" in status && <span className="clean-up-error">{status.problem}</span>}
-					</li>
-				))}
-			</ul>
-		</>
-	);
-}
-
-type StandingProps = Omit<CleanUpViewProps, "repository" | "snapshot" | "onClose">;
-
-function Standing({ standing, onReadAgain, ...rest }: StandingProps & { standing: CleanUpStanding }) {
+function Standing({ standing, onReadAgain, ...rest }: StandingProps) {
 	switch (standing.kind) {
 		case "choosing": return <Choosing session={standing.session} {...rest} />;
 		// A read can fail on a live connection, and nothing then reads by itself.
@@ -161,7 +151,6 @@ function Standing({ standing, onReadAgain, ...rest }: StandingProps & { standing
 				{standing.readAgain && <ReadAgain onPress={onReadAgain} />}
 			</>
 		);
-		default: return null;
 	}
 }
 
@@ -169,7 +158,7 @@ function ReadAgain({ onPress }: { onPress: () => void }) {
 	return <button type="button" className="button-second" data-action="read-again" onClick={onPress}>Read again</button>;
 }
 
-type ChoosingProps = Omit<StandingProps, "onReadAgain"> & { session: CleanUpSessionState };
+type ChoosingProps = Omit<StandingProps, "onReadAgain" | "standing"> & { session: CleanUpSessionState };
 
 /** The rows to choose among, what Remove does, the commands, and Remove. */
 function Choosing({ session, runningIn, blocked, onTick, onTickAll, onRefresh, onRemove }: ChoosingProps) {

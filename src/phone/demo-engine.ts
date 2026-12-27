@@ -1,3 +1,6 @@
+import { REMOVAL_OUTPUT_LIMIT, failureText } from "../shared/failure-text";
+import { worktreeLabel } from "../shared/worktree-label";
+import type { EndedRemovals, PhoneRemovalCalls, PhoneRemovals, StartRemovals } from "../shared/removals";
 import type { Engine } from "../shared/engine";
 import type { Repository, Worktree } from "../shared/model";
 import type { MockEngine } from "../mainview/engine/mock";
@@ -60,7 +63,7 @@ export async function createDemoEngine(answers: () => boolean = () => false): Pr
 	const removing: Pick<Engine, "removeRepository"> = {
 		removeRepository: path => removeWithSessions({ removeRepository, listTerminals, closeTerminal }, path),
 	};
-	return Object.assign(engine, removing, bots, demoTerminals({ readTerminal: demoQuestion({ readTerminal, printInto: engine.printInto }, asking, answers), terminalSize, see }), demoPush(), demoUploads(), demoReporting(), demoFileEditing(engine), await demoDictation(engine), demoLive(engine), demoAttempts(), { pickArena: demoPick(engine) });
+	return Object.assign(engine, removing, bots, demoTerminals({ readTerminal: demoQuestion({ readTerminal, printInto: engine.printInto }, asking, answers), terminalSize, see }), demoPush(), demoUploads(), demoReporting(), demoFileEditing(engine), await demoDictation(engine), demoLive(engine), demoRemovals(engine), demoAttempts(), { pickArena: demoPick(engine) });
 }
 
 /** A conversation the demo's desktop no longer has. */
@@ -256,6 +259,45 @@ export async function demoDictation(engine: Pick<MockEngine, "savePreferences" |
 			signal.addEventListener("abort", () => void engine.cancelTranscription(id), { once: true });
 			// The mock reads no audio, so silence as long as the clip stands for it.
 			return engine.transcribeClip({ id, audio: b64(new Uint8Array(clip.length)) });
+		},
+	};
+}
+
+/** The demo's desktop removes the ticked worktrees one at a time, as a desktop does (issue 1346), with the mock engine's own Done. */
+export function demoRemovals(engine: Pick<Engine, "applyDone" | "listRepositories">): PhoneRemovalCalls {
+	let state: PhoneRemovals = { active: [], ended: [] };
+	const listeners = new Set<(state: PhoneRemovals) => void>();
+	const tell = (next: PhoneRemovals) => {
+		state = next;
+		for (const listener of [...listeners]) listener(state);
+	};
+	const without = (repository: string, path: string) => state.active.filter(row => row.repository !== repository || row.path !== path);
+	let runs = 0;
+	async function run({ repository, worktrees }: StartRemovals): Promise<void> {
+		const listed = (await engine.listRepositories()).find(each => each.path === repository);
+		const failures: EndedRemovals["failures"] = [];
+		for (const { path, preview } of worktrees) {
+			tell({ ...state, active: state.active.map(row => row.repository === repository && row.path === path ? { ...row, status: "removing" } : row) });
+			const result = await engine.applyDone({ repository, path, preview });
+			const worktree = listed?.worktrees.find(each => each.path === path);
+			if (result.outcome !== "removed") failures.push({ label: worktree ? worktreeLabel(worktree) : path, problem: failureText(result.failure, REMOVAL_OUTPUT_LIMIT) });
+			tell({ ...state, active: without(repository, path) });
+		}
+		runs += 1;
+		const end: EndedRemovals = { id: `demo-removals-${runs}`, repository, name: listed?.name ?? repository, removed: worktrees.length - failures.length, failures };
+		tell({ ...state, ended: [...state.ended, end] });
+	}
+	return {
+		async startRemovals(request) {
+			tell({ ...state, active: [...state.active, ...request.worktrees.map(({ path }) => ({ repository: request.repository, path, status: "waiting" as const }))] });
+			void run(request);
+			return { outcome: "started" };
+		},
+		readRemovals: async () => state,
+		dismissRemovals: async id => tell({ ...state, ended: state.ended.filter(end => end.id !== id) }),
+		onRemovalsChanged(listener) {
+			listeners.add(listener);
+			return () => void listeners.delete(listener);
 		},
 	};
 }

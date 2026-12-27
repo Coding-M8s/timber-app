@@ -1,10 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import {
-	BEING_REMOVED_ALREADY, CLEAN_UP_LIMIT, CLEAN_UP_PREVIEWS_AT_ONCE, LIST_OLDER_REASON, NO_MERGED_REASON, OVER_LIMIT_REASON, PULL_REQUESTS_UNREAD_REASON, REPOSITORY_UNAVAILABLE_REASON,
-	cleanUpUnavailableReason, describeCleanUpButton, describeCleanUpCommands, describeCleanUpEnded, describeCleanUpSubmit, describeCleanUpSessionsTotal, describeReadySessions, describeReadyWarning, mergedCandidates, skipReason,
-} from "../src/mainview/clean-up-format";
+import { CLEAN_UP_PREVIEWS_AT_ONCE, LIST_OLDER_REASON, NO_MERGED_REASON, OVER_LIMIT_REASON, PULL_REQUESTS_UNREAD_REASON, REPOSITORY_UNAVAILABLE_REASON, cleanUpUnavailableReason, describeCleanUpButton, describeCleanUpCommands, describeCleanUpEnded, describeCleanUpSubmit, describeCleanUpSessionsTotal, describeReadySessions, describeReadyWarning, mergedCandidates, skipReason } from "../src/mainview/clean-up-format";
+import { BEING_REMOVED_ALREADY, CLEAN_UP_LIMIT } from "../src/shared/removals";
 import { CleanUpMergedDialogView } from "../src/mainview/components/CleanUpMergedDialog";
 import { DONE_EXPIRED_NOTE } from "../src/mainview/done-format";
 import { createMockEngine, sampleChanges, sampleMergedRepository, sampleRemovalRefusals, sampleRepositories } from "../src/mainview/engine/mock";

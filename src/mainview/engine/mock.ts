@@ -1,3 +1,4 @@
+import type { RemovalRow } from "../../shared/removals";
 import type { WorktreeFileResult } from "../../shared/worktree-files";
 import { dispatchAgentsOf } from "../../shared/dispatch";
 import { actOutSyncBase, actOutUndoSyncBase, fetchMockBase, readMockBase } from "./mock-base-refs";
@@ -804,6 +805,10 @@ export interface MockEngine extends Engine, CrewControls, TerminalControls, Timb
 	unsavedFilesReported(): number;
 	/** The folders of the worktrees the window last said hold them. */
 	unsavedWorktreesReported(): readonly string[];
+	/** What the window last said it removes or has waiting (`reportRemovals`). */
+	removalsReported(): readonly RemovalRow[];
+	/** Tell the window what the phones have waiting or removing, as the main process does (issue 1346). */
+	setPhoneRemovals(rows: readonly RemovalRow[]): void;
 	/**
 	 * Decide how fetches end from now on: "fetches" (the start), or failing as
 	 * "offline", "authentication", or "failed". The mock fetches nothing in the
@@ -1187,6 +1192,7 @@ export function createMockEngine(
 	let attended: Attention | null = null;
 	let unsaved = 0;
 	let unsavedIn: readonly string[] = [];
+	let removing: RemovalRow[] = [];
 	let ready = 0;
 	const notices: StatusNotice[] = [];
 	const alertSounds: { session: string; sound: SoundChoice }[] = [];
@@ -2309,6 +2315,11 @@ export function createMockEngine(
 		},
 		unsavedFilesReported: () => unsaved,
 		unsavedWorktreesReported: () => unsavedIn,
+		reportRemovals(rows) {
+			removing = [...rows];
+		},
+		removalsReported: () => removing,
+		setPhoneRemovals: rows => emit("phoneRemovalsChanged", structuredClone([...rows])),
 		attend(attention) {
 			attended = attention;
 			// As the main process does, for the save at quit: the selected worktree and the chip that shows there.

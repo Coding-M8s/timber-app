@@ -1,5 +1,5 @@
 import { messageOf } from "../shared/error-message";
-import type { BranchSuggestion, CapturedOutput, NewWorktreeRequest, OpenWorktreeRequest, ReportedWorktree, TimberFailure, Worktree } from "../shared/model";
+import type { BranchSuggestion, NewWorktreeRequest, OpenWorktreeRequest, ReportedWorktree, Worktree } from "../shared/model";
 import type { PhoneEngine } from "../shared/phone/methods";
 import { PHONE_COLS, PHONE_ROWS } from "../shared/phone/action-params";
 import { waitsForSetup, setupExitOf, setupWaitReason } from "../shared/setup-wait";
@@ -18,6 +18,7 @@ import { defaultPullRequestTitle, presentPullRequestCreation } from "../mainview
 import { REBASE_FAILED_NOTE, REBASE_FAILED_TITLE, REBASE_FOLDER_MISSING, REBASE_NOT_RUN_TITLE, REBASE_REFUSED_NOTE, REBASE_REFUSED_TITLE, RESOLVE_YOURSELF_STEPS, describeConflictsAdvice, describeConflictsTitle, describeDirty, describeOnto, describeRewrites, describeUnusableBase, ontoBases, presentRebase, rebasePlan } from "../mainview/rebase-format";
 import { RUN_SETUP_FOLDER_MISSING, RUN_SETUP_NOTE, describeAgentHeldBack, describeAgentWaiting, describeRunSetupTitle } from "../mainview/setup-format";
 import { fitsOneMessage } from "../shared/phone/protocol";
+import { failureText } from "../shared/failure-text";
 
 /**
  * The phone's actions of issue 455 (New worktree, Open a shell, Run setup,
@@ -292,11 +293,6 @@ export interface NewWorktreeRun {
 }
 
 /** What Timber said of a failure, as the sheets show it: its diagnostic, then what it printed. */
-export function failureText(failure: TimberFailure): string {
-	const output: CapturedOutput | null = failure.output;
-	return [failure.diagnostic, output?.text].filter((part): part is string => part !== undefined && part !== null && part !== "").join("\n");
-}
-
 /** Said when an existing branch already had its worktree: Timber opened it, and no tag, agent, or shell goes into one that was already there. */
 export const ALREADY_THERE_NOTE = "That branch already had a worktree, so it was opened and nothing was started in it.";
 

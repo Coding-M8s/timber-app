@@ -5,7 +5,7 @@ import { REMOVE_REPOSITORY_HINT, TIMBER_LIST_FAILURE_TITLE, worktreeLabel } from
 import { describeRepository } from "../shell";
 import { MOVE_REPOSITORY_HINT, MOVE_REPOSITORY_SHORTCUTS, canMoveWorktrees } from "../repository-drag";
 import { mostUrgent } from "../../shared/session-status";
-import { type AppState, type Removal, botOfWorktree, chipsOf, editedThisTurnOf, isBeingRemoved, isSnoozed, removalAt, rowSessionsOf, sessionsOf, syncOptionsOf } from "../store/state";
+import { type AppState, type Removal, botOfWorktree, chipsOf, editedThisTurnOf, isBeingRemoved, isSnoozed, removalAt, removalStatusOf, rowSessionsOf, sessionsOf, syncOptionsOf } from "../store/state";
 import { onScreen } from "../on-screen";
 import { snoozeEntry } from "../sleep-format";
 import type { AppStore } from "../store/store";
@@ -356,6 +356,7 @@ function rowOf(props: ListProps, worktree: Worktree, label?: string, canMove = f
 	const { state, store, repository, clashMarks, selectedId } = props;
 	const pullRequests = state.pullRequests[repository.path];
 	const removal = removalAt(state, repository.path, worktree.path);
+	const removalStatus = removalStatusOf(state, repository.path, worktree.path);
 	const syncOptions = syncOptionsOf(state, repository.path, worktree.path);
 	// The Pull that takes Rebase's place in the row's menu, as in More's (issue 758). Drawing and choosing use this one.
 	const pullInstead = pullInsteadOfRebase(repository, worktree, syncOptions);
@@ -383,7 +384,7 @@ function rowOf(props: ListProps, worktree: Worktree, label?: string, canMove = f
 			remotes={repository.remotes}
 			onOpenLink={url => void store.openLink(url)}
 			issue={state.issues[worktree.id]}
-			removal={removal?.status ?? null}
+			removal={removalStatus}
 			sessions={rowSessionsOf(state, worktree.id)}
 			// A session shows as a notification's click shows it, a sleeping chip too, which starts it (issue 1008).
 			onShowSession={id => store.revealSession(id, true)}

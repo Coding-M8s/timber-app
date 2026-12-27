@@ -1191,9 +1191,21 @@ decides, both when it previews and again when it removes.
 
 Clean up merged removes every linked worktree of one repository whose pull
 request merged, with the same preview and approval as Done, one worktree at
-a time. It adds no Engine capability: it is `previewDone` and `applyDone`
-once per worktree. The phone runs the same session and words (issue 1263), with
-its own runner in `src/phone/clean-up.ts`; see [phone.md](phone.md).
+a time. The window's own run adds no Engine capability: it is `previewDone`
+and `applyDone` once per worktree. The phone runs the same session and words (issue 1263) and
+hands the ticked rows to the main process (issue 1346); see
+[phone.md](phone.md).
+
+- **One record of what is being removed** (`src/bun/removals.ts`, one for the
+  app). Every removal holds its worktree from before Timber starts until it
+  ends, whether the window's Done, a phone's Done, or the phones' queue asked,
+  and a second one is refused before it uses up its preview. The queue removes
+  one worktree at a time, across repositories and phones. The window tells the
+  main process what it runs and has waiting (`reportRemovals`), which keeps
+  phones off those, and hears what the phones have (`onPhoneRemovalsChanged`),
+  which it draws beside its own and starts no second removal of. So one window
+  removal and one phone removal of different worktrees can run at once. It is
+  all in memory: quitting the app ends a run and loses its result.
 
 - **Reviews** (issue 1183). `cleanUpReviewOf`
   (`src/mainview/components/done-dialog-parts.ts`) gives each worktree the
@@ -1290,8 +1302,9 @@ its own runner in `src/phone/clean-up.ts`; see [phone.md](phone.md).
   through `removeWorktree`, so scripts that run before deletion never
   compete. A second run, in the same repository or any other, is queued
   the same way and starts once the one before it ended (`lastCleanUp`), so
-  removals never run side by side across repositories either; a run that
-  rejected never holds the next one back. Before each turn it looks the worktree up again: one that left
+  this window's removals never run side by side across repositories either; a
+  run that rejected never holds the next one back. A phone's queue (below) does
+  not wait for them. Before each turn it looks the worktree up again: one that left
   the list is passed over. A running session never holds a turn back: each
   removal goes through `applyDone`, which closes the worktree's sessions
   (`closeTerminalsOf`) only once Timber reports it removed, so a worktree
