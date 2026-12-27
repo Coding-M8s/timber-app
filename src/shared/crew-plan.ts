@@ -12,6 +12,7 @@ import { ISSUE_TRACKERS, issueLinkSelector } from "./issue-trackers";
 import { type RaceHere, judgeRace, raceBranchProblem } from "./race";
 import { type Racer, racersOf, readRacers, whyRaceTooWide } from "./racers";
 import type { IssueTracker } from "./model";
+import type { ChecksSummary, PullRequestState } from "./pull-requests";
 import { briefProblem, fixBranchProblem } from "./quick-fix";
 import { pasteProblem } from "./terminal";
 import { isFields } from "./timber-record";
@@ -111,10 +112,35 @@ export interface CrewResult {
 
 export const NO_RESULT: CrewResult = { report: null, branch: null, pullRequest: null, checks: null };
 
+/** Where a worker's open pull request stands (issue 1376, ./crew-pull.ts). */
+export type PullStanding = "opened" | "ready" | "stuck";
+
+/** Why a pull request is stuck. */
+export type StuckWhy = "checks" | "review" | "pending";
+
 /** What `timber crew wait` returns about one worker. */
 export type CrewEvent =
-	| ({ type: "finished" | "failed"; worker: string; text: string } & Partial<CrewResult>)
+	| ({ type: "opened" | "ready" | "stuck" | "finished" | "failed"; worker: string; text: string; reason?: StuckWhy } & Partial<CrewResult>)
 	| { type: "question"; worker: string; questionId: string; text: string };
+
+/**
+ * What was seen and told of one worker's pull request (issue 1376), so each
+ * moment is told once, also after a restart.
+ */
+export interface CrewPullRecord {
+	worker: string;
+	/** The worker's worktree. With `pull` left out too, the record was made for a worker an older version told of. */
+	worktree?: string;
+	pull?: { number: number; url: string; state: PullRequestState };
+	standing?: PullStanding;
+	reason?: StuckWhy;
+	/** The head commit and its checks as last read, and since when a read showed them so. */
+	read?: { commit: string; checks: ChecksSummary; since: number };
+	/** The commit `ready` was told for. */
+	ready?: string;
+	/** What `stuck` was told for, until it is stuck no more. */
+	stuck?: string;
+}
 
 /** A question `wait` was given, and the orchestrator's session it went to. */
 export interface AskedQuestion {
@@ -169,6 +195,8 @@ export interface CrewPlanSaved {
 	running: string[];
 	/** Workers already told of, until delegated again. */
 	reported: string[];
+	/** The pull requests of the workers (issue 1376), newest last. Always written, so a plan with none is an older version's. */
+	pulls: CrewPullRecord[];
 	/** The questions `wait` was given (issue 1242), so each goes once to one orchestrator. */
 	asked: AskedQuestion[];
 	/** The questions the orchestrator left to the person. */
@@ -176,14 +204,14 @@ export interface CrewPlanSaved {
 	paused?: true;
 }
 
-export const noCrewPlan = (): CrewPlanSaved => ({ asks: [], replies: [], events: [], running: [], reported: [], asked: [], passed: [] });
+export const noCrewPlan = (): CrewPlanSaved => ({ asks: [], replies: [], events: [], running: [], reported: [], pulls: [], asked: [], passed: [] });
 
 /** The most replies and events kept. */
 export const CREW_KEPT = 50;
 
 /** Whether nothing of a plan is left to keep. */
 export const isEmptyCrewPlan = (plan: CrewPlanSaved) => plan.proposed === undefined && plan.approved === undefined && plan.paused === undefined && plan.adds === undefined
-	&& [plan.asks, plan.replies, plan.events, plan.running, plan.reported, plan.asked, plan.passed].every(list => list.length === 0);
+	&& [plan.asks, plan.replies, plan.events, plan.running, plan.reported, plan.pulls, plan.asked, plan.passed].every(list => list.length === 0);
 
 /** A worker's name under Timber's rule for one with no issue. */
 const WORKER_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -588,15 +616,53 @@ const readResult = ({ report, branch, pullRequest, checks }: Fields): CrewResult
 	checks: checks === "passed" || checks === "failed" || checks === "pending" ? checks : null,
 });
 
+const isStuckWhy = (value: unknown): value is StuckWhy => value === "checks" || value === "review" || value === "pending";
+
+/** The events about a worker that carry how its work stands. */
+const RESULT_EVENTS: readonly unknown[] = ["opened", "ready", "stuck", "finished"];
+
 function readEvent(value: unknown): CrewEvent | null {
 	if (!isFields(value) || typeof value.worker !== "string" || typeof value.text !== "string") return null;
 	const { type, worker, text, questionId } = value;
 	if (type === "question") return typeof questionId === "string" ? { type, worker, questionId, text } : null;
-	if (type === "finished") return { type, worker, text, ...readResult(value) };
-	return type === "failed" ? { type, worker, text } : null;
+	if (type === "failed") return { type, worker, text };
+	if (!RESULT_EVENTS.includes(type)) return null;
+	const reason = isStuckWhy(value.reason) ? { reason: value.reason } : {};
+	return { type: type as "opened" | "ready" | "stuck" | "finished", worker, text, ...reason, ...readResult(value) };
 }
 
 const readAsked = (value: unknown): AskedQuestion | null => isFields(value) && typeof value.id === "string" && typeof value.session === "string" ? { id: value.id, session: value.session } : null;
+
+const STANDINGS: readonly unknown[] = ["opened", "ready", "stuck"];
+
+function readSeen(value: unknown): CrewPullRecord["read"] {
+	if (!isFields(value)) return undefined;
+	const { commit, checks, since } = value;
+	return typeof commit === "string" && typeof since === "number" && ["passing", "failing", "pending", "none"].includes(checks as string)
+		? { commit, checks: checks as ChecksSummary, since }
+		: undefined;
+}
+
+function readPullRecord(value: unknown): CrewPullRecord | null {
+	if (!isFields(value) || typeof value.worker !== "string") return null;
+	const { worker, worktree, standing, reason, ready, stuck } = value;
+	const pull = readPull(value.pull);
+	const read = readSeen(value.read);
+	return {
+		worker,
+		...(typeof worktree === "string" ? { worktree } : {}),
+		...(pull === null ? {} : { pull: pull as NonNullable<CrewPullRecord["pull"]> }),
+		...(STANDINGS.includes(standing) ? { standing: standing as PullStanding } : {}),
+		...(isStuckWhy(reason) ? { reason } : {}),
+		...(read === undefined ? {} : { read }),
+		...(typeof ready === "string" ? { ready } : {}),
+		...(typeof stuck === "string" ? { stuck } : {}),
+	};
+}
+
+/** The records of pull requests. A plan from before them has one, with nothing seen, for each worker it told of. */
+const readPulls = (value: unknown, reported: readonly string[]): CrewPullRecord[] =>
+	value === undefined ? reported.map(worker => ({ worker })) : listOf(value, readPullRecord);
 
 /** A repository's plan from the settings file. A part that cannot be read is dropped on its own. Null with nothing left. */
 export function readCrewPlanSaved(value: unknown): CrewPlanSaved | null {
@@ -605,6 +671,7 @@ export function readCrewPlanSaved(value: unknown): CrewPlanSaved | null {
 	const approved = readApproved(value.approved);
 	const { sent } = value;
 	const adds = listOf(value.adds, readAdd);
+	const reported = listOf(value.reported, readText);
 	const plan: CrewPlanSaved = {
 		...(adds.length === 0 ? {} : { adds }),
 		...(proposed === null ? {} : { proposed }),
@@ -614,7 +681,8 @@ export function readCrewPlanSaved(value: unknown): CrewPlanSaved | null {
 		events: listOf(value.events, readEvent),
 		...(isFields(sent) && typeof sent.session === "string" && typeof sent.id === "string" ? { sent: { session: sent.session, id: sent.id } } : {}),
 		running: listOf(value.running, readText),
-		reported: listOf(value.reported, readText),
+		reported,
+		pulls: readPulls(value.pulls, reported),
 		asked: listOf(value.asked, readAsked),
 		passed: listOf(value.passed, readText),
 		...(value.paused === true ? { paused: true as const } : {}),
@@ -687,6 +755,16 @@ export const withCrewReply = (plan: CrewPlanSaved, { id, session }: { id: string
 /** A plan whose worker was handed work again, so how it goes is told of again. */
 export const withWorkerAgain = (plan: CrewPlanSaved, worker: string): CrewPlanSaved =>
 	({ ...plan, reported: plan.reported.filter(each => each !== worker), running: plan.running.filter(each => each !== worker) });
+
+/** A plan whose worker was handed out anew, or left it, so its next pull request is told of afresh. */
+export const withoutPulls = (plan: CrewPlanSaved, worker: string): CrewPlanSaved =>
+	({ ...plan, pulls: plan.pulls.filter(each => !sameWorker(each.worker, worker)) });
+
+/** A plan whose worker is given a new task: what nobody read of its last pull request goes, but the event on its way to a `wait`. */
+export function withWorkerHandedOut(plan: CrewPlanSaved, worker: string): CrewPlanSaved {
+	const events = plan.events.filter((event, at) => (at === 0 && plan.sent !== undefined) || !["opened", "ready", "stuck"].includes(event.type) || !sameWorker(event.worker, worker));
+	return { ...withoutPulls(withWorkerAgain(plan, worker), worker), events };
+}
 
 /** A plan with one more event of a worker's end for `wait`, and the worker told of. */
 export const withCrewEvent = (plan: CrewPlanSaved, event: Exclude<CrewEvent, { type: "question" }>): CrewPlanSaved => ({

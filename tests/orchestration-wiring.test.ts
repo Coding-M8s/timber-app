@@ -65,9 +65,10 @@ function machine(overrides: Partial<OrchestrationMachine> = {}, told: string[] =
 function noted(overrides: Partial<OrchestrationMachine> = {}) {
 	const asked: string[] = [];
 	const built: Record<string, Record<string, (...given: never[]) => unknown>> = {};
+	const given: Record<string, unknown[]> = {};
 	const fake = (name: string) => (parts: unknown) => {
 		built[name] = parts as Record<string, (...given: never[]) => unknown>;
-		return new Proxy({}, { get: (_, method) => async () => void asked.push(`${name}.${String(method)}`) }) as never;
+		return new Proxy({}, { get: (_, method) => async (...args: unknown[]) => { given[`${name}.${String(method)}`] = args; asked.push(`${name}.${String(method)}`); } }) as never;
 	};
 	const spies = [
 		spyOn(dispatch, "createDispatchRunner").mockImplementation(fake("dispatch")),
@@ -81,7 +82,7 @@ function noted(overrides: Partial<OrchestrationMachine> = {}) {
 	restores.push(() => spies.forEach(spy => spy.mockRestore()));
 	const one = machine(overrides, asked);
 	const orchestration = createOrchestration(one.facts);
-	return { ...one, orchestration, built, asked };
+	return { ...one, orchestration, built, asked, given };
 }
 
 const session = (change: Partial<TerminalSession> = {}) => ({ id: "s1", repository: REPOSITORY, path: WORKTREE, ...change }) as TerminalSession;
@@ -115,6 +116,16 @@ describe("who hears each outside event, in order", () => {
 		expect(asked.splice(0)).toEqual(everyone);
 		await built["limits"]!["readPullRequests"]!(REPOSITORY as never);
 		expect(asked).toEqual([]);
+	});
+
+	test("a review loop's change reaches the plan, and a read says when it began (issue 1376)", async () => {
+		const list: PullRequestList = { ok: true, worktrees: [] };
+		const { orchestration, built, asked, given } = noted({ readPullRequests: async () => list, clock: { now: () => 5, later: () => () => {} } });
+		await orchestration.readPullRequests(REPOSITORY);
+		expect(given["plans.pullRequestsRead"]).toEqual([REPOSITORY, list, 5]);
+		asked.splice(0);
+		built["reviews"]!["tell"]!({ repository: REPOSITORY } as never);
+		expect(asked).toEqual(["plans.reviewsChanged", "reviews"]);
 	});
 
 	test("saved preferences", () => {

@@ -2,6 +2,7 @@ import { type AgentSetting, findAgent } from "./agent";
 import { choiceOf, commandModels } from "./agent-model";
 import { modelsApart } from "./agent-usage";
 import type { CrewQuestion } from "./crew";
+import { loopCovers } from "./crew-pull";
 import { handedOutRow } from "./crew-outside-plan";
 import type { Role } from "./crews";
 import type { DispatchedWorker } from "./dispatch";
@@ -17,7 +18,6 @@ import { judgePlan, reserveOn } from "./plan-hold";
 import type { PlanReading } from "./plan-hold";
 import type { Preferences } from "./preferences";
 import { type PullRequest, type PullRequestList, foundPullRequests } from "./pull-requests";
-import { isRacing } from "./race-attempt";
 import type { ReviewLookup, ReviewRecord, ReviewRequest } from "./review-artifact";
 import {
 	type LoopState, type OpenPoint, REVIEW_LOOP_TEXT, type ReviewLoopAnswer, type ReviewLoopCard, type ReviewLoopChange, type ReviewLoopList, type ReviewLoopRecord, type StopWhy,
@@ -153,10 +153,9 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 	/** The loop of a worktree, or null where none runs: not a worker of an approved plan that names a reviewer. */
 	async function judged(repository: string, worktree: Worktree): Promise<Judged | null> {
 		const [saved, settings] = await Promise.all([parts.saved.read(repository), parts.preferences()]);
-		const reviewer = saved.crewPlan?.approved?.reviewer;
+		const reviewer = loopCovers(saved, worktree.path);
 		const worker = saved.workers.find(one => one.worktree === worktree.path);
-		// An attempt of a race (issue 1244) is reviewed only once the person picked it.
-		if (reviewer === undefined || handedOutRow(saved, worktree.path) === undefined || (worker !== undefined && isRacing(worker))) return null;
+		if (reviewer === null) return null;
 		return {
 			repository, worktree, saved, settings, reviewer, worker,
 			record: loopOf(saved, worktree.path) ?? newLoop(worktree.path),

@@ -60,7 +60,7 @@ export interface CheckReturnView {
 	command: string;
 }
 
-export const isOpen = (pull: PullRequest): boolean => pull.state === "open" || pull.state === "draft";
+export const isOpen = (pull: Pick<PullRequest, "state">): boolean => pull.state === "open" || pull.state === "draft";
 
 /** The runs that fail on an open pull request, each name once. */
 export function failingChecks(pull: PullRequest): CheckRun[] {
@@ -112,6 +112,16 @@ export const dropped = (record: CheckReturn, commit: string): CheckReturn =>
 export function unsentChecks(record: CheckReturn, pull: PullRequest): CheckRun[] {
 	const sent = pull.headCommit === undefined ? [] : commitOf(record, pull.headCommit)?.sent ?? [];
 	return failingChecks(pull).filter(run => !sent.includes(run.name));
+}
+
+/**
+ * Whether every try was used and a check still fails: on a commit nothing was
+ * sent for, or, once `ended` says the worker stopped working, on any commit
+ * (issue 1376).
+ */
+export function failsAfterLastTry(record: CheckReturn, pull: PullRequest, ended: boolean): boolean {
+	if (record.tries < CHECK_TRY_LIMIT || pull.headCommit === undefined || failingChecks(pull).length === 0) return false;
+	return ended || commitOf(record, pull.headCommit) === undefined;
 }
 
 /** Whether a waiting message is about checks that no longer fail where it was written for. */

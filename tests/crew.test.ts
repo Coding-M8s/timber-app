@@ -83,6 +83,8 @@ describe("the orchestrator's commands", () => {
 		expect(read({ command: "delegate", worker: "GH-12", role: "implementer", agent: "Plain", model: "opus", text: "Do it." }))
 			.toEqual({ kind: "command", id: id("a"), request: { id: id("a"), command: "delegate", text: "Do it.", worker: "GH-12", role: "implementer", agent: "Plain", model: "opus" } });
 		for (const command of ["wait", "status"] as const) expect(read({ command, text: undefined })).toEqual({ kind: "command", id: id("a"), request: { id: id("a"), command } });
+		// A Timber that reads the states of a worker's pull request says so (issue 1376).
+		for (const command of ["wait", "status"] as const) expect(read({ command, reads: "pull-states" })).toMatchObject({ request: { command, pullStates: true } });
 		expect(read({ command: "send", worker: "GH-12", text: "Fix it." }))
 			.toEqual({ kind: "command", id: id("a"), request: { id: id("a"), command: "send", worker: "GH-12", text: "Fix it." } });
 		expect(read({ command: "send", worker: "GH-12", questionId: id("b"), text: "Yes." })).toMatchObject({ request: { questionId: id("b") } });

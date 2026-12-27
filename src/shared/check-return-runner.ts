@@ -1,6 +1,6 @@
 import { type AgentRuleChoices, whyAgentMayNot } from "./agent-rules";
 import {
-	CHECK_TRY_LIMIT, type CheckReturn, type CheckReturnView, type CheckSent, LOGGED_LIMIT, PENDING_LIMIT_MILLISECONDS, cardView, checkMessage, commitOf, dropped, failingChecks, forAgent, isOpen, isStale, queued, recordOf, sameCommit, unsentChecks, withRecord,
+	CHECK_TRY_LIMIT, type CheckReturn, type CheckReturnView, type CheckSent, LOGGED_LIMIT, PENDING_LIMIT_MILLISECONDS, cardView, checkMessage, commitOf, dropped, failingChecks, failsAfterLastTry, forAgent, isOpen, isStale, queued, recordOf, sameCommit, unsentChecks, withRecord,
 } from "./check-return";
 import { whyOutsidePlan } from "./crew-outside-plan";
 import type { SavedDispatches } from "./dispatch-queue";
@@ -173,7 +173,7 @@ export function createCheckReturns(host: CheckReturnHost) {
 		const stuck = recordsOf(saved).filter(record => {
 			if (record.told === true || record.tries < CHECK_TRY_LIMIT) return false;
 			const pull = pullOf(repository, record.worktree);
-			return pull?.number === record.pull && pull.headCommit !== undefined && commitOf(sentFor(saved, record.worktree, record.pull), pull.headCommit) === undefined && failingChecks(pull).length > 0;
+			return pull?.number === record.pull && failsAfterLastTry(sentFor(saved, record.worktree, record.pull), pull, false);
 		});
 		if (stuck.length === 0) return;
 		// Saved first, so a restart does not tell of it again.

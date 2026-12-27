@@ -55,7 +55,7 @@ describe("who may be added", () => {
 
 	test("a full plan takes no more", () => {
 		const rows = Array.from({ length: CREW_ROW_LIMIT }, (_, at) => row(at + 1, String(100 + at)));
-		const saved = { workers: [], queue: [], limit: 3, crewPlan: { approved: { id: "p", goal: "", rows }, asks: [], replies: [], events: [], running: [], reported: [], asked: [], passed: [] } };
+		const saved = { workers: [], queue: [], limit: 3, crewPlan: { approved: { id: "p", goal: "", rows }, asks: [], replies: [], events: [], running: [], reported: [], pulls: [], asked: [], passed: [] } };
 		const one = judgeAdd(sources(), linked("12"));
 		expect(withAdded(saved, [{ ...(one as Extract<typeof one, { ok: true }>).value, agent: "Codex", pull: undefined, report: undefined }], () => "p")).toEqual({ ok: false, reason: NOT_ADDED.full });
 	});
@@ -82,7 +82,7 @@ describe("what is saved", () => {
 	const added = (next: ReturnType<typeof withAdded>) => (next as Extract<typeof next, { ok: true }>).value;
 
 	test("Remove after a later plan puts no task of the replaced one back", () => {
-		const plan = { approved: { id: "p", goal: "", rows: [row(1, "12")] }, asks: [], replies: [], events: [], running: [], reported: [], asked: [], passed: [] };
+		const plan = { approved: { id: "p", goal: "", rows: [row(1, "12")] }, asks: [], replies: [], events: [], running: [], reported: [], pulls: [], asked: [], passed: [] };
 		const first = added(withAdded(saved({ crewPlan: plan }), [adding()], () => "p"));
 		const { rows } = keepingAdded([row(1, "20")], first.crewPlan!.approved!.rows);
 		const second = { ...first, crewPlan: { ...first.crewPlan!, approved: { id: "q", goal: "", rows } } };
@@ -92,11 +92,15 @@ describe("what is saved", () => {
 	});
 
 	test("an end told of another worker by this name does not silence its own", () => {
-		const plan = { asks: [], replies: [], events: [], running: [], reported: ["GH-12"], asked: [], passed: [] };
+		const plan = { asks: [], replies: [], events: [], running: [], reported: ["GH-12"], pulls: [], asked: [], passed: [] };
 		expect(added(withAdded(saved({ crewPlan: plan }), [adding()], () => "p")).crewPlan!.reported).toEqual([]);
 		// One handed out itself was told of, and is not told of twice.
 		const own = saved({ crewPlan: plan, workers: [record({ delegated: "GH-12" })] });
 		expect(added(withAdded(own, [adding()], () => "p")).crewPlan!.reported).toEqual(["GH-12"]);
+		// What was seen of its pull request is kept with it, and of no one else's.
+		const pulls = [{ worker: "GH-12" }];
+		expect(added(withAdded({ ...own, crewPlan: { ...plan, pulls } }, [adding()], () => "p")).crewPlan!.pulls).toEqual(pulls);
+		expect(added(withAdded(saved({ crewPlan: { ...plan, pulls } }), [adding()], () => "p")).crewPlan!.pulls).toEqual([]);
 	});
 
 	test("the record saved by then is kept, not the one judged before the press was done", () => {

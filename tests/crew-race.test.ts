@@ -4,6 +4,7 @@ import { whyOutsidePlan } from "../src/shared/crew-outside-plan";
 import { type CrewRow, approvedPlanText, planFileOf, rowProblem } from "../src/shared/crew-plan";
 import { type CrewPlanParts, createCrewPlanRunner } from "../src/shared/crew-plan-runner";
 import { programByName } from "../src/shared/dispatch-offer";
+import type { PullRequestList } from "../src/shared/pull-requests";
 import { type FollowUpParts, createFollowUpRunner } from "../src/shared/follow-up-runner";
 import { PLAN_NOW, REPOSITORY, attemptPath, listedIssue, setUp, settle } from "./support/dispatch-scene";
 
@@ -69,7 +70,7 @@ function scene() {
 	crew = createCrewPlanRunner(parts);
 	const command = async (request: Partial<CrewCommandRequest> & { id: string; command: string }) => crew.command(ORCHESTRATOR, request as CrewCommandRequest);
 	const approve = async (rows: CrewRow[]) => {
-		await dispatch.parts.saved.change(REPOSITORY, saved => ({ ...saved, crewPlan: { asks: [], replies: [], events: [], running: [], reported: [], asked: [], passed: [], approved: { id: id(1), goal: "", rows } } }));
+		await dispatch.parts.saved.change(REPOSITORY, saved => ({ ...saved, crewPlan: { asks: [], replies: [], events: [], running: [], reported: [], pulls: [], asked: [], passed: [], approved: { id: id(1), goal: "", rows } } }));
 	};
 	const events = () => dispatch.saved().crewPlan?.events ?? [];
 	/** Each racer starts a turn and ends it. */
@@ -85,6 +86,7 @@ function scene() {
 	const delegate = () => command({ id: id(2), command: "delegate", worker: "GH-12", text: BRIEF });
 	return {
 		facts: () => crew.facts(REPOSITORY, null),
+		read: (list: PullRequestList) => crew.pullRequestsRead(REPOSITORY, list, Date.now()),
 		dispatch, questions, sessions, typed, command, approve, events, stopAll, delegate };
 }
 
@@ -149,6 +151,22 @@ describe("a race in the plan", () => {
 		expect(one.events().at(-1)).toMatchObject({ type: "finished", worker: "GH-12", text: "The person kept codex-1.", branch: "gh-12" });
 		expect(one.events()).toHaveLength(2);
 		expect(await send(6, "recommend claude-1 better")).toContain("picked in GH-12's race already");
+	});
+
+	test("has its kept winner's pull request told as any worker's (issue 1376)", async () => {
+		const one = scene();
+		await one.approve([RACED]);
+		await one.delegate();
+		await settle();
+		await one.stopAll();
+		one.dispatch.arenas.pick("gh-12", "codex-1", true);
+		await one.dispatch.runner.settle(REPOSITORY);
+		await settle();
+		const path = one.dispatch.saved().workers[0]!.worktree;
+		const pullRequest = { number: 7, url: "https://example.test/7", state: "open", headCommit: "abcdef1", checks: { summary: "passing", runs: [], pending: 0 } };
+		one.read({ ok: true, worktrees: [{ path, branch: "gh-12", outcome: "found", pullRequest }] } as unknown as PullRequestList);
+		await settle();
+		expect(one.events().map(event => event.type)).toEqual(["finished", "finished", "opened", "ready"]);
 	});
 
 	test("keeps its questions for the person, and status gives each attempt", async () => {

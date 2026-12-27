@@ -1,7 +1,7 @@
 import { agentRuns } from "./terminal";
 import { type ArenaList, attemptPaths } from "./arenas";
 import { type AddAnswer, readAddAnswer } from "./crew-add";
-import { CREW_COMMENT_LIMIT, type CrewPlanSaved, type CrewPlanView, type CrewRow, CREW_ROW_LIMIT, type RowIssue, isBody, issueWorker, noCrewPlan, parseWorker, rowWorker, sameWorker } from "./crew-plan";
+import { CREW_COMMENT_LIMIT, type CrewPlanSaved, type CrewPlanView, type CrewRow, CREW_ROW_LIMIT, type RowIssue, isBody, issueWorker, noCrewPlan, parseWorker, rowWorker, sameWorker, withoutPulls } from "./crew-plan";
 import { workerOfTask } from "./crew-outside-plan";
 import { type DispatchedWorker, isFix } from "./dispatch";
 import type { SavedDispatches } from "./dispatch-queue";
@@ -188,7 +188,8 @@ function withOneAdded(saved: SavedDispatches, adding: Adding, newId: () => strin
 	const running = [...plan.running.filter(each => each !== adding.worker), adding.worker];
 	// An end told of before was another worker's by this name, unless this one was handed out itself.
 	const reported = held?.delegated === undefined ? plan.reported.filter(each => !sameWorker(each, adding.worker)) : plan.reported;
-	return withChecksNoted({ ...saved, workers, crewPlan: { ...plan, approved: { ...approved, rows }, running, reported } }, adding);
+	const crewPlan = { ...plan, approved: { ...approved, rows }, running, reported };
+	return withChecksNoted({ ...saved, workers, crewPlan: held?.delegated === undefined ? withoutPulls(crewPlan, adding.worker) : crewPlan }, adding);
 }
 
 /** Add every one of them, or none. */
@@ -226,7 +227,7 @@ function planWithout(plan: CrewPlanSaved, worker: string, asks: ReadonlySet<stri
 		...rest, events,
 		...(sentStays ? { sent } : {}),
 		...(approved === undefined || rows.length === 0 ? {} : { approved: { ...approved, rows } }),
-		running: plan.running.filter(other), reported: plan.reported.filter(other), asked: plan.asked.filter(each => !asks.has(each.id)),
+		running: plan.running.filter(other), reported: plan.reported.filter(other), pulls: plan.pulls.filter(each => other(each.worker)), asked: plan.asked.filter(each => !asks.has(each.id)),
 	};
 }
 

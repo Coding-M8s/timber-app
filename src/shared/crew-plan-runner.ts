@@ -11,14 +11,16 @@ import { type CrewAnswerers, PASS_WORDS, readAnswer, whyOrchestratorMayNotAnswer
 import {
 	CREW_ASK_LIMIT, CREW_FAILED_KINDS, CREW_PLAN_BYTE_LIMIT, CREW_ROW_LIMIT, NO_RESULT, type CrewAsk, type CrewAskDecision, type CrewDecisionAnswer, type CrewEvent, type CrewPauseRequest, type CrewPlanSaved, type CrewPlanView, type CrewResult, type CrewRow, type Delegation,
 	type PlanTask, type ProposedPlan, type RowRules, type WorkerSelector,
-	rowAgentProblem, approvedPlanText, crewBranchProblem, issueWorker, matchDelegation, noCrewPlan, parsePlanFile, parseWorker, readPlanDecision, readRows, rowProblem, rowTask, rowWorker, planFileOf, rowsChanged, sameWorker, keptLast, withCrewEvent, withCrewReply, withWorkerAgain,
+	rowAgentProblem, approvedPlanText, crewBranchProblem, issueWorker, matchDelegation, noCrewPlan, parsePlanFile, parseWorker, readPlanDecision, readRows, rowProblem, rowTask, rowWorker, planFileOf, rowsChanged, sameWorker, keptLast, withCrewEvent, withCrewReply, withWorkerHandedOut,
 } from "./crew-plan";
 import { handedOutRow, plannedNames, whyOutsidePlan, workerOfTask } from "./crew-outside-plan";
+import { withPullNews } from "./crew-pull";
+import { isOpen as isOpenPull } from "./check-return";
 import { fallbackProblem, takenOverBy } from "./worker-limit";
 import type { CrewRole, Role } from "./crews";
 import { type DispatchFailure, type DispatchState, type DispatchTask, type DispatchedWorker, workerAnswer, worktreeOfIssue } from "./dispatch";
 import { type ProgramOf, savedCommand } from "./dispatch-offer";
-import type { DispatchRunner, DispatchParts } from "./dispatch-runner";
+import { type DispatchClock, type DispatchParts, type DispatchRunner, SYSTEM_CLOCK } from "./dispatch-runner";
 import type { SavedDispatches } from "./dispatch-queue";
 import { messageOf } from "./error-message";
 import { type FollowUpSession, followUpTextProblem } from "./follow-up";
@@ -99,6 +101,8 @@ export interface CrewPlanParts {
 	/** Whether Orchestration is on. A failed read is thrown, so the command is asked again. */
 	enabled(): Promise<boolean>;
 	tell(view: CrewPlanView): void;
+	/** The system's by default; tests stand in. */
+	clock?: DispatchClock;
 }
 
 /** The session that sent a command, in its repository: the orchestrator, or for `add` any one. */
@@ -137,8 +141,14 @@ export interface CrewPlanRunner {
 	dispatchTold(state: DispatchState): void;
 	/** Hear every change of a session: a plan whose orchestrator ended says that no decision reaches it. */
 	terminalChanged(change: TerminalChange): void;
-	pullRequestsRead(repository: string, list: PullRequestList): void;
+	/** Hear a read of a repository's pull requests that began at `startedAt`. */
+	pullRequestsRead(repository: string, list: PullRequestList, startedAt?: number): void;
+	/** A review loop moved on, which decides when a pull request is ready (issue 1376). */
+	reviewsChanged(repository: string): void;
 }
+
+/** How long a worker's end waits for a read of the pull requests, before it is told without one (issue 1376). */
+export const FINISHED_WAIT_MILLISECONDS = 10 * 60_000;
 
 /** The most of a racer's report the orchestrator is sent with its race's end, in characters. */
 const RACE_REPORT_LIMIT = 600;
@@ -191,6 +201,12 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 	const turn = createTurns();
 	const deciding = new Set<string>();
 	const pulls = new Map<string, Map<string, PullRequest>>();
+	/** When the last read of each repository's pull requests began, and the worktrees it could not look up. */
+	const readAt = new Map<string, number>();
+	const unread = new Map<string, Set<string>>();
+	/** When each worker was first seen with no place, by its worktree. */
+	const lostAt = new Map<string, number>();
+	const clock = parts.clock ?? SYSTEM_CLOCK;
 	/** The worktrees whose worker was taken out of the plan, so Dispatch's state from before says nothing of it. */
 	const released = new Set<string>();
 
@@ -349,7 +365,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		if (problem !== null) return no(problem);
 		const task = rowTask(row)!;
 		const why = await parts.dispatch.delegate(repository, task, saved => {
-			const current = withWorkerAgain(planOf(saved), task.delegated!);
+			const current = withWorkerHandedOut(planOf(saved), task.delegated!);
 			const approved = current.approved === undefined ? undefined : { ...current.approved, rows: usedRows(current.approved.rows, row.id, id) };
 			return { ...saved, crewPlan: withCrewReply({ ...current, ...(approved === undefined ? {} : { approved }) }, { id, session }, accepted(id)) };
 		});
@@ -558,10 +574,12 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		};
 	}
 
-	/** An event as `wait` prints it: a worker's end with what is known by now, over what was known as it ended. */
-	async function printed(repository: string, event: CrewEvent): Promise<CrewEvent> {
+	/** An event as `wait` prints it: what is known of the worker by now, over what was known as it happened. */
+	async function printed(repository: string, told: CrewEvent, pullStates: boolean): Promise<CrewEvent> {
 		// A `failed` one never started, so it has nothing to report.
-		if (event.type !== "finished") return event;
+		if (told.type === "question" || told.type === "failed") return told;
+		// An older Timber knows only `finished`, and is told that of an opened pull request.
+		const event = pullStates || told.type !== "opened" ? told : { ...told, type: "finished" as const };
 		const [{ workers }, listed] = await Promise.all([parts.saved.read(repository), parts.find(repository).catch(() => null)]);
 		// A race's (issue 1244) says what each racer did: no one of them is its result.
 		if (workers.some(task => isRacing(task) && sameWorker(workerOfTask(task), event.worker))) return event;
@@ -570,18 +588,21 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 			report: now.report ?? event.report ?? null, branch: now.branch ?? event.branch ?? null,
 			pullRequest: now.pullRequest ?? event.pullRequest ?? null, checks: now.checks ?? event.checks ?? null,
 		};
-		return { ...event, ...result, text: result.report === null ? `${event.text} It left no report.` : event.text };
+		const silent = result.report === null && (event.type === "finished" || event.type === "opened");
+		return { ...event, ...result, text: silent ? `${event.text} It left no report.` : event.text };
 	}
 
 	/** What a `wait` saves and answers with, from what is saved right then; null where it has nothing to change. */
-	function waitStep(saved: SavedDispatches, { repository, session }: Caller, id: string): { plan: CrewPlanSaved; head: CrewEvent | undefined } | null {
+	function waitStep(saved: SavedDispatches, { repository, session }: Caller, id: string, pullStates: boolean): { plan: CrewPlanSaved; head: CrewEvent | undefined } | null {
 		const plan = planOf(saved);
 		const { sent, ...rest } = plan;
 		// One event waits for one `wait` at a time. One an ended orchestrator never read holds nothing up.
 		if (plan.events.length > 0 && sent !== undefined && sent.id !== id && sent.session === session) return null;
 		const open = parts.questions().filter(question => question.repository === repository);
 		// A question answered while it waited to be read is not given to another `wait`.
-		const waiting = sent?.id === id ? plan.events : stillOpen(plan.events, open);
+		// An older Timber cannot read `ready` or `stuck`, so they are dropped for it.
+		const readable = pullStates ? plan.events : plan.events.filter(event => event.type !== "ready" && event.type !== "stuck");
+		const waiting = sent?.id === id ? plan.events : stillOpen(readable, open);
 		const question = waiting.length === 0 ? untold(saved, plan, open, session) : null;
 		const events = question === null ? waiting : [question];
 		const [head] = events;
@@ -590,17 +611,19 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		return { plan: { ...rest, events, asked, sent: { session, id } }, head };
 	}
 
-	async function waitFor(caller: Caller, id: string): Promise<string | null> {
+	async function waitFor(caller: Caller, id: string, pullStates: boolean): Promise<string | null> {
 		const { repository } = caller;
-		if (waitStep(await parts.saved.read(repository), caller, id) === null) return null;
+		// A worker's end that waits for a read is told after its time without one.
+		await evaluate(repository);
+		if (waitStep(await parts.saved.read(repository), caller, id, pullStates) === null) return null;
 		let head: CrewEvent | undefined;
 		// Worked out again inside the change: an event Dispatch adds meanwhile is kept.
 		await parts.saved.change(repository, saved => {
-			const step = waitStep(saved, caller, id);
+			const step = waitStep(saved, caller, id, pullStates);
 			head = step?.head;
 			return step === null ? saved : { ...saved, crewPlan: step.plan };
 		});
-		return head === undefined ? null : crewReplyFile(id, { event: await printed(repository, head) });
+		return head === undefined ? null : crewReplyFile(id, { event: await printed(repository, head, pullStates) });
 	}
 
 	/** The share used of the fullest limit of each agent in use. */
@@ -638,8 +661,8 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 	 * (issue 1249) while the reply stays one Timber can read, and which of them
 	 * it left out.
 	 */
-	async function statusReply(id: string, repository: string): Promise<string> {
-		const status = await statusOf(repository);
+	async function statusReply(id: string, repository: string, pullStates: boolean): Promise<string> {
+		const status = await statusOf(repository, pullStates);
 		const [{ workers }, plan] = await Promise.all([parts.saved.read(repository), readPlan(repository)]);
 		const reported = status.workers.map(each => {
 			// A race has each attempt's report already (issue 1244).
@@ -662,8 +685,33 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		return crewReplyFile(id, { status: omitted.length === 0 ? kept : { ...kept, omitted } });
 	}
 
-	/** What `timber crew status --json` prints: the contract's five lists, then what is approved and whether it is paused. */
-	async function statusOf(repository: string) {
+	/**
+	 * Where a worker with no place stands by its pull request (issue 1376), or
+	 * null where it has none. Before the first read of a run, as last saved.
+	 */
+	function pullStateOf(repository: string, plan: CrewPlanSaved, { delegated: worker, worktree }: DispatchedWorker) {
+		// One the person dispatched has no record: only its pull request says how it stands.
+		const record = worker === undefined ? undefined : plan.pulls.find(each => sameWorker(each.worker, worker) && each.worktree === worktree);
+		const pull = pulls.get(repository)?.get(worktree) ?? record?.pull;
+		if (pull === undefined) {
+			// Its end is not told yet, as a pull request may still turn up.
+			return worker !== undefined && plan.running.includes(worker) && !plan.reported.includes(worker) ? { state: "running" as const } : null;
+		}
+		if (!isOpenPull(pull)) return { state: pull.state as "merged" | "closed" };
+		return { state: record?.standing ?? "opened" as const, ...(record?.reason === undefined ? {} : { reason: record.reason }) };
+	}
+
+	/** A worker's state in `status`, and why it is stuck. What it asks and a failed start come before its pull request. */
+	function stateOf(repository: string, plan: CrewPlanSaved, task: DispatchState["workers"][number], { asks, failed, pullStates }: { asks: boolean; failed: boolean; pullStates: boolean }) {
+		if (asks) return { state: "waiting" as const };
+		if (failed) return { state: "failed" as const };
+		if (task.place !== undefined) return { state: "running" as const };
+		return (pullStates ? pullStateOf(repository, plan, task) : null) ?? { state: "finished" as const };
+	}
+
+	/** What `timber crew status --json` prints: the contract's five lists, then what is approved and whether it is paused. An older Timber reads no state of a pull request. */
+	async function statusOf(repository: string, pullStates = true) {
+		if (pullStates) await evaluate(repository);
 		const [state, dispatched, listed] = await Promise.all([parts.dispatch.read(repository), parts.saved.read(repository), parts.find(repository).catch(() => null)]);
 		const plan = planOf(dispatched);
 		const questions = parts.questions().filter(question => question.repository === repository);
@@ -676,10 +724,10 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 			const tree = listed?.worktrees.find(worktree => worktree.path === task.worktree);
 			const question = questions.find(each => each.worktree === tree?.id);
 			const failed = state!.failures.some(failure => "worktree" in failure && failure.worktree === task.worktree && CREW_FAILED_KINDS.includes(failure.kind));
-			const at = question !== undefined ? "waiting" : failed ? "failed" : task.place === undefined ? "finished" : "running";
+			const stands = stateOf(repository, plan, task, { asks: question !== undefined, failed, pullStates });
 			// An added worker (issue 1341) may run another agent than the one Dispatch started.
 			const given = task.added === undefined ? null : takenOverBy(dispatched.switches, task.worktree) ?? plan.approved?.rows.find(row => sameWorker(rowWorker(row) ?? "", worker))?.agent;
-			return [{ worker, state: at, role: task.delegated === undefined ? null : "implementer", branch: branchOf(task.worktree), agent: (given ?? task.agent) || null, model: task.model ?? null, questionId: question?.id ?? null, pull: list?.get(task.worktree) }];
+			return [{ worker, ...stands, role: task.delegated === undefined ? null : "implementer", branch: branchOf(task.worktree), agent: (given ?? task.agent) || null, model: task.model ?? null, questionId: question?.id ?? null, pull: list?.get(task.worktree) }];
 		});
 		const races = racesOf(state, questions, listed, branchOf);
 		const queued = (state?.queue ?? []).flatMap(task => parseWorker(workerOfTask(task)) === null ? [] : [task]);
@@ -721,8 +769,8 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		if (request.command === "propose") return propose(caller, request.id, request.text);
 		if (request.command === "delegate") return delegate(caller, request);
 		if (request.command === "send") return send(caller, request);
-		if (request.command === "wait") return waitFor(caller, request.id);
-		return statusReply(request.id, caller.repository);
+		if (request.command === "wait") return waitFor(caller, request.id, request.pullStates === true);
+		return statusReply(request.id, caller.repository, request.pullStates === true);
 	}
 
 	/** What an unread reply of the orchestrator's before says was decided, or null for one that only accepted. */
@@ -755,7 +803,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		}
 		const asked = task?.lastAnswer;
 		return {
-			report: task?.report ?? (event?.type === "finished" ? event.report ?? null : null),
+			report: task?.report ?? (event !== undefined && event.type !== "question" && event.type !== "failed" ? event.report ?? null : null),
 			answered: asked === undefined ? null : `It asked: ${asked.question}\nThe answer was: ${asked.text}`,
 		};
 	}
@@ -913,7 +961,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		const task = askTask(ask);
 		if (task === null) return refused("The request cannot be read.");
 		const failed = await parts.dispatch.delegate(repository, task, saved => {
-			const current = withWorkerAgain(planOf(saved), ask.worker);
+			const current = withWorkerHandedOut(planOf(saved), ask.worker);
 			const row = current.approved?.rows.find(each => rowWorker(each) !== null && sameWorker(rowWorker(each)!, ask.worker));
 			const approved = row === undefined ? undefined : { ...current.approved!, rows: usedRows(current.approved!.rows, row.id, id) };
 			return { ...saved, crewPlan: settled({ ...current, ...(approved === undefined ? {} : { approved }) }, accepted(id)) };
@@ -1032,17 +1080,43 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 	/** Each worker's end as it is known right then, so a restart or a removed worktree loses none of it. */
 	type Results = (worker: DispatchedWorker) => CrewResult;
 
-	function finishedText(repository: string, worktree: string): string {
-		const pull = pulls.get(repository)?.get(worktree);
-		return pull === undefined ? "Its agent ended, or it has a pull request." : `Pull request #${pull.number} is ${pull.state}: ${pull.url}`;
-	}
+	/** Whether a worker is known to have a pull request, now or as saved. */
+	const hasPull = (plan: CrewPlanSaved, repository: string, worker: string, worktree: string) =>
+		pulls.get(repository)?.has(worktree) === true || plan.pulls.some(each => each.pull !== undefined && each.worktree === worktree && sameWorker(each.worker, worker));
 
-	/** One worker: noted while it starts or runs, and told of once it gave its place back. */
+	/** Whether a read that began since `lost` looked the worktree's pull request up. */
+	const lookedSince = (repository: string, worktree: string, lost: number) =>
+		(readAt.get(repository) ?? -Infinity) >= lost && unread.get(repository)?.has(worktree) !== true;
+
+	/**
+	 * One worker: noted while it starts or runs, and told of as finished once it
+	 * gave its place back with no pull request (issue 1376). That waits for a
+	 * read that began since, so one opened just before is not missed.
+	 */
 	function heardWorker(plan: CrewPlanSaved, repository: string, task: DispatchState["workers"][number], results: Results): CrewPlanSaved {
 		const { delegated: worker, place, worktree } = task;
-		if (worker === undefined || isRacing(task) || plan.reported.includes(worker)) return plan;
-		if (place !== undefined) return plan.running.includes(worker) ? plan : { ...plan, running: keptLast(plan.running, worker) };
-		return plan.running.includes(worker) ? withCrewEvent(plan, { type: "finished", worker, text: finishedText(repository, worktree), ...results(task) }) : plan;
+		if (worker === undefined || isRacing(task)) return plan;
+		if (place !== undefined) {
+			lostAt.delete(worktree);
+			return plan.reported.includes(worker) || plan.running.includes(worker) ? plan : { ...plan, running: keptLast(plan.running, worker) };
+		}
+		const lost = lostAt.get(worktree) ?? clock.now();
+		lostAt.set(worktree, lost);
+		if (plan.reported.includes(worker) || !plan.running.includes(worker) || hasPull(plan, repository, worker, worktree)) return plan;
+		const looked = lookedSince(repository, worktree, lost);
+		if (!looked && clock.now() - lost < FINISHED_WAIT_MILLISECONDS) return plan;
+		const text = looked ? "Its agent ended without a pull request." : "Its agent ended. Timber could not check for a pull request.";
+		return withCrewEvent(plan, { type: "finished", worker, text, ...results(task) });
+	}
+
+	/** What the last read says of a worker's pull request (issue 1376, ./crew-pull.ts). */
+	function heardPull(saved: SavedDispatches, plan: CrewPlanSaved, repository: string, task: DispatchedWorker, rounds: number, results: Results): CrewPlanSaved {
+		const { delegated: worker, place, worktree } = task;
+		const pull = pulls.get(repository)?.get(worktree);
+		const at = readAt.get(repository);
+		if (worker === undefined || isRacing(task) || pull === undefined || at === undefined || unread.get(repository)?.has(worktree) === true) return plan;
+		const lost = lostAt.get(worktree);
+		return withPullNews(saved, plan, { worker, task, pull, readAt: at, rounds, idle: place === undefined, ended: place === undefined && lost !== undefined && at >= lost, result: results(task) });
 	}
 
 	/** What the orchestrator is told once every racer of a task stopped: what each did, for it to recommend one. */
@@ -1072,10 +1146,28 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		return heardRaces(workers.reduce((next, worker) => heardWorker(next, repository, worker, results), told), workers, results);
 	};
 
-	/** Add what Dispatch's state tells to the saved plan, with the branch of each worker that ended. */
+	/** The saved plan with what there is to tell of its workers now, from Dispatch's state where it just said it. */
+	function assessed(saved: SavedDispatches, repository: string, rounds: number, results: Results, told?: () => DispatchState): CrewPlanSaved {
+		const plan = told === undefined
+			? saved.workers.reduce((next, task) => heardWorker(next, repository, task, results), planOf(saved))
+			: heard(planOf(saved), told(), results);
+		return saved.workers.reduce((next, task) => heardPull(saved, next, repository, task, rounds, results), plan);
+	}
+
+	/** Save what is new of the workers, writing nothing when nothing is. Takes no turn: the change is one write. */
+	async function evaluate(repository: string, told?: () => DispatchState): Promise<void> {
+		// The copy that has the queue says what is new: this one's settings are old.
+		if (parts.elsewhere() !== null) return;
+		const [{ rounds }, saved] = await Promise.all([parts.reviewing(), parts.saved.read(repository)]);
+		if (JSON.stringify(assessed(saved, repository, rounds, () => NO_RESULT, told)) === JSON.stringify(planOf(saved))) return;
+		const listed = await parts.find(repository).catch(() => null);
+		await parts.saved.change(repository, current => ({
+			...current, crewPlan: assessed(current, repository, rounds, worker => resultOf(repository, worker, listed), told),
+		}));
+	}
+
+	/** Add what Dispatch's state tells to the saved plan. */
 	async function hear(told: DispatchState): Promise<void> {
-		const { repository } = told;
-		const plan = await readPlan(repository);
 		// A state from before a Remove would tell of the worker again (issue 1341). One delegated since, at the same path, has no mark.
 		const held = () => {
 			const stale = new Set(told.workers.filter(worker => worker.added !== undefined && released.has(worker.worktree)).map(worker => worker.worktree));
@@ -1084,10 +1176,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 			const muted = (path: string) => released.has(path) && !handedOutSince(path);
 			return { ...told, workers: told.workers.filter(worker => !stale.has(worker.worktree)), failures: told.failures.filter(failure => !("worktree" in failure) || !muted(failure.worktree)) };
 		};
-		const next = heard(plan, held(), () => NO_RESULT);
-		if (JSON.stringify(next) === JSON.stringify(plan)) return;
-		const listed = next.events.length > plan.events.length ? await parts.find(repository).catch(() => null) : null;
-		await change(repository, current => heard(current, held(), worker => resultOf(repository, worker, listed)));
+		await evaluate(told.repository, held);
 	}
 
 	/** A request gone from its folder was received: its reply is forgotten, and a `wait`'s event is delivered. */
@@ -1159,9 +1248,21 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 			if (session?.state.kind === "running") return;
 			for (const [repository, waited] of askers) if (waited.includes(id)) void tell(repository).catch(() => {});
 		},
-		pullRequestsRead(repository, list) {
-			if (!list.ok) return;
-			pulls.set(repository, foundPullRequests(list));
+		pullRequestsRead(repository, list, startedAt = clock.now()) {
+			// An older read that answers late never replaces a newer one.
+			if (!list.ok || startedAt < (readAt.get(repository) ?? -Infinity)) return;
+			// A repository with no pull requests at all has been looked up.
+			const failed = new Set(list.worktrees.flatMap(entry => entry.outcome === "failed" && entry.reason !== "not-github" ? [entry.path] : []));
+			const before = [...pulls.get(repository) ?? []].filter(([path]) => failed.has(path));
+			pulls.set(repository, new Map([...before, ...foundPullRequests(list)]));
+			unread.set(repository, failed);
+			readAt.set(repository, startedAt);
+			void evaluate(repository).catch(() => {
+				// The next read looks again.
+			});
+		},
+		reviewsChanged(repository) {
+			void evaluate(repository).catch(() => {});
 		},
 	};
 }

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { type CrewCommandRequest, type CrewQuestion, CREW_OFF, CREW_RECORD_LIMIT, NOT_ORCHESTRATOR } from "../src/shared/crew";
 import { ADD_REQUEST_TEXT, type AddAnswer } from "../src/shared/crew-add";
-import { type CrewPlanView, type CrewRow, PAUSED, REPORT_BRIEF, approvedPlanText } from "../src/shared/crew-plan";
-import { type CrewPlanParts, createCrewPlanRunner } from "../src/shared/crew-plan-runner";
+import { type CrewPlanView, type CrewRow, PAUSED, REPORT_BRIEF, approvedPlanText, readCrewPlanSaved, withWorkerHandedOut } from "../src/shared/crew-plan";
+import { type CrewPlanParts, FINISHED_WAIT_MILLISECONDS, createCrewPlanRunner } from "../src/shared/crew-plan-runner";
 import type { Role } from "../src/shared/crews";
 import { dispatchWorktreeRequest } from "../src/shared/dispatch";
 import type { IssueCreateRequest, IssueCreateResult } from "../src/shared/issue-create";
@@ -104,6 +104,7 @@ function scene(options: SceneOptions = {}) {
 		sessions: worktree => running.sessions.get(worktree) ?? [],
 		asleep: async () => running.asleep,
 		tell: view => void views.push(view),
+		clock: dispatch.parts.clock!,
 	};
 	crew = createCrewPlanRunner(parts);
 	let asked = 0;
@@ -118,7 +119,24 @@ function scene(options: SceneOptions = {}) {
 		return { id: command.id, run };
 	};
 	const view = async () => (await crew.read(REPOSITORY))!;
+	/** A read of the pull requests, as both runners hear it. A worktree it does not name has none. */
+	const read = async (found: Record<string, { outcome?: "failed" } & Record<string, unknown>> = {}, at = dispatch.parts.clock!.now()) => {
+		const list = {
+			ok: true as const,
+			worktrees: Object.entries(found).map(([key, change]) => ({
+				path: pathOf(key), branch: `GH-${key}`,
+				...(change.outcome === "failed" ? change : {
+					outcome: "found",
+					pullRequest: { number: 7, url: "https://example.test/7", state: "open", headCommit: "abcdef1", checks: { summary: "passing", runs: [], pending: 0 }, ...change },
+				}),
+			}) as unknown as PullRequestEntry),
+		};
+		dispatch.runner.pullRequestsRead(REPOSITORY, list);
+		crew.pullRequestsRead(REPOSITORY, list, at);
+		await settle();
+	};
 	return {
+		read,
 		dispatch, issues, views, questions, alive, asking, state, ask, view, sent, running, dropped, pullRequests, reports,
 		get crew() { return crew; },
 		/** Quit and open the app again: the plan and the queue are what was saved. */
@@ -538,8 +556,7 @@ describe("wait and status", () => {
 		const one = await started();
 		const wait = one.ask({ command: "wait" });
 		expect(await wait.run()).toBeNull();
-		one.dispatch.pulls({ 12: "open" });
-		await settle();
+		await one.read({ 12: {} });
 		const event = { type: "finished", worker: "GH-12" };
 		expect(await wait.run()).toMatchObject({ event });
 		// Not read yet: after a restart the same request gets it again.
@@ -575,8 +592,7 @@ describe("wait and status", () => {
 		await again.started({ agent: "Claude Code" });
 		await settle();
 		expect(await waited(one)).toBeNull();
-		one.dispatch.pulls({ 12: "open" });
-		await settle();
+		await one.read({ 12: {} });
 		expect(await waited(one)).toMatchObject({ type: "finished", worker: "GH-12" });
 		expect(await waited(one)).toBeNull();
 	});
@@ -987,19 +1003,13 @@ describe("for an orchestrator that takes over (issue 1249)", () => {
 });
 
 describe("what wait says of a worker's end (issue 1242)", () => {
-	const PULL = { number: 7, url: "https://example.test/7", state: "open", checks: { summary: "passing" } };
-
 	async function started() {
 		const one = await approved();
 		await one.delegate("GH-12", "Make the port 8080.").run();
 		return one;
 	}
 
-	const finish = async (one: Awaited<ReturnType<typeof started>>) => {
-		one.crew.pullRequestsRead(REPOSITORY, { ok: true, worktrees: [{ outcome: "found", path: pathOf("12"), branch: "gh-12", pullRequest: PULL }] } as unknown as Parameters<typeof one.crew.pullRequestsRead>[1]);
-		one.dispatch.pulls({ 12: "open" });
-		await settle();
-	};
+	const finish = (one: Awaited<ReturnType<typeof started>>) => one.read({ 12: {} });
 	const event = async (one: Awaited<ReturnType<typeof started>>) => (await one.ask({ command: "wait" }).run())!.event as Record<string, unknown>;
 
 	test("is its report, branch, pull request and checks, kept over a restart", async () => {
@@ -1021,8 +1031,7 @@ describe("what wait says of a worker's end (issue 1242)", () => {
 		await finish(one);
 		// Dispatch tells of the second one while the first wait reads and writes.
 		const [first] = await Promise.all([event(one), (async () => {
-			one.dispatch.pulls({ 12: "open", 13: "open" });
-			await settle();
+			await one.read({ 12: {}, 13: {} });
 		})()]);
 		expect(first.worker).toBe("GH-12");
 		one.crew.present(ORCHESTRATOR, new Set());
@@ -1172,6 +1181,7 @@ describe("a worker added while it runs (issue 1341)", () => {
 		one.dispatch.sessions.splice(0);
 		one.dispatch.runner.terminalChanged({ id: session!.id, session: null });
 		await settle();
+		await one.read();
 		const finished = await one.wait();
 		expect(finished).toMatchObject({ type: "finished", worker: "GH-12" });
 		expect(finished!.text).toEndWith("It left no report.");
@@ -1207,7 +1217,7 @@ describe("a worker added while it runs (issue 1341)", () => {
 		// Dispatch's state from before the Remove.
 		one.crew.dispatchTold(before);
 		await settle();
-		expect([one.dispatch.saved().workers, one.dispatch.saved().crewPlan, one.dropped]).toEqual([[], { asks: [], replies: [], events: [], running: [], reported: [], asked: [], passed: [] }, [pathOf("12")]]);
+		expect([one.dispatch.saved().workers, one.dispatch.saved().crewPlan, one.dropped]).toEqual([[], { asks: [], replies: [], events: [], running: [], reported: [], pulls: [], asked: [], passed: [] }, [pathOf("12")]]);
 		expect(one.dispatch.sessions).toEqual([session!]);
 		one.dispatch.sessions.splice(0);
 		one.dispatch.runner.terminalChanged({ id: session!.id, session: null });
@@ -1239,6 +1249,7 @@ describe("a worker added while it runs (issue 1341)", () => {
 		expect(worker).toMatchObject({ worktree: pathOf("12"), delegated: "GH-12" });
 		for (const session of one.dispatch.sessions.splice(0)) one.dispatch.runner.terminalChanged({ id: session.id, session: null });
 		await settle();
+		await one.read();
 		expect(await one.wait()).toMatchObject({ type: "finished", worker: "GH-12" });
 	});
 
@@ -1395,7 +1406,7 @@ describe("timber crew add from any session (issue 1343)", () => {
 
 	test("a worker told of before is told of again once an add hands it out", async () => {
 		const one = asking();
-		await one.dispatch.parts.saved.change(REPOSITORY, saved => ({ ...saved, crewPlan: { asks: [], replies: [], events: [], running: [], asked: [], passed: [], reported: ["GH-12"] } }));
+		await one.dispatch.parts.saved.change(REPOSITORY, saved => ({ ...saved, crewPlan: { asks: [], replies: [], events: [], running: [], asked: [], passed: [], reported: ["GH-12"], pulls: [] } }));
 		const request = await one.waiting("GH-12", BRIEF);
 		expect(await one.answer(request.id, start)).toEqual({ outcome: "done" });
 		expect((await one.dispatch.parts.saved.read(REPOSITORY)).crewPlan!.reported).toEqual([]);
@@ -1487,5 +1498,301 @@ describe("timber crew add from any session (issue 1343)", () => {
 		expect(await request.run()).toBeNull();
 		one.alive.delete("other");
 		expect((await one.view()).adds).toMatchObject([{ id: request.id, heard: false }]);
+	});
+});
+
+describe("a worker's pull request (issue 1376)", () => {
+	const MINUTE = 60_000;
+	const checks = (summary: string, more: object = {}) => ({ checks: { summary, runs: summary === "failing" ? [{ name: "test", status: "failing", url: null }] : [], pending: summary === "pending" ? 1 : 0 }, ...more });
+	const pending = (more: object = {}) => checks("pending", more);
+	const failing = (more: object = {}) => checks("failing", more);
+
+	async function started(tasks: object[] = [TASK]) {
+		const one = await approved(tasks);
+		await one.delegate("GH-12", TASK.brief).run();
+		return one;
+	}
+	type Scene = Awaited<ReturnType<typeof started>>;
+
+	/** Every event that waits, as a Timber that reads them gets them. */
+	async function events(one: Scene) {
+		const all: Record<string, unknown>[] = [];
+		for (;;) {
+			const reply = await one.ask({ command: "wait", pullStates: true }).run();
+			await one.crew.present(ORCHESTRATOR, new Set());
+			await settle();
+			if (reply === null) return all;
+			all.push(reply.event as Record<string, unknown>);
+		}
+	}
+	const types = async (one: Scene) => (await events(one)).map(event => event.type);
+	const worker = async (one: Scene, pullStates = true) =>
+		((await one.ask({ command: "status", ...(pullStates ? { pullStates } : {}) }).run())!.status as { workers: Record<string, unknown>[] }).workers[0]!;
+	const save = (one: Scene, change: object) => one.dispatch.parts.saved.change(REPOSITORY, saved => ({ ...saved, ...change }));
+	const tried = (one: Scene, tries: number, commit: string) =>
+		save(one, { checkReturns: [{ worktree: pathOf("12"), pull: 7, tries, commits: [{ commit, sent: ["test"] }] }] });
+	const loop = (one: Scene, state: object) => save(one, { reviews: [{ worktree: pathOf("12"), rounds: 1, extra: 0, points: [], state }] });
+	async function end(one: Scene) {
+		for (const session of one.dispatch.sessions.splice(0)) one.dispatch.runner.terminalChanged({ id: session.id, session: null });
+		await settle();
+	}
+
+	test("is opened while checks run, then ready once for each commit that passes", async () => {
+		const one = await started();
+		await one.read({ 12: pending() });
+		expect(await types(one)).toEqual(["opened"]);
+		expect(await worker(one)).toMatchObject({ state: "opened" });
+		await one.read({ 12: {} });
+		const [ready] = await events(one);
+		expect(ready).toMatchObject({ type: "ready", worker: "GH-12", checks: "passed", pullRequest: { number: 7 } });
+		expect(await worker(one)).toMatchObject({ state: "ready" });
+		await one.read({ 12: {} });
+		await one.read({ 12: pending() });
+		await one.read({ 12: {} });
+		expect(await types(one)).toEqual([]);
+		await one.read({ 12: pending({ headCommit: "fedcba2" }) });
+		expect(await worker(one)).toMatchObject({ state: "opened" });
+		await one.read({ 12: { headCommit: "fedcba2" } });
+		expect(await types(one)).toEqual(["ready"]);
+	});
+
+	test("with no checks is ready once they had time to appear", async () => {
+		const one = await started();
+		await one.read({ 12: checks("none") });
+		expect(await types(one)).toEqual(["opened"]);
+		one.dispatch.pass(3 * MINUTE);
+		// Time alone says nothing: only a read does.
+		expect(await types(one)).toEqual([]);
+		await one.read({ 12: checks("none") });
+		const [ready] = await events(one);
+		expect(ready!.text).toContain("it has no checks");
+	});
+
+	test("says when it is a draft or conflicts", async () => {
+		const one = await started();
+		await one.read({ 12: { state: "draft", mergeable: "conflicting" } });
+		const ready = (await events(one)).at(-1)!;
+		expect(ready.text).toContain("It is still a draft.");
+		expect(ready.text).toContain("It conflicts with its base branch.");
+	});
+
+	test("is not stuck while tries are left, is once they are used, and can still be ready", async () => {
+		const one = await started();
+		await tried(one, 1, "abcdef1");
+		await one.read({ 12: failing() });
+		expect(await types(one)).toEqual(["opened"]);
+		expect(await worker(one)).toMatchObject({ state: "opened" });
+		await tried(one, 3, "abcdef1");
+		await one.read({ 12: failing({ headCommit: "fedcba2" }) });
+		const [stuck] = await events(one);
+		expect(stuck).toMatchObject({ type: "stuck", reason: "checks", checks: "failed" });
+		expect(await worker(one)).toMatchObject({ state: "stuck", reason: "checks" });
+		await one.read({ 12: failing({ headCommit: "fedcba2" }) });
+		expect(await types(one)).toEqual([]);
+		await one.read({ 12: { headCommit: "fedcba2" } });
+		expect(await types(one)).toEqual(["ready"]);
+		await one.read({ 12: failing({ headCommit: "a1a1a13" }) });
+		expect(await types(one)).toEqual(["stuck"]);
+	});
+
+	test("is stuck when the worker stops after its last try without a push", async () => {
+		const one = await started();
+		await one.read({ 12: failing() });
+		await tried(one, 3, "abcdef1");
+		one.dispatch.pass(MINUTE);
+		await one.read({ 12: failing() });
+		expect(await types(one)).toEqual(["opened", "stuck"]);
+	});
+
+	test("is stuck when checks are still pending after 30 minutes of reads", async () => {
+		const one = await started();
+		await one.read({ 12: pending() });
+		one.dispatch.pass(29 * MINUTE);
+		await one.read({ 12: pending() });
+		one.dispatch.pass(2 * MINUTE);
+		expect(await types(one)).toEqual(["opened"]);
+		await one.read({ 12: pending() });
+		expect(await events(one)).toMatchObject([{ type: "stuck", reason: "pending" }]);
+		await one.read({ 12: {} });
+		expect(await types(one)).toEqual(["ready"]);
+	});
+
+	test("waits for the review loop, and is stuck when the loop gives up", async () => {
+		const one = scene();
+		one.state.reviewRounds = 3;
+		const { proposed } = await one.propose(TASK);
+		await one.approve(proposed.id);
+		await one.delegate("GH-12", TASK.brief).run();
+		await one.read({ 12: {} });
+		expect(await types(one)).toEqual(["opened"]);
+		await loop(one, { kind: "stopped", why: "limit", commit: "abcdef1" });
+		one.crew.reviewsChanged(REPOSITORY);
+		await settle();
+		const [stuck] = await events(one);
+		expect(stuck).toMatchObject({ type: "stuck", reason: "review" });
+		expect(stuck!.text).toContain("reached its limit");
+		await loop(one, { kind: "passed", commit: "abcdef1" });
+		one.crew.reviewsChanged(REPOSITORY);
+		await settle();
+		const [ready] = await events(one);
+		expect(ready!.text).toContain("and the review passed");
+	});
+
+	test("drops a ready nobody read once it no longer holds", async () => {
+		const one = await started();
+		await one.read({ 12: {} });
+		await one.read({ 12: failing() });
+		expect(await types(one)).toEqual(["opened"]);
+		await one.read({ 12: {} });
+		expect(await types(one)).toEqual(["ready"]);
+	});
+
+	test("stuck after its last try is not told again by a read begun before a restart", async () => {
+		const one = await started();
+		await one.read({ 12: failing() });
+		await tried(one, 3, "abcdef1");
+		one.dispatch.pass(MINUTE);
+		await one.read({ 12: failing() });
+		expect(await types(one)).toEqual(["opened", "stuck"]);
+		const before = one.dispatch.parts.clock!.now();
+		one.dispatch.pass(MINUTE);
+		one.restart();
+		await settle();
+		await one.read({ 12: failing() }, before);
+		expect(await worker(one)).toMatchObject({ state: "stuck", reason: "checks" });
+		one.dispatch.pass(MINUTE);
+		await one.read({ 12: failing() });
+		expect(await types(one)).toEqual([]);
+	});
+
+	test("keeps what it saw over a read that failed, and ignores one that answers late", async () => {
+		const one = await started();
+		await end(one);
+		const before = one.dispatch.parts.clock!.now();
+		one.dispatch.pass(MINUTE);
+		await one.read({ 12: pending() });
+		expect(await types(one)).toEqual(["opened"]);
+		one.dispatch.pass(MINUTE);
+		await one.read({ 12: { outcome: "failed" } });
+		expect(await worker(one)).toMatchObject({ state: "opened" });
+		await one.read({ 12: {} }, before);
+		expect(await types(one)).toEqual([]);
+	});
+
+	test("is not finished by a read that failed for it", async () => {
+		const one = await started();
+		await end(one);
+		one.dispatch.pass(MINUTE);
+		await one.read({ 12: { outcome: "failed" } });
+		expect(await types(one)).toEqual([]);
+	});
+
+	test("given its place back is not opened again, and is when handed out anew", async () => {
+		const one = await started();
+		await one.read({ 12: pending() });
+		expect(await types(one)).toEqual(["opened"]);
+		await save(one, { workers: one.dispatch.saved().workers.map(task => ({ ...task, place: true })) });
+		await one.read({ 12: pending() });
+		expect(await types(one)).toEqual([]);
+		await save(one, { crewPlan: withWorkerHandedOut(one.dispatch.saved().crewPlan!, "GH-12") });
+		await one.read({ 12: pending() });
+		expect(await types(one)).toEqual(["opened"]);
+	});
+
+	test("of a worker the person dispatched is never finished in status", async () => {
+		const one = await started();
+		await save(one, { workers: one.dispatch.saved().workers.map(({ delegated: _by, ...task }) => task) });
+		for (const state of ["open", "merged", "closed"]) {
+			await one.read({ 12: { ...failing(), state } });
+			expect(await worker(one)).toMatchObject({ state: state === "open" ? "opened" : state, role: null });
+		}
+	});
+
+	test("is said by the copy that has the queue alone", async () => {
+		const one = await started();
+		one.dispatch.switches.elsewhere = "Another copy.";
+		await one.read({ 12: {} });
+		expect(one.dispatch.saved().crewPlan).toMatchObject({ events: [], pulls: [] });
+	});
+
+	test("is told of once over a restart, and keeps its standing before the first read", async () => {
+		const one = await started();
+		await tried(one, 3, "0000000");
+		await one.read({ 12: failing() });
+		expect(await types(one)).toEqual(["opened", "stuck"]);
+		one.restart();
+		await settle();
+		one.crew.reviewsChanged(REPOSITORY);
+		await settle();
+		expect(await worker(one)).toMatchObject({ state: "stuck", reason: "checks" });
+		await one.read({ 12: failing() });
+		expect(await types(one)).toEqual([]);
+	});
+
+	test("is not finished when its agent ended before a read found it", async () => {
+		const one = await started();
+		await end(one);
+		expect(await types(one)).toEqual([]);
+		expect(await worker(one)).toMatchObject({ state: "running" });
+		await one.read({ 12: pending() });
+		expect(await types(one)).toEqual(["opened"]);
+		expect(await worker(one)).toMatchObject({ state: "opened" });
+	});
+
+	test("never opened is finished after a read, or once none came in time", async () => {
+		const one = await started();
+		await end(one);
+		one.dispatch.pass(MINUTE);
+		await one.read();
+		expect(await events(one)).toMatchObject([{ type: "finished", text: "Its agent ended without a pull request. It left no report." }]);
+		expect(await worker(one)).toMatchObject({ state: "finished" });
+		const two = await started();
+		await end(two);
+		expect(await types(two)).toEqual([]);
+		two.dispatch.pass(FINISHED_WAIT_MILLISECONDS);
+		const [finished] = await events(two);
+		expect(finished!.text).toContain("could not check for a pull request");
+	});
+
+	test("lets the next task start once it opens", async () => {
+		const one = await approved([TASK, { ...TASK, title: "Then", issue: "GH-13" }]);
+		await one.dispatch.parts.saved.change(REPOSITORY, saved => ({ ...saved, limit: 1 }));
+		await one.delegate("GH-12", TASK.brief).run();
+		await one.delegate("GH-13", TASK.brief).run();
+		await one.read({ 12: pending() });
+		expect(one.dispatch.created.map(request => request.name)).toEqual(["github:12", "github:13"]);
+	});
+
+	test("is told to an older Timber as finished, and nothing more", async () => {
+		const one = await started();
+		await one.read({ 12: {} });
+		expect(await one.wait()).toMatchObject({ type: "finished", worker: "GH-12", text: "Pull request #7 is open: https://example.test/7 It left no report." });
+		expect(await one.wait()).toBeNull();
+		expect(one.dispatch.saved().crewPlan!.events).toEqual([]);
+		expect(await worker(one, false)).toMatchObject({ state: "finished" });
+	});
+
+	test("an older Timber's wait passes over ready to what follows it", async () => {
+		const one = await started();
+		await one.read({ 12: {} });
+		one.questions.push({ session: "s", id: "q1", repository: REPOSITORY, path: pathOf("12"), worktree: pathOf("12"), text: "Which port?" } as CrewQuestion);
+		expect(await one.wait()).toMatchObject({ type: "finished" });
+		expect(await one.wait()).toMatchObject({ type: "question" });
+	});
+
+	test("told of as finished by an older version is not opened again, only ready", async () => {
+		const one = await started();
+		const { pulls: _none, ...old } = one.dispatch.saved().crewPlan!;
+		await save(one, { crewPlan: readCrewPlanSaved({ ...old, reported: ["GH-12"] }) });
+		await one.read({ 12: {} });
+		expect(await types(one)).toEqual(["ready"]);
+	});
+
+	test("has an older version's unread finished told as opened", async () => {
+		const one = await started();
+		const { pulls: _none, ...old } = one.dispatch.saved().crewPlan!;
+		await save(one, { crewPlan: readCrewPlanSaved({ ...old, reported: ["GH-12"], events: [{ type: "finished", worker: "GH-12", text: "Done." }] }) });
+		await one.read({ 12: pending() });
+		expect(await types(one)).toEqual(["opened"]);
 	});
 });

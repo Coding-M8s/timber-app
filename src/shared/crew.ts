@@ -104,7 +104,8 @@ export type CrewCommandRequest =
 	| { id: string; command: "propose"; text: string }
 	| { id: string; command: "delegate"; text: string; worker: string; role?: string; agent?: string; model?: string }
 	| { id: string; command: "send"; text: string; worker: string; questionId?: string }
-	| { id: string; command: "wait" | "status" }
+	/** `pullStates`: this Timber reads the events and states of a worker's pull request (issue 1376). */
+	| { id: string; command: "wait" | "status"; pullStates?: true }
 	/** Any session's: put a task in the orchestrator's plan (issue 1343). `text` is the brief, left out without a file. */
 	| { id: string; command: "add"; worker: string; text?: string };
 
@@ -145,7 +146,7 @@ const SENT = { ask: "question", propose: "plan", delegate: "brief", send: "messa
 function readCommand(value: Record<string, unknown>, id: string, refused: (reason: string) => CrewRequestReading): CrewRequestReading {
 	const { command, text } = value;
 	if (!(CREW_COMMANDS as readonly unknown[]).includes(command)) return refused("The Timber app does not answer this command yet.");
-	if (command === "wait" || command === "status") return { kind: "command", id, request: { id, command } };
+	if (command === "wait" || command === "status") return { kind: "command", id, request: { id, command, ...(value.reads === "pull-states" ? { pullStates: true as const } : {}) } };
 	// Without a file there is no brief, which is not an empty one.
 	if (command === "add" && text === undefined) return readAdd(value, id, undefined, refused);
 	const what = SENT[command as keyof typeof SENT];
