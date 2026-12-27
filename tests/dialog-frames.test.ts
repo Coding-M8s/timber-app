@@ -44,10 +44,10 @@ describe("the frames in the settings file", () => {
 		expect(readPreferences({ dialogFrames: { settings: SETTINGS, later: DONE } }).dialogFrames).toEqual({ settings: SETTINGS });
 	});
 
-	test("come back with the other preferences after a restart, and are none at first", () => {
+	test("come back with the other preferences after a restart, with none kept at first", () => {
 		const saved = { ...readPreferences({}), rememberDialogs: true, dialogFrames: { settings: SETTINGS } };
 		expect(readPreferences(JSON.parse(JSON.stringify(writePreferences(saved))))).toMatchObject({ rememberDialogs: true, dialogFrames: { settings: SETTINGS } });
-		expect(readPreferences({})).toMatchObject({ rememberDialogs: false, dialogFrames: {} });
+		expect(readPreferences({})).toMatchObject({ rememberDialogs: true, dialogFrames: {} });
 	});
 });
 
@@ -92,9 +92,10 @@ describe("the store", () => {
 		return { engine, store };
 	}
 
-	test("remembers nothing while the switch is off, as at first, and has the frames again once it is on", async () => {
+	test("remembers nothing while the switch is off, and has the frames again once it is on", async () => {
 		const { store } = await started();
-		expect(store.remembersDialogs()).toBe(false);
+		expect(store.remembersDialogs()).toBe(true);
+		await store.savePreferences({ rememberDialogs: false });
 		await store.keepDialogFrame("settings", SETTINGS);
 		expect(store.getState().preferences.dialogFrames).toEqual({});
 		await store.savePreferences({ rememberDialogs: true });

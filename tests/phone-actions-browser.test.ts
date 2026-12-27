@@ -389,7 +389,7 @@ test.skipIf(browserPath === null)("the Branch sheet opens over the Terminal scre
 	await noSheet();
 	expect(await phone!.evaluate(`document.querySelector("[data-screen=terminal]")?.dataset.session`)).toBe(session);
 	// Stop and Aa are still there, and the Branch button comes last, after Stop.
-	expect(await phone!.evaluate(`[...document.querySelector("[data-screen=terminal] header").children].slice(-3).map(child => child.className.split(" ")[0])`)).toEqual(["text-size-open", "stop", "icon-button"]);
+	expect(await phone!.evaluate(`[...document.querySelectorAll("[data-screen=terminal] header > *:not(.settings-gear):not(.limits-open)")].slice(-3).map(child => child.className.split(" ")[0])`)).toEqual(["text-size-open", "stop", "icon-button"]);
 });
 
 test.skipIf(browserPath === null)("New worktree shows its command as you type, then creates the worktree with its tag, and Workspace shows it", async () => {

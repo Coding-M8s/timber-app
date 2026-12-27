@@ -6,6 +6,7 @@ import { join } from "node:path";
 import nacl from "tweetnacl";
 import { MAX_CODE_TRIES, MAX_HANDOVERS, OFFER_LIFE_MS, createPhonePairing, phoneFilePath, phonesNotified, setNotifyFor, setPermissionFor } from "../src/bun/phone-pairing";
 import { codeToken } from "../src/shared/phone/offer";
+import { PHONE_PERMISSIONS } from "../src/shared/phone/settings";
 import type { PushSubscriptionData } from "../src/shared/phone/push";
 import { b64url } from "../src/shared/phone/secure-channel";
 
@@ -27,6 +28,56 @@ function pair(store: ReturnType<typeof open>, name = "iPhone") {
 	const phoneKey = nacl.box.keyPair().publicKey;
 	return { offer, phoneKey, device: store.acceptOffer(offer.deviceId, phoneKey, name, offer.token) };
 }
+
+/** Every switch a new install has on (issue 1223), turned off, for a test that starts from none. */
+function allOff(store: ReturnType<typeof open>) {
+	store.setNotify(false);
+	store.setNotifyDone(false);
+	for (const permission of PHONE_PERMISSIONS) store.setPermission(permission, false);
+}
+
+const NONE = { conflicts: false, edit: false, repositories: false, issues: false, removal: false };
+const ALL = { conflicts: true, edit: true, repositories: true, issues: true, removal: true };
+
+describe("the switches turned on (issue 1223)", () => {
+	const states = (store: ReturnType<typeof open>) => [store.notify(), store.notifyDone(), store.notifyBell(), store.enabled()];
+	const old = { v: 1, enabled: false, secretKey: null, devices: [], revoked: [], notify: false, notifyDone: false, notifyBell: false, permissions: NONE };
+	const write = (value: object) => writeFileSync(file, JSON.stringify(value), { mode: 0o600 });
+
+	test("are on in a new install, with the bell and Let phones connect off", () => {
+		const store = open();
+		expect([store.permissions(), states(store)]).toEqual([ALL, [true, true, false, false]]);
+	});
+
+	test("are on once for a file from before, which saved each as off, and the next save marks the file", () => {
+		write(old);
+		const store = open();
+		expect([store.permissions(), states(store)]).toEqual([ALL, [true, true, false, false]]);
+		store.setEnabled(true);
+		expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ turnedOn: 1, notify: true, notifyDone: true, permissions: ALL });
+	});
+
+	test("stay off once turned off", () => {
+		write(old);
+		allOff(open());
+		const store = open();
+		expect([store.permissions(), states(store)]).toEqual([NONE, [false, false, false, false]]);
+	});
+
+	test("a marked file reads as it says, a key it lacks as off", () => {
+		write({ ...old, turnedOn: 1, permissions: { edit: true } });
+		expect([open().permissions(), open().notify()]).toEqual([{ ...NONE, edit: true }, false]);
+	});
+
+	test("are all off while the file cannot be used", () => {
+		for (const text of ["not json", JSON.stringify({ ...old, permissions: { edit: "yes" } })]) {
+			writeFileSync(file, text, { mode: 0o600 });
+			const store = open();
+			expect(store.problem()).not.toBeNull();
+			expect([store.permissions(), states(store)]).toEqual([NONE, [false, false, false, false]]);
+		}
+	});
+});
 
 describe("the phone file", () => {
 	test("starts with phones off, no file written, and keeps nothing unread", () => {
@@ -253,7 +304,7 @@ describe("notifications in the phone file (issue 460)", () => {
 	const write = (value: object) => writeFileSync(file, JSON.stringify(value));
 	const base = { v: 1, enabled: true, secretKey: null, devices: [], revoked: [] };
 
-	test("a file from before them reads, with notifications off, no keys, and no push", () => {
+	test("a marked file without them reads, with notifications off, no keys, and no push", () => {
 		const first = open();
 		const { device } = pair(first);
 		const stored = JSON.parse(readFileSync(file, "utf8"));
@@ -268,8 +319,9 @@ describe("notifications in the phone file (issue 460)", () => {
 		expect(store.list()).toEqual([{ id: device!.id, name: "iPhone", lastSeen: clock, push: false }]);
 	});
 
-	test("Done and bell switches are off by default, persist on their own, and a file from before them reads off (issue 825)", () => {
+	test("Done and bell switches persist on their own, and a marked file without them reads off (issue 825)", () => {
 		const first = open();
+		allOff(first);
 		expect([first.notify(), first.notifyDone(), first.notifyBell()]).toEqual([false, false, false]);
 		first.setNotifyDone(true);
 		expect([open().notify(), open().notifyDone(), open().notifyBell()]).toEqual([false, true, false]);
@@ -285,8 +337,9 @@ describe("notifications in the phone file (issue 460)", () => {
 		expect([open().problem(), open().notifyDone(), open().notifyBell()]).toEqual([null, false, false]);
 	});
 
-	test("no permission is given by default, one is kept once set, and a file from before it or a malformed one gives none (issue 817)", () => {
+	test("one permission is kept once set, and a marked file without it or a malformed one gives none (issue 817)", () => {
 		const first = open();
+		allOff(first);
 		expect(first.permissions()).toEqual({ conflicts: false, edit: false, repositories: false, issues: false, removal: false });
 		expect(setPermissionFor(first, "conflicts", true)).toBe(true);
 		expect(open().permissions()).toEqual({ conflicts: true, edit: false, repositories: false, issues: false, removal: false });
@@ -308,8 +361,9 @@ describe("notifications in the phone file (issue 460)", () => {
 		expect(() => setPermissionFor(first, "conflicts", "yes" as never)).toThrow("not something phones can be allowed");
 	});
 
-	test("adding and removing repositories is a permission of its own, and reads off in a file from before it (issue 914)", () => {
+	test("adding and removing repositories is a permission of its own, and reads off in a marked file without it (issue 914)", () => {
 		const first = open();
+		allOff(first);
 		expect(setPermissionFor(first, "repositories", true)).toBe(true);
 		expect(open().permissions()).toEqual({ conflicts: false, edit: false, repositories: true, issues: false, removal: false });
 		const stored = JSON.parse(readFileSync(file, "utf8"));
@@ -320,8 +374,9 @@ describe("notifications in the phone file (issue 460)", () => {
 		expect(open().permissions().repositories).toBe(false);
 	});
 
-	test("Done and Discard are a permission of their own, and read off in a file from before it (issue 458)", () => {
+	test("Done and Discard are a permission of their own, and read off in a marked file without it (issue 458)", () => {
 		const first = open();
+		allOff(first);
 		expect(setPermissionFor(first, "removal", true)).toBe(true);
 		expect(open().permissions()).toEqual({ conflicts: false, edit: false, repositories: false, issues: false, removal: true });
 		const stored = JSON.parse(readFileSync(file, "utf8"));
@@ -334,6 +389,7 @@ describe("notifications in the phone file (issue 460)", () => {
 
 	test("a permission whose save throws is off in memory, whether it was being turned on or off, and is saved when asked again (issue 914)", () => {
 		const store = open();
+		allOff(store);
 		store.setPermission("conflicts", true);
 		// The folder is gone, so the file cannot be written.
 		rmSync(folder, { recursive: true, force: true });
@@ -350,6 +406,7 @@ describe("notifications in the phone file (issue 460)", () => {
 
 	test("setNotifyFor sets one trigger's switch and no other, and an unknown trigger throws and changes nothing (issue 825)", () => {
 		const store = open();
+		allOff(store);
 		const states = () => [store.notify(), store.notifyDone(), store.notifyBell()];
 		setNotifyFor(store, "needs-you", true);
 		expect(states()).toEqual([true, false, false]);
@@ -382,6 +439,7 @@ describe("notifications in the phone file (issue 460)", () => {
 
 	test("phonesNotified needs Let phones connect and any one trigger", () => {
 		const store = open();
+		allOff(store);
 		expect(phonesNotified(store)).toBe(false);
 		store.setEnabled(true);
 		expect(phonesNotified(store)).toBe(false);
@@ -399,6 +457,7 @@ describe("notifications in the phone file (issue 460)", () => {
 
 	test("the switch and the keys persist, and the keys are made once", () => {
 		const first = open();
+		allOff(first);
 		expect(first.notify()).toBe(false);
 		first.setNotify(true);
 		const keys = first.vapidKeys();

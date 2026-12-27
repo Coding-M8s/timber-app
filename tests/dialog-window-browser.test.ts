@@ -51,6 +51,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("moving an
 		await page.reload();
 		await page.resize(1280, 820);
 		await page.until(`${STORE}.getState().repositories.length > 0`, "the repositories were listed");
+		// Off, so a dialog opens where its stylesheet puts it; the tests of remembering turn it on.
+		await page.evaluate(`${STORE}.savePreferences({ rememberDialogs: false }).then(() => null)`);
 	}, 30_000);
 
 	const box = (selector: string) => page.evaluate<Box>(`(() => { const { left, top, right, bottom, width, height } = document.querySelector(${JSON.stringify(`${selector}[open]`)}).getBoundingClientRect(); return { left, top, right, bottom, width, height }; })()`);
@@ -248,7 +250,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("moving an
 
 	const remembering = () => page.evaluate(`${STORE}.savePreferences({ rememberDialogs: true }).then(() => null)`);
 
-	test("with remembering off, as at first, a double-click on the title of a moved dialog does nothing, and nothing is saved", async () => {
+	test("with remembering off, a double-click on the title of a moved dialog does nothing, and nothing is saved", async () => {
 		await openNewWorktree();
 		await moveBy(NEW_WORKTREE, NEW_TITLE, 60, 20);
 		const moved = await box(NEW_WORKTREE);

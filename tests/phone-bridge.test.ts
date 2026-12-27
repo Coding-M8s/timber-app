@@ -1279,6 +1279,7 @@ describe("removing a phone", () => {
 			gone.push(whyGone);
 			return { outcome: "failed", reason: "failed", message: "none", detail: null };
 		} } });
+		started.pairing.setPermission("issues", false);
 		const client = await connect(started.socketUrl, scan(started));
 		for (const refused of [comment, assign]) expect(await client.ask("updateIssue", refused)).toMatchObject({ error: PERMISSION_REFUSED.issues });
 		expect(reached).toEqual([]);
@@ -1592,6 +1593,8 @@ describe("terminals on a phone (issue 450)", () => {
 	test("readPush answers the desktop's key, whether it notifies, and whether this phone is subscribed", async () => {
 		const started = start();
 		started.pairing.setEnabled(true);
+		started.pairing.setNotify(false);
+		started.pairing.setNotifyDone(false);
 		const client = await connect(started.socketUrl, scan(started));
 		const key = started.pairing.vapidKeys().publicKey;
 		expect(await client.ask("readPush")).toEqual({ id: 1, result: { key, enabled: false, subscribed: false, held: null } });
@@ -1644,6 +1647,8 @@ describe("terminals on a phone (issue 450)", () => {
 	test("readPush says enabled for any one trigger alone, so a phone can subscribe, and never without Let phones connect (issue 825)", async () => {
 		const started = start();
 		started.pairing.setEnabled(true);
+		started.pairing.setNotify(false);
+		started.pairing.setNotifyDone(false);
 		const client = await connect(started.socketUrl, scan(started));
 		const enabled = async () => ((await client.ask("readPush")) as { result: { enabled: boolean } }).result.enabled;
 		expect(await enabled()).toBe(false);

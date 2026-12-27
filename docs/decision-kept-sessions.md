@@ -353,7 +353,10 @@ host kept, as it names a place in a file read at an earlier launch.
 
 ### The setting
 
-`keepSessions`, a boolean preference, off by default, in Settings, Terminal.
+`keepSessions`, a boolean preference, on by default (issue 1223), in Settings,
+Terminal. Only Linux x64 has a host so far; elsewhere it does nothing. A host
+that cannot be started (its folder cannot be used, or its process cannot be
+spawned) leaves new sessions running in the app.
 
 - **Turned on:** sessions that run now stay in the app and end at quit as
   before; it applies to sessions that start from then on. That needs no

@@ -3038,7 +3038,7 @@ Every operation reports how it ended in the same way.
   tests/dialog-frames.test.ts checks) has its frame in the preference
   `dialogFrames` (issue 838), empty by default. It counts only while the
   preference `rememberDialogs` is on, "Remember each dialog's size and place"
-  in Settings, Layout, off by default: `dialogFrame` in the store then
+  in Settings, Layout, on by default: while it is off `dialogFrame` in the store
   answers null, `keepDialogFrame` saves nothing, and a double-click resets
   nothing. `useDialogDismiss` takes the
   `kind` and the dialog's ref, or `picker: true` for a dialog with the
@@ -3590,6 +3590,13 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   says how it is read, compared, and written. Reading the file, merging a
   change, comparing, and writing all go through it, so a new preference
   cannot be left out of one of them.
+- **Turned on once** (issue 1223). Every preference is saved, so a saved "off"
+  of a switch that shipped off cannot be told from one nobody touched.
+  `writePreferences` marks the part with `turnedOn`, and `readPreferences` does
+  not read the switches listed in `TURNED_ON` from a part without the mark, so
+  they are on once and an "off" saved afterwards stays. An older build that
+  saves the file drops the mark, and they are turned on again. `phone.json`
+  has the same mark for its own switches (see [phone](phone.md)).
 - **Kept apart from the layout.** The layout is saved whole and often,
   starting from the defaults when the person changes it before it was read.
   Preferences change only when a section is saved, a few choices at once as
@@ -3680,7 +3687,7 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   text when it is selected in file tabs" (`copyOnSelectInFiles`, off by
   default, issue 997, disabled while `copyOnSelect` is off; see "Copy,
   paste, links"), and "Remember each dialog's size and place"
-  (`rememberDialogs`, off by default, issue 838; see "Where a dialog was
+  (`rememberDialogs`, on by default, issue 838; see "Where a dialog was
   left" under [reporting outcomes](#reporting-outcomes)). Theme: the colors (see
   [themes](#themes)).
   Editor: the editor that "Open in editor" starts (see
@@ -10578,7 +10585,7 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   Wide characters such as emoji take two cells, by the Unicode 11 table
   (`followTerminalWidths` in `src/mainview/terminal-widths.ts`). While the
   `terminalGraphemes` preference is on (Settings, Terminal, "Count emoji as
-  agents do", off by default, issue 1124), the graphemes addon's table takes
+  agents do", on by default, issue 1124), the graphemes addon's table takes
   its place: an emoji joined from several, one with a skin tone, and one with
   the emoji variation selector take two cells together. That table lacks the
   emoji newer than Unicode 13, so `src/mainview/terminal-graphemes.ts` lists
@@ -10830,7 +10837,7 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   draws a hidden or unfocused pane later is not. So a fault of the window's
   drawing alone does not show in a replay.
 - **Find in a terminal** (issue 1126), while the `terminalFind` preference is on
-  (Settings, Terminal, off by default). The `terminal-find` shortcut, Ctrl+F by
+  (Settings, Terminal, on by default). The `terminal-find` shortcut, Ctrl+F by
   default, is the only one that works in a focused terminal alone: the
   terminal's own key handler takes it (`handleFindKey` in
   `src/mainview/terminal-view.ts`), not the window, so `shortcutProblem` lets it
@@ -10871,7 +10878,7 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   Windows, Cmd+C and Cmd+V on macOS, through the system clipboard in the
   main process (`writeClipboard`, `readClipboard`), so Ctrl+C and Ctrl+V stay
   the program's. While the `terminalCtrlCopyPaste` preference is on (issue 901,
-  Settings, Terminal, off by default, never on macOS), `handleClipboardKey` in
+  Settings, Terminal, on by default, never on macOS), `handleClipboardKey` in
   `src/mainview/terminal-view.ts` also takes those two, reading the preference
   at each press: Ctrl+C copies a selection and clears it as the key is let go,
   so a repeating key never stops the program and the next press does; Ctrl+V
@@ -11730,7 +11737,7 @@ sessions module.
 ### Kept sessions (issue 171)
 
 Settings, Terminal, "Keep sessions running when Timber quits" (`keepSessions`,
-off by default, Linux x64 only so far) keeps sessions started afterwards
+on by default, Linux x64 only so far) keeps sessions started afterwards
 running when the app quits. The reasons and the options not chosen are in
 [the decision record](decision-kept-sessions.md); this is what is built.
 

@@ -126,12 +126,12 @@ const PROBLEMS = `(() => {
 	return [...small, ...(terminal < 60 ? ["the terminal has " + terminal + " pixels"] : []), ...(page.scrollHeight > innerHeight || page.scrollWidth > innerWidth ? ["the page scrolls"] : [])];
 })()`;
 
-async function toSettingsAndOn(): Promise<void> {
+async function toSettingsAndOff(): Promise<void> {
 	await phone!.tap("[data-open=settings]");
 	await screen("settings");
-	expect(await phone!.evaluate(`document.querySelector("[data-answers]").dataset.answers`)).toBe("off");
+	expect(await phone!.evaluate(`document.querySelector("[data-answers]").dataset.answers`)).toBe("on");
 	await phone!.tap("[data-answers] button");
-	await phone!.until(`document.querySelector("[data-answers=on]")`, "the switch turned on");
+	await phone!.until(`document.querySelector("[data-answers=off]")`, "the switch turned off");
 	await phone!.tap("button[aria-label=Back]");
 	await screen("workspace");
 }
@@ -158,6 +158,7 @@ describe.skipIf(browserPath === null)("the answers of an agent's question", () =
 		const { session, print } = await desktop();
 		print(recorded("claude-permission") + report("state=blocked:kind=permission"));
 		await pair();
+		await toSettingsAndOff();
 		await openSession(repository.path, session.id);
 		await showing("Do you want to proceed?");
 		await settled();
@@ -167,7 +168,6 @@ describe.skipIf(browserPath === null)("the answers of an agent's question", () =
 	test("show while it waits, fit a finger both ways, and one tap types the digit once", async () => {
 		const { session, typed, print } = await desktop();
 		await pair();
-		await toSettingsAndOn();
 		await openSession(repository.path, session.id);
 		print(recorded("claude-permission"));
 		await showing("Do you want to proceed?");
@@ -200,7 +200,6 @@ describe.skipIf(browserPath === null)("the answers of an agent's question", () =
 		await screen("welcome");
 		await phone.tap(".button-second");
 		await screen("workspace");
-		await toSettingsAndOn();
 		const session = `[...document.querySelectorAll("[data-session]")].find(each => each.textContent.includes("Tests"))`;
 		await phone.tap(`button[data-path="/work/timber-worktrees/fix-macos-portability"]`);
 		await phone.until(session, "the Tests session showed");

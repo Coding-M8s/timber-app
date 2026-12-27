@@ -1,4 +1,4 @@
-/** The phone's switches for its terminal (issues 1161 and 1163), each its own and off at first. What they do is in docs/phone.md. */
+/** The phone's switches for its terminal (issues 1161 and 1163), each its own and on until turned off (issue 1223). What they do is in docs/phone.md. */
 
 export const TAP_CURSOR = {
 	title: "Tap to move the cursor",
@@ -22,7 +22,7 @@ export const PLAN_LIMITS_EVERYWHERE = {
 	note: "Show the fullest 5-hour plan limit of the desktop's agents in the header of every screen. Tap it for all of them. This choice stays on this phone.",
 } as const;
 
-/** Off until the person turns it on: only the kept "on" counts. */
-export const readSwitch = (value: string | null | undefined): boolean => value === "on";
+/** On until the person turns it off: only the kept "off" counts. The page keeps one only when the person changes it. */
+export const readSwitch = (value: string | null | undefined): boolean => value !== "off";
 /** The choice as it is kept. */
 export const writeSwitch = (on: boolean): string => on ? "on" : "off";

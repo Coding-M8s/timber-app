@@ -140,7 +140,7 @@ export interface Preferences {
 	 * Whether Ctrl+C copies selected text and Ctrl+V pastes text in a
 	 * terminal (issue 901), beside Ctrl+Shift+C and Ctrl+Shift+V. The program
 	 * still gets Ctrl+C with nothing selected, and Ctrl+V with no text on the
-	 * clipboard. Off by default. macOS has Cmd+C and Cmd+V, and ignores it.
+	 * clipboard. On by default (issue 1223). macOS has Cmd+C and Cmd+V, and ignores it.
 	 */
 	terminalCtrlCopyPaste: boolean;
 	/**
@@ -153,14 +153,15 @@ export interface Preferences {
 	/**
 	 * Whether text can be found in what a terminal printed (issue 1126): Find
 	 * in the pane's menu, and the `terminal-find` shortcut in a focused
-	 * terminal. Off by default, and then the program gets the key.
+	 * terminal. On by default (issue 1223). Off, the program gets the key.
 	 */
 	terminalFind: boolean;
 	/**
 	 * Whether terminals count the cells of emoji as today's agents do (issue
 	 * 1124): two for one with a skin tone, one joined from several, one with
 	 * the emoji variation selector, and one newer than Unicode 11. Phones
-	 * follow it too. Off by default, as zsh and others count the old way.
+	 * follow it too. On by default (issue 1223), though zsh and others still
+	 * count the old way.
 	 */
 	terminalGraphemes: boolean;
 	/**
@@ -326,8 +327,8 @@ export interface Preferences {
 	zoom: number;
 	/**
 	 * Whether a dialog opens where its kind was left and how big (issue 838).
-	 * Off by default: each opens at its default size, centered. Turning it
-	 * off keeps `dialogFrames` as it is, so turning it on again brings them back.
+	 * On by default (issue 1223). Off, each opens at its default size,
+	 * centered. Turning it off keeps `dialogFrames` as it is, so turning it on again brings them back.
 	 */
 	rememberDialogs: boolean;
 	/**
@@ -396,7 +397,8 @@ export interface Preferences {
 	/**
 	 * Whether terminal and agent sessions started from now on keep running in the
 	 * session host after the app quits (issue 171, docs/decision-kept-sessions.md).
-	 * Off by default. It applies to new sessions only, so it never asks for a restart.
+	 * On by default (issue 1223), and only Linux on x64 has a session host so
+	 * far. It applies to new sessions only, so it never asks for a restart.
 	 */
 	keepSessions: boolean;
 	/**
@@ -548,7 +550,7 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		write: value => value,
 	},
 	terminalCtrlCopyPaste: {
-		fallback: () => false,
+		fallback: () => true,
 		read: value => typeof value === "boolean" ? value : undefined,
 		same: (one, other) => one === other,
 		write: value => value,
@@ -560,13 +562,13 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		write: value => value,
 	},
 	terminalFind: {
-		fallback: () => false,
+		fallback: () => true,
 		read: value => typeof value === "boolean" ? value : undefined,
 		same: (one, other) => one === other,
 		write: value => value,
 	},
 	terminalGraphemes: {
-		fallback: () => false,
+		fallback: () => true,
 		read: value => typeof value === "boolean" ? value : undefined,
 		same: (one, other) => one === other,
 		write: value => value,
@@ -773,7 +775,7 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		write: value => value,
 	},
 	rememberDialogs: {
-		fallback: () => false,
+		fallback: () => true,
 		read: value => typeof value === "boolean" ? value : undefined,
 		same: (one, other) => one === other,
 		write: value => value,
@@ -849,7 +851,7 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		restart: true,
 	},
 	keepSessions: {
-		fallback: () => false,
+		fallback: () => true,
 		read: value => typeof value === "boolean" ? value : undefined,
 		same: (one, other) => one === other,
 		write: value => value,
@@ -863,6 +865,24 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 };
 
 const PREFERENCE_KEYS = Object.keys(PREFERENCE_PARTS) as (keyof Preferences)[];
+
+/**
+ * The switches that shipped off and are now on (issue 1223). Every settings
+ * file saves every preference, so an "off" saved before then cannot be told
+ * from one nobody touched: a file without the mark reads each of them as on,
+ * once. What is saved afterwards has the mark, so an "off" stays off.
+ */
+const TURNED_ON: readonly (keyof Preferences)[] = ["terminalFind", "terminalCtrlCopyPaste", "terminalGraphemes", "rememberDialogs", "keepSessions"];
+/** The mark in the saved preferences. It counts whatever it holds, so an odd value never turns a switch on again. */
+const TURNED_ON_MARK = "turnedOn";
+
+/** The saved preferences without what was saved for the switches above before they were turned on. */
+function withTurnedOn(value: unknown): unknown {
+	if (!isRecord(value) || value[TURNED_ON_MARK] !== undefined) return value;
+	const kept = { ...value };
+	for (const key of TURNED_ON) delete kept[key];
+	return kept;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -888,7 +908,8 @@ export function defaultPreferences(): Preferences {
  * place, if any, and so does one that is there but neither read nor salvaged. Parts this version of the app does not know are left out, so they
  * are lost on the next save, for example after going back to an older build.
  */
-export function readPreferences(value: unknown): Preferences {
+export function readPreferences(saved: unknown): Preferences {
+	const value = withTurnedOn(saved);
 	const { preferences, unreadable } = applyPreferenceChange(defaultPreferences(), value);
 	const read = preferences as Record<keyof Preferences, unknown>;
 	const salvaged = new Set<keyof Preferences>();
@@ -936,7 +957,7 @@ export function samePreferences(one: Preferences, other: Preferences): boolean {
 
 /** The preferences as they go into the settings file. */
 export function writePreferences(preferences: Preferences): Record<string, unknown> {
-	const written: Record<string, unknown> = {};
+	const written: Record<string, unknown> = { [TURNED_ON_MARK]: 1 };
 	for (const key of PREFERENCE_KEYS) written[key] = partOf(key).write(preferences[key]);
 	return written;
 }

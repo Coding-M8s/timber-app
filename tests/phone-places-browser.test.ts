@@ -169,7 +169,8 @@ describe.skipIf(browserPath === null)("the phone app opened again", () => {
 	test("is on the diff it was on, at the same line, and on the Changes list at the same row though files came above it", async () => {
 		const { origin, state } = await openAt("two");
 		await tapTab("changes");
-		await scrollTo("[data-panel=changes]", 1200);
+		// Far enough that the row tapped is all in view: a tap scrolls a row into view first, which would move the place.
+		await scrollTo("[data-panel=changes]", 1250);
 		await press("[data-file-path='changed-30.txt']");
 		await onScreen("diff");
 		await scrollTo(".diff-pane", 2000);
@@ -181,13 +182,13 @@ describe.skipIf(browserPath === null)("the phone app opened again", () => {
 
 		// Back to the list, then the app again: on the list now. Two files changed above the place meanwhile.
 		await back();
-		await isAt("[data-panel=changes]", 1200);
+		await isAt("[data-panel=changes]", 1250);
 		const topOf = () => phone!.evaluate<number>(`Math.round(document.querySelector("[data-file-path='changed-30.txt']").getBoundingClientRect().top)`);
 		const before = await topOf();
 		await phone!.until(`JSON.parse(localStorage.getItem("${KEY}")).worktrees.at(-1)[1].showing === null`, "the place was written");
 		state.changed = [{ ...state.changed[0]!, path: "added-1.txt" }, { ...state.changed[0]!, path: "added-2.txt" }, ...state.changed];
 		await phone!.open(`${origin}/`);
-		await phone!.until(`document.querySelector("[data-panel=changes]")?.scrollTop > 1200`, "the list moved down by the new rows");
+		await phone!.until(`document.querySelector("[data-panel=changes]")?.scrollTop > 1250`, "the list moved down by the new rows");
 		expect(Math.abs((await topOf()) - before)).toBeLessThan(2);
 		expect(await tabShown()).toBe("Changes");
 	});

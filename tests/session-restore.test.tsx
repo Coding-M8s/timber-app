@@ -336,6 +336,8 @@ describe("sessions after a restart", () => {
 	async function multiplexerRun(storage: MockSessionStorage, name?: string) {
 		const { engine, store } = run(storage);
 		await settle();
+		// Sessions that end with the app, which is what the quit dialog counts here.
+		await store.savePreferences({ keepSessions: false });
 		store.select(featureId);
 		await open(store, FEATURE);
 		await store.openTerminal({ repository: TIMBER, worktree: FEATURE, cols: 80, rows: 24, multiplexer: "tmux" });

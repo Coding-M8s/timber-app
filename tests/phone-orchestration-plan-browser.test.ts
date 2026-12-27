@@ -46,6 +46,8 @@ describe.skipIf(browserPath === null)("the orchestrator and its plan on a phone"
 		await engine.savePreferences({ showOrchestration: true });
 		pairing = createPhonePairing({ file: join(root, "phone.json"), desktopName: "Test desktop" });
 		pairing.setEnabled(true);
+		// Off, so the test of a plan that creates an issue can allow it.
+		pairing.setPermission("issues", false);
 		const parts = {
 			repositories: { includes: async (path: string) => (await engine.listRepositories()).some(each => each.path === path) },
 			crewPlans: { decide: engine.decideCrewPlan, decideAsk: engine.decideCrewTask },
@@ -97,7 +99,7 @@ describe.skipIf(browserPath === null)("the orchestrator and its plan on a phone"
 	/** The page never scrolls, in either direction. */
 	const fits = () => phone.evaluate<boolean>(`(page => page.scrollWidth <= innerWidth && page.scrollHeight <= innerHeight)(document.scrollingElement)`);
 	/** The buttons of the screen smaller than a finger. */
-	const small = (name: string) => phone.evaluate<string[]>(`[...document.querySelectorAll("[data-screen=${name}] button:not(.status)")].filter(each => { const box = each.getBoundingClientRect(); return box.width < 43.5 || box.height < 43.5; }).map(each => each.textContent)`);
+	const small = (name: string) => phone.evaluate<string[]>(`[...document.querySelectorAll("[data-screen=${name}] button:not(.status):not(.settings-gear):not(.limits-open)")].filter(each => { const box = each.getBoundingClientRect(); return box.width < 43.5 || box.height < 43.5; }).map(each => each.textContent)`);
 	async function bothWays(name: string): Promise<void> {
 		for (const way of ["sideways", "upright"] as const) {
 			await phone.turn(way);

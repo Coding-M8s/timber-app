@@ -165,6 +165,8 @@ async function inTwoRepositories() {
 	const store = createAppStore(engine, () => () => {});
 	store.start();
 	await settle();
+	// Sessions that end with the app, so quitting asks about them.
+	await store.savePreferences({ keepSessions: false });
 	await store.openTerminal({ repository: TIMBER, worktree: FEATURE, cols: 80, rows: 24, agent: "Codex" });
 	await store.openTerminal({ repository: API, worktree: API, cols: 80, rows: 24, agent: "Claude Code" });
 	await settle();

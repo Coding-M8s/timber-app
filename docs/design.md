@@ -877,8 +877,8 @@ change them here first when they change.
     and added to the home screen."): "Notify phones when an agent needs you"
     (issue 460), "Notify phones when an agent finishes", and "Notify phones
     when a terminal rings its bell" (issue 825).
-  - "What phones may do" ("These need Let phones connect. Each is off until
-    you allow it."): a switch per permission, each with a hint. These hints
+  - "What phones may do" ("These need Let phones connect. Each is on until
+    you turn it off."): a switch per permission, each with a hint. These hints
     run longer than others, since they say what a paired phone is trusted
     with. "Let phones resolve merge conflicts" (issue 817): "A paired phone
     can keep one side of a conflicted file, then continue or abort the merge
@@ -888,8 +888,8 @@ change them here first when they change.
     removing repositories from phones" (issue 914): "A paired phone can
     browse the names of folders in your home folder, hidden ones left out,
     add a repository it finds there, and remove one from the list. It can
-    open terminals in a repository it adds, so turn this on only for phones
-    you trust." "Allow making and changing issues from phones" (issue 1166):
+    open terminals in a repository it adds, so turn this off unless you
+    trust every paired phone." "Allow making and changing issues from phones" (issue 1166):
     "A paired phone can make an issue, comment on one, and assign one, in the
     repository's tracker and as you. Each shows its command first. Moving an
     issue needs no permission." "Allow Done and Discard from phones" (issue 458): "A paired
@@ -897,8 +897,10 @@ change them here first when they change.
     local branch, and its uncommitted changes and ends its sessions, and
     throw changed files away with Discard. Each shows its command first."
 
-  The switches of the last two groups are off by default and disabled while
-  Let phones connect is off.
+  The switches of the last two groups are disabled while Let phones connect
+  is off. All are on by default (issue 1223) except "Notify phones when a
+  terminal rings its bell"; a `phone.json` from before then reads as if it
+  were new in this, once.
 - No tooltip covers a menu. Whatever opened a menu (a More button, a
   chop's actions button, the terminal "+", a session chip, a worktree row,
   a repository, group, or arena header) has no tooltip while the menu is open, and
@@ -3045,8 +3047,8 @@ plan, has a "Race" box.
   - Closing a diff opened from the Review or Pull request tab no longer
     goes back to that tab: the Workspace tab stays, showing what its pane
     showed before.
-- Find in a terminal (issue 1126), off until "Find text in a terminal" is
-  turned on in Settings, Terminal. Find in the pane's menu, after Paste, or the
+- Find in a terminal (issue 1126), on until "Find text in a terminal" is
+  turned off in Settings, Terminal. Find in the pane's menu, after Paste, or the
   key in a focused terminal opens a bar with the diff's find controls over the
   pane's top right corner, filled from the text selected in the terminal when
   that is on one line. The terminal keeps its size. Every match is marked in the
@@ -4385,7 +4387,7 @@ plan, has a "Race" box.
     default size.
   - It opens at its default size, centered, every time, and nothing is saved.
     "Remember each dialog's size and place", in Settings, Layout, under
-    Dialogs, is off by default. With it on (issue 838):
+    Dialogs, is on by default. With it on (issue 838):
     - A dialog opens where it was left. Each kind of dialog remembers its own
       size and place, between openings and after a restart, for the whole app
       and not by repository. New worktree's modes are one kind, and so are
@@ -5300,7 +5302,7 @@ plan, has a "Race" box.
   "Workspace" (Copy text when it is selected, issue 415, on by default,
   then Copy text when it is selected in file tabs, issue 997, off by
   default and disabled while the first is off), and "Dialogs" (Remember
-  each dialog's size and place, issue 838, off by default). The
+  each dialog's size and place, issue 838, on by default). The
   colors take effect and save as they are picked. Restoring the defaults
   makes the ranges follow the active theme again. A custom color with too
   little contrast stays on the meter fill, and the percentage uses the
@@ -5328,17 +5330,17 @@ plan, has a "Race" box.
   Settings, Terminal (issue 592) starts with five groups: "Appearance" (Font, Text
   size, then Cursor; open terminals change their look as soon as you save),
   "Copy and paste" (issue 901: a checkbox "Copy and paste with Ctrl+C and
-  Ctrl+V", off at first, whose hint says when the program still gets the keys;
+  Ctrl+V", on at first, whose hint says when the program still gets the keys;
   disabled on macOS, with the reason; and issue 1125: a checkbox "Let programs
   copy to the clipboard", off at first, whose hint names the programs it is for
   and says that anything printing to a terminal can then replace the clipboard,
   and that none can read it), "Find" (issue 1126: a checkbox "Find text in a
-  terminal", off at first, whose hint names the key as set), "Emoji" (issue
-  1124: a checkbox "Count emoji as agents do", off at first, whose hint names
+  terminal", on at first, whose hint names the key as set), "Emoji" (issue
+  1124: a checkbox "Count emoji as agents do", on at first, whose hint names
   the agents that count so and says that a command line in zsh, which counts
   the old way, can then be drawn wrong while it is edited), and "New sessions" (Name new sessions after; open sessions keep their
   names), and, after them, "When Timber quits" (issue 171): a checkbox "Keep
-  sessions running when Timber quits" with the hint "Applies to sessions
+  sessions running when Timber quits", on at first, with the hint "Applies to sessions
   started after it is turned on. Notifications and sounds still come while
   Timber is closed. A phone cannot see sessions while Timber is closed.";
   where sessions cannot be kept (not Linux x64, or a socket path too long)
@@ -5713,14 +5715,14 @@ high, so that iOS does not leave the clock's height empty under every screen
 at least 44px, except the 36px Disconnect button in Settings the design asks
 for (issue 808), the 36px Fetch and + in a repository's header, and the gear of
 a header other than Workspace's.
-With "Settings on every screen" on (issue 1192, off at first), every header
+With "Settings on every screen" on (issue 1192, on until turned off), every header
 after pairing has that gear, 36px wide, before the connection, or last in the
 Terminal's header; Workspace keeps its own. It opens Settings over the screen,
 which stays as it was. At 320px each such header keeps at least 48px for its
 title: at 360px or less the gaps and padding shrink and "Not connected" takes two
 lines. The key row can have a Settings key, drawn as the gear; it is not in the
 default row.
-With "Plan limits on every screen" on (issue 1193, off at first), every header
+With "Plan limits on every screen" on (issue 1193, on until turned off), every header
 after pairing, Workspace's and Settings' too, has a 36px button with the fullest
 5-hour limit of any account, such as "79%", in that limit's color, bold at 80% or
 more, and "-" while no account has numbers. It sits beside the gear, and the
@@ -6094,16 +6096,16 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   a worktree or a header in the list to pick its tag or color. This choice
   stays on this phone." It changes the list at once and nothing on the
   desktop or on another phone, and is shown in the demo too.
-  Then "Rearrange the key row" (issue 1158): a switch right of the title, off at first,
+  Then "Rearrange the key row" (issue 1158): a switch right of the title, on at first,
   with "Hold a key under the terminal to move, remove, and add keys, or change them
   here. The row stays on this phone." under it. While it is on, a second button "Change
   the keys" opens a list of the row in 14px `text`: a 44px row for each key with Up,
   Down, and Remove, 44px each, then "Add a key" with the sheet's chips, and "Reset to
   the default row".
-  Then a switch, off at first and always shown (issue 1161), in the style of
+  Then a switch, on at first and always shown (issue 1161), in the style of
   "Notify this phone": "Tap to move the cursor", with its note under it, kept
   on the phone.
-  Then "Answer buttons" (issue 1163): a switch right of the title, off at first, with
+  Then "Answer buttons" (issue 1163): a switch right of the title, on at first, with
   "When Claude Code or Codex asks a question, show its choices as buttons under the
   terminal. The phone reads them from the terminal, and one tap types that answer." under it.
   Only where dictation is available (a secure context, and a speech

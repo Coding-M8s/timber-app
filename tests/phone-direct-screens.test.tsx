@@ -84,9 +84,9 @@ test("what was heard and what became of a Return have a line each, and none when
 	expect(renderToStaticMarkup(<DictationLine voice={{ ...voice, line: { text: "Listening", problem: false } }} />)).not.toContain("dictation-problem");
 });
 
-test("the terminal's switches (issues 1161 and 1163) are off at first, and on only when kept so", () => {
+test("the terminal's switches (issues 1161 and 1163) are on at first, and off only when kept so", () => {
 	const store = (value: string | null) => ({ get: () => value, set: ignore });
-	const drawn = renderToStaticMarkup(<TerminalSwitches stores={{ tapCursor: store("on"), answers: store(null) }} />);
+	const drawn = renderToStaticMarkup(<TerminalSwitches stores={{ tapCursor: store(null), answers: store("off") }} />);
 	expect(drawn).toContain('data-tap-cursor="on"');
 	expect(drawn).toContain('data-answers="off"');
 	expect(drawn).toContain(TAP_CURSOR.title);
@@ -95,9 +95,9 @@ test("the terminal's switches (issues 1161 and 1163) are off at first, and on on
 test("what the session and the switch ask of the terminal: whether an agent runs there, and taps that move the cursor (issue 1161)", () => {
 	const store = (value: string | null) => ({ get: () => value, set: ignore });
 	const session = { kind: "agent" } as TerminalSession;
-	expect(switchesOf(undefined, session)).toEqual({ agent: true, tapMoves: false });
+	expect(switchesOf(undefined, session)).toEqual({ agent: true, tapMoves: true });
 	expect(switchesOf({ tapCursor: store("off") }, session)).toEqual({ agent: true, tapMoves: false });
-	expect(switchesOf({ tapCursor: store("on") }, session)).toEqual({ agent: true, tapMoves: true });
+	expect(switchesOf({ tapCursor: store(null) }, session)).toEqual({ agent: true, tapMoves: true });
 	expect(switchesOf({ tapCursor: store("on") }, { kind: "terminal" } as TerminalSession)).toEqual({ agent: false, tapMoves: true });
 });
 

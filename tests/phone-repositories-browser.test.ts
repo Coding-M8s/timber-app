@@ -199,6 +199,7 @@ describe.skipIf(browserPath === null)("add and remove a repository on the phone 
 		const asked: (string | null)[] = [];
 		const pairing = createPhonePairing({ file: join(root, "off", "phone.json"), desktopName: "Test desktop" });
 		pairing.setEnabled(true);
+		pairing.setPermission("repositories", false);
 		bridge = startPhoneBridge({
 			host: "127.0.0.1", port: 0, pageFolder, log: () => {}, pairing,
 			handlers: { ...handlers, listRepositories: async () => [sampleRepositories[0]!], listHostFolders: async ({ path }) => (asked.push(path), { outcome: "listed", path: "/work", parent: null, folders: [{ name: "app", repository: true }], more: 0 }) },

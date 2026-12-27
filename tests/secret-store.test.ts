@@ -224,6 +224,8 @@ describe("keys in a keyring that does not give them", () => {
 		const reason = (name: string) => `${name} keeps its keys in the system keyring, which did not give them.`;
 		expect(locked.phone.problem()).toStartWith(reason("phone.json"));
 		expect(locked.phone.problem()).toContain(`delete phone.json in ${resolve(folder)}, unlock there again, and pair the phones again.`);
+		// A file that cannot be used turns nothing on (issue 1223).
+		expect([locked.phone.notify(), locked.phone.notifyDone(), Object.values(locked.phone.permissions()).some(Boolean)]).toEqual([false, false, false]);
 		locked.phone.setEnabled(true);
 		locked.phone.publicKey();
 		expect(locked.agents.key("cursor")).toBeNull();
@@ -598,7 +600,8 @@ describe("where the keyring is used", () => {
 
 	test("a save that cannot be written throws and makes no folder", async () => {
 		const app = stores();
-		app.phone.setPermission("conflicts", true);
+		// Off first: a new phone.json has it on, and asking for what holds writes nothing.
+		app.phone.setPermission("edit", false);
 		await app.settled();
 		rmSync(folder, { recursive: true, force: true });
 		expect(() => app.phone.setPermission("edit", true)).toThrow();
