@@ -1982,7 +1982,7 @@ export function createMockEngine(
 		},
 	});
 	const { dispatches, followUps, workerLimits, reviewLoops, crewPlans, orchestratorSwitches: switches, scorecard } = orchestration;
-	mockCrew.answers(orchestration.crew, () => preferences.showOrchestration);
+	mockCrew.answers(orchestration.crew);
 	subscriptions.onTerminalChanged(change => orchestration.terminalChanged(change));
 	subscriptions.onFetchChanged(status => {
 		if (!status.fetching) orchestration.fetched(status.repository);

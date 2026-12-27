@@ -126,6 +126,30 @@ export interface CrewReply {
 	id: string;
 	session: string;
 	text: string;
+	/** The reply to an `add` (issue 1343), which says nothing of a plan the orchestrator proposed. */
+	add?: true;
+}
+
+/**
+ * A task a session asked to have in the plan with `timber crew add` (issue
+ * 1343), which waits for the person. `id` is its request's.
+ */
+export interface CrewAddRequest extends ModelChoice {
+	id: string;
+	session: string;
+	/** The asking session's name, and the path of its worktree. */
+	from: string;
+	path: string;
+	/** As `delegate` and `send` name it. */
+	worker: string;
+	/** "" where no file was sent. */
+	brief: string;
+	/** The saved agent it would start on, or "" for none, as for a worker that runs. */
+	agent: string;
+	/** Who takes over at its agent's plan limit, as a plan's row has it. */
+	fallback?: Role;
+	/** A worker for it runs already: approving adds that one, and nothing is started. */
+	running?: true;
 }
 
 /** What the app keeps of a repository's plan, over a restart. */
@@ -133,6 +157,8 @@ export interface CrewPlanSaved {
 	proposed?: ProposedPlan;
 	approved?: ApprovedPlan;
 	asks: CrewAsk[];
+	/** What `timber crew add` asked for and the person has not decided (issue 1343). Left out with none. */
+	adds?: CrewAddRequest[];
 	/** Replies decided but not yet seen read, newest last: the request id, the session that sent it, and the reply file's whole text. */
 	replies: CrewReply[];
 	/** What `wait` has not delivered, oldest first. */
@@ -156,7 +182,7 @@ export const noCrewPlan = (): CrewPlanSaved => ({ asks: [], replies: [], events:
 export const CREW_KEPT = 50;
 
 /** Whether nothing of a plan is left to keep. */
-export const isEmptyCrewPlan = (plan: CrewPlanSaved) => plan.proposed === undefined && plan.approved === undefined && plan.paused === undefined
+export const isEmptyCrewPlan = (plan: CrewPlanSaved) => plan.proposed === undefined && plan.approved === undefined && plan.paused === undefined && plan.adds === undefined
 	&& [plan.asks, plan.replies, plan.events, plan.running, plan.reported, plan.asked, plan.passed].every(list => list.length === 0);
 
 /** A worker's name under Timber's rule for one with no issue. */
@@ -294,7 +320,7 @@ const no = (reason: string): { ok: false; reason: string } => ({ ok: false, reas
 const isLine = (value: unknown): value is string => typeof value === "string" && value.trim() !== "" && value.length <= CREW_TITLE_LIMIT && !value.includes("\n") && pasteProblem(value) === null;
 
 /** An issue body or a comment: any text a paste takes, or none at all. */
-const isBody = (value: unknown, limit: number): value is string => typeof value === "string" && value.length <= limit && (value.trim() === "" || pasteProblem(value) === null);
+export const isBody = (value: unknown, limit: number): value is string => typeof value === "string" && value.length <= limit && (value.trim() === "" || pasteProblem(value) === null);
 
 const isTracker = (value: unknown): value is IssueTracker => (ISSUE_TRACKERS as readonly unknown[]).includes(value);
 
@@ -520,6 +546,16 @@ function readAsk(value: unknown): CrewAsk | null {
 	return { id, session, worker, brief, agent, reason, ...choice } as CrewAsk;
 }
 
+function readAdd(value: unknown): CrewAddRequest | null {
+	if (!isFields(value)) return null;
+	const { id, session, from, path, worker, brief, agent, running } = value;
+	const choice = readModelChoice(value);
+	const fallback = readFallback(value.fallback);
+	const texts = [id, session, from, path, worker, brief, agent];
+	if (choice === null || fallback === null || !texts.every(text => typeof text === "string") || parseWorker(worker as string) === null) return null;
+	return { id, session, from, path, worker, brief, agent, ...choice, ...fallback, ...(running === true ? { running: true as const } : {}) } as CrewAddRequest;
+}
+
 const listOf = <Value>(value: unknown, read: (entry: unknown) => Value | null): Value[] => Array.isArray(value) ? value.flatMap(entry => read(entry) ?? []).slice(-CREW_KEPT) : [];
 const readText = (value: unknown) => typeof value === "string" ? value : null;
 
@@ -538,8 +574,8 @@ function readProposed(value: unknown): ProposedPlan | null {
 	return { ...plan, session, revision: Number.isInteger(revision) ? revision as number : 0, ...(changed === true ? { changed: true as const } : {}) };
 }
 
-const readReply = (value: unknown) => isFields(value) && typeof value.id === "string" && typeof value.session === "string" && typeof value.text === "string"
-	? { id: value.id, session: value.session, text: value.text }
+const readReply = (value: unknown): CrewReply | null => isFields(value) && typeof value.id === "string" && typeof value.session === "string" && typeof value.text === "string"
+	? { id: value.id, session: value.session, text: value.text, ...(value.add === true ? { add: true as const } : {}) }
 	: null;
 function readPull(value: unknown): CrewResult["pullRequest"] {
 	if (!isFields(value)) return null;
@@ -568,7 +604,9 @@ export function readCrewPlanSaved(value: unknown): CrewPlanSaved | null {
 	const proposed = readProposed(value.proposed);
 	const approved = readApproved(value.approved);
 	const { sent } = value;
+	const adds = listOf(value.adds, readAdd);
 	const plan: CrewPlanSaved = {
+		...(adds.length === 0 ? {} : { adds }),
 		...(proposed === null ? {} : { proposed }),
 		...(approved === null ? {} : { approved }),
 		asks: listOf(value.asks, readAsk),
@@ -597,6 +635,8 @@ export interface CrewPlanView {
 	proposed: (ProposedPlan & { heard: boolean; review?: string }) | null;
 	approved: ApprovedPlan | null;
 	asks: CrewAsk[];
+	/** `heard` is false once the session that asked ended. Left out with none. */
+	adds?: (CrewAddRequest & { heard: boolean })[];
 }
 
 /** What the person decided of a plan. `planId` is the plan they saw: the proposed one, or for `clear` the approved one. */
@@ -641,8 +681,8 @@ export const CREW_FAILED_KINDS: readonly DispatchFailure["kind"][] = ["closed", 
 export const keptLast = <Value>(list: readonly Value[], ...added: Value[]) => [...list, ...added].slice(-CREW_KEPT);
 
 /** A plan with the reply to a request, the last word for it. */
-export const withCrewReply = (plan: CrewPlanSaved, { id, session }: { id: string; session: string }, text: string): CrewPlanSaved =>
-	({ ...plan, replies: keptLast(plan.replies.filter(each => each.id !== id), { id, session, text }) });
+export const withCrewReply = (plan: CrewPlanSaved, { id, session }: { id: string; session: string }, text: string, add = false): CrewPlanSaved =>
+	({ ...plan, replies: keptLast(plan.replies.filter(each => each.id !== id), { id, session, text, ...(add ? { add: true as const } : {}) }) });
 
 /** A plan whose worker was handed work again, so how it goes is told of again. */
 export const withWorkerAgain = (plan: CrewPlanSaved, worker: string): CrewPlanSaved =>

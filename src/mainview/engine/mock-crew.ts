@@ -15,8 +15,8 @@ export interface CrewControls {
 	/** The answers given, oldest first. */
 	crewAnswers(): { session: string; id: string; text: string }[];
 	/**
-	 * Run one of the orchestrator's commands from a running session, as `timber
-	 * crew propose`, `delegate`, `wait` or `status` there does. Answers its
+	 * Run a command from a running session, as `timber crew propose`, `delegate`,
+	 * `wait`, `status` or `add` there does. Answers its
 	 * request's id, or null without such a session.
 	 */
 	crewCommand(session: string, command: MockCrewCommand): Promise<string | null>;
@@ -41,12 +41,11 @@ export function createMockCrew(
 	answer(request: CrewAnswerRequest, from: CrewAnswerer): Promise<CrewAnswerResult>;
 	/** Tell the questions again, as a change of who may answer them needs. */
 	retell(): void;
-	/** What hears the folders, once it is made, and whether Orchestration is on. */
-	answers(heard: Orchestration["crew"], enabled: () => boolean): void;
+	/** What hears the folders, once it is made. */
+	answers(heard: Orchestration["crew"]): void;
 } {
 	let runner: Orchestration["crew"] | null = null;
 	const answeredBy = new Map<string, CrewAnswerer>();
-	let shows = () => false;
 	const commands = new Map<string, { session: string; repository: string; request: CrewCommandRequest; orchestrator: boolean }>();
 	const ended = new Set<string>();
 	const seen = new Set<string>();
@@ -111,13 +110,12 @@ export function createMockCrew(
 		crewAnswers: () => structuredClone(answers),
 		questions: () => structuredClone(questions),
 		has: session => seen.has(session) && !ended.has(session),
-		answers(heard, enabled) {
+		answers(heard) {
 			runner = heard;
-			shows = enabled;
 		},
 		async crewCommand(id, command) {
 			const session = await running(id);
-			if (session === null || !shows()) return null;
+			if (session === null) return null;
 			asked += 1;
 			const request = { ...command, id: asked.toString(16).padStart(32, "0") } as CrewCommandRequest;
 			seen.add(id);
@@ -129,7 +127,7 @@ export function createMockCrew(
 			const known = commands.get(id);
 			if (known === undefined || runner === null) return null;
 			const { session, repository, request, orchestrator } = known;
-			const text = orchestrator ? await runner.command({ session, repository }, request) : crewRefusalFile(id, NOT_ORCHESTRATOR);
+			const text = orchestrator || request.command === "add" ? await runner.command({ session, repository }, request) : crewRefusalFile(id, NOT_ORCHESTRATOR);
 			if (text === null) return null;
 			commands.delete(id);
 			runner.present({ session, repository }, new Set([...commands].filter(([, other]) => other.session === session).map(([each]) => each)));

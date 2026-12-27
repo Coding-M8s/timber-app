@@ -6365,9 +6365,11 @@ and Dispatch and the plan an event each.
   shell_environment_policy.set.TIMBER_APP_CREW=...` at its start only. None
   on Windows. `src/shared/crew.ts` is the records' parsing;
   `src/bun/crew.ts` does the files: every 2 seconds it touches each folder's
-  `app` file (removed while Orchestration is off), reads the requests without
+  `app` file, also while Orchestration is off (issue 1343), so a command is
+  told that it is off and not that no app runs; reads the requests without
   following links, refuses one from another session, over 128 KiB, of another
-  command, or past 32 waiting, and tells `crewQuestionsChanged`.
+  command, past 32 waiting, or a new question while off, and tells
+  `crewQuestionsChanged`.
   `answerCrewQuestion` writes `<id>.reply.json` with a link, so a reply there
   is never written over, and only while the request is still there; the
   orchestrator's passes `from: "orchestrator"` (issue 1242; see The
@@ -12728,14 +12730,16 @@ orchestrator). Its words and the checks of a request are in
 
 ### The orchestrator's plan
 
-The crew commands but `ask` are the orchestrator's (issue 1238;
+The crew commands but `ask` and `add` are the orchestrator's (issue 1238;
 docs/design.md, The orchestrator's plan). `src/shared/crew-plan.ts` (pure)
 reads the plan file and says what a plan, a row, and a delegation are, and
 `src/shared/crew-plan-runner.ts` acts on them, the same in both engines.
 
-- **Who may ask.** `src/bun/crew.ts` refuses a command of any session but the
-  running orchestrator of the primary checkout, so a worker cannot propose or
-  delegate, and the runner asks again when it acts. A command is acted on beside the folder's beat, never awaited by
+- **Who may ask.** `src/bun/crew.ts` refuses a command but `add` of any
+  session but the running orchestrator of the primary checkout, so a worker
+  cannot propose or delegate, and the runner asks again when it acts. The
+  runner also refuses every command while Orchestration is off, but keeps one
+  that already waits for the person. A command is acted on beside the folder's beat, never awaited by
   it, and tried again at the next beat while it has no reply. The `app` file
   lists the commands the app answers.
 - **What is saved.** `crewPlan` in the repository's settings entry, beside the
@@ -12782,6 +12786,15 @@ reads the plan file and says what a plan, a row, and a delegation are, and
 - **The card** is `components/CrewPlanCard.tsx`, with its words and commands in
   `src/mainview/crew-plan-format.ts` (pure). The commands come from
   `dispatchWorktreeRequest`, which the runner creates the worktree with.
+- **Requests to add (issue 1343).** `src/shared/crew-add-runner.ts` takes
+  `add` and the person's answer, in the repository's turn, and
+  `src/shared/crew-add.ts` (pure) is the answer's shape and the task it makes.
+  A request waits in `crewPlan.adds`. The answer comes through
+  `changeCrewWorkers` (`answer-add`), which no phone may ask. Approving a
+  running worker is the add below; any other is `DispatchRunner.delegate`,
+  with the plan's row. Either writes the plan and the reply in one change.
+  `present` is also told of a session that sent an `add`, so its reply is
+  forgotten once read.
 - **Added workers (issue 1341).** `Engine.changeCrewWorkers` adds or removes,
   and only the window asks it. `src/shared/crew-added.ts` (pure) says who may
   be added (`judgeAdd`, which the card and the runner both ask) and what is

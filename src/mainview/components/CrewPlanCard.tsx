@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { AddAnswer } from "../../shared/crew-add";
 import { addedNote } from "../../shared/crew-added";
 import { CREW_BODY_LIMIT, CREW_COMMENT_LIMIT, CREW_TITLE_LIMIT, type CrewAsk, type CrewPlanView, type CrewRow, REPORT_BRIEF, type RowIssue, rowWorker } from "../../shared/crew-plan";
 import type { DispatchState } from "../../shared/dispatch";
@@ -6,8 +7,9 @@ import { ISSUE_TRACKERS } from "../../shared/issue-trackers";
 import { MEMBERSHIP_TEXT } from "../plan-membership-format";
 import type { IssueTracker } from "../../shared/model";
 import { offeredArenaTools } from "../../shared/arenas";
-import { type PlanAgents, askedModel, problemOf, raceChange, raceHereOf, rowControls, rowRacers, sentRow } from "../crew-plan-rows";
+import { type PlanAgents, addRows, modelTools, problemOf, raceChange, raceHereOf, rowControls, rowRacers, sentRow } from "../crew-plan-rows";
 import { type RaceSources, RACE_TEXT, firstRacers } from "../race-format";
+import { type AddDrafts, CrewAddRequests } from "./CrewAddRequests";
 import { RaceFields } from "./RaceFields";
 import { useArenaTools } from "./use-arena-tools";
 import { PLAN_TEXT, type PlanDraft, type RowChange, type RowRacing, briefLine, changedIssue, describeRowState, describeRowWho, hasPlanToShow, rowCommands, workerCommands } from "../crew-plan-format";
@@ -33,6 +35,9 @@ export interface CrewPlanViewProps extends PlanAgents {
 	/** Take a worker the person added out of the plan (issue 1341). */
 	onRemoveAdded: (worker: string) => void;
 	onAsk: (ask: CrewAsk, approve: boolean) => void;
+	/** The person's answer to a `timber crew add` (issue 1343), and what is written on each and not sent. */
+	onAnswerAdd: (id: string, answer: AddAnswer) => void;
+	addDrafts: AddDrafts;
 	onPause: (paused: boolean) => void;
 }
 
@@ -257,6 +262,7 @@ export function CrewPlanBoard(props: CrewPlanViewProps) {
 				<button type="button" className="text-button" disabled={busy} onClick={() => onPause(!view.paused)}>{view.paused ? PLAN_TEXT.resume : PLAN_TEXT.pause}</button>
 			</div>
 			{view.paused && <p className="crew-plan-note" role="status">{PLAN_TEXT.paused}</p>}
+			<CrewAddRequests view={view} from={props} busy={busy} drafts={props.addDrafts} onAnswer={props.onAnswerAdd} />
 			{view.asks.length > 0 && askedTasks(props)}
 			{view.proposed !== null && proposedPlan(props)}
 			{view.approved !== null && approvedPlan(props)}
@@ -287,10 +293,12 @@ function ShownPlan({ view }: { view: CrewPlanView }) {
 	const { repository } = view;
 	const { lists, read } = useModelLists(repository);
 	const { draft, write } = useDraft(repository, view.proposed?.rows ?? []);
+	// A draft of a request to add changed: the card is drawn again, with the models of the agent it names.
+	const [, redraw] = useState(0);
 	const { agents } = state.preferences;
 	// Each agent in the plan needs its tool's models.
 	const planned = { agents, lists, locations: null, signIns: null, kinds: {} };
-	const tools = [...new Set(draft.rows.flatMap(row => [askedModel(row, planned), ...rowRacers(row, planned).race.racers.map(racer => ({ pick: racer.model }))].flatMap(asked => asked?.pick?.tool ?? [])))].join(" ");
+	const tools = modelTools([...draft.rows, ...addRows(view.adds ?? [], store.crewAddDraft)], planned);
 	const arenaTools = useArenaTools(repository);
 	useEffect(() => {
 		for (const tool of tools.split(" ")) if (tool !== "") read(tool);
@@ -316,6 +324,14 @@ function ShownPlan({ view }: { view: CrewPlanView }) {
 			onClear={() => void press(() => store.decideCrewPlan({ repository, planId: view.approved!.id, decision: "clear" }))}
 			onRemoveAdded={worker => void press(() => store.changeCrewWorkers({ repository, change: { kind: "remove", worker } }))}
 			onAsk={(ask, approve) => void press(() => store.decideCrewTask({ repository, id: ask.id, approve }))}
+			onAnswerAdd={(id, answer) => void press(() => store.changeCrewWorkers({ repository, change: { kind: "answer-add", id, answer } }))}
+			addDrafts={{
+				read: store.crewAddDraft,
+				keep: (key, kept) => {
+					store.keepCrewAddDraft(key, kept);
+					redraw(count => count + 1);
+				},
+			}}
 			onPause={paused => void press(() => store.pauseCrew({ repository, paused }))}
 		/>
 	);

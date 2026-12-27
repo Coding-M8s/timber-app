@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { CREW_OFF } from "../../../src/shared/crew";
+import { ADD_REQUEST_TEXT } from "../../../src/shared/crew-add";
 import { type EngineFactory, onScene } from "../engines";
 
 /**
@@ -9,7 +11,7 @@ import { type EngineFactory, onScene } from "../engines";
  */
 export function crewSuite(engineName: string, factory: EngineFactory): void {
 	describe(`${engineName}: questions agents ask`, () => {
-		const { scene, engine, readOnly } = onScene(factory);
+		const { scene, engine, readOnly, crewAdd } = onScene(factory);
 
 		test("readCrewQuestions with nothing asked is empty", async () => {
 			expect(await readOnly(() => engine().readCrewQuestions())).toEqual([]);
@@ -105,6 +107,37 @@ export function crewSuite(engineName: string, factory: EngineFactory): void {
 				.toEqual({ outcome: "refused", message: "That repository is not in this app's list." });
 			expect(await readOnly(() => engine().changeFollowUp({ repository, change: { kind: "remove", id: "gone" } })))
 				.toEqual({ outcome: "refused", message: "That message is gone. It may have been sent." });
+		});
+
+		// Last: it leaves an approved plan behind.
+		test("any session asks to add a task, the person approves it, and the session hears (issue 1343)", async () => {
+			const repository = scene().primary;
+			const open = async (more: object) => {
+				const opened = await engine().openTerminal({ repository, worktree: scene().linked, cols: 80, rows: 24, ...more });
+				if (opened.outcome !== "opened") throw new Error(`Nothing was opened: ${JSON.stringify(opened)}`);
+				return opened.session.id;
+			};
+			const asker = await open({});
+			expect(await (await crewAdd(asker, "worker:contract-task", "Do it.")).reply()).toMatchObject({ outcome: "refused", reason: ADD_REQUEST_TEXT.noOrchestrator });
+			const lead = await open({ worktree: repository, agent: "Plain", orchestrator: {} });
+			// Paused, so nothing is made for the approved task.
+			await engine().pauseCrew({ repository, paused: true });
+			const run = await crewAdd(asker, "worker:contract-task", "Do it.");
+			expect(await run.reply()).toBeNull();
+			expect((await engine().readCrewPlan(repository))!.adds).toMatchObject([{ id: run.id, session: asker, worker: "worker:contract-task", brief: "Do it.", heard: true }]);
+			const answer = { approve: true, running: false, brief: "Do it.", agent: "Codex" } as const;
+			expect(await engine().changeCrewWorkers({ repository, change: { kind: "answer-add", id: run.id, answer } })).toEqual({ outcome: "done" });
+			expect(await run.reply()).toMatchObject({ outcome: "answered", decision: expect.stringMatching(/approved|changed/) });
+			const plan = (await engine().readCrewPlan(repository))!;
+			expect(plan.adds).toBeUndefined();
+			expect(plan.approved!.rows).toMatchObject([{ title: "Do it.", agent: "Codex", delegatedBy: run.id }]);
+			expect((await engine().readDispatches(repository))!.queue).toMatchObject([{ branch: "contract-task" }]);
+			expect(await (await crewAdd(asker, "worker:contract-task", "Do it.")).reply()).toMatchObject({ outcome: "refused", reason: "worker:contract-task is queued already." });
+			await engine().savePreferences({ showOrchestration: false });
+			expect(await (await crewAdd(asker, "worker:another", "Do it.")).reply()).toMatchObject({ outcome: "refused", reason: CREW_OFF });
+			await engine().savePreferences({ showOrchestration: true });
+			for (const id of [asker, lead]) await engine().closeTerminal(id);
+			await engine().pauseCrew({ repository, paused: false });
 		});
 	});
 }

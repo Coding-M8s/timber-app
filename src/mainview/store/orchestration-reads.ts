@@ -17,7 +17,7 @@ import type { FollowUpAnswer, FollowUpList, FollowUpRequest } from "../../shared
 import type { OrchestratorChangeAnswer, OrchestratorChangeRequest, OrchestratorSwitch, OrchestratorSwitchView } from "../../shared/orchestrator-switch";
 import type { ReviewLoopAnswer, ReviewLoopList, ReviewLoopRequest } from "../../shared/review-loop";
 import type { WorkerLimitAnswer, WorkerLimitList, WorkerLimitRequest } from "../../shared/worker-limit";
-import type { KeptPlanDraft } from "../crew-plan-format";
+import { type AddDraft, type KeptPlanDraft, addDraftKey } from "../crew-plan-format";
 import { describeDispatchFailure, sameFailure } from "../dispatch-format";
 import { latestReads } from "./latest-read";
 import type { AppState } from "./state";
@@ -163,9 +163,14 @@ function crewQuestionReads({ engine, update }: Host) {
 /** Each repository's orchestrator plan, the decisions on it, and what is written on it and not sent. */
 function crewPlanReads({ engine, state, update }: Host) {
 	const drafts = new Map<string, KeptPlanDraft>();
+	const addDrafts = new Map<string, AddDraft>();
 	const reads = readOrTold<CrewPlanView>((repository, view) => update({ crewPlans: { ...state().crewPlans, [repository]: view } }));
 	const decided = (answer: Promise<CrewDecisionAnswer>): Promise<CrewDecisionAnswer> =>
 		orRefused(answer, "the decision", "Look at the board before trying again.");
+	/** An answered request's drafts go with it. */
+	const forget = (id: string) => {
+		for (const running of [true, false]) addDrafts.delete(addDraftKey({ id, ...(running ? { running } : {}) }));
+	};
 	return {
 		changed: (view: CrewPlanView) => reads.told(view.repository, view),
 		actions: {
@@ -176,10 +181,16 @@ function crewPlanReads({ engine, state, update }: Host) {
 				return answer;
 			},
 			decideCrewTask: (decision: CrewAskDecision) => decided(engine.decideCrewTask(decision)),
-			changeCrewWorkers: (request: CrewWorkersRequest) => decided(engine.changeCrewWorkers(request)),
+			async changeCrewWorkers(request: CrewWorkersRequest): Promise<CrewDecisionAnswer> {
+				const answer = await decided(engine.changeCrewWorkers(request));
+				if (answer.outcome === "done" && request.change.kind === "answer-add") forget(request.change.id);
+				return answer;
+			},
 			pauseCrew: (request: CrewPauseRequest) => decided(engine.pauseCrew(request)),
 			crewPlanDraft: (repository: string) => drafts.get(repository),
 			keepCrewPlanDraft: (repository: string, kept: KeptPlanDraft) => void drafts.set(repository, kept),
+			crewAddDraft: (key: string) => addDrafts.get(key),
+			keepCrewAddDraft: (key: string, draft: AddDraft) => void addDrafts.set(key, draft),
 		},
 	};
 }

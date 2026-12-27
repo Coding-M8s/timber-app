@@ -6,7 +6,7 @@ import { orchestratorIn } from "../src/mainview/components/Orchestrator";
 import { StoreProvider } from "../src/mainview/store/react";
 import { createAppStore } from "../src/mainview/store/store";
 import { PLAN_TEXT, briefLine, changedIssue, describeRowState, describeRowWho, editedRow, hasPlanToShow, movedRow, rowCommands, workerCommands } from "../src/mainview/crew-plan-format";
-import { problemOf, raceChange, raceHereOf, sentRow } from "../src/mainview/crew-plan-rows";
+import { addAnswer, addRows, modelTools, problemOf, raceChange, raceHereOf, sentRow } from "../src/mainview/crew-plan-rows";
 import { type CrewPlanView, type CrewRow, matchDelegation, parsePlanFile, parseWorker, readCrewPlanSaved, sameWorker } from "../src/shared/crew-plan";
 import { type DispatchState, readDispatchRequest } from "../src/shared/dispatch";
 import { manualClock } from "./support/clock";
@@ -28,6 +28,7 @@ function card(change: Partial<CrewPlanViewProps> & { view: CrewPlanView }): stri
 			dispatches={undefined} draft={{ rows: change.view.proposed?.rows ?? [], comment: "" }} busy={false} failure={null}
 			agents={[{ name: "Codex", command: "codex" }]} locations={null} signIns={null} kinds={{}} lists={{}}
 			onDraft={nothing} onApprove={nothing} onSendBack={nothing} onClear={nothing} onRemoveAdded={nothing} onAsk={nothing} onPause={nothing}
+			onAnswerAdd={nothing} addDrafts={{ read: () => undefined, keep: nothing }}
 			{...change}
 		/>,
 	);
@@ -239,5 +240,56 @@ describe("a raced task (issue 1244)", () => {
 		const failed = { ...workers({}), failures: [{ tracker: "github" as const, key: "12", delegated: "GH-12", kind: "agent" as const, message: "No.", worktree: "/w/codex-1" }] };
 		expect(describeRowState(approved, failed)).toBe("Racing");
 		expect(describeRowWho(raced)).toBe("Race: Codex; Claude Code \u00b7 opus");
+	});
+});
+
+describe("a request to add (issue 1343)", () => {
+	const request = { id: "a".repeat(32), session: "s", from: "Claude Code", path: "/work/timber-side", worker: "GH-12", brief: "Make the port 8080.", agent: "Codex", heard: true };
+
+	test("one with no worker shows who asked, its brief and agent to edit, and the command that would run", () => {
+		const html = card({ view: view({ adds: [request] }) });
+		expect(html).toContain(PLAN_TEXT.askedBy("Claude Code", "/work/timber-side"));
+		expect(html).toContain(`aria-label="Brief for GH-12"`);
+		expect(html).toContain(`aria-label="Agent for GH-12"`);
+		expect(html).toContain("-- github:12");
+		expect(html).toContain(PLAN_TEXT.briefEnd);
+		expect(html).not.toContain(PLAN_TEXT.askerEnded);
+		expect(hasPlanToShow(view({ adds: [request] }), undefined)).toBe(true);
+	});
+
+	test("one with no brief or no agent cannot be added yet, and one that may not be heard says so", () => {
+		const blocked = /disabled=""[^>]*>Add to plan</;
+		expect(card({ view: view({ adds: [request] }) })).not.toMatch(blocked);
+		expect(card({ view: view({ adds: [{ ...request, brief: "" }] }) })).toMatch(blocked);
+		expect(card({ view: view({ adds: [{ ...request, agent: "" }] }) })).toMatch(blocked);
+		expect(card({ view: view({ adds: [{ ...request, heard: false }] }) })).toContain(PLAN_TEXT.askerEnded);
+	});
+
+	test("one whose worker runs says nothing is run, and what the orchestrator may do with it", () => {
+		const html = card({ view: view({ adds: [{ ...request, agent: "", running: true }] }) });
+		expect(html).toContain(PLAN_TEXT.runsAlready);
+		expect(html).toContain("it hears its results and questions");
+		expect(html).not.toContain("timber new");
+		expect(html).not.toContain(`aria-label="Agent for GH-12"`);
+	});
+
+	test("Add to plan sends the task as the card has it, or nothing of it for a worker that runs", () => {
+		const from = { agents: [{ name: "Codex", command: "codex" }], locations: null, signIns: null, kinds: {}, lists: {} };
+		expect(addAnswer(false, row({ fallback: { agent: "Claude Code" } }), from)).toEqual({ approve: true, running: false, brief: "Make the port 8080.", agent: "Codex", fallback: { agent: "Claude Code" } });
+		expect(addAnswer(true, row(), from)).toEqual({ approve: true, running: true });
+	});
+
+	test("the models of each request's agent are read, the one the person picked included", () => {
+		const from = { agents: [{ name: "Codex", command: "codex" }, { name: "Claude", command: "claude" }], locations: null, signIns: null, kinds: {}, lists: {} };
+		const { heard: _heard, ...saved } = request;
+		expect(modelTools(addRows([saved], () => undefined), from)).toBe("codex");
+		expect(modelTools(addRows([saved], () => ({ brief: "", agent: "Claude", reason: "" })), from)).toBe("claude");
+		expect(addRows([{ ...saved, running: true }], () => undefined)).toEqual([]);
+	});
+
+	test("it is kept in the settings file, and a plan with only that is not empty", () => {
+		const { heard: _heard, ...saved } = request;
+		expect(readCrewPlanSaved({ adds: [saved, { id: "half" }] })!.adds).toEqual([saved]);
+		expect(readCrewPlanSaved({ adds: [] })).toBeNull();
 	});
 });

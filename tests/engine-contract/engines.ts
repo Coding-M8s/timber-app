@@ -3,7 +3,7 @@ import { createArenaCommands } from "../../src/bun/arenas";
 import { isRestoreTag } from "../../src/shared/saved-sessions";
 import { createTerminalRecordings } from "../../src/bun/terminal-recordings";
 import { afterAll, beforeAll, expect } from "bun:test";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { agentKeysFilePath, createAgentKeys } from "../../src/bun/agent-keys";
 import { createBackupCommands } from "../../src/bun/backups";
@@ -15,6 +15,7 @@ import type { PhoneCore } from "../../src/bun/phone-handlers";
 import { createDispatchedWorkers } from "../../src/bun/dispatched-workers";
 import { createShownLimits } from "../../src/bun/shown-limits";
 import { createAppOrchestration, createListParts, createSessionParts } from "../../src/bun/engine-parts";
+import type { Orchestration } from "../../src/shared/orchestration-wiring";
 import { createSettingsHolder } from "../../src/bun/settings";
 import { readBranches } from "../../src/bun/git-engine";
 import { createBaseRefs } from "../../src/bun/base-refs";
@@ -64,8 +65,17 @@ export interface RunningEngine {
 	speech: Pick<SpeechControls, "endSpeechDownloads" | "setSpeech">;
 	/** Have a report arrive as a paired phone sends one (issue 1188). */
 	receiveReport(phone: string, note: string): void;
+	/** Run `timber crew add` in a running session, as Timber does. */
+	crewAdd(session: string, worker: string, text?: string): Promise<CrewRun>;
 	/** End what the engine started, such as terminal sessions. */
 	close(): Promise<void>;
+}
+
+/** A crew command that was run. */
+export interface CrewRun {
+	id: string;
+	/** Its reply, or null while there is none yet. Once read it is gone, as Timber removes it. */
+	reply(): Promise<Record<string, unknown> | null>;
 }
 
 /** Makes an engine over a scene. Each suite calls it once, with a scene of its own. */
@@ -78,6 +88,7 @@ export interface SceneEngine {
 	heard(): HeardTerminalChanges | undefined;
 	speech(): RunningEngine["speech"];
 	receiveReport: RunningEngine["receiveReport"];
+	crewAdd: RunningEngine["crewAdd"];
 	/** Ask `read`, and check that the repositories are exactly as they were. */
 	readOnly<Answer>(read: () => Promise<Answer>): Promise<Answer>;
 }
@@ -108,6 +119,7 @@ export function onScene(factory: EngineFactory, options: Parameters<typeof makeS
 		heard: () => made(running).heard,
 		speech: () => made(running).speech,
 		receiveReport: (phone, note) => made(running).receiveReport(phone, note),
+		crewAdd: (session, worker, text) => made(running).crewAdd(session, worker, text),
 		async readOnly(read) {
 			const before = sceneFingerprint(made(scene));
 			const answer = await read();
@@ -210,6 +222,11 @@ export const mockEngine: EngineFactory = async scene => {
 		engine,
 		speech: engine,
 		receiveReport: (phone, note) => engine.sendMockPhoneReport(phone, note),
+		async crewAdd(session, worker, text) {
+			const id = await engine.crewCommand(session, { command: "add", worker, ...(text === undefined ? {} : { text }) });
+			if (id === null) throw new Error(`No session ${session} runs.`);
+			return { id, reply: () => engine.crewReply(id) };
+		},
 		async close() {
 			for (const session of await engine.listTerminals()) await engine.closeTerminal(session.id);
 		},
@@ -293,6 +310,8 @@ function bunEngineBy(by: By): EngineFactory {
 		const bin = contractClaude(scene);
 		const heard: HeardTerminalChanges = { layoutSaves: 0, phoneAlerts: [] };
 		let window: WindowCore | undefined;
+		let crewHeard: Orchestration["crew"] | undefined;
+		let crewAsked = 0;
 		const crewRoot = join(scene.root, "crew");
 		mkdirSync(crewRoot);
 		const sessionParts = createSessionParts(listParts, {
@@ -307,7 +326,12 @@ function bunEngineBy(by: By): EngineFactory {
 				workflows: async () => CONTRACT_WORKFLOWS,
 			},
 			// Folders of the scene's own, read only when asked: what they hold is tests/crew.test.ts's.
-			crew: { root: crewRoot, mapFile: join(scene.app, "crew-folders.json"), enabled: () => true, onChange: () => {}, beatMilliseconds: 0 },
+			crew: {
+				root: crewRoot, mapFile: join(scene.app, "crew-folders.json"), onChange: () => {}, beatMilliseconds: 0,
+				enabled: async () => (await preferences.load()).showOrchestration,
+				command: async (caller, request) => crewHeard?.command(caller, request) ?? null,
+				present: (caller, ids) => crewHeard?.present(caller, ids),
+			},
 		});
 		const speech = contractSpeech(scene, async () => (await preferences.load()).speechToText);
 		// Where a delete's result file is made.
@@ -361,6 +385,7 @@ function bunEngineBy(by: By): EngineFactory {
 			tellStuck: () => {},
 			tell: { dispatches: () => {}, followUps: () => {}, workerLimits: () => {}, reviewLoops: () => {}, crewPlan: () => {}, orchestratorSwitch: () => {} },
 		});
+		crewHeard = orchestration.crew;
 		const phoneReports = createPhoneReports({ folder: phoneReportsFolder(settingsFile), version: "0.0.0" });
 		const parts = fakeEngineParts({
 			...sessionParts,
@@ -414,6 +439,31 @@ function bunEngineBy(by: By): EngineFactory {
 			receiveReport: (phone, note) => {
 				reportsReceived += 1;
 				phoneReports.save({ deviceId: "contract", name: phone }, { id: `contract-report-${String(reportsReceived).padStart(6, "0")}`, note, text: "What the page saw." });
+			},
+			async crewAdd(session, worker, text) {
+				const folder = readdirSync(crewRoot).map(name => join(crewRoot, name)).find(each => (JSON.parse(readFileSync(join(each, "app"), "utf8")) as { session: string }).session === session);
+				if (folder === undefined) throw new Error(`No session ${session} has a crew folder.`);
+				const id = (crewAsked += 1).toString(16).padStart(32, "0");
+				const request = join(folder, `add-${id}.request.json`);
+				writeFileSync(request, JSON.stringify({ schemaVersion: 1, id, command: "add", session, worker, ...(text === undefined ? {} : { text }) }), { mode: 0o600 });
+				const answer = join(folder, `${id}.reply.json`);
+				return {
+					id,
+					async reply() {
+						// The beat hands the command on without waiting for it, so its reply is a moment later.
+						for (let tries = 0; tries < 20; tries++) {
+							await sessionParts.crew.beat();
+							if (existsSync(answer)) {
+								const read = JSON.parse(readFileSync(answer, "utf8")) as Record<string, unknown>;
+								rmSync(request);
+								rmSync(answer);
+								return read;
+							}
+							await Bun.sleep(20);
+						}
+						return null;
+					},
+				};
 			},
 			async close() {
 				speech.service.stop();

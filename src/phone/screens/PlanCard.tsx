@@ -11,7 +11,9 @@ import { PLAN_CARD_KEY } from "../orchestration";
 import type { PhoneOrchestration } from "../orchestration-reads";
 import { sendPlanPause, sendPlanTask } from "../plan-send";
 
-export const PLAN_CARD_TEXT = { heading: "Plan", review: "Review", deciding: "Approving\u2026", raced: "Runs as a Timber arena." } as const;
+export const PLAN_CARD_TEXT = { heading: "Plan", review: "Review", deciding: "Approving\u2026", raced: "Runs as a Timber arena.",
+	adds: (count: number) => count === 1 ? "1 request to add waits at the desktop." : `${count} requests to add wait at the desktop.`,
+} as const;
 
 /** A row's issue choice in words. */
 export function describeIssueChoice(issue: RowIssue): string {
@@ -129,7 +131,8 @@ function ApprovedPart({ view: { repository, approved }, dispatches }: { view: Cr
 /** The orchestrator's plan on the board (issue 1243), in the desktop card's words. Holds no state. */
 export function PlanCardView({ view, dispatches, off, onPause, onAsk, onReview }: PlanCardViewProps) {
 	const { repository, proposed, asks, paused } = view;
-	const waits = proposed !== null || asks.length > 0;
+	const adds = view.adds?.length ?? 0;
+	const waits = proposed !== null || asks.length > 0 || adds > 0;
 	return (
 		<section className="worker-group" data-worker-group="plan" aria-labelledby="workers-plan">
 			<h2 id="workers-plan" className="worker-group-name">{PLAN_CARD_TEXT.heading}</h2>
@@ -141,6 +144,7 @@ export function PlanCardView({ view, dispatches, off, onPause, onAsk, onReview }
 					</div>
 					<div className="plan-body">
 						{paused && <p className="plan-note" role="status">{PLAN_TEXT.paused}</p>}
+						{adds > 0 && <p className="plan-note">{PLAN_CARD_TEXT.adds(adds)}</p>}
 						<AsksPart repository={repository} asks={asks} off={off} onAsk={onAsk} />
 						<ProposedPart view={view} />
 						<ApprovedPart view={view} dispatches={dispatches} />

@@ -1,11 +1,12 @@
 import { type AgentSetting, findAgent } from "./agent";
 import type { ArenaList } from "./arenas";
-import { type Addable, type Adding, NOT_ADDED, addedWorkers, judgeAdd, keepingAdded, readCrewWorkersRequest, withAdded, withoutAdded } from "./crew-added";
+import { createCrewAdds } from "./crew-add-runner";
+import { type Addable, type AddJudgment, type Adding, NOT_ADDED, addedWorkers, judgeAdd, keepingAdded, readCrewWorkersRequest, withAdded, withoutAdded } from "./crew-added";
 import { reviewPlanNote, reviewerCommand, snapshotOf, whyNoReviewer } from "./review-loop";
 import { choiceOf } from "./agent-model";
 import { type AgentSignInKinds, whyAgentMayNot } from "./agent-rules";
 import type { AgentId } from "./agent-registry";
-import { CREW_RECORD_LIMIT, NOT_ORCHESTRATOR, type CrewAnswerRequest, type CrewAnswerResult, type CrewAnswerer, type CrewCommandRequest, type CrewQuestion, type CrewQuestionJudgment, answeredAlready, crewRefusalFile, crewReplyFile } from "./crew";
+import { CREW_OFF, CREW_RECORD_LIMIT, NOT_ORCHESTRATOR, type CrewAnswerRequest, type CrewAnswerResult, type CrewAnswerer, type CrewCommandRequest, type CrewQuestion, type CrewQuestionJudgment, answeredAlready, crewRefusalFile, crewReplyFile } from "./crew";
 import { type CrewAnswerers, PASS_WORDS, readAnswer, whyOrchestratorMayNotAnswer } from "./crew-answers";
 import {
 	CREW_ASK_LIMIT, CREW_FAILED_KINDS, CREW_PLAN_BYTE_LIMIT, CREW_ROW_LIMIT, NO_RESULT, type CrewAsk, type CrewAskDecision, type CrewDecisionAnswer, type CrewEvent, type CrewPauseRequest, type CrewPlanSaved, type CrewPlanView, type CrewResult, type CrewRow, type Delegation,
@@ -39,8 +40,9 @@ import { createTurns } from "./turns";
  * `propose` puts a plan on the board; nothing is made or started until the
  * person approves it. `delegate` then queues a task through Dispatch
  * (./dispatch-runner.ts), and one outside the approved plan waits for the
- * person. `wait` and `status` are answered from what the board knows. The main
- * process and the mock engine run this same code over their own parts.
+ * person. `wait` and `status` are answered from what the board knows, and any
+ * session's `add` (issue 1343) is ./crew-add-runner.ts's. The main process and
+ * the mock engine run this same code over their own parts.
  *
  * Every change to one repository's plan takes its turn, so a second press or a
  * newer plan never lands while issues are being made. Pause alone does not
@@ -94,19 +96,21 @@ export interface CrewPlanParts {
 	asleep(repository: string, worktree: string): Promise<boolean>;
 	/** Whether the app still holds a session, so a reply can reach it. */
 	has(session: string): boolean;
+	/** Whether Orchestration is on. A failed read is thrown, so the command is asked again. */
+	enabled(): Promise<boolean>;
 	tell(view: CrewPlanView): void;
 }
 
-/** The session that sent a command: the orchestrator of its repository. */
+/** The session that sent a command, in its repository: the orchestrator, or for `add` any one. */
 interface Caller {
 	session: string;
 	repository: string;
 }
 
 export interface CrewPlanRunner {
-	/** Act on one of the orchestrator's commands: the reply file's text, or null while there is none yet. */
+	/** Act on a session's command: the reply file's text, or null while there is none yet. */
 	command(caller: Caller, request: CrewCommandRequest): Promise<string | null>;
-	/** The requests the orchestrator's folder holds now: a `wait` that is gone has delivered its event. */
+	/** The requests a session's folder holds now: a `wait` that is gone has delivered its event. */
 	present(caller: Caller, ids: ReadonlySet<string>): Promise<void>;
 	/** Run with no command and no decision of this repository's in between, as a switch of its orchestrator does (issue 1249). */
 	inTurn<T>(repository: string, run: () => Promise<T>): Promise<T>;
@@ -119,7 +123,11 @@ export interface CrewPlanRunner {
 	 * issue it creates: its reason stops it there (a phone removed meanwhile).
 	 */
 	decide(decision: unknown, whyNot?: () => string | null): Promise<CrewDecisionAnswer>;
-	/** Add running workers to the plan, or take one out (issue 1341). Nothing is typed, started or closed. */
+	/**
+	 * Add running workers to the plan, or take one out (issue 1341), which types,
+	 * starts and closes nothing; or answer a request to add (issue 1343), whose
+	 * approval may put a task in Dispatch's queue.
+	 */
 	changeWorkers(request: unknown): Promise<CrewDecisionAnswer>;
 	/** Who may answer a question now, as its card shows it (issue 1242). */
 	judge(question: CrewQuestion): Promise<CrewQuestionJudgment>;
@@ -192,23 +200,25 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		parts.saved.change(repository, saved => ({ ...saved, crewPlan: next(planOf(saved)) }));
 
 	async function viewOf(repository: string): Promise<CrewPlanView> {
-		const { proposed, approved, asks, paused } = await readPlan(repository);
+		const { proposed, approved, asks, adds, paused } = await readPlan(repository);
 		const review = proposed?.reviewer === undefined ? null : await reviewNote(proposed.reviewer);
 		return structuredClone({
 			repository, paused: paused === true, deciding: deciding.has(repository),
 			proposed: proposed === undefined ? null : { ...proposed, heard: parts.has(proposed.session), ...(review === null ? {} : { review }) },
 			approved: approved ?? null, asks,
+			...(adds === undefined ? {} : { adds: adds.map(add => ({ ...add, heard: parts.has(add.session) })) }),
 		});
 	}
 
-	/** The session of each repository's proposed plan, as last told. */
-	const proposers = new Map<string, string>();
+	/** The sessions each repository's card waits on, its proposed plan's and its requests to add, as last told. */
+	const askers = new Map<string, string[]>();
 
 	async function tell(repository: string): Promise<void> {
 		if (!await parts.includes(repository)) return;
 		const view = await viewOf(repository);
-		if (view.proposed === null) proposers.delete(repository);
-		else proposers.set(repository, view.proposed.session);
+		const waited = [...view.proposed === null ? [] : [view.proposed.session], ...view.adds?.map(add => add.session) ?? []];
+		if (waited.length === 0) askers.delete(repository);
+		else askers.set(repository, waited);
 		parts.tell(view);
 	}
 
@@ -692,11 +702,22 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		};
 	}
 
+	/** Whether a command waits for the person's decision. */
+	async function held(repository: string, id: string): Promise<boolean> {
+		const saved = await parts.saved.read(repository);
+		const { proposed, asks, adds = [], sent } = planOf(saved);
+		// A `wait` whose event is saved as sent is owed that event.
+		return proposed?.id === id || [...asks, ...adds, ...saved.followUps ?? [], ...sent === undefined ? [] : [sent]].some(each => each.id === id);
+	}
+
 	async function act(caller: Caller, request: CrewCommandRequest): Promise<string | null> {
 		// Asked in the command's turn: one from before a switch changes nothing (issue 1249).
-		if (await parts.orchestrator(caller.repository) !== caller.session) return crewRefusalFile(request.id, NOT_ORCHESTRATOR);
+		if (request.command !== "add" && await parts.orchestrator(caller.repository) !== caller.session) return crewRefusalFile(request.id, NOT_ORCHESTRATOR);
 		const stored = (await readPlan(caller.repository)).replies.find(each => each.id === request.id);
 		if (stored !== undefined) return stored.text;
+		// One that waits for the person is kept while Orchestration is off, and answered once it is on.
+		if (!await parts.enabled()) return await held(caller.repository, request.id) ? null : crewRefusalFile(request.id, CREW_OFF);
+		if (request.command === "add") return adds.ask(caller, request);
 		if (request.command === "propose") return propose(caller, request.id, request.text);
 		if (request.command === "delegate") return delegate(caller, request);
 		if (request.command === "send") return send(caller, request);
@@ -775,9 +796,10 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 			proposed: plan.proposed !== undefined,
 			reviewed: rounds > 0 && plan.approved?.reviewer !== undefined,
 			questions,
-			decisions: plan.replies.filter(reply => reply.session === left).flatMap(reply => decisionIn(reply.text) ?? []),
+			decisions: plan.replies.filter(reply => reply.session === left && reply.add !== true).flatMap(reply => decisionIn(reply.text) ?? []),
 			waiting: [
 				...plan.asks.map(ask => `For the person: to start ${ask.worker} outside the plan (${ask.reason})`),
+				...(plan.adds ?? []).map(add => `For the person: to add ${add.worker} to the plan, asked by ${add.from}`),
 				...(saved.followUps ?? []).filter(each => each.from === "orchestrator")
 					.map(each => `${each.ask === undefined ? "Queued, it goes by itself" : "For the person"}: a message to the worker in ${each.worktree}: ${each.text}`),
 			],
@@ -914,16 +936,24 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		}
 	}
 
+	/** What says whether each of a repository's worktrees can be added, read once. */
+	async function judging(repository: string) {
+		const [saved, listed, arenas] = await Promise.all([parts.saved.read(repository), parts.find(repository).catch(() => null), parts.arenas(repository).catch((error: unknown): ArenaList => ({ state: "failed", message: messageOf(error) }))]);
+		return async (path: string): Promise<AddJudgment & { name: string }> => {
+			const worktree = listed?.worktrees.find(each => each.path === path);
+			if (worktree === undefined) return { ok: false, why: NOT_ADDED.gone, name: path };
+			const asleep = await parts.asleep(repository, path);
+			return { ...judgeAdd({ repository, saved, rows: planOf(saved).approved?.rows ?? [], sessions: parts.terminals(), asleep, arenas }, worktree), name: worktree.branch ?? path };
+		};
+	}
+
 	/** Every one of the worktrees as it would be added, or why the first that cannot be is not. */
 	async function addable(repository: string, worktrees: readonly string[]): Promise<{ ok: true; value: Adding[] } | { ok: false; reason: string }> {
-		const [saved, listed, arenas] = await Promise.all([parts.saved.read(repository), parts.find(repository).catch(() => null), parts.arenas(repository).catch((error: unknown): ArenaList => ({ state: "failed", message: messageOf(error) }))]);
+		const judge = await judging(repository);
 		const judged: Addable[] = [];
 		for (const path of worktrees) {
-			const worktree = listed?.worktrees.find(each => each.path === path);
-			if (worktree === undefined) return { ok: false, reason: NOT_ADDED.gone };
-			const asleep = await parts.asleep(repository, path);
-			const one = judgeAdd({ repository, saved, rows: planOf(saved).approved?.rows ?? [], sessions: parts.terminals(), asleep, arenas }, worktree);
-			if (!one.ok) return { ok: false, reason: `${worktree.branch ?? path}: ${one.why}` };
+			const one = await judge(path);
+			if (!one.ok) return { ok: false, reason: one.why === NOT_ADDED.gone ? one.why : `${one.name}: ${one.why}` };
 			judged.push(one.value);
 		}
 		// A pull request one has already is told of, and its failing checks are not typed by the add.
@@ -931,14 +961,17 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		return { ok: true, value: judged.map(one => ({ ...one, agent: parts.sessions(one.worktree)[0]?.name ?? "", pull: pulls.get(repository)?.get(one.worktree), report: parts.reportOf(one.worktree) })) };
 	}
 
-	async function addWorkers(repository: string, worktrees: readonly string[]): Promise<CrewDecisionAnswer> {
+	/** `asked` is for an `add` (issue 1343): its brief, and what is saved with the worker, or why nothing is. */
+	async function addWorkers(repository: string, worktrees: readonly string[], asked?: { brief: string; also: (saved: SavedDispatches) => SavedDispatches | string }): Promise<CrewDecisionAnswer> {
 		const found = await addable(repository, worktrees);
 		if (!found.ok) return refused(found.reason);
+		const adding = asked === undefined ? found.value : found.value.map(one => ({ ...one, brief: asked.brief }));
 		let why: string | null = null;
 		await parts.saved.change(repository, saved => {
-			const next = withAdded(saved, found.value, parts.newId);
-			why = next.ok ? null : next.reason;
-			return next.ok ? next.value : saved;
+			const next = withAdded(saved, adding, parts.newId);
+			const done = next.ok ? asked?.also(next.value) ?? next.value : next.reason;
+			why = typeof done === "string" ? done : null;
+			return typeof done === "string" ? saved : done;
 		});
 		if (why !== null) return refused(why);
 		for (const path of worktrees) released.delete(path);
@@ -946,6 +979,28 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		parts.dispatch.workersChanged(repository);
 		return DONE;
 	}
+
+	const adds = createCrewAdds({
+		saved: parts.saved,
+		get dispatch() { return parts.dispatch; },
+		find: parts.find,
+		terminals: () => parts.terminals(),
+		has: session => parts.has(session),
+		orchestrator: repository => parts.orchestrator(repository),
+		elsewhere: () => parts.elsewhere(),
+		newId: () => parts.newId(),
+		rules,
+		async startOf(repository) {
+			const usual = await fallback(repository, await parts.agents());
+			const [row] = await withFallbacks(repository, [{ id: 1, title: "", brief: "", issue: { kind: "none", branch: "" }, ...usual }]);
+			return { ...usual, ...(row!.fallback === undefined ? {} : { fallback: row!.fallback }) };
+		},
+		judge: async (repository, worktree) => (await judging(repository))(worktree),
+		addRunning: (repository, worktree, brief, also) => addWorkers(repository, [worktree], { brief, also }),
+		readPlan,
+		change,
+		tell,
+	});
 
 	/** Run a decision of the person's in its turn, and tell where the plan stands after it. */
 	async function decided(repository: string, run: () => Promise<CrewDecisionAnswer>, whyNot: () => string | null): Promise<CrewDecisionAnswer> {
@@ -1074,6 +1129,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 				const other = parts.elsewhere();
 				if (other !== null) return refused(other);
 				if (wanted.kind === "add") return addWorkers(repository, wanted.worktrees);
+				if (wanted.kind === "answer-add") return adds.answer(repository, wanted.id, wanted.answer);
 				if (!addedWorkers(await parts.saved.read(repository)).some(each => sameWorker(each, wanted.worker))) return refused(`${wanted.worker} was not added to the plan.`);
 				await release(repository, [wanted.worker]);
 				return DONE;
@@ -1101,7 +1157,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		},
 		terminalChanged({ id, session }) {
 			if (session?.state.kind === "running") return;
-			for (const [repository, proposer] of proposers) if (proposer === id) void tell(repository).catch(() => {});
+			for (const [repository, waited] of askers) if (waited.includes(id)) void tell(repository).catch(() => {});
 		},
 		pullRequestsRead(repository, list) {
 			if (!list.ok) return;

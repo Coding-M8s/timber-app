@@ -2264,8 +2264,8 @@ but while its agent asks a question with `timber crew ask` it has a card too
   Any other question, another agent's, or a subagent's, shows nothing more
   than "Needs you", and Open answers it. There is no switch for it.
 - **Crew questions** (issue 1235), the second add-on. An agent in one of the
-  app's terminals asks with `timber crew ask`; the app answers that command
-  only while Settings shows Orchestration. The card shows the question's text
+  app's terminals asks with `timber crew ask`; while Settings does not show
+  Orchestration, a new question is refused, saying how to turn it on. The card shows the question's text
   as it was written, in a box of its own that scrolls when it is long, then a
   field "Your answer" and "Send". A question that ends in a numbered list of
   two to six lines also has a button for each, which sends exactly the words
@@ -2474,11 +2474,46 @@ started before you approve.
   dispatched yourself do not reach it.
 - **Its answer** is `timber crew send --question`. It may answer inside the
   approved plan, and sends "ASK THE PERSON" alone to leave a question to you.
-- **Turning Orchestration off** answers no crew command and starts nothing
-  from the queue. The plan is kept.
+- **Turning Orchestration off** takes no new crew command, each refused with
+  how to turn it on, and starts nothing from the queue. The plan is kept, and
+  what already waits for you is answered once it is on again. A question
+  still open when the app is restarted while off is refused.
 - **On the phone** the plan is a card under the orchestrator's, and is edited
   and approved on a screen of its own (issue 1243; see Phone orchestration
   below). "Clear plan" stays on the desktop.
+
+#### A request to add an issue
+
+Any session of the repository in the app can ask with `timber crew add` to put
+an issue, or `worker:<name>`, into the plan (issue 1343), with a brief in a
+file or with none. The other crew commands but `ask` stay the orchestrator's.
+The request is shown under "Asked to add" on the plan card, with who asked,
+and nothing starts and nothing joins the plan before you press "Add to plan".
+
+- **With no worker** it is a task with its brief, agent, model and effort,
+  all editable, the command that would run, and the line the agent is sent
+  first. The agent is the crew's implementer, else the default agent. Adding
+  puts it in the plan and in Dispatch's queue, where "Workers at once",
+  Pause, and the provider rules hold for it as for any task.
+- **With a worker that runs** it is added as "Add to plan" adds it (below),
+  and the card says what that lets the orchestrator do. Nothing is started or
+  typed. A worker that started, or went, since the request was shown is shown
+  as it is now before anything is done.
+- **The asking session hears** added, added with what you changed, or your
+  refusal with the reason you typed.
+- **Refused without asking you,** with the reason: Orchestration off, no
+  orchestrator running, an issue already in the plan, queued, in the plan
+  that waits for your approval, outside the plan and waiting, or already
+  requested by another session, and a worktree whose worker cannot be added.
+  The same session asking again with another brief replaces its request.
+- **It is kept over a restart.** A request whose session ended says that it
+  will not hear your decision.
+- **A later plan** does not keep a task added with no worker, as it keeps no
+  other task it handed out.
+- **A running orchestrator learns of it** from `timber crew status`.
+- **On the phone** the plan card says how many requests wait at the desktop.
+  They are answered there.
+- **`timber crew add` needs a Timber release newer than 0.5.8.**
 
 #### Workers that already run
 

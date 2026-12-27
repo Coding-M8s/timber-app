@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { type CrewCommandRequest, type CrewQuestion, CREW_RECORD_LIMIT, NOT_ORCHESTRATOR } from "../src/shared/crew";
+import { type CrewCommandRequest, type CrewQuestion, CREW_OFF, CREW_RECORD_LIMIT, NOT_ORCHESTRATOR } from "../src/shared/crew";
+import { ADD_REQUEST_TEXT, type AddAnswer } from "../src/shared/crew-add";
 import { type CrewPlanView, type CrewRow, PAUSED, REPORT_BRIEF, approvedPlanText } from "../src/shared/crew-plan";
 import { type CrewPlanParts, createCrewPlanRunner } from "../src/shared/crew-plan-runner";
 import type { Role } from "../src/shared/crews";
@@ -38,7 +39,7 @@ function scene(options: SceneOptions = {}) {
 	const questions: CrewQuestion[] = [];
 	const alive = new Set(["orchestrator"]);
 	// Who may answer the questions, whether the orchestrator runs, and what it answered.
-	const asking = { answerers: "both" as CrewAnswerers, runs: true, session: "orchestrator", answers: [] as [string, string, string][] };
+	const asking = { answerers: "both" as CrewAnswerers, on: true, runs: true, session: "orchestrator", answers: [] as [string, string, string][] };
 	const state = { implementer: options.implementer ?? null, defaultAgent: "Codex" as string | null, defaultTracker: "github" as const, reviewRounds: 0 };
 	// Where each `send` went, and the agents it is judged by, changed by a test.
 	const sent: OrchestratorFollowUp[] = [];
@@ -68,6 +69,7 @@ function scene(options: SceneOptions = {}) {
 		planFor: async () => null,
 		questions: () => questions,
 		has: session => alive.has(session),
+		enabled: async () => asking.on,
 		followUpsOff: async () => running.followUpsOff,
 		answerers: async () => asking.answerers,
 		orchestrator: async () => asking.runs ? asking.session : null,
@@ -1266,5 +1268,224 @@ describe("a worker added while it runs (issue 1341)", () => {
 		const reply = await request.run();
 		expect(reply!.decision).toBe("changed");
 		expect(String(reply!.text)).not.toContain("GH-12");
+	});
+});
+
+describe("timber crew add from any session (issue 1343)", () => {
+	const OTHER = { session: "other", repository: REPOSITORY };
+	const BRIEF = "Make the port 8080.";
+	const start: AddAnswer = { approve: true, running: false, brief: BRIEF, agent: "Codex" };
+
+	/** A scene with a session that is no orchestrator, which asks. */
+	function asking(options: SceneOptions = {}) {
+		const one = scene(options);
+		one.alive.add("other");
+		one.dispatch.sessions.push({ id: "other", repository: REPOSITORY, path: "/w/side", name: "Claude Code", kind: "agent", state: { kind: "exited" } } as unknown as TerminalSession);
+		const add = (worker: string, text?: string, caller = OTHER) => one.ask({ command: "add", worker, ...(text === undefined ? {} : { text }) }, caller);
+		const answer = async (id: string, decision: AddAnswer) => {
+			const done = await one.crew.changeWorkers({ repository: REPOSITORY, change: { kind: "answer-add", id, answer: decision } });
+			await settle();
+			return done;
+		};
+		/** An add that waits for the person. */
+		const waiting = async (worker: string, text?: string) => {
+			const request = add(worker, text);
+			expect(await request.run()).toBeNull();
+			return request;
+		};
+		return Object.assign(one, { addWorker: add, answer, waiting });
+	}
+
+	test("it waits for the person, starting nothing and joining no plan, and says who asked", async () => {
+		const one = asking();
+		const request = await one.waiting("GH-12", BRIEF);
+		expect(await request.run()).toBeNull();
+		const view = await one.view();
+		expect(view.adds).toEqual([{ id: request.id, session: "other", from: "Claude Code", path: "/w/side", worker: "GH-12", brief: BRIEF, agent: "Codex", heard: true }]);
+		expect(view.approved).toBeNull();
+		expect((await one.dispatch.parts.saved.read(REPOSITORY)).queue).toEqual([]);
+		expect(one.dispatch.created).toEqual([]);
+	});
+
+	test("approved, it is in the plan and in Dispatch, status lists it, and the asking session is told", async () => {
+		const one = asking();
+		const request = await one.waiting("GH-12", BRIEF);
+		expect(await one.answer(request.id, start)).toEqual({ outcome: "done" });
+		expect(await request.run()).toMatchObject({ decision: "approved", text: "GH-12 is in the plan and in Dispatch's queue." });
+		const view = await one.view();
+		expect(view.adds).toBeUndefined();
+		expect(view.approved!.rows).toMatchObject([{ title: "GH-12", brief: BRIEF, agent: "Codex", delegatedBy: request.id }]);
+		expect(one.dispatch.created).toHaveLength(1);
+		const status = (await one.ask({ command: "status" }).run())!.status as { plan: object[] };
+		expect(status.plan).toMatchObject([{ worker: "GH-12", handedOut: true }]);
+		expect((await one.crew.facts(REPOSITORY, "other")).decisions).toEqual([]);
+	});
+
+	test("without a file the person writes the brief, and the session hears what they changed", async () => {
+		const one = asking();
+		const request = await one.waiting("worker:fix-typo");
+		expect((await one.view()).adds).toMatchObject([{ brief: "" }]);
+		expect(await one.answer(request.id, { ...start, brief: "" })).toMatchObject({ outcome: "refused" });
+		expect(await one.answer(request.id, { ...start, brief: "Fix the typo.", agent: "Claude Code" })).toEqual({ outcome: "done" });
+		expect(await request.run()).toMatchObject({ decision: "changed", text: "The person wrote the brief. The person gave it to Claude Code." });
+	});
+
+	test("refused by the person, the session is told the reason and nothing is made", async () => {
+		const one = asking();
+		const request = await one.waiting("GH-12", BRIEF);
+		expect(await one.answer(request.id, { approve: false, reason: "Not now." })).toEqual({ outcome: "done" });
+		expect(await request.run()).toMatchObject({ outcome: "answered", decision: "rejected", text: "Not now." });
+		expect((await one.view()).approved).toBeNull();
+		expect(await one.answer(request.id, start)).toEqual({ outcome: "refused", message: ADD_REQUEST_TEXT.gone });
+	});
+
+	test("Orchestration off or no orchestrator is said, with what to do, and a request that waits is kept while off", async () => {
+		const one = asking();
+		one.asking.runs = false;
+		expect(await one.addWorker("GH-12").run()).toMatchObject({ outcome: "refused", reason: ADD_REQUEST_TEXT.noOrchestrator });
+		one.asking.runs = true;
+		const request = await one.waiting("GH-12", BRIEF);
+		one.asking.on = false;
+		expect(await request.run()).toBeNull();
+		expect(await one.addWorker("GH-13").run()).toMatchObject({ outcome: "refused", reason: CREW_OFF });
+		expect((await one.view()).adds).toHaveLength(1);
+	});
+
+	test("every other command stays the orchestrator's", async () => {
+		const one = asking();
+		for (const request of [{ command: "propose", text: planFile(TASK) }, { command: "delegate", worker: "GH-12", text: BRIEF }, { command: "send", worker: "GH-12", text: "More." }, { command: "wait" }, { command: "status" }]) {
+			expect(await one.ask(request, OTHER).run()).toMatchObject({ outcome: "refused", reason: NOT_ORCHESTRATOR });
+		}
+	});
+
+	test("nothing is added twice: in the plan, queued, proposed, or waiting already", async () => {
+		const one = asking();
+		const first = await one.waiting("GH-12", BRIEF);
+		one.alive.add("third");
+		const third = { session: "third", repository: REPOSITORY };
+		expect(await one.addWorker("GH-12", BRIEF, third).run()).toMatchObject({ reason: "GH-12 waits for the person's approval already, asked by Claude Code." });
+		// The same session asking with another brief replaces its own.
+		const again = await one.waiting("GH-12", "Another brief.");
+		expect(await first.run()).toMatchObject({ outcome: "refused", reason: ADD_REQUEST_TEXT.replaced });
+		expect((await one.view()).adds).toMatchObject([{ id: again.id }]);
+		expect(await one.answer(again.id, start)).toEqual({ outcome: "done" });
+		expect(await one.addWorker("GH-12").run()).toMatchObject({ outcome: "refused" });
+		await one.propose(NEW_TASK, FIX_TASK);
+		expect(await one.addWorker("worker:fix-typo").run()).toMatchObject({ reason: `worker:fix-typo: ${ADD_REQUEST_TEXT.proposed}` });
+	});
+
+	test("a task in the approved plan, or waiting outside it, is not asked for again", async () => {
+		const one = asking();
+		const { proposed } = await one.propose(TASK);
+		expect(await one.approve(proposed.id)).toEqual({ outcome: "done" });
+		expect(await one.addWorker("GH-12").run()).toMatchObject({ reason: "GH-12 is in the plan already." });
+		expect(await one.delegate("GH-13", BRIEF).run()).toBeNull();
+		expect(await one.addWorker("GH-13").run()).toMatchObject({ reason: `GH-13: ${ADD_REQUEST_TEXT.asked}` });
+	});
+
+	test("a task of the plan that was started by hand is added, and keeps what it said for Remove", async () => {
+		const one = asking();
+		const { proposed } = await one.propose(TASK);
+		await one.approve(proposed.id);
+		one.start(linked("12"), "Codex");
+		const request = await one.waiting("GH-12");
+		expect(await one.answer(request.id, { approve: true, running: true })).toEqual({ outcome: "done" });
+		expect((await one.view()).approved!.rows).toMatchObject([{ delegatedBy: "added", added: { before: { brief: TASK.brief } } }]);
+	});
+
+	test("a worker told of before is told of again once an add hands it out", async () => {
+		const one = asking();
+		await one.dispatch.parts.saved.change(REPOSITORY, saved => ({ ...saved, crewPlan: { asks: [], replies: [], events: [], running: [], asked: [], passed: [], reported: ["GH-12"] } }));
+		const request = await one.waiting("GH-12", BRIEF);
+		expect(await one.answer(request.id, start)).toEqual({ outcome: "done" });
+		expect((await one.dispatch.parts.saved.read(REPOSITORY)).crewPlan!.reported).toEqual([]);
+	});
+
+	test("a worktree with no agent is no worker: approving says why and leaves the request as it was", async () => {
+		const one = asking();
+		const request = await one.waiting("GH-12", BRIEF);
+		one.dispatch.worktrees.push(linked("12"));
+		expect(await one.answer(request.id, start)).toEqual({ outcome: "refused", message: `GH-12: ${NOT_ADDED.none}` });
+		expect((await one.view()).adds).toMatchObject([{ brief: BRIEF, agent: "Codex" }]);
+		expect((await one.view()).adds![0]!.running).toBeUndefined();
+	});
+
+	test("a worker that went after the request is shown as a task before anything is done", async () => {
+		const one = asking();
+		one.start(linked("12"), "Codex");
+		const request = await one.waiting("GH-12", BRIEF);
+		one.dispatch.worktrees.length = 0;
+		one.dispatch.sessions.length = 0;
+		expect(await one.answer(request.id, { approve: true, running: true })).toMatchObject({ message: "GH-12 has no worker now. Look at the request again." });
+		expect((await one.view()).adds).toMatchObject([{ agent: "Codex", brief: BRIEF }]);
+		expect((await one.view()).adds![0]!.running).toBeUndefined();
+		expect((await one.view()).approved).toBeNull();
+	});
+
+	test("a request that cannot be taken is refused with the reason", async () => {
+		const one = asking();
+		expect(await one.addWorker("nonsense").run()).toMatchObject({ outcome: "refused", reason: expect.stringContaining("is not a worker") });
+		expect(await one.addWorker("ENG-42").run()).toMatchObject({ reason: "Write ENG-42 as linear:ENG-42 or jira:ENG-42." });
+		expect(await one.addWorker("worker:123").run()).toMatchObject({ outcome: "refused" });
+		expect(await one.addWorker("GH-12", "x".repeat(4001)).run()).toMatchObject({ reason: "The brief is longer than 4000 characters." });
+		one.dispatch.worktrees.push(linked("14"));
+		expect(await one.addWorker("GH-14").run()).toMatchObject({ reason: `GH-14: ${NOT_ADDED.none}` });
+	});
+
+	test("a worker that runs is added as Add to plan does, with nothing started", async () => {
+		const one = asking();
+		one.start(linked("12"), "Codex");
+		const request = await one.waiting("GH-12");
+		expect((await one.view()).adds).toMatchObject([{ worker: "GH-12", running: true, agent: "" }]);
+		expect(await one.answer(request.id, { approve: true, running: true })).toEqual({ outcome: "done" });
+		expect(await request.run()).toMatchObject({ decision: "approved", text: "GH-12 is in the plan." });
+		expect((await one.view()).approved!.rows).toMatchObject([{ agent: "Codex", added: {}, brief: ADDED_BRIEF }]);
+		expect(one.dispatch.created).toEqual([]);
+		expect(one.dispatch.opened).toEqual([]);
+	});
+
+	test("a worker that started after the request is shown as one before anything is done", async () => {
+		const one = asking();
+		const request = await one.waiting("GH-12", BRIEF);
+		one.start(linked("12"), "Codex");
+		expect(await one.answer(request.id, start)).toMatchObject({ outcome: "refused", message: "GH-12 has a worker now. Look at the request again." });
+		expect((await one.view()).adds).toMatchObject([{ running: true }]);
+		expect((await one.view()).approved).toBeNull();
+		expect(await one.answer(request.id, { approve: true, running: true })).toEqual({ outcome: "done" });
+		expect((await one.view()).approved!.rows).toMatchObject([{ brief: BRIEF, added: {} }]);
+	});
+
+	test("an approved add follows Pause, Workers at once, and the provider rules", async () => {
+		const one = asking();
+		await one.crew.pause({ repository: REPOSITORY, paused: true });
+		const held = await one.waiting("GH-12", BRIEF);
+		expect(await one.answer(held.id, start)).toEqual({ outcome: "done" });
+		expect((await one.dispatch.runner.read(REPOSITORY))!.queue).toMatchObject([{ key: "12", held: PAUSED }]);
+		expect(one.dispatch.created).toEqual([]);
+
+		const limited = asking();
+		await limited.dispatch.parts.saved.change(REPOSITORY, saved => ({ ...saved, limit: 1 }));
+		for (const worker of ["GH-12", "GH-13"]) expect(await limited.answer((await limited.waiting(worker, BRIEF)).id, start)).toEqual({ outcome: "done" });
+		expect(limited.dispatch.created).toHaveLength(1);
+		expect((await limited.dispatch.parts.saved.read(REPOSITORY)).queue).toMatchObject([{ key: "13" }]);
+
+		const barred = asking();
+		const request = await barred.waiting("GH-12", BRIEF);
+		// OpenCode signed in with a Claude account is one the app starts for nobody.
+		barred.dispatch.agents.push({ name: "OpenCode", command: "opencode" });
+		barred.dispatch.switches.signInKinds.opencode = "claude";
+		expect(await barred.answer(request.id, { ...start, agent: "OpenCode" })).toMatchObject({ outcome: "refused", message: expect.stringMatching(/Claude/) });
+		expect((await barred.view()).approved).toBeNull();
+		expect((await barred.view()).adds).toMatchObject([{ id: request.id }]);
+	});
+
+	test("a request is kept over a restart, before the orchestrator is taken up again, and says when its session ended", async () => {
+		const one = asking();
+		const request = await one.waiting("GH-12", BRIEF);
+		one.restart();
+		one.asking.runs = false;
+		expect(await request.run()).toBeNull();
+		one.alive.delete("other");
+		expect((await one.view()).adds).toMatchObject([{ id: request.id, heard: false }]);
 	});
 });
