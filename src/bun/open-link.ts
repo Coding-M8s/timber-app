@@ -1,4 +1,5 @@
 import { webLink } from "../shared/terminal";
+import { searchPath } from "./timber";
 
 /**
  * The command that hands a web link to the browser on this system, as an
@@ -23,7 +24,7 @@ export function openerCommand(platform: NodeJS.Platform, link: string): string[]
  * terminal shows comes from whatever a program printed, so it must never be
  * read by a shell. Answers whether the opener started.
  */
-export function openWebLink(url: string, platform: NodeJS.Platform = process.platform, path = process.env.PATH ?? ""): boolean {
+export function openWebLink(url: string, platform: NodeJS.Platform = process.platform, path = searchPath(process.env)): boolean {
 	const link = webLink(url);
 	if (link === null) return false;
 	const command = openerCommand(platform, link);

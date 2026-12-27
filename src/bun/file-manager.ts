@@ -2,6 +2,7 @@ import { win32 } from "node:path";
 import type { ShowInFileManagerRequest, ShowInFileManagerResult } from "../shared/model";
 import { type FindRepository, findListedWorktree } from "./listed-worktree";
 import { startDetached } from "./open-link";
+import { searchPath } from "./timber";
 
 /** What ends every refusal to show a folder. */
 const NOTHING_OPENED = "No file manager was opened.";
@@ -44,7 +45,7 @@ export interface FileManagerOpener {
  * detached and not waited for, so its exit code, which `explorer.exe` sets to
  * 1 even when it opened the folder, is never read.
  */
-export function createFileManagerOpener({ findRepository, findKnownRepository, platform = process.platform, path = process.env.PATH ?? "" }: FileManagerDependencies): FileManagerOpener {
+export function createFileManagerOpener({ findRepository, findKnownRepository, platform = process.platform, path = searchPath(process.env) }: FileManagerDependencies): FileManagerOpener {
 	async function show(request: ShowInFileManagerRequest): Promise<ShowInFileManagerResult> {
 		const listed = await findListedWorktree({ known: findKnownRepository, fresh: findRepository }, request.repository, request.worktree, NOTHING_OPENED);
 		if (!listed.ok) return { outcome: "failed", message: listed.message };
