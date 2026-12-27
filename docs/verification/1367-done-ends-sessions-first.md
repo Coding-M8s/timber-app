@@ -29,10 +29,23 @@ With the change in place:
 ## Tests, type check, and Fallow
 
 - `bun run test tests/done.test.ts tests/done-sessions.test.ts tests/worktree-sessions.test.ts tests/done-background.test.tsx tests/clean-up-merged.test.tsx tests/sessions.test.tsx tests/store.test.ts tests/store-phone-removals.test.ts tests/phone-removal.test.ts tests/phone-done-discard.test.tsx tests/phone-clean-up.test.tsx tests/engine-drift.test.ts tests/done-review.test.tsx tests/clean-up-merged-group.test.tsx tests/picked-worktrees.test.tsx`:
-  438 pass, 23 skip, 0 fail across 15 files. The skips are tests these files
-  skip on Windows, such as the phone's Done on real repositories in
-  `tests/phone-removal.test.ts`.
+  438 pass, 23 skip, 0 fail across 15 files. Among the skips is the phone's
+  Done on real repositories in `tests/phone-removal.test.ts`, which skips on
+  Windows; the other skips were not looked at one by one.
 - `bun run typecheck`: no errors.
+- `bun run check:fallow:quick`: no issues found.
+- `bunx --no-install fallow audit --base origin/main`: exit code 0.
+
+## After rebasing onto origin/main (59c00996)
+
+The refusal for a session that did not end was reworded ("End what still runs
+there, then remove the worktree again"), since a session whose close timed out
+has already left the app's list, and the `applyDone` comment in
+`src/shared/engine.ts` now says that sessions end first. Then:
+
+- `bun run typecheck`: no errors.
+- The same `bun run test` command with the same 15 files: 440 pass, 23 skip,
+  0 fail across 15 files.
 - `bun run check:fallow:quick`: no issues found.
 - `bunx --no-install fallow audit --base origin/main`: exit code 0.
 
