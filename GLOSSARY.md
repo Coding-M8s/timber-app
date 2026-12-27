@@ -317,13 +317,21 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   (issue 1247), of a different provider, named on a crew's role or a plan's
   task. Not the default agent a feature falls back to. `fallback` in
   src/shared/crews.ts.
+- **Takeover.** Replacing the agent of a worker (issue 1247) or of the
+  orchestrator (issue 1249) with another saved agent: the switch is saved as
+  unfinished, the old agent is closed, the handover is written, the new one is
+  started, and the switch is then kept, marked failed, or undone. A card and
+  the code call it a switch too. Not the **handover**, which is only what the
+  new agent is told, and not the session host's taking over of saved sessions
+  at a launch. src/shared/takeover.ts.
 - **Handover.** What the agent taking over is told (issue 1247): the task, the
   last report, the changes so far, and the open questions, not the old
   conversation. For the orchestrator (issue 1249), the run: the plan, each
   worker's state and report, the open questions, and what you decided.
   src/shared/handover.ts, src/shared/orchestrator-switch.ts.
-- **Switch orchestrator.** Closing a repository's **orchestrator** and starting
-  another agent in its place with a **handover**, only by a press (issue 1249).
+- **Switch orchestrator.** The **takeover** of a repository's
+  **orchestrator**: closing it and starting another agent in its place with a
+  **handover**, only by a press (issue 1249).
   src/shared/orchestrator-switch-runner.ts.
 - **Failing checks sent back.** A follow-up the app writes about a failing
   check of a worker's pull request (issue 1246): by itself in an approved

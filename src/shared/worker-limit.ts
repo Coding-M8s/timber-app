@@ -248,8 +248,6 @@ export interface WorkerLimitList {
 /** What is sent once the limit reset, shown before the press. */
 export const RESET_MESSAGE = "Your plan limit has reset. Continue the task from where you stopped.";
 
-export const CUT_SHORT = "The app closed before it started.";
-
 export type WorkerLimitChange =
 	| { kind: "switch"; agent: string }
 	| { kind: "wait" }
