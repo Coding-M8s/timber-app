@@ -15,7 +15,7 @@ import type { TimberStatus, Worktree } from "../shared/model";
 import {
 	type EndedAgent, type OpenTerminalRequest, type OpenTerminalResult, type PasteModeScanner, type PasteResult, type PromptDelivery, type Scrollback, type SessionNaming, type TerminalChange, type TerminalOutput, type TerminalSession,
 	type StopKeptResult, type TerminalReading, type TypedMark, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, SCROLLBACK_LIMIT, clampTerminalSize, cleanSessionName, createScrollback, defaultSessionName, pickShell, sessionNameBase,
-	pickWindowsShell, agentEndedNote, timberEndedNote, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, sameTypedMark,
+	pickWindowsShell, shellArguments, agentEndedNote, timberEndedNote, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, sameTypedMark,
 } from "../shared/terminal";
 import { ANSWER_GONE, type AnswerTerminalRequest, type AnswerTerminalResult } from "../shared/terminal-answer";
 import { type PaneSizes, createPaneSizes, redrawsAfter } from "../shared/terminal-redraw";
@@ -829,7 +829,8 @@ function crewArguments(start: { argv: string[]; program: ResumableAgent | null; 
  *   that conversation when it is opened.
  * - On Windows the pseudo terminal is the ConPTY that node-pty ships, or
  *   Windows' own through `Bun.Terminal` where node-pty cannot be loaded (see
- *   ./pseudo-terminal.ts). The shell is PowerShell (see `pickWindowsShell`).
+ *   ./pseudo-terminal.ts). The shell is PowerShell (see `pickWindowsShell`),
+ *   started with UTF-8 encodings (see `shellArguments`).
  *   There are no sessions or
  *   process groups to signal: closing the pseudo console hangs up everything
  *   attached to it, and what still runs after the wait is ended with the
@@ -1369,7 +1370,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const shell = shellOf();
 		let started: StartedChild;
 		try {
-			started = startChild({ argv: [shell], cwd: live.session.path, env: live.environment, cols: live.cols, rows: live.rows }, () => live);
+			started = startChild({ argv: shellArguments(shell, windows), cwd: live.session.path, env: live.environment, cols: live.cols, rows: live.rows }, () => live);
 		} catch {
 			return false;
 		}
@@ -1390,7 +1391,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		let child: KeptTerminal;
 		try {
 			child = await host!.start({
-				id: live.session.id, argv: [shell], cwd: live.session.path, env: textOnly(live.environment), ...asked,
+				id: live.session.id, argv: shellArguments(shell, windows), cwd: live.session.path, env: textOnly(live.environment), ...asked,
 				session: { ...live.session, kept: true }, statusFile: live.environment[STATUS_VARIABLE] !== undefined, replaces: live.session.id,
 			}, sink.data);
 		} catch {

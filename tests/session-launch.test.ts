@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentSetting } from "../src/shared/agent";
 import { launchOfEditor } from "../src/shared/agent-launch";
+import { describeCommandLine } from "../src/shared/command-line";
 import { agentById } from "../src/shared/agent-registry";
 import { findExecutableOn, locateAgentOn } from "../src/shared/executable-lookup";
 import { type LaunchComputer, type LaunchPlace, type LaunchPlan, batchRefusal, commandProgramOf, conversationPick, launchSessionStart, lookupRefusal, savedPartsOf, sessionBaseOf, startPreviewOf } from "../src/shared/session-launch";
 import type { SavedTyped } from "../src/shared/saved-sessions";
-import type { OpenTerminalRequest } from "../src/shared/terminal";
+import { type OpenTerminalRequest, POWERSHELL_UTF8_SCRIPT } from "../src/shared/terminal";
 
 const id = "0b6a9f43-6d5f-4b0e-9b1c-2f9a6c1d3e4f";
 const fresh = "11111111-2222-4333-8444-555555555555";
@@ -180,6 +181,16 @@ describe("an agent typed into a Terminal chip", () => {
 		expect(gone.typed).toBeNull();
 		expect(startPreviewOf(gone, "/repo/w").loss).toBe("shell");
 		expect(launched(plan(), at(), computer({ which: () => null })).start.shellInstead).toBe(true);
+	});
+
+	test("a Windows PowerShell shell starts with UTF-8 encodings, shown as the shell alone (issue 1371)", () => {
+		const POWERSHELL = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+		const windows = computer({ windows: true, shell: () => POWERSHELL });
+		expect(launched(plan(), place(), windows).start).toMatchObject({ kind: "terminal", argv: [POWERSHELL, "-NoExit", "-Command", POWERSHELL_UTF8_SCRIPT], command: describeCommandLine([POWERSHELL]) });
+		// One in place of a typed agent that cannot come back starts the same way.
+		expect(launched(plan(), at(), computer({ windows: true, shell: () => POWERSHELL }, {}, [id])).start).toMatchObject({ argv: [POWERSHELL, "-NoExit", "-Command", POWERSHELL_UTF8_SCRIPT], shellInstead: true });
+		const CMD = "C:\\Windows\\System32\\cmd.exe";
+		expect(launched(plan(), place(), computer({ windows: true, shell: () => CMD })).start).toMatchObject({ argv: [CMD], command: describeCommandLine([CMD]) });
 	});
 });
 
