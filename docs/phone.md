@@ -1728,7 +1728,8 @@ desktop keeps it as a file an agent can read.
   the screen's name, `http` or `https` and nothing more of the address,
   home-screen app or browser tab, the user agent with what can be told of the iOS
   version (from iOS 26 the user agent keeps saying 18.6), the phone's switches,
-  the page's sizes now, the hidden field's last changes, and the last minute.
+  the page's sizes now, the hidden field's last changes, dictation's lines, and
+  the last minute.
 - **The hidden field's last changes** (issue 1359). The newest 100 changes to
   the field the keyboard types into (`#terminal-typing`, `src/phone/field-log.ts`):
   each with its age, the browser's `inputType`, the field's length before and
@@ -1741,6 +1742,11 @@ desktop keeps it as a file an agent can read.
   are enough to tell how long something typed was, a password too; the text is
   never there. This is what a report from a real iPhone needs to show how its
   dictation writes.
+- **Dictation** ([issue 1358](https://github.com/Coding-M8s/timber-app/issues/1358),
+  `src/phone/dictation-log.ts`). The newest 60 lines of when dictation started,
+  was heard, and ended, with error codes, from however long ago, since a person
+  may report long after it failed. Never the words or a message. Kept in memory
+  only.
 - **The last minute.** The page always keeps it, in memory only, so a page that
   loads again starts with none (`src/phone/report-log.ts` and
   `report-watch.ts`). Window and visual viewport sizes, the viewport's offset and
@@ -2397,22 +2403,28 @@ phone call, no desktop preference. The words are sent like typed text.
   (`navigator.language`).
 - **Listening.** A tap starts listening. The call that starts the recognizer is
   made inside the tap with nothing awaited before it, because iPhone needs
-  that. The recognizer is continuous and gives interim results. Starting to
-  listen lets Ctrl and Alt go. The button is drawn filled red (the theme's
-  error color, its icon in the surface color, at least 3:1 on it in both
-  themes), its label is "Recording. Tap to stop" (it is "Dictate" otherwise),
-  and a line over the keys says what happens: "Listening. Stops after 2
-  seconds of quiet, or tap the microphone." The number is the setting.
+  that; the one exception is under "One recognition at a time". The recognizer
+  is continuous and gives interim results. Starting to listen lets Ctrl and Alt
+  go. The button is drawn filled red (the theme's error color, its icon in the
+  surface color, at least 3:1 on it in both themes).
+- **Starting and listening.** Until the microphone is heard (the recognizer's
+  `audiostart`, or its first words), the button's label is "Starting the
+  microphone. Tap to stop" and the line over the keys says "Starting the
+  microphone." Then the label is "Recording. Tap to stop" (it is "Dictate" when
+  idle) and the line says "Listening. Stops after 2 seconds of quiet, or tap
+  the microphone." The number is the setting. A microphone not heard in 8
+  seconds is told: "The microphone did not start. Tap to try again."
 - **The words.** They show in a line over the keys while you talk, and are typed
   at the terminal's cursor once, when listening ends. On every result they are
   built again from all the transcripts of that recognition, final and interim, in
   order, never added to as deltas. A control character in the words, a newline
   included, becomes a space, and Ctrl never turns them into a control byte
   (`src/phone/dictation.ts`). They wait at the cursor for Enter: no pause sends them.
-- **The quiet time.** A timer starts again at every result. Before the first
-  word it waits 8 seconds, or the quiet time when that is longer, since the
-  phone may still be asking for the microphone. When it runs out, listening
-  ends as with a second tap.
+- **The quiet time.** A timer starts when the microphone is first heard, and
+  again at every result. Before the first word it waits 8 seconds, or the quiet
+  time when that is longer. When it runs out, listening ends as with a second
+  tap, and when no word was heard the line says "No words were heard. Try
+  again, closer to the phone."
 - **Stopping.** Tapping the microphone again aborts listening, stops the timer,
   and types the words with no Enter; everything is let go before the abort,
   so a recognizer whose `abort()` throws cannot leave the button on. Clear
@@ -2420,23 +2432,37 @@ phone call, no desktop preference. The words are sent like typed text.
   the words, and sends one carriage return. Typing by hand while listening ends it:
   the words go in, and then the letters. After a Backspace the words go last.
   A key of the key row ends it too, and goes after the words; Stop and ^C send their
-  interrupt before the words. The keys turning off, or leaving the screen, aborts. A
+  interrupt before the words. The keys turning off, leaving the screen, or
+  putting the page away (locking the phone, or another app) aborts, and the
+  words are kept as above. A
   result that arrives when the page is not listening is dropped. Stopping always
   uses `abort()`.
 - **When the recognizer ends by itself.** Browsers end a recognition after a
   while of silence, or early. While the timer still runs, the page starts a new
-  recognition after the words so far, once per end, so a person can go on
-  talking. If that does not start or fails, nothing is said about it: the timer
-  runs out and does what it does. A recognition that ended within 300 ms of
-  its start is not started again, since it would only end again. The end does
-  not restart the timer.
+  recognition after the words so far, so a person can go on talking, and says
+  it is starting until that one is heard. The end does not restart the timer.
+  When it cannot go on, listening ends and says why, with the words kept: the
+  new one was refused or never heard, or the last was heard for under 300 ms
+  with no word, since another would only end again.
 - **Problems.** A small line over the keys, in the `error` color, and the
   button goes back to idle. "The microphone is blocked for Timber in this
   phone's settings." (not allowed), "This phone has no microphone Timber can
   use." (no microphone), "Dictation needs the internet on this phone." (the
   speech service is reached over the network), and "Dictation stopped. Try
   again." for anything else, including a start the browser refuses at once.
-  Silence and an abort say nothing. Starting again clears the line.
+  The recognizer's "no-speech" and "aborted" have no words of their own: the
+  button goes to starting, and what the end then comes to is told as above.
+  Starting again clears the line.
+- **One recognition at a time** ([issue 1358](https://github.com/Coding-M8s/timber-app/issues/1358),
+  `src/phone/recognizer-turns.ts`). A new recognition starts only once the last
+  has ended. WebKit's own source shows why: one started while the last has not
+  ended is marked inactive by the last one's end, and then ignores `abort()` and
+  never ends. A tap that comes before the end shows "Starting the microphone."
+  and starts when the end comes, outside the tap. A phone that never says the
+  last one ended is waited for 1.5 seconds. That limit is a fallback and not a
+  cure: the recognition begun after it may itself never end, and the one after
+  it is clean. This is kept for the page, so leaving the Terminal screen and
+  opening it again waits too.
 
 ### The phone's settings
 
@@ -2466,7 +2492,7 @@ None of this has been tried on a real phone. Not known yet:
 - Whether the iPhone home-screen app offers the recognizer and then refuses to
   start it.
 - Whether iPhone honors continuous listening or ends early. The page then
-  listens again, and otherwise the quiet time just runs out.
+  listens again, and says why when it cannot.
 - Whether Enter during keyboard dictation brings words back on iPhone.
 - The keyboard dictation steps above on either phone, and Gboard's.
 - How an iPhone's dictation writes into the hidden field, and whether words are
@@ -2474,8 +2500,15 @@ None of this has been tried on a real phone. Not known yet:
 - Whether Chrome on Android, listening continuously, repeats words it already
   gave in later results. The page joins every result, so repeats would show
   twice.
-- Whether a recognition started again after an end is refused. The line then
-  still says "Listening" until the quiet time runs out, with nothing heard.
+- Whether a recognition started again after an end is refused.
+- Why the microphone stopped working after two uses
+  ([issue 1358](https://github.com/Coding-M8s/timber-app/issues/1358)): the
+  WebKit fault above was read in its source and never seen on a phone. A
+  problem report's "Dictation" lines would show it: "start waits for the last
+  end" and "no end from the last recognition".
+- Whether a start that waited, and so is outside the tap, is allowed.
+- Whether the iPhone says `audiostart`. Where it did not, the button would say
+  it is starting until the first words.
 
 ## Issue 829: dictation through the desktop
 
@@ -2500,7 +2533,8 @@ logged, and gone once the words are answered.
   to text is off on the desktop. Turn it on there in Settings, Speech." The
   microphone is not opened then. The page asks the desktop when the Terminal
   screen opens and at each tap; where the last answer was that it can, the
-  microphone opens without waiting.
+  microphone opens without waiting. A microphone asked for and not open in 30
+  seconds is told: "The microphone did not start. Tap to try again."
 - **Recording.** The line over the keys and the red button are those of issue
   461. The page records samples with an `AudioWorklet`
   (`src/phone/recorder.ts`), since browsers disagree about recording files.

@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { SpeechStatus, TranscribeResult } from "../src/shared/speech";
 import {
-	type DesktopDictationState, LIMIT_REACHED, NOTHING_HEARD, type RecordingListener, WORDS_LOST, createDesktopDictation,
+	type DesktopDictationState, LIMIT_REACHED, MICROPHONE_OPEN_MS, type RecordingListener, WORDS_LOST, createDesktopDictation,
 } from "../src/phone/desktop-dictation";
-import type { DictationSettings } from "../src/phone/dictation";
-import { browserVoice, desktopVoice } from "../src/phone/use-voice";
+import { type DictationSettings, NOTHING_HEARD, NOT_STARTED } from "../src/phone/dictation";
+import { browserVoice, voiceOf } from "../src/phone/use-voice";
 
 const RATE = 16_000;
 const sound = (seconds: number, level: number) => Float32Array.from({ length: RATE * seconds }, (_, index) => (index % 2 === 0 ? level : -level));
@@ -18,7 +18,8 @@ function scene(settings: DictationSettings = { quietSeconds: 1 }) {
 	const sent: string[] = [];
 	const clips: { size: number; signal: AbortSignal; answer(result: TranscribeResult): void; fail(error: Error): void }[] = [];
 	const microphones: { listener: RecordingListener; opened: number; stopped: number }[] = [];
-	const timers = new Set<() => void>();
+	const timers = new Map<() => void, number>();
+	const notes: string[] = [];
 	const desktop = { status: { kind: "ready" } as SpeechStatus | Error, throws: false };
 	const field = { text: "" };
 	const dictation = createDesktopDictation({
@@ -43,19 +44,22 @@ function scene(settings: DictationSettings = { quietSeconds: 1 }) {
 			field.text = "";
 		},
 		started: () => undefined,
+		note: (what, code) => void notes.push(code === undefined ? what : `${what} ${code}`),
 		changed: state => void states.push(state),
-		after: (_milliseconds, run) => {
-			timers.add(run);
+		after: (milliseconds, run) => {
+			timers.set(run, milliseconds);
 			return () => timers.delete(run);
 		},
 	});
 	const mic = () => microphones.at(-1)!;
 	return {
-		dictation, states, sent, clips, microphones, desktop, field, mic,
+		dictation, states, sent, clips, microphones, desktop, field, mic, notes,
+		/** How long each timer still waiting was set for. */
+		waits: () => [...timers.values()],
 		now: () => states.at(-1),
 		hear: (seconds: number, level: number) => mic().listener.block(sound(seconds, level), RATE),
 		/** What waits on time runs out. */
-		runOut: () => { for (const run of [...timers]) run(); },
+		runOut: () => { for (const run of [...timers.keys()]) run(); },
 		async listen() {
 			dictation.toggle();
 			await settled();
@@ -284,13 +288,87 @@ describe("dictation through the desktop (issue 829)", () => {
 	});
 });
 
+describe("dictation through the desktop, again and again (issue 1358)", () => {
+	test("works ten times in a row, however it ended", async () => {
+		const at = scene();
+		for (let turn = 0; turn < 10; turn += 1) {
+			const by = (["pause", "tap", "enter"] as const)[turn % 3]!;
+			await at.listen();
+			if (by === "pause") at.hear(1.1, 0.001);
+			if (by === "tap") at.dictation.toggle();
+			if (by === "enter") at.dictation.enter();
+			await at.words(`take ${turn}`);
+			expect([at.now(), at.mic().stopped]).toEqual([{ step: "idle", problem: null }, 1]);
+			if (by === "enter") at.sent.pop();
+			else expect(at.field.text.endsWith(`take ${turn}`)).toBe(true);
+			at.field.text = "";
+		}
+		expect([at.microphones.length, at.clips.length]).toEqual([10, 10]);
+	});
+
+	test("works after the page was put away and after the Terminal screen was left", async () => {
+		const at = scene();
+		await at.listen();
+		at.dictation.stop();
+		await at.words("before the lock");
+		await at.listen();
+		at.dictation.discard();
+		await at.listen();
+		at.hear(1.1, 0.001);
+		await at.words("after");
+		expect(at.field.text).toBe("before the lock after");
+	});
+
+	test("a microphone that never opens is told of after a long wait, and the next tap works", async () => {
+		const at = scene();
+		at.dictation.toggle();
+		await settled();
+		expect(at.waits()).toEqual([MICROPHONE_OPEN_MS]);
+		at.runOut();
+		expect([at.now(), at.mic().stopped]).toEqual([{ step: "idle", problem: NOT_STARTED }, 1]);
+		// Allowed only now: nothing comes of it.
+		at.mic().listener.opened();
+		expect(at.now()).toEqual({ step: "idle", problem: NOT_STARTED });
+		await at.listen();
+		expect(at.now()).toEqual({ step: "listening", settings: { quietSeconds: 1 } });
+	});
+
+	test("the wait for the microphone starts when it is asked for, not while the desktop is", async () => {
+		const at = scene();
+		at.dictation.toggle();
+		expect([at.mic().opened, at.waits()]).toEqual([0, []]);
+		await settled();
+		expect([at.mic().opened, at.waits()]).toEqual([1, [MICROPHONE_OPEN_MS]]);
+	});
+
+	test("tells the report when it started and ended and the error codes, never the words", async () => {
+		const at = scene();
+		await at.listen();
+		at.dictation.toggle();
+		await at.words("secret words");
+		at.dictation.toggle();
+		await settled();
+		at.mic().listener.failed("not-allowed");
+		expect(at.notes).toEqual(["desktop: start", "desktop: opened", "desktop: recording", "desktop: stopped", "desktop: answer words", "desktop: start", "desktop: error not-allowed", "desktop: dropped"]);
+	});
+
+	test("tells the report of a microphone that opened and gave no samples", async () => {
+		const at = scene();
+		at.dictation.toggle();
+		await settled();
+		at.mic().listener.opened();
+		at.runOut();
+		expect(at.notes).toEqual(["desktop: start", "desktop: opened", "desktop: no samples", "desktop: dropped"]);
+	});
+});
+
 test("the button and its line say what happens, red only while the microphone is on", () => {
 	const settings: DictationSettings = { quietSeconds: 2 };
 	const listening = { label: "Recording. Tap to stop", recording: true, busy: true, line: { text: "Listening. Stops after 2 seconds of quiet, or tap the microphone.", problem: false } };
 	expect(browserVoice(settings, null)).toEqual(listening);
 	expect(browserVoice(null, null)).toEqual({ label: "Dictate", recording: false, busy: false, line: null });
-	expect(desktopVoice({ step: "listening", settings })).toEqual(listening);
-	expect(desktopVoice({ step: "idle", problem: "Why." })).toEqual({ label: "Dictate", recording: false, busy: false, line: { text: "Why.", problem: true } });
-	expect(desktopVoice({ step: "starting" })).toMatchObject({ label: "Starting the microphone. Tap to stop", recording: true, busy: true });
-	expect(desktopVoice({ step: "working" })).toMatchObject({ label: "Turning speech into words. Tap to cancel", recording: false, busy: true });
+	expect(voiceOf({ step: "listening", settings })).toEqual(listening);
+	expect(voiceOf({ step: "idle", problem: "Why." })).toEqual({ label: "Dictate", recording: false, busy: false, line: { text: "Why.", problem: true } });
+	expect(voiceOf({ step: "starting" })).toMatchObject({ label: "Starting the microphone. Tap to stop", recording: true, busy: true });
+	expect(voiceOf({ step: "working" })).toMatchObject({ label: "Turning speech into words. Tap to cancel", recording: false, busy: true });
 });

@@ -16,6 +16,11 @@ export const QUIET_MAX = 10;
 /** How long listening waits for a first word, in seconds, when the quiet time is shorter. */
 export const FIRST_WORD_SECONDS = 8;
 
+/** Said when the quiet timer ran out, or the clip had no words. */
+export const NOTHING_HEARD = "No words were heard. Try again, closer to the phone.";
+/** Said when the microphone was asked for and never came. */
+export const NOT_STARTED = "The microphone did not start. Tap to try again.";
+
 /** Whether the microphone button and the dictation rows show: a secure context, and a recognizer in the browser. */
 export const dictationAvailable = ({ secure, recognizer }: { secure: boolean; recognizer: boolean }): boolean => secure && recognizer;
 

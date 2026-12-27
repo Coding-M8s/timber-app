@@ -91,7 +91,7 @@ test("a worklet that does not load, or a refused microphone, is told, with the m
 	allow();
 	worklet.reject(new Error("no"));
 	await settled();
-	expect([said, track.stopped]).toEqual([["opened", "failed "], true]);
+	expect([said, track.stopped]).toEqual([["opened", "failed Error"], true]);
 
 	microphone = Promise.withResolvers();
 	const refused = record();
@@ -109,5 +109,25 @@ test("a microphone that ends, or that a call mutes, is told", async () => {
 	await settled();
 	track.onmute!();
 	track.onended!();
-	expect(said).toEqual(["opened", "failed ", "failed "]);
+	expect(said).toEqual(["opened", "failed track-muted", "failed track-ended"]);
+});
+
+test("ten recordings in a row each let their microphone and sound go (issue 1358)", async () => {
+	const tracks: Track[] = [];
+	for (let turn = 0; turn < 10; turn += 1) {
+		track = { stopped: false, stop() { this.stopped = true; } };
+		microphone = Promise.withResolvers();
+		worklet = Promise.withResolvers();
+		port = {};
+		const { recording, said } = record();
+		recording.open();
+		allow();
+		worklet.resolve();
+		await settled();
+		port.onmessage!({ data: new Float32Array(4) });
+		recording.stop();
+		tracks.push(track);
+		expect(said).toEqual(["opened", "4 at 48000"]);
+	}
+	expect([tracks.every(each => each.stopped), closed]).toEqual([true, 10]);
 });

@@ -251,7 +251,7 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			const idle = await look();
 			expect(idle[0]).toBe("Dictate");
 			await phone!.tap(".mic");
-			await phone!.until(`document.querySelector(".mic").getAttribute("aria-pressed") === "true"`, "listening");
+			await phone!.until(`document.querySelector(".mic").getAttribute("aria-label") === "Recording. Tap to stop"`, "listening");
 			const recording = await look();
 			expect(recording[0]).toBe("Recording. Tap to stop");
 			expect(recording[1]).toBe(await phone!.evaluate(`(() => { const probe = document.createElement("i"); probe.style.color = "var(--error)"; document.body.append(probe); const color = getComputedStyle(probe).color; probe.remove(); return color; })()`));

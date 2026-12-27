@@ -3,7 +3,7 @@ import { type PhoneClips, whyNoDesktopSpeech } from "../shared/phone/clips";
 import { MAX_CLIP_SECONDS, type SpeechStatus, type TranscribeResult } from "../shared/speech";
 import type { After } from "../shared/speech-service";
 import { toClip } from "./clip";
-import { type DictationSettings, FIRST_WORD_SECONDS, dictatedText, dictationProblem } from "./dictation";
+import { type DictationSettings, FIRST_WORD_SECONDS, NOTHING_HEARD, NOT_STARTED, dictatedText, dictationProblem } from "./dictation";
 import { type ListeningEnd, createPauseListener } from "./quiet";
 
 /**
@@ -42,6 +42,8 @@ export interface DesktopDictationParts {
 	submit(): void;
 	/** Recording began: let Ctrl go. */
 	started(): void;
+	/** A line for a problem report: what happened and an error's code, never words. */
+	note(what: string, code?: string): void;
 	changed(state: DesktopDictationState): void;
 	after: After;
 }
@@ -90,7 +92,9 @@ interface Take {
 /** A microphone that opened and gives no samples for this long has stopped. */
 export const SILENT_MICROPHONE_MS = 5000;
 
-export const NOTHING_HEARD = "No words were heard. Try again, closer to the phone.";
+/** How long the microphone may take to open: the phone may be asking for it, and the person reading the question. */
+export const MICROPHONE_OPEN_MS = 30_000;
+
 export const LIMIT_REACHED = `Recording stops after ${MAX_CLIP_SECONDS} seconds. The words wait for Return.`;
 export const WORDS_LOST = "Dictation stopped, and what you said was not kept. Say it again.";
 const NO_ANSWER = "The desktop did not answer. Try again.";
@@ -116,18 +120,24 @@ export function createDesktopDictation(parts: DesktopDictationParts): DesktopDic
 		mine.callOff();
 		mine.stop.abort();
 		mine.recording.stop();
+		parts.note("desktop: dropped");
 		idle(problem);
 	}
 
 	/** Ends by itself when no samples come: the page was put away, or a call took the microphone. */
 	function watch(mine: Take): void {
 		mine.callOff();
-		mine.callOff = parts.after(SILENT_MICROPHONE_MS, () => finish(mine, "keep"));
+		mine.callOff = parts.after(SILENT_MICROPHONE_MS, () => {
+			// Told apart from a tap or a pause: a phone's sound that does not run gives nothing.
+			parts.note("desktop: no samples");
+			finish(mine, "keep");
+		});
 	}
 
 	function block(mine: Take, samples: Float32Array, rate: number): void {
 		if (mine !== take || mine.then !== null) return;
 		if (mine.heard === null) {
+			parts.note("desktop: recording");
 			const { quietSeconds } = mine.settings;
 			mine.rate = rate;
 			mine.heard = createPauseListener(rate, { quiet: quietSeconds, first: Math.max(quietSeconds, FIRST_WORD_SECONDS), limit: MAX_CLIP_SECONDS });
@@ -147,6 +157,7 @@ export function createDesktopDictation(parts: DesktopDictationParts): DesktopDic
 		mine.callOff();
 		mine.recording.stop();
 		if (mine.blocks.length === 0) return discard(dictationProblem(""));
+		parts.note("desktop: stopped");
 		parts.changed({ step: "working" });
 		void turnIntoWords(mine);
 	}
@@ -159,6 +170,7 @@ export function createDesktopDictation(parts: DesktopDictationParts): DesktopDic
 		if (mine !== take) return;
 		take = null;
 		mine.callOff();
+		parts.note("desktop: answer", answer.outcome);
 		if (answer.outcome !== "words") {
 			ready = false;
 			return idle(answer.outcome === "failed" ? `${answer.message} What you said was not kept.` : null);
@@ -182,27 +194,43 @@ export function createDesktopDictation(parts: DesktopDictationParts): DesktopDic
 		try {
 			const recording = parts.record({
 				opened: () => {
-					if (mine === take && mine.then === null) watch(mine);
+					if (mine !== take || mine.then !== null) return;
+					parts.note("desktop: opened");
+					watch(mine);
 				},
 				block: (samples, rate) => block(mine, samples, rate),
 				failed: code => {
-					if (mine === take && mine.then === null) failed(mine, code);
+					if (mine !== take || mine.then !== null) return;
+					parts.note("desktop: error", code);
+					failed(mine, code);
 				},
 			});
 			mine = { recording, settings: parts.settings(), blocks: [], rate: 0, heard: null, then: null, stop: new AbortController(), callOff: () => undefined, note: null };
-		} catch {
+		} catch (error) {
+			parts.note("desktop: start refused", (error as { name?: string } | null)?.name ?? "");
 			return idle(dictationProblem(""));
 		}
 		take = mine;
+		parts.note("desktop: start");
 		parts.changed({ step: "starting" });
 		parts.started();
 		// Asked at every tap, since the desktop's switch may have changed, but a desktop that could is not waited for.
 		const early = ready;
-		if (early) mine.recording.open();
+		if (early) open(mine);
 		const why = await whyNot();
 		if (mine !== take || mine.then !== null) return;
 		if (why !== null) return discard(why);
-		if (!early) mine.recording.open();
+		if (!early) open(mine);
+	}
+
+	/** Open the microphone, and say so when it never comes. */
+	function open(mine: Take): void {
+		mine.callOff();
+		mine.callOff = parts.after(MICROPHONE_OPEN_MS, () => {
+			parts.note("desktop: not started");
+			discard(NOT_STARTED);
+		});
+		mine.recording.open();
 	}
 
 	/** The microphone did not open, or ended by itself: what was recorded until then is kept. */

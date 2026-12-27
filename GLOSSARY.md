@@ -115,9 +115,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   first (issue 1233). Not Start work, which starts one issue from
   the issues board and can also take over one someone else has.
 - **Problem report.** What a phone sends with "Report a problem": a line of
-  what went wrong, what its page saw (sizes, switches, and its last minute of
-  turns, keyboard, focus and touches, and the last changes to the hidden field
-  the keyboard types into, by their lengths), and maybe a screenshot. It holds no typed
+  what went wrong, what its page saw (sizes, switches, when dictation started
+  and ended with its error codes, its last minute of turns, keyboard, focus and
+  touches, and the last changes to the hidden field the keyboard types into, by
+  their lengths), and maybe a screenshot. It holds no typed
   text, terminal output, file contents, keys, or tokens beyond what the person
   writes or shows in it. The desktop keeps each as a file for an agent.
   src/shared/phone/reports.ts, src/bun/phone-reports.ts.

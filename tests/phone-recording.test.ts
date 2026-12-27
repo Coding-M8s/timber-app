@@ -84,6 +84,6 @@ describe("the clip made of a recording (issue 829)", () => {
 
 test("what the browser says of a microphone that did not open is read as the recognizer's codes", () => {
 	const named = (name: string) => recordingProblem(Object.assign(new Error("x"), { name }));
-	expect(["NotAllowedError", "SecurityError", "NotFoundError", "NotReadableError", "AbortError"].map(named)).toEqual(["not-allowed", "not-allowed", "audio-capture", "audio-capture", ""]);
+	expect(["NotAllowedError", "SecurityError", "NotFoundError", "NotReadableError", "AbortError"].map(named)).toEqual(["not-allowed", "not-allowed", "audio-capture", "audio-capture", "AbortError"]);
 	expect(recordingProblem(null)).toBe("");
 });

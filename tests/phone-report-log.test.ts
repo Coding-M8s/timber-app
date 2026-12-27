@@ -1,3 +1,4 @@
+import { MAX_DICTATION_LINES, createDictationLog } from "../src/phone/dictation-log";
 import { describe, expect, test } from "bun:test";
 import { type FieldEntry, MAX_FIELD_ENTRIES, createFieldLog } from "../src/phone/field-log";
 import { LOG_MS, MAX_ENTRIES, type PageSample, createReportLog } from "../src/phone/report-log";
@@ -92,7 +93,7 @@ const fire = (target: EventTarget, name: string, of?: EventTarget, touches?: { c
 	target.dispatchEvent(event);
 };
 
-const facts: ReportFacts = { build: "1.2.3 (abc)", protocol: "https:", userAgent: "Mozilla/5.0 (X11; Linux)", ownApp: false, apple: false, switches: [["Orchestration", "off"]] };
+const facts: ReportFacts = { build: "1.2.3 (abc)", protocol: "https:", userAgent: "Mozilla/5.0 (X11; Linux)", ownApp: false, apple: false, switches: [["Orchestration", "off"]], dictation: [] };
 
 describe("the last minute", () => {
 	test("a turn after a long rest shows what the page was told, and its sizes before and after", () => {
@@ -469,5 +470,36 @@ describe("the hidden field's changes (issue 1359)", () => {
 		const text = reportText(facts, { at: 0, screen: "terminal", now: UPRIGHT, entries: flood, field: held });
 		expect(text).toContain("entries left out for room");
 		expect(sentBytes(text)).toBeLessThanOrEqual(MAX_REPORT_TEXT_BYTES);
+	});
+});
+
+describe("dictation in a report (issue 1358)", () => {
+	const snapshot = () => {
+		const page = standIn();
+		const taken = page.recorder.snapshot();
+		page.recorder.stop();
+		return taken;
+	};
+
+	test("says when it started and ended, with error codes, from however long ago", () => {
+		const taken = snapshot();
+		let now = taken.at - 5 * LOG_MS;
+		const log = createDictationLog(() => now);
+		log.note("start");
+		now = taken.at - 2000;
+		log.note("error", "no-speech");
+		log.note("start refused", "InvalidStateError");
+		const text = reportText({ ...facts, dictation: log.lines() }, taken);
+		expect(text).toContain("Dictation, oldest first, in seconds before the report:\n  -300.0s start\n  -2.0s error no-speech\n  -2.0s start refused InvalidStateError\n");
+		expect(reportText(facts, taken)).not.toContain("Dictation,");
+	});
+
+	test("keeps only the newest lines, and nothing that is not a code", () => {
+		const log = createDictationLog(() => 0);
+		log.note("error", "run the secret tests");
+		log.note("error", "");
+		expect(log.lines().map(line => line.what)).toEqual(["error (no code)", "error (no code)"]);
+		for (let index = 0; index <= MAX_DICTATION_LINES; index += 1) log.note(`line ${index}`);
+		expect([log.lines().length, log.lines()[0]!.what]).toEqual([MAX_DICTATION_LINES, "line 1"]);
 	});
 });

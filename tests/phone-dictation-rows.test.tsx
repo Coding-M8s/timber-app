@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { type DictationSettings, dictationEngine, readDictationSettings, serializeDictationSettings } from "../src/phone/dictation";
+import { createDictationLog } from "../src/phone/dictation-log";
 import type { BrowserDictation } from "../src/phone/platform";
 import { DictationRows } from "../src/phone/screens/DictationRows";
 
 const none = () => { throw new Error("not used"); };
 const rows = (can: { browser: boolean; record: boolean }, saved: string | null = null) => {
-	const dictation: BrowserDictation = { available: () => can.browser, canRecord: () => can.record, start: none, record: none, settings: { get: () => saved, set: none } };
+	const dictation: BrowserDictation = { available: () => can.browser, canRecord: () => can.record, start: none, record: none, settings: { get: () => saved, set: none }, log: createDictationLog(Date.now) };
 	return renderToStaticMarkup(<DictationRows dictation={dictation} />);
 };
 const ON = JSON.stringify({ quietSeconds: 2, throughDesktop: true });

@@ -1,4 +1,5 @@
 import { sentBytes, MAX_REPORT_TEXT_BYTES } from "../shared/phone/reports";
+import type { DictationLine } from "./dictation-log";
 import type { FieldEntry } from "./field-log";
 import type { LogEntry, PageSample } from "./report-log";
 import type { ReportSnapshot } from "./report-watch";
@@ -20,6 +21,8 @@ export interface ReportFacts {
 	apple: boolean;
 	/** The phone's switches and looks, by name. */
 	switches: readonly (readonly [string, string])[];
+	/** When dictation started and ended, and its error codes, from however long ago. */
+	dictation: readonly DictationLine[];
 }
 
 /** From this iOS 18 release on, Safari says it for iOS 26 and later too. */
@@ -106,6 +109,10 @@ function fitted(entries: readonly LogEntry[], now: PageSample, at: number, room:
 /** Room for the line that says how many entries were left out. */
 const LEFT_OUT_ROOM = 80;
 
+/** The dictation's own lines, where there were any. */
+const dictationLines = (lines: readonly DictationLine[], at: number): string[] =>
+	lines.length === 0 ? [] : ["Dictation, oldest first, in seconds before the report:", ...lines.map(line => `  ${ago(line.at, at)} ${line.what}`), ""];
+
 export function reportText(facts: ReportFacts, snapshot: ReportSnapshot): string {
 	const ios = iosVersion(facts.userAgent, facts.apple);
 	const head = [
@@ -123,6 +130,7 @@ export function reportText(facts: ReportFacts, snapshot: ReportSnapshot): string
 		`Now: ${describeSample(snapshot.now)}`,
 		"",
 		...fieldSection(snapshot.field, snapshot.at),
+		...dictationLines(facts.dictation, snapshot.at),
 		"The last minute, oldest first, in seconds before the report:",
 	].join("\n");
 	const { lines, left } = fitted(snapshot.entries, snapshot.now, snapshot.at, MAX_REPORT_TEXT_BYTES - sentBytes(head) - LEFT_OUT_ROOM);
