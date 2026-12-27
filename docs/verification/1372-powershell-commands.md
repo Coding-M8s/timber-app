@@ -67,6 +67,15 @@ and the phone now takes the style when the desktop says `ready`):
 - `bun run typecheck`, `bun run check:fallow:quick`, and
   `bunx --no-install fallow audit --base origin/main`: exit code 0 each.
 
+The pre-push hook's `bun run check:audit` ran 597 related test files: 210414
+pass, 1164 skip, 16 fail, so it refused the push. The 16 are in
+`tests/engine-contract/bun.test.ts`, `tests/cli-first-setup.test.ts`,
+`tests/agent-skill.test.ts`, `tests/backups.test.ts`,
+`tests/phone-uploads.test.ts`, `tests/worktree-subfolder.test.ts`,
+`tests/agent-conversations.test.ts`, and `tests/agent-worktrees-read.test.ts`.
+`bun run test` with those eight files gives 224 pass and the same 16 failures
+by name on a clean clone at f619f02f and on this branch (issue 1386).
+
 ## Not tried
 
 - The desktop window and a real phone: the style each sets was checked by
