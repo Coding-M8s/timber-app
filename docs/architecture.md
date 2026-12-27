@@ -11170,7 +11170,11 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   into an update cannot start its helper, so every allowed `before-quit`
   runs every step again; each step can run twice. A step that throws
   stops the ones after it, as before the move. The window's `will-close`
-  asks the quit guard in `src/bun/index.ts` and runs no step.
+  asks the quit guard in `src/bun/index.ts` and runs no step. On macOS the
+  menu bar is set at start (`src/bun/app-menu.ts`, issue 1056): the app
+  menu, Edit, and Window. Quit uses the quit role, so it asks through
+  `before-quit` the same way. Close uses the close role, so it asks through
+  `will-close`. Linux and Windows do not set a menu.
 - **After a restart.** Every worktree gets back a chip for each terminal,
   agent, and multiplexer session it had running when the app quit, in the
   same order, with the same chip showing and the same worktree selected. A

@@ -3,7 +3,7 @@ import { renderingAtStart } from "./webkit-rendering-setup";
 import { existsSync, rmSync } from "node:fs";
 import { homedir, hostname, networkInterfaces, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import Electrobun, { BrowserView, BrowserWindow, Screen, Updater, Utils } from "electrobun/main";
+import Electrobun, { ApplicationMenu, BrowserView, BrowserWindow, Screen, Updater, Utils } from "electrobun/main";
 import type { AgentSetting } from "../shared/agent";
 import { APP_IDENTIFIER, APP_NAME, APP_VERSION } from "../shared/app-info";
 import { type ForcePushMarks, type RepositoryFetch, fetchEnded, withForcePushes } from "../shared/git-fetch";
@@ -123,6 +123,7 @@ import { createSpeechService, followSpeechSwitch } from "../shared/speech-servic
 import { createSpeechEngine } from "./speech-engine";
 import { createSpeechModelStore, speechFolder } from "./speech-model";
 import { createWindowMemory } from "./window-memory";
+import { installMacAppMenu } from "./app-menu";
 import { applyWindowIcon, windowIconFile } from "./window-icon";
 import { connectToastHost } from "./windows-toasts";
 import { createWindowReveal } from "./window-reveal";
@@ -1983,6 +1984,8 @@ const mainWindow = new BrowserWindow({
 	navigationRules: JSON.stringify(["^file://*"]),
 });
 applyWindowIcon(mainWindow.ptr);
+// macOS shows only the app name until a menu is set (issue 1056). Other platforms keep the menu they have.
+installMacAppMenu(process.platform, menu => ApplicationMenu.setApplicationMenu(menu));
 const windowRecovery = process.platform === "darwin"
 	? createWindowRecovery({
 		ping: async () => {
