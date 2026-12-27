@@ -7,17 +7,19 @@ import { useModelLists } from "../../use-model-lists";
 import { CrewsGroup, type CrewsGroupProps } from "./CrewsGroup";
 import { ORCHESTRATION_PLACES, type OrchestrationPlace } from "../../../shared/preferences";
 import { type CrewAnswerers, answererBoxes, withAnswerer } from "../../../shared/crew-answers";
-import { CREW_ANSWERERS_TEXT, ORCHESTRATION_PLACE_LABELS, ORCHESTRATION_SETTINGS_TEXT, PLAN_HOLD_TEXT, planAmountLabel } from "../../orchestration-format";
+import { CREW_ANSWERERS_TEXT, ORCHESTRATION_PLACE_LABELS, ORCHESTRATION_SETTINGS_TEXT, PLAN_HOLD_TEXT, REVIEW_LOOP_SETTINGS_TEXT, planAmountLabel } from "../../orchestration-format";
+import { REVIEW_ROUND_CHOICES, publishesUnasked, reviewRoundsLabel } from "../../../shared/review-loop";
 import { describeQueuedCount } from "../../dispatch-queue-format";
 import { useAppState, useStore } from "../../store/react";
 import { ProviderRulesGroup } from "./ProviderRulesGroup";
 import { type SectionSave, SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from "./SettingsSection";
 
-/** What the section saves: whether the row shows, where it sits, who answers workers, what is kept of a plan, the crews, and the provider rules' two choices. */
+/** What the section saves: whether the row shows, where it sits, who answers workers, what is kept of a plan, the review loop's limit, the crews, and the provider rules' two choices. */
 export interface OrchestrationDraft extends AgentRuleChoices, PlanAmounts {
 	shown: boolean;
 	place: OrchestrationPlace;
 	answerers: CrewAnswerers;
+	rounds: number;
 	crews: CrewsDraft;
 }
 
@@ -25,6 +27,8 @@ export interface OrchestrationSectionViewProps {
 	draft: OrchestrationDraft;
 	/** How many issues are queued, and what the switch does to them, or null with none. */
 	queued?: string | null;
+	/** Whether the loop's reviewer publishes without asking, as Settings, Agents has it. */
+	unasked?: boolean;
 	saved: OrchestrationDraft;
 	/** The Crews group as drawn from the draft, and whether the draft's crews differ from the saved ones and can be saved. Left out, the group is not drawn. */
 	crews?: { group: Omit<CrewsGroupProps, "onChange">; changed: boolean };
@@ -35,10 +39,10 @@ export interface OrchestrationSectionViewProps {
 }
 
 /** The Orchestration section as drawn from its data, so it can be tested without a window. */
-export function OrchestrationSectionView({ draft, queued = null, saved, crews, save, onEdit, onSave, onOpenLink }: OrchestrationSectionViewProps) {
+export function OrchestrationSectionView({ draft, queued = null, unasked = false, saved, crews, save, onEdit, onSave, onOpenLink }: OrchestrationSectionViewProps) {
 	const hintId = useId();
 	const placeHintId = useId();
-	const changed = draft.shown !== saved.shown || draft.place !== saved.place || draft.answerers !== saved.answerers || draft.floor !== saved.floor || draft.reserve !== saved.reserve
+	const changed = draft.shown !== saved.shown || draft.place !== saved.place || draft.answerers !== saved.answerers || draft.floor !== saved.floor || draft.reserve !== saved.reserve || draft.rounds !== saved.rounds
 		|| !sameFollowUpsOff(draft.agentFollowUpsOff, saved.agentFollowUpsOff) || !sameSignInKinds(draft.agentSignInKinds, saved.agentSignInKinds)
 		|| crews?.changed === true;
 	return (
@@ -73,6 +77,7 @@ export function OrchestrationSectionView({ draft, queued = null, saved, crews, s
 					<PlanAmount label={PLAN_HOLD_TEXT.reserve} hint={PLAN_HOLD_TEXT.reserveHint} value={draft.reserve} onPick={reserve => onEdit({ reserve })} />
 				</SettingsRows>
 			</SettingsGroup>
+			<ReviewRounds value={draft.rounds} unasked={unasked} onPick={rounds => onEdit({ rounds })} />
 			{crews !== undefined && <CrewsGroup {...crews.group} onChange={next => onEdit({ crews: next })} />}
 			<ProviderRulesGroup choices={draft} onChange={onEdit} onOpenLink={onOpenLink} />
 		</SettingsSection>
@@ -97,6 +102,25 @@ function QuestionAnswerers({ value, onPick }: { value: CrewAnswerers; onPick: (a
 						))}
 					</fieldset>
 					<span id={hintId} className="field-hint">{CREW_ANSWERERS_TEXT.hint}</span>
+				</div>
+			</SettingsRows>
+		</SettingsGroup>
+	);
+}
+
+/** How many reviews a worker gets (issue 1245), and whether each waits for the person to publish it. */
+function ReviewRounds({ value, unasked, onPick }: { value: number; unasked: boolean; onPick: (rounds: number) => void }) {
+	const id = useId();
+	const { group, description, rounds, roundsHint, publishes, asks } = REVIEW_LOOP_SETTINGS_TEXT;
+	return (
+		<SettingsGroup title={group} description={description}>
+			<SettingsRows>
+				<div className="field">
+					<label className="field-label" htmlFor={id}>{rounds}</label>
+					<select id={id} className="field-input" aria-describedby={`${id}-hint`} value={value} onChange={event => onPick(Number(event.target.value))}>
+						{REVIEW_ROUND_CHOICES.map(choice => <option key={choice} value={choice}>{reviewRoundsLabel(choice)}</option>)}
+					</select>
+					<span id={`${id}-hint`} className="field-hint">{roundsHint}{value > 0 && ` ${unasked ? publishes : asks}`}</span>
 				</div>
 			</SettingsRows>
 		</SettingsGroup>
@@ -153,7 +177,7 @@ export function OrchestrationSection() {
 	const savedCrews = useMemo(() => crewsDraftOf(preferences.crews), [preferences.crews]);
 	const saved: OrchestrationDraft = {
 		shown: preferences.showOrchestration, place: preferences.orchestrationPlace, answerers: preferences.crewAnswerers, agentFollowUpsOff, agentSignInKinds,
-		floor: preferences.planHoldPercent, reserve: preferences.orchestratorReservePercent, crews: savedCrews,
+		floor: preferences.planHoldPercent, reserve: preferences.orchestratorReservePercent, rounds: preferences.reviewRounds, crews: savedCrews,
 	};
 	const { draft, save, change, commit } = useDraftSection(saved);
 	const crews = useCrews(draft, preferences.crews);
@@ -162,12 +186,13 @@ export function OrchestrationSection() {
 			draft={draft}
 			queued={describeQueuedCount(Object.values(dispatches))}
 			saved={saved}
+			unasked={publishesUnasked(preferences.agentReviews)}
 			crews={crews}
 			save={save}
 			onEdit={edit => change(current => ({ ...current, ...edit }))}
 			onSave={() => void commit({
 				showOrchestration: draft.shown, orchestrationPlace: draft.place, crewAnswerers: draft.answerers, agentFollowUpsOff: draft.agentFollowUpsOff, agentSignInKinds: draft.agentSignInKinds,
-				planHoldPercent: draft.floor, orchestratorReservePercent: draft.reserve, ...(crews.changed ? { crews: crews.group.model.settings } : {}),
+				planHoldPercent: draft.floor, orchestratorReservePercent: draft.reserve, reviewRounds: draft.rounds, ...(crews.changed ? { crews: crews.group.model.settings } : {}),
 			})}
 			onOpenLink={url => void store.openLink(url)}
 		/>

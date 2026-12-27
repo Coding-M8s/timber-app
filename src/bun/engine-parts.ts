@@ -6,6 +6,8 @@ import type { TerminalSession } from "../shared/terminal";
 import { isRunningOrchestrator } from "../shared/orchestrator";
 import { type OrchestratorSwitchParts, type OrchestratorSwitchRunner, createOrchestratorSwitchRunner } from "../shared/orchestrator-switch-runner";
 import { type WorkerLimitParts, type WorkerLimitRunner, createWorkerLimitRunner } from "../shared/worker-limit-runner";
+import { publishesUnasked } from "../shared/review-loop";
+import { createReviewLoopRunner, type ReviewLoopParts, type ReviewLoopRunner } from "../shared/review-loop-runner";
 import { typedAgentIn } from "../shared/worker-limit";
 import { createHandoverChanges } from "./handover-changes";
 import { type DispatchParts, type DispatchRunner, createDispatchRunner } from "../shared/dispatch-runner";
@@ -182,7 +184,7 @@ const asleepIn = (repositories: ListParts["repositories"], sleeping: () => reado
  */
 export function createDispatches(
 	{ repositories, preferences, terminals }: Pick<ListParts, "repositories" | "preferences"> & Pick<SessionParts, "terminals">,
-	{ sleepingOrchestrators, usage, ...options }: Pick<DispatchParts, "sendBacks" | "saved" | "create" | "workflows" | "setupWait" | "tell" | "changed" | "setMergeBase" | "ready" | "elsewhere" | "listIssues" | "readIssueDetails" | "searchIssues" | "sleeping" | "arenas" | "updateIssue"> & {
+	{ sleepingOrchestrators, usage, ...options }: Pick<DispatchParts, "sendBacks" | "reviews" | "saved" | "create" | "workflows" | "setupWait" | "tell" | "changed" | "setMergeBase" | "ready" | "elsewhere" | "listIssues" | "readIssueDetails" | "searchIssues" | "sleeping" | "arenas" | "updateIssue"> & {
 		sleepingOrchestrators: () => readonly string[];
 		usage: Pick<UsageReader, "planFor" | "accountFor">;
 	},
@@ -218,6 +220,7 @@ export function createFollowUps(
 		type: (session, text, enter, settled) => terminals.followUp(session, text, enter, settled),
 		asleep: asleepIn(repositories, sleeping),
 		enabled: async () => (await preferences.load()).showOrchestration,
+		reviewing: async () => (await preferences.load()).reviewRounds > 0,
 		async rules() {
 			const { agentSignInKinds, agentFollowUpsOff } = await preferences.load();
 			return { agentSignInKinds, agentFollowUpsOff };
@@ -255,6 +258,7 @@ export function createWorkerLimits(
 		orchestrators: () => [...terminals.orchestratorAgents(), ...sleepingOrchestrators()],
 		sessions: worktree => terminals.followUpSessions(worktree),
 		typedAgent: worktree => terminals.list().some(session => typedAgentIn(session, worktree)),
+		reviewerIn: worktree => terminals.list().some(session => session.path === worktree && session.reviewer === true && session.state.kind === "running" && session.endedAgent === undefined),
 		asleep: asleepIn(repositories, sleeping),
 		close: session => terminals.close(session),
 		open: (request, brief) => terminals.open(request, { kind: "prompt", text: brief, brief: true }),
@@ -297,6 +301,31 @@ export function createOrchestratorSwitches(
 }
 
 /**
+ * The review loop over the list, the preferences, and the sessions of the parts above (see ../shared/review-loop-runner.ts).
+ */
+export function createReviewLoops(
+	{ repositories, preferences, terminals, crew }: Pick<ListParts, "repositories" | "preferences"> & Pick<SessionParts, "terminals" | "crew">,
+	{ sleepingOrchestrators, usage, ...options }: Pick<ReviewLoopParts, "saved" | "dispatch" | "followUps" | "workerLimits" | "readPullRequests" | "readReview" | "ready" | "elsewhere" | "tell"> & {
+		sleepingOrchestrators: () => readonly string[];
+		usage: Pick<UsageReader, "planFor" | "accountFor">;
+	},
+): ReviewLoopRunner {
+	return createReviewLoopRunner({
+		...options,
+		...listedRepositories(repositories),
+		known: async repository => await repositories.findKnown(repository) ?? repositories.find(repository),
+		...takeOverParts(preferences, terminals, usage),
+		orchestrators: () => [...terminals.orchestratorAgents(), ...sleepingOrchestrators()],
+		sessions: worktree => terminals.followUpSessions(worktree),
+		reviewers: () => terminals.list().filter(session => session.reviewer === true),
+		close: session => terminals.close(session),
+		open: (request, brief) => terminals.open(request, { kind: "prompt", text: brief, brief: true }),
+		questions: () => crew.questions(),
+		newId: () => crypto.randomUUID(),
+	});
+}
+
+/**
  * The orchestrator's plan over the list, the saved agents, and the sessions of the parts above (see ../shared/crew-plan-runner.ts). `usage` reads
  * the plan limits, as Dispatch does.
  */
@@ -318,6 +347,11 @@ export function createCrewPlans(
 		programOf: (executable, args, chosen) => terminals.commandProgram(executable, args, chosen),
 		signInKinds: async () => (await preferences.load()).agentSignInKinds,
 		implementer: async repository => roleFor((await preferences.load()).crews, repository, "implementer"),
+		reviewer: async repository => roleFor((await preferences.load()).crews, repository, "reviewer"),
+		async reviewing() {
+			const { reviewRounds, agentReviews } = await preferences.load();
+			return { rounds: reviewRounds, unasked: publishesUnasked(agentReviews) };
+		},
 		async defaultAgent(repository) {
 			const [{ agents }, locations, pick] = await Promise.all([preferences.load(), terminals.locateAgents(), repositories.agentOf(repository)]);
 			return defaultAgent(agents, locations, pick)?.name ?? null;

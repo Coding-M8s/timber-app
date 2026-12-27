@@ -1,0 +1,15 @@
+/*
+ * The review loop (issue 1245), under a worker's tile. The card's frame and
+ * notes are an agent's question's (./AgentQuestion.css), and the picker of a
+ * stronger model is a switch's (./WorkerLimit.css).
+ */
+
+/* Many open points scroll here; the board and the window keep their height. */
+.review-points {
+	position: relative;
+	max-height: 9em;
+	overflow: auto;
+	overflow-wrap: anywhere;
+	padding-left: 18px;
+	list-style: disc;
+}

@@ -242,6 +242,7 @@ function PlanForm({ repository, proposed, draft, write, from, read, off }: PlanF
 		<>
 			{proposed.goal !== "" && <p className="sheet-note">{proposed.goal}</p>}
 			<p className="sheet-note">{proposed.heard ? PLAN_TEXT.nothingYet : PLAN_TEXT.unheard}</p>
+			{proposed.review !== undefined && <p className="sheet-note">{proposed.review}</p>}
 			<ol className="plan-rows">
 				{rows.map((row, at) => <ProposedRow key={row.id} repository={repository} row={row} at={at} count={rows.length} off={off} from={from} read={read} {...rowControls(rows, at, change)} />)}
 			</ol>

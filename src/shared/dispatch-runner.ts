@@ -116,6 +116,8 @@ export interface DispatchParts extends QueueReadParts {
 	updateIssue(repository: string, key: string, update: IssueUpdate): Promise<IssueUpdateResult>;
 	/** Send the follow-ups that can go (issue 1239): a worker sent back takes a free place before a queued issue does. */
 	sendBacks?(repository: string): Promise<void>;
+	/** Start the reviews that can go (issue 1245): a reviewer takes a free place before a queued issue does. */
+	reviews?(repository: string): Promise<void>;
 	/** The time, and the timer that looks at a held plan again. The system's by default; tests stand in. */
 	clock?: DispatchClock;
 }
@@ -209,6 +211,8 @@ export interface DispatchRunner {
 	 * Answers null with no place free. A worktree with no worker holds none.
 	 */
 	takeOver(repository: string, worktree: string): Promise<TakeOverPlace | null>;
+	/** Claim a place for a worktree's reviewer (issue 1245). Answers what gives the claim up, or null when none is free. */
+	review(repository: string, worktree: string): Promise<(() => void) | null>;
 	/** A worker's agent started a turn or ended one: one sent back gives its place up at the end of its turn. */
 	turn(repository: string, worktree: string, turn: AgentTurn): void;
 	/** Read what became of the races of a repository (issue 1244), as after a pick. */
@@ -246,6 +250,8 @@ interface Line {
 	pending: Set<string>;
 	/** The workers being given a place for a follow-up, until it is saved. */
 	claims: Set<string>;
+	/** The worktrees being given a place for a reviewer (issue 1245), until its session is open. */
+	reviewing: Set<string>;
 	/** What the waiting issues wait for should be read again. */
 	due: boolean;
 	/** Why each queued issue Dispatch does not start is held (issue 1232), by `taskKey`, or null to judge the queue again. */
@@ -343,7 +349,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 
 	const lineOf = (repository: string): Line => {
 		const line = lines.get(repository) ?? {
-			failures: [], current: null, now: [], dropped: [], unsaved: [], pulls: new Map(), seen: new Set(), pending: new Set(), claims: new Set(), due: false, held: null, low: new Map(), unknown: new Set(), wake: null, working: false, again: false, gone: false, told: "", settling: Promise.resolve(),
+			failures: [], current: null, now: [], dropped: [], unsaved: [], pulls: new Map(), seen: new Set(), pending: new Set(), claims: new Set(), reviewing: new Set(), due: false, held: null, low: new Map(), unknown: new Set(), wake: null, working: false, again: false, gone: false, told: "", settling: Promise.resolve(),
 		};
 		lines.set(repository, line);
 		return line;
@@ -353,9 +359,15 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	const holds = (line: Line, live: ReadonlySet<string>, { worktree, place, back }: DispatchedWorker) =>
 		line.claims.has(worktree) || ((back !== undefined || !line.pulls.has(worktree)) && (place !== undefined || live.has(worktree) || line.pending.has(worktree)));
 
-	/** How many places are taken, by workers and by the worktree being made. */
-	const takenBy = (line: Line, live: ReadonlySet<string>, workers: readonly DispatchedWorker[]) =>
-		[...workers, ...line.unsaved].filter(worker => holds(line, live, worker)).length + (line.current === null ? 0 : placesOf(line.current));
+	/** The worktrees a reviewer has a place in: one that runs, or is being started. */
+	const reviewersIn = (repository: string, line: Line) => new Set([
+		...line.reviewing,
+		...parts.sessions().filter(session => session.repository === repository && session.reviewer === true && session.state.kind === "running" && session.endedAgent === undefined).map(({ path }) => path),
+	]);
+
+	/** How many places are taken, by workers, by reviewers, and by the worktree being made. */
+	const takenBy = (repository: string, line: Line, live: ReadonlySet<string>, workers: readonly DispatchedWorker[]) =>
+		[...workers, ...line.unsaved].filter(worker => holds(line, live, worker)).length + reviewersIn(repository, line).size + (line.current === null ? 0 : placesOf(line.current));
 
 	/** The workflow an issue names, as listed now, or null. */
 	const workflowNamed = (list: WorkflowList | null, name: string | null): Workflow | null => list?.ok ? list.workflows.find(candidate => candidate.name === name) ?? null : null;
@@ -513,7 +525,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		// One its plan holds takes no place either, until Start now is pressed on it.
 		const rest = (current === null ? queue : without(queue, current)).filter(issue => !held.has(taskKey(issue)) && (!line.low.has(taskKey(issue)) || has(line.now, issue)));
 		const now = on ? line.now.flatMap(ref => rest.find(issue => sameTask(issue, ref)) ?? []) : [];
-		const taken = takenBy(line, live, saved.workers);
+		const taken = takenBy(repository, line, live, saved.workers);
 		const free = saved.limit - taken - now.reduce((sum, issue) => sum + placesOf(issue), 0);
 		const { ready, waits } = inTurn(on ? rest.filter(issue => !has(now, issue) && waitsForNothing(issue)) : [], free, saved.limit);
 		return { ...saved, queue, taken, next: [...now, ...ready], waits, held };
@@ -553,7 +565,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		const listed = (await parts.known(repository))?.worktrees ?? [];
 		// Nothing is awaited between the two reads: a session put to sleep or woken is in one of them throughout.
 		const asleep = new Set(parts.sleeping());
-		const running = parts.sessions().filter(session => session.repository === repository && session.kind === "agent" && session.state.kind === "running");
+		const running = parts.sessions().filter(session => session.repository === repository && session.kind === "agent" && session.reviewer !== true && session.state.kind === "running");
 		return new Set([...running, ...listed.filter(worktree => asleep.has(worktree.id))].map(({ path }) => path));
 	}
 
@@ -856,7 +868,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		const { saved, live, line, worker } = await workerAt(repository, worktree);
 		const keeps = worker === undefined || worker.back !== undefined || (worker.place !== undefined && !line.pulls.has(worktree));
 		if (keeps) return { undo: async () => {} };
-		if (!holds(line, live, worker) && takenBy(line, live, saved.workers) >= saved.limit) return null;
+		if (!holds(line, live, worker) && takenBy(repository, line, live, saved.workers) >= saved.limit) return null;
 		line.claims.add(worktree);
 		const again = (kept: SavedDispatches) => worker.delegated === undefined ? kept : { ...kept, crewPlan: withWorkerAgain(kept.crewPlan ?? noCrewPlan(), worker.delegated) };
 		try {
@@ -873,11 +885,24 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		};
 	}
 
+	/** Claim a place for a worktree's reviewer. Answers what gives the claim up, or null when none is free. */
+	async function review(repository: string, worktree: string): Promise<(() => void) | null> {
+		// Nothing is awaited from here until the place is claimed, so two never take the last one.
+		const { saved, live, line } = await workerAt(repository, worktree);
+		if (takenBy(repository, line, live, saved.workers) >= saved.limit) return null;
+		line.reviewing.add(worktree);
+		void tell(repository);
+		return () => {
+			line.reviewing.delete(worktree);
+			pump(repository);
+		};
+	}
+
 	async function takeOver(repository: string, worktree: string): Promise<TakeOverPlace | null> {
 		// Nothing is awaited from here until the place is claimed, so two never take the last one.
 		const { saved, live, line, worker } = await workerAt(repository, worktree);
 		if (worker === undefined) return { started: async () => {}, failed: async () => {}, undo: async () => {} };
-		if (!holds(line, live, worker) && takenBy(line, live, saved.workers) >= saved.limit) return null;
+		if (!holds(line, live, worker) && takenBy(repository, line, live, saved.workers) >= saved.limit) return null;
 		// One beside its pull request holds its place as a worker sent back does.
 		const back = line.pulls.has(worktree) ? { back: "sent" as const } : {};
 		line.claims.add(worktree);
@@ -1082,6 +1107,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		while (parts.ready() && !line.gone) {
 			// Before the next queued issue, also with a place freed while the last one was made.
 			await parts.sendBacks?.(repository).catch(() => {});
+			await parts.reviews?.(repository).catch(() => {});
 			read = await readDue(repository, line) ?? read;
 			const { next: [issue], waits } = await look(repository);
 			// A race that waits for places has its plans judged now, so none are kept empty for one they hold.
@@ -1293,6 +1319,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		said,
 		sendBack,
 		takeOver,
+		review,
 		turn(repository, worktree, turn) {
 			// What could not be saved is put right when the agent ends.
 			void heardTurn(repository, worktree, turn).catch(() => {});
@@ -1315,7 +1342,8 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 				agents.set(id, session.repository);
 				pump(session.repository);
 			}
-			const over = endedBy(session);
+			// A reviewer beside a worker is not the agent its failure waits for.
+			const over = session.reviewer === true ? [] : endedBy(session);
 			const line = lines.get(session.repository);
 			if (line === undefined) return;
 			const kept = line.failures.filter(failure => !("worktree" in failure) || failure.worktree !== session.path || !over.includes(failure.kind));

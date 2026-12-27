@@ -439,6 +439,7 @@ export function sessionOf(id: string, request: OpenTerminalRequest, worktree: Wo
 		...(start.program !== null ? { program: start.program } : {}),
 		...(chop?.kind === "prompt" ? { prompt: { state: "pending" as const, ...(chop.review ? { what: "review" as const } : {}) } } : {}),
 		...(parts.orchestrator ? { orchestrator: true as const } : {}),
+		...(request.reviewer === true ? { reviewer: true as const } : {}),
 	};
 }
 
@@ -528,7 +529,7 @@ export function createMockTerminals(
 	/** A running terminal, agent, or multiplexer session as the save keeps it, or null for any other. */
 	function liveOf(acted: Acted): LiveSession | null {
 		const { session } = acted;
-		if (session.state.kind !== "running" || (session.kind !== "terminal" && session.kind !== "agent" && session.kind !== "multiplexer")) return null;
+		if (session.state.kind !== "running" || session.reviewer === true || (session.kind !== "terminal" && session.kind !== "agent" && session.kind !== "multiplexer")) return null;
 		// A workflow's own agent keeps its chip's name when it sleeps as typed, as the main process has it.
 		const name = acted.renamed || acted.workflow !== null ? session.name : null;
 		const live: LiveSession = { ...orchestratorMark(session.orchestrator), id: session.id, worktree: session.worktree, kind: session.kind, agent: acted.agent, ...acted.choice, conversation: acted.conversation, name, restored: acted.restored, ...(session.kind === "multiplexer" ? { multiplexer: acted.launchName } : {}) };
@@ -953,7 +954,7 @@ export function createMockTerminals(
 
 	/** The agents running in a worktree, the newest first, as `TerminalSessions.followUpSessions` answers. */
 	const followUpSessions = (worktreePath: string): FollowUpSession[] => [...sessions.values()]
-		.filter(acted => runsItsAgent(acted) && acted.session.path === worktreePath)
+		.filter(acted => runsItsAgent(acted) && acted.session.path === worktreePath && acted.session.reviewer !== true)
 		.reverse()
 		.map(acted => ({ id: acted.session.id, agent: acted.session.program ?? null, name: acted.agent, conversation: acted.conversation, block: blockOf(acted), state: acted.records.root()?.state ?? null, worked: acted.marks.worked, asks: acted.records.root()?.state === "blocked" || acted.records.children().some(child => child.state === "blocked"), ...(acted.choice.model === undefined ? {} : { model: acted.choice.model }) }));
 

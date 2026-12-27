@@ -17,7 +17,7 @@ import { FILE_OPENS_LABELS, FILE_OPENS_TEXT } from "./file-opens-format";
 import { CREWS_TEXT } from "./crews-format";
 import { LINE_BLAME_TEXT } from "./line-blame-format";
 import { AGENT_RULES_TEXT, followUpsLabel, signInLabel } from "./agent-rules-format";
-import { CREW_ANSWERERS_TEXT, ORCHESTRATION_SETTINGS_TEXT, PLAN_HOLD_TEXT } from "./orchestration-format";
+import { CREW_ANSWERERS_TEXT, ORCHESTRATION_SETTINGS_TEXT, PLAN_HOLD_TEXT, REVIEW_LOOP_SETTINGS_TEXT } from "./orchestration-format";
 import { PHONE_GROUPS } from "./phone-settings-format";
 import { SPEECH_TEXT } from "./speech-format";
 import { COMPOSITING_TEXT } from "./rendering-format";
@@ -131,6 +131,8 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 		{ label: PLAN_HOLD_TEXT.group, keywords: ["usage", "queue", "hold"] },
 		{ label: PLAN_HOLD_TEXT.floor, group: PLAN_HOLD_TEXT.group, keywords: ["usage", "queue", "percent"] },
 		{ label: PLAN_HOLD_TEXT.reserve, group: PLAN_HOLD_TEXT.group, keywords: ["reserve", "percent"] },
+		{ label: REVIEW_LOOP_SETTINGS_TEXT.group, keywords: ["reviewer", "rounds", "review"] },
+		{ label: REVIEW_LOOP_SETTINGS_TEXT.rounds, group: REVIEW_LOOP_SETTINGS_TEXT.group, keywords: ["limit", "off", "loop"] },
 		{ label: CREW_ANSWERERS_TEXT.group, keywords: ["ask", "crew", "answer"] },
 		{ label: CREW_ANSWERERS_TEXT.legend, group: CREW_ANSWERERS_TEXT.group, keywords: ["ask", "question", "orchestrator", "you"] },
 		{ label: CREWS_TEXT.group, keywords: ["crew", "role", "roles", "orchestrator", "implementer", "reviewer", "default crew", "model", "effort", "label", "label rule", "rules by label", "fallback", "limit", "take over"] },

@@ -47,6 +47,7 @@ async function scene(options: { limit?: number; results?: Record<string, Promise
 		ready: () => state.ready,
 		elsewhere: () => state.elsewhere,
 		enabled: async () => state.enabled,
+		reviewing: async () => true,
 		rules: async () => ({ agentSignInKinds: {}, agentFollowUpsOff: state.followUpsOff as never }),
 		newId: () => `f${ids += 1}`,
 		tell: list => void told.push(list),

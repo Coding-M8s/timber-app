@@ -22,7 +22,7 @@ async function scene() {
 	const closed: string[] = [];
 	const told: WorkerLimitList[] = [];
 	const questions: CrewQuestion[] = [];
-	const state = { asleep: false, typed: false, ready: true, elsewhere: null as string | null, openFails: null as string | null };
+	const state = { reviewer: false, asleep: false, typed: false, ready: true, elsewhere: null as string | null, openFails: null as string | null };
 	/** What the pull request read answers for the worktree, and what happens while the reports are saved. */
 	const pull = { outcome: "none" as "none" | "failed" };
 	const hooks = { saving: () => {} };
@@ -45,6 +45,7 @@ async function scene() {
 		ready: () => true,
 		elsewhere: () => null,
 		enabled: async () => true,
+		reviewing: async () => true,
 		rules: async () => ({ agentSignInKinds: {}, agentFollowUpsOff: [] }),
 		newId: () => `f${ids += 1}`,
 		tell: () => {},
@@ -78,6 +79,7 @@ async function scene() {
 		orchestrators: () => [],
 		sessions: worktree => running.get(worktree) ?? [],
 		typedAgent: () => state.typed,
+		reviewerIn: () => state.reviewer,
 		asleep: async () => state.asleep,
 		async close(id) {
 			closed.push(id);
@@ -459,5 +461,40 @@ describe("an approved plan that names who takes over", () => {
 		await one.dispatch.parts.saved.change(REPOSITORY, saved => ({ ...saved, crewPlan: { ...saved.crewPlan!, paused: true } }));
 		await one.runner.look(REPOSITORY);
 		expect(one.opened).toEqual([]);
+	});
+});
+
+describe("a stronger model for a worker a review did not pass", () => {
+	const review = "1. [issue] src/parser.ts Still open";
+
+	test("the same agent goes on with another model in the same worktree, with no limit", async () => {
+		const one = await scene();
+		expect(await one.runner.handOverTo(REPOSITORY, WORKTREE, { agent: "Codex", model: "stronger" }, review)).toEqual({ outcome: "done" });
+		expect(one.closed).toEqual(["id Codex"]);
+		expect(one.opened).toHaveLength(1);
+		expect(one.opened[0]!.request).toMatchObject({ worktree: WORKTREE, agent: "Codex", model: "stronger" });
+		expect(one.opened[0]!.brief).toContain("whose changes a review did not pass");
+		expect(one.opened[0]!.brief).toContain(review);
+		expect(one.record()!.history.map(each => [each.agent, each.model])).toEqual([["Codex", undefined], ["Codex", "stronger"]]);
+	});
+
+	test("a switch of the same agent cut short is not taken for one that happened", async () => {
+		const one = await scene();
+		await one.dispatch.parts.saved.change(REPOSITORY, saved => ({
+			...saved, switches: [{ worktree: WORKTREE, history: [{ agent: "Codex", provider: "openai", account: "codex" }], pending: { to: { agent: "Codex" }, handover: "Go on.", from: "id Codex" } }],
+		}));
+		await one.runner.look(REPOSITORY);
+		await settle();
+		// Forgotten as a switch that never happened, not counted as a second agent.
+		expect(one.record()).toBeUndefined();
+	});
+});
+
+describe("a worker a reviewer reads", () => {
+	test("is not switched while the reviewer runs", async () => {
+		const one = await scene();
+		one.state.reviewer = true;
+		expect((await one.runner.handOverTo(REPOSITORY, WORKTREE, { agent: "Codex", model: "stronger" }, "Open.")).outcome).toBe("refused");
+		expect([one.closed, one.opened]).toEqual([[], []]);
 	});
 });

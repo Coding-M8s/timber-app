@@ -81,6 +81,13 @@ export interface TerminalSession {
 	 * as the orchestrator. Left out for every other session.
 	 */
 	orchestrator?: true;
+	/**
+	 * Set on the review loop's reviewer (issue 1245), an agent session beside
+	 * a worker in its worktree. It is not the worktree's agent: nothing is
+	 * typed to it for the worker, and it is not saved. Left out for every other
+	 * session.
+	 */
+	reviewer?: true;
 	state: TerminalState;
 	/**
 	 * What the program in the session last reported about itself through the
@@ -228,6 +235,8 @@ export interface OpenTerminalRequest {
 	 * never from the request. Left out for the shell.
 	 */
 	agent?: string;
+	/** Set by the app alone, on the review loop's reviewer (issue 1245): see `TerminalSession.reviewer`. */
+	reviewer?: true;
 	/**
 	 * The model and effort level chosen for the agent (issue 1226), added to
 	 * its command as `applyModelChoice` in ./agent-model.ts does. Only with

@@ -13,6 +13,7 @@ import {
 } from "./follow-up";
 import type { Repository } from "./model";
 import type { PullRequestList } from "./pull-requests";
+import { loopOf, withReviewMessageRemoved } from "./review-loop";
 import { createTurns } from "./turns";
 
 /**
@@ -50,6 +51,8 @@ export interface FollowUpParts extends CheckReturnParts {
 	elsewhere(): string | null;
 	/** Whether Orchestration is on: with it off no card shows a message, so none is typed. */
 	enabled(): Promise<boolean>;
+	/** Whether the review loop is on: with it off a review's points are not typed by themselves. */
+	reviewing(): Promise<boolean>;
 	rules(): Promise<AgentRuleChoices>;
 	newId(): string;
 	tell(list: FollowUpList): void;
@@ -102,6 +105,7 @@ interface Press {
 interface Sources {
 	saved: SavedDispatches;
 	choices: AgentRuleChoices;
+	reviewing: boolean;
 }
 
 /** Where one follow-up stands: the session to type it into, or why it waits. */
@@ -155,6 +159,24 @@ export async function whyNoChange(parts: Pick<FollowUpParts, "includes" | "elsew
 	return await parts.includes(repository) ? parts.elsewhere() : "That repository is not in this app's list.";
 }
 
+/** A press on a worker's card: refused where this copy may change nothing, else applied in the repository's turn, and looked at after. */
+export async function pressedIn<Answer>({ parts, turn, repository, refused, apply, after }: {
+	parts: Pick<FollowUpParts, "includes" | "elsewhere">;
+	turn: <Value>(repository: string, run: () => Promise<Value>) => Promise<Value>;
+	repository: string;
+	refused: (message: string) => Answer;
+	apply: () => Promise<Answer>;
+	after: () => Promise<void>;
+}): Promise<Answer> {
+	const why = await whyNoChange(parts, repository);
+	if (why !== null) return refused(why);
+	return turn(repository, async () => {
+		const answer = await apply().catch((error: unknown) => refused(messageOf(error)));
+		await after();
+		return answer;
+	});
+}
+
 /** What a press of Send lets through: the message as it now is. */
 function released({ held: _held, sending: _sending, problem: _problem, notBefore: _notBefore, ask, ...entry }: FollowUp): FollowUp {
 	return entry.from !== "person" || ask !== undefined ? { ...entry, approved: true } : entry;
@@ -177,15 +199,16 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 	const change = (repository: string, next: (saved: SavedDispatches) => SavedDispatches) => parts.saved.change(repository, next);
 
 	const sources = async (repository: string): Promise<Sources> => {
-		const [saved, choices] = await Promise.all([parts.saved.read(repository), parts.rules()]);
-		return { saved, choices };
+		const [saved, choices, reviewing] = await Promise.all([parts.saved.read(repository), parts.rules(), parts.reviewing()]);
+		return { saved, choices, reviewing };
 	};
 
 	const problemOf = ({ id, sending, problem }: FollowUp): FollowUpProblem | undefined => problem ?? (sending === true && !inFlight.has(id) ? "quit" : undefined);
 
-	/** Why a message of the orchestrator's or the app's waits, or null when the app may type it. */
-	function whyNeedsPress({ saved, choices }: Sources, entry: FollowUp, session: FollowUpSession): string | null {
+	/** Why a message the person did not write waits for them, or null when the app may type it. */
+	function whyNeedsPress({ saved, choices, reviewing }: Sources, entry: FollowUp, session: FollowUpSession): string | null {
 		if (entry.from === "person" || entry.approved === true) return null;
+		if (entry.from === "review" && !reviewing) return "The review loop is off.";
 		if (entry.ask !== undefined) return entry.ask.why;
 		if (saved.crewPlan?.paused === true) return PAUSED;
 		return whyOutsidePlan(saved, entry.worktree, session.name ?? "")
@@ -206,11 +229,13 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 	/** Why it waits whoever runs in its worktree, when only a press lets it go now, or null. */
 	function heldBack({ saved }: Sources, entry: FollowUp, press: Press | null): Standing | null {
 		if (entry.held === true) return { reason: FOLLOW_UP_WAITS.held, send: "send" };
+		if (press !== null) return null;
 		// It holds no other back: the person may want something said before the reset.
-		if (press === null && early(entry)) return { reason: FOLLOW_UP_WAITS.reset, send: "send" };
+		if (early(entry)) return { reason: FOLLOW_UP_WAITS.reset, send: "send" };
 		// A check typed into a worker that waits for its reset would start a turn, and that drops the wait.
-		if (press === null && entry.from === "checks" && hasResetWait(followUpsOf(saved), entry.worktree)) return { reason: FOLLOW_UP_WAITS.reset, send: "send" };
-		return null;
+		if (entry.from === "checks" && hasResetWait(followUpsOf(saved), entry.worktree)) return { reason: FOLLOW_UP_WAITS.reset, send: "send" };
+		// A review reads what is there now, so what would start a turn by itself waits for it.
+		return entry.from !== "person" && loopOf(saved, entry.worktree)?.state.kind === "reviewing" ? { reason: FOLLOW_UP_WAITS.review, send: "send" } : null;
 	}
 
 	async function standing(repository: string, from: Sources, entry: FollowUp, press: Press | null): Promise<Standing> {
@@ -419,7 +444,7 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 			if (problem !== null) return refused(problem);
 		}
 		await change(repository, saved => {
-			if (request.kind === "remove") return answered(changed(saved, entry.id, () => null), entry, crewRefusalFile(entry.id, "The person removed it."));
+			if (request.kind === "remove") return withReviewMessageRemoved(answered(changed(saved, entry.id, () => null), entry, crewRefusalFile(entry.id, "The person removed it.")), entry);
 			if (request.kind === "send") return answered(changed(saved, entry.id, released), entry, crewReplyFile(entry.id, {}));
 			return changed(saved, entry.id, current => edited(current, request));
 		});

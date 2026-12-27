@@ -7,6 +7,7 @@ import type { SavedDispatches } from "./dispatch-queue";
 import { type DispatchClock, SYSTEM_CLOCK } from "./dispatch-runner";
 import { FOLLOW_UP_LIMIT, FOLLOW_UP_WAITS, type FollowUp, type FollowUpAnswer, type FollowUpSession, type FollowUpTarget, hasResetWait } from "./follow-up";
 import type { CheckRun, PullRequest, PullRequestEntry, PullRequestList } from "./pull-requests";
+import { loopOf } from "./review-loop";
 import { takenOverBy } from "./worker-limit";
 
 /**
@@ -287,7 +288,7 @@ export function createCheckReturns(host: CheckReturnHost) {
 		background = await parts.backgroundFetches();
 		if (!background || await host.whyNothingGoes() !== null) return;
 		const [saved, choices] = await Promise.all([host.read(repository), host.rules()]);
-		const waiting = followUpsOf(saved).filter(entry => entry.from === "checks" && entry.held !== true && !mayBeTyped(entry) && !hasResetWait(followUpsOf(saved), entry.worktree) && host.sessions(entry.worktree).length > 0);
+		const waiting = followUpsOf(saved).filter(entry => entry.from === "checks" && entry.held !== true && !mayBeTyped(entry) && !hasResetWait(followUpsOf(saved), entry.worktree) && loopOf(saved, entry.worktree)?.state.kind !== "reviewing" && host.sessions(entry.worktree).length > 0);
 		if (waiting.some(entry => gate(repository, entry) !== null)) ask(repository);
 		if (timers.has(repository) || (waiting.length === 0 && !candidates(repository, saved, choices).some(stillComing))) return;
 		timers.set(repository, clock.later(CHECK_READ_MILLISECONDS, () => {

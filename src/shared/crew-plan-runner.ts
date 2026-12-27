@@ -1,4 +1,5 @@
 import { type AgentSetting, findAgent } from "./agent";
+import { reviewPlanNote, reviewerCommand, snapshotOf, whyNoReviewer } from "./review-loop";
 import { choiceOf } from "./agent-model";
 import { type AgentSignInKinds, whyAgentMayNot } from "./agent-rules";
 import type { AgentId } from "./agent-registry";
@@ -11,7 +12,7 @@ import {
 } from "./crew-plan";
 import { handedOutRow, plannedNames, whyOutsidePlan, workerOfTask } from "./crew-outside-plan";
 import { fallbackProblem, takenOverBy } from "./worker-limit";
-import type { CrewRole } from "./crews";
+import type { CrewRole, Role } from "./crews";
 import { type DispatchFailure, type DispatchState, type DispatchTask, type DispatchedWorker, workerAnswer, worktreeOfIssue } from "./dispatch";
 import { type ProgramOf, savedCommand } from "./dispatch-offer";
 import type { DispatchRunner, DispatchParts } from "./dispatch-runner";
@@ -58,6 +59,10 @@ export interface CrewPlanParts {
 	followUpsOff(): Promise<readonly AgentId[]>;
 	/** The repository's crew's implementer, or null. */
 	implementer(repository: string): Promise<CrewRole | null>;
+	/** The review loop's limit and whether its reviewer publishes without asking (issue 1245). */
+	reviewing(): Promise<{ rounds: number; unasked: boolean }>;
+	/** The repository's crew's reviewer, or null. */
+	reviewer(repository: string): Promise<Role | null>;
 	/** The name of the repository's default agent, or null when there is none. */
 	defaultAgent(repository: string): Promise<string | null>;
 	trackers(repository: string): Promise<IssueTrackers>;
@@ -173,9 +178,10 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 
 	async function viewOf(repository: string): Promise<CrewPlanView> {
 		const { proposed, approved, asks, paused } = await readPlan(repository);
+		const review = proposed?.reviewer === undefined ? null : await reviewNote(proposed.reviewer);
 		return structuredClone({
 			repository, paused: paused === true, deciding: deciding.has(repository),
-			proposed: proposed === undefined ? null : { ...proposed, heard: parts.has(proposed.session) },
+			proposed: proposed === undefined ? null : { ...proposed, heard: parts.has(proposed.session), ...(review === null ? {} : { review }) },
 			approved: approved ?? null, asks,
 		});
 	}
@@ -195,6 +201,24 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		const [agents, kinds] = await Promise.all([parts.agents(), parts.signInKinds()]);
 		return { agents, kinds, programOf: parts.programOf };
 	};
+
+	/** Who reviews a proposed plan's tasks: the crew's reviewer while it is saved, else the default agent. Null with the loop off. */
+	async function reviewerOf(repository: string): Promise<Role | null> {
+		if ((await parts.reviewing()).rounds === 0) return null;
+		const [role, agents] = await Promise.all([parts.reviewer(repository), parts.agents()]);
+		if (role !== null && findAgent(agents, role.agent) !== null) return snapshotOf(role);
+		const usual = await parts.defaultAgent(repository);
+		return usual === null ? null : { agent: usual };
+	}
+
+	/** What a proposed plan's card says of its review, or null with the loop off. */
+	async function reviewNote(reviewer: Role): Promise<string | null> {
+		const [{ rounds, unasked }, from] = await Promise.all([parts.reviewing(), rules()]);
+		if (rounds === 0) return null;
+		const note = reviewPlanNote(reviewerCommand(reviewer, from.agents) ?? reviewer.agent, rounds, unasked);
+		const why = whyNoReviewer(reviewer, from);
+		return why === null ? note : `${note} Timber cannot start it by itself: ${why}`;
+	}
 
 	/** The agent a task starts on when none is named: the crew's implementer while it is saved, else the default agent. */
 	async function fallback(repository: string, agents: readonly AgentSetting[]): Promise<Pick<CrewRow, "agent" | "model" | "effort">> {
@@ -234,7 +258,8 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		const read = parsePlanFile(text);
 		if (!read.ok) return no(read.reason);
 		const rows = await rowsOf(caller.repository, read.value.tasks);
-		const proposed: ProposedPlan = { id, session: caller.session, goal: read.value.goal, rows, revision: 0 };
+		const reviewer = await reviewerOf(caller.repository);
+		const proposed: ProposedPlan = { id, session: caller.session, goal: read.value.goal, rows, revision: 0, ...(reviewer === null ? {} : { reviewer }) };
 		await change(caller.repository, saved => {
 			const old = saved.proposed;
 			const next = old === undefined ? saved : withCrewReply(saved, old, crewRefusalFile(old.id, REPLACED));
@@ -717,7 +742,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 	}
 
 	async function facts(repository: string, left: string | null): Promise<LeadFacts> {
-		const [now, saved] = await Promise.all([statusOf(repository), parts.saved.read(repository)]);
+		const [now, saved, { rounds }] = await Promise.all([statusOf(repository), parts.saved.read(repository), parts.reviewing()]);
 		const plan = planOf(saved);
 		const workers = [...(plan.approved?.rows ?? []).flatMap(row => rowWorker(row) ?? []), ...now.workers.map(each => each.worker)];
 		const questions = parts.questions().filter(question => question.repository === repository).flatMap(question => {
@@ -730,6 +755,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 			goal: plan.approved?.goal ?? plan.proposed?.goal ?? "",
 			paused: plan.paused === true,
 			proposed: plan.proposed !== undefined,
+			reviewed: rounds > 0 && plan.approved?.reviewer !== undefined,
 			questions,
 			decisions: plan.replies.filter(reply => reply.session === left).flatMap(reply => decisionIn(reply.text) ?? []),
 			waiting: [
@@ -780,7 +806,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 			if (problem !== null) return { ok: false, reason: `${row.title}: ${problem}` };
 		}
 		// Said before anything is made: the orchestrator could not read a longer one.
-		const reply = crewReplyFile(proposed.id, { decision: "changed", text: approvedPlanText({ goal: proposed.goal, rows: read.value }) });
+		const reply = crewReplyFile(proposed.id, { decision: "changed", text: approvedPlanText({ ...proposed, rows: read.value }) });
 		if (new TextEncoder().encode(reply).length > CREW_PLAN_BYTE_LIMIT) return { ok: false, reason: "The plan is too long to send back to the orchestrator. Shorten the briefs." };
 		return { ok: true, rows: read.value };
 	}
@@ -796,7 +822,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		await tell(repository);
 		const why = await makeIssues(repository, proposed.id, rows, whyNot);
 		if (why !== null) return refused(why);
-		const approved = { id: proposed.id, goal: proposed.goal, rows };
+		const approved = { id: proposed.id, goal: proposed.goal, rows, ...(proposed.reviewer === undefined ? {} : { reviewer: proposed.reviewer }) };
 		const text = crewReplyFile(proposed.id, { decision: changed || made ? "changed" : "approved", text: approvedPlanText(approved) });
 		await change(repository, plan => {
 			const { proposed: _done, ...rest } = plan;

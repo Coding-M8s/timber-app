@@ -50,14 +50,18 @@ export interface WorkerHandover {
 	committed: readonly string[];
 	/** What it asked and nobody answered yet. */
 	questions: readonly string[];
+	/** The open points of a review it did not pass (issue 1245). With it, the agent did not stop at a limit. */
+	review?: string;
 }
 
 const listed = (lines: readonly string[]) => lines.join("\n");
 
-export function workerHandover({ from, brief, report, commits, committed, uncommitted, questions }: WorkerHandover): string {
+export function workerHandover({ from, brief, report, commits, committed, uncommitted, questions, review }: WorkerHandover): string {
+	const stopped = review === undefined ? "which stopped at its plan limit" : "whose changes a review did not pass";
 	return composeHandover(
-		`You take over this worktree from ${from}, which stopped at its plan limit. You do not have its conversation. Its changes are here: look at them before you change anything, and go on from them.`,
+		`You take over this worktree from ${from}, ${stopped}. You do not have its conversation. Its changes are here: look at them before you change anything, and go on from them.`,
 		[
+			{ title: "Still open from the review", text: review ?? "" },
 			{ title: "The task", text: brief },
 			{ title: "Its last report", text: report ?? "It left no report." },
 			{ title: "Commits on the branch", text: listed(commits) },

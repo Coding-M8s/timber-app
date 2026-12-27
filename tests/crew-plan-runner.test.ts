@@ -36,7 +36,7 @@ function scene(options: SceneOptions = {}) {
 	const alive = new Set(["orchestrator"]);
 	// Who may answer the questions, whether the orchestrator runs, and what it answered.
 	const asking = { answerers: "both" as CrewAnswerers, runs: true, session: "orchestrator", answers: [] as [string, string, string][] };
-	const state = { implementer: options.implementer ?? null, defaultAgent: "Codex" as string | null, defaultTracker: "github" as const };
+	const state = { implementer: options.implementer ?? null, defaultAgent: "Codex" as string | null, defaultTracker: "github" as const, reviewRounds: 0 };
 	// Where each `send` went, and the agents it is judged by, changed by a test.
 	const sent: OrchestratorFollowUp[] = [];
 	const running = { sessions: new Map<string, FollowUpSession[]>(), asleep: false, followUpsOff: [] as AgentId[], fails: null as string | null };
@@ -51,6 +51,8 @@ function scene(options: SceneOptions = {}) {
 		signInKinds: async () => (await dispatch.parts.preferences()).agentSignInKinds,
 		implementer: async () => state.implementer,
 		defaultAgent: async () => state.defaultAgent,
+		reviewer: async () => null,
+		reviewing: async () => ({ rounds: state.reviewRounds, unasked: false }),
 		trackers: async () => ({ ok: true, defaultTracker: state.defaultTracker, available: ["github"], githubRepository: null, githubProject: null }),
 		async createIssue(_repository, request) {
 			issues.push(request);
@@ -127,6 +129,35 @@ async function approved(tasks: object[] = [TASK], options: SceneOptions = {}) {
 	expect(await one.approve(proposed.id)).toEqual({ outcome: "done" });
 	return one;
 }
+
+describe("the review of a plan's tasks", () => {
+	test("who reviews is shown before approval and approved with the plan", async () => {
+		const one = scene();
+		one.state.reviewRounds = 3;
+		const { proposed } = await one.propose(TASK);
+		expect(proposed.reviewer).toEqual({ agent: "Codex" });
+		expect(proposed.review).toContain("up to 3 times");
+		expect(proposed.review).toContain("asks you in its terminal");
+		expect(await one.approve(proposed.id)).toEqual({ outcome: "done" });
+		expect((await one.view()).approved!.reviewer).toEqual({ agent: "Codex" });
+		expect(approvedPlanText((await one.view()).approved!)).toContain("do not send review points yourself");
+	});
+
+	test("an orchestrator that takes over hears of the review only while the loop is on", async () => {
+		const one = scene();
+		one.state.reviewRounds = 3;
+		const { proposed } = await one.propose(TASK);
+		await one.approve(proposed.id);
+		expect((await one.crew.facts(REPOSITORY, null)).reviewed).toBe(true);
+		one.state.reviewRounds = 0;
+		expect((await one.crew.facts(REPOSITORY, null)).reviewed).toBe(false);
+	});
+
+	test("with the loop off the plan names no reviewer", async () => {
+		const { proposed } = await scene().propose(TASK);
+		expect([proposed.reviewer, proposed.review]).toEqual([undefined, undefined]);
+	});
+});
 
 describe("a proposed plan", () => {
 	test("shows on the board with its agents filled in, and makes and starts nothing", async () => {

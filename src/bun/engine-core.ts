@@ -22,6 +22,7 @@ import type { CommitHistory } from "./commit-history";
 import type { DispatchRunner } from "../shared/dispatch-runner";
 import type { FollowUpRunner } from "../shared/follow-up-runner";
 import type { OrchestratorSwitchRunner } from "../shared/orchestrator-switch-runner";
+import type { ReviewLoopRunner } from "../shared/review-loop-runner";
 import type { WorkerLimitRunner } from "../shared/worker-limit-runner";
 import type { KeyPlaces } from "../shared/key-places";
 import type { SpeechService } from "../shared/speech-service";
@@ -54,7 +55,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
@@ -128,6 +129,8 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	followUps: Pick<FollowUpRunner, "read" | "change" | "look" | "lookAll">;
 	workerLimits: Pick<WorkerLimitRunner, "read" | "change" | "look" | "lookAll">;
 	orchestratorSwitches: Pick<OrchestratorSwitchRunner, "read" | "change" | "look" | "lookAll">;
+	/** The review loop over the workers of an approved plan (issue 1245, ../shared/review-loop-runner.ts). */
+	reviewLoops: Pick<ReviewLoopRunner, "read" | "change" | "look" | "lookAll">;
 	/** Turning a clip into words (issue 922, ../shared/speech-service.ts). */
 	speech: Pick<SpeechService, "status" | "download" | "cancelDownload" | "remove" | "transcribe" | "cancel">;
 	/** The window's own pull request and Pull or Push, which tell who did it (see ./pull-request-changes.ts). */
@@ -289,6 +292,8 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 		changeWorkerLimit: request => parts.workerLimits.change(request),
 		readOrchestratorSwitch: (repository, offers) => parts.orchestratorSwitches.read(repository, offers),
 		changeOrchestrator: request => parts.orchestratorSwitches.change(request),
+		readReviewLoops: repository => parts.reviewLoops.read(repository),
+		changeReviewLoop: request => parts.reviewLoops.change(request),
 	};
 }
 
@@ -365,10 +370,12 @@ export function createEngineCore(parts: EngineCoreParts, { by }: { by: By }): Wi
 				parts.followUps.lookAll();
 				parts.workerLimits.lookAll();
 				parts.orchestratorSwitches.lookAll();
+				parts.reviewLoops.lookAll();
 			} else {
 				void parts.followUps.look(change.session.repository);
 				void parts.workerLimits.look(change.session.repository);
 				void parts.orchestratorSwitches.look(change.session.repository);
+				void parts.reviewLoops.look(change.session.repository);
 			}
 		},
 	};

@@ -29,7 +29,7 @@ export const CREWS_TEXT = {
 	noCrew: "No crew",
 	defaultAgent: "Default agent",
 	unnamed: "Unnamed crew",
-	reviewerHint: "Nothing in the app starts a reviewer yet.",
+	reviewerHint: "Reviews the pull request of each task of an approved plan. With none, the default agent does.",
 	fallback: "If it hits its limit",
 	noFallback: "Ask me",
 	fallbackHint: "Offered first when this agent stops at its plan limit. Approving a plan that names it lets Timber start it.",

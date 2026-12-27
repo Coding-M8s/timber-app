@@ -10,6 +10,7 @@ import type { Repository, Worktree } from "../shared/model";
 import { type PullRequestList, type PullRequestState, pullRequestOf } from "../shared/pull-requests";
 import { type ShownStatus, alertStatus, describeShownStatus } from "../shared/session-status";
 import type { TerminalSession } from "../shared/terminal";
+import type { ReviewLoopCard } from "../shared/review-loop";
 import { type WorkerGroup, workerGroup } from "../shared/worker-groups";
 import { newestAgent } from "./arena-dashboard-format";
 import { arenaTitle, groupArenaRows } from "./arena-format";
@@ -49,6 +50,16 @@ export const PLAN_HOLD_TEXT = {
 
 /** One choice of an amount kept back. */
 export const planAmountLabel = (percent: number) => percent === 0 ? "Nothing" : `${percent}%`;
+
+/** The review loop's Settings words (issue 1245). */
+export const REVIEW_LOOP_SETTINGS_TEXT = {
+	group: "Review loop",
+	description: "When a worker of an approved plan opens its pull request, the crew's reviewer, or the default agent, reviews it and sends it back until it passes. Nothing is merged, and no agent is switched without your press.",
+	rounds: "Review rounds",
+	roundsHint: "After this many reviews Timber stops and asks what to do. Off reviews nothing.",
+	publishes: "The reviewer publishes its Timber review without asking.",
+	asks: "The reviewer asks you in its terminal before it publishes, so each round waits for you. Publish agent reviews without asking, under Agents, changes that.",
+} as const;
 
 /** The Settings section's words (issue 1090). */
 export const ORCHESTRATION_SETTINGS_TEXT = {
@@ -164,6 +175,8 @@ export interface WorkerSources {
 	held?: (worktree: Worktree) => boolean;
 	/** The questions that wait for an answer (issue 1235). */
 	questions?: readonly CrewQuestion[] | undefined;
+	/** The review loops as told (issue 1245): one that waits for the person needs you. */
+	reviews?: readonly ReviewLoopCard[] | undefined;
 }
 
 /** The questions asked from a worktree, oldest first. */
@@ -205,7 +218,7 @@ function agentName(session: TerminalSession): string {
 /** The agent part of a tile: its session, status, words, and why it shows no screen. */
 function agentPart(worktree: Worktree, sources: WorkerSources): Pick<WorkerTile, "session" | "status" | "seen" | "words" | "agent" | "note"> {
 	// An orchestrator that ended and went on as a shell (issue 1229) is no worker's agent either.
-	const session = newestAgent(sources.sessionsOf(worktree).filter(candidate => !candidate.orchestrator));
+	const session = newestAgent(sources.sessionsOf(worktree).filter(candidate => !candidate.orchestrator && !candidate.reviewer));
 	if (session !== null) {
 		// As the sidebar and the title bar count it: a subagent that needs you makes the session need you.
 		const { status } = alertStatus(session);
@@ -255,7 +268,7 @@ export function workerTile(worktree: Worktree, sources: WorkerSources, remotes?:
 		name: worktreeLabel(worktree),
 		changes: describeWorkerChanges(worktree, remotes),
 		pull: found?.pull ?? null,
-		group: workerGroup({ agent: agent.status?.kind ?? null, pullRequest: found?.state ?? null, asks }),
+		group: workerGroup({ agent: agent.status?.kind ?? null, pullRequest: found?.state ?? null, asks: asks || sources.reviews?.some(card => card.worktree === worktree.path && card.needsYou === true) === true }),
 	};
 }
 
