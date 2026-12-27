@@ -53,3 +53,17 @@ The same result was seen earlier when the launcher was started under
 - `ps eww` of the bun process still shows the PATH the process was started
   with. That is the kernel start environment, not later `process.env`
   changes. The log line and the lookup above are the check.
+
+## After the Windows job of CI
+
+CI on commit `6d32f1e2` passed every Linux check. `CI / test-windows` failed
+one test: `on macOS the app takes the login shell's PATH > adds those
+folders, so a program that was only there is found`. The stand-in shell's
+file name was built from a PATH, and on Windows that name held `:` and `\`,
+so writing the file failed with ENOENT.
+
+The stand-in now gets a plain numbered name. The three tests that run those
+POSIX scripts are skipped on Windows, as the editor stand-in tests are.
+`bun run test tests/login-path.test.ts` on this Mac: 9 pass, 0 fail.
+`bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
+`bunx --no-install fallow audit --base origin/main`: exit 0.

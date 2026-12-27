@@ -11,6 +11,7 @@ import {
 	pathFromShellOutput,
 } from "../src/bun/login-path";
 import { findExecutable } from "../src/bun/find-executable";
+import { windows } from "./support/runtime";
 
 const darwin = process.platform === "darwin";
 
@@ -55,14 +56,17 @@ describe("on macOS the app takes the login shell's PATH", () => {
 		rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 	});
 
+	let shells = 0;
 	function shellThatPrints(path: string, extra = ""): string {
-		const file = join(root, `shell-${path.replaceAll("/", "_")}${extra}`);
+		// A Windows file name cannot hold `:` or `\`, and a PATH used as the name would.
+		const file = join(root, `shell-${++shells}${extra.replaceAll(/[^A-Za-z0-9_-]/g, "_")}`);
 		writeFileSync(file, `#!/bin/sh\n${extra}printf '\\n__TIMBER_PATH__%s__END_TIMBER_PATH__\\n' '${path}'\n`);
 		chmodSync(file, 0o755);
 		return file;
 	}
 
-	test("adds those folders, so a program that was only there is found", async () => {
+	// The stand-in shells are POSIX scripts, so these run where there is one.
+	test.skipIf(windows)("adds those folders, so a program that was only there is found", async () => {
 		const tool = "login-path-tool";
 		mkdirSync(bin, { recursive: true });
 		writeFileSync(join(bin, tool), "#!/bin/sh\nexit 0\n");
@@ -76,7 +80,7 @@ describe("on macOS the app takes the login shell's PATH", () => {
 		expect(found.ok && found.path).toBe(join(bin, tool));
 	});
 
-	test("a shell that fails or prints nothing leaves the started PATH", async () => {
+	test.skipIf(windows)("a shell that fails or prints nothing leaves the started PATH", async () => {
 		const failing = join(root, "failing-shell");
 		writeFileSync(failing, "#!/bin/sh\nexit 1\n");
 		chmodSync(failing, 0o755);
@@ -91,7 +95,7 @@ describe("on macOS the app takes the login shell's PATH", () => {
 		expect(empty.PATH).toBe("/usr/bin:/bin");
 	});
 
-	test("a slow shell does not hold the start past the time limit", async () => {
+	test.skipIf(windows)("a slow shell does not hold the start past the time limit", async () => {
 		const slow = join(root, "slow-shell");
 		writeFileSync(slow, "#!/bin/sh\nsleep 10\nprintf '\\n__TIMBER_PATH__/late/bin__END_TIMBER_PATH__\\n'\n");
 		chmodSync(slow, 0o755);
