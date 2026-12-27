@@ -59,6 +59,16 @@ export interface RaceRun extends ModelChoice {
 
 export type RacerJudgment = { ok: true; run: RaceRun } | { ok: false; why: string };
 
+/** What a race needs of the repository it would run in, as plan approval judges it (issue 1325). */
+export interface RaceHere {
+	/** Workers at once, or null where it is not read. */
+	limit: number | null;
+	/** As `RaceRules.tools`. */
+	tools: readonly OfferedArenaTool[] | null;
+	/** Why the Timber found runs no race at all, or null. */
+	noArenas: string | null;
+}
+
 export interface RaceRules {
 	programOf: ProgramOf;
 	kinds: AgentSignInKinds;

@@ -1,11 +1,12 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { PLAN_TEXT, type PlanDraft, type RowChange, briefLine, changedIssue, describeRowWho, rowCommands } from "../../mainview/crew-plan-format";
-import { type PlanAgents, askedModel, problemOf, rowControls, sentRow } from "../../mainview/crew-plan-rows";
+import { type PlanAgents, askedModel, problemOf, raceHereOf, rowControls, sentRow } from "../../mainview/crew-plan-rows";
 import { TRACKER_NAMES } from "../../mainview/issue-format";
 import { PlanAgentFields } from "../../mainview/components/PlanAgentFields";
 import { useModelReads } from "../../mainview/use-model-reads";
 import { ANSWER_NEW_MILLISECONDS } from "../../shared/answer-question";
 import { CREW_BODY_LIMIT, CREW_COMMENT_LIMIT, CREW_TITLE_LIMIT, type CrewPlanDecision, type CrewPlanView, type CrewRow, type ProposedPlan, type RowIssue } from "../../shared/crew-plan";
+import type { DispatchState } from "../../shared/dispatch";
 import { ISSUE_TRACKERS } from "../../shared/issue-trackers";
 import type { IssueTracker, Repository } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
@@ -137,7 +138,7 @@ function useDraft(board: PhoneOrchestration, proposed: ProposedPlan | null, ownD
 }
 
 /** What the rows are checked against: the desktop's saved agents, and Timber's models for those in the plan. */
-function usePlanAgents(engine: PhoneEngine, repository: string, rows: readonly CrewRow[]): { from: PlanAgents; read: boolean } {
+function usePlanAgents(engine: PhoneEngine, repository: string, rows: readonly CrewRow[], dispatches: DispatchState | null | undefined): { from: PlanAgents; read: boolean } {
 	const agents = useDispatchAgents(engine, 0);
 	const { lists, read } = useModelReads(repository, engine.listArenaModels);
 	const from: PlanAgents = {
@@ -145,6 +146,8 @@ function usePlanAgents(engine: PhoneEngine, repository: string, rows: readonly C
 		locations: agents.read ? agents.saved.map(({ name, command, lookup }) => ({ name, command, lookup })) : null,
 		// A phone is told of no sign-in: the desktop refuses an approval those bar, and says why.
 		signIns: null, kinds: {}, lists,
+		// Workers at once is said on a race before the press (issue 1325). A phone reads no arena tools: the desktop refuses those.
+		here: raceHereOf(dispatches, null, false),
 	};
 	// Each agent in the plan needs its tool's models.
 	const tools = [...new Set(rows.flatMap(row => askedModel(row, from)?.pick?.tool ?? []))].join(" ");
@@ -265,7 +268,7 @@ export interface PlanReviewScreenProps {
 function usePlanReview({ engine, repository, board, pullRequests, status, onBack }: PlanReviewScreenProps) {
 	const connected = status !== "not-connected";
 	const reading = useConnectedEngine(engine, connected);
-	const { plan } = useOrchestration(board, connected ? reading : null, repository, pullRequests);
+	const { plan, dispatches } = useOrchestration(board, connected ? reading : null, repository, pullRequests);
 	const proposed = plan?.proposed ?? null;
 	const deciding = useRef(false);
 	const { draft, write, changed, readable } = useDraft(board, proposed, deciding);
@@ -273,7 +276,7 @@ function usePlanReview({ engine, repository, board, pullRequests, status, onBack
 	const working = busy || plan?.deciding === true;
 	// Another device's decision changes the plan too, and that is news here.
 	deciding.current = busy;
-	const { from, read } = usePlanAgents(reading, repository.path, draft.rows);
+	const { from, read } = usePlanAgents(reading, repository.path, draft.rows, dispatches);
 	const permissions = usePermissions(connected ? engine : null, connected);
 	const off = !connected || working;
 	useLeaveWhenDecided(board, proposed !== null, working, onBack);

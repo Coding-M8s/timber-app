@@ -4,7 +4,7 @@ import type { AgentSignInKinds } from "../shared/agent-rules";
 import { type OfferedArenaTool, MAX_ARENA_RUNS } from "../shared/arenas";
 import { programByName } from "../shared/dispatch-offer";
 import { type RaceRules, judgeRacer } from "../shared/race";
-import { type Racer, RACE_LEAST } from "../shared/racers";
+import { type Racer, RACE_LEAST, whyRaceTooWide } from "../shared/racers";
 import type { ModelFields, ModelPick } from "./dispatch-models";
 
 /** The words and the judging of a race (issue 1244) as the Dispatch dialog and the plan card share them. Pure. */
@@ -78,8 +78,8 @@ export function firstRacers(preferred: string | undefined, agents: readonly Agen
 export function raceProblem(racers: readonly PlannedRacer[], { unsupported, limit }: Pick<RaceSources, "unsupported" | "limit">): string | null {
 	if (unsupported) return RACE_TEXT.unsupported;
 	if (racers.length < RACE_LEAST) return `A race takes at least ${RACE_LEAST} agents.`;
-	if (limit !== null && racers.length > limit) return `A race of ${racers.length} agents needs ${racers.length} places, and Workers at once is ${limit}.`;
-	return racers.find(racer => racer.problem !== null)?.problem ?? null;
+	const wide = limit === null ? null : whyRaceTooWide(racers.length, limit);
+	return wide ?? racers.find(racer => racer.problem !== null)?.problem ?? null;
 }
 
 /** The racers as a request names them. */

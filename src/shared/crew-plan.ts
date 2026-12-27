@@ -9,8 +9,8 @@ import type { DispatchFailure, DispatchTask } from "./dispatch";
 import { type ProgramOf, savedCommand, whyAppStartsNoAgent } from "./dispatch-offer";
 import { CREW_VARIABLE, REPORT_FILE } from "./crew";
 import { ISSUE_TRACKERS, issueLinkSelector } from "./issue-trackers";
-import { judgeRace, raceBranchProblem } from "./race";
-import { type Racer, racersOf, readRacers } from "./racers";
+import { type RaceHere, judgeRace, raceBranchProblem } from "./race";
+import { type Racer, racersOf, readRacers, whyRaceTooWide } from "./racers";
 import type { IssueTracker } from "./model";
 import { briefProblem, fixBranchProblem } from "./quick-fix";
 import { pasteProblem } from "./terminal";
@@ -231,12 +231,21 @@ export interface RowRules {
 	agents: readonly AgentSetting[];
 	programOf: ProgramOf;
 	kinds: AgentSignInKinds;
+	/** What a race is also held to before approval. Left out, a race's agents are judged alone. */
+	here?: RaceHere;
+}
+
+/** Why a task's race cannot run in this repository, whoever its agents are, or null. */
+function raceHereProblem(racers: readonly Racer[] | undefined, here: RaceHere | undefined): string | null {
+	if (racers === undefined || here === undefined) return null;
+	const wide = here.limit === null ? null : whyRaceTooWide(racers.length, here.limit);
+	return wide === null ? here.noArenas : `${wide} Raise it or pick fewer agents.`;
 }
 
 /** Why the app may not start an agent for a task by itself, or cannot start it as chosen, or null. */
-export function rowAgentProblem(choice: Pick<CrewRow, "agent" | "model" | "effort" | "racers">, { agents, programOf, kinds }: RowRules): string | null {
+export function rowAgentProblem(choice: Pick<CrewRow, "agent" | "model" | "effort" | "racers">, { agents, programOf, kinds, here }: RowRules): string | null {
 	if (choice.racers !== undefined) {
-		const judged = judgeRace(choice.racers, agents, { programOf, kinds, tools: null, by: "app" });
+		const judged = judgeRace(choice.racers, agents, { programOf, kinds, tools: here?.tools ?? null, by: "app" });
 		return judged.ok ? null : judged.why;
 	}
 	if (choice.agent === "") return "Pick an agent.";
@@ -274,7 +283,7 @@ export function rowProblem(row: CrewRow, rules: RowRules): string | null {
 	// An issue names its arena itself.
 	const unnamed = row.racers === undefined || row.issue.kind !== "none" ? null : raceBranchProblem(row.issue.branch);
 	if (unnamed !== null) return unnamed;
-	return rowAgentProblem(row, rules) ?? (row.fallback === undefined || row.racers !== undefined ? null : fallbackProblem(row.agent, row.fallback, rules));
+	return raceHereProblem(row.racers, rules.here) ?? rowAgentProblem(row, rules) ?? (row.fallback === undefined || row.racers !== undefined ? null : fallbackProblem(row.agent, row.fallback, rules));
 }
 
 type Read<Value> = { ok: true; value: Value } | { ok: false; reason: string };

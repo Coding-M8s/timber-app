@@ -46,7 +46,7 @@ import { createTurns } from "./turns";
  */
 export interface CrewPlanParts {
 	saved: DispatchParts["saved"];
-	dispatch: Pick<DispatchRunner, "delegate" | "read" | "resume">;
+	dispatch: Pick<DispatchRunner, "delegate" | "raceHere" | "read" | "resume">;
 	includes(repository: string): Promise<boolean>;
 	/** The repository as Timber lists it now, or null when it cannot be read. */
 	find(repository: string): Promise<Repository | null>;
@@ -797,10 +797,11 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 	}
 
 	/** Why the rows sent cannot be approved, or null with them read. */
-	async function approvable(proposed: ProposedPlan, sent: unknown): Promise<{ ok: true; rows: CrewRow[] } | { ok: false; reason: string }> {
+	async function approvable(repository: string, proposed: ProposedPlan, sent: unknown): Promise<{ ok: true; rows: CrewRow[] } | { ok: false; reason: string }> {
 		const read = readRows(sent);
 		if (!read.ok) return { ok: false, reason: read.reason };
-		const from = await rules();
+		const raced = read.value.some(row => row.racers !== undefined);
+		const from: RowRules = { ...await rules(), ...(raced ? { here: await parts.dispatch.raceHere(repository) } : {}) };
 		for (const row of read.value) {
 			const problem = rowProblem(row, from);
 			if (problem !== null) return { ok: false, reason: `${row.title}: ${problem}` };
@@ -812,7 +813,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 	}
 
 	async function approve(proposed: ProposedPlan, repository: string, sent: unknown, whyNot: () => string | null): Promise<CrewDecisionAnswer> {
-		const read = await approvable(proposed, sent);
+		const read = await approvable(repository, proposed, sent);
 		if (!read.ok) return refused(read.reason);
 		const { rows } = read;
 		const changed = proposed.changed === true || rowsChanged(proposed.rows, rows);

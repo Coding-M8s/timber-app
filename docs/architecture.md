@@ -12652,6 +12652,11 @@ reads the plan file and says what a plan, a row, and a delegation are, and
   is not shown, and one that could not be judged is the person's. The
   orchestrator's `send --question` answers through `CrewAsks.answer`, the same
   path as the card's, so the first answer wins.
+- **A race at approval (issue 1325).** `approvable` adds
+  `DispatchRunner.raceHere` (workers at once, Timber's arena tools, or why it
+  has no arenas) to the rules `rowProblem` judges a raced row with, so approval
+  and `delegate` hold it to the same. The cards give `rowProblem` what they
+  have read: the window all three, a phone the limit alone.
 - **The card** is `components/CrewPlanCard.tsx`, with its words and commands in
   `src/mainview/crew-plan-format.ts` (pure). The commands come from
   `dispatchWorktreeRequest`, which the runner creates the worktree with.

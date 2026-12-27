@@ -37,3 +37,7 @@ export const racersOf = ({ racers }: { racers?: readonly Racer[] | undefined }):
 
 /** How many of the workers at once a task takes: one for each racer. */
 export const placesOf = ({ racers }: { racers?: readonly Racer[] | undefined }): number => racers?.length ?? 1;
+
+/** Why a race of this many agents never fits in the workers at once, or null. */
+export const whyRaceTooWide = (racers: number, limit: number): string | null =>
+	racers <= limit ? null : `A race of ${racers} agents needs ${racers} places, and Workers at once is ${limit}.`;
