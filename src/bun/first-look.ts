@@ -37,24 +37,10 @@ export interface FirstLookOptions {
 	shownChanges: (place: { repository: string; worktree: string }) => Promise<WorktreeChanges | null>;
 }
 
-/**
- * Reads a worktree's look, and compares its files with what the window shows
- * of it. A worktree whose files differ from its listing in a way no new
- * listing mends, as when Timber and Git name a file differently, is called
- * stale only once for the same stamp, so selecting it again starts no listing
- * until its files change.
- */
+/** Reads a worktree's look, and compares its files with what the window shows of it. */
 export function createFirstLook({ readLook, shownChanges }: FirstLookOptions): FirstLook {
-	/** The stamp each worktree was last called stale with, by its key. */
-	const staleAt = new Map<string, string>();
 	return async worktree => {
 		const [look, listed] = await Promise.all([readLook(worktree), shownChanges(worktree)]);
-		if (look === null) return null;
-		const key = `${worktree.repository}\0${worktree.worktree}`;
-		const differs = listingDiffers(listed, look.files);
-		const stale = differs && staleAt.get(key) !== look.stamp;
-		if (stale) staleAt.set(key, look.stamp);
-		else if (!differs) staleAt.delete(key);
-		return { stamp: look.stamp, stale };
+		return look && { stamp: look.stamp, stale: listingDiffers(listed, look.files) };
 	};
 }

@@ -41,26 +41,12 @@ describe("listingDiffers", () => {
 describe("createFirstLook", () => {
 	const place = { repository: "/work/b", worktree: "/work/b", id: "b" };
 
-	test("is stale once for the same stamp, so a difference no listing mends starts one listing, not one per click", async () => {
-		let stamp = "one";
-		const look = createFirstLook({
-			readLook: async () => ({ stamp, files: [file("r.txt")] }),
-			shownChanges: async () => known([]),
-		});
-		expect(await look(place)).toEqual({ stamp: "one", stale: true });
-		expect(await look(place)).toEqual({ stamp: "one", stale: false });
-		stamp = "two";
-		expect(await look(place)).toEqual({ stamp: "two", stale: true });
-	});
-
-	test("is stale again for a stamp it was stale with before, once the listing caught up between", async () => {
+	test("is stale while the files differ from the shown listing, and not once it caught up", async () => {
 		let shown = known([]);
 		const look = createFirstLook({ readLook: async () => ({ stamp: "s", files: [file("r.txt")] }), shownChanges: async () => shown });
-		expect((await look(place))?.stale).toBe(true);
+		expect(await look(place)).toEqual({ stamp: "s", stale: true });
 		shown = known(["r.txt"]);
-		expect((await look(place))?.stale).toBe(false);
-		shown = known([]);
-		expect((await look(place))?.stale).toBe(true);
+		expect(await look(place)).toEqual({ stamp: "s", stale: false });
 	});
 
 	test("answers null when the stamp cannot be read", async () => {
