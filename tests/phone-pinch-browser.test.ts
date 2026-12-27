@@ -146,10 +146,43 @@ async function pinch(from: number, to: number, at = MIDDLE): Promise<void> {
 	await frames();
 }
 
+/**
+ * Watches for the redraw a pinch ends with (issue 1329): called before the pinch, and its answer awaited after it. The
+ * new size wraps the lines anew, so xterm is reset, which empties its rows at once, and fills them in a later frame with
+ * the place put back by then. Waiting a few frames does not wait for that: a read of the rows then finds the old drawing
+ * or none.
+ */
+async function watchRedraw(): Promise<() => Promise<void>> {
+	await phone!.evaluate(`void (() => {
+		window.redrawn = false;
+		const rows = document.querySelector(".xterm-rows");
+		let blank = false;
+		new MutationObserver((_, watcher) => {
+			if (rows.textContent.trim() === "") blank = true;
+			else if (blank) {
+				window.redrawn = true;
+				watcher.disconnect();
+			}
+		}).observe(rows, { childList: true, subtree: true });
+	})()`);
+	return async () => {
+		await phone!.until(`window.redrawn`, "the terminal was drawn again");
+		await frames();
+	};
+}
+
+/** A pinch, and the redraw it ends with. */
+async function pinchRedraws(from: number, to: number): Promise<void> {
+	const redrawn = await watchRedraw();
+	await pinch(from, to);
+	await redrawn();
+}
+
 describe.skipIf(browserPath === null)("two fingers on the phone (issue 954)", () => {
 	test("the text grows and shrinks under the fingers, is kept, and nothing else moves", async () => {
 		await openWorkspace("");
 		await openTerminal();
+		const redrawn = await watchRedraw();
 		await phone!.pinch(MIDDLE, 100, 180);
 		await frames();
 		// While the fingers are still down.
@@ -157,7 +190,7 @@ describe.skipIf(browserPath === null)("two fingers on the phone (issue 954)", ()
 		expect(await saved()).toBeNull();
 		await phone!.finger.up();
 		await phone!.until(`localStorage.getItem("timber-phone-terminal-text-size") !== null`, "the size was kept");
-		await frames();
+		await redrawn();
 		const grown = Number(await saved());
 		expect(grown).toBeGreaterThan(16);
 		expect(await fontSize()).toBe(grown);
@@ -203,7 +236,7 @@ describe.skipIf(browserPath === null)("two fingers on the phone (issue 954)", ()
 		await frames();
 		expect(await phone!.evaluate(`(() => { const pane = document.querySelector(".terminal-pane"); return [pane.scrollLeft, pane.scrollHeight - pane.clientHeight > 100]; })()`)).toEqual([300, true]);
 		const [top, left] = [await topRow(), await place()];
-		await pinch(100, 120);
+		await pinchRedraws(100, 120);
 		expect(await fontSize()).toBeGreaterThan(20);
 		expect(Math.abs(await topRow() - top)).toBeLessThan(1);
 		expect(Math.abs(await place() - left)).toBeLessThan(0.02);
@@ -373,8 +406,7 @@ describe.skipIf(browserPath === null)("one finger that swipes (issue 1160)", () 
 		for (let count = 0; count < 3; count += 1) await drag(250);
 		for (const [from, to] of [[100, 170], [200, 90]] as const) {
 			const at = await topLine();
-			await pinch(from, to);
-			await phone!.until(`localStorage.getItem("timber-phone-terminal-text-size") !== null`, "the size was kept");
+			await pinchRedraws(from, to);
 			expect(Math.abs(await topLine() - at)).toBeLessThanOrEqual(1);
 			// The next swipe goes on from here, though xterm kept its place in pixels of the size before.
 			await drag(40);
