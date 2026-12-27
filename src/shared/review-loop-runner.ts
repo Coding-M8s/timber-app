@@ -10,6 +10,7 @@ import type { SavedDispatches } from "./dispatch-queue";
 import { type DispatchClock, type DispatchParts, type DispatchRunner, SYSTEM_CLOCK } from "./dispatch-runner";
 import { messageOf } from "./error-message";
 import { type AgentTurn, type FollowUp, type FollowUpSession, isReadyState } from "./follow-up";
+import { queueFollowUp, withoutUntypedReview } from "./follow-up-queue";
 import { type FollowUpRunner, pressedIn } from "./follow-up-runner";
 import type { Repository, Worktree } from "./model";
 import { judgePlan, reserveOn } from "./plan-hold";
@@ -270,7 +271,8 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 		};
 		held.delete(worktree.path);
 		quiet.delete(worktree.path);
-		await save(of, { ...of.record, rounds, points, state: { kind: "fixing", commit, message: message.id } }, saved => ({ ...saved, followUps: [...(saved.followUps ?? []), message] }));
+		// Never refused: the queue takes the review loop's message however many wait.
+		await queueFollowUp(parts.saved, of.repository, message, saved => withLoop(saved, worktree.path, { ...of.record, rounds, points, state: { kind: "fixing", commit, message: message.id } }));
 	}
 
 	/** What follows a round's review. */
@@ -392,8 +394,7 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 		quiet.delete(worktree);
 		low.delete(worktree);
 		if (record !== undefined && !off) {
-			const mine = (each: FollowUp) => each.from === "review" && each.worktree === worktree && each.sending !== true;
-			await parts.saved.change(repository, saved => ({ ...withLoop(saved, worktree, null), followUps: (saved.followUps ?? []).filter(each => !mine(each)) }));
+			await parts.saved.change(repository, saved => withoutUntypedReview(withLoop(saved, worktree, null), worktree));
 		} else if (record?.state.kind === "reviewing") {
 			await parts.saved.change(repository, saved => withLoop(saved, worktree, { ...record, state: { kind: "waiting" } }));
 		}
@@ -574,10 +575,9 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 	}
 
 	async function takeOver(of: Judged): Promise<ReviewLoopAnswer> {
-		const mine = (each: FollowUp) => each.from === "review" && each.worktree === of.worktree.path && each.sending !== true;
 		held.delete(of.worktree.path);
 		quiet.delete(of.worktree.path);
-		await save(of, { ...of.record, state: { kind: "taken" } }, saved => ({ ...saved, followUps: (saved.followUps ?? []).filter(each => !mine(each)) }));
+		await save(of, { ...of.record, state: { kind: "taken" } }, saved => withoutUntypedReview(saved, of.worktree.path));
 		await closeReviewers(of.worktree.path);
 		await parts.followUps.look(of.repository);
 		return DONE;

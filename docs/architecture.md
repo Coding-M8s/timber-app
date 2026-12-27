@@ -12777,8 +12777,9 @@ reads the plan file and says what a plan, a row, and a delegation are, and
 
 A message for a running worker (issue 1239; docs/design.md, Follow-ups).
 `src/shared/follow-up.ts` (pure) says what one holds, when an agent can take
-it, and the card's words. `src/shared/follow-up-runner.ts` queues and types
-them, the same in both engines, one change at a time per repository.
+it, and the card's words. `src/shared/follow-up-queue.ts` holds the list's
+rules and `src/shared/follow-up-runner.ts` types them, the same in both
+engines, one change at a time per repository.
 `Engine.readFollowUps` and `changeFollowUp` are the window's requests, and
 `followUpsChanged` tells the list.
 
@@ -12786,6 +12787,13 @@ them, the same in both engines, one change at a time per repository.
   the queue (`SavedDispatches`), so a place, a reply to the orchestrator, and
   a message each change in one write. A worktree that is gone takes its
   messages with it, and an unanswered `send` is refused.
+- **Only the queue writes `followUps`** (`follow-up-queue.ts`). Its rules are
+  plain changes to the saved value, so a writer (the runner, failing checks,
+  the review loop, a removed worktree) saves its own record in the same write.
+  `queueFollowUp` is the one way to add, and judges the limit inside that
+  write: at most 10 wait for one worker. The review loop's message is exempt,
+  and still counts toward the limit for the others. The settings file reads
+  and writes the list as it is.
 - **Whether an agent can read it** is `inputBlock`, judged by `terminals.ts`
   from the status record and its children, bracketed paste, a waiting first
   prompt, and the session's **input marks**: text typed and not sent, anything
@@ -12963,8 +12971,9 @@ the list.
   now. It is read when the reviewer ends a turn, not on a timer. One lost with
   a quit is read once, then started again.
 - **Sending back** writes the follow-up and the `fixing` state in one save,
-  then closes the reviewer. With more than one new round, one of them may not
-  be this reviewer's, so the message is held for Send.
+  then closes the reviewer. The follow-up queue's limit does not stop it. With
+  more than one new round, one of them may not be this reviewer's, so the
+  message is held for Send.
 - **The next round** waits until the worker is at its prompt, has no open crew
   question and no queued follow-up, and its branch moved.
 - **No loop for a worktree** closes its reviewer, so it holds no place: with

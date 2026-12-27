@@ -435,6 +435,18 @@ describe("the card's button", () => {
 		expect(at.typed).toHaveLength(1);
 	});
 
+	test("is not queued when 10 messages wait for the worker", async () => {
+		const at = await scene({ approved: false });
+		at.running.set(WORKTREE, [ready({ block: "busy" })]);
+		await at.dispatch.parts.saved.change(REPOSITORY, saved => ({
+			...saved, followUps: Array.from({ length: 10 }, (_, index) => ({ id: `m${index}`, worktree: WORKTREE, from: "person" as const, text: "Fix it." })),
+		}));
+		await at.reads();
+		expect(await at.press()).toEqual({ outcome: "refused", message: "10 messages wait for this worker already. Remove one first." });
+		expect(at.saved()).toHaveLength(10);
+		expect(at.record()).toBeUndefined();
+	});
+
 	test("sends a check that failed after the first ones, on the same commit", async () => {
 		const at = await scene({ approved: false });
 		await at.reads({ runs: [run("lint"), run("test", "pending")] });

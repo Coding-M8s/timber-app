@@ -11,6 +11,7 @@ import type { SavedDispatches } from "./dispatch-queue";
 import type { DispatchClock, DispatchParts, DispatchRunner, TakeOverPlace } from "./dispatch-runner";
 import { messageOf } from "./error-message";
 import type { AgentTurn, FollowUpSession } from "./follow-up";
+import { isBeforeReset } from "./follow-up-queue";
 import { type FollowUpRunner, pressedIn } from "./follow-up-runner";
 import { handoverText, workerHandover } from "./handover";
 import type { Repository, Worktree } from "./model";
@@ -290,7 +291,7 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 			: "No other saved agent can take over now.";
 	}
 
-	const waits = ({ saved, worktree }: Judged) => (saved.followUps ?? []).some(each => each.worktree === worktree.path && each.notBefore !== undefined && Date.parse(each.notBefore) > clock.now());
+	const waits = ({ saved, worktree }: Judged) => (saved.followUps ?? []).some(each => each.worktree === worktree.path && isBeforeReset(each, clock.now()));
 
 	/** Why the plan's fallback does not take over by itself, or null when it does. Undefined where the plan names none. */
 	async function whyAsksFirst(of: Judged, at: AtLimit): Promise<string | null | undefined> {

@@ -107,6 +107,32 @@ describe("a follow-up the person writes", () => {
 		expect(at.told.at(-1)).toEqual({ repository: REPOSITORY, followUps: [], checks: [] });
 	});
 
+	test("is refused when 10 wait for the worker", async () => {
+		const at = await scene();
+		at.running.set(WORKTREE, [ready({ block: "busy" })]);
+		for (let count = 0; count < 10; count++) await at.write(`Message ${count}.`);
+		expect(await at.write("One more.")).toEqual({ outcome: "refused", message: "10 messages wait for this worker already. Remove one first." });
+		expect(at.saved()).toHaveLength(10);
+		expect(at.typed).toEqual([]);
+	});
+
+	test("that waits for a plan limit's reset replaces the one before it, and is dropped when the worker goes on", async () => {
+		const at = await scene();
+		at.running.set(WORKTREE, [ready({ block: "busy" })]);
+		await at.write("Plain.");
+		const wait = (text: string) => at.runner.waitForReset(REPOSITORY, { worktree: WORKTREE, session: "s1", text, notBefore: "2999-01-01T00:00:00Z" });
+		expect(await wait("First.")).toBeNull();
+		expect(await wait("Second.")).toBeNull();
+		expect(at.saved().map(each => each.text)).toEqual(["Plain.", "Second."]);
+		await at.runner.dropWaits(REPOSITORY, WORKTREE);
+		expect(at.saved().map(each => each.text)).toEqual(["Plain."]);
+		// The limit counts the wait it would replace.
+		for (let count = 0; count < 8; count++) await at.write(`Message ${count}.`);
+		expect(await wait("Tenth.")).toBeNull();
+		expect(await wait("Again.")).toBe("10 messages wait for this worker already. Remove one first.");
+		expect(at.saved().at(-1)!.text).toBe("Tenth.");
+	});
+
 	test("over typed text waits, and Send types it with no Enter for the person to send", async () => {
 		const at = await scene();
 		at.running.set(WORKTREE, [ready({ block: "typing" })]);
@@ -407,6 +433,10 @@ describe("a follow-up of the orchestrator's", () => {
 		at.state.failSave = false;
 		for (let count = 0; count < 10; count++) await send(at, "Held.", `r${count}`);
 		expect(await send(at, "Held.", "r11")).toContain("10 messages");
+		// One that would go by itself is answered the reason, and no reply says it was accepted.
+		expect(await send(at, null, "r12")).toBe("10 messages wait for this worker already.");
+		expect(at.saved()).toHaveLength(10);
+		expect(at.dispatch.saved().crewPlan).toBeUndefined();
 	});
 });
 

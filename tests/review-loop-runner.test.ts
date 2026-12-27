@@ -235,6 +235,21 @@ describe("the review loop", () => {
 		expect((await one.card())!.words).toBe("Review round 2 of 2: reviewing.");
 	});
 
+	test("points go back also when 10 messages wait for the worker", async () => {
+		const one = await scene({ rounds: 1 });
+		await one.pulls();
+		await one.publishes("changes", [finding("a")]);
+		one.worker.set(WORKTREE, [one.atPrompt({ state: "working", block: "busy" })]);
+		await one.dispatch.parts.saved.change(REPOSITORY, saved => ({
+			...saved, followUps: Array.from({ length: 10 }, (_, index) => ({ id: `w${index}`, worktree: WORKTREE, from: "person" as const, text: "Also this." })),
+		}));
+		expect(await one.change({ kind: "another" })).toEqual({ outcome: "done" });
+		await settle();
+		expect(one.queued()).toHaveLength(11);
+		expect(one.queued().at(-1)).toMatchObject({ from: "review", text: expect.stringContaining("Problem a") });
+		expect(one.record()!.state).toMatchObject({ kind: "fixing", message: one.queued().at(-1)!.id });
+	});
+
 	test("a stronger model continues with the open points", async () => {
 		const one = await scene({ rounds: 1 });
 		await one.pulls();

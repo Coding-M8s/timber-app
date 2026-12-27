@@ -8,9 +8,10 @@ import type { DispatchRunner, DispatchParts } from "./dispatch-runner";
 import type { SavedDispatches } from "./dispatch-queue";
 import { messageOf } from "./error-message";
 import {
-	FOLLOW_UP_LIMIT, FOLLOW_UP_PROBLEMS, FOLLOW_UP_WAITS, hasResetWait, type FollowUp, type FollowUpAnswer, type FollowUpChange, type FollowUpList, type FollowUpProblem, type FollowUpSend, type FollowUpSession,
+	FOLLOW_UP_PROBLEMS, FOLLOW_UP_WAITS, hasResetWait, type FollowUp, type FollowUpAnswer, type FollowUpChange, type FollowUpList, type FollowUpProblem, type FollowUpSend, type FollowUpSession,
 	type FollowUpSettled, type FollowUpTarget, type FollowUpTyped, type FollowUpView, followUpPaste, followUpTextProblem, pressOverrides, readFollowUpRequest,
 } from "./follow-up";
+import { followUpsOf, isBeforeReset, queueFollowUp, removeOneFirst, withHold, withNotSent, withoutFollowUps, withoutResetWaits, withReleased, withSending, withWords } from "./follow-up-queue";
 import type { Repository } from "./model";
 import type { PullRequestList } from "./pull-requests";
 import { loopOf, withReviewMessageRemoved } from "./review-loop";
@@ -120,12 +121,6 @@ const GONE = "That message is gone. It may have been sent.";
 const BEING_TYPED = "It is being typed now.";
 const NOT_STARTED = "Timber is still looking for its sessions.";
 
-const followUpsOf = (saved: SavedDispatches) => saved.followUps ?? [];
-
-/** The saved value with one follow-up changed, or taken out with null. */
-const changed = (saved: SavedDispatches, id: string, next: (entry: FollowUp) => FollowUp | null): SavedDispatches =>
-	({ ...saved, followUps: followUpsOf(saved).flatMap(entry => entry.id === id ? next(entry) ?? [] : [entry]) });
-
 /** The saved value with the reply to a `send` that was not answered. */
 function answered(saved: SavedDispatches, { id, ask }: FollowUp, text: string): SavedDispatches {
 	return ask === undefined ? saved : { ...saved, crewPlan: withCrewReply(saved.crewPlan ?? noCrewPlan(), { id, session: ask.session }, text) };
@@ -177,11 +172,6 @@ export async function pressedIn<Answer>({ parts, turn, repository, refused, appl
 	});
 }
 
-/** What a press of Send lets through: the message as it now is. */
-function released({ held: _held, sending: _sending, problem: _problem, notBefore: _notBefore, ask, ...entry }: FollowUp): FollowUp {
-	return entry.from !== "person" || ask !== undefined ? { ...entry, approved: true } : entry;
-}
-
 export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 	const turn = createTurns();
 	/** The ones being typed by this run. Saved as being typed and not here, one was cut short by a quit. */
@@ -194,7 +184,7 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 
 	const now = () => parts.clock?.now() ?? Date.now();
 	/** Whether it still waits for a plan limit to reset. */
-	const early = ({ notBefore }: FollowUp) => notBefore !== undefined && Date.parse(notBefore) > now();
+	const early = (entry: FollowUp) => isBeforeReset(entry, now());
 
 	const change = (repository: string, next: (saved: SavedDispatches) => SavedDispatches) => parts.saved.change(repository, next);
 
@@ -283,14 +273,9 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 	async function settle(repository: string, entry: FollowUp, agent: string | null, outcome: FollowUpSettled, claim: { undo(): Promise<void> }): Promise<void> {
 		await turn(repository, async () => {
 			try {
-				await change(repository, saved => {
-					const next = changed(saved, entry.id, current => {
-						if (outcome === "entered") return null;
-						const { sending: _sending, ...kept } = current;
-						return { ...kept, problem: outcome };
-					});
-					return outcome === "entered" ? counted(next, entry, agent) : next;
-				});
+				await change(repository, saved => outcome === "entered"
+					? counted(withoutFollowUps(saved, each => each.id === entry.id), entry, agent)
+					: withNotSent(saved, entry.id, outcome));
 			} catch {
 				// Never typed again in this run; the file still says it was being typed.
 				if (outcome === "entered") gone.add(entry.id);
@@ -310,7 +295,7 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 		}
 		noPlace.delete(entry.worktree);
 		try {
-			await change(repository, saved => changed(saved, entry.id, current => ({ ...current, target: targetOf(session), sending: true })));
+			await change(repository, saved => withSending(saved, entry.id, targetOf(session)));
 		} catch (error) {
 			await claim.undo().catch(() => {});
 			throw error;
@@ -320,10 +305,7 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 		if (result.outcome === "typed" && enter) return;
 		// Typed with no Enter it stays, for the person to send; not typed at all, it waits as before.
 		try {
-			await change(repository, saved => changed(saved, entry.id, current => {
-				const { sending: _sending, ...kept } = current;
-				return result.outcome === "typed" ? { ...kept, problem: "pasted" } : kept;
-			}));
+			await change(repository, saved => withNotSent(saved, entry.id, result.outcome === "typed" ? "pasted" : null));
 		} finally {
 			// Where that cannot be saved, the file still says it was being typed, so only a press types it.
 			inFlight.delete(entry.id);
@@ -399,13 +381,12 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 		else if (waiting.some(entry => entry.from === "checks")) await checks.schedule(repository).catch(() => {});
 	}
 
+	/** Why a message cannot be kept whatever waits already, or null. */
 	async function whyNotAdded(repository: string, worktree: string, text: string): Promise<string | null> {
 		const problem = followUpTextProblem(text);
 		if (problem !== null) return problem;
 		const listed = await parts.find(repository);
-		if (worktree === repository || !listed?.worktrees.some(each => each.path === worktree)) return "That worker's worktree is not there any more.";
-		const waiting = followUpsOf(await parts.saved.read(repository)).filter(entry => entry.worktree === worktree).length;
-		return waiting < FOLLOW_UP_LIMIT ? null : `${FOLLOW_UP_LIMIT} messages wait for this worker already. Remove one first.`;
+		return worktree === repository || !listed?.worktrees.some(each => each.path === worktree) ? "That worker's worktree is not there any more." : null;
 	}
 
 	async function add(repository: string, { worktree, session, text }: Extract<FollowUpChange, { kind: "add" }>): Promise<FollowUpAnswer> {
@@ -415,7 +396,8 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 		const id = parts.newId();
 		const target = writtenTo(sessions, session);
 		const entry: FollowUp = { id, worktree, from: "person", text, ...(target === undefined ? {} : { target }) };
-		await change(repository, saved => ({ ...saved, followUps: [...followUpsOf(saved), entry] }));
+		const full = await queueFollowUp(parts.saved, repository, entry);
+		if (full !== null) return refused(removeOneFirst(full));
 		await lookNow(repository, { id, typeOnly: false, ahead: false });
 		return DONE;
 	}
@@ -444,21 +426,12 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 			if (problem !== null) return refused(problem);
 		}
 		await change(repository, saved => {
-			if (request.kind === "remove") return withReviewMessageRemoved(answered(changed(saved, entry.id, () => null), entry, crewRefusalFile(entry.id, "The person removed it.")), entry);
-			if (request.kind === "send") return answered(changed(saved, entry.id, released), entry, crewReplyFile(entry.id, {}));
-			return changed(saved, entry.id, current => edited(current, request));
+			if (request.kind === "remove") return withReviewMessageRemoved(answered(withoutFollowUps(saved, each => each.id === entry.id), entry, crewRefusalFile(entry.id, "The person removed it.")), entry);
+			if (request.kind === "send") return answered(withReleased(saved, entry.id), entry, crewReplyFile(entry.id, {}));
+			return request.kind === "hold" ? withHold(saved, entry.id, request.held) : withWords(saved, entry.id, request.text);
 		});
 		await lookNow(repository, request.kind === "send" ? { id: entry.id, typeOnly: request.paste, ahead: true } : null);
 		return DONE;
-	}
-
-	/** One with new words, or held, or let go. */
-	function edited(entry: FollowUp, request: Extract<FollowUpChange, { kind: "edit" | "hold" }>): FollowUp {
-		const { held: _held, ...free } = entry;
-		if (request.kind === "hold") return request.held ? { ...entry, held: true } : free;
-		// New words were not typed anywhere, and are the person's, so a check that passes does not drop them.
-		const { problem: _problem, sending: _sending, ...fresh } = entry;
-		return { ...fresh, from: fresh.from === "checks" ? "person" : fresh.from, text: request.text };
 	}
 
 	return {
@@ -487,7 +460,9 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 			const target = writtenTo(parts.sessions(worktree), session);
 			const entry: FollowUp = { id: parts.newId(), worktree, from: "person", text, notBefore, ...(target === undefined ? {} : { target }) };
 			try {
-				await change(repository, saved => ({ ...saved, followUps: [...followUpsOf(saved).filter(each => each.worktree !== worktree || !early(each)), entry] }));
+				// It replaces the worker's earlier waits for a reset.
+				const full = await queueFollowUp(parts.saved, repository, entry, saved => withoutResetWaits(saved, worktree, now(), new Set([entry.id])));
+				if (full !== null) return removeOneFirst(full);
 			} catch (error) {
 				return `The message could not be saved (${messageOf(error)}).`;
 			}
@@ -495,14 +470,13 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 			return null;
 		}),
 		dropWaits: (repository, worktree) => turn(repository, async () => {
-			const dropped = (each: FollowUp) => each.worktree === worktree && early(each) && !inFlight.has(each.id);
-			if (!followUpsOf(await parts.saved.read(repository)).some(dropped)) return;
-			await change(repository, saved => ({ ...saved, followUps: followUpsOf(saved).filter(each => !dropped(each)) }));
+			const dropped = (saved: SavedDispatches) => withoutResetWaits(saved, worktree, now(), inFlight);
+			const saved = await parts.saved.read(repository);
+			if (followUpsOf(dropped(saved)).length === followUpsOf(saved).length) return;
+			await change(repository, dropped);
 			await lookNow(repository);
 		}),
 		fromOrchestrator: (repository, { id, session, worktree, agent, text, why }) => turn(repository, async () => {
-			const waiting = followUpsOf(await parts.saved.read(repository)).filter(entry => entry.worktree === worktree).length;
-			if (waiting >= FOLLOW_UP_LIMIT) return `${FOLLOW_UP_LIMIT} messages wait for this worker already.`;
 			const sessions = parts.sessions(worktree);
 			const running = sessions.find(each => each.name === agent) ?? sessions[0];
 			const entry: FollowUp = {
@@ -512,10 +486,9 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 			};
 			try {
 				// The reply and the message in one write, so a restart never queues it twice.
-				await change(repository, saved => {
-					const next = { ...saved, followUps: [...followUpsOf(saved), entry] };
-					return why === null ? { ...next, crewPlan: withCrewReply(next.crewPlan ?? noCrewPlan(), { id, session }, crewReplyFile(id, {})) } : next;
-				});
+				const full = await queueFollowUp(parts.saved, repository, entry, saved =>
+					why === null ? { ...saved, crewPlan: withCrewReply(saved.crewPlan ?? noCrewPlan(), { id, session }, crewReplyFile(id, {})) } : saved);
+				if (full !== null) return full;
 			} catch (error) {
 				return `The message could not be saved (${messageOf(error)}).`;
 			}
