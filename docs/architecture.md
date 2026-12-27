@@ -3780,7 +3780,8 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   default, issue 856, saved at once by `LineBlameGroup`; see "Who last
   changed a line" under the file viewer), and "Opening a file"
   (`fileOpensIn`, `"preview"` by default or `"tab"`, issue 910, saved at
-  once by `FileOpensGroup`). `keepsTab` in the store is the one rule: a
+  once by `FileOpensGroup`). `showing` in
+  `src/mainview/store/doc-tabs.ts` is the one rule: a
   double click, or `"tab"`, gives a file's tab, a changed file's diff tab,
   and a commit file's diff tab a tab of its own; a step with `into` keeps
   the tab it is in.
@@ -12373,8 +12374,9 @@ panes, beside the sessions' chips, where the top row once had one File tab
 and one diff tab per worktree.
 
 - **Ids.** File and diff tabs share one id space, `doc-1`, `doc-2`, and so
-  on (`newDocId` in the store), and their ids sit in the layout's groups
-  beside session ids. `files` and `diffs` in the store are by tab id; each
+  on (`newId` in `src/mainview/store/doc-tabs.ts`), and their ids sit in
+  the layout's groups beside session ids. `files` and `diffs` in the store
+  are by tab id; each
   `FileView` and `DiffTab` holds its worktree and whether it is a preview.
   `docsOf`, `fileTabsOf`, and `docById` in `src/mainview/store/state.ts`
   read them; `docsOf` orders a worktree's tabs as they were opened.
@@ -12385,13 +12387,16 @@ and one diff tab per worktree.
   too and passes it to `showDoc`, which selects a diff tab's file so its
   diff is read. Choosing a session's chip, the sidebar's jump, and an
   editor session clear the worktree's `shownDocs`.
-- **Preview and kept.** `openFile` and `selectChangedFile` reuse the tab
-  open on the same file; else a single click takes the worktree's preview
-  tab without unsaved edits (`previewToReplace`: the shown doc first), in
-  place, keeping its id, so its place in its pane stays; else a new id
-  joins the focused group through `reconcile`. A `sticky` open (a double
-  click), or any open while `fileOpensIn` is `"tab"` (`keepsTab`, issue
-  910), never takes the preview and opens a kept tab. `keepTab` keeps a
+- **Preview and kept.** `createDocTabs` in
+  `src/mainview/store/doc-tabs.ts` picks the tab and changes `files`,
+  `diffs`, and `commitDiffs` together; `openFile`, `selectChangedFile`, and
+  `openCommitFile` all open through its `showing` (issue 1401). It reuses
+  the tab open on the same document; else the tab a step names (`into`);
+  else a single click takes the worktree's preview tab without unsaved
+  edits (the shown doc first), in place, keeping its id, so its place in its
+  pane stays; else a new id joins the focused group through `reconcile`. A
+  `sticky` open (a double click), or any open while `fileOpensIn` is `"tab"`
+  (issue 910), never takes the preview and opens a kept tab. `keepTab` keeps a
   preview: a double click on its chip, typing (`changeDraft` once the file
   has unsaved edits), and a drag to another pane (`keepMoved` in
   `src/mainview/tiling/layout-state.ts`, through `host.keep`). A step to

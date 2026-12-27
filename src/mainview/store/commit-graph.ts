@@ -4,6 +4,7 @@ import { messageOf } from "../../shared/error-message";
 import { type FoldingSection, type Layout, chooseSectionFolded } from "../../shared/layout";
 import type { TrialSectionsResult } from "../../shared/trial-sections";
 import { changesSectionShown } from "../changes-sections-format";
+import type { DocTabs } from "./doc-tabs";
 import type { AppState, CommitDiffTab, GraphChoice } from "./state";
 
 /**
@@ -21,19 +22,10 @@ export interface CommitGraphDeps {
 	showLayout: (layout: Layout) => void;
 	/** A worktree of the list, by its identity, with its repository's path. */
 	worktreeOf: (worktreeId: string) => { repository: string; path: string } | null;
-	newDocId: () => string;
 	/** Show the hidden graph again, for every worktree. */
 	showGraph: () => void;
-	/** What shows a tab of a worktree: the worktree selected, its Workspace tab, and the tab shown there. */
-	docShown: (worktreeId: string, id: string) => Partial<AppState>;
-	/** The preview tab a single-click open replaces, or null. */
-	previewToReplace: (worktreeId: string) => string | null;
-	/** Whether a file opened now keeps a tab of its own (a double click, or the Opening a file setting). */
-	keepsTab: (sticky: boolean) => boolean;
-	/** The file and diff tabs without `id`. */
-	withoutDoc: (id: string) => Pick<AppState, "files" | "diffs" | "commitDiffs">;
-	/** What closing a tab changes. */
-	closedDoc: (id: string) => Partial<AppState>;
+	/** The file and diff tabs, which the commits' diff tabs are among. */
+	docs: Pick<DocTabs, "showing" | "closed">;
 }
 
 export interface CommitGraphStore {
@@ -66,7 +58,7 @@ const sameFile = (one: Pick<CommitFile, "path" | "previousPath">, other: Pick<Co
 /** Why nothing was read: the worktree left the list. */
 const GONE = "The worktree is no longer in the list.";
 
-export function createCommitGraph({ engine, state, update, showLayout, worktreeOf, newDocId, showGraph, docShown, previewToReplace, keepsTab, withoutDoc, closedDoc }: CommitGraphDeps): CommitGraphStore {
+export function createCommitGraph({ engine, state, update, showLayout, worktreeOf, showGraph, docs }: CommitGraphDeps): CommitGraphStore {
 	/** Runs a read, turning a throw into a failure with its reason. */
 	async function guarded<Result>(read: () => Promise<Result>, failed: (message: string) => Result): Promise<Result> {
 		try {
@@ -91,18 +83,15 @@ export function createCommitGraph({ engine, state, update, showLayout, worktreeO
 	}
 
 	async function openCommitFile(worktreeId: string, commit: Pick<CommitSummary, "hash" | "subject">, files: readonly CommitFile[], file: CommitFile, sticky = false, into?: string): Promise<void> {
-		const all = state().commitDiffs;
-		const open = Object.values(all).find(tab => tab.worktree === worktreeId && tab.commit.hash === commit.hash && sameFile(tab.file, file));
-		const stepsInto = into !== undefined && all[into] !== undefined;
-		const keep = sticky || (!stepsInto && keepsTab(false));
-		const id = open?.id ?? (stepsInto ? into : null) ?? (keep ? null : previewToReplace(worktreeId)) ?? newDocId();
-		const was = open ?? all[id];
-		const kept = keep || was?.preview === false;
-		const rest = withoutDoc(id);
-		const unchanged = open !== undefined && open.diff !== null;
-		const tab: CommitDiffTab = { id, worktree: worktreeId, commit: { hash: commit.hash, subject: commit.subject }, files: [...files], file, preview: !kept, diff: unchanged ? open.diff : null };
-		update({ ...docShown(worktreeId, id), files: rest.files, diffs: rest.diffs, commitDiffs: { ...rest.commitDiffs, [id]: tab } });
-		if (!unchanged) await readDiffInto(id);
+		const { id, open, patch } = docs.showing("commitDiffs", {
+			worktree: worktreeId,
+			same: tab => tab.commit.hash === commit.hash && sameFile(tab.file, file),
+			sticky,
+			into,
+			tab: ({ id, preview }, open): CommitDiffTab => ({ id, worktree: worktreeId, commit: { hash: commit.hash, subject: commit.subject }, files: [...files], file, preview, diff: open?.diff ?? null }),
+		});
+		update(patch);
+		if (!open?.diff) await readDiffInto(id);
 	}
 
 	function setGraphChoice(worktreeId: string, choice: GraphChoice): void {
@@ -155,7 +144,7 @@ export function createCommitGraph({ engine, state, update, showLayout, worktreeO
 			return next;
 		},
 		closeCommitDiff(id) {
-			if (state().commitDiffs[id]) update(closedDoc(id));
+			if (state().commitDiffs[id]) update(docs.closed(id));
 		},
 	};
 }
