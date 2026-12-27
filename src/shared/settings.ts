@@ -1,5 +1,6 @@
 import { type CrewPlanSaved, isEmptyCrewPlan, readCrewPlanSaved } from "./crew-plan";
 import { type FollowUp, readFollowUps } from "./follow-up";
+import { type SwitchRecord, readSwitches } from "./worker-limit";
 import { type BotApprovals, type BotSkips, type BotWorktrees, readBotApprovals, readBotSkips, readBotWorktrees } from "./bots";
 import { type ChopApprovals, readChopApprovals } from "./chops";
 import { type ForcePushMarks, readForcePushMarks } from "./git-fetch";
@@ -74,6 +75,8 @@ export interface SavedRepository {
 	crewPlan?: CrewPlanSaved;
 	/** The follow-ups that wait for a worker (issue 1239). Absent while there are none, and in older files. */
 	followUps?: FollowUp[];
+	/** The agents each worker was switched between (issue 1247, ./worker-limit.ts). */
+	switches?: SwitchRecord[];
 }
 
 export interface Settings {
@@ -246,7 +249,7 @@ function readRepositoryLinks(repository: SavedRepository, entry: Record<string, 
 
 /** Set a repository's worktree tags, color, worktree order, and what Dispatch keeps from its entry, each dropped on its own when it cannot be read. */
 function readRepositoryLook(repository: SavedRepository, entry: Record<string, unknown>): void {
-	const { worktreeTags, color, arenaColors, worktreeOrder, dispatched, dispatchQueue, workersAtOnce, crewPlan, followUps } = entry;
+	const { worktreeTags, color, arenaColors, worktreeOrder, dispatched, dispatchQueue, workersAtOnce, crewPlan, followUps, switches } = entry;
 	// Tags and a color that cannot be read cost only themselves.
 	const tags = readWorktreeTags(worktreeTags);
 	if (Object.keys(tags).length > 0) repository.worktreeTags = tags;
@@ -268,6 +271,8 @@ function readRepositoryLook(repository: SavedRepository, entry: Record<string, u
 	if (plan !== null) repository.crewPlan = plan;
 	const waiting = readFollowUps(followUps);
 	if (waiting.length > 0) repository.followUps = waiting;
+	const switched = readSwitches(switches);
+	if (switched.length > 0) repository.switches = switched;
 }
 
 /** A saved repository's arena colors, read: each key an arena's name in Timber's form, each value a color. Anything else is dropped on its own. */
@@ -346,7 +351,7 @@ function writeRepository({ path, commonDir, group, agent, ...look }: SavedReposi
 }
 
 /** A repository's worktree tags, colors, worktree order, and what Dispatch keeps as written, each only once set, so an older file stays as it was. */
-function writeRepositoryLook({ worktreeTags, color, arenaColors, worktreeOrder, dispatched, dispatchQueue, workersAtOnce, crewPlan, followUps }: Omit<SavedRepository, "path" | "commonDir" | "group" | "agent">) {
+function writeRepositoryLook({ worktreeTags, color, arenaColors, worktreeOrder, dispatched, dispatchQueue, workersAtOnce, crewPlan, followUps, switches }: Omit<SavedRepository, "path" | "commonDir" | "group" | "agent">) {
 	return {
 		// Written only once a worktree has a tag other than Work, or the header a color.
 		...(worktreeTags && Object.keys(worktreeTags).length > 0 ? { worktreeTags: readWorktreeTags(worktreeTags) } : {}),
@@ -360,6 +365,7 @@ function writeRepositoryLook({ worktreeTags, color, arenaColors, worktreeOrder, 
 		...(dispatchQueue && dispatchQueue.length > 0 ? { dispatchQueue: readDispatchQueue(dispatchQueue) } : {}),
 		...(isWorkerLimit(workersAtOnce) ? { workersAtOnce } : {}),
 		...writeWaiting(crewPlan, followUps),
+		...(switches && switches.length > 0 ? { switches: readSwitches(switches) } : {}),
 	};
 }
 

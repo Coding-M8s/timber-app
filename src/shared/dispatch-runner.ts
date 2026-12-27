@@ -19,7 +19,7 @@ import { messageOf } from "./error-message";
 import type { AgentTurn } from "./follow-up";
 import { type WorkerStack, heardIssue, heardPulls, mergeBaseFor, sameAddress, savedOnBlocker, workerStack } from "./stacked-start";
 import type { NewWorktreeRequest, ReportedWorktree, Repository, WorktreeCommandResult } from "./model";
-import { type PlanAmounts, type PlanReading, judgePlan } from "./plan-hold";
+import { type PlanAmounts, type PlanReading, judgePlan, reserveOn } from "./plan-hold";
 import type { Preferences } from "./preferences";
 import type { PullRequestList, PullRequestState } from "./pull-requests";
 import { type SetupWait, setupExitOf, setupWaitReason, waitsForSetup } from "./setup-wait";
@@ -186,10 +186,28 @@ export interface DispatchRunner {
 	 * what takes it back when nothing was typed, or null with no place free.
 	 */
 	sendBack(repository: string, worktree: string): Promise<{ undo(): Promise<void> } | null>;
+	/**
+	 * Hold the place of the worker of a worktree while another agent takes it
+	 * over (issue 1247), taking one where it gave its own up. Until one of the
+	 * two is called, ending its agent neither frees the place nor says it
+	 * finished, and a quit leaves one that the next launch frees and names.
+	 * Answers null with no place free. A worktree with no worker holds none.
+	 */
+	takeOver(repository: string, worktree: string): Promise<TakeOverPlace | null>;
 	/** A worker's agent started a turn or ended one: one sent back gives its place up at the end of its turn. */
 	turn(repository: string, worktree: string, turn: AgentTurn): void;
 	/** Drop what is remembered of a repository that left the list. Nothing queued in it is started. */
 	forget(repository: string): void;
+}
+
+/** A worker's place while another agent takes it over. */
+export interface TakeOverPlace {
+	/** The new agent runs: the worker is its, with its old report gone. */
+	started(agent: { agent: string; model?: string; effort?: string }): Promise<void>;
+	/** No agent started: the place is freed, and why is said as a start that failed is. */
+	failed(message: string): Promise<void>;
+	/** Nothing was closed: the worker is as it was. */
+	undo(): Promise<void>;
 }
 
 /** What is remembered of one repository while the app runs. */
@@ -373,15 +391,6 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		lineOf(repository).held = Promise.resolve(held);
 	}
 
-	/** How much more is kept of a plan's account: the reserve where an orchestrator is on it, else nothing. */
-	function reserveOn({ account }: PlanReading, agents: readonly AgentSetting[], reserve: number): number {
-		const orchestrated = parts.orchestrators().some(name => {
-			const orchestrator = findAgent(agents, name);
-			return orchestrator !== null && parts.accountFor(orchestrator) === account;
-		});
-		return orchestrated ? reserve : 0;
-	}
-
 	/** Read what judging the plans of these issues needs, once for all of them. */
 	async function planSources(repository: string, issues: readonly DispatchTask[]): Promise<PlanSources> {
 		// Workflows run Timber to be listed: only a workflow's own agent needs them.
@@ -398,7 +407,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		const plan = await parts.planFor(row);
 		if (plan === null) return { unknown: true };
 		const model = modelOf(issue, command!);
-		const judged = judgePlan(plan, { model, apart: modelsApart(plan.agent), floor: amounts.floor, reserve: reserveOn(plan, agents, amounts.reserve) }, clock.now());
+		const judged = judgePlan(plan, { model, apart: modelsApart(plan.agent), floor: amounts.floor, reserve: reserveOn(plan, parts.orchestrators(), agents, row => parts.accountFor(row), amounts.reserve) }, clock.now());
 		if (judged.state !== "low") return judged.state === "unknown" ? { unknown: true } : {};
 		const why = whyAgentMayNot({ agent: plan.agent, name: plan.name, act: "start", by: "dispatch", inApprovedPlan: false, plan: judged }, { agentFollowUpsOff: [], agentSignInKinds: kinds });
 		return why === null ? {} : { limit: { why, resetsAt: judged.resetsAt } };
@@ -747,6 +756,13 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		}
 	}
 
+	/** The worker of a worktree, with what says whether it holds a place. */
+	async function workerAt(repository: string, worktree: string) {
+		const [saved, live] = await Promise.all([parts.saved.read(repository), liveIn(repository)]);
+		const line = lineOf(repository);
+		return { saved, live, line, worker: [...saved.workers, ...line.unsaved].find(candidate => candidate.worktree === worktree) };
+	}
+
 	/** Change one worktree's worker, saved or not. */
 	async function changeWorker(repository: string, worktree: string, next: (worker: DispatchedWorker) => DispatchedWorker, plan: (saved: SavedDispatches) => SavedDispatches = saved => saved): Promise<void> {
 		const change = (list: readonly DispatchedWorker[]) => list.map(worker => worker.worktree === worktree ? next(worker) : worker);
@@ -756,10 +772,8 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	}
 
 	async function sendBack(repository: string, worktree: string): Promise<{ undo(): Promise<void> } | null> {
-		const [saved, live] = await Promise.all([parts.saved.read(repository), liveIn(repository)]);
 		// Nothing is awaited from here until the place is claimed, so two never take the last one.
-		const line = lineOf(repository);
-		const worker = [...saved.workers, ...line.unsaved].find(candidate => candidate.worktree === worktree);
+		const { saved, live, line, worker } = await workerAt(repository, worktree);
 		const keeps = worker === undefined || worker.back !== undefined || (worker.place !== undefined && !line.pulls.has(worktree));
 		if (keeps) return { undo: async () => {} };
 		if (!holds(line, live, worker) && takenBy(line, live, saved.workers) >= saved.limit) return null;
@@ -776,6 +790,50 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 				await changeWorker(repository, worktree, current => worker.place === undefined ? withoutPlace(current) : { ...withoutPlace(current), place: worker.place });
 				void tell(repository);
 			},
+		};
+	}
+
+	async function takeOver(repository: string, worktree: string): Promise<TakeOverPlace | null> {
+		// Nothing is awaited from here until the place is claimed, so two never take the last one.
+		const { saved, live, line, worker } = await workerAt(repository, worktree);
+		if (worker === undefined) return { started: async () => {}, failed: async () => {}, undo: async () => {} };
+		if (!holds(line, live, worker) && takenBy(line, live, saved.workers) >= saved.limit) return null;
+		// One beside its pull request holds its place as a worker sent back does.
+		const back = line.pulls.has(worktree) ? { back: "sent" as const } : {};
+		line.claims.add(worktree);
+		line.pending.add(worktree);
+		const delegated = worker.delegated;
+		const again = (kept: SavedDispatches) => delegated === undefined ? kept : { ...kept, crewPlan: withWorkerAgain(kept.crewPlan ?? noCrewPlan(), delegated) };
+		const release = () => {
+			line.claims.delete(worktree);
+			line.pending.delete(worktree);
+		};
+		// An earlier start that failed is over, before the plan can hear of it as this one.
+		line.failures = line.failures.filter(failure => !("worktree" in failure) || failure.worktree !== worktree);
+		try {
+			await changeWorker(repository, worktree, current => ({ ...withoutPlace(current), place: "starting", ...back }), again);
+		} catch (error) {
+			release();
+			throw error;
+		}
+		void tell(repository);
+		const settle = async (next: (current: DispatchedWorker) => DispatchedWorker) => {
+			await changeWorker(repository, worktree, next).finally(release);
+			await tell(repository);
+			pump(repository);
+		};
+		return {
+			async started({ agent, model, effort }) {
+				line.seen.add(worktree);
+				// The report was the old agent's, and went with the handover.
+				await settle(({ model: _model, effort: _effort, report: _report, ...current }) => ({ ...current, agent, ...choiceOf({ model, effort }), place: true }));
+			},
+			async failed(message) {
+				// Said before the place is freed, so the orchestrator hears that it failed, not that it finished.
+				line.failures = [...line.failures, { ...about(worker), kind: "agent", message, worktree }];
+				await settle(withoutPlace);
+			},
+			undo: () => settle(current => worker.place === undefined ? withoutPlace(current) : { ...withoutPlace(current), place: worker.place, ...(worker.back === undefined ? {} : { back: worker.back }) }),
 		};
 	}
 
@@ -1087,6 +1145,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		workersChanged: repository => pump(repository),
 		said,
 		sendBack,
+		takeOver,
 		turn(repository, worktree, turn) {
 			// What could not be saved is put right when the agent ends.
 			void heardTurn(repository, worktree, turn).catch(() => {});

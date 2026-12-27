@@ -15,6 +15,8 @@ import { defaultAgent } from "../../shared/agent-lookup";
 import { createCrewPlanRunner } from "../../shared/crew-plan-runner";
 import { isRunningOrchestrator } from "../../shared/orchestrator";
 import { createFollowUpRunner } from "../../shared/follow-up-runner";
+import { typedAgentIn } from "../../shared/worker-limit";
+import { type WorkerLimitRunner, createWorkerLimitRunner } from "../../shared/worker-limit-runner";
 import { orchestratorOffer } from "../../shared/orchestrator-start";
 import { type DispatchParts, createDispatchRunner } from "../../shared/dispatch-runner";
 import { foundNames, readSetupWaitWith } from "../../shared/setup-wait";
@@ -1928,6 +1930,7 @@ export function createMockEngine(
 		tell: next => {
 			crewPlans.dispatchTold(next);
 			void followUps.look(next.repository);
+			void workerLimits.look(next.repository);
 			emit("dispatchesChanged", next);
 		},
 		changed: announce,
@@ -1955,6 +1958,37 @@ export function createMockEngine(
 		newId: () => `follow-up-${(followUpCount += 1)}`,
 		tell: list => emit("followUpsChanged", list),
 	});
+	// A worker stopped at its plan limit, and who takes over, with the main process's runner (issue 1247).
+	const workerLimits: WorkerLimitRunner = createWorkerLimitRunner({
+		saved: dispatchStore,
+		dispatch: dispatches,
+		followUps,
+		repositories: async () => current.map(repository => repository.path),
+		includes: async path => current.some(repository => repository.path === path),
+		find: async path => structuredClone(current.find(repository => repository.path === path) ?? null),
+		known: async path => structuredClone(current.find(repository => repository.path === path) ?? null),
+		readPullRequests: repository => engine.readPullRequests(repository),
+		preferences: async () => preferences,
+		programOf: programByName,
+		// Every saved agent of the mock is there to start.
+		installed: () => true,
+		planFor: row => plans.planFor(row),
+		accountFor: row => plans.accountFor(row),
+		orchestrators: orchestratorAgents,
+		sessions: followUpSessions,
+		typedAgent: worktree => openSessions().some(session => typedAgentIn(session, worktree)),
+		asleep: asleepIn,
+		close: session => terminals.closeTerminal(session),
+		open: (request, brief) => terminals.openChopTerminal(request, { kind: "prompt", text: brief, brief: true }),
+		questions: () => mockCrew.questions(),
+		// The mock runs no Git: every worker has the same small change.
+		changes: async () => ({ commits: ["1a2b3c4 Start the change"], committed: ["src/index.ts"], uncommitted: ["README.md"] }),
+		reportsSaved: async () => {},
+		workflows: repository => workflows.listWorkflows(repository),
+		ready: () => true,
+		elsewhere: () => null,
+		tell: list => emit("workerLimitsChanged", list),
+	});
 	// The orchestrator's plan, with the main process's runner (issue 1238).
 	const crewPlans = createCrewPlanRunner({
 		saved: dispatchStore,
@@ -1981,6 +2015,7 @@ export function createMockEngine(
 		asleep: asleepIn,
 		tell: view => {
 			void followUps.look(view.repository);
+			void workerLimits.look(view.repository);
 			retellCrew();
 			emit("crewPlanChanged", view);
 		},
@@ -1989,6 +2024,7 @@ export function createMockEngine(
 	subscriptions.onTerminalChanged(change => crewPlans.terminalChanged(change));
 	subscriptions.onTerminalChanged(change => dispatches.terminalChanged(change));
 	subscriptions.onTerminalChanged(change => void (change.session === null ? followUps.lookAll() : followUps.look(change.session.repository)));
+	subscriptions.onTerminalChanged(change => void (change.session === null ? workerLimits.lookAll() : workerLimits.look(change.session.repository)));
 	subscriptions.onFetchChanged(status => {
 		if (!status.fetching) dispatches.fetched(status.repository);
 	});
@@ -2013,6 +2049,8 @@ export function createMockEngine(
 		pauseCrew: request => crewPlans.pause(request),
 		readFollowUps: repository => followUps.read(repository),
 		changeFollowUp: request => followUps.change(request),
+		readWorkerLimits: repository => workerLimits.read(repository),
+		changeWorkerLimit: request => workerLimits.change(request),
 		// As the main process does, from the latest listing: what the transcripts of the sample would say.
 		agentWorktreeParents: async repository => {
 			const listed = current.find(candidate => candidate.path === repository);
@@ -2368,6 +2406,7 @@ export function createMockEngine(
 			const resumed = resumeAfterSave(before, next);
 			if (resumed !== null) dispatches.resume(resumed.reread);
 			followUps.lookAll();
+			workerLimits.lookAll();
 			// As the main process does at its next beat: who may answer is asked again.
 			retellCrew();
 			return { outcome: "saved", preferences: structuredClone(preferences), ...(change.agents !== undefined || repositoryPicks !== undefined ? { repositoryAgents: structuredClone(repositoryAgents) } : {}) };

@@ -118,6 +118,8 @@ export interface CrewAsks {
 	/** Read the folders and touch the `app` files now. */
 	beat(): Promise<void>;
 	questions(): CrewQuestion[];
+	/** Resolves once every report read so far is saved. */
+	reportsSaved(): Promise<void>;
 	answer(request: CrewAnswerRequest, from?: CrewAnswerer): Promise<CrewAnswerResult>;
 	stop(): void;
 }
@@ -695,6 +697,7 @@ export function createCrewAsks(dependencies: CrewAsksDependencies): CrewAsks {
 		},
 		beat,
 		questions,
+		reportsSaved: () => saving,
 		answer: ({ session, id, text }, from = "person") => answer(session, id, text, from),
 		stop() {
 			if (timer !== null) clearInterval(timer);

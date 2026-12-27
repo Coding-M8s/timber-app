@@ -1,5 +1,6 @@
 import { type KeyboardEvent, type Ref, useEffect, useRef, useState } from "react";
 import type { FollowUpAnswer, FollowUpChange, FollowUpSend, FollowUpView } from "../../../shared/follow-up";
+import { resetText } from "../../agent-usage-format";
 import { useAppState, useStore } from "../../store/react";
 import type { CardAddOnProps } from "./card-addon";
 import { useStill } from "./still";
@@ -164,7 +165,7 @@ function WaitingFollowUp({ followUp, busy, onChange }: WaitingFollowUpProps) {
 			{edit === null
 				? <div className="follow-up-text" tabIndex={0}>{text}</div>
 				: <textarea className="field-input" rows={3} autoFocus aria-label={FOLLOW_UP_TEXT.field} value={edit.text} onChange={event => setEdit({ ...edit, text: event.target.value })} onKeyDown={onEnter(() => void endEdit(edit.text))} />}
-			<p className="card-question-note" role="status">{from === "orchestrator" ? `${FOLLOW_UP_TEXT.fromOrchestrator} ` : ""}{reason}</p>
+			<p className="card-question-note" role="status">{from === "orchestrator" ? `${FOLLOW_UP_TEXT.fromOrchestrator} ` : ""}{reason}{followUp.notBefore === undefined ? "" : ` ${resetText(followUp.notBefore, Date.now())}.`}</p>
 			<div className="follow-up-buttons">
 				{edit === null ? (
 					<>

@@ -25,6 +25,7 @@ function listening() {
 		dispatches: { terminalChanged: tell("dispatches changed") },
 		crewPlans: { terminalChanged: tell("plans changed") },
 		followUps: { lookAll: tell("follow-ups looked at"), look: async repository => void heard.push(`follow-ups of ${repository}`) },
+		workerLimits: { lookAll: tell("limits looked at"), look: async repository => void heard.push(`limits of ${repository}`) },
 		seeSession: id => void heard.push(`seen ${id}`),
 		watching: { window: tell("watching") },
 		worktreeEdits: { want: async (owner, place) => void heard.push(`edits ${owner} ${place?.worktree ?? "none"}`) },
@@ -33,14 +34,15 @@ function listening() {
 }
 
 describe("the window's build of the one handler set (issue 1036)", () => {
-	test("a terminal change reaches the window, the save of the sessions, the alerts of the desktop and the phones, Dispatch, the orchestrator's plan, and the follow-ups", () => {
+	test("a terminal change reaches the window, the save of the sessions, the alerts of the desktop and the phones, Dispatch, the orchestrator's plan, the follow-ups, and the plan limits", () => {
 		const { heard, core } = listening();
 		const change: TerminalChange = { id: "s1", session: null };
 		core.terminalChanged(change);
-		expect(heard).toEqual(["window terminalChanged", "layout save", "alerts changed", "phone alerts changed none", "bells changed", "dispatches changed", "plans changed", "follow-ups looked at"]);
+		expect(heard).toEqual(["window terminalChanged", "layout save", "alerts changed", "phone alerts changed none", "bells changed", "dispatches changed", "plans changed", "follow-ups looked at", "limits looked at"]);
 		heard.length = 0;
 		core.terminalChanged({ id: "s1", session: { id: "s1", repository: "/r", status: null, children: [] } as unknown as TerminalSession });
 		expect(heard).toContain("follow-ups of /r");
+		expect(heard).toContain("limits of /r");
 	});
 
 	test("the window's attention is kept, followed by the saved sessions, the alerts, what is watched, and its edits, and a session coming forward is seen", () => {

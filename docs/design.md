@@ -2476,6 +2476,46 @@ line. The orchestrator does the same with `timber crew send`.
   in its terminal takes no place.
 - **On the phone** follow-ups are not shown yet.
 
+### A worker at its plan limit
+
+When a worker's agent stops and its account's plan limit is used up, its card
+says which limit and when it resets, and offers who can go on (issue 1247).
+
+- **Stopped** means the agent reported an error, or it is idle or done and
+  left no report. A worker whose pull request is merged or closed is not
+  stopped. One that shows a question is offered a switch too, and the card
+  says the question goes with the agent.
+- **Who is offered.** Every other saved agent that is installed, that its
+  provider's rules allow, whose plan has room past what Timber keeps back,
+  and that is not a second account of a provider the worker already used.
+  Where Timber cannot tell whose account an agent uses, it is not offered.
+  "Continue with Claude Code" shows the command before the press.
+- **What the new agent gets.** The same worktree, the task, the last report
+  or "It left no report.", the commits and changed files, and the questions
+  that had no answer. Not the old conversation. The old agent is closed
+  first; if it goes on meanwhile it is not closed, and if it does not end, or
+  another agent is started there, nothing starts. "Copy handover" keeps what
+  was sent, for an agent that was not ready for it.
+- **One agent at a time.** With a second agent running in the worktree nothing
+  is offered; end it first. An agent typed into a terminal is seen only where
+  it reports a status, so one that reports none is not.
+- **By itself** Timber switches only for a task of an approved plan that names
+  who takes over ("If it hits its limit" on the plan card, filled in from the
+  crew), and only when the agent reported an error, asks nothing, and a read
+  made then says it has no pull request. Otherwise the card says why it asks,
+  or why the switch failed, and it tries again within 5 minutes.
+- **A switch that did not finish**, as when the app closed, is said on the
+  card with "Continue with" and "Dismiss". It never starts by itself.
+- **Waiting.** "Wait for the reset" writes a follow-up, shown before the
+  press, that is typed after the reset. It goes if the agent goes on by
+  itself or another takes over. With no reset time known there is no wait,
+  and the card says so.
+- **Who worked on it.** After a switch the card says "Worked on by Codex, then
+  Claude Code."
+- **Limits.** An agent whose plan limits Timber cannot read gets no offer. An
+  agent asleep at its limit says to wake it or close its chip. The primary
+  checkout and phones have no switch.
+
 ### Plan limits kept
 
 Above the provider rules, a group "Plan limits" (issue 1230) has two lists,
@@ -2534,6 +2574,9 @@ a "Crews" group between "Plan limits" and "Provider rules".
 - **A role whose agent was deleted** keeps the name, marked "(not saved)", and
   says that the default agent is used.
 - **The reviewer** says "Nothing in the app starts a reviewer yet."
+- **If it hits its limit** (issue 1247): under a role that names an agent, the
+  agent that takes over, or "Ask me". Agents of the same provider are marked
+  "(same provider)" and off. The orchestrator is not switched yet.
 - **Rules by label** (issue 1240), under a card's roles: "Dispatch builds an
   issue with the agent of the first rule whose label it has, in place of the
   implementer." Each rule has a Label field, an Agent list that begins at

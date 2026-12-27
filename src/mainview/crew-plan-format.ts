@@ -111,16 +111,16 @@ export function hasPlanToShow(view: CrewPlanView | undefined, dispatches: Dispat
 }
 
 /** What the person changes of a row. An undefined model, effort or unsure takes it off. */
-export type RowChange = Partial<Pick<CrewRow, "title" | "brief" | "issue" | "agent">> & { model?: string | undefined; effort?: string | undefined; unsure?: string | undefined };
+export type RowChange = Partial<Pick<CrewRow, "title" | "brief" | "issue" | "agent">> & { model?: string | undefined; effort?: string | undefined; unsure?: string | undefined; fallback?: CrewRow["fallback"] | undefined };
 
 /** A row with the person's change. A new agent leaves the model and effort picked for the old one behind. */
 export function editedRow(row: CrewRow, change: RowChange): CrewRow {
 	const next = { ...row, ...change };
-	const { model, effort, unsure, ...rest } = next;
+	const { model, effort, unsure, fallback, ...rest } = next;
 	const choice = change.agent !== undefined && change.agent !== row.agent ? {} : choiceOf({ model, effort });
 	// A task changed to another issue choice has nothing unsure left to decide.
 	const open = change.issue !== undefined && change.issue.kind !== row.issue.kind ? undefined : unsure;
-	return { ...rest, ...choice, ...(open === undefined ? {} : { unsure: open }) };
+	return { ...rest, ...choice, ...(fallback === undefined ? {} : { fallback }), ...(open === undefined ? {} : { unsure: open }) };
 }
 
 /** The rows with one moved a place up or down. */

@@ -953,7 +953,7 @@ export function createMockTerminals(
 	const followUpSessions = (worktreePath: string): FollowUpSession[] => [...sessions.values()]
 		.filter(acted => runsItsAgent(acted) && acted.session.path === worktreePath)
 		.reverse()
-		.map(acted => ({ id: acted.session.id, agent: acted.session.program ?? null, name: acted.agent, conversation: acted.conversation, block: blockOf(acted) }));
+		.map(acted => ({ id: acted.session.id, agent: acted.session.program ?? null, name: acted.agent, conversation: acted.conversation, block: blockOf(acted), state: acted.records.root()?.state ?? null, worked: acted.marks.worked, asks: acted.records.root()?.state === "blocked" || acted.records.children().some(child => child.state === "blocked") }));
 
 	function followUp(id: string, text: string, enter: boolean, settled?: (outcome: FollowUpSettled) => void): FollowUpTyped {
 		const acted = sessions.get(id);

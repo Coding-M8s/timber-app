@@ -12676,6 +12676,37 @@ them, the same in both engines, one change at a time per repository.
 - **The card** is `components/card-addons/FollowUp.tsx`. A phone has no
   follow-up yet.
 
+### A worker at its plan limit
+
+Who takes over a worker stopped at its plan limit (issue 1247;
+docs/design.md, A worker at its plan limit). `src/shared/worker-limit.ts`
+(pure) says what counts as stopped and who may be offered,
+`src/shared/handover.ts` composes what the next agent is told, and
+`src/shared/worker-limit-runner.ts` judges and switches, the same in both
+engines, one change at a time per repository. `Engine.readWorkerLimits` and
+`changeWorkerLimit` are the window's requests, and `workerLimitsChanged`
+tells the list.
+
+- **When a plan is read.** Only once a worker's agent stopped, then again at
+  the reset and no later than in 5 minutes.
+- **Providers.** `provider` in the agent registry, per sign-in kind for
+  OpenCode. `whyAgentMayNot` refuses one with no known provider, and a second
+  account of one in the worker's history, also on a press. A sign-in that uses
+  your own key (`ownKey`) is never switched by itself.
+- **A switch.** Everything that can refuse is asked first. The history and the
+  handover are saved as pending, `DispatchRunner.takeOver` claims the place,
+  the old agent is closed, the handover is composed again from the worktree as
+  it is, and the new agent starts. A failed start is a Dispatch failure of
+  kind "agent", so the orchestrator hears `failed`.
+- **What is saved.** `switches` in the repository's settings entry, beside the
+  queue: who worked in each worktree with provider and account, and a switch
+  not finished.
+- **The plan.** An approved row keeps its agent; checks against the plan take
+  the newest in the history (`takenOverBy`).
+- **The handover** reads Git only (`src/bun/handover-changes.ts`), and carries
+  no control characters. It does not depend on a worker, so a switch of the
+  orchestrator (issue 1249) can compose one too.
+
 ### Roles and crews
 
 A role is a saved agent with a model and an effort level, and a crew names one

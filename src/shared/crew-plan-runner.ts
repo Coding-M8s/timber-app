@@ -10,7 +10,8 @@ import {
 	rowAgentProblem, approvedPlanText, crewBranchProblem, issueWorker, matchDelegation, noCrewPlan, parsePlanFile, parseWorker, readPlanDecision, readRows, rowProblem, rowTask, rowWorker, rowsChanged, sameWorker, keptLast, withCrewEvent, withCrewReply, withWorkerAgain,
 } from "./crew-plan";
 import { handedOutRow, whyOutsidePlan, workerOfTask } from "./crew-outside-plan";
-import type { Role } from "./crews";
+import { fallbackProblem, takenOverBy } from "./worker-limit";
+import type { CrewRole } from "./crews";
 import { type DispatchFailure, type DispatchState, type DispatchTask, type DispatchedWorker, workerAnswer, worktreeOfIssue } from "./dispatch";
 import { type ProgramOf, savedCommand } from "./dispatch-offer";
 import type { DispatchRunner, DispatchParts } from "./dispatch-runner";
@@ -23,7 +24,7 @@ import type { IssueTrackers } from "./issue-trackers";
 import type { IssueTracker, Repository } from "./model";
 import type { TerminalChange } from "./terminal";
 import type { PlanReading } from "./plan-hold";
-import type { PullRequest, PullRequestList } from "./pull-requests";
+import { type PullRequest, type PullRequestList, foundPullRequests } from "./pull-requests";
 import { briefProblem } from "./quick-fix";
 import { createTurns } from "./turns";
 
@@ -53,7 +54,7 @@ export interface CrewPlanParts {
 	/** The agents with automatic follow-ups off. */
 	followUpsOff(): Promise<readonly AgentId[]>;
 	/** The repository's crew's implementer, or null. */
-	implementer(repository: string): Promise<Role | null>;
+	implementer(repository: string): Promise<CrewRole | null>;
 	/** The name of the repository's default agent, or null when there is none. */
 	defaultAgent(repository: string): Promise<string | null>;
 	trackers(repository: string): Promise<IssueTrackers>;
@@ -195,11 +196,20 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		const [agents, trackers] = await Promise.all([parts.agents(), unfilled ? parts.trackers(repository).catch(() => null) : null]);
 		const usual = await fallback(repository, agents);
 		const tracker = trackers?.ok ? trackers.defaultTracker : null;
-		return tasks.map(({ agent, model, effort, issue, title, brief }, at) => ({
+		const rows = tasks.map(({ agent, model, effort, issue, title, brief }, at) => ({
 			id: at + 1, title, brief,
 			issue: issue.kind === "new" && issue.tracker === null ? { ...issue, tracker } : issue,
 			...(agent === undefined ? { ...usual, ...choiceOf({ model: model ?? usual.model, effort: effort ?? usual.effort }) } : { agent, ...choiceOf({ model, effort }) }),
 		}));
+		return withFallbacks(repository, rows);
+	}
+
+	/** Each row with the crew's fallback, where it can take over from that row's agent. */
+	async function withFallbacks(repository: string, rows: CrewRow[]): Promise<CrewRow[]> {
+		const named = (await parts.implementer(repository))?.fallback;
+		if (named === undefined) return rows;
+		const from = await rules();
+		return rows.map(row => fallbackProblem(row.agent, named, from) === null ? { ...row, fallback: named } : row);
 	}
 
 	async function propose(caller: Caller, id: string, text: string): Promise<string | null> {
@@ -342,7 +352,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		const sessions = parts.sessions(worktree);
 		if (sessions.length === 0 && !await parts.asleep(repository, worktree)) return { reason: `${worker}'s agent has ended. Ask the person to start it again, then send.` };
 		// Where two agents run there, the plan's is the one meant.
-		const planned = handedOutRow(saved, worktree)?.agent;
+		const planned = takenOverBy(saved.switches, worktree) ?? handedOutRow(saved, worktree)?.agent;
 		return { worktree, agent: (sessions.find(each => each.name === planned) ?? sessions[0])?.name ?? null };
 	}
 
@@ -772,8 +782,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		},
 		pullRequestsRead(repository, list) {
 			if (!list.ok) return;
-			const found = list.worktrees.flatMap(entry => entry.outcome === "found" ? [[entry.path, entry.pullRequest] as const] : []);
-			pulls.set(repository, new Map(found));
+			pulls.set(repository, foundPullRequests(list));
 		},
 	};
 }

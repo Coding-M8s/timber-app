@@ -20,6 +20,7 @@ import type { BotOverviews } from "./bot-overviews";
 import type { CommitHistory } from "./commit-history";
 import type { DispatchRunner } from "../shared/dispatch-runner";
 import type { FollowUpRunner } from "../shared/follow-up-runner";
+import type { WorkerLimitRunner } from "../shared/worker-limit-runner";
 import type { KeyPlaces } from "../shared/key-places";
 import type { SpeechService } from "../shared/speech-service";
 import type { EventHub } from "./event-hub";
@@ -50,7 +51,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "pauseCrew" | "readFollowUps" | "changeFollowUp";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
@@ -120,6 +121,7 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	crewPlans: Pick<CrewPlanRunner, "read" | "decide" | "decideAsk" | "pause" | "terminalChanged">;
 	/** The follow-ups that wait for workers (issue 1239, ../shared/follow-up-runner.ts). */
 	followUps: Pick<FollowUpRunner, "read" | "change" | "look" | "lookAll">;
+	workerLimits: Pick<WorkerLimitRunner, "read" | "change" | "look" | "lookAll">;
 	/** Turning a clip into words (issue 922, ../shared/speech-service.ts). */
 	speech: Pick<SpeechService, "status" | "download" | "cancelDownload" | "remove" | "transcribe" | "cancel">;
 	/** The window's own pull request and Pull or Push, which tell who did it (see ./pull-request-changes.ts). */
@@ -273,6 +275,8 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 		pauseCrew: request => parts.crewPlans.pause(request),
 		readFollowUps: repository => parts.followUps.read(repository),
 		changeFollowUp: request => parts.followUps.change(request),
+		readWorkerLimits: repository => parts.workerLimits.read(repository),
+		changeWorkerLimit: request => parts.workerLimits.change(request),
 	};
 }
 
@@ -345,8 +349,13 @@ export function createEngineCore(parts: EngineCoreParts, { by }: { by: By }): Wi
 			parts.dispatches.terminalChanged(change);
 			parts.crewPlans.terminalChanged(change);
 			// What an agent reports, or its end, decides when a follow-up goes.
-			if (change.session === null) parts.followUps.lookAll();
-			else void parts.followUps.look(change.session.repository);
+			if (change.session === null) {
+				parts.followUps.lookAll();
+				parts.workerLimits.lookAll();
+			} else {
+				void parts.followUps.look(change.session.repository);
+				void parts.workerLimits.look(change.session.repository);
+			}
 		},
 	};
 }

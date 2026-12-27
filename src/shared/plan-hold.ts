@@ -1,3 +1,4 @@
+import { type AgentSetting, findAgent } from "./agent";
 import type { AgentId } from "./agent-registry";
 import type { UsageReading, UsageWindow } from "./agent-usage";
 
@@ -86,4 +87,13 @@ export function judgePlan(plan: PlanReading | null, ask: PlanAsk, now: number): 
 	if (low === undefined) return { state: "ok" };
 	const left = 100 - low.percentUsed;
 	return { state: "low", label: low.label, model: low.model, percentLeft: Math.floor(left), resetsAt: low.resetsAt, reserved: left >= ask.floor };
+}
+
+/** How much more is kept of a plan's account: the reserve where one of the orchestrators, by their saved agents' names, is on it, else nothing. */
+export function reserveOn({ account }: Pick<PlanReading, "account">, orchestrators: readonly string[], agents: readonly AgentSetting[], accountFor: (row: AgentSetting) => string | null, reserve: number): number {
+	const orchestrated = orchestrators.some(name => {
+		const orchestrator = findAgent(agents, name);
+		return orchestrator !== null && accountFor(orchestrator) === account;
+	});
+	return orchestrated ? reserve : 0;
 }

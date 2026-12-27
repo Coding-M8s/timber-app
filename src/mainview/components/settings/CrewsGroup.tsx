@@ -6,7 +6,7 @@ import { LABEL_NAME_LIMIT } from "../../../shared/issue-lists";
 import { CREW_LIMIT, crewNameProblem, ROLE_NAMES, type RoleName, RULE_LIMIT } from "../../../shared/crews";
 import {
 	CREWS_TEXT, type CrewRow, type CrewsDraft, type CrewsModel, type RoleDraft, type RoleRow, type RuleRow, ROLE_LABELS,
-	addCrew, addRule, barredFromRoles, editRole, editRule, moveRule, pickCrew, removeCrew, removeRule, renameCrew, defaultCrewLabel,
+	addCrew, addRule, barredFromRoles, editFallback, editRole, editRule, moveRule, pickCrew, removeCrew, removeRule, renameCrew, defaultCrewLabel,
 } from "../../crews-format";
 import { agentOptionLabel } from "../worktree-modes/agent-choice";
 import { ModelEffortFields } from "../DispatchFields";
@@ -35,20 +35,45 @@ interface Fields {
 	/** What the choice of no agent is called. */
 	none: string;
 	edit: (change: Partial<RoleDraft>) => void;
+	/** Saved agents this field may not pick, and why in a word. */
+	barredHere?: { names: readonly string[]; why: string };
 }
 
 /** The Agent field. An agent that can hold no role stays listed, and one no longer saved stays chosen. */
-function agentSelect({ row, agentLabel, none, edit }: Fields, { agents, locations, signIns, barred }: CrewsGroupProps) {
+function agentSelect({ row, agentLabel, none, edit, barredHere }: Fields, { agents, locations, signIns, barred }: CrewsGroupProps) {
 	const { agent } = row.draft;
 	return (
 		<select className="field-input" aria-label={agentLabel} value={agent} onChange={event => edit({ agent: event.target.value })}>
 			<option value="">{none}</option>
 			{agents.map(one => {
-				const out = barred.some(other => other.name === one.name);
-				return <option key={one.name} value={one.name} disabled={out}>{out ? `${one.name} (not allowed)` : agentOptionLabel(one, locations, signIns)}</option>;
+				const refused = barred.some(other => other.name === one.name) ? "not allowed" : barredHere?.names.includes(one.name) === true ? barredHere.why : null;
+				return <option key={one.name} value={one.name} disabled={refused !== null}>{refused === null ? agentOptionLabel(one, locations, signIns) : `${one.name} (${refused})`}</option>;
 			})}
 			{agent !== "" && !agents.some(one => one.name === agent) && <option value={agent}>{`${agent} (not saved)`}</option>}
 		</select>
+	);
+}
+
+/** Who takes over from a role at a plan limit (issue 1247). */
+function fallbackField(crew: CrewRow, role: RoleName, props: CrewsGroupProps) {
+	const row = crew.roles[role].fallback;
+	if (row === null) return null;
+	const whose = `${ROLE_LABELS[role].toLocaleLowerCase()} of ${nameOf(crew.name)}`;
+	const fields: Fields = {
+		row, agentLabel: `${CREWS_TEXT.fallback}, ${whose}`, of: `fallback of ${whose}`, none: CREWS_TEXT.noFallback,
+		edit: change => props.onChange(editFallback(props.draft, crew.key, role, change)), barredHere: { names: row.barred, why: CREWS_TEXT.sameProvider },
+	};
+	return (
+		<>
+			<span className="field-hint">{CREWS_TEXT.fallback}</span>
+			<div className="crew-role-fields">
+				{agentSelect(fields, props)}
+				{modelFields(fields)}
+			</div>
+			<span className="field-hint">{role === "orchestrator" ? CREWS_TEXT.orchestratorFallbackHint : CREWS_TEXT.fallbackHint}</span>
+			{row.problem !== null && <span className="field-hint error">{row.problem}</span>}
+			{row.note !== null && <span className="field-hint" role="status">{row.note}</span>}
+		</>
 	);
 }
 
@@ -79,6 +104,7 @@ function roleField(crew: CrewRow, role: RoleName, props: CrewsGroupProps) {
 			{role === "reviewer" && <span className="field-hint">{CREWS_TEXT.reviewerHint}</span>}
 			{row.problem !== null && <span className="field-hint error">{row.problem}</span>}
 			{row.note !== null && <span className="field-hint" role="status">{row.note}</span>}
+			{fallbackField(crew, role, props)}
 		</fieldset>
 	);
 }

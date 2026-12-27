@@ -18,6 +18,11 @@ export interface Role extends ModelChoice {
 	agent: string;
 }
 
+/** One of a crew's three roles, with who takes over at a plan limit (issue 1247), a saved agent of another provider. */
+export interface CrewRole extends Role {
+	fallback?: Role;
+}
+
 /** A role that builds the issues with a label, in place of the implementer (issue 1240). */
 export interface LabelRule extends Role {
 	label: string;
@@ -27,7 +32,7 @@ export interface LabelRule extends Role {
  * A role left out uses the repository's default agent. `rules` are in the
  * order they are tried, and left out when there are none.
  */
-export type Crew = { name: string; rules?: readonly LabelRule[] } & Partial<Record<RoleName, Role>>;
+export type Crew = { name: string; rules?: readonly LabelRule[] } & Partial<Record<RoleName, CrewRole>>;
 
 export interface CrewSettings {
 	list: readonly Crew[];
@@ -60,7 +65,7 @@ export function crewFor({ list, default: fallback, repositories }: CrewSettings,
 }
 
 /** A repository's role, or null when its crew sets none. */
-export const roleFor = (settings: CrewSettings, repository: string, role: RoleName): Role | null => crewFor(settings, repository)?.[role] ?? null;
+export const roleFor = (settings: CrewSettings, repository: string, role: RoleName): CrewRole | null => crewFor(settings, repository)?.[role] ?? null;
 
 /** What is wrong with a crew's name beside the other crews' names, or null when it can be saved. */
 export function crewNameProblem(name: string, others: readonly string[]): string | null {
@@ -88,11 +93,16 @@ export function renameRoleAgents(settings: CrewSettings, renames: ReadonlyMap<st
 		if (name !== undefined) return { ...role, agent: name };
 		return taken.has(role.agent) ? null : role;
 	};
-	return { ...settings, list: settings.list.map(crew => withRoles(crew.name, role => crew[role] === undefined ? null : after(crew[role]), (crew.rules ?? []).flatMap(rule => after(rule) ?? []))) };
+	const afterRole = ({ fallback, ...role }: CrewRole): CrewRole | null => {
+		const kept = after<Role>(role);
+		const other = fallback === undefined ? null : after(fallback);
+		return kept === null || other === null ? kept : { ...kept, fallback: other };
+	};
+	return { ...settings, list: settings.list.map(crew => withRoles(crew.name, role => crew[role] === undefined ? null : afterRole(crew[role]), (crew.rules ?? []).flatMap(rule => after(rule) ?? []))) };
 }
 
 /** A crew with the roles `of` gives, and these rules. */
-function withRoles(name: string, of: (role: RoleName) => Role | null, rules: readonly LabelRule[]): Crew {
+function withRoles(name: string, of: (role: RoleName) => CrewRole | null, rules: readonly LabelRule[]): Crew {
 	const crew: Crew = { name, ...(rules.length === 0 ? {} : { rules }) };
 	for (const role of ROLE_NAMES) {
 		const found = of(role);
@@ -109,6 +119,14 @@ function readRole(value: unknown): Role | null {
 	const { agent } = value;
 	const choice = readModelChoice(value);
 	return typeof agent !== "string" || agent === "" || cleanSessionName(agent) !== agent || choice === null ? null : { agent, ...choice };
+}
+
+/** A crew's role from outside, or null when it or its fallback cannot be read. */
+function readCrewRole(value: unknown): { role: CrewRole | null; whole: boolean } {
+	const role = readRole(value);
+	const given = isRecord(value) ? value.fallback : undefined;
+	const fallback = given === undefined ? null : readRole(given);
+	return { role: role === null || fallback === null ? role : { ...role, fallback }, whole: role !== null && (given === undefined || fallback !== null) };
 }
 
 /** A label rule from outside, or null when it cannot be read. */
@@ -130,10 +148,10 @@ function readRules(value: unknown): { rules: LabelRule[]; whole: boolean } {
 function readCrew(value: unknown, others: readonly Crew[]): { crew: Crew; whole: boolean } | null {
 	if (!isRecord(value) || typeof value.name !== "string" || cleanSessionName(value.name) !== value.name) return null;
 	if (crewNameProblem(value.name, others.map(other => other.name)) !== null) return null;
-	const roles = ROLE_NAMES.map(role => [role, value[role] === undefined ? null : readRole(value[role])] as const);
+	const roles = ROLE_NAMES.map(role => [role, value[role] === undefined ? { role: null, whole: true } : readCrewRole(value[role])] as const);
 	const read = new Map(roles);
 	const { rules, whole } = readRules(value.rules);
-	return { crew: withRoles(value.name, role => read.get(role) ?? null, rules), whole: whole && roles.every(([role, found]) => value[role] === undefined || found !== null) };
+	return { crew: withRoles(value.name, role => read.get(role)?.role ?? null, rules), whole: whole && roles.every(([, found]) => found.whole) };
 }
 
 /** Every crew of a list that can be read, and whether that is the whole list. */
@@ -179,8 +197,9 @@ export const salvageCrewSettings = (value: unknown): CrewSettings => readParts(v
 /** The crews as they go into the settings file. */
 export function writeCrewSettings({ list, default: fallback, repositories }: CrewSettings): CrewSettings {
 	const copy = (role: Role): Role => ({ agent: role.agent, ...choiceOf(role) });
+	const copyRole = (role: CrewRole): CrewRole => ({ ...copy(role), ...(role.fallback === undefined ? {} : { fallback: copy(role.fallback) }) });
 	return {
-		list: list.map(crew => withRoles(crew.name, role => crew[role] === undefined ? null : copy(crew[role]), (crew.rules ?? []).map(rule => ({ label: rule.label, ...copy(rule) })))),
+		list: list.map(crew => withRoles(crew.name, role => crew[role] === undefined ? null : copyRole(crew[role]), (crew.rules ?? []).map(rule => ({ label: rule.label, ...copy(rule) })))),
 		default: fallback,
 		repositories: { ...repositories },
 	};
@@ -188,6 +207,9 @@ export function writeCrewSettings({ list, default: fallback, repositories }: Cre
 
 export const sameRole = (one: Role | undefined, other: Role | undefined): boolean =>
 	one?.agent === other?.agent && one?.model === other?.model && one?.effort === other?.effort;
+
+/** Whether two crew roles are the same, their fallbacks too. */
+export const sameCrewRole = (one: CrewRole | undefined, other: CrewRole | undefined): boolean => sameRole(one, other) && sameRole(one?.fallback, other?.fallback);
 
 /** Whether two crews have the same rules in the same order. */
 const sameRules = (one: readonly LabelRule[] = [], other: readonly LabelRule[] = []) =>
@@ -199,6 +221,6 @@ export function sameCrewSettings(one: CrewSettings, other: CrewSettings): boolea
 		&& paths.length === Object.keys(other.repositories).length && paths.every(path => one.repositories[path] === other.repositories[path])
 		&& one.list.length === other.list.length && one.list.every((crew, index) => {
 			const twin = other.list[index]!;
-			return crew.name === twin.name && sameRules(crew.rules, twin.rules) && ROLE_NAMES.every(role => sameRole(crew[role], twin[role]));
+			return crew.name === twin.name && sameRules(crew.rules, twin.rules) && ROLE_NAMES.every(role => sameCrewRole(crew[role], twin[role]));
 		});
 }

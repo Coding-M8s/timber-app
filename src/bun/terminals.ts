@@ -1170,7 +1170,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		return [...sessions.values()]
 			.filter(live => runsItsAgent(live) && live.session.path === worktreePath)
 			.sort((one, other) => other.startedAt - one.startedAt)
-			.map(live => ({ id: live.session.id, agent: live.program, name: live.agent, conversation: live.conversation, block: blockOf(live) }));
+			.map(live => ({ id: live.session.id, agent: live.program, name: live.agent, conversation: live.conversation, block: blockOf(live), state: live.records.root()?.state ?? null, worked: live.marks.worked, asks: asksAnything(live) }));
 	}
 
 	function followUp(id: string, text: string, enter: boolean, settled?: (outcome: FollowUpSettled) => void): FollowUpTyped {

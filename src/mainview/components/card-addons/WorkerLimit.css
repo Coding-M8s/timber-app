@@ -1,0 +1,21 @@
+/*
+ * A worker stopped at its plan limit (issue 1247), under its tile: why it
+ * stopped, who can take over, and waiting. The card's frame and notes are an
+ * agent's question's (./AgentQuestion.css).
+ */
+
+.worker-limit-offer {
+	display: grid;
+	justify-items: start;
+	row-gap: 6px;
+}
+
+/* A long command scrolls here; the board and the window keep their height. */
+.worker-limit-offer .commands {
+	position: relative;
+	justify-self: stretch;
+	max-height: 6em;
+	overflow: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}

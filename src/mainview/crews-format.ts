@@ -1,10 +1,11 @@
 import { type AgentSetting, findAgent } from "../shared/agent";
 import { type ModelChoice, choiceOf } from "../shared/agent-model";
 import { type AgentLocation, lookupOf } from "../shared/agent-lookup";
-import type { AgentSignInKinds } from "../shared/agent-rules";
-import { CREW_LIMIT, type Crew, type CrewSettings, type LabelRule, ROLE_NAMES, RULE_LIMIT, type Role, type RoleName, cleanLabel, crewNameProblem, sameRole } from "../shared/crews";
+import { type AgentSignInKinds, providerOf } from "../shared/agent-rules";
+import { CREW_LIMIT, type Crew, type CrewRole, type CrewSettings, type LabelRule, ROLE_NAMES, RULE_LIMIT, type Role, type RoleName, cleanLabel, crewNameProblem, sameRole } from "../shared/crews";
 import { programByName, whyNoRole, whySettingNotInRole } from "../shared/dispatch-offer";
 import { sameLabel } from "../shared/quick-filters";
+import { agentOfSetting, fallbackProblem } from "../shared/worker-limit";
 import { cleanSessionName } from "../shared/terminal";
 import type { ArenaModelSuggestions } from "./arena-models-format";
 import type { AgentPlan } from "./components/worktree-modes/agent-choice";
@@ -29,6 +30,11 @@ export const CREWS_TEXT = {
 	defaultAgent: "Default agent",
 	unnamed: "Unnamed crew",
 	reviewerHint: "Nothing in the app starts a reviewer yet.",
+	fallback: "If it hits its limit",
+	noFallback: "Ask me",
+	fallbackHint: "Offered first when this agent stops at its plan limit. Approving a plan that names it lets Timber start it.",
+	orchestratorFallbackHint: "Timber does not switch the orchestrator yet.",
+	sameProvider: "same provider",
 	full: `There can be ${CREW_LIMIT} crews.`,
 	rules: "Rules by label",
 	rulesHint: "Dispatch builds an issue with the agent of the first rule whose label it has, in place of the implementer.",
@@ -53,6 +59,8 @@ export interface RoleDraft {
 	agent: string;
 	model: string;
 	effort: string;
+	/** Who takes over at a limit (issue 1247). Only a role that names an agent has one. */
+	fallback?: RoleDraft;
 }
 
 /** A label rule as its fields hold it (issue 1240). `key` stays when it moves. */
@@ -79,7 +87,10 @@ export interface CrewsDraft {
 }
 
 const NO_ROLE: RoleDraft = { agent: "", model: "", effort: "" };
-const roleDraft = (role: Role | undefined): RoleDraft => role === undefined ? NO_ROLE : { agent: role.agent, model: role.model ?? "", effort: role.effort ?? "" };
+const roleDraft = (role: CrewRole | undefined): RoleDraft => role === undefined ? NO_ROLE : {
+	agent: role.agent, model: role.model ?? "", effort: role.effort ?? "",
+	...(role.fallback === undefined ? {} : { fallback: roleDraft(role.fallback) }),
+};
 const rolesOf = (of: (role: RoleName) => RoleDraft): Record<RoleName, RoleDraft> => Object.fromEntries(ROLE_NAMES.map(role => [role, of(role)])) as Record<RoleName, RoleDraft>;
 
 /** The draft of the saved crews, each keyed by its saved name. */
@@ -112,6 +123,10 @@ const changed = <Fields extends RoleDraft>(fields: Fields, change: Partial<Field
 
 export function editRole(draft: CrewsDraft, key: string, role: RoleName, change: Partial<RoleDraft>): CrewsDraft {
 	return changeCrew(draft, key, crew => ({ ...crew, roles: { ...crew.roles, [role]: changed(crew.roles[role], change) } }));
+}
+
+export function editFallback(draft: CrewsDraft, key: string, role: RoleName, change: Partial<RoleDraft>): CrewsDraft {
+	return changeCrew(draft, key, crew => ({ ...crew, roles: { ...crew.roles, [role]: { ...crew.roles[role], fallback: changed(crew.roles[role].fallback ?? NO_ROLE, change) } } }));
 }
 
 const changeRules = (draft: CrewsDraft, key: string, change: (rules: readonly RuleDraft[]) => readonly RuleDraft[]): CrewsDraft =>
@@ -174,6 +189,12 @@ export interface RoleRow {
 	note: string | null;
 }
 
+/** A crew role's fields, with those of who takes over from it. */
+export interface CrewRoleRow extends RoleRow {
+	/** Null while the role is the default agent, which names no one. */
+	fallback: (RoleRow & { barred: readonly string[] }) | null;
+}
+
 export interface RuleRow extends RoleRow {
 	key: string;
 	/** The Label field's text. */
@@ -186,13 +207,13 @@ export interface CrewRow {
 	key: string;
 	name: string;
 	problem: string | null;
-	roles: Readonly<Record<RoleName, RoleRow>>;
+	roles: Readonly<Record<RoleName, CrewRoleRow>>;
 	rules: readonly RuleRow[];
 }
 
 const planOf = (agent: AgentSetting): AgentPlan => ({ source: "pick", agent, workflow: null, unread: false });
 
-const savedRole = (saved: CrewSettings, key: string, role: RoleName): Role | undefined => saved.list.find(crew => `saved ${crew.name}` === key)?.[role];
+const savedRole = (saved: CrewSettings, key: string, role: RoleName): CrewRole | undefined => saved.list.find(crew => `saved ${crew.name}` === key)?.[role];
 
 /** What one set of fields is for: a role, or a label's rule, whose agent builds as the implementer does. */
 interface Held {
@@ -234,6 +255,32 @@ function roleModel(held: Held, before: Role | undefined, draft: RoleDraft, sourc
 	return { row: { pick: asked.pick, draft, problem: asked.problem, note }, role: unchanged ?? { agent: draft.agent, ...asked.choice } };
 }
 
+const heldFallback = (role: RoleName): Held => ({ role, holder: `the fallback of ${roleHolder(role)}`, deleted: agent => `${agent}, the fallback of ${roleHolder(role)}, is not saved in Settings, Agents, so Timber asks at a limit.` });
+
+/** The saved agents that cannot take over from `agent`: itself, its provider's, and those whose account cannot be told. */
+function barredFrom(agent: string, { agents, signInKinds }: CrewSources): string[] {
+	const provider = (setting: AgentSetting) => providerOf(agentOfSetting(setting, programByName), signInKinds);
+	const from = findAgent(agents, agent);
+	const taken = from === null ? null : provider(from);
+	return agents.filter(setting => setting.name === agent || provider(setting) === null || provider(setting) === taken).map(setting => setting.name);
+}
+
+/** One crew role with its fallback: what both show, and what Save keeps. */
+function crewRoleModel(name: RoleName, before: CrewRole | undefined, draft: RoleDraft, sources: CrewSources): { row: CrewRoleRow; role: CrewRole | undefined } {
+	const { fallback: typed, ...own } = draft;
+	const { fallback: saved, ...kept } = before ?? { agent: "" };
+	const { row, role } = roleModel(heldRole(name), before === undefined ? undefined : kept, own, sources);
+	if (role === undefined) return { row: { ...row, draft, fallback: null }, role };
+	const next = roleModel(heldFallback(name), saved, typed ?? NO_ROLE, sources);
+	const cannot = next.role === undefined || findAgent(sources.agents, next.role.agent) === null
+		? null
+		: fallbackProblem(role.agent, next.role, { agents: sources.agents, programOf: programByName, kinds: sources.signInKinds });
+	return {
+		row: { ...row, draft, fallback: { ...next.row, note: cannot ?? next.row.note, barred: barredFrom(role.agent, sources) } },
+		role: next.role === undefined ? role : { ...role, fallback: next.role },
+	};
+}
+
 /** One rule of a crew, after `earlier` labels, against the rule saved under its key. */
 function ruleModel(saved: LabelRule | undefined, draft: RuleDraft, earlier: readonly string[], sources: CrewSources): { row: RuleRow; rule: LabelRule | undefined } {
 	const label = cleanLabel(draft.label);
@@ -267,13 +314,13 @@ export function crewsModel(draft: CrewsDraft, sources: CrewSources): CrewsModel 
 	const built = draft.crews.map(crew => {
 		const name = cleanSessionName(crew.name) ?? "";
 		const problem = crewNameProblem(crew.name, draft.crews.filter(other => other.key !== crew.key).map(other => other.name));
-		const roles = ROLE_NAMES.map(role => [role, roleModel(heldRole(role), savedRole(sources.saved, crew.key, role), crew.roles[role], sources)] as const);
+		const roles = ROLE_NAMES.map(role => [role, crewRoleModel(role, savedRole(sources.saved, crew.key, role), crew.roles[role], sources)] as const);
 		const { rows: ruleRows, rules } = rulesModel(crew.key, crew.rules, sources);
 		const saved: Crew = { name, ...(rules.length === 0 ? {} : { rules }) };
 		for (const [role, model] of roles) {
 			if (model.role !== undefined) saved[role] = model.role;
 		}
-		const rows = Object.fromEntries(roles.map(([role, model]) => [role, model.row])) as Record<RoleName, RoleRow>;
+		const rows = Object.fromEntries(roles.map(([role, model]) => [role, model.row])) as Record<RoleName, CrewRoleRow>;
 		return { row: { key: crew.key, name: crew.name, problem, roles: rows, rules: ruleRows }, crew: saved };
 	});
 	const nameOf = new Map(built.map(({ row, crew }) => [row.key, crew.name]));
@@ -285,13 +332,15 @@ export function crewsModel(draft: CrewsDraft, sources: CrewSources): CrewsModel 
 			return name === undefined ? [] : [[path, name] as const];
 		})),
 	};
-	const valid = built.length <= CREW_LIMIT && built.every(({ row }) => row.problem === null && ROLE_NAMES.every(role => row.roles[role].problem === null)
+	const valid = built.length <= CREW_LIMIT && built.every(({ row }) => row.problem === null && ROLE_NAMES.every(role => row.roles[role].problem === null && (row.roles[role].fallback?.problem ?? null) === null)
 		&& row.rules.length <= RULE_LIMIT && row.rules.every(rule => rule.missing === null && rule.problem === null));
 	return { rows: built.map(({ row }) => row), settings, valid };
 }
 
 /** The Timber tools whose model lists the fields need, space separated. */
-export const toolsOf = ({ rows }: CrewsModel) => rows.flatMap(row => [...ROLE_NAMES.map(role => row.roles[role]), ...row.rules].flatMap(fields => fields.pick?.tool ?? [])).join(" ");
+export const toolsOf = ({ rows }: CrewsModel) => rows
+	.flatMap(row => [...ROLE_NAMES.flatMap(role => [row.roles[role], ...(row.roles[role].fallback === null ? [] : [row.roles[role].fallback!])]), ...row.rules])
+	.flatMap(fields => fields.pick?.tool ?? []).join(" ");
 
 /** The saved agents whose provider rules keep them out of every role, with why. */
 export function barredFromRoles(agents: readonly AgentSetting[], signInKinds: AgentSignInKinds): { name: string; why: string }[] {
