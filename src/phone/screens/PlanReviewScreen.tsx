@@ -1,5 +1,5 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
-import { PLAN_TEXT, type PlanDraft, type RowChange, briefLine, changedIssue, rowCommands } from "../../mainview/crew-plan-format";
+import { PLAN_TEXT, type PlanDraft, type RowChange, briefLine, changedIssue, describeRowWho, rowCommands } from "../../mainview/crew-plan-format";
 import { type PlanAgents, askedModel, problemOf, rowControls, sentRow } from "../../mainview/crew-plan-rows";
 import { TRACKER_NAMES } from "../../mainview/issue-format";
 import { PlanAgentFields } from "../../mainview/components/PlanAgentFields";
@@ -27,6 +27,7 @@ export const PLAN_REVIEW_TEXT = {
 	issuesOff: "This plan creates issues. Allow that in Settings, Phone, at the desktop, or pick another issue choice.",
 	tooLarge: "This plan is too large to send from a phone. Approve it at the desktop.",
 	reading: "Reading from the desktop.",
+	raced: "A race's agents are changed at the desktop.",
 } as const;
 
 type Edit = (change: RowChange) => void;
@@ -82,8 +83,15 @@ export function ProposedRow({ repository, row, at, count, off, from, read, edit,
 				{choices.map(([kind, words]) => <option key={kind} value={kind}>{words}</option>)}
 			</select>
 			<IssueFields issue={row.issue} of={of} off={off} edit={edit} />
-			<PlanAgentFields row={row} of={of} from={from} className="dispatch-model" noteClass="sheet-note" disabled={off} edit={edit} />
-			{rowCommands(repository, row.issue).map(command => <pre key={command} className="commands" data-commands="plan">{command}</pre>)}
+			{row.racers === undefined
+				? <PlanAgentFields row={row} of={of} from={from} className="dispatch-model" noteClass="sheet-note" disabled={off} edit={edit} />
+				: (
+					<>
+						<p className="sheet-note" data-plan-race="true">{describeRowWho(row)}</p>
+						<p className="sheet-note">{PLAN_REVIEW_TEXT.raced}</p>
+					</>
+				)}
+			{rowCommands(repository, row.issue, row.racers === undefined ? null : { racers: row.racers, agents: from.agents }).map(command => <pre key={command} className="commands" data-commands="plan">{command}</pre>)}
 			{row.issue.kind === "new" && <p className="sheet-note">{PLAN_TEXT.unmade}</p>}
 			<p className="sheet-note">{PLAN_TEXT.briefLine} {briefLine(row.issue)}</p>
 			{problem !== null && <p className="field-error" role="alert">{problem}</p>}

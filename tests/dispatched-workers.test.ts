@@ -56,6 +56,14 @@ describe("the saved dispatched workers", () => {
 		expect(saved()).toEqual({ path: REPOSITORY, commonDir: `${REPOSITORY}/.git` });
 	});
 
+	test("a race's attempts stay though a listing no longer has them: the pick says what became of them (issue 1244)", async () => {
+		const workers = open();
+		const attempt = worker("51", { attempt: { arena: "gh-51", label: "codex-1" } });
+		await workers.add(REPOSITORY, attempt);
+		await workers.forgetRemoved(listing([]), workers.mark());
+		expect(await workers.load(REPOSITORY)).toEqual([attempt]);
+	});
+
 	test("a follow-up goes with its worktree, with a refusal for a send not answered, but not one added since the listing began (issue 1239)", async () => {
 		const workers = open();
 		const waiting = (id: string, path: string, more: Partial<FollowUp> = {}): FollowUp => ({ id, worktree: path, from: "person", text: "Fix it.", ...more });

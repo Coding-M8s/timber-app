@@ -1,3 +1,4 @@
+import { readDispatchParams } from "../src/shared/phone/dispatch-params";
 import { describe, expect, test } from "bun:test";
 import { shownStart } from "../src/shared/phone/dispatch-shown";
 import { NOT_LISTED_TO_DISPATCH, ORCHESTRATION_OFF, dispatchHandlers } from "../src/bun/phone-dispatch";
@@ -207,4 +208,10 @@ describe("a phone's model and effort", () => {
 			expect(dispatch({ repository: R, issues: [{ ...sent(), ...bad }] })).toMatchObject({ ok: false });
 		}
 	});
+});
+
+// A race (issue 1244) starts at the desktop: a phone's request names one agent an issue, and nothing else.
+test("a phone cannot ask for a race", () => {
+	const raced = { tracker: "github", key: "51", workflow: null, agent: null, racers: [{ agent: "Codex" }, { agent: "Codex" }], shown: "x" };
+	expect(() => readDispatchParams({ repository: R, issues: [raced] })).toThrow("racers");
 });

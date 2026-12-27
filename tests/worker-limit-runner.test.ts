@@ -124,6 +124,22 @@ async function scene() {
 }
 
 describe("a worker stopped at its plan limit", () => {
+	test("one racing is offered no takeover, and one kept from a race is", async () => {
+		const one = await scene();
+		one.usedUp();
+		// An arena's session runs no saved agent, so it has no name.
+		one.running.set(WORKTREE, [{ ...agentAt("Codex"), name: null }]);
+		const attempt = async (kept: boolean) => one.dispatch.parts.saved.change(REPOSITORY, saved => ({
+			...saved, workers: saved.workers.map(worker => ({ ...worker, attempt: { arena: "gh-12", label: "codex-1", ...(kept ? { kept: true as const } : {}) } })),
+		}));
+		await attempt(false);
+		expect((await one.card())!.stopped).toMatchObject({ offers: [], noOffer: "It is racing: no other agent takes over an attempt. Pick a winner first." });
+		expect(await one.change({ kind: "switch", agent: "Claude Code" })).toMatchObject({ outcome: "refused" });
+		expect(one.closed).toEqual([]);
+		await attempt(true);
+		expect((await one.card())!.stopped).toMatchObject({ offers: [{ agent: "Claude Code" }] });
+	});
+
 	test("its plan is read only once its agent stopped", async () => {
 		const one = await scene();
 		one.usedUp();

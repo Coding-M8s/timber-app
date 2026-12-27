@@ -6,6 +6,7 @@ import {
 	type DispatchSources, type RowChoices,
 	describeDispatchFailure, describeStarting, dispatchCommands, dispatchFollowUps, dispatchRows, dispatchSubmitLabel, dispatchedIssues, standingFailures, whyNotTickable, withChoice, workflowPicked,
 } from "../src/mainview/dispatch-format";
+import { firstRacers } from "../src/mainview/race-format";
 import { createMockEngine } from "../src/mainview/engine/mock";
 import { startWorkRequest } from "../src/mainview/start-work-format";
 import { boardKey, emptyBoard } from "../src/mainview/store/issue-board";
@@ -145,6 +146,60 @@ describe("the commands", () => {
 
 	test("the button counts", () => {
 		expect([0, 1, 3].map(dispatchSubmitLabel)).toEqual(["Dispatch", "Dispatch 1", "Dispatch 3"]);
+	});
+});
+
+describe("a race (issue 1244)", () => {
+	const race = { kinds: {}, tools: null, limit: 3, unsupported: false, by: "dispatch" as const };
+	const raced = (racers: { agent: string }[], change: Partial<DispatchSources> = {}) => {
+		const from = sources({ race, ...change });
+		const choices = withChoice(tick("github:51", "github:52"), "github:51", { racers, workflow: "implement" });
+		return { from, choices, rows: dispatchRows([issue("51"), issue("52")], choices, from) };
+	};
+	const both = [{ agent: "Claude Code" }, { agent: "Codex" }];
+
+	test("takes a place for each agent, runs no workflow, and is sent with its agents", () => {
+		const { rows } = raced(both, { free: 2 });
+		expect(rows.map(row => [row.note, row.problem])).toEqual([["Starts now", null], ["Starts when a place is free", null]]);
+		expect(dispatchedIssues(rows)[0]).toEqual({ tracker: "github", key: "51", workflow: null, agent: null, racers: both });
+	});
+
+	test("shows the arena command and the assignee one, and no agent command of its own", () => {
+		const { rows } = raced(both);
+		const commands = dispatchCommands(TIMBER, dispatchedIssues(rows), AGENTS);
+		expect(commands[0]).toBe("timber arena new --tool=claude --runs=1 --tool=codex --runs=1 --prompt-file <task file> --no-editor --no-agent --result-file <temporary file> -- github:51");
+		expect(commands[1]).toContain("--assign");
+		expect(commands).toHaveLength(3);
+		expect(dispatchFollowUps(rows, { agent: false, workflows: {} }).map(line => line.command).slice(1)).toEqual(["claude"]);
+	});
+
+	test("starts with the row's agent and another that can, or the same again where only one can", () => {
+		const agents = (racers: { agent: string }[]) => racers.map(racer => racer.agent);
+		expect(agents(firstRacers("Codex", AGENTS, race))).toEqual(["Codex", "Claude Code"]);
+		expect(agents(firstRacers(undefined, AGENTS, race))).toEqual(["Claude Code", "Codex"]);
+		expect(agents(firstRacers("Claude Code", [AGENTS[0]!], race))).toEqual(["Claude Code", "Claude Code"]);
+		expect(agents(firstRacers("Claude Code", [], race))).toEqual(["", ""]);
+	});
+
+	test("says why it cannot start: too few, too wide, an agent left out, or no arenas", () => {
+		const problem = (racers: { agent: string }[], change: Partial<DispatchSources> = {}) => raced(racers, change).rows[0]!.problem;
+		expect(problem([{ agent: "Codex" }])).toBe("A race takes at least 2 agents.");
+		expect(problem(both, { race: { ...race, limit: 1 } })).toBe("A race of 2 agents needs 2 places, and Workers at once is 1.");
+		expect(problem(both, { race: { ...race, unsupported: true } })).toBe("The Timber found has no arenas, so nothing can race.");
+		const own = [...AGENTS, { name: "Mine", command: "claude --dangerously-skip-permissions" }];
+		expect(problem([{ agent: "Claude Code" }, { agent: "Mine" }], { agents: own })).toContain("Mine cannot race.");
+	});
+
+	test("a ticked row has the Race switch, and a raced one each agent's fields", () => {
+		const { rows, choices, from } = raced(both);
+		const markup = renderToStaticMarkup(<DispatchList rows={rows} choices={choices} race={from.race} tracker="github" truncated={false} workflows={from.workflows} agents={AGENTS} locations={found} signIns={null} notOffered={[]} onChange={() => {}} onWorkflow={() => {}} />);
+		expect(markup).toContain('aria-label="Race for #51"');
+		expect(markup).toContain('aria-label="Race for #52"');
+		expect(markup).toContain('aria-label="Agent for #51, racer 1"');
+		expect(markup).toContain('aria-label="Model for #51, racer 2"');
+		// Two agents is the fewest, so neither can be removed.
+		expect(markup).not.toContain("Remove for #51");
+		expect(markup).toContain("Add agent");
 	});
 });
 

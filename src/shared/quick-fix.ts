@@ -1,4 +1,5 @@
-import { type ModelChoice, readModelChoice } from "./agent-model";
+import { type ModelChoice, hasChoice, readModelChoice } from "./agent-model";
+import { type Racer, readRacers } from "./racers";
 import { branchProblem } from "./review-link";
 import { pasteProblem } from "./terminal";
 import { isWorkflowName } from "./workflows";
@@ -18,12 +19,15 @@ export interface FixRef {
 /**
  * One quick fix to start: the branch to make, the brief its agent is sent,
  * and the saved agent, with any model and effort. It runs no workflow: a
- * workflow's prompt is about an issue.
+ * workflow's prompt is about an issue. A race (issue 1244) names `racers` in
+ * place of the one agent.
  */
 export interface DispatchFix extends FixRef, ModelChoice {
 	brief: string;
-	agent: string;
+	/** Null only for a race, whose agents are `racers`. */
+	agent: string | null;
 	workflow: null;
+	racers?: Racer[];
 }
 
 /** The most characters a brief holds. It is kept in the settings file. */
@@ -83,6 +87,11 @@ export function readDispatchFix(value: unknown): DispatchFix | null {
 	const { branch, brief, agent, workflow } = record;
 	const choice = readModelChoice(record);
 	if (typeof branch !== "string" || fixBranchProblem(branch) !== null || typeof brief !== "string" || briefProblem(brief) !== null) return null;
-	if (typeof agent !== "string" || agent.trim() === "" || isWorkflowName(workflow) || choice === null) return null;
+	if (isWorkflowName(workflow) || choice === null) return null;
+	if (record.racers !== undefined) {
+		const racers = readRacers(record.racers);
+		return racers === null || agent !== null || hasChoice(choice) ? null : { branch, brief, agent: null, workflow: null, racers };
+	}
+	if (typeof agent !== "string" || agent.trim() === "") return null;
 	return { branch, brief, agent, workflow: null, ...choice };
 }

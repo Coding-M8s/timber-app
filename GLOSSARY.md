@@ -323,6 +323,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   filter is, and only the drawn ones count. The selected worktree is the one
   shown, which picking never changes; boxes in a dialog are ticked, not
   picked. src/mainview/sidebar-picks.ts.
+- **Race, racer.** Several agents trying one dispatched task, each in an
+  attempt of one arena, until the person picks a winner (issue 1244). A
+  racer is one of them. `racers` on a queued task names the agents, and
+  `attempt` on a dispatched worker the arena and attempt it got.
+  src/shared/race.ts, race-runner.ts, and race-settle.ts. See arena, pick.
 - **Pinned worktree.** A row the person pinned from its menu (issue 848): it
   sits first in its repository, with the other pinned rows in their saved
   order, and moves only among them. Kept in the window's layout per
@@ -526,7 +531,7 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   Not the Workflow group of Settings, Shortcuts.
 - **Worker.** A worktree Timber lists as linked to an issue, however it was
   made (Dispatch, Start work, a bot, or the command line), the primary
-  checkout too, or one Dispatch made for a quick fix, unless it is an arena's attempt, or the orchestrator's tile
+  checkout too, or one Dispatch made for a quick fix, unless it is an arena's attempt (a race's attempt kept by the person is a worker, and an undecided race is one card), or the orchestrator's tile
   holds its conversation. What the Orchestration board shows, along with a
   card for any other worktree while it has a crew question. A **dispatched worker** is one Dispatch made, whose workflow and
   agent the app remembers.

@@ -162,3 +162,19 @@
 	overflow-wrap: anywhere;
 	white-space: pre-wrap;
 }
+
+/* A raced row's agents (issue 1244), one under the other, each with its model and effort. */
+.race-racer {
+	margin-bottom: 10px;
+}
+
+.race-fields .button {
+	margin-top: 4px;
+}
+
+.dispatch-race {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-bottom: 6px;
+}

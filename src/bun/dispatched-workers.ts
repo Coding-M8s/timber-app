@@ -98,7 +98,8 @@ export function createDispatchedWorkers(holder: SettingsHolder, environment: Rec
 
 	function losesAny({ workers, followUps = [], switches = [], checkReturns = [] }: SavedDispatches, repository: Repository, mark: number): boolean {
 		const still = stays(repository, mark);
-		return ![...workers, ...switches].every(one => still(one.worktree, one.worktree)) || !followUps.every(each => still(each.worktree, each.id))
+		return !workers.every(worker => worker.attempt !== undefined || still(worker.worktree, worker.worktree))
+			|| !switches.every(one => still(one.worktree, one.worktree)) || !followUps.every(each => still(each.worktree, each.id))
 			|| !checkReturns.every(each => still(each.worktree, checksKey(each.worktree)));
 	}
 
@@ -110,7 +111,8 @@ export function createDispatchedWorkers(holder: SettingsHolder, environment: Rec
 		const crewPlan = unanswered.reduce((plan, request) => withCrewReply(plan, request, crewRefusalFile(request.id, "The worker's worktree was removed.")), saved.crewPlan ?? noCrewPlan());
 		return {
 			...saved,
-			workers: saved.workers.filter(worker => still(worker.worktree, worker.worktree)),
+			// A race's (issue 1244) are settled from its arena: a pick can move the winner's folder.
+			workers: saved.workers.filter(worker => worker.attempt !== undefined || still(worker.worktree, worker.worktree)),
 			...(saved.followUps === undefined ? {} : { followUps: saved.followUps.filter(each => !gone.includes(each)) }),
 			...(saved.switches === undefined ? {} : { switches: saved.switches.filter(each => still(each.worktree, each.worktree)) }),
 			...(saved.checkReturns === undefined ? {} : { checkReturns: saved.checkReturns.filter(each => still(each.worktree, checksKey(each.worktree))) }),

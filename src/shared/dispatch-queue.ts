@@ -8,6 +8,7 @@ import { ISSUE_TRACKERS, issueLinkSelector } from "./issue-trackers";
 import type { Blocker, SuggestedIssue } from "./issue-search";
 import type { IssueTracker } from "./model";
 import { fixBranchProblem } from "./quick-fix";
+import { racersOf } from "./racers";
 import { type StackFrom, sameAddress } from "./stacked-start";
 
 /**
@@ -144,7 +145,7 @@ export function asQueued(task: DispatchFix): QueuedFix;
 export function asQueued(task: DispatchTask): QueuedTask;
 export function asQueued(task: DispatchTask): QueuedTask {
 	const { agent } = task;
-	const own = { ...choiceOf(task), ...plannedOf(task) };
+	const own = { ...choiceOf(task), ...plannedOf(task), ...racersOf(task) };
 	return isFix(task)
 		? { branch: task.branch, brief: task.brief, agent: task.agent, workflow: null, ...own, ...UNREAD }
 		: { tracker: task.tracker, key: task.key, workflow: task.workflow, agent, ...own, ...(task.from === undefined ? {} : { from: task.from }), ...UNREAD };

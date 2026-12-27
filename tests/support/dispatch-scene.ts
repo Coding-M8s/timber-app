@@ -1,4 +1,6 @@
 import type { PlanReading } from "../../src/shared/plan-hold";
+import type { Arena, ArenaList, NewArenaRequest, NewArenaResult } from "../../src/shared/arenas";
+import type { IssueUpdateResult } from "../../src/shared/bots";
 import type { LabelRule, Role } from "../../src/shared/crews";
 import { programByName } from "../../src/shared/dispatch-offer";
 import { type DispatchFix, type DispatchIssue, type DispatchState, isFix } from "../../src/shared/dispatch";
@@ -46,6 +48,61 @@ export const failed = (diagnostic: string, change: Partial<Extract<WorktreeComma
 	outcome: "failed", failure: { command: null, diagnostic, output: null }, worktree: null, created: false, setupSkipped: false, ...change,
 });
 
+export const attemptPath = (arena: string, label: string) => `/w/arena-${arena}-${label}`;
+
+/** Timber's arenas as a test acts them out: each group of one run is an attempt, listed with its worktree. */
+function fakeArenas(worktrees: Worktree[]) {
+	const state = {
+		list: "listed" as ArenaList["state"],
+		made: [] as Arena[],
+		asked: [] as NewArenaRequest[],
+		/** Change what the next creation answers. */
+		answer: null as ((result: NewArenaResult) => NewArenaResult) | null,
+	};
+	const commands: DispatchParts["arenas"] = {
+		list: async () => state.list === "listed" ? { state: "listed", arenas: structuredClone(state.made) } : state.list === "unsupported" ? { state: "unsupported" } : { state: "failed", message: "Timber broke." },
+		tools: async () => ({ state: "listed", tools: [{ tool: "claude", effort: true }, { tool: "codex", effort: true }] }) as Awaited<ReturnType<DispatchParts["arenas"]["tools"]>>,
+		async create(request) {
+			state.asked.push(request);
+			const name = request.name.startsWith("github:") ? `gh-${request.name.slice(7)}` : request.name;
+			const attempts = request.groups.map((group, index) => {
+				const tool = group.kind === "tool" ? group.tool : "claude";
+				const label = `${tool}-${request.groups.slice(0, index + 1).filter(other => other.kind === "tool" && other.tool === tool).length}`;
+				return { label, tool, preset: "", model: null, effort: null, branch: `arena/${name}/${label}`, path: attemptPath(name, label), created: true, stage: "ready", failedStage: null };
+			});
+			const created: NewArenaResult = { outcome: "created", arena: { name, base: { ref: "main", commit: "abc" }, failure: null, attempts } };
+			const result = state.answer?.(created) ?? created;
+			const made = result.arena;
+			if (made !== null) {
+				state.made.push({
+					name: made.name, outcome: "read", base: made.base, createdAt: null, ticket: null, active: false, winner: null,
+					attempts: made.attempts.map(one => ({ ...one, state: "prepared", git: one.created ? "ok" : "missing", archive: null })),
+				});
+				for (const one of made.attempts) if (one.created) worktrees.push({ ...unlinked(one.branch), id: one.path, path: one.path, canonicalPath: one.path });
+			}
+			return result;
+		},
+	};
+	return Object.assign(state, {
+		commands,
+		/** `timber arena pick`: the losers go, and with `takeName` the winner moves to the arena's own folder and branch. */
+		pick(name: string, winner: string, takeName = false) {
+			const arena = state.made.find(one => one.name === name) as Extract<Arena, { outcome: "read" }>;
+			arena.winner = winner;
+			for (const attempt of arena.attempts) {
+				const at = worktrees.findIndex(tree => tree.path === attempt.path);
+				if (attempt.label !== winner) {
+					attempt.git = "missing";
+					worktrees.splice(at, 1);
+				} else if (takeName) {
+					Object.assign(attempt, { branch: name, path: `/w/${name}` });
+					worktrees[at] = { ...unlinked(name), id: attempt.path, path: attempt.path, canonicalPath: attempt.path };
+				}
+			}
+		},
+	});
+}
+
 /** The scene's time, which readings are dated by. */
 export const PLAN_NOW = Date.UTC(2026, 11, 26, 12);
 
@@ -77,6 +134,11 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 	// What the tracker says, changed by a test: the open issues, and those closed since.
 	const tracker = { open: null as SuggestedIssue[] | string | null, closed: new Set<string>(), found: [] as SuggestedIssue[] };
 	const sleeping = new Set<string>();
+	// Timber's arenas, changed by a test: what was asked, what exists, and how the next creation goes.
+	const arenas = fakeArenas(worktrees);
+	// The tracker updates asked for, and why the next one fails.
+	const updates: [string, unknown][] = [];
+	const update = { fails: null as string | null };
 	// The agents in Settings, changed by a test.
 	const agents = [{ name: "Codex", command: "codex" }, { name: "Claude Code", command: "claude" }];
 	const state = { enabled: true, ready: true, elsewhere: null as string | null, implementer: null as Role | null, rules: [] as LabelRule[], signInKinds: {} as Record<string, string> };
@@ -147,6 +209,12 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 			: tracker.found.some(one => one.key === key) ? { ok: true, outcome: "found", details: listedIssue(key) as unknown as IssueDetails }
 			: { ok: true, outcome: "failed", reason: "not-found", diagnostic: `There is no issue ${key}.` },
 		searchIssues: async () => ({ ok: true, outcome: "found", issues: structuredClone(tracker.found), truncated: false }),
+		arenas: arenas.commands,
+		async updateIssue(_repository, key, change) {
+			updates.push([key, change]);
+			if (update.fails !== null) return { outcome: "failed", reason: "failed", message: update.fails, detail: null };
+			return { outcome: "updated", key, assignee: { outcome: "set", id: "octo-sam" } } as unknown as IssueUpdateResult;
+		},
 		saved: {
 			read: async () => structuredClone(saved),
 			change: async (_repository, next) => {
@@ -192,7 +260,7 @@ export function setUp(options: { results?: Record<string, WorktreeCommandResult 
 		get runner() { return runner; },
 		/** What the runner was made over, for another part that shares its saved queue. */
 		parts,
-		agents, workflows, tracker, sleeping, hooks, reads, switches: state, saved: () => saved, plans, asked, orchestrators, amounts,
+		agents, workflows, tracker, sleeping, hooks, reads, arenas, updates, update, switches: state, saved: () => saved, plans, asked, orchestrators, amounts,
 		/** How long until each timer the runner set runs. */
 		timers: () => [...clock.timers].map(timer => timer.at - clock.time),
 		/** Time passes, and each timer that came due runs. */

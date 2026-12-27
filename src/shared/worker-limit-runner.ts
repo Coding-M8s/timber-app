@@ -17,6 +17,7 @@ import type { Repository, Worktree } from "./model";
 import { type LowPlan, type PlanReading, judgePlan, reserveOn } from "./plan-hold";
 import type { Preferences } from "./preferences";
 import { type PullRequestList, foundPullRequests } from "./pull-requests";
+import { isRacing } from "./race-attempt";
 import { type OpenTerminalRequest, type OpenTerminalResult, pasteProblem } from "./terminal";
 import { createTurns } from "./turns";
 import type { WorkflowList } from "./workflows";
@@ -160,6 +161,11 @@ function agentOf({ running, record, worker }: Judged): string | null {
 	return running[0]?.name ?? record?.history.at(-1)?.agent ?? worker?.agent ?? null;
 }
 
+/** An attempt of a race nobody picked in yet (issue 1244): its arena holds that agent's try, and the others go on. */
+const racer = ({ worker }: Judged) => worker !== undefined && isRacing(worker);
+
+const RACING = "It is racing: no other agent takes over an attempt. Pick a winner first.";
+
 /** Who the approved plan, or else the crew, names to take over. */
 function fallbackOf({ repository, worktree, saved, settings, worker }: Judged): SwitchTarget | null {
 	if (worker?.delegated !== undefined) return handedOutRow(saved, worktree.path)?.fallback ?? null;
@@ -253,7 +259,7 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 	/** Every saved agent but `current` that may take over, the fallback first. */
 	async function offers(of: Judged, current: string): Promise<WorkerOffer[]> {
 		// Switching closes what runs there, and only one of them is known to have stopped.
-		if (of.running.length > 1) return [];
+		if (of.running.length > 1 || racer(of)) return [];
 		const fallback = fallbackOf(of);
 		const takesOver = { used: usedBy(of, current) };
 		const others = of.settings.agents.filter(setting => setting.name !== current);
@@ -265,8 +271,10 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 		return [...offered.filter(offer => offer.fallback), ...offered.filter(offer => !offer.fallback)];
 	}
 
-	function whyNoOffer({ sources, running }: Judged, agent: string): string {
+	function whyNoOffer(of: Judged, agent: string): string {
+		const { sources, running } = of;
 		if (running.length > 1) return SEVERAL;
+		if (racer(of)) return RACING;
 		return workedOn(agent, sources).provider === null
 			? `Timber cannot tell whose account ${agent} uses, so no other agent can take over.`
 			: "No other saved agent can take over now.";
@@ -476,6 +484,7 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 		if (parts.typedAgent(path)) return { refusal: TYPED_AGENT };
 		if (await parts.asleep(of.repository, path)) return { refusal: ASLEEP };
 		if (of.running.length > 1) return { refusal: SEVERAL };
+		if (racer(of)) return { refusal: RACING };
 		// A switch that did not finish needs no limit again: its agent is closed already.
 		const left = of.record?.pending !== undefined && of.running.length === 0;
 		const at = left ? null : await atLimit(of);

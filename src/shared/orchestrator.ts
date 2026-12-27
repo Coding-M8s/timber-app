@@ -56,6 +56,8 @@ Send a follow-up to a running worker with \`timber crew send <worker> <file>\`, 
 
 A \`question\` event has a "questionId". Answer it with \`timber crew send <worker> <file> --question <questionId>\` only when the answer is inside the approved plan. Otherwise send that command with a file holding exactly ${PASS_WORDS}, and the person answers on the card. The person may answer first, and the app says when it does not take your answer.
 
+The person may turn a task of the plan into a race: several agents try it, each in its own worktree, and the person keeps one. Delegate it with no "agent" or "model". wait reports a race when every racer stopped, and again with the "branch" the person kept, which the rest of the plan goes on from. To say which you would keep, send \`recommend <label> <reason>\` to its worker. Nothing else is sent to a race, and the person answers its questions.
+
 You may not, before or after approval: merge, force-push, remove a worktree, or answer another agent's permission prompt.`;
 
 /** What the brief ends with when no plan goes with it. */

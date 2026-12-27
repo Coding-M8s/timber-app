@@ -30,6 +30,8 @@ test("the plan limits come from the reader, the orchestrators from the sessions 
 		listIssues: async () => ({ ok: true, outcome: "found", issues: [listedIssue("51")], truncated: false, sprint: null }),
 		readIssueDetails: async () => ({ ok: false, message: "No tracker." }) as never,
 		searchIssues: async () => ({ ok: false, message: "No tracker." }) as never,
+		arenas: {} as never,
+		updateIssue: async () => ({ outcome: "failed", reason: "failed", message: "No tracker.", detail: null }),
 		sleeping: () => [],
 		// The only one on the worker's account.
 		sleepingOrchestrators: () => ["Codex"],

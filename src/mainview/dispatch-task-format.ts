@@ -53,13 +53,14 @@ export const newDraft = (id: number): TaskDraft => ({ id, text: "", kind: "fix",
 
 /** A draft holding a quick fix that started nothing, to be typed over and dispatched again, with what was chosen for it. */
 export function draftOf(id: number, { brief, branch, agent, model, effort }: DispatchFix, agents: readonly AgentSetting[]): TaskDraft {
-	const setting = findAgent(agents, agent);
+	// A raced one (issue 1244) has no one agent: it is typed over with the usual one.
+	const setting = agent === null ? null : findAgent(agents, agent);
 	const command = setting === null ? null : savedCommand(setting);
 	// The fields belong to the agent's program, as in any row.
 	const program = command === null ? null : programByName(command.executable, command.arguments, command.chosen ?? null);
 	// Empty ones are set too: left untouched, a crew's implementer would fill them.
 	const fields = program === null ? {} : { fields: { agent: program, model: model ?? "", effort: effort ?? "" } };
-	return { ...newDraft(id), text: brief, branch, agent, ...fields };
+	return { ...newDraft(id), text: brief, branch, agent: agent ?? undefined, ...fields };
 }
 
 /** The drafts once another crew is picked (issue 1237), as `withCrewPicked` has the rows: one that follows the crew drops the model and effort touched on the last one's implementer. */
