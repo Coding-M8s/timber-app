@@ -12911,11 +12911,12 @@ tells the list.
   OpenCode. `whyAgentMayNot` refuses one with no known provider, and a second
   account of one in the worker's history, also on a press. A sign-in that uses
   your own key (`ownKey`) is never switched by itself.
-- **A switch.** Everything that can refuse is asked first. The history and the
-  handover are saved as pending, `DispatchRunner.takeOver` claims the place,
-  the old agent is closed, the handover is composed again from the worktree as
-  it is, and the new agent starts. A failed start is a Dispatch failure of
-  kind "agent", so the orchestrator hears `failed`.
+- **A switch** is a takeover (below). Everything that can refuse is asked
+  first, and `DispatchRunner.takeOver` claims the place. The history and the
+  handover are saved as pending, the old agent is closed, the handover is
+  composed again from the worktree as it is, and the new agent starts. A failed
+  start is a Dispatch failure of kind "agent", so the orchestrator hears
+  `failed`.
 - **What is saved.** `switches` in the repository's settings entry, beside the
   queue: who worked in each worktree with provider and account, and a switch
   not finished.
@@ -12923,6 +12924,25 @@ tells the list.
   the newest in the history (`takenOverBy`).
 - **The handover** reads Git only (`src/bun/handover-changes.ts`), and carries
   no control characters. The orchestrator's switch composes its own with it.
+
+### A takeover
+
+`src/shared/takeover.ts` holds what a worker's switch and the orchestrator's
+have in common (issue 1335): the order of the steps and the record of a switch
+that did not finish.
+
+- **The steps.** Save the switch as pending, close the old agent, write the
+  handover, start the new one, then keep it, mark it failed, or undo it.
+- **Kept or failed.** Only a reason the close step answers keeps the old agent:
+  the record goes back to what it was. Anything thrown from there on, the close
+  itself included, is a start that failed, and the switch stays unfinished with
+  why.
+- **A save that fails.** The first refuses the switch before anything is
+  closed. A later one is ignored: the switch stays pending, and a later look
+  catches up with it.
+- **What stays with each runner.** What can refuse a switch, the parts each
+  step calls, a worker's place in Dispatch, the crew plan's turn, and how an
+  unfinished switch is caught up with, which differs between the two.
 
 ### Switching the orchestrator
 
@@ -12937,12 +12957,13 @@ switches, the same in both engines. `Engine.readOrchestratorSwitch` and
 - **One orchestrator.** The runner of the orchestrator's plan refuses a command
   unless its session is the running orchestrator when it is acted on, besides
   the check `src/bun/crew.ts` makes when it is read.
-- **A switch.** Everything that can refuse is asked first, with the session the
-  person saw. The record is saved as pending. Then, in the crew plan's turn so
-  no command lands in between, the old session is closed, its folder's last
-  content is saved, the facts are read (`CrewPlanRunner.facts`), and the new
-  session starts with the starting prompt and the handover as its prompt chop,
-  the one chop an orchestrator may start with.
+- **A switch** is a takeover (above). Everything that can refuse is asked
+  first, with the session the person saw. The record is saved as pending. Then,
+  in the crew plan's turn so no command lands in between, the old session is
+  closed, its folder's last content is saved, the facts are read
+  (`CrewPlanRunner.facts`), and the new session starts with the starting prompt
+  and the handover as its prompt chop, the one chop an orchestrator may start
+  with.
 - **The last read.** A crew folder is listed once more before it goes
   (`src/bun/crew.ts`), so a `wait` reply read just before a session ended is
   known as read and its event is not told again. One not read is told again.

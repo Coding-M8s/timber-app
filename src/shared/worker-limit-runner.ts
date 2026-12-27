@@ -19,11 +19,12 @@ import { type LowPlan, type PlanReading, judgePlan, reserveOn } from "./plan-hol
 import type { Preferences } from "./preferences";
 import { type PullRequestList, foundPullRequests } from "./pull-requests";
 import { isRacing } from "./race-attempt";
+import { createTakeovers, whyUnfinished, withoutSwitch } from "./takeover";
 import { type OpenTerminalRequest, type OpenTerminalResult, pasteProblem } from "./terminal";
 import { createTurns } from "./turns";
 import type { WorkflowList } from "./workflows";
 import {
-	CUT_SHORT, type Candidate, type OfferSources, RESET_MESSAGE, type Stopped, type SwitchRecord, type SwitchTarget, type WorkedOn, type WorkerLimit, type WorkerLimitAnswer, type WorkerLimitList, type WorkerOffer,
+	type Candidate, type OfferSources, RESET_MESSAGE, type Stopped, type SwitchRecord, type SwitchTarget, type WorkedOn, type WorkerLimit, type WorkerLimitAnswer, type WorkerLimitList, type WorkerOffer,
 	offerOf, offerSources, readWorkerLimitRequest, stoppedBy, usedUp, whyNoStronger, whyNoWait, whyNoTakingOver, workedOn,
 } from "./worker-limit";
 
@@ -32,8 +33,8 @@ import {
  * over, and does the switch (issue 1247). The main process and the mock
  * engine run this same code over their own parts.
  *
- * - The old agent is closed before the new one starts, and everything that can
- *   refuse the new one is asked before the old one is closed.
+ * - A switch is a takeover (./takeover.ts). Everything that can refuse the new
+ *   agent is asked before the old one is closed.
  * - The app switches by itself only where the approved plan names who takes
  *   over, the agent said it failed, it is the only one there, and a read says
  *   it has no pull request; anything less clear asks the person.
@@ -152,7 +153,8 @@ const withRecord = (saved: SavedDispatches, record: SwitchRecord | null, worktre
 
 /** The record once an agent runs there again: a switch that did not finish is over, and one that did start it counts. */
 function caughtUp(record: SwitchRecord, running: FollowUpSession | undefined, sources: OfferSources): SwitchRecord | null {
-	const { pending, failed: _failed, ...kept } = record;
+	const { pending } = record;
+	const kept = withoutSwitch(record);
 	// Where the same agent takes over, the session that was to be closed still running means it did not happen.
 	if (pending !== undefined && running?.name === pending.to.agent && running.id !== pending.from) return { ...kept, history: [...kept.history, tookOver(pending.to, sources)], handover: pending.handover };
 	return kept.history.length > 1 ? kept : null;
@@ -204,8 +206,8 @@ function issueTask(issue: IssueRef): string {
 export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRunner {
 	const clock = parts.clock ?? SYSTEM_CLOCK;
 	const turn = createTurns();
-	/** The worktrees being switched by this run, with the agent each gets. */
-	const switching = new Map<string, string>();
+	/** The switches this run makes, by worktree. */
+	const takeovers = createTakeovers();
 	const pulls = new Map<string, ReturnType<typeof foundPullRequests>>();
 	const told = new Map<string, string>();
 	/** Why the app last did not switch a worktree by itself, and until when it does not try again. */
@@ -340,14 +342,14 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 		const setting = findAgent(of.settings.agents, pending.to.agent);
 		const again = setting === null ? null : await candidate(of, setting, choiceOf(pending.to));
 		const first = again !== null && whyNoStronger(again, current, { used: usedBy(of, current) }, of.sources) === null ? [offerOf(again, of.sources, false)] : [];
-		return { to: pending.to.agent, why: record!.failed ?? CUT_SHORT, offers: [...first, ...others] };
+		return { to: pending.to.agent, why: whyUnfinished(record!), offers: [...first, ...others] };
 	}
 
 	/** One worker's card, or null when there is nothing to say of it. */
 	async function cardOf(of: Judged): Promise<WorkerLimit | null> {
 		const worktree = of.worktree.path;
 		const worked = workedNames(of.record);
-		const to = switching.get(worktree);
+		const to = takeovers.to(worktree);
 		if (to !== undefined) return { worktree, worked, switching: to };
 		const left = await unfinished(of);
 		if (left !== undefined) return { worktree, worked, unfinished: left };
@@ -376,7 +378,7 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 
 	/** Whether there can be anything to say of a worktree, without reading anything that costs. */
 	function concerns(saved: SavedDispatches, { path }: Worktree): boolean {
-		return switching.has(path) || recordOf(saved, path) !== undefined || parts.sessions(path).length > 0 || saved.workers.some(worker => worker.worktree === path);
+		return takeovers.to(path) !== undefined || recordOf(saved, path) !== undefined || parts.sessions(path).length > 0 || saved.workers.some(worker => worker.worktree === path);
 	}
 
 	async function listOf(repository: string): Promise<WorkerLimitList> {
@@ -451,7 +453,7 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 	/** Forget a switch that did not finish once an agent runs there again, as after one was started by hand. */
 	async function catchUp(repository: string): Promise<void> {
 		const { switches = [] } = await parts.saved.read(repository);
-		const over = switches.filter(record => record.pending !== undefined && !switching.has(record.worktree) && parts.sessions(record.worktree).length > 0);
+		const over = switches.filter(record => record.pending !== undefined && takeovers.to(record.worktree) === undefined && parts.sessions(record.worktree).length > 0);
 		if (over.length === 0) return;
 		const { sources } = await sourcesOf();
 		await parts.saved.change(repository, saved => over.reduce((next, record) => withRecord(next, caughtUp(record, parts.sessions(record.worktree)[0], sources), record.worktree), saved));
@@ -557,27 +559,25 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 		review?: string;
 	}
 
-	/** How a switch went: the new agent runs with `brief`, none started (`failed`), or nothing was closed (`kept`). */
-	type Outcome = { brief: string } | { failed: string } | { kept: string };
-
-	/** Close the old agent and start the new one. */
-	async function handOver(of: Judged, { from, to, draft, questions, session, byItself, review }: Switch): Promise<Outcome> {
-		const { repository, worktree: { path } } = of;
-		// One that did not finish has its handover already: the work since is in the worktree.
-		if (session === null) {
-			const why = await openThere(of, to, draft);
-			return why === null ? { brief: draft } : { failed: why };
-		}
-		const kept = whyNotClose(path, session, byItself);
-		if (kept !== null) return { kept };
+	/** Close the old agent, or answer why nothing was closed. */
+	async function closeOld(repository: string, path: string, { session, byItself }: Switch): Promise<string | null> {
+		// Nothing is closed yet where the waits cannot be dropped.
+		const waiting = await parts.followUps.dropWaits(repository, path).then(() => null, messageOf);
+		if (waiting !== null || session === null) return waiting;
+		const why = whyNotClose(path, session, byItself);
+		if (why !== null) return why;
 		await Promise.all(parts.sessions(path).map(one => parts.close(one.id)));
-		// The report as its agent last wrote it, and the changes as it left them.
+		return null;
+	}
+
+	/** The handover once the old agent is closed: its report as it last wrote it, and the changes as it left them. */
+	async function handoverAfter(of: Judged, { from, draft, questions, session, review }: Switch): Promise<string> {
+		// One that did not finish has its handover already: the work since is in the worktree.
+		if (session === null) return draft;
 		await parts.reportsSaved();
-		const now = await judged(repository, of.worktree);
+		const now = await judged(of.repository, of.worktree);
 		const fresh = await briefFor(now, from, questions, review).catch(() => draft);
-		const brief = pasteProblem(fresh) === null ? fresh : draft;
-		const why = await openThere(of, to, brief);
-		return why === null ? { brief } : { failed: why };
+		return pasteProblem(fresh) === null ? fresh : draft;
 	}
 
 	async function switchWorker(repository: string, path: string, agent: string, byItself: boolean): Promise<WorkerLimitAnswer> {
@@ -606,49 +606,26 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 		return run(of, { ...one, draft, questions }, place);
 	}
 
-	/** Save that a switch began, hand the worker over, and keep how it went. The place is settled on every path. */
+	/** Another agent takes the worker over. The place is settled on every path. */
 	async function run(of: Judged, one: Switch, place: TakeOverPlace): Promise<WorkerLimitAnswer> {
 		const { repository, worktree: { path } } = of;
-		const { from, to, draft } = one;
-		const closing = to.agent === from && one.session !== null ? { from: one.session } : {};
-		const record: SwitchRecord = { worktree: path, history: usedBy(of, from), pending: { to, handover: draft, ...closing } };
-		const save = (next: SwitchRecord | null) => parts.saved.change(repository, saved => withRecord(saved, next, path));
-		try {
-			await save(record);
-		} catch (error) {
-			await place.undo();
-			return refused(`The switch could not be saved (${messageOf(error)}).`);
-		}
-		switching.set(path, to.agent);
-		await tell(repository).catch(() => {});
-		// Nothing is closed yet where the waits cannot be dropped; after that, an error is a start that failed.
-		const outcome = await parts.followUps.dropWaits(repository, path).then(
-			() => handOver(of, one).catch((error: unknown): Outcome => ({ failed: messageOf(error) })),
-			(error: unknown): Outcome => ({ kept: messageOf(error) }),
-		);
-		try {
-			return await settled(of, record, to, outcome, save, place);
-		} finally {
-			switching.delete(path);
-			await tell(repository).catch(() => {});
-		}
-	}
-
-	/** Keep how a switch went. What could not be saved is caught up with at a later look. */
-	async function settled(of: Judged, record: SwitchRecord, to: SwitchTarget, outcome: Outcome, save: (next: SwitchRecord | null) => Promise<void>, place: TakeOverPlace): Promise<WorkerLimitAnswer> {
-		if ("kept" in outcome) {
-			await save(of.record ?? null).catch(() => {});
-			await place.undo();
-			return refused(outcome.kept);
-		}
-		if ("failed" in outcome) {
-			await save({ ...record, failed: outcome.failed }).catch(() => {});
-			await place.failed(outcome.failed);
-			return refused(outcome.failed);
-		}
-		await save({ worktree: record.worktree, history: [...record.history, tookOver(to, of.sources)], handover: outcome.brief }).catch(() => {});
-		await place.started(to);
-		return DONE;
+		const { from, to, draft, session } = one;
+		const closing = to.agent === from && session !== null ? { from: session } : {};
+		const history = usedBy(of, from);
+		const why = await takeovers.run<SwitchRecord>({
+			key: path,
+			to: to.agent,
+			before: of.record ?? null,
+			pending: { worktree: path, history, pending: { to, handover: draft, ...closing } },
+			save: record => parts.saved.change(repository, saved => withRecord(saved, record, path)),
+			done: handover => ({ worktree: path, history: [...history, tookOver(to, of.sources)], handover }),
+			close: () => closeOld(repository, path, one),
+			handover: () => handoverAfter(of, one),
+			start: brief => openThere(of, to, brief),
+			place: { started: () => place.started(to), failed: message => place.failed(message), undo: () => place.undo() },
+			tell: () => tell(repository),
+		}).finally(() => tell(repository).catch(() => {}));
+		return why === null ? DONE : refused(why);
 	}
 
 	async function stronger(repository: string, path: string, to: SwitchTarget, review: string): Promise<WorkerLimitAnswer> {
@@ -680,7 +657,7 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 		await parts.saved.change(repository, saved => {
 			const record = recordOf(saved, path);
 			if (record === undefined) return saved;
-			const { pending: _pending, failed: _failed, ...kept } = record;
+			const kept = withoutSwitch(record);
 			return withRecord(saved, kept.history.length > 1 ? kept : null, path);
 		});
 		return DONE;

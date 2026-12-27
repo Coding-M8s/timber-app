@@ -16,9 +16,10 @@ import {
 } from "./orchestrator-switch";
 import { type LowPlan, type PlanReading, judgePlan } from "./plan-hold";
 import type { Preferences } from "./preferences";
+import { createTakeovers, whyUnfinished, withoutSwitch } from "./takeover";
 import { type OpenTerminalRequest, type OpenTerminalResult, pasteProblem } from "./terminal";
 import { createTurns } from "./turns";
-import { CUT_SHORT, type Candidate, type OfferSources, offerOf, offerSources, stoppedBy, usedUp, workedOn } from "./worker-limit";
+import { type Candidate, type OfferSources, offerOf, offerSources, stoppedBy, usedUp, workedOn } from "./worker-limit";
 
 /**
  * Switches a repository's orchestrator to another agent, and notices one that
@@ -26,8 +27,9 @@ import { CUT_SHORT, type Candidate, type OfferSources, offerOf, offerSources, st
  * run this same code over their own parts.
  *
  * - Only a person's press switches: the app never does by itself.
- * - The old orchestrator is closed before the new one starts, in the crew
- *   plan's turn, so none of its commands lands after what the new one is told.
+ * - A switch is a takeover (./takeover.ts), closed and started in the crew
+ *   plan's turn, so none of the old one's commands lands after what the new one
+ *   is told.
  * - Only the orchestrator's session is closed. No worker is touched.
  */
 export interface OrchestratorSwitchParts {
@@ -118,7 +120,7 @@ function caughtUp(record: LeadRecord | undefined, session: FollowUpSession, sour
 	// The switch started this agent and its save never landed: it goes after the others, whose accounts stay.
 	if (record?.pending?.to === name && last?.agent !== name) return { history: [...record.history, entry], session: session.id };
 	if (record === undefined || last?.agent !== name) return { history: [entry], session: session.id };
-	const { pending: _pending, failed: _failed, ...kept } = record;
+	const kept = withoutSwitch(record);
 	return { ...kept, history: [...kept.history.slice(0, -1), { ...entry, ...(last.out ? { out: true as const } : {}) }], session: session.id };
 }
 
@@ -135,7 +137,8 @@ function shownOf(record: LeadRecord | undefined, session: FollowUpSession | null
 export function createOrchestratorSwitchRunner(parts: OrchestratorSwitchParts): OrchestratorSwitchRunner {
 	const clock = parts.clock ?? SYSTEM_CLOCK;
 	const turn = createTurns();
-	const switching = new Map<string, string>();
+	/** The switches this run makes, by repository. */
+	const takeovers = createTakeovers();
 	const told = new Map<string, string>();
 	/** Calls off the timer of each repository that looks again. */
 	const wakes = new Map<string, () => void>();
@@ -203,11 +206,11 @@ export function createOrchestratorSwitchRunner(parts: OrchestratorSwitchParts): 
 		const { repository, saved, session } = of;
 		const record = saved.lead;
 		const lead = shownOf(record, session);
-		const to = switching.get(repository);
+		const to = takeovers.to(repository);
 		if (to !== undefined) return { ...lead, switching: to };
 		if (session !== null) return { ...lead, ...(session.state === "working" ? { working: true as const } : {}) };
 		if (await parts.asleep(repository)) return { ...lead, asleep: true };
-		if (record?.pending !== undefined) return { ...lead, unfinished: { to: record.pending.to, why: record.failed ?? CUT_SHORT } };
+		if (record?.pending !== undefined) return { ...lead, unfinished: { to: record.pending.to, why: whyUnfinished(record) } };
 		return hasRun(saved) ? lead : null;
 	}
 
@@ -231,7 +234,7 @@ export function createOrchestratorSwitchRunner(parts: OrchestratorSwitchParts): 
 	async function observe(repository: string): Promise<void> {
 		const of = await judged(repository);
 		const { session, sources } = of;
-		if (session === null || session.name === null || switching.has(repository)) return;
+		if (session === null || session.name === null || takeovers.to(repository) !== undefined) return;
 		const low = await atLimit(of);
 		const next = caughtUp(of.saved.lead, session, sources);
 		if (low !== null) next.history[next.history.length - 1] = { ...next.history.at(-1)!, out: true };
@@ -304,67 +307,61 @@ export function createOrchestratorSwitchRunner(parts: OrchestratorSwitchParts): 
 		questions: string[];
 	}
 
-	/** How a switch went: the new agent runs with `brief`, none started (`failed`), or nothing was closed (`kept`). */
-	type Outcome = { brief: string } | { failed: string } | { kept: string };
-
-	/** Close the old orchestrator and start the new one. Runs in the crew plan's turn. */
-	async function handOver(repository: string, one: Switch): Promise<Outcome> {
+	/** Close the old orchestrator, or answer why nothing was closed. */
+	async function closeOld(repository: string, { session }: Switch): Promise<string | null> {
 		const running = await parts.orchestrator(repository);
-		if ((running?.id ?? null) !== one.session) return { kept: CHANGED };
+		if ((running?.id ?? null) !== session) return CHANGED;
 		if (running !== null) await parts.close(running.id);
-		await parts.leftSaved();
-		const facts = await parts.crewPlans.facts(repository, one.left);
-		const brief = switchPrompt(orchestratorHandover(one, facts));
-		const why = pasteProblem(brief) ?? await whyNot() ?? (await parts.asleep(repository) ? ASLEEP : null);
-		if (why !== null) return { failed: why };
-		const request: OpenTerminalRequest = { repository, worktree: repository, cols: 80, rows: 24, agent: one.agent, ...one.choice, orchestrator: {} };
-		const result = await parts.open(request, brief);
-		return result.outcome === "opened" ? { brief } : { failed: result.message };
+		return null;
 	}
 
-	async function settled(of: Judged, one: Switch, outcome: Outcome): Promise<OrchestratorChangeAnswer> {
-		const { repository, sources } = of;
-		if ("kept" in outcome) {
-			await save(repository, () => of.saved.lead ?? null).catch(() => {});
-			return refused(outcome.kept);
-		}
-		if ("failed" in outcome) {
-			await save(repository, record => record === undefined ? null : { ...record, failed: outcome.failed }).catch(() => {});
-			return refused(outcome.failed);
-		}
-		const entry: LedBy = { ...workedOn(one.agent, sources), ...chosenModel(one.choice) };
-		// The new session's id is kept at the look that follows.
-		await save(repository, record => ({ history: [...record?.history ?? [], entry], handover: outcome.brief })).catch(() => {});
-		return DONE;
+	/** What the new orchestrator is sent, once the closed one's folder is saved. */
+	async function promptAfter(repository: string, one: Switch): Promise<string> {
+		await parts.leftSaved();
+		return switchPrompt(orchestratorHandover(one, await parts.crewPlans.facts(repository, one.left)));
+	}
+
+	async function openNew(repository: string, { agent, choice }: Switch, brief: string): Promise<string | null> {
+		const why = pasteProblem(brief) ?? await whyNot() ?? (await parts.asleep(repository) ? ASLEEP : null);
+		if (why !== null) return why;
+		const request: OpenTerminalRequest = { repository, worktree: repository, cols: 80, rows: 24, agent, ...choice, orchestrator: {} };
+		const result = await parts.open(request, brief);
+		return result.outcome === "opened" ? null : result.message;
+	}
+
+	async function switchOf(of: Judged, { session }: OrchestratorChangeRequest, agent: string, checked: { lead: OrchestratorSwitch; to: ModelChoice }): Promise<Switch> {
+		const record = of.saved.lead;
+		return {
+			agent, choice: checked.to, session, from: checked.lead.from,
+			left: session ?? record?.session ?? null,
+			// What runs is judged as it is now; only a closed one is known by what was kept of it.
+			stopped: session === null ? record?.history.at(-1)?.out === true : await atLimit(of) !== null,
+			questions: session === null ? record?.pending?.questions ?? [] : parts.questions().filter(question => question.session === session).map(question => question.text),
+		};
 	}
 
 	async function switchTo(of: Judged, request: OrchestratorChangeRequest, agent: string): Promise<OrchestratorChangeAnswer> {
 		const checked = await preflight(of, request, agent);
 		if ("refusal" in checked) return refused(checked.refusal);
-		const { repository } = of;
+		const { repository, sources } = of;
 		const record = of.saved.lead;
-		const one: Switch = {
-			agent, choice: checked.to, session: request.session, from: checked.lead.from,
-			left: request.session ?? record?.session ?? null,
-			// What runs is judged as it is now; only a closed one is known by what was kept of it.
-			stopped: request.session === null ? record?.history.at(-1)?.out === true : await atLimit(of) !== null,
-			questions: request.session === null ? record?.pending?.questions ?? [] : parts.questions().filter(question => question.session === request.session).map(question => question.text),
-		};
-		const pending = { to: agent, questions: one.questions };
-		try {
-			await save(repository, kept => ({ history: kept?.history ?? [], ...(one.left === null ? {} : { session: one.left }), pending }));
-		} catch (error) {
-			return refused(`The switch could not be saved (${messageOf(error)}).`);
-		}
-		switching.set(repository, agent);
-		await tell(repository).catch(() => {});
-		try {
-			const outcome = await parts.crewPlans.inTurn(repository, () => handOver(repository, one))
-				.catch((error: unknown): Outcome => ({ failed: messageOf(error) }));
-			return await settled(of, one, outcome);
-		} finally {
-			switching.delete(repository);
-		}
+		const one = await switchOf(of, request, agent, checked);
+		const history = record?.history ?? [];
+		const why = await takeovers.run<LeadRecord>({
+			key: repository,
+			to: agent,
+			before: record ?? null,
+			pending: { history, ...(one.left === null ? {} : { session: one.left }), pending: { to: agent, questions: one.questions } },
+			save: next => save(repository, () => next),
+			// The new session's id is kept at the look that follows.
+			done: handover => ({ history: [...history, { ...workedOn(agent, sources), ...chosenModel(one.choice) }], handover }),
+			around: run => parts.crewPlans.inTurn(repository, run),
+			close: () => closeOld(repository, one),
+			handover: () => promptAfter(repository, one),
+			start: brief => openNew(repository, one, brief),
+			tell: () => tell(repository),
+		});
+		return why === null ? DONE : refused(why);
 	}
 
 	async function applied({ change, ...request }: OrchestratorChangeRequest): Promise<OrchestratorChangeAnswer> {
@@ -372,7 +369,7 @@ export function createOrchestratorSwitchRunner(parts: OrchestratorSwitchParts): 
 		if (change.kind === "dismiss") {
 			await save(repository, record => {
 				if (record === undefined) return null;
-				const { pending: _pending, failed: _failed, ...kept } = record;
+				const kept = withoutSwitch(record);
 				return kept.history.length === 0 ? null : kept;
 			});
 			return DONE;

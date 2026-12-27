@@ -228,6 +228,40 @@ describe("switching the orchestrator", () => {
 		expect(await one.runner.change({ repository: REPOSITORY })).toMatchObject({ outcome: "refused" });
 	});
 
+	test("closes and starts in the crew plan's turn", async () => {
+		const one = await scene();
+		one.parts.crewPlans = {
+			...one.parts.crewPlans,
+			async inTurn(_repository, run) {
+				one.happened.push("turn begins");
+				try {
+					return await run();
+				} finally {
+					one.happened.push("turn ends");
+				}
+			},
+		};
+		expect(await one.to("Codex")).toEqual({ outcome: "done" });
+		expect(one.happened).toEqual(["turn begins", "close id Claude Code", "folder saved", "facts left by id Claude Code", "open Codex", "turn ends"]);
+	});
+
+	test("one that changed while its turn was waited for is not closed", async () => {
+		const one = await scene();
+		await one.runner.look(REPOSITORY);
+		const before = one.record();
+		one.parts.crewPlans = {
+			...one.parts.crewPlans,
+			inTurn(_repository, run) {
+				one.state.running = lead("Claude Code", { id: "by hand" });
+				return run();
+			},
+		};
+		expect(await one.to("Codex")).toEqual({ outcome: "refused", message: "The orchestrator changed meanwhile. Look at its tile again." });
+		expect(one.happened).toEqual([]);
+		// Kept as it was before the switch, then caught up with the one that runs now.
+		expect(one.record()).toEqual({ ...before!, session: "by hand" });
+	});
+
 	test("one that sleeps is woken or closed first", async () => {
 		const one = await scene();
 		one.state.running = null;

@@ -329,6 +329,42 @@ describe("a worker stopped at its plan limit", () => {
 		expect(one.record()).toBeUndefined();
 	});
 
+	test("trying a switch that did not finish again drops the waits first, and keeps it where they cannot be dropped", async () => {
+		const one = await scene();
+		one.usedUp();
+		one.state.openFails = "claude: command not found";
+		await one.change({ kind: "switch", agent: "Claude Code" });
+		const left = one.record();
+		one.state.openFails = null;
+		const drop = one.followUps.dropWaits;
+		let asked = 0;
+		one.followUps.dropWaits = async () => {
+			asked += 1;
+			throw new Error("The disk is full.");
+		};
+		expect(await one.change({ kind: "switch", agent: "Claude Code" })).toEqual({ outcome: "refused", message: "The disk is full." });
+		expect(asked).toBe(1);
+		expect(one.opened).toHaveLength(1);
+		expect(one.record()).toEqual(left!);
+		one.followUps.dropWaits = drop;
+		expect(await one.change({ kind: "switch", agent: "Claude Code" })).toEqual({ outcome: "done" });
+	});
+
+	test("a switch that cannot be saved closes nothing and leaves the worker's place", async () => {
+		const one = await scene();
+		one.usedUp();
+		one.parts.saved = {
+			...one.parts.saved,
+			change: async () => {
+				throw new Error("The disk is full.");
+			},
+		};
+		expect(await one.change({ kind: "switch", agent: "Claude Code" })).toEqual({ outcome: "refused", message: "The switch could not be saved (The disk is full.)." });
+		expect(one.closed).toEqual([]);
+		expect(one.opened).toEqual([]);
+		expect(one.worker().place).toBe(true);
+	});
+
 	test("with nothing kept back of each plan, one with nothing left is still not offered", async () => {
 		const one = await scene();
 		one.usedUp();
