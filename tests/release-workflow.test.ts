@@ -236,7 +236,7 @@ test("CI runs the tests in eight parallel shards with Timber installed, and chec
 	for (const uses of shards.steps.flatMap(candidate => candidate.uses === undefined ? [] : [candidate.uses])) expect(uses).toMatch(/@[0-9a-f]{40}$/);
 	expect(at("bun scripts/fetch-timber.ts --add-to-path")).toBeGreaterThan(at("bun install"));
 	expect(at("bun scripts/fetch-timber.ts --add-to-path")).toBeLessThan(at("bun run test"));
-	expect(runs(ci.jobs.build!)).toEqual(["bun install --frozen-lockfile", "bun run typecheck", "bun run build:web"]);
+	expect(runs(ci.jobs.build!)).toEqual(["bun install --frozen-lockfile", "bun run typecheck", "bun run check:build"]);
 
 	// The main ruleset requires "check" and "typecheck-desktop" by name.
 	expect(ci.jobs["typecheck-desktop"]).toBeDefined();

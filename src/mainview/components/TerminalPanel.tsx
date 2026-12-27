@@ -32,6 +32,7 @@ import type { Layout } from "../tiling/layout";
 import { focusLeaf, isPinned, othersOf, paneOf, splitTab, stripOrder, tabAfterClose, tabClick, togglePin, useTabLayout } from "../tiling/layout-state";
 import { tabMenuItems } from "../tiling/menus";
 import { Tiling } from "../tiling/tiling";
+import { terminalFontReady } from "../terminal-font";
 import { dropTerminalFocus, onTerminalFocusWish, takeTerminalFocus, wantTerminalFocus, wantTerminalFocusAfter } from "../terminal-focus";
 import {
 	chipAfterClose, chipAfterKey, chipBrand, chipCommand, closeTerminalLabel, sessionKindMark, describeTerminalState, sessionChipId, shellName, shortExit, typedAgentName,
@@ -43,7 +44,7 @@ let views: Views | null = null;
 let loading: Promise<Views> | null = null;
 function loadViews(): Promise<Views> {
 	// The font is there before the first terminal opens, because xterm measures its cells with it.
-	loading ??= import("../terminal-view").then(module => module.terminalFontReady().then(() => (views = module)));
+	loading ??= import("../terminal-view").then(module => terminalFontReady().then(() => (views = module)));
 	return loading;
 }
 

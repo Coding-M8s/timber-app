@@ -109,6 +109,7 @@ Without a usable Timber the app shows install guidance instead; see
 | `bun run check:fallow:quick` | The same without complexity and risk scores, in seconds |
 | `bun run coverage` | Every test with coverage, written to `coverage/` for Fallow's risk scores ([how](docs/architecture.md#test-coverage-for-fallow)) |
 | `bun run build:web` | Build the interface only |
+| `bun run check:build` | Build the interface and fail on any warning, as CI does |
 | `bun run build` | Build the desktop app |
 | `bun run icons` | Remake the [app icons](docs/architecture.md#app-identity) from the logo (needs ImageMagick) |
 

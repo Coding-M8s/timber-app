@@ -96,7 +96,8 @@ jobs:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
-      - run: bun run build:web
+      # Builds the window and the phone page, and fails on any warning (issue 1354).
+      - run: bun run check:build
 
   # The built app, started under xvfb, quit, and started again (issue 926;
   # docs/architecture.md, "The desktop test"). It builds a development build,

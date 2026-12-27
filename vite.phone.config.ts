@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
-import { fileIcons } from "./vite.file-icons";
+import { fileIcons } from "./vite.file-icons.ts";
 
 /**
  * The phone page (src/phone, see docs/phone.md), a second build beside the
@@ -39,6 +39,11 @@ export default defineConfig(({ command }) => ({
 	build: {
 		outDir: resolve(projectRoot, "dist-phone"),
 		emptyOutDir: true,
+		// A phone loads the page over the network: what its first screen does not need is loaded later
+		// (src/phone/later-screens.ts and the demo). The limit, in kB, sits a little above the largest chunk. It says
+		// nothing of the first load as a whole, which is several chunks. When it trips, look at what grew before
+		// raising it.
+		chunkSizeWarningLimit: 700,
 		rollupOptions: {
 			// The service worker (issue 460) is a second entry: sw.js at the page's root, so its scope is the page's, and
 			// nothing hashed, since a phone looks for it by that name. Nothing in the page imports it, so it stands alone.

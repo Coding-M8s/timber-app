@@ -338,6 +338,14 @@ Issue 451 replaces the token with the keys above, so none of this crosses
 the Wi-Fi in clear any more, except what is in the page itself and the
 traffic metadata named above.
 
+## What the page loads first
+
+Since issue 1354 the page's first load holds what has to work with no desktop:
+Welcome, Confirm, Workspace, Settings, the connection log, and the problem
+report. The screens reached from another screen load as soon as the page has
+drawn, and the demo loads when it starts. See "What the page loads first" in
+[the architecture](architecture.md).
+
 ## What a phone may call
 
 The allowlist in `src/shared/phone/methods.ts` holds the reads `hello`,

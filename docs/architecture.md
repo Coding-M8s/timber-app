@@ -9896,7 +9896,10 @@ wrote and never mentioned can be found.
   network and a browser fetches only the icons of the rows that show. The
   address of an icon is in `src/mainview/file-icon-url.ts`, apart from the
   lookup, whose large JSON the phone page loads only through `import()` when its
-  Files tab first shows (`src/phone/use-file-icons.ts`). The lookup takes a bare name, so the File
+  Files tab first shows (`src/phone/use-file-icons.ts`). The plugin reads that
+  JSON itself and gets the icons' names from `src/mainview/file-icon-theme.ts`,
+  so the Vite configs never import it: Node's own loader
+  (`--configLoader native`) gives a JSON module no named exports. The lookup takes a bare name, so the File
   tab and the Changes list can use it later.
 - **The side panel's body states** (issue 757). `SidePanelStates.tsx` draws
   what every view shows when it has no rows: `PanelLoading` (grey rows after
@@ -15784,6 +15787,20 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `SettingsPage` in groups, since each action applies at once. Its
   formatting (group headings, last seen times, the QR path) is in
   `src/mainview/phone-settings-format.ts`, kept pure for tests.
+- **What the page loads first (issue 1354).** A phone loads the page over the
+  network, so the screens reached from another screen (a worktree, issues, the
+  Orchestration screens, arenas, New worktree, Add repository) are one chunk,
+  `src/phone/later-screens.ts`, which `useLaterScreens` imports as soon as the
+  page has drawn, so they are there before a tap and stay when the desktop
+  goes. Until then `LaterScreen` stands in their place, and after a failed load
+  it offers Reload once the desktop is connected. What has to work with no
+  desktop (Welcome, Confirm, Workspace, Settings, the connection log, the
+  problem report) stays in the first load. `tests/phone-first-load.test.ts`
+  fails when a plain import brings a later screen or the demo back into it.
+- **Build warnings (issue 1354).** `bun run check:build`
+  (`scripts/check-web-build.ts`) builds the window and the phone page and fails
+  on anything printed as a warning; CI's build job runs it. Each Vite config
+  sets `chunkSizeWarningLimit` a little above its largest chunk.
 - **The page (`src/phone`).** Built by `vite.phone.config.ts` (`bun run
   build:phone`) into `dist-phone/`, never `dist/`, which the desktop build
   empties. `bun run build`, `build:canary`, `build:web`, `start`, and `dev`
@@ -15847,9 +15864,9 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   sessions' by `urgencyRank`. The banner is the first of the waiting order
   whose worktree is listed, so Open always has a worktree, with the count
   of the others. Colors are the desktop's `status-<kind>` classes.
-- **The demo (`src/phone/demo-engine.ts`).** Issue 456. `createDemoEngine`
-  imports the mock engine when the demo starts (a dynamic import, so the
-  page's first chunk does not carry it), makes `createMockEngine` over
+- **The demo (`src/phone/demo-engine.ts`).** Issue 456. The page imports it,
+  and the mock engine with it, when the demo starts (a dynamic import, so the
+  page's first load does not carry them). `createDemoEngine` makes `createMockEngine` over
   `sampleRepositories` with no saved sessions, opens a sample Claude Code
   agent and a zsh shell in a linked worktree of timber, and returns the mock
   engine itself typed as `PhoneEngine`, so a call added to the allowlist

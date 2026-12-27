@@ -2,7 +2,7 @@ import type { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { CENTER_ID, editorSelectionText } from "./copy-on-select";
 import { type SearchFilesSelection, searchFilesStart } from "./search-files-format";
-import { terminalHolding } from "./terminal-view";
+import { terminalHolding } from "./terminal-registry";
 
 /**
  * What search in files starts with when its key opens it (issue 760): the
