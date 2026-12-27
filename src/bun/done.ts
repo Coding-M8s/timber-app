@@ -11,6 +11,7 @@ import { runTimberWithResultFile } from "./timber-run";
 import { messageOf } from "../shared/error-message";
 import { type FindRepository, type LaunchFinders, findListedWorktree } from "./listed-worktree";
 import type { WhyNot } from "./repository-list";
+import { describeSessionsNotEnded } from "./worktree-sessions";
 
 /** A preview only reads the repository, so anything this slow is stuck. */
 const PREVIEW_TIMEOUT_MS = 30_000;
@@ -37,6 +38,13 @@ export interface DoneDependencies {
 	temporaryRoot?: string;
 	/** The time in Unix milliseconds. Tests pass their own clock. */
 	now?: () => number;
+	/**
+	 * End every session of the worktree, kept ones included, and wait for them
+	 * to exit (`endWorktreeSessions` in ./worktree-sessions.ts). Answers the
+	 * names of the running ones that did not end. Asked once a removal is
+	 * approved, right before Timber runs (issue 1367). None ends without it.
+	 */
+	endSessions?: (repository: string, path: string) => Promise<string[]>;
 }
 
 /** Removing a worktree: the main process side of the Done dialog. */
@@ -45,8 +53,11 @@ export interface Done {
 	preview(request: DonePreviewRequest): Promise<DonePreviewResult>;
 	/**
 	 * Run `timber __ide-done apply` with one kept preview as the approval. A preview is used up by one call. A phone's
-	 * call brings `whyNot` (issue 458), asked right before Timber starts, with nothing awaited in between: words from
-	 * it answer a failure with them, and nothing is run.
+	 * call brings `whyNot` (issue 458), asked right before the sessions end and again right before Timber starts, with
+	 * nothing awaited in between: words from it answer a failure with them, and nothing is run. The worktree's sessions
+	 * end, and their processes exit, before Timber starts (issue 1367): Windows cannot delete a folder a running
+	 * process is in. A removal Timber then refuses or fails does not bring them back. When one does not end, nothing
+	 * is run.
 	 */
 	apply(request: DoneApplyRequest, whyNot?: WhyNot): Promise<DoneApplyResult>;
 }
@@ -98,7 +109,7 @@ function findersForPreview({ known, fresh }: LaunchFinders, findRepository: Find
  * - Nothing is ever retried, and nothing that a command printed is logged.
  */
 export function createDone(dependencies: DoneDependencies): Done {
-	const { timber, findRepository, previewFinders, environment = process.env, temporaryRoot, now = Date.now } = dependencies;
+	const { timber, findRepository, previewFinders, environment = process.env, temporaryRoot, now = Date.now, endSessions } = dependencies;
 	const held = new Map<string, HeldPreview>();
 
 	function hold(preview: HeldPreview): string {
@@ -176,6 +187,18 @@ export function createDone(dependencies: DoneDependencies): Done {
 		return { outcome: "previewed", id, preview: reading.preview };
 	}
 
+	/**
+	 * End the worktree's sessions before Timber runs (issue 1367). A phone's refusal comes first, so it ends nothing, as
+	 * an arena's pick does (./arenas.ts). Answers why the removal stops here, or null.
+	 */
+	async function endSessionsFirst(request: DoneApplyRequest, whyNot?: WhyNot): Promise<string | null> {
+		if (endSessions === undefined) return null;
+		const before = whyNot?.() ?? null;
+		if (before !== null) return `${before} Nothing was run, and this preview is used up.`;
+		const running = await endSessions(request.repository, request.path);
+		return running.length > 0 ? describeSessionsNotEnded(running, request.path) : null;
+	}
+
 	async function apply(request: DoneApplyRequest, whyNot?: WhyNot): Promise<DoneApplyResult> {
 		const refused = (diagnostic: string): DoneApplyResult => ({ outcome: "failed", ran: false, failure: { command: null, diagnostic, output: null } });
 
@@ -191,6 +214,9 @@ export function createDone(dependencies: DoneDependencies): Done {
 
 		const located = await locate(findRepository, request.repository, request.path);
 		if ("refused" in located) return refused(located.refused);
+
+		const stillRunning = await endSessionsFirst(request, whyNot);
+		if (stillRunning !== null) return refused(stillRunning);
 
 		const run = await runTimberWithResultFile({
 			executable: located.executable,

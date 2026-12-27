@@ -132,6 +132,7 @@ import type { Orchestration } from "../shared/orchestration-wiring";
 import { type EngineCoreParts, createEngineCore, windowRequests } from "./engine-core";
 import { applyForPhone } from "./phone-removal";
 import { createRemovals } from "./removals";
+import { endWorktreeSessions } from "./worktree-sessions";
 import { createAppOrchestration, createListParts, createSessionParts, createWakes } from "./engine-parts";
 import { createBackupCommands } from "./backups";
 import { createArenaCommands } from "./arenas";
@@ -750,7 +751,13 @@ async function removeListedRepository(path: string, whyNot?: WhyNot): Promise<Re
 
 /** The last listing of a repository when it is enough, and otherwise a read that whoever asks meanwhile shares. */
 const listedFinders = { known: (path: string) => repositories.findKnown(path), fresh: (path: string) => repositories.findRecent(path) };
-const done = createDone({ timber: () => timber.current(), findRepository: path => repositories.find(path), previewFinders: listedFinders });
+// A removal ends the worktree's sessions first, whoever asks: Windows cannot delete a folder a running process is in (issue 1367).
+const done = createDone({
+	timber: () => timber.current(),
+	findRepository: path => repositories.find(path),
+	previewFinders: listedFinders,
+	endSessions: (repository, path) => endWorktreeSessions(terminals, repository, path),
+});
 const worktreeFiles = createWorktreeFiles({ findRepository: path => repositories.findRecent(path) });
 // The folders the file explorer shows, each watched alone, never what is below (see ./worktree-folders.ts).
 const worktreeFolders = createWorktreeFolders({

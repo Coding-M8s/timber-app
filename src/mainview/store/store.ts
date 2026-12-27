@@ -4596,7 +4596,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	async function applyDone(request: DoneApplyRequest): Promise<DoneApplyResult> {
-		// Read before the list is read again, which no longer has the worktree.
+		// The main process ended the worktree's sessions before Timber ran (issue 1367). This drops its sleeping chips and
+		// pane layout, and any session still there. Read before the list is read again, which no longer has the worktree.
 		const ending = () => closeTerminalsOf(request.repository, request.path);
 		try {
 			const result = await engine.applyDone(request);

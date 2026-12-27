@@ -5044,11 +5044,12 @@ plan, has a "Race" box.
   <worktree> (<reason>)." for each review that was to go and did not. Files or commits that would be lost, except under a deleted
   upstream, make a row Skipped, with Open Done for its own dialog. Running
   sessions do not: a Ready row with sessions says "A session is running in
-  it. Removing it ends the session and everything running in it." (or "2
+  it. Removing it ends the session and everything running in it first." (or "2
   sessions are running in it. ..."), and above Remove the dialog says
   "Remove ends 3 running sessions in the ticked worktrees, and everything
-  running in them. A worktree that is not removed keeps its sessions." The
-  sessions close once Timber reports the worktree removed. A Ready row with
+  running in them, before each worktree is removed. They stay ended if a
+  removal fails." The sessions end, and their processes exit, before Timber
+  runs (issue 1367). A Ready row with
   a deleted upstream says that commits only on its branch go with it.
   Each Ready row has a box, ticked by default, with Select all and Select
   none beside the Ready title. Only ticked rows are removed: Remove reads

@@ -1283,6 +1283,14 @@ export function createMockEngine(
 		return { outcome: "previewed", id, preview: reading.preview };
 	};
 
+	/** Whether `applyDone` would get as far as running Timber: the preview is held for this worktree and current, Timber is ready, and it lists the worktree. */
+	const removalRuns = (repositoryPath: string, path: string, id: string): boolean => {
+		const approved = heldPreviews.get(id);
+		if (approved?.repository !== repositoryPath || approved.path !== path || approved.expiresAt <= Date.now()) return false;
+		const now = previewRecord(repositoryPath, path, approved.options);
+		return !("refused" in now && now.ran === false);
+	};
+
 	const applyDone = (repositoryPath: string, path: string, id: string): DoneApplyResult => {
 		const refused = (diagnostic: string): DoneApplyResult => ({ outcome: "failed", ran: false, failure: { command: null, diagnostic, output: null } });
 		const approved = heldPreviews.get(id);
@@ -2310,6 +2318,11 @@ export function createMockEngine(
 		previewDone: async ({ repository, path, options }) => structuredClone(previewDone(repository, path, options)),
 		async applyDone({ repository, path, preview }) {
 			if (doneDelay > 0) await new Promise(resolve => setTimeout(resolve, doneDelay));
+			// As the main process does: an approved removal ends the worktree's sessions before Timber runs (issue 1367).
+			if (removalRuns(repository, path, preview)) {
+				const inside = (await terminals.listTerminals()).filter(session => session.repository === repository && session.path === path);
+				await Promise.all(inside.map(session => terminals.closeTerminal(session.id)));
+			}
 			return structuredClone(applyDone(repository, path, preview));
 		},
 		// A browser shows the page itself, so this only counts.

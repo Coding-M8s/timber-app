@@ -102,7 +102,8 @@ describe("words for sessions", () => {
 		expect(describeRunningSessions(1)).toBe("1 session running");
 		expect(describeRunningSessions(3)).toBe("3 sessions running");
 		expect(describeDoneSessionsWarning(1)).toContain("A session is running");
-		expect(describeDoneSessionsWarning(2)).toContain("2 sessions are running in this worktree. Removing the worktree ends them");
+		expect(describeDoneSessionsWarning(2)).toBe("2 sessions are running in this worktree. Remove ends them and everything running in them first, and they stay ended if the removal then fails.");
+		expect(describeDoneSessionsWarning(1)).toBe("A session is running in this worktree. Remove ends it and everything running in it first, and it stays ended if the removal then fails.");
 		expect(describeOrphanTerminal("/w", 2)).toBe("Ended 2 sessions in /w, because Timber no longer lists that worktree");
 	});
 });

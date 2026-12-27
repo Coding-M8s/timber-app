@@ -3382,9 +3382,15 @@ safety rule: it shows what the desktop answers, and Timber and Git decide.
   If not, nothing runs. For Done and for a pick (issue 920) that is on the line
   before Timber starts, once its temporary files are made
   (`src/bun/timber-run.ts`).
-- **After a removal** the desktop closes the sessions of that worktree, as the
-  window's Done does, and never before: a removal that was refused or failed ends
-  no session. The phone goes to Workspace, also from a terminal and from a
+- **Sessions end first.** Once the preview is approved, Timber is ready, and
+  the worktree is listed, the desktop ends that worktree's sessions, kept ones
+  included, and waits for them to exit before Timber runs, as the window's Done
+  does (`apply` in `src/bun/done.ts`, issue 1367): Windows cannot delete a
+  folder a running process is in. The phone's checks are asked before they end,
+  so a refused one ends nothing; a removal Timber refuses or fails after that
+  does not bring them back. A session that does not end stops the removal by
+  name, with nothing run. After a removal the desktop closes any session
+  started in the worktree since. The phone goes to Workspace, also from a terminal and from a
   worktree opened from its arena, and that is the place it opens at next.
 - **What a phone sends.** `previewDone` takes exactly `{ repository, path,
   options: { keepBranch, keepIgnored, base: null, review: "keep" } }`
@@ -3458,7 +3464,7 @@ shows another app, or is disconnected, and while the bridge is stopped.
 
 - **One at a time**, across repositories and phones. Each removal is the
   phone's Done, with every check it makes, among them text the desktop's window
-  has not saved. A worktree's sessions are closed only once it is removed. One
+  has not saved. A worktree's sessions end right before Timber removes it. One
   failure does not stop the others. A preview holds for 10 minutes, so a
   worktree whose turn comes later, or one that changed since, is not removed and
   says why.
