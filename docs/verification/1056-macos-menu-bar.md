@@ -30,6 +30,8 @@ showed no quit question, and the window stayed open.
 - `bun run test tests/app-menu.test.ts`: 2 pass, 0 fail.
 - `bun run typecheck`: no errors.
 - `bun run check:fallow:quick`: no issues.
+- `bunx --no-install fallow audit --base origin/main`: exit 0, no issues in
+  the 6 changed files.
 - `bun run build`: `build/stable-macos-arm64/Timber.app`.
 
 ## After the menu
