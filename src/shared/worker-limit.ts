@@ -116,6 +116,14 @@ export interface OfferSources extends AgentRuleChoices {
 	accountFor(row: AgentSetting): string | null;
 }
 
+/** The sources of an offer: the saved agents as the settings have them, asked of the engine's own parts. No follow-up is judged here. */
+export function offerSources(
+	{ agents, agentSignInKinds }: Pick<OfferSources, "agents" | "agentSignInKinds">,
+	{ programOf, installed, accountFor }: Pick<OfferSources, "programOf" | "installed" | "accountFor">,
+): OfferSources {
+	return { agents, agentSignInKinds, agentFollowUpsOff: [], programOf, installed: setting => installed(setting), accountFor: row => accountFor(row) };
+}
+
 /** What was read of one agent that may take over. */
 export interface Candidate {
 	setting: AgentSetting;

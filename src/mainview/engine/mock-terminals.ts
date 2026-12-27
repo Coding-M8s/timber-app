@@ -918,7 +918,9 @@ export function createMockTerminals(
 		if (request.orchestrator === undefined || agent === null) return { ok: true, parts };
 		const start = orchestratorStart(request, orchestratorRuns(request.repository), () => whyNotOrchestrator(parts.launched.start.program, agent.name, agentRules()));
 		if (!start.ok) return start;
-		const chop = start.prompt === null ? {} : { chop: { kind: "prompt" as const, text: start.prompt, orchestrator: true as const } };
+		// One that takes over from another comes with its own prompt (issue 1249).
+		const given = parts.chop?.kind === "prompt" && parts.chop.orchestrator === true;
+		const chop = start.prompt === null || given ? {} : { chop: { kind: "prompt" as const, text: start.prompt, orchestrator: true as const } };
 		return { ok: true, parts: { ...parts, orchestrator: start.marked, ...chop } };
 	}
 
@@ -953,7 +955,7 @@ export function createMockTerminals(
 	const followUpSessions = (worktreePath: string): FollowUpSession[] => [...sessions.values()]
 		.filter(acted => runsItsAgent(acted) && acted.session.path === worktreePath)
 		.reverse()
-		.map(acted => ({ id: acted.session.id, agent: acted.session.program ?? null, name: acted.agent, conversation: acted.conversation, block: blockOf(acted), state: acted.records.root()?.state ?? null, worked: acted.marks.worked, asks: acted.records.root()?.state === "blocked" || acted.records.children().some(child => child.state === "blocked") }));
+		.map(acted => ({ id: acted.session.id, agent: acted.session.program ?? null, name: acted.agent, conversation: acted.conversation, block: blockOf(acted), state: acted.records.root()?.state ?? null, worked: acted.marks.worked, asks: acted.records.root()?.state === "blocked" || acted.records.children().some(child => child.state === "blocked"), ...(acted.choice.model === undefined ? {} : { model: acted.choice.model }) }));
 
 	function followUp(id: string, text: string, enter: boolean, settled?: (outcome: FollowUpSettled) => void): FollowUpTyped {
 		const acted = sessions.get(id);

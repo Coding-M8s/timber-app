@@ -15,11 +15,13 @@
  *   shown as plain text and nothing in it is run.
  * - A worker's report (issue 1242) is a file in the same folder, read at each
  *   beat and before the folder goes, never following a link.
+ * - A folder that goes is listed one last time, so a reply its command already
+ *   received is not given again to the next orchestrator (issue 1249).
  * - The orchestrator's commands (issue 1238) go to `command`, which is never
  *   waited for: a beat must keep touching the `app` files while it works.
  */
 import { randomBytes } from "node:crypto";
-import { chmodSync, closeSync, constants, fstatSync, linkSync, lstatSync, mkdtempSync, openSync, readFileSync, readSync, renameSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, fstatSync, linkSync, lstatSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { lstat, open, readdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import {
@@ -66,7 +68,7 @@ export interface CrewAsksDependencies {
 	 */
 	command?(caller: CrewCaller, request: CrewCommandRequest): Promise<string | null>;
 	/** The requests a session's folder holds now, answered or not. One gone was received. */
-	present?(caller: CrewCaller, ids: ReadonlySet<string>): void;
+	present?(caller: CrewCaller, ids: ReadonlySet<string>): void | Promise<void>;
 	/** Whether the app can show a question now: Orchestration is on. */
 	enabled(): boolean | Promise<boolean>;
 	/** The questions that wait changed. */
@@ -118,7 +120,7 @@ export interface CrewAsks {
 	/** Read the folders and touch the `app` files now. */
 	beat(): Promise<void>;
 	questions(): CrewQuestion[];
-	/** Resolves once every report read so far is saved. */
+	/** Resolves once every report read so far, and what a folder that went still held, is saved. */
 	reportsSaved(): Promise<void>;
 	answer(request: CrewAnswerRequest, from?: CrewAnswerer): Promise<CrewAnswerResult>;
 	stop(): void;
@@ -227,6 +229,30 @@ function readReport(folder: string): { mark: string; at: number; text: string } 
 		return null;
 	} finally {
 		if (file !== null) closeSync(file);
+	}
+}
+
+/**
+ * The ids of the requests a folder holds, read at once before it goes; null
+ * when one cannot be read, as it may be any of them. Never follows a link.
+ */
+function lastRequests(folder: string, session: string): Set<string> | null {
+	try {
+		const ids = new Set<string>();
+		for (const name of readdirSync(folder).filter(each => !each.startsWith(".") && each.endsWith(".request.json"))) {
+			const file = openSync(join(folder, name), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+			try {
+				if (!fstatSync(file).isFile()) continue;
+				const head = Buffer.alloc(CREW_RECORD_LIMIT);
+				const reading = parseCrewRequest(head.subarray(0, readSync(file, head, 0, head.length, 0)).toString("utf8"), session);
+				if (reading.kind !== "ignored") ids.add(reading.id);
+			} finally {
+				closeSync(file);
+			}
+		}
+		return ids;
+	} catch {
+		return null;
 	}
 }
 
@@ -342,6 +368,13 @@ export function createCrewAsks(dependencies: CrewAsksDependencies): CrewAsks {
 			known.reported = "";
 			warnOnce(error);
 		});
+	}
+
+	/** Say what a folder held as it went, so what its commands had received is known (issue 1249). */
+	function tellLast(id: string, folder: string, at: Place | null): void {
+		const ids = at === null || dependencies.present === undefined ? null : lastRequests(folder, id);
+		if (ids === null) return;
+		saving = saving.then(() => dependencies.present!({ session: id, repository: at!.repository }, ids)).catch(warnOnce);
 	}
 
 	/** Whether a recorded path is a folder this app could have made: the file outlives a restart, and `root` is shared. */
@@ -593,6 +626,7 @@ export function createCrewAsks(dependencies: CrewAsksDependencies): CrewAsks {
 		const known = forget(id);
 		if (known === null) return;
 		hear(known);
+		tellLast(id, known.folder, known.place);
 		removeFolder(known.folder);
 		if (known.kept) record(map => map.delete(id));
 		publish();
@@ -685,10 +719,11 @@ export function createCrewAsks(dependencies: CrewAsksDependencies): CrewAsks {
 		cleanup(alive) {
 			const gone = [...readMap()].filter(([id]) => !alive.has(id) && !sessions.has(id));
 			if (gone.length === 0) return;
-			for (const [, entry] of gone) {
+			for (const [id, entry] of gone) {
 				if (!ours(entry.folder)) continue;
 				// It ended while the app was closed: what it reported is read first.
 				hear({ folder: entry.folder, place: entry.place ?? null, reported: "" });
+				tellLast(id, entry.folder, entry.place ?? null);
 				removeFolder(entry.folder);
 			}
 			record(map => {

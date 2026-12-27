@@ -187,6 +187,8 @@ export interface FollowUpSession {
 	worked: boolean;
 	/** Whether it, or a child of it, shows a question. */
 	asks: boolean;
+	/** The model it was started with, or left out for the command's own. */
+	model?: string;
 }
 
 /** The marks after bytes typed into a session. What answers a question is not left in the input. */

@@ -6,6 +6,7 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
  * A worker stopped at its plan limit on its card of the Orchestration board
  * (issue 1247), in a real browser over the mock engine: the card says when the
  * limit resets and who can take over, and one press hands the worktree over.
+ * The orchestrator's tile does the same for the orchestrator (issue 1249).
  */
 
 setDefaultTimeout(60_000);
@@ -15,6 +16,7 @@ const ENGINE = "window.timberTestEngine";
 const REPOSITORY = "/work/timber";
 const PATH = "/work/timber-worktrees/limited";
 const CARD = `document.querySelector(".orchestration-board .worker-limit")`;
+const LEAD = `document.querySelector('.orchestration-board [aria-label="Switch orchestrator"]')`;
 /** Longer than a new or moved card takes no press. */
 const SETTLE = ANSWER_NEW_MILLISECONDS + 200;
 const report = (state: string) => `\x1b]7501;state=${state}\x1b\\`;
@@ -62,5 +64,27 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a worker 
 		await page.clickAt(await page.middle("[data-under-test]"));
 		await page.until(`${CARD}?.textContent.includes("Worked on by Codex, then Claude Code.")`, "who worked on it");
 		expect(await page.evaluate<string[]>(`${STORE}.getState().terminals.filter(session => session.path === ${JSON.stringify(PATH)} && session.state.kind === "running").map(session => session.name)`)).toEqual(["Claude Code"]);
+	});
+
+	test("an orchestrator stopped at its limit offers another by itself, and one press switches it", async () => {
+		const running = `${STORE}.getState().terminals.filter(session => session.orchestrator && session.state.kind === "running")`;
+		// The plan that stopped the worker is read again as the orchestrator's: Codex is still used up.
+		await page.evaluate(`(async () => {
+			await ${STORE}.runOrchestrator(${JSON.stringify(REPOSITORY)}, { kind: "new", agent: "Codex" }, null);
+			${STORE}.openOrchestration(${JSON.stringify(REPOSITORY)});
+		})()`);
+		await page.until(`${running}.length === 1`, "the orchestrator");
+		await page.evaluate(`(() => {
+			const id = ${running}[0].id;
+			${ENGINE}.printInto(id, ${JSON.stringify(report("working"))});
+			${ENGINE}.printInto(id, ${JSON.stringify(report("error"))});
+		})()`);
+		await page.until(`${LEAD}?.textContent.includes("is used up")`, "the limit under the tile");
+		expect(await page.evaluate<boolean>("document.scrollingElement.scrollHeight <= window.innerHeight")).toBe(true);
+		await page.evaluate(`[...${LEAD}.querySelectorAll("button")].find(button => button.textContent === "Continue with Claude Code").setAttribute("data-switch", "")`);
+		await page.middle("[data-switch]");
+		await Bun.sleep(SETTLE);
+		await page.clickAt(await page.middle("[data-switch]"));
+		await page.until(`${running}.length === 1 && ${running}[0].program === "claude"`, "the new orchestrator");
 	});
 });

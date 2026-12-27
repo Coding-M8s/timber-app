@@ -2,12 +2,12 @@ import { type AgentSetting, findAgent } from "./agent";
 import { choiceOf } from "./agent-model";
 import { type AgentSignInKinds, whyAgentMayNot } from "./agent-rules";
 import type { AgentId } from "./agent-registry";
-import { type CrewAnswerRequest, type CrewAnswerResult, type CrewAnswerer, type CrewCommandRequest, type CrewQuestion, type CrewQuestionJudgment, answeredAlready, crewRefusalFile, crewReplyFile } from "./crew";
+import { CREW_RECORD_LIMIT, NOT_ORCHESTRATOR, type CrewAnswerRequest, type CrewAnswerResult, type CrewAnswerer, type CrewCommandRequest, type CrewQuestion, type CrewQuestionJudgment, answeredAlready, crewRefusalFile, crewReplyFile } from "./crew";
 import { type CrewAnswerers, PASS_WORDS, readAnswer, whyOrchestratorMayNotAnswer } from "./crew-answers";
 import {
-	CREW_ASK_LIMIT, CREW_FAILED_KINDS, CREW_PLAN_BYTE_LIMIT, NO_RESULT, type AskedQuestion, type CrewAsk, type CrewAskDecision, type CrewDecisionAnswer, type CrewEvent, type CrewPauseRequest, type CrewPlanSaved, type CrewPlanView, type CrewResult, type CrewRow, type Delegation,
+	CREW_ASK_LIMIT, CREW_FAILED_KINDS, CREW_PLAN_BYTE_LIMIT, NO_RESULT, type CrewAsk, type CrewAskDecision, type CrewDecisionAnswer, type CrewEvent, type CrewPauseRequest, type CrewPlanSaved, type CrewPlanView, type CrewResult, type CrewRow, type Delegation,
 	type PlanTask, type ProposedPlan, type RowRules, type WorkerSelector,
-	rowAgentProblem, approvedPlanText, crewBranchProblem, issueWorker, matchDelegation, noCrewPlan, parsePlanFile, parseWorker, readPlanDecision, readRows, rowProblem, rowTask, rowWorker, rowsChanged, sameWorker, keptLast, withCrewEvent, withCrewReply, withWorkerAgain,
+	rowAgentProblem, approvedPlanText, crewBranchProblem, issueWorker, matchDelegation, noCrewPlan, parsePlanFile, parseWorker, readPlanDecision, readRows, rowProblem, rowTask, rowWorker, planFileOf, rowsChanged, sameWorker, keptLast, withCrewEvent, withCrewReply, withWorkerAgain,
 } from "./crew-plan";
 import { handedOutRow, plannedNames, whyOutsidePlan, workerOfTask } from "./crew-outside-plan";
 import { fallbackProblem, takenOverBy } from "./worker-limit";
@@ -21,6 +21,7 @@ import { type FollowUpSession, followUpTextProblem } from "./follow-up";
 import type { FollowUpRunner } from "./follow-up-runner";
 import type { IssueCreateFailureReason, IssueCreateRequest, IssueCreateResult } from "./issue-create";
 import type { IssueTrackers } from "./issue-trackers";
+import type { LeadFacts, LeadTask } from "./orchestrator-switch";
 import type { IssueTracker, Repository } from "./model";
 import type { TerminalChange } from "./terminal";
 import type { PlanReading } from "./plan-hold";
@@ -65,8 +66,8 @@ export interface CrewPlanParts {
 	questions(): readonly CrewQuestion[];
 	/** Who may answer them, as saved (issue 1242). */
 	answerers(): Promise<CrewAnswerers>;
-	/** Whether the repository's orchestrator runs. */
-	orchestratorRuns(repository: string): Promise<boolean>;
+	/** The session of the repository's running orchestrator, or null. */
+	orchestrator(repository: string): Promise<string | null>;
 	/** Answer a question, unless it was answered. */
 	answer(request: CrewAnswerRequest, from: CrewAnswerer): Promise<CrewAnswerResult>;
 	/** Where a `send` goes (issue 1239, ./follow-up-runner.ts). */
@@ -90,7 +91,11 @@ export interface CrewPlanRunner {
 	/** Act on one of the orchestrator's commands: the reply file's text, or null while there is none yet. */
 	command(caller: Caller, request: CrewCommandRequest): Promise<string | null>;
 	/** The requests the orchestrator's folder holds now: a `wait` that is gone has delivered its event. */
-	present(caller: Caller, ids: ReadonlySet<string>): void;
+	present(caller: Caller, ids: ReadonlySet<string>): Promise<void>;
+	/** Run with no command and no decision of this repository's in between, as a switch of its orchestrator does (issue 1249). */
+	inTurn<T>(repository: string, run: () => Promise<T>): Promise<T>;
+	/** How the run stands, for the orchestrator that takes over from the session `left` (issue 1249). */
+	facts(repository: string, left: string | null): Promise<LeadFacts>;
 	/** A repository's plan, or null for a repository not in the list. */
 	read(repository: string): Promise<CrewPlanView | null>;
 	/**
@@ -143,6 +148,9 @@ function stillOpen(events: readonly CrewEvent[], open: readonly CrewQuestion[]):
 	return first < 0 ? [] : events.slice(first);
 }
 const usedRows = (rows: readonly CrewRow[], id: number, request: string) => rows.map(row => row.id === id ? { ...row, delegatedBy: request } : row);
+
+/** What the reply to a plan another one replaced says. */
+const REPLACED = "A newer plan replaced this one.";
 
 /** The task an outside-plan `delegate` comes to. */
 function askTask({ worker, brief, agent, ...ask }: CrewAsk): DispatchTask | null {
@@ -229,7 +237,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		const proposed: ProposedPlan = { id, session: caller.session, goal: read.value.goal, rows, revision: 0 };
 		await change(caller.repository, saved => {
 			const old = saved.proposed;
-			const next = old === undefined ? saved : withCrewReply(saved, old, crewRefusalFile(old.id, "A newer plan replaced this one."));
+			const next = old === undefined ? saved : withCrewReply(saved, old, crewRefusalFile(old.id, REPLACED));
 			return { ...next, proposed };
 		});
 		await tell(caller.repository);
@@ -429,7 +437,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 	async function judge(question: CrewQuestion): Promise<CrewQuestionJudgment> {
 		const saved = await parts.saved.read(question.repository);
 		if (planOf(saved).passed.includes(question.id)) return { passed: true };
-		if (parts.elsewhere() !== null || await parts.answerers() !== "orchestrator" || !await parts.orchestratorRuns(question.repository)) return {};
+		if (parts.elsewhere() !== null || await parts.answerers() !== "orchestrator" || await parts.orchestrator(question.repository) === null) return {};
 		return await whyNotAnswering(saved, question) === null ? { held: true } : {};
 	}
 
@@ -474,10 +482,11 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 	}
 
 	/** The oldest open question of a worker the plan handed out that this orchestrator was not given. */
-	function untold({ workers }: SavedDispatches, asked: readonly AskedQuestion[], open: readonly CrewQuestion[], session: string): QuestionEvent | null {
+	function untold({ workers }: SavedDispatches, { asked, passed }: CrewPlanSaved, open: readonly CrewQuestion[], session: string): QuestionEvent | null {
 		for (const question of open) {
+			// One left to the person stays theirs, also for the next orchestrator.
 			// One given to another session is told again: a repository has one orchestrator, so that one is not it any more.
-			if (asked.some(each => each.id === question.id && each.session === session)) continue;
+			if (passed.includes(question.id) || asked.some(each => each.id === question.id && each.session === session)) continue;
 			// A racer's (issue 1244) are the person's alone to answer.
 			const asker = workers.find(task => task.worktree === question.path);
 			const worker = asker === undefined || isRacing(asker) ? undefined : asker.delegated;
@@ -523,7 +532,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		const open = parts.questions().filter(question => question.repository === repository);
 		// A question answered while it waited to be read is not given to another `wait`.
 		const waiting = sent?.id === id ? plan.events : stillOpen(plan.events, open);
-		const question = waiting.length === 0 ? untold(saved, plan.asked, open, session) : null;
+		const question = waiting.length === 0 ? untold(saved, plan, open, session) : null;
 		const events = question === null ? waiting : [question];
 		const [head] = events;
 		if (head === undefined) return events.length === plan.events.length ? null : { plan: { ...rest, events }, head };
@@ -574,6 +583,35 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		});
 	}
 
+	/**
+	 * The status reply, with what waits to be approved and each worker's report
+	 * (issue 1249) while the reply stays one Timber can read, and which of them
+	 * it left out.
+	 */
+	async function statusReply(id: string, repository: string): Promise<string> {
+		const status = await statusOf(repository);
+		const [{ workers }, plan] = await Promise.all([parts.saved.read(repository), readPlan(repository)]);
+		const reported = status.workers.map(each => {
+			// A race has each attempt's report already (issue 1244).
+			const report = "attempts" in each ? undefined : workers.find(task => sameWorker(workerOfTask(task), each.worker))?.report;
+			return report === undefined ? each : { ...each, report };
+		});
+		const extras = [
+			{ name: "proposed", add: plan.proposed === undefined ? null : { proposed: planFileOf(plan.proposed) } },
+			{ name: "reports", add: { workers: reported } },
+		];
+		let kept: object = status;
+		const omitted: string[] = [];
+		for (const { name, add } of extras) {
+			if (add === null) continue;
+			const next = { ...kept, ...add };
+			// The list of what is left out needs a little room too.
+			if (new TextEncoder().encode(crewReplyFile(id, { status: next })).length > CREW_RECORD_LIMIT - 200) omitted.push(name);
+			else kept = next;
+		}
+		return crewReplyFile(id, { status: omitted.length === 0 ? kept : { ...kept, omitted } });
+	}
+
 	/** What `timber crew status --json` prints: the contract's five lists, then what is approved and whether it is paused. */
 	async function statusOf(repository: string) {
 		const [state, plan, listed] = await Promise.all([parts.dispatch.read(repository), readPlan(repository), parts.find(repository).catch(() => null)]);
@@ -612,13 +650,95 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 	}
 
 	async function act(caller: Caller, request: CrewCommandRequest): Promise<string | null> {
+		// Asked in the command's turn: one from before a switch changes nothing (issue 1249).
+		if (await parts.orchestrator(caller.repository) !== caller.session) return crewRefusalFile(request.id, NOT_ORCHESTRATOR);
 		const stored = (await readPlan(caller.repository)).replies.find(each => each.id === request.id);
 		if (stored !== undefined) return stored.text;
 		if (request.command === "propose") return propose(caller, request.id, request.text);
 		if (request.command === "delegate") return delegate(caller, request);
 		if (request.command === "send") return send(caller, request);
 		if (request.command === "wait") return waitFor(caller, request.id);
-		return crewReplyFile(request.id, { status: await statusOf(caller.repository) });
+		return statusReply(request.id, caller.repository);
+	}
+
+	/** What an unread reply of the orchestrator's before says was decided, or null for one that only accepted. */
+	function decisionIn(reply: string): string | null {
+		const read = JSON.parse(reply) as { decision?: string; text?: string; reason?: string };
+		if (read.decision === "rejected") return `The person sent the plan back with: ${read.text}`;
+		if (read.decision !== undefined) return "The person approved the plan.";
+		// A newer plan of its own is nothing the person decided.
+		return read.reason === undefined || read.reason === REPLACED ? null : read.reason;
+	}
+
+	/** What an approved task or a dispatched worker is at. One with no worker was not handed out, or lost it. */
+	const stateOfTask = (row: CrewRow | undefined, found: string | undefined) => found ?? (row !== undefined && row.delegatedBy === undefined ? "not handed out" : "handed out, with no worker now");
+
+	type StatusWorker = Awaited<ReturnType<typeof statusOf>>["workers"][number];
+
+	/** A race (issue 1244) stands as one worker with its attempts. */
+	const isRace = (found: StatusWorker | undefined): found is ReturnType<typeof racesOf>[number] => found !== undefined && "attempts" in found;
+
+	/** Who works on it: its agent, or for a race everyone in it. */
+	function whoOf(row: CrewRow | undefined, found: StatusWorker | undefined): string | null {
+		const racers = isRace(found) ? found.attempts : row?.racers;
+		return racers === undefined ? found?.agent ?? row?.agent ?? null : `a race of ${racers.map(each => each.agent).join(" and ")}`;
+	}
+
+	/** What a worker said: its report, else the one its end still carries, and its last question with the answer. A race has what each attempt said. */
+	function saidBy(found: StatusWorker | undefined, task: DispatchedWorker | undefined, event: CrewEvent | undefined): Pick<LeadTask, "report" | "answered"> {
+		if (isRace(found)) {
+			return { report: found.attempts.map(each => `${each.label} (${each.agent}): ${each.report ?? "It left no report."}`).join("\n"), answered: null };
+		}
+		const asked = task?.lastAnswer;
+		return {
+			report: task?.report ?? (event?.type === "finished" ? event.report ?? null : null),
+			answered: asked === undefined ? null : `It asked: ${asked.question}\nThe answer was: ${asked.text}`,
+		};
+	}
+
+	/** One worker or approved task, as it stands. */
+	function taskFacts(worker: string, saved: SavedDispatches, now: Awaited<ReturnType<typeof statusOf>>): LeadTask {
+		const plan = planOf(saved);
+		const is = (other: string | null) => other !== null && sameWorker(other, worker);
+		const row = plan.approved?.rows.find(each => is(rowWorker(each)));
+		const found = now.workers.find(each => is(each.worker));
+		const pull = now.pullRequests.find(each => is(each.worker));
+		// A question is told with the open ones, and is no result.
+		const event = plan.events.find(each => each.type !== "question" && is(each.worker));
+		return {
+			// A worker another agent took over (issue 1247) has that one, whatever the plan named.
+			worker, title: row?.title ?? null, agent: whoOf(row, found),
+			state: stateOfTask(row, found?.state),
+			pull: pull === undefined ? null : `pull request #${pull.number} is ${pull.state}: ${pull.url}`,
+			checks: now.checks.find(each => is(each.worker))?.state ?? null,
+			...saidBy(found, saved.workers.find(each => is(workerOfTask(each))), event),
+			...(event === undefined ? {} : { queued: true }),
+		};
+	}
+
+	async function facts(repository: string, left: string | null): Promise<LeadFacts> {
+		const [now, saved] = await Promise.all([statusOf(repository), parts.saved.read(repository)]);
+		const plan = planOf(saved);
+		const workers = [...(plan.approved?.rows ?? []).flatMap(row => rowWorker(row) ?? []), ...now.workers.map(each => each.worker)];
+		const questions = parts.questions().filter(question => question.repository === repository).flatMap(question => {
+			// The questions of workers a person dispatched are not the orchestrator's, and a racer's are the person's (issue 1244).
+			const asker = saved.workers.find(task => task.worktree === question.path);
+			const worker = asker === undefined || isRacing(asker) ? undefined : asker.delegated;
+			return worker === undefined ? [] : [{ id: question.id, worker, text: question.text, ...(plan.passed.includes(question.id) ? { passed: true as const } : {}) }];
+		});
+		return {
+			goal: plan.approved?.goal ?? plan.proposed?.goal ?? "",
+			paused: plan.paused === true,
+			proposed: plan.proposed !== undefined,
+			questions,
+			decisions: plan.replies.filter(reply => reply.session === left).flatMap(reply => decisionIn(reply.text) ?? []),
+			waiting: [
+				...plan.asks.map(ask => `For the person: to start ${ask.worker} outside the plan (${ask.reason})`),
+				...(saved.followUps ?? []).filter(each => each.from === "orchestrator")
+					.map(each => `${each.ask === undefined ? "Queued, it goes by itself" : "For the person"}: a message to the worker in ${each.worktree}: ${each.text}`),
+			],
+			tasks: workers.filter((worker, at) => workers.findIndex(other => sameWorker(other, worker)) === at).map(worker => taskFacts(worker, saved, now)),
+		};
 	}
 
 	/** Make the issues of the rows that ask for one, saving after each step, so none is made twice. Answers why it stopped, or null. */
@@ -710,7 +830,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		if (ask === undefined) return refused("This request is gone.");
 		const settled = (current: CrewPlanSaved, text: string) => withCrewReply({ ...current, asks: current.asks.filter(each => each.id !== id) }, ask, text);
 		if (!yes) {
-			await change(repository, current => settled(current, crewRefusalFile(id, "The person refused it.")));
+			await change(repository, current => settled(current, crewRefusalFile(id, `The person refused it: ${ask.worker}.`)));
 			return DONE;
 		}
 		const why = parts.elsewhere() ?? await busy(repository, ask.worker) ?? rowAgentProblem(ask, await rules());
@@ -826,11 +946,11 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 	return {
 		judge,
 		command: (caller, request) => request.command === "status" ? act(caller, request) : turn(caller.repository, () => act(caller, request)),
-		present(caller, ids) {
-			void forgetReceived(caller, ids).catch(() => {
-				// The next beat looks again.
-			});
-		},
+		present: (caller, ids) => forgetReceived(caller, ids).catch(() => {
+			// The next beat looks again.
+		}),
+		inTurn: (repository, run) => turn(repository, run),
+		facts,
 		read: async repository => await parts.includes(repository) ? viewOf(repository) : null,
 		async decide(asked, whyNot = () => null) {
 			const decision = readPlanDecision(asked);

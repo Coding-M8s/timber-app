@@ -42,10 +42,11 @@ const savedOf = (entry: SavedRepository | undefined): SavedDispatches => ({
 	...(entry?.followUps === undefined ? {} : { followUps: entry.followUps }),
 	...(entry?.switches === undefined ? {} : { switches: entry.switches }),
 	...(entry?.checkReturns === undefined ? {} : { checkReturns: entry.checkReturns }),
+	...(entry?.lead === undefined ? {} : { lead: entry.lead }),
 });
 
 /** The entry with what Dispatch keeps, each part only once there is any, so an older file stays as it was. */
-function withSaved({ dispatched: _workers, dispatchQueue: _queue, crewPlan: _plan, followUps: _followUps, switches: _switches, checkReturns: _checkReturns, workersAtOnce, ...rest }: SavedRepository, { workers, queue, limit, crewPlan, followUps, switches, checkReturns }: SavedDispatches): SavedRepository {
+function withSaved({ dispatched: _workers, dispatchQueue: _queue, crewPlan: _plan, followUps: _followUps, switches: _switches, checkReturns: _checkReturns, lead: _lead, workersAtOnce, ...rest }: SavedRepository, { workers, queue, limit, crewPlan, followUps, switches, checkReturns, lead }: SavedDispatches): SavedRepository {
 	return {
 		...rest,
 		...(workers.length > 0 ? { dispatched: workers } : {}),
@@ -54,6 +55,7 @@ function withSaved({ dispatched: _workers, dispatchQueue: _queue, crewPlan: _pla
 		...(followUps === undefined || followUps.length === 0 ? {} : { followUps }),
 		...(switches === undefined || switches.length === 0 ? {} : { switches }),
 		...(checkReturns === undefined || checkReturns.length === 0 ? {} : { checkReturns }),
+		...(lead === undefined ? {} : { lead }),
 		...(workersAtOnce !== undefined || limit !== WORKERS_AT_ONCE ? { workersAtOnce: limit } : {}),
 	};
 }

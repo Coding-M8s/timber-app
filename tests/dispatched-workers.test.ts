@@ -94,6 +94,14 @@ describe("the saved dispatched workers", () => {
 		expect(saved()).toEqual({ path: REPOSITORY, commonDir: `${REPOSITORY}/.git` });
 	});
 
+	test("who led the run is kept, also on an entry with nothing else (issue 1249)", async () => {
+		const lead = { history: [{ agent: "Claude Code", provider: "anthropic", account: null, out: true as const }], session: "old", pending: { to: "Codex", questions: ["Ship it?"] }, failed: "No." };
+		await open().change(REPOSITORY, kept => ({ ...kept, lead }));
+		expect((await open().read(REPOSITORY)).lead).toEqual(lead);
+		await open().change(REPOSITORY, ({ lead: _lead, ...kept }) => kept);
+		expect(saved()).toEqual({ path: REPOSITORY, commonDir: `${REPOSITORY}/.git` });
+	});
+
 	test("one that cannot be read is dropped on its own", async () => {
 		writeFileSync(file, JSON.stringify({ version: 1, repositories: [{ path: REPOSITORY, commonDir: `${REPOSITORY}/.git`, dispatched: [worker("51"), { ...worker("52"), tracker: "trello" }, "x", { ...worker("53"), worktree: 5 }] }] }));
 		expect(await open().load(REPOSITORY)).toEqual([worker("51")]);

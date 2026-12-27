@@ -33,7 +33,7 @@ export const CREWS_TEXT = {
 	fallback: "If it hits its limit",
 	noFallback: "Ask me",
 	fallbackHint: "Offered first when this agent stops at its plan limit. Approving a plan that names it lets Timber start it.",
-	orchestratorFallbackHint: "Timber does not switch the orchestrator yet.",
+	orchestratorFallbackHint: "Offered first when the orchestrator stops at its plan limit. Timber never switches it by itself.",
 	sameProvider: "same provider",
 	full: `There can be ${CREW_LIMIT} crews.`,
 	rules: "Rules by label",

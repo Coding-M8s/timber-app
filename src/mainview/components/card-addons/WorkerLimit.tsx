@@ -65,8 +65,8 @@ interface Pressing {
 	onChange: WorkerLimitViewProps["onChange"];
 }
 
-/** One agent that can take over, with what would start shown before the press. */
-function offer({ agent, model, effort, command, fallback, note }: WorkerOffer, { busy, onChange }: Pressing) {
+/** One agent that can take over, with what would start shown before the press. The orchestrator's tile shows the same (issue 1249). */
+export function takeOverOffer({ agent, model, effort, command, fallback, note }: WorkerOffer, { busy, onChange }: { busy: boolean; onChange: (change: { kind: "switch"; agent: string }) => void }) {
 	return (
 		<div key={agent} className="worker-limit-offer">
 			<pre className="commands" tabIndex={0}>{command}</pre>
@@ -86,7 +86,7 @@ function stoppedPart(stopped: NonNullable<WorkerLimit["stopped"]>, reported: boo
 			{stopped.asks === true && <p className="card-question-note">{WORKER_LIMIT_TEXT.asks}</p>}
 			{stopped.asksFirst !== undefined && <p className="card-question-note">{WORKER_LIMIT_TEXT.asksFirst(stopped.asksFirst)}</p>}
 			{stopped.offers.length > 0 && <p className="card-question-note">{WORKER_LIMIT_TEXT.handover}</p>}
-			{stopped.offers.map(one => offer(one, pressing))}
+			{stopped.offers.map(one => takeOverOffer(one, pressing))}
 			{stopped.noOffer !== undefined && <p className="card-question-note">{stopped.noOffer}</p>}
 			{waitPart(stopped, pressing)}
 		</>
@@ -108,7 +108,7 @@ function unfinishedPart(unfinished: NonNullable<WorkerLimit["unfinished"]>, pres
 	return (
 		<>
 			<p className="worker-limit-why" role="alert">{WORKER_LIMIT_TEXT.unfinished(unfinished.to, unfinished.why)}</p>
-			{unfinished.offers.map(one => offer(one, pressing))}
+			{unfinished.offers.map(one => takeOverOffer(one, pressing))}
 			<button type="button" className="button quiet" disabled={pressing.busy} onClick={() => pressing.onChange({ kind: "dismiss" })}>{WORKER_LIMIT_TEXT.dismiss}</button>
 		</>
 	);

@@ -56,6 +56,8 @@ export function createMockCrew(
 	const commands = new Map<string, { session: string; repository: string; request: CrewCommandRequest; orchestrator: boolean }>();
 	const ended = new Set<string>();
 	const seen = new Set<string>();
+	/** The repository of each session that sent a command. */
+	const repositories = new Map<string, string>();
 	let questions: CrewQuestion[] = [];
 	const answers: { session: string; id: string; text: string }[] = [];
 	let asked = 0;
@@ -63,6 +65,13 @@ export function createMockCrew(
 	const shown = async () => structuredClone(await Promise.all(questions.map(judged)));
 	const changed = async () => tell(await shown());
 	const running = async (id: string) => (await sessions()).find(session => session.id === id && session.state.kind === "running") ?? null;
+
+	/** What a folder held as it went: the requests whose reply was not read (issue 1249). */
+	function tellLast(session: string): void {
+		const left = [...commands].filter(([, command]) => command.session === session);
+		const repository = left[0]?.[1].repository ?? repositories.get(session);
+		if (repository !== undefined) void runner?.present({ session, repository }, new Set(left.map(([id]) => id)));
+	}
 
 	async function answer({ session, id, text }: CrewAnswerRequest, from: CrewAnswerer): Promise<CrewAnswerResult> {
 		const refused = (message: string): CrewAnswerResult => ({ outcome: "refused", message });
@@ -119,6 +128,7 @@ export function createMockCrew(
 			asked += 1;
 			const request = { ...command, id: asked.toString(16).padStart(32, "0") } as CrewCommandRequest;
 			seen.add(id);
+			repositories.set(id, session.repository);
 			commands.set(request.id, { session: id, repository: session.repository, request, orchestrator: isRunningOrchestrator(session) && session.path === session.repository });
 			return request.id;
 		},
@@ -135,6 +145,7 @@ export function createMockCrew(
 		// A session that ended or closed takes its questions with it, as its folder goes.
 		sessionChanged({ id, session }) {
 			const gone = session === null || session.state.kind !== "running";
+			if (gone && !ended.has(id)) tellLast(id);
 			const had = questions.length;
 			if (gone) {
 				ended.add(id);

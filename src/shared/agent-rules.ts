@@ -58,6 +58,8 @@ export interface TakeOver {
 	used: readonly UsedAccount[];
 	/** The account the agent would run on, or null when it cannot be told. */
 	account: string | null;
+	/** Who is taken over from, a worker unless said (issue 1249). */
+	of?: "orchestrator";
 }
 
 /** Whose account an agent runs on, as it is signed in, or null when it is not certain. */
@@ -72,11 +74,12 @@ function whyNoTakeOver({ agent, name, takesOver }: AgentAsk, { agentSignInKinds 
 	if (takesOver === undefined) return null;
 	const provider = providerOf(agent, agentSignInKinds);
 	if (provider === null) return `Timber cannot tell whose account ${name} uses, so it cannot take over.`;
-	if (takesOver.used.some(one => one.provider === null)) return "Timber cannot tell whose account this worker uses now, so no other agent can take over.";
+	const whom = takesOver.of ?? "worker";
+	if (takesOver.used.some(one => one.provider === null)) return `Timber cannot tell whose account this ${whom} uses now, so no other agent can take over.`;
 	const same = takesOver.used.filter(one => one.provider === provider);
 	// Going back to the very account it ran on before is no second one.
 	const back = takesOver.account !== null && same.every(one => one.account === takesOver.account);
-	return same.length === 0 || back ? null : `${name} would use a second account of a provider this worker used already.`;
+	return same.length === 0 || back ? null : `${name} would use a second account of a provider this ${whom} used already.`;
 }
 
 /** "Claude Code's Weekly limit for Fable has 6% left." */

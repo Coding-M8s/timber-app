@@ -26,6 +26,7 @@ function listening() {
 		crewPlans: { terminalChanged: tell("plans changed") },
 		followUps: { lookAll: tell("follow-ups looked at"), look: async repository => void heard.push(`follow-ups of ${repository}`) },
 		workerLimits: { lookAll: tell("limits looked at"), look: async repository => void heard.push(`limits of ${repository}`) },
+		orchestratorSwitches: { lookAll: tell("switches looked at"), look: async repository => void heard.push(`switches of ${repository}`) },
 		seeSession: id => void heard.push(`seen ${id}`),
 		watching: { window: tell("watching") },
 		worktreeEdits: { want: async (owner, place) => void heard.push(`edits ${owner} ${place?.worktree ?? "none"}`) },
@@ -38,7 +39,7 @@ describe("the window's build of the one handler set (issue 1036)", () => {
 		const { heard, core } = listening();
 		const change: TerminalChange = { id: "s1", session: null };
 		core.terminalChanged(change);
-		expect(heard).toEqual(["window terminalChanged", "layout save", "alerts changed", "phone alerts changed none", "bells changed", "dispatches changed", "plans changed", "follow-ups looked at", "limits looked at"]);
+		expect(heard).toEqual(["window terminalChanged", "layout save", "alerts changed", "phone alerts changed none", "bells changed", "dispatches changed", "plans changed", "follow-ups looked at", "limits looked at", "switches looked at"]);
 		heard.length = 0;
 		core.terminalChanged({ id: "s1", session: { id: "s1", repository: "/r", status: null, children: [] } as unknown as TerminalSession });
 		expect(heard).toContain("follow-ups of /r");

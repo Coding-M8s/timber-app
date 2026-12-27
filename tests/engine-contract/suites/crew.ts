@@ -55,6 +55,15 @@ export function crewSuite(engineName: string, factory: EngineFactory): void {
 				.toEqual({ outcome: "refused", message: "That repository is not in this app's list." });
 		});
 
+		test("with no orchestrator there is none to switch, and a change is refused", async () => {
+			const repository = scene().primary;
+			expect(await readOnly(() => engine().readOrchestratorSwitch(repository, true))).toEqual({ repository, lead: null });
+			expect(await engine().readOrchestratorSwitch("/not/listed", false)).toBeNull();
+			expect(await readOnly(() => engine().changeOrchestrator({ repository, session: null, change: { kind: "switch", agent: "Codex" } }))).toMatchObject({ outcome: "refused" });
+			expect(await readOnly(() => engine().changeOrchestrator({ repository: "/not/listed", session: null, change: { kind: "dismiss" } })))
+				.toEqual({ outcome: "refused", message: "That repository is not in this app's list." });
+		});
+
 		test("a follow-up for a worker with no agent is kept, says why it waits, and can be edited and removed", async () => {
 			const { primary: repository, linked: worktree } = scene();
 			const read = async () => (await engine().readFollowUps(repository))!.followUps;

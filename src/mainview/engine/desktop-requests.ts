@@ -115,6 +115,8 @@ export const REQUEST_TIME_LIMITS = {
 	// Both read plan limits, which runs each agent's client, and a switch also waits for the old agent to end.
 	readWorkerLimits: 120_000,
 	changeWorkerLimit: Infinity,
+	readOrchestratorSwitch: 120_000,
+	changeOrchestrator: Infinity,
 	// It waits its turn behind an approval that is under way.
 	decideCrewTask: 150_000,
 	newBot: 60_000,
