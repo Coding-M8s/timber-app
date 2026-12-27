@@ -6405,7 +6405,8 @@ so it goes on when the window reloads, and a phone can ask for it later
   cannot send one.
 - **A worker before any board opens.** The sidebar's count needs the saved
   workers, so the window reads each repository's dispatches once its list and
-  preferences have answered (`catchUpDispatches` in the store), and the phone
+  preferences have answered (`catchUpDispatches` in
+  `src/mainview/store/orchestration-reads.ts`), and the phone
   reads them with its list (`workspace-reads.ts`).
 - **A quick fix's worker** has no issue to match, so it is the worktree at the
   saved path (`dispatchedWorkerOf`), whatever branch it is on by then. Once
@@ -6625,9 +6626,10 @@ so it goes on when the window reloads, and a phone can ask for it later
   or has a worktree by now. None stops the rest, and none is tried again by
   itself. They are kept in memory until the issue is
   dispatched again or what did not start runs after all. Dismiss hides one in
-  this window only (`dismissDispatchFailure` in the store), and the window
-  leaves out one whose issue has a worktree by now, or whose worktree is
-  gone (`standingFailures`). What Timber printed is never logged.
+  this window only (`dismissDispatchFailure` in the orchestration
+  reads module), and the window leaves out one whose issue has a worktree by
+  now, or whose worktree is gone (`standingFailures`).
+  What Timber printed is never logged.
 - **The dispatched workers.** Timber does not keep a worktree's workflow, so
   the app does: `dispatched` on the saved repository in `settings.json`, each
   with the worktree's path, the issue, the workflow, and the agent
@@ -9627,6 +9629,27 @@ that answers while one is on its way, is dropped. The tags' answer can also
 come from `sidebarChanged` (`answered()`), and the default agents' from a
 save of the preferences. `tests/sidebar-arrangement.test.ts` and
 `tests/saved-setting.test.ts` test both without a window.
+
+### The orchestration reads module
+
+`src/mainview/store/orchestration-reads.ts` (issue 1333) owns the window's
+Orchestration reads (see GLOSSARY.md): crew questions, crew plan,
+follow-ups, worker limits, the orchestrator switch, review loops, and
+dispatches. The store composes it (`createOrchestrationReads`) with the
+engine, a `Pick` of the state, its `update`, `showToast`, and the board on
+screen (`shownBoard`), and spreads its `actions` into its own.
+
+- **Read, or be told.** Each kind is a latest read of its repository until a
+  newer answer is shown (`latest-read.ts`), and a change told counts as one,
+  so it drops the reads asked for before it of that repository alone. Crew
+  questions come in one list for every repository. A read that fails or
+  answers nothing keeps what was known.
+- **Changes.** The changes a person makes to these are here too, each refused
+  with why when nobody heard back, and so is what they wrote and have not
+  sent. Running the orchestrator stays in the store, which starts its
+  terminal.
+
+`tests/orchestration-reads.test.ts` tests it with a fake engine.
 
 ### The arena sessions module
 

@@ -244,6 +244,13 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   does. src/mainview/components/OrchestrationBoard.tsx. A phone has it too, as
   square cards, while its own switch is also on (issue 1093). Not the issues board,
   which lists a tracker's issues, linked or not.
+- **Orchestration reads.** What the window shows on the Orchestration board
+  and its cards that the main process keeps: crew questions, the crew plan,
+  follow-ups, worker limits, the orchestrator switch, review loops, and
+  dispatches. Each is read, or told: a change told is newer than any read of
+  the same repository asked for before it. Not the phone's
+  `OrchestrationReads`, which is what a phone's board reads from the desktop.
+  src/mainview/store/orchestration-reads.ts.
 - **Orchestrator.** A repository's planning agent (issue 1229): an ordinary
   agent session in the primary checkout, shown in the first tile of the
   Orchestration board (a phone's first card), which you type to like any other.
