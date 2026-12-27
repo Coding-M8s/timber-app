@@ -55,8 +55,8 @@ the place, one at a time.
   in `tests/support/webkit-driver.ts`. `TIMBER_APP_TEST_BROWSER=webkit`
   picks WebKit; chosen but not installed, a test fails instead of skipping.
 - `tests/support/webkit-tests.ts` lists the browser tests that run on
-  WebKit in CI, the tests of the wheel and of the window that never scrolls,
-  and each other one with why not. `tests/webkit-tests.test.ts`
+  WebKit in CI, the tests of the wheel, of the window that never scrolls, and
+  of the tests' own wait, and each other one with why not. `tests/webkit-tests.test.ts`
   checks that every browser test is on one of the two lists.
 - `bun run test:webkit` (`scripts/test-webkit.ts`) runs the listed files on
   WebKit under xvfb, one at a time, or the files it is given. The `webkit`
