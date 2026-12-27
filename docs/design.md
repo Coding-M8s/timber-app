@@ -5720,11 +5720,13 @@ lines. The key row can have a Settings key, drawn as the gear; it is not in the
 default row.
 With "Plan limits on every screen" on (issue 1193, off at first), every header
 after pairing, Workspace's and Settings' too, has a 36px button with the fullest
-plan limit of all, such as "79%", in that limit's color, bold at 80% or more, and
-"-" while no account has numbers. It sits beside the gear, and the header still
-fits at 320px with both. It is the fullest window of any account, a weekly or a
-model's one too, unlike the desktop's button, which shows each account's 5-hour
-window; its accessible name says which account and window it is. It is hidden
+5-hour limit of any account, such as "79%", in that limit's color, bold at 80% or
+more, and "-" while no account has numbers. It sits beside the gear, and the
+header still fits at 320px with both. While any account has a 5-hour window, no
+other window shows there, however full (issue 1339). While none has one, each
+account counts by its first window that is not one model's, such as a monthly or
+a weekly one. A model's window never shows there. Its accessible name says which
+account and window it is. It is hidden
 where the desktop's readout is hidden, and the switch then says why. A tap opens
 "Plan limits", a bottom sheet over the screen, which stays as it was: one section
 per account with its mark, name, and "Read 2 min ago", then each window's label,
@@ -5733,7 +5735,9 @@ percent, bar, and reset time in the phone's local time, a model's windows under
 account without numbers with what to do on the desktop. A Codex account's free
 resets are counted, with no button: a reset is used on the desktop. With the
 connection lost the last numbers stay, and the sheet says they are the last the
-desktop sent. Close, or the back gesture, closes it.
+desktop sent. An X of at least 44 by 44px at the top right, beside the title,
+read as "Close", stays in view while the accounts scroll (issue 1339). It, a
+tap on the dimmed area outside the sheet, or the back gesture closes it.
 Every text field on the phone is 16px (the page's one rule for `input`,
 `textarea`, and `select`, including xterm's own hidden textarea), because
 iPhone zooms the page when a field with smaller text takes focus (issue 859);

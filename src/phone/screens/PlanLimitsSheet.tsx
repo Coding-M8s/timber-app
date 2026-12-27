@@ -8,6 +8,7 @@ import type { PlanAccount } from "../../shared/plan-limits-shown";
 import type { PlanLimitsColors } from "../../shared/plan-limits-colors";
 import type { Theme } from "../../shared/theme";
 import { statusHint } from "../plan-limits";
+import { ClearIcon } from "./parts";
 
 /** How often "Read 2 min ago" is said again while the sheet is open. */
 const TICK_MILLISECONDS = 15_000;
@@ -109,14 +110,16 @@ export function PlanLimitsSheet({ accounts, colors, theme, connected, onClose }:
 	const sheet = useRef<HTMLDivElement>(null);
 	useEffect(() => sheet.current?.focus({ preventScroll: true }), []);
 	return (
-		<div className="sheet-backdrop plan-limits-backdrop" data-sheet="plan-limits">
+		<div className="sheet-backdrop plan-limits-backdrop" data-sheet="plan-limits" onClick={event => event.target === event.currentTarget && onClose()}>
 			<div ref={sheet} className="sheet" role="dialog" aria-modal="true" aria-label="Plan limits" tabIndex={-1}>
-				<h2 className="sheet-title">Plan limits</h2>
+				<div className="plan-limits-head">
+					<h2 className="sheet-title">Plan limits</h2>
+					<button type="button" className="plan-limits-close" data-action="cancel" aria-label="Close" onClick={onClose}><ClearIcon /></button>
+				</div>
 				{!connected && <p className="sheet-note" role="status">Not connected. These are the last numbers the desktop sent.</p>}
 				{accounts.length === 0 && <p className="sheet-note">No plan limits to show.</p>}
 				{accounts.map((account, index) => <AccountSection key={index} account={account} look={look} />)}
 				<p className="sheet-note">The desktop reads these. Reset times are in this phone's local time.</p>
-				<button type="button" className="button-second" data-action="cancel" onClick={onClose}>Close</button>
 			</div>
 		</div>
 	);

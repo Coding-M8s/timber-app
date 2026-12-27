@@ -1,4 +1,4 @@
-import { percentText, waitsForSetup, warns } from "../mainview/agent-usage-format";
+import { glanceWindow, percentText, waitsForSetup, warns } from "../mainview/agent-usage-format";
 import { agentById } from "../shared/agent-registry";
 import type { UsageWindow } from "../shared/agent-usage";
 import type { PlanAccount, PlanLimitsShown } from "../shared/plan-limits-shown";
@@ -13,18 +13,26 @@ export function heardLimits(before: PlanLimitsShown | null, next: PlanLimitsShow
 	return { accounts: next.accounts ?? before?.accounts ?? null, colors: next.colors };
 }
 
-/** The fullest limit of all: its account and window, or null while no account has numbers. */
-export interface Fullest {
+/** The limit the header's button says: its account and window. */
+export interface ButtonLimit {
 	account: PlanAccount;
 	window: UsageWindow;
 }
 
-export function fullestLimit(accounts: readonly PlanAccount[]): Fullest | null {
-	let fullest: Fullest | null = null;
-	for (const account of accounts) {
-		for (const window of account.reading.state === "read" ? account.reading.windows : []) {
-			if (fullest === null || window.percentUsed > fullest.window.percentUsed) fullest = { account, window };
-		}
+/**
+ * The fullest of the accounts' 5-hour windows (issue 1339), the first account's on a tie, or null while no account has
+ * numbers. An account with no 5-hour window, such as a monthly plan, counts by the window the desktop's readout shows
+ * for it, its first one, and only while no account has a 5-hour window.
+ */
+export function buttonLimit(accounts: readonly PlanAccount[]): ButtonLimit | null {
+	const glances = accounts.flatMap(account => {
+		const window = glanceWindow(account.reading);
+		return window === null ? [] : [{ account, window }];
+	});
+	const fiveHour = glances.filter(each => each.window.label === "5-hour");
+	let fullest: ButtonLimit | null = null;
+	for (const each of fiveHour.length > 0 ? fiveHour : glances) {
+		if (fullest === null || each.window.percentUsed > fullest.window.percentUsed) fullest = each;
 	}
 	return fullest;
 }
@@ -36,11 +44,10 @@ export function shownAccounts(shown: PlanLimitsShown | null): PlanAccount[] | nu
 }
 
 /** What the button says to assistive technology. */
-export function buttonLabel(fullest: Fullest | null): string {
-	if (fullest === null) return "Plan limits. Usage unavailable";
-	const { account, window } = fullest;
-	const which = window.model === null ? window.label.toLowerCase() : `${window.model} ${window.label.toLowerCase()}`;
-	return `Plan limits. ${account.name}: ${percentText(window.percentUsed)} of the ${which} limit used${warns(window) ? ", nearly used up" : ""}`;
+export function buttonLabel(limit: ButtonLimit | null): string {
+	if (limit === null) return "Plan limits. Usage unavailable";
+	const { account, window } = limit;
+	return `Plan limits. ${account.name}: ${percentText(window.percentUsed)} of the ${window.label.toLowerCase()} limit used${warns(window) ? ", nearly used up" : ""}`;
 }
 
 /** What to do about an account without numbers, which is done at the desktop. */

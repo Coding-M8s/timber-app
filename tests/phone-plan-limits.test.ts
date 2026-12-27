@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createShownLimits } from "../src/bun/shown-limits";
 import { planLimitsColor } from "../src/mainview/plan-limits-colors";
 import { appearanceTheme, phoneSurface } from "../src/phone/appearance";
-import { buttonLabel, fullestLimit, heardLimits, hiddenReason, shownAccounts, statusHint } from "../src/phone/plan-limits";
+import { buttonLabel, buttonLimit, heardLimits, hiddenReason, shownAccounts, statusHint } from "../src/phone/plan-limits";
 import { PlanLimitsButton } from "../src/phone/screens/parts";
 import { PlanLimitsContext, type PlanLimitsOpener } from "../src/phone/use-plan-limits";
 import type { AgentSetting } from "../src/shared/agent";
@@ -130,13 +130,22 @@ describe("what the window was last given (issue 1193)", () => {
 });
 
 describe("what the phone shows of them (issue 1193)", () => {
-	test("the button shows the fullest window of all, a model's and a weekly one too", () => {
+	test("the button shows the fullest 5-hour window, over a fuller weekly or model's one (issue 1339)", () => {
 		const fable: UsageReading = { state: "read", windows: [{ label: "Weekly", percentUsed: 91, resetsAt: null, model: "Fable" }] };
-		const fullest = fullestLimit([account("Claude Personal", read(40, 84)), account("Claude Work", fable)])!;
-		expect([fullest.account.name, fullest.window.percentUsed]).toEqual(["Claude Work", 91]);
-		expect(buttonLabel(fullest)).toBe("Plan limits. Claude Work: 91% of the Fable weekly limit used, nearly used up");
-		expect(buttonLabel(fullestLimit([account("Claude", read(40, 79))]))).toBe("Plan limits. Claude: 79% of the weekly limit used");
-		expect(buttonLabel(fullestLimit([account("Claude", { state: "unavailable" })]))).toBe("Plan limits. Usage unavailable");
+		const shown = buttonLimit([account("Claude Personal", read(40, 84)), account("Claude Work", read(79, 95)), account("Claude Other", fable)])!;
+		expect([shown.account.name, shown.window.percentUsed]).toEqual(["Claude Work", 79]);
+		expect(buttonLabel(shown)).toBe("Plan limits. Claude Work: 79% of the 5-hour limit used");
+		expect(buttonLabel(buttonLimit([account("Claude", read(80))]))).toBe("Plan limits. Claude: 80% of the 5-hour limit used, nearly used up");
+		expect(buttonLimit([account("First", read(40)), account("Second", read(40, 99))])!.account.name).toBe("First");
+		expect(buttonLabel(buttonLimit([account("Claude", { state: "unavailable" })]))).toBe("Plan limits. Usage unavailable");
+	});
+
+	test("a plan with no 5-hour window counts only while no account has one", () => {
+		const monthly: UsageReading = { state: "read", windows: [{ label: "Monthly", percentUsed: 95, resetsAt: null, model: null }] };
+		expect(buttonLimit([account("Codex", monthly), account("Claude", read(10))])!.account.name).toBe("Claude");
+		expect(buttonLabel(buttonLimit([account("Codex", monthly)]))).toBe("Plan limits. Codex: 95% of the monthly limit used, nearly used up");
+		const weekly: UsageReading = { state: "read", windows: [{ label: "Weekly", percentUsed: 60, resetsAt: null, model: null }] };
+		expect(buttonLabel(buttonLimit([account("Claude", weekly)]))).toBe("Plan limits. Claude: 60% of the weekly limit used");
 	});
 
 	test("it is hidden where the desktop's readout is, and Settings says why", () => {
@@ -190,8 +199,8 @@ describe("the plan limits' button (issue 1193)", () => {
 		expect([draw(undefined), draw(null)]).toEqual(["", ""]);
 	});
 
-	test("says the fullest limit, marked from 80%, and a dash with no numbers", () => {
-		expect(draw([account("Claude", read(42, 91))])).toContain(">91%</span>");
+	test("says the 5-hour limit, marked from 80%, and a dash with no numbers", () => {
+		expect(draw([account("Claude", read(42, 91))])).toContain(">42%</span>");
 		expect(draw([account("Claude", read(91))])).toContain("limits-open limits-open-warn");
 		expect(draw([account("Claude", read(42))])).not.toContain("limits-open-warn");
 		expect(draw([account("Claude", { state: "unavailable" })])).toContain(">-</span>");
