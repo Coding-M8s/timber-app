@@ -172,6 +172,7 @@ import { createReviewLinkInbox } from "./review-link-inbox";
 import { listRemotes } from "./remotes";
 import { TEST_CONTROL_VARIABLE, startTestControlFor } from "./test-control";
 import { applyLoginPath } from "./login-path";
+import { WINDOW_PING_LIMIT_MS, WINDOW_PING_SCRIPT, createWindowRecovery } from "./window-recovery";
 
 // A handoff folder inherited from the terminal the app was started in belongs to another run: no command the app runs gets it.
 forgetInheritedHandoff(process.env);
@@ -1353,6 +1354,7 @@ const engineParts: EngineCoreParts = {
 		configureFetching(after.fetch);
 		shownLimits.agentsSaved(before.agents, after.agents);
 		shownLimits.colorsSaved(after.planLimitsColors);
+		pageZoom = after.zoom;
 		applyZoom(after.zoom);
 		applyAlertPreferences(after);
 		orchestration.preferencesSaved(before, after);
@@ -1960,10 +1962,13 @@ if (hostClient !== null) {
 
 /* The saved theme is on the page before it is first drawn (see docs/architecture.md, "Themes"). */
 const startingPreferences = await preferences.load().catch(() => defaultPreferences());
+/** The zoom the window last drew at, put back after the page is loaded again (see ./window-recovery.ts). */
+let pageZoom = startingPreferences.zoom;
+const windowUrl = await mainViewUrl();
 
 const mainWindow = new BrowserWindow({
 	title: APP_NAME,
-	url: await mainViewUrl(),
+	url: windowUrl,
 	preload: themePreload(themeStyleSheet(startingPreferences.theme, availableThemes(startingPreferences.customThemes))),
 	// Shown once the interface has drawn itself in the saved theme (see ./window-reveal.ts).
 	hidden: true,
@@ -1974,12 +1979,28 @@ const mainWindow = new BrowserWindow({
 	navigationRules: JSON.stringify(["^file://*"]),
 });
 applyWindowIcon(mainWindow.ptr);
+const windowRecovery = process.platform === "darwin"
+	? createWindowRecovery({
+		ping: async () => {
+			const answer = await (rpc.request as unknown as { evaluateJavascriptWithResponse: (params: { script: string }, options: { maxRequestTime: number }) => Promise<unknown> })
+				.evaluateJavascriptWithResponse({ script: WINDOW_PING_SCRIPT }, { maxRequestTime: WINDOW_PING_LIMIT_MS });
+			return answer === true;
+		},
+		reload: () => {
+			mainWindow.webview.loadURL(windowUrl);
+			applyZoom(pageZoom);
+		},
+	})
+	: null;
+mainWindow.webview.on("did-navigate", () => applyZoom(pageZoom));
 const windowReveal = createWindowReveal(by => {
 	mainWindow.show();
 	// Maximized only once shown: on Linux a window maximized while hidden shows at its normal size while
 	// still counting as maximized, so the first click on the maximize button did nothing visible.
 	if (savedWindow?.maximized) mainWindow.maximize();
 	if (by === "fallback") console.warn("The interface did not say it was drawn, so the window was shown anyway.");
+	// macOS: WebKit can end the page and leave the window blank (see ./window-recovery.ts).
+	windowRecovery?.start();
 });
 // A review link that arrives brings the window forward, once it shows, and the interface takes it.
 reviewLinks.connect(() => {
@@ -2009,6 +2030,7 @@ graphemes = startingPreferences.terminalGraphemes;
 // Closing the last window quits the app, so it asks the same question first.
 mainWindow.on("will-close", event => {
 	if (!quitGuard.mayQuit()) (event as QuitEvent).response = { allow: false };
+	else windowRecovery?.stop();
 });
 
 /*

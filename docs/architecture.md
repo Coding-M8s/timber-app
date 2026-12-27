@@ -4325,6 +4325,16 @@ the `theme` preference says which.
   appears, before WebKit draws: Electrobun 2.0.6 sets neither a window's
   background color nor a webview's, apart from making them transparent.
   The mock engine counts the word; a browser shows the page itself.
+- **A blank window on macOS (issue 1054).** WebKit draws the window with a
+  graphics process of its own. When that process crashes more than twice in
+  half a minute, WebKit ends the page as well. The app keeps running, and
+  Electrobun does not load the page again, so the window stays blank. On
+  macOS, once the window is shown, the main process asks the page every
+  three seconds whether it is still there (`src/bun/window-recovery.ts`).
+  Two asks with no answer load the same page again. The sessions stay,
+  because the main process holds them. A page that keeps dying is loaded
+  again at most four times in two minutes. Linux and Windows are left
+  alone.
 - **Keeping it.** `src/mainview/theme-apply.ts` holds the saved choice and,
   while Settings shows one, an unsaved one, and writes the style element
   only when the one to show changes. `ThemeKeeper` in `App.tsx` applies the
