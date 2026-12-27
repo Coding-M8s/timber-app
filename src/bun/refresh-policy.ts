@@ -1,5 +1,6 @@
 import { type Attention, type AttendedWorktree, assumedAttention, sameAttention } from "../shared/attention";
 import { type Schedule, scheduleWithTimer } from "../shared/schedule";
+import type { FirstLook } from "./first-look";
 import type { ReadStamp } from "./worktree-stamp";
 
 /**
@@ -24,6 +25,13 @@ export interface RefreshPolicyOptions {
 	/** Tell the window that a repository changed, by its primary checkout. */
 	announce: (path: string) => void;
 	readStamp: ReadStamp;
+	/**
+	 * The first check of a newly selected worktree, which also says whether the
+	 * listing the window shows of it is out of date (see ./first-look.ts). It
+	 * runs whether or not a watch owns the worktree. Without it, the first
+	 * check reads the stamp alone, and only when no watch owns the worktree.
+	 */
+	readFirst?: FirstLook;
 	/** Called when the window comes back, to start watches that could not start before. */
 	onReturn?: () => void;
 	schedule?: Schedule;
@@ -54,6 +62,12 @@ export interface RefreshPolicyOptions {
  *   edited (issue 730), and it runs only while an agent works.
  * - Getting the focus back passes on a change of the selected worktree's
  *   repository, for edits made elsewhere in the meantime.
+ * - A newly selected worktree's first check (`readFirst`) compares its files
+ *   with the listing the window shows of it, and passes on a change of its
+ *   repository when they differ, since an edit made while it was not
+ *   selected reached no watcher (issue 1369). It runs while a watch owns the
+ *   worktree too, as that watch takes its own baseline. An unchanged
+ *   worktree starts no listing.
  *
  * Before the selected worktree's repository is announced, its stamp is read
  * again. So a reload always reads data at least as new as the stamp, and the
@@ -75,6 +89,7 @@ export function createRefreshPolicy(options: RefreshPolicyOptions): RefreshPolic
 	const {
 		announce,
 		readStamp,
+		readFirst,
 		onReturn = () => {},
 		schedule = scheduleWithTimer,
 		now = Date.now,
@@ -122,11 +137,14 @@ export function createRefreshPolicy(options: RefreshPolicyOptions): RefreshPolic
 	}
 
 	/** A worktree's stamp, or null when it failed or did not answer in time. */
-	async function readLimited(worktree: AttendedWorktree): Promise<string | null> {
+	const readLimited = (worktree: AttendedWorktree) => limited(() => readStamp(worktree));
+
+	/** What a read answers, or null when it failed or did not answer in time. */
+	async function limited<T>(read: () => Promise<T | null>): Promise<T | null> {
 		let cancelLimit = () => {};
 		try {
 			return await Promise.race([
-				readStamp(worktree),
+				read(),
 				new Promise<null>(resolve => {
 					cancelLimit = schedule(() => resolve(null), stampLimitMilliseconds);
 				}),
@@ -139,13 +157,19 @@ export function createRefreshPolicy(options: RefreshPolicyOptions): RefreshPolic
 	}
 
 	async function readBaseline(): Promise<{ key: string; stamp: string | null } | null> {
+		const read = await readSelected(readLimited);
+		return read && { key: read.key, stamp: read.answer };
+	}
+
+	/** One read of the selected worktree, or null when nothing is selected or the selection moved while Git answered. */
+	async function readSelected<T>(read: (worktree: AttendedWorktree) => Promise<T>): Promise<{ key: string; answer: T } | null> {
 		const selected = attention.selected;
 		const key = keyOf(selected);
 		if (selected === null || key === null) return null;
-		const stamp = await readLimited(selected);
+		const answer = await read(selected);
 		// The selection moved while Git answered: the answer is about a worktree no longer selected.
 		if (keyOf(attention.selected) !== key) return null;
-		return { key, stamp };
+		return { key, answer };
 	}
 
 	function report(paths: Iterable<string>): void {
@@ -174,6 +198,17 @@ export function createRefreshPolicy(options: RefreshPolicyOptions): RefreshPolic
 		return key !== null && watchedKeys.has(key);
 	}
 
+	/** Take a new selection's first look at once, whether or not a watch owns it. */
+	function firstLook(announced: readonly string[]): void {
+		cancelPoll?.();
+		cancelPoll = null;
+		const selected = attention.selected;
+		if (!checking() || selected === null || (readFirst === undefined && selectedIsWatched())) return;
+		const quiet = announced.includes(selected.repository);
+		// Not on the timer: a watch that starts before the timer fires must not cancel it.
+		check(true, quiet);
+	}
+
 	function startPoll(delay: number): void {
 		cancelPoll?.();
 		cancelPoll = null;
@@ -196,11 +231,32 @@ export function createRefreshPolicy(options: RefreshPolicyOptions): RefreshPolic
 		if (before !== null && read.stamp !== null && read.stamp !== before) announce(selected.repository);
 	}
 
-	function check(): void {
+	/**
+	 * The first check of a new selection: the baseline, unless a watch owns
+	 * the worktree, and its repository announced when the listing the window
+	 * shows of it is out of date. `quiet` when this attention announced that
+	 * repository already.
+	 */
+	async function lookFirst(look: FirstLook, quiet: boolean): Promise<void> {
+		const selected = attention.selected;
+		if (!checking() || selected === null) return;
+		const started = now();
+		const read = await readSelected(async worktree => await limited(() => look(worktree)) ?? { stamp: null, stale: false });
+		restedAt = now() + (now() - started) * POLL_BACKOFF;
+		if (!checking() || read === null) return;
+		if (!selectedIsWatched()) baseline = nextBaseline({ key: read.key, stamp: read.answer.stamp });
+		if (read.answer.stale && !quiet) announce(selected.repository);
+	}
+
+	/** Whether the window shows and checks may run. */
+	const checking = () => !stopped && attention.visible;
+
+	function check(first = false, quiet = false): void {
 		cancelPoll = null;
-		if (selectedIsWatched()) return;
+		if (!first && selectedIsWatched()) return;
 		checks++;
-		void inTurn(readSelectedOnce).then(() => {
+		const look = first ? readFirst : undefined;
+		void inTurn(look ? () => lookFirst(look, quiet) : readSelectedOnce).then(() => {
 			checks--;
 			// Another check follows already, of a new selection: it starts the next poll.
 			if (checks > 0 || cancelPoll !== null) return;
@@ -313,9 +369,9 @@ export function createRefreshPolicy(options: RefreshPolicyOptions): RefreshPolic
 			missed.clear();
 			report(paths);
 
-			// A new selection takes its first stamp at once, which is only the baseline for later checks.
-			// Otherwise a check under way starts the next one itself.
-			if (moved) startPoll(0);
+			// A new selection takes its first look at once: the baseline for later checks, and its repository is
+			// announced when the listing the window shows of it is out of date. Otherwise a check under way starts the next one itself.
+			if (moved) firstLook(paths);
 			else if (checks === 0 && (shown || cancelPoll === null)) startPoll(pollMilliseconds);
 			followBusy();
 		},

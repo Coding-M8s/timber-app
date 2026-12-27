@@ -1,7 +1,7 @@
 import { lstat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import type { AttendedWorktree } from "../shared/attention";
-import { parseStatus, statusArguments } from "../shared/file-changes";
+import { type FileChange, parseStatus, statusArguments } from "../shared/file-changes";
 import { commonDirectory } from "./git-engine";
 import { readGit } from "./read-git";
 import type { WatchTarget } from "./repository-watcher";
@@ -25,6 +25,15 @@ export interface WorktreeStampOptions {
  */
 export type ReadStamp = (worktree: Pick<AttendedWorktree, "repository" | "worktree">) => Promise<string | null>;
 
+/** A worktree's stamp with the changed files its status listed, from one `git status`. */
+export interface WorktreeLook {
+	stamp: string;
+	files: readonly FileChange[];
+}
+
+/** Reads a worktree's look, or null when its stamp could not be read. */
+export type ReadLook = (worktree: Pick<AttendedWorktree, "repository" | "worktree">) => Promise<WorktreeLook | null>;
+
 /**
  * Reads the stamp of a worktree: `git status` with the same options as the
  * Changes view, plus the size and modification time of the files it lists, so
@@ -38,6 +47,16 @@ export type ReadStamp = (worktree: Pick<AttendedWorktree, "repository" | "worktr
  * monitor from the repository's configuration. Nothing is changed.
  */
 export function createWorktreeStamps(options: WorktreeStampOptions): ReadStamp {
+	const look = createWorktreeLooks(options);
+	return async worktree => (await look(worktree))?.stamp ?? null;
+}
+
+/**
+ * Reads a worktree's look: its stamp as `createWorktreeStamps` reads it, with
+ * the files the same status listed, for a first look at a newly selected
+ * worktree (see ./first-look.ts). The same rules hold: nothing is changed.
+ */
+export function createWorktreeLooks(options: WorktreeStampOptions): ReadLook {
 	const { targets, git = "git", timeoutMilliseconds = STAMP_MILLISECONDS } = options;
 
 	async function status(folder: string): Promise<string | null> {
@@ -64,8 +83,8 @@ export function createWorktreeStamps(options: WorktreeStampOptions): ReadStamp {
 		if (await commonDirectory(worktree) !== target.commonDir) return null;
 		const text = await status(worktree);
 		if (text === null) return null;
-		const files = parseStatus(text).slice(0, STATED_FILES);
-		const stats = await Promise.all(files.map(file => stated(worktree, file.path)));
-		return Bun.hash(`${text}\0${stats.join("\n")}`).toString(16);
+		const files = parseStatus(text);
+		const stats = await Promise.all(files.slice(0, STATED_FILES).map(file => stated(worktree, file.path)));
+		return { stamp: Bun.hash(`${text}\0${stats.join("\n")}`).toString(16), files };
 	};
 }
