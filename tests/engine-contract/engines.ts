@@ -75,7 +75,10 @@ export interface RunningEngine {
 /** A crew command that was run. */
 export interface CrewRun {
 	id: string;
-	/** Its reply, or null while there is none yet. Once read it is gone, as Timber removes it. */
+	/**
+	 * Have the app handle the command, and answer its reply, or null when it waits
+	 * for the person. Once read it is gone, as Timber removes it.
+	 */
 	reply(): Promise<Record<string, unknown> | null>;
 }
 
@@ -313,6 +316,8 @@ function bunEngineBy(by: By): EngineFactory {
 		let window: WindowCore | undefined;
 		let crewHeard: Orchestration["crew"] | undefined;
 		let crewAsked = 0;
+		/** The last handling of each command the crew's beat handed on, by the command's id. */
+		const handled = new Map<string, Promise<string | null>>();
 		const crewRoot = join(scene.root, "crew");
 		mkdirSync(crewRoot);
 		const sessionParts = createSessionParts(listParts, {
@@ -330,7 +335,12 @@ function bunEngineBy(by: By): EngineFactory {
 			crew: {
 				root: crewRoot, mapFile: join(scene.app, "crew-folders.json"), onChange: () => {}, beatMilliseconds: 0,
 				enabled: async () => (await preferences.load()).showOrchestration,
-				command: async (caller, request) => crewHeard?.command(caller, request) ?? null,
+				// Not async: `reply` must await the very promise the crew writes the reply after.
+				command: (caller, request) => {
+					const handling = (async () => crewHeard?.command(caller, request) ?? null)();
+					handled.set(request.id, handling);
+					return handling;
+				},
 				present: (caller, ids) => crewHeard?.present(caller, ids),
 			},
 		});
@@ -455,17 +465,19 @@ function bunEngineBy(by: By): EngineFactory {
 				return {
 					id,
 					async reply() {
-						// The beat hands the command on without waiting for it, so its reply is a moment later.
-						for (let tries = 0; tries < 20; tries++) {
-							await sessionParts.crew.beat();
-							if (existsSync(answer)) {
-								const read = JSON.parse(readFileSync(answer, "utf8")) as Record<string, unknown>;
-								rmSync(request);
-								rmSync(answer);
-								return read;
-							}
-							await Bun.sleep(20);
+						// The beat hands the command on without waiting for it, so its handling is awaited here, however long it takes.
+						handled.delete(id);
+						await sessionParts.crew.beat();
+						const handling = handled.get(id);
+						await handling;
+						if (existsSync(answer)) {
+							const read = JSON.parse(readFileSync(answer, "utf8")) as Record<string, unknown>;
+							rmSync(request);
+							rmSync(answer);
+							return read;
 						}
+						// With no reply, null says the person is waited for, so the command must have been handled.
+						if (handling === undefined) throw new Error(`The beat did not hand on command ${id}.`);
 						return null;
 					},
 				};
