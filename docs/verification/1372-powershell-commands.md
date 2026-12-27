@@ -67,7 +67,7 @@ and the phone now takes the style when the desktop says `ready`):
 - `bun run typecheck`, `bun run check:fallow:quick`, and
   `bunx --no-install fallow audit --base origin/main`: exit code 0 each.
 
-The pre-push hook's `bun run check:audit` ran 597 related test files: 210414
+The pre-push hook's `bun run check:audit` ran 597 related test files: 10414
 pass, 1164 skip, 16 fail, so it refused the push. The 16 are in
 `tests/engine-contract/bun.test.ts`, `tests/cli-first-setup.test.ts`,
 `tests/agent-skill.test.ts`, `tests/backups.test.ts`,
