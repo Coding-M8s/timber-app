@@ -2456,16 +2456,39 @@ started before you approve.
 - **Pause** holds what the orchestrator handed out and has not started, over a
   restart, and Resume lets it go. Running workers go on, a worktree already
   being made gets its agent, and what you dispatch yourself still starts.
-- **`timber crew wait`** answers when a worker it handed out finished (its
-  agent ended, or it has a pull request), did not start, which includes a
-  queued one whose issue was closed or that you removed, or asks a question
-  (issue 1242). A finished one comes with its report, branch, pull request,
-  and checks, and says when it left no report. Each is given once, and what
-  happens while the orchestrator is busy or closed is kept until it asks. A
-  worker that sits idle with no pull request is not reported, even with its
-  report written, so the orchestrator also reads `timber crew status`, which
-  also gives the approved plan with its briefs. The questions of workers you
+- **`timber crew wait`** answers when a worker it handed out moved on, did not
+  start, or asks a question (issue 1242). Each is given once, and what happens
+  while the orchestrator is busy or closed is kept until it asks. A worker
+  that sits idle with no pull request is not reported, even with its report
+  written, so the orchestrator also reads `timber crew status`, which also
+  gives the approved plan with its briefs. The questions of workers you
   dispatched yourself do not reach it.
+- **How a worker moves on** (issue 1376). Each comes with its report, branch,
+  pull request, and checks, and `status` shows the same words:
+  - `opened`: its pull request is open. Its place is free from here, so the
+    next task starts.
+  - `ready`: every check passed, and the review loop passed or is off. A pull
+    request with no checks counts as passed once a later read still shows
+    none. It comes once for a commit, and again when a later push passes. It
+    says when the pull request is a draft, conflicts, or has commits the
+    review did not read.
+  - `stuck`: failing checks used up their 3 tries, the review loop stopped
+    without passing, or checks are still pending after 30 minutes. It says
+    which. `ready` can still follow.
+  - `finished`: its agent ended without a pull request. It says when it left
+    no report, or when the pull requests could not be read.
+
+  A worker you dispatched yourself has no events, and `status` shows it as
+  `opened`, `merged`, or `closed`, never `finished`, once its pull request is
+  known.
+
+  A pull request is read when the app reads it anyway (see Pull requests), so
+  with background fetching off these wait for the next read. A failing check
+  the app does not send back, as when the worker's agent ended, leaves the
+  worker `opened` with failed checks. The orchestrator is told to say a pull
+  request can be merged only after `ready`. All this needs a Timber release
+  that reads it; with an older one `wait` says `finished` once the pull
+  request opens, and `status` shows only the older states.
 - **Its answer** is `timber crew send --question`. It may answer inside the
   approved plan, and sends "ASK THE PERSON" alone to leave a question to you.
 - **Turning Orchestration off** takes no new crew command, each refused with

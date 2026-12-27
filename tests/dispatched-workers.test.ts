@@ -132,7 +132,7 @@ describe("the saved dispatched workers", () => {
 
 	test("the orchestrator's plan and Pause are there after a restart (issue 1238)", async () => {
 		const rows = [{ id: 1, title: "Fix the port", brief: "Make it 8080.", issue: { kind: "use" as const, tracker: "github" as const, key: "12" }, agent: "Codex", delegatedBy: "request" }];
-		const crewPlan = { approved: { id: "plan", goal: "Fix it.", rows }, asks: [], replies: [{ id: "request", session: "orchestrator", text: "{}" }], events: [], running: [], reported: [], asked: [], passed: [], paused: true as const };
+		const crewPlan = { approved: { id: "plan", goal: "Fix it.", rows }, asks: [], replies: [{ id: "request", session: "orchestrator", text: "{}" }], events: [], running: [], reported: [], pulls: [], asked: [], passed: [], paused: true as const };
 		await open().change(REPOSITORY, kept => ({ ...kept, crewPlan }));
 		expect((await open().read(REPOSITORY)).crewPlan).toEqual(crewPlan);
 	});

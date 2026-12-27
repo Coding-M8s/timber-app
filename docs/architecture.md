@@ -12873,11 +12873,28 @@ reads the plan file and says what a plan, a row, and a delegation are, and
   ready, as a quick fix's.
 - **`wait`** delivers one event, and drops it once its request left the crew
   folder, which is how the app knows the command read it.
+- **A worker's pull request** (issue 1376). `src/shared/crew-pull.ts` (pure)
+  says whether an open one is `opened`, `ready`, or `stuck`, and what of that
+  is new. It reads no host: the runner hands it each read of a repository's
+  pull requests that the app makes anyway, with the time it began, and asks
+  again when a review loop moves on. The times (2 minutes for a commit with no
+  checks to count as passed, 30 minutes of pending checks) are measured
+  between reads, never against the clock, so an old read is not taken for how
+  things are now. `pulls` in the saved plan keeps per worker what was seen and
+  told: `ready` once for a commit, `stuck` once for what it is stuck on, and an
+  unread one that no longer holds is taken back. A worker is `finished` only
+  once a read that began after it gave its place up found no pull request, or
+  after 10 minutes without such a read. A plan saved by an older version has
+  no `pulls`, and its workers already told of are not told `opened` again.
+  Only the copy of the app that has the queue writes any of it.
+  Timber reads these events and states only from a release that sends
+  `"reads": "pull-states"` with `wait` and `status`; an older one is told
+  `finished` for an opened pull request, as before.
 - **Results** (issue 1242). A worker writes `report.md` in its crew folder.
   `src/bun/crew.ts` reads at most 4 KB of it, never through a link, at each
   beat once it changed, and before the folder goes, so a kept session that
   ended while the app was closed is heard at the next launch.
-  `DispatchRunner.said` keeps it on the saved worker. A `finished` event
+  `DispatchRunner.said` keeps it on the saved worker. An event about a worker
   stores the report, branch, pull request, and checks as they are known then,
   and `wait` prints what is newer at delivery. `dispatchesForPhone` leaves the
   report and the last answer out.

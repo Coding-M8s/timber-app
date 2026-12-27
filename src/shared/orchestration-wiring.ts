@@ -239,7 +239,11 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 		open: openBriefed,
 		readReview: request => machine.readReview(request),
 		...clock && { clock },
-		tell: list => machine.tell.reviewLoops(list),
+		tell(list) {
+			// A review that passed or stopped makes a pull request ready or stuck.
+			crewPlans.reviewsChanged(list.repository);
+			machine.tell.reviewLoops(list);
+		},
 	});
 
 	const crewPlans: CrewPlanRunner = createCrewPlanRunner({
@@ -269,6 +273,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 		orchestrator: async repository => leadOf(repository),
 		has: session => machine.has(session),
 		answer: (...args) => machine.answer(...args),
+		...clock && { clock },
 		tell(view) {
 			void workerLimits.look(view.repository);
 			void orchestratorSwitches.look(view.repository);
@@ -299,13 +304,13 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 	});
 
 	async function readPullRequests(repository: string): Promise<PullRequestList> {
-		const startedAt = Date.now();
+		const startedAt = clock?.now() ?? Date.now();
 		const list = await machine.readPullRequests(repository);
 		// First, so a worker's rounds are noted before anything this read sets off (issue 1248).
 		void scorecard.pullRequestsRead(repository, list).catch(() => {});
 		// A failing check goes back to its worker (issue 1246), beside the answer.
 		void followUps.checksRead(repository, list, startedAt).catch(() => {});
-		crewPlans.pullRequestsRead(repository, list);
+		crewPlans.pullRequestsRead(repository, list, startedAt);
 		dispatches.pullRequestsRead(repository, list);
 		workerLimits.pullRequestsRead(repository, list);
 		reviewLoops.pullRequestsRead(repository, list);

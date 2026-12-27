@@ -7,7 +7,7 @@ import { StoreProvider } from "../src/mainview/store/react";
 import { createAppStore } from "../src/mainview/store/store";
 import { PLAN_TEXT, briefLine, changedIssue, describeRowState, describeRowWho, editedRow, hasPlanToShow, movedRow, rowCommands, workerCommands } from "../src/mainview/crew-plan-format";
 import { addAnswer, addRows, modelTools, problemOf, raceChange, raceHereOf, sentRow } from "../src/mainview/crew-plan-rows";
-import { type CrewPlanView, type CrewRow, matchDelegation, parsePlanFile, parseWorker, readCrewPlanSaved, sameWorker } from "../src/shared/crew-plan";
+import { type CrewPlanView, type CrewRow, matchDelegation, parsePlanFile, parseWorker, readCrewPlanSaved, sameWorker, withWorkerHandedOut } from "../src/shared/crew-plan";
 import { type DispatchState, readDispatchRequest } from "../src/shared/dispatch";
 import { manualClock } from "./support/clock";
 
@@ -63,6 +63,23 @@ describe("reading a plan and a worker", () => {
 		expect(readCrewPlanSaved(saved)).toMatchObject({ proposed: saved.proposed, approved: saved.approved, asks: [], events: [saved.events[0]], running: ["GH-12"], paused: true });
 		expect(readCrewPlanSaved({ ...saved, approved: { id: "a", goal: "", rows: [{ id: 1 }] } })!.approved).toBeUndefined();
 		expect(readCrewPlanSaved("x")).toBeNull();
+	});
+
+	test("what was seen of pull requests is read, and a plan from before it has a record per worker told of", () => {
+		const pull = { number: 7, url: "https://example.test/7", state: "open" };
+		const record = { worker: "GH-1", worktree: "/w", pull, standing: "stuck", reason: "review", read: { commit: "abc", checks: "passing", since: 5 }, ready: "abc", stuck: "review:abc" };
+		const event = { type: "stuck", worker: "GH-1", text: "Stuck.", reason: "review", report: null, branch: null, pullRequest: pull, checks: null };
+		const saved = { asks: [], replies: [], events: [event], running: [], reported: ["GH-2"], asked: [], passed: [] };
+		expect(readCrewPlanSaved({ ...saved, pulls: [record, { worker: "GH-3", read: { commit: 1 }, pull: {} }, {}] })).toMatchObject({ events: [event], pulls: [record, { worker: "GH-3" }] });
+		expect(readCrewPlanSaved(saved)!.pulls).toEqual([{ worker: "GH-2" }]);
+	});
+
+	test("a worker handed out anew loses its record and what was not read of it", () => {
+		const event = (type: "opened" | "ready" | "finished", worker = "GH-1") => ({ type, worker, text: type });
+		const plan = { ...readCrewPlanSaved({ asks: [], replies: [], events: [], running: [], reported: ["GH-1"] })!, events: [event("opened"), event("ready"), event("ready", "GH-2")] };
+		expect(withWorkerHandedOut(plan, "GH-1")).toMatchObject({ events: [event("ready", "GH-2")], pulls: [], reported: [] });
+		// The one on its way to a `wait` is kept, as it is dropped once that was read.
+		expect(withWorkerHandedOut({ ...plan, sent: { session: "s", id: "a" } }, "GH-1").events).toEqual([event("opened"), event("ready", "GH-2")]);
 	});
 
 	test("a dispatch request cannot set what only the orchestrator's plan sets", () => {

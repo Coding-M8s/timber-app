@@ -301,6 +301,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   lets you, the orchestrator, or both answer a worker's (issue 1242). One the
   orchestrator alone may answer is **held**: its card shows no answer
   controls. One it leaves to you is **passed**. src/shared/crew-answers.ts.
+- **Opened, ready, stuck, finished.** What the orchestrator hears of a
+  worker (issue 1376): its pull request is open; its checks and review passed;
+  nothing moves it on by itself; or its agent ended without a pull request.
+  src/shared/crew-pull.ts.
 - **Report.** What a delegated worker writes to `report.md` in its crew folder
   before it stops (issue 1242): what it did and what is left. Its card shows
   it, and `timber crew wait` gives it to the orchestrator with the worker's

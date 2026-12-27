@@ -3,7 +3,7 @@ import { ADD_REQUEST_TEXT, type AddAnswer, addChanges, requestRow } from "./crew
 import { type AddJudgment, NOT_ADDED } from "./crew-added";
 import {
 	CREW_ASK_LIMIT, CREW_PLAN_BYTE_LIMIT, CREW_ROW_LIMIT, type CrewAddRequest, type CrewDecisionAnswer, type CrewPlanSaved, type CrewRow, type RowRules,
-	approvedPlanText, crewBranchProblem, issueWorker, noCrewPlan, parseWorker, readRows, rowProblem, rowTask, rowWorker, sameWorker, withCrewReply, withWorkerAgain,
+	approvedPlanText, crewBranchProblem, issueWorker, noCrewPlan, parseWorker, readRows, rowProblem, rowTask, rowWorker, sameWorker, withCrewReply, withWorkerHandedOut,
 } from "./crew-plan";
 import { workerOfTask } from "./crew-outside-plan";
 import { worktreeOfIssue } from "./dispatch";
@@ -209,7 +209,7 @@ export function createCrewAdds(parts: CrewAddParts) {
 		const task = rowTask(row)!;
 		const changes = addChanges(request, row);
 		const why = await parts.dispatch.delegate(repository, task, current => {
-			const plan = withWorkerAgain(current.crewPlan ?? noCrewPlan(), task.delegated!);
+			const plan = withWorkerHandedOut(current.crewPlan ?? noCrewPlan(), task.delegated!);
 			const approved = plan.approved ?? { id: parts.newId(), goal: "", rows: [] };
 			const added = { ...row, id: nextRowId(approved.rows), delegatedBy: request.id };
 			const next = { ...plan, approved: { ...approved, rows: [...approved.rows, added] } };
