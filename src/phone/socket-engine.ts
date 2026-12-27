@@ -1,4 +1,4 @@
-import { setCommandStyle } from "../shared/command-style";
+import { type CommandStyle, setCommandStyle } from "../shared/command-style";
 import type { CrewQuestion } from "../shared/crew";
 import type nacl from "tweetnacl";
 import { messageOf } from "../shared/error-message";
@@ -251,6 +251,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		let opened = false;
 		let settled = false;
 		let own: Channel | null = null;
+		let commands: CommandStyle = "posix";
 		let timer: unknown;
 		// The desktop's silence (issue 867): when any frame last came, and whether a beat was ever heard.
 		let lastHeard = clock.now();
@@ -299,8 +300,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 					settle({ state: "stale", build: read.build });
 					return opening.close();
 				}
-				// Before the page has anything to show: the desktop compares some commands with what it showed.
-				if (socket === opening) setCommandStyle(read.commands);
+				commands = read.commands;
 				own = createChannel(session, read.session, "phone");
 				channel = own;
 				if (asking !== undefined && read.commit !== undefined) {
@@ -329,6 +329,8 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 			const onReady = () => {
 				if (settled) return;
 				if (!mayPair) return refused();
+				// Before the page asks for anything: the desktop compares some commands with what it showed.
+				if (socket === opening) setCommandStyle(commands);
 				settle({ state: "connected" });
 				connectedAt = clock.now();
 				watchdog = clock.every(() => {

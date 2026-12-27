@@ -1043,7 +1043,7 @@ the Set base dialog (see [setting the base](#setting-the-base)).
   same way. Which style is used is one value for the process
   (`src/shared/command-style.ts`), always the desktop's: the main process and
   the desktop window set it as they start, and a phone takes it from the
-  desktop's `welcome` before it asks for anything. It must be the same on both
+  desktop's `welcome` once it may use it, before it asks for anything. It must be the same on both
   sides, because the main process compares some commands with the one that was
   shown and starts nothing when they differ. The browser build and the phone's
   demo stay POSIX, as their sample paths are. Text that is typed into a

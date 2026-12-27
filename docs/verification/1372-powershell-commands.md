@@ -59,6 +59,14 @@ answered with its record.
 - `bunx --no-install fallow audit --base origin/main`: exit code 0. It gates
   no new finding.
 
+After a rebase onto f619f02f (the phone's new pairing check met the welcome,
+and the phone now takes the style when the desktop says `ready`):
+
+- `bun run test` with the 142 test files, browser tests left out, that name a
+  changed module: 3449 pass, 593 skip, 1 fail, the same one.
+- `bun run typecheck`, `bun run check:fallow:quick`, and
+  `bunx --no-install fallow audit --base origin/main`: exit code 0 each.
+
 ## Not tried
 
 - The desktop window and a real phone: the style each sets was checked by
