@@ -2518,7 +2518,29 @@ repository through the path described [above](#shared-state-and-live-updates).
   whose turn ended is forgotten. A check under way is not hurried by a
   change of the window's attention. A worktree that turns selected, or
   stops being selected, starts from a new baseline, so an edit in that
-  moment shows at its next change. An agent left at Needs you keeps its
+  moment shows at its next change.
+  **The first look at a new selection (`src/bun/first-look.ts`, issue
+  1369).** Only the selected worktree's files are watched, so an edit made
+  while another worktree was selected reached nothing, and its row and
+  header still showed the listing from before. So the first check of a
+  newly selected worktree reads its stamp and the files the same `git
+  status` lists (`createWorktreeLooks`), and compares them with the
+  worktree's changes in the listing the window was last given
+  (`src/bun/shown-listings.ts`: only the window's own `listRepositories`
+  and `loadRepository` answers, after the window's reads under way end,
+  never a phone's read or the Changes view's reuse). Another set of
+  modified paths, or of untracked ones, announces the repository through
+  the pace, so the sidebar reads it again. The same files start no
+  listing, and no `timber ls` runs to decide. The stamp is the baseline as
+  before. This first look runs while `worktree-edits.ts` watches the
+  worktree too, since its covered watch takes a baseline of its own when
+  it starts; it then leaves that baseline and the timed check to the
+  watch. A difference that one more listing does not mend, as when Timber
+  and Git named a file apart, is announced once for the same stamp, so
+  selecting the worktree again starts nothing until its files change. A
+  listing with the files unknown, or none, is never out of date here.
+  Editing a file that the listing already shows as modified does not
+  announce, since the listing shows the same. An agent left at Needs you keeps its
   turn, so its worktree is checked for as long as the window shows. The
   check reads `git status` with the Changes view's options, plus the size
   and modification time of the first 200 files it lists, so editing a file

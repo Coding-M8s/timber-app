@@ -90,9 +90,11 @@ import { createAppUpdates } from "./app-updates";
 import { createQuitGuard, createTakeoverQuit } from "./quit-guard";
 import { createRestarter } from "./restart";
 import { createListingPace } from "./listing-pace";
+import { createFirstLook } from "./first-look";
 import { createRefreshPolicy } from "./refresh-policy";
+import { createShownListings } from "./shown-listings";
 import { type WatchTarget, createRepositoryWatcher } from "./repository-watcher";
-import { createWorktreeStamps } from "./worktree-stamp";
+import { createWorktreeLooks, createWorktreeStamps } from "./worktree-stamp";
 import { createHostClient } from "./kept-sessions";
 import { findHostPaths, keptSessionsUnavailable } from "./host-paths";
 import type { HostLaunch } from "../shared/host-protocol";
@@ -571,9 +573,15 @@ const slackSetup = createSlackSetup({
  */
 let watchTargets: readonly WatchTarget[] = [];
 const readWorktreeStamp = createWorktreeStamps({ targets: () => watchTargets });
+// What the window's own listings showed, so a newly selected worktree edited while not selected is announced (issue 1369).
+const shownListings = createShownListings();
 const refreshPolicy = createRefreshPolicy({
 	announce: path => pace.announce(path),
 	readStamp: readWorktreeStamp,
+	readFirst: createFirstLook({
+		readLook: createWorktreeLooks({ targets: () => watchTargets }),
+		shownChanges: place => shownListings.changesOf(place),
+	}),
 	onReturn: () => void watchRepositories(),
 });
 /** A change heard in a repository: listings read before it are not reused, and the policy decides when to tell the window. */
@@ -1458,6 +1466,9 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 		requests: {
 			// The core's requests, the ones a phone asks too, from the one built handler set (see ./engine-core.ts).
 			...windowRequests(core),
+			// The window's listings are kept as it was given them, for the first look at a new selection (see ./shown-listings.ts).
+			listRepositories: () => shownListings.shown(() => core.listRepositories()),
+			loadRepository: ([path]) => shownListings.shown(() => core.loadRepository(path)),
 			appInfo: () => ({ version: APP_VERSION, rendering: renderingAtStart }),
 			timberStatus: () => timber.current(),
 			recheckTimber: () => timber.refresh(),

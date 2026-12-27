@@ -430,3 +430,111 @@ describe("when worktree-edits watches the selected worktree", () => {
 		expect(announced).toEqual([A]);
 	});
 });
+
+describe("the first look at a newly selected worktree (issue 1369)", () => {
+	function looking() {
+		const clock = manualClock();
+		const announced: string[] = [];
+		const stamps = new Map<string, string>();
+		/** The worktrees whose shown listing is out of date. */
+		const stale = new Set<string>();
+		const firsts: string[] = [];
+		const reads: string[] = [];
+		const policy = createRefreshPolicy({
+			announce: path => announced.push(path),
+			readStamp: async worktree => {
+				reads.push(worktree.worktree);
+				return stamps.get(worktree.worktree) ?? "clean";
+			},
+			readFirst: async worktree => {
+				firsts.push(worktree.worktree);
+				return { stamp: stamps.get(worktree.worktree) ?? "clean", stale: stale.has(worktree.worktree) };
+			},
+			schedule: clock.schedule,
+			now: clock.now,
+		});
+		async function advance(milliseconds: number): Promise<void> {
+			clock.advance(milliseconds);
+			await settle();
+			await settle();
+		}
+		return { policy, announced, stamps, stale, firsts, reads, advance };
+	}
+
+	test("announces the repository once when the shown listing is out of date, and takes the baseline from the same read", async () => {
+		const { policy, announced, stamps, stale, firsts, reads, advance } = looking();
+		policy.attend(shown(A_MAIN));
+		await advance(0);
+		stamps.set(B, "edited while A was selected");
+		stale.add(B);
+		policy.attend(shown(B_MAIN));
+		await advance(0);
+		expect(firsts).toEqual([A, B]);
+		expect(reads).toEqual([]);
+		expect(announced).toEqual([B]);
+		// The next checks read the same stamp: nothing more to tell.
+		await advance(4000);
+		await advance(4000);
+		expect(reads).toEqual([B, B]);
+		expect(announced).toEqual([B]);
+	});
+
+	test("selecting a worktree that did not change announces nothing and reads it once", async () => {
+		const { policy, announced, firsts, reads, advance } = looking();
+		policy.attend(shown(A_MAIN));
+		await advance(0);
+		policy.attend(shown(B_MAIN));
+		await advance(0);
+		policy.attend(shown(A_MAIN));
+		await advance(0);
+		expect(firsts).toEqual([A, B, A]);
+		expect(reads).toEqual([]);
+		expect(announced).toEqual([]);
+	});
+
+	test("still looks when a watch owns the newly selected worktree, but leaves its baseline and checks to the watch", async () => {
+		const { policy, announced, stamps, stale, firsts, reads, advance } = looking();
+		policy.watched(B_MAIN, true);
+		policy.attend(shown(A_MAIN));
+		await advance(0);
+		stale.add(B);
+		policy.attend(shown(B_MAIN));
+		await advance(0);
+		expect(firsts).toEqual([A, B]);
+		expect(announced).toEqual([B]);
+		stamps.set(B, "edited later");
+		await advance(60_000);
+		expect(reads).toEqual([]);
+		expect(announced).toEqual([B]);
+	});
+
+	test("a watch that starts right after the selection does not cancel the first look", async () => {
+		const { policy, announced, stale, firsts, advance } = looking();
+		stale.add(B);
+		policy.attend(shown(B_MAIN));
+		policy.watched(B_MAIN, true);
+		await advance(0);
+		expect(firsts).toEqual([B]);
+		expect(announced).toEqual([B]);
+	});
+
+	test("does not announce twice when the same attention announces the repository already", async () => {
+		const { policy, announced, stale, advance } = looking();
+		policy.attend(shown(A_MAIN, false));
+		await advance(0);
+		stale.add(B);
+		// The focus comes back with a new selection: the return announces B already.
+		policy.attend(shown(B_MAIN, true));
+		await advance(0);
+		expect(announced).toEqual([B]);
+	});
+
+	test("a selection that moved on while Git answered announces nothing", async () => {
+		const { policy, announced, stale, advance } = looking();
+		stale.add(B);
+		policy.attend(shown(B_MAIN));
+		policy.attend(shown(A_MAIN));
+		await advance(0);
+		expect(announced).toEqual([]);
+	});
+});
