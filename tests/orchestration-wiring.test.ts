@@ -1,3 +1,4 @@
+import type { CrewPlanParts } from "../src/shared/crew-plan-runner";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as crewPlan from "../src/shared/crew-plan-runner";
 import type { SavedDispatches } from "../src/shared/dispatch-queue";
@@ -118,14 +119,88 @@ describe("who hears each outside event, in order", () => {
 		expect(asked).toEqual([]);
 	});
 
-	test("a review loop's change reaches the plan, and a read says when it began (issue 1376)", async () => {
+	test("a review loop's change reaches the plan, and a read is taken as of when it began (issue 1376)", async () => {
 		const list: PullRequestList = { ok: true, worktrees: [] };
-		const { orchestration, built, asked, given } = noted({ readPullRequests: async () => list, clock: { now: () => 5, later: () => () => {} } });
+		const { orchestration, built, asked } = noted({ readPullRequests: async () => list, clock: { now: () => 5, later: () => () => {} } });
 		await orchestration.readPullRequests(REPOSITORY);
-		expect(given["plans.pullRequestsRead"]).toEqual([REPOSITORY, list, 5]);
+		expect((built["plans"] as unknown as CrewPlanParts).pulls.readAt(REPOSITORY)).toBe(5);
 		asked.splice(0);
 		built["reviews"]!["tell"]!({ repository: REPOSITORY } as never);
 		expect(asked).toEqual(["plans.reviewsChanged", "reviews"]);
+	});
+
+	/** Reads answered when the test says, each with the pull request list given then. */
+	function held() {
+		const answers: ((list: PullRequestList) => void)[] = [];
+		let time = 0;
+		return {
+			overrides: { readPullRequests: () => new Promise<PullRequestList>(resolve => answers.push(resolve)), clock: { now: () => ++time, later: () => () => {} } },
+			answers,
+		};
+	}
+	const listed = (branch: string): PullRequestList => ({ ok: true, worktrees: [{ path: WORKTREE, branch, outcome: "none" }] });
+
+	test("an older read that answers late is told to no runner (issue 1398)", async () => {
+		const reads = held();
+		const { orchestration, asked } = noted(reads.overrides);
+		const older = orchestration.readPullRequests(REPOSITORY);
+		const newer = orchestration.readPullRequests(REPOSITORY);
+		reads.answers[1]!(listed("newer"));
+		await newer;
+		asked.splice(0);
+		reads.answers[0]!(listed("older"));
+		await older;
+		// The scorecard keeps no pull requests: it hears every read.
+		expect(asked).toEqual(["scorecard.pullRequestsRead"]);
+	});
+
+	test("a read the worker limit's own overtook tells its runners what the limit read (issue 1398)", async () => {
+		const reads = held();
+		const { orchestration, built, asked, given } = noted(reads.overrides);
+		const ordinary = orchestration.readPullRequests(REPOSITORY);
+		const limits = built["limits"]!["readPullRequests"]!(REPOSITORY as never);
+		reads.answers[1]!(listed("limits"));
+		await limits;
+		expect(asked).toEqual([]);
+		reads.answers[0]!(listed("older"));
+		await ordinary;
+		expect(asked.splice(0)).toContain("dispatch.pullRequestsRead");
+		expect(given["dispatch.pullRequestsRead"]).toEqual([REPOSITORY, listed("limits")]);
+
+		// Told once: a later read that fails as a whole tells nobody.
+		const failing = orchestration.readPullRequests(REPOSITORY);
+		reads.answers[2]!({ ok: false, message: "No answer." });
+		await failing;
+		expect(asked).toEqual(["scorecard.pullRequestsRead"]);
+	});
+
+	test("an ordinary read that failed tells its runners what the worker limit read meanwhile (issue 1398)", async () => {
+		const reads = held();
+		const { orchestration, built, asked, given } = noted(reads.overrides);
+		const limits = built["limits"]!["readPullRequests"]!(REPOSITORY as never);
+		reads.answers[0]!(listed("limits"));
+		await limits;
+		const failing = orchestration.readPullRequests(REPOSITORY);
+		reads.answers[1]!({ ok: false, message: "No answer." });
+		await failing;
+		expect(given["dispatch.pullRequestsRead"]).toEqual([REPOSITORY, listed("limits")]);
+		expect(asked.filter(each => each === "dispatch.pullRequestsRead")).toHaveLength(1);
+	});
+
+	test("a removed repository's pull requests are forgotten (issue 1398)", async () => {
+		const reads = held();
+		const { orchestration, built, asked } = noted(reads.overrides);
+		const { pulls } = built["plans"] as unknown as CrewPlanParts;
+		const first = orchestration.readPullRequests(REPOSITORY);
+		const late = orchestration.readPullRequests(REPOSITORY);
+		reads.answers[0]!(listed("first"));
+		await first;
+		orchestration.repositoryRemoved(REPOSITORY);
+		expect(pulls.readAt(REPOSITORY)).toBeUndefined();
+		asked.splice(0);
+		reads.answers[1]!(listed("late"));
+		await late;
+		expect([pulls.readAt(REPOSITORY), asked]).toEqual([undefined, ["scorecard.pullRequestsRead"]]);
 	});
 
 	test("saved preferences", () => {

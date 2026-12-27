@@ -46,10 +46,12 @@ function scene() {
 		get followUps() { return followUps; },
 		asleep: async () => false,
 		tell: () => {},
+		pulls: dispatch.known,
 	} as unknown as CrewPlanParts;
 	let ids = 0;
 	/** The real one, so a message is judged again as it is typed. */
 	const followUps = createFollowUpRunner({
+		pulls: dispatch.known,
 		saved: dispatch.parts.saved,
 		get dispatch() { return dispatch.runner; },
 		repositories: async () => [REPOSITORY],
@@ -86,7 +88,10 @@ function scene() {
 	const delegate = () => command({ id: id(2), command: "delegate", worker: "GH-12", text: BRIEF });
 	return {
 		facts: () => crew.facts(REPOSITORY, null),
-		read: (list: PullRequestList) => crew.pullRequestsRead(REPOSITORY, list, Date.now()),
+		read: (list: PullRequestList) => {
+			dispatch.known.take(REPOSITORY, list, Date.now());
+			crew.pullRequestsRead(REPOSITORY);
+		},
 		dispatch, questions, sessions, typed, command, approve, events, stopAll, delegate };
 }
 

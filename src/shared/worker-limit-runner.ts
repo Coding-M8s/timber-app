@@ -17,7 +17,8 @@ import { handoverText, workerHandover } from "./handover";
 import type { Repository, Worktree } from "./model";
 import { type LowPlan, type PlanReading, judgePlan, reserveOn } from "./plan-hold";
 import type { Preferences } from "./preferences";
-import { type PullRequestList, foundPullRequests } from "./pull-requests";
+import type { KnownPullsRead } from "./known-pulls";
+import type { PullRequestList } from "./pull-requests";
 import { isRacing } from "./race-attempt";
 import { createTakeovers, whyUnfinished, withoutSwitch } from "./takeover";
 import { type OpenTerminalRequest, type OpenTerminalResult, pasteProblem } from "./terminal";
@@ -41,6 +42,8 @@ import {
  * - Plan limits are read only for a worker whose agent stopped.
  */
 export interface WorkerLimitParts {
+	/** The last known pull requests (./known-pulls.ts). */
+	pulls: KnownPullsRead;
 	saved: DispatchParts["saved"];
 	dispatch: Pick<DispatchRunner, "takeOver">;
 	followUps: Pick<FollowUpRunner, "waitForReset" | "dropWaits" | "look">;
@@ -98,7 +101,8 @@ export interface WorkerLimitRunner {
 	handOverTo(repository: string, worktree: string, to: SwitchTarget, review: string): Promise<WorkerLimitAnswer>;
 	/** A worker's agent started a turn or ended one. */
 	turn(repository: string, worktree: string, turn: AgentTurn): void;
-	pullRequestsRead(repository: string, list: PullRequestList): void;
+	/** A read of the repository's pull requests was taken. */
+	pullRequestsRead(repository: string): void;
 }
 
 /** How often a stopped worker is looked at again, at most: as often as a client may be asked. */
@@ -208,7 +212,6 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 	const turn = createTurns();
 	/** The switches this run makes, by worktree. */
 	const takeovers = createTakeovers();
-	const pulls = new Map<string, ReturnType<typeof foundPullRequests>>();
 	const told = new Map<string, string>();
 	/** Why the app last did not switch a worktree by itself, and until when it does not try again. */
 	const held = new Map<string, { why: string; until: number }>();
@@ -243,7 +246,7 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 		const session = of.running[0];
 		const agent = agentOf(of);
 		if (session === undefined || agent === null) return null;
-		const stopped = stoppedBy({ session, pull: pulls.get(of.repository)?.get(of.worktree.path)?.state ?? null, reported: of.worker?.report !== undefined });
+		const stopped = stoppedBy({ session, pull: parts.pulls.of(of.repository, of.worktree.path).pull?.state ?? null, reported: of.worker?.report !== undefined });
 		if (stopped === null) return null;
 		const low = await lowFor(of, agent);
 		return low === null ? null : { agent, session, stopped, low };
@@ -419,10 +422,9 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 
 	/** Whether the worker has no pull request, as a read of now says. */
 	async function noPullRequest(repository: string, worktree: string): Promise<boolean> {
-		const list = await parts.readPullRequests(repository);
-		if (!list.ok) return false;
-		pulls.set(repository, foundPullRequests(list));
-		return list.worktrees.some(entry => entry.path === worktree && entry.outcome === "none");
+		if (!(await parts.readPullRequests(repository)).ok) return false;
+		const { pull, failed } = parts.pulls.of(repository, worktree);
+		return pull === null && failed === null;
 	}
 
 	/** Why the app did not switch a worker it meant to, or null once it did. */
@@ -695,9 +697,7 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 			const went = state === "working" ? parts.followUps.dropWaits(repository, worktree) : Promise.resolve();
 			void went.catch(() => {}).then(() => look(repository));
 		},
-		pullRequestsRead(repository, list) {
-			if (!list.ok) return;
-			pulls.set(repository, foundPullRequests(list));
+		pullRequestsRead(repository) {
 			void look(repository);
 		},
 	};

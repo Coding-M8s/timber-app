@@ -13,7 +13,6 @@ import {
 } from "./follow-up";
 import { followUpsOf, isBeforeReset, queueFollowUp, removeOneFirst, withHold, withNotSent, withoutFollowUps, withoutResetWaits, withReleased, withSending, withWords } from "./follow-up-queue";
 import type { Repository } from "./model";
-import type { PullRequestList } from "./pull-requests";
 import { loopOf, withReviewMessageRemoved } from "./review-loop";
 import { createTurns } from "./turns";
 
@@ -91,8 +90,8 @@ export interface FollowUpRunner {
 	look(repository: string): Promise<void>;
 	/** Look at every repository. */
 	lookAll(): void;
-	/** Hear a read of a repository's pull requests that began at `startedAt` (issue 1246). */
-	checksRead(repository: string, list: PullRequestList, startedAt: number): Promise<void>;
+	/** A read of the repository's pull requests was taken (issue 1246). */
+	checksRead(repository: string): Promise<void>;
 	/** A worker's agent ended a turn, or was found ready. */
 	ready(worktree: string): void;
 }

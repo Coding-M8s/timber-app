@@ -7,6 +7,7 @@ import { workerAnswer } from "./dispatch";
 import { resumeAfterSave } from "./dispatch-offer";
 import { type DispatchParts, type DispatchRunner, createDispatchRunner } from "./dispatch-runner";
 import type { AgentTurn, FollowUpSession } from "./follow-up";
+import { createKnownPulls } from "./known-pulls";
 import { type FollowUpParts, type FollowUpRunner, createFollowUpRunner } from "./follow-up-runner";
 import type { Repository } from "./model";
 import { leadsRepository } from "./orchestrator";
@@ -150,6 +151,10 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 	const knownOrRead = async (repository: string) => await machine.known(repository) ?? find(repository);
 	const orchestrators = () => [...machine.orchestratorAgents(), ...machine.sleepingOrchestrators()];
 	const sessions = (worktree: string) => machine.agentsIn(worktree);
+	const pulls = createKnownPulls();
+	const now = () => clock?.now() ?? Date.now();
+	/** The reads the worker limit made that no runner was told of, by repository: the newest taken, until another is told. */
+	const unheard = new Map<string, Extract<PullRequestList, { ok: true }>>();
 	/** The session of a repository's running orchestrator, or null. */
 	const leadOf = (repository: string) => machine.sessions().find(session => session.repository === repository && leadsRepository(session))?.id ?? null;
 	/** Whether one of the worktrees named asleep, by `Worktree.id`, is the one at `path`. */
@@ -164,7 +169,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 	const openBriefed = (request: OpenTerminalRequest, brief: string) => machine.open(request, { kind: "prompt", text: brief, brief: true });
 
 	const dispatches: DispatchRunner = createDispatchRunner({
-		saved, repositories, includes, find, programOf, workflows, planFor, accountFor, ready, elsewhere, orchestrators,
+		saved, repositories, includes, find, programOf, workflows, planFor, accountFor, ready, elsewhere, orchestrators, pulls,
 		known: repository => machine.known(repository),
 		preferences,
 		setupWait: repository => machine.setupWait(repository),
@@ -192,7 +197,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 	});
 
 	const followUps: FollowUpRunner = createFollowUpRunner({
-		saved, repositories, includes, find, sessions, asleep, ready, elsewhere, enabled, newId,
+		saved, repositories, includes, find, sessions, asleep, ready, elsewhere, enabled, newId, pulls,
 		dispatch: dispatches,
 		type: (...args) => machine.type(...args),
 		reviewing: async () => (await preferences()).reviewRounds > 0,
@@ -213,12 +218,16 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 	});
 
 	const workerLimits: WorkerLimitRunner = createWorkerLimitRunner({
-		saved, repositories, includes, find, workflows, programOf, installed, planFor, accountFor, orchestrators, sessions, asleep, close, questions, ready, elsewhere, preferences,
+		saved, repositories, includes, find, workflows, programOf, installed, planFor, accountFor, orchestrators, sessions, asleep, close, questions, ready, elsewhere, preferences, pulls,
 		dispatch: dispatches,
 		followUps,
 		known: knownOrRead,
 		// Its own read tells nobody, or a look would set off another.
-		readPullRequests: repository => machine.readPullRequests(repository),
+		async readPullRequests(repository) {
+			const { list, taken } = await takeRead(repository);
+			if (taken && list.ok) unheard.set(repository, list);
+			return list;
+		},
 		typedAgent: worktree => machine.sessions().some(session => typedAgentIn(session, worktree)),
 		reviewerIn: worktree => machine.sessions().some(session => session.path === worktree && session.reviewer === true && session.state.kind === "running" && session.endedAgent === undefined),
 		open: openBriefed,
@@ -229,7 +238,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 	});
 
 	const reviewLoops: ReviewLoopRunner = createReviewLoopRunner({
-		saved, repositories, includes, find, programOf, installed, planFor, accountFor, orchestrators, sessions, close, questions, ready, elsewhere, preferences, newId,
+		saved, repositories, includes, find, programOf, installed, planFor, accountFor, orchestrators, sessions, close, questions, ready, elsewhere, preferences, newId, pulls,
 		dispatch: dispatches,
 		followUps,
 		workerLimits,
@@ -247,7 +256,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 	});
 
 	const crewPlans: CrewPlanRunner = createCrewPlanRunner({
-		saved, includes, find, elsewhere, programOf, planFor, questions, sessions, asleep, newId, enabled,
+		saved, includes, find, elsewhere, programOf, planFor, questions, sessions, asleep, newId, enabled, pulls,
 		dispatch: dispatches,
 		followUps,
 		arenas: repository => machine.arenas.list(repository),
@@ -303,17 +312,27 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 		history: (...args) => machine.history(...args),
 	});
 
-	async function readPullRequests(repository: string): Promise<PullRequestList> {
-		const startedAt = clock?.now() ?? Date.now();
+	/** Read a repository's pull requests and take them as the last known. */
+	async function takeRead(repository: string) {
+		const startedAt = now();
 		const list = await machine.readPullRequests(repository);
+		return { list, taken: pulls.take(repository, list, startedAt) };
+	}
+
+	async function readPullRequests(repository: string): Promise<PullRequestList> {
+		const { list, taken } = await takeRead(repository);
 		// First, so a worker's rounds are noted before anything this read sets off (issue 1248).
 		void scorecard.pullRequestsRead(repository, list).catch(() => {});
+		// One not taken, as older than a read of the worker limit's or failed, tells what that read found and nobody was told yet.
+		const news = taken && list.ok ? list : unheard.get(repository);
+		if (news === undefined) return list;
+		unheard.delete(repository);
 		// A failing check goes back to its worker (issue 1246), beside the answer.
-		void followUps.checksRead(repository, list, startedAt).catch(() => {});
-		crewPlans.pullRequestsRead(repository, list, startedAt);
-		dispatches.pullRequestsRead(repository, list);
-		workerLimits.pullRequestsRead(repository, list);
-		reviewLoops.pullRequestsRead(repository, list);
+		void followUps.checksRead(repository).catch(() => {});
+		crewPlans.pullRequestsRead(repository);
+		dispatches.pullRequestsRead(repository, news);
+		workerLimits.pullRequestsRead(repository);
+		reviewLoops.pullRequestsRead(repository);
 		return list;
 	}
 
@@ -383,7 +402,11 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 				for (const [worktree, said] of reports) if (said.repository === path && !worktrees.some(each => each.path === worktree)) reports.delete(worktree);
 			}
 		},
-		repositoryRemoved: repository => dispatches.forget(repository),
+		repositoryRemoved(repository) {
+			pulls.forget(repository, now());
+			unheard.delete(repository);
+			dispatches.forget(repository);
+		},
 		crew: {
 			command: (caller, request) => crewPlans.command(caller, request),
 			present: (caller, ids) => crewPlans.present(caller, ids),

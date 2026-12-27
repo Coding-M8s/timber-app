@@ -28,7 +28,8 @@ import { type WorkerStack, heardIssue, heardPulls, mergeBaseFor, sameAddress, sa
 import type { NewWorktreeRequest, ReportedWorktree, Repository, WorktreeCommandResult } from "./model";
 import { type PlanAmounts, type PlanReading, judgePlan, reserveOn } from "./plan-hold";
 import type { Preferences } from "./preferences";
-import type { PullRequestList, PullRequestState } from "./pull-requests";
+import type { KnownPulls } from "./known-pulls";
+import type { PullRequestList } from "./pull-requests";
 import { type SetupWait, setupExitOf, setupWaitReason, waitsForSetup } from "./setup-wait";
 import { type OpenTerminalRequest, type OpenTerminalResult, type TerminalChange, type TerminalSession, WORKTREE_SETUP_SESSION_NAME } from "./terminal";
 import type { Workflow, WorkflowList } from "./workflows";
@@ -57,6 +58,8 @@ export type DispatchPreferences = Pick<Preferences, "agents" | "agentSignInKinds
  * assignee, and its setup scripts.
  */
 export interface DispatchParts extends QueueReadParts {
+	/** The last known pull requests (./known-pulls.ts). */
+	pulls: Pick<KnownPulls, "of" | "drop">;
 	/** The repositories in the app's list, by path. */
 	repositories(): Promise<readonly string[]>;
 	/** Whether a repository is in the app's list. */
@@ -187,8 +190,8 @@ export interface DispatchRunner {
 	read(repository: string): Promise<DispatchState | null>;
 	/** Hear every change of a session: a setup that ended lets its agent start, an agent that ended frees its place, and a session that runs after all ends the word that it did not start. */
 	terminalChanged(change: TerminalChange): void;
-	/** Hear every read of a repository's pull requests. */
-	pullRequestsRead(repository: string, list: PullRequestList): void;
+	/** Hear a read of a repository's pull requests that was taken: its entries move the stacks. */
+	pullRequestsRead(repository: string, list: Extract<PullRequestList, { ok: true }>): void;
 	/** A fetch of the repository ended. */
 	fetched(repository: string): void;
 	/** Hear every listing that worked: a queued issue that has a worktree by now leaves the queue. */
@@ -235,6 +238,7 @@ export interface TakeOverPlace {
 
 /** What is remembered of one repository while the app runs. */
 interface Line {
+	repository: string;
 	failures: DispatchFailure[];
 	/** The issue whose worktree is being made. */
 	current: QueuedTask | null;
@@ -244,8 +248,8 @@ interface Line {
 	dropped: TaskRef[];
 	/** Workers that could not be saved. */
 	unsaved: DispatchedWorker[];
-	/** The state of each worktree's pull request, as last read. */
-	pulls: Map<string, PullRequestState>;
+	/** The worktrees whose merge was heard, so each sets off one read of what waits for it. */
+	merged: Set<string>;
 	/** The worktrees whose agent was seen, so its end is known from one that did not come back after a restart. */
 	seen: Set<string>;
 	/** The worktrees whose agent is about to start, maybe after setup. */
@@ -353,16 +357,26 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 
 	const lineOf = (repository: string): Line => {
 		const line = lines.get(repository) ?? {
-			failures: [], current: null, now: [], dropped: [], unsaved: [], pulls: new Map(), seen: new Set(), pending: new Set(), claims: new Set(), reviewing: new Set(), due: false, held: null, low: new Map(), unknown: new Set(), wake: null, working: false, again: false, gone: false, told: "", settling: Promise.resolve(),
+			repository, failures: [], current: null, now: [], dropped: [], unsaved: [], merged: new Set(), seen: new Set(), pending: new Set(), claims: new Set(), reviewing: new Set(), due: false, held: null, low: new Map(), unknown: new Set(), wake: null, working: false, again: false, gone: false, told: "", settling: Promise.resolve(),
 		};
 		lines.set(repository, line);
 		return line;
 	};
 
+	const hasPull = ({ repository }: Line, worktree: string) => Boolean(parts.pulls.of(repository, worktree).pull);
+
+	/** A worktree made at this path: what was known of one there before is another's. */
+	function madeAnew(repository: string, worktree: string): void {
+		const line = lineOf(repository);
+		parts.pulls.drop(repository, worktree);
+		line.merged.delete(worktree);
+		line.seen.delete(worktree);
+	}
+
 	/** Whether a worker holds a place: it has no pull request, or was sent back, and it was given one that nothing ended yet, or an agent runs or sleeps there. */
 	const holds = (line: Line, live: ReadonlySet<string>, { worktree, place, back, added }: DispatchedWorker) =>
 		// One added to the plan that Dispatch did not make never counted (issue 1341). Its place only notices its end.
-		added !== "outside" && (line.claims.has(worktree) || ((back !== undefined || !line.pulls.has(worktree)) && (place !== undefined || live.has(worktree) || line.pending.has(worktree))));
+		added !== "outside" && (line.claims.has(worktree) || ((back !== undefined || !hasPull(line, worktree)) && (place !== undefined || live.has(worktree) || line.pending.has(worktree))));
 
 	/** Whether a worker may work again now: it holds a place, needs none, or one is free. */
 	const fits = (line: Line, live: ReadonlySet<string>, worker: DispatchedWorker, repository: string, { limit, workers }: SavedDispatches) =>
@@ -786,7 +800,6 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 
 	/** What follows an issue's `timber new`: the worker is saved and its sessions start, or the board says what went wrong. */
 	async function made(repository: string, issue: QueuedTask, workflow: Workflow | null, result: WorktreeCommandResult, listed: Repository | null): Promise<void> {
-		const line = lineOf(repository);
 		if (result.outcome !== "succeeded" && (result.outcome === "cancelled" || !result.created || result.worktree === null)) {
 			// A quit can end `timber new` too: the issue stays queued, for the next launch.
 			return parts.ready() ? leaveWith(repository, notCreated(issue, result)) : undefined;
@@ -797,8 +810,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 			if (!isFix(issue) && issue.delegated === undefined) return void await leave(repository, issue);
 			return leaveWith(repository, { ...about(issue), kind: "linked" });
 		}
-		line.pulls.delete(worktree.path);
-		line.seen.delete(worktree.path);
+		madeAnew(repository, worktree.path);
 		const stopped = result.outcome === "failed";
 		const { unsaved } = await leave(repository, issue, [workerOf(issue, worktree, listed, stopped)]);
 		// The worker's tile only loses its workflow then, so its setup and agent still start.
@@ -821,9 +833,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		stillNext: (repository, task) => stillNext(repository, task),
 		leave: (repository, task, workers) => leave(repository, task, workers),
 		async follow(repository, task, worker, start) {
-			const line = lineOf(repository);
-			line.pulls.delete(worker.worktree);
-			line.seen.delete(worker.worktree);
+			madeAnew(repository, worker.worktree);
 			const branch = (await parts.find(repository).catch(() => null))?.worktrees.find(tree => tree.path === worker.worktree)?.branch ?? null;
 			await writeMergeBase(repository, task, { path: worker.worktree, branch } as ReportedWorktree);
 			if (start !== null) void follow(repository, worker.worktree, start);
@@ -842,7 +852,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		// One sent back keeps its place beside its pull request, until its turn or its agent ends.
 		// A racer with no place, restarted by hand, has stopped again once that session ends too.
 		const restarted = (worker: DispatchedWorker) => worker.place === undefined && isRacing(worker) && !worker.attempt!.stopped && ended(worker);
-		const over = [...workers, ...line.unsaved].filter(worker => restarted(worker) || (worker.place !== undefined && ((worker.back === undefined && line.pulls.has(worker.worktree)) || ended(worker))));
+		const over = [...workers, ...line.unsaved].filter(worker => restarted(worker) || (worker.place !== undefined && ((worker.back === undefined && hasPull(line, worker.worktree)) || ended(worker))));
 		if (over.length === 0) return;
 		const freed = new Set(over.map(worker => worker.worktree));
 		// A racer (issue 1244) whose agent ended has stopped.
@@ -851,7 +861,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		line.unsaved = free(line.unsaved);
 		await parts.saved.change(repository, saved => ({ ...saved, workers: free(saved.workers) }));
 		// One that failed in this run was named then.
-		const named = (worktree: string) => line.seen.has(worktree) || line.pulls.has(worktree) || line.failures.some(failure => "worktree" in failure && failure.worktree === worktree);
+		const named = (worktree: string) => line.seen.has(worktree) || hasPull(line, worktree) || line.failures.some(failure => "worktree" in failure && failure.worktree === worktree);
 		for (const worker of over) {
 			const { place, worktree } = worker;
 			if (place === "starting" && !named(worktree)) fail(repository, { ...about(worker), kind: "agent", message: "The app closed before it started.", worktree });
@@ -876,7 +886,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	async function sendBack(repository: string, worktree: string): Promise<{ undo(): Promise<void> } | null> {
 		// Nothing is awaited from here until the place is claimed, so two never take the last one.
 		const { saved, live, line, worker } = await workerAt(repository, worktree);
-		const keeps = worker === undefined || worker.back !== undefined || (worker.place !== undefined && !line.pulls.has(worktree));
+		const keeps = worker === undefined || worker.back !== undefined || (worker.place !== undefined && !hasPull(line, worktree));
 		if (keeps) return { undo: async () => {} };
 		if (!fits(line, live, worker, repository, saved)) return null;
 		line.claims.add(worktree);
@@ -914,7 +924,7 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		if (worker === undefined) return { started: async () => {}, failed: async () => {}, undo: async () => {} };
 		if (!fits(line, live, worker, repository, saved)) return null;
 		// One beside its pull request holds its place as a worker sent back does.
-		const back = line.pulls.has(worktree) ? { back: "sent" as const } : {};
+		const back = hasPull(line, worktree) ? { back: "sent" as const } : {};
 		line.claims.add(worktree);
 		line.pending.add(worktree);
 		const delegated = worker.delegated;
@@ -1373,16 +1383,15 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 			void tell(session.repository);
 		},
 		pullRequestsRead(repository, list) {
-			if (!list.ok) return;
-			const { pulls } = lineOf(repository);
-			let merged = false;
+			const line = lineOf(repository);
 			for (const entry of list.worktrees) {
-				if (entry.outcome === "none") pulls.delete(entry.path);
-				if (entry.outcome !== "found") continue;
-				merged ||= entry.pullRequest.state === "merged" && pulls.get(entry.path) !== "merged";
-				pulls.set(entry.path, entry.pullRequest.state);
+				if (entry.outcome === "failed") continue;
+				if (entry.outcome !== "found" || entry.pullRequest.state !== "merged") line.merged.delete(entry.path);
+				else if (!line.merged.has(entry.path)) {
+					line.merged.add(entry.path);
+					line.due = true;
+				}
 			}
-			if (merged) lineOf(repository).due = true;
 			void changeStacks(repository, (stack, worktree) => heardPulls(stack, worktree, list.worktrees)).catch(() => {});
 			pump(repository);
 		},

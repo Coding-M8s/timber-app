@@ -1,3 +1,4 @@
+import type { PullRequestList } from "../src/shared/pull-requests";
 import { describe, expect, test } from "bun:test";
 import type { CrewQuestion } from "../src/shared/crew";
 import { issueWorker, noCrewPlan } from "../src/shared/crew-plan";
@@ -34,6 +35,7 @@ async function scene() {
 	running.set(WORKTREE, [agentAt("Codex")]);
 
 	const followUps = createFollowUpRunner({
+		pulls: dispatch.known,
 		saved: dispatch.parts.saved,
 		get dispatch() { return dispatch.runner; },
 		repositories: async () => [REPOSITORY],
@@ -57,6 +59,7 @@ async function scene() {
 	});
 
 	const parts: WorkerLimitParts = {
+		pulls: dispatch.known,
 		saved: dispatch.parts.saved,
 		dispatch: { takeOver: (repository, worktree) => dispatch.runner.takeOver(repository, worktree) },
 		followUps,
@@ -64,10 +67,14 @@ async function scene() {
 		includes: async path => path === REPOSITORY,
 		find: dispatch.parts.find,
 		known: dispatch.parts.find,
-		readPullRequests: async () => ({
-			ok: true,
-			worktrees: [pull.outcome === "none" ? { path: WORKTREE, branch: "GH-12", outcome: "none" } : { path: WORKTREE, branch: "GH-12", outcome: "failed", reason: "offline", diagnostic: "offline" }],
-		}),
+		readPullRequests: async () => {
+			const list: PullRequestList = {
+				ok: true,
+				worktrees: [pull.outcome === "none" ? { path: WORKTREE, branch: "GH-12", outcome: "none" } : { path: WORKTREE, branch: "GH-12", outcome: "failed", reason: "offline", diagnostic: "offline" }],
+			};
+			dispatch.known.take(REPOSITORY, list, dispatch.parts.clock!.now());
+			return list;
+		},
 		preferences: dispatch.parts.preferences,
 		programOf: dispatch.parts.programOf,
 		installed: () => true,
@@ -389,9 +396,20 @@ describe("a worker stopped at its plan limit", () => {
 	] as const)("with its pull request %s", async (pull, shown) => {
 		const one = await scene();
 		one.usedUp();
-		one.runner.pullRequestsRead(REPOSITORY, { ok: true, worktrees: [{ path: WORKTREE, branch: "GH-12", outcome: "found", pullRequest: { state: pull } as never }] });
+		one.dispatch.read({ ok: true, worktrees: [{ path: WORKTREE, branch: "GH-12", outcome: "found", pullRequest: { state: pull } as never }] });
+		one.runner.pullRequestsRead(REPOSITORY);
 		await settle();
 		expect((await one.card())?.stopped === undefined ? undefined : "stopped").toBe(shown);
+	});
+
+	test("a merged pull request still counts after a lookup that failed (issue 1398)", async () => {
+		const one = await scene();
+		one.usedUp();
+		one.dispatch.read({ ok: true, worktrees: [{ path: WORKTREE, branch: "GH-12", outcome: "found", pullRequest: { state: "merged", checks: { runs: [] } } as never }] });
+		one.dispatch.read({ ok: true, worktrees: [{ path: WORKTREE, branch: "GH-12", outcome: "failed", reason: "offline", diagnostic: "offline" }] });
+		one.runner.pullRequestsRead(REPOSITORY);
+		await settle();
+		expect((await one.card())?.stopped).toBeUndefined();
 	});
 
 	test("a reset weeks away is looked at again within 5 minutes", async () => {

@@ -31,7 +31,8 @@ import type { LeadFacts, LeadTask } from "./orchestrator-switch";
 import type { IssueTracker, Repository } from "./model";
 import type { TerminalChange, TerminalSession } from "./terminal";
 import type { PlanReading } from "./plan-hold";
-import { type PullRequest, type PullRequestList, foundPullRequests } from "./pull-requests";
+import type { KnownPullsRead } from "./known-pulls";
+import type { PullRequestList } from "./pull-requests";
 import { isRacing } from "./race-attempt";
 import { readRecommend } from "./race";
 import { briefProblem } from "./quick-fix";
@@ -51,6 +52,8 @@ import { createTurns } from "./turns";
  * wait.
  */
 export interface CrewPlanParts {
+	/** The last known pull requests (./known-pulls.ts). */
+	pulls: KnownPullsRead;
 	saved: DispatchParts["saved"];
 	dispatch: Pick<DispatchRunner, "delegate" | "raceHere" | "read" | "resume" | "workersChanged">;
 	/** The repository's arenas, whose attempts are never added to a plan (issue 1341). */
@@ -141,8 +144,8 @@ export interface CrewPlanRunner {
 	dispatchTold(state: DispatchState): void;
 	/** Hear every change of a session: a plan whose orchestrator ended says that no decision reaches it. */
 	terminalChanged(change: TerminalChange): void;
-	/** Hear a read of a repository's pull requests that began at `startedAt`. */
-	pullRequestsRead(repository: string, list: PullRequestList, startedAt?: number): void;
+	/** A read of the repository's pull requests was taken. */
+	pullRequestsRead(repository: string): void;
 	/** A review loop moved on, which decides when a pull request is ready (issue 1376). */
 	reviewsChanged(repository: string): void;
 }
@@ -200,10 +203,7 @@ function askTask({ worker, brief, agent, ...ask }: CrewAsk): DispatchTask | null
 export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 	const turn = createTurns();
 	const deciding = new Set<string>();
-	const pulls = new Map<string, Map<string, PullRequest>>();
-	/** When the last read of each repository's pull requests began, and the worktrees it could not look up. */
-	const readAt = new Map<string, number>();
-	const unread = new Map<string, Set<string>>();
+	const pullOf = (repository: string, worktree: string) => parts.pulls.of(repository, worktree).pull ?? undefined;
 	/** When each worker was first seen with no place, by its worktree. */
 	const lostAt = new Map<string, number>();
 	const clock = parts.clock ?? SYSTEM_CLOCK;
@@ -564,7 +564,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 	/** How a worker's work stands now. */
 	function resultOf(repository: string, worker: DispatchedWorker | undefined, listed: Repository | null): CrewResult {
 		if (worker === undefined) return NO_RESULT;
-		const pull = pulls.get(repository)?.get(worker.worktree);
+		const pull = pullOf(repository, worker.worktree);
 		const summary = pull?.checks.summary;
 		return {
 			report: worker.report ?? null,
@@ -692,7 +692,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 	function pullStateOf(repository: string, plan: CrewPlanSaved, { delegated: worker, worktree }: DispatchedWorker) {
 		// One the person dispatched has no record: only its pull request says how it stands.
 		const record = worker === undefined ? undefined : plan.pulls.find(each => sameWorker(each.worker, worker) && each.worktree === worktree);
-		const pull = pulls.get(repository)?.get(worktree) ?? record?.pull;
+		const pull = pullOf(repository, worktree) ?? record?.pull;
 		if (pull === undefined) {
 			// Its end is not told yet, as a pull request may still turn up.
 			return worker !== undefined && plan.running.includes(worker) && !plan.reported.includes(worker) ? { state: "running" as const } : null;
@@ -715,7 +715,6 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		const [state, dispatched, listed] = await Promise.all([parts.dispatch.read(repository), parts.saved.read(repository), parts.find(repository).catch(() => null)]);
 		const plan = planOf(dispatched);
 		const questions = parts.questions().filter(question => question.repository === repository);
-		const list = pulls.get(repository);
 		const branchOf = (worktree: string) => listed?.worktrees.find(candidate => candidate.path === worktree)?.branch ?? null;
 		const workers = (state?.workers ?? []).filter(task => !isRacing(task)).flatMap(task => {
 			const worker = workerOfTask(task);
@@ -727,7 +726,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 			const stands = stateOf(repository, plan, task, { asks: question !== undefined, failed, pullStates });
 			// An added worker (issue 1341) may run another agent than the one Dispatch started.
 			const given = task.added === undefined ? null : takenOverBy(dispatched.switches, task.worktree) ?? plan.approved?.rows.find(row => sameWorker(rowWorker(row) ?? "", worker))?.agent;
-			return [{ worker, ...stands, role: task.delegated === undefined ? null : "implementer", branch: branchOf(task.worktree), agent: (given ?? task.agent) || null, model: task.model ?? null, questionId: question?.id ?? null, pull: list?.get(task.worktree) }];
+			return [{ worker, ...stands, role: task.delegated === undefined ? null : "implementer", branch: branchOf(task.worktree), agent: (given ?? task.agent) || null, model: task.model ?? null, questionId: question?.id ?? null, pull: pullOf(repository, task.worktree) }];
 		});
 		const races = racesOf(state, questions, listed, branchOf);
 		const queued = (state?.queue ?? []).flatMap(task => parseWorker(workerOfTask(task)) === null ? [] : [task]);
@@ -1005,8 +1004,8 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 			judged.push(one.value);
 		}
 		// A pull request one has already is told of, and its failing checks are not typed by the add.
-		if (!pulls.has(repository)) await parts.readPullRequests(repository).catch(() => {});
-		return { ok: true, value: judged.map(one => ({ ...one, agent: parts.sessions(one.worktree)[0]?.name ?? "", pull: pulls.get(repository)?.get(one.worktree), report: parts.reportOf(one.worktree) })) };
+		if (parts.pulls.readAt(repository) === undefined) await parts.readPullRequests(repository).catch(() => {});
+		return { ok: true, value: judged.map(one => ({ ...one, agent: parts.sessions(one.worktree)[0]?.name ?? "", pull: pullOf(repository, one.worktree), report: parts.reportOf(one.worktree) })) };
 	}
 
 	/** `asked` is for an `add` (issue 1343): its brief, and what is saved with the worker, or why nothing is. */
@@ -1082,11 +1081,13 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 
 	/** Whether a worker is known to have a pull request, now or as saved. */
 	const hasPull = (plan: CrewPlanSaved, repository: string, worker: string, worktree: string) =>
-		pulls.get(repository)?.has(worktree) === true || plan.pulls.some(each => each.pull !== undefined && each.worktree === worktree && sameWorker(each.worker, worker));
+		pullOf(repository, worktree) !== undefined || plan.pulls.some(each => each.pull !== undefined && each.worktree === worktree && sameWorker(each.worker, worker));
 
-	/** Whether a read that began since `lost` looked the worktree's pull request up. */
-	const lookedSince = (repository: string, worktree: string, lost: number) =>
-		(readAt.get(repository) ?? -Infinity) >= lost && unread.get(repository)?.has(worktree) !== true;
+	/** Whether a read that began since `lost` looked the worktree's pull request up. A repository with no pull requests at all has been looked up. */
+	function lookedSince(repository: string, worktree: string, lost: number): boolean {
+		const { failed } = parts.pulls.of(repository, worktree);
+		return (parts.pulls.readAt(repository) ?? -Infinity) >= lost && (failed === null || failed === "not-github");
+	}
 
 	/**
 	 * One worker: noted while it starts or runs, and told of as finished once it
@@ -1112,9 +1113,10 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 	/** What the last read says of a worker's pull request (issue 1376, ./crew-pull.ts). */
 	function heardPull(saved: SavedDispatches, plan: CrewPlanSaved, repository: string, task: DispatchedWorker, rounds: number, results: Results): CrewPlanSaved {
 		const { delegated: worker, place, worktree } = task;
-		const pull = pulls.get(repository)?.get(worktree);
-		const at = readAt.get(repository);
-		if (worker === undefined || isRacing(task) || pull === undefined || at === undefined || unread.get(repository)?.has(worktree) === true) return plan;
+		const { pull, failed } = parts.pulls.of(repository, worktree);
+		const at = parts.pulls.readAt(repository);
+		// One kept past a failed lookup is not news of this read.
+		if (worker === undefined || isRacing(task) || !pull || at === undefined || failed !== null) return plan;
 		const lost = lostAt.get(worktree);
 		return withPullNews(saved, plan, { worker, task, pull, readAt: at, rounds, idle: place === undefined, ended: place === undefined && lost !== undefined && at >= lost, result: results(task) });
 	}
@@ -1248,15 +1250,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 			if (session?.state.kind === "running") return;
 			for (const [repository, waited] of askers) if (waited.includes(id)) void tell(repository).catch(() => {});
 		},
-		pullRequestsRead(repository, list, startedAt = clock.now()) {
-			// An older read that answers late never replaces a newer one.
-			if (!list.ok || startedAt < (readAt.get(repository) ?? -Infinity)) return;
-			// A repository with no pull requests at all has been looked up.
-			const failed = new Set(list.worktrees.flatMap(entry => entry.outcome === "failed" && entry.reason !== "not-github" ? [entry.path] : []));
-			const before = [...pulls.get(repository) ?? []].filter(([path]) => failed.has(path));
-			pulls.set(repository, new Map([...before, ...foundPullRequests(list)]));
-			unread.set(repository, failed);
-			readAt.set(repository, startedAt);
+		pullRequestsRead(repository) {
 			void evaluate(repository).catch(() => {
 				// The next read looks again.
 			});

@@ -42,6 +42,7 @@ async function scene({ approved = true, agent = "codex" as FollowUpSession["agen
 	const clock = { time: 1_000_000, timers: new Set<{ at: number; run: () => void }>() };
 	let ids = 0;
 	const parts: FollowUpParts = {
+		pulls: dispatch.known,
 		saved: dispatch.parts.saved,
 		get dispatch() { return dispatch.runner; },
 		repositories: async () => [REPOSITORY],
@@ -93,7 +94,7 @@ async function scene({ approved = true, agent = "codex" as FollowUpSession["agen
 		get runner() { return runner; },
 		/** A read of the pull requests that begins now. */
 		async reads(options: PullOptions = {}, startedAt = clock.time) {
-			await runner.checksRead(REPOSITORY, listOf(options), startedAt);
+			if (dispatch.known.take(REPOSITORY, listOf(options), startedAt)) await runner.checksRead(REPOSITORY);
 			await settle();
 		},
 		press: () => runner.change({ repository: REPOSITORY, change: { kind: "checks", worktree: WORKTREE, session: "s1" } }),
@@ -119,6 +120,7 @@ async function scene({ approved = true, agent = "codex" as FollowUpSession["agen
 		restart() {
 			enters.length = 0;
 			clock.timers.clear();
+			dispatch.forgetKnown();
 			runner = createFollowUpRunner(parts);
 		},
 	};
@@ -214,6 +216,42 @@ describe("a failing check in an approved plan", () => {
 		expect(at.typed).toEqual([]);
 		expect(at.saved()).toEqual([]);
 		expect(at.record()).toMatchObject({ tries: 0, commits: [] });
+	});
+
+	test("is not typed once the worker limit's own read shows it passing, which asks for a read (issue 1398)", async () => {
+		const at = await scene();
+		at.running.set(WORKTREE, [ready({ block: "busy" })]);
+		await at.reads();
+		at.dispatch.known.take(REPOSITORY, listOf({ runs: [run("test", "passing")] }), at.clock.time);
+		await at.becomes(null);
+		await settle();
+		expect([at.typed, at.state.asked]).toEqual([[], 1]);
+	});
+
+	test("seen first by the worker limit's own read is waited for like any other (issue 1398)", async () => {
+		const at = await scene();
+		await at.reads({ runs: [run("test", "passing")] });
+		at.clock.timers.clear();
+		at.restart();
+		// Long after the clock's start, so a head commit nobody noted would look too old to wait for.
+		at.pass(24 * 3_600_000);
+		at.dispatch.known.take(REPOSITORY, listOf({ commit: "bbbbbbb2", runs: [run("test", "pending")] }), at.clock.time);
+		await at.becomes(null);
+		await settle();
+		expect(at.clock.timers.size).toBe(1);
+	});
+
+	test("is not typed after a lookup that failed, and stays queued (issue 1398)", async () => {
+		const at = await scene();
+		at.running.set(WORKTREE, [ready({ block: "busy" })]);
+		await at.reads();
+		at.dispatch.known.take(REPOSITORY, { ok: true, worktrees: [{ path: WORKTREE, branch: "GH-12", outcome: "failed", reason: "offline", diagnostic: "offline" }] }, at.clock.time);
+		await at.runner.checksRead(REPOSITORY);
+		await at.becomes(null);
+		await settle();
+		expect(at.typed).toEqual([]);
+		expect(at.saved()).toMatchObject([{ from: "checks" }]);
+		expect((await at.views()).checks).toEqual([]);
 	});
 
 	test("that passes on its own drops the waiting message, and goes if it fails again", async () => {
@@ -359,13 +397,6 @@ describe("a failing check in an approved plan", () => {
 		at.state.asked = 0;
 		await at.reads({ runs: [run("test", "pending")] });
 		expect(at.clock.timers.size).toBe(0);
-	});
-
-	test("an older read that answers late does not replace a newer one", async () => {
-		const at = await scene();
-		await at.reads({ runs: [run("test", "passing")] });
-		await at.reads({}, at.clock.time - 1000);
-		expect(at.typed).toEqual([]);
 	});
 });
 

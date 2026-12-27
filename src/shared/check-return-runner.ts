@@ -7,7 +7,8 @@ import type { SavedDispatches } from "./dispatch-queue";
 import { type DispatchClock, SYSTEM_CLOCK } from "./dispatch-runner";
 import { FOLLOW_UP_WAITS, type FollowUp, type FollowUpAnswer, type FollowUpSession, type FollowUpTarget, hasResetWait } from "./follow-up";
 import { followUpsOf, queueFollowUp, removeOneFirst, whyNoRoom, withoutFollowUps } from "./follow-up-queue";
-import type { CheckRun, PullRequest, PullRequestEntry, PullRequestList } from "./pull-requests";
+import type { KnownPullsRead } from "./known-pulls";
+import type { CheckRun, PullRequest } from "./pull-requests";
 import { loopOf } from "./review-loop";
 import { takenOverBy } from "./worker-limit";
 
@@ -39,6 +40,8 @@ const RUNNING_CHECKS_MILLISECONDS = 3 * 60 * 60_000;
 
 /** What failing checks need beside what follow-ups do. */
 export interface CheckReturnParts {
+	/** The last known pull requests (./known-pulls.ts). */
+	pulls: KnownPullsRead;
 	/** The end of a failing check's log, or null when there is none to read. */
 	checkLog(repository: string, url: string): Promise<string | null>;
 	/** Ask for the repository's pull requests to be read again. */
@@ -70,12 +73,6 @@ export interface CheckReturnHost {
 	lookNow(repository: string, pressed?: string): Promise<void>;
 }
 
-interface Read {
-	/** When it began. */
-	startedAt: number;
-	entries: ReadonlyMap<string, PullRequestEntry>;
-}
-
 interface Waiting {
 	repository: string;
 	worktree: string;
@@ -93,7 +90,6 @@ const mayBeTyped = (entry: FollowUp) => entry.problem !== undefined || entry.sen
 export function createCheckReturns(host: CheckReturnHost) {
 	const { parts } = host;
 	const clock = parts.clock ?? SYSTEM_CLOCK;
-	const reads = new Map<string, Read>();
 	/** When each worker last became ready, by its worktree. */
 	const readyAt = new Map<string, number>();
 	/** When a failure, and a head commit, were first seen, by worktree and commit. */
@@ -107,11 +103,14 @@ export function createCheckReturns(host: CheckReturnHost) {
 
 	const keyOf = (worktree: string, commit: string) => `${worktree}\0${commit}`;
 
-	/** A worktree's pull request as last read: null with none, undefined where it is not known. */
+	/**
+	 * A worktree's pull request as last read: null with none, undefined where
+	 * it is not known. One kept past a failed lookup counts as not known here:
+	 * nothing is typed, queued, or dropped on checks that may have moved on.
+	 */
 	function pullOf(repository: string, worktree: string): PullRequest | null | undefined {
-		const entry = reads.get(repository)?.entries.get(worktree);
-		if (entry === undefined || entry.outcome === "failed") return undefined;
-		return entry.outcome === "found" ? entry.pullRequest : null;
+		const { pull, failed } = parts.pulls.of(repository, worktree);
+		return failed === null ? pull : undefined;
 	}
 
 	/** What counts as sent to the agent that has the worker now. */
@@ -127,17 +126,20 @@ export function createCheckReturns(host: CheckReturnHost) {
 	}
 
 	/** Why the message about these checks cannot be typed on what was last read, or null. */
-	function gate(repository: string, { worktree }: FollowUp): string | null {
-		const read = reads.get(repository);
-		const fresh = read !== undefined && read.startedAt >= (readyAt.get(worktree) ?? 0) && clock.now() - read.startedAt <= FRESH_MILLISECONDS && pullOf(repository, worktree) !== undefined;
+	function gate(repository: string, entry: FollowUp): string | null {
+		const { worktree } = entry;
+		const readAt = parts.pulls.readAt(repository);
+		const pull = pullOf(repository, worktree);
+		// The worker limit's own read may show it stale before any read here dropped it.
+		const stale = entry.check !== undefined && !mayBeTyped(entry) && (pull === null || pull !== undefined && isStale(entry.check, pull));
+		const fresh = readAt !== undefined && readAt >= (readyAt.get(worktree) ?? 0) && clock.now() - readAt <= FRESH_MILLISECONDS && pull !== undefined && !stale;
 		return fresh ? null : FOLLOW_UP_WAITS[background ? "unread" : "unreadOff"];
 	}
 
 	function views(repository: string, saved: SavedDispatches, choices: AgentRuleChoices): CheckReturnView[] {
-		return [...reads.get(repository)?.entries.values() ?? []].flatMap(entry => {
-			const { path: worktree } = entry;
-			if (entry.outcome !== "found" || worktree === repository) return [];
-			const pull = entry.pullRequest;
+		return parts.pulls.found(repository).flatMap(([worktree]) => {
+			const pull = pullOf(repository, worktree);
+			if (!pull || worktree === repository) return [];
 			const record = sentFor(saved, worktree, pull.number);
 			const fresh = pull.headCommit !== undefined && commitOf(record, pull.headCommit) === undefined;
 			const view = cardView({
@@ -240,6 +242,8 @@ export function createCheckReturns(host: CheckReturnHost) {
 
 	/** A worker the app may act for by itself, with its open pull request, on a commit nothing was queued for. */
 	function candidates(repository: string, saved: SavedDispatches, choices: AgentRuleChoices): Waiting[] {
+		// The worker limit's own read tells nobody, so what it saw is noted here.
+		note(repository);
 		return saved.workers.flatMap(({ worktree, delegated }) => {
 			const pull = pullOf(repository, worktree);
 			if (delegated === undefined || !pull || !isOpen(pull) || pull.headCommit === undefined || automaticSession(saved, choices, worktree) === null) return [];
@@ -307,23 +311,20 @@ export function createCheckReturns(host: CheckReturnHost) {
 	}
 
 	/** Note when each failure and head commit were first seen. */
-	function note(entries: ReadonlyMap<string, PullRequestEntry>): void {
-		for (const entry of entries.values()) {
-			if (entry.outcome !== "found" || entry.pullRequest.headCommit === undefined) continue;
-			const key = keyOf(entry.path, entry.pullRequest.headCommit);
-			forgetEarlier(entry.path, key);
+	function note(repository: string): void {
+		for (const [worktree, pull] of parts.pulls.found(repository)) {
+			if (pull.headCommit === undefined) continue;
+			const key = keyOf(worktree, pull.headCommit);
+			forgetEarlier(worktree, key);
 			if (!headSince.has(key)) headSince.set(key, clock.now());
-			if (failingChecks(entry.pullRequest).length > 0 && !failedSince.has(key)) failedSince.set(key, clock.now());
+			if (failingChecks(pull).length > 0 && !failedSince.has(key)) failedSince.set(key, clock.now());
 		}
 	}
 
-	/** Hear a read of a repository's pull requests that began at `startedAt`. */
-	async function heard(repository: string, list: PullRequestList, startedAt: number): Promise<void> {
-		// An older read that answers late never replaces a newer one.
-		if (!list.ok || !await host.includes(repository) || (reads.get(repository)?.startedAt ?? -Infinity) > startedAt) return;
-		const entries = new Map(list.worktrees.map(entry => [entry.path, entry]));
-		reads.set(repository, { startedAt, entries });
-		note(entries);
+	/** A read of the repository's pull requests was taken. */
+	async function heard(repository: string): Promise<void> {
+		if (!await host.includes(repository)) return;
+		note(repository);
 		background = await parts.backgroundFetches();
 		await host.turn(repository, async () => {
 			if (await host.whyNothingGoes() === null) {
@@ -337,7 +338,7 @@ export function createCheckReturns(host: CheckReturnHost) {
 
 	/** Send what is due and wait for what is not, as after an approval or a Pause. */
 	async function again(repository: string): Promise<void> {
-		if (!reads.has(repository)) return;
+		if (parts.pulls.readAt(repository) === undefined) return;
 		await automatic(repository);
 		await schedule(repository);
 	}
@@ -366,6 +367,6 @@ export function createCheckReturns(host: CheckReturnHost) {
 		ready(worktree: string) {
 			readyAt.set(worktree, clock.now());
 		},
-		hasRead: (repository: string) => reads.has(repository),
+		hasRead: (repository: string) => parts.pulls.readAt(repository) !== undefined,
 	};
 }
