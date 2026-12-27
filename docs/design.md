@@ -7,6 +7,10 @@ change them here first when they change.
 
 - One window: a sidebar of worktrees and, opposite it, the workspace for the
   selected worktree. Sidebar side (left or right) is a setting, not a button.
+- On macOS the menu bar has the app menu, Edit, and Window (issue 1056).
+  Edit has Undo, Redo, Cut, Copy, Paste, and Select All. Window has Minimize,
+  Zoom, and Close. Quit asks the same question as closing the window. Linux
+  and Windows have no such menu.
 - The window itself never scrolls; only panels inside it do, and a wheel
   turned past a panel's end goes nowhere (see
   [docs/decision-window-never-scrolls.md](decision-window-never-scrolls.md)).
