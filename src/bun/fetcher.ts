@@ -83,7 +83,9 @@ export interface Fetcher {
 	fetchNow(path: string): Promise<FetchResult>;
 	/**
 	 * Run `git <args>` in `cwd` as one fetch of a listed repository, for a sync
-	 * action such as Pull (see ./sync-actions.ts): after the fetch that runs,
+	 * action such as Pull (see ./sync-actions.ts). Give the repository's folder
+	 * as `cwd`, so a remote given as a relative path is found from the primary
+	 * checkout, as the fetcher's own fetches find it. After the fetch that runs,
 	 * never beside it, and followed by the same check for rewritten upstreams,
 	 * so a force-push it brings in is marked as one a background fetch brings
 	 * in. Nothing prompts. One that fails is the repository's latest failure,
@@ -257,9 +259,12 @@ export function createFetcher(options: FetcherOptions): Fetcher {
 	 * Fetch one remote into its remote-tracking refs, and Git's answer, or null
 	 * when it has none to fetch into. `reviews` adds the refspec that copies
 	 * its reviews into the app's own namespace, never alone: `--prune` then
-	 * also drops a copy whose review is gone from the remote.
+	 * also drops a copy whose review is gone from the remote. Git runs in the
+	 * repository's folder, as a fetch typed in its primary checkout does, so a
+	 * remote given as a relative path, such as `../origin.git`, is found.
 	 */
-	async function fetchRemote(gitDir: string, remote: string, env: Record<string, string>, reviews: boolean): Promise<GitRun | null> {
+	async function fetchRemote(target: WatchTarget, remote: string, env: Record<string, string>, reviews: boolean): Promise<GitRun | null> {
+		const gitDir = target.commonDir;
 		const configured = await read(["--git-dir", gitDir, "config", "--get-all", `remote.${remote}.fetch`]);
 		const refspecs = remoteTrackingRefspecs((configured ?? "").split("\n"));
 		if (refspecs.length === 0) return null;
@@ -268,7 +273,7 @@ export function createFetcher(options: FetcherOptions): Fetcher {
 			"--git-dir", gitDir, "-c", "credential.interactive=false", "fetch",
 			"--prune", "--no-prune-tags", "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no", "--no-auto-gc", "--refmap=",
 			"--", remote, ...refspecs, ...(review === null ? [] : [review]),
-		], { network: true, signal: stopping.signal, env });
+		], { network: true, signal: stopping.signal, env, cwd: target.path });
 	}
 
 	/** The review remote whose reviews a fetch copies now: only while background fetching is on, and only when Timber's choice can be told. */
@@ -316,7 +321,7 @@ export function createFetcher(options: FetcherOptions): Fetcher {
 				cutShort = true;
 				break;
 			}
-			const answer = await fetchRemote(gitDir, remote, env, remote === reviewsFrom);
+			const answer = await fetchRemote(entry.target, remote, env, remote === reviewsFrom);
 			if (answer === null) continue;
 			ran++;
 			if (answer.exitCode !== 0 && failure === null) failure = readFetchFailure(answer.stderr, now());

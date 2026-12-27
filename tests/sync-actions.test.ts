@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createGitRunner } from "../src/bun/fetch-git";
@@ -145,6 +145,34 @@ describe.skipIf(windows)("Pull and Push against real repositories", () => {
 		expect(changed).toEqual([mine]);
 		// Nothing else moved: main stays where it was.
 		expect(head(mine)).not.toBe(head(theirs));
+	});
+
+	// Issue 1370: Git finds a remote given as a relative path from the folder it runs in. It was set up from the primary
+	// checkout, so Pull's fetch runs there, even for a worktree that lives somewhere else.
+	test("fetches a remote given as a relative path from the primary checkout, for a worktree in another folder", async () => {
+		mkdirSync(join(root, "elsewhere", "deeper"), { recursive: true });
+		const moved = join(root, "elsewhere", "deeper", "mine-feature");
+		git(mine, "worktree", "move", feature, moved);
+		feature = moved;
+		git(mine, "remote", "set-url", "origin", "../remote.git");
+		const { fetcher, actions } = setUp();
+		pushFromTheirs("one.md", "first\n");
+		expect(await fetcher.fetchNow(mine)).toMatchObject({ outcome: "fetched" });
+		pushFromTheirs("two.md", "second\n");
+		const main = head(mine);
+		const tags = git(mine, "for-each-ref", "refs/tags");
+		writeFileSync(join(mine, "untracked.txt"), "mine\n");
+
+		const result = await pullFeature(actions);
+
+		expect(result).toEqual({ outcome: "done", action: "pull", moved: true, fetchFailure: null });
+		expect(head(feature)).toBe(head(theirs));
+		expect(readFileSync(join(feature, "two.md"), "utf8")).toBe("second\n");
+		// Nothing else moved: main, the tags, and the primary checkout's files stay as they were.
+		expect(head(mine)).toBe(main);
+		expect(git(mine, "for-each-ref", "refs/tags")).toBe(tags);
+		expect(git(mine, "status", "--porcelain")).toBe("?? untracked.txt\n");
+		expect(git(mine, "remote", "get-url", "origin").trim()).toBe("../remote.git");
 	});
 
 	test("falls back to the last fetched commits when the remote cannot be reached, and says the fetch failed", async () => {
