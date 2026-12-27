@@ -1,11 +1,11 @@
 import type { KeyPlaces } from "../../shared/key-places";
-import type { CrewAnswerRequest, CrewAnswerResult, CrewQuestion } from "../../shared/crew";
-import type { FollowUpAnswer, FollowUpList, FollowUpRequest } from "../../shared/follow-up";
-import type { OrchestratorChangeAnswer, OrchestratorChangeRequest, OrchestratorSwitch, OrchestratorSwitchView } from "../../shared/orchestrator-switch";
+import type { CrewAnswerRequest, CrewAnswerResult } from "../../shared/crew";
+import type { FollowUpAnswer, FollowUpRequest } from "../../shared/follow-up";
+import type { OrchestratorChangeAnswer, OrchestratorChangeRequest, OrchestratorSwitch } from "../../shared/orchestrator-switch";
 import type { ClearScorecardAnswer, ScorecardRecord } from "../../shared/scorecard";
-import type { ReviewLoopAnswer, ReviewLoopList, ReviewLoopRequest } from "../../shared/review-loop";
-import type { WorkerLimitAnswer, WorkerLimitList, WorkerLimitRequest } from "../../shared/worker-limit";
-import type { CrewAskDecision, CrewDecisionAnswer, CrewPauseRequest, CrewPlanDecision, CrewPlanView } from "../../shared/crew-plan";
+import type { ReviewLoopAnswer, ReviewLoopRequest } from "../../shared/review-loop";
+import type { WorkerLimitAnswer, WorkerLimitRequest } from "../../shared/worker-limit";
+import type { CrewAskDecision, CrewDecisionAnswer, CrewPauseRequest, CrewPlanDecision } from "../../shared/crew-plan";
 import type { KeptPlanDraft } from "../crew-plan-format";
 import { type AgentSkillAction, type AgentSkillResult, agentSkillCommand } from "../../shared/agent-skill";
 import type { SaveRecordingResult } from "../../shared/terminal-recording";
@@ -123,6 +123,7 @@ import { wantSidebarReveal } from "../sidebar-reveal";
 import { withSeenStatuses } from "../seen-status";
 import { nextWaitingSession, withFinishedOrder, withWaitingOrder } from "../waiting";
 import { withTurnStarts } from "../turn-edits";
+import { createOrchestrationReads } from "./orchestration-reads";
 import { type Ticket, latestRead, latestReads } from "./latest-read";
 import { mergeOverlapping } from "./merge";
 import { savedSetting } from "./saved-setting";
@@ -176,9 +177,8 @@ import {
 	reconcileRemovals, removalAt, reconcileSelection, keptMain, botsPanelShown, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, shownNow, workingSessions, shownSession, timberReady, chipId, chipOverDocs, chipsOf, docById, docId, shownDoc, docsOf, fileTabsOf, type DiffTab, type SavedChip, staysAsleep, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 import { messageOf, notHeard as notHeardMessage } from "../../shared/error-message";
-import type { DispatchFailure, DispatchRequest, DispatchState } from "../../shared/dispatch";
+import type { DispatchFailure, DispatchRequest } from "../../shared/dispatch";
 import type { DispatchQueueChange } from "../../shared/dispatch-queue";
-import { describeDispatchFailure, sameFailure } from "../dispatch-format";
 import { boardShown, onScreen, orchestrationShown, reviewShown, sessionShown, workspaceShown } from "../on-screen";
 
 /** How `AppStore.runChop` runs a chop, beyond which one and where. */
@@ -2415,7 +2415,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			forgetGoneReviews();
 			catchUpPullRequests();
 			catchUpBackups();
-			catchUpDispatches();
+			orchestration.catchUpDispatches();
 			arenaSessions.catchUp();
 			catchUpAgentParents();
 			restoreOnce();
@@ -2754,7 +2754,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		try {
 			const preferences = await engine.loadPreferences();
 			update(preferencesSaved ? { preferencesAtStart: preferences } : { preferences, preferencesAtStart: preferences });
-			catchUpDispatches();
+			orchestration.catchUpDispatches();
 		} catch (error) {
 			update(preferencesSaved ? { preferencesAtStart: defaultPreferences() } : { preferencesProblem: messageOf(error), preferencesAtStart: defaultPreferences() });
 		}
@@ -4462,198 +4462,18 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		choices: { read: () => state.layout, save: showLayout },
 	});
 
-	// How many times the questions were heard, so the first answer never takes the place of a later one.
-	let crewHeard = 0;
-	// What was written for each question and not sent. Not state: nothing but the field it is typed in shows it.
-	const crewDrafts = new Map<string, string>();
-	let plansHeard = 0;
-	const planDrafts = new Map<string, KeptPlanDraft>();
-
-	function crewPlanChanged(view: CrewPlanView): void {
-		plansHeard += 1;
-		update({ crewPlans: { ...state.crewPlans, [view.repository]: view } });
-	}
-
-	async function readCrewPlan(repository: string): Promise<void> {
-		const heard = plansHeard;
-		const view = await engine.readCrewPlan(repository).catch(() => null);
-		if (view !== null && heard === plansHeard) update({ crewPlans: { ...state.crewPlans, [repository]: view } });
-	}
-
-	/** A decision nobody heard back from is refused with why, so the card asks the person to look before pressing again. */
-	const decided = (answer: Promise<CrewDecisionAnswer>): Promise<CrewDecisionAnswer> =>
-		answer.catch((error: unknown): CrewDecisionAnswer => ({ outcome: "refused", message: `${unheard("the decision", error)}. Look at the board before trying again.` }));
-
-	async function decideCrewPlan(decision: CrewPlanDecision): Promise<CrewDecisionAnswer> {
-		const answer = await decided(engine.decideCrewPlan(decision));
-		if (answer.outcome === "done") planDrafts.delete(decision.repository);
-		return answer;
-	}
-
-	function crewQuestionsChanged(crewQuestions: readonly CrewQuestion[]): void {
-		crewHeard += 1;
-		update({ crewQuestions });
-	}
-
-	async function readCrewQuestions(): Promise<void> {
-		const heard = crewHeard;
-		const answer = await engine.readCrewQuestions().catch(() => null);
-		if (answer !== null && heard === crewHeard) update({ crewQuestions: answer });
-	}
-
-	async function answerCrewQuestion(request: CrewAnswerRequest): Promise<CrewAnswerResult> {
-		const result = await engine.answerCrewQuestion(request)
-			.catch((): CrewAnswerResult => ({ outcome: "refused", message: "Timber did not hear whether the answer arrived." }));
-		if (result.outcome === "sent") crewDrafts.delete(request.id);
-		return result;
-	}
-
-	const followUpDrafts = new Map<string, string>();
-	// How many times each repository's follow-ups were heard, so an answer asked for before the latest never takes its place.
-	const followUpsHeard = new Map<string, number>();
-
-	/** A repository's follow-ups and what its cards say of failing checks. */
-	const keepFollowUps = ({ repository, followUps, checks }: FollowUpList) =>
-		update({ followUps: { ...state.followUps, [repository]: followUps }, checkViews: { ...state.checkViews, [repository]: checks } });
-
-	function followUpsChanged(list: FollowUpList): void {
-		followUpsHeard.set(list.repository, (followUpsHeard.get(list.repository) ?? 0) + 1);
-		keepFollowUps(list);
-	}
-
-	async function readFollowUps(repository: string): Promise<void> {
-		const heard = followUpsHeard.get(repository);
-		const list = await engine.readFollowUps(repository).catch(() => null);
-		if (list !== null && heard === followUpsHeard.get(repository)) keepFollowUps(list);
-	}
-
-	const changeFollowUp = (request: FollowUpRequest): Promise<FollowUpAnswer> => engine.changeFollowUp(request)
-		.catch((error: unknown): FollowUpAnswer => ({ outcome: "refused", message: `${unheard("the message", error)}. Look at the card before trying again.` }));
-
-	// As the follow-ups above. Every card asks as it shows, so one read of a repository runs at a time.
-	const workerLimitsHeard = new Map<string, number>();
-	const workerLimitReads = new Map<string, Promise<void>>();
-
-	function workerLimitsChanged({ repository, workers }: WorkerLimitList): void {
-		workerLimitsHeard.set(repository, (workerLimitsHeard.get(repository) ?? 0) + 1);
-		update({ workerLimits: { ...state.workerLimits, [repository]: workers } });
-	}
-
-	async function fetchWorkerLimits(repository: string): Promise<void> {
-		const heard = workerLimitsHeard.get(repository);
-		const list = await engine.readWorkerLimits(repository).catch(() => null);
-		if (list !== null && heard === workerLimitsHeard.get(repository)) update({ workerLimits: { ...state.workerLimits, [repository]: list.workers } });
-	}
-
-	function readWorkerLimits(repository: string): Promise<void> {
-		const running = workerLimitReads.get(repository) ?? fetchWorkerLimits(repository).finally(() => workerLimitReads.delete(repository));
-		workerLimitReads.set(repository, running);
-		return running;
-	}
-
-	const changeWorkerLimit = (request: WorkerLimitRequest): Promise<WorkerLimitAnswer> => engine.changeWorkerLimit(request)
-		.catch((error: unknown): WorkerLimitAnswer => ({ outcome: "refused", message: `${unheard("the change", error)}. Look at the card before trying again.` }));
-
-	// As the plan limits above.
-	const orchestratorSwitchesHeard = new Map<string, number>();
-
-	function orchestratorSwitchChanged({ repository, lead }: OrchestratorSwitchView): void {
-		orchestratorSwitchesHeard.set(repository, (orchestratorSwitchesHeard.get(repository) ?? 0) + 1);
-		update({ orchestratorSwitches: { ...state.orchestratorSwitches, [repository]: lead } });
-	}
-
-	async function readOrchestratorSwitch(repository: string, offers: boolean): Promise<OrchestratorSwitch | null> {
-		const heard = orchestratorSwitchesHeard.get(repository);
-		const view = await engine.readOrchestratorSwitch(repository, offers).catch(() => null);
-		if (view === null) return null;
-		if (!offers && heard === orchestratorSwitchesHeard.get(repository)) update({ orchestratorSwitches: { ...state.orchestratorSwitches, [repository]: view.lead } });
-		return view.lead;
-	}
-
-	const changeOrchestrator = (request: OrchestratorChangeRequest): Promise<OrchestratorChangeAnswer> => engine.changeOrchestrator(request)
-		.catch((error: unknown): OrchestratorChangeAnswer => ({ outcome: "refused", message: `${unheard("the switch", error)}. Look at the orchestrator before trying again.` }));
-
-	// And the review loops.
-	const reviewLoopsHeard = new Map<string, number>();
-	const reviewLoopReads = new Map<string, Promise<void>>();
-
-	function reviewLoopsChanged({ repository, workers }: ReviewLoopList): void {
-		reviewLoopsHeard.set(repository, (reviewLoopsHeard.get(repository) ?? 0) + 1);
-		update({ reviewLoops: { ...state.reviewLoops, [repository]: workers } });
-	}
-
-	async function fetchReviewLoops(repository: string): Promise<void> {
-		const heard = reviewLoopsHeard.get(repository);
-		const list = await engine.readReviewLoops(repository).catch(() => null);
-		if (list !== null && heard === reviewLoopsHeard.get(repository)) update({ reviewLoops: { ...state.reviewLoops, [repository]: list.workers } });
-	}
-
-	function readReviewLoops(repository: string): Promise<void> {
-		const running = reviewLoopReads.get(repository) ?? fetchReviewLoops(repository).finally(() => reviewLoopReads.delete(repository));
-		reviewLoopReads.set(repository, running);
-		return running;
-	}
-
-	const changeReviewLoop = (request: ReviewLoopRequest): Promise<ReviewLoopAnswer> => engine.changeReviewLoop(request)
-		.catch((error: unknown): ReviewLoopAnswer => ({ outcome: "refused", message: `${unheard("the change", error)}. Look at the card before trying again.` }));
+	// The Orchestration board's reads, what the main process tells of them, and their changes (see ./orchestration-reads.ts).
+	const orchestration = createOrchestrationReads({
+		engine,
+		state: () => state,
+		update,
+		showToast,
+		shownBoard: () => orchestrationShown(onScreen(state)),
+	});
 
 	const readScorecard = (repository: string): Promise<ScorecardRecord | null> => engine.readScorecard(repository).catch(() => null);
 	const clearScorecard = (repository: string): Promise<ClearScorecardAnswer> => engine.clearScorecard(repository)
 		.catch((error: unknown): ClearScorecardAnswer => ({ outcome: "refused", message: `${unheard("the record", error)}. Open the scorecard again before trying again.` }));
-
-	// How many times where Dispatch stands was heard, so an answer asked for before the latest never takes its place.
-	let dispatchesHeard = 0;
-	// The failures dismissed in this window, until it reloads. One the main process no longer has is forgotten, so it shows when it happens again.
-	const dismissedFailures = new Map<string, DispatchFailure[]>();
-	function keepDispatches(repository: string, next: DispatchState): void {
-		const dismissed = (dismissedFailures.get(repository) ?? []).filter(failure => next.failures.some(other => sameFailure(failure, other)));
-		dismissedFailures.set(repository, dismissed);
-		update({ dispatches: { ...state.dispatches, [repository]: { ...next, failures: next.failures.filter(failure => !dismissed.some(other => sameFailure(failure, other))) } } });
-	}
-
-	function dismissDispatchFailure(repository: string, failure: DispatchFailure): void {
-		const known = state.dispatches[repository];
-		if (known === undefined) return;
-		dismissedFailures.set(repository, [...dismissedFailures.get(repository) ?? [], failure]);
-		update({ dispatches: { ...state.dispatches, [repository]: { ...known, failures: known.failures.filter(other => !sameFailure(failure, other)) } } });
-	}
-
-	/**
-	 * A quick fix is a worker only by what the app saved (issue 1233), so the
-	 * sidebar's count needs that before any board opens. What the main process
-	 * told before the window heard it is read here.
-	 */
-	function catchUpDispatches(): void {
-		if (!state.preferences.showOrchestration) return;
-		for (const { path } of state.repositories) if (state.dispatches[path] === undefined) void readDispatches(path);
-	}
-
-	async function readDispatches(repository: string): Promise<void> {
-		const heard = dispatchesHeard;
-		const answer = await engine.readDispatches(repository).catch(() => null);
-		if (answer !== null && heard === dispatchesHeard) keepDispatches(repository, answer);
-	}
-
-	function dispatchesChanged(next: DispatchState): void {
-		const { repository } = next;
-		dispatchesHeard += 1;
-		const known = state.dispatches[repository]?.failures ?? [];
-		keepDispatches(repository, next);
-		// The board names what failed. With something else on screen, a toast does.
-		if (orchestrationShown(onScreen(state)) === repository) return;
-		const worktrees = state.repositories.find(candidate => candidate.path === repository)?.worktrees ?? [];
-		const fresh = state.dispatches[repository]!.failures.find(failure => !known.some(before => sameFailure(before, failure)));
-		if (fresh !== undefined) showToast(describeDispatchFailure(fresh, worktrees), true);
-	}
-
-	async function dispatchIssues(request: DispatchRequest): Promise<string | null> {
-		try {
-			const answer = await engine.dispatchIssues(request);
-			return answer.outcome === "refused" ? answer.message : null;
-		} catch (error) {
-			return `${unheard("the dispatch", error)}. Some of it may have started: look at the board before trying again.`;
-		}
-	}
 
 	/** Hold the plan being sent, for the Plan box; a plain Start sends none, so an earlier one is let go. */
 	function keepPlan(repository: string, plan: OrchestratorPlan | null): void {
@@ -4688,14 +4508,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		} catch (error) {
 			return `${unheard("the plan", error)}. Look at the orchestrator before sending it again.`;
 		}
-	}
-
-	async function changeDispatchQueue(repository: string, change: DispatchQueueChange): Promise<void> {
-		const refusal = await engine.changeDispatchQueue({ repository, change }).then(
-			answer => answer.outcome === "refused" ? answer.message : null,
-			(error: unknown) => `${unheard("the change to the queue", error)}. Look at the board before trying again.`,
-		);
-		if (refusal !== null) showToast(refusal, true);
 	}
 
 	/** Select the worktree a Timber command reported, when the list that was just read has it. */
@@ -5803,13 +5615,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 					if (state.chops?.repository === repository) void readChops(repository);
 				}),
 				engine.onRepositoryChanged(repositoryChanged),
-				engine.onDispatchesChanged(dispatchesChanged),
-				engine.onCrewQuestionsChanged(crewQuestionsChanged),
-				engine.onCrewPlanChanged(crewPlanChanged),
-				engine.onFollowUpsChanged(followUpsChanged),
-				engine.onWorkerLimitsChanged(workerLimitsChanged),
-				engine.onOrchestratorSwitchChanged(orchestratorSwitchChanged),
-				engine.onReviewLoopsChanged(reviewLoopsChanged),
+				...orchestration.subscribe(),
 				// A folder the file explorer shows changed: read it again, if it still shows.
 				engine.onWorktreeFolderChanged(change => fileTree.heard(change)),
 				// A file a file tab shows changed on disk: check the shown files (issues 923 and 1041).
@@ -5876,7 +5682,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			void loadRetiredHook();
 			readAppVersion();
 			// Questions asked before this window loaded, as after a reload or a restart.
-			void readCrewQuestions();
+			void orchestration.readCrewQuestions();
 			// Sessions outlive the window, for example when it reloads. Changes heard meanwhile are newer than this answer.
 			const settle = (listed: readonly TerminalSession[]) => {
 				const changes = heard ?? [];
@@ -5980,36 +5786,14 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		openOrchestration(repository) {
 			if (!state.preferences.showOrchestration || !state.repositories.some(candidate => candidate.path === repository)) return;
 			if (state.main?.kind !== "orchestration" || state.main.repository !== repository) update({ main: { kind: "orchestration", repository } });
-			void readDispatches(repository);
+			void orchestration.readDispatches(repository);
 			// What the waiting issues wait for may have changed since. Nobody asked for it, so a failure says nothing.
 			void engine.changeDispatchQueue({ repository, change: { kind: "recheck" } }).catch(() => {});
 		},
-		dispatchIssues,
+		...orchestration.actions,
 		runOrchestrator,
-		changeDispatchQueue,
-		readEveryDispatch: async () => void await Promise.all(state.repositories.map(({ path }) => readDispatches(path))),
-		dismissDispatchFailure,
-		answerCrewQuestion,
-		readFollowUps,
-		changeFollowUp,
 		readScorecard,
 		clearScorecard,
-		readReviewLoops,
-		changeReviewLoop,
-		readWorkerLimits,
-		changeWorkerLimit,
-		readOrchestratorSwitch,
-		changeOrchestrator,
-		followUpDraft: worktree => followUpDrafts.get(worktree) ?? "",
-		keepFollowUpDraft: (worktree, text) => void (text === "" ? followUpDrafts.delete(worktree) : followUpDrafts.set(worktree, text)),
-		readCrewPlan,
-		decideCrewPlan,
-		decideCrewTask: decision => decided(engine.decideCrewTask(decision)),
-		pauseCrew: request => decided(engine.pauseCrew(request)),
-		crewPlanDraft: repository => planDrafts.get(repository),
-		keepCrewPlanDraft: (repository, kept) => void planDrafts.set(repository, kept),
-		crewDraft: question => crewDrafts.get(question) ?? "",
-		keepCrewDraft: (question, text) => void (text === "" ? crewDrafts.delete(question) : crewDrafts.set(question, text)),
 		readBoardTrackers: issueBoard.readBoardTrackers,
 		readOpenIssues: issueBoard.readOpenIssues,
 		refreshBoard: issueBoard.refreshBoard,
