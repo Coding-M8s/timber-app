@@ -1,5 +1,4 @@
 import { type HTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
-import { scrollForPointer } from "./order-drag";
 import { type ChopArrangement, type ChopArrangements, type ChopPlace, arrangeChops, describeChopAtEnd, describeChopPlace, placeChop, stepChop, toggleChopFavorite, withChopArrangement } from "../../shared/chop-order";
 import { withFileChopSound } from "../../shared/chop-sounds";
 import { CHOP_KINDS, type ChopKind, type ChopList, type ListedChop, type PersonalChop, listedChops, sameChopName } from "../../shared/chops";
@@ -34,6 +33,7 @@ import { FooterKeys } from "./search-box-parts";
 import { WorktreeMenu } from "./WorktreeMenu";
 import { PanelEmpty, PanelError, PanelFilter, type PanelFilterInput, PanelLoading } from "./SidePanelStates";
 import { SidePanelShell, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
+import { scrollForPointer } from "./order-drag";
 import { isMac } from "../platform";
 
 function panelElement(): HTMLElement | null {
