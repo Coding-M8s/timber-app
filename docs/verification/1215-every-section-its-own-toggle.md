@@ -17,6 +17,8 @@ Run on Linux x86_64 with Bun 1.5.0, Git 2.98.0, Timber 0.5.9, and WebKitGTK 2.54
 - `tests/review-panel-browser.test.ts` on WebKitGTK failed at times with "the note was kept", a step in the diff, while other tests ran beside it. Three runs here and three on `main` without this change, one of each at a time, gave the same: 4 pass and 2 fail in the first, then 6 pass, 0 fail twice.
 - The Layout section's description in Settings no longer says it chooses what the Changes view shows, so `tests/screens/settings-layout.png` changed too. It, `changes.png`, and `diff.png` were taken again and looked at.
 
+- `bun run check:audit`, as the pre-push hook runs it: first 8054 pass, 12 skip, 1 fail. `tests/theme.test.ts` lists the custom properties the stylesheet may use, and the footer's three were not in it. With them added, `bun run test tests/theme.test.ts` passes.
+
 ## Measured in the sample page
 
 Heights in pixels in a window 1400 wide, in the feature worktree, with no notes and an empty commit box. Each section's height includes its heading (29 to 36).
