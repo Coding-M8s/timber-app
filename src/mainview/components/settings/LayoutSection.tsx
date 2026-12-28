@@ -177,7 +177,7 @@ export function LayoutSection() {
 	return (
 		<SettingsSection
 			title="Layout"
-			description="How the window is laid out, where the plan limits show, what the Files view lists, what the Changes view shows under the files, what Start work shows, and whether selecting text copies it, saved in the app's settings file."
+			description="How the window is laid out, where the plan limits show, what the Files view lists, whether a commit in the graph shows its details on hover, what Start work shows, and whether selecting text copies it, saved in the app's settings file."
 			save={save}
 			canSave={differsFromSaved(draft, saved)}
 			onSave={() => void commit(draft)}

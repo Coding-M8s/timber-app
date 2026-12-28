@@ -3859,8 +3859,9 @@ plan, has a "Race" box.
   45% of the panel, and less where the files would have under 160 pixels.
   Each open section scrolls its own rows, and the open ones share the
   footer's room evenly, none taking more than it needs, so one never pushes
-  another's heading out of sight; a Review with notes keeps room for one. In
-  a window 800 pixels tall or less an open section keeps about two rows, and
+  another's heading out of sight; from 800 pixels of window a Review with
+  notes keeps room for one. In a window 690 pixels tall or less the headings
+  do not all fit: an open section keeps about two rows, and
   the footer scrolls to the sections that do not fit. There the footer gives
   way first, then the files, and the commit box last, which stays in sight:
   the files keep 130 pixels, a first file, until the footer is at 66, and 72

@@ -286,8 +286,8 @@
 	display: none;
 }
 
-/* In a short window an open section keeps two rows, and the footer scrolls to the sections that no longer fit. */
-@media (max-height: 800px) {
+/* In a window too short for the six headings and a row, an open section keeps two rows, and the footer scrolls to the sections that do not fit. */
+@media (max-height: 690px) {
 	.graph-panel:has(> .graph-body:not([hidden])),
 	.facts-panel:has(> .facts-body:not([hidden])) {
 		min-height: 78px;
