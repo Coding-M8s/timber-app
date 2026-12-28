@@ -81,6 +81,11 @@ export function describeImageSize(bytes: number, natural: { width: number; heigh
 	return `${natural.width} × ${natural.height} px, ${size}`;
 }
 
+/** What a toast says after a file tab's Copy path (issue 1418), with the path as it was put on the clipboard, or was to be. */
+export function describeFilePathCopy(path: string, copied: boolean): string {
+	return copied ? `Copied the path ${path}.` : `The path ${path} could not be put on the clipboard.`;
+}
+
 /** The entries of a record by worktree whose worktree is still listed, or undefined when every one is. */
 export function listedOnly<T>(record: Readonly<Record<string, T>>, listed: ReadonlySet<string>): Record<string, T> | undefined {
 	const ids = Object.keys(record);

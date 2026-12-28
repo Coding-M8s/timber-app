@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { forgetUnlisted, settleTabs } from "../src/mainview/file-view-format";
+import { describeFilePathCopy, forgetUnlisted, settleTabs } from "../src/mainview/file-view-format";
 import type { AppState } from "../src/mainview/store/state";
 
 const file = (id: string, worktree: string) => ({ id, worktree });
@@ -28,4 +28,9 @@ describe("settling the shown tabs", () => {
 		expect(settleTabs(state({}, {}, ["a"], { a: "doc-4" }, { "doc-4": file("doc-4", "a") }))).toBeNull();
 		expect<unknown>(settleTabs(state({ "doc-1": a }, {}, [], { a: "doc-1" }))).toEqual({ files: {}, shownDocs: {} });
 	});
+});
+
+test("Copy path says which path was copied, or that it was not", () => {
+	expect(describeFilePathCopy("src/a.ts", true)).toBe("Copied the path src/a.ts.");
+	expect(describeFilePathCopy("/tmp/a.log", false)).toBe("The path /tmp/a.log could not be put on the clipboard.");
 });

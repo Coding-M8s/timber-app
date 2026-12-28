@@ -264,8 +264,10 @@ describe("terminals in the store", () => {
 
 	test("copy, paste, and links go through the engine; only web links open", async () => {
 		const { store, engine } = await startedStore();
-		await store.copyText("selected text");
+		expect(await store.copyText("selected text")).toBe(true);
 		expect(await store.pasteText()).toBe("selected text");
+		engine.writeClipboard = () => Promise.reject(new Error("no clipboard"));
+		expect(await store.copyText("other text")).toBe(false);
 		await store.openLink("https://example.com/");
 		await store.openLink("file:///etc/passwd");
 		expect(engine.openedLinks()).toEqual(["https://example.com/"]);

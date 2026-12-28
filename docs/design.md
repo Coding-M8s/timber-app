@@ -4134,6 +4134,9 @@ plan, has a "Race" box.
   shows one file of the worktree, or one outside it by its complete path
   (below), with line numbers, in the terminal's font, named after the file,
   with a close button beside it.
+  "Copy path" in its title line copies the file's path, relative to the
+  worktree, or complete for a file outside it, and a toast says whether it
+  was copied.
   A file opens from "View file" beside the diff in a diff tab, or by
   a plain click on a file path in a terminal, read from the worktree's
   folder. A path with a line, such as `src/shared/engine.ts:45` or
@@ -4197,7 +4200,8 @@ plan, has a "Race" box.
   file is read-only: no Edit, no Save, and no Open in editor, with the note
   "Read-only here. It is outside this worktree. Open it in your own editor
   to change it." The title line shows its complete path; the tab shows its
-  name. The same notices and limits apply as inside. A Markdown file
+  name. Copy path gives that complete path. The same notices and limits
+  apply as inside. A Markdown file
   outside opens rendered, with a Rendered / Source switch, and its links to
   files lead beside it. A relative path is still read from the worktree's
   folder, and one that steps out, such as `../x`, is still refused with a
