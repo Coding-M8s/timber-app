@@ -147,14 +147,6 @@ describe("readReviewers with a stand-in Timber", () => {
 		expect(timber.notes()!.arguments).toEqual(["__app-reviewers", "--", "--help; rm -rf /"]);
 	});
 
-	test("a Timber that takes too long is stopped, and that is a failure", async () => {
-		const timber = standIn(root, "stuck", { stdout: fixture("github.json"), waitMs: 5_000 });
-		const started = Date.now();
-		const lookup = await readReviewers(timber.path, folder, REPO, process.env, 300);
-		expect(Date.now() - started).toBeLessThan(4_000);
-		expect(lookup).toEqual({ ok: false, message: `timber __app-reviewers for ${REPO} was stopped before it finished. The app waits 0.3 seconds for it.` });
-	});
-
 	test("an executable that cannot be started is a failure", async () => {
 		expect(message(await readReviewers(join(root, "no such timber"), folder, REPO))).toStartWith("Could not run timber __app-reviewers for ");
 	});

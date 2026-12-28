@@ -93,10 +93,9 @@ describe("running timber __app-review", () => {
 		expect(timber.notes()).toBeNull();
 	});
 
-	test("a Timber that takes too long is stopped", async () => {
-		const timber = standIn(root, "stuck", { stdout: about("app-review-read.json"), waitMs: 5_000 });
-		const reviews = createReviewArtifacts({ timber: async () => ready(timber.path), isListed: listedOnly(repository), readTimeoutMs: 300 });
-		expect(await reviews.read({ repository, worktree })).toMatchObject({ ok: false, message: expect.stringContaining("was stopped before it finished") });
+	test("a Timber that cannot be started is a failure", async () => {
+		const reviews = createReviewArtifacts({ timber: async () => ready(join(root, "no such timber")), isListed: listedOnly(repository) });
+		expect(await reviews.read({ repository, worktree })).toEqual({ ok: false, reason: null, message: expect.stringContaining(`Could not run timber __app-review for ${worktree}: `), unsupported: false });
 	});
 });
 

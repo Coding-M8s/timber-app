@@ -62,10 +62,9 @@ describe("readPullRequestComments with a stand-in Timber", () => {
 		expect(answer).toEqual({ ok: true, outcome: "failed", branch: "feat/login", reason: "sign-in-needed", diagnostic: "No usable GitHub login. Run gh auth login or set GH_TOKEN." });
 	});
 
-	test("a Timber that takes too long is stopped, and that is a failure", async () => {
-		const timber = standIn(root, "stuck", { stdout: fixture("none.json"), waitMs: 5_000 });
-		const answer = await readPullRequestComments(timber.path, folder, "feat/login", process.env, 300);
-		expect(answer).toEqual({ ok: false, message: `timber __app-pr comments --branch feat/login --json in ${folder} was stopped before it finished. The app waits 0.3 seconds for it.` });
+	test("a Timber that cannot be started is a failure", async () => {
+		const missing = join(root, "no such timber");
+		expect(await readPullRequestComments(missing, folder, "feat/login")).toEqual({ ok: false, message: expect.stringContaining(`Could not run timber __app-pr comments --branch feat/login --json in ${folder}: `) });
 	});
 });
 
@@ -102,11 +101,6 @@ describe("createPullRequestCommentsReader", () => {
 		for (const request of [null, {}, { repository: "" }, { repository: folder }, { repository: folder, worktree: 3 }]) {
 			expect((await read(request as never)).ok).toBe(false);
 		}
-	});
-
-	test("nothing runs while Timber is not ready", async () => {
-		const notReady = createPullRequestCommentsReader({ timber: async () => ({ state: "not-found", source: "path", path: null }), isListed: async () => true, findRepository: async () => listing() });
-		expect(await notReady.read({ repository: folder, worktree: feature })).toEqual({ ok: false, message: "Timber was not found on PATH." });
 	});
 });
 

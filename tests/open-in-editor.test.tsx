@@ -1,6 +1,3 @@
-import { DEFAULT_TAGS, writeTags } from "../src/shared/worktree-tags";
-import { defaultTerminalAppearance } from "../src/shared/terminal-appearance";
-import { DEFAULT_AGENTS } from "../src/shared/agent";
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
@@ -13,13 +10,7 @@ import {
 import { createMockEngine, sampleRepositories, sampleUnavailableRepository } from "../src/mainview/engine/mock";
 import { createAppStore } from "../src/mainview/store/store";
 import type { Engine } from "../src/shared/engine";
-import { defaultFetchSetting } from "../src/shared/fetch-setting";
-import { defaultPullConfirmSetting } from "../src/shared/pull-confirm-setting";
-import { defaultAgentReviewSetting } from "../src/shared/agent-review-setting";
-import { defaultReviewDeleteSetting } from "../src/shared/review-delete-setting";
-import { defaultStateSounds } from "../src/shared/sound-setting";
-import { defaultThemeChoice } from "../src/shared/theme";
-import { MULTIPLEXER_PRESETS } from "../src/shared/multiplexer";
+import { defaultPreferences } from "../src/shared/preferences";
 
 const settle = () => Bun.sleep(0);
 const TIMBER = "/work/timber";
@@ -442,7 +433,7 @@ describe("the Editor section of Settings", () => {
 		expect(markup).toContain('<h3 id="');
 		expect(markup).toMatch(/class="settings-section-title">Editor</);
 		await store.savePreferences({ editor: { command: "zed", terminal: false } });
-		expect(await engine.loadPreferences()).toEqual({ sidebarSide: "left", sidePanelSide: "right" as const, sidePanelOrder: [], planLimitsPlace: "title-bar" as const, agentChipsPlace: "right" as const, planLimitsColors: {}, rememberDialogs: true, dialogFrames: {}, showIgnoredFiles: true, focusAfterStartWork: true, copyOnSelect: true, copyOnSelectInFiles: false, recordTerminals: false, terminalCtrlCopyPaste: true, terminalProgramCopy: false, terminalFind: true, terminalGraphemes: true, changesTrialSections: false, changesGraph: true, changesReview: true, commitDetailsOnHover: true, showLineBlame: true, fileOpensIn: "preview" as const, showOrchestration: false, orchestrationPlace: "below" as const, agentFollowUpsOff: [], crewAnswerers: "both" as const, agentSignInKinds: {}, planHoldPercent: 10, orchestratorReservePercent: 10, reviewRounds: 3, crews: { list: [], default: "", repositories: {} }, speechToText: false, tags: writeTags(DEFAULT_TAGS), mergedName: "purple" as const, worktreeColors: "full" as const, editor: { command: "zed", terminal: false }, agents: DEFAULT_AGENTS, multiplexers: MULTIPLEXER_PRESETS, generateWith: "", idleSleep: 0 as const, chops: [], useChops: true, chopOrder: {}, fileChopSounds: {}, playChopSounds: true, shortcuts: {}, fetch: defaultFetchSetting(), pull: defaultPullConfirmSetting(), reviewDelete: defaultReviewDeleteSetting(), agentReviews: defaultAgentReviewSetting(), zoom: 1, reviewTextSize: 1, theme: defaultThemeChoice(), customThemes: [], terminal: defaultTerminalAppearance(), sessionNames: "plain" as const, statusNotifications: true, notifyStates: ["needs-you", "done", "error", "crashed"] as const, sounds: defaultStateSounds(), dmabuf: "auto" as const, compositing: true, keepSessions: true, timber: { kind: "bundled" as const } });
+		expect(await engine.loadPreferences()).toEqual({ ...defaultPreferences(), editor: { command: "zed", terminal: false } });
 	});
 });
 

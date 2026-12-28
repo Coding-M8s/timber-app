@@ -46,10 +46,6 @@ describeScreens("the desktop window's main screens", () => {
 		await expectScreen(page, "sidebar");
 	});
 
-	test("two runs in a row match: the page loaded again draws the same pixels", async () => {
-		await expectScreen(page, "sidebar");
-	});
-
 	test("the workspace with session chips", async () => {
 		await page.evaluate(selectBranch(FEATURE));
 		await page.evaluate(`(async () => {

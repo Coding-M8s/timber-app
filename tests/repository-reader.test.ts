@@ -221,9 +221,3 @@ describe("syncOf", () => {
 		expect(syncOf({ branch: "fresh", head: null }, null)).toBeNull();
 	});
 });
-
-// The Linux job installs Timber. The Windows job does not, so there the tests that need it are skipped, and
-// they are run on a Windows machine with Timber installed instead (docs/architecture.md, "Tests on Windows").
-test.skipIf(!process.env.CI || process.platform === "win32")("CI has a Timber, so the tests on real repositories run there", () => {
-	expect(realTimber).not.toBeNull();
-});

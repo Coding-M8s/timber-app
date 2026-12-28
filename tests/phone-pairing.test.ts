@@ -314,54 +314,39 @@ describe("notifications in the phone file (issue 460)", () => {
 		expect([open().problem(), open().notifyDone(), open().notifyBell()]).toEqual([null, false, false]);
 	});
 
-	test("one permission is kept once set, and a marked file without it or a malformed one gives none (issue 817)", () => {
+	test.each(PHONE_PERMISSIONS)("%s is a permission of its own: kept once set, and off in a marked file without it", permission => {
 		const first = open();
 		allOff(first);
-		expect(first.permissions()).toEqual({ conflicts: false, edit: false, repositories: false, issues: false, removal: false });
+		expect(first.permissions()).toEqual(NONE);
+		expect(setPermissionFor(first, permission, true)).toBe(true);
+		expect(open().permissions()).toEqual({ ...NONE, [permission]: true });
+		const stored = JSON.parse(readFileSync(file, "utf8"));
+		const others = Object.fromEntries(PHONE_PERMISSIONS.filter(name => name !== permission).map(name => [name, true]));
+		write({ ...stored, permissions: others });
+		expect([open().problem(), open().permissions()]).toEqual([null, { ...ALL, [permission]: false }]);
+		write({ ...stored, permissions: { [permission]: "yes" } });
+		expect(open().problem()).not.toBeNull();
+		expect(open().permissions()).toEqual(NONE);
+	});
+
+	test("turning one permission off leaves another on, and a marked file without permissions or with malformed ones gives none (issue 817)", () => {
+		const first = open();
+		allOff(first);
 		expect(setPermissionFor(first, "conflicts", true)).toBe(true);
-		expect(open().permissions()).toEqual({ conflicts: true, edit: false, repositories: false, issues: false, removal: false });
-		// Editing files is its own permission, also off until chosen (issue 823).
 		expect(setPermissionFor(first, "edit", true)).toBe(true);
-		expect(open().permissions()).toEqual({ conflicts: true, edit: true, repositories: false, issues: false, removal: false });
 		expect(setPermissionFor(first, "conflicts", false)).toBe(true);
-		expect(open().permissions()).toEqual({ conflicts: false, edit: true, repositories: false, issues: false, removal: false });
+		expect(open().permissions()).toEqual({ ...NONE, edit: true });
 		const stored = JSON.parse(readFileSync(file, "utf8"));
 		write({ ...stored, permissions: undefined });
-		expect([open().problem(), open().permissions()]).toEqual([null, { conflicts: false, edit: false, repositories: false, issues: false, removal: false }]);
-		for (const bad of [{ conflicts: "yes" }, { edit: 1 }, [], "all", null]) {
+		expect([open().problem(), open().permissions()]).toEqual([null, NONE]);
+		for (const bad of [{ edit: 1 }, [], "all", null]) {
 			write({ ...stored, permissions: bad });
 			expect(open().problem()).not.toBeNull();
-			expect(open().permissions()).toEqual({ conflicts: false, edit: false, repositories: false, issues: false, removal: false });
+			expect(open().permissions()).toEqual(NONE);
 			expect(setPermissionFor(open(), "conflicts", true)).toBe(false);
 		}
 		expect(() => setPermissionFor(first, "toString" as never, true)).toThrow("not something phones can be allowed");
 		expect(() => setPermissionFor(first, "conflicts", "yes" as never)).toThrow("not something phones can be allowed");
-	});
-
-	test("adding and removing repositories is a permission of its own, and reads off in a marked file without it (issue 914)", () => {
-		const first = open();
-		allOff(first);
-		expect(setPermissionFor(first, "repositories", true)).toBe(true);
-		expect(open().permissions()).toEqual({ conflicts: false, edit: false, repositories: true, issues: false, removal: false });
-		const stored = JSON.parse(readFileSync(file, "utf8"));
-		write({ ...stored, permissions: { conflicts: true, edit: true } });
-		expect([open().problem(), open().permissions()]).toEqual([null, { conflicts: true, edit: true, repositories: false, issues: false, removal: false }]);
-		write({ ...stored, permissions: { repositories: "yes" } });
-		expect(open().problem()).not.toBeNull();
-		expect(open().permissions().repositories).toBe(false);
-	});
-
-	test("Done and Discard are a permission of their own, and read off in a marked file without it (issue 458)", () => {
-		const first = open();
-		allOff(first);
-		expect(setPermissionFor(first, "removal", true)).toBe(true);
-		expect(open().permissions()).toEqual({ conflicts: false, edit: false, repositories: false, issues: false, removal: true });
-		const stored = JSON.parse(readFileSync(file, "utf8"));
-		write({ ...stored, permissions: { conflicts: true, edit: true, repositories: true } });
-		expect([open().problem(), open().permissions()]).toEqual([null, { conflicts: true, edit: true, repositories: true, issues: false, removal: false }]);
-		write({ ...stored, permissions: { removal: "yes" } });
-		expect(open().problem()).not.toBeNull();
-		expect(open().permissions().removal).toBe(false);
 	});
 
 	test("a permission whose save throws is off in memory, whether it was being turned on or off, and is saved when asked again (issue 914)", () => {

@@ -160,13 +160,11 @@ describe("ArenaCommands, with a stand-in Timber", () => {
 		expect(timber.runs()).toHaveLength(1);
 	});
 
-	test("only a repository in the app's list, and only while Timber is ready", async () => {
-		const timber = arenaStandIn("guard", { list: { stdout: recordedArena.list } });
-		const commands = createArenaCommands({ timber: async () => ready(timber.path), isListed: listed, endSessionsIn: async () => [], runningIn: async () => [] });
-		expect(await commands.list(join(root, "elsewhere"))).toEqual({ state: "failed", message: `${join(root, "elsewhere")} is not a repository in the app's list.` });
-		const notFound = createArenaCommands({ timber: async () => ({ state: "not-found", source: "path", path: null }), isListed: listed, endSessionsIn: async () => [], runningIn: async () => [] });
-		expect((await notFound.list(folder)).state).toBe("failed");
-		expect(timber.runs()).toEqual([]);
+	test("an unlisted repository is refused, and a Timber that cannot be started is a failure", async () => {
+		const elsewhere = join(root, "elsewhere");
+		const commands = createArenaCommands({ timber: async () => ready(join(root, "no such timber")), isListed: listed, endSessionsIn: async () => [], runningIn: async () => [] });
+		expect(await commands.list(elsewhere)).toEqual({ state: "failed", message: `${elsewhere} is not a repository in the app's list.` });
+		expect(await commands.list(folder)).toEqual({ state: "failed", message: expect.stringContaining(`Could not run timber __app-arena list in ${folder}: `) });
 	});
 
 	// Skipped on Windows: these check POSIX permission bits of the private task file.

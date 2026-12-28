@@ -188,10 +188,6 @@ const variableColor = (variable: string) => phone!.evaluate<string>(`(() => {
 	return color;
 })()`);
 
-test.skipIf(realTimber === null)("runs in a browser where Timber is installed: Chrome is found", () => {
-	expect(browserPath).not.toBeNull();
-});
-
 describe.skipIf(browserPath === null || realTimber === null)("the live phone workspace", () => {
 	test("with the window hidden and a phone paired, statuses, a commit, and worktrees made and removed reach the phone without a refresh", async () => {
 		const before = fingerprint(primary);

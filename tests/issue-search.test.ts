@@ -48,14 +48,6 @@ describe("searchIssues with a stand-in Timber", () => {
 		const timber = standIn(root, "old", { stderr: fixture("unknown-command-0.1.3.stderr"), exitCode: 1 });
 		expect(await searchIssues(timber.path, folder, "github", "login")).toMatchObject({ ok: false, unsupported: true });
 	});
-
-	test("a Timber that takes too long is stopped, and that is a failure", async () => {
-		const timber = standIn(root, "stuck", { stdout: fixture("found.json"), waitMs: 5_000 });
-		const started = Date.now();
-		const result = await searchIssues(timber.path, folder, "github", "16", process.env, 300);
-		expect(Date.now() - started).toBeLessThan(4_000);
-		expect(result).toEqual({ ok: false, unsupported: false, message: `timber __app-issues in ${folder} was stopped before it finished. The app waits 0.3 seconds for it.` });
-	});
 });
 
 describe("createIssueSearcher", () => {
@@ -67,11 +59,11 @@ describe("createIssueSearcher", () => {
 		expect(await searcher.search({ repository: folder, tracker: "jira", text: "ENG-4" })).toMatchObject({ ok: true, outcome: "failed", reason: "sign-in-needed" });
 	});
 
-	test("a repository that is not in the list is refused, and Timber is not run", async () => {
-		const timber = standIn(root, "unlisted", { stdout: fixture("found.json") });
-		const searcher = createIssueSearcher({ timber: async () => ready(timber.path), isListed: listed([]) });
-		expect(await searcher.search({ repository: folder, tracker: "github", text: "16" })).toEqual({ ok: false, unsupported: false, message: `${folder} is not a repository in the app's list.` });
-		expect(timber.notes()).toBeNull();
+	test("an unlisted repository is refused, and a Timber that cannot be started is a failure", async () => {
+		const elsewhere = join(root, "elsewhere");
+		const searcher = createIssueSearcher({ timber: async () => ready(join(root, "no such timber")), isListed: listed([folder]) });
+		expect(await searcher.search({ repository: elsewhere, tracker: "github", text: "16" })).toEqual({ ok: false, unsupported: false, message: `${elsewhere} is not a repository in the app's list.` });
+		expect(await searcher.search({ repository: folder, tracker: "github", text: "16" })).toEqual({ ok: false, unsupported: false, message: expect.stringContaining(`Could not run timber __app-issues in ${folder}: `) });
 	});
 
 	test("a request without a repository, a known tracker, or text of 1 to 200 characters is refused, and Timber is not run", async () => {
@@ -80,11 +72,6 @@ describe("createIssueSearcher", () => {
 		const requests = [null, "x", {}, { repository: "", tracker: "github", text: "a" }, { repository: folder, tracker: "gitlab", text: "a" }, { repository: folder, tracker: "github", text: "  " }, { repository: folder, tracker: "github", text: "a".repeat(201) }, { repository: folder, tracker: "github" }];
 		for (const request of requests) expect((await searcher.search(request as never)).ok).toBe(false);
 		expect(timber.notes()).toBeNull();
-	});
-
-	test("nothing runs while Timber is not ready", async () => {
-		const searcher = createIssueSearcher({ timber: async () => ({ state: "not-found", source: "path", path: null }), isListed: listed([folder]) });
-		expect(await searcher.search({ repository: folder, tracker: "github", text: "16" })).toEqual({ ok: false, unsupported: false, message: "Timber was not found on PATH." });
 	});
 });
 

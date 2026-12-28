@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { PhoneSectionView, type PhoneSectionViewProps } from "../src/mainview/components/settings/PhoneSection";
 import { SETTINGS_NAV_GROUPS, SETTINGS_SECTION_LABELS } from "../src/mainview/shell";
 import { SETTINGS_SECTIONS } from "../src/mainview/store/state";
+import { PHONE_PERMISSIONS, type PhonePermission } from "../src/shared/phone/settings";
 
 const NOW = Date.UTC(2026, 5, 15, 12, 0, 0);
 const OFF = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, issues: false, removal: false } };
@@ -166,53 +167,29 @@ describe("Settings, Phone", () => {
 		expect(view({ status: ON }).match(/<input[^>]*>/g)!.filter(input => input.includes("disabled"))).toEqual([]);
 	});
 
-	test("Let phones resolve merge conflicts is off by default, disabled while phones may not connect, and checked once allowed (issue 817)", () => {
-		const box = (markup: string) => /<input[^>]*>(?=<span class="check-text">Let phones resolve merge conflicts<\/span>)/.exec(markup)![0];
-		expect(box(view())).toContain("disabled");
-		expect(box(view({ status: ON }))).not.toMatch(/disabled|checked/);
-		expect(box(view({ status: { ...ON, permissions: { conflicts: true, edit: false, repositories: false, issues: false, removal: false } } }))).toContain("checked");
+	/** Each permission's switch, in the order the group lists them, with the words its hint must say. */
+	const PERMISSION_SWITCHES: readonly { permission: PhonePermission; label: string; says: readonly string[] }[] = [
+		{ permission: "conflicts", label: "Let phones resolve merge conflicts", says: [] },
+		{ permission: "edit", label: "Let phones edit files", says: ["ignored files such as .env included, but not Git&#x27;s own files under .git."] },
+		{ permission: "repositories", label: "Allow adding and removing repositories from phones", says: ["browse the names of folders in your home folder, hidden ones left out", "It can open terminals in a repository it adds, so turn this off unless you trust every paired phone."] },
+		{ permission: "issues", label: "Allow making and changing issues from phones", says: [] },
+		{ permission: "removal", label: "Allow Done and Discard from phones", says: [] },
+	];
+
+	test("every permission has a switch, in one order", () => {
+		expect(PERMISSION_SWITCHES.map(each => each.permission)).toEqual([...PHONE_PERMISSIONS]);
+		const places = PERMISSION_SWITCHES.map(each => view().indexOf(each.label));
+		expect(places.every((place, index) => place > (places[index - 1] ?? -1))).toBe(true);
 	});
 
-	test("Let phones edit files sits under merge conflicts, needs Let phones connect, and is checked once allowed (issue 823)", () => {
-		const box = (markup: string) => /<input[^>]*>(?=<span class="check-text">Let phones edit files<\/span>)/.exec(markup)![0];
-		expect(view().indexOf("Let phones edit files")).toBeGreaterThan(view().indexOf("Let phones resolve merge conflicts"));
-		expect(box(view())).toContain("disabled");
-		expect(box(view({ status: ON }))).not.toMatch(/disabled|checked/);
-		expect(box(view({ status: { ...ON, permissions: { conflicts: false, edit: true, repositories: false, issues: false, removal: false } } }))).toContain("checked");
-		expect(box(view({ status: { ...ON, permissions: { conflicts: true, edit: false, repositories: false, issues: false, removal: false } } }))).not.toContain("checked");
-		expect(view()).toContain("ignored files such as .env included, but not Git&#x27;s own files under .git.");
-	});
-
-	test("Allow making and changing issues sits under adding repositories, needs Let phones connect, and is checked once allowed (issue 1166)", () => {
-		const label = "Allow making and changing issues from phones";
+	test.each(PERMISSION_SWITCHES)("$label needs Let phones connect, and is checked only once that permission is allowed", ({ permission, label, says }) => {
 		const box = (markup: string) => new RegExp(`<input[^>]*>(?=<span class="check-text">${label}</span>)`).exec(markup)![0];
-		expect(view().indexOf(label)).toBeGreaterThan(view().indexOf("Allow adding and removing repositories from phones"));
+		const allowed = (all: boolean, own: boolean) => view({ status: { ...ON, permissions: { conflicts: all, edit: all, repositories: all, issues: all, removal: all, [permission]: own } } });
 		expect(box(view())).toContain("disabled");
 		expect(box(view({ status: ON }))).not.toMatch(/disabled|checked/);
-		expect(box(view({ status: { ...ON, permissions: { ...ON.permissions, issues: true } } }))).toContain("checked");
-		expect(box(view({ status: { ...ON, permissions: { conflicts: true, edit: true, repositories: true, issues: false, removal: true } } }))).not.toContain("checked");
-	});
-
-	test("Allow adding and removing repositories sits under editing files, needs Let phones connect, and is checked once allowed (issue 914)", () => {
-		const label = "Allow adding and removing repositories from phones";
-		const box = (markup: string) => new RegExp(`<input[^>]*>(?=<span class="check-text">${label}</span>)`).exec(markup)![0];
-		expect(view().indexOf(label)).toBeGreaterThan(view().indexOf("Let phones edit files"));
-		expect(box(view())).toContain("disabled");
-		expect(box(view({ status: ON }))).not.toMatch(/disabled|checked/);
-		expect(box(view({ status: { ...ON, permissions: { conflicts: false, edit: false, repositories: true, issues: false, removal: false } } }))).toContain("checked");
-		expect(box(view({ status: { ...ON, permissions: { conflicts: true, edit: true, repositories: false, issues: false, removal: false } } }))).not.toContain("checked");
-		expect(view()).toContain("browse the names of folders in your home folder, hidden ones left out");
-		expect(view()).toContain("It can open terminals in a repository it adds, so turn this off unless you trust every paired phone.");
-	});
-
-	test("Allow Done and Discard comes last, needs Let phones connect, and is checked once allowed (issue 458)", () => {
-		const label = "Allow Done and Discard from phones";
-		const box = (markup: string) => new RegExp(`<input[^>]*>(?=<span class="check-text">${label}</span>)`).exec(markup)![0];
-		expect(view().indexOf(label)).toBeGreaterThan(view().indexOf("Allow adding and removing repositories from phones"));
-		expect(box(view())).toContain("disabled");
-		expect(box(view({ status: ON }))).not.toMatch(/disabled|checked/);
-		expect(box(view({ status: { ...ON, permissions: { conflicts: false, edit: false, repositories: false, issues: false, removal: true } } }))).toContain("checked");
-		expect(box(view({ status: { ...ON, permissions: { conflicts: true, edit: true, repositories: true, issues: false, removal: false } } }))).not.toContain("checked");
+		expect(box(allowed(false, true))).toContain("checked");
+		expect(box(allowed(true, false))).not.toContain("checked");
+		for (const words of says) expect(view()).toContain(words);
 	});
 
 	test("a phone with notifications shows it and Send test, and one without shows neither", () => {

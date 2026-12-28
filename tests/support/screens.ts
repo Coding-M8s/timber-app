@@ -147,8 +147,8 @@ const PLACES: ScreenPlaces = { kept: KEPT_FOLDER, diffs: DIFF_FOLDER, updating: 
 /**
  * The screens whose images in the diffs folder this run has removed. A
  * screen's leftovers from an earlier run are removed at its first comparison
- * only, so a later comparison of the same screen that passes, as the
- * desktop's "two runs in a row" test makes, keeps a first one's failure for CI.
+ * only, so a later comparison of the same screen that passes keeps a first
+ * one's failure for CI.
  */
 const cleared = new Set<string>();
 
