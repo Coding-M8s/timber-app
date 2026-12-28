@@ -56,6 +56,30 @@ const CONTROLS_ON_FIRST_LINE = `document.querySelector(".session-controls").getB
 
 const CONTROLS = [".session-controls .session-shell", ".session-controls .session-state", ".session-controls button:nth-of-type(1)", ".session-controls button:nth-of-type(2)", ".session-controls .session-close"];
 
+/** A right click on an element: whether the webview's own menu was refused. */
+const rightClick = (element: string) => `(() => {
+	const box = ${element}.getBoundingClientRect();
+	return !${element}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 }));
+})()`;
+
+/**
+ * A right click on empty space of a strip: at a point where the strip, or its
+ * chip area, is itself what a press reaches, looked for from the bottom right.
+ * Whether the webview's own menu was refused, or null with no such space.
+ */
+const rightClickEmpty = (strip: number, space: "the strip" | "its chip area") => `(() => {
+	const strip = document.querySelectorAll(".session-strip")[${strip}];
+	const space = ${space === "the strip" ? "strip" : `strip.querySelector(".session-chip-area")`};
+	const box = space.getBoundingClientRect();
+	for (let y = box.bottom - 2; y > box.top; y -= 4) for (let x = box.right - 2; x > box.left; x -= 4) {
+		if (document.elementFromPoint(x, y) === space) return !space.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: x, clientY: y }));
+	}
+	return null;
+})()`;
+
+/** How many menus show once one asked for has had time to open: the pane's opens after an import. */
+const MENUS_SETTLED = `new Promise(resolve => setTimeout(() => resolve(document.querySelectorAll("[role=menu]").length), 200))`;
+
 describe.skipIf(browserPath === null || process.platform === "win32")("session chips in a narrow window", () => {
 	let page: BrowserPage;
 
@@ -220,10 +244,36 @@ describe.skipIf(browserPath === null || process.platform === "win32")("session c
 		expect(two.rows).toBeLessThan(one.rows);
 	}, 30_000);
 
+	test("a right click beside a wrapped line of chips opens no menu (issue 1380)", async () => {
+		expect(await page.evaluate<boolean | null>(rightClickEmpty(0, "its chip area"))).toBe(true);
+		expect(await page.evaluate<number>(MENUS_SETTLED)).toBe(0);
+	});
+
 	test("in a wide window the controls stay at the right of the first line", async () => {
 		await page.resize(1400, 700);
 		await page.until(CONTROLS_ON_FIRST_LINE, "the controls moved up beside the chips");
 		expect(await page.evaluate<string[]>(hidden([".session-add", ...CONTROLS]))).toEqual([]);
+	}, 30_000);
+
+	test("a right click on the empty strip opens no menu, and on a tab or the pane its own (issue 1380)", async () => {
+		/** Waits for the menu that holds `entry`, then closes it. */
+		const menuWith = async (entry: string) => {
+			await page.until(`document.querySelector("[role=menu]")?.textContent.includes(${JSON.stringify(entry)})`, `the menu with ${entry} showed`);
+			await page.press("Escape");
+			await page.until(`document.querySelector("[role=menu]") === null`, "Escape closed the menu");
+		};
+		expect(await page.evaluate<boolean | null>(rightClickEmpty(0, "the strip"))).toBe(true);
+		expect(await page.evaluate<number>(MENUS_SETTLED)).toBe(0);
+		expect(await page.evaluate<boolean>(rightClick(`document.querySelector(".session-chip.selected .session-chip-tab")`))).toBe(true);
+		await menuWith("Close others");
+		expect(await page.evaluate<boolean>(rightClick(`document.querySelector(".terminal-screen .xterm-screen")`))).toBe(true);
+		await menuWith("Paste");
+		// The rename field keeps the webview's menu, for its Copy and Paste.
+		await page.evaluate(`void document.querySelector(".session-chip.selected .session-chip-tab").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))`);
+		await page.until(`document.activeElement?.classList.contains("session-rename")`, "the rename field showed");
+		expect(await page.evaluate<boolean>(rightClick(`document.querySelector(".session-rename")`))).toBe(false);
+		await page.press("Escape");
+		await page.until(`document.querySelector(".session-rename") === null`, "Escape closed the rename field");
 	}, 30_000);
 
 	test("a strip ends with +, with no help button after it, in one pane and in each pane of a split (issue 881)", async () => {
@@ -239,4 +289,11 @@ describe.skipIf(browserPath === null || process.platform === "win32")("session c
 		expect(await page.evaluate<string[]>(afterAdd)).toEqual([add, add]);
 		expect(await page.evaluate<number>(helpButtons)).toBe(0);
 	}, 30_000);
+
+	test("in a split, a right click on the empty part of either pane's strip opens no menu (issue 1380)", async () => {
+		for (const strip of [0, 1]) {
+			expect(await page.evaluate<boolean | null>(rightClickEmpty(strip, "the strip"))).toBe(true);
+			expect(await page.evaluate<number>(MENUS_SETTLED)).toBe(0);
+		}
+	});
 });
