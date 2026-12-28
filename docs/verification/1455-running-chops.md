@@ -45,5 +45,11 @@ over the mock engine.
   `bunx --no-install fallow audit --base origin/main`: passes.
 - Seen by eye beside the approved mock, dark and light, with its own 12, 30, and
   100 sample chops.
+- The first CI run failed tests/desktop-stylesheets.test.ts: the dot's stylesheet was
+  imported by its component, not by styles.css. Fixed, that file with
+  tests/endless-animations.test.ts, tests/chop-card.test.tsx, and
+  tests/chops-panel.test.tsx is 55 pass, 0 fail, and
+  tests/chops-groups-browser.test.ts 13 pass, 0 fail. The same run also failed one
+  test of tests/phone-history-browser.test.ts, which passes here, three times of three.
 - Not tried: the desktop build, a real agent's prompt chop, zsh and fish (not
   installed here), macOS, Windows, a screen reader, and the full suite.

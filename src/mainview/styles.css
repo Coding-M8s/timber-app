@@ -23,6 +23,7 @@
 @import "./components/SidePanelStates.css" layer(components);
 @import "./components/ChopsPanel.css" layer(components);
 @import "./components/ChopRow.css" layer(components);
+@import "./components/ChopRunningDot.css" layer(components);
 @import "./components/ChopTile.css" layer(components);
 @import "./components/ChopCard.css" layer(components);
 @import "./components/ChopEditor.css" layer(components);
