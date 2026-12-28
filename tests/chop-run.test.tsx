@@ -84,7 +84,7 @@ describe("the bytes typed for a chop", () => {
 	});
 
 	test("running in bash: it is told to draw its line again before Enter, only after a bracketed paste", () => {
-		expect(chopRunBytes("make\nmake check", true, true)).toBe(`${bracketedPaste("make\nmake check")}\x1b\x0c\r`);
+		expect(chopRunBytes("make\nmake check", true, true)).toBe(`${bracketedPaste("make\nmake check")}\x1bb\x0c\r`);
 		expect(chopRunBytes("make\nmake check", false, true)).toBe("make\rmake check\r");
 		expect(chopRunBytes("printf 'a\tb'", false, true)).toBeNull();
 	});
