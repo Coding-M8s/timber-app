@@ -4,6 +4,7 @@ import type { Worktree } from "../shared/model";
 import type { PhoneEngine } from "../shared/phone/methods";
 import type { TerminalSession } from "../shared/terminal";
 import type { Workflow, WorkflowList } from "../shared/workflows";
+import { setupThenAgent } from "../shared/setup-wait";
 import { worktreeLabel } from "../mainview/format";
 import { RUN_SETUP_FOLDER_MISSING } from "../mainview/setup-format";
 import { type DefaultAgentWords, describeWorkflowAgent } from "../mainview/workflows-panel-format";
@@ -126,29 +127,52 @@ export interface WorkflowRunInput {
 	setup: boolean;
 }
 
-/** How Run ended: the session to open, an agent that waits for setup, which the page keeps waiting (`followSetup`), or why it stopped and whether setup had started by then, so it is not run again with the next press. */
+/** How Run ended: the session to open, with notes for what did not start and an agent that waits for setup, which the page keeps waiting (`followSetup`), or why it stopped and whether setup had started by then, so it is not run again with the next press. */
 export type WorkflowRun =
-	| { outcome: "started"; session: TerminalSession; waiting: WaitingAgent | null }
+	| { outcome: "started"; session: TerminalSession; notes: string[]; waiting: WaitingAgent | null }
 	| { outcome: "not-started"; message: string; setupStarted: boolean };
 
 /**
  * Starts a workflow on a worktree that is there already: its setup scripts
  * when they are on, then its agent, as New worktree does after `timber new`.
- * Setup that does not start ends the run, so the agent never starts in a
- * worktree that is not ready. An agent that waits for setup
- * (`wait_for_setup`) is handed back to wait.
+ * Setup that does not start holds no agent back (issue 1406), and a note says
+ * so. An agent that waits for setup (`wait_for_setup`) is handed back to wait.
  */
 export async function runWorkflow(engine: Pick<PhoneEngine, "openTerminal" | "readSetupWait">, input: WorkflowRunInput): Promise<WorkflowRun> {
 	const { repository, worktree, workflow, fallback, setup } = input;
 	const { name, start } = startOf(workflowStart(workflow, fallback), workflow.name);
-	const scripts = setup ? await openSetup(engine, repository, worktree.path, workflow.name) : null;
-	if (scripts?.outcome === "not-opened") return { outcome: "not-started", message: `Setup did not start: ${scripts.message}`, setupStarted: false };
-	const session = scripts?.session ?? null;
-	if (start === null) return session === null ? { outcome: "not-started", message: "Nothing was started.", setupStarted: false } : { outcome: "started", session, waiting: null };
-	if (session !== null && await agentWaits(engine, repository, workflow.name)) {
-		return { outcome: "started", session, waiting: { agent: name, start, repository, worktree: worktree.path, label: worktreeLabel(worktree), setup: session } };
+	let scripts: TerminalSession | null = null;
+	let agent: TerminalSession | null = null;
+	let waiting: WaitingAgent | null = null;
+	let setupProblem: string | null = null;
+	let agentProblem: string | null = null;
+	await setupThenAgent({
+		openSetup: !setup ? null : async () => {
+			const opened = await openSetup(engine, repository, worktree.path, workflow.name);
+			if (opened.outcome === "opened") scripts = opened.session;
+			else setupProblem = opened.message;
+			return scripts;
+		},
+		hold: start === null ? null : {
+			waits: () => agentWaits(engine, repository, workflow.name),
+			until: session => {
+				waiting = { agent: name, start, repository, worktree: worktree.path, label: worktreeLabel(worktree), setup: session };
+			},
+		},
+		start: async () => {
+			if (start === null) return;
+			const opened = await openTerminalIn(engine, repository, worktree.path, start);
+			if (opened.outcome === "opened") agent = opened.session;
+			else agentProblem = opened.message;
+		},
+	});
+	const session: TerminalSession | null = agent ?? scripts;
+	if (session !== null && agentProblem === null) {
+		return { outcome: "started", session, notes: setupProblem === null ? [] : [`Setup did not start in ${worktreeLabel(worktree)}: ${setupProblem}`], waiting };
 	}
-	const opened = await openTerminalIn(engine, repository, worktree.path, start);
-	if (opened.outcome === "opened") return { outcome: "started", session: opened.session, waiting: null };
-	return { outcome: "not-started", message: `The agent did not start: ${opened.message}${session === null ? "" : " Setup is running in its own terminal."}`, setupStarted: session !== null };
+	const problems = [
+		setupProblem === null ? null : `Setup did not start: ${setupProblem}`,
+		agentProblem === null ? null : `The agent did not start: ${agentProblem}${scripts === null ? "" : " Setup is running in its own terminal."}`,
+	].filter(problem => problem !== null);
+	return { outcome: "not-started", message: problems.join("\n") || "Nothing was started.", setupStarted: scripts !== null };
 }

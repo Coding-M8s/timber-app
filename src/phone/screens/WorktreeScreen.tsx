@@ -6,7 +6,7 @@ import type { PullRequestList } from "../../shared/pull-requests";
 import type { TerminalSession } from "../../shared/terminal";
 import { describeSessionState, describeShownStatus } from "../../shared/session-status";
 import type { PhoneAppearance } from "../appearance";
-import type { WaitingAgent } from "../action-plan";
+import type { NewWorktreeRun } from "../action-plan";
 import type { TerminalDevice } from "../platform";
 import { SESSION_CLOSED_NOTE, isRead, isUnread, sessionKindLabel, sessionStatus, sessionsIn, statusClass, syncMarkList, worktreeName } from "../phone-format";
 import { TAB_LABELS } from "../../mainview/shell";
@@ -86,8 +86,8 @@ export interface WorktreeScreenProps {
 	onRemoved: () => void;
 	/** This repository's pull requests, as the Workspace list has them (issue 819). Undefined before the first read. */
 	pullRequests?: PullRequestList | undefined;
-	/** An agent that waits for setup started here (issue 918): the page keeps the wait. */
-	onWaiting: (waiting: WaitingAgent) => void;
+	/** A workflow was started here (issue 918): the page shows its notes and keeps its agent's wait for setup, if it has one, as after New worktree. */
+	onWorkflowStarted: (run: Pick<NewWorktreeRun, "notes" | "waiting">) => void;
 	/** Go to New worktree with this workflow picked. */
 	onNewWorktree: (workflow: string) => void;
 	/** The tab to open on, when a row's pull request or its sessions were pressed, or New worktree goes back to Workflows. Without it, the one last shown. */
@@ -109,7 +109,7 @@ export interface WorktreeScreenProps {
  * with a note. More, at the end of the tabs, opens the other views of the desktop's side panel (issue 916).
  */
 export function WorktreeScreen(props: WorktreeScreenProps) {
-	const { engine, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onNewBranch, onRemoved, onWaiting, onNewWorktree, onOpenElsewhere, onSession, snoozed, pullRequests, recentFiles, drafts, removing = false } = props;
+	const { engine, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onNewBranch, onRemoved, onWorkflowStarted, onNewWorktree, onOpenElsewhere, onSession, snoozed, pullRequests, recentFiles, drafts, removing = false } = props;
 	const { place, start } = useStart(props);
 	const [tab, setTab] = useState<WorktreeTab>(start.tab);
 	const { shownSession, closedNote, open, fresh, started, opened, closeShown } = useShownSession(props, start.session, place);
@@ -132,7 +132,7 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 	const views = useViewsSheet(setTab);
 
 	const over = screenOver({ engine, repository, worktree, status, reloadTick, appearance, device, drafts, onReload, shownSession, fresh, close: closeShown, changes, files, commit, onChanges, onBranch: branch.open, place, ...fileDiff });
-	const panels = () => tabPanels({ engine, repository, worktree, sessions, closedNote, connected: status !== "not-connected", open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, ...lists, onWaiting, onNewWorktree, onOpenElsewhere, place, drafts, woken: onSession, snoozed: snoozed === true });
+	const panels = () => tabPanels({ engine, repository, worktree, sessions, closedNote, connected: status !== "not-connected", open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, ...lists, onWorkflowStarted, onNewWorktree, onOpenElsewhere, place, drafts, woken: onSession, snoozed: snoozed === true });
 	// The Branch sheet is drawn over whichever screen is shown, and stays when the session under it is closed on the desktop.
 	return (
 		<>
@@ -237,13 +237,13 @@ function tabPanels(view: {
 	chops: Chops;
 	bots: BotsState;
 	workflows: Workflows;
-	onWaiting: (waiting: WaitingAgent) => void;
+	onWorkflowStarted: (run: Pick<NewWorktreeRun, "notes" | "waiting">) => void;
 	onNewWorktree: (workflow: string) => void;
 	onOpenElsewhere: (session: TerminalSession) => void;
 	place: PlaceKeeper;
 	drafts: FileDrafts;
 }): Record<WorktreeTab, ReactNode> {
-	const { engine, repository, worktree, sessions, closedNote, connected, open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, chops, bots, workflows, onWaiting, onNewWorktree, onOpenElsewhere, place: kept, drafts, woken, snoozed } = view;
+	const { engine, repository, worktree, sessions, closedNote, connected, open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, chops, bots, workflows, onWorkflowStarted, onNewWorktree, onOpenElsewhere, place: kept, drafts, woken, snoozed } = view;
 	const place = { repository: repository.path, worktree: worktree.path };
 	const conflictActions = {
 		allowed: conflicts.allowed,
@@ -263,7 +263,7 @@ function tabPanels(view: {
 		files: <FilesPanel files={files} icons={icons} />,
 		chops: <ChopsPanel engine={engine} repository={repository} worktree={worktree} sessions={sessions} chops={chops} onSession={opened} />,
 		bots: <BotsPanel bots={bots} sessions={sessions.filter(session => repository.worktrees.some(each => each.id === session.worktree))} onOpenSession={session => session.worktree === worktree.id ? open(session.id) : onOpenElsewhere(session)} />,
-		workflows: <WorkflowsPanel engine={engine} repository={repository} worktree={worktree} workflows={workflows} onSession={opened} onWaiting={onWaiting} onNewWorktree={onNewWorktree} />,
+		workflows: <WorkflowsPanel engine={engine} repository={repository} worktree={worktree} workflows={workflows} onSession={opened} onWorkflowStarted={onWorkflowStarted} onNewWorktree={onNewWorktree} />,
 		"pull-request": <PullRequestPanel worktree={worktree} list={pullRequests} pull={pull} />,
 	};
 }

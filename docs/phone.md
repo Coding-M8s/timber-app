@@ -1200,7 +1200,8 @@ No command text is written in `src/phone/`. The pure plan is
   and the line says the agent did not start because the connection to the
   desktop closed, and to start it from the desktop. Every ending stops the
   listener. A failed tag, setup, agent, or shell is a note on Workspace; the
-  worktree stays.
+  worktree stays. Setup that does not start holds no agent back, with
+  `wait_for_setup` too (issue 1406).
 - **Errors.** A bad name or a refusal shows Timber's words under the field in
   use: Name, or the issue or branch picked (issue 821). A failure after the worktree was made tags it, starts nothing, and
   says the worktree was created. A call with no answer says it may still have
@@ -4655,8 +4656,11 @@ and editing workflows stays on the desktop.
   setup when Timber's `wait_for_setup` says so for that workflow, as after New
   worktree: only while the page stays open and connected, which the step says.
   What came of the wait shows on Workspace, with the other waits, while the
-  setup's terminal opens. The session opens on
-  the phone, and the desktop has it at once, since it is the desktop's own.
+  setup's terminal opens. Setup that does not start holds no agent back, with
+  `wait_for_setup` too (issue 1406): the agent starts and its session opens,
+  and a note on Workspace says setup did not start in the worktree. The
+  session opens on the phone, and the desktop has it at once, since it is the
+  desktop's own.
 - **New worktree** opens the New worktree screen with the workflow picked. The
   screen has the desktop's Workflow field, also without the view, and passes
   the pick to `timber new` or `timber open`, to setup, and to the agent. A

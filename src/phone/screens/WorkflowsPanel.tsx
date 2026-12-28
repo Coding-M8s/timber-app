@@ -3,7 +3,7 @@ import type { Repository, Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import type { TerminalSession } from "../../shared/terminal";
 import { describeWorkflowAgent, workflowsPanelModel } from "../../mainview/workflows-panel-format";
-import type { ActionOutcome, WaitingAgent } from "../action-plan";
+import type { ActionOutcome, NewWorktreeRun } from "../action-plan";
 import { useBackCloses } from "../use-back-closes";
 import { useKeepPlace } from "../use-keep-place";
 import { usePull } from "../use-pull";
@@ -19,8 +19,8 @@ export interface WorkflowsPanelProps {
 	workflows: Workflows;
 	/** A session started here: the page puts it in its list and opens its terminal. */
 	onSession: (session: TerminalSession) => void;
-	/** An agent that waits for the setup just started: the page keeps the wait, as after New worktree. */
-	onWaiting: (waiting: WaitingAgent) => void;
+	/** A workflow was started here (issue 918): the page shows its notes and keeps its agent's wait for setup, if it has one, as after New worktree. */
+	onWorkflowStarted: (run: Pick<NewWorktreeRun, "notes" | "waiting">) => void;
 	/** Go to New worktree with this workflow picked. */
 	onNewWorktree: (workflow: string) => void;
 }
@@ -29,7 +29,7 @@ export interface WorkflowsPanelProps {
  * The Workflows view (issue 918): the repository's named workflows as the desktop's side panel lists them, each to
  * start on this worktree or in a new one. Adding and editing them stays on the desktop.
  */
-export function WorkflowsPanel({ engine, repository, worktree, workflows, onSession, onWaiting, onNewWorktree }: WorkflowsPanelProps) {
+export function WorkflowsPanel({ engine, repository, worktree, workflows, onSession, onWorkflowStarted, onNewWorktree }: WorkflowsPanelProps) {
 	const { read, refresh, scrollTop } = workflows;
 	const scroller = useRef<HTMLDivElement>(null);
 	const { pull, touch } = usePull(scroller, refresh);
@@ -56,7 +56,7 @@ export function WorkflowsPanel({ engine, repository, worktree, workflows, onSess
 				{listed !== null && <WorkflowRows listed={listed} onStart={name => setChosen(pickedWorkflow(listed, name))} onNewWorktree={onNewWorktree} onRetry={refresh} />}
 			</div>
 			{chosen !== null && (
-				<WorkflowSheet engine={engine} repository={repository} worktree={worktree} chosen={chosen} onSession={onSession} onWaiting={onWaiting} onCancel={close} onRunning={now => { running.current = now; }} />
+				<WorkflowSheet engine={engine} repository={repository} worktree={worktree} chosen={chosen} onSession={onSession} onWorkflowStarted={onWorkflowStarted} onCancel={close} onRunning={now => { running.current = now; }} />
 			)}
 		</>
 	);
@@ -95,7 +95,7 @@ export function WorkflowRows({ listed, onStart, onNewWorktree, onRetry }: { list
 	);
 }
 
-interface WorkflowSheetProps extends Pick<WorkflowsPanelProps, "engine" | "repository" | "worktree" | "onSession" | "onWaiting"> {
+interface WorkflowSheetProps extends Pick<WorkflowsPanelProps, "engine" | "repository" | "worktree" | "onSession" | "onWorkflowStarted"> {
 	/** The workflow as it was listed when its button was tapped. */
 	chosen: PickedWorkflow;
 	onCancel: () => void;
@@ -108,7 +108,7 @@ const readAgain = (engine: PhoneEngine, repository: string, name: string): Promi
 	readRepositoryWorkflows(engine, repository).then(listed => pickedWorkflow(listed, name), () => null);
 
 /** What the sheet shows, and running it. A run that stopped reads the workflow again, so the steps are the ones of now, and leaves setup off once it has started. */
-function useWorkflowRun({ engine, repository, worktree, chosen, onSession, onWaiting, onCancel, onRunning }: WorkflowSheetProps) {
+function useWorkflowRun({ engine, repository, worktree, chosen, onSession, onWorkflowStarted, onCancel, onRunning }: WorkflowSheetProps) {
 	// `version` draws a new sheet after a run that stopped, so Run waits again before it takes a press.
 	const [shown, setShown] = useState({ picked: chosen, version: 0 });
 	const [setup, setSetup] = useState(true);
@@ -135,7 +135,7 @@ function useWorkflowRun({ engine, repository, worktree, chosen, onSession, onWai
 		if (ended.outcome === "not-started") return stopped(ended);
 		mark(false);
 		onCancel();
-		if (ended.waiting !== null) onWaiting(ended.waiting);
+		onWorkflowStarted(ended);
 		onSession(ended.session);
 	};
 	return { ...shown, setup, setSetup, running, outcome, run };

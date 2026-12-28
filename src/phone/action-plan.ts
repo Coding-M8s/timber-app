@@ -2,7 +2,7 @@ import { messageOf } from "../shared/error-message";
 import type { BranchSuggestion, NewWorktreeRequest, OpenWorktreeRequest, ReportedWorktree, Worktree } from "../shared/model";
 import type { PhoneEngine } from "../shared/phone/methods";
 import { PHONE_COLS, PHONE_ROWS } from "../shared/phone/action-params";
-import { waitsForSetup, setupExitOf, setupWaitReason } from "../shared/setup-wait";
+import { waitsForSetup, setupExitOf, setupThenAgent, afterSetup } from "../shared/setup-wait";
 import type { OpenTerminalRequest, TerminalSession } from "../shared/terminal";
 import type { AgentId } from "../shared/agent-registry";
 import type { SessionStarts } from "../shared/session-starts";
@@ -223,9 +223,10 @@ export function followSetup(engine: Pick<PhoneEngine, "onTerminalChanged" | "lis
 	const stop = watchSession(engine, waiting.setup, code => {
 		if (over) return;
 		over = true;
-		const reason = setupWaitReason(code);
-		if (reason !== null) return say([describeAgentHeldBack(waiting.agent, waiting.label, reason)], false);
-		void openTerminalIn(engine, waiting.repository, waiting.worktree, waiting.start).then(opened => say(opened.outcome === "opened" ? [] : [`${sentenceStart(waiting.agent)} did not start in ${waiting.label}: ${opened.message}`], false));
+		afterSetup(code, {
+			heldBack: reason => say([describeAgentHeldBack(waiting.agent, waiting.label, reason)], false),
+			start: () => void openTerminalIn(engine, waiting.repository, waiting.worktree, waiting.start).then(opened => say(opened.outcome === "opened" ? [] : [`${sentenceStart(waiting.agent)} did not start in ${waiting.label}: ${opened.message}`], false)),
+		});
 	});
 	return () => {
 		stop();
@@ -317,10 +318,11 @@ type Engine455 = Pick<PhoneEngine, "newWorktree" | "openWorktree" | "setWorktree
  * a listed branch, `input.branch`, which says in a note when the branch already
  * had its worktree); when it made the
  * worktree, its tag; then setup if it is on and Timber left it to run; then
- * the agent or the shell, only in a worktree this run made. An agent that
- * waits for setup (`wait_for_setup`, read with `readSetupWait`) starts once the
- * setup session has ended with exit code 0, and otherwise does not start, and
- * a note says why. `say` hears the step it is on.
+ * the agent or the shell, only in a worktree this run made. Setup that does
+ * not start holds nothing back, and a note says so. An agent that waits for
+ * setup (`wait_for_setup`, read with `readSetupWait`) is handed back to start
+ * once the setup session has ended with exit code 0 (`followSetup`). `say`
+ * hears the step it is on.
  */
 export async function runNewWorktree(engine: Engine455, input: NewWorktreeInput, say: (step: NewWorktreeProgress) => void = () => {}): Promise<NewWorktreeRun> {
 	say("creating");
@@ -348,12 +350,8 @@ async function afterNew(engine: Engine455, input: NewWorktreeInput, result: Extr
 	const made = result.worktree;
 	const notes: string[] = [];
 	notes.push(...await tagOrExplain(engine, input, result, say));
-	const setup = input.setup && result.setupSkipped ? await startSetup(engine, input, made, say) : null;
-	notes.push(...noteOf(setup?.note ?? null));
-	// An agent or a shell starts only in a worktree this run made, as on the desktop.
-	const started = result.created && input.start.kind !== "none" ? await startAfter(engine, input, made, setup?.session ?? null, say) : { note: null, waiting: null };
-	notes.push(...noteOf(started.note));
-	return { problem: null, changed: true, notes, waiting: started.waiting, made: made.path };
+	const started = await startSessions(engine, input, result, say);
+	return { problem: null, changed: true, notes: [...notes, ...started.notes], waiting: started.waiting, made: made.path };
 }
 
 /** A new worktree gets its tag; one that was already there gets nothing, and a branch says so. Notes for what did not happen. */
@@ -365,22 +363,35 @@ async function tagOrExplain(engine: Engine455, input: NewWorktreeInput, result: 
 /** A note as a list of none or one, to add to the notes. */
 const noteOf = (note: string | null): string[] => note === null ? [] : [note];
 
-/** Starts setup in the worktree: its session, or a note for why it did not start. */
-async function startSetup(engine: Engine455, input: NewWorktreeInput, made: ReportedWorktree, say: (step: NewWorktreeProgress) => void): Promise<{ session: TerminalSession | null; note: string | null }> {
-	say("setup");
-	const opened = await openSetup(engine, input.repository, made.path, input.workflow);
-	return opened.outcome === "opened" ? { session: opened.session, note: null } : { session: null, note: `Setup did not start: ${opened.message}` };
-}
-
-/** Starts the chosen agent or shell. A note when it did not start. An agent that waits for setup is handed back to wait, not started. */
-async function startAfter(engine: Engine455, input: NewWorktreeInput, made: ReportedWorktree, setup: TerminalSession | null, say: (step: NewWorktreeProgress) => void): Promise<{ note: string | null; waiting: WaitingAgent | null }> {
-	const { name, start } = startOf(input.start, input.workflow);
-	if (start !== null && setup !== null && await agentWaits(engine, input.repository, input.workflow)) {
-		return { note: null, waiting: { agent: name, start, repository: input.repository, worktree: made.path, label: made.branch ?? made.path, setup } };
-	}
-	say("starting");
-	const opened = await openTerminalIn(engine, input.repository, made.path, start ?? {});
-	return { note: opened.outcome === "opened" ? null : `${sentenceStart(name)} did not start: ${opened.message}`, waiting: null };
+/** Setup, then the chosen agent or shell. Notes for what did not start, and an agent that waits for setup, handed back to wait and not started. */
+async function startSessions(engine: Engine455, input: NewWorktreeInput, result: Extract<Awaited<ReturnType<PhoneEngine["newWorktree"]>>, { outcome: "succeeded" }>, say: (step: NewWorktreeProgress) => void): Promise<{ notes: string[]; waiting: WaitingAgent | null }> {
+	const made = result.worktree;
+	const notes: string[] = [];
+	let waiting: WaitingAgent | null = null;
+	// An agent or a shell starts only in a worktree this run made, as on the desktop.
+	const { name, start } = result.created && input.start.kind !== "none" ? startOf(input.start, input.workflow) : { name: null, start: null };
+	await setupThenAgent({
+		openSetup: !(input.setup && result.setupSkipped) ? null : async () => {
+			say("setup");
+			const opened = await openSetup(engine, input.repository, made.path, input.workflow);
+			if (opened.outcome === "opened") return opened.session;
+			notes.push(`Setup did not start: ${opened.message}`);
+			return null;
+		},
+		hold: name === null || start === null ? null : {
+			waits: () => agentWaits(engine, input.repository, input.workflow),
+			until: setup => {
+				waiting = { agent: name, start, repository: input.repository, worktree: made.path, label: made.branch ?? made.path, setup };
+			},
+		},
+		start: async () => {
+			if (name === null) return;
+			say("starting");
+			const opened = await openTerminalIn(engine, input.repository, made.path, start ?? {});
+			if (opened.outcome !== "opened") notes.push(`${sentenceStart(name)} did not start: ${opened.message}`);
+		},
+	});
+	return { notes, waiting };
 }
 
 /** What a request asks the desktop to start in place of a shell: a saved agent or multiplexer, a typed command, or a workflow's agent. */

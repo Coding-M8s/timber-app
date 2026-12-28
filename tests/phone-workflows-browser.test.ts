@@ -127,6 +127,57 @@ describe.skipIf(browserPath === null)("workflows on the phone", () => {
 		]);
 	});
 
+	test("setup that does not start still opens the agent, and Workspace says so until a later start goes through (issue 1406)", async () => {
+		const answers: OpenTerminalResult[] = [];
+		const handlers: PhoneHandlers = {
+			...otherReads, listRepositories: async () => [repository], listTerminals: async () => [],
+			readTerminal: async () => ({ data: "", seq: 0, cols: 80, rows: 24 }),
+			listWorkflows: async () => ({ ok: true, workflows: [{ name: "review", description: null, agent: { kind: "command", command: "claude", args: [] } }] }),
+			readChopOptions: async () => ({ use: true, arrangement: { favorites: [], rest: [] }, newAgent: { name: "Prober", reason: null } }),
+			openTerminal: async () => answers.shift()!,
+		};
+		const desktop = startBridge({ handlers });
+		desktop.pairing.setEnabled(true);
+		usePhone(await openPhonePage(desktop.link()));
+		await onScreen("confirm");
+		await tap(".button-main");
+		await phone!.until(`document.querySelector("[data-worktree-path='${SAMPLE}'] button[data-worktree]")`, "the worktree showed");
+		const open = async () => {
+			await tap(`[data-worktree-path="${SAMPLE}"] button[data-worktree]`);
+			await onScreen("worktree");
+		};
+		const refused: OpenTerminalResult = { outcome: "failed", message: "No terminal." };
+		const agent: OpenTerminalResult = { outcome: "opened", session: session("a1", "agent", "review") };
+		const run = async (...next: OpenTerminalResult[]) => {
+			answers.push(...next);
+			await startHere("review");
+			await press();
+			await onScreen("terminal");
+		};
+		const toWorkspace = async () => {
+			await tap("[data-screen=terminal] .back");
+			await onScreen("worktree");
+			await tap("[data-screen=worktree] .back");
+			await onScreen("workspace");
+		};
+		const notes = () => texts("[data-note=new-worktree]");
+
+		await open();
+		await openWorkflows();
+		await run(refused, agent);
+		await toWorkspace();
+		expect(await notes()).toEqual(["Setup did not start in main: No terminal."]);
+
+		// A later start that goes through replaces the note of the one before it, before Workspace is left.
+		await open();
+		await run(refused, agent);
+		await tap("[data-screen=terminal] .back");
+		await onScreen("worktree");
+		await run({ outcome: "opened", session: session("s2", "terminal", "Setup") }, { outcome: "opened", session: session("a2", "agent", "review") });
+		await toWorkspace();
+		expect(await notes()).toEqual([]);
+	});
+
 	test("in the demo, a workflow starts here or goes to New worktree, whose Back returns to the list, and the back gesture closes the sheet", async () => {
 		await demoWorktree();
 		await openWorkflows();

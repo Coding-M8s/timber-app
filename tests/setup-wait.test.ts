@@ -3,7 +3,7 @@ import { createMockEngine } from "../src/mainview/engine/mock";
 import { agentAfterSetupNote, describeAgentHeldBack, sessionAgentLabel } from "../src/mainview/setup-format";
 import { hasStatusMark, shownStatus } from "../src/shared/session-status";
 import { createAppStore } from "../src/mainview/store/store";
-import { STARTS_BESIDE, agentStartsByItself, foundNames, readEffectiveWith, readSetupWaitWith, setupWaitOf, waitsForSetup, setupExitOf, setupWaitReason } from "../src/shared/setup-wait";
+import { STARTS_BESIDE, agentStartsByItself, foundNames, readEffectiveWith, readSetupWaitWith, setupWaitOf, waitsForSetup, setupExitOf, setupWaitReason, setupThenAgent, afterSetup } from "../src/shared/setup-wait";
 import type { TimberValues } from "../src/shared/timber-config";
 import { until } from "./support/runtime";
 
@@ -53,7 +53,6 @@ describe("whether an agent waits for setup (issue 527)", () => {
 		expect(setupWaitReason(0)).toBeNull();
 		expect(setupWaitReason(2)).toBe("setup ended with exit code 2");
 		expect(setupWaitReason(null)).toBe("setup was closed or stopped before it finished");
-		expect(setupWaitReason(undefined)).toBe("setup did not start");
 		expect(sessionAgentLabel({ kind: "saved", name: "Codex" })).toBe("Codex");
 		expect(sessionAgentLabel({ kind: "workflow", workflow: "review" })).toBe("the review workflow's agent");
 		// An agent picked in place of the workflow's is named as itself (issue 769).
@@ -74,8 +73,45 @@ describe("whether an agent waits for setup (issue 527)", () => {
 		expect(setupExitOf({ state: running, endedSetup: ended(0) })).toBe(0);
 		expect(setupExitOf({ state: running, endedSetup: ended(1) })).toBe(1);
 		expect(setupExitOf({ state: running, endedSetup: ended(null) })).toBeNull();
-		expect(setupWaitReason(setupExitOf({ state: running, endedSetup: ended(null) }))).toBe("setup was closed or stopped before it finished");
+		expect(setupWaitReason(setupExitOf({ state: running, endedSetup: ended(null) }) as number | null)).toBe("setup was closed or stopped before it finished");
 		expect(setupExitOf({ state: { kind: "exited", exitCode: 5, signal: null }, endedSetup: ended(0) })).toBe(0);
+	});
+});
+
+describe("setup, then the agent (issue 1406)", () => {
+	/** `setup` is how setup ended, "none" when there is none to run, or "not-started". `hold` is what `waits` answers, or null for nothing to hold back. */
+	const endings: [name: string, setup: "none" | "not-started" | number | null, hold: boolean | null, steps: string[]][] = [
+		["no setup", "none", true, ["start"]],
+		["setup that does not start, beside", "not-started", false, ["rule", "setup", "start"]],
+		["setup that does not start, waiting", "not-started", true, ["rule", "setup", "start"]],
+		["setup with nothing to hold back", 1, null, ["setup", "start"]],
+		["an agent that does not wait", 1, false, ["rule", "setup", "start"]],
+		["setup that succeeds", 0, true, ["rule", "setup", "until", "start"]],
+		["setup that fails", 1, true, ["rule", "setup", "until", "held: setup ended with exit code 1"]],
+		["setup that is closed or stopped", null, true, ["rule", "setup", "until", "held: setup was closed or stopped before it finished"]],
+	];
+
+	test.each(endings)("%s", async (_name, setup, hold, expected) => {
+		const steps: string[] = [];
+		const start = () => void steps.push("start");
+		await setupThenAgent({
+			openSetup: setup === "none" ? null : async () => {
+				steps.push("setup");
+				return setup === "not-started" ? null : { ended: setup };
+			},
+			hold: hold === null ? null : {
+				waits: async () => {
+					steps.push("rule");
+					return hold;
+				},
+				until: ({ ended }) => {
+					steps.push("until");
+					afterSetup(ended, { start, heldBack: reason => void steps.push(`held: ${reason}`) });
+				},
+			},
+			start,
+		});
+		expect(steps).toEqual(expected);
 	});
 });
 
@@ -217,6 +253,23 @@ describe("starting setup and an agent in a new worktree on the mock engine", () 
 		expect(store.startSessionsIn(TIMBER, { id: worktree.id, path: worktree.path, branch: worktree.branch }, { setup: true, agent: { kind: "saved", name: "Codex" } })).toBe(true);
 		expect(await until(() => fresh().some(session => session.kind === "agent"))).toBe(true);
 		expect(fresh().find(session => session.name === "Setup")).toMatchObject({ kind: "terminal", state: { kind: "running" }, endedSetup: { exitCode: 0 } });
+	});
+
+	test("with wait_for_setup, setup that does not start holds no agent back, and the pane says why it did not (issue 1406)", async () => {
+		const engine = createMockEngine();
+		engine.setTimberConfig(TIMBER, { agent: launcher(true) });
+		const { openTerminal } = engine;
+		engine.openTerminal = async request => request.timberWorktreeSetup === undefined ? openTerminal(request) : { outcome: "failed", message: "No terminal." };
+		const store = createAppStore(engine, () => () => {});
+		store.start();
+		await settle();
+		const worktree = store.getState().repositories.find(candidate => candidate.path === TIMBER)!.worktrees.find(candidate => candidate.branch === FEATURE_BRANCH)!;
+		const before = new Set(store.getState().terminals.map(session => session.id));
+		const agents = () => store.getState().terminals.filter(session => !before.has(session.id) && session.worktree === worktree.id && session.kind === "agent");
+		expect(store.startSessionsIn(TIMBER, { id: worktree.id, path: worktree.path, branch: worktree.branch }, { setup: true, agent: { kind: "saved", name: "Codex" } })).toBe(true);
+		expect(await until(() => agents().length === 1)).toBe(true);
+		expect(store.getState().terminalProblem).toMatchObject({ agent: "Setup", message: "No terminal." });
+		expect(store.getState().toasts.map(toast => toast.text).filter(text => text.startsWith("Codex"))).toEqual([]);
 	});
 
 	test("with wait_for_setup, closing setup while it runs starts no agent", async () => {

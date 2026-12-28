@@ -141,14 +141,14 @@ describe("Create worktree", () => {
 	test("tags, runs setup beside an agent that does not wait, and starts the agent", async () => {
 		const { engine, calls } = fake(succeeded());
 		expect(await runNewWorktree(engine, input)).toEqual({ problem: null, changed: true, notes: [], waiting: null, made: made.path });
-		expect(calls).toEqual(["new", "tag:review", "setup", "rule", "agent:Codex"]);
+		expect(calls).toEqual(["new", "tag:review", "rule", "setup", "agent:Codex"]);
 	});
 
 	test("an agent that waits for setup is handed back, not waited for: the run ends at once with the wait", async () => {
 		const { engine, calls, listeners } = fake(succeeded(), { rule: waits });
 		const steps: string[] = [];
 		const run = await runNewWorktree(engine, input, step => steps.push(step));
-		expect(calls).toEqual(["new", "tag:review", "setup", "rule"]);
+		expect(calls).toEqual(["new", "tag:review", "rule", "setup"]);
 		expect(run).toMatchObject({ problem: null, changed: true, notes: [], waiting: { agent: "Codex", repository: repository.path, worktree: made.path, label: "new" } });
 		expect(steps).toEqual(["creating", "tagging", "setup"]);
 		expect(listeners.size).toBe(0);
@@ -229,7 +229,7 @@ describe("Open worktree, for an existing branch (issue 821)", () => {
 	test("a worktree it made is tagged, gets setup beside the agent, and the agent, as for a new one, and never goes through timber new", async () => {
 		const { engine, calls, opened } = fake(succeeded());
 		expect(await runNewWorktree(engine, branchInput)).toEqual({ problem: null, changed: true, notes: [], waiting: null, made: made.path });
-		expect(calls).toEqual(["open", "tag:review", "setup", "rule", "agent:Codex"]);
+		expect(calls).toEqual(["open", "tag:review", "rule", "setup", "agent:Codex"]);
 		expect(opened).toEqual([{ repository: repository.path, selector: "origin/foo" }]);
 	});
 

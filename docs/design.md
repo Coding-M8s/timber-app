@@ -4776,7 +4776,8 @@ plan, has a "Race" box.
   say `wait_for_setup = true` (the workflow's agent table, else `[agent]`,
   also for an agent picked in place of the workflow's), the agent starts only once setup ended with exit code 0; after a failed or
   closed setup it does not start, and a toast says why and to use Run setup
-  and then the "+" menu. The footer says which: "without waiting for
+  and then the "+" menu. Setup that does not start holds no agent back
+  (issue 1406): the agent starts, and the pane says setup did not. The footer says which: "without waiting for
   setup", "once setup succeeds, as wait_for_setup asks", or, before the
   settings are read, both ways (issue 527). An agent that was not found is marked "(not
   found)", or "(cannot start)" for a relative path or a batch file on

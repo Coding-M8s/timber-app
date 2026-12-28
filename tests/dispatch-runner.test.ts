@@ -242,6 +242,24 @@ describe("setup, then the agent", () => {
 		expect((await scene.state()).failures).toEqual([]);
 	});
 
+	test("setup that does not start holds no agent back, also with wait_for_setup, and the failure says so (issue 1406)", async () => {
+		const scene = setUp({ results: skipped, wait: waits, open: request => request.timberWorktreeSetup === undefined ? undefined : { outcome: "failed", message: "No terminal." } });
+		await scene.dispatch(issue("51"));
+		await settle();
+		expect(scene.opened.map(request => request.agent)).toEqual([undefined, "Codex"]);
+		expect((await scene.state()).failures).toMatchObject([{ kind: "setup", message: "No terminal.", worktree: pathOf("51") }]);
+	});
+
+	test("a setup closed while the agent waits holds it back", async () => {
+		const scene = setUp({ results: skipped, wait: waits });
+		await scene.dispatch(issue("51"));
+		await settle();
+		scene.runner.terminalChanged({ id: "s1", session: null });
+		await settle();
+		expect((await scene.state()).failures).toMatchObject([{ kind: "held-back", message: "setup was closed or stopped before it finished" }]);
+		expect(scene.opened).toHaveLength(1);
+	});
+
 	test("an agent that cannot start says why", async () => {
 		const scene = setUp({ open: () => ({ outcome: "not-configured", message: "Codex is gone." }) });
 		await scene.dispatch(issue("51"));
