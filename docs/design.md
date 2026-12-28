@@ -3441,6 +3441,20 @@ plan, has a "Race" box.
   Write: src/a.ts", in the tooltip. Beside the shown agent's state, a button
   such as "4 tasks" opens the list of its tasks as a tree, each with its
   state, progress, title, and message.
+- "Run a command" (issue 1472), a field in the fixed width font and Run, sits
+  at the top of the "+" menu, above its entries, for a command typed there.
+  Enter or Run starts it in a new terminal in the person's shell, so aliases
+  work, closes the menu, and gives the terminal the keyboard. The session is
+  named after the command, stays a shell once the command ends, and is not
+  saved as a chop. The limits are the phone's: one line, no tab, no control
+  character, at most 1000 characters; a command past them stays in the field
+  with why under it (a single-line field itself takes the line breaks out of
+  a paste). One that cannot start says why in the pane. The menu still opens
+  with the keyboard on its first entry: Shift+Tab goes back to Run and the
+  field, ArrowDown or Tab past Run returns to the entries, Escape closes the
+  menu, and Shift+Tab from the field leaves it. Keys typed in the field move
+  no entry and no chip. A worktree with no session yet has no "+" menu, so no
+  field.
 - The chips wrap onto more lines instead of scrolling sideways (issue 658),
   with "+" right after the last chip. Past three lines the chip area stays
   three lines tall and scrolls up and down inside itself, so the chips never

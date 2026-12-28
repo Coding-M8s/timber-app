@@ -4316,7 +4316,8 @@ every machine agrees. The rules are pure, in
   cannot.
 - **A typed command** (issue 950, `OpenTerminalRequest.command`). The one
   thing an `openTerminal` request may type into a shell: a command the
-  person typed, such as `npm run dev`, from the phone's start sheet.
+  person typed, such as `npm run dev`, from the phone's start sheet or the
+  window's "+" menu (issue 1472, `RunCommandForm`).
   `typedCommandChopOf` in `src/shared/open-request.ts`, which
   `checkOpenRequest` runs in the main process and the mock engine alike,
   turns it into a command chop named after it (`cleanSessionName`, else

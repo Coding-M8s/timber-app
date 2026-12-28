@@ -11,6 +11,7 @@ import { ChopRunningDot } from "./ChopIcons";
 import { isSeen } from "../seen-status";
 import { StatusGlyph } from "./StatusGlyph";
 import { TerminalFindBar } from "./TerminalFindBar";
+import { RunCommandForm } from "./RunCommandForm";
 import { estimateTerminalSize } from "../terminal-look";
 import { useAppState, useStore } from "../store/react";
 import { DROP_SESSION_ATTRIBUTE, watchPathDrops } from "../path-drop";
@@ -772,6 +773,8 @@ interface SessionMenuProps {
 	title: string;
 	onStart: (agent: string | null, multiplexer?: boolean) => void;
 	onRunChop: (name: string) => void;
+	/** Run a command the person typed in a new session (issue 1472). */
+	onRunCommand: (command: string) => void;
 	onSetUp: (section?: "multiplexers") => void;
 }
 
@@ -825,15 +828,16 @@ export function focusedItem(entries: number, itemId: (index: number) => string):
 }
 
 /** What the "+" menu does: open at an entry, close, run the chosen entry, and follow the keys on "+" and in the menu. */
-function sessionMenuHandlers({ props, entries, itemId, button, setOpen, setPlace }: {
+function sessionMenuHandlers({ props, entries, itemId, runId, button, setOpen, setPlace }: {
 	props: SessionMenuProps;
 	entries: number;
 	itemId: (index: number) => string;
+	runId: string;
 	button: RefObject<HTMLButtonElement | null>;
 	setOpen: (open: boolean) => void;
 	setPlace: (place: SessionMenuPlace) => void;
 }) {
-	const { items, chops, onStart, onRunChop, onSetUp } = props;
+	const { items, chops, onStart, onRunChop, onRunCommand, onSetUp } = props;
 	const show = (index: number) => {
 		const box = button.current?.getBoundingClientRect();
 		if (box) setPlace(sessionMenuPlace(box, { width: window.innerWidth, height: window.innerHeight }));
@@ -849,6 +853,11 @@ function sessionMenuHandlers({ props, entries, itemId, button, setOpen, setPlace
 		const choice = sessionMenuChoice(items, index, chops, true);
 		close(true);
 		if (choice !== null) runSessionMenuChoice(choice, { onStart, onRunChop, onSetUp });
+	};
+
+	const runCommand = (command: string) => {
+		close(true);
+		onRunCommand(command);
 	};
 
 	const onButtonKey = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -867,8 +876,13 @@ function sessionMenuHandlers({ props, entries, itemId, button, setOpen, setPlace
 			event.preventDefault();
 			close(true);
 		}],
-		// The focused entry goes with the menu, so Tab and Shift+Tab move on from "+".
-		["Tab", () => {
+		// Shift+Tab goes back up to "Run a command". Tab puts the menu away: the focused entry goes with it, so the key moves on from "+".
+		["Tab", event => {
+			if (event.shiftKey) {
+				event.preventDefault();
+				document.getElementById(runId)?.focus();
+				return;
+			}
 			button.current?.focus();
 			setOpen(false);
 		}],
@@ -885,7 +899,7 @@ function sessionMenuHandlers({ props, entries, itemId, button, setOpen, setPlace
 		event.preventDefault();
 		document.getElementById(itemId(next))?.focus();
 	};
-	return { show, close, choose, onButtonKey, onMenuKey };
+	return { show, close, choose, runCommand, onButtonKey, onMenuKey };
 }
 
 interface SessionMenuListProps {
@@ -898,6 +912,10 @@ interface SessionMenuListProps {
 	itemId: (index: number) => string;
 	choose: (index: number) => void;
 	onMenuKey: (event: KeyboardEvent<HTMLDivElement>) => void;
+	fieldId: string;
+	runId: string;
+	runCommand: (command: string) => void;
+	close: (backToButton: boolean) => void;
 }
 
 /** The menu's chops, each in a new session named after it, after the agents. */
@@ -939,45 +957,51 @@ export function sessionMenuItemLook(item: Pick<SessionMenuItem, "agent" | "multi
 	return { mark: sessionKindMark(kind), detailClass: item.agent === null ? "session-menu-detail" : "session-menu-detail mono" };
 }
 
-/** The open "+" menu: the shell and every agent, the chops, and a way to Settings, Agents. */
+/** The open "+" menu: "Run a command", then the shell and every agent, the chops, and a way to Settings, Agents. */
 function sessionMenuList(props: SessionMenuListProps) {
-	const { menu, menuId, place, items, chops, itemId, choose, onMenuKey } = props;
+	const { menu, menuId, place, items, chops, itemId, choose, onMenuKey, fieldId, runId, runCommand, close } = props;
 	return (
-		<div ref={menu} className="session-menu placed" style={place} role="menu" id={menuId} aria-label="New session" onKeyDown={onMenuKey}>
-			{items.map((item, index) => (
-				<button
-					key={item.agent ?? ""}
-					type="button"
-					role="menuitem"
-					id={itemId(index)}
-					className="session-menu-item"
-					tabIndex={-1}
-					onClick={() => choose(index)}
-				>
-					<span className="session-kind" aria-hidden="true">{sessionMenuItemLook(item).mark}</span>
-					<span className="session-menu-label">{item.label}</span>
-					<span className={sessionMenuItemLook(item).detailClass}>{item.detail}</span>
+		<div ref={menu} className="session-menu placed" style={place}>
+			<RunCommandForm fieldId={fieldId} runId={runId} onRun={runCommand} onClose={() => close(true)} onToEntries={() => document.getElementById(itemId(0))?.focus()} />
+			<div className="session-menu-list" role="menu" id={menuId} aria-label="New session" onKeyDown={onMenuKey}>
+				{items.map((item, index) => (
+					<button
+						key={item.agent ?? ""}
+						type="button"
+						role="menuitem"
+						id={itemId(index)}
+						className="session-menu-item"
+						tabIndex={-1}
+						onClick={() => choose(index)}
+					>
+						<span className="session-kind" aria-hidden="true">{sessionMenuItemLook(item).mark}</span>
+						<span className="session-menu-label">{item.label}</span>
+						<span className={sessionMenuItemLook(item).detailClass}>{item.detail}</span>
+					</button>
+				))}
+				{chops.length > 0 && sessionMenuChops(props)}
+				<div className="session-menu-separator" role="separator" />
+				<button type="button" role="menuitem" id={itemId(items.length + chops.length)} className="session-menu-item" tabIndex={-1} onClick={() => choose(items.length + chops.length)}>
+					<span className="session-menu-label">{SET_UP_AGENTS}</span>
 				</button>
-			))}
-			{chops.length > 0 && sessionMenuChops(props)}
-			<div className="session-menu-separator" role="separator" />
-			<button type="button" role="menuitem" id={itemId(items.length + chops.length)} className="session-menu-item" tabIndex={-1} onClick={() => choose(items.length + chops.length)}>
-				<span className="session-menu-label">{SET_UP_AGENTS}</span>
-			</button>
-			<button type="button" role="menuitem" id={itemId(items.length + chops.length + 1)} className="session-menu-item" tabIndex={-1} onClick={() => choose(items.length + chops.length + 1)}>
-				<span className="session-menu-label">{SET_UP_MULTIPLEXERS}</span>
-			</button>
+				<button type="button" role="menuitem" id={itemId(items.length + chops.length + 1)} className="session-menu-item" tabIndex={-1} onClick={() => choose(items.length + chops.length + 1)}>
+					<span className="session-menu-label">{SET_UP_MULTIPLEXERS}</span>
+				</button>
+			</div>
 		</div>
 	);
 }
 
 /**
- * "+" at the end of the chips: a menu of what can start, the shell and every
- * agent from Settings, each with what it runs, then the repository's command
- * chops by name, each in a new session named after it, then a way to
- * Settings, Agents. The arrows, Home, and End move through it and wrap; Escape closes
- * it and Tab or a click elsewhere puts it away. Choosing an entry gives the
- * keyboard back to "+", so the new session's terminal takes it.
+ * "+" at the end of the chips: "Run a command", for one typed there, above a
+ * menu of what can start, the shell and every agent from Settings, each with
+ * what it runs, then the repository's command chops by name, each in a new
+ * session named after it, then a way to Settings, Agents. It opens with the
+ * keyboard on the first entry. The arrows, Home, and End move through the
+ * entries and wrap; Shift+Tab goes back to Run and the field. Escape closes
+ * it and Tab from an entry or a click elsewhere puts it away. Choosing an
+ * entry or running a command gives the keyboard back to "+", so the new
+ * session's terminal takes it.
  */
 function SessionMenu(props: SessionMenuProps) {
 	const { items, chops, agentsSaved, disabled, title } = props;
@@ -989,7 +1013,9 @@ function SessionMenu(props: SessionMenuProps) {
 	const menu = useRef<HTMLDivElement>(null);
 	const entries = items.length + chops.length + 2; // "Set up multiplexers" follows "Set up agents"
 	const itemId = (index: number) => `${menuId}-item-${index}`;
-	const { show, close, choose, onButtonKey, onMenuKey } = sessionMenuHandlers({ props, entries, itemId, button, setOpen, setPlace });
+	const fieldId = `${menuId}-command`;
+	const runId = `${menuId}-run`;
+	const { show, close, choose, runCommand, onButtonKey, onMenuKey } = sessionMenuHandlers({ props, entries, itemId, runId, button, setOpen, setPlace });
 	useSessionMenuClosing(open, disabled, menu, button, setOpen);
 	useClosesWhenMoved(open, button, setOpen);
 
@@ -1012,7 +1038,7 @@ function SessionMenu(props: SessionMenuProps) {
 			>
 				<span aria-hidden="true">+</span>
 			</button>
-			{open && sessionMenuList({ menu, menuId, place, items, chops, agentsSaved, itemId, choose, onMenuKey })}
+			{open && sessionMenuList({ menu, menuId, place, items, chops, agentsSaved, itemId, choose, onMenuKey, fieldId, runId, runCommand, close })}
 		</div>
 	);
 }
@@ -1063,16 +1089,20 @@ interface PanelParts {
 	sleeping: ReadonlyMap<number, SleepingSession>;
 	setUpAgents: (section?: "multiplexers") => void;
 	runChop: (name: string) => void;
+	/** Start a shell with this typed command run in it. */
+	runCommand: (command: string) => void;
 }
 
-/** What the Workspace tab's buttons start: a session of the shell or an agent, Settings, Agents, or a chop. */
+/** What the Workspace tab's buttons start: a session of the shell or an agent, Settings, Agents, a chop, or a typed command. */
 function panelActions(store: AppStore, repository: Repository, worktree: Worktree, panel: RefObject<HTMLDivElement | null>) {
 	// A guess at the pane's size, so the first prompt fits. The pane fits it exactly as soon as it shows.
 	const start = (agent: string | null = null, multiplexer = false) =>
 		void store.openTerminal({ repository: repository.path, worktree: worktree.path, ...estimateTerminalSize(panel.current), ...(agent === null ? {} : multiplexer ? { multiplexer: agent } : { agent }) });
 	const setUpAgents = (section?: "multiplexers") => store.openDialog({ kind: "settings", section: section ?? "agents" });
 	const runChop = (name: string) => void store.runChop(repository.path, worktree.id, name, estimateTerminalSize(panel.current));
-	return { start, setUpAgents, runChop };
+	const runCommand = (command: string) =>
+		void store.openTerminal({ repository: repository.path, worktree: worktree.path, ...estimateTerminalSize(panel.current), command });
+	return { start, setUpAgents, runChop, runCommand };
 }
 
 /** The empty pane's buttons that start the shell or an agent. */
@@ -1185,7 +1215,7 @@ function shownParts(parts: PanelParts, chips: WorktreeChip[], shown: WorktreeChi
  * groups, one above each pane with that group's chips.
  */
 function chipStrip(parts: PanelParts, list: WorktreeChip[], activeId: string, shownId: string, renaming: string | null, setRenaming: (id: string | null) => void, group: string | undefined) {
-	const { state, worktree, look: { closingIds, starting, startingAgent, offered, chops, keys }, unavailable, agents, multiplexers, start, setUpAgents, runChop } = parts;
+	const { state, worktree, look: { closingIds, starting, startingAgent, offered, chops, keys }, unavailable, agents, multiplexers, start, setUpAgents, runChop, runCommand } = parts;
 	const ids = list.map(panelChipId);
 	const active = list.find(chip => panelChipId(chip) === activeId);
 	// "+" in a group's strip starts its session there.
@@ -1228,7 +1258,7 @@ function chipStrip(parts: PanelParts, list: WorktreeChip[], activeId: string, sh
 							);
 						})}
 				</div>
-				<SessionMenu items={sessionMenuItems(agents, multiplexers)} chops={chops} agentsSaved={agents.length} disabled={starting || unavailable !== null} title={newSessionTitle(unavailable, startingAgent, worktree.path, keys)} onStart={(agent, multiplexer) => { inGroup(() => start(agent, multiplexer))(); }} onRunChop={name => inGroup(() => runChop(name))()} onSetUp={setUpAgents} />
+				<SessionMenu items={sessionMenuItems(agents, multiplexers)} chops={chops} agentsSaved={agents.length} disabled={starting || unavailable !== null} title={newSessionTitle(unavailable, startingAgent, worktree.path, keys)} onStart={(agent, multiplexer) => { inGroup(() => start(agent, multiplexer))(); }} onRunChop={name => inGroup(() => runChop(name))()} onRunCommand={command => inGroup(() => runCommand(command))()} onSetUp={setUpAgents} />
 				</div>
 			{active?.kind === "session" && <SessionControls key={activeId} session={active.session} sleepRefusal={state.sleepRefusals[activeId]} onRename={() => setRenaming(activeId)} />}
 		</div>

@@ -3302,8 +3302,8 @@ in them. In their place:
   pretend shell shows typed in.
 
 No setting is added: the agents and multiplexers are the ones in Settings,
-Agents and Settings, Multiplexers. The desktop window does not offer a typed
-command yet; the request carries it, so a later field there needs no new call.
+Agents and Settings, Multiplexers. The desktop's "+" menu has a "Run a
+command" field too (issue 1472), which sends the same request.
 
 The tests are `tests/phone-actions-browser.test.ts` (the plus, the sheet, its
 rows and their size, a typed command, the large plus), `tests/phone-terminal-browser.test.ts`

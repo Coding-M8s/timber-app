@@ -38,6 +38,7 @@ export const WEBKIT_TESTS = [
 	"tests/search-files-browser.test.ts",
 	"tests/status-hook-dialog-browser.test.ts",
 	"tests/terminal-canvas-size-browser.test.ts",
+	"tests/typed-command-menu-browser.test.ts",
 	"tests/webgl-contexts-browser.test.ts",
 	"tests/wheel-routing-browser.test.ts",
 	"tests/workflows-browser.test.ts",
