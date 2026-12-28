@@ -8403,7 +8403,9 @@ Comparing against a backup is a later step.
   its text nodes, which would drop a selection. So `useDiffMarks` holds the
   colors while the left button is down, or while a selection takes in any of
   a diff (`afterSelecting` in `src/mainview/selection-hold.ts`, issue 1377):
-  such a diff stays plain until the selection is cleared.
+  such a diff stays plain until the selection is cleared. Once the hold
+  ends, the colors are drawn at once (`flushSync`, issue 1435), so no press
+  can get in between that check and the new text.
 - **Compare with.** A switch above the list, Uncommitted or Base. The view
   in the store keeps the comparison its files came from, and the header
   shows `origin/main @ a1b2c3d` or "Last commit". A commit base shows as

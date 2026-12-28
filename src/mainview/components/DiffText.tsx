@@ -1,5 +1,6 @@
 import type { LanguageDescription } from "@codemirror/language";
 import { memo, useEffect, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
 import { StyleModule } from "style-mod";
 import type { DiffLineKind, DiffSection } from "../../shared/file-changes";
 import { type CodeSpan, type DiffColors, type LineSegment, colorDiff, diffLanguage, lineSegments } from "../diff-highlight";
@@ -31,7 +32,8 @@ export function useDiffMarks(path: string, sections: readonly DiffSection[]): Di
 	// Keyed on the language, not on `picked`: a diff read again during a drag must not forget the button is held.
 	useEffect(() => {
 		if (description === null || !late) return;
-		return afterSelecting(description.load(), () => setReleased(description));
+		// Drawn at once (issue 1435): left to React's next task, a press could get in between and select text about to be replaced.
+		return afterSelecting(description.load(), () => flushSync(() => setReleased(description)));
 	}, [description, late]);
 	useEffect(() => {
 		// The editor's colors are classes; the diff can show before any editor put them on the page.

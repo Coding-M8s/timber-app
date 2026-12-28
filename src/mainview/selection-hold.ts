@@ -22,6 +22,8 @@ function selectedInDiff(document: SelectingPage["document"]): boolean {
  * or is made in a diff: at once, or else as soon as the left button is up and
  * the selection is gone. The button is watched from the call on, so a press
  * that began before `ready` resolved counts, one that has not moved yet too.
+ * `run` must put its change on the page before it returns: a press handled
+ * after this check but before the change would lose its selection (issue 1435).
  * A `ready` that rejects runs nothing. Answers a function that stops waiting.
  */
 export function afterSelecting(ready: Promise<unknown>, run: () => void, page: SelectingPage = { window, document }): () => void {
