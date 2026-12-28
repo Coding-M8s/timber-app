@@ -34,7 +34,7 @@ import { CommitGraph } from "./CommitGraph";
 import { LineCounts } from "./LineCounts";
 import { FactsSection } from "./FactsSection";
 import { PanelEmpty, PanelError, PanelMenu } from "./SidePanelStates";
-import { SidePanelShell, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
+import { SidePanelShell, type SidePanelShellProps, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
 import { worktreeLabel } from "../format";
 import { isMac } from "../platform";
 import { iconFor } from "../file-icons";
@@ -648,9 +648,10 @@ function useRefreshCount(refreshing: boolean): number {
 /**
  * The foot of the view: each section that is not hidden, in the one order the
  * menus list them in (issue 1215). A hidden one is not drawn, so it reads
- * nothing. With none there is no foot, and the files take its room.
+ * nothing. With none there is no foot, and the files take its room. The
+ * styles are told how many show.
  */
-function changesFooter({ repository, worktree, list }: ChangesParts, state: AppState, refreshed: number, head: (section: ChangesSection) => SectionHeadProps): ReactNode[] {
+function changesFooter({ repository, worktree, list }: ChangesParts, state: AppState, refreshed: number, head: (section: ChangesSection) => SectionHeadProps): Pick<SidePanelShellProps, "footer" | "style"> {
 	const draw = (section: ChangesSection) => {
 		if (section === "graph") return <CommitGraph key={section} repository={repository} worktree={worktree} refreshed={refreshed} head={head(section)} />;
 		if (section !== "review") return <FactsSection key={section} section={section} repository={repository} worktree={worktree} refreshed={refreshed} head={head(section)} />;
@@ -666,7 +667,8 @@ function changesFooter({ repository, worktree, list }: ChangesParts, state: AppS
 			/>
 		);
 	};
-	return CHANGES_SECTION_ORDER.filter(section => changesSectionShown(state, section)).map(draw);
+	const shown = CHANGES_SECTION_ORDER.filter(section => changesSectionShown(state, section));
+	return { footer: shown.length > 0 ? shown.map(draw) : null, style: { "--sections": shown.length } as CSSProperties };
 }
 
 /** What the Changes view shows for a worktree: in the header Refresh and ⋯; Compare with and the filter under it; the commit box pinned under them; the base, the counts, and the files; and its sections, Graph to Review, at its foot. */
@@ -690,7 +692,6 @@ function WorktreeChanges({ repository, worktree, titleId }: { repository: Reposi
 	const look = describeWorktreeChanges(state, worktree, overList);
 	const waits = look.view !== null && writesWait(state, look.view);
 	const parts: ChangesParts = { store, repository, worktree, ids, list, refreshing, overList, commit, look, waits, notes };
-	const footer = changesFooter(parts, state, refreshed, sections.head);
 	const toolbar = (
 		<>
 			{compareSwitch(parts)}
@@ -698,7 +699,7 @@ function WorktreeChanges({ repository, worktree, titleId }: { repository: Reposi
 		</>
 	);
 	return (
-		<SidePanelShell {...shell} actions={<>{refreshButton(parts)}{moreMenu(parts)}</>} toolbar={toolbar} pinned={commitArea(parts) || null} footer={footer.length > 0 ? footer : null} style={{ "--sections": footer.length } as CSSProperties} extra={sections.menu}>
+		<SidePanelShell {...shell} actions={<>{refreshButton(parts)}{moreMenu(parts)}</>} toolbar={toolbar} pinned={commitArea(parts) || null} {...changesFooter(parts, state, refreshed, sections.head)} extra={sections.menu}>
 			<div className="changes">{changesFiles(parts)}</div>
 		</SidePanelShell>
 	);
