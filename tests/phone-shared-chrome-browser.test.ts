@@ -2,14 +2,15 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { existsSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { HANG_UP_WAIT, type PhonePage, browserPath, openPhonePage, stillChromePath } from "./support/browser";
+import { HANG_UP_WAIT, type PhonePage, browserPath, openKeptPhonePage, openPhonePage, stillChromePath } from "./support/browser";
 import { closeOpenBrowsers } from "./support/open-browsers";
 import { windows } from "./support/runtime";
 
 /**
  * The phone pages of a test file share one Chrome (issue 1421), each in a
  * browser context of its own, so nothing is kept from one page to the next
- * and two open at once leave each other alone.
+ * and two open at once leave each other alone. The file's kept page
+ * (issue 1480) is one tab used again and again, made as new in between.
  */
 
 const PAGE = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -20,6 +21,8 @@ let server: Bun.Server<undefined>;
 let url: string;
 /** How many of the pages' WebSockets the server has heard close. */
 let hungUp = 0;
+/** How many times /cached was asked of the server: a tab that is kept asks once. */
+let fetched = 0;
 beforeAll(() => {
 	server = Bun.serve({
 		port: 0,
@@ -27,6 +30,10 @@ beforeAll(() => {
 		fetch(request, self) {
 			const { pathname } = new URL(request.url);
 			if (pathname === "/socket") return self.upgrade(request, { data: undefined }) ? undefined : new Response(null, { status: 400 });
+			if (pathname === "/cached") {
+				fetched += 1;
+				return new Response("yes", { headers: { "cache-control": "max-age=60" } });
+			}
 			if (pathname === "/worker.js") return new Response("", { headers: { "content-type": "text/javascript" } });
 			return new Response(PAGE, { headers: { "content-type": "text/html" } });
 		},
@@ -95,6 +102,8 @@ const KEPT = `(async () => ({
 	workers: (await navigator.serviceWorker.getRegistrations()).length,
 }))()`;
 
+const NOTHING_KEPT = { storage: null, cookie: "", caches: [], databases: [], workers: 0 };
+
 /** Count what a page behind another would hear. */
 const LISTEN = `window.heard = [];
 	addEventListener("blur", () => window.heard.push("blur"));
@@ -139,7 +148,7 @@ describe.skipIf(browserPath === null || windows)("phone pages in a shared Chrome
 		expect(await first.evaluate(KEPT)).toEqual({ storage: "yes", cookie: "kept=yes", caches: ["kept"], databases: ["kept"], workers: 1 });
 		await first.close();
 		const next = await openPhonePage(url);
-		expect(await next.evaluate(KEPT)).toEqual({ storage: null, cookie: "", caches: [], databases: [], workers: 0 });
+		expect(await next.evaluate(KEPT)).toEqual(NOTHING_KEPT);
 		expect(profiles()).toHaveLength(1);
 	});
 
@@ -233,5 +242,151 @@ describe.skipIf(browserPath === null || windows)("phone pages in a shared Chrome
 		expect(made).toHaveLength(4);
 		await closeOpenBrowsers();
 		expect(made.filter(folder => existsSync(folder))).toEqual([]);
+	});
+});
+
+/** What a page finds of the one before it, beyond what a site keeps (`KEPT`). */
+const LEFT = `(() => {
+	const probe = document.body.appendChild(document.createElement("div"));
+	probe.style.paddingLeft = "env(safe-area-inset-left)";
+	const safeArea = getComputedStyle(probe).paddingLeft;
+	probe.remove();
+	return {
+		session: sessionStorage.getItem("kept"),
+		name: window.name,
+		history: history.length,
+		size: [innerWidth, innerHeight, visualViewport.height, screen.orientation.type],
+		safeArea,
+		dark: matchMedia("(prefers-color-scheme: dark)").matches,
+		script: window.fromBefore ?? null,
+	};
+})()`;
+
+/** Ask for /cached, which the browser then holds: the server hears of it again only from another context. */
+const askCached = (page: PhonePage) => page.evaluate(`fetch("/cached").then(response => response.text())`);
+
+describe.skipIf(browserPath === null || windows)("the phone page a test file keeps", () => {
+	test("is one tab, and each page in it starts as a new one does", async () => {
+		const first = await openKeptPhonePage(url, { before: `window.fromBefore = "first";` });
+		const fresh = await first.evaluate<{ dark: boolean; history: number }>(LEFT);
+		const from = fetched;
+		await askCached(first);
+		await first.evaluate(KEEP);
+		await first.evaluate(`sessionStorage.setItem("kept", "yes"); window.name = "kept"; history.pushState(null, "", "#further")`);
+		await first.turn("sideways");
+		await first.keyboard(300);
+		// The scheme the machine does not have, so keeping it would show.
+		await first.colorScheme(fresh.dark ? "light" : "dark");
+		await first.finger.down({ x: 100, y: 30 });
+		// A call never answered must not fail the test as the tab is put back.
+		void first.evaluate(`new Promise(() => {})`);
+		await first.close();
+
+		const next = await openKeptPhonePage(url);
+		await askCached(next);
+		expect(fetched).toBe(from + 1);
+		expect(await next.evaluate(KEPT)).toEqual(NOTHING_KEPT);
+		expect(await next.evaluate(LEFT)).toEqual({
+			session: null, name: "", history: fresh.history, size: [390, 844, 844, "portrait-primary"], safeArea: "0px", dark: fresh.dark, script: null,
+		});
+		await tapped(next);
+		// A resize names the orientation of its size, as a phone of that size has.
+		const orientation = () => next.evaluate<string>(`screen.orientation.type`);
+		await next.resize(320, 568);
+		await next.until(`innerWidth === 320`, "the page was narrow");
+		expect(await orientation()).toBe("portrait-primary");
+		await next.resize(568, 320);
+		await next.until(`innerWidth === 568`, "the page was wide");
+		expect(await orientation()).toBe("landscape-primary");
+		// What a test left running of the page before goes nowhere.
+		void first.evaluate(`window.fromBefore = "late"`);
+		await Bun.sleep(100);
+		expect(await next.evaluate(`window.fromBefore ?? null`)).toBeNull();
+		expect(profiles()).toHaveLength(1);
+	});
+
+	test("has hung up by the time it is closed", async () => {
+		const page = await openKeptPhonePage(url);
+		await connect(page);
+		const heard = hungUp;
+		await page.close();
+		expect(hungUp).toBe(heard + 1);
+		await page.close();
+	});
+
+	test("asked for while one is open, a second one is separate", async () => {
+		const first = await openKeptPhonePage(url);
+		await first.evaluate(`localStorage.setItem("kept", "first")`);
+		// As after a test that timed out before it could close its page.
+		const second = await openKeptPhonePage(url);
+		expect(await second.evaluate(`localStorage.getItem("kept")`)).toBeNull();
+		await tapped(first);
+		await tapped(second);
+		await second.close();
+		expect(await first.evaluate(`localStorage.getItem("kept")`)).toBe("first");
+		await tapped(first);
+	});
+
+	test("two asked for at once are separate too", async () => {
+		const [first, second] = await Promise.all([openKeptPhonePage(url), openKeptPhonePage(url)]);
+		await first.evaluate(`localStorage.setItem("kept", "first")`);
+		expect(await second.evaluate(`localStorage.getItem("kept")`)).toBeNull();
+	});
+
+	/** Uses the kept page as `dirty` does, and checks that the next one is clean and in another context. */
+	async function dropped(dirty: (page: PhonePage) => Promise<unknown>): Promise<PhonePage> {
+		const first = await openKeptPhonePage(url);
+		const from = fetched;
+		await askCached(first);
+		await first.evaluate(KEEP);
+		await dirty(first);
+		await first.close();
+		const next = await openKeptPhonePage(url);
+		await askCached(next);
+		expect(fetched).toBe(from + 2);
+		expect(await next.evaluate(KEPT)).toEqual(NOTHING_KEPT);
+		await tapped(next);
+		return next;
+	}
+
+	test("is dropped when its page opened another tab", async () => {
+		await dropped(async page => {
+			await page.tap("#open");
+			await page.until(`document.visibilityState === "hidden"`, "the new tab was in front");
+		});
+	});
+
+	test("is dropped when its page was on two origins, and both are clean after", async () => {
+		const other = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response(PAGE, { headers: { "content-type": "text/html" } }) });
+		try {
+			const elsewhere = `http://127.0.0.1:${other.port}/`;
+			const next = await dropped(async page => {
+				await page.open(elsewhere);
+				await page.evaluate(`localStorage.setItem("kept", "there")`);
+			});
+			await next.open(elsewhere);
+			expect(await next.evaluate(`localStorage.getItem("kept")`)).toBeNull();
+		} finally {
+			await other.stop(true);
+		}
+	});
+
+	test("is dropped when its page is frozen", async () => {
+		await dropped(async page => {
+			await page.evaluate(`setTimeout(() => { for (;;); }), true`);
+			// Until the loop has begun, the page still answers.
+			await Bun.sleep(100);
+		});
+	});
+
+	test("is made anew after Chrome crashed, under an open page or between two", async () => {
+		const first = await openKeptPhonePage(url);
+		crash();
+		await first.close();
+		const next = await openKeptPhonePage(url);
+		await tapped(next);
+		await next.close();
+		crash();
+		await tapped(await openKeptPhonePage(url));
 	});
 });

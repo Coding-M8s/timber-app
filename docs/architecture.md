@@ -645,8 +645,16 @@ failed test, is closed after the file by the preload `tests/support/cleanup.ts`.
 The phone pages of a test file share one Chrome, started by the first
 `openPhonePage` (issue 1421): starting one for each page cost about 0.4
 seconds a test. Each page has a browser context of its own, which its `close`
-disposes, so no storage, caches, or service workers reach the next one. That
-`close` first closes the page's WebSockets and waits for the answer, so a
+disposes, so no storage, caches, or service workers reach the next one. A page
+from `openKeptPhonePage` (issue 1480) is the exception: it takes one tab that
+the file keeps, and its `close` puts that tab back instead of ending it,
+clearing its storage, cookies, history, and `window.name`, so the next one
+costs a page load and no new tab. What the page emulated and the scripts it
+added went with its debugging connection, and only the HTTP cache is carried
+over. When the tab cannot be made clean (it is frozen, opened another tab, or
+was on two origins), its context is dropped and the next call makes one. A
+second page asked for while one holds the tab has a context of its own.
+A `close` first closes the page's WebSockets and waits for the answer, so a
 server in the test has heard of it when `close` returns. Each context has its
 own window, so two pages open at once are both in front. That Chrome is closed
 only after the file, by the same preload, and is replaced when it ends by
