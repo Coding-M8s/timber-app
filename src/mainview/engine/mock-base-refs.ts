@@ -1,4 +1,5 @@
-import { type BaseFetchResult, type BaseRead, type SyncBaseRequest, type SyncBaseResult, type UndoSyncBaseRequest, type UndoSyncBaseResult, isBackupBranchOf, isShortHash } from "../../shared/base-ref";
+import { isBackupBranchOf } from "../../shared/backup-branch";
+import { type BaseFetchResult, type BaseRead, type SyncBaseRequest, type SyncBaseResult, type UndoSyncBaseRequest, type UndoSyncBaseResult, isShortHash } from "../../shared/base-ref";
 import { isCommitHash } from "../../shared/file-changes";
 import type { BranchSuggestion, Repository } from "../../shared/model";
 import { withSampleTarget } from "./mock-sync";

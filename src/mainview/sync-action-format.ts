@@ -1,13 +1,15 @@
 import { pullsInsteadOfRebase } from "../shared/fallback-base";
-import type { Repository, Worktree } from "../shared/model";
+import type { OwnCommits } from "../shared/align";
+import { shortCommit } from "../shared/file-changes";
+import type { Repository, SyncState, Worktree } from "../shared/model";
 import {
-	type ActionTarget, type SyncActionKind, type SyncActionResult, actionTargetOf, applicableSyncActions, describeSyncStep, isPublishable, syncActionSteps, syncTargetOf,
+	type ActionTarget, type SyncActionKind, type SyncActionResult, actionTargetOf, applicableSyncActions, describeSyncStep, isAlignTarget, isPublishable, suggestsAlign, syncActionSteps, syncTargetOf,
 } from "../shared/sync-actions";
 import { worktreeLabel } from "./format";
 import type { SubmissionOutcome } from "./store/submission";
 
 /**
- * Words for sync actions, Pull and Push: the control on a worktree's row, its
+ * Words for sync actions, Pull, Push, and Align: the control on a worktree's row, its
  * menu entry, the dialog that shows the commands, and how a result is told.
  * Pure, so they can be tested without a window. What runs, and when an
  * action is offered, come from ../shared/sync-actions.ts.
@@ -30,14 +32,15 @@ export interface SyncActionWords {
 export const SYNC_ACTION_WORDS: Readonly<Record<SyncActionKind, SyncActionWords>> = {
 	pull: { label: "Pull", running: "Pulling", failureTitle: "Could not pull", shows: "the Git commands before they run", keywords: ["git", "fast-forward", "update"] },
 	push: { label: "Push", running: "Pushing", failureTitle: "Could not push", shows: "the Timber command before it runs", keywords: ["git", "publish", "upload"] },
+	align: { label: "Align", running: "Aligning", failureTitle: "Could not align", shows: "the Git commands before they run, and the commits it keeps", keywords: ["git", "reset", "rewritten", "force-pushed", "upstream", "diverged"] },
 };
 
 const counted = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
-/** The control on a row: the count it shows, and what it says to a pointer and to assistive technology. */
+/** The control on a row: the count it shows, or Align's word, and what it says to a pointer and to assistive technology. */
 export interface SyncControl {
 	action: SyncActionKind;
-	/** The count beside the arrow, as the marker it replaces showed. */
+	/** The count beside the arrow, as the marker it replaces showed, or "Align", which replaces none. */
 	text: string;
 	/** The control's name, for assistive technology. */
 	label: string;
@@ -111,6 +114,16 @@ export function describeSyncControls(worktree: Worktree, options: SyncOptions = 
 					opensDialog: true,
 					busy: false,
 				};
+			case "align":
+				return {
+					action,
+					text: SYNC_ACTION_WORDS.align.label,
+					label: `Align ${name} with ${sync.upstream}`,
+					title: `${sync.rewrittenBy === "them" ? `${sync.upstream} was rewritten since ${name} matched it. ` : ""}Click to see the commands, then move ${name} to ${sync.upstream}. Commits only ${name} has are kept on a backup branch.`,
+					// Align always asks: it takes commits off the branch.
+					opensDialog: true,
+					busy: options.pulling,
+				};
 		}
 	});
 }
@@ -127,10 +140,11 @@ export function pullingControl(worktree: Worktree): SyncControl {
  * `describeSyncControls`, plus the mark of a pull that runs where no Pull
  * control applies: one started from a menu or the palette, or one whose
  * branch caught up before the pull ended. Only the sidebar's row asks this,
- * so menus and the palette never list it.
+ * so menus and the palette never list it. Align is left out unless Git says
+ * someone else rewrote the upstream, and while a pull runs.
  */
 export function describeRowSyncControls(worktree: Worktree, options: SyncOptions = ASKING_SYNC): SyncControl[] {
-	const controls = describeSyncControls(worktree, options);
+	const controls = describeSyncControls(worktree, options).filter(control => control.action !== "align" || (suggestsAlign(worktree.sync) && !options.pulling));
 	if (!options.pulling || controls.some(control => control.action === "pull")) return controls;
 	return [pullingControl(worktree), ...controls];
 }
@@ -191,6 +205,11 @@ export function describeSyncCommands(action: SyncActionKind, target: ActionTarge
 			return { command: first ?? "", followUps: rest.map(command => ({ note: "Then, even when the fetch fails, on the commits fetched last:", command })) };
 		case "push":
 			return { command: first ?? "", followUps: [] };
+		case "align": {
+			const keeps = isAlignTarget(target) && target.backup !== null;
+			const notes = keeps ? ["Then, only when the fetch worked, to keep the commits only this branch has:", "Then, to move the branch:"] : ["Then, only when the fetch worked:"];
+			return { command: first ?? "", followUps: rest.map((command, index) => ({ note: notes[index] ?? "Then:", command })) };
+		}
 	}
 }
 
@@ -199,33 +218,65 @@ export function describeSyncTitle(action: SyncActionKind, worktree: Worktree): s
 	return `${SYNC_ACTION_WORDS[action].label} ${worktreeLabel(worktree)}`;
 }
 
-/** What the dialog says above the commands. */
-export function describeSyncIntro(action: SyncActionKind, worktree: Worktree): string[] {
-	const sync = worktree.sync;
-	switch (action) {
-		case "pull": {
-			const upstream = sync?.kind === "tracking" ? sync.upstream : "its upstream";
-			// Pull in place of Rebase is offered also when the branch is not behind: the fetch may bring commits.
-			const behind = sync?.kind === "tracking" && sync.behind > 0 ? `${counted(sync.behind, "commit")} behind ${upstream} as of the last fetch. ` : "";
-			return [
-				`${behind}Pull fetches ${upstream} and fast-forwards ${worktreeLabel(worktree)} to it, as git pull --ff-only does. It never makes a merge commit, never rebases, and never asks for a password.`,
-				`Both commands run in ${worktree.path}.`,
-			];
-		}
-		case "push": {
-			if (isPublishable(sync)) {
-				return [
-					`${counted(sync.unpushed, "commit")} that no remote branch has. ${worktreeLabel(worktree)} has not been published yet.`,
-					`Push runs timber publish, which publishes ${worktreeLabel(worktree)} under its own name and sets its upstream. Timber picks the remote: the one set in its configuration, or the repository's only remote. It never force-pushes, never asks for a password, and refuses when it cannot tell which remote to use.`,
-				];
-			}
-			const upstream = sync?.kind === "tracking" ? sync.upstream : "its upstream";
-			const ahead = sync?.kind === "tracking" ? `${counted(sync.ahead, "commit")} ahead of ${upstream}. ` : "";
-			return [
-				`${ahead}Push runs timber publish, which pushes ${worktreeLabel(worktree)} to ${upstream} under its own name. It never force-pushes, never asks for a password, and refuses when ${upstream} has commits this branch does not.`,
-			];
-		}
+/** The upstream as the sidebar names it, and how the branch stands against it. */
+function standing(sync: SyncState | null): { upstream: string; ahead: number; behind: number } {
+	return sync?.kind === "tracking" ? sync : { upstream: "its upstream", ahead: 0, behind: 0 };
+}
+
+function pullIntro(worktree: Worktree): string[] {
+	const { upstream, behind } = standing(worktree.sync);
+	// Pull in place of Rebase is offered also when the branch is not behind: the fetch may bring commits.
+	const count = behind > 0 ? `${counted(behind, "commit")} behind ${upstream} as of the last fetch. ` : "";
+	return [
+		`${count}Pull fetches ${upstream} and fast-forwards ${worktreeLabel(worktree)} to it, as git pull --ff-only does. It never makes a merge commit, never rebases, and never asks for a password.`,
+		`Both commands run in ${worktree.path}.`,
+	];
+}
+
+function pushIntro(worktree: Worktree): string[] {
+	const { sync } = worktree;
+	const name = worktreeLabel(worktree);
+	if (isPublishable(sync)) {
+		return [
+			`${counted(sync.unpushed, "commit")} that no remote branch has. ${name} has not been published yet.`,
+			`Push runs timber publish, which publishes ${name} under its own name and sets its upstream. Timber picks the remote: the one set in its configuration, or the repository's only remote. It never force-pushes, never asks for a password, and refuses when it cannot tell which remote to use.`,
+		];
 	}
+	const { upstream, ahead } = standing(sync);
+	const count = sync?.kind === "tracking" ? `${counted(ahead, "commit")} ahead of ${upstream}. ` : "";
+	return [
+		`${count}Push runs timber publish, which pushes ${name} to ${upstream} under its own name. It never force-pushes, never asks for a password, and refuses when ${upstream} has commits this branch does not.`,
+	];
+}
+
+function alignIntro(worktree: Worktree): string[] {
+	const { upstream, ahead, behind } = standing(worktree.sync);
+	const count = ahead > 0 ? `${counted(ahead, "commit")} ahead of and ${counted(behind, "commit")} behind ${upstream} as of the last fetch. ` : "";
+	return [`${count}Align fetches ${upstream} and moves ${worktreeLabel(worktree)} to it, in ${worktree.path}. Nothing moves when the fetch fails, and Git refuses instead of losing a change that is not committed.`];
+}
+
+const INTROS: Readonly<Record<SyncActionKind, (worktree: Worktree) => string[]>> = { pull: pullIntro, push: pushIntro, align: alignIntro };
+
+/** What the dialog says above the commands. */
+export const describeSyncIntro = (action: SyncActionKind, worktree: Worktree): string[] => INTROS[action](worktree);
+
+/** What the Align dialog lists: a sentence, and a line for each commit that is named. */
+export interface OwnCommitsLook {
+	text: string;
+	lines: { commit: string; short: string; subject: string }[];
+	/** How many more there are than the lines name, in words, or null. */
+	more: string | null;
+}
+
+/** The commits Align keeps on `backup`, or that there are none. */
+export function describeOwnCommits(own: OwnCommits, name: string, upstream: string, backup: string | null): OwnCommitsLook {
+	if (own.count === 0 || backup === null) return { text: `Every commit of ${name} was on ${upstream} before, so there is nothing to keep.`, lines: [], more: null };
+	const rest = own.count - own.listed.length;
+	return {
+		text: `${counted(own.count, "commit")} ${own.count === 1 ? "was" : "were"} never on ${upstream}, as far as Git's reflog says. Align keeps ${own.count === 1 ? "it" : "them"} on ${backup} first, and Undo puts ${name} back:`,
+		lines: own.listed.map(({ commit, subject }) => ({ commit, short: shortCommit(commit), subject })),
+		more: rest > 0 ? `and ${rest} more` : null,
+	};
 }
 
 /**
@@ -242,6 +293,7 @@ export function describeSyncRefusalNote(result: SyncActionResult, rebaseOffered 
 				? "The branch has commits its upstream does not, so it cannot be fast-forwarded. Rebase it onto its upstream instead, from Rebase in the worktree's header or the command palette. Nothing was changed."
 				: "The branch has commits its upstream does not, so it cannot be fast-forwarded. Its upstream is its base, so the app does not rebase it: decide in a terminal whether to keep, move, or drop those commits. Nothing was changed.";
 		case "local-changes":
+			if (result.action === "align") return "Commit, stash, or move the files in the way, then align again. The branch did not move, and your files are as they were.";
 			return "Commit or put away the changes Git names, then pull again. Nothing was changed, and your files are as they were.";
 		case "timber-refused":
 			return "Timber refused, so nothing was pushed and no branch changed.";
@@ -272,6 +324,11 @@ export function presentSyncResult(action: SyncActionKind, label: string, upstrea
 		}
 		case "push":
 			return { ok: true, toast: result.moved ? `Pushed ${label} to ${upstream}.` : `${upstream} already has every commit of ${label}.`, problem: false };
+		case "align": {
+			const backup = result.aligned?.backup ?? null;
+			const kept = backup === null ? "" : ` The commits only it had are on ${backup.branch}.`;
+			return { ok: true, toast: result.moved ? `Aligned ${label} with ${upstream}.${kept}` : `${label} is already at ${upstream}.`, problem: false };
+		}
 	}
 }
 

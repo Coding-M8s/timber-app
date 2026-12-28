@@ -26,6 +26,7 @@ import { createGitRunner } from "./fetch-git";
 import { createMergeBaseWriter } from "./merge-base";
 import { createFetcher } from "./fetcher";
 import { createSyncActions } from "./sync-actions";
+import { createAlignReader } from "./align";
 import { createBaseRefs } from "./base-refs";
 import { forgetInheritedHandoff, openHandoffFolder } from "./handoffs";
 import { CREW_VARIABLE } from "../shared/crew";
@@ -641,7 +642,7 @@ function configureFetching(setting: FetchSetting): void {
 // The review rounds the person saw (issue 731): a row is marked while its branch has a newer one.
 const reviewsSeen = createReviewsSeen(settings, (await settings.current()).reviewsSeen ?? {});
 /*
- * Sync actions, Pull and Push (see ./sync-actions.ts), for a listed worktree, in the repository's turn. Pull's fetch
+ * Sync actions, Pull, Push, and Align (see ./sync-actions.ts), for a listed worktree, in the repository's turn. Pull's fetch
  * runs as one fetch of the fetcher's, so it never runs beside another and a force-push it brings in is marked. Push
  * runs `timber publish` while no fetch runs, since it moves a remote-tracking ref too. What Git and Timber printed is
  * private: it goes back to the window and is never logged.
@@ -1306,6 +1307,7 @@ const engineParts: EngineCoreParts = {
 	unlockKeys: createKeyUnlock(Object.values(keyFiles), keyPlaces, () => followLateKeys()),
 	createPullRequest: (request, by) => by === "phone" ? createdByPhone(request) : createdByWindow(request),
 	runSyncAction: (request, by) => by === "phone" ? syncedByPhone(request) : syncedByWindow(request),
+	readAlign: createAlignReader({ findRepository: path => repositories.find(path), runGit: gitRunner }),
 	files: worktreeFiles,
 	find: listedFinders,
 	folders: worktreeFolders,

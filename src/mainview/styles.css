@@ -83,6 +83,7 @@
 @import "./components/settings/LayoutSection.css" layer(components);
 @import "./components/settings/SidePanelOrderField.css" layer(components);
 @import "./components/SetBaseDialog.css" layer(components);
+@import "./components/SyncActionDialog.css" layer(components);
 @import "./components/worktree-modes/ModeSwitch.css" layer(components);
 @import "./components/NewWorktreeDialog.css" layer(components);
 @import "./components/BranchField.css" layer(components);

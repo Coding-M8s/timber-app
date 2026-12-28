@@ -1,4 +1,5 @@
 import { readFetchFailure, type FetchFailure, withoutCredentials } from "./git-fetch";
+import { makeBackupArguments, moveCheckoutArguments } from "./backup-branch";
 import { describeCommandLine } from "./command-line";
 import type { SyncState, TimberFailure } from "./model";
 import { publishResultArguments } from "./timber-publish";
@@ -8,19 +9,28 @@ import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "./timber-result"
  * Sync actions: commands that bring a worktree's branch and its upstream
  * together, started from the worktree's row. Pull fast-forwards a branch that
  * is behind; Push publishes a branch that is ahead, or one that was never
- * published and has commits no remote has. Each is one entry in
+ * published and has commits no remote has; Align moves a branch to an
+ * upstream that was rewritten. Each is one entry in
  * `SYNC_ACTIONS`. Pure: the interface words the commands from the same
  * functions the main process runs them from (see src/bun/sync-actions.ts), so
  * the commands shown are the commands that run.
  *
- * Pull runs Git directly: Timber has no command for it, and it never creates,
- * rebases, or removes a worktree. Push runs `timber publish`, which owns every
- * rule about what may be pushed. Neither ever asks for credentials, creates a
- * merge commit, or rewrites a branch, and Push never force-pushes.
+ * Pull and Align run Git directly: Timber has no command for them, and they
+ * never create, rebase, or remove a worktree. Push runs `timber publish`,
+ * which owns every rule about what may be pushed. None ever asks for
+ * credentials or creates a merge commit, and Push never force-pushes. Only
+ * Align takes commits off a branch: those that were never on the upstream are
+ * kept on a backup branch first.
  */
 
-export const SYNC_ACTION_KINDS = ["pull", "push"] as const;
+export const SYNC_ACTION_KINDS = ["pull", "push", "align"] as const;
 export type SyncActionKind = typeof SYNC_ACTION_KINDS[number];
+
+/** The sync actions a phone offers and may ask for. Align is the desktop's alone. */
+export const PHONE_SYNC_ACTIONS = ["pull", "push"] as const satisfies readonly SyncActionKind[];
+export type PhoneSyncAction = typeof PHONE_SYNC_ACTIONS[number];
+
+export const isPhoneSyncAction = (value: unknown): value is PhoneSyncAction => (PHONE_SYNC_ACTIONS as readonly unknown[]).includes(value);
 
 export const isSyncActionKind = (value: unknown): value is SyncActionKind => typeof value === "string" && (SYNC_ACTION_KINDS as readonly string[]).includes(value);
 
@@ -42,8 +52,22 @@ export interface NoUpstreamTarget {
 
 export const NO_UPSTREAM: NoUpstreamTarget = { kind: "no-upstream" };
 
-/** What a request names: an upstream on a remote, or no upstream yet. */
-export type ActionTarget = SyncTarget | NoUpstreamTarget;
+/**
+ * What Align names beside the upstream: the branch, its commit when the
+ * commands were shown, and the backup branch (`backupBranchName` in
+ * ./backup-branch.ts) for the commits that were never on the upstream, or null
+ * when it has none. Nothing runs when the branch moved since.
+ */
+export interface AlignTarget extends SyncTarget {
+	branch: string;
+	commit: string;
+	backup: string | null;
+}
+
+/** What a request names: an upstream on a remote, that and what Align needs, or no upstream yet. */
+export type ActionTarget = SyncTarget | AlignTarget | NoUpstreamTarget;
+
+export const isAlignTarget = (target: ActionTarget): target is AlignTarget => "backup" in target;
 
 export const isNoUpstream = (target: ActionTarget): target is NoUpstreamTarget => "kind" in target && target.kind === "no-upstream";
 
@@ -128,6 +152,36 @@ function pullSteps(target: ActionTarget): SyncStep[] {
 }
 
 /**
+ * Align: fetch the remote; keep the commits that were never on the upstream
+ * on the backup branch, when there are any; then move the branch to its
+ * upstream. Unlike Pull, nothing after the fetch runs when it failed. Git
+ * refuses the move instead of losing a change that is not committed.
+ */
+function alignSteps(target: ActionTarget): SyncStep[] {
+	if (!isAlignTarget(target)) return [];
+	const { remote, upstreamRef, branch, backup } = target;
+	return [
+		{ program: "git", args: ["fetch", remote], network: true },
+		...(backup === null ? [] : [{ program: "git" as const, args: makeBackupArguments(backup, branch), network: false }]),
+		{ program: "git", args: moveCheckoutArguments(upstreamRef), network: false },
+	];
+}
+
+/**
+ * Align can be chosen for a branch that diverged from its upstream, whoever
+ * rewrote it, and for one whose upstream only dropped commits it still has.
+ */
+function alignApplies(sync: SyncState | null): boolean {
+	if (sync?.kind !== "tracking" || syncTargetOf(sync) === null) return false;
+	return (sync.ahead > 0 && sync.behind > 0) || sync.rewrittenBy === "them";
+}
+
+/** Whether the row suggests Align: only when Git's reflogs say someone else rewrote the upstream. */
+export function suggestsAlign(sync: SyncState | null): boolean {
+	return alignApplies(sync) && sync?.kind === "tracking" && sync.rewrittenBy === "them";
+}
+
+/**
  * The row offers Pull only to a branch that is behind and not ahead, whose
  * upstream was not rewritten. The Pull that takes Rebase's place on a
  * primary checkout whose base is its upstream does not ask this (see
@@ -151,13 +205,14 @@ function pushSteps(_target: ActionTarget, worktree: string): SyncStep[] {
 /**
  * Push is offered to a branch that is ahead and not behind, whose upstream
  * was not rewritten: one that is behind or diverged would be refused, and one
- * whose upstream was force-pushed needs a look first. It is offered too to a
+ * whose upstream was force-pushed needs a look first. One whose upstream
+ * dropped commits gets Align: a push would bring them back. It is offered too to a
  * branch that was never published and has commits no remote has
  * (`isPublishable`). One with none of its own keeps "local only".
  */
 function pushApplies(sync: SyncState | null): boolean {
 	if (isPublishable(sync)) return true;
-	return sync?.kind === "tracking" && sync.ahead > 0 && sync.behind === 0 && sync.forcePushed === undefined && syncTargetOf(sync) !== null;
+	return sync?.kind === "tracking" && sync.ahead > 0 && sync.behind === 0 && sync.forcePushed === undefined && sync.rewrittenBy !== "them" && syncTargetOf(sync) !== null;
 }
 
 /** What each sync action runs, for a target and the worktree's registered path, and when it is offered. Each has a runner in the main process. */
@@ -169,6 +224,7 @@ export interface SyncActionSpec {
 export const SYNC_ACTIONS: Readonly<Record<SyncActionKind, SyncActionSpec>> = {
 	pull: { steps: pullSteps, applies: pullApplies },
 	push: { steps: pushSteps, applies: pushApplies },
+	align: { steps: alignSteps, applies: alignApplies },
 };
 
 /** The steps of an action for a target, in the worktree at this registered path. */
@@ -196,12 +252,19 @@ export function describeSyncStep(step: SyncStep): string {
  * - `diverged`: Git refused a fast-forward because the branch has commits its
  *   upstream does not. Rebase is the way on, except where the upstream is
  *   the branch's own base (see ./fallback-base.ts).
- * - `local-changes`: Git refused a fast-forward because changed or untracked
- *   files would be overwritten.
+ * - `local-changes`: Git refused a move because changed or untracked files
+ *   would be overwritten, or Align found uncommitted changes.
  * - `timber-refused`: Timber refused a push, such as one to a remote branch
  *   that moved on. Its diagnostic says why.
  */
 export type SyncRefusal = "diverged" | "local-changes" | "timber-refused";
+
+/** Where Align left a branch, and the backup branch with the commits only it had, or null when it had none. */
+export interface Aligned {
+	branch: string;
+	commit: string;
+	backup: { branch: string; commit: string } | null;
+}
 
 /** How one sync action ended. */
 export type SyncActionResult =
@@ -209,8 +272,9 @@ export type SyncActionResult =
 	 * The last command worked. `moved` is false when the branch already had
 	 * every commit of its upstream. `fetchFailure` is set when the fetch did
 	 * not work and the branch moved to the commits of the last fetch instead.
+	 * `aligned` is Align's: where the branch is now, and the backup branch it made.
 	 */
-	| { outcome: "done"; action: SyncActionKind; moved: boolean; fetchFailure: FetchFailure | null }
+	| { outcome: "done"; action: SyncActionKind; moved: boolean; fetchFailure: FetchFailure | null; aligned?: Aligned }
 	/** Git or Timber refused for a reason it checks before changing anything, so nothing changed. `failure` holds what it said. */
 	| { outcome: "refused"; action: SyncActionKind; reason: SyncRefusal; fetchFailure: FetchFailure | null; failure: TimberFailure }
 	/**
@@ -239,7 +303,7 @@ export function syncNotRun(action: SyncActionKind, diagnostic: string): SyncActi
 	return { outcome: "failed", action, ran: false, failure: { command: null, diagnostic: `${diagnostic} Nothing was run.`, output: null } };
 }
 
-function outputOf(run: SyncStepRun): { text: string; truncated: boolean } | null {
+export function outputOf(run: SyncStepRun): { text: string; truncated: boolean } | null {
 	const text = withoutCredentials([run.stdout, run.stderr].filter(part => part.trim() !== "").join("\n")).trim();
 	return text === "" ? null : { text, truncated: false };
 }

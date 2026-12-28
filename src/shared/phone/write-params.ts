@@ -1,7 +1,7 @@
 import type { CommitRequest } from "../commit-staged";
 import { CONFLICT_SIDES, type ConflictSide, FINISH_ACTIONS, type FinishAction, type FinishOperationRequest, type ResolveConflictRequest, isGitOperation } from "../conflicts";
 import type { IndexWriteRequest } from "../index-writes";
-import { type ActionTarget, type SyncActionRequest, NO_UPSTREAM, isSyncActionKind } from "../sync-actions";
+import { type ActionTarget, type SyncActionRequest, NO_UPSTREAM, isPhoneSyncAction } from "../sync-actions";
 import { isRecord, readFileTarget, text } from "./changes-params";
 
 /**
@@ -68,9 +68,9 @@ function readTarget(target: unknown): ActionTarget {
 	return { remote: text(target, "remote"), upstreamRef: text(target, "upstreamRef") };
 }
 
-/** A Pull or a Push of one worktree. Throws when it is not exactly that. */
+/** A Pull or a Push of one worktree; Align is the desktop's alone. Throws when it is not exactly that. */
 export function readSyncParams(params: unknown): SyncActionRequest {
 	const { record, repository, worktree } = place(params);
-	if (!isSyncActionKind(record.action)) throw new Error("The request needs action as pull or push.");
+	if (!isPhoneSyncAction(record.action)) throw new Error("The request needs action as pull or push.");
 	return { action: record.action, repository, worktree, target: readTarget(record.target) };
 }

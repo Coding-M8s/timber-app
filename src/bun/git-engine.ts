@@ -6,6 +6,7 @@ import { BRANCH_LIST_FORMAT, BRANCH_SYNC_FORMAT, countUnmergedFiles, parseBranch
 import { REMOTE_HEADS_FORMAT, REMOTE_HEADS_PATTERN, parseRemoteHeads, parseRemoteNames } from "../shared/fallback-base";
 import type { BaseCounts, BranchSuggestion, SavedBase, SyncState, WorktreeConflicts } from "../shared/model";
 import { readGit } from "./read-git";
+import { type ApartBranch, readRewrittenBy } from "./upstream-history";
 
 /** These queries take well under a second. One this slow is stuck, and answers as if Git could not. */
 const GIT_QUERY_TIMEOUT_MS = 30_000;
@@ -77,6 +78,15 @@ export async function readUnpushedCount(commonGitDir: string, head: string | nul
 	const output = await git(["--git-dir", commonGitDir, "rev-list", "--count", head, "--not", "--remotes", "--"]);
 	const match = output === null ? null : /^(\d+)\r?\n?$/.exec(output);
 	return match ? Number(match[1]) : null;
+}
+
+/**
+ * Who rewrote a branch that has commits its upstream does not, as the reflogs
+ * of the two tell (see ./upstream-history.ts), or null when nobody did or
+ * they cannot say.
+ */
+export function readRewriter(commonGitDir: string, apart: ApartBranch): Promise<"them" | "you" | null> {
+	return readRewrittenBy(args => git(["--git-dir", commonGitDir, ...args]), apart);
 }
 
 /**

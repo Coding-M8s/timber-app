@@ -1378,7 +1378,28 @@ change them here first when they change.
   up arrow and count, drawn the same way. It opens a dialog that shows
   `timber publish --result-file <temporary file> -- <worktree>` before it
   runs. Push is also in the row's menu and the command palette while it
-  applies. Neither control shows for a diverged or force-pushed branch.
+  applies. Neither control shows for a diverged or force-pushed branch, nor
+  Push for one whose upstream dropped commits, which a push would bring back.
+- A branch whose upstream someone else rewrote gets an Align button, the word
+  in amber, outlined as the other controls are, beside its two counts, which
+  stay. It shows when Git's reflogs say that the upstream was once at the
+  branch's commit, also after the "force-pushed" mark is gone. It never
+  shows on the row of a branch you rebased or amended yourself, nor when
+  the reflogs cannot tell, such as when they expired or the branch has
+  commits of its own on top. The row's menu and the command palette list
+  Align for every diverged branch.
+- Align always opens its dialog, whatever Settings, Pull says. The dialog
+  shows `git fetch <remote>` and `git reset --keep <upstream>`, and, when the
+  branch has commits that were never on the upstream, lists them (up to 50,
+  then "and N more", in a list that scrolls by itself) with `git branch
+  --no-track backup/<branch>-<YYYYMMDD-HHMMSS> refs/heads/<branch>` between
+  the two. While it reads the branch, and while files Git tracks have
+  uncommitted changes, the button is off and the dialog says why. Untracked
+  files do not stop it; Git refuses when one is in the way. When the fetch
+  fails nothing moves. A refusal or a failure stays in the dialog with Git's
+  words. A toast says "Aligned feat/x with origin/feat/x.", and, when a
+  backup was kept, names it and offers Undo for 15 seconds, as Sync base's
+  does. The phone does not offer Align.
 - A branch never published that has commits no remote has gets the same
   Push control in place of its up arrow and count, in the row's menu and
   the palette too, and beside "Committed a1b2c3d" in the commit box. Its

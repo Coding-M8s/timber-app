@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { backupBranchName, isBackupBranchOf } from "../src/shared/backup-branch";
 import {
-	backupBranchName, canSyncBase, describeBaseStep, isBackupBranchOf, isShortHash, parseBaseRefs, readBaseText, readHashBase, syncBaseSteps, undoSyncBaseSteps,
+	canSyncBase, describeBaseStep, isShortHash, parseBaseRefs, readBaseText, readHashBase, syncBaseSteps, undoSyncBaseSteps,
 } from "../src/shared/base-ref";
 import {
 	blocksCreate, currentRead, describeBaseRead, isPending, describeSynced, newWorktreeCommand, newWorktreeFrom, syncBaseOffer, withBaseArgument,

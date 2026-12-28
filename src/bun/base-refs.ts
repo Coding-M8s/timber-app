@@ -1,9 +1,10 @@
 import { normalize } from "node:path";
 import {
 	type BaseCheckout, type BaseFetchRequest, type BaseFetchResult, type BaseRead, type BaseReadRequest, type BaseStep, type HashFound, type SyncBaseRequest, type SyncBaseResult,
-	type UndoSyncBaseRequest, type UndoSyncBaseResult, baseRefArguments, describeBaseStep, hashCandidatesArguments, hashLookupArguments, isBackupBranchOf, parseBaseRefs,
+	type UndoSyncBaseRequest, type UndoSyncBaseResult, baseRefArguments, describeBaseStep, hashCandidatesArguments, hashLookupArguments, parseBaseRefs,
 	readBaseText, readHashBase, remoteFetchStep, syncBaseSteps, undoSyncBaseSteps,
 } from "../shared/base-ref";
+import { deleteBackupArguments, isBackupBranchOf } from "../shared/backup-branch";
 import { messageOf } from "../shared/error-message";
 import { parseBranchSync } from "../shared/git-parse";
 import { readFetchFailure, withoutCredentials } from "../shared/git-fetch";
@@ -190,7 +191,7 @@ export function createBaseRefs(options: BaseRefsOptions): BaseRefs {
 		const result = failure(request.repository, { ...failed, index: failed.index + 1 });
 		const madeBackup = request.backup !== null && failed.index > 0;
 		if (!madeBackup) return result;
-		const removed = await runGit(["update-ref", "-d", `refs/heads/${request.backup}`, request.commit], { network: false, cwd: request.repository });
+		const removed = await runGit(deleteBackupArguments(request.backup!, request.commit), { network: false, cwd: request.repository });
 		const backup = removed.exitCode === 0 ? `${request.backup} was deleted again, and ${request.branch} did not move.` : `${request.backup} is still there, at the commit ${request.branch} is at.`;
 		return { ...result, message: `${result.message.replace(/ Check the branch before trying again\.$/, "")} ${backup} Check the branch before trying again.` };
 	}
@@ -214,7 +215,7 @@ export function createBaseRefs(options: BaseRefsOptions): BaseRefs {
 	/** Undo's steps for a request that was checked, in the repository's turn. */
 	async function undoChecked(request: UndoSyncBaseRequest): Promise<UndoSyncBaseResult> {
 		const { repository, branch, commit, backup, backupCommit } = request;
-		if (await commitOf(repository, `refs/heads/${branch}`) !== commit) return refused(`${branch} moved since Sync base.`);
+		if (await commitOf(repository, `refs/heads/${branch}`) !== commit) return refused(`${branch} moved since then.`);
 		if (await commitOf(repository, `refs/heads/${backup}`) !== backupCommit) return refused(`${backup} moved or is gone.`);
 		const wrong = await checkoutMismatch(repository, branch, request.checkout, "undo");
 		if (wrong !== null) return refused(wrong);

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRepositoryReader } from "../src/bun/repository-reader";
 import { describeRowMarkers } from "../src/mainview/format";
-import type { Repository, Worktree } from "../src/shared/model";
+import type { Repository, SyncState, Worktree } from "../src/shared/model";
 import { REAL_TIMBER_TIMEOUT_MS, fingerprint, git, realTimber } from "./support/timber";
 
 setDefaultTimeout(REAL_TIMBER_TIMEOUT_MS);
@@ -178,7 +178,9 @@ describe.skipIf(realTimber === null)("branch status with the installed Timber, o
 		expect(revListCounts("behind")).toEqual({ ahead: 0, behind: 3 });
 		expect(revListCounts("both")).toEqual({ ahead: 2, behind: 1 });
 		for (const branch of ["main", "changes", "ahead", "behind", "both"]) {
-			expect(at(repository, branch).sync).toEqual({ kind: "tracking", upstream: `origin/${branch}`, remote: "origin", upstreamRef: `refs/remotes/origin/${branch}`, ...revListCounts(branch) });
+			// "both" was at the commit it published, then went back and on another way: you rewrote it.
+			const rewritten = branch === "both" ? { rewrittenBy: "you" } : {};
+			expect(at(repository, branch).sync).toEqual({ kind: "tracking", upstream: `origin/${branch}`, remote: "origin", upstreamRef: `refs/remotes/origin/${branch}`, ...revListCounts(branch), ...rewritten } as SyncState);
 		}
 		expect(shown(at(repository, "ahead"))).toEqual(["up 2"]);
 		expect(shown(at(repository, "behind"))).toEqual(["down 3"]);

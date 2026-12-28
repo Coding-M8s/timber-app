@@ -1,7 +1,10 @@
 import { pullsInsteadOfRebase } from "../../shared/fallback-base";
 import type { Repository, Worktree } from "../../shared/model";
-import type { ActionTarget, SyncActionKind, SyncActionResult } from "../../shared/sync-actions";
-import type { SubmissionState } from "../store/submission";
+import { type AlignRead, ALIGN_BLOCKED, alignTargetOf } from "../../shared/align";
+import type { UndoSyncBaseRequest } from "../../shared/base-ref";
+import type { ActionTarget, AlignTarget, SyncActionKind, SyncActionResult } from "../../shared/sync-actions";
+import type { ToastAction } from "../store/state";
+import type { SubmissionOutcome, SubmissionState } from "../store/submission";
 import { type SyncDialogCommands, actionTargetOfWorktree, describeSyncCommands, describeSyncRefusalNote, describeSyncTitle } from "../sync-action-format";
 
 /**
@@ -20,21 +23,58 @@ export interface SyncDialogLook {
 	canSubmit: boolean;
 }
 
-export function describeSyncDialog({ action, worktree, path, result, rebaseOffered }: {
+/** What Align's dialog knows of the branch: still being read, unreadable, or read, with the target its commands name. */
+export type Alignment =
+	| { state: "reading" }
+	| { state: "failed"; message: string }
+	| { state: "read"; read: Extract<AlignRead, { outcome: "read" }>; target: AlignTarget };
+
+/** A read as the dialog keeps it, its backup branch named for `at`. */
+export const alignmentOf = (read: AlignRead, at: Date): Alignment => read.outcome === "failed" ? { state: "failed", message: read.message } : { state: "read", read, target: alignTargetOf(read, at) };
+
+/** Why Align cannot run on the branch as read, or null. */
+export function alignBlocker(alignment: Alignment | null): string | null {
+	if (alignment === null || alignment.state === "reading") return null;
+	if (alignment.state === "failed") return alignment.message;
+	return alignment.read.changed ? ALIGN_BLOCKED : null;
+}
+
+/** The Undo of an align that kept a backup branch, or null when there is nothing to put back. */
+export function undoOfAlign(repository: string, worktree: string, result: SyncActionResult): UndoSyncBaseRequest | null {
+	if (result.outcome !== "done" || !result.aligned?.backup) return null;
+	const { branch, commit, backup } = result.aligned;
+	return { repository, branch, commit, backup: backup.branch, backupCommit: backup.commit, checkout: worktree };
+}
+
+/** What the toast of a run says, with Undo when an align kept a backup branch. */
+export function withUndo(presented: SubmissionOutcome, undo: UndoSyncBaseRequest | null, undoAction: (undo: UndoSyncBaseRequest) => ToastAction): SubmissionOutcome {
+	return presented.ok && undo !== null ? { ...presented, action: undoAction(undo) } : presented;
+}
+
+/** What the action's commands name: for Align the branch as read, and otherwise the upstream as the list has it. */
+export function targetOf(action: SyncActionKind, worktree: Worktree | null, alignment: Alignment | null): ActionTarget | null {
+	const listed = actionTargetOfWorktree(action, worktree);
+	if (action !== "align" || listed === null) return listed;
+	return alignment?.state === "read" ? alignment.target : null;
+}
+
+export function describeSyncDialog({ action, worktree, path, result, rebaseOffered, alignment = null }: {
 	action: SyncActionKind;
 	worktree: Worktree | null;
 	path: string;
 	result: SyncActionResult | null;
 	rebaseOffered: boolean;
+	/** For Align: what was read of the branch. */
+	alignment?: Alignment | null;
 }): SyncDialogLook {
-	const target = actionTargetOfWorktree(action, worktree);
+	const target = targetOf(action, worktree, alignment);
 	return {
 		title: worktree ? describeSyncTitle(action, worktree) : `${path} is no longer in the list`,
 		target,
 		commands: target && worktree ? describeSyncCommands(action, target, worktree.path) : null,
 		note: result ? describeSyncRefusalNote(result, rebaseOffered) : null,
 		ran: result !== null && !(result.outcome === "failed" && !result.ran),
-		canSubmit: worktree !== null && target !== null,
+		canSubmit: worktree !== null && target !== null && alignBlocker(alignment) === null,
 	};
 }
 

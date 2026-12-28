@@ -69,7 +69,7 @@ import { type TimberChoice, sameTimberChoice } from "../../shared/timber-choice"
 import { TIMBER_PIN } from "../../shared/timber-pin";
 import { type CommandEnding, actOutNew, actOutOpen, isCommandEnding } from "./mock-commands";
 import { type RebaseEnding, actOutRebase, isRebaseEnding } from "./mock-rebase";
-import { type SyncEnding, actOutSyncAction, actionsOfEnding, isSyncEnding, withSampleTarget } from "./mock-sync";
+import { type SyncEnding, actOutSyncAction, actionsOfEnding, isSyncEnding, keptBackup, readMockAlign, withSampleTarget } from "./mock-sync";
 import { type SyncActionKind, type SyncActionRequest, isSyncActionKind, syncNotRun } from "../../shared/sync-actions";
 import { actOutSetBase, sampleBaseCounts } from "./mock-base";
 import { type PullRequestEnding, actOutPullRequest, isPullRequestEnding } from "./mock-pr";
@@ -77,7 +77,7 @@ import type { CreatePullRequestResult } from "../../shared/timber-pr";
 import { MOCK_REMOTES, type MockFileChange, answerMockCommit, answerMockDiscard, answerMockFinish, answerMockIndexWrite, answerMockResolve, compareMockFiles, derivedFileChanges, diffMockFileChange, listMockFileChanges, mockBase, emptyUntracked, modifiedSample, savedMockFile, textMockChangedFile } from "./mock-file-changes";
 import { changedPaths, fileOverlaps } from "../../shared/file-overlaps";
 import { type MockLineBlameControls, createMockLineBlame } from "./mock-line-blame";
-import { type MockHistoryControls, createMockHistory } from "./mock-history";
+import { type MockHistoryControls, createMockHistory, mockHash } from "./mock-history";
 import { type MockWorktreeFile, createMockWorktreeFiles, mockIgnored } from "./mock-worktree-files";
 import { MOCK_PATH, type TerminalControls, createMockTerminals } from "./mock-terminals";
 import { type MockSampleAgent, type SampleTerminals, startSampleAgents } from "./mock-sample-agents";
@@ -832,6 +832,14 @@ export interface MockEngine extends Engine, CrewControls, TerminalControls, Timb
 	 * of that repository is on that branch.
 	 */
 	forcePush(path: string, branch: string): number | null;
+	/**
+	 * Act out a branch that diverged from its upstream, with what Git's
+	 * reflogs say of it: someone else rewrote it ("them"), you did ("you"),
+	 * or they cannot tell (null). It is at least one commit ahead and one
+	 * behind, with no force-pushed mark, and the interface is told. Answers
+	 * whether a worktree of that repository is on that branch.
+	 */
+	rewriteUpstream(path: string, branch: string, by: "them" | "you" | null): boolean;
 	/** Every force-push the interface said the person saw, oldest first. */
 	seenForcePushes(): ForcePushSeen[];
 	/**
@@ -1651,7 +1659,7 @@ export function createMockEngine(
 	}
 	/** The conflicted files of each worktree whose pretend rebase is paused, by path. */
 	const pausedRebases = new Map<string, readonly string[]>();
-	const syncEndingOf: Record<SyncActionKind, SyncEnding> = { pull: "pulled", push: "pushed" };
+	const syncEndingOf: Record<SyncActionKind, SyncEnding> = { pull: "pulled", push: "pushed", align: "aligned" };
 	const syncRequests: SyncActionRequest[] = [];
 	let syncGate: PromiseWithResolvers<void> | null = null;
 	const syncHeld = () => syncGate?.promise;
@@ -2240,10 +2248,15 @@ export function createMockEngine(
 			const acted = actOutSyncAction[request.action](worktree, request, syncEndingOf[request.action], Date.now());
 			if (acted.sync !== null && worktree.branch !== null) {
 				const after = acted.sync;
+				if (keptBackup(acted.result)) syncedBases.set(`${repository.path}\0${worktree.branch}`, worktree.sync);
 				changeSync(repository.path, worktree.branch, () => after);
 			}
 			return structuredClone(acted.result);
 		},
+		readAlign: request => read(() => {
+			const found = listedHere(request.repository, request.worktree, "Nothing was read.");
+			return found.ok ? readMockAlign(found.worktree, mockHash) : { outcome: "failed", message: found.message };
+		}),
 		async setWorktreeBase(request) {
 			const refuse = (diagnostic: string): SetBaseResult => ({ outcome: "failed", ran: false, failure: { command: null, diagnostic, output: null } });
 			const ready = await readyWorktree(request);
@@ -2853,6 +2866,14 @@ export function createMockEngine(
 			if (!found) return null;
 			announce(path);
 			return at;
+		},
+		rewriteUpstream(path, branch, by) {
+			const found = changeSync(path, branch, sync => {
+				const { rewrittenBy: _by, forcePushed: _seen, ...tracking } = sync?.kind === "tracking" ? sync : { kind: "tracking" as const, upstream: `origin/${branch}`, ahead: 0, behind: 0 };
+				return { ...tracking, ahead: Math.max(1, tracking.ahead), behind: Math.max(1, tracking.behind), ...(by === null ? {} : { rewrittenBy: by }) };
+			});
+			if (found) announce(path);
+			return found;
 		},
 		seenForcePushes: () => structuredClone(seen),
 		reviewSeen(next) {

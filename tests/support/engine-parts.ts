@@ -58,6 +58,7 @@ export function fakeEngineParts(overrides: PartsOverrides = {}): EngineCoreParts
 		baseRefs: { read: notGivenCall("baseRefs.read"), fetchRemote: notGivenCall("baseRefs.fetchRemote"), sync: notGivenCall("baseRefs.sync"), undo: notGivenCall("baseRefs.undo") },
 		createPullRequest: notGivenCall("createPullRequest"),
 		runSyncAction: notGivenCall("runSyncAction"),
+		readAlign: notGivenCall("readAlign"),
 		listArenas: notGivenCall("listArenas"),
 		addRepositoryFolder: notGivenCall("addRepositoryFolder"),
 		removeRepository: notGivenCall("removeRepository"),
