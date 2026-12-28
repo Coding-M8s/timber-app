@@ -182,7 +182,7 @@ describe("the parents of agent worktrees", () => {
 	test("a worktree listed through a link is matched with the link followed, and answered by the path as listed", () => {
 		mkdirSync(parentWorktree(), { recursive: true });
 		const link = join(root, "link-to-worktrees");
-		symlinkSync(join(root, "app-worktrees"), link);
+		symlinkSync(join(root, "app-worktrees"), link, "junction");
 		const throughLink = join(link, "GH-503-nest");
 		// Claude Code names the real folder.
 		parentTranscript(parentWorktree());

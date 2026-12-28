@@ -85,6 +85,11 @@ describe("the Claude Code folders the skill goes to (issue 776)", () => {
 		])).toEqual([]);
 	});
 
+	test("on Windows, ~/.claude is the app's own folder, so it makes no second run (issue 1386)", () => {
+		const windowsHome = "C:\\Users\\you";
+		expect(claudeSkillFolders([{ name: "Claude Code", command: "claude", configFolder: "~/.claude" }], windowsHome, "C:\\Users\\you\\.claude")).toEqual([]);
+	});
+
 	test("a Claude Code row's folder, picked or detected, through env or not, with ~/ as the home folder", () => {
 		expect(folders([
 			{ name: "Personal", command: "claude-personal", agent: "claude", configFolder: "~/.claude-personal" },

@@ -32,7 +32,8 @@ if (realTimber !== null) {
 	reportsSuite("main process's engine", bunEngine);
 	changesSuite("main process's engine", bunEngine);
 	overlapsSuite("main process's engine", bunEngine);
-	crewSuite("main process's engine", bunEngine);
+	// No session gets a crew folder on Windows (`add` in src/bun/crew.ts), so none can ask there.
+	crewSuite("main process's engine", bunEngine, { noCrewFolders: windows });
 	conflictsSuite("main process's engine", bunEngine);
 	dispatchesSuite("main process's engine", bunEngine);
 	speechSuite("main process's engine", bunEngine);

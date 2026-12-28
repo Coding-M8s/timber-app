@@ -346,8 +346,8 @@ describe("the folder", () => {
 		const old = new Date(clock - SENT_KEEP_MS * 3);
 		// An old folder holding a link to a folder outside, a link as an entry itself, and a plain file as an entry.
 		mkdirSync(join(sent, "u-old"));
-		symlinkSync(outside, join(sent, "u-old", "link"));
-		symlinkSync(outside, join(sent, "u-link"));
+		symlinkSync(outside, join(sent, "u-old", "link"), "junction");
+		symlinkSync(outside, join(sent, "u-link"), "junction");
 		writeFileSync(join(sent, "stray.txt"), "x");
 		utimesSync(join(sent, "u-old"), old, old);
 		utimesSync(join(sent, "stray.txt"), old, old);
@@ -358,7 +358,7 @@ describe("the folder", () => {
 		expect(existsSync(join(sent, "stray.txt"))).toBe(true);
 		// Starting again with pending as a link wipes the link only.
 		rmSync(join(folder, "pending"), { recursive: true });
-		symlinkSync(outside, join(folder, "pending"));
+		symlinkSync(outside, join(folder, "pending"), "junction");
 		make();
 		expect(readFileSync(join(outside, "keep.txt"), "utf8")).toBe("kept");
 		expect(lstatSync(join(folder, "pending")).isDirectory()).toBe(true);
@@ -372,7 +372,7 @@ describe("the folder", () => {
 		utimesSync(join(outside, "theirs"), old, old);
 		const store = make();
 		rmSync(join(folder, "sent"), { recursive: true });
-		symlinkSync(outside, join(folder, "sent"));
+		symlinkSync(outside, join(folder, "sent"), "junction");
 		store.sweep();
 		expect(existsSync(join(outside, "theirs"))).toBe(true);
 		expect(warnings.join()).toContain("is a link");

@@ -701,7 +701,11 @@ A test that cannot run on Windows is skipped there with a comment that says
 why: it acts out a Linux-only feature such as restarting through `/proc`,
 needs a POSIX shell or pseudo terminal, uses permission bits that Windows
 does not have, or makes symbolic links, which Windows allows only in
-Developer Mode or for an administrator.
+Developer Mode or for an administrator. CI's Windows job runs as an
+administrator, so a test that makes one passes there and fails on a
+developer's machine. A link to a folder needs no skip: make it with
+`symlinkSync(target, link, "junction")`, which any Windows account may do and
+other systems read as a plain symbolic link.
 
 ### Test coverage for Fallow
 

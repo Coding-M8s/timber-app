@@ -1,3 +1,4 @@
+import { normalize } from "node:path";
 import {
 	type BaseCheckout, type BaseFetchRequest, type BaseFetchResult, type BaseRead, type BaseReadRequest, type BaseStep, type HashFound, type SyncBaseRequest, type SyncBaseResult,
 	type UndoSyncBaseRequest, type UndoSyncBaseResult, baseRefArguments, describeBaseStep, hashCandidatesArguments, hashLookupArguments, isBackupBranchOf, parseBaseRefs,
@@ -75,14 +76,14 @@ export function createBaseRefs(options: BaseRefsOptions): BaseRefs {
 		return out === null ? null : out.trim();
 	}
 
-	/** The worktree that has the branch checked out, from Git's own list, which every worktree is on. */
+	/** The worktree that has the branch checked out, from Git's own list, which every worktree is on. Git on Windows prints it with forward slashes, so it is put in this system's form. */
 	async function checkoutOf(repository: string, branch: string): Promise<BaseCheckout | null> {
 		const list = await lines(["worktree", "list", "--porcelain"], repository);
 		if (list === null) return null;
 		for (const block of list.split("\n\n")) {
 			const fields = block.split("\n");
 			const path = fields.find(line => line.startsWith("worktree "))?.slice("worktree ".length);
-			if (path !== undefined && fields.includes(`branch refs/heads/${branch}`)) return { path, changed: await hasChanges(path) };
+			if (path !== undefined && fields.includes(`branch refs/heads/${branch}`)) return { path: normalize(path), changed: await hasChanges(path) };
 		}
 		return null;
 	}

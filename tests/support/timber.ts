@@ -455,7 +455,7 @@ function privateStorage(repository: string, ...names: string[]): string {
 	let folder = join(repository, ".git");
 	for (const name of ["timber", "backups", ...names]) {
 		folder = join(folder, name);
-		mkdirSync(folder, { recursive: true, mode: 0o700 });
+		if (!existsSync(folder)) privateFolder(folder);
 		chmodSync(folder, 0o700);
 	}
 	return folder;
