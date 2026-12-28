@@ -63,13 +63,16 @@ shared:
   `src/shared/timber-rebase.ts`.
 - Saving a file from the editor over one changed on disk: `changedOnDisk`
   in `src/shared/worktree-files.ts`.
+- That a worktree is listed, with its folder there: `listedIn` in
+  `src/shared/listed-worktree.ts`, which words each refusal and is told
+  whether the folder exists. What stays in the app (`findListedWorktree` in
+  `src/bun/listed-worktree.ts`) is reading the repository again, looking at
+  the disk, and refusing a path that is not a full one.
 
-Of the checks the mock says it makes as the main process does, two are
-still written twice, each side with words of its own, since the main
-process makes them while reading: that a worktree is listed with its folder
-there (`findListedWorktree` in `src/bun/listed-worktree.ts`, which reads the
-repository again and looks at the disk), and that a repository is in the
-list and Timber is ready (`src/mainview/engine/mock-timber-ready.ts`).
+Of the checks the mock says it makes as the main process does, one is still
+written twice, each side with words of its own, since the main process makes
+it while reading: that a repository is in the list and Timber is ready
+(`src/mainview/engine/mock-timber-ready.ts`).
 
 Why the mock does not run the main process's whole session lifecycle over
 a fake pseudo terminal, and which session rules are still written twice,

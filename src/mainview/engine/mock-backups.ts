@@ -3,6 +3,7 @@ import {
 	deletedBackupId, isAbsoluteFolder, isRemovable, readBackupCreateResult, readBackupDeleteResult, readBackupRestoreResult,
 } from "../../shared/backups";
 import type { Engine } from "../../shared/engine";
+import type { ListedIn } from "../../shared/listed-worktree";
 import type { Repository, TimberStatus } from "../../shared/model";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand, readTimberResult } from "../../shared/timber-result";
 
@@ -105,6 +106,8 @@ const empty = (): BackupList => ({ state: "listed", backups: [], unfinished: [],
 interface MockBackupOptions {
 	/** The repository in the list with this primary checkout, there on disk, or undefined. */
 	listed: (path: string) => Repository | undefined;
+	/** A worktree as the main process finds it, or its refusal, ended by `consequence`. */
+	listedWorktree: (repository: string, worktree: string, consequence: string) => ListedIn;
 	timber: () => TimberStatus;
 	/** Add a recovery worktree to the pretend disk, as `git worktree add` would. */
 	addWorktree: (repository: string, path: string, branch: string) => void;
@@ -121,7 +124,7 @@ interface MockBackupOptions {
  * code as the real one.
  */
 export function createMockBackups(options: MockBackupOptions): BackupCapabilities & BackupControls & BackupRecords {
-	const { listed, timber, addWorktree, delay, pausedBranch = () => undefined } = options;
+	const { listed, listedWorktree, timber, addWorktree, delay, pausedBranch = () => undefined } = options;
 	const lists = new Map<string, BackupList>();
 	const reads = new Map<string, number>();
 	let ending: BackupEnding = "works";
@@ -181,7 +184,8 @@ export function createMockBackups(options: MockBackupOptions): BackupCapabilitie
 		const { repository, worktree } = request;
 		const problem = ready(repository);
 		if (problem) return notRun(problem);
-		if (!listed(repository)!.worktrees.some(candidate => candidate.path === worktree)) return notRun(`Timber lists no worktree at ${worktree} in ${repository}. Nothing was backed up.`);
+		const found = listedWorktree(repository, worktree, "Nothing was backed up.");
+		if (!found.ok) return notRun(found.message);
 		pausedBackups += 1;
 		await wait();
 		const command = describeTimberCommand(backupPausedRebaseArguments(worktree, RESULT_FILE_PLACEHOLDER));

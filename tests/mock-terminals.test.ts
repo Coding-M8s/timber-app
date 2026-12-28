@@ -9,6 +9,7 @@ import { type LaunchPlace, type LaunchPlan, launchSessionStart } from "../src/sh
 import type { AgentSetting } from "../src/shared/agent";
 import { SLEEP_REFUSALS } from "../src/shared/sleep";
 import { pastEnter } from "./support/enter";
+import { listsOnly } from "./support/listed-worktree";
 import { until } from "./support/runtime";
 import type { OpenTerminalRequest, TerminalChange } from "../src/shared/terminal";
 import type { WorkflowList } from "../src/shared/workflows";
@@ -32,7 +33,7 @@ function parts(more: Partial<LaunchPlan> = {}, extra: Partial<LaunchPlace> = {})
 const attempt = (argv: string[]) => ({ label: "a1", launch: { outcome: "ready" as const, argv, cwd: "/work", environment: {}, unset: [] } });
 
 describe("the mock's open decides as the main process", () => {
-	const terminals = () => createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), agents);
+	const terminals = () => createMockTerminals(listsOnly(worktree), agents);
 
 	test("a command chop whose name or text cannot be typed into a shell starts nothing", async () => {
 		const mock = terminals();
@@ -44,7 +45,7 @@ describe("the mock's open decides as the main process", () => {
 	});
 
 	test("a multiplexer starts nothing with a chop or an editor, which the mock once opened (issue 1285)", async () => {
-		const mock = createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), agents, undefined, undefined, undefined, undefined, { multiplexers: () => [{ name: "tmux", command: "tmux attach" }] });
+		const mock = createMockTerminals(listsOnly(worktree), agents, undefined, undefined, undefined, undefined, { multiplexers: () => [{ name: "tmux", command: "tmux attach" }] });
 		const together = { outcome: "failed", message: "A multiplexer cannot start together with an agent, a workflow, an arena attempt, an editor, or a chop. Nothing was started." } as const;
 		expect(await mock.openChopTerminal(asked({ multiplexer: "tmux" }), command)).toEqual(together);
 		expect(await mock.openEditorTerminal(asked({ multiplexer: "tmux" }), editor)).toEqual(together);
@@ -53,7 +54,7 @@ describe("the mock's open decides as the main process", () => {
 
 	test("Sign in on a worktree that is not listed names the login that did not start (issue 1285)", async () => {
 		const shown = "claude auth login";
-		const result = await createMockTerminals(() => null, agents).openTerminal(asked({ signIn: { agent: "Claude", shown } }));
+		const result = await createMockTerminals(listsOnly(), agents).openTerminal(asked({ signIn: { agent: "Claude", shown } }));
 		expect(result).toEqual({ outcome: "not-listed", message: `Timber lists no worktree at ${worktree.path} in /work/timber. Sign in to Claude was not started. Refresh the list.` });
 	});
 
@@ -64,7 +65,7 @@ describe("the mock's open decides as the main process", () => {
 
 describe("a workflow's own agent in the mock knows its conversation from the start (issue 1043)", () => {
 	const listing = (command: string, args: string[]) => async () => ({ ok: true, workflows: [{ name: "implement", description: null, agent: { kind: "command", command, args } }] }) as WorkflowList;
-	const terminals = (command: string, args: string[]) => createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), agents, undefined, undefined, undefined, listing(command, args));
+	const terminals = (command: string, args: string[]) => createMockTerminals(listsOnly(worktree), agents, undefined, undefined, undefined, listing(command, args));
 
 	test("Claude Code with a prompt starts with a new id before it, and sleeps as typed in that conversation", async () => {
 		const mock = terminals("claude", ["/implement ABU-1162"]);
@@ -89,7 +90,7 @@ describe("a workflow's own agent in the mock knows its conversation from the sta
 describe("an agent typed into a Terminal chip in the mock sleeps again after each wake (issue 1195)", () => {
 	const row: AgentSetting = { name: "Claude work", command: "claude-work", agent: "claude" };
 	const terminals = (rows: () => readonly AgentSetting[] = () => [], more: Parameters<typeof createMockTerminals>[6] = {}) =>
-		createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), rows, undefined, undefined, undefined, undefined, more);
+		createMockTerminals(listsOnly(worktree), rows, undefined, undefined, undefined, undefined, more);
 	type Mock = ReturnType<typeof terminals>;
 	const tag = { worktree: worktree.id, index: 0 };
 	const place = { repository: base.repository, worktree: worktree.path };
@@ -279,7 +280,7 @@ describe("the mock launches as the main process does (issue 1286)", () => {
 	const ready = () => ({ state: "ready" as const, source: "path" as const, path: "/usr/local/bin/timber", version: "0.5.7" });
 	const listing = (args: string[], name = "claude") => async () => ({ ok: true, workflows: [{ name: "implement", description: null, agent: { kind: "command", command: name, args } }] }) as WorkflowList;
 	const terminals = (rows: readonly AgentSetting[] = [claude], workflows?: () => Promise<WorkflowList>, launches?: () => ArenaLaunch) =>
-		createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), () => rows, ready, undefined, launches, workflows);
+		createMockTerminals(listsOnly(worktree), () => rows, ready, undefined, launches, workflows);
 
 	async function opened(mock: ReturnType<typeof terminals>, extra: Partial<OpenTerminalRequest>) {
 		const result = await mock.openTerminal(asked(extra));
@@ -291,7 +292,7 @@ describe("the mock launches as the main process does (issue 1286)", () => {
 
 	test("a sleeping chip's preview names the program of a command that picks its own conversation, and says the saved one is lost", async () => {
 		let rows = [claude];
-		const mock = createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), () => rows);
+		const mock = createMockTerminals(listsOnly(worktree), () => rows);
 		const session = await opened(mock, { agent: "Claude" });
 		await mock.sleepSessions({ sessions: [session.id] });
 		rows = [{ name: "Claude", command: "claude --continue" }];
@@ -342,7 +343,7 @@ describe("the mock launches as the main process does (issue 1286)", () => {
 	});
 
 	test("a typed agent's shell in its place is named as the app names a shell", async () => {
-		const mock = createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), () => [], undefined, () => "branch");
+		const mock = createMockTerminals(listsOnly(worktree), () => [], undefined, () => "branch");
 		const typed = await opened(mock, {});
 		mock.writeTerminal(typed.id, "claude\r");
 		const conversation = mock.conversationOf(typed.id)!;
@@ -359,7 +360,7 @@ describe("the mock launches as the main process does (issue 1286)", () => {
 
 describe("a worktree's setup that ends by itself goes on as a shell (issue 885)", () => {
 	const ready = () => ({ state: "ready" as const, source: "path" as const, path: "/usr/local/bin/timber", version: "0.5.7" });
-	const terminals = () => createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), agents, ready);
+	const terminals = () => createMockTerminals(listsOnly(worktree), agents, ready);
 	const listed = async (mock: ReturnType<typeof terminals>, id: string) => (await mock.listTerminals()).find(session => session.id === id);
 
 	for (const exitCode of [0, 1]) {
@@ -393,7 +394,7 @@ describe("a worktree's setup that ends by itself goes on as a shell (issue 885)"
 	});
 
 	test("resolving a paused rebase, the other Timber command, stays ended", async () => {
-		const mock = createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), agents, ready, undefined, undefined, undefined, { rebasePaused: () => true });
+		const mock = createMockTerminals(listsOnly(worktree), agents, ready, undefined, undefined, undefined, { rebasePaused: () => true });
 		const result = await mock.openTerminal(asked({ timberRebaseResolve: {} }));
 		if (result.outcome !== "opened") throw new Error("not opened");
 		mock.endTerminal(result.session.id, 2);
@@ -403,7 +404,7 @@ describe("a worktree's setup that ends by itself goes on as a shell (issue 885)"
 	});
 
 	test("Resolve shows Timber backing up first, and acts out one that ends early with Timber's message and its exit code (issue 1004)", async () => {
-		const mock = createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), agents, ready, undefined, undefined, undefined, { rebasePaused: () => true });
+		const mock = createMockTerminals(listsOnly(worktree), agents, ready, undefined, undefined, undefined, { rebasePaused: () => true });
 		const running = await mock.openTerminal(asked({ timberRebaseResolve: {} }));
 		if (running.outcome !== "opened") throw new Error("not opened");
 		await Bun.sleep(20);
@@ -425,7 +426,7 @@ describe("the mock's follow-ups go by the same rules as the main process's (issu
 	const report = (state: string) => `\x1b]7501;state=${state}\x1b\\`;
 
 	test("nothing while it asks, only a press while nothing is known, and with Enter once it is ready", async () => {
-		const mock = createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), agents);
+		const mock = createMockTerminals(listsOnly(worktree), agents);
 		const opened = await mock.openTerminal(asked({ agent: "Claude" }));
 		if (opened.outcome !== "opened") throw new Error("not opened");
 		const { id } = opened.session;
@@ -448,7 +449,7 @@ describe("the mock's follow-ups go by the same rules as the main process's (issu
 
 	test("Enter is not pressed when a question, its own or a child's, arrives after the paste (issue 1334)", async () => {
 		for (const question of [report("blocked:kind=permission"), report("blocked:kind=permission:id=review")]) {
-			const mock = createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), agents);
+			const mock = createMockTerminals(listsOnly(worktree), agents);
 			const opened = await mock.openTerminal(asked({ agent: "Claude" }));
 			if (opened.outcome !== "opened") throw new Error("not opened");
 			const { id } = opened.session;
@@ -463,7 +464,7 @@ describe("the mock's follow-ups go by the same rules as the main process's (issu
 
 	test("a prompt that was waiting says why when no Enter went: asked, ended, or nothing for a closed session (issue 1334)", async () => {
 		const changes: TerminalChange[] = [];
-		const mock = createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), agents, undefined, undefined, undefined, undefined, {
+		const mock = createMockTerminals(listsOnly(worktree), agents, undefined, undefined, undefined, undefined, {
 			emit: (event, ...told) => {
 				if (event === "terminalChanged") changes.push(told[0] as TerminalChange);
 			},
@@ -499,7 +500,7 @@ describe("the mock's follow-ups go by the same rules as the main process's (issu
 	});
 
 	test("two prompts sent within the Enter's delay are both recorded (issue 1334)", async () => {
-		const mock = createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), agents);
+		const mock = createMockTerminals(listsOnly(worktree), agents);
 		const opened = await mock.openTerminal(asked({ agent: "Claude" }));
 		if (opened.outcome !== "opened") throw new Error("not opened");
 		const { id } = opened.session;
