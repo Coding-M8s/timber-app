@@ -105,7 +105,7 @@ function sidebarView(hooks: ReturnType<typeof useSidebarHooks>) {
 	const filtering = query !== "" || sidebarFiltersOn(filters) > 0;
 	const rows: Row[] = repositories.map(repository => ({
 		repository,
-		matches: repository.worktrees.filter(worktree => (!query || worktreeLabel(worktree).toLowerCase().includes(query)) && passesSidebarFilters(worktree, filters, isSnoozed(state, worktree.id))),
+		matches: repository.worktrees.filter(worktree => (!query || worktreeLabel(worktree).toLowerCase().includes(query)) && passesSidebarFilters(worktree, filters, isSnoozed(state, worktree.id), worktree.id === state.selection?.worktree)),
 	}));
 	const arranged = arrangeSidebar(rows, repositoryGroups, collapsedGroups, query, filtering);
 	return {

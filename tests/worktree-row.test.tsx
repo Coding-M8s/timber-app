@@ -270,6 +270,19 @@ describe("a snoozed row (issue 533)", () => {
 		expect(markersIn(snoozed)).toEqual([]);
 	});
 
+	test("shows a new review round's chip after snoozed, as an awake row draws it, says it too, and nothing else (issue 1488)", () => {
+		const reviewed: Worktree = { ...busy, review: { round: 3, by: "alice" }, newReview: { round: 3, by: "alice" } };
+		const draw = (asleep: boolean) => renderToStaticMarkup(<WorktreeRow worktree={reviewed} selected={false} onSelect={() => {}} onShowReview={() => {}} snooze={{ snoozed: asleep, note: null }} />);
+		const chipOf = (markup: string) => /<span class="row-review-pick">.*?<\/span><\/span>/.exec(markup)![0];
+		const markup = draw(true);
+		expect(chipOf(markup)).toBe(chipOf(draw(false)));
+		expect(markup).toContain(`</svg>snoozed</span>${chipOf(markup)}</div>`);
+		expect(descriptionOf(markup)).toBe("Snoozed. New review round 3 by alice.");
+		// Without the chip and its sentence, the row is the one with no new review.
+		const plain = renderToStaticMarkup(<WorktreeRow worktree={busy} selected={false} onSelect={() => {}} onShowReview={() => {}} snooze={{ snoozed: true, note: null }} />);
+		expect(markup.replace(chipOf(markup), "").replace(" New review round 3 by alice.", "")).toBe(plain);
+	});
+
 	test("an awake row with a Snooze entry looks as it did", () => {
 		expect(renderToStaticMarkup(<WorktreeRow worktree={busy} selected={false} onSelect={() => {}} snooze={{ snoozed: false, note: null }} />)).toBe(render(busy));
 	});

@@ -1049,7 +1049,8 @@ change them here first when they change.
   follow-up if it is missed.
 - A Filters button sits between the filter box and Refresh (issue 848). It
   opens a menu of four filters, each a check box entry that turns on or off
-  on its own: Hide snoozed worktrees, Hide the primary checkout (which holds
+  on its own: Hide snoozed worktrees (except the selected one and any with a
+  review not seen yet, issue 1488), Hide the primary checkout (which holds
   the default branch), Only worktrees created with Timber (hiding those
   marked as not, issue 324; the primary checkout and a worktree whose record
   does not say stay), and Only detached HEAD. A line sets them apart from
@@ -1068,8 +1069,12 @@ change them here first when they change.
   with a typed filter. With no row left in
   any repository, the sidebar says which filters hid them, "No worktree
   passes the filters that are on. Clear them in Filters to see more.".
-  Snoozing a row while Hide snoozed worktrees is on hides it at once; Wake
-  is then reached by turning the filter off. A hidden row still counts
+  Snoozing a row while Hide snoozed worktrees is on hides it at once, or, if
+  it is the selected worktree, once another is selected; Wake
+  is then reached by turning the filter off. A hidden row shows again while
+  its branch has a review round the person has not seen (issue 1488), and
+  hides once the round is seen and another worktree is selected. Under the
+  issues board or an arena's dashboard the selected worktree's row stays. A hidden row still counts
   where sessions are counted: the title bar's working agents and Needs you,
   and a folded repository's or group's summary. "Hide or show the snoozed
   worktrees in the sidebar" is a shortcut in Settings, Shortcuts, Sidebar,
@@ -1515,7 +1520,9 @@ change them here first when they change.
   the review through the row and the Review tab. The phone's chip has no
   click of its own. It goes once the worktree's Review tab shows that round in a
   window that shows and has the focus, and stays gone after a restart; while
-  the tab cannot bring that round, as offline, it stays. A
+  the tab cannot bring that round, as offline, it stays. A snoozed row
+  shows the chip too, after "snoozed" (issue 1488): a click on it wakes
+  nothing, and the worktree stays snoozed. A
   round someone else pushes shows after the next background fetch; one
   published in the worktree shows within two seconds. The phone's rows show
   it the same way.
@@ -7331,7 +7338,9 @@ a session that is working or waits for the person it says "It is working:
 sleeping stops it." and asks nothing more. Snooze sits before Done in a
 worktree's menu and reads Wake while the worktree is snoozed. A snoozed row
 shows only its name, and a moon with "snoozed" under it, both in the
-theme's snoozed color, `--snoozed`, a theme color of its own: Timber Dark
+theme's snoozed color, and, while its branch has a review round not seen
+yet, that round's chip after the word (issue 1488), its description then
+"Snoozed. New review round 3 by alice.". The color is `--snoozed`, a theme color of its own: Timber Dark
 `#6ccfd8`, Timber Light `#0c6a84` (5.60:1 on the sidebar), Solarized Dark
 `#33b0a6` (6.05:1), Solarized Light `#14625c` (5.85:1), Nord `#8fbcbb`,
 Gruvbox Dark `#8ec07c`, and Catppuccin Mocha `#94e2d5`, each held to 4.5:1

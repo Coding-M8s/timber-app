@@ -43,6 +43,34 @@ describe.skipIf(browserPath === null)("a click on a row's new review round chip"
 		expect(await page.evaluate<unknown>(`${ENGINE}.seenReviewRounds().map(seen => seen.round)`)).toEqual([2]);
 	}, 30_000);
 
+	test("on a snoozed row with Hide snoozed on, shows its Review tab and wakes nothing, and the row goes once another is selected (issue 1488)", async () => {
+		await page.evaluate(`(async () => {
+			const store = ${STORE};
+			store.select(${REVIEWED}.id);
+			await store.openTerminal({ repository: ${JSON.stringify(REPOSITORY)}, worktree: ${JSON.stringify(WORKTREE)}, cols: 80, rows: 24 });
+			await store.snoozeWorktree(${REVIEWED}.id);
+			store.toggleSnoozedFilter();
+		})()`);
+		await markOther(page);
+		await page.until(`${ITEM}?.classList.contains("snoozed")`, "the snoozed row showed");
+		// The chip sits on the word's line, after it, inside the row.
+		const place = await page.evaluate<{ gap: number; offCenter: number; inside: boolean }>(`(() => {
+			const word = ${ITEM}.querySelector(".row-snoozed").getBoundingClientRect();
+			const chip = ${ITEM}.querySelector(".row-new-review").getBoundingClientRect();
+			const row = ${ITEM}.getBoundingClientRect();
+			return { gap: chip.left - word.right, offCenter: Math.abs((chip.top + chip.bottom) / 2 - (word.top + word.bottom) / 2), inside: chip.right <= row.right && chip.bottom <= row.bottom };
+		})()`);
+		expect(place.gap).toBeGreaterThan(2);
+		expect(place.offCenter).toBeLessThan(3);
+		expect(place.inside).toBe(true);
+		await page.click(`.row-item[data-worktree-path="${WORKTREE}"] .row-new-review`);
+		await page.until(`${STORE}.getState().tab === "review" && ${STORE}.getState().selection?.worktree === ${REVIEWED}.id`, "the Review tab showed for the worktree");
+		await page.until(`${ITEM} !== null && ${ITEM}.querySelector(".row-new-review") === null`, "the chip went and the selected row stayed");
+		expect(await page.evaluate<unknown>(`[${STORE}.getState().snoozed.includes(${REVIEWED}.id), ${STORE}.getState().terminals.filter(session => session.worktree === ${REVIEWED}.id && session.state.kind === "running").length]`)).toEqual([true, 0]);
+		await page.evaluate(`${STORE}.select(${STORE}.getState().repositories[0].worktrees.find(worktree => worktree.primary).id)`);
+		await page.until(`${ITEM} === null`, "the row hid once another worktree was selected");
+	}, 30_000);
+
 	test("a click elsewhere on the second line only selects the row", async () => {
 		await markOther(page);
 		// The far end of the line, clear of the chip and of any link on it.

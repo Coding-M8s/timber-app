@@ -12086,7 +12086,10 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     after another. Start on one chip, or any session that runs in the
     worktree however it started, such as a chop's, ends the snooze, and a removed worktree's snooze is forgotten with it. A
     snoozed row says only its name and "snoozed", in the theme's
-    `--snoozed`, and is described as "Snoozed."
+    `--snoozed`, and is described as "Snoozed." A review round not seen yet
+    (`Worktree.newReview`, which does not depend on the snooze) adds its chip
+    and its sentence (issue 1488), and keeps the row past Hide snoozed
+    worktrees, as being the selected worktree does (`passesSidebarFilters`).
   - *Idle.* Settings, Agents, "Put idle agents to sleep" (`idleSleep`,
     `src/shared/idle-sleep.ts`): Never by default, or 15, 30, 60, or 120
     minutes. Once a minute the main process puts to sleep each agent whose

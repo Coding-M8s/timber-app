@@ -525,7 +525,7 @@ function appEntries(state: AppState, mac: boolean): PaletteEntry[] {
 function hideSnoozedEntry(state: AppState, mac: boolean): PaletteEntry {
 	const hidden = state.layout.sidebarFilters.hideSnoozed;
 	return actionEntry(inApp("worktree"), "hide-snoozed", hidden ? "Show snoozed worktrees" : "Hide snoozed worktrees",
-		hidden ? "Shows the snoozed worktrees in the sidebar again." : "Hides the snoozed worktrees from the sidebar, as its Filters menu does.", null,
+		hidden ? "Shows the snoozed worktrees in the sidebar again." : "Hides the snoozed worktrees from the sidebar, as its Filters menu does, except the selected one and any with a review you have not seen.", null,
 		{ kind: "hide-snoozed" }, ["filter", "sidebar", "sleeping", "snooze"], "", shortcutKeys(state.preferences.shortcuts, "hide-snoozed", mac));
 }
 

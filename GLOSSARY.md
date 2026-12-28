@@ -547,7 +547,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   (`ChopArrangement`). `createSidebarArrangement` in
   src/mainview/store/sidebar-arrangement.ts.
 - **Sidebar filters.** The kinds of worktree the sidebar's Filters menu hides
-  (issue 848): snoozed worktrees, the primary checkout, worktrees not created
+  (issue 848): snoozed worktrees (but not the selected one, nor one with a
+  review not seen yet), the primary checkout, worktrees not created
   with Timber, and all but those on a detached HEAD. Beside the typed filter,
   which matches names. Saved in the layout, off by default.
   `SidebarFilters` in src/shared/sidebar-filters.ts.
