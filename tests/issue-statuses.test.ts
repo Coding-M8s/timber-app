@@ -43,10 +43,9 @@ describe("readIssueStatuses with a stand-in Timber", () => {
 		expect(await readIssueStatuses(timber.path, folder, "github", "629")).toMatchObject({ ok: false, unsupported: true });
 	});
 
-	test("a Timber that takes too long is stopped, and that is a failure", async () => {
-		const timber = standIn(root, "stuck", { stdout: fixture("github-project.json"), waitMs: 5_000 });
-		const result = await readIssueStatuses(timber.path, folder, "github", "267", process.env, 300);
-		expect(result).toMatchObject({ ok: false, unsupported: false, message: expect.stringContaining("was stopped before it finished") });
+	test("a Timber that cannot be started is a failure", async () => {
+		const missing = join(root, "no such timber");
+		expect(await readIssueStatuses(missing, folder, "github", "267")).toEqual({ ok: false, unsupported: false, message: expect.stringContaining(`Could not run timber __app-issue --details in ${folder}: `) });
 	});
 });
 

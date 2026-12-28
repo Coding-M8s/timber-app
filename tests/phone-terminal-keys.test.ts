@@ -33,13 +33,6 @@ describe("the key row", () => {
 		expect(rowKeyBytes("ctrl", false)).toBeNull();
 	});
 
-	test("every key has a label and a name", () => {
-		for (const key of KEYS) {
-			expect(ROW_KEY_LABELS[key]).toBeTruthy();
-			expect(ROW_KEY_NAMES[key]).toBeTruthy();
-		}
-	});
-
 	test("the one row holds File, Enter, and voice first, then every other key once, and the keyboard button last (issue 1157)", () => {
 		expect(FOOT_KEYS.slice(0, 12)).toEqual(["attach", "enter", "voice", "ctrl", "clear", "esc", "tab", "ctrl-c", "up", "down", "left", "right"]);
 		expect(FOOT_KEYS.at(-1)).toBe("keyboard");

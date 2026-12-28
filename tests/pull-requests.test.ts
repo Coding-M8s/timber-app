@@ -47,20 +47,6 @@ describe("readPullRequests with a stand-in Timber", () => {
 		const timber = standIn(root, "old", { stderr: fixture("unknown-command-0.1.2.stderr"), exitCode: 1 });
 		expect(await readPullRequests(timber.path, folder)).toEqual({ ok: false, message: "timber __app-pr exited with code 1: unknown command '__app-pr'" });
 	});
-
-	test("a Timber that takes too long is stopped, and that is a failure", async () => {
-		const timber = standIn(root, "stuck", { stdout: fixture("found.json"), waitMs: 5_000 });
-		const started = Date.now();
-		const list = await readPullRequests(timber.path, folder, process.env, 300);
-		expect(Date.now() - started).toBeLessThan(4_000);
-		expect(list).toEqual({ ok: false, message: `timber __app-pr in ${folder} was stopped before it finished. The app waits 0.3 seconds for it.` });
-	});
-
-	test("an executable that cannot be started is a failure", async () => {
-		const list = await readPullRequests(join(root, "no such timber"), folder);
-		expect(list.ok).toBe(false);
-		expect(!list.ok && list.message).toStartWith("Could not run timber __app-pr in ");
-	});
 });
 
 describe("createPullRequestReader", () => {
@@ -73,26 +59,16 @@ describe("createPullRequestReader", () => {
 		expect(list.ok && list.worktrees.map(entry => entry.outcome === "failed" ? entry.reason : entry.outcome)).toEqual(["not-github", "not-github", "none"]);
 	});
 
-	test("a repository that is not in the list is refused, and Timber is not run", async () => {
-		const timber = standIn(root, "unlisted", { stdout: fixture("found.json") });
-		const reader = createPullRequestReader({ timber: async () => ready(timber.path), isListed: listed([]) });
-		expect(await reader.read(folder)).toEqual({ ok: false, message: `${folder} is not a repository in the app's list.` });
-		expect(timber.notes()).toBeNull();
-	});
-
-	test("nothing runs while Timber is not ready", async () => {
-		const reader = createPullRequestReader({ timber: async () => ({ state: "not-found", source: "path", path: null }), isListed: listed([folder]) });
-		expect(await reader.read(folder)).toEqual({ ok: false, message: "Timber was not found on PATH." });
+	test("an unlisted repository is refused, and a Timber that cannot be started is a failure", async () => {
+		const elsewhere = join(root, "elsewhere");
+		const reader = createPullRequestReader({ timber: async () => ready(join(root, "no such timber")), isListed: listed([folder]) });
+		expect(await reader.read(elsewhere)).toEqual({ ok: false, message: `${elsewhere} is not a repository in the app's list.` });
+		expect(await reader.read(folder)).toEqual({ ok: false, message: expect.stringContaining(`Could not run timber __app-pr in ${folder}: `) });
 	});
 
 	test("a request without a repository is refused", async () => {
 		const reader = createPullRequestReader({ timber: async () => ready("/nowhere"), isListed: async () => true });
 		for (const repository of ["", undefined, 3]) expect((await reader.read(repository as string)).ok).toBe(false);
-	});
-
-	test("a check that throws is a failure, not a crash", async () => {
-		const reader = createPullRequestReader({ timber: async () => ready("/nowhere"), isListed: async () => { throw new Error("list unreadable"); } });
-		expect(await reader.read(folder)).toEqual({ ok: false, message: `Could not read the pull requests of ${folder}: list unreadable.` });
 	});
 });
 

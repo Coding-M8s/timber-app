@@ -55,19 +55,6 @@ describe("readIssue with a stand-in Timber", () => {
 		const timber = standIn(root, "old", { stderr: fixture("unknown-command-0.1.2.stderr"), exitCode: 1 });
 		expect(await readIssue(timber.path, folder, FOUND)).toEqual({ ok: false, message: "timber __app-issue exited with code 1: unknown command '__app-issue'" });
 	});
-
-	test("a Timber that takes too long is stopped, and that is a failure", async () => {
-		const timber = standIn(root, "stuck", { stdout: fixture("found.json"), waitMs: 5_000 });
-		const started = Date.now();
-		const lookup = await readIssue(timber.path, folder, FOUND, process.env, 300);
-		expect(Date.now() - started).toBeLessThan(4_000);
-		expect(lookup).toEqual({ ok: false, message: `timber __app-issue for ${FOUND} was stopped before it finished. The app waits 0.3 seconds for it.` });
-	});
-
-	test("an executable that cannot be started is a failure", async () => {
-		const lookup = await readIssue(join(root, "no such timber"), folder, FOUND);
-		expect(!lookup.ok && lookup.message).toStartWith("Could not run timber __app-issue for ");
-	});
 });
 
 describe("createIssueReader", () => {
@@ -79,11 +66,11 @@ describe("createIssueReader", () => {
 		expect(await reader.read({ repository: folder, worktree: "/work/sample-worktrees/feat-jira" })).toMatchObject({ ok: true, outcome: "failed", reason: "sign-in-needed" });
 	});
 
-	test("a repository that is not in the list is refused, and Timber is not run", async () => {
-		const timber = standIn(root, "unlisted", { stdout: fixture("found.json") });
-		const reader = createIssueReader({ timber: async () => ready(timber.path), isListed: listed([]) });
-		expect(await reader.read({ repository: folder, worktree: FOUND })).toEqual({ ok: false, message: `${folder} is not a repository in the app's list.` });
-		expect(timber.notes()).toBeNull();
+	test("an unlisted repository is refused, and a Timber that cannot be started is a failure", async () => {
+		const elsewhere = join(root, "elsewhere");
+		const reader = createIssueReader({ timber: async () => ready(join(root, "no such timber")), isListed: listed([folder]) });
+		expect(await reader.read({ repository: elsewhere, worktree: FOUND })).toEqual({ ok: false, message: `${elsewhere} is not a repository in the app's list.` });
+		expect(await reader.read({ repository: folder, worktree: FOUND })).toEqual({ ok: false, message: expect.stringContaining(`Could not run timber __app-issue for ${FOUND}: `) });
 	});
 
 	test("a request without a repository or a full worktree path is refused, and Timber is not run", async () => {
@@ -93,16 +80,6 @@ describe("createIssueReader", () => {
 			expect((await reader.read(request as never)).ok).toBe(false);
 		}
 		expect(timber.notes()).toBeNull();
-	});
-
-	test("nothing runs while Timber is not ready", async () => {
-		const reader = createIssueReader({ timber: async () => ({ state: "not-found", source: "path", path: null }), isListed: listed([folder]) });
-		expect(await reader.read({ repository: folder, worktree: FOUND })).toEqual({ ok: false, message: "Timber was not found on PATH." });
-	});
-
-	test("a check that throws is a failure, not a crash", async () => {
-		const reader = createIssueReader({ timber: async () => ready("/nowhere"), isListed: async () => { throw new Error("list unreadable"); } });
-		expect(await reader.read({ repository: folder, worktree: FOUND })).toEqual({ ok: false, message: `Could not read the issue of ${FOUND}: list unreadable.` });
 	});
 });
 

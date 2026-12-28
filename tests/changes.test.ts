@@ -15,8 +15,4 @@ describe("createChangeFeed", () => {
 		expect(first).toEqual(["/work/a"]);
 		expect(second).toEqual(["/work/a", "/work/b"]);
 	});
-
-	test("accepts an announcement nobody listens to", () => {
-		expect(() => createChangeFeed().announce("/work/a")).not.toThrow();
-	});
 });

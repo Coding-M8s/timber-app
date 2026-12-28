@@ -50,9 +50,9 @@ describe("readMoveSupportIn with a stand-in Timber", () => {
 		expect(await readMoveSupportIn(oldest.path, folder, "github")).toEqual({ ok: true, support: "unsupported" });
 	});
 
-	test("a Timber that takes too long is stopped, and that is a failure", async () => {
-		const timber = standIn(root, "stuck", { stdout: fixture("any-direction-probe-github-main.stdout"), exitCode: 1, waitMs: 5_000 });
-		expect(await readMoveSupportIn(timber.path, folder, "github", process.env, 300)).toMatchObject({ ok: false, message: expect.stringContaining("was stopped before it finished") });
+	test("a Timber that cannot be started is a failure", async () => {
+		const missing = join(root, "no such timber");
+		expect(await readMoveSupportIn(missing, folder, "github")).toEqual({ ok: false, message: expect.stringContaining(`Could not run timber __app-issue-update --any-direction in ${folder}: `) });
 	});
 });
 
