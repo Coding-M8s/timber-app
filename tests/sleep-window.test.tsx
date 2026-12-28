@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { App } from "../src/mainview/App";
 import { type MockEngine, createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { type MockSessionStorage, memorySessionStorage } from "../src/mainview/engine/mock-session-storage";
 import { BUSY_NOTE, sleepMenuItem, snoozeEntry } from "../src/mainview/sleep-format";
@@ -340,6 +342,63 @@ describe("snoozing a worktree", () => {
 
 	test("a worktree with no chips cannot be snoozed", () => {
 		expect(snoozeEntry(false, 0, [], {}).note).toBe("It has no sessions to put to sleep.");
+	});
+});
+
+describe("a new review round on a snoozed worktree (issue 1488)", () => {
+	const drawn = (store: Store) => renderToStaticMarkup(<App store={store} />);
+	const hasRow = (store: Store) => drawn(store).includes(`data-row-path="${FEATURE}"`);
+	const branch = timberRepository.worktrees.find(worktree => worktree.path === FEATURE)!.branch!;
+
+	/** FEATURE snoozed, the primary checkout selected, and round 2 on FEATURE's branch. */
+	async function reviewed() {
+		const first = await started();
+		await first.store.snoozeWorktree(featureId);
+		first.store.select(primaryId);
+		await settle();
+		return { ...first, mark: async () => {
+			expect(first.engine.markNewReview(TIMBER, branch, 2, "alice")).toBe(true);
+			await settle();
+		} };
+	}
+
+	test("a click on its chip shows the Review tab at that round and wakes nothing, and the chip stays gone when the window starts again", async () => {
+		const { engine, store, mark } = await reviewed();
+		await mark();
+		expect(drawn(store)).toContain("Snoozed. New review round 2 by alice.");
+		const before = chips(store, featureId);
+		store.showReview(featureId);
+		await settle(20);
+		expect(store.getState().selection?.worktree).toBe(featureId);
+		expect(store.getState().tab).toBe("review");
+		expect(store.getState().reviewTabs[featureId]!.record!.round).toBe(2);
+		expect(engine.seenReviewRounds()).toEqual([{ repository: TIMBER, branch, round: 2 }]);
+		expect(isSnoozed(store.getState(), featureId)).toBe(true);
+		expect(sessionsOf(store.getState(), featureId)).toHaveLength(0);
+		expect(chips(store, featureId)).toEqual(before);
+		expect(drawn(store)).not.toContain("row-new-review");
+		// The window started again on the engine, which kept that the round was seen.
+		const again = createAppStore(engine, () => () => {});
+		again.start();
+		await settle(20);
+		expect(drawn(again)).toContain("Primary checkout");
+		expect(drawn(again)).not.toContain("row-new-review");
+	});
+
+	test("with Hide snoozed on, its row shows while the round is unseen and while it is selected, also under the issues board, then hides", async () => {
+		const { store, mark } = await reviewed();
+		store.toggleSnoozedFilter();
+		expect(hasRow(store)).toBe(false);
+		await mark();
+		expect(hasRow(store)).toBe(true);
+		store.showReview(featureId);
+		await settle(20);
+		expect(drawn(store)).not.toContain("row-new-review");
+		expect(hasRow(store)).toBe(true);
+		store.openBoard(TIMBER);
+		expect(hasRow(store)).toBe(true);
+		store.select(primaryId);
+		expect(hasRow(store)).toBe(false);
 	});
 });
 

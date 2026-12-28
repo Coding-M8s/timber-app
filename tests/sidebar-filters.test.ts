@@ -23,6 +23,14 @@ describe("the sidebar's filters", () => {
 		expect(passesSidebarFilters(linked, filters, false)).toBe(true);
 	});
 
+	test("Hide snoozed keeps a snoozed worktree with a review not seen yet, and the selected one, which the other filters still hide (issue 1488)", () => {
+		const filters = { ...noSidebarFilters(), hideSnoozed: true };
+		const reviewed = { ...linked, newReview: { round: 3, by: "alice" } };
+		expect(passesSidebarFilters(reviewed, filters, true)).toBe(true);
+		expect(passesSidebarFilters(linked, filters, true, true)).toBe(true);
+		expect(passesSidebarFilters(reviewed, { ...filters, onlyDetached: true }, true, true)).toBe(false);
+	});
+
 	test("Hide the primary checkout hides only it", () => {
 		const filters = { ...noSidebarFilters(), hidePrimary: true };
 		expect(passesSidebarFilters(primary, filters, false)).toBe(false);

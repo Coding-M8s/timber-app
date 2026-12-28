@@ -553,7 +553,8 @@
 /*
  * A snoozed worktree (issue 533) says only that: its name, and a moon with
  * the word on the second line, in the theme's snoozed color, which the
- * contrast check holds to the text minimum on every tag's tint.
+ * contrast check holds to the text minimum on every tag's tint. A new review
+ * round's chip follows the word (issue 1488), drawn as on an awake row.
  */
 .row-item.snoozed .row-name,
 .row-snoozed {

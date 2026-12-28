@@ -11,6 +11,7 @@ import { describeRepositoryHead } from "../src/mainview/repository-head-format";
 import { type RowLook, describeWorktreeRow, markersAt, withRowDefaults } from "../src/mainview/components/WorktreeRow";
 import { describeRepositoryPullRequestProblem, describeWorktreePullRequestProblem } from "../src/mainview/pull-request-format";
 import { pullRequestStateWord } from "../src/mainview/row-progress-format";
+import { sampleRepositories } from "../src/mainview/engine/mock";
 import { appearanceTheme } from "../src/phone/appearance";
 import { WorkspaceList, type WorkspaceListProps } from "../src/phone/screens/WorkspaceRows";
 import { phoneRowLook, phonePullLine } from "../src/phone/workspace-rows";
@@ -603,6 +604,26 @@ describe.skipIf(windows || realTimber === null)("the phone's rows say what the d
 		expect(problem).toMatchObject({ text: null, markers: [], problem: "PRs offline", label: "Pull request, PRs offline" });
 		expect(phonePullLine(row(worktreeOf("feature"), { ok: true, host: "github", worktrees: [{ path: feature, branch: "feature", outcome: "none" }] }))).toBeNull();
 		expect(phonePullLine(row(worktreeOf("feature"), undefined))).toBeNull();
+	});
+});
+
+describe("a new review round on a snoozed worktree's row (issue 1488)", () => {
+	test("shows the chip beside snoozed, and only snoozed once it is seen", () => {
+		const repository = sampleRepositories[0]!;
+		const seen = repository.worktrees.find(worktree => !worktree.primary)!;
+		const line = (worktree: Worktree) => {
+			const markup = renderToStaticMarkup(<WorkspaceList
+				repositories={[{ ...repository, worktrees: [worktree] }]} sessions={[]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} pullRequests={{}} fetches={{}} arenas={{}} dispatches={{}} groups={emptyGroups()}
+				asleep={{ [worktree.id]: { worktree: worktree.id, sessions: 2, snoozed: true } }} fetchAsked={new Set()} fetchNotes={{}} connected now={0} removals={[]} permissions={null} cleanUpAsked={null} folded={[]} theme={appearanceTheme("light", false)} look={NO_DRAG}
+				onOpen={() => {}} onOpenArena={() => {}} onOpenPullRequest={() => {}} onPush={() => {}} onFetch={() => {}} onNewWorktree={() => {}} onIssues={() => {}} onCleanUp={() => {}} onToggleFold={() => {}} onPress={() => {}}
+			/>);
+			return markup.slice(markup.indexOf('<div class="row-parts">'));
+		};
+		const marked = line({ ...seen, newReview: { round: 3, by: "alice" } });
+		expect(marked).toMatch(/<span class="row-new-review" title="New review round 3 by alice\."[^>]*><svg.*?<\/svg>review 3<\/span>/);
+		expect(marked).toContain('<span class="row-asleep">snoozed</span>');
+		expect(line(seen)).not.toContain("row-new-review");
+		expect(line(seen)).toContain('<span class="row-asleep">snoozed</span>');
 	});
 });
 

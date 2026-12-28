@@ -8,7 +8,7 @@ import { notFromTimber } from "./worktree-origin";
  * so it is tested without a window.
  */
 export interface SidebarFilters {
-	/** Hide snoozed worktrees (issue 533). */
+	/** Hide snoozed worktrees (issue 533), but one with a review not seen yet and the selected one (issue 1488). */
 	hideSnoozed: boolean;
 	/** Hide each repository's primary checkout, which holds its default branch. */
 	hidePrimary: boolean;
@@ -46,10 +46,13 @@ export function readSidebarFilters(value: unknown): SidebarFilters {
 
 /**
  * Whether a worktree's row passes the filters that are on. `snoozed` says
- * whether the worktree shows as snoozed. The typed filter is applied apart.
+ * whether the worktree shows as snoozed. A snoozed one with a review round
+ * not seen yet still passes Hide snoozed, and so does the `selected` one, so
+ * that its row does not go as its review is read (issue 1488). The typed
+ * filter is applied apart.
  */
-export function passesSidebarFilters(worktree: Pick<Worktree, "primary" | "base" | "detached">, filters: SidebarFilters, snoozed: boolean): boolean {
-	if (filters.hideSnoozed && snoozed) return false;
+export function passesSidebarFilters(worktree: Pick<Worktree, "primary" | "base" | "detached" | "newReview">, filters: SidebarFilters, snoozed: boolean, selected = false): boolean {
+	if (filters.hideSnoozed && snoozed && !selected && worktree.newReview === undefined) return false;
 	if (filters.hidePrimary && worktree.primary) return false;
 	if (filters.onlyFromTimber && notFromTimber(worktree)) return false;
 	if (filters.onlyDetached && !worktree.detached) return false;

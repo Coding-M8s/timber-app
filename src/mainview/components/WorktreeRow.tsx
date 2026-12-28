@@ -294,7 +294,7 @@ interface WorktreeRowProps {
 	pullInstead?: SyncMenuEntry | null;
 	/**
 	 * Snoozing (issue 533): whether the worktree is snoozed, so the row says
-	 * only that, and why the menu's Snooze is off, or null when it is on.
+	 * only that and a new review round, and why the menu's Snooze is off, or null when it is on.
 	 * No Snooze entry when left out.
 	 */
 	snooze?: SnoozeEntry;
@@ -399,7 +399,7 @@ export function rowShowsFlags(flags: number, portClash: string | null, bot: stri
 	return flags > 0 || portClash !== null || bot !== null;
 }
 
-/** What a row says and shows, worked out from its props: a snoozed row says only that it is snoozed. */
+/** What a row says and shows, worked out from its props: a snoozed row says only that it is snoozed, and a new review round. */
 export function describeWorktreeRow(p: ResolvedRowProps): RowLook {
 	const look = p.snooze?.snoozed === true ? describeSnoozedRow(p) : describeAwakeRow(p);
 	// Pinned is said before the rest (issue 848), as its mark shows before the name.
@@ -474,9 +474,10 @@ function rowNaming(p: ResolvedRowProps, issue: string | null) {
 	};
 }
 
-/** A snoozed row (issue 533): its name, and that it is snoozed, and nothing else until it wakes. */
+/** A snoozed row (issue 533): its name, that it is snoozed, and a review round not seen yet (issue 1488), and nothing else until it wakes. */
 function describeSnoozedRow(p: ResolvedRowProps): RowLook {
 	const { worktree } = p;
+	const review = describeRowMarkers(worktree).filter(marker => marker.place === "review");
 	const removing = rowRemoving(p.removal);
 	// The row says nothing of its counts, but a pull or push chosen from a menu or the palette still shows that it runs.
 	const syncControls = p.onSyncAction && !removing ? runningMarks(worktree, p.syncOptions) : [];
@@ -486,9 +487,9 @@ function describeSnoozedRow(p: ResolvedRowProps): RowLook {
 		removing,
 		syncControls,
 		progress: null,
-		description: SNOOZED_DESCRIPTION,
+		description: [SNOOZED_DESCRIPTION, describeRow(review)].filter(Boolean).join(" "),
 		replaced: new Set<RowMarkerKind>(),
-		shown: [],
+		shown: review,
 		pullMarker: null,
 		lead: describeRowLead(worktree, null, undefined),
 		...rowNaming(p, null),
@@ -729,6 +730,7 @@ function rowMeta(parts: RowParts) {
 		return (
 			<div className="row-line row-meta" title={title} onClick={event => onRowClick(parts, event)}>
 				<span className="row-sub row-snoozed"><Moon />{SNOOZED_WORD}</span>
+				{pickableReview(at(parts, "review"), p.onShowReview)}
 			</div>
 		);
 	}
