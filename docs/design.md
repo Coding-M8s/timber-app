@@ -6413,7 +6413,8 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   fill beside it, and a `text2` note that it runs in the person's shell so
   aliases work; then, edge to edge, Terminal (the shell icon), each agent (its
   20px `AgentIcon`, or the generic agent icon), and each multiplexer (two panes
-  in `text2`), 56px rows; then a "Set up" heading and Run setup; then Cancel.
+  in `text2`), 56px rows; then a "Set up" heading and Run setup, neither on a
+  primary checkout; then Cancel.
   What did not start shows in the error color above the rows, and the typed
   command stays. Sideways the plus keeps clear of the notch, and the sheet is
   560px wide in the middle.
@@ -6499,7 +6500,8 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   in 13px `text3`, in the desktop panel's words, and two buttons side by side,
   "Start here" and "New worktree" (44px, radius 12, `bgRaised`). Start here
   opens a sheet, "Start <workflow> in <worktree>": the "Run setup scripts"
-  switch, then "Runs on the desktop" with each step's sentence and its command,
+  switch (on a primary checkout off and disabled, with the desktop's sentence
+  under it), then "Runs on the desktop" with each step's sentence and its command,
   and Run. When the agent did not start, the sheet stays with the reason in `error`
   and the steps as they are now. A list that could not be read gives Timber's reason in `error` with
   Retry, and an empty one the desktop's words.

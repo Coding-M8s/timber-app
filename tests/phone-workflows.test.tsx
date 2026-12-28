@@ -6,6 +6,7 @@ import { readOpenTerminalParams } from "../src/shared/phone/action-params";
 import type { SetupWait } from "../src/shared/setup-wait";
 import type { TerminalSession } from "../src/shared/terminal";
 import type { Workflow } from "../src/shared/workflows";
+import { PRIMARY_NO_SETUP } from "../src/mainview/setup-format";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { sampleWorkflows } from "../src/mainview/engine/mock-workflows";
 import { setupCommand as desktopSetupCommand } from "../src/mainview/components/worktree-modes/agent-choice";
@@ -22,6 +23,7 @@ import { pickProblem, pickedWorkflow, readRepositoryWorkflows, runWorkflow, work
 
 const repository = sampleRepositories.find(each => each.name === "timber")!;
 const worktree: Worktree = { ...repository.worktrees.find(each => !each.primary)!, pathExists: true };
+const primary: Worktree = { ...worktree, primary: true };
 const [review, triage, explore] = sampleWorkflows as [Workflow, Workflow, Workflow];
 /** The sample review workflow's agent, as the sheet shows it and the request says it. */
 const REVIEW_COMMAND = "claude --permission-mode plan";
@@ -112,6 +114,17 @@ describe("running a workflow on a worktree", () => {
 		expect(await runWorkflow(fake().engine, input(triage, false))).toMatchObject({ outcome: "not-started" });
 	});
 
+	test("a primary checkout runs no setup, with the switch's value on", async () => {
+		expect(workflowSheet(primary, review, claude, true)).toEqual(workflowSheet(primary, review, claude, false));
+		const { engine, asked } = fake({ rule: { agent: true, workflows: {} } });
+		expect(await runWorkflow(engine, { ...input(review), worktree: primary })).toMatchObject({ session: { id: "agent" }, waiting: null });
+		expect(asked).toEqual([{ workflowAgent: { workflow: "review", shown: REVIEW_COMMAND } }]);
+		expect(workflowSheet(primary, triage, claude, true)).toMatchObject({ steps: [], blocker: "Nothing to start: setup is off and no agent starts." });
+		const none = fake();
+		expect(await runWorkflow(none.engine, { ...input(triage), worktree: primary })).toMatchObject({ outcome: "not-started" });
+		expect(none.asked).toEqual([]);
+	});
+
 	test("setup that does not start still starts the agent, with a note, also when it would wait (issue 1406)", async () => {
 		const setup = fake({ refuse: "setup", rule: { agent: true, workflows: {} } });
 		expect(await runWorkflow(setup.engine, input(review))).toMatchObject({ outcome: "started", session: { id: "agent" }, waiting: null, notes: [`Setup did not start in ${worktreeLabel(worktree)}: Timber said no.`] });
@@ -172,6 +185,14 @@ describe("the Workflows view", () => {
 		expect(sheet).toContain('data-sheet="workflow"');
 		expect(sheet).toMatch(/data-switch="setup"><input type="checkbox" checked=""/);
 		expect(sheet.match(/data-commands="sheet"/g)).toHaveLength(2);
+	});
+
+	test("on a primary checkout its sheet has setup off and disabled, says why, and shows the agent's command only", () => {
+		const engine = createMockEngine() as unknown as PhoneEngine;
+		const sheet = renderToStaticMarkup(<WorkflowSheet engine={engine} repository={repository} worktree={primary} chosen={{ workflow: review, fallback: claude }} onSession={ignore} onWorkflowStarted={ignore} onCancel={ignore} onRunning={ignore} />);
+		expect(sheet).toMatch(/data-switch="setup"><input type="checkbox" disabled=""\/>/);
+		expect(sheet).toContain(PRIMARY_NO_SETUP);
+		expect(sheet.match(/data-commands="sheet"/g)).toHaveLength(1);
 	});
 
 	test("the default agent is the one the desktop names for a new agent, or its reason", async () => {

@@ -17,7 +17,7 @@ import { worktreeLabel } from "../mainview/format";
 import type { WorkflowStart } from "../mainview/workflow-start-format";
 import { defaultPullRequestTitle, presentPullRequestCreation } from "../mainview/pull-request-create-format";
 import { REBASE_FAILED_NOTE, REBASE_FAILED_TITLE, REBASE_FOLDER_MISSING, REBASE_NOT_RUN_TITLE, REBASE_REFUSED_NOTE, REBASE_REFUSED_TITLE, RESOLVE_YOURSELF_STEPS, describeConflictsAdvice, describeConflictsTitle, describeDirty, describeOnto, describeRewrites, describeUnusableBase, ontoBases, presentRebase, rebasePlan } from "../mainview/rebase-format";
-import { RUN_SETUP_FOLDER_MISSING, RUN_SETUP_NOTE, describeAgentHeldBack, describeAgentWaiting, describeRunSetupTitle } from "../mainview/setup-format";
+import { RUN_SETUP_FOLDER_MISSING, RUN_SETUP_NOTE, describeAgentHeldBack, describeAgentWaiting, describeRunSetupTitle, setsUp } from "../mainview/setup-format";
 import { fitsOneMessage } from "../shared/phone/protocol";
 import { failureText } from "../shared/failure-text";
 
@@ -480,8 +480,8 @@ export function startOfRow(id: StartRow["id"]): SessionStart {
 	return SHELL;
 }
 
-/** The start sheet's Run setup row, kept apart from what starts a session: it runs a Timber command, shown before it runs. */
-export const setupRow = (worktree: Worktree): SetupRow => ({ id: "setup", label: "Run setup", blocker: worktree.pathExists ? null : RUN_SETUP_FOLDER_MISSING });
+/** The start sheet's Run setup row, kept apart from what starts a session: it runs a Timber command, shown before it runs. None on a primary checkout. */
+export const setupRows = (worktree: Worktree): SetupRow[] => setsUp(worktree) ? [{ id: "setup", label: "Run setup", blocker: worktree.pathExists ? null : RUN_SETUP_FOLDER_MISSING }] : [];
 
 /** Under the Branch sheet's Done row (issue 458). */
 export const DONE_ROW_DETAIL = "Remove this worktree through Timber";

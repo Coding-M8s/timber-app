@@ -19,7 +19,7 @@ import { RUN_SETUP_FOLDER_MISSING, describeAgentHeldBack } from "../src/mainview
 import { REBASE_FOLDER_MISSING, REBASE_REWRITES, RESOLVE_YOURSELF_STEPS, describeDirty, ontoBases } from "../src/mainview/rebase-format";
 import {
 	PULL_REQUEST_TOO_LARGE, branchSheetRows, hasName, defaultStart, keptStart, initialTitle, newWorktreeCommand, phoneWorktreeRequest, pullRequestBase, pullRequestBlocker, pullRequestCommand,
-	ALREADY_THERE_NOTE, openBranchCommand, phoneOpenRequest, pullRequestRequest, rebaseSheet, rebaseTitle, shownRebaseTitle, startBaseOf, runNewWorktree, runPullRequest, runRebase, followSetup, setupCommandFor, startRows, startSession, startOfRow, setupRow, commandBlocker, NO_AGENT_FOUND, watchSession, waitDropped, waitingNotice, setupSheet, startChoices, startKey, startLabel, startNote,
+	ALREADY_THERE_NOTE, openBranchCommand, phoneOpenRequest, pullRequestRequest, rebaseSheet, rebaseTitle, shownRebaseTitle, startBaseOf, runNewWorktree, runPullRequest, runRebase, followSetup, setupCommandFor, startRows, startSession, startOfRow, setupRows, commandBlocker, NO_AGENT_FOUND, watchSession, waitDropped, waitingNotice, setupSheet, startChoices, startKey, startLabel, startNote,
 } from "../src/phone/action-plan";
 
 const repository = sampleRepositories[0]!;
@@ -393,7 +393,8 @@ describe("the start sheet's rows (issue 950) and the Branch sheet's rows (issue 
 
 	test("the start sheet has Terminal, Run setup apart, and Branch has Rebase, New branch, and Open pull request", () => {
 		expect(startRows(assigned).map(row => [row.id, row.label, row.blocker, row.look])).toEqual([["shell", "Terminal", null, { kind: "shell" }]]);
-		expect(setupRow(assigned)).toEqual({ id: "setup", label: "Run setup", blocker: null });
+		expect(setupRows(assigned)).toEqual([{ id: "setup", label: "Run setup", blocker: null }]);
+		expect(setupRows({ ...assigned, primary: true })).toEqual([]);
 		expect(branchSheetRows(assigned).map(row => [row.id, row.label, row.blocker])).toEqual([["rebase", "Rebase…", null], ["new-branch", "New branch from this one…", null], ["pull-request", "Open pull request…", null], ["done", "Done", null]]);
 	});
 
@@ -468,7 +469,7 @@ describe("the start sheet's rows (issue 950) and the Branch sheet's rows (issue 
 	test("every row is off with the desktop's reason when the folder is missing", () => {
 		const gone = { ...assigned, pathExists: false };
 		expect(startRows(gone).map(row => row.blocker)).toEqual(["The worktree's folder is missing."]);
-		expect(setupRow(gone).blocker).toBe(RUN_SETUP_FOLDER_MISSING);
+		expect(setupRows(gone)[0]!.blocker).toBe(RUN_SETUP_FOLDER_MISSING);
 		expect(commandBlocker(gone)).toBe("The worktree's folder is missing.");
 		expect(commandBlocker(assigned)).toBeNull();
 		expect(branchSheetRows(gone).map(row => row.blocker)).toEqual([REBASE_FOLDER_MISSING, null, "The worktree's folder is missing.", null]);

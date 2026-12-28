@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { PhoneHandlers } from "../src/bun/phone-bridge";
+import { PRIMARY_NO_SETUP } from "../src/mainview/setup-format";
 import { RUN_GUARD_MS } from "../src/phone/run-guard";
 import type { ChopOptions } from "../src/shared/chops";
 import type { Repository } from "../src/shared/model";
@@ -17,16 +18,17 @@ import { onScreen, phone, setUpPhonePage, startBridge, usePhone } from "./suppor
 setUpPhonePage();
 
 const SAMPLE = "/work/sample";
-const WORKTREE = `id:${SAMPLE}`;
+const FEATURE = "/work/sample-feature";
+const WORKTREE = `id:${FEATURE}`;
 const repository: Repository = {
 	path: SAMPLE, name: "sample", available: true, failure: null, setup: "repository", fallbackBase: null,
 	worktrees: [{
-		id: WORKTREE, path: SAMPLE, canonicalPath: SAMPLE, branch: "main", head: "abc", primary: true, detached: false, locked: false, prunable: false, pathExists: true,
+		id: WORKTREE, path: FEATURE, canonicalPath: FEATURE, branch: "feature", head: "abc", primary: false, detached: false, locked: false, prunable: false, pathExists: true,
 		changes: { kind: "known", modified: [], untracked: [] }, base: null, issue: null, sync: null, baseCounts: null,
 	}],
 };
 const session = (id: string, kind: "agent" | "terminal", name: string): TerminalSession => ({
-	id, kind, name, repository: SAMPLE, worktree: WORKTREE, path: SAMPLE, shell: "/bin/sh", command: "x", state: { kind: "running" }, status: null, children: [],
+	id, kind, name, repository: SAMPLE, worktree: WORKTREE, path: FEATURE, shell: "/bin/sh", command: "x", state: { kind: "running" }, status: null, children: [],
 });
 
 const tap = (selector: string) => phone!.tap(selector);
@@ -93,8 +95,8 @@ describe.skipIf(browserPath === null)("workflows on the phone", () => {
 		usePhone(await openPhonePage(desktop.link()));
 		await onScreen("confirm");
 		await tap(".button-main");
-		await phone!.until(`document.querySelector("[data-worktree-path='${SAMPLE}'] button[data-worktree]")`, "the worktree showed");
-		await tap(`[data-worktree-path="${SAMPLE}"] button[data-worktree]`);
+		await phone!.until(`document.querySelector("[data-worktree-path='${FEATURE}'] button[data-worktree]")`, "the worktree showed");
+		await tap(`[data-worktree-path="${FEATURE}"] button[data-worktree]`);
 		await onScreen("worktree");
 		await openWorkflows();
 		expect(await texts("[data-workflow] .row-name")).toEqual(["review", "triage", "explore"]);
@@ -110,6 +112,11 @@ describe.skipIf(browserPath === null)("workflows on the phone", () => {
 		const setup = (await commands())[0]!;
 		expect(setup).toContain("--setup");
 		expect(setup).toContain("--workflow review");
+		expect(await commands()).toEqual([setup, "claude --plan"]);
+		// The switch takes setup off and back.
+		await tap("[data-switch=setup] input");
+		expect(await commands()).toEqual(["claude --plan"]);
+		await tap("[data-switch=setup] input");
 		expect(await commands()).toEqual([setup, "claude --plan"]);
 		expect(opened).toEqual([]);
 		workflows = [agentOf(["--edit"]), ...workflows.slice(1)];
@@ -143,9 +150,9 @@ describe.skipIf(browserPath === null)("workflows on the phone", () => {
 		usePhone(await openPhonePage(desktop.link()));
 		await onScreen("confirm");
 		await tap(".button-main");
-		await phone!.until(`document.querySelector("[data-worktree-path='${SAMPLE}'] button[data-worktree]")`, "the worktree showed");
+		await phone!.until(`document.querySelector("[data-worktree-path='${FEATURE}'] button[data-worktree]")`, "the worktree showed");
 		const open = async () => {
-			await tap(`[data-worktree-path="${SAMPLE}"] button[data-worktree]`);
+			await tap(`[data-worktree-path="${FEATURE}"] button[data-worktree]`);
 			await onScreen("worktree");
 		};
 		const refused: OpenTerminalResult = { outcome: "failed", message: "No terminal." };
@@ -168,7 +175,7 @@ describe.skipIf(browserPath === null)("workflows on the phone", () => {
 		await openWorkflows();
 		await run(refused, agent);
 		await toWorkspace();
-		expect(await notes()).toEqual(["Setup did not start in main: No terminal."]);
+		expect(await notes()).toEqual(["Setup did not start in feature: No terminal."]);
 
 		// A later start that goes through replaces the note of the one before it, before Workspace is left.
 		await open();
@@ -200,7 +207,9 @@ describe.skipIf(browserPath === null)("workflows on the phone", () => {
 		await onScreen("worktree");
 		await showsWorkflows();
 		await startHere("review");
-		await tap("[data-switch=setup] input");
+		// The demo's row opened here is its primary checkout.
+		expect(await phone!.evaluate<boolean[]>(`[...document.querySelectorAll("[data-switch=setup] input")].flatMap(each => [each.checked, each.disabled])`)).toEqual([false, true]);
+		expect(await text("[data-sheet=workflow]")).toContain(PRIMARY_NO_SETUP);
 		expect(await commands()).toEqual(["claude --permission-mode plan"]);
 		await press();
 		await onScreen("terminal");

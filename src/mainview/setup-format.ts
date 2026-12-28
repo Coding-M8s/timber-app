@@ -1,3 +1,4 @@
+import type { Worktree } from "../shared/model";
 import { requestedWorkflowAgentLabel } from "./agent-format";
 import type { SessionAgent } from "./store/state";
 
@@ -49,6 +50,12 @@ export function agentAfterSetupNote(agent: string, where: string, waits: boolean
 
 /** Run setup's label, in a worktree's menu and the palette. */
 export const RUN_SETUP_LABEL = "Run setup";
+
+/** Whether setup scripts run in this worktree: Timber creates and sets up linked worktrees only, never a primary checkout. */
+export const setsUp = (worktree: Pick<Worktree, "primary">): boolean => !worktree.primary;
+
+/** Why a "Run setup scripts" switch is off on a primary checkout. */
+export const PRIMARY_NO_SETUP = "Timber sets up linked worktrees only, so setup scripts do not run in a primary checkout.";
 
 /** Why Run setup is off for a worktree whose folder is missing. */
 export const RUN_SETUP_FOLDER_MISSING = "The worktree's folder is missing.";

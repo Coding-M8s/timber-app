@@ -5,6 +5,7 @@ import type { TerminalSession } from "../shared/terminal";
 import type { Workflow, WorkflowList } from "../shared/workflows";
 import { setupThenAgent } from "../shared/setup-wait";
 import { worktreeLabel } from "../mainview/format";
+import { setsUp } from "../mainview/setup-format";
 import { type RunStep, type WorkflowSheetPlan, planWorkflowStart, workflowStart } from "../mainview/workflow-start-format";
 import type { DefaultAgentWords } from "../mainview/workflows-panel-format";
 import { type WaitingAgent, agentWaits, openSetup, openTerminalIn, setupCommandFor, startOf } from "./action-plan";
@@ -74,7 +75,8 @@ const phoneAgentStep = (setup: boolean) => (name: string, command: string | null
 
 /** The sheet of one workflow on one worktree, with its setup scripts or without them. */
 export function workflowSheet(worktree: Worktree, workflow: Workflow, fallback: FallbackAgent, setup: boolean): WorkflowSheetPlan {
-	return planWorkflowStart(worktree, workflow, fallback, { setup: setup ? setupCommandFor(worktree.path, workflow.name) : null, agentStep: phoneAgentStep(setup) });
+	const runs = setup && setsUp(worktree);
+	return planWorkflowStart(worktree, workflow, fallback, { setup: runs ? setupCommandFor(worktree.path, workflow.name) : null, agentStep: phoneAgentStep(runs) });
 }
 
 /** What Run is asked for. */
@@ -93,7 +95,8 @@ export type WorkflowRun =
 
 /**
  * Starts a workflow on a worktree that is there already: its setup scripts
- * when they are on, then its agent, as New worktree does after `timber new`.
+ * when they are on and the worktree takes them (`setsUp`), then its agent, as
+ * New worktree does after `timber new`.
  * Setup that does not start holds no agent back (issue 1406), and a note says
  * so. An agent that waits for setup (`wait_for_setup`) is handed back to wait.
  */
@@ -106,7 +109,7 @@ export async function runWorkflow(engine: Pick<PhoneEngine, "openTerminal" | "re
 	let setupProblem: string | null = null;
 	let agentProblem: string | null = null;
 	await setupThenAgent({
-		openSetup: !setup ? null : async () => {
+		openSetup: !(setup && setsUp(worktree)) ? null : async () => {
 			const opened = await openSetup(engine, repository, worktree.path, workflow.name);
 			if (opened.outcome === "opened") scripts = opened.session;
 			else setupProblem = opened.message;
