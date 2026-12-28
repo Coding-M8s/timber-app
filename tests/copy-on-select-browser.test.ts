@@ -484,6 +484,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("copy on s
 			"+export const retries = 5;",
 			"",
 		].join("\n");
+		const HUNK = `document.querySelector('[data-hunk="0-1"]')`;
+		/** Whether the hunk's code is colored, apart from its changed words. */
+		const COLORED = `${HUNK}.querySelector('.diff-text span:not([class="diff-word"])') !== null`;
 
 		/** Load the page again and open the diff of `PATH`, running `first` before it. */
 		const openDiff = async (first?: string) => {
@@ -518,8 +521,6 @@ describe.skipIf(browserPath === null || process.platform === "win32")("copy on s
 		}, 30_000);
 
 		test("colors that arrive during a drag wait for it, so it still selects and copies (issue 1377)", async () => {
-			const HUNK = `document.querySelector('[data-hunk="0-1"]')`;
-			const COLORED = `${HUNK}.querySelector('.diff-text span:not([class="diff-word"])') !== null`;
 			const FRAMES = "new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))";
 			await openDiff(`void (window.parser = window.timberTestHoldParser(${JSON.stringify(PATH)}))`);
 			const at = await page.evaluate<{ from: Point; to: Point }>(textAt(HUNK, "retries = 5"));
@@ -544,6 +545,41 @@ describe.skipIf(browserPath === null || process.platform === "win32")("copy on s
 			expect(await page.evaluate<boolean>(COLORED)).toBe(false);
 			await clickOn(HUNK, "keep", 1);
 			await page.until(COLORED, "the diff was colored once nothing was selected");
+		}, 30_000);
+
+		test("a press right after the colors are released selects the colored text (issue 1435)", async () => {
+			await openDiff(`void (window.parser = window.timberTestHoldParser(${JSON.stringify(PATH)}))`);
+			await page.until("window.parser.loaded()", "the parser loaded");
+			// One script, so no task runs between the release and the press. The press is made by
+			// hand: its events, and the selection the browser would start on the text under it.
+			const seen = await page.evaluate<{ colored: boolean; held: string }>(`(async () => {
+				window.parser.release();
+				// Enough for the load to be answered. More are harmless: none of them lets a task in.
+				for (let tick = 0; tick < 50; tick++) await null;
+				const colored = ${COLORED};
+				const line = [...${HUNK}.querySelectorAll(".diff-text")].find(element => element.textContent.includes("retries = 5"));
+				const press = type => line.dispatchEvent(new (type.startsWith("pointer") ? PointerEvent : MouseEvent)(type, { button: 0, bubbles: true }));
+				press("pointerdown");
+				press("mousedown");
+				const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+				const nodes = [];
+				for (let node = walker.nextNode(); node; node = walker.nextNode()) nodes.push(node);
+				const place = index => {
+					for (const node of nodes) {
+						if (index <= node.data.length) return [node, index];
+						index -= node.data.length;
+					}
+				};
+				const at = line.textContent.indexOf("retries = 5");
+				getSelection().setBaseAndExtent(...place(at), ...place(at + "retries = 5".length));
+				await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+				const held = getSelection().toString();
+				press("pointerup");
+				press("mouseup");
+				return { colored, held };
+			})()`);
+			expect(seen).toEqual({ colored: true, held: "retries = 5" });
+			await copied("retries = 5");
 		}, 30_000);
 
 		test("a drag over the Pull request tab's text copies it", async () => {
