@@ -45,6 +45,8 @@ async function openWorkflows(): Promise<void> {
 }
 
 async function startHere(workflow: string): Promise<void> {
+	// A worktree opened again reads the list again, and the row is not there until it has.
+	await showsWorkflows();
 	await tap(`[data-workflow=${workflow}] [data-action=start-here]`);
 	await phone!.until(`document.querySelector("[data-sheet=workflow]")`, "the sheet showed");
 }
