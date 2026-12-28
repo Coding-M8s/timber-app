@@ -3724,7 +3724,7 @@ copies its path, and goes to its diff.
 - **Recent files** are the paths of files opened on the File screen (stepping
   counts), by worktree path, newest first: 20 files per worktree and 20 worktrees.
   They are saved on this phone only, in `localStorage` under
-  `timber-phone-recent-files` (`src/phone/recent-files.ts`), nothing is sent to the
+  `timber-phone-recent-files` (`src/shared/recent-files.ts`), nothing is sent to the
   desktop, and in the demo they are kept in memory only. They are cleared when the
   desktop is forgotten (Disconnect, a revoked phone, a removed phone), as the
   folded repositories are. A recent file that is no longer listed is not shown.

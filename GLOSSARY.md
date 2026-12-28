@@ -424,10 +424,12 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   queue, the limit, and the places with issues, and is named by its branch
   until it has a worktree, then by that worktree's folder. Its brief is not
   the orchestrator's starting prompt. src/shared/quick-fix.ts.
-- **Recent files.** The files opened lately on the phone's Files tab, per
-  worktree, newest first, 20 a worktree. They are kept on that phone only and
-  forgotten with the desktop. They head the search by name when nothing is
-  typed and rank first among its matches. src/phone/recent-files.ts.
+- **Recent files.** The files opened lately in a worktree, newest first, 20 a
+  worktree, in 20 worktrees. The window keeps its own in its layout, and quick
+  open lists them first. The phone keeps those of its Files tab on that phone
+  only, forgotten with the desktop, and they head its search by name. The two
+  lists are not shared. With something typed, the ones that match rank first.
+  src/shared/recent-files.ts.
 - **Review comments.** The comments on a worktree's open pull request, shown
   on their lines in the Base comparison. src/mainview/store/review-comments.ts,
   src/bun/pull-request-comments.ts. Not review notes.

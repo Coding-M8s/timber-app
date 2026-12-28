@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { ListedFile } from "../src/shared/worktree-file-list";
-import { findFiles } from "../src/mainview/find-files";
+import { findFiles, recentFirst } from "../src/mainview/find-files";
 import {
-	MAX_RECENT_FILES, MAX_RECENT_WORKTREES, readRecentFiles, recentFirst, recentIn, serializeRecentFiles, withRecentFile,
-} from "../src/phone/recent-files";
+	MAX_RECENT_FILES, MAX_RECENT_WORKTREES, readRecentFiles, recentIn, serializeRecentFiles, withRecentFile,
+} from "../src/shared/recent-files";
 
 const listed = (...paths: string[]): ListedFile[] => paths.map(path => ({ path, ignored: false }));
 

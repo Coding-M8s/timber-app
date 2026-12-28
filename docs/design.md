@@ -696,8 +696,14 @@ change them here first when they change.
   is matched against the whole path; within each, files Git does not
   ignore come first, then the better match, then the shorter path. The
   matched letters are marked in the name and in the folder, which shows
-  dimmed after it. Case and spaces are ignored. At most 50 rows show. A
-  query ending in `:line`, or `:line:column`, such as `store.ts:120`,
+  dimmed after it. Case and spaces are ignored. At most 50 rows show.
+  Files opened lately in the worktree come first (issue 1417): with nothing
+  typed, under "Recently opened", newest first, with the rest under "Other
+  files"; while typing, the ones that match, ahead of better matches, with
+  no heading. A file that is no longer listed is not shown. The window
+  remembers 20 files for each of 20 worktrees, across restarts; a file
+  outside the worktree is not remembered, and the phone's recent files are
+  its own. A query ending in `:line`, or `:line:column`, such as `store.ts:120`,
   opens the file there, and the line under the list says so ("Enter opens
   src/store.ts at line 120."). Enter or a click opens the highlighted file
   in a file tab, as the Files view does. A file with unsaved edits keeps

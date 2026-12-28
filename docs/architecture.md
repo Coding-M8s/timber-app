@@ -3606,6 +3606,8 @@ cancels the event it used and is left alone.
   written only once it differs from its default), and the parts of the
   Changes view folded or opened, the graph and the trial sections, for every
   worktree (`foldedSections`, written only once one is chosen; issue 1211),
+  and the files opened lately by each worktree's path (`recentFiles`,
+  written only once a file is opened; issue 1417),
   are the `layout` part of the settings file (`Layout` in
   `src/shared/layout.ts`). The interface never keeps them itself: it reads them once through `loadLayout` and hands the
   whole layout to `saveLayout`. A file without a `layout` part is valid and
@@ -10197,10 +10199,21 @@ every file of the selected worktree, to open one by name in a file tab.
   Whether ignored files are asked for is `quickOpenShowsIgnored`, the one
   place that reads the `showIgnoredFiles` preference for quick open, so it
   lists what the Files view lists.
-- **Matching.** `quickOpenModel` and `findFiles` in
-  `src/mainview/quick-open-format.ts`, pure, are memoized on the listing
-  and the query only, so a long listing is not searched again on other
-  changes. `parseQuickOpenQuery` takes a trailing `:line` or
+- **Recent files (issue 1417).** `openFile` in the store records a file
+  inside the worktree with `rememberRecentFile`, in the layout's
+  `recentFiles`, by the worktree's path, and saves it as the rest of the
+  layout is saved. Every way of opening a file goes through it; restoring
+  tabs does not. Nothing is recorded before the saved layout was read, so
+  a default layout is never saved over it. The limits and the list's rules
+  are `src/shared/recent-files.ts`, shared with the phone, which keeps a
+  list of its own.
+- **Matching.** `quickOpenModel` in `src/mainview/quick-open-format.ts`,
+  and `findFiles` and `recentFirst` in `src/mainview/find-files.ts`, pure.
+  `recentFirst` puts the recent files that are listed first, and
+  `recentRows` says how many of them the box heads "Recently opened", which
+  is none while something is typed. The model is memoized on the listing,
+  the query, and the recent files only, so a long listing is not searched
+  again on other changes. `parseQuickOpenQuery` takes a trailing `:line` or
   `:line:column` off the query. The letters are found with `fuzzy`, which
   moved from the palette to `src/mainview/fuzzy.ts` so the palette, the
   chop search, and quick open share it: first in the file's own name,

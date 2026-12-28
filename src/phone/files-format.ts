@@ -1,5 +1,4 @@
-import { type QuickOpenRow, findFiles } from "../mainview/find-files";
-import { recentFirst } from "./recent-files";
+import { type QuickOpenRow, RECENT_HEADING, findFiles, recentFirst } from "../mainview/find-files";
 import type { FolderListing, WorktreeTree } from "../mainview/file-tree";
 import { MAX_PHONE_IMAGE_BYTES } from "../shared/phone/files-params";
 import type { ListedFile } from "../shared/worktree-file-list";
@@ -130,7 +129,6 @@ export interface SearchView {
 export const INCOMPLETE_LIST_NOTE = "Some files are not listed, so a file may be missing from these matches.";
 
 export const NO_RECENT_LINE = "Files you open show here.";
-export const RECENT_HEADING = "Recently opened";
 
 /** The recent files that are still listed, in the order they were opened. Before the list arrives, as they are. */
 function listedRecent(files: readonly ListedFile[] | null, recent: readonly string[]): QuickOpenRow[] {

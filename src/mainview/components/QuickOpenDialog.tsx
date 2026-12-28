@@ -1,15 +1,17 @@
 import { type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { PointerAt } from "../palette";
+import { recentIn } from "../../shared/recent-files";
+import { RECENT_HEADING } from "../find-files";
 import {
-	type QuickOpenList, type QuickOpenModel, type QuickOpenRow, choiceList, describeQuickOpenRow, quickOpenKeys, quickOpenModel, quickOpenPlace, quickOpenRowClass, quickOpenWords, takesQuickOpenKey,
+	OTHER_FILES_HEADING, type QuickOpenList, type QuickOpenModel, type QuickOpenRow, choiceList, describeQuickOpenRow, quickOpenKeys, quickOpenModel, quickOpenPlace, quickOpenRowClass, quickOpenWords, takesQuickOpenKey,
 } from "../quick-open-format";
-import { useStore } from "../store/react";
+import { useAppState, useStore } from "../store/react";
 import type { FilePlace, TerminalPathChoice } from "../store/state";
 import type { AppStore } from "../store/store";
 import { isMac } from "../platform";
 import { useDialogDismiss } from "./dialog-dismiss";
 import { quickOpenStep } from "./quick-open-parts";
-import { FooterKeys, Marked, onRowPointer, useModalSearch, useWorktreeBoxUpkeep, useWorktreeName } from "./search-box-parts";
+import { FooterKeys, ListGroup, Marked, onRowPointer, useModalSearch, useWorktreeBoxUpkeep, useWorktreeName } from "./search-box-parts";
 
 /** The files of the worktree, listed once when the box opens; an answer after it closed is dropped. A choice's files are not listed again. */
 function useFiles(store: AppStore, worktree: string, choice: TerminalPathChoice | undefined): QuickOpenList {
@@ -25,6 +27,13 @@ function useFiles(store: AppStore, worktree: string, choice: TerminalPathChoice 
 		};
 	}, [store, worktree]);
 	return list;
+}
+
+/** The files opened lately in the worktree, newest first: the same array until one is opened. */
+function useRecent(worktree: string): readonly string[] {
+	const { repositories, layout } = useAppState();
+	const path = repositories.flatMap(repository => repository.worktrees).find(candidate => candidate.id === worktree)?.path ?? "";
+	return recentIn(new Map(layout.recentFiles), path);
 }
 
 /** What the box's pieces read and change, from `useQuickOpen`. */
@@ -53,6 +62,7 @@ function useQuickOpen(worktree: string, choice: TerminalPathChoice | undefined):
 	const store = useStore();
 	const name = useWorktreeName(worktree);
 	const list = useFiles(store, worktree, choice);
+	const recent = useRecent(worktree);
 	const dialog = useRef<HTMLDialogElement>(null);
 	const input = useRef<HTMLInputElement>(null);
 	const pointer = useRef<PointerAt | null>(null);
@@ -60,8 +70,8 @@ function useQuickOpen(worktree: string, choice: TerminalPathChoice | undefined):
 	const [active, setActive] = useState(0);
 	const id = useId();
 	const label = name ?? "the worktree";
-	// Matched against the files and the query only, never the rest of the app's state, so a long list is not searched again on every change.
-	const model = useMemo(() => quickOpenModel(list, query, label), [list, query, label]);
+	// Matched against the files, the query, and the files opened lately only, never the rest of the app's state, so a long list is not searched again on every change.
+	const model = useMemo(() => quickOpenModel(list, query, label, recent), [list, query, label, recent]);
 	const current = Math.min(active, model.rows.length - 1);
 	const rowId = (index: number) => `${id}-row-${index}`;
 	useModalSearch(dialog, input);
@@ -145,12 +155,25 @@ function fileRow(parts: QuickOpenParts, row: QuickOpenRow, index: number) {
 	);
 }
 
+/** The rows, in two headed sections while the files opened lately lead them. */
+function fileRows(parts: QuickOpenParts) {
+	const { rows, recentRows } = parts.model;
+	const drawn = rows.map((row, index) => fileRow(parts, row, index));
+	if (recentRows === 0) return drawn;
+	return (
+		<>
+			<ListGroup heading={RECENT_HEADING}>{drawn.slice(0, recentRows)}</ListGroup>
+			{drawn.length > recentRows && <ListGroup heading={OTHER_FILES_HEADING}>{drawn.slice(recentRows)}</ListGroup>}
+		</>
+	);
+}
+
 /**
  * Quick open: one box over every file of the worktree selected when it
  * opened (`QuickOpenShortcut`), listed once, the ignored ones as the Files
- * view shows them. Typing narrows the list (`findFiles`), the query's
- * letters marked; a query ending in `:line`, or `:line:column`, opens the
- * file there. Enter, or a click, opens the highlighted file in the File
+ * view shows them. The files opened lately come first. Typing narrows the
+ * list (`findFiles`), the query's letters marked; a query ending in `:line`,
+ * or `:line:column`, opens the file there. Enter, or a click, opens the highlighted file in the File
  * tab through the store's `openFile`, after the box closes, so a file with
  * unsaved edits asks first as it would from the Files view. With `choice`,
  * from a terminal link several files end in, it lists only those, and opens
@@ -169,7 +192,7 @@ export function QuickOpenDialog({ worktree, choice }: { worktree: string; choice
 		>
 			{searchBox(parts)}
 			<ul className="palette-list" id={`${id}-list`} role="listbox" aria-label="Files">
-				{model.rows.map((row, index) => fileRow(parts, row, index))}
+				{fileRows(parts)}
 				{model.empty !== null && <li className="palette-empty" role="presentation">{model.empty}</li>}
 			</ul>
 			<div className="palette-footer">

@@ -1,4 +1,4 @@
-import { type MouseEvent, type RefObject, useEffect } from "react";
+import { type MouseEvent, type ReactNode, type RefObject, useEffect } from "react";
 import { worktreeLabel } from "../format";
 import { type PointerAt, pointerMoved } from "../palette";
 import { useAppState } from "../store/react";
@@ -31,6 +31,18 @@ export function useWorktreeBoxUpkeep(store: AppStore, name: string | null, curre
 	useEffect(() => {
 		if (current >= 0) document.getElementById(rowId(current))?.scrollIntoView?.({ block: "nearest" });
 	}, [current]);
+}
+
+/** One section of a box's list, under its heading when it has one. */
+export function ListGroup({ heading, children }: { heading: string | null; children: ReactNode }) {
+	return (
+		<li role="presentation" className="palette-group">
+			{heading !== null && <div className="palette-heading" aria-hidden="true">{heading}</div>}
+			<ul role="group" aria-label={heading ?? "Results"} className="palette-group-list">
+				{children}
+			</ul>
+		</li>
+	);
 }
 
 /** Text with the letters at `positions` marked, as the palette marks a match. */

@@ -13,6 +13,7 @@ import { useDialogDismiss } from "./dialog-dismiss";
 import { SidebarIconView } from "./SidebarIcon";
 import { NotStartedGlyph, StatusGlyph } from "./StatusGlyph";
 import { estimateTerminalSize } from "../terminal-look";
+import { ListGroup } from "./search-box-parts";
 
 /** The label with the letters the query matched marked. */
 function Label({ match }: { match: PaletteMatch }) {
@@ -192,12 +193,9 @@ function resultsList(parts: PaletteParts) {
 	return (
 		<ul className="palette-list" id={`${id}-list`} role="listbox" aria-label="Results">
 			{view.groups.map((group, groupIndex) => (
-				<li key={groupIndex} role="presentation" className="palette-group">
-					{group.heading !== null && <div className="palette-heading" aria-hidden="true">{group.heading}</div>}
-					<ul role="group" aria-label={group.heading ?? "Results"} className="palette-group-list">
-						{group.matches.map((match, matchIndex) => paletteRow(parts, match, starts[groupIndex]! + matchIndex, group.heading !== null))}
-					</ul>
-				</li>
+				<ListGroup key={groupIndex} heading={group.heading}>
+					{group.matches.map((match, matchIndex) => paletteRow(parts, match, starts[groupIndex]! + matchIndex, group.heading !== null))}
+				</ListGroup>
 			))}
 			{view.options.length === 0 && <li className="palette-empty" role="presentation">{NOTHING_MATCHES}</li>}
 			{view.unavailable !== null && <li className="palette-unavailable" role="presentation">{view.unavailable}</li>}

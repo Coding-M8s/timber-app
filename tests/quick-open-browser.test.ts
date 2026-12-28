@@ -45,6 +45,26 @@ describe.skipIf(browserPath === null || process.platform === "win32")("quick ope
 		await page.until(`document.querySelectorAll("dialog.quick-open .quick-open-row").length > 0`, "the files were listed");
 	};
 
+	test("the files opened lately come first under their heading, and the arrows go on into the others", async () => {
+		const HEADINGS = `[...${BOX}.querySelectorAll(".palette-heading")].map(heading => heading.textContent).join(",")`;
+		const ACTIVE = `${BOX}.querySelector(".quick-open-row.active .palette-label").textContent`;
+		await openBox();
+		expect(await page.evaluate<string>(HEADINGS)).toBe("");
+		await page.press("Escape");
+		await page.until(CLOSED, "Escape closed it");
+		await page.evaluate(`${STORE}.openFile(${FEATURE}, "docs/plan.md")`);
+		await openBox();
+		expect(await page.evaluate<string>(HEADINGS)).toBe("Recently opened,Other files");
+		expect((await page.evaluate<string>(ROWS)).split(",")[0]).toBe("plan.md docs");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("plan.md");
+		await page.press("ArrowDown");
+		await page.until(`${ACTIVE} !== "plan.md"`, "the highlight moved into the other files");
+		expect(await page.evaluate<boolean>(`document.activeElement.getAttribute("aria-activedescendant") === ${BOX}.querySelector(".quick-open-row.active").id`)).toBe(true);
+		await page.type("p");
+		await page.until(`${HEADINGS} === ""`, "typing took the headings away");
+		expect((await page.evaluate<string>(ROWS)).split(",")[0]).toBe("plan.md docs");
+	}, 30_000);
+
 	test("Ctrl+P opens it from anywhere, takes the keyboard, and closes it again, giving the keyboard back", async () => {
 		await page.evaluate(`document.querySelector(".group-header").focus()`);
 		const before = await page.evaluate<string>(`document.activeElement.className`);

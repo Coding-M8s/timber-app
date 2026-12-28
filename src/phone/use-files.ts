@@ -8,7 +8,8 @@ import { type OpenTarget, type Opened } from "./file-order";
 import { type FileListRead, unreadList } from "./files-format";
 import { emptyTree, foldersRead, startReading, withAnswer } from "./files-tree";
 import { type PlaceKeeper, type WorktreePlace, openedPart, spotKeeper, topRef, topsOf } from "./places";
-import { type RecentFilesView, recentIn } from "./recent-files";
+import { recentIn } from "../shared/recent-files";
+import type { RecentFilesView } from "./use-recent-files";
 import type { TextState } from "./text-search-state";
 import { type TextSearch, useTextSearch } from "./use-text-search";
 

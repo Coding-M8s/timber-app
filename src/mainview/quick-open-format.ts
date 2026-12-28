@@ -1,6 +1,6 @@
 import { type ChordKeys, matchesChord, shortcutChord } from "../shared/shortcuts";
 import { MAX_QUICK_OPEN_FILES, type WorktreeFilesResult } from "../shared/worktree-file-list";
-import { type QuickOpenRow, findFiles } from "./find-files";
+import { QUICK_OPEN_LIMIT, type QuickOpenRow, recentFirst } from "./find-files";
 import { worktreeLabel } from "./format";
 import { type AppState, type FilePlace, type TerminalPathChoice, selectedWorktree } from "./store/state";
 
@@ -69,6 +69,8 @@ export type QuickOpenList = { outcome: "listing" } | WorktreeFilesResult;
 
 export interface QuickOpenModel {
 	rows: QuickOpenRow[];
+	/** How many rows at the top are headed as opened lately: only with nothing typed. */
+	recentRows: number;
 	/** Where the highlighted file opens, from a query ending in `:line`. */
 	at: FilePlace | null;
 	/** What shows in place of rows, or null when there are rows. */
@@ -77,17 +79,22 @@ export interface QuickOpenModel {
 	note: string | null;
 }
 
-/** What quick open shows for the files as they stand and a query, in a worktree named `worktree`. */
-export function quickOpenModel(list: QuickOpenList, query: string, worktree: string): QuickOpenModel {
+/** The heading over the rest of the files, under the ones opened lately. */
+export const OTHER_FILES_HEADING = "Other files";
+
+/** What quick open shows for the files as they stand and a query, in a worktree named `worktree`, with `recent` the files opened there lately. */
+export function quickOpenModel(list: QuickOpenList, query: string, worktree: string, recent: readonly string[] = []): QuickOpenModel {
 	const { search, at } = parseQuickOpenQuery(query);
-	if (list.outcome === "listing") return { rows: [], at, empty: `Listing the files of ${worktree}...`, note: null };
-	if (list.outcome !== "listed") return { rows: [], at, empty: list.message, note: null };
-	const rows = findFiles(list.files, search);
+	const none = { rows: [], recentRows: 0, at, note: null };
+	if (list.outcome === "listing") return { ...none, empty: `Listing the files of ${worktree}...` };
+	if (list.outcome !== "listed") return { ...none, empty: list.message };
+	const rows = recentFirst(list.files, recent, search, QUICK_OPEN_LIMIT);
+	const recentRows = search === "" ? rows.filter(row => recent.includes(row.path)).length : 0;
 	let empty: string | null = null;
 	if (list.files.length === 0) empty = `${worktree} has no files.`;
 	else if (rows.length === 0) empty = `No files match "${search}".`;
 	const note = list.complete ? null : `Only the first ${MAX_QUICK_OPEN_FILES.toLocaleString("en-US")} files are searched.`;
-	return { rows, at, empty, note };
+	return { rows, recentRows, at, empty, note };
 }
 
 /** A row's classes: highlighted or not, and dimmed when Git ignores the file. */
