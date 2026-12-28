@@ -28,6 +28,19 @@ const FOCUSED = `(() => {
 	return button.closest(".change-group").getAttribute("aria-label") + " " + button.title;
 })()`;
 const ROW = (path: string) => `[...document.querySelectorAll(".change-row")].find(row => row.querySelector(".change-file").title === ${JSON.stringify(path)})`;
+/** The row's file button, for a real click or hover. */
+const FILE = (group: string, nth = 1) => `.change-group[aria-label="${group}"] .change-row:nth-of-type(${nth}) .change-file`;
+/** What the end of a file's row shows: its buttons or its counts. An invisible button can still take Tab, so its opacity counts too. */
+const ROW_END = (path: string) => `(() => {
+	const shows = element => {
+		const style = getComputedStyle(element);
+		return style.visibility === "visible" && style.opacity !== "0";
+	};
+	const row = ${ROW(path)};
+	return [shows(row.querySelector(".change-file-actions")) ? "buttons" : null, shows(row.querySelector(".change-counts")) ? "counts" : null].filter(Boolean).join(" and ");
+})()`;
+/** A point over no file row. */
+const AWAY = { x: 500, y: 500 };
 const ACTION_SHOWN = (path: string) => `getComputedStyle(${ROW(path)}.querySelector(".change-file-action")).visibility === "visible"`;
 
 // Not tried on Windows yet, so it does not run there.
@@ -74,6 +87,58 @@ describe.skipIf(browserPath === null || process.platform === "win32")("staging a
 			return button.left >= row.left && button.right <= row.right && button.top >= row.top - 1 && button.bottom <= row.bottom + 1;
 		})()`);
 		expect(fits).toBe(true);
+	}, 30_000);
+
+	test("a clicked file shows its counts once the pointer leaves, its buttons on hover, and Tab still reaches them (issue 1517)", async () => {
+		await page.click(FILE("Unstaged"));
+		await page.until(`${ROW("src/total.ts")}.querySelector(".change-file.selected") !== null`, "the diff opened");
+		// The pointer is still on the open file's row.
+		expect(await page.evaluate<string>(ROW_END("src/total.ts"))).toBe("buttons");
+		await page.pointAt(AWAY);
+		await page.until(`${ROW_END("src/total.ts")} === "counts"`, "the counts came back once the pointer left");
+		expect(await page.evaluate<string | null>(FOCUSED)).toBe("Unstaged src/total.ts");
+		await page.hover(FILE("Unstaged"));
+		await page.until(`${ROW_END("src/total.ts")} === "buttons"`, "the open file's buttons showed on hover");
+		await page.pointAt(AWAY);
+		await page.until(`${ROW_END("src/total.ts")} === "counts"`, "the counts came back again");
+		await page.press("Tab");
+		expect(await page.evaluate<string>(`document.activeElement.getAttribute("aria-label")`)).toBe("Stage src/total.ts");
+		expect(await page.evaluate<string>(ROW_END("src/total.ts"))).toBe("buttons");
+		await page.press("Tab");
+		expect(await page.evaluate<string>(`document.activeElement.getAttribute("aria-label")`)).toBe("Discard src/total.ts");
+	}, 30_000);
+
+	test("the arrow keys show the buttons of the file they move to, also after a mouse click (issue 1517)", async () => {
+		await page.click(FILE("Unstaged"));
+		await page.pointAt(AWAY);
+		await page.press("ArrowDown");
+		await page.until(`${FOCUSED} === "Unstaged src/lines.ts" && ${ROW_END("src/lines.ts")} === "buttons"`, "the next file's buttons showed");
+		expect(await page.evaluate<string>(ROW_END("src/total.ts"))).toBe("counts");
+		await page.press("Tab");
+		expect(await page.evaluate<string>(`document.activeElement.getAttribute("aria-label")`)).toBe("Stage src/lines.ts");
+	}, 30_000);
+
+	test("Stage and Unstage pressed with the mouse leave the file's counts showing (issue 1517)", async () => {
+		await page.hover(FILE("Unstaged"));
+		await page.click(`.change-file-action[aria-label="Stage src/total.ts"]`);
+		await page.pointAt(AWAY);
+		await page.until(`${FOCUSED} === "Staged src/total.ts"`, "the keyboard followed the file into Staged");
+		expect(await page.evaluate<string>(ROW_END("src/total.ts"))).toBe("counts");
+		await page.hover(`.change-file[title="src/total.ts"]`);
+		await page.click(`.change-file-action[aria-label="Unstage src/total.ts"]`);
+		await page.pointAt(AWAY);
+		await page.until(`${FOCUSED} === "Unstaged src/total.ts"`, "the keyboard followed the file back into Unstaged");
+		expect(await page.evaluate<string>(ROW_END("src/total.ts"))).toBe("counts");
+	}, 30_000);
+
+	test("Tab goes through a group heading's buttons as they read, Discard all last (issue 1517)", async () => {
+		await page.evaluate(`document.querySelector('.change-group[aria-label="Unstaged"] .change-group-action').focus()`);
+		expect(await page.evaluate<string>(`document.activeElement.textContent`)).toBe("Stage all");
+		await page.press("Tab");
+		expect(await page.evaluate<string>(`document.activeElement.textContent`)).toBe("Discard all");
+		// On screen too, left to right.
+		const lefts = await page.evaluate<number[]>(`[...document.querySelectorAll('.change-group[aria-label="Unstaged"] .change-group-action')].map(button => button.getBoundingClientRect().left)`);
+		expect(lefts[0]!).toBeLessThan(lefts[1]!);
 	}, 30_000);
 
 	test("Space stages the focused file and Space again unstages it, the keyboard staying on it in its new group", async () => {
@@ -132,7 +197,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("staging a
 				return [action.textContent, contentEnd(action) - contentEnd(group.querySelector(".change-file"))];
 			});
 		})()`);
-		expect(ends.map(([label]) => label).sort()).toEqual(["Mark all resolved", "Stage all", "Stage all", "Unstage all"]);
+		expect(ends.map(([label]) => label).sort()).toEqual(["Discard all", "Discard all", "Discard all", "Mark all resolved"]);
 		for (const [, apart] of ends) expect(Math.abs(apart)).toBeLessThan(0.5);
 	}, 30_000);
 

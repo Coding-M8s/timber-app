@@ -4144,9 +4144,11 @@ plan, has a "Race" box.
   file of Unstaged or Untracked has Stage, a file of Staged has Unstage,
   and a file of Merge conflicts has "Mark resolved", since that is what
   `git add` does to it. The button shows over the end of the row, in place
-  of its counts, while the pointer is on the row or the keyboard is on it
+  of its counts, only while the pointer is on the row or the keyboard is
+  used on it, so a file that was clicked shows its counts again once the
+  pointer leaves, also while its diff is open (issue 1517)
   (a conflicted file's buttons have their own line, below);
-  Tab goes from the file to its button. Space on a file does the same as
+  Tab goes from the file to its button, also right after a click. Space on a file does the same as
   its button, and Enter still opens its diff. Each group's heading ends
   with Stage all, Unstage all, or Mark all resolved, for the files the
   group shows through the filter. Above the groups, the row with the
@@ -4182,7 +4184,8 @@ plan, has a "Race" box.
   the tab then says the file changed on disk, as for any outside change.
 - With Uncommitted, each file of Unstaged, Staged, and Untracked also has
   Discard, beside its Stage or Unstage, and each of those groups Discard
-  all; Delete on a file does the same as its Discard. Merge conflicts has
+  all, after its Stage all or Unstage all, the order of a file's own
+  buttons; Delete on a file does the same as its Discard. Merge conflicts has
   none, nor a staged file before the first commit, nor an untracked folder
   such as a nested repository. Discard turns red only under the pointer.
   Its tooltip is the command, and it always asks first: the dialog lists

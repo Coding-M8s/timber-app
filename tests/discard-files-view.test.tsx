@@ -89,6 +89,14 @@ describe("discarding from the Changes view", () => {
 		expect(markup).toMatch(/class="change-file[^"]*"[^>]*aria-keyshortcuts="Space Delete"/);
 	});
 
+	test("a group's heading reads Stage all or Unstage all, then Discard all (issue 1517)", async () => {
+		const markup = render((await started()).store);
+		const headings = [...markup.matchAll(/aria-label="((?:Stage|Unstage|Discard|Mark) all(?: resolved)?): \d+ files? in ([^"]+)"/g)].map(([, label, group]) => `${group}: ${label}`);
+		expect(headings).toEqual([
+			"Merge conflicts: Mark all resolved", "Staged: Unstage all", "Staged: Discard all", "Unstaged: Stage all", "Unstaged: Discard all", "Untracked: Stage all", "Untracked: Discard all",
+		]);
+	});
+
 	test("staged files have no Discard before the first commit, and Base has none at all", async () => {
 		const { store } = await started("uncommitted", { hasCommit: false });
 		expect(store.getState().changes?.hasCommit).toBe(false);

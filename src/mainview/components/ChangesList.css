@@ -192,7 +192,7 @@
 	font-weight: 400;
 }
 
-/* A group's heading, with Stage all, Unstage all, or Mark all resolved at its end in Uncommitted. */
+/* A group's heading in Uncommitted, with Stage all or Unstage all, then Discard all, at its end, or Mark all resolved. */
 .change-group-head {
 	display: flex;
 	align-items: center;
@@ -234,7 +234,7 @@
 	cursor: default;
 }
 
-/* A file's Stage, Unstage, or Mark resolved, and Discard: over the end of its row, on hover and keyboard focus only. */
+/* A file's Stage, Unstage, or Mark resolved, and Discard: over the end of its row, only under the pointer or while the keyboard is used on it. */
 .change-row {
 	position: relative;
 }
@@ -272,14 +272,21 @@
 	color: var(--error);
 }
 
-.change-row:hover .change-file-actions,
+/* A click focuses the file too: its buttons stay unseen, but Tab still reaches them, as it skips what is not visible. */
 .change-row:focus-within .change-file-actions {
 	visibility: visible;
+	opacity: 0;
+}
+
+.change-row:hover .change-file-actions,
+.change-row:has(:focus-visible) .change-file-actions {
+	visibility: visible;
+	opacity: 1;
 }
 
 /* The counts make room for it; the kind letter stays. */
 .change-row.writable:hover .change-counts,
-.change-row.writable:focus-within .change-counts {
+.change-row.writable:has(:focus-visible) .change-counts {
 	visibility: hidden;
 }
 
@@ -291,6 +298,7 @@
 	padding: 0 8px 4px 30px;
 	transform: none;
 	visibility: visible;
+	opacity: 1;
 }
 
 .change-files {

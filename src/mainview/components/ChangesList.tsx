@@ -296,8 +296,8 @@ function changeGroup(parts: FileListParts, group: FileGroup) {
 					{AREA_TITLES[group.area]}
 					<span className="change-group-count">{group.files.length}</span>
 				</h3>
-				{discardAllButton(parts, group, discardable)}
 				{groupIndexButton(parts, group, all)}
+				{discardAllButton(parts, group, discardable)}
 			</div>
 			{writable && group.area === "conflicted" && <p className="change-sides">{describeSides(view.operation)}</p>}
 			<ul className="change-files">
@@ -315,7 +315,7 @@ function changeGroup(parts: FileListParts, group: FileGroup) {
  * file shows the icon the Files panel shows for its name.
  *
  * With Uncommitted, each file has Stage, Unstage, or Mark resolved, shown on
- * hover and keyboard focus, and Space on the file does the same; a conflicted
+ * hover and keyboard focus (not the focus a click gives), and Space on the file does the same; a conflicted
  * file has Ours and Theirs too. Each group
  * has Stage all, Unstage all, or Mark all resolved, for the files it shows.
  * Above the groups, the bar with the counts has one more Stage all, for
@@ -323,7 +323,7 @@ function changeGroup(parts: FileListParts, group: FileGroup) {
  * Each button's tooltip is the command it runs. Afterwards the keyboard
  * stays on the file, in its new group. Each file of Unstaged, Staged (once
  * there is a commit), and Untracked also has Discard, and Delete on the file
- * does the same; each of those groups has Discard all. They open a dialog
+ * does the same; each of those groups has Discard all, last in its heading. They open a dialog
  * that asks first; afterwards the keyboard goes to the file that took the
  * discarded one's place.
  */
