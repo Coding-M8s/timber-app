@@ -5,7 +5,9 @@ import type { Repository, Worktree } from "../../shared/model";
 import { SESSION_NAME_LIMIT, type TerminalSession } from "../../shared/terminal";
 import { childBadge, hasStatusMark, shownStatus } from "../../shared/session-status";
 import { ChildBadge, ChildTasks } from "./ChildTasks";
+import { chopRuns } from "../../shared/session-chop";
 import { AgentIcon } from "./AgentIcon";
+import { ChopRunningDot } from "./ChopIcons";
 import { isSeen } from "../seen-status";
 import { StatusGlyph } from "./StatusGlyph";
 import { TerminalFindBar } from "./TerminalFindBar";
@@ -447,6 +449,8 @@ function chipMark(session: TerminalSession, seen: boolean) {
 	return hasStatusMark(session)
 		// An agent's status, or a program's that reported one, as a shape and a color. The words are in its description.
 		? <StatusGlyph status={shownStatus(session)} seen={seen} />
+		// The chops panel's dot while a chop's command runs in it (issue 1455).
+		: chopRuns(session) ? <ChopRunningDot />
 		// A filled dot while it runs, a hollow one once it ended: the shape says it, not only the color.
 		: <span className="session-dot" aria-hidden="true" />;
 }
@@ -472,6 +476,7 @@ function chipTabContent({ session, seen, unseen, descriptionId, description }: {
 			<span className="session-name">{session.name}</span>
 			{isPinned(session.id) && <span className="session-exit" title="Pinned">📌</span>}
 			{running !== null && <span className="visually-hidden">, running {running}</span>}
+			{session.chop?.kind === "command" && chopRuns(session) && <span className="visually-hidden">, its chop is running</span>}
 			{exit !== null && <span className="session-exit" aria-hidden="true">{exit}</span>}
 			{unseen && <span className="session-unseen" aria-hidden="true" />}
 			<span id={descriptionId} hidden>{description}</span>

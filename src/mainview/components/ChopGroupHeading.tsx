@@ -1,8 +1,8 @@
 import type { KeyboardEvent } from "react";
 import type { PlacedGroup } from "../chops-panel-layout";
-import { ChevronIcon } from "./ChopIcons";
+import { ChevronIcon, ChopRunningDot } from "./ChopIcons";
 
-/** The heading of a group of chops (issue 1453): the word they share and how many there are. It opens and closes the group. `rowsId` is its list, drawn while it is open. */
+/** The heading of a group of chops (issue 1453): the word they share and how many there are, with a dot while it is closed and one of them runs (issue 1455). It opens and closes the group. `rowsId` is its list, drawn while it is open. */
 export function ChopGroupHeading({ group, rowsId, current, focusTarget, onFocus, onKeyDown, onToggle }: {
 	group: PlacedGroup;
 	rowsId: string;
@@ -28,6 +28,7 @@ export function ChopGroupHeading({ group, rowsId, current, focusTarget, onFocus,
 		>
 			<ChevronIcon />
 			<span className="chop-group-word">{group.word}</span>
+			{!group.open && group.chops.some(({ row }) => row.running !== null) && <ChopRunningDot says />}
 			<span className="chop-group-count" aria-label={`${group.chops.length} chops`}>{group.chops.length}</span>
 		</button>
 	);

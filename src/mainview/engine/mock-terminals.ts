@@ -16,9 +16,11 @@ import type { EmitEngineEvent } from "../../shared/engine-events";
 import type { ListedIn } from "../../shared/listed-worktree";
 import type { TimberStatus, Worktree } from "../../shared/model";
 import {
-	type EndedAgent, type OpenTerminalResult, type PromptDelivery, type QuitRequest, type Scrollback, type TerminalChange, type TerminalSession, type TypedMark, cleanSessionName, createScrollback, agentEndedNote, timberEndedNote, defaultSessionName, isWebLink, type SessionNaming, sessionNameBase, WORKTREE_SETUP_SESSION_NAME, type PasteModeScanner, CHOP_NOT_TYPED, type OpenTerminalRequest, type PasteResult, chopRunBytes, createPasteModeScanner, quitGroupsOf,
+	type EndedAgent, type OpenTerminalResult, type PromptDelivery, type QuitRequest, type Scrollback, type SessionChop, type TerminalChange, type TerminalSession, type TypedMark, cleanSessionName, createScrollback, agentEndedNote, timberEndedNote, defaultSessionName, isWebLink, type SessionNaming, sessionNameBase, WORKTREE_SETUP_SESSION_NAME, type PasteModeScanner, CHOP_NOT_TYPED, type OpenTerminalRequest, type PasteResult, chopRunBytes, createPasteModeScanner, quitGroupsOf,
 } from "../../shared/terminal";
 import { type ShownStatusKind, recordsForWindow, withRecordChange, withSeen } from "../../shared/session-status";
+import { chopAfterSave, withChopState } from "../../shared/session-chop";
+import type { PersonalChop } from "../../shared/chops";
 import { agentByExecutable, agentById } from "../../shared/agent-registry";
 import { typedAgent } from "../../shared/typed-agent";
 import { PROMPT_ENTER_MILLISECONDS, promptEndedMessage } from "../../shared/agent-prompt";
@@ -63,7 +65,9 @@ export interface ChopTerminals {
 	openChopTerminal(request: OpenTerminalRequest, chop: ChopInput): Promise<OpenTerminalResult>;
 	/** Start the saved terminal editor in a session, as "Open in editor" does in the main process. */
 	openEditorTerminal(request: OpenTerminalRequest, editor: AgentLaunch): Promise<OpenTerminalResult>;
-	sendPrompt(id: string, repository: string, worktreePath: string, text: string): PasteResult;
+	sendPrompt(id: string, repository: string, worktreePath: string, text: string, chop?: SessionChop): PasteResult;
+	/** The person's chops were saved (`TerminalSessions.chopsSaved`). */
+	chopsSaved(before: readonly PersonalChop[], after: readonly PersonalChop[]): void;
 	sessionById(id: string): TerminalSession | null;
 }
 
@@ -80,6 +84,8 @@ export interface TerminalControls {
 	quitConfirmed(): boolean;
 	/** Act out the shell of a session ending by itself, with this exit code. */
 	endTerminal(id: string, exitCode: number): void;
+	/** Act out the command of a chop ending in its shell, which stays (issue 1455). Until then, or until something else is entered there, the pretend command runs. */
+	endChop(id: string): void;
 	/** Everything typed into a session, in order. */
 	typedInto(id: string): string;
 	/** The size a session's pretend pseudo terminal has: the last the window gave it. */
@@ -430,6 +436,7 @@ export function sessionOf(id: string, request: OpenTerminalRequest, worktree: Wo
 		...(chop?.kind === "prompt" ? { prompt: { state: "pending" as const, ...(chop.review ? { what: "review" as const } : {}) } } : {}),
 		...(parts.orchestrator ? { orchestrator: true as const } : {}),
 		...(request.reviewer === true ? { reviewer: true as const } : {}),
+		...(chop?.chop === undefined ? {} : { chop: chop.kind === "prompt" ? { ...chop.chop, state: "sent" as const } : chop.chop }),
 	};
 }
 
@@ -689,7 +696,7 @@ export function createMockTerminals(
 		acted.line = "";
 		const shell = "/bin/mock-shell";
 		print(acted, agentEndedNote(acted.launchName, endedAgent, acted.session.path));
-		const { program: _agentProgram, ...shellSession } = acted.session;
+		const { program: _agentProgram, chop: _chop, ...shellSession } = acted.session;
 		// A chip shows what runs in it now: an agent's chip is a numbered terminal's, unless the person renamed it.
 		const taken = [...sessions.values()].filter(other => other !== acted && other.session.worktree === acted.session.worktree).map(other => other.session.name);
 		const name = acted.session.kind === "agent" && !acted.renamed ? defaultSessionName(acted.terminalBase, taken) : acted.session.name;
@@ -786,9 +793,23 @@ export function createMockTerminals(
 		print(acted, prompt(acted));
 	}
 
+	/** Change what is recorded of a session, and tell the window. Nothing when it is the same record. */
+	function record(acted: Acted, session: TerminalSession): void {
+		if (session === acted.session) return;
+		acted.session = session;
+		announce({ id: session.id, session });
+	}
+
+	/** The command of the chop a session runs ended, as the main process hears from its shell (`followChop`). */
+	function endCommandChop(acted: Acted): void {
+		if (acted.session.chop?.kind === "command") record(acted, withChopState(acted.session, null));
+	}
+
 	function type(acted: Acted, data: string): void {
 		acted.typed += data;
 		for (const character of data) {
+			// Ctrl+C, and a line the pretend shell takes, end the chop's command.
+			if (character === "\r" || character === "\x03") endCommandChop(acted);
 			if (character === "\r") {
 				run(acted, acted.line);
 				acted.line = "";
@@ -1069,7 +1090,11 @@ export function createMockTerminals(
 		if (chop?.kind === "command") {
 			const bytes = chopRunBytes(chop.text, acted.pasteMode.on());
 			if (bytes === null) print(acted, `\r\n\x1b[2m${CHOP_NOT_TYPED}\x1b[0m\r\n`);
-			else acted.input.type(bytes);
+			else {
+				acted.input.type(bytes);
+				// The pretend command runs on, as a dev server does, until something is typed after it (`type`) or a test ends it (`endChop`).
+				if (chop.chop !== undefined && acted.session.state.kind === "running") record(acted, withChopState(acted.session, "running"));
+			}
 		}
 	}
 
@@ -1080,8 +1105,7 @@ export function createMockTerminals(
 		const changed = (delivery: PromptDelivery) => {
 			// The outcome of the Enter comes later: a session closed meanwhile stays closed.
 			if (sessions.get(acted.session.id) !== acted) return;
-			acted.session = { ...acted.session, prompt: delivery };
-			announce({ id: acted.session.id, session: acted.session });
+			record(acted, { ...(delivery.state === "not-sent" ? withChopState(acted.session, null) : acted.session), prompt: delivery });
 		};
 		const sent = acted.input.deliverPrompt(waiting.text, waiting.review ? "review" : "prompt", () => { acted.waiting = null; }, changed);
 		if (sent.outcome === "pasted") return;
@@ -1208,7 +1232,22 @@ export function createMockTerminals(
 		},
 		openChopTerminal: (request, chop) => open(request, chop),
 		openEditorTerminal: (request, editor) => open(request, undefined, editor),
-		sendPrompt: (id, repository, worktreePath, text) => sessions.get(id)?.input.sendPrompt(repository, worktreePath, text) ?? SESSION_GONE,
+		sendPrompt(id, repository, worktreePath, text, chop) {
+			const acted = sessions.get(id);
+			const sent = acted?.input.sendPrompt(repository, worktreePath, text) ?? SESSION_GONE;
+			if (acted && sent.outcome === "pasted" && chop !== undefined) record(acted, withRecordChange(null, { ...acted.session, chop: { ...chop, state: "sent" } }, Date.now()));
+			return sent;
+		},
+		chopsSaved(before, after) {
+			for (const acted of sessions.values()) {
+				const chop = chopAfterSave(acted.session, before, after);
+				if (chop !== undefined) record(acted, { ...acted.session, chop });
+			}
+		},
+		endChop(id) {
+			const acted = sessions.get(id);
+			if (acted) endCommandChop(acted);
+		},
 		sessionById: id => {
 			const acted = sessions.get(id);
 			return acted ? structuredClone(acted.session) : null;

@@ -3,6 +3,8 @@ import { chopAgent, readChopsText, sampleChopsFiles, sessionProblem } from "../s
 import { createMockEngine } from "../src/mainview/engine/mock";
 import type { AgentSetting } from "../src/shared/agent";
 import { type Chop, chopAsks } from "../src/shared/chops";
+import { chopRuns, sessionChopOf } from "../src/shared/session-chop";
+import { until } from "./support/runtime";
 
 const prompt: Chop = { name: "Review", kind: "prompt", text: "Review it.", description: "", agent: null };
 const command: Chop = { name: "Test", kind: "command", text: "bun test", description: "", agent: null };
@@ -62,5 +64,41 @@ describe("the mock chops' parts", () => {
 		expect(chopAsks(after, { name: "Test" })).toBe(false);
 		expect(chopAsks(after, { name: "Dev server" })).toBe(true);
 		expect(chopAsks(null, { name: "Test" })).toBe(false);
+	});
+
+	test("a chop runs in its session until its command ends, a line is entered, or the agent is done (issue 1455)", async () => {
+		const engine = createMockEngine();
+		const repository = "/work/timber";
+		const mine = (name: string, kind: "command" | "prompt") => ({ name, kind, text: "bun run dev", description: "", agent: null, repository: null, sound: null });
+		await engine.savePreferences({ chops: [mine("Dev", "command"), mine("Ask", "prompt")] });
+		const worktree = (await engine.listRepositories()).find(candidate => candidate.path === repository)!.worktrees[0]!.path;
+		const run = async (chop: string, more = {}) => {
+			const ran = await engine.runChop({ repository, worktree, chop, cols: 80, rows: 24, ...more });
+			if (ran.outcome !== "opened" && ran.outcome !== "sent") throw new Error(JSON.stringify(ran));
+			return ran.session.id;
+		};
+		const now = async (id: string) => (await engine.listTerminals()).find(session => session.id === id)!;
+		const first = await run("Dev");
+		const second = await run("Dev");
+		const third = await run("Dev");
+		await until(async () => chopRuns(await now(third)));
+		engine.endChop(first);
+		engine.writeTerminal(second, "\x03");
+		engine.writeTerminal(third, "ls\r");
+		for (const id of [first, second, third]) {
+			expect((await now(id)).chop).toEqual(sessionChopOf(mine("Dev", "command")));
+			expect((await now(id)).state.kind).toBe("running");
+		}
+
+		const agent = await run("Ask");
+		expect(chopRuns(await now(agent))).toBe(false);
+		engine.agentStatus(agent, "state=working");
+		expect(chopRuns(await now(agent))).toBe(true);
+		engine.agentStatus(agent, "state=done");
+		expect(chopRuns(await now(agent))).toBe(false);
+		await until(async () => (await now(agent)).prompt?.state === "sent");
+		await run("Ask", { session: agent });
+		engine.agentStatus(agent, "state=working");
+		expect(chopRuns(await now(agent))).toBe(true);
 	});
 });

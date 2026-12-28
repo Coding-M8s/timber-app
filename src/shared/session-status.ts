@@ -235,9 +235,25 @@ export function withoutStaleSeen(session: TerminalSession): TerminalSession {
 	return rest;
 }
 
-/** A session as the main process records a change: `withWorkingSince`, then `withoutStaleSeen`. */
+/**
+ * A session with how its prompt chop stands (issue 1455): it runs once the
+ * agent works on it, still does while the agent asks the person something, and
+ * ends with the turn, so a later prompt typed by hand is not the chop's.
+ * Answers `session` itself when that is right already.
+ */
+export function withPromptChopTurn(session: TerminalSession): TerminalSession {
+	const { chop } = session;
+	if (chop?.kind !== "prompt" || chop.state === undefined) return session;
+	const { kind } = alertStatus(session).status;
+	if (chop.state === "sent") return kind === "working" ? { ...session, chop: { ...chop, state: "running" } } : session;
+	if (kind === "working" || kind === "needs-you") return session;
+	const { state: _ended, ...rest } = chop;
+	return { ...session, chop: rest };
+}
+
+/** A session as the main process records a change: `withWorkingSince`, then `withoutStaleSeen` and `withPromptChopTurn`. */
 export function withRecordChange(before: TerminalSession | null, after: TerminalSession, now: number): TerminalSession {
-	return withoutStaleSeen(withWorkingSince(before, after, now));
+	return withPromptChopTurn(withoutStaleSeen(withWorkingSince(before, after, now)));
 }
 
 /**

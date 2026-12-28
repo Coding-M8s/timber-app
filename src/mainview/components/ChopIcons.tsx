@@ -1,4 +1,6 @@
 import type { ChopKind } from "../../shared/chops";
+import { CHOP_RUNNING } from "../chops-panel-format";
+import "./ChopRunningDot.css";
 
 /*
  * The small line icons of the chops panel's rows, search box, and card. Each
@@ -14,6 +16,10 @@ const KIND_PATHS: Record<ChopKind, string> = {
 
 /** A command's prompt sign, or a prompt's spark. */
 export const ChopKindIcon = ({ kind }: { kind: ChopKind }) => <svg {...LINE} className="chop-kind-icon"><path d={KIND_PATHS[kind]} /></svg>;
+
+/** The dot of a chop that runs (issue 1455), in place of its kind's icon. What it stands on says that it runs; with `says`, the dot does. */
+export const ChopRunningDot = ({ says = false }: { says?: boolean }) =>
+	<span className="chop-running-dot" title={CHOP_RUNNING} {...(says ? { role: "img", "aria-label": CHOP_RUNNING } : { "aria-hidden": true })} />;
 
 export const StarIcon = ({ filled }: { filled: boolean }) => (
 	<svg {...LINE} fill={filled ? "currentColor" : "none"}><path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z" /></svg>

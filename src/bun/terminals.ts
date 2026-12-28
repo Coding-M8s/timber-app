@@ -13,13 +13,16 @@ import { describeCommandLine } from "../shared/command-line";
 import { type MultiplexerSetting } from "../shared/multiplexer";
 import type { TimberStatus, Worktree } from "../shared/model";
 import {
-	type EndedAgent, type OpenTerminalRequest, type OpenTerminalResult, type PasteModeScanner, type PasteResult, type PromptDelivery, type Scrollback, type SessionNaming, type TerminalChange, type TerminalOutput, type TerminalSession,
+	type EndedAgent, type OpenTerminalRequest, type OpenTerminalResult, type PasteModeScanner, type PasteResult, type PromptDelivery, type Scrollback, type SessionChop, type SessionNaming, type TerminalChange, type TerminalOutput, type TerminalSession,
 	type StopKeptResult, type TerminalReading, type TypedMark, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, SCROLLBACK_LIMIT, clampTerminalSize, cleanSessionName, createScrollback, defaultSessionName, pickShell, sessionNameBase,
 	pickWindowsShell, shellArguments, agentEndedNote, timberEndedNote, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, sameTypedMark,
 } from "../shared/terminal";
 import { ANSWER_GONE, type AnswerTerminalRequest, type AnswerTerminalResult } from "../shared/terminal-answer";
 import { type PaneSizes, createPaneSizes, redrawsAfter } from "../shared/terminal-redraw";
 import { type ShownStatusKind, recordsForWindow, shownStatus, withRecordChange, withSeen } from "../shared/session-status";
+import { chopAfterSave, withChopState } from "../shared/session-chop";
+import type { PersonalChop } from "../shared/chops";
+import { shellInFront } from "./foreground";
 import { PROMPT_BUSY_MILLISECONDS, PROMPT_ENTER_MILLISECONDS, PROMPT_QUIET_MILLISECONDS, PROMPT_WAIT_MILLISECONDS, type DeliveredText, isReadyForPrompt, promptEndedMessage, promptQuitMessage, promptNotReadyMessage, waitsForReport } from "../shared/agent-prompt";
 import type { AgentRuleChoices } from "../shared/agent-rules";
 import { ORCHESTRATOR_NAME, type PlanResult, type PlanSessionRequest, checkPlanSession, isRunningOrchestrator, orchestratorPrompt, orchestratorStart, plannedRecord, readPlan, whyNotOrchestrator, withoutLostPlan } from "../shared/orchestrator";
@@ -372,7 +375,9 @@ export interface TerminalSessions {
 	 * worktree or repository, and for an agent still waiting to be ready for
 	 * a prompt of its own, which may be on a first-run screen.
 	 */
-	sendPrompt(id: string, repository: string, worktreePath: string, text: string): PasteResult;
+	sendPrompt(id: string, repository: string, worktreePath: string, text: string, chop?: SessionChop): PasteResult;
+	/** The person's chops were saved: a session that records one saved under another name, or with another text, follows it (`chopAfterSave`, issue 1455). */
+	chopsSaved(before: readonly PersonalChop[], after: readonly PersonalChop[]): void;
 	/**
 	 * Send the orchestrator's prompt and a plan to a running agent of the
 	 * main checkout (issue 1229), and mark it as the orchestrator. It is sent
@@ -563,6 +568,8 @@ interface Live {
 	statusChanged: boolean;
 	/** A chop's text still to type, and the timer that types it line by line if bracketed paste never comes. Null once typed, or for any other session. */
 	chop: { text: string; timer: ReturnType<typeof setTimeout> | null; deadline: number } | null;
+	/** A command chop was typed into a shell that had bracketed paste on, which it turns off once it takes the line (`followChop`). */
+	chopTyped: boolean;
 	/** The agent's name in Settings, or null for a shell or a Timber command. */
 	agent: string | null;
 	resumable: ResumableAgent | null;
@@ -933,12 +940,46 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			live.input.printed();
 		}
 		if (live.redraws?.holding()) live.redraws.heard(text);
-		live.pasteMode.scan(text);
+		followChop(live, live.pasteMode.scan(text));
 		if (live.prompt !== null) live.prompt.lastOutput = Date.now();
 		takeChop(live);
 		live.tracker.take(text);
 		live.pending += text;
 		if (live.prompt !== null) considerPrompt(live);
+	}
+
+	/** Record how a session's chop stands, when that changed. */
+	function chopStands(live: Live, state: NonNullable<SessionChop["state"]> | null): void {
+		const next = withChopState(live.session, state);
+		if (next !== live.session && sessions.get(live.session.id) === live) changed(live, next);
+	}
+
+	/**
+	 * Follow a command chop by its shell (issue 1455). A shell that edits its
+	 * line with bracketed paste turns it off once it takes the line and on once
+	 * it reads the next one, so nothing between two commands of one chop looks
+	 * like its end. A program in front can turn it on too, so the shell must also
+	 * have the terminal's foreground. Where that cannot be read, or the shell
+	 * has no bracketed paste, the command is never said to run.
+	 */
+	function followChop(live: Live, turns: readonly boolean[]): void {
+		if (live.session.chop?.kind !== "command") return;
+		let state: NonNullable<SessionChop["state"]> | null = live.session.chop.state ?? null;
+		for (const on of turns) {
+			if (!on && live.chopTyped) {
+				live.chopTyped = false;
+				state = shellInFront(live.process.pid) === null ? null : "running";
+			} else if (on && state === "running" && shellInFront(live.process.pid) !== false) state = null;
+		}
+		chopStands(live, state);
+	}
+
+	/** How a command chop stands when what its shell printed was not all heard, as after a restart of the app: over once the shell reads a line, and not known where that cannot be read. */
+	function chopNow(live: Live): NonNullable<SessionChop["state"]> | null {
+		const { chop } = live.session;
+		if (chop?.kind !== "command") return chop?.state ?? null;
+		const front = shellInFront(live.process.pid);
+		return front === null || (front && live.pasteMode.on()) ? null : chop.state ?? null;
 	}
 
 	/** Type the chop still waiting in a session that printed, or wait a little more for it. */
@@ -1025,7 +1066,9 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 
 	/** Say how a session's prompt stands, unless the session is gone. */
 	function promptChanged(live: Live, prompt: PromptDelivery): void {
-		if (sessions.get(live.session.id) === live) changed(live, { ...live.session, prompt });
+		if (sessions.get(live.session.id) !== live) return;
+		// A prompt that did not go runs nothing.
+		changed(live, { ...(prompt.state === "not-sent" ? withChopState(live.session, null) : live.session), prompt });
 	}
 
 	/** Whether the session's agent probes but reports nothing until its first input (Amp), from its row in the registry. */
@@ -1084,6 +1127,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		live.chop = null;
 		const bytes = chopRunBytes(chop.text, live.pasteMode.on());
 		if (bytes !== null) {
+			live.chopTyped = live.pasteMode.on();
 			live.input.type(bytes);
 			return;
 		}
@@ -1411,7 +1455,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		live.pending += agentEndedNote(live.launchName, endedAgent, live.session.path);
 		flush(live);
 		// The agent's own program goes with it: rows keep its mark through `endedAgent`, and setup's end stays in `endedSetup`.
-		const { program: _agentProgram, ...shellSession } = live.session;
+		const { program: _agentProgram, chop: _chop, ...shellSession } = live.session;
 		const mark = live.session.kind === "agent" ? { endedAgent } : runsSetup(live) ? { endedSetup: { command: live.session.command, exitCode: end.exitCode, signal: end.signal } } : {};
 		// A chip shows what runs in it now: an agent's chip is a numbered terminal's, unless the person renamed it. The name was taken by no other session.
 		const name = live.session.kind === "agent" && !live.renamed
@@ -1642,7 +1686,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		return withInput({
 			session: made.session, process: made.child, kept: made.kept, scrollback: createScrollback(), pending: "", flushTimer: null, undrawn: [], undrawnSize: 0, held: false, leftovers: null, former: null, ended: made.ended,
 			environment: made.environment, cols: made.cols, rows: made.rows, redraws: null, launchName: start.base,
-			pasteMode: createPasteModeScanner(), statusChanged: false, chop: null, prompt: null,
+			pasteMode: createPasteModeScanner(), statusChanged: false, chop: null, chopTyped: false, prompt: null,
 			agent: plan.agent?.name ?? null, choice: plan.agent === null ? {} : choiceOf(plan.request), resumable: start.resumable, program: start.program, conversation: start.conversation, conversationFolder: start.conversationFolder, startedAt: now(), lastActive: now(), renamed: saved.name !== null, terminalBase: sessionNameBase(plan.naming, "Terminal", plan.worktree.branch, false), restored: saved.restored, typed: saved.typed,
 			attempt: saved.attempt,
 			workflow: saved.workflow,
@@ -1746,6 +1790,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		live.scrollback = createScrollback(SCROLLBACK_LIMIT, live.scrollback.snapshot().seq);
 		live.pasteMode.reset();
 		live.pasteMode.scan(text);
+		live.chopTyped = false;
+		chopStands(live, chopNow(live));
 		readKeptStatus(live, text, status);
 		const seq = live.scrollback.append(text);
 		live.undrawn = [];
@@ -1889,6 +1935,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			...(kept ? { kept: true as const } : {}),
 			...(start.program !== null ? { program: start.program } : {}),
 			...(chop?.kind === "prompt" ? { prompt: { state: "pending" as const, ...(chop.review ? { what: "review" as const } : {}) } } : {}),
+			// A command's shell says once it takes the line; a prompt waits for its agent from now on.
+			...(chop?.chop === undefined ? {} : { chop: chop.kind === "prompt" ? { ...chop.chop, state: "sent" as const } : chop.chop }),
 		};
 	}
 
@@ -2008,7 +2056,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	function adoptedRecord({ session: record, carry, seen }: KeptSession, from: AdoptedSession | null): TerminalSession {
 		const { restored: _earlier, seen: _unvouched, ...rest } = record;
 		const name = typeof carry?.renamed === "boolean" ? null : from?.name;
-		return { ...rest, ...unsentAtQuit(rest), kept: true, ...(from === null ? {} : { restored: from.restored }), ...(name ? { name } : {}), ...(seen ? { seen } : {}) };
+		const unsent = unsentAtQuit(rest);
+		return { ...(unsent.prompt === undefined ? rest : withChopState(rest, null)), ...unsent, kept: true, ...(from === null ? {} : { restored: from.restored }), ...(name ? { name } : {}), ...(seen ? { seen } : {}) };
 	}
 
 	/** A prompt still waited for when the app quit was dropped with it, though the host's record says it waits: it was not sent. */
@@ -2029,7 +2078,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		return withInput({
 			session: made.session, process: made.child, kept: true, scrollback, pending: "", flushTimer: null, undrawn: [], undrawnSize: 0, held: false, leftovers: item.leftovers, former: null, ended: made.ended,
 			environment: made.environment, cols, rows, redraws: null, launchName: known.agent ?? item.session.name,
-			pasteMode: createPasteModeScanner(item.pasteMode), statusChanged: false, chop: null, prompt: null,
+			pasteMode: createPasteModeScanner(item.pasteMode), statusChanged: false, chop: null, chopTyped: false, prompt: null,
 			...known, choice: choiceOf(from ?? {}), program: item.session.program ?? null, lastActive: now(),
 			// The host's word first: a name the file holds may be a workflow's or an arena attempt's, which nobody typed.
 			renamed: item.carry?.renamed ?? from?.name != null, restored: from?.restored ?? null,
@@ -2050,7 +2099,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const child = port.adopt(item, sink.data);
 		live = adoptedLive(item, from, { session: adoptedRecord(item, from), child, ended: watch(child, () => live), environment: sessionEnvironment(environment, folders.handoff, statusFile, null, platform, defaultAgentReviewSetting(), crewFolder) });
 		sessions.set(record.id, live);
-		changed(live, live.session);
+		// Its command may have ended while the app was closed.
+		changed(live, withChopState(live.session, chopNow(live)));
 		sink.bind(child);
 		// A turn that ended while the app was closed is told of now.
 		if (live.input.atPrompt()) onTurn?.({ ...live.session }, "restored");
@@ -2199,8 +2249,17 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		plan: sendPlan,
 		followUpSessions,
 		followUp: (id, text, enter, settled) => sessions.get(id)?.input.followUp(text, enter, settled) ?? { outcome: "waits", block: "gone" },
-		sendPrompt(id, repository, worktreePath, text) {
-			return sessions.get(id)?.input.sendPrompt(repository, worktreePath, text) ?? SESSION_GONE;
+		sendPrompt(id, repository, worktreePath, text, chop) {
+			const live = sessions.get(id);
+			const sent = live?.input.sendPrompt(repository, worktreePath, text) ?? SESSION_GONE;
+			if (live && sent.outcome === "pasted" && chop !== undefined) changed(live, { ...live.session, chop: { ...chop, state: "sent" } });
+			return sent;
+		},
+		chopsSaved(before, after) {
+			for (const live of sessions.values()) {
+				const chop = chopAfterSave(live.session, before, after);
+				if (chop !== undefined) changed(live, { ...live.session, chop });
+			}
 		},
 		sendAttachments(id, paths, text, enter = true) {
 			return sessions.get(id)?.input.attach(paths, text, enter) ?? SESSION_GONE;

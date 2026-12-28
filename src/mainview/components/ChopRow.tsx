@@ -1,8 +1,8 @@
 import type { HTMLAttributes, MouseEvent } from "react";
-import { type ChopsPanelRow, chopRowMenuLabel } from "../chops-panel-format";
+import { type ChopsPanelRow, chopRowMenuLabel, withRunning } from "../chops-panel-format";
 import { MOVE_REPOSITORY_SHORTCUTS } from "../repository-drag";
 import { WORKTREE_MENU_SHORTCUTS } from "../worktree-menu-format";
-import { ChopKindIcon } from "./ChopIcons";
+import { ChopKindIcon, ChopRunningDot } from "./ChopIcons";
 import { MoreIcon } from "./MoreIcon";
 import { Marked } from "./search-box-parts";
 
@@ -70,7 +70,7 @@ function ChopRowActions({ row: { chop, blocked, label, word }, rowKey, ids, menu
 }
 
 /**
- * One chop on one line (issue 1451): its kind's icon, its name, and, while
+ * One chop on one line (issue 1451): its kind's icon, or a dot while it runs, its name, and, while
  * the row has the pointer or the keyboard or its card or menu is open, ⋯ and
  * Run. The row itself takes the keyboard; its card (ChopCard.tsx) is the
  * element after it. `current` is the list's one tab stop, `focusTarget` the
@@ -95,7 +95,7 @@ export function ChopRow({ row, rowKey, shared = 0, ids, open, menuOpen, picked, 
 			id={picked ? ids.picked : undefined}
 			className={["chop-row", (open || menuOpen) && "open", picked && "picked"].filter(Boolean).join(" ")}
 			role="group"
-			aria-label={`${chop.name}, ${chop.kind}`}
+			aria-label={withRunning(`${chop.name}, ${chop.kind}`, row.running)}
 			aria-describedby={ids.text}
 			aria-keyshortcuts={`Enter Space ${MOVE_REPOSITORY_SHORTCUTS} ${WORKTREE_MENU_SHORTCUTS}`}
 			data-chop-main={rowKey}
@@ -103,7 +103,7 @@ export function ChopRow({ row, rowKey, shared = 0, ids, open, menuOpen, picked, 
 			tabIndex={current ? 0 : -1}
 			{...on}
 		>
-			<ChopKindIcon kind={chop.kind} />
+			{row.running === null ? <ChopKindIcon kind={chop.kind} /> : <ChopRunningDot />}
 			<ChopRowWords row={row} shared={shared} />
 			{/* What runs is said with the row, whether its card shows or not. */}
 			<span id={ids.text} hidden>{chop.text}</span>

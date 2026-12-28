@@ -278,11 +278,12 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the chops
 		await page.evaluate(`window.chopSaves = 0; const save = ${STORE}.savePreferences; ${STORE}.savePreferences = change => { if (change.chops) window.chopSaves += 1; return save(change); }`);
 		await page.press("Enter");
 		await page.press("Enter");
-		await page.until(`document.querySelector('#chops-panel [aria-label="Run Lint"]') !== null`, "Lint was listed");
-		await page.until(`document.activeElement?.getAttribute("aria-label") === "Run Lint"`, "the keyboard went to Lint's Run");
+		// Here the save is done before the second Enter, which so runs Lint: its button says Show then (issue 1455).
+		await page.until(`document.querySelector('#chops-panel [data-chop-run="Lint"]') !== null`, "Lint was listed");
+		await page.until(`document.activeElement?.dataset.chopRun === "Lint"`, "the keyboard went to Lint's Run");
 		expect(await page.evaluate<number>("window.chopSaves")).toBe(1);
 		expect(await page.evaluate<unknown>(`${STORE}.getState().preferences.chops`)).toEqual([{ name: "Lint", kind: "command", text: "bun run lint", description: "", agent: null, repository: "/work/timber", sound: null }]);
-		expect(await page.evaluate<string>(`document.querySelector('#chops-panel [aria-label="Run Lint"]').closest("[data-chop-row]").dataset.chopRow`)).toBe("Lint");
+		expect(await page.evaluate<string>(`document.querySelector('#chops-panel [data-chop-run="Lint"]').closest("[data-chop-row]").dataset.chopRow`)).toBe("Lint");
 	}, 30_000);
 
 	test("a form half typed survives hiding and showing the panel; Escape cancels it", async () => {

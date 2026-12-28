@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { chopDigest, createChops, readChopsFile } from "../src/bun/chops";
 import { locateAgent } from "../src/bun/find-executable";
 import type { ChopInput } from "../src/bun/terminals";
-import type { OpenTerminalRequest } from "../src/shared/terminal";
+import { sessionChopOf } from "../src/shared/session-chop";
+import type { OpenTerminalRequest, SessionChop } from "../src/shared/terminal";
 import { CHOPS_FILE_BYTES, type PersonalChop } from "../src/shared/chops";
 import type { Repository } from "../src/shared/model";
 import { windows } from "./support/runtime";
@@ -116,6 +117,7 @@ describe.skipIf(windows)("reading a worktree's chops from real repositories", ()
 		type Opened = { request: OpenTerminalRequest; chop: ChopInput };
 		const setUp = (saved: Record<string, string[]> = {}) => {
 			const opened: Opened[] = [];
+			const recorded: (SessionChop | undefined)[] = [];
 			let approvals: Record<string, string[]> = structuredClone(saved);
 			const runner = createChops({
 				findRepository: async path => path === primary ? listed([primary, linked, bare]) : null,
@@ -124,12 +126,14 @@ describe.skipIf(windows)("reading a worktree's chops from real repositories", ()
 				approve: async (repository, digest) => {
 					approvals = { ...approvals, [repository]: [...(approvals[repository] ?? []), digest] };
 				},
-				openTerminal: async (request, chop) => {
+				openTerminal: async (request, { chop: mark, ...chop }) => {
 					opened.push({ request, chop });
+					recorded.push(mark);
 					return { outcome: "failed", message: "not started in a test" };
 				},
-				sendPrompt: (id, repository, worktree, text) => {
+				sendPrompt: (id, repository, worktree, text, chop) => {
 					prompts.push({ id, repository, worktree, text });
+					recorded.push(chop);
 					return id === "gone" ? { outcome: "gone", message: "The session has ended." } : { outcome: "pasted" };
 				},
 				session: id => ({ id, kind: "agent", name: "Codex", repository: primary, worktree: "w", path: linked, shell: "/bin/codex", command: "/bin/codex", state: { kind: "running" }, status: null, children: [] }),
@@ -139,7 +143,7 @@ describe.skipIf(windows)("reading a worktree's chops from real repositories", ()
 				repositoryAgent: async checkout => checkout === primary ? picked : null,
 				warn: () => {},
 			});
-			return { runner, opened, prompts, approvals: () => approvals };
+			return { runner, opened, prompts, recorded, approvals: () => approvals };
 		};
 		const prompts: { id: string; repository: string; worktree: string; text: string }[] = [];
 		let agents: { name: string; command: string }[] = [{ name: "Claude Code", command: "claude" }, { name: "Codex", command: "codex" }];
@@ -254,6 +258,17 @@ describe.skipIf(windows)("reading a worktree's chops from real repositories", ()
 			expect(prompts.map(prompt => prompt.text)).toEqual(["Write one test"]);
 			await runner.run({ ...request, chop: "Ask", text: "Write two tests" });
 			expect(opened.at(-1)).toEqual({ request: { ...request, agent: "Codex" }, chop: { kind: "prompt", text: "Write two tests" } });
+		});
+
+		test("what the session records is the chop itself, also when its text was edited for the run (issue 1455)", async () => {
+			const ask = { name: "Ask", kind: "prompt" as const, text: "Write tests", description: "", agent: "Codex", repository: null, sound: null };
+			const mine = { ...ask, name: "Mine", kind: "command" as const, text: "make", agent: null };
+			personal = [ask, mine];
+			const { runner, recorded } = setUp();
+			await runner.run({ ...request, chop: "mine", text: "make -j2" });
+			await runner.run({ ...request, chop: "Ask", text: "Write one test" });
+			await runner.run({ ...request, chop: "Ask", session: "s1", text: "Write two tests" });
+			expect(recorded).toEqual([mine, ask, ask].map(sessionChopOf));
 		});
 
 		test("edited text that is blank, too long, or not text starts nothing and says why", async () => {

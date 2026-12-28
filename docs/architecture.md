@@ -3519,6 +3519,24 @@ cancels the event it used and is left alone.
   `refreshAgentParents` then moves the selected row into a list and opens
   it, it asks for the scroll again, so the row stays in sight.
   `showWorktree`, which a plain click on a row calls, asks for nothing.
+- **Running chops** (issue 1455). A session records the chop that started it, or
+  whose prompt it was last sent, as `TerminalSession.chop`: its name, its kind, a
+  mark of its text (`chopTextMark`), and how it stands. Both engines keep it by
+  the rules in `src/shared/session-chop.ts`, and `chopRuns` there says whether it
+  runs. The panel finds a chop's session with `runningChopSession`: by name,
+  kind, and text, in the selected worktree, so a chop made again with a deleted
+  one's name has no dot. When the person's chops are saved, `chopAfterSave` lets
+  the record follow a rename or an edited text; a renamed `.timber/chops.json`
+  chop is not followed. A prompt's state is set where a status is recorded
+  (`withPromptChopTurn`). A command's comes from its shell (`followChop` in
+  `src/bun/terminals.ts`), with no timer: a shell with bracketed paste turns it
+  off when it takes the line and on when it reads the next, and it must also
+  have the terminal's foreground then (`shellInFront`, from `/proc`), as a
+  program in front can turn it on too. So `a && b` is one run. Only Linux has
+  `/proc`; elsewhere, and in a shell without bracketed paste, a command is never
+  said to run. A kept session is looked at once when it is adopted, or after the
+  app fell behind its host. The host stores the record as given, so its protocol
+  did not change.
 - **Chops panel.** `src/mainview/components/ChopsPanel.tsx`, with its
   words and key in `src/mainview/chops-panel-format.ts`. It is one of the
   side panel's views; the others are [the file explorer](#the-file-explorer),

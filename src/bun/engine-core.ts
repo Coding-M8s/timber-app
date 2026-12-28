@@ -12,6 +12,7 @@ import type { SessionWakes } from "../shared/session-wakes";
 import { sleepingWorktrees } from "../shared/sleeping-sessions";
 import type { CrewAsks } from "./crew";
 import type { CrewPlanRunner } from "../shared/crew-plan-runner";
+import { samePersonalChops } from "../shared/chops";
 import type { TerminalChange } from "../shared/terminal";
 import type { ArenaCommands } from "./arenas";
 import type { BackupCommands } from "./backups";
@@ -106,7 +107,7 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	/** Uses one of an account's free resets (see ./agent-usage.ts). */
 	usage: Pick<UsageReader, "useReset">;
 	fileChanges: Pick<FileChanges, "read" | "diff" | "readChangedFile" | "stage" | "unstage" | "commit" | "resolveConflict" | "finishOperation" | "discard">;
-	terminals: Pick<TerminalSessions, "list" | "read" | "write" | "answer" | "rename" | "close" | "sessionStarts" | "locateAgents" | "plan">;
+	terminals: Pick<TerminalSessions, "list" | "read" | "write" | "answer" | "rename" | "close" | "sessionStarts" | "locateAgents" | "plan" | "chopsSaved">;
 	/** The window's own instances; the phones' are in `phone` (see ./engine-parts.ts). */
 	commitHistory: CommitHistory;
 	textSearch: Pick<WorktreeTextSearch, "search">;
@@ -327,10 +328,12 @@ async function readOrchestrator(parts: EngineCoreParts, repository: string): Pro
 }
 
 /** A save of the preferences; a phone that lists the agents, or the multiplexers beside them (issue 950), reads them again. */
-async function savePreferences(parts: Pick<EngineCoreParts, "preferences" | "events" | "afterPreferencesSaved">, ...[change, repositoryAgents]: Parameters<Engine["savePreferences"]>): Promise<SavePreferencesResult> {
+async function savePreferences(parts: Pick<EngineCoreParts, "preferences" | "events" | "terminals" | "afterPreferencesSaved">, ...[change, repositoryAgents]: Parameters<Engine["savePreferences"]>): Promise<SavePreferencesResult> {
 	const before = await parts.preferences.load();
 	const result = await parts.preferences.save(change, repositoryAgents);
 	if (result.outcome !== "saved") return result;
+	// A running chop saved under another name is still the one its session runs (issue 1455).
+	if (!samePersonalChops(before.chops, result.preferences.chops)) parts.terminals.chopsSaved(before.chops, result.preferences.chops);
 	parts.afterPreferencesSaved(before, result.preferences);
 	if (JSON.stringify([before.agents, before.multiplexers]) !== JSON.stringify([result.preferences.agents, result.preferences.multiplexers])) parts.events.tellPhone("agentsChanged", {});
 	return result;
