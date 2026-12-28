@@ -120,7 +120,7 @@ the rule. Rows marked "not compared line by line" were read but not diffed.
 | A prompt chop or review waits until the agent is ready | `considerPrompt` | `startChop`, `holdNewAgents`, `agentReady` | `isReadyForPrompt` is in `src/shared/agent-prompt.ts`, but only the main process calls it; the mock is ready at once unless held |
 | Deliver: paste, then Enter a moment later | `inputHost` | `inputHost` | Shared: `createSessionInput` (`src/shared/session-input.ts`, issue 1334) |
 | Paste and send prompt refusals: gone, not an agent here, still starting | `paste`, `sendPrompt`, `takingText` | `pasteTerminal`, `sendPrompt`, `takingText` | Shared: `createSessionInput` (issue 1334) |
-| A command chop: one bracketed paste, else line by line once quiet | `takeChop`, `typeChop`, `waitForChop` | `startChop` | Bytes shared (`chopRunBytes`); the wait main only, since the pretend shell never asks for bracketed paste |
+| A command chop: one bracketed paste, else line by line once quiet | `takeChop`, `typeChop`, `waitForChop` | `startChop` | Bytes shared (`chopRunBytes`), with bash's redraw main only; the wait main only, since the pretend shell never asks for bracketed paste |
 | An agent, an editor, or setup that ends goes on as a shell | `goesOnAsShell`, `continueAsShell`, `swapToShell` | `end`, `goOnAsShell` | Twice: `endedAgent`, the mark, the numbered name are near the same lines |
 | Whether a session runs setup | `runsSetup` | `runsSetup` | Twice, the same line |
 | The record of an ended session: no typed mark | `endedRecord`, `watch` | `end` | Twice |

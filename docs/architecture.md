@@ -4332,7 +4332,18 @@ every machine agrees. The rules are pure, in
   is. The text is then typed in (`chopRunBytes` in
   `src/shared/terminal.ts`): as soon as the shell turns on bracketed paste
   (mode 2004, read from its output), as one bracketed paste and Enter, so
-  the whole text is one command line. If it has not once its output was
+  the whole text is one command line. In bash (`bashInFront` in
+  `src/bun/foreground.ts`) Escape and Ctrl+L go between the paste and Enter:
+  bash highlights a paste, and its redraw on Enter can leave parts of a
+  wrapped command highlighted (issue 1470), so it is made to clear the
+  screen and draw the whole command again first. In emacs mode the two keys
+  are `clear-display`, which also drops what the shell's startup had
+  scrolled off the screen. In vi mode Escape leaves insert mode and Ctrl+L is
+  `clear-screen`; Ctrl+L alone would be typed into the command there. With
+  these keys bound to nothing, the chop runs the same, but patches can
+  still show, in vi mode too. Every other shell gets the paste and Enter
+  only, and "Insert chop" gets neither these keys nor Enter. If the shell
+  has not turned it on once its output was
   quiet for 300 ms, as at a prompt of dash or `/bin/sh`, which never turn it
   on, or after 5 seconds of no output at all, each line is typed with
   Enter, as a script runs. A text with a tab is not typed that way, since a shell takes a tab

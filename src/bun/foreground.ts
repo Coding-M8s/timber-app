@@ -1,4 +1,5 @@
 import { readFileSync, readdirSync, readlinkSync } from "node:fs";
+import { basename } from "node:path";
 import type { ForegroundProcess } from "../shared/typed-agent";
 
 /**
@@ -125,6 +126,17 @@ function statAt(proc: string, pid: number | string): ReturnType<typeof readStat>
 export function shellInFront(leader: number, proc = "/proc"): boolean | null {
 	const stat = statAt(proc, leader);
 	return stat === null || stat.foreground <= 0 ? null : stat.foreground === stat.group;
+}
+
+/**
+ * Whether bash reads what is typed into a terminal: its leader is bash and
+ * has the foreground. The leader's program is read from /proc, since a shell
+ * can be bash under another name (`/bin/sh`), or have gone on as another one
+ * (`exec fish` in a startup file). Where that cannot be read, as on macOS,
+ * the name of the shell that was started tells.
+ */
+export function bashInFront(leader: number, shell: string, proc = "/proc"): boolean {
+	return shellInFront(leader, proc) !== false && basename(readLink(`${proc}/${leader}/exe`) ?? shell) === "bash";
 }
 
 /** The leader that each foreground group is in front of. A shell at its prompt, or one that cannot be read, has none. */

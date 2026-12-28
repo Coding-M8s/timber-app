@@ -77,10 +77,16 @@ describe("approvals of repository chops", () => {
 
 describe("the bytes typed for a chop", () => {
 	test("running: one bracketed paste and Enter when the shell asks, line by line otherwise, never a tab without it", () => {
-		expect(chopRunBytes("make\nmake check", true)).toBe(`${bracketedPaste("make\nmake check")}\r`);
-		expect(chopRunBytes("make\nmake check", false)).toBe("make\rmake check\r");
-		expect(chopRunBytes("printf 'a\tb'", false)).toBeNull();
-		expect(chopRunBytes("printf 'a\tb'", true)).toBe(`${bracketedPaste("printf 'a\tb'")}\r`);
+		expect(chopRunBytes("make\nmake check", true, false)).toBe(`${bracketedPaste("make\nmake check")}\r`);
+		expect(chopRunBytes("make\nmake check", false, false)).toBe("make\rmake check\r");
+		expect(chopRunBytes("printf 'a\tb'", false, false)).toBeNull();
+		expect(chopRunBytes("printf 'a\tb'", true, false)).toBe(`${bracketedPaste("printf 'a\tb'")}\r`);
+	});
+
+	test("running in bash: it is told to draw its line again before Enter, only after a bracketed paste", () => {
+		expect(chopRunBytes("make\nmake check", true, true)).toBe(`${bracketedPaste("make\nmake check")}\x1b\x0c\r`);
+		expect(chopRunBytes("make\nmake check", false, true)).toBe("make\rmake check\r");
+		expect(chopRunBytes("printf 'a\tb'", false, true)).toBeNull();
 	});
 
 	test("inserting: never Enter; a line break only inside a bracketed paste", () => {
@@ -88,6 +94,7 @@ describe("the bytes typed for a chop", () => {
 		expect(pasteBytes("make check", false)).toBe("make check");
 		expect(pasteBytes("make\nmake check", false)).toBeNull();
 		expect(pasteBytes("make", true)?.endsWith("\r")).toBe(false);
+		expect(pasteBytes("make", true)).not.toContain("\x0c");
 	});
 });
 
