@@ -1,6 +1,6 @@
 import { type ChangeEvent, useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef } from "react";
 import { treeRows } from "../../mainview/file-tree";
-import { type OpenTarget, treeOrder } from "../file-order";
+import { type OpenTarget, treeOrder } from "../../mainview/file-order";
 import { rootLine, searchView } from "../files-format";
 import type { IconLookup } from "../use-file-icons";
 import { type Files, type ListName, listOf } from "../use-files";

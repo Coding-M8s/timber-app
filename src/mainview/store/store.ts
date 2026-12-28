@@ -1,3 +1,4 @@
+import { type ListedFrom, fileSteps } from "../file-order";
 import type { KeyPlaces } from "../../shared/key-places";
 import type { CrewAnswerRequest, CrewAnswerResult } from "../../shared/crew";
 import type { FollowUpAnswer, FollowUpRequest } from "../../shared/follow-up";
@@ -244,6 +245,18 @@ type PassedReads = "listWorkflows" | "searchIssues" | "listIssues" | "readTimber
  * The phone calls and the reads that only pass through are the Engine's own, documented there.
  * A failed phone call throws, with the reason.
  */
+
+/** How a file opens, besides where the caret goes. */
+export interface OpenFileHow {
+	/** A tab that is kept, as a double click opens. */
+	sticky?: boolean;
+	/** The list it was opened from, for Previous and Next (issue 1419). */
+	from?: ListedFrom;
+	/** The file tab a step moves on. */
+	into?: string | undefined;
+	/** A step between files, so the tab that shows takes the keyboard. */
+	stepped?: boolean;
+}
 
 export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | "setPhoneNotify" | "setPhonePermission" | "testPhoneNotify" | "newPhoneOffer" | "endPhoneOffer" | "answerPhoneAsk" | "checkPhoneAway" | "onPhoneAsksChanged" | "revokePhone" | "onPhonesChanged" | "onPhoneStatusChanged" | "listPhoneReports" | "onPhoneReportsChanged">, CommitGraphStore {
 	getState(): AppState;
@@ -813,9 +826,18 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 * puts the caret there, Markdown showing its source; a file open already
 	 * keeps its unsaved edits and only moves the caret. With `jump`, the
 	 * file opening is a jump of go to definition or go back, kept once it
-	 * opens (`editorJumps`).
+	 * opens (`editorJumps`). See `OpenFileHow` for `how`.
 	 */
-	openFile(worktreeId: string, path: string, at?: { line: number; column?: number | null }, jump?: FileJump, sticky?: boolean): void;
+	openFile(worktreeId: string, path: string, at?: { line: number; column?: number | null }, jump?: FileJump, how?: OpenFileHow): void;
+	/**
+	 * Show the file before or after a file tab's in the list it was opened
+	 * from (issue 1419): in the same tab, or in another when this one holds
+	 * unsaved edits or is saving, so nothing is lost. Nothing for a tab with
+	 * no such file.
+	 */
+	stepFile(id: string, by: 1 | -1): void;
+	/** Whether a step just showed this tab, answered once, so its viewer takes the keyboard and says where it is. */
+	takeFileStep(id: string): boolean;
 	/** Keep where the caret was before a jump within the file shown, for go back. */
 	jumpedInFile(worktreeId: string, place: JumpPlace): void;
 	/**
@@ -2249,7 +2271,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	/** Open a file in a tab of its own with `openFile`, then in edit mode, Markdown too, rather than rendered. */
 	function openForTyping(worktreeId: string, path: string, at?: FilePlace): void {
-		openFile(worktreeId, path, at, undefined, true);
+		openFile(worktreeId, path, at, undefined, { sticky: true });
 		const shown = shownDoc(state, worktreeId);
 		const opened = shown?.kind === "file" ? shown.view : null;
 		if (opened?.path === path && opened.mode !== "edit") update({ files: { ...state.files, [opened.id]: { ...opened, mode: "edit" } } });
@@ -3220,7 +3242,31 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		openSearchFiles: toggleSearchFiles,
 	});
 
-	function openFile(worktreeId: string, path: string, at?: { line: number; column?: number | null }, jump?: FileJump, sticky = false): void {
+	/** The file tab a step showed last, until its viewer takes the keyboard. */
+	let steppedTo: string | null = null;
+
+	function stepFile(id: string, by: 1 | -1): void {
+		const view = state.files[id];
+		if (view?.from === undefined) return;
+		const steps = fileSteps(view.from.order, view.from.path);
+		const target = by === 1 ? steps?.next : steps?.previous;
+		if (!target) return;
+		openFile(view.worktree, target.path, target.line === null ? undefined : { line: target.line }, undefined, {
+			from: { order: view.from.order, path: target.path },
+			// A tab with a draft to keep, or a save under way, stays on its file.
+			into: view.saving || hasUnsavedEdits(view) ? undefined : id,
+			stepped: true,
+		});
+	}
+
+	function takeFileStep(id: string): boolean {
+		if (steppedTo !== id) return false;
+		steppedTo = null;
+		return true;
+	}
+
+	function openFile(worktreeId: string, path: string, at?: { line: number; column?: number | null }, jump?: FileJump, how: OpenFileHow = {}): void {
+		const { from } = how;
 		const selection = selectionFor(state.repositories, worktreeId);
 		const worktree = state.repositories.find(repository => repository.path === selection?.repository)?.worktrees.find(candidate => candidate.id === worktreeId);
 		if (!selection || !worktree) return;
@@ -3234,13 +3280,17 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const { id, open, patch } = docs.showing("files", {
 			worktree: worktreeId,
 			same: candidate => isOpenAlready(candidate, wanted, outside !== null, worktree.path),
-			sticky,
+			sticky: how.sticky === true,
+			into: how.into,
 			tab: ({ id, preview }, open) => {
-				if (!open) return newFileView({ id, worktree: worktreeId, preview, repository: selection.repository, worktreePath: worktree.path, path, wanted, outside: outside !== null, place });
+				if (!open) return newFileView({ id, worktree: worktreeId, preview, repository: selection.repository, worktreePath: worktree.path, path, wanted, outside: outside !== null, place, from });
 				const { goTo, mode } = reopened(open, place);
-				return goTo !== open.goTo || mode !== open.mode || preview !== open.preview ? { ...open, goTo, mode, preview } : open;
+				// Opened from no list, the tab keeps the one it has.
+				const listed = from ?? open.from;
+				return goTo !== open.goTo || mode !== open.mode || preview !== open.preview || listed !== open.from ? { ...open, goTo, mode, preview, from: listed } : open;
 			},
 		});
+		steppedTo = how.stepped === true ? id : null;
 		editorJumps.opened(worktreeId, jump);
 		update(patch);
 		if (relative !== null) recordOpened(worktree.path, relative);
@@ -5587,6 +5637,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		findDefinitionElsewhere: editorJumps.findDefinitionElsewhere,
 		loadFromDisk,
 		closeFile,
+		stepFile,
+		takeFileStep,
 		showFileAs: (worktreeId, mode) => fileViewer.change(worktreeId, mode === "rendered" ? { mode, goTo: null } : { mode }),
 		wentTo: (worktreeId, goTo) => {
 			if (state.files[worktreeId]?.goTo === goTo) fileViewer.change(worktreeId, { goTo: null });

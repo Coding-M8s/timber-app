@@ -8,6 +8,7 @@ import { onScreen } from "../on-screen";
 import { useAppState, useStore } from "../store/react";
 import { type DiffTab as DiffTabState, changesPanelShown, fileViewed } from "../store/state";
 import type { AppStore } from "../store/store";
+import { StepButtons } from "./StepButtons";
 import { FOLDER_MISSING_CHANGES } from "./ChangesList";
 import { DiffLayoutSwitch, DiffView } from "./DiffView";
 import { inTextField } from "../diff-search";
@@ -50,15 +51,6 @@ function FileStepShortcut({ onStep }: { onStep: (by: 1 | -1) => void }) {
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, [store, onStep]);
 	return null;
-}
-
-/** The arrow of Previous file (up) and Next file. */
-export function StepIcon({ up }: { up: boolean }) {
-	return (
-		<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-			<path d={up ? "m18 15-6-6-6 6" : "m6 9 6 6 6-6"} />
-		</svg>
-	);
 }
 
 /** A diff tab's Viewed box: ticking it marks the file and opens the next one. */
@@ -105,16 +97,7 @@ function reviewButton(store: AppStore, notes: number, panelShown: boolean, secti
 
 /** The previous and next file buttons, usable only while the list shows more than one file. */
 function stepButtons(several: boolean, onStep: (by: 1 | -1) => void) {
-	return (
-		<span className="diff-steps">
-			<button type="button" className="icon-button" aria-label={PREVIOUS_FILE} title={`${PREVIOUS_FILE} (Alt+Up)`} aria-keyshortcuts="Alt+ArrowUp" disabled={!several} onClick={() => onStep(-1)}>
-				<StepIcon up />
-			</button>
-			<button type="button" className="icon-button" aria-label={NEXT_FILE} title={`${NEXT_FILE} (Alt+Down)`} aria-keyshortcuts="Alt+ArrowDown" disabled={!several} onClick={() => onStep(1)}>
-				<StepIcon up={false} />
-			</button>
-		</span>
-	);
+	return <StepButtons previous={several} next={several} onStep={onStep} titles={[`${PREVIOUS_FILE} (Alt+Up)`, `${NEXT_FILE} (Alt+Down)`]} shortcuts={["Alt+ArrowUp", "Alt+ArrowDown"]} />;
 }
 
 /** The changed file a diff tab shows, when the Changes view still lists it. */

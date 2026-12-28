@@ -1,4 +1,5 @@
 import { type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
+import { nameOrder } from "../file-order";
 import type { PointerAt } from "../palette";
 import { recentIn } from "../../shared/recent-files";
 import { RECENT_HEADING } from "../find-files";
@@ -81,10 +82,10 @@ function useQuickOpen(worktree: string, choice: TerminalPathChoice | undefined):
 }
 
 /** Close the box, then open the file, at the query's line when it names one, as the Files view and terminal links open one. */
-function choose({ store, worktree, at }: QuickOpenParts, row: QuickOpenRow | undefined) {
+function choose({ store, worktree, at, model }: QuickOpenParts, row: QuickOpenRow | undefined) {
 	if (row === undefined) return;
 	store.closeDialog();
-	store.openFile(worktree, row.path, at ?? undefined);
+	store.openFile(worktree, row.path, at ?? undefined, undefined, { from: { order: nameOrder(model.rows), path: row.path } });
 }
 
 /** The search box, and the worktree whose files it searches. */

@@ -1,6 +1,8 @@
+import type { FileChange } from "../../shared/file-changes";
 import { isMarkdownPath } from "../../shared/worktree-files";
+import { firstEntry } from "../changes-format";
 import { canEditFile, describeDiskChange, describeFileNotice, editRefusal, editableFileText, fileImage, hasUnsavedEdits } from "../file-view-format";
-import type { FileMode, FileView } from "../store/state";
+import type { ChangesView, FileMode, FileView } from "../store/state";
 
 /**
  * What a file tab shows for one file, worked out from its view alone. Pure,
@@ -63,4 +65,10 @@ export function fileViewerControls(view: Pick<FileView, "draft">, look: Pick<Fil
 		readOnly: !modeSwitch && look.onDisk !== null && !look.editable && !drafting,
 		save: look.markdown ? drafting : look.editable || drafting,
 	};
+}
+
+/** The change Diff opens for a file tab: the file's first entry in the Changes view's list, or null when it is not listed there (issue 1419). */
+export function fileDiffEntry(changes: Pick<ChangesView, "worktree" | "files"> | null, view: Pick<FileView, "worktree" | "path" | "outside">): FileChange | null {
+	if (view.outside || changes?.worktree !== view.worktree || changes.files === null) return null;
+	return firstEntry(changes.files, view.path) ?? null;
 }

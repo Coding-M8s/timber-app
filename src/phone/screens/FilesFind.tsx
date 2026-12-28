@@ -2,7 +2,7 @@ import { memo, useMemo } from "react";
 import type { QuickOpenRow } from "../../mainview/find-files";
 import { searchFilesCutNote } from "../../mainview/text-matches";
 import { textQueryProblem } from "../../shared/worktree-text-search";
-import { type OpenTarget, nameOrder, textOrder } from "../file-order";
+import { type OpenTarget, nameOrder, textOrder } from "../../mainview/file-order";
 import { type SearchView } from "../files-format";
 import { INTERRUPTED, type TextState } from "../text-search-state";
 import { type MatchGroup, describeMatches, groupMatches } from "../text-results";
@@ -61,7 +61,7 @@ function countLine(state: TextState, groups: readonly MatchGroup[]): string | nu
 export function TextResults({ state, query, icons, onOpen }: { state: TextState; query: string; icons: IconLookup; onOpen: OpenFile }) {
 	const { found } = state;
 	const groups = useMemo(() => found === null ? [] : groupMatches(found.matches, found.query, found.wholeWord), [found]);
-	const order = useMemo(() => textOrder(groups), [groups]);
+	const order = useMemo(() => textOrder(groups.flatMap(group => group.lines)), [groups]);
 	const problem = textQueryProblem(query);
 	const count = countLine(state, groups);
 	const cut = found === null ? null : searchFilesCutNote(found.cut);

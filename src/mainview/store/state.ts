@@ -1,3 +1,4 @@
+import type { ListedFrom } from "../file-order";
 import { type RemovalRow, removalOf } from "../../shared/removals";
 import type { CheckReturnView } from "../../shared/check-return";
 import type { FollowUpView } from "../../shared/follow-up";
@@ -235,6 +236,8 @@ export interface FileView {
 	 * so. Null otherwise, and once the draft holds nothing unsaved.
 	 */
 	diskChange: "changed" | "deleted" | null;
+	/** The list the file was opened from, for Previous and Next (issue 1419), when it was. Not saved across restarts. */
+	from?: ListedFrom | undefined;
 }
 
 export interface ChangesView {

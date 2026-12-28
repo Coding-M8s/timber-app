@@ -1,4 +1,5 @@
 import { type RefObject, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { textOrder } from "../file-order";
 import { textQueryProblem } from "../../shared/worktree-text-search";
 import type { PointerAt } from "../palette";
 import { isMac } from "../platform";
@@ -87,7 +88,7 @@ interface SearchFilesParts {
 	setQuery: (query: string) => void;
 	setActive: (index: number) => void;
 	rowId: (index: number) => string;
-	/** Close the box and open a row's file at its line; the same function on every draw, so rows that did not change are not drawn again. */
+	/** Close the box and open a row's file at its line; the same function while the list is the same, so rows that did not change are not drawn again. */
 	pick: (row: SearchFilesRow) => void;
 }
 
@@ -129,7 +130,7 @@ function useSearchFiles(worktree: string, start: SearchFilesStart): SearchFilesP
 	useWorktreeBoxUpkeep(store, name, current, rowId);
 	const highlighted = current >= 0 ? model.rows[current] : undefined;
 	const from = start.from;
-	const pick = useCallback((row: SearchFilesRow) => choose(store, worktree, row, from), [store, worktree, from]);
+	const pick = useCallback((row: SearchFilesRow) => choose(store, worktree, row, model.rows, from), [store, worktree, model, from]);
 	return { store, worktree, name, model, query, wholeWord, setWholeWord, current, highlighted, id, dialog, input, pointer, setQuery, setActive, rowId, pick };
 }
 
@@ -138,10 +139,10 @@ function useSearchFiles(worktree: string, start: SearchFilesStart): SearchFilesP
  * so unsaved edits ask first. Opened from a place in the text editor, as
  * Shift+F12 opens it, the line picked is a jump that go back returns from.
  */
-function choose(store: AppStore, worktree: string, row: SearchFilesRow | undefined, from: JumpPlace | undefined) {
+function choose(store: AppStore, worktree: string, row: SearchFilesRow | undefined, rows: readonly SearchFilesRow[], from: JumpPlace | undefined) {
 	if (row === undefined) return;
 	store.closeDialog();
-	store.openFile(worktree, row.path, { line: row.line, column: row.column }, from === undefined ? undefined : { kind: "from", place: from });
+	store.openFile(worktree, row.path, { line: row.line, column: row.column }, from === undefined ? undefined : { kind: "from", place: from }, { from: { order: textOrder(rows), path: row.path } });
 }
 
 /** Take a step of a key in the box (`searchBoxStep`). */

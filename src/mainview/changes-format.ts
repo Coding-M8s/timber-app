@@ -133,11 +133,11 @@ export function groupFileChanges(files: readonly FileChange[]): { area: ChangeAr
 export const listedOrder = (files: readonly FileChange[]) => groupFileChanges(files).flatMap(group => group.files);
 
 /**
- * Where a file is in the list after it was staged or unstaged: its first
- * entry with that path, in the list's order. Undefined when it left the
- * list, as a conflict resolved to the last commit's text does.
+ * A path's first entry in the list's order: where a file is after it was
+ * staged or unstaged, and the diff a file tab or the phone's File screen
+ * opens. Undefined when the path is not in the list.
  */
-export function movedEntry(files: readonly FileChange[], path: string): FileChange | undefined {
+export function firstEntry(files: readonly FileChange[], path: string): FileChange | undefined {
 	return listedOrder(files).find(file => file.path === path);
 }
 

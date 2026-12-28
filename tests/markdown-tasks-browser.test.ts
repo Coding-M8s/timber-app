@@ -50,7 +50,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a task cl
 	async function openTasks(kept: boolean) {
 		await page.evaluate(`(() => {
 			${ENGINE}.setWorktreeFile(${WORKTREE}.path, "tasks.md", ${JSON.stringify(TODO)});
-			${STORE}.openFile(${WORKTREE}.id, "tasks.md", undefined, undefined, ${kept});
+			${STORE}.openFile(${WORKTREE}.id, "tasks.md", undefined, undefined, { sticky: ${kept} });
 		})()`);
 		await page.until(`document.querySelectorAll(${JSON.stringify(FIRST)}).length === 2`, "the tasks showed");
 		expect(await page.evaluate<boolean>(`${VIEW}.preview`)).toBe(!kept);

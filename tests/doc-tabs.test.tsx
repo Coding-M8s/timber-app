@@ -75,13 +75,13 @@ describe("a preview tab", () => {
 
 	test("a double-click open is kept: the next single click opens a preview beside it", async () => {
 		const store = await started();
-		store.openFile(FEATURE.id, "a.md", undefined, undefined, true);
+		store.openFile(FEATURE.id, "a.md", undefined, undefined, { sticky: true });
 		await settle();
 		store.openFile(FEATURE.id, "b.txt");
 		await settle();
 		expect(fileTabs(store)).toEqual(["a.md", "b.txt (preview)"]);
 		// A double click on a preview's name in Files keeps the preview that shows it.
-		store.openFile(FEATURE.id, "b.txt", undefined, undefined, true);
+		store.openFile(FEATURE.id, "b.txt", undefined, undefined, { sticky: true });
 		expect(fileTabs(store)).toEqual(["a.md", "b.txt"]);
 	});
 
@@ -116,7 +116,7 @@ describe("a preview tab", () => {
 	test("a preview dragged to another pane is kept", async () => {
 		const store = await started();
 		store.select(PRIMARY.id);
-		store.openFile(PRIMARY.id, "a.md", undefined, undefined, true);
+		store.openFile(PRIMARY.id, "a.md", undefined, undefined, { sticky: true });
 		await settle();
 		store.openFile(PRIMARY.id, "b.txt");
 		await settle();
@@ -152,7 +152,7 @@ describe("Opening a file (issue 910)", () => {
 		store.openFile(FEATURE.id, "a.md");
 		store.openFile(FEATURE.id, "b.txt");
 		expect(fileTabs(store)).toEqual(["b.txt (preview)"]);
-		store.openFile(FEATURE.id, "c.txt", undefined, undefined, true);
+		store.openFile(FEATURE.id, "c.txt", undefined, undefined, { sticky: true });
 		expect(fileTabs(store)).toEqual(["b.txt (preview)", "c.txt"]);
 	});
 
@@ -165,7 +165,7 @@ describe("Opening a file (issue 910)", () => {
 		store.openFile(FEATURE.id, "a.md");
 		expect(fileTabs(store)).toEqual(["a.md", "b.txt"]);
 		expect(shownPath(store)).toBe("a.md");
-		store.openFile(FEATURE.id, "c.txt", undefined, undefined, true);
+		store.openFile(FEATURE.id, "c.txt", undefined, undefined, { sticky: true });
 		expect(fileTabs(store)).toEqual(["a.md", "b.txt", "c.txt"]);
 	});
 
@@ -242,7 +242,7 @@ describe("several file and diff tabs", () => {
 	test("stay open together, and opening one that is open shows its tab and keeps its edits", async () => {
 		const store = await started();
 		for (const path of ["a.md", "b.txt", "c.txt"]) {
-			store.openFile(FEATURE.id, path, undefined, undefined, true);
+			store.openFile(FEATURE.id, path, undefined, undefined, { sticky: true });
 			await settle();
 		}
 		expect(fileTabs(store)).toEqual(["a.md", "b.txt", "c.txt"]);
@@ -322,7 +322,7 @@ describe("closing a file or diff tab", () => {
 		const store = await started();
 		store.select(PRIMARY.id);
 		for (const path of ["a.md", "b.txt"]) {
-			store.openFile(PRIMARY.id, path, undefined, undefined, true);
+			store.openFile(PRIMARY.id, path, undefined, undefined, { sticky: true });
 			await settle();
 		}
 		const [a, b] = [idOf(store, "a.md", PRIMARY.id), idOf(store, "b.txt", PRIMARY.id)];
@@ -337,7 +337,7 @@ describe("closing tabs across panes (issue 746 review)", () => {
 		const store = await started();
 		store.select(PRIMARY.id);
 		for (const path of ["a.md", "b.txt"]) {
-			store.openFile(PRIMARY.id, path, undefined, undefined, true);
+			store.openFile(PRIMARY.id, path, undefined, undefined, { sticky: true });
 			await settle();
 		}
 		const [a, b] = [idOf(store, "a.md", PRIMARY.id), idOf(store, "b.txt", PRIMARY.id)];
@@ -352,7 +352,7 @@ describe("closing tabs across panes (issue 746 review)", () => {
 		engine.setFileChanges(PRIMARY.path, [modifiedSample("a.md"), modifiedSample("b.txt")]);
 		const store = await started(engine);
 		store.select(PRIMARY.id);
-		store.openFile(PRIMARY.id, "c.txt", undefined, undefined, true);
+		store.openFile(PRIMARY.id, "c.txt", undefined, undefined, { sticky: true });
 		await settle();
 		await store.readChanges(TIMBER, PRIMARY.id);
 		await store.compareChanges("uncommitted");
@@ -371,7 +371,7 @@ describe("closing tabs across panes (issue 746 review)", () => {
 		engine.setFileChanges(PRIMARY.path, [modifiedSample("a.md"), modifiedSample("b.txt")]);
 		const store = await started(engine);
 		store.select(PRIMARY.id);
-		store.openFile(PRIMARY.id, "c.txt", undefined, undefined, true);
+		store.openFile(PRIMARY.id, "c.txt", undefined, undefined, { sticky: true });
 		await settle();
 		await store.readChanges(TIMBER, PRIMARY.id);
 		await store.compareChanges("uncommitted");

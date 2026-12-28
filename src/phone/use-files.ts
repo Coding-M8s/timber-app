@@ -4,7 +4,7 @@ import type { PhoneEngine } from "../shared/phone/methods";
 import type { WorktreeFilesResult } from "../shared/worktree-file-list";
 import type { WorktreeFolderResult } from "../shared/worktree-folders";
 import { type WorktreeTree, shownFolders, withAllClosed, withFolder } from "../mainview/file-tree";
-import { type OpenTarget, type Opened } from "./file-order";
+import { type OpenTarget, type Opened } from "../mainview/file-order";
 import { type FileListRead, unreadList } from "./files-format";
 import { emptyTree, foldersRead, startReading, withAnswer } from "./files-tree";
 import { type PlaceKeeper, type WorktreePlace, openedPart, spotKeeper, topRef, topsOf } from "./places";

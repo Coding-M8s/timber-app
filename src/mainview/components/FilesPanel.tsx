@@ -1,4 +1,5 @@
 import { Fragment, type KeyboardEvent as ReactKeyboardEvent, type RefObject, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { treeOrder } from "../file-order";
 import { FILE_PATHS_TYPE, worktreeFilePath } from "../terminal-drop";
 import { CHOPS_PANEL_ID } from "../chops-panel-format";
 import { iconFor } from "../file-icons";
@@ -119,10 +120,16 @@ function focusRow({ treeRef, setFocused }: FilesParts, id: string) {
 	treeRef.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`)?.focus();
 }
 
-function choose({ store, worktreeId, setChosen }: FilesParts, row: TreeRow) {
+/** Open a file of the tree, with the tree's files as drawn for Previous and Next. */
+function openFromTree({ store, rows }: FilesParts, worktreeId: string, path: string, sticky = false) {
+	store.openFile(worktreeId, path, undefined, undefined, { sticky, from: { order: treeOrder(rows), path } });
+}
+
+function choose(parts: FilesParts, row: TreeRow) {
+	const { store, worktreeId, setChosen } = parts;
 	setChosen(row.id);
 	if (row.kind !== "entry" || worktreeId === null) return;
-	if (row.expanded === null) store.openFile(worktreeId, row.entry.path);
+	if (row.expanded === null) openFromTree(parts, worktreeId, row.entry.path);
 	else store.setFolderOpen(worktreeId, row.entry.path, !row.expanded);
 }
 
@@ -138,7 +145,7 @@ function onKeyDown(parts: FilesParts, event: ReactKeyboardEvent<HTMLUListElement
 function treeAction(parts: FilesParts, worktreeId: string, action: NonNullable<ReturnType<typeof treeKeyAction>>) {
 	parts.setChosen(action.kind === "focus" ? action.id : action.path);
 	if (action.kind === "focus") focusRow(parts, action.id);
-	else if (action.kind === "open-file") parts.store.openFile(worktreeId, action.path);
+	else if (action.kind === "open-file") openFromTree(parts, worktreeId, action.path);
 	else parts.store.setFolderOpen(worktreeId, action.path, action.kind === "open-folder");
 }
 
@@ -184,7 +191,7 @@ function entryRow(parts: FilesParts, row: Extract<TreeRow, { kind: "entry" }>) {
 			}}
 			// A click opens a file in the pane's preview tab, a double click in a tab of its own (issue 746).
 			onDoubleClick={() => {
-				if (row.expanded === null && parts.worktreeId !== null) parts.store.openFile(parts.worktreeId, row.entry.path, undefined, undefined, true);
+				if (row.expanded === null && parts.worktreeId !== null) openFromTree(parts, parts.worktreeId, row.entry.path, true);
 			}}
 			// Dragged onto a session, its absolute path pastes at the prompt (see ../path-drop.ts).
 			draggable={selected !== null}

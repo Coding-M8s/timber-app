@@ -1,5 +1,6 @@
 import { type WorktreeFileResult, isMarkdownPath } from "../../shared/worktree-files";
 import { canEditFile, editableFileText, fileText, hasUnsavedEdits, openFileMode, outsideResult, sameFileResult } from "../file-view-format";
+import type { ListedFrom } from "../file-order";
 import { type AppState, type FileMode, type FilePlace, type FileView } from "./state";
 
 /** Whether a change to the state may open, close, or move files and diffs, so the file and diff tabs are settled again. */
@@ -98,6 +99,7 @@ export interface NewFile {
 	wanted: string | null;
 	outside: boolean;
 	place: FilePlace | null;
+	from?: ListedFrom | undefined;
 }
 
 /** The view of a file just opened, before its first read. */
@@ -108,6 +110,6 @@ export function newFileView(file: NewFile): FileView {
 	return {
 		id: file.id, worktree: file.worktree, preview: file.preview,
 		repository: file.repository, worktreePath: file.worktreePath, path: shownPath, outside: file.outside, result: file.wanted === null ? outsideResult(file.path) : null,
-		mode: openFileMode(shownPath, goTo), draft: null, saving: false, saveProblem: null, diskChange: null, goTo,
+		mode: openFileMode(shownPath, goTo), draft: null, saving: false, saveProblem: null, diskChange: null, goTo, from: file.from,
 	};
 }

@@ -15,7 +15,7 @@ import { useBackCloses } from "../use-back-closes";
 import { type BotsState, useBots } from "../use-bots";
 import { type Chops, useChops } from "../use-chops";
 import { useCloseSession } from "../use-close-session";
-import { fileSteps } from "../file-order";
+import { fileSteps } from "../../mainview/file-order";
 import type { RecentFilesView } from "../use-recent-files";
 import { useFileChange } from "../use-file-change";
 import { useFileIcons } from "../use-file-icons";
