@@ -176,7 +176,8 @@ function extensionsOf({ view, text, layout, body }: DiffEditorProps, slots: Retu
 		drawSelection(),
 		slots.historySlot.of(history()),
 		indentUnit.of(indentUnitOf(text.draft)),
-		EditorState.tabSize.of(4),
+		// As wide as in a diff that is only read.
+		EditorState.tabSize.of(8),
 		slots.readOnly.of(EditorState.readOnly.of(view.saving)),
 		slots.languageSlot.of(loadedSupport(slots.language)),
 		codeHighlighting,

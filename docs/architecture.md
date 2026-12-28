@@ -8499,9 +8499,10 @@ Comparing against a backup is a later step.
   in a pane (`readDiffTab`), and only its diff is read; nothing is read for
   a file no tab shows. Another diff tab in sight says so and offers "Show
   this diff". A read whose list no longer has a tab's file closes the tab,
-  a moved file's tab follows it, and two tabs on one file become one
-  (`diffTabsAfterRead` in `src/mainview/store/changes-read.ts`); a switch
-  of "Compare with" closes them all. When the worktree leaves the list,
+  unless it holds unsaved edits (`held`), a moved file's tab follows it, and
+  two tabs on one file become one (`diffTabsAfterRead` in
+  `src/mainview/store/changes-read.ts`); a switch of "Compare with" closes
+  them all, once asked about edits it would drop. When the worktree leaves the list,
   `settleTabs` in `src/mainview/file-view-format.ts` closes them.
   `src/mainview/components/DiffTab.tsx` draws the tab, with the Review
   button while there are notes and the Changes view is not on screen, and

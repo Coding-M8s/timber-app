@@ -48,6 +48,11 @@
 	background: var(--fill-selected);
 }
 
+/* The code's own colors are inside a changed word here, and give way to the text's as in diff-words.css. */
+.diff-text-editor .cm-line .diff-word * {
+	color: inherit;
+}
+
 /* Text that is not edited is selected as on any page: the editor hides the page's own selection only in its lines. */
 .diff-text-editor .cm-line.diff-line .diff-text::selection,
 .diff-text-editor .cm-line.diff-line .diff-text ::selection {
