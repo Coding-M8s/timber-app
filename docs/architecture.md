@@ -13901,13 +13901,16 @@ scope.
 | Antigravity CLI | `agy login` | 1.6.1 |
 | Grok Build | `grok login` | 1.0.92 |
 | OpenCode | `opencode auth login` | 2.4.1 |
+| GitHub Copilot CLI | `copilot login` | 1.0.129 |
 
-Each was checked with its `--help` on Linux on 2026-12-20 and is
-`signIn.login` in the registry. Gemini CLI is no longer in the registry
-(issue 1061): Antigravity CLI takes its place. GitHub Copilot CLI signs in inside its own prompt, but it was not
-installed where this was checked. Amp's docs give `amp login`, but it was
-not run. Qwen Code and Pi were not checked. All of these
-have `signIn.login` null, so they get no Sign in.
+Each is `signIn.login` in the registry. All but Copilot's were checked with
+their `--help` on Linux on 2026-12-20. Copilot's was run on Linux on
+2026-12-28, up to its wait for the browser (issue 1066): it opens the
+browser and prints the address too. Its help says that it gives a device
+code instead in a remote environment, such as SSH. Gemini CLI is no longer
+in the registry (issue 1061): Antigravity CLI takes its place. Amp's docs
+give `amp login`, but it was not run. Qwen Code and Pi were not checked.
+These three have `signIn.login` null, so they get no Sign in.
 
 - **Who gets it.** A saved row, found, whose agent has a login and whose
   executable is named as the agent's own, while it is signed out or not

@@ -16,6 +16,7 @@ import type { OpenTerminalRequest } from "../src/shared/terminal";
 
 const CLAUDE: AgentSetting = { name: "Claude Code", command: "claude" };
 const CODEX: AgentSetting = { name: "Codex", command: "codex" };
+const COPILOT: AgentSetting = { name: "Copilot", command: "copilot" };
 
 const located = (...agents: AgentSetting[]): AgentLocation[] => agents.map(agent => ({ name: agent.name, command: agent.command, lookup: { state: "found", path: `/usr/local/bin/${agent.command}` } }));
 const said = (setting: AgentSetting, signIn: SignInState, login: string | null = "codex login", agent: AgentSignIn["agent"] = "codex"): AgentSignIn => ({ setting, agent, shown: "codex login status", signIn, login });
@@ -34,8 +35,8 @@ describe("each agent's own login (issue 348)", () => {
 			antigravity: "agy login",
 			grok: "grok login",
 			opencode: "opencode auth login",
-			// Copilot, Qwen Code, Pi, and Amp were not run.
-			copilot: null,
+			copilot: "copilot login",
+			// Qwen Code, Pi, and Amp were not run.
 			qwen: null,
 			pi: null,
 			amp: null,
@@ -85,6 +86,8 @@ describe("a request to sign in", () => {
 	test("starts only the row's executable with the registry's login, and only as shown", () => {
 		const codex = agentById("codex");
 		expect(signInLaunchOf("Codex", { executable: "codex", agent: codex, own: true }, "codex login")).toEqual({ ok: true, executable: "codex", arguments: ["login"] });
+		// Copilot has no config folder variable and no status command, and signs in all the same (issue 1066).
+		expect(signInLaunchOf("Copilot", { executable: "copilot", agent: agentById("copilot"), own: true }, "copilot login")).toEqual({ ok: true, executable: "copilot", arguments: ["login"] });
 		const refused = (row: Parameters<typeof signInLaunchOf>[1], shown = "codex login") => {
 			const result = signInLaunchOf("Codex", row, shown);
 			return result.ok ? null : result.result;
@@ -92,7 +95,7 @@ describe("a request to sign in", () => {
 		expect(refused(null)).toMatchObject({ outcome: "not-configured" });
 		expect(refused({ executable: "codex", agent: codex, own: true }, "codex login --device-auth")).toEqual({ outcome: "not-configured", message: "The login of Codex changed after it was shown. Nothing was started." });
 		expect(refused({ executable: "codex-work", agent: codex, own: false }, "codex-work login")).toEqual({ outcome: "not-configured", message: "The app does not run codex-work to sign in, as it is not named codex. Nothing was started." });
-		expect(refused({ executable: "copilot", agent: agentById("copilot"), own: true }, "copilot")).toEqual({ outcome: "not-configured", message: "The app knows no login command of GitHub Copilot CLI. Nothing was started." });
+		expect(refused({ executable: "qwen", agent: agentById("qwen"), own: true }, "qwen")).toEqual({ outcome: "not-configured", message: "The app knows no login command of Qwen Code. Nothing was started." });
 	});
 });
 
@@ -112,6 +115,14 @@ describe("Sign in in Settings, Agents", () => {
 		expect(markup).not.toContain('aria-label="Sign in to Claude Code"');
 		expect(markup).toContain("Sign in…");
 		expect(agentSignInLine(CODEX, [CODEX], located(CODEX), [said(CODEX, { state: "not-known", reason: "no-command" })])?.login).toBe("codex login");
+	});
+
+	test("is on Copilot's line with its own login, though no command says whether it is signed in (issue 1066)", async () => {
+		const engine = createMockEngine();
+		await engine.savePreferences({ agents: [COPILOT] });
+		const signIns = await engine.agentSignIns();
+		expect(signIns).toEqual([{ setting: COPILOT, agent: "copilot", shown: null, signIn: { state: "not-known", reason: "no-command" }, login: "copilot login" }]);
+		expect(agentSignInLine(COPILOT, [COPILOT], located(COPILOT), signIns)?.login).toBe("copilot login");
 	});
 
 	test("is off, and says why, when there is no worktree to run it in", () => {

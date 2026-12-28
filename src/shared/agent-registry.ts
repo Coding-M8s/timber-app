@@ -1024,7 +1024,7 @@ const ROWS = [
 			source: "GitHub's Copilot mark, Copilot_Icon_Black.svg in https://brand.github.com/GitHub_Logos.zip (from https://brand.github.com/brand-identity/copilot), taken on 2026-11-22.",
 		},
 		resume: null,
-		signIn: { status: null, login: null },
+		signIn: { status: null, login: { arguments: ["login"], checked: "GitHub Copilot CLI 1.0.129 on Linux on 2026-12-28" } },
 		generate: null,
 		/*
 		 * Run with 1.0.116 on Linux x64 on 2026-11-25 (see docs/architecture.md,
