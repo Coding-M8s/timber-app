@@ -10411,12 +10411,12 @@ the Send prompt dialog, `src/mainview/components/AgentChoices.tsx`.
   review request with a shell, setup, an arena attempt, a workflow,
   `resume`, or `restore`, or text `pasteProblem` refuses, starts nothing.
   While it waits, that agent takes no other paste or prompt
-  (`PROMPT_STILL_STARTING`), and the store starts no second review agent
-  in the worktree (`reviewWaiting`). The store keeps the notes the agent
-  was given, by session; once `sent` it drops only those still unchanged,
-  so a note added or edited meanwhile stays. `not-sent` keeps the notes,
-  with a toast. A change heard before the answer that opened the session
-  is settled when the answer comes. A reloaded window has neither the
+  (`PROMPT_STILL_STARTING`), and no second review agent starts in the
+  worktree (`reviewWaiting`). The sessions module keeps what each agent was
+  given, by session, with the notes; once `sent` the store drops only those
+  still unchanged, so a note added or edited meanwhile stays. `not-sent`
+  keeps the notes, with a toast. A change heard before the answer that
+  opened the session is settled when the answer comes. A reloaded window has neither the
   notes nor what was given, so only the toast shows then. The limit is
   the prompt chop's: the app never reads what an agent prints, so an agent
   that never probed and shows a first-run screen that takes a paste gets
@@ -11862,10 +11862,11 @@ updates the state, and keeps its members (`openTerminal`, `startSessionsIn`,
 events (`terminalOutput`, `sessionsSlept`, `savedSessionsHandedOver`) and
 the first list of sessions (`listed`). The host gives it a `Pick` of
 the engine (the terminal requests, `sleepable`, `sleepSessions`,
-`setSnoozed`, the saved-session requests, and `readTimberSettings`), a
+`setSnoozed`, the saved-session requests, `readTimberSettings`, `runChop`,
+and `pasteTerminal`), a
 `Pick` of the state, what is on screen (`onScreen`), and the store's own
 steps it needs (`update`, `track`, `showToast`, `select`, `showWorkspace`,
-`listedReported`, `keepAgentStarts`). The host calls them late. The arena
+`listedReported`, `keepAgentStarts`, `revealSession`). The host calls them late. The arena
 sessions module uses it through `holdChips`; it never calls the arena
 sessions module.
 
@@ -11883,19 +11884,34 @@ sessions module.
 
 - **Starts in turn.** `openTerminal` drops a second ask while one is being
   answered in the same worktree (by `terminalKey`, through the
-  `open-terminal` operation), starts nothing in a worktree being removed,
-  and says in the pane why a start failed. `openTerminalInTurn` waits for
-  the worktree's turn instead, as do any number of others, one after
-  another; `terminalTurn` only waits. A chop's new session and a review
-  agent take a turn too (`askInTurn`), though they are refused, not queued,
-  while another start is being answered. A chip closed while its session
-  started closes that session.
+  `open-terminal` operation, which only this module starts; the window reads
+  it to show a start in progress), starts nothing in a worktree being removed, and says in the pane
+  why a start failed. `openTerminalInTurn` waits for the worktree's turn
+  instead, as do any number of others, one after another; `terminalTurn`
+  only waits. A chop's new session and a new agent with a review take a turn
+  too, though they are refused, not queued, while another start is being
+  answered.
+- **Chops, reviews, and rebase conflicts.** `src/mainview/store/prompted-starts.ts`
+  is the part of the module for the starts that carry words: `startChop`,
+  `sendChop` into a running agent, `startPasteAgent` (refused also when a
+  start began while Timber backed up a paused rebase), and `pasteInto`. It
+  keeps what a new agent was given until it pasted it or not, and says what
+  may have been sent or pasted when an answer was lost. The store picks
+  where the words go, asks in its dialogs, and owns the notes.
+- **Late answers.** While an answer that may bring a session is on its way
+  or being handled (`whileStarting`, which an editor session in a terminal
+  goes through too), the module remembers each session closed or put to
+  sleep. `startedSession` then answers null for it, so it never comes back:
+  one closed settles the chip that started it, and one put to sleep leaves
+  that chip asleep. A session heard of before the answer came stands, being
+  newer than the answer. A chip closed while its session started closes that
+  session.
 - **Setup first.** `startSessionsIn` starts setup, then the agent, which
   waits for setup to succeed when Timber's `wait_for_setup` asks
   (`readSetupWait`); until then the module keeps it in `setupEndings`, its
-  own state. The store's `terminalChanged` passes
-  each change to `settleSetupEnding`, and asks `timberSessionStopped`
-  whether a Timber session stopped.
+  own state. The store's `terminalChanged` passes each change, with the
+  session as it was before, to `sessionChanged`, and asks
+  `timberSessionStopped` whether a Timber session stopped.
 - **Sleeping chips.** Waking (`wakeShown`, `wakeIfMoved`, `wakeChip`,
   `wakeWorktree`), putting to sleep (`sleepSession`, `snoozeWorktree`,
   `sessionsSlept`), and dropping chips whose worktree is gone
@@ -16347,7 +16363,7 @@ and closed:
   `[agent]`; a table switched off waits for nothing. When the agent waits,
   `openTerminal` answers the setup session's id, and the module keeps the
   agent in `setupEndings` until the store's `terminalChanged` hears that
-  session end and passes it on (`settleSetupEnding`),
+  session end and passes it on (`sessionChanged`),
   also when it went on as a shell (`setupExitOf` in
   `src/mainview/setup-format.ts` reads `endedSetup` first, so the shell's own
   later exit never counts; the phone's `watchSession` reads it the same way):
@@ -16364,7 +16380,7 @@ and closed:
   handoff from the app's own terminals goes through the same
   `startSessionsIn`. Bots start their sessions on a path of their own and
   do not wait. A session that ended before the answer of its start
-  arrived stays ended (`keepOpened` in
+  arrived stays ended (`startedSession` in
   `src/mainview/store/terminal-sessions.ts`), and so does setup that
   went on as a shell meanwhile (`endedSetup`, issue 885), so the wait cannot
   miss it.

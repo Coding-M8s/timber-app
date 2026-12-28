@@ -15,6 +15,7 @@ import { wantTerminalFocus } from "../terminal-focus";
 import { forgetLayout, moveLayout } from "../tiling/layout-state";
 import type { DocsRestored } from "./doc-restore";
 import type { PaneSaves } from "./pane-saves";
+import { type PromptedStartsEngine, type PromptedStartsHost, type PromptedStartsState, type Started, createPromptedStarts } from "./prompted-starts";
 import { type RestoreJob, SAVED_SESSIONS_ELSEWHERE, SAVED_SESSIONS_HANDED_OVER, goneSavedWorktrees, missingChips, readableWorktrees, restoreJobs, restoreRequest, savedChipsOf, shownChipOf } from "./restore";
 import { type AppState, type Operation, type SavedChip, type SessionAgent, chipId, chipsOf, isBeingRemoved, selectionFor, sessionsOf, shownChip, shownUnlessAwaited, staysAsleep, withSleptSessions, withTerminal, withWorktreeMoved, withoutSession } from "./state";
 
@@ -27,17 +28,17 @@ import { type AppState, type Operation, type SavedChip, type SessionAgent, chipI
  */
 
 /** What the module asks of the engine. */
-export type TerminalSessionsEngine = Pick<Engine,
-	"openTerminal" | "closeTerminal" | "renameTerminal" | "readTerminal" | "drawnTerminal" | "onTerminalOutput" | "sleepable" | "sleepSessions" | "setSnoozed"
+export type TerminalSessionsEngine = PromptedStartsEngine & Pick<Engine,
+	"closeTerminal" | "renameTerminal" | "readTerminal" | "drawnTerminal" | "onTerminalOutput" | "sleepable" | "sleepSessions" | "setSnoozed"
 	| "takeSavedSessions" | "readSleepingSaved" | "savedSessionsElsewhere" | "forgetSavedSessions" | "dropSavedSession" | "moveSavedSessions" | "readTimberSettings">;
 
 /** The parts of the app's state the module reads. */
-export type TerminalSessionsState = Pick<AppState,
+export type TerminalSessionsState = PromptedStartsState & Pick<AppState,
 	"repositories" | "terminals" | "operations" | "removals" | "phoneRemovals" | "savedChips" | "settledChips" | "waitingWakes" | "shownSessions" | "shownDocs" | "unseenSessions" | "snoozed"
 	| "sleepRefusals" | "terminalProblem" | "selection" | "tab" | "loaded" | "preferences" | "setupWaits" | "agentStarts">;
 
 /** What the store gives the module. */
-export interface TerminalSessionsHost {
+export interface TerminalSessionsHost extends PromptedStartsHost {
 	engine: TerminalSessionsEngine;
 	state(): TerminalSessionsState;
 	update(patch: Partial<AppState>): void;
@@ -373,6 +374,7 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 	/** Sessions put to sleep were told by the engine, before they close: their chips sleep at once (see `withSleptSessions`). */
 	let sleptChips = 0;
 	function sessionsSlept(slept: SessionsSlept): void {
+		for (const { id } of slept.slept) noteGone(id, "slept");
 		const next = withSleptSessions(state(), slept, () => `slept-${sleptChips++}`);
 		// Each tab becomes its sleeping chip in its place, before the chips change, so no pane loses it.
 		host.panes.slept(slept, next);
@@ -512,9 +514,53 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 	/** Agents waiting for a setup session to end (`wait_for_setup`), by the setup session's id. */
 	const setupEndings = new Map<string, ((exit: number | null) => void)[]>();
 
+	/** How many answers that may bring a session are on their way or being handled. */
+	let answers = 0;
+	/** The sessions that went while any was, and how, so a late answer does not bring one back. */
+	const gone = new Map<string, "closed" | "slept">();
+
+	/** A session ended or was put to sleep. The first way heard stays: a sleep is followed by the session's end. */
+	function noteGone(id: string, how: "closed" | "slept"): void {
+		if (answers > 0 && !gone.has(id)) gone.set(id, how);
+	}
+
+	async function answering(task: () => Promise<void>): Promise<void> {
+		answers++;
+		try {
+			await task();
+		} finally {
+			if (--answers === 0) gone.clear();
+		}
+	}
+
+	/** Ask what may start a session, and handle its answer while what went meanwhile is still known. */
+	async function whileStarting<T>(ask: () => Promise<T>, handle: (answer: T) => void): Promise<T> {
+		let answer!: T;
+		await answering(async () => {
+			answer = await ask();
+			handle(answer);
+		});
+		return answer;
+	}
+
+	/**
+	 * The session a start's answer brought, or null when it was closed or put
+	 * to sleep before the answer came. One heard of meanwhile is newer than the
+	 * answer, so it stands: ended, or setup gone on as a shell (issue 885).
+	 */
+	function startedSession(session: TerminalSession): TerminalSession | null {
+		if (gone.has(session.id)) return null;
+		return state().terminals.find(candidate => candidate.id === session.id) ?? session;
+	}
+
+	/** Whether a start is being answered in a worktree, named by `terminalKey`. */
+	function starting(key: string): boolean {
+		return state().operations.some(operation => operation.kind === "open-terminal" && operation.worktree === key);
+	}
+
 	/** Ask for a session in a worktree, named by `terminalKey`: it shows as starting, and what starts there in turn waits for the answer. */
 	async function askInTurn(key: string, agent: string | null, ask: () => Promise<void>): Promise<void> {
-		const asking = host.track({ kind: "open-terminal", worktree: key, agent }, ask);
+		const asking = answering(() => host.track({ kind: "open-terminal", worktree: key, agent }, ask));
 		askingTerminal.set(key, asking);
 		try {
 			await asking;
@@ -525,32 +571,40 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 
 	/**
 	 * Start a session as asked, through the engine's `openTerminal` unless `start` asks another way, such as a bot's agent with its prompt.
-	 * Answers the id of the session that started and was kept, or null. `keep` is a problem its own success leaves in the pane.
+	 * Answers the id of the session that started, or null. `keep` is a problem its own success leaves in the pane.
 	 */
 	async function openTerminal(request: OpenTerminalRequest, start: () => Promise<OpenTerminalResult> = () => engine.openTerminal(request), chip?: SavedChip, keep: AppState["terminalProblem"] = null): Promise<string | null> {
 		// Nothing new starts in a folder that is being deleted.
 		if (isBeingRemoved(state(), request.repository, request.worktree)) return null;
 		// A sleeping chip starts only while it is the one chosen, as late as its turn.
 		if (!mayStart(chip)) return null;
-		const key = terminalKey(request);
-		if (state().operations.some(operation => operation.kind === "open-terminal" && operation.worktree === key)) return null;
-		let opened: string | null = null;
+		if (starting(terminalKey(request))) return null;
 		// What did not start, for the problem shown in the pane: the agent, the workflow whose agent it is, setup, or Timber resolving a rebase.
 		const agent = request.agent ?? request.multiplexer ?? (request.signIn ? `Sign in to ${request.signIn.agent}` : null) ?? (request.workflowAgent ? requestedWorkflowAgentLabel(request.workflowAgent) : null) ?? timberCommandName(request);
+		return startInTurn(request, agent, async () => {
+			const result = await start();
+			return result.outcome === "opened" ? { session: result.session } : notOpened(result);
+		}, chip, keep);
+	}
+
+	/**
+	 * Ask for a session in the request's worktree, in its turn, and show the
+	 * one that started, or why it did not in the pane. `agent` names what was
+	 * asked for there. Answers as `openTerminal` does.
+	 */
+	async function startInTurn(request: Pick<OpenTerminalRequest, "repository" | "worktree" | "timberWorktreeSetup">, agent: string | null, ask: () => Promise<Started>, chip?: SavedChip, keep: AppState["terminalProblem"] = null): Promise<string | null> {
+		const key = terminalKey(request);
+		let opened: string | null = null;
 		await askInTurn(key, agent, async () => {
-			let message: string;
-			let command: string | null = null;
+			let started: Started;
 			try {
-				const result = await start();
-				if (result.outcome === "opened") {
-					if (keepOpened(request, key, result.session, chip, keep)) opened = result.session.id;
-					return;
-				}
-				({ message, command } = notOpened(result));
+				started = await ask();
 			} catch (error) {
-				message = `The app did not hear whether ${agent ?? "the terminal"} started: ${messageOf(error)}`;
+				started = { message: `The app did not hear whether ${agent ?? "the terminal"} started: ${messageOf(error)}`, command: null };
 			}
-			host.update({ terminalProblem: { worktree: key, agent, message, command } });
+			if (started === null) return;
+			if ("session" in started) opened = keepOpened(request, key, started.session, chip, keep);
+			else host.update({ terminalProblem: { worktree: key, agent, ...started } });
 		});
 		return opened;
 	}
@@ -560,29 +614,41 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 		return chip === undefined || wantsWaking(chip);
 	}
 
-	/** A session that started shows, or takes the place of the chip that started it; one whose chip was closed meanwhile is not kept. Answers whether it was kept. */
-	function keepOpened(request: OpenTerminalRequest, key: string, session: TerminalSession, chip: SavedChip | undefined, keep: AppState["terminalProblem"]): boolean {
+	/**
+	 * A session that started shows, or takes the place of the chip that started
+	 * it. Answers its id, also when it was closed or put to sleep before the
+	 * answer, as it did start; null when the chip was closed meanwhile, and
+	 * then the session is not kept.
+	 */
+	function keepOpened(request: Pick<OpenTerminalRequest, "timberWorktreeSetup">, key: string, answered: TerminalSession, chip: SavedChip | undefined, keep: AppState["terminalProblem"]): string | null {
+		const session = startedSession(answered);
+		if (session === null) {
+			// Closed, the chip that started it goes too; put to sleep, it is the chip that sleeps.
+			if (chip !== undefined && gone.get(answered.id) === "closed") settleChip(chip);
+			return answered.id;
+		}
 		if (chip !== undefined && state().settledChips.includes(chip.id)) {
 			// The person closed the chip while it started: the session is not wanted, whatever was heard of it meanwhile.
 			host.update({ terminals: withTerminal(state().terminals, session.id, null) });
 			void engine.closeTerminal(session.id).catch(() => {
 				// The engine reports it as gone when it is.
 			});
-			return false;
+			return null;
 		}
-		// A session that already ended while this answer was on its way stays ended, so an agent waiting for setup hears it.
-		// Setup that went on as a shell meanwhile (issue 885) is newer than this answer, which still says setup runs.
-		const known = state().terminals.find(candidate => candidate.id === session.id);
-		const kept = known?.endedSetup !== undefined ? known : known?.state.kind === "exited" ? { ...session, state: known.state } : session;
 		const problem = state().terminalProblem;
 		host.update({
-			terminals: withTerminal(state().terminals, session.id, kept),
+			terminals: withTerminal(state().terminals, session.id, session),
 			// What it printed while this answer was on its way counts as seen.
 			...(chip === undefined ? shownUnlessAwaited(state(), session) : wokenChip(chip, session)),
 			// Setup that did not start stays reported while the agent beside it starts: only another setup answers it.
 			terminalProblem: problem !== keep && problem?.worktree === key && (problem.agent !== WORKTREE_SETUP_SESSION_NAME || request.timberWorktreeSetup !== undefined) ? null : problem,
 		});
-		return true;
+		return session.id;
+	}
+
+	/** A chip whose saved session started sleeps no more. */
+	function settleChip(chip: SavedChip): void {
+		if (!state().settledChips.includes(chip.id)) host.update({ settledChips: [...state().settledChips, chip.id] });
 	}
 
 	/** Why a session did not start, and the command that did not run when there was one. A sleeping chip stays asleep, also one whose agent left Settings (issue 1221). */
@@ -688,10 +754,10 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 		return rule;
 	}
 
-	/** How a setup session ended: its exit code, null when a signal stopped it or it was closed, or undefined when it is not known here. */
+	/** How a setup session that started ended: its exit code, or null when a signal stopped it or it was closed, also before its start was answered. */
 	function setupEnded(id: string): Promise<number | null | undefined> {
 		const session = state().terminals.find(candidate => candidate.id === id);
-		if (session === undefined) return Promise.resolve(undefined);
+		if (session === undefined) return Promise.resolve(null);
 		const exit = setupExitOf(session);
 		if (exit !== undefined) return Promise.resolve(exit);
 		return new Promise(resolve => {
@@ -719,6 +785,7 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 				// The engine reports the session as gone when it is. Until then it stays, so it can be closed again.
 				return;
 			}
+			noteGone(id, "closed");
 			host.update(withoutSession(state(), id));
 		});
 	}
@@ -764,6 +831,21 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 		};
 	}
 
+	const prompted = createPromptedStarts(host, { starting, askInTurn, startInTurn, whileStarting, startedSession });
+
+	/** A session the engine reported changed or ended, given how it was before. The state already has the change. */
+	function sessionChanged(change: TerminalChange, before: TerminalSession | undefined): void {
+		settleSetupEnding(change);
+		if (change.session === null) {
+			noteGone(change.id, "closed");
+			prompted.forget(change.id);
+			return;
+		}
+		// A new agent's prompt went, or could not: say so, since the person may be looking elsewhere.
+		const prompt = change.session.prompt;
+		if (prompt && before?.prompt?.state === "pending" && prompt.state !== "pending") prompted.promptWent(change.session, prompt);
+	}
+
 	/** An agent waiting for this setup session hears how it ended: its exit code, or null when it was closed or a signal stopped it. */
 	function settleSetupEnding(change: TerminalChange): void {
 		const waiting = setupEndings.get(change.id);
@@ -788,7 +870,8 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 	}
 
 	return {
-		openTerminal, openTerminalInTurn, terminalTurn, askInTurn, startSessionsIn, readSetupWait, settleSetupEnding,
+		openTerminal, openTerminalInTurn, terminalTurn, startSessionsIn, readSetupWait, sessionChanged, whileStarting, startedSession,
+		startChop: prompted.startChop, sendChop: prompted.sendChop, whyNoPasteAgentNow: prompted.whyNoPasteAgentNow, startPasteAgent: prompted.startPasteAgent, pasteInto: prompted.pasteInto,
 		closeTerminal, closeTerminalsOf, endOrphanTerminals, renameTerminal, watchTerminal, terminalOutput,
 		listed, restoreOnce, showAsleep, sessionsSlept, savedSessionsHandedOver,
 		wakeShown, wakeIfMoved, wakeRunningSnoozes, wakeChip, wakeFromBoard, wakeWorktree, checkSleepable, sleepSession, snoozeWorktree, dropSleepingChips, holdChips,

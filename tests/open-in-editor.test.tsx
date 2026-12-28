@@ -216,6 +216,22 @@ describe("Open in editor in the window", () => {
 		expect(state.shownSessions[feature!.id]).toBe(session!.id);
 	});
 
+	test("a terminal editor closed before the answer that started it came does not come back", async () => {
+		const { store, engine } = await withEditor("nvim", true);
+		const open = engine.openInEditor.bind(engine);
+		engine.openInEditor = async request => {
+			const result = await open(request);
+			if (result.outcome === "opened" && result.session) {
+				await settle();
+				await engine.closeTerminal(result.session.id);
+				await settle();
+			}
+			return result;
+		};
+		expect(await store.openInEditor({ repository: TIMBER, worktree: FEATURE })).toMatchObject({ outcome: "opened" });
+		expect(store.getState().terminals).toEqual([]);
+	});
+
 	test("a terminal editor that is not found shows the problem and starts no session", async () => {
 		const { store, engine } = await withEditor("nvim", true);
 		engine.endEditorLaunches("not-found");
