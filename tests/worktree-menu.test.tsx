@@ -45,7 +45,7 @@ const ownUpstream: Worktree = {
 	base: { kind: "assigned", ref: "refs/remotes/origin/main" },
 	sync: { kind: "tracking", upstream: "origin/main", ahead: 0, behind: 0, remote: "origin", upstreamRef: "refs/remotes/origin/main" },
 };
-const asking = { pullAsks: true, pulling: false };
+const asking = { pullAsks: true, pulling: false, pushAsks: true, pushing: false };
 const ids = (items: readonly { id: string }[]) => items.map(item => item.id);
 
 describe("Rebase in a worktree row's menu (issue 758)", () => {
@@ -87,8 +87,8 @@ describe("Rebase in a worktree row's menu (issue 758)", () => {
 	});
 
 	test("Pull in Rebase's place is off while a pull runs or Timber removes the worktree", () => {
-		const running = pullInsteadOfRebase({ fallbackBase: null }, ownUpstream, { pullAsks: false, pulling: true });
-		expect(worktreeMenuItems(ownUpstream, false, { pullAsks: false, pulling: true }, undefined, undefined, running)[0]).toMatchObject({ id: "sync:pull", disabled: true, note: PULLING_REASON });
+		const running = pullInsteadOfRebase({ fallbackBase: null }, ownUpstream, { pullAsks: false, pulling: true, pushAsks: true, pushing: false });
+		expect(worktreeMenuItems(ownUpstream, false, { pullAsks: false, pulling: true, pushAsks: true, pushing: false }, undefined, undefined, running)[0]).toMatchObject({ id: "sync:pull", disabled: true, note: PULLING_REASON });
 		const pull = pullInsteadOfRebase({ fallbackBase: null }, ownUpstream, asking);
 		expect(worktreeMenuItems(ownUpstream, true, asking, undefined, undefined, pull)[0]).toMatchObject({ id: "sync:pull", disabled: true, note: BEING_REMOVED_REASON });
 	});

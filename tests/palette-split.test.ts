@@ -47,16 +47,21 @@ describe("chopHint", () => {
 
 describe("syncHint", () => {
 	test("an entry with a dialog says what it shows; Pull without one pulls at once", () => {
-		expect(syncHint({ action: "push", label: "Push", opensDialog: true }, "main")).toBe("Opens Push for main, which shows the Timber command before it runs.");
-		expect(syncHint({ action: "pull", label: "Pull", opensDialog: false }, "main")).toBe("Pulls into main now, without asking first. The dialog opens only when Git refuses or it fails.");
+		expect(syncHint({ action: "push", label: "Push", opensDialog: true, command: null }, "main")).toBe("Opens Push for main, which shows the Timber command before it runs.");
+		expect(syncHint({ action: "pull", label: "Pull", opensDialog: false, command: null }, "main")).toBe("Pulls into main now, without asking first. The dialog opens only when Git refuses or it fails.");
+	});
+
+	test("Push without a dialog says the command it runs", () => {
+		expect(syncHint({ action: "push", label: "Push", opensDialog: false, command: "timber publish -- /work/app" }, "main"))
+			.toBe("Pushes main now, without asking first. The dialog opens only when Timber refuses or it fails. Runs timber publish -- /work/app");
 	});
 });
 
 describe("syncBlockedReason", () => {
 	test("a removal comes first, then a pull under way", () => {
-		expect(syncBlockedReason(true, true)).toBe(BEING_REMOVED_REASON);
-		expect(syncBlockedReason(false, true)).toBe(PULLING_REASON);
-		expect(syncBlockedReason(false, false)).toBeNull();
+		expect(syncBlockedReason(true, PULLING_REASON)).toBe(BEING_REMOVED_REASON);
+		expect(syncBlockedReason(false, PULLING_REASON)).toBe(PULLING_REASON);
+		expect(syncBlockedReason(false, null)).toBeNull();
 	});
 });
 

@@ -3,7 +3,7 @@ import type { FileChanges } from "../../src/bun/file-changes";
 import type { TerminalSessions } from "../../src/bun/terminals";
 import type { PhoneHandlers } from "../../src/bun/phone-bridge";
 import type { IssueTracker } from "../../src/shared/model";
-import { defaultPullConfirmSetting } from "../../src/shared/pull-confirm-setting";
+import { defaultSyncConfirmSetting } from "../../src/shared/sync-confirm-setting";
 import { emptyGroups } from "../../src/shared/repository-groups";
 import { DEFAULT_TAGS, emptySidebarTags } from "../../src/shared/worktree-tags";
 
@@ -24,7 +24,7 @@ export const otherReads: Pick<PhoneHandlers, "answerTerminal" | "listSleepingSes
 	readChangedFile: async () => ({ outcome: "failed", message: "not used" }),
 	readTerminal: async () => null,
 	writeTerminal: async () => undefined,
-	readPullSetting: async () => defaultPullConfirmSetting(),
+	readPullSetting: async () => defaultSyncConfirmSetting(),
 	readShowIgnoredFiles: async () => false,
 	readShowOrchestration: async () => false,
 	readMergedName: async () => "purple",
@@ -152,7 +152,7 @@ export const noSyncSources = {
 	unsavedWorktrees: (): readonly string[] => [],
 	changed: (_repository: string): void => undefined,
 	runSyncAction: otherReads.runSyncAction,
-	readPullSetting: async () => defaultPullConfirmSetting(),
+	readPullSetting: async () => defaultSyncConfirmSetting(),
 	listStartableAgents: async (): Promise<string[]> => [],
 	listSessionStarts: async (): Promise<SessionStarts> => ({ agents: [], multiplexers: [] }),
 	readSetupWait: async (_repository: string): Promise<null> => null,

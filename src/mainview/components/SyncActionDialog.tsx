@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import { confirmsPull, withPullSkipped } from "../../shared/pull-confirm-setting";
+import { confirmsSync, isSkippableSync, withSkipped } from "../../shared/sync-confirm-setting";
 import type { Worktree } from "../../shared/model";
 import { type SyncActionKind, type SyncActionResult, isNoUpstream } from "../../shared/sync-actions";
 import { worktreeLabel } from "../format";
@@ -28,9 +28,10 @@ export interface SyncActionDialogViewProps {
 	/** For Align: what was read of the branch, or that it is being read. */
 	alignment?: Alignment | null;
 	/**
-	 * The "Don't ask before pulling" box, for a Pull dialog opened to ask
-	 * first. Ticked when Pull is submitted, it turns on the repository's
-	 * "Skip pull confirmation". Absent otherwise.
+	 * The "Don't ask before pulling" or "pushing" box, for a Pull or Push
+	 * dialog opened to ask first. Ticked when it is submitted, that action
+	 * skips the dialog in the repository from then on. Absent otherwise, as
+	 * for a Push that publishes a branch, which always asks.
 	 */
 	skipChoice?: { repository: string; checked: boolean; onChange: (checked: boolean) => void };
 	onSubmit: () => void;
@@ -63,7 +64,7 @@ export function SyncActionDialogView({ action, worktree, path, result, rebaseOff
 			onClose={onClose}
 		>
 			{syncDialogLead(action, worktree, look, alignment)}
-			{skipChoice && look.canSubmit && skipBox(skipChoice, skipHintId)}
+			{skipChoice && look.canSubmit && skipBox(action, skipChoice, skipHintId)}
 		</OperationDialog>
 	);
 }
@@ -100,14 +101,20 @@ function alignLead(worktree: Worktree, alignment: Alignment) {
 	);
 }
 
-/** The "Don't ask before pulling" box with its hint. */
-function skipBox(skipChoice: NonNullable<SyncActionDialogViewProps["skipChoice"]>, skipHintId: string) {
+/** What the box says of an action: the start of its label, before the repository's name, and its hint. */
+const skipWords = (action: SyncActionKind) => action === "push"
+	? { label: "Don't ask before pushing in", hint: "Turned on when you push. Push then runs at once there, with its command shown on the control, and this dialog opens only when Timber refuses, it fails, or a branch is published for the first time. Change it in Settings, Pull and push." }
+	: { label: "Don't ask before pulling in", hint: "Turned on when you pull. Pull then runs at once there, and this dialog opens only when Git refuses or it fails. Change it in Settings, Pull and push." };
+
+/** The box that skips the dialog from now on, with its hint. */
+function skipBox(action: SyncActionKind, skipChoice: NonNullable<SyncActionDialogViewProps["skipChoice"]>, skipHintId: string) {
+	const { label, hint } = skipWords(action);
 	return (
 		<label className="check">
 			<input type="checkbox" checked={skipChoice.checked} aria-describedby={skipHintId} onChange={event => skipChoice.onChange(event.target.checked)} />
 			<span className="check-text">
-				Don't ask before pulling in {skipChoice.repository}
-				<span id={skipHintId} className="check-hint">Turned on when you pull. Pull then runs at once there, and this dialog opens only when Git refuses or it fails. Change it in Settings, Pull.</span>
+				{label} {skipChoice.repository}
+				<span id={skipHintId} className="check-hint">{hint}</span>
 			</span>
 		</label>
 	);
@@ -122,11 +129,12 @@ function skipBox(skipChoice: NonNullable<SyncActionDialogViewProps["skipChoice"]
  * refusal or a failure stays in the dialog with Git's or Timber's words. The repository is read
  * again after every outcome (`runSyncAction` in ../store/store.ts).
  *
- * A pull that ran without the dialog, because the Pull setting skips it, and
- * did not work opens it on that outcome (`ended`). A Pull dialog opened to ask
- * first offers "Don't ask before pulling in <repository>": ticked when Pull is
- * submitted, it saves the repository's "Skip pull confirmation". Cancel saves
- * nothing.
+ * A pull or push that ran without the dialog, because its setting skips it,
+ * and did not work opens it on that outcome (`ended`). A Pull or Push dialog
+ * opened to ask first offers "Don't ask before pulling in <repository>", or
+ * "pushing": ticked when it is submitted, it saves the repository's switch for
+ * that action. Cancel saves nothing. A Push that publishes a branch never
+ * published has no box, since that always asks.
  */
 export function SyncActionDialog({ request }: { request: Extract<DialogRequest, { kind: "sync-action" }> }) {
 	const store = useStore();
@@ -136,9 +144,9 @@ export function SyncActionDialog({ request }: { request: Extract<DialogRequest, 
 	const repositoryName = repository?.name ?? request.repository;
 	const [path] = useState(() => worktree?.path ?? "");
 	const [result, setResult] = useState<SyncActionResult | null>(request.ended ?? null);
-	// A pull that ran without the dialog and did not work: its failure shows until Pull is submitted again.
+	// One that ran without the dialog and did not work: its failure shows until the action is submitted again.
 	const [ended, setEnded] = useState(request.ended ?? null);
-	const skip = useSkipChoice(request, state.preferences.pull);
+	const skip = useSkipChoice(request, worktree, state.preferences);
 	const { submission, state: submissionState } = useSubmission(() => closeAndFocusRow(store, path));
 
 	const alignment = useAlignment(request, worktree, submissionState.running);
@@ -195,33 +203,35 @@ function useAlignment(request: SyncRequest, worktree: Worktree | null, running: 
 	return request.action === "align" ? alignment : null;
 }
 
-/** The "Don't ask before pulling" box's state: whether it is offered, ticked, and what it last saved. */
-function useSkipChoice(request: SyncRequest, pull: AppState["preferences"]["pull"]) {
+/** The box's state: whether it is offered, ticked, and what it last saved. */
+function useSkipChoice({ action, repository, ended }: SyncRequest, worktree: Worktree | null, preferences: AppState["preferences"]) {
 	// Offered once, as the dialog opens to ask first, so the box does not go when a submitted tick is saved.
-	const [offerSkip] = useState(() => request.action === "pull" && request.ended === undefined && confirmsPull(pull, request.repository));
+	const [openedToAsk] = useState(() => isSkippableSync(action) && ended === undefined && confirmsSync(preferences[action], repository));
+	const target = actionTargetOfWorktree(action, worktree);
+	const offerSkip = openedToAsk && target !== null && !isNoUpstream(target);
 	const [skipTicked, setSkipTicked] = useState(false);
-	// What the box last saved, so a Pull submitted again after unticking it turns the setting back off.
+	// What the box last saved, so the action submitted again after unticking it turns the setting back off.
 	const [skipSaved, setSkipSaved] = useState(false);
 	return { offerSkip, skipTicked, setSkipTicked, skipSaved, setSkipSaved };
 }
 
-/** Closes the dialog once the action worked, or a refusal of a pull that ran without it was read. */
+/** Closes the dialog once the action worked, or a refusal of one that ran without it was read. */
 function closeAndFocusRow(store: AppStore, path: string) {
 	store.closeDialog();
-	// The control the keyboard was on is gone once the branch caught up, or with a pull's mark, so it goes to the row instead of nowhere.
+	// The control the keyboard was on is gone once the branch caught up, or with a running mark, so it goes to the row instead of nowhere.
 	setTimeout(() => {
 		if (path !== "" && (document.activeElement === null || document.activeElement === document.body)) focusWorktreeRow(path);
 	}, 0);
 }
 
-/** Saves the "Don't ask before pulling" box when it is offered and its tick changed since it last saved. */
-function saveSkipChoice(store: AppStore, repository: string, repositoryName: string, skip: ReturnType<typeof useSkipChoice>) {
+/** Saves the box when it is offered and its tick changed since it last saved. Only this action's setting is written. */
+function saveSkipChoice(store: AppStore, { action, repository }: SyncRequest, repositoryName: string, skip: ReturnType<typeof useSkipChoice>) {
 	const { offerSkip, skipTicked, skipSaved, setSkipSaved } = skip;
-	if (!offerSkip || skipTicked === skipSaved) return;
-	// Saved whatever the pull comes to: it was asked for when Pull was submitted.
+	if (!isSkippableSync(action) || !offerSkip || skipTicked === skipSaved) return;
+	// Saved whatever the run comes to: it was asked for when the dialog was submitted.
 	setSkipSaved(skipTicked);
-	void store.savePreferences({ pull: withPullSkipped(store.getState().preferences.pull, repository, skipTicked) }).then(saved => {
-		if (saved.outcome === "failed") store.showToast(`Could not save "Don't ask before pulling" for ${repositoryName}. ${saved.message}`, true);
+	void store.savePreferences({ [action]: withSkipped(store.getState().preferences[action], repository, skipTicked) }).then(saved => {
+		if (saved.outcome === "failed") store.showToast(`Could not save "${skipWords(action).label} ${repositoryName}". ${saved.message}`, true);
 	});
 }
 
@@ -244,7 +254,7 @@ function syncRunner({ store, request, worktree, alignment, repositoryName, skip,
 		const upstream = trackedUpstream(worktree);
 		setResult(null);
 		setEnded(null);
-		saveSkipChoice(store, request.repository, repositoryName, skip);
+		saveSkipChoice(store, request, repositoryName, skip);
 		void submission.submit(async (): Promise<SubmissionOutcome> => {
 			const ended = await store.runSyncAction({ action: request.action, repository: request.repository, worktree: worktree.path, target });
 			setResult(ended);

@@ -88,7 +88,7 @@ export function syncDialogOffersRebase(repository: Repository | undefined, workt
 	return repository === undefined || worktree === null || !pullsInsteadOfRebase(repository, worktree);
 }
 
-/** A pull that ran without the dialog and did not work shows its failure until Pull is submitted again. */
+/** A pull or push that ran without the dialog and did not work shows its failure until it is submitted again. */
 export function syncDialogSubmission(ended: Exclude<SyncActionResult, { outcome: "done" }> | null, submission: SubmissionState): SubmissionState {
 	return ended !== null && !submission.running && submission.failure === null ? { running: false, failure: ended.failure } : submission;
 }

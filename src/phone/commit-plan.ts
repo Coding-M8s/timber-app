@@ -5,7 +5,7 @@ import { messageOf } from "../shared/error-message";
 import type { Worktree } from "../shared/model";
 import type { PhoneEngine } from "../shared/phone/methods";
 import { fitsOneMessage } from "../shared/phone/protocol";
-import { confirmsPull, type PullConfirmSetting } from "../shared/pull-confirm-setting";
+import { confirmsSync, type SyncConfirmSetting } from "../shared/sync-confirm-setting";
 import { type PhoneSyncAction, type SyncActionRequest, type SyncActionResult, PHONE_SYNC_ACTIONS, actionTargetOf, describeSyncStep, isPublishable, syncActionApplies, syncActionSteps } from "../shared/sync-actions";
 import { AREA_TITLES, fileKey, groupFileChanges } from "../mainview/changes-format";
 import { worktreeLabel } from "../mainview/format";
@@ -188,8 +188,8 @@ export function syncSheet(action: PhoneSyncAction, repository: string, worktree:
 	};
 }
 
-/** Whether a Pull opens its sheet first, by the desktop's Pull setting. Push always does: it runs a Timber command. */
-export const asksFirst = (action: PhoneSyncAction, setting: PullConfirmSetting, repository: string) => action === "push" || confirmsPull(setting, repository);
+/** Whether a Pull opens its sheet first, by the desktop's Pull setting. Push always does, whatever the desktop's Push setting says: a phone has no tooltip to show the Timber command in. */
+export const asksFirst = (action: PhoneSyncAction, setting: SyncConfirmSetting, repository: string) => action === "push" || confirmsSync(setting, repository);
 
 /** How an action ended, in words: `done` in `untracked`, `refused` with its own note, `failed` with Git's or Timber's text in `error`. */
 export interface SyncOutcome {

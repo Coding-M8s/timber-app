@@ -31,7 +31,7 @@ import { DEFAULT_TAGS, type Tag, readTags, salvageTags, sameTags, writeTags } fr
 import { DEFAULT_MERGED_NAME_COLOR, type MergedNameColor, readMergedNameColor } from "./merged-name";
 import { DEFAULT_WORKTREE_COLORS, type WorktreeColors, readWorktreeColors } from "./worktree-colors";
 import { type FetchSetting, defaultFetchSetting, readFetchSetting, salvageFetchSetting, sameFetchSetting, writeFetchSetting } from "./fetch-setting";
-import { type PullConfirmSetting, defaultPullConfirmSetting, readPullConfirmSetting, samePullConfirmSetting, writePullConfirmSetting } from "./pull-confirm-setting";
+import { type SyncConfirmSetting, defaultSyncConfirmSetting, readSyncConfirmSetting, sameSyncConfirmSetting, writeSyncConfirmSetting } from "./sync-confirm-setting";
 import { type AgentReviewSetting, defaultAgentReviewSetting, readAgentReviewSetting, sameAgentReviewSetting, writeAgentReviewSetting } from "./agent-review-setting";
 import { type ReviewDeleteSetting, defaultReviewDeleteSetting, readReviewDeleteSetting, sameReviewDeleteSetting, writeReviewDeleteSetting } from "./review-delete-setting";
 import { type StateSounds, defaultStateSounds, legacyStateSounds, readStateSounds, salvageStateSounds, sameStateSounds, writeStateSounds } from "./sound-setting";
@@ -328,11 +328,13 @@ export interface Preferences {
 	fetch: FetchSetting;
 	/**
 	 * Whether Pull shows its dialog before it runs: "Ask before pulling", and
-	 * the repositories whose "Skip pull confirmation" is on, by the primary
-	 * checkout (./pull-confirm-setting.ts), never in the repository. Asks
-	 * everywhere by default, and so does a saved value that cannot be read whole.
+	 * the repositories that skip it, by the primary checkout
+	 * (./sync-confirm-setting.ts), never in the repository. Asks everywhere
+	 * by default, and so does a saved value that cannot be read whole.
 	 */
-	pull: PullConfirmSetting;
+	pull: SyncConfirmSetting;
+	/** The same for Push, apart from Pull's: "Ask before pushing", and the repositories that skip it. */
+	push: SyncConfirmSetting;
 	/**
 	 * "Delete my review on Done" (issue 688): the repositories, by primary
 	 * checkout, where the Done dialog's author switch starts on whether the
@@ -496,6 +498,14 @@ const REVIEW_ROUNDS_PART: PreferencePart<number> = {
 	read: value => REVIEW_ROUND_CHOICES.includes(value as typeof REVIEW_ROUND_CHOICES[number]) ? value as number : undefined,
 	same: (one, other) => one === other,
 	write: value => value,
+};
+
+/** Whether Pull, or Push, asks first. No salvage: a value that cannot be read whole asks everywhere, never skips. */
+const SYNC_CONFIRM_PART: PreferencePart<SyncConfirmSetting> = {
+	fallback: defaultSyncConfirmSetting,
+	read: readSyncConfirmSetting,
+	same: sameSyncConfirmSetting,
+	write: writeSyncConfirmSetting,
 };
 
 /**
@@ -809,13 +819,8 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		write: writeFetchSetting,
 		salvage: salvageFetchSetting,
 	},
-	pull: {
-		fallback: defaultPullConfirmSetting,
-		read: readPullConfirmSetting,
-		same: samePullConfirmSetting,
-		write: writePullConfirmSetting,
-		// No salvage: a value that cannot be read whole asks everywhere, never skips.
-	},
+	pull: SYNC_CONFIRM_PART,
+	push: SYNC_CONFIRM_PART,
 	reviewDelete: {
 		fallback: defaultReviewDeleteSetting,
 		read: readReviewDeleteSetting,

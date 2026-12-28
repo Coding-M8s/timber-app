@@ -207,7 +207,7 @@ function resultsList(parts: PaletteParts) {
 function paletteFooter({ id, scoped, view, current }: PaletteParts) {
 	const highlighted = view.options[current]?.entry;
 	return (
-		<div className={`palette-footer${highlighted?.disabledReason ? " reason" : ""}`}>
+		<div className={`palette-footer${highlighted?.disabledReason ? " reason" : ""}${highlighted?.showsCommand ? " command" : ""}`}>
 			<span className="palette-hint" id={`${id}-hint`}>{describeHighlighted(highlighted)}</span>
 			{scoped && <span className="palette-keys">Backspace: all repositories</span>}
 		</div>

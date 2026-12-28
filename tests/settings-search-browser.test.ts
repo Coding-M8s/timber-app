@@ -137,7 +137,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Setti
 		await page.type("pull");
 		await page.until(`${OPTIONS}.length > 0`, "the search found Pull");
 		await page.click('.settings-search-results [role="option"]');
-		await page.until(`${SELECTED} === "Pull" && document.activeElement === document.querySelector(".settings-nav-item.selected")`, "Pull's entry took the keyboard");
+		await page.until(`${SELECTED} === "Pull and push" && document.activeElement === document.querySelector(".settings-nav-item.selected")`, "the section's entry took the keyboard");
 	}, 30_000);
 
 	test("no match says so, with nothing to pick; Escape clears the search, and closes Settings once it is empty", async () => {

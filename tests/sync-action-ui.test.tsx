@@ -353,6 +353,9 @@ describe("a push through the store and the mock engine", () => {
 	});
 });
 
+/** The sample worktree that is ahead of its upstream and not behind. */
+const feature = sampleRepositories[0]!.worktrees.find(worktree => worktree.sync?.kind === "tracking" && worktree.sync.ahead > 0 && worktree.sync.behind === 0)!;
+
 describe("Pull without its dialog", () => {
 	const TIMBER = "/work/timber";
 	const main = sampleRepositories[0]!.worktrees.find(worktree => worktree.primary)!;
@@ -369,7 +372,7 @@ describe("Pull without its dialog", () => {
 	}
 
 	test("the row's control, its menu entry, and the palette say Pull runs at once, and Push still opens its dialog", () => {
-		const skipping = { pullAsks: false, pulling: false };
+		const skipping = { pullAsks: false, pulling: false, pushAsks: true, pushing: false };
 		const [pull] = describeSyncControls(behind, skipping);
 		expect(pull).toMatchObject({ opensDialog: false, busy: false, title: "3 commits to pull from origin/feat/x, as of the last fetch. Click to pull now, without asking first." });
 		expect(describeSyncControls(behind)[0]).toMatchObject({ opensDialog: true, title: "3 commits to pull from origin/feat/x, as of the last fetch. Click to see the commands, then pull." });
@@ -379,7 +382,7 @@ describe("Pull without its dialog", () => {
 		expect(markup).not.toContain("aria-haspopup=\"dialog\"");
 	});
 
-	const pulling = { pullAsks: false, pulling: true };
+	const pulling = { pullAsks: false, pulling: true, pushAsks: true, pushing: false };
 	const row = (worktree: Worktree, options = pulling, extra: Partial<Parameters<typeof WorktreeRow>[0]> = {}) =>
 		renderToStaticMarkup(<WorktreeRow worktree={worktree} selected={false} onSelect={() => {}} onSyncAction={() => {}} syncOptions={options} {...extra} />);
 	const pullButton = (markup: string) => /<button type="button" class="sync behind row-sync-button"[^>]*>.*?<\/button>/.exec(markup)?.[0] ?? null;
@@ -396,7 +399,7 @@ describe("Pull without its dialog", () => {
 		expect(button).toEndWith("</svg>3</button>");
 		// The count holds the place, so no other room is kept.
 		expect(itemClass(row(behind))).toBe("row-item with-sync");
-		const atRest = pullButton(row(behind, { pullAsks: false, pulling: false }))!;
+		const atRest = pullButton(row(behind, { pullAsks: false, pulling: false, pushAsks: true, pushing: false }))!;
 		expect(atRest).not.toContain("aria-busy");
 		expect(atRest).not.toContain("status-glyph");
 		expect(worktreeMenuItems(behind, false, pulling)[1]).toMatchObject({ id: "sync:pull", disabled: true, note: "Pulling now." });
@@ -407,7 +410,7 @@ describe("Pull without its dialog", () => {
 		const level = { ...behind, sync: tracking(0, 0) };
 		expect(describeRowSyncControls(behind, pulling)).toEqual(describeSyncControls(behind, pulling));
 		expect(describeRowSyncControls(level)).toEqual([]);
-		expect(describeRowSyncControls(level, pulling)).toEqual([{ action: "pull", text: "", label: "Pulling origin/feat/x into feat/x", title: "Pulling origin/feat/x into feat/x.", opensDialog: false, busy: true }]);
+		expect(describeRowSyncControls(level, pulling)).toEqual([{ action: "pull", text: "", label: "Pulling origin/feat/x into feat/x", title: "Pulling origin/feat/x into feat/x.", opensDialog: false, busy: true, running: true, command: null }]);
 		expect(describeRowSyncControls({ ...behind, sync: tracking(2, 0) }, pulling).map(control => [control.action, control.text])).toEqual([["pull", ""], ["push", "2"]]);
 		// The list may be read again mid-pull and no longer name an upstream, or a branch.
 		for (const worktree of [{ ...behind, sync: null }, { ...behind, sync: { kind: "gone" as const, upstream: "origin/feat/x" } }]) {
@@ -420,35 +423,35 @@ describe("Pull without its dialog", () => {
 
 	test("the mark alone keeps room on the first line, never widening the second, and a diverged branch keeps its markers", () => {
 		const level = row({ ...behind, sync: tracking(0, 0) });
-		expect(itemClass(level)).toBe("row-item with-pull-room");
+		expect(itemClass(level)).toBe("row-item with-mark-room");
 		expect(level).toContain("aria-label=\"Pulling origin/feat/x into feat/x\"");
 		const diverged = row({ ...behind, sync: tracking(1, 3) });
-		expect(itemClass(diverged)).toBe("row-item with-pull-room");
+		expect(itemClass(diverged)).toBe("row-item with-mark-room");
 		expect(diverged).toContain("<span class=\"sync behind\"");
 		expect(pullButton(diverged)).not.toBeNull();
 		// Beside a Push control, the row keeps its room for that and for the mark.
-		expect(itemClass(row({ ...behind, sync: tracking(2, 0) }))).toBe("row-item with-sync with-pull-room");
+		expect(itemClass(row({ ...behind, sync: tracking(2, 0) }))).toBe("row-item with-sync with-mark-room");
 	});
 
 	test("a primary checkout that can pull with no count of its own keeps the room before the pull starts", () => {
 		const level: Worktree = { ...behind, primary: true, sync: tracking(0, 0) };
-		const idle = { pullAsks: false, pulling: false };
+		const idle = { pullAsks: false, pulling: false, pushAsks: true, pushing: false };
 		const pullInstead = pullInsteadOfRebase({ fallbackBase: "refs/remotes/origin/feat/x" }, { ...level, base: { kind: "unassigned" } }, idle);
 		expect(pullInstead).not.toBeNull();
-		expect(itemClass(row(level, idle, { pullInstead }))).toBe("row-item with-pull-room");
+		expect(itemClass(row(level, idle, { pullInstead }))).toBe("row-item with-mark-room");
 		expect(itemClass(row(level, idle))).toBe("row-item");
 		expect(row(level, idle, { pullInstead })).not.toContain("row-sync");
 	});
 
 	test("a snoozed row shows the mark with no count while a pull runs, in room it kept", () => {
 		const snooze = { snoozed: true, note: null };
-		const atRest = row(behind, { pullAsks: false, pulling: false }, { snooze });
+		const atRest = row(behind, { pullAsks: false, pulling: false, pushAsks: true, pushing: false }, { snooze });
 		expect(atRest).not.toContain("row-sync");
-		expect(itemClass(atRest)).toBe("row-item snoozed with-pull-room");
+		expect(itemClass(atRest)).toBe("row-item snoozed with-mark-room");
 		const running = row(behind, pulling, { snooze });
 		expect(pullButton(running)).toContain("aria-busy=\"true\"");
 		expect(pullButton(running)).toEndWith("</svg></button>");
-		expect(itemClass(running)).toBe("row-item snoozed with-pull-room");
+		expect(itemClass(running)).toBe("row-item snoozed with-mark-room");
 		// Ahead, it says nothing of Push.
 		expect(row({ ...behind, sync: tracking(2, 0) }, pulling, { snooze })).not.toContain("sync ahead");
 	});
@@ -464,14 +467,14 @@ describe("Pull without its dialog", () => {
 		const { store, engine } = await started({ ask: true, skip: [TIMBER] });
 		store.openDialog(pullRequest);
 		expect(store.getState().dialog).toBeNull();
-		expect(store.getState().operations).toContainEqual({ kind: "pull-worktree", repository: TIMBER, worktree: main.path });
+		expect(store.getState().operations).toContainEqual({ kind: "sync-worktree", action: "pull", repository: TIMBER, worktree: main.path });
 		// A second Pull while it runs does nothing.
 		store.openDialog(pullRequest);
 		await settle();
 		expect(engine.syncActionRequests()).toEqual([{ action: "pull", repository: TIMBER, worktree: main.path, target: { remote: "origin", upstreamRef: "refs/remotes/origin/main" } }]);
 		expect(store.getState().dialog).toBeNull();
 		expect(store.getState().toasts.at(-1)).toMatchObject({ text: "Pulled origin/main into main." });
-		expect(store.getState().operations.some(operation => operation.kind === "pull-worktree")).toBe(false);
+		expect(store.getState().operations.some(operation => operation.kind === "sync-worktree")).toBe(false);
 	});
 
 	test("with Ask before pulling off, every repository pulls at once, and the palette closes", async () => {
@@ -483,12 +486,11 @@ describe("Pull without its dialog", () => {
 		expect(engine.syncActionRequests()).toHaveLength(1);
 	});
 
-	test("a repository that asks shows the dialog, and Push always does", async () => {
+	test("a repository that asks shows the dialog, and so does Push there, whatever Pull does", async () => {
 		const asking = await started({ ask: true, skip: ["/work/other"] });
 		asking.store.openDialog(pullRequest);
 		expect(asking.store.getState().dialog).toEqual(pullRequest);
 		const { store, engine } = await started({ ask: false, skip: [TIMBER] });
-		const feature = sampleRepositories[0]!.worktrees.find(worktree => worktree.sync?.kind === "tracking" && worktree.sync.ahead > 0 && worktree.sync.behind === 0)!;
 		const push = { kind: "sync-action" as const, action: "push" as const, repository: TIMBER, worktree: feature.id };
 		store.openDialog(push);
 		expect(store.getState().dialog).toEqual(push);
@@ -538,6 +540,142 @@ describe("Pull without its dialog", () => {
 	});
 });
 
+describe("Push without its dialog", () => {
+	const TIMBER = "/work/timber";
+	const COMMAND = `timber publish --result-file <temporary file> -- ${feature.path}`;
+	const push = { kind: "sync-action" as const, action: "push" as const, repository: TIMBER, worktree: feature.id };
+	const skipping = { pullAsks: true, pulling: false, pushAsks: false, pushing: false };
+	const pushing = { ...skipping, pushing: true };
+	const row = (worktree: Worktree, options: typeof skipping, extra: Partial<Parameters<typeof WorktreeRow>[0]> = {}) =>
+		renderToStaticMarkup(<WorktreeRow worktree={worktree} selected={false} onSelect={() => {}} onSyncAction={() => {}} syncOptions={options} {...extra} />);
+	const pushButton = (markup: string) => /<button type="button" class="sync ahead row-sync-button"[^>]*>.*?<\/button>/.exec(markup)?.[0] ?? null;
+	const itemClass = (markup: string) => /^<div class="([^"]*)"/.exec(markup)![1]!;
+
+	async function started(setting: { ask: boolean; skip: string[] }, ending: SyncEnding = "pushed") {
+		const engine = createMockEngine(structuredClone(sampleRepositories), sampleTimberStatuses.ready);
+		engine.endSyncActions(ending);
+		const store = createAppStore(engine, () => () => {});
+		store.start();
+		await settle();
+		await store.savePreferences({ push: setting });
+		return { store, engine };
+	}
+
+	test("the control's tooltip, the menu entry, and the palette's line all show the command that runs, and Pull still asks", async () => {
+		const [control] = describeSyncControls(feature, skipping);
+		expect(control).toMatchObject({ action: "push", opensDialog: false, busy: false, running: false, command: COMMAND });
+		expect(control!.title).toEndWith(`Click to push now, without asking first. Runs ${COMMAND}`);
+		expect(row(feature, skipping)).not.toContain("aria-haspopup=\"dialog\"");
+		expect(describeSyncControls(behind, skipping)[0]).toMatchObject({ action: "pull", opensDialog: true });
+		// A menu entry has no tooltip, so the command is a note drawn under it, on an entry that can be chosen.
+		expect(worktreeMenuItems(feature, false, skipping).find(item => item.id === "sync:push")).toMatchObject({ disabled: false, note: `Pushes now, without asking first. Runs ${COMMAND}` });
+		expect(worktreeMenuChoice(TIMBER, feature, "sync:push", false, skipping)).toEqual(push);
+		expect(worktreeMenuItems(feature).find(item => item.id === "sync:push")).toMatchObject({ disabled: false, note: null });
+
+		const { store } = await started({ ask: true, skip: [TIMBER] });
+		store.select(feature.id);
+		const entry = paletteEntries(store.getState()).find(candidate => candidate.id === "action:sync:push")!;
+		expect(entry).toMatchObject({ disabledReason: null, showsCommand: true, action: { kind: "dialog", request: push } });
+		expect(entry.hint).toEndWith(`Runs ${COMMAND}`);
+	});
+
+	test("while one runs, the control has the working mark and its count, the menu entry is off, and Pull's is not", () => {
+		const button = pushButton(row(feature, pushing))!;
+		expect(button).toContain("aria-disabled=\"true\"");
+		expect(button).toContain("aria-busy=\"true\"");
+		expect(button).toContain("status-glyph status-working");
+		expect(button.match(/<svg/g)).toHaveLength(1);
+		expect(pushButton(row(feature, skipping))).not.toContain("status-glyph");
+		expect(itemClass(row(feature, pushing))).toBe(itemClass(row(feature, skipping)));
+		expect(worktreeMenuItems(feature, false, pushing).find(item => item.id === "sync:push")).toMatchObject({ disabled: true, note: "Pushing now." });
+		expect(syncMenuEntries(behind, pushing)[0]).toMatchObject({ action: "pull", busyReason: null });
+	});
+
+	test("the mark stays until the push ends when the count goes first, and a snoozed row shows it in room it kept", () => {
+		const level = { ...behind, sync: tracking(0, 0) };
+		expect(describeRowSyncControls(level, pushing)).toEqual([{ action: "push", text: "", label: "Pushing feat/x to origin/feat/x", title: "Pushing feat/x to origin/feat/x.", opensDialog: false, busy: true, running: true, command: null }]);
+		expect(describeRowSyncControls({ ...behind, sync: null }, pushing)[0]!.title).toBe("Pushing feat/x.");
+		const snooze = { snoozed: true, note: null };
+		const ahead = { ...behind, sync: tracking(2, 0) };
+		expect(row(ahead, skipping, { snooze })).not.toContain("row-sync");
+		expect(itemClass(row(ahead, skipping, { snooze }))).toBe("row-item snoozed with-mark-room");
+		expect(itemClass(row(ahead, pushing, { snooze }))).toBe("row-item snoozed with-mark-room");
+		expect(pushButton(row(ahead, pushing, { snooze }))).toContain("aria-busy=\"true\"");
+		// Where Push asks there is never a mark, so no room is kept for one.
+		expect(itemClass(row(ahead, { ...skipping, pushAsks: true }, { snooze }))).toBe("row-item snoozed");
+	});
+
+	test("a repository that skips it pushes at once, once, and says so in a toast", async () => {
+		const { store, engine } = await started({ ask: true, skip: [TIMBER] });
+		store.openPalette();
+		store.openDialog(push);
+		expect(store.getState().dialog).toBeNull();
+		expect(store.getState().operations).toContainEqual({ kind: "sync-worktree", action: "push", repository: TIMBER, worktree: feature.path });
+		store.openDialog(push);
+		await settle();
+		expect(engine.syncActionRequests()).toEqual([{ action: "push", repository: TIMBER, worktree: feature.path, target: { remote: "origin", upstreamRef: "refs/remotes/origin/feat/github-issue-lookup" } }]);
+		expect(store.getState().dialog).toBeNull();
+		expect(store.getState().toasts.at(-1)).toMatchObject({ text: "Pushed feat/github-issue-lookup to origin/feat/github-issue-lookup." });
+		expect(store.getState().operations.some(operation => operation.kind === "sync-worktree")).toBe(false);
+	});
+
+	test("with Ask before pushing off, every repository pushes at once", async () => {
+		const { store, engine } = await started({ ask: false, skip: [] });
+		store.openDialog(push);
+		expect(store.getState().dialog).toBeNull();
+		await settle();
+		expect(engine.syncActionRequests()).toHaveLength(1);
+	});
+
+	test("a refusal and a failure open the dialog on Timber's words and the command that ran, without the box", async () => {
+		for (const [ending, outcome, words] of [["remote-moved", "refused", "has moved on"], ["offline", "failed", "Git push to origin/feat/github-issue-lookup failed"]] as const) {
+			const { store } = await started({ ask: true, skip: [TIMBER] }, ending);
+			store.openDialog(push);
+			await settle();
+			const { dialog } = store.getState();
+			if (dialog?.kind !== "sync-action" || !dialog.ended) throw new Error("the dialog did not open on the outcome");
+			expect(dialog).toMatchObject({ ...push, ended: { outcome, failure: { command: COMMAND } } });
+			expect(dialog.ended.failure.diagnostic).toContain(words);
+		}
+	});
+
+	test("a refusal while another dialog is open says what Timber said in a toast", async () => {
+		const { store } = await started({ ask: false, skip: [] }, "remote-moved");
+		store.openDialog(push);
+		store.openDialog({ kind: "new-worktree", repository: TIMBER });
+		await settle();
+		expect(store.getState().dialog).toEqual({ kind: "new-worktree", repository: TIMBER });
+		expect(store.getState().toasts.at(-1)!.text).toStartWith("Could not push feat/github-issue-lookup. The remote branch");
+	});
+
+	test("publishing a branch never published always asks, and its control and entry say so", async () => {
+		const spike = sampleRepositories[0]!.worktrees.find(worktree => worktree.sync?.kind === "unpublished" && (worktree.sync.unpushed ?? 0) > 0)!;
+		expect(describeSyncControls(spike, skipping)[0]).toMatchObject({ action: "push", opensDialog: true, command: null });
+		const { store, engine } = await started({ ask: false, skip: [TIMBER] });
+		const publish = { ...push, worktree: spike.id };
+		store.openDialog(publish);
+		expect(store.getState().dialog).toEqual(publish);
+		await settle();
+		expect(engine.syncActionRequests()).toEqual([]);
+	});
+
+	test("a branch Push is not offered to asks, since nothing showed its command", async () => {
+		const main = sampleRepositories[0]!.worktrees.find(worktree => worktree.primary)!;
+		const { store, engine } = await started({ ask: false, skip: [] });
+		store.openDialog({ ...push, worktree: main.id });
+		expect(store.getState().dialog).toMatchObject({ kind: "sync-action", action: "push" });
+		await settle();
+		expect(engine.syncActionRequests()).toEqual([]);
+	});
+
+	test("removing a repository drops its switch and keeps the others'", async () => {
+		const { store, engine } = await started({ ask: true, skip: [TIMBER, "/work/other"] });
+		await store.removeRepository(TIMBER);
+		expect(store.getState().preferences.push.skip).toEqual(["/work/other"]);
+		expect((await engine.loadPreferences()).push.skip).toEqual(["/work/other"]);
+	});
+});
+
 describe("the Pull dialog's box", () => {
 	const view = (props: Partial<SyncActionDialogViewProps> = {}) => renderToStaticMarkup(
 		<SyncActionDialogView action="pull" worktree={behind} path={behind.path} result={null} submission={{ running: false, failure: null }} onSubmit={() => {}} onClose={() => {}} {...props} />,
@@ -548,6 +686,7 @@ describe("the Pull dialog's box", () => {
 		expect(markup).toContain("Don&#x27;t ask before pulling in app");
 		expect(markup).toMatch(/<input type="checkbox" aria-describedby="[^"]+"\/>/);
 		expect(view()).not.toContain("ask before pulling");
+		expect(view({ action: "push", worktree: feature, skipChoice: { repository: "app", checked: false, onChange: () => {} } })).toContain("Don&#x27;t ask before pushing in app");
 		expect(view({ skipChoice: { repository: "app", checked: true, onChange: () => {} } })).toMatch(/<input type="checkbox" aria-describedby="[^"]+" checked=""\/>/);
 	});
 
@@ -570,7 +709,7 @@ describe("Pull in place of Rebase, for a primary checkout whose base is its upst
 		sync: { kind: "tracking", upstream: "origin/main", ahead: 0, behind: 3, remote: "origin", upstreamRef: "refs/remotes/origin/main" },
 	};
 	const repository = { fallbackBase: "refs/remotes/origin/main" };
-	const asking = { pullAsks: true, pulling: false };
+	const asking = { pullAsks: true, pulling: false, pushAsks: true, pushing: false };
 	const withSync = (sync: SyncState): Worktree => ({ ...primary, sync });
 
 	test("when the row offers Pull, it is that same Pull", () => {
@@ -582,12 +721,12 @@ describe("Pull in place of Rebase, for a primary checkout whose base is its upst
 		for (const sync of [level, { ...level, ahead: 2 }, { ...level, ahead: 1, behind: 1 }, { ...level, behind: 1, forcePushed: { at: 1 } }]) {
 			expect(syncMenuEntries(withSync(sync), asking).some(entry => entry.action === "pull")).toBe(false);
 			const pull = pullInsteadOfRebase(repository, withSync(sync), asking)!;
-			expect(pull).toMatchObject({ action: "pull", label: "Pull", opensDialog: true, busy: false });
+			expect(pull).toMatchObject({ action: "pull", label: "Pull", opensDialog: true, busyReason: null });
 			expect(pull.title).toBe("Fetches origin/main and fast-forwards main to it, never rewriting its commits. Shows the commands, then pulls.");
 		}
-		const skipping = pullInsteadOfRebase(repository, withSync(level), { pullAsks: false, pulling: false })!;
+		const skipping = pullInsteadOfRebase(repository, withSync(level), { pullAsks: false, pulling: false, pushAsks: true, pushing: false })!;
 		expect(skipping).toMatchObject({ opensDialog: false, title: "Fetches origin/main and fast-forwards main to it, never rewriting its commits. Pulls now, without asking first." });
-		expect(pullInsteadOfRebase(repository, withSync(level), { pullAsks: false, pulling: true })).toMatchObject({ busy: true, title: "Pulling origin/main into main." });
+		expect(pullInsteadOfRebase(repository, withSync(level), { pullAsks: false, pulling: true, pushAsks: true, pushing: false })).toMatchObject({ busyReason: "Pulling now.", title: "Pulling origin/main into main." });
 	});
 
 	test("its dialog shows the row's commands, and says nothing of a count when the branch is not behind", () => {

@@ -3,7 +3,7 @@ import { COMMIT_COMMAND_LINE } from "../src/shared/commit-staged";
 import type { BaseComparison, ChangeArea, FileChange } from "../src/shared/file-changes";
 import { describeGitCommand, indexCommand } from "../src/shared/index-writes";
 import type { Worktree } from "../src/shared/model";
-import type { PullConfirmSetting } from "../src/shared/pull-confirm-setting";
+import type { SyncConfirmSetting } from "../src/shared/sync-confirm-setting";
 import { type SyncActionResult, describeSyncStep, syncActionSteps } from "../src/shared/sync-actions";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import {
@@ -140,9 +140,9 @@ describe("Pull and Push", () => {
 	});
 
 	test("Pull asks first by the desktop's setting, and Push always does", () => {
-		const asking: PullConfirmSetting = { ask: true, skip: [] };
-		const skipped: PullConfirmSetting = { ask: true, skip: ["/work/timber"] };
-		const never: PullConfirmSetting = { ask: false, skip: [] };
+		const asking: SyncConfirmSetting = { ask: true, skip: [] };
+		const skipped: SyncConfirmSetting = { ask: true, skip: ["/work/timber"] };
+		const never: SyncConfirmSetting = { ask: false, skip: [] };
 		expect(asksFirst("pull", asking, "/work/timber")).toBe(true);
 		expect(asksFirst("pull", skipped, "/work/timber")).toBe(false);
 		expect(asksFirst("pull", skipped, "/work/other")).toBe(true);

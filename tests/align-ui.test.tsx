@@ -66,8 +66,8 @@ describe("where Align is offered", () => {
 		const having = (change: Partial<Extract<SyncState, { kind: "tracking" }>>): Worktree => ({ ...worktree(), sync: { ...worktree().sync, ...change } as SyncState });
 		expect(syncMenuEntries({ ...having({ ahead: 0 }), sync: { kind: "tracking", upstream: "origin/x", ahead: 0, behind: 2, remote: "origin", upstreamRef: "refs/remotes/origin/x" } }).map(entry => entry.action)).toEqual(["pull"]);
 		expect(syncMenuEntries(having({ behind: 0 })).map(entry => entry.action)).toEqual(["align"]);
-		expect(describeRowSyncControls(worktree(), { pullAsks: true, pulling: true }).map(control => control.action)).toEqual(["pull"]);
-		expect(syncMenuEntries(worktree(), { pullAsks: true, pulling: true })).toMatchObject([{ action: "align", busy: true }]);
+		expect(describeRowSyncControls(worktree(), { pullAsks: true, pulling: true, pushAsks: true, pushing: false }).map(control => control.action)).toEqual(["pull"]);
+		expect(syncMenuEntries(worktree(), { pullAsks: true, pulling: true, pushAsks: true, pushing: false })).toMatchObject([{ action: "align", busyReason: "Pulling now." }]);
 	});
 
 	test("always opens its dialog, also where Pull does not ask", async () => {

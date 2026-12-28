@@ -15,8 +15,8 @@ describe("the Settings list", () => {
 		expect(SETTINGS_NAV_GROUPS.map(group => group.label)).toEqual(["Appearance", "Workflow", "Activity", "Timber"]);
 	});
 
-	test("has a Pull section under Activity, after Fetching", () => {
-		expect(SETTINGS_SECTION_LABELS.pull).toBe("Pull");
+	test("has a Pull and push section under Activity, after Fetching", () => {
+		expect(SETTINGS_SECTION_LABELS.pull).toBe("Pull and push");
 		expect(SETTINGS_NAV_GROUPS.find(group => group.label === "Activity")?.sections).toEqual(["notifications", "fetch", "pull"]);
 	});
 });

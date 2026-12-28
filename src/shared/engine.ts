@@ -73,7 +73,7 @@ import type { ReviewersLookup, ReviewersRequest } from "./reviewers";
 import type { ReviewDeleteRequest, ReviewDeleteResult, ReviewList, ReviewListRequest } from "./timber-reviews";
 import type { ReviewDecideRequest, ReviewLookup, ReviewRequest, ReviewRoundLookup, ReviewRoundRequest, ReviewShotLookup, ReviewShotRequest } from "./review-artifact";
 import type { PortsRequest, PortsResult } from "./ports";
-import type { PullConfirmSetting } from "./pull-confirm-setting";
+import type { SyncConfirmSetting } from "./sync-confirm-setting";
 import type { PullRequestList } from "./pull-requests";
 import type { PullRequestComments, PullRequestCommentsRequest } from "./pull-request-comments";
 import type { Theme } from "./theme";
@@ -299,12 +299,12 @@ export interface Engine extends EngineEventSubscriptions {
 	 */
 	listTags(): Promise<Tag[]>;
 	/**
-	 * The Pull setting (`Preferences.pull`, ./pull-confirm-setting.ts): whether
+	 * The Pull setting (`Preferences.pull`, ./sync-confirm-setting.ts): whether
 	 * Pull shows its commands and asks before it runs, in each repository. Read
 	 * from the app's settings only. The phone reads this instead of the whole
 	 * preferences, so its Pull asks exactly where the window's does.
 	 */
-	readPullSetting(): Promise<PullConfirmSetting>;
+	readPullSetting(): Promise<SyncConfirmSetting>;
 	/**
 	 * The Show ignored files setting (`Preferences.showIgnoredFiles`), which the
 	 * window's file tree and quick open follow. Read from the app's settings

@@ -12,7 +12,7 @@ import type { DialogRequest } from "./store/state";
 import { type SyncActionKind, isSyncActionKind } from "../shared/sync-actions";
 import { type FolderActionId, folderMenuEntries, isFolderActionId } from "./folder-actions-format";
 import { windowFileManager } from "./platform";
-import { ASKING_SYNC, PULLING_REASON, type SyncMenuEntry, type SyncOptions, syncMenuEntries } from "./sync-action-format";
+import { ASKING_SYNC, type SyncMenuEntry, type SyncOptions, syncMenuEntries } from "./sync-action-format";
 import { REBASE_CONTROL_TITLE } from "./rebase-format";
 import { START_WORKFLOW_LABEL, folderWorkReason, rebaseReason, startWorkflowHint } from "./workspace-actions-format";
 
@@ -37,7 +37,7 @@ export const WORKTREE_MENU_SHORTCUTS = "Shift+F10 ContextMenu";
  */
 export type WorktreeMenuItemId = FolderActionId | "adopt" | "pin" | "unpin" | "rebase" | "done" | "run-setup" | "start-workflow" | "snooze" | "wake" | "sleep" | `sync:${SyncActionKind}` | "clean-up-merged" | `insert-chop:${string}` | "tag" | `tag:${string}` | `tiling:${string}`; // `tiling:` entries of a tab menu or pane menu
 
-/** One entry of a row's menu. A disabled entry says why in `note`, shown under it. */
+/** One entry of a row's menu. A disabled entry says why in `note`, shown under it, and a Push that runs at once shows its command there. */
 export interface WorktreeMenuItem {
 	id: WorktreeMenuItemId;
 	label: string;
@@ -93,10 +93,15 @@ export function worktreeMenuItems(worktree: Worktree, removing = false, options:
 	return [...adoptMenuItems(worktree, removing), first, ...sync, ...folder, ...pinMenuItems(worktree, pinned), ...tag, ...setup, startWorkflowMenuItem(worktree, removing), ...snoozeMenuItems(worktree, snooze), { id: "done", label: "Done", disabled: reason !== null, note: reason, description: reason === null ? DONE_CONTROL_TITLE : null }];
 }
 
-/** A sync action's entry, such as Pull: off while Timber removes the worktree or a pull runs there. */
+/**
+ * A sync action's entry, such as Pull: off while Timber removes the worktree
+ * or it runs there. One that runs a Timber command at once shows the command
+ * under it, since a menu entry has no tooltip and its description is not drawn.
+ */
 function syncMenuItem(entry: SyncMenuEntry, removing: boolean): WorktreeMenuItem {
-	const off = removing ? BEING_REMOVED_REASON : entry.busy ? PULLING_REASON : null;
-	return { id: `sync:${entry.action}`, label: entry.label, disabled: off !== null, note: off, description: off === null ? entry.title : null };
+	const off = removing ? BEING_REMOVED_REASON : entry.busyReason;
+	const shown = entry.command === null ? null : `Pushes now, without asking first. Runs ${entry.command}`;
+	return { id: `sync:${entry.action}`, label: entry.label, disabled: off !== null, note: off ?? shown, description: off === null ? entry.title : null };
 }
 
 /** Rebase, which opens the dialog that shows the Timber command. Off when More's is (`rebaseReason`). */

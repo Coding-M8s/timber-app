@@ -224,6 +224,12 @@
 	white-space: normal;
 }
 
+/* A Push that runs at once shows its whole command here first, so a long path wraps instead of being cut. */
+.palette-footer.command .palette-hint {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
 .palette-hint {
 	flex: 1 1 auto;
 	min-width: 0;

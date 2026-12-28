@@ -40,7 +40,8 @@ function Swatch({ swatch }: { swatch: NonNullable<MenuEntry["swatch"]> }) {
 
 /**
  * How a worktree row's menu looks. Stateless, so it can be drawn without a
- * window. A disabled entry stays focusable, as menus do, and says why under it.
+ * window. A disabled entry stays focusable, as menus do, and says why under it. A Push
+ * that runs at once shows its command there.
  * No entry has a tooltip, which would cover the menu; what an entry does is
  * its description, for assistive technology. An entry with a menu of its own
  * says so, and draws that menu beside it while it is open; an entry of a

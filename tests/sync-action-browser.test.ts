@@ -192,7 +192,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Skipping 
 		await page.until(`document.querySelector(${JSON.stringify(CONTROL)}) !== null`, "a Pull control showed");
 	}, 30_000);
 
-	test("the dialog's box, ticked when Pull is submitted, turns on the repository's Skip pull confirmation", async () => {
+	test("the dialog's box, ticked when Pull is submitted, skips the dialog in the repository from then on", async () => {
 		await page.click(CONTROL);
 		await page.until(DIALOG_OPEN, "the dialog opened");
 		expect(await page.evaluate<string>(`(${SKIP_BOX}).closest("label").querySelector(".check-text").textContent`)).toStartWith("Don't ask before pulling in timberTurned on when you pull.");
@@ -403,5 +403,122 @@ describe.skipIf(browserPath === null || process.platform === "win32")("A pull wi
 		expect(await page.evaluate<string[]>(`[...document.querySelectorAll(${JSON.stringify(MARK)})].map(mark => mark.closest("[data-worktree-path]").dataset.worktreePath).sort()`)).toEqual([MAIN, AHEAD].sort());
 		await release();
 		await gone(MARK, "both marks went");
+	}, 30_000);
+});
+
+const PUSH_BOX = `[...document.querySelectorAll("dialog[open] label.check")].find(label => label.textContent.startsWith("Don't ask before pushing in "))?.querySelector("input")`;
+const PUSH_SETTING = `window.timberTestStore.getState().preferences.push`;
+
+// Not tried on Windows yet, so it does not run there.
+describe.skipIf(browserPath === null || process.platform === "win32")("Skipping the Push dialog in a real browser", () => {
+	let page: BrowserPage;
+
+	const COMMAND = `timber publish --result-file <temporary file> -- ${AHEAD}`;
+	const MARK = `${PUSH_CONTROL} .status-glyph.status-working`;
+	const shows = (selector: string, what: string) => page.until(`document.querySelector(${JSON.stringify(selector)}) !== null`, what);
+	const gone = (selector: string, what: string) => page.until(`document.querySelector(${JSON.stringify(selector)}) === null`, what);
+	const requests = () => page.evaluate<number>(`window.timberTestEngine.syncActionRequests().length`);
+	/** Where the row, its name, its second line, and its Push control are drawn. */
+	const drawn = () => page.evaluate<number[][]>(`[...document.querySelectorAll(${JSON.stringify(["", " .row-name", " .row-meta", " .sync.ahead.row-sync-button"].map(part => `[data-worktree-path="${AHEAD}"]${part}`).join(","))})]
+		.map(element => { const box = element.getBoundingClientRect(); return [box.x, box.y, box.width, box.height]; })`);
+	const skipEverywhere = async () => {
+		await page.evaluate(`window.timberTestStore.savePreferences({ push: { ask: false, skip: [] } })`);
+		await page.until(`document.querySelector(${JSON.stringify(PUSH_CONTROL)}).getAttribute("aria-haspopup") === null`, "the control no longer says it opens a dialog");
+	};
+
+	beforeAll(async () => {
+		page = await openSidebarPage();
+	}, 60_000);
+
+	afterAll(async () => {
+		await page?.close();
+	});
+
+	beforeEach(async () => {
+		await page.reload();
+		await shows(PUSH_CONTROL, "a Push control showed");
+	}, 30_000);
+
+	test("the box saves nothing on Cancel, and on Push it skips the dialog there, leaving Pull's setting alone", async () => {
+		await page.click(PUSH_CONTROL);
+		await page.until(DIALOG_OPEN, "the dialog opened");
+		await page.evaluate(`(${PUSH_BOX}).click()`);
+		await page.click("dialog[open] .dialog-buttons button.quiet");
+		await page.until(DIALOG_CLOSED, "the dialog closed");
+		expect(await page.evaluate<unknown>(PUSH_SETTING)).toEqual({ ask: true, skip: [] });
+		await page.click(PUSH_CONTROL);
+		await page.until(DIALOG_OPEN, "the dialog opened again");
+		expect(await page.evaluate<boolean>(`(${PUSH_BOX}).checked`)).toBe(false);
+		await page.evaluate(`(${PUSH_BOX}).click()`);
+		await page.click("dialog[open] button[type=submit]");
+		await page.until(DIALOG_CLOSED, "the dialog closed");
+		await page.until(`${PUSH_SETTING}.skip.includes("/work/timber")`, "the repository skips the dialog now");
+		expect(await page.evaluate<unknown>(`window.timberTestEngine.loadPreferences().then(saved => [saved.push, saved.pull])`)).toEqual([{ ask: true, skip: ["/work/timber"] }, { ask: true, skip: [] }]);
+	}, 30_000);
+
+	test("the control shows its command, then the working mark until the push ends, nothing moves, and a second click does nothing", async () => {
+		await skipEverywhere();
+		await page.evaluate(`window.timberTestEngine.holdSyncActions()`);
+		expect(await page.evaluate<string>(`document.querySelector(${JSON.stringify(PUSH_CONTROL)}).title`)).toEndWith(`Runs ${COMMAND}`);
+		const before = await drawn();
+		await page.click(PUSH_CONTROL);
+		await shows(MARK, "the mark showed");
+		expect(await drawn()).toEqual(before);
+		await page.click(PUSH_CONTROL);
+		expect(await requests()).toBe(1);
+		await page.evaluate(`window.timberTestEngine.releaseSyncActions()`);
+		await page.until(`[...document.querySelectorAll(".toast-text")].some(toast => toast.textContent === "Pushed feat/github-issue-lookup to origin/feat/github-issue-lookup.")`, "the toast said so");
+		await gone(PUSH_CONTROL, "the control went once the branch was pushed");
+		expect(await page.evaluate<boolean>(DIALOG_CLOSED)).toBe(true);
+		await page.until(`document.activeElement?.classList.contains("row") === true`, "the keyboard went to the row");
+	}, 30_000);
+
+	test("a refusal opens the dialog with Timber's words and the command that ran, without the box, and the arrow is back", async () => {
+		await skipEverywhere();
+		await page.evaluate(`window.timberTestEngine.endSyncActions("remote-moved")`);
+		await page.click(PUSH_CONTROL);
+		await page.until(`document.querySelector("dialog[open]")?.textContent.includes("has moved on") === true`, "Timber's words showed");
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll("dialog[open] .dialog-command")].map(command => command.textContent)`)).toEqual([COMMAND]);
+		expect(await page.evaluate<boolean>(`(${PUSH_BOX}) === undefined`)).toBe(true);
+		await gone(MARK, "the mark went");
+		await shows(PUSH_CONTROL, "the control is back");
+	}, 30_000);
+
+	test("the row's menu and the palette show the whole command in view before Push runs", async () => {
+		await skipEverywhere();
+		await page.evaluate(`document.querySelector('[data-worktree-path="${AHEAD}"] .row').focus()`);
+		await page.press("F10", "shift");
+		await shows("[role=menu]", "the menu opened");
+		/** Whether an element is drawn with all of its text inside its box. */
+		const whole = (element: string) => page.evaluate<boolean>(`(() => { const element = ${element}; return element.getBoundingClientRect().height > 0 && element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight; })()`);
+		const note = `document.querySelector("[role=menu] .worktree-menu-note")`;
+		expect(await page.evaluate<string>(`${note}.textContent`)).toBe(`Pushes now, without asking first. Runs ${COMMAND}`);
+		expect(await whole(note)).toBe(true);
+		await page.press("Escape");
+		await gone("[role=menu]", "the menu closed");
+
+		await page.evaluate(`(() => { const store = window.timberTestStore; store.select(store.getState().repositories[0].worktrees.find(worktree => worktree.path === ${JSON.stringify(AHEAD)}).id); store.openPalette(); })()`);
+		await shows(".palette-hint", "the palette opened");
+		await page.type("Push");
+		const hint = `document.querySelector(".palette-hint")`;
+		await page.until(`${hint}.textContent.endsWith(${JSON.stringify(COMMAND)})`, "Push is highlighted");
+		expect(await whole(hint)).toBe(true);
+		await page.press("Enter");
+		await page.until(`window.timberTestEngine.syncActionRequests().length === 1`, "Push ran");
+		await page.until(DIALOG_CLOSED, "the palette closed, and no dialog took its place");
+	}, 30_000);
+
+	test("publishing a branch never published still opens its dialog, without the box", async () => {
+		await skipEverywhere();
+		await page.click(UNPUBLISHED_CONTROL);
+		await page.until(DIALOG_OPEN, "the dialog opened");
+		expect(await page.evaluate<boolean>(`(${PUSH_BOX}) === undefined`)).toBe(true);
+		expect(await requests()).toBe(0);
+		// With Ask on, the box is not offered either.
+		await page.evaluate(`window.timberTestStore.closeDialog()`);
+		await page.evaluate(`window.timberTestStore.savePreferences({ push: { ask: true, skip: [] } })`);
+		await page.click(UNPUBLISHED_CONTROL);
+		await page.until(DIALOG_OPEN, "the dialog opened");
+		expect(await page.evaluate<boolean>(`(${PUSH_BOX}) === undefined`)).toBe(true);
 	}, 30_000);
 });

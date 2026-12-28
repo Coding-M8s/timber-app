@@ -6,7 +6,7 @@ import { windowFileManager } from "./platform";
 import { REBASE_CONTROL_TITLE, REBASE_FOLDER_MISSING } from "./rebase-format";
 import { RUN_SETUP_FOLDER_MISSING } from "./setup-format";
 import type { DialogRequest } from "./store/state";
-import { PULLING_REASON, type SyncMenuEntry } from "./sync-action-format";
+import type { SyncMenuEntry } from "./sync-action-format";
 
 /**
  * Words and rules for the action bar on the workspace header's title line:
@@ -74,7 +74,7 @@ export function doneReason(worktree: Worktree, removing: boolean): string | null
 
 /** Why Pull is off: while Timber removes the worktree, or while a pull runs there. */
 export function pullReason(pull: SyncMenuEntry, removing: boolean): string | null {
-	return removing ? BEING_REMOVED_REASON : pull.busy ? PULLING_REASON : null;
+	return removing ? BEING_REMOVED_REASON : pull.busyReason;
 }
 
 /** Why Rebase is off: while Timber removes the worktree, or while its folder is missing. */

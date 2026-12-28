@@ -2,20 +2,25 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
 
 /**
- * Settings, Pull in two groups (issue 600): Confirmation, with Ask before
- * pulling, then Skip for these repositories, a card per repository whose
- * switch is disabled, and its name and path dimmed, while Ask is off. Layout
+ * Settings, Pull and push in two groups (issues 600 and 1457): Confirmation,
+ * with Ask before pulling and Ask before pushing, then Skip for these
+ * repositories, a card per repository with a switch for each, disabled and
+ * dimmed while its Ask is off. Layout
  * needs a real browser, so this is skipped where none is installed.
  */
 
 const STORE = "window.timberTestStore";
 const PANEL = `document.querySelector(".settings-panel:not([hidden])")`;
 const ASK = `${PANEL}.querySelector('.settings-rows input[role="switch"]')`;
+const ASK_PUSH = `${PANEL}.querySelectorAll('.settings-rows input[role="switch"]')[1]`;
 const CARDS = `[...${PANEL}.querySelectorAll(".pull-cards > li.settings-card")]`;
-const CARD_SWITCHES = `[...${PANEL}.querySelectorAll('.pull-cards input[role="switch"]')]`;
+/** Each card has Pull's switch, then Push's. */
+const SWITCHES = `[...${PANEL}.querySelectorAll('.pull-cards input[role="switch"]')]`;
+const CARD_SWITCHES = `${SWITCHES}.filter((_, index) => index % 2 === 0)`;
+const PUSH_SWITCHES = `${SWITCHES}.filter((_, index) => index % 2 === 1)`;
 const SAVE = `[...${PANEL}.querySelectorAll("button")].find(button => button.textContent === "Save")`;
 
-describe.skipIf(browserPath === null || process.platform === "win32")("Settings, Pull in its groups", () => {
+describe.skipIf(browserPath === null || process.platform === "win32")("Settings, Pull and push in its groups", () => {
 	let page: BrowserPage;
 
 	beforeAll(async () => {
@@ -35,6 +40,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		await open();
 		expect(await page.evaluate<string[]>(`[...${PANEL}.querySelectorAll(".settings-group-title")].map(title => title.textContent)`)).toEqual(["Confirmation", "Skip for these repositories"]);
 		expect(await page.accessibleName(`.settings-panel:not([hidden]) .settings-rows input[role="switch"]`)).toBe("Ask before pulling");
+		// A repository's name and path are part of each of its switches' names, since two can share a name.
+		expect(await page.accessibleName(`.settings-panel:not([hidden]) .pull-cards li:first-child label:last-child input`)).toBe("Push timber /work/timber");
 		const repositories = await page.evaluate<number>(`${STORE}.getState().repositories.length`);
 		expect(repositories).toBeGreaterThan(1);
 		expect(await page.evaluate<number>(`${CARDS}.length`)).toBe(repositories);
@@ -61,14 +68,15 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		await page.evaluate(`${STORE}.closeDialog()`);
 	}, 30_000);
 
-	test("disables and dims the cards while Ask before pulling is off, and enables them again when it is on", async () => {
+	test("disables and dims Pull's switches, and not Push's, while Ask before pulling is off, and enables them again when it is on", async () => {
 		await open();
 		expect(await page.evaluate<boolean>(`${ASK}.checked && ${CARD_SWITCHES}.every(input => !input.disabled)`)).toBe(true);
-		expect(await page.evaluate<string[]>(`[...new Set(${CARDS}.map(card => getComputedStyle(card.querySelector(".check-text")).opacity))]`)).toEqual(["1"]);
+		expect(await page.evaluate<string[]>(`[...new Set(${CARDS}.map(card => getComputedStyle(card.querySelector("label .check-text")).opacity))]`)).toEqual(["1"]);
 		await page.click(`.settings-panel:not([hidden]) .settings-rows input[role="switch"]`);
 		await page.until(`!${ASK}.checked && ${CARD_SWITCHES}.every(input => input.disabled)`, "the cards were disabled");
-		expect(await page.evaluate<string[]>(`[...new Set(${CARDS}.map(card => getComputedStyle(card.querySelector(".check-text")).opacity))]`)).toEqual(["0.55"]);
-		expect(await page.evaluate<string>(`${PANEL}.querySelectorAll(".settings-group-text")[1].textContent`)).toBe("Ask before pulling is off, so no repository asks. These take effect when it is on again.");
+		expect(await page.evaluate<boolean>(`${PUSH_SWITCHES}.every(input => !input.disabled)`)).toBe(true);
+		expect(await page.evaluate<string[]>(`[...new Set(${CARDS}.map(card => getComputedStyle(card.querySelector("label .check-text")).opacity))]`)).toEqual(["0.55"]);
+		expect(await page.evaluate<string>(`${PANEL}.querySelectorAll(".settings-group-text")[1].textContent`)).toBe("Ask before pulling is off, so Pull asks in no repository. Its switches take effect when it is on again.");
 		await page.click(`.settings-panel:not([hidden]) .settings-rows input[role="switch"]`);
 		await page.until(`${ASK}.checked && ${CARD_SWITCHES}.every(input => !input.disabled)`, "the cards were enabled");
 		await page.evaluate(`${STORE}.closeDialog()`);
@@ -91,6 +99,22 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		await page.click(`.settings-panel:not([hidden]) .pull-cards input[role="switch"]`);
 		await page.evaluate(`${SAVE}.click()`);
 		await page.until(`${STORE}.getState().preferences.pull.ask === true && ${STORE}.getState().preferences.pull.skip.length === 0`, "the save put it back");
+		await page.evaluate(`${STORE}.closeDialog()`);
+	}, 30_000);
+
+	test("a repository's Push switch and Ask before pushing are saved without touching Pull's", async () => {
+		await open();
+		const pull = await page.evaluate<unknown>(`${STORE}.getState().preferences.pull`);
+		await page.evaluate(`${PUSH_SWITCHES}[0].click()`);
+		await page.until(`${PUSH_SWITCHES}[0].checked`, "the first repository's Push was turned on");
+		await page.evaluate(`${ASK_PUSH}.click()`);
+		await page.until(`${PUSH_SWITCHES}.every(input => input.disabled) && ${CARD_SWITCHES}.every(input => !input.disabled)`, "only Push's switches were disabled");
+		await page.evaluate(`${SAVE}.click()`);
+		await page.until(`${STORE}.getState().preferences.push.ask === false`, "the save reached the preferences");
+		const first = await page.evaluate<string>(`${STORE}.getState().repositories[0].path`);
+		expect(await page.evaluate<unknown>(`${STORE}.getState().preferences.push`)).toEqual({ ask: false, skip: [first] });
+		expect(await page.evaluate<unknown>(`${STORE}.getState().preferences.pull`)).toEqual(pull);
+		await page.evaluate(`${STORE}.savePreferences({ push: { ask: true, skip: [] } })`);
 		await page.evaluate(`${STORE}.closeDialog()`);
 	}, 30_000);
 });

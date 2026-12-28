@@ -28,7 +28,7 @@ import { moveSidePanelLabel, otherSide } from "./side-panel-format";
 import { type RowSessionMark, describeRowSessions, typedAgentName } from "./terminal-format";
 import { NONE_WAITING, WAITING_LABEL, describeToVisit } from "./waiting";
 import { NONE_WORKING, WORKING_LABEL, describeWorking, describeWorkingWhere, goToAgentLabel, type WorkingAgent } from "./working-agents";
-import { PULLING_REASON, SYNC_ACTION_WORDS, type SyncMenuEntry, pullInsteadOfRebase, syncMenuEntries } from "./sync-action-format";
+import { SYNC_ACTION_WORDS, type SyncMenuEntry, pullInsteadOfRebase, syncMenuEntries } from "./sync-action-format";
 
 /** The palette's entry for choosing the selected worktree's tag (issue 409), and the other words that find it. */
 export const SET_TAG_LABEL = "Set tag...";
@@ -99,6 +99,8 @@ export interface PaletteEntry {
 	repositoryName: string;
 	/** What choosing it does, in one sentence, for the line under the list. */
 	hint: string;
+	/** The hint holds the command that choosing it runs at once, so the line under the list wraps instead of cutting it. */
+	showsCommand?: true;
 	/** Other words that find it, besides the label. */
 	keywords: readonly string[];
 	/** Why it cannot be chosen now, or null when it can. */
@@ -369,17 +371,17 @@ function chopRunEntries(state: AppState, { repository, worktree }: Selection): P
 	});
 }
 
-/** What choosing a sync entry does: open its dialog, or pull at once. */
-export function syncHint(entry: Pick<SyncMenuEntry, "action" | "label" | "opensDialog">, name: string): string {
-	return entry.opensDialog
-		? `Opens ${entry.label} for ${name}, which shows ${SYNC_ACTION_WORDS[entry.action].shows}.`
+/** What choosing a sync entry does: open its dialog, or run at once, with the Timber command when it runs one. */
+export function syncHint(entry: Pick<SyncMenuEntry, "action" | "label" | "opensDialog" | "command">, name: string): string {
+	if (entry.opensDialog) return `Opens ${entry.label} for ${name}, which shows ${SYNC_ACTION_WORDS[entry.action].shows}.`;
+	return entry.command !== null
+		? `Pushes ${name} now, without asking first. The dialog opens only when Timber refuses or it fails. Runs ${entry.command}`
 		: `Pulls into ${name} now, without asking first. The dialog opens only when Git refuses or it fails.`;
 }
 
-/** Why a sync entry cannot be chosen now: the worktree is being removed, or a pull is under way. */
-export function syncBlockedReason(removing: boolean, busy: boolean): string | null {
-	if (removing) return BEING_REMOVED_REASON;
-	return busy ? PULLING_REASON : null;
+/** Why a sync entry cannot be chosen now: the worktree is being removed, or it is under way. */
+export function syncBlockedReason(removing: boolean, busyReason: string | null): string | null {
+	return removing ? BEING_REMOVED_REASON : busyReason;
 }
 
 /** The sync actions that apply to the branch, then Rebase unless Pull stands in for it. */
@@ -392,10 +394,11 @@ function syncEntries(state: AppState, { repository, worktree }: Selection): Pale
 	const listed = syncMenuEntries(worktree, options).filter(entry => pullInstead === null || entry.action !== "pull");
 	const entries = (pullInstead === null ? listed : [pullInstead, ...listed]).map(entry => {
 		const words = SYNC_ACTION_WORDS[entry.action];
-		return actionEntry(inWorktree(entry.action === "push" ? "push" : "fetch", repository), `sync:${entry.action}`, entry.label, syncHint(entry, name),
-			syncBlockedReason(isBeingRemoved(state, repository.path, worktree.path), entry.busy),
+		const listedEntry = actionEntry(inWorktree(entry.action === "push" ? "push" : "fetch", repository), `sync:${entry.action}`, entry.label, syncHint(entry, name),
+			syncBlockedReason(isBeingRemoved(state, repository.path, worktree.path), entry.busyReason),
 			{ kind: "dialog", request: { kind: "sync-action", action: entry.action, repository: repository.path, worktree: worktree.id } },
 			entry === pullInstead ? [...words.keywords, "rebase"] : words.keywords);
+		return entry.command === null ? listedEntry : { ...listedEntry, showsCommand: true as const };
 	});
 	if (pullInstead === null) {
 		entries.push(actionEntry(inWorktree("rebase", repository), "rebase", "Rebase", `Opens Rebase for ${name}, which shows the Timber command before it runs.`, worktree.pathExists ? null : REBASE_FOLDER_MISSING,
