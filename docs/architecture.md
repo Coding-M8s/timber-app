@@ -635,6 +635,21 @@ profile, since they write to it while they shut down, and removes the folder
 Chrome made for itself in the temporary folder, found through the profile's
 SingletonSocket link. A browser a test file left open, such as after a
 failed test, is closed after the file by the preload `tests/support/cleanup.ts`.
+
+The phone pages of a test file share one Chrome, started by the first
+`openPhonePage` (issue 1421): starting one for each page cost about 0.4
+seconds a test. Each page has a browser context of its own, which its `close`
+disposes, so no storage, caches, or service workers reach the next one. That
+`close` first closes the page's WebSockets and waits for the answer, so a
+server in the test has heard of it when `close` returns. Each context has its
+own window, so two pages open at once are both in front. That Chrome is closed
+only after the file, by the same preload, and is replaced when it ends by
+itself. A page with `flags` or `still` has a Chrome of its own, which its
+`close` ends. The preload runs once per file only where Bun isolates the
+files (`--parallel`, as `bun run test` has, or `--isolate`, as
+`bun run test:serial` has); a plain `bun test` keeps the one Chrome for the
+whole run.
+
 The WebKit driver's `close()` ends its WebDriver session, which closes
 MiniBrowser, then ends WebKitWebDriver and removes the folder it gave
 MiniBrowser for its XDG data; both inherit the run's TMPDIR, so the run's

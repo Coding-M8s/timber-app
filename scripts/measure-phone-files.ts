@@ -17,6 +17,7 @@ import { createWorktreeTextSearch } from "../src/bun/worktree-text-search";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import type { Repository } from "../src/shared/model";
 import { type PhonePage, browserPath, openPhonePage } from "../tests/support/browser";
+import { closeOpenBrowsers } from "../tests/support/open-browsers";
 import { otherReads } from "../tests/support/phone";
 
 if (browserPath === null) {
@@ -180,6 +181,8 @@ async function main(): Promise<void> {
 		console.log(`A text search over 20,000 files: ${text.toFixed(0)} ms from the last letter typed to the result drawn, 300 ms of it the pause before the search is sent.`);
 	} finally {
 		await phone.close();
+		// The Chrome the page was in stays until it is closed too.
+		await closeOpenBrowsers();
 		bridge.stop();
 	}
 }

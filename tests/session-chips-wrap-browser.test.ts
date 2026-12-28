@@ -256,9 +256,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("session c
 	}, 30_000);
 
 	test("a right click on the empty strip opens no menu, and on a tab or the pane its own (issue 1380)", async () => {
-		/** Waits for the menu that holds `entry`, then closes it. */
+		/** Waits for the menu that holds `entry` to have the keyboard, which it takes after it is drawn, then closes it. */
 		const menuWith = async (entry: string) => {
-			await page.until(`document.querySelector("[role=menu]")?.textContent.includes(${JSON.stringify(entry)})`, `the menu with ${entry} showed`);
+			await page.until(`(() => { const menu = document.querySelector("[role=menu]"); return menu !== null && menu.textContent.includes(${JSON.stringify(entry)}) && menu.contains(document.activeElement); })()`, `the menu with ${entry} showed and had the keyboard`);
 			await page.press("Escape");
 			await page.until(`document.querySelector("[role=menu]") === null`, "Escape closed the menu");
 		};

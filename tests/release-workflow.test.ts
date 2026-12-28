@@ -212,7 +212,7 @@ test("CI runs the tests in eight parallel shards with Timber installed, and chec
 	const ci = workflow("ci.yml");
 	const scripts = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
 	expect(scripts.test).toBe("bun scripts/test.ts --parallel=4 --timeout=30000 --timings tests/timings.json");
-	expect(scripts["test:serial"]).toBe("bun scripts/test.ts --timeout=30000");
+	expect(scripts["test:serial"]).toBe("bun scripts/test.ts --isolate --timeout=30000");
 
 	const shards = ci.jobs.test!;
 	expect(shards.strategy).toEqual({ "fail-fast": false, matrix: { shard: [1, 2, 3, 4, 5, 6, 7, 8] } });

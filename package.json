@@ -19,7 +19,7 @@
     "prepare": "bun scripts/install-hooks.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun scripts/test.ts --parallel=4 --timeout=30000 --timings tests/timings.json",
-    "test:serial": "bun scripts/test.ts --timeout=30000",
+    "test:serial": "bun scripts/test.ts --isolate --timeout=30000",
     "test:desktop": "bun scripts/test-desktop.ts",
     "test:screens:update": "TIMBER_UPDATE_SCREENS=1 bun run test tests/screens-desktop-browser.test.ts tests/screens-settings-browser.test.ts tests/screens-phone-browser.test.ts",
     "test:webkit": "bun scripts/test-webkit.ts",
