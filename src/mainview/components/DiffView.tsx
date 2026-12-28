@@ -1,4 +1,4 @@
-import { type Dispatch, Fragment, type ReactNode, type RefObject, type SetStateAction, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ComponentProps, type Dispatch, Fragment, type ReactNode, type RefObject, type SetStateAction, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Comparison, DiffLine, FileChange, FileDiffResult } from "../../shared/file-changes";
 import { NOTE_LINE_LIMIT, type NoteDraft, type ReviewNote, chooseNoteLine, notableLine, sameNotedLine } from "../../shared/review";
@@ -7,10 +7,10 @@ import { CommentThreadBox, ElsewhereThreads } from "./ReviewComments";
 import { type CommentThread, type PlacedThreads, fileThreads, placeThreads, placedNewLines, readComments, threadsAtLine } from "../review-comments-format";
 import { type DraggedRange, describeDraggedRange, dragNoteEnd, rowAtY } from "../review-drag";
 import type { Worktree } from "../../shared/model";
-import { describeDiffNotice, describeFileArea } from "../changes-format";
+import { describeDiffNotice, describeFileArea, diffCounts } from "../changes-format";
 import { OPEN_IN_EDITOR } from "../editor-format";
 import { useAppState, useStore } from "../store/react";
-import { type AppState, type ChangesView, sidePanelShown, sidePanelView } from "../store/state";
+import { type AppState, type ChangesView, type DiffTab, sidePanelShown, sidePanelView } from "../store/state";
 import type { AppStore } from "../store/store";
 import { type ShownRange, baseCommit, bringsNoteIntoView, closeTargets, fileNotesOf, firstTabStop, forThisFile, inShownRange, layoutHunks, lineShownHere, notedNewLines, noteInView, noteShownHere } from "./diff-view-parts";
 import { toggleSidePanel } from "./SidePanel";
@@ -27,7 +27,10 @@ import { LineCounts } from "./LineCounts";
 import { type ShownSection, type UnchangedGap, describeUnchangedLines, fillUnchanged, gapHoldsLine, shownSections } from "../diff-unchanged";
 import { speakLineCounts } from "../changes-format";
 import { type DiffMatch, drawnLineKey } from "../diff-search";
-import { DiffFindBar, inFindBar, onDiffFindKey, useDiffFind } from "./DiffFind";
+import { DiffEditor, type DiffEditorHandle, type LiveText, useLiveText } from "./DiffEditor";
+import { editorRowAt } from "./diff-editor-events";
+import { type DiffFile, DiffFileNotes, DiffSaveButtons, type EditedDiffText, onSaveKey, useDiffFile } from "./DiffEditing";
+import { type DiffFind, DiffFindBar, inFindBar, onDiffFindKey, useDiffFind } from "./DiffFind";
 
 /*
  * The diff of one changed file, with review notes on its lines: a click or
@@ -312,7 +315,7 @@ function useShownSections(result: FileDiffResult | null, unchanged: readonly str
 
 const NOTHING_OPENED: readonly number[] = [];
 
-function DiffBody({ file, result, commit, noting, elsewhere, layout, cramped, sections, found }: {
+function DiffBody({ file, result, commit, noting, elsewhere, layout, cramped, sections, found, editor }: {
 	file: FileChange;
 	/** The pull request's review threads on this file that are on no line of its diff, shown at its top. */
 	elsewhere: readonly CommentThread[];
@@ -324,8 +327,12 @@ function DiffBody({ file, result, commit, noting, elsewhere, layout, cramped, se
 	/** The sections as drawn (`useShownSections`). */
 	sections: readonly ShownSection[];
 	found: FoundMarks;
+	/** Draws the lines in the text editor, while the diff can be edited; null for the read-only lines. */
+	editor: ((marks: DiffMarks) => ReactNode) | null;
 }) {
 	const marks = useDiffMarks(file.path, sections);
+	// Text typed stays, also while no diff is there to lay it out in.
+	if (editor !== null && result?.outcome !== "read") return editor(marks);
 	if (result === null) return <p className="diff-reading" role="status">Reading the diff</p>;
 	if (result.outcome !== "read") {
 		return (
@@ -348,7 +355,7 @@ function DiffBody({ file, result, commit, noting, elsewhere, layout, cramped, se
 				</div>
 			)}
 			<ElsewhereThreads threads={elsewhere} />
-			{sections.map((section, index) => <Section key={index} section={section} index={index} noting={withStop} marks={marks} layout={layout} cramped={cramped} found={found} />)}
+			{editor !== null ? editor(marks) : sections.map((section, index) => <Section key={index} section={section} index={index} noting={withStop} marks={marks} layout={layout} cramped={cramped} found={found} />)}
 		</>
 	);
 }
@@ -423,6 +430,22 @@ function dragRows(body: HTMLDivElement | null, { section, hunk, side }: Drag, tr
 	return rows.length === trackLength ? rows : null;
 }
 
+/** Finds the place in the drag's track of the line at a height on screen, from the rows near the anchor, or null once those rows are gone. */
+function readOnlyRowAt(body: HTMLDivElement | null, drag: Drag, track: readonly number[]): ((y: number) => number) | null {
+	const rows = dragRows(body, drag, track.length);
+	if (rows === null) return null;
+	const start = track.indexOf(drag.anchor);
+	const from = Math.max(0, start - NOTE_LINE_LIMIT);
+	const near = rows.slice(from, start + NOTE_LINE_LIMIT + 1).map(row => row.getBoundingClientRect());
+	return y => from + rowAtY(near, y);
+}
+
+/** Finds the place in the drag's track of the line at a height on screen, in the diff's editor or its read-only lines, or null once they were drawn otherwise. */
+function drawnRows(body: HTMLDivElement | null, { drag, lines }: LiveDrag): ((y: number) => number) | null {
+	const track = trackLines(lines, drag.side);
+	return editorRowAt(body, drag, track) ?? readOnlyRowAt(body, drag, track);
+}
+
 /** Whether a range ends where the drag already does. */
 const sameEnd = (drag: Drag, range: DraggedRange) => range.end === drag.end && range.stop === drag.stop;
 
@@ -431,14 +454,10 @@ function measureDrag(kit: DragKit) {
 	const live = kit.dragging.current;
 	if (live === null) return;
 	const { anchor, side } = live.drag;
-	const track = trackLines(live.lines, side);
-	const rows = dragRows(kit.body.current, live.drag, track.length);
+	const rowAt = drawnRows(kit.body.current, live);
 	// The hunk was drawn again with other lines, or in the other layout, since the drag started: it ends.
-	if (rows === null) return dropDrag(kit);
-	const start = track.indexOf(anchor);
-	const from = Math.max(0, start - NOTE_LINE_LIMIT);
-	const near = rows.slice(from, start + NOTE_LINE_LIMIT + 1).map(row => row.getBoundingClientRect());
-	const range = dragNoteEnd(live.lines, anchor, from + rowAtY(near, live.y), side);
+	if (rowAt === null) return dropDrag(kit);
+	const range = dragNoteEnd(live.lines, anchor, rowAt(live.y), side);
 	if (sameEnd(live.drag, range)) return;
 	live.drag = { ...live.drag, ...range, moved: true, label: describeDraggedRange(live.lines, anchor, range, side) };
 	kit.setDrag(live.drag);
@@ -510,7 +529,7 @@ function showNoteIn(body: HTMLElement, id: string) {
 }
 
 /** A reference chosen in the Review section comes into view once its file's diff shows, and its lines stay marked for a moment. */
-function useNoteInView({ store, inView, inViewNote, selected, view, worktree, body }: {
+function useNoteInView({ store, inView, inViewNote, selected, view, worktree, body, editor }: {
 	store: AppStore;
 	inView: AppState["noteInView"];
 	inViewNote: ReviewNote | null;
@@ -518,13 +537,19 @@ function useNoteInView({ store, inView, inViewNote, selected, view, worktree, bo
 	view: ChangesView;
 	worktree: Worktree;
 	body: RefObject<HTMLDivElement | null>;
+	editor: RefObject<DiffEditorHandle | null>;
 }) {
 	// The note this effect brought into view last, so that reading the diff again does not scroll to it again.
 	const scrolled = useRef<object | null>(null);
 	useEffect(() => {
 		if (inView === null || !bringsNoteIntoView(inView, { worktree: worktree.id, diffRead: view.diff !== null, scrolled: scrolled.current, note: inViewNote, selected })) return;
 		scrolled.current = inView;
-		if (body.current !== null) showNoteIn(body.current, inView.id);
+		const show = () => {
+			if (body.current !== null) showNoteIn(body.current, inView.id);
+		};
+		// The editor draws only the lines in view, so it goes to the note first.
+		if (editor.current !== null && inViewNote !== null) editor.current.revealNote(inViewNote, show);
+		else show();
 		setTimeout(() => {
 			if (store.getState().noteInView === inView) store.reviewNoteShown();
 		}, SHOWN_LINES_MS);
@@ -546,28 +571,33 @@ function useOpenedGaps(view: ChangesView, file: FileChange, fileNotes: readonly 
 		return (gap: UnchangedGap) => open.has(gap.from) || gapHoldsLine(gap, notedNumbers);
 		// The key holds both lists, so the check changes only when they do.
 	}, [openKey]);
-	const openGap = (from: number) => setOpened({ key: here, from: [...openedHere, from] });
-	return { gapShown, openGap };
+	const openGaps = (from: readonly number[]) => setOpened(now => {
+		const before = now.key === here ? now.from : NOTHING_OPENED;
+		const added = from.filter(gap => !before.includes(gap));
+		return added.length === 0 ? now : { key: here, from: [...before, ...added] };
+	});
+	return { gapShown, openGaps };
 }
 
 /** The notes on this file in this comparison, the one whose reference was chosen, brought into view, and the gaps of unchanged lines shown. */
-function useNotesHere({ store, state, worktree, view, file, body }: {
+function useNotesHere({ store, state, worktree, view, file, body, editor }: {
 	store: AppStore;
 	state: AppState;
 	worktree: Worktree;
 	view: ChangesView;
 	file: FileChange;
 	body: RefObject<HTMLDivElement | null>;
+	editor: RefObject<DiffEditorHandle | null>;
 }) {
 	const inViewNote = noteInView(state.noteInView, state.reviews, worktree.id);
-	useNoteInView({ store, inView: state.noteInView, inViewNote, selected: view.selected, view, worktree, body });
+	useNoteInView({ store, inView: state.noteInView, inViewNote, selected: view.selected, view, worktree, body, editor });
 	const comparison = view.compared ?? "uncommitted";
 	const fileNotes = fileNotesOf(state.reviews[worktree.id], comparison, file);
 	const shownRange = lineShownHere(state.lineInView, worktree.id, comparison, file);
 	useLineInView({ store, inView: state.lineInView, range: shownRange, view, body });
 	const comments = useCommentsHere(state.reviewComments[worktree.id], comparison, file, view);
-	const { gapShown, openGap } = useOpenedGaps(view, file, fileNotes, shownRange, comments.openLines);
-	return { inViewNote, shownRange, comparison, fileNotes, gapShown, openGap, comments };
+	const { gapShown, openGaps } = useOpenedGaps(view, file, fileNotes, shownRange, comments.openLines);
+	return { inViewNote, shownRange, comparison, fileNotes, gapShown, openGaps, comments };
 }
 
 const NO_LINES: readonly number[] = [];
@@ -680,11 +710,14 @@ function dragMethods(kit: DragKit, key: string, comparison: Comparison, setDraft
 }
 
 /** The line that names the diff's file, with its counts, the tab's controls, View file, Open in editor, and Close. */
-function diffTitle({ store, repository, worktree, file, steps, review, viewed, onClose }: {
+function diffTitle({ store, repository, worktree, file, area, save, steps, review, viewed, onClose }: {
 	store: AppStore;
 	repository: string;
 	worktree: Worktree;
 	file: FileChange;
+	area: string;
+	/** Save and Discard, while there is something to save. */
+	save: ReactNode;
 	steps: ReactNode;
 	review: ReactNode;
 	viewed: ReactNode;
@@ -701,13 +734,14 @@ function diffTitle({ store, repository, worktree, file, steps, review, viewed, o
 				{file.previousPath !== null && <span className="diff-previous">{file.previousPath} → </span>}
 				{file.path}
 			</span>
-			<span className="diff-area">{describeFileArea(file)}</span>
+			<span className="diff-area">{area}</span>
 			<LineCounts file={file} />
 			{counts !== "" && <span className="visually-hidden">{counts}</span>}
 			{review}
 			{viewed}
 			{/* One group at the end of the line, which wraps as a whole where the diff is narrow. */}
 			<span className="diff-actions">
+				{save}
 				{onDisk && (
 					<button type="button" className="button quiet diff-editor" title={`Show ${file.path} as it is now, read-only`} onClick={() => store.openFile(worktree.id, file.path)}>
 						View file
@@ -799,6 +833,61 @@ function notingFor({ worktree, comparison, file, fileNotes, comments, inViewNote
 	};
 }
 
+/** What the title says of the file: its counts and area, of both parts while a staged file shows with its unstaged edits. */
+function titledFile(file: FileChange, { staged, result }: DiffFile): { file: FileChange; area: string } {
+	const area = describeFileArea(file);
+	if (staged !== "both") return { file, area };
+	return { file: result?.outcome === "read" ? { ...file, ...diffCounts(result.diff) } : file, area: `${area} and unstaged` };
+}
+
+/** What the search bar searches for, or null while it is closed or empty. */
+const searchedFor = ({ open, query, caseSensitive }: DiffFind) => open && query !== "" ? { query, caseSensitive } : null;
+
+/** Draws the diff of the file `of` names in its text editor. */
+function editorOf(of: string, { memory, view, text, basis }: EditedDiffText, live: LiveText | null, find: DiffFind, rest: Pick<ComponentProps<typeof DiffEditor>, "store" | "sections" | "layout" | "cramped" | "noting" | "openGaps" | "body" | "handle">) {
+	const search = { find: searchedFor(find), current: live?.place(find.found.current) ?? null };
+	// Made anew with the other layout, another diff of the file, or a new memory, as after Discard: the text and its undo history are kept in the memory.
+	const key = `${memory.id} ${rest.layout} ${view.id} ${of}`;
+	return (marks: DiffMarks) => <DiffEditor key={key} {...rest} {...search} view={view} memory={memory} text={text} notStaged={basis?.result.notStaged ?? NOTHING_OPENED} marks={marks} />;
+}
+
+interface DiffViewProps {
+	repository: string;
+	worktree: Worktree;
+	view: ChangesView;
+	file: FileChange;
+	/** The diff tab that shows it. */
+	tab: DiffTab;
+	/** The file left the list while the tab holds unsaved edits. */
+	unlisted: boolean;
+	layout: DiffLayout;
+	steps: ReactNode;
+	review: ReactNode;
+	viewed: ReactNode;
+	/** Close the diff, from the Close button at the end of its title line. */
+	onClose: () => void;
+}
+
+/** What a diff shows and how it is worked with, from the store and what is being done in it. */
+function useShownDiff({ worktree, view, file, tab, layout }: DiffViewProps) {
+	const store = useStore();
+	const state = useAppState();
+	const { body, draft, setDraft, drag, kit } = useDragKit();
+	const shownFile = useDiffFile({ store, state, changes: view, file, tab });
+	const { edited, result } = shownFile;
+	const editor = useRef<DiffEditorHandle | null>(null);
+	const { section, layoutNote, shown, setForced } = useShownLayout(result, layout);
+	useDragEnds(kit, drag !== null, [view.diff, view.selected, view.compared, shown.layout]);
+	const { inViewNote, shownRange, comparison, fileNotes, gapShown, openGaps, comments } = useNotesHere({ store, state, worktree, view, file, body, editor });
+	const noting = notingFor({ worktree, comparison, file, fileNotes, comments: comments.placed, inViewNote, shownRange, draft, setDraft, drag, kit, layout: shown.layout, openGap: from => openGaps([from]) });
+	const sections = useShownSections(result, shownFile.lines, gapShown);
+	const live = useLiveText(edited?.text ?? null, sections, shown.layout);
+	const find = useDiffFind({ store, shown: { file: fileKey(file), comparison: view.compared, sections: live?.live.sections ?? sections }, layout: shown.layout, section, body, editor });
+	const titled = titledFile(file, shownFile);
+	const editorFor = edited === null ? null : editorOf(fileKey(file), edited, live, find, { store, sections, layout: shown.layout, cramped: shown.cramped, noting, openGaps, body, handle: editor });
+	return { store, state, body, section, editor, kit, shownFile, shown, layoutNote, setForced, noting, elsewhere: comments.elsewhere, sections, find, titled, editorFor };
+}
+
 /**
  * The diff of a changed file of `view`, under a line that names it, with
  * its line counts, View file and Open in editor. `steps` goes first in that
@@ -807,30 +896,25 @@ function notingFor({ worktree, comparison, file, fileNotes, comments, inViewNote
  * `layout` is the layout chosen (`DiffLayoutSwitch`); a tab too narrow for
  * Split, or a conflict's combined diff, shows Unified and says why.
  */
-export function DiffView({ repository, worktree, view, file, layout, steps, review, viewed, onClose }: {
-	repository: string;
-	worktree: Worktree;
-	view: ChangesView;
-	file: FileChange;
-	layout: DiffLayout;
-	steps: ReactNode;
-	review: ReactNode;
-	viewed: ReactNode;
-	/** Close the diff, from the Close button at the end of its title line. */
-	onClose: () => void;
-}) {
-	const store = useStore();
-	const state = useAppState();
-	const { body, draft, setDraft, drag, kit } = useDragKit();
-	const { section, layoutNote, shown, setForced } = useShownLayout(view.diff, layout);
-	useDragEnds(kit, drag !== null, [view.diff, view.selected, view.compared, shown.layout]);
-	const { inViewNote, shownRange, comparison, fileNotes, gapShown, openGap, comments } = useNotesHere({ store, state, worktree, view, file, body });
-	const noting = notingFor({ worktree, comparison, file, fileNotes, comments: comments.placed, inViewNote, shownRange, draft, setDraft, drag, kit, layout: shown.layout, openGap });
-	const sections = useShownSections(view.diff, view.unchanged, gapShown);
-	const find = useDiffFind({ store, shown: { file: fileKey(file), comparison: view.compared, sections }, layout: shown.layout, section, body });
+export function DiffView(props: DiffViewProps) {
+	const { repository, worktree, view, file, tab, unlisted, steps, review, viewed, onClose } = props;
+	const { store, state, body, section, editor, kit, shownFile, shown, layoutNote, setForced, noting, elsewhere, sections, find, titled, editorFor } = useShownDiff(props);
 	return (
-		<section className="changes-diff" ref={section} data-layout={shown.layout} aria-label={`Diff of ${file.path}`} onKeyDown={event => onDiffFindKey(find, event)}>
-			{diffTitle({ store, repository, worktree, file, steps, review, viewed, onClose })}
+		<section
+			className="changes-diff"
+			ref={section}
+			data-layout={shown.layout}
+			aria-label={`Diff of ${file.path}`}
+			onKeyDown={event => {
+				onDiffFindKey(find, event);
+				onSaveKey(event, store, shownFile, editor);
+			}}
+		>
+			{diffTitle({
+				store, repository, worktree, ...titled,
+				save: <DiffSaveButtons store={store} file={file} shown={shownFile} handle={editor} />, steps, review, viewed, onClose,
+			})}
+			<DiffFileNotes store={store} tab={tab.id} shown={shownFile} unlisted={unlisted} handle={editor} />
 			{shown.reason !== null && layoutNoteLine({ store, state, reason: shown.reason, layoutNote, setForced })}
 			<DiffFindBar find={find} path={file.path} />
 			<div
@@ -843,14 +927,15 @@ export function DiffView({ repository, worktree, view, file, layout, steps, revi
 			>
 				<DiffBody
 					file={file}
-					result={view.diff}
+					result={shownFile.result}
 					commit={baseCommit(view)}
 					noting={noting}
-					elsewhere={comments.elsewhere}
+					elsewhere={elsewhere}
 					layout={shown.layout}
 					cramped={shown.cramped}
 					sections={sections}
 					found={find.found}
+					editor={editorFor}
 				/>
 			</div>
 			{dragLabelLayer(kit, noting.drag)}

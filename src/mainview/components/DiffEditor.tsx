@@ -3,22 +3,23 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirro
 import { bracketMatching, indentUnit } from "@codemirror/language";
 import { Compartment, EditorState, type Extension, Text } from "@codemirror/state";
 import { EditorView, drawSelection, highlightSpecialChars, keymap } from "@codemirror/view";
-import { type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { MIN_SPLIT_WIDTH } from "../../shared/diff-split";
+import { type DiffSide, MIN_SPLIT_WIDTH } from "../../shared/diff-split";
 import type { DiffLine } from "../../shared/file-changes";
 import type { DiffLayout } from "../../shared/layout";
 import { type ReviewNote, sameNotedLine } from "../../shared/review";
-import { type FoundPlace, type LiveDiff, type PlanPlace, foundPlace, lineKey, liveDiff, noHosts, planDiff } from "../diff-plan";
+import { type FoundPlace, type LiveDiff, type PlanPlace, foundPlace, lineBeside, lineKey, liveDiff, noHosts, planDiff } from "../diff-plan";
 import type { DiffMatch } from "../diff-search";
 import type { ShownSection } from "../diff-unchanged";
 import { type EditorLanguage, codeHighlighting, pickLanguage } from "../editor-language";
 import type { AppStore } from "../store/store";
 import type { FileView } from "../store/state";
 import { type FileEditMemory, indentUnitOf } from "../text-editor-format";
-import { type DiffDrawing, type DiffEditorModel, diffDrawing, gapsToShow, showModel } from "./diff-editor-state";
+import { type DiffDrawing, type DiffEditorModel, diffDrawing, gapsAfter, showModel } from "./diff-editor-state";
+import { hostHandlers, hostsByLine, notedPlace, underLines } from "./diff-editor-events";
 import type { HostPlaces } from "./diff-editor-rows";
-import { DraftForm, type Noting, hunkMarks, onPlus, stepLineTarget } from "./DiffNoting";
+import { DraftForm, type Noting, hunkMarks } from "./DiffNoting";
 import type { DiffMarks } from "./DiffText";
 import { firstTabStop, inShownRange } from "./diff-view-parts";
 import { InlineNote } from "./ReviewNotes";
@@ -39,8 +40,8 @@ export interface EditedText {
 export interface DiffEditorHandle {
 	/** Give the store the text now, as before a save. */
 	commit(): void;
-	/** Bring a line of the diff into the drawn part, at the middle, then do `then` once it is drawn. */
-	reveal(place: PlanPlace, then: () => void): void;
+	/** Bring a note's last line into the drawn part, at the middle, then do `then` once it is drawn. */
+	revealNote(note: ReviewNote, then: () => void): void;
 	revealMatch(match: DiffMatch, then: () => void): void;
 }
 
@@ -89,26 +90,11 @@ const runStarts = (lines: readonly number[]): ReadonlySet<number> => new Set(lin
 
 /** What the window draws under the diff's lines: its notes and the field of the one being written, by key, and under which line each goes. */
 function useNotesUnder(noting: Noting, sections: readonly ShownSection[]) {
-	const { notes, draft } = noting;
-	const nodes = new Map<string, ReactNode>();
-	const places: [string, string[]][] = [];
-	const under = (key: string, host: string, node: ReactNode) => {
-		nodes.set(host, node);
-		const found = places.find(([line]) => line === key);
-		if (found) found[1].push(host);
-		else places.push([key, [host]]);
-	};
-	if (notes.length > 0) {
-		sections.forEach((section, s) => section.hunks.forEach((hunk, h) => hunk.lines.forEach((line, index) => {
-			for (const note of notesEndingAt(notes, line)) under(lineKey(s, h, index), `note-${note.id}`, <InlineNote key={note.id} worktree={noting.worktree} note={note} />);
-		})));
-	}
-	if (draft !== null) {
-		const last = Math.max(draft.anchor, draft.end);
-		const line = sections[draft.section]?.hunks[draft.hunk]?.lines[last];
-		if (line !== undefined) under(lineKey(draft.section, draft.hunk, last), "draft", <DraftForm noting={noting} draft={draft} last={line} />);
-	}
-	const known = JSON.stringify(places);
+	const places = underLines(sections, noting.notes, noting.draft);
+	const nodes = new Map(places.map(({ host, line, note }): [string, ReactNode] => [host, note === null
+		? <DraftForm noting={noting} draft={noting.draft!} last={line} />
+		: <InlineNote key={note.id} worktree={noting.worktree} note={note} />]));
+	const known = JSON.stringify(hostsByLine(places));
 	const hostsAt = useMemo(() => {
 		const byLine = new Map(JSON.parse(known) as [string, string[]][]);
 		return ({ section, hunk, index }: PlanPlace) => byLine.get(lineKey(section, hunk, index)) ?? [];
@@ -116,7 +102,11 @@ function useNotesUnder(noting: Noting, sections: readonly ShownSection[]) {
 	return { nodes, hostsAt };
 }
 
-const notesEndingAt = (notes: readonly ReviewNote[], line: DiffLine) => notes.filter(note => sameNotedLine(note.lines[note.lines.length - 1]!, line));
+/** Whether a line is marked for a moment, for the note or the review finding whose reference was just chosen. */
+function justShown({ shown, shownRange }: Noting, line: DiffLine, side: DiffSide | null): boolean {
+	if (shown?.lines.some(noted => sameNotedLine(noted, line))) return true;
+	return side !== "old" && inShownRange(line, shownRange);
+}
 
 /** How notes mark each line, as ./DiffView.tsx marks its rows. */
 function toneOf(noting: Noting, sections: readonly ShownSection[]): DiffEditorModel["toneOf"] {
@@ -125,8 +115,7 @@ function toneOf(noting: Noting, sections: readonly ShownSection[]): DiffEditorMo
 		const key = `${section}-${hunk}`;
 		let marks = hunks.get(key);
 		if (marks === undefined) hunks.set(key, marks = hunkMarks(noting, section, hunk, sections[section]!.hunks[hunk]!.lines));
-		const shown = (noting.shown?.lines.some(noted => sameNotedLine(noted, line)) ?? false) || (side !== "old" && inShownRange(line, noting.shownRange));
-		return { noting: marks.chosen(index, side), dragAnchor: marks.anchored(index, side), shown };
+		return { noting: marks.chosen(index, side), dragAnchor: marks.anchored(index, side), shown: justShown(noting, line, side) };
 	};
 }
 
@@ -213,15 +202,14 @@ function handleOf({ editor, drawing, committer }: Mounted, latest: RefObject<Dif
 		editor.dispatch({ effects: EditorView.scrollIntoView(doc.line(Math.min(line + 1, doc.lines)).from, { y: "center" }) });
 		onceDrawn(then);
 	};
-	/** The line of the text that a line of the diff is, is beside, or is drawn above. */
-	const lineOf = ({ section, hunk, index }: PlanPlace): number => {
-		const { plan } = editor.state.field(drawing.drawn);
-		for (const [line, items] of plan.before) if (items.some(item => item.kind === "row" && item.section === section && item.hunk === hunk && (item.old === index || item.new === index))) return line;
-		return Math.max(0, plan.lines.findIndex(line => line !== null && line.section === section && line.hunk === hunk && (line.index === index || line.left === index)));
-	};
+	const lineOf = (place: PlanPlace) => lineBeside(editor.state.field(drawing.drawn).plan, place);
 	return {
 		commit: () => committer.commit(editor),
-		reveal: (place, then) => showLine(lineOf(place), then),
+		revealNote(note, then) {
+			const place = notedPlace(latest.current.sections, note);
+			if (place === null) then();
+			else showLine(lineOf(place), then);
+		},
 		revealMatch(match, then) {
 			const live = liveNow(latest.current, editor);
 			const place = foundPlace(live, match);
@@ -274,22 +262,24 @@ function useMounted(props: DiffEditorProps, places: HostPlaces, measured: RefObj
 	return { host, mounted, slots, baseText };
 }
 
+/** Show the file read again from disk while the editor held the text before, and answer whether anything changed. */
+function showReload(editor: EditorView, before: Text, draft: string, historySlot: Compartment): boolean {
+	const specs = editor.state.doc.eq(before) ? reloadFromDisk(editor.state, draft, historySlot) : null;
+	for (const spec of specs ?? []) editor.dispatch(spec);
+	return specs !== null;
+}
+
 /** The store's text and the switches go into the editor as they change, then what is drawn around it. */
 function useFollows(props: DiffEditorProps, model: DiffEditorModel, { mounted, slots, baseText }: ReturnType<typeof useMounted>) {
 	const { view, text, openGaps } = props;
 	const shownBase = useRef(baseText);
-	const reloaded = useRef(true);
+	const reloaded = useRef(false);
 	useLayoutEffect(() => {
 		const before = shownBase.current;
 		shownBase.current = baseText;
 		const now = mounted.current;
 		if (now === null) return;
-		if (before !== baseText && now.editor.state.doc.eq(before)) {
-			for (const spec of reloadFromDisk(now.editor.state, text.draft, slots.historySlot) ?? []) {
-				now.editor.dispatch(spec);
-				reloaded.current = true;
-			}
-		}
+		if (before !== baseText) reloaded.current ||= showReload(now.editor, before, text.draft, slots.historySlot);
 		followDraft(now.editor, now.link, now.committer);
 	}, [baseText, text.draft]);
 	useLayoutEffect(() => {
@@ -301,69 +291,20 @@ function useFollows(props: DiffEditorProps, model: DiffEditorModel, { mounted, s
 		const { editor, drawing } = now;
 		const before = editor.state.field(drawing.drawn);
 		keepingFocus(editor, () => editor.dispatch({ effects: showModel.of(model) }));
-		const { plan } = editor.state.field(drawing.drawn);
-		// The text read again from disk folds as a diff opened does; an edit saved here leaves what showed.
-		const seen = before.model.input.sections === model.input.sections || reloaded.current ? plan.closed : before.plan.closed;
-		reloaded.current = false;
 		const caret = editor.hasFocus ? editor.state.doc.lineAt(editor.state.selection.main.head).number - 1 : null;
-		const open = [...plan.forced, ...gapsToShow(seen, plan.closed, caret)];
+		const open = gapsAfter(before, editor.state.field(drawing.drawn), { reloaded: reloaded.current, caret });
+		reloaded.current = false;
 		if (open.length > 0) openGaps(open);
 	}, [model]);
 }
 
 /** Do `change`, and give the keyboard back to the line number that had it, should its element be drawn anew. */
 function keepingFocus(editor: EditorView, change: () => void) {
-	const active = document.activeElement;
-	const line = active instanceof HTMLElement && editor.dom.contains(active) ? active.dataset.line : undefined;
+	const active = editor.dom.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
 	change();
-	if (line !== undefined && document.activeElement !== active) editor.dom.querySelector<HTMLElement>(`[data-line="${line}"]`)?.focus({ preventScroll: true });
-}
-
-/** The line a number button names. */
-function targetPlace(button: HTMLElement) {
-	const [section, hunk, line] = button.dataset.line!.split("-").map(Number) as [number, number, number];
-	return { section, hunk, line, side: button.dataset.side === "old" || button.dataset.side === "new" ? button.dataset.side : null } as const;
-}
-
-const numberButton = (target: EventTarget) => target instanceof Element ? target.closest<HTMLElement>(".diff-note-target") : null;
-
-/** The clicks, drags, and keys of the line numbers and the rows of unchanged lines, heard around the editor. */
-function hostHandlers({ noting, sections }: DiffEditorProps) {
-	const linesOf = ({ section, hunk }: { section: number; hunk: number }) => sections[section]!.hunks[hunk]!.lines;
-	return {
-		onPointerDown(event: PointerEvent<HTMLElement>) {
-			const button = numberButton(event.target);
-			if (button === null || event.button !== 0 || event.shiftKey || !onPlus(event.target)) return;
-			const place = targetPlace(button);
-			noting.startDrag(event, place.section, linesOf(place), place.hunk, place.line, place.side);
-		},
-		onPointerMove: noting.moveDrag,
-		onPointerUp: noting.endDrag,
-		onPointerCancel: noting.cancelDrag,
-		onLostPointerCapture: noting.cancelDrag,
-		onClick(event: MouseEvent<HTMLElement>) {
-			const gap = event.target instanceof Element ? event.target.closest<HTMLElement>(".diff-gap") : null;
-			if (gap !== null) {
-				const from = Number(gap.dataset.gap);
-				const hunk = sections[0]!.hunks.findIndex(({ unchanged }) => unchanged?.from === from);
-				return noting.expand(from, 0, hunk);
-			}
-			const button = numberButton(event.target);
-			if (button === null || noting.afterDrag()) return;
-			const place = targetPlace(button);
-			noting.choose(place.section, linesOf(place), place.hunk, place.line, event.shiftKey, place.side);
-		},
-		onKeyDown(event: KeyboardEvent<HTMLElement>) {
-			const button = numberButton(event.target);
-			if (button === null) return;
-			if (stepLineTarget(button, event.key, event.altKey)) event.preventDefault();
-			else if (event.key === "Enter" && event.shiftKey) {
-				event.preventDefault();
-				const place = targetPlace(button);
-				noting.choose(place.section, linesOf(place), place.hunk, place.line, true, place.side);
-			}
-		},
-	};
+	if (active === document.activeElement) return;
+	const line = active?.dataset.line;
+	if (line !== undefined) editor.dom.querySelector<HTMLElement>(`[data-line="${line}"]`)?.focus({ preventScroll: true });
 }
 
 /**

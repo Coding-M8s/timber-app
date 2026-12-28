@@ -57,10 +57,12 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a diff's 
 		await page.evaluate(`(async () => {
 			const repository = ${STORE}.getState().repositories[0];
 			const feature = repository.worktrees[1];
-			${ENGINE}.setFileChanges(feature.path, [{ change: { area: "unstaged", kind: "modified", path: ${JSON.stringify(PATH)}, previousPath: null }, patch: ${JSON.stringify(PATCH)} }]);
+			${ENGINE}.setFileChanges(feature.path, [{ change: { area: "base", kind: "modified", path: ${JSON.stringify(PATH)}, previousPath: null }, patch: ${JSON.stringify(PATCH)} }]);
 			${STORE}.select(feature.id);
 			${STORE}.showSidePanel("changes");
 			await ${STORE}.readChanges(repository.path, feature.id);
+			// Read-only there, so every line is drawn; under Uncommitted the diff is edited (./diff-edit-browser.test.ts).
+			await ${STORE}.compareChanges("base");
 		})()`);
 		await page.until(`[...document.querySelectorAll(".change-file")].some(button => button.title === ${JSON.stringify(PATH)})`, "the file was listed");
 		await page.evaluate(`[...document.querySelectorAll(".change-file")].find(button => button.title === ${JSON.stringify(PATH)}).click()`);

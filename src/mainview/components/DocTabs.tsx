@@ -4,10 +4,11 @@ import type { Repository, Worktree } from "../../shared/model";
 import type { FileOpensIn } from "../../shared/preferences";
 import { diffTabLabel, diffTabTitle } from "../changes-panel-format";
 import { commitDiffTabTitle } from "../commit-graph-format";
+import { openFileAt } from "../diff-draft";
 import { fileTabLabel, fileTabTitle, hasUnsavedEdits } from "../file-view-format";
 import { iconFor } from "../file-icons";
 import { useAppState, useStore } from "../store/react";
-import { type DocTab, docId } from "../store/state";
+import { type AppState, type DiffTab as DiffTabState, type DocTab, docId } from "../store/state";
 import type { AppStore } from "../store/store";
 import { sessionChipId } from "../terminal-format";
 import { middleClickCloses, onChipKey } from "./chip-events";
@@ -28,14 +29,19 @@ export function closeDoc(store: AppStore, doc: DocTab): void {
 	else store.closeDiff(doc.diff.id);
 }
 
-/** What a file or diff tab's chip says: its name, whether it is a preview, unsaved, and its tooltip. */
-export function docChipLook(doc: DocTab): { name: string; title: string; preview: boolean; unsaved: boolean; diff: boolean } {
+/** What a file or diff tab's chip says: its name, whether it is a preview, unsaved, and its tooltip. A diff the file is edited in is unsaved with it. */
+export function docChipLook(doc: DocTab, files: AppState["files"]): { name: string; title: string; preview: boolean; unsaved: boolean; diff: boolean } {
 	if (doc.kind === "file") {
 		const { view } = doc;
 		return { name: fileTabLabel(view), title: fileTabTitle(view), preview: view.preview, unsaved: hasUnsavedEdits(view), diff: false };
 	}
 	if (doc.kind === "commit") return { name: diffTabLabel(doc.diff.file), title: commitDiffTabTitle(doc.diff), preview: doc.diff.preview, unsaved: false, diff: true };
-	return { name: diffTabLabel(doc.diff.file), title: diffTabTitle(doc.diff.file), preview: doc.diff.preview, unsaved: false, diff: true };
+	return { name: diffTabLabel(doc.diff.file), title: diffTabTitle(doc.diff.file), preview: doc.diff.preview, unsaved: doc.diff.file.area !== "base" && diffUnsaved(files, doc.diff), diff: true };
+}
+
+function diffUnsaved(files: AppState["files"], tab: DiffTabState): boolean {
+	const view = openFileAt(files, tab.worktree, tab.file.path);
+	return view !== null && hasUnsavedEdits(view);
 }
 
 /** What a preview's tooltip says of it: the next single click replaces it, unless each file opens in a tab of its own (issue 910). */
@@ -64,8 +70,9 @@ function docMenuItems(id: string) {
 export function DocChip({ doc, selected, ids, onMenu }: { doc: DocTab; selected: boolean; ids: readonly string[]; onMenu: (name: string) => void }) {
 	const store = useStore();
 	const id = docId(doc);
-	const look = docChipLook(doc);
-	const opensIn = useAppState().preferences.fileOpensIn;
+	const state = useAppState();
+	const look = docChipLook(doc, state.files);
+	const opensIn = state.preferences.fileOpensIn;
 	const descriptionId = useId();
 	const [menuAt, setMenuAt] = useState<{ left: number; top: number } | null>(null);
 	const close = () => closeDoc(store, doc);

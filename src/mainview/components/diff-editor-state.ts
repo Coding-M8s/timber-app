@@ -5,8 +5,7 @@ import type { DiffLine } from "../../shared/file-changes";
 import { type ClosedLines, type DiffPlan, type FoundPlace, type PlanInput, type PlanItem, type PlanPlace, planDiff } from "../diff-plan";
 import { lineMatches } from "../diff-search";
 import { describeUnchangedLines } from "../diff-unchanged";
-import type { LineMarks } from "./DiffNoting";
-import { lineTone } from "./DiffNoting";
+import { type LineMarks, lineTone } from "./DiffNoting";
 import type { DiffMarks } from "./DiffText";
 import type { TabStop } from "./diff-view-parts";
 import { GapWidget, HeaderWidget, type HostPlaces, HostWidget, leadOf, rowsOf } from "./diff-editor-rows";
@@ -79,6 +78,7 @@ function draw(model: DiffEditorModel, doc: Text, places: HostPlaces, plan = plan
 	return { model, plan, blocks: Decoration.set([...blocks, ...hidden], true), hidden: Decoration.set(hidden) };
 }
 
+/** Before the window gave the editor anything to draw. */
 const NO_MODEL: DiffEditorModel = {
 	input: { sections: [], base: [], layout: "unified", hostsAt: () => [] },
 	marks: { colors: null, words: [] },
@@ -113,6 +113,22 @@ function textMarks({ model, plan }: Drawn, at: number, from: number, text: strin
 	return marks;
 }
 
+/** Lines `first` to `last` of the text, each with its numbers and its background, and apart from them the marks in its text. */
+export function drawnLines(value: Drawn, doc: Text, first: number, last: number): { lines: DecorationSet; marks: DecorationSet } {
+	const lines: Range<Decoration>[] = [];
+	const marks: Range<Decoration>[] = [];
+	for (let number = first; number <= last; number++) {
+		const planned = value.plan.lines[number - 1];
+		if (planned == null) continue;
+		const { from, text } = doc.line(number);
+		const attributes: Record<string, string> = { class: lineClass(value, number - 1) };
+		if (value.model.input.layout === "split") attributes["data-side"] = "new";
+		lines.push(Decoration.line({ attributes }).range(from), Decoration.widget({ widget: leadOf(value.model, planned, number - 1), side: -1 }).range(from));
+		marks.push(...textMarks(value, number - 1, from, text));
+	}
+	return { lines: Decoration.set(lines, true), marks: Decoration.set(marks, true) };
+}
+
 /** What draws the diff around the text, and keeps the lines not shown as they are. */
 export interface DiffDrawing {
 	extension: Extension;
@@ -138,31 +154,25 @@ export function diffDrawing({ places, onOpen }: {
 		],
 	});
 
-	/** The lines on screen, each with its numbers, its background, and the marks in its text. */
-	const visibleLines = (view: EditorView): DecorationSet => {
+	const visibleLines = (view: EditorView) => {
 		const { doc } = view.state;
-		const value = view.state.field(drawn);
-		const ranges: Range<Decoration>[] = [];
-		const last = doc.lineAt(view.viewport.to).number;
-		for (let number = doc.lineAt(view.viewport.from).number; number <= last; number++) {
-			const planned = value.plan.lines[number - 1];
-			if (planned == null) continue;
-			const { from, text } = doc.line(number);
-			const attributes: Record<string, string> = { class: lineClass(value, number - 1) };
-			if (value.model.input.layout === "split") attributes["data-side"] = "new";
-			ranges.push(Decoration.line({ attributes }).range(from), Decoration.widget({ widget: leadOf(value.model, planned, number - 1), side: -1 }).range(from), ...textMarks(value, number - 1, from, text));
-		}
-		return Decoration.set(ranges, true);
+		return drawnLines(view.state.field(drawn), doc, doc.lineAt(view.viewport.from).number, doc.lineAt(view.viewport.to).number);
 	};
-	const lines = ViewPlugin.fromClass(class {
-		decorations: DecorationSet;
+	const visible = ViewPlugin.fromClass(class {
+		drawn: ReturnType<typeof visibleLines>;
 		constructor(view: EditorView) {
-			this.decorations = visibleLines(view);
+			this.drawn = visibleLines(view);
 		}
 		update(update: ViewUpdate) {
-			if (update.docChanged || update.viewportChanged || update.startState.field(drawn) !== update.state.field(drawn)) this.decorations = visibleLines(update.view);
+			if (update.docChanged || update.viewportChanged || update.startState.field(drawn) !== update.state.field(drawn)) this.drawn = visibleLines(update.view);
 		}
-	}, { decorations: plugin => plugin.decorations });
+	}, {
+		provide: plugin => [
+			Prec.highest(EditorView.decorations.of(view => view.plugin(plugin)?.drawn.lines ?? Decoration.none)),
+			// The lowest go around the rest, so a mark holds its code's colors in one piece.
+			Prec.lowest(EditorView.decorations.of(view => view.plugin(plugin)?.drawn.marks ?? Decoration.none)),
+		],
+	});
 
 	// An edit that reaches lines not shown changes nothing: they show instead.
 	const guard = EditorState.transactionFilter.of(transaction => {
@@ -173,7 +183,7 @@ export function diffDrawing({ places, onOpen }: {
 		return [];
 	});
 
-	return { drawn, extension: [drawn, Prec.highest(lines), guard] };
+	return { drawn, extension: [drawn, visible, guard] };
 }
 
 /** The gaps an edit changes or touches. */
@@ -189,11 +199,21 @@ function reachedGaps(transaction: Transaction, closed: readonly ClosedLines[]): 
 	return reached;
 }
 
+/** The gaps to show once a new model is drawn: those the plan could not close, and what showed `before`. */
+export function gapsAfter(before: Pick<Drawn, "model" | "plan">, now: Pick<Drawn, "model" | "plan">, { reloaded, caret }: {
+	/** The text was read again from disk just now, which folds as a diff opened does; an edit saved here leaves what showed. */
+	reloaded: boolean;
+	caret: number | null;
+}): number[] {
+	const fresh = reloaded || before.model === NO_MODEL || before.model.input.sections === now.model.input.sections;
+	return [...now.plan.forced, ...gapsToShow(fresh ? now.plan.closed : before.plan.closed, now.plan.closed, caret)];
+}
+
 /**
  * The gaps to show once the diff was read again: those whose lines all
  * showed before, so what a person had in front of them does not fold away,
  * and the one with the caret in it.
  */
-export function gapsToShow(before: readonly ClosedLines[], after: readonly ClosedLines[], caretLine: number | null): number[] {
+function gapsToShow(before: readonly ClosedLines[], after: readonly ClosedLines[], caretLine: number | null): number[] {
 	return after.filter(gap => (caretLine !== null && caretLine >= gap.from && caretLine <= gap.to) || !before.some(old => old.from <= gap.to && old.to >= gap.from)).map(gap => gap.gap);
 }

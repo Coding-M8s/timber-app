@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type RefObject, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { DiffLayout } from "../../shared/layout";
-import { type DiffMatch, FIND_BAR, type ShownDiff, currentMatch, diffFindKey, diffMatches, foundByLine, inTextField, initialFind, reduceFind, selectedText, shownEvent } from "../diff-search";
+import type { DiffEditorHandle } from "./DiffEditor";
+import { type DiffMatch, FIND_BAR, type ShownDiff, currentMatch, diffFindKey, diffMatches, foundByLine, inDiffText, inTextField, initialFind, reduceFind, selectedText, shownEvent } from "../diff-search";
 import { onScreen } from "../on-screen";
 import type { AppStore } from "../store/store";
 import { describeMatches } from "../text-editor-format";
@@ -46,13 +47,15 @@ function useAfterDraw(asked: number, then: () => void) {
  * keyboard; again from the field, it selects the field's text. Closing gives
  * the keyboard back to where it was in the diff, or to the diff's lines.
  */
-export function useDiffFind({ store, shown, layout, section, body }: {
+export function useDiffFind({ store, shown, layout, section, body, editor }: {
 	store: AppStore;
 	/** The diff shown: another file or comparison starts with no match stepped to, other lines keep it. */
 	shown: ShownDiff;
 	layout: DiffLayout;
 	section: RefObject<HTMLElement | null>;
 	body: RefObject<HTMLDivElement | null>;
+	/** The diff's text editor while it is edited, which draws only the lines in view. */
+	editor?: RefObject<DiffEditorHandle | null>;
 }): DiffFind {
 	const [find, dispatch] = useReducer(reduceFind<HTMLElement>, shown, initialFind<HTMLElement>);
 	// Told while drawing, so no frame shows another diff with the old match stepped to. `shownEvent` is null once the session is over
@@ -74,7 +77,7 @@ export function useDiffFind({ store, shown, layout, section, body }: {
 		};
 		const onKey = (event: globalThis.KeyboardEvent) => {
 			const state = store.getState();
-			const action = diffFindKey(event, state, onScreen(state), { inFindBar: inFindBar(event.target), inTextField: inTextField(event.target) });
+			const action = diffFindKey(event, state, onScreen(state), { inFindBar: inFindBar(event.target), inTextField: inTextField(event.target) && !inDiffText(event.target) });
 			if (action === null) return;
 			event.preventDefault();
 			if (action === "open") openFind();
@@ -89,7 +92,12 @@ export function useDiffFind({ store, shown, layout, section, body }: {
 		field.current?.select();
 	});
 	// Only a step scrolls: the diff read again leaves the lines where they are.
-	useAfterDraw(scrollAsked, () => body.current?.querySelector(".diff-match.current")?.scrollIntoView({ block: "nearest", inline: "nearest" }));
+	useAfterDraw(scrollAsked, () => {
+		const show = () => body.current?.querySelector(".diff-match.current")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+		const match = matches[current];
+		if (editor?.current && match !== undefined) editor.current.revealMatch(match, show);
+		else show();
+	});
 
 	return {
 		open: find.open,

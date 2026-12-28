@@ -17,6 +17,11 @@ const OPEN = `${STORE}.getState().diffs[${STORE}.getState().shownDocs[${STORE}.g
 const FOCUSED = `(() => { const at = document.activeElement; return at ? (at.getAttribute("aria-label") ?? at.getAttribute("placeholder") ?? at.textContent) : null; })()`;
 const STEPPED = `[...document.querySelectorAll('.visually-hidden[role="status"]')].map(status => status.textContent).join("|")`;
 
+/** The lines after the last hunk of src/spread.ts, once shown. */
+const AFTER_LAST = `[...document.querySelectorAll(".cm-line")].filter(line => Number(/line([0-9]+) = [0-9]+;$/.exec(line.textContent)?.[1]) >= 28)`;
+/** A line's numbers and texts in the order drawn: its own text comes last. */
+const CELLS = `(line => { const lead = line.querySelector(".diff-lead"); return [...[...lead.querySelectorAll(".diff-number, .diff-text")].map(cell => cell.textContent), line.textContent.slice(lead.textContent.length)]; })`;
+
 describe.skipIf(browserPath === null || process.platform === "win32")("the review helpers in a real browser", () => {
 	let page: BrowserPage;
 
@@ -50,8 +55,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the revie
 		await page.press("Enter");
 		await page.until(`![...document.querySelectorAll(".diff-gap")].some(row => row.textContent === "Show 11 unchanged lines")`, "the gap opened");
 		await page.until(`document.activeElement?.getAttribute("aria-label") === "Add a note on line 10"`, "the keyboard went to line 10");
-		const texts = await page.evaluate<string[]>(`[...document.querySelectorAll('[data-hunk="0-2"] > .diff-line .diff-number')].map(cell => cell.textContent)`);
-		expect(texts.slice(0, 4)).toEqual(["10", "10", "11", "11"]);
+		const texts = await page.evaluate<string[]>(`[...[...document.querySelectorAll(".cm-line")].find(line => line.textContent.includes("line10 ")).querySelectorAll(".diff-number")].map(cell => cell.textContent)`);
+		expect(texts).toEqual(["10", "10"]);
 		await page.press("ArrowDown");
 		expect(await page.evaluate<string>(FOCUSED)).toBe("Add a note on line 11");
 		await page.press("Enter");
@@ -62,14 +67,14 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the revie
 		await page.click('.change-file[title="src/spread.ts"]');
 		await page.until(`[...document.querySelectorAll(".diff-gap")].some(row => row.textContent === "Show 13 unchanged lines")`, "the row after the last hunk showed");
 		await page.evaluate(`[...document.querySelectorAll(".diff-gap")].find(row => row.textContent === "Show 13 unchanged lines").click()`);
-		await page.until(`document.querySelectorAll('[data-hunk="0-4"] > .diff-line').length === 13`, "the lines after the last hunk showed");
-		const unified = await page.evaluate<string[][]>(`[...document.querySelectorAll('[data-hunk="0-4"] > .diff-line')].map(row => [...row.querySelectorAll(".diff-number, .diff-text")].map(cell => cell.textContent))`);
+		await page.until(`${AFTER_LAST}.length === 13`, "the lines after the last hunk showed");
+		const unified = await page.evaluate<string[][]>(`${AFTER_LAST}.map(${CELLS})`);
 		expect(unified[0]).toEqual(["28", "28", "export const line28 = 28;"]);
 		expect(unified.at(-1)).toEqual(["40", "40", "export const line40 = 40;"]);
 		await page.evaluate(`${STORE}.chooseDiffLayout("split")`);
 		try {
-			await page.until(`document.querySelectorAll('[data-hunk="0-4"] > .diff-split-row').length === 13`, "the lines after the last hunk showed in Split");
-			const split = await page.evaluate<string[]>(`[...document.querySelector('[data-hunk="0-4"] > .diff-split-row').querySelectorAll(".diff-number, .diff-text")].map(cell => cell.textContent)`);
+			await page.until(`document.querySelector('.diff-text-editor[data-layout="split"]') !== null && ${AFTER_LAST}.length === 13`, "the lines after the last hunk showed in Split");
+			const split = await page.evaluate<string[]>(`(${CELLS})(${AFTER_LAST}[0])`);
 			expect(split).toEqual(["28", "export const line28 = 28;", "28", "export const line28 = 28;"]);
 		} finally {
 			await page.evaluate(`${STORE}.chooseDiffLayout("unified")`);

@@ -220,7 +220,9 @@ describe("the diff tab", () => {
 	});
 
 	test("choosing a note's reference opens its file's diff and marks its lines", async () => {
-		const { store } = await startedStore();
+		const { engine, store } = await startedStore();
+		// The file on disk is not the diff's, so its lines are drawn read-only, in the markup.
+		engine.setFileChanges(FEATURE.path, [{ ...mock(file("src/a.ts")), text: "saved meanwhile\n" }]);
 		store.toggleSidePanel("changes");
 		await store.readChanges(TIMBER, FEATURE.id);
 		await store.selectChangedFile(file("src/a.ts"));

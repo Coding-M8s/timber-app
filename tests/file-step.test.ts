@@ -42,7 +42,8 @@ async function open(store: Store, path: string, how: { sticky?: boolean; listed?
 }
 
 const shown = (store: Store) => store.getState().files[store.getState().shownDocs[FEATURE.id] ?? ""]!;
-const tabs = (store: Store) => Object.values(store.getState().files).map(view => `${view.path}${view.preview ? " (preview)" : ""}`);
+/** The file tabs, not a file open only in its diff. */
+const tabs = (store: Store) => Object.values(store.getState().files).filter(view => view.diffOnly !== true).map(view => `${view.path}${view.preview ? " (preview)" : ""}`);
 async function step(store: Store, by: 1 | -1) {
 	store.stepFile(shown(store).id, by);
 	await settle();

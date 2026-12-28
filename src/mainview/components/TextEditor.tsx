@@ -178,7 +178,7 @@ function mountEditor(parent: HTMLElement, setup: EditorSetup): () => void {
  * and the editor's. A save changes the file to the editor's own text, which is left as it is. Before the place a link
  * asks for, so a link that lands with new text goes to its line in the new text.
  */
-function useReloadFromDisk(view: EditorView | null, baseText: Text, draft: string, historySlot: Compartment) {
+function useReloadFromDisk(view: EditorView | null, baseText: Text, draft: string, historySlot: Compartment, followNow: RefObject<() => void>) {
 	// The file as read that the editor's text was last measured against, to tell when it was read again with new text.
 	const shownBase = useRef(baseText);
 	useLayoutEffect(() => {
@@ -192,6 +192,8 @@ function useReloadFromDisk(view: EditorView | null, baseText: Text, draft: strin
 		view.scrollDOM.scrollTop = scrollTop;
 		view.scrollDOM.scrollLeft = scrollLeft;
 	}, [baseText, view]);
+	// Then the draft another editor of the file changed, such as its diff's.
+	useLayoutEffect(() => followNow.current(), [draft]);
 }
 
 /** The place a link asks for, the read-only switch, and the search field taking the keyboard, as they change. */
@@ -432,8 +434,7 @@ export function TextEditor({ tab, path, draft, base, editable, saving, font, goT
 		return mountEditor(parent, { store, worktreeId: tab.worktree, fileId: tab.id, path, draft, editable, saving, ...shown, ...handles, ...slots });
 		// Made once as the editor appears: later drafts come from this editor itself.
 	}, []);
-	useReloadFromDisk(view, handles.baseText, draft, slots.historySlot);
-	useLayoutEffect(() => handles.followNow.current(), [draft]);
+	useReloadFromDisk(view, handles.baseText, draft, slots.historySlot, handles.followNow);
 	useEditorFollows({ store, fileId: tab.id, view, goTo, readOnly: slots.readOnly, editable, saving, panel, field, fieldTakesKeyboard });
 
 	return (

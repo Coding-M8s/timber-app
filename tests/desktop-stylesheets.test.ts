@@ -13,7 +13,7 @@ import { cssText, DESKTOP_STYLES, importsOf } from "./support/desktop-styles";
 const MAINVIEW = join(import.meta.dir, "..", "src/mainview");
 
 /** The files imported without a layer, because they restyle a library's own styles, which are not in a layer either. */
-const UNLAYERED = ["components/codemirror.css", "components/diff-words.css", "components/terminal-xterm.css"];
+const UNLAYERED = ["components/DiffEditor.css", "components/codemirror.css", "components/diff-words.css", "components/terminal-xterm.css"];
 
 const at = (file: string) => relative(MAINVIEW, file).replaceAll("\\", "/");
 

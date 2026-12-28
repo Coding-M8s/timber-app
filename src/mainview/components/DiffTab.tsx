@@ -6,11 +6,12 @@ import { reviewButtonLabel, takesFileStepKey } from "../changes-panel-format";
 import { changesSectionShown } from "../changes-sections-format";
 import { onScreen } from "../on-screen";
 import { useAppState, useStore } from "../store/react";
-import { type DiffTab as DiffTabState, changesPanelShown, fileViewed } from "../store/state";
+import { type AppState, type ChangesView, type DiffTab as DiffTabState, changesPanelShown, fileViewed } from "../store/state";
 import type { AppStore } from "../store/store";
 import { StepButtons } from "./StepButtons";
 import { FOLDER_MISSING_CHANGES } from "./ChangesList";
 import { DiffLayoutSwitch, DiffView } from "./DiffView";
+import { holdsDraft } from "../diff-draft";
 import { inTextField } from "../diff-search";
 import { showSidePanel } from "./SidePanel";
 
@@ -106,8 +107,34 @@ function shownFile(tab: { file: FileChangeTarget } | undefined, files: readonly 
 	return files?.find(candidate => sameFileChange(candidate, tab.file));
 }
 
+/** A tab's file that left the list, as committed or put back meanwhile, while the tab holds unsaved edits of it, so they stay in reach. */
+function heldFile(state: AppState, tab: DiffTabState, view: ChangesView | null): FileChange | undefined {
+	if (!view?.files || !holdsDraft(state.files, tab)) return undefined;
+	return { ...tab.file, kind: tab.file.area === "untracked" ? "untracked" : "modified", added: null, removed: null, version: "" };
+}
+
+function folderMissing() {
+	return (
+		<div className="empty">
+			<p className="empty-title">No changes to show</p>
+			<p className="empty-text">{FOLDER_MISSING_CHANGES}</p>
+		</div>
+	);
+}
+
+/** The file a tab shows, and whether it left the list. */
+function tabFile(state: AppState, tab: DiffTabState, view: ChangesView | null): { file: FileChange | undefined; unlisted: boolean } {
+	const listed = shownFile(tab, view?.files);
+	return { file: listed ?? heldFile(state, tab, view), unlisted: listed === undefined };
+}
+
+/** Whether the diff that was read is this tab's. */
+const readFor = (view: ChangesView, tab: DiffTabState) => view.selected !== null && sameFileChange(view.selected, tab.file);
+
 /** A diff tab shown in another pane while another diff tab's diff is read: one diff is read at a time. */
-function otherDiffShows(store: AppStore, tab: DiffTabState) {
+function otherDiffShows(store: AppStore, tab: DiffTabState, shownDoc: string | undefined) {
+	// The shown tab's own diff is on its way.
+	if (shownDoc === tab.id) return notReady(null);
 	return (
 		<div className="empty">
 			<p className="empty-title">{tab.file.path}</p>
@@ -134,18 +161,11 @@ export function DiffTab({ repository, worktree, tab }: { repository: Repository;
 	const [onStep] = useState(() => (by: 1 | -1) => void step(store, by).then(setStepped));
 	const view = state.changes?.worktree === worktree.id ? state.changes : null;
 
-	if (!worktree.pathExists) {
-		return (
-			<div className="empty">
-				<p className="empty-title">No changes to show</p>
-				<p className="empty-text">{FOLDER_MISSING_CHANGES}</p>
-			</div>
-		);
-	}
-	const file = shownFile(tab, view?.files);
+	if (!worktree.pathExists) return folderMissing();
+	const { file, unlisted } = tabFile(state, tab, view);
 	if (!view || !file) return notReady(view?.problem);
 	// The diff read is another tab's: this one asks to be shown first.
-	if (view.selected === null || !sameFileChange(view.selected, tab.file)) return state.shownDocs[worktree.id] === tab.id ? notReady(null) : otherDiffShows(store, tab);
+	if (!unlisted && !readFor(view, tab)) return otherDiffShows(store, tab, state.shownDocs[worktree.id]);
 	const review = reviewButton(store, state.reviews[worktree.id]?.length ?? 0, changesPanelShown(state), changesSectionShown(state, "review"));
 	const several = filterFiles(view.files ?? [], state.changeFilters[worktree.id] ?? "").length > 1;
 	const steps = stepButtons(several, onStep);
@@ -158,12 +178,14 @@ export function DiffTab({ repository, worktree, tab }: { repository: Repository;
 				worktree={worktree}
 				view={view}
 				file={file}
+				tab={tab}
+				unlisted={unlisted}
 				layout={state.layout.diffLayout}
 				steps={steps}
 				review={review}
 				viewed={(
 					<>
-						<ViewedBox worktree={worktree.id} file={file} compared={view.compared} onToggle={() => void toggle(store, file).then(setStepped)} />
+						{!unlisted && <ViewedBox worktree={worktree.id} file={file} compared={view.compared} onToggle={() => void toggle(store, file).then(setStepped)} />}
 						<DiffLayoutSwitch />
 					</>
 				)}

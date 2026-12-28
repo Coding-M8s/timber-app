@@ -289,8 +289,11 @@ describe("the review helpers in the store and the diff tab", () => {
 	});
 
 	test("a diff with unchanged lines between hunks shows a row for each gap, and a note on an unchanged line shows its gap and is not outdated", async () => {
-		const spread = sampleSpreadEdit("src/spread.ts", 40, [6, 24]);
+		const sample = sampleSpreadEdit("src/spread.ts", 40, [6, 24]);
+		// Compared with the base, where the diff is read-only and its lines are in the markup.
+		const spread: MockFileChange = { ...sample, change: { ...sample.change, area: "base" } };
 		const { store, repository, worktree } = await opened([spread, ...FILES()]);
+		await store.compareChanges("base");
 		const file = store.getState().changes!.files!.find(candidate => candidate.path === "src/spread.ts")!;
 		await store.selectChangedFile(file);
 		expect(store.getState().changes!.unchanged).toEqual(fileLines(spread.text!));
@@ -301,7 +304,7 @@ describe("the review helpers in the store and the diff tab", () => {
 		// A note on line 15, one of the unchanged lines.
 		const filled = fillUnchanged(store.getState().changes!.diff!.outcome === "read" ? (store.getState().changes!.diff as { diff: FileDiff }).diff : { kind: "unchanged" }, store.getState().changes!.unchanged);
 		const line15 = filled.kind === "text" ? filled.sections[0]!.hunks.flatMap(hunk => hunk.lines).find(line => line.newLine === 15)! : null;
-		expect(store.addReviewNote(worktree.id, { comparison: "uncommitted", file, lines: [{ kind: "context", text: line15!.text, oldLine: 15, newLine: 15 }], text: "Why 15?" })).toBeNull();
+		expect(store.addReviewNote(worktree.id, { comparison: "base", file, lines: [{ kind: "context", text: line15!.text, oldLine: 15, newLine: 15 }], text: "Why 15?" })).toBeNull();
 		markup = render(store);
 		expect(markup).not.toContain(">Show 11 unchanged lines</button>");
 		expect(markup).toContain('aria-label="Add a note on line 15"');
@@ -316,7 +319,7 @@ describe("the review helpers in the store and the diff tab", () => {
 		// A note on line 33, after the last hunk, opens that gap by itself, in Unified and in Split, and is not outdated either.
 		const line33 = filled.kind === "text" ? filled.sections[0]!.hunks.flatMap(hunk => hunk.lines).find(line => line.newLine === 33)! : null;
 		expect(line33).toEqual({ kind: "context", text: "export const line33 = 33;", oldLine: 33, newLine: 33 });
-		expect(store.addReviewNote(worktree.id, { comparison: "uncommitted", file, lines: [{ kind: "context", text: line33!.text, oldLine: 33, newLine: 33 }], text: "Why 33?" })).toBeNull();
+		expect(store.addReviewNote(worktree.id, { comparison: "base", file, lines: [{ kind: "context", text: line33!.text, oldLine: 33, newLine: 33 }], text: "Why 33?" })).toBeNull();
 		markup = render(store);
 		expect(markup).not.toContain(">Show 13 unchanged lines</button>");
 		expect(markup).toContain('<div class="diff-hunk unchanged" data-hunk="0-4">');
@@ -332,12 +335,13 @@ describe("the review helpers in the store and the diff tab", () => {
 		expect(await store.prepareReview(worktree.id)).toContain("Why 33?");
 	});
 
-	test("a staged file edited again on disk offers no unchanged lines, and reading it outdates no note", async () => {
+	test("what is staged alone of a file edited again on disk offers no unchanged lines, and reading it outdates no note", async () => {
 		const spread = sampleSpreadEdit("src/spread.ts", 40, [6, 24]);
 		const staged: MockFileChange = { ...spread, change: { ...spread.change, area: "staged" } };
 		const { store } = await opened([staged, { change: change("src/spread.ts"), patch: samplePatch("src/spread.ts") }]);
 		const file = store.getState().changes!.files!.find(candidate => candidate.area === "staged")!;
 		await store.selectChangedFile(file);
+		await store.showStagedOnly(Object.keys(store.getState().diffs)[0]!, true);
 		expect(store.getState().changes!.unchanged).toBeNull();
 		expect(render(store)).not.toContain("unchanged lines</button>");
 	});

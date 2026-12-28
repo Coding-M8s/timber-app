@@ -241,44 +241,68 @@ export interface LiveDiff {
 /** Names a line of a hunk. */
 export const lineKey = (section: number, hunk: number, index: number) => `${section}-${hunk}-${index}`;
 
+/** The line of the text that a line of the diff is, is beside, or is drawn above. */
+export function lineBeside(plan: DiffPlan, { section, hunk, index }: PlanPlace): number {
+	const here = (item: { section: number; hunk: number }) => item.section === section && item.hunk === hunk;
+	const rowOf = (item: PlanItem) => item.kind === "row" && here(item) && [item.old, item.new].includes(index);
+	for (const [line, items] of plan.before) if (items.some(rowOf)) return line;
+	return Math.max(0, plan.lines.findIndex(line => line !== null && here(line) && [line.index, line.left].includes(index)));
+}
+
+/** Gathers the lines of `LiveDiff`, hunk by hunk. */
+class LiveDraft {
+	readonly hunks = new Map<string, DiffLine[]>();
+	readonly docLine = new Map<string, number>();
+	readonly liveIndex = new Map<string, number>();
+	constructor(readonly sections: readonly ShownSection[]) {}
+
+	/** Add a line to a hunk, and answer its index there. */
+	push(section: number, hunk: number, line: DiffLine): number {
+		const key = `${section}-${hunk}`;
+		const lines = this.hunks.get(key) ?? [];
+		this.hunks.set(key, lines);
+		return lines.push(line) - 1;
+	}
+
+	/** Add a line only the diff has; with `removed`, a kept line whose right side was edited. */
+	fromDiff(section: number, hunk: number, index: number, removed = false): void {
+		const line = this.sections[section]!.hunks[hunk]!.lines[index]!;
+		const live = this.push(section, hunk, removed ? { ...line, kind: "removed", newLine: null } : line);
+		this.liveIndex.set(lineKey(section, hunk, index), live);
+	}
+
+	/** Add the rows drawn above a line of the text. */
+	rows(items: readonly PlanItem[]): void {
+		for (const item of items) {
+			if (item.kind !== "row") continue;
+			for (const index of new Set([item.old, item.new])) if (index !== null) this.fromDiff(item.section, item.hunk, index);
+		}
+	}
+
+	/** Add line `at` of the text, after its left side when that is another line now. */
+	text(line: PlanLine, at: number, text: string, split: boolean): void {
+		const { section, hunk, left } = line;
+		const edited = split && left !== null && (line.kind !== "context" || !line.same);
+		if (edited) this.fromDiff(section, hunk, left, true);
+		const live = this.push(section, hunk, { kind: edited ? "added" : line.kind, text, oldLine: line.oldLine, newLine: at + 1 });
+		this.docLine.set(lineKey(section, hunk, live), at);
+		if (!edited && left !== null) this.liveIndex.set(lineKey(section, hunk, left), live);
+	}
+}
+
 /** The diff's sections with the text as it is now in place of its new side. */
 export function liveDiff({ sections, layout }: Pick<PlanInput, "sections" | "layout">, plan: DiffPlan, doc: readonly string[]): LiveDiff {
-	const hunks = new Map<string, DiffLine[]>();
-	const docLine = new Map<string, number>();
-	const liveIndex = new Map<string, number>();
-	const push = (section: number, hunk: number, line: DiffLine): string => {
-		const key = `${section}-${hunk}`;
-		const lines = hunks.get(key) ?? [];
-		hunks.set(key, lines);
-		lines.push(line);
-		return lineKey(section, hunk, lines.length - 1);
-	};
-	const fromDiff = (section: number, hunk: number, index: number, kind?: DiffLineKind) => {
-		const line = sections[section]!.hunks[hunk]!.lines[index]!;
-		const key = push(section, hunk, kind === undefined ? line : { ...line, kind, newLine: null });
-		liveIndex.set(lineKey(section, hunk, index), hunks.get(`${section}-${hunk}`)!.length - 1);
-		return key;
-	};
+	const draft = new LiveDraft(sections);
 	for (let at = 0; at <= plan.lines.length; at++) {
 		// In Split the runs of a hunk pair by order, so the left lines of a run come before its right ones.
-		for (const item of plan.before.get(at) ?? []) {
-			if (item.kind !== "row") continue;
-			for (const index of new Set([item.old, item.new])) if (index !== null) fromDiff(item.section, item.hunk, index);
-		}
+		draft.rows(plan.before.get(at) ?? []);
 		const line = plan.lines[at];
-		if (line === null || line === undefined || line.tail) continue;
-		const text = doc[at]!;
-		const edited = layout === "split" && line.left !== null && (line.kind !== "context" || !line.same);
-		if (edited) fromDiff(line.section, line.hunk, line.left!, "removed");
-		const kind = edited ? "added" : line.kind;
-		const key = push(line.section, line.hunk, { kind, text, oldLine: line.oldLine, newLine: at + 1 });
-		docLine.set(key, at);
-		if (!edited && line.left !== null) liveIndex.set(lineKey(line.section, line.hunk, line.left), Number(key.split("-")[2]));
+		if (line && !line.tail) draft.text(line, at, doc[at]!, layout === "split");
 	}
 	return {
-		sections: sections.map((section, s) => ({ ...section, hunks: section.hunks.map((hunk, h) => ({ ...hunk, lines: hunks.get(`${s}-${h}`) ?? [] })) })),
-		docLine,
-		liveIndex,
+		sections: sections.map((section, s) => ({ ...section, hunks: section.hunks.map((hunk, h) => ({ ...hunk, lines: draft.hunks.get(`${s}-${h}`) ?? [] })) })),
+		docLine: draft.docLine,
+		liveIndex: draft.liveIndex,
 	};
 }
 

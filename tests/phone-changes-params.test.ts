@@ -36,6 +36,10 @@ describe("the diff request", () => {
 		expect(readDiffParams({ ...list, file: { ...file, previousPath: "old.txt" } }).file.previousPath).toBe("old.txt");
 	});
 
+	test("never asks for a staged file's unstaged edits, which only the window shows with it", () => {
+		expect(readDiffParams({ ...list, file, withUnstaged: true })).toEqual({ ...list, file });
+	});
+
 	test("takes the conflicted, base, and untracked areas of the base comparison", () => {
 		const base = { ...list, compare: "base" as const };
 		for (const area of ["conflicted", "base", "untracked"] as const) {
