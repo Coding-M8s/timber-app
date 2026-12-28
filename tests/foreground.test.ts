@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { FOREGROUND_FIRST_REREAD_MS, FOREGROUND_REFRESH_MS, bootTimeOf, createForegroundWatch, pickEnvironment, readForeground, readStat, shellInFront } from "../src/bun/foreground";
+import { FOREGROUND_FIRST_REREAD_MS, FOREGROUND_REFRESH_MS, bootTimeOf, createForegroundWatch, pickEnvironment, readForeground, readStat, bashInFront, shellInFront } from "../src/bun/foreground";
 import { type FakeProcess, makeFakeProc, makeProcess, statLine } from "./support/fake-proc";
 
 let proc: string;
@@ -245,5 +245,24 @@ describe("whether the shell itself is in front (issue 1455)", () => {
 		make(200, { name: "bash", group: 200, foreground: 250 });
 		make(300, { name: "bash", group: 300, foreground: -1 });
 		expect([100, 200, 300, 999].map(pid => shellInFront(pid, proc))).toEqual([true, false, null, null]);
+	});
+});
+
+describe.skipIf(process.platform === "win32")("whether bash reads what is typed", () => {
+	test("the program the leader runs tells, whatever name it was started by", () => {
+		make(100, { group: 100, exe: "/usr/bin/bash" });
+		expect(bashInFront(100, "/bin/sh", proc)).toBe(true);
+		make(200, { group: 200, exe: "/usr/bin/fish" });
+		expect(bashInFront(200, "/bin/bash", proc)).toBe(false);
+	});
+
+	test("not while something else has the foreground, such as a shell bash started", () => {
+		make(100, { group: 100, foreground: 250, exe: "/usr/bin/bash" });
+		expect(bashInFront(100, "/bin/bash", proc)).toBe(false);
+	});
+
+	test("where the program cannot be read, the shell that was started tells", () => {
+		expect(bashInFront(100, "/opt/homebrew/bin/bash", proc)).toBe(true);
+		expect(bashInFront(100, "/bin/zsh", proc)).toBe(false);
 	});
 });

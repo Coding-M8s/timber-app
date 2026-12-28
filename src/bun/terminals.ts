@@ -22,7 +22,7 @@ import { type PaneSizes, createPaneSizes, redrawsAfter } from "../shared/termina
 import { type ShownStatusKind, recordsForWindow, shownStatus, withRecordChange, withSeen } from "../shared/session-status";
 import { chopAfterSave, withChopState } from "../shared/session-chop";
 import type { PersonalChop } from "../shared/chops";
-import { shellInFront } from "./foreground";
+import { bashInFront, shellInFront } from "./foreground";
 import { PROMPT_BUSY_MILLISECONDS, PROMPT_ENTER_MILLISECONDS, PROMPT_QUIET_MILLISECONDS, PROMPT_WAIT_MILLISECONDS, type DeliveredText, isReadyForPrompt, promptEndedMessage, promptQuitMessage, promptNotReadyMessage, waitsForReport } from "../shared/agent-prompt";
 import type { AgentRuleChoices } from "../shared/agent-rules";
 import { ORCHESTRATOR_NAME, type PlanResult, type PlanSessionRequest, checkPlanSession, isRunningOrchestrator, orchestratorPrompt, orchestratorStart, plannedRecord, readPlan, whyNotOrchestrator, withoutLostPlan } from "../shared/orchestrator";
@@ -283,7 +283,8 @@ export interface TerminalSessions {
 	 * listed worktree, beside the sessions it has. With `chop`, the shell
 	 * starts named after the chop, and the chop's text is typed into it and
 	 * run (`chopRunBytes` in ../shared/terminal.ts): as one bracketed paste
-	 * and Enter as soon as the shell turns bracketed paste on, or line by line
+	 * and Enter as soon as the shell turns bracketed paste on, with a redraw
+	 * between them in bash, or line by line
 	 * once its output is quiet without it. With a prompt chop, the request
 	 * names an agent, which starts as usual with nothing added to its command
 	 * line, and the prompt is sent to it once it is ready
@@ -1125,9 +1126,10 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		if (chop === null) return;
 		if (chop.timer !== null) clearTimeout(chop.timer);
 		live.chop = null;
-		const bytes = chopRunBytes(chop.text, live.pasteMode.on());
+		const pasteOn = live.pasteMode.on();
+		const bytes = chopRunBytes(chop.text, pasteOn, pasteOn && bashInFront(live.process.pid, live.session.shell));
 		if (bytes !== null) {
-			live.chopTyped = live.pasteMode.on();
+			live.chopTyped = pasteOn;
 			live.input.type(bytes);
 			return;
 		}

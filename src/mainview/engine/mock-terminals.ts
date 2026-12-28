@@ -1088,7 +1088,7 @@ export function createMockTerminals(
 		// The pretend agent is ready at once, unless held: bracketed paste is on and nothing more is printed. The prompt goes a moment later.
 		if (chop?.kind === "prompt" && !holdAgents) later(() => sendWaiting(acted));
 		if (chop?.kind === "command") {
-			const bytes = chopRunBytes(chop.text, acted.pasteMode.on());
+			const bytes = chopRunBytes(chop.text, acted.pasteMode.on(), false);
 			if (bytes === null) print(acted, `\r\n\x1b[2m${CHOP_NOT_TYPED}\x1b[0m\r\n`);
 			else {
 				acted.input.type(bytes);

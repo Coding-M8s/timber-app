@@ -931,15 +931,25 @@ export function promptBytes(text: string, bracketed: boolean): { paste: string; 
 }
 
 /**
+ * Escape and Ctrl+L, which make bash clear the screen and draw its whole
+ * command line again: in emacs mode `clear-display`, and in vi mode the
+ * switch to command mode, then `clear-screen`. Ctrl+L alone will not do, as
+ * vi mode types it into the command.
+ */
+const BASH_REDRAW = "\x1b\x0c";
+
+/**
  * The bytes that type a command chop's text into a shell and run it: one
  * bracketed paste and Enter while the shell asked for bracketed paste, so
- * the whole text is one command line. Otherwise each line as typed, each
+ * the whole text is one command line. Bash highlights a paste, and its
+ * redraw on Enter can leave parts of a wrapped line highlighted, so with
+ * `bash` it draws the line again first (issue 1470). Otherwise each line as typed, each
  * line break as Enter, as a script would run them, and Enter at the end.
  * Null when the shell did not ask and the text has a tab, which a shell
  * would take as completion. Only for text `pasteProblem` accepts.
  */
-export function chopRunBytes(text: string, bracketed: boolean): string | null {
-	if (bracketed) return `${bracketedPaste(text)}\r`;
+export function chopRunBytes(text: string, bracketed: boolean, bash: boolean): string | null {
+	if (bracketed) return `${bracketedPaste(text)}${bash ? BASH_REDRAW : ""}\r`;
 	if (text.includes("\t")) return null;
 	return `${text.replace(/\n/g, "\r")}\r`;
 }
