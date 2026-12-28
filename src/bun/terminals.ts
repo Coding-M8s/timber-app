@@ -30,6 +30,7 @@ import { PROBE_ANSWER } from "../shared/program-status";
 import { type StatusTracker, createStatusTracker } from "../shared/status-tracker";
 import { type AgentReviewSetting, AGENT_REVIEWS_VARIABLE, REVIEW_PUBLISH_VARIABLE, agentReviewVariables, defaultAgentReviewSetting } from "../shared/agent-review-setting";
 import { HANDOFF_SETUP_VARIABLE, HANDOFF_VARIABLE, HANDOFF_VARIABLES } from "../shared/handoff";
+import type { HandoffFolder } from "./handoffs";
 import { STATUS_VARIABLE } from "../shared/status-hooks";
 import { CREW_VARIABLE } from "../shared/crew";
 import { type AgentTurn, type FollowUpSession, type FollowUpSettled, type FollowUpTyped, type InputMarks, NO_MARKS } from "../shared/follow-up";
@@ -199,7 +200,7 @@ export interface TerminalDependencies {
 	 * `TIMBER_APP_HANDOFF_SETUP=1` beside it; one inherited from the app's
 	 * own environment is never passed on.
 	 */
-	handoffFolder?: () => Promise<string | null>;
+	handoffFolder?: () => Promise<Pick<HandoffFolder, "path" | "add"> | null>;
 	/**
 	 * The folder where status hooks leave what their agent did (see
 	 * ./status-files.ts), or null when there is none. Each session gets a file
@@ -1251,7 +1252,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		keep: boolean;
 		/** How agents in the session review, read as it starts (see `sessionEnvironment`). */
 		reviews: AgentReviewSetting;
-		handoff: string | null;
+		handoff: Pick<HandoffFolder, "path" | "add"> | null;
 		/** The Timber the app runs, as the session learns of it, or null while there is none (see `sessionEnvironment`). */
 		timberOfSession: SessionTimber | null;
 		folder: Awaited<ReturnType<NonNullable<TerminalDependencies["statusFolder"]>>>;
@@ -1662,7 +1663,9 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		// A reviewer gets no crew folder: its words would pass for its worker's (issue 1245).
 		const crewFolder = request.reviewer === true ? null : crew?.add(id) ?? null;
 		// The shell that may take over from an agent gets the same environment, and so the same file and folder.
-		const baseEnvironment = sessionEnvironment(environment, plan.handoff, statusFile, plan.timberOfSession, platform, plan.reviews, crewFolder);
+		// A folder of its own, so a handoff says which session it came from (issue 1475). Without one it still hands off.
+		const handoff = plan.handoff === null ? null : plan.handoff.add(id) ?? plan.handoff.path;
+		const baseEnvironment = sessionEnvironment(environment, handoff, statusFile, plan.timberOfSession, platform, plan.reviews, crewFolder);
 		let live: Live | undefined;
 		let started: StartedChild;
 		const place = startFolder(plan, start);
@@ -1720,7 +1723,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			const { cols, rows } = clampTerminalSize(request.cols, request.rows);
 			const id = crypto.randomUUID();
 			const folders = port.folders();
-			// The host makes the session's status file in its own folder, and its handoff folder is the one `timber new` hands to.
+			// The host makes the session's status file in its own folder, and its handoff folder is the one `timber new` hands to: a host names the session's own folder in it itself.
 			const statusFile = folders.status === null ? null : join(folders.status, id);
 			// The app makes the crew folder, not the host, so a host of any version passes it on.
 			const crewFolder = request.reviewer === true ? null : crew?.add(id) ?? null;

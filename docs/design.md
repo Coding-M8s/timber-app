@@ -2034,7 +2034,19 @@ logins. The app never reads a tracker login and never signs in.
   does not start says so in a problem toast, "<session> did not start in
   <worktree>. Open the worktree to see why.", since its pane is not on
   screen. Only Start work follows the setting: New worktree, Check out
-  PR, and `timber new` handoffs always show the new worktree.
+  PR, and a `timber new` typed in a plain shell always show the new
+  worktree. A handoff from an agent's session never does (see below).
+- A worktree an agent makes never takes over the view (issue 1475). When
+  `timber new` or `timber open` hands one over from a session an agent runs
+  in, one of its own or an agent typed into a Terminal chip, the selection,
+  the tab, and the keyboard stay. The worktree shows in the sidebar, its
+  setup and its agent, or a shell, start in the background, and a toast says
+  "An agent made <worktree> with timber new. It is in the sidebar." and,
+  with an agent, "<agent> starts in the new worktree in the background." A
+  session that does not start is said as Start work's is. An agent typed
+  into a Terminal chip is seen on Linux only, and one inside a multiplexer
+  is not seen, so there the app still shows the new worktree, as it does
+  for a session that a session host started before this.
 - Assigning (issue 633). The List's assignee and the details panel's
   Assignee chip are buttons that open an "Assign to" menu: the people
   the tracker allows, from `timber __app-issues people`, sorted by name,

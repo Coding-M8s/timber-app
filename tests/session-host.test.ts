@@ -662,6 +662,38 @@ describe.skipIf(!linux)("the session host", () => {
 		expect(await until(() => last.has("handoff"))).toBe(true);
 	});
 
+	test("a session started with the handoff folder gets one of its own, also the shell that takes over, and its records say which session", async () => {
+		const peer = await client();
+		const root = (peer.messages.find(message => message.type === "hello") as Extract<HostMessage, { type: "hello" }>).handoffFolder!;
+		const script = `echo "handoff:$TIMBER_APP_HANDOFF:end"; sleep 30`;
+		peer.send(startOf(one, script, { env: { ...env, TIMBER_APP_HANDOFF: root } }));
+		await started(peer, one);
+		const own = join(root, one);
+		expect(await until(() => peer.text(one).includes(`handoff:${own}:end`))).toBe(true);
+		const record = JSON.stringify({ schemaVersion: 1, command: "new", repository: { primaryWorktreeRoot: "/repo" }, worktree: { path: "/repo-w/feature", branch: "feature" }, agent: true });
+		writeFileSync(join(own, "a.json"), record);
+		const handed = () => peer.messages.filter(message => message.type === "handoff").map(message => (message as Extract<HostMessage, { type: "handoff" }>).handoff.session);
+		expect(await until(() => handed().length === 1)).toBe(true);
+		// A record in the run's folder, as a session started by a host from before writes, names none.
+		writeFileSync(join(root, "b.json"), record);
+		expect(await until(() => handed().length === 2)).toBe(true);
+		expect(handed()).toEqual([one, undefined]);
+		// The shell that takes over from the ended program is started with the run's folder again.
+		peer.send(startOf(two, "exit 0", { env: { ...env, TIMBER_APP_HANDOFF: root } }));
+		await started(peer, two);
+		expect(await until(() => peer.has("exit", two))).toBe(true);
+		peer.send(startOf(two, script, { replaces: two, env: { ...env, TIMBER_APP_HANDOFF: root } }));
+		expect(await until(() => peer.text(two).includes(`handoff:${join(root, two)}:end`))).toBe(true);
+		// Queued while no app is there, with its session.
+		peer.end();
+		await until(() => peer.closed());
+		await Bun.sleep(400);
+		writeFileSync(join(own, "c.json"), record);
+		await until(() => !existsSync(join(own, "c.json")));
+		const next = await client();
+		expect((next.messages.find(message => message.type === "hello") as Extract<HostMessage, { type: "hello" }>).handoffs.map(handoff => handoff.session)).toEqual([one]);
+	});
+
 	test("the app's record of a session is kept and given back, with the state the host read", async () => {
 		const peer = await client();
 		peer.send(startOf(one, "sleep 30"));

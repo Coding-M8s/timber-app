@@ -29,7 +29,7 @@ import { createSyncActions } from "./sync-actions";
 import { createAlignReader } from "./align";
 import { createForcePushReader } from "./force-push";
 import { createBaseRefs } from "./base-refs";
-import { forgetInheritedHandoff, openHandoffFolder } from "./handoffs";
+import { type HandoffFolder, forgetInheritedHandoff, openHandoffFolder } from "./handoffs";
 import { CREW_VARIABLE } from "../shared/crew";
 import { knowsKeptSessions } from "./crew";
 import { type StatusFolder, openStatusFolder } from "./status-files";
@@ -1061,11 +1061,11 @@ const shutdown = createShutdown({
 
 // Where `timber new` typed in one of the app's terminals hands over the worktree it created (see ./handoffs.ts).
 // Each record goes to the window, which opens a session only in a worktree the app lists.
-const handoffReady: Promise<string | null> = openHandoffFolder({
+const handoffReady: Promise<HandoffFolder | null> = openHandoffFolder({
 	parent: process.env.XDG_RUNTIME_DIR || tmpdir(),
 	onHandoff: handoff => events.tell("worktreeHandedOff", handoff),
 	onProblem: message => console.warn(message),
-}).then(folder => shutdown.adopt(folder).path, error => {
+}).then(folder => shutdown.adopt(folder), error => {
 	console.warn(`Could not make the handoff folder, so timber new in a terminal stays in that terminal: ${messageOf(error)}`);
 	return null;
 });

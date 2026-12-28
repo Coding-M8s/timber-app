@@ -175,17 +175,24 @@ describe.skipIf(!posix)("terminal sessions in a real temporary repository", () =
 		if (!seen) throw new Error(`Did not see ${expected} after ${line}. Printed: ${JSON.stringify(printed(id))}`);
 	}
 
-	test("a session waits for the handoff folder and gets it as TIMBER_APP_HANDOFF with TIMBER_APP_HANDOFF_SETUP=1, never the app's own", async () => {
-		let ready = (_path: string) => {};
-		const folder = new Promise<string | null>(resolve => (ready = resolve));
+	test("a session waits for the handoff folder and gets a folder of its own in it as TIMBER_APP_HANDOFF with TIMBER_APP_HANDOFF_SETUP=1, never the app's own", async () => {
+		type Folder = { path: string; add(session: string): string | null };
+		let ready = (_folder: Folder) => {};
+		const folder = new Promise<Folder>(resolve => (ready = resolve));
 		start({ handoffFolder: () => folder, environment: { PATH: process.env.PATH, HOME: root, SHELL: "/bin/sh", PS1: "$ ", LANG: "C.UTF-8", TIMBER_APP_HANDOFF: "/inherited", TIMBER_APP_HANDOFF_SETUP: "0" } });
 		const opening = sessions.open({ repository, worktree, cols: 80, rows: 24 });
 		await Bun.sleep(20);
 		expect(sessions.list()).toEqual([]);
-		ready("/run/handoff-now");
+		ready({ path: "/run/handoff-now", add: session => `/run/handoff-now/${session}` });
 		const result = await opening;
 		if (result.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(result)}`);
-		await run(result.session.id, 'echo "handoff:$TIMBER_APP_HANDOFF:$TIMBER_APP_HANDOFF_SETUP:end"', "handoff:/run/handoff-now:1:end");
+		await run(result.session.id, 'echo "handoff:$TIMBER_APP_HANDOFF:$TIMBER_APP_HANDOFF_SETUP:end"', `handoff:/run/handoff-now/${result.session.id}:1:end`);
+	});
+
+	test("a session whose own handoff folder cannot be made gets the run's folder, so it still hands off", async () => {
+		start({ handoffFolder: async () => ({ path: "/run/handoff-now", add: () => null }) });
+		const { session } = await opened();
+		await run(session.id, 'echo "handoff:$TIMBER_APP_HANDOFF:end"', "handoff:/run/handoff-now:end");
 	});
 
 	describe("how agents review (issue 775)", () => {

@@ -63,6 +63,11 @@ export function handoffSessions(handoff: WorktreeHandoff, session: HandoffSessio
 	return agent === null ? { kind: "shell" } : { kind: "sessions", sessions: { setup: false, agent, shell: false } };
 }
 
+/** The toast for a handoff from an agent's session (issue 1475), which left the view where it was: what was made. The agent that starts there is said after it. */
+export function describeHandoffInBackground(worktree: string): string {
+	return `An agent made ${displayText(worktree)} with timber new. It is in the sidebar.`;
+}
+
 /** A path from the record, quoted for the desktop's shell as Timber prints its retry commands. */
 function quoted(path: string): string {
 	return commandStyle() === "powershell" ? powershellString(path) : `'${path.replaceAll("'", "'\\''")}'`;

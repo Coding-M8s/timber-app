@@ -15,7 +15,7 @@ import {
 	type ClientMessage, type Frame, type HostExit, type HostLaunch, type HostMessage, type HostSession, type HostStatus, type KeptCarry, PROTOCOL_VERSION, type StartRequest,
 	createFrameReader, encodeProtocolMessage, isClientMessageType, parseClientMessage,
 } from "../shared/host-protocol";
-import type { WorktreeHandoff } from "../shared/handoff";
+import { HANDOFF_VARIABLE, type WorktreeHandoff } from "../shared/handoff";
 import { PROBE_ANSWER } from "../shared/program-status";
 import { type StatusTracker, createStatusTracker } from "../shared/status-tracker";
 import { type PasteModeScanner, type Scrollback, type TerminalSession, SCROLLBACK_LIMIT, createPasteModeScanner, createScrollback, partsOf, sameTypedMark } from "../shared/terminal";
@@ -314,6 +314,16 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 		return { old };
 	}
 
+	/**
+	 * A start as the program gets it: the app names the host's handoff folder,
+	 * and the session gets one of its own in it (issue 1475). Done here, so an
+	 * app that attaches to a host from before never names a folder nobody reads.
+	 */
+	function withHandoffFolder(request: StartRequest): StartRequest {
+		if (handoffFolder === null || request.env[HANDOFF_VARIABLE] === undefined) return request;
+		return { ...request, env: { ...request.env, [HANDOFF_VARIABLE]: handoffFolder.add(request.id) ?? handoffFolder.path } };
+	}
+
 	/** A shell takes over from an agent that ended, in the same session, with its output kept. */
 	function resume(entry: Entry, request: StartRequest, started: { child: PseudoTerminal; ended: Promise<void> }, former: Entry["former"]): void {
 		entry.process = started.child;
@@ -356,7 +366,7 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 		const { old } = taken;
 		let started: { child: PseudoTerminal; ended: Promise<void> };
 		try {
-			started = startChild(() => entries.get(id), request);
+			started = startChild(() => entries.get(id), withHandoffFolder(request));
 		} catch (error) {
 			send(connection, { type: "failed", id, message: messageOf(error) });
 			return;

@@ -37,6 +37,16 @@ export function describeNotStartedInBackground(session: string, worktree: string
 }
 
 /**
+ * A toast with the agent that starts in the background after it: a sentence
+ * of its own, whether the toast ends with a period or not. It does not say
+ * when: an agent that waits for setup says so in a toast of its own.
+ */
+export function backgroundAgentToast(toast: string, agent: string): string {
+	const name = `${agent.charAt(0).toUpperCase()}${agent.slice(1)}`;
+	return `${toast}${toast.endsWith(".") ? "" : "."} ${name} starts in the new worktree in the background.`;
+}
+
+/**
  * The footer line for an agent that starts with setup in a new worktree.
  * `where` is "in the new worktree" or "in it, if this creates a worktree".
  * `waits` is what Timber's settings say (`waitsForSetup`), or null while

@@ -231,6 +231,49 @@ describe.skipIf(windows)("the handoff folder, with a real repository", () => {
 		expect(problems).toEqual([]);
 	});
 
+	const RECORDED = (session?: string) => ({ repository: primary, worktree: linked, agent: true, ...(session === undefined ? {} : { session }) });
+
+	test("a session's folder is private, and its records say which session they came from, those of the run's folder none", async () => {
+		const own = folder.add("session-1")!;
+		expect(own).toBe(join(folder.path, "session-1"));
+		expect(statSync(own).mode & 0o777).toBe(0o700);
+		// Asked again, as when a shell takes over from an agent that ended.
+		expect(folder.add("session-1")).toBe(own);
+		writeFileSync(join(own, "a.json"), record(primary, linked));
+		expect(await until(() => heard.length === 1)).toBe(true);
+		handOff(record(primary, linked));
+		await folder.scan();
+		expect(await until(() => heard.length === 2)).toBe(true);
+		expect(heard).toEqual([RECORDED("session-1"), RECORDED()]);
+		expect(problems).toEqual([]);
+	});
+
+	test("what a record says of its session is not read: only the folder it is in", async () => {
+		const own = folder.add("session-1")!;
+		const claimed = JSON.stringify({ ...JSON.parse(record(primary, linked)), session: "session-2" });
+		writeFileSync(join(own, "a.json"), claimed);
+		expect(await until(() => heard.length === 1)).toBe(true);
+		handOff(claimed);
+		await folder.scan();
+		expect(await until(() => heard.length === 2)).toBe(true);
+		expect(heard).toEqual([RECORDED("session-1"), RECORDED()]);
+	});
+
+	test("makes no folder for a name that is not a session's id, nor once closed", () => {
+		for (const name of ["", ".", "..", "a/b", "a.json"]) expect(folder.add(name)).toBeNull();
+		expect(readdirSync(folder.path)).toEqual([]);
+		folder.close();
+		expect(folder.add("session-1")).toBeNull();
+		expect(existsSync(folder.path)).toBe(false);
+	});
+
+	test("counts the records of every folder together against the burst limit", async () => {
+		for (let index = 0; index <= BURST_LIMIT; index += 1) writeFileSync(join(folder.add(`session-${index}`)!, "a.json"), record(primary, linked));
+		await folder.scan();
+		expect(await until(() => problems.length === 1)).toBe(true);
+		expect(heard).toHaveLength(BURST_LIMIT);
+	});
+
 	test("never reads a record still being written, and reads it once renamed", async () => {
 		writeFileSync(join(folder.path, ".half.tmp"), "{\"schemaVersion\":");
 		await folder.scan();

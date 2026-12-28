@@ -421,13 +421,19 @@ describe.skipIf(!linux)("the app's client of the session host", () => {
 			const client = makeClient({ attachMilliseconds: 100 });
 			const found: Array<string | null> = [];
 			const handoffs: string[] = [];
+			/** Whether the sessions had been taken over when each record came: it names one of them (issue 1475). */
+			const after: number[] = [];
 			client.onAttached(attached => void found.push(attached.show));
-			client.onHandoff(handoff => void handoffs.push(handoff.worktree));
+			client.onHandoff(handoff => {
+				handoffs.push(handoff.worktree);
+				after.push(found.length);
+			});
 			expect(await client.attach()).toBeNull();
 			expect(found).toEqual([]);
 			await client.slow();
 			expect(found).toEqual(["late-show"]);
 			expect(handoffs).toEqual(["/r-w"]);
+			expect(after).toEqual([1]);
 			expect(client.folders()).toEqual({ handoff: "/h", status: "/s" });
 			// Attached now: a start finds the link and starts no host.
 			await client.ensure();

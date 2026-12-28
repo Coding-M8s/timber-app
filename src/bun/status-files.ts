@@ -2,6 +2,7 @@ import { type FSWatcher, rmSync, watch, writeFileSync } from "node:fs";
 import { chmod, lstat, mkdtemp, open, readdir, rm, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { STATUS_FILE_LIMIT } from "../shared/status-hooks";
+import { oneLookAtATime } from "./one-look";
 import { STATUS_FILE_LINE_LIMIT, type StatusFileLine, parseStatusFileLine } from "../shared/task-lines";
 
 /** How often the folder is looked at when it cannot be watched: the watch could not be set up, or stopped with an error. */
@@ -102,8 +103,6 @@ export async function openStatusFolder({ parent, onLine, onProblem = () => {}, p
 	let timer: ReturnType<typeof setInterval> | null = null;
 	let settle: ReturnType<typeof setTimeout> | null = null;
 	let closed = false;
-	let running: Promise<void> | null = null;
-	let again = false;
 
 	async function read(session: string): Promise<void> {
 		const known = files.get(session);
@@ -153,22 +152,7 @@ export async function openStatusFolder({ parent, onLine, onProblem = () => {}, p
 		}
 	}
 
-	function scan(): Promise<void> {
-		if (closed) return Promise.resolve();
-		if (running) {
-			again = true;
-			return running;
-		}
-		running = (async () => {
-			do {
-				again = false;
-				await look();
-			} while (again && !closed);
-		})().finally(() => {
-			running = null;
-		});
-		return running;
-	}
+	const scan = oneLookAtATime(look, () => closed);
 
 	/** Look every `pollMilliseconds` instead of watching, once the watch is gone. */
 	function poll(): void {

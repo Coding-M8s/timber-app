@@ -34,15 +34,15 @@ export function eventsSuite(engineName: string, make: () => EventEngine): void {
 			}
 		});
 
-		// What a handoff that names a workflow carries to the window, with setup left to the app (issue 1106).
-		test("a handoff reaches its listeners with the workflow and the setup its record named", () => {
+		// What a handoff that names a workflow carries to the window, with setup left to the app (issue 1106), and the session it came from (issue 1475).
+		test("a handoff reaches its listeners with the workflow and the setup its record named, and its session", () => {
 			const { engine, handOff } = make();
 			if (handOff === undefined) throw new Error("This engine has no way to hear a handoff.");
 			const heard: WorktreeHandoff[] = [];
 			const stop = engine.onWorktreeHandedOff(handoff => void heard.push(handoff));
-			const sent = handOff("/work/timber", { agent: true, workflow: "review", setup: { workflow: "review" } });
+			const sent = handOff("/work/timber", { agent: true, workflow: "review", setup: { workflow: "review" }, session: "session-1" });
 			stop();
-			expect(sent).toMatchObject({ repository: "/work/timber", agent: true, workflow: "review", setup: { workflow: "review" } });
+			expect(sent).toMatchObject({ repository: "/work/timber", agent: true, workflow: "review", setup: { workflow: "review" }, session: "session-1" });
 			expect(heard).toEqual([sent]);
 		});
 

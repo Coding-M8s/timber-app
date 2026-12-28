@@ -576,8 +576,9 @@ export function createHostClient(dependencies: HostClientDependencies): HostClie
 
 	/** Records and sessions a connect found go to the listeners that take them over, as nothing else will. */
 	function deliver(attached: Attached): void {
-		for (const handoff of attached.handoffs) for (const listener of handoffListeners) listener(handoff);
+		// The sessions first: a record says which one it came from, and the window decides by it (issue 1475).
 		for (const listener of attachedListeners) listener(attached);
+		for (const handoff of attached.handoffs) for (const listener of handoffListeners) listener(handoff);
 	}
 
 	/** Wait for the hello of a connection whose attach missed its limit, and take it over when it comes. */

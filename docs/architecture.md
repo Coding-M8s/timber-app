@@ -6509,11 +6509,13 @@ Each repository's board lists issues that Timber reads with its own logins.
     then passes it to `startSessionsIn`. With it, `runWorktreeCommand`
     selects nothing and reads the open board again (`refreshBoard`), and
     `startSessionsIn` skips `wantTerminalFocus`, the Workspace tab, and
-    `select`; a setup or agent session that does not start gets a problem
-    toast (`describeNotStartedInBackground`), and the success toast names
+    `select`; a setup, agent, or shell session that does not start gets a
+    problem toast (`describeNotStartedInBackground`), and the success toast names
     the agent (`backgroundAgentToast`). StartWorkDialog then gives the
     keyboard to the issue's title (`focusIssueTitle`), which outlives the
-    card's Start work button. No other caller passes `stay`.
+    card's Start work button. The other caller that passes `stay` is a
+    handoff from an agent's session (see
+    [`timber new` in a terminal](#timber-new-in-a-terminal)).
   - **An older Timber** answers "unknown option" without a record; the
     dialog says Start work needs a Timber with `--branch` and `--assign`
     (`unknownStartWorkOption`). `--reassign` came with `--assign`.
@@ -12397,6 +12399,8 @@ running when the app quits. The reasons and the options not chosen are in
   the app is closed: the phone bridge lives in the app.
 - **The handoff and status folders.** A kept session's `TIMBER_APP_HANDOFF`
   and `TIMBER_APP_STATUS` point into folders the host makes (mode 0700). The
+  app names the host's handoff folder, and the host gives the session its
+  own folder in it (issue 1475). The
   host queues `timber new` records for the next attach and forwards hook
   lines and task lines while an app is attached (see [status hooks](#status-hooks)
   and [task lines](#task-lines-issue-1088)).
@@ -12982,8 +12986,13 @@ terminals"); the app's side is `src/bun/handoffs.ts`,
 
 - **The folder.** At start the main process makes a private folder
   (`mkdtemp`, mode 0700) under `XDG_RUNTIME_DIR`, or the temporary folder,
-  watches it, and removes it on quit. Every terminal session gets its path
-  as `TIMBER_APP_HANDOFF`, with `TIMBER_APP_HANDOFF_SETUP=1` beside it
+  watches it, and removes it on quit. In it each session has a folder of its
+  own, named by its id (mode 0700, watched too), so a record says which
+  session it came from (issue 1475): the record itself does not. A session's
+  folder is kept until the run's folder goes, since a program that outlives
+  its session, such as a multiplexer's server, still writes there. Every
+  terminal session gets its folder's path, or the run's when its own cannot
+  be made, as `TIMBER_APP_HANDOFF`, with `TIMBER_APP_HANDOFF_SETUP=1` beside it
   (`sessionEnvironment` in `src/bun/terminals.ts`), waited for, so a session
   opened while the app starts gets it too. Every session also gets the
   Timber the app runs (issue 687, `sessionTimberOf` in `src/bun/timber.ts`):
@@ -13016,7 +13025,7 @@ terminals"); the app's side is `src/bun/handoffs.ts`,
   integration behave as before.
 - **Reading.** Each finished record (`*.json`, a regular file of 16 KiB at
   most) is read once and deleted. Dot-files are still being written. Links
-  and records that do not parse are deleted unread; folders are left alone.
+  and records that do not parse are deleted unread; other folders are left alone.
   At most 4 records are passed on in 5 seconds; the rest are deleted, with a
   warning in the app's log. A record dropped this way, or one that does not
   parse, also loses the setup Timber left to the app: run it with
@@ -13028,6 +13037,15 @@ terminals"); the app's side is `src/bun/handoffs.ts`,
   run without the workflow it was made with (`parseHandoff`). A top-level
   `workflow` that is not a name Timber would accept is left out the same
   way, and the rest of the record kept, so the default agent starts.
+- **From an agent.** Before anything is read, the window asks whether the
+  record's session has an agent running (`agentRuns` in
+  `src/shared/terminal.ts`): an agent session, or an agent typed into a
+  Terminal chip. When it does, the sessions below start in the background
+  (`startSessionsIn` with `stay`, a shell too), with the selection, the tab,
+  and the keyboard left alone, and a toast that names the worktree. A record
+  with no session, or of a session the window does not know, opens as from a
+  plain shell. A session host hands over the records it queued only after
+  its sessions are taken over (`deliver` in `src/bun/kept-sessions.ts`).
 - **Opening.** The window reads the repository again, then looks for the
   worktree in the list. Found: it selects it, shows the Workspace tab, and
   starts the default agent there (the repository's, or the first saved agent
@@ -13088,7 +13106,12 @@ terminals"); the app's side is `src/bun/handoffs.ts`,
   The handoff frames gained `workflow` as an optional field without a new
   protocol version, as they gained `setup`; the app drops a `workflow` from
   the host that is not a name Timber would accept (`readHandoff` in
-  `src/shared/host-protocol.ts`). A Timber without the handoff
+  `src/shared/host-protocol.ts`). `session` (issue 1475) was added the same
+  way: no app needs to know the host's version, since the host names each
+  session's folder itself, and a bump would keep an older app from
+  attaching. A session host from before, still running after an app update,
+  gives its sessions the run's folder, so their records name no session and
+  open as before. A Timber without the handoff
   ignores the variable, so
   `timber new` runs its agent in the terminal as before, and the worktree
   only shows in the sidebar. Terminals outside the app have no variable and
@@ -13099,6 +13122,9 @@ acts out `timber new feat/x` typed in a terminal with Timber's agent on,
 `timberMock.typeTimberNew("/work/timber", "feat/x", true, { setup: { workflow: null } })`
 one whose setup Timber left to the app (a workflow name in place of null for
 `--workflow`), and
+`timberMock.typeTimberNew("/work/timber", "feat/x", true, { session: "<id>" })`
+one from that session, so it stays in the background when an agent runs
+there,
 `timberMock.typeTimberNew("/work/timber", "feat/x", true, { workflow: "review" })`
 one whose record names the workflow (`review` sets its own agent, `explore`
 sets none, and `triage` turns it off).

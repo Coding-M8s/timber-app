@@ -8,8 +8,9 @@ import { isWorkflowName } from "./workflows";
  * `HANDOFF_VARIABLE`, in place of starting its agent in that terminal, and
  * the app opens the worktree's session. With `HANDOFF_SETUP_VARIABLE` set
  * too, Timber also leaves the worktree's setup scripts to the app ("Leaving
- * setup to the app"), and the app runs them in a Setup session there. Pure:
- * the main process reads the file and hands its text here.
+ * setup to the app"), and the app runs them in a Setup session there. Each
+ * session is given a folder of its own, so the app knows which one a record
+ * came from. Pure: the main process reads the file and hands its text here.
  */
 
 /** Set in the app's terminals only, never for the Timber commands the app runs itself. */
@@ -50,6 +51,12 @@ export interface WorktreeHandoff {
 	 * `setup` cannot be read.
 	 */
 	setup?: { workflow: string | null };
+	/**
+	 * The session whose folder held the record (issue 1475). The app adds it,
+	 * never from what the record says. Left out for a session that was given
+	 * no folder of its own, such as one a session host from before kept.
+	 */
+	session?: string;
 }
 
 /** Whether a file in the folder is a finished record: Timber writes a dot-file and renames it. */
