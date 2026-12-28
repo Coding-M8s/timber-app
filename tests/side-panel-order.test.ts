@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type OrderDragMemory, orderDragSteps, putOrderDragAway } from "../src/mainview/components/order-drag";
+import { type OrderDragMemory, orderDragSteps, putOrderDragAway, scrollForPointer } from "../src/mainview/components/order-drag";
 import { createMockEngine } from "../src/mainview/engine/mock";
 import { type OrderDrag, orderDropPlace, orderMoves } from "../src/mainview/own-order-format";
 import { describeRailMove, railButtonClass } from "../src/mainview/rail-order";
@@ -145,6 +145,24 @@ describe("the rail while a button moves", () => {
 		expect(memory.press).toBeNull();
 		move(10);
 		expect(dropped).toEqual([]);
+	});
+
+	test("a list that scrolls goes on near its ends, and not in its middle, at its end, or when there is none", () => {
+		let at = 0;
+		const list = {
+			getBoundingClientRect: () => ({ top: 100, bottom: 300 }) as DOMRect,
+			get scrollTop() {
+				return at;
+			},
+			set scrollTop(to: number) {
+				at = Math.max(0, Math.min(15, to));
+			},
+		};
+		expect(scrollForPointer(list, 200)).toBe(false);
+		expect(scrollForPointer(list, 110)).toBe(false);
+		expect([scrollForPointer(list, 320), scrollForPointer(list, 320), scrollForPointer(list, 320), at]).toEqual([true, true, false, 15]);
+		expect(scrollForPointer(list, 90)).toBe(true);
+		expect(scrollForPointer(null, 90)).toBe(false);
 	});
 
 	test("the menu offers Move up and Move down only where there is a place to go", () => {

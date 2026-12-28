@@ -1,4 +1,5 @@
 import { type HTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { scrollForPointer } from "./order-drag";
 import { type ChopArrangement, type ChopArrangements, type ChopPlace, arrangeChops, describeChopAtEnd, describeChopPlace, placeChop, stepChop, toggleChopFavorite, withChopArrangement } from "../../shared/chop-order";
 import { withFileChopSound } from "../../shared/chop-sounds";
 import { CHOP_KINDS, type ChopKind, type ChopList, type ListedChop, type PersonalChop, listedChops, sameChopName } from "../../shared/chops";
@@ -12,7 +13,7 @@ import {
 } from "../chops-panel-steps";
 import {
 	CHOPS_CLOSE_LABEL, CHOPS_FAVORITES_DROP, CHOPS_FAVORITES_HEADING, CHOPS_NEW_LABEL, CHOPS_NO_MOVE_SEARCHING, CHOPS_PANEL_ID, CHOPS_REST_HEADING, CHOPS_SEARCH_KEYS, CHOPS_SEARCH_LABEL, CHOPS_WITH_NEW_ROW,
-	type ChopOpenMode, type ChopRowMenuId, type ChopsPanelModel, type ChopsPanelRow, chopCardLines, chopDropPlace, chopListed, chopRowMenuItems, chopRowMenuLabel, chopsDragScroll, chopsNewBlockedReason, chopsPanelModel,
+	type ChopOpenMode, type ChopRowMenuId, type ChopsPanelModel, type ChopsPanelRow, chopCardLines, chopDropPlace, chopListed, chopRowMenuItems, chopRowMenuLabel, chopsNewBlockedReason, chopsPanelModel,
 	listedChopArrangement, newNamedChopLabel, onlyKindLabel, pendingChopRenames, rowAfterArrow, searchFooterReason, searchPlaceholder, takesChopsPanelKey,
 } from "../chops-panel-format";
 import { CHOP_CARD_DELAYS } from "../hover-card";
@@ -633,16 +634,6 @@ function draggingPress({ press }: Pick<Panel, "press">) {
 /** The panel's scrolling list, while it is drawn. */
 function scrollingList(): HTMLElement | null {
 	return panelElement()?.querySelector<HTMLElement>(".chops-panel-body") ?? null;
-}
-
-/** Scroll the list a step for a pointer at `y` near or past its ends; whether it moved. */
-function scrollForPointer(body: HTMLElement, y: number): boolean {
-	const box = body.getBoundingClientRect();
-	const step = chopsDragScroll(y, box.top, box.bottom);
-	if (step === 0) return false;
-	const before = body.scrollTop;
-	body.scrollTop = before + step;
-	return body.scrollTop !== before;
 }
 
 /** Where the dragged chop would land follows the scroll, and the list scrolls again at the next frame. */
