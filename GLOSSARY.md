@@ -38,6 +38,12 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Chop.** A saved, named thing to run in a worktree: a command (shell text)
   or a prompt (text for an agent). Chops are the person's own or come from
   the repository's `.timber/chops.json`. `Chop` in src/shared/chops.ts.
+- **Force push.** Replace a branch's upstream with the branch after a rebase
+  or an amend: `timber publish --force-with-lease=<commit>`, over the commit
+  the dialog showed. The row offers it only when you rewrote the branch (see
+  Rewritten by); the menu and the palette for every diverged branch whose
+  upstream has its name, never the remote's default. Not the force-pushed
+  mark, which says a fetch found an upstream rewritten. src/bun/force-push.ts.
 - **Picked chop.** While the chops panel is searched, the result Enter runs: the
   first, until Up or Down picks another (issue 1452). The keyboard stays in the
   search box. `picked` in src/mainview/components/ChopsPanel.tsx.

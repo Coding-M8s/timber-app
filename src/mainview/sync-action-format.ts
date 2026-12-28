@@ -1,16 +1,18 @@
 import { pullsInsteadOfRebase } from "../shared/fallback-base";
 import type { OwnCommits } from "../shared/align";
+import { type ForcePushRead, listReplaced } from "../shared/force-push";
 import { shortCommit } from "../shared/file-changes";
 import type { Repository, SyncState, Worktree } from "../shared/model";
 import {
-	type ActionTarget, type SyncActionKind, type SyncActionResult, actionTargetOf, applicableSyncActions, describeSyncStep, isAlignTarget, isPublishable, suggestsAlign, syncActionSteps, syncTargetOf,
+	type ActionTarget, type SyncActionKind, type SyncActionResult, actionTargetOf, applicableSyncActions, describeSyncStep, isAlignTarget, isPublishable, suggestsAlign, suggestsForcePush, syncActionSteps,
+	syncTargetOf,
 } from "../shared/sync-actions";
 import type { SkippableSync } from "../shared/sync-confirm-setting";
 import { worktreeLabel } from "./format";
 import type { SubmissionOutcome } from "./store/submission";
 
 /**
- * Words for sync actions, Pull, Push, and Align: the control on a worktree's row, its
+ * Words for sync actions, Pull, Push, Align, and Force push: the control on a worktree's row, its
  * menu entry, the dialog that shows the commands, and how a result is told.
  * Pure, so they can be tested without a window. What runs, and when an
  * action is offered, come from ../shared/sync-actions.ts.
@@ -34,14 +36,18 @@ export const SYNC_ACTION_WORDS: Readonly<Record<SyncActionKind, SyncActionWords>
 	pull: { label: "Pull", running: "Pulling", failureTitle: "Could not pull", shows: "the Git commands before they run", keywords: ["git", "fast-forward", "update"] },
 	push: { label: "Push", running: "Pushing", failureTitle: "Could not push", shows: "the Timber command before it runs", keywords: ["git", "publish", "upload"] },
 	align: { label: "Align", running: "Aligning", failureTitle: "Could not align", shows: "the Git commands before they run, and the commits it keeps", keywords: ["git", "reset", "rewritten", "force-pushed", "upstream", "diverged"] },
+	"force-push": {
+		label: "Force push", running: "Force pushing", failureTitle: "Could not force push", shows: "the Timber command before it runs, and the commits it replaces",
+		keywords: ["git", "publish", "upload", "rebase", "amend", "rewritten", "lease", "diverged"],
+	},
 };
 
 const counted = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
-/** The control on a row: the count it shows, or Align's word, and what it says to a pointer and to assistive technology. */
+/** The control on a row: the count it shows, or Align's or Force push's word, and what it says to a pointer and to assistive technology. */
 export interface SyncControl {
 	action: SyncActionKind;
-	/** The count beside the arrow, as the marker it replaces showed, or "Align", which replaces none. */
+	/** The count beside the arrow, as the marker it replaces showed, or "Align" or "Force push", which replace none. */
 	text: string;
 	/** The control's name, for assistive technology. */
 	label: string;
@@ -76,7 +82,7 @@ export const ASKING_SYNC: SyncOptions = { pullAsks: true, pulling: false, pushAs
 export const PULLING_REASON = "Pulling now.";
 export const PUSHING_REASON = "Pushing now.";
 
-/** Why a menu or palette entry of this action is off while one without a dialog runs, or null. Align waits for either. */
+/** Why a menu or palette entry of this action is off while one without a dialog runs, or null. Align and Force push wait for either. */
 function busyReason(action: SyncActionKind, { pulling, pushing }: SyncOptions): string | null {
 	if (pulling && action !== "push") return PULLING_REASON;
 	return pushing && action !== "pull" ? PUSHING_REASON : null;
@@ -154,8 +160,24 @@ export function describeSyncControls(worktree: Worktree, options: SyncOptions = 
 					running: false,
 					command: null,
 				};
+			case "force-push":
+				return forcePushControl(name, sync, busyReason(action, options) !== null);
 		}
 	});
+}
+
+/** Force push's control for a diverged branch. It always asks: it takes commits off the remote branch. */
+function forcePushControl(name: string, { upstream, rewrittenBy }: { upstream: string; rewrittenBy?: "them" | "you" }, busy: boolean): SyncControl {
+	return {
+		action: "force-push",
+		text: SYNC_ACTION_WORDS["force-push"].label,
+		label: `Force push ${name} to ${upstream}`,
+		title: `${rewrittenBy === "you" ? `${name} was rebased or amended since it matched ${upstream}. ` : ""}Click to see the Timber command and the commits it replaces, then force push ${name} to ${upstream}.`,
+		opensDialog: true,
+		busy,
+		running: false,
+		command: null,
+	};
 }
 
 /** The row's mark of a running pull or push where no count stands for it: no count, only the turning mark. */
@@ -179,11 +201,18 @@ export function runningMarks(worktree: Worktree, { pulling, pushing }: SyncOptio
  * control of it applies: one started from a menu or the palette, or one whose
  * branch caught up before it ended. Only the sidebar's row asks this,
  * so menus and the palette never list it. Align is left out unless Git says
- * someone else rewrote the upstream, and while a pull or push runs.
+ * someone else rewrote the upstream, Force push unless it says the branch was
+ * rewritten here, and both while a pull or push runs.
  */
 export function describeRowSyncControls(worktree: Worktree, options: SyncOptions = ASKING_SYNC): SyncControl[] {
-	const controls = describeSyncControls(worktree, options).filter(control => control.action !== "align" || (suggestsAlign(worktree.sync) && !control.busy));
+	const controls = describeSyncControls(worktree, options).filter(control => suggestedOnRow(control, worktree.sync));
 	return [...runningMarks(worktree, options).filter(mark => !controls.some(control => control.action === mark.action)), ...controls];
+}
+
+/** Whether the row draws a control that applies: a word only where Git's reflogs suggest it, and not while a pull or push runs. */
+function suggestedOnRow({ action, busy }: SyncControl, sync: SyncState | null): boolean {
+	if (action === "align") return suggestsAlign(sync) && !busy;
+	return action !== "force-push" || (suggestsForcePush(sync) && !busy);
 }
 
 /** One sync action offered in a menu or the palette. */
@@ -245,6 +274,7 @@ export function describeSyncCommands(action: SyncActionKind, target: ActionTarge
 		case "pull":
 			return { command: first ?? "", followUps: rest.map(command => ({ note: "Then, even when the fetch fails, on the commits fetched last:", command })) };
 		case "push":
+		case "force-push":
 			return { command: first ?? "", followUps: [] };
 		case "align": {
 			const keeps = isAlignTarget(target) && target.backup !== null;
@@ -296,17 +326,53 @@ function alignIntro(worktree: Worktree): string[] {
 	return [`${count}Align fetches ${upstream} and moves ${worktreeLabel(worktree)} to it, in ${worktree.path}. Nothing moves when the fetch fails, and Git refuses instead of losing a change that is not committed.`];
 }
 
-const INTROS: Readonly<Record<SyncActionKind, (worktree: Worktree) => string[]>> = { pull: pullIntro, push: pushIntro, align: alignIntro };
+/** No counts: the dialog reads the branch once, and the list's may have moved on since (see `describeReplacedCommits`). */
+function forcePushIntro(worktree: Worktree): string[] {
+	const { upstream } = standing(worktree.sync);
+	const name = worktreeLabel(worktree);
+	return [`Force push runs timber publish, which replaces ${upstream} with ${name}, only while ${upstream} is still at the commit the command names, its commit as of the last fetch. Otherwise nothing is pushed. It never force-pushes a default branch and never asks for a password.`];
+}
+
+const INTROS: Readonly<Record<SyncActionKind, (worktree: Worktree) => string[]>> = { pull: pullIntro, push: pushIntro, align: alignIntro, "force-push": forcePushIntro };
 
 /** What the dialog says above the commands. */
 export const describeSyncIntro = (action: SyncActionKind, worktree: Worktree): string[] => INTROS[action](worktree);
 
-/** What the Align dialog lists: a sentence, and a line for each commit that is named. */
+/** What the Align and Force push dialogs list: a sentence, and a line for each commit that is named. */
 export interface OwnCommitsLook {
 	text: string;
-	lines: { commit: string; short: string; subject: string }[];
+	lines: CommitLine[];
 	/** How many more there are than the lines name, in words, or null. */
 	more: string | null;
+}
+
+export interface CommitLine {
+	commit: string;
+	short: string;
+	subject: string;
+	/** Said before the subject, such as that the commit was never in the branch. */
+	mark?: string;
+}
+
+/** What the Force push dialog lists, with a warning when some of it was never in the branch. */
+export interface ReplacedCommitsLook extends OwnCommitsLook {
+	warning: string | null;
+}
+
+/** The commits Force push replaces on the upstream, as read. */
+export function describeReplacedCommits(read: Extract<ForcePushRead, { outcome: "read" }>): ReplacedCommitsLook {
+	const { replaced, unseen, branch } = read;
+	const upstream = read.upstreamRef.replace(/^refs\/remotes\//, "");
+	if (replaced.count === 0) return { text: `${upstream} has no commits that ${branch} lacks, so nothing is replaced.`, lines: [], more: null, warning: null };
+	const lines = listReplaced(read).map(each => ({ commit: each.commit, short: shortCommit(each.commit), subject: each.subject, ...(each.unseen ? { mark: `Never in ${branch}` } : {}) }));
+	const rest = replaced.count - lines.length;
+	const one = unseen.count === 1;
+	return {
+		text: `${counted(replaced.count, "commit")} on ${upstream} will be replaced:`,
+		lines,
+		more: rest > 0 ? `and ${rest} more` : null,
+		warning: unseen.count === 0 ? null : `Warning: ${counted(unseen.count, "commit")} on ${upstream} ${one ? "was" : "were"} never in ${branch}, as far as Git's reflog says. Force push removes ${one ? "it" : "them"} from ${upstream}.`,
+	};
 }
 
 /** The commits Align keeps on `backup`, or that there are none. */
@@ -328,6 +394,8 @@ export function describeOwnCommits(own: OwnCommits, name: string, upstream: stri
  */
 export function describeSyncRefusalNote(result: SyncActionResult, rebaseOffered = true): string | null {
 	if (result.outcome !== "refused") return null;
+	// Timber refuses a force push for several reasons, so this does not say which: its own words do.
+	if (result.action === "force-push") return "Timber refused, so nothing was pushed. If the remote branch moved, fetch, then open Force push again to see its commits.";
 	switch (result.reason) {
 		case "diverged":
 			return rebaseOffered
@@ -352,6 +420,12 @@ export function presentPublishResult(label: string, upstream: string | null, res
 	return { ok: true, toast: result.moved ? `Published ${label}${where} and set its upstream.` : `${label} was already published${where}.`, problem: false };
 }
 
+/** What a force push that worked came to. It says commits were replaced only when Timber's record did. */
+function forcePushToast(label: string, upstream: string, { moved, replaced }: Extract<SyncActionResult, { outcome: "done" }>): string {
+	if (!moved) return `${upstream} is already at the commit of ${label}.`;
+	return replaced ? `Force pushed ${label} to ${upstream}, replacing commits there.` : `Pushed ${label} to ${upstream}.`;
+}
+
 /** How a result is told: a toast when it worked, Git's words in the dialog otherwise. */
 export function presentSyncResult(action: SyncActionKind, label: string, upstream: string, result: SyncActionResult): SubmissionOutcome {
 	if (result.outcome !== "done") return { ok: false, failure: result.failure };
@@ -365,6 +439,8 @@ export function presentSyncResult(action: SyncActionKind, label: string, upstrea
 		}
 		case "push":
 			return { ok: true, toast: result.moved ? `Pushed ${label} to ${upstream}.` : `${upstream} already has every commit of ${label}.`, problem: false };
+		case "force-push":
+			return { ok: true, toast: forcePushToast(label, upstream, result), problem: false };
 		case "align": {
 			const backup = result.aligned?.backup ?? null;
 			const kept = backup === null ? "" : ` The commits only it had are on ${backup.branch}.`;

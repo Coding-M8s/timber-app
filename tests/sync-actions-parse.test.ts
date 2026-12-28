@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { parseBranchSync } from "../src/shared/git-parse";
 import type { SyncState } from "../src/shared/model";
 import {
-	SYNC_ACTION_KINDS, applicableSyncActions, describeSyncStep, isSyncActionKind, suggestsAlign, readPullRuns, readSyncRefusal, syncActionApplies, syncActionSteps, syncNotRun, syncTargetOf,
+	SYNC_ACTION_KINDS, applicableSyncActions, describeSyncStep, isSyncActionKind, suggestsAlign, suggestsForcePush, readPullRuns, readSyncRefusal, syncActionApplies, syncActionSteps, syncNotRun, syncTargetOf,
 } from "../src/shared/sync-actions";
 
 const target = { remote: "origin", upstreamRef: "refs/remotes/origin/feat/login" };
@@ -24,8 +24,9 @@ describe("parseBranchSync, for sync actions", () => {
 });
 
 describe("the sync action table", () => {
-	test("knows pull, push, and align, and nothing else", () => {
-		expect(SYNC_ACTION_KINDS).toEqual(["pull", "push", "align"]);
+	test("knows pull, push, align, and force push, and nothing else", () => {
+		expect(SYNC_ACTION_KINDS).toEqual(["pull", "push", "align", "force-push"]);
+		expect(isSyncActionKind("force-push")).toBe(true);
 		expect(isSyncActionKind("pull")).toBe(true);
 		expect(isSyncActionKind("push")).toBe(true);
 		expect(isSyncActionKind("align")).toBe(true);
@@ -51,6 +52,20 @@ describe("the sync action table", () => {
 			"git reset --keep refs/remotes/origin/feat/login",
 		]);
 		expect(syncActionSteps("align", target, worktreePath)).toEqual([]);
+	});
+
+	test("force push is one Timber step with the full lease, none without one, and a push never takes it", () => {
+		const forced = { ...target, branch: "feat/login", commit: "a".repeat(40), lease: "b".repeat(40) };
+		expect(syncActionSteps("force-push", forced, worktreePath).map(describeSyncStep)).toEqual([`timber publish --force-with-lease=${"b".repeat(40)} --result-file <temporary file> -- ${worktreePath}`]);
+		expect(syncActionSteps("force-push", target, worktreePath)).toEqual([]);
+		expect(syncActionSteps("push", forced, worktreePath).map(describeSyncStep)).toEqual([`timber publish --result-file <temporary file> -- ${worktreePath}`]);
+	});
+
+	test("force push applies to a diverged branch that may be replaced, and is suggested only when it was rewritten here", () => {
+		const may = (extra: Partial<Extract<SyncState, { kind: "tracking" }>> = {}, ahead = 1, behind = 1): SyncState => ({ ...tracking(ahead, behind), forcePushable: true, ...extra } as SyncState);
+		const states = [may(), may({ rewrittenBy: "you" }), may({ rewrittenBy: "them" }), tracking(1, 1), may({}, 1, 0), may({}, 0, 1), null];
+		expect(states.map(sync => syncActionApplies("force-push", sync))).toEqual([true, true, true, false, false, false, false]);
+		expect(states.map(suggestsForcePush)).toEqual([false, true, false, false, false, false, false]);
 	});
 
 	test("align applies to a diverged branch, whoever rewrote it, and is suggested only when someone else did", () => {

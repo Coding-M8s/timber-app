@@ -2,6 +2,7 @@ import { basename } from "node:path";
 import { NOTHING_CONFIGURED, fallbackBaseOf, mayFallBackToUpstream } from "../shared/fallback-base";
 import { type BaseCounts, type Repository, type SetupState, type SyncState, type TimberStatus, type Worktree, type WorktreeConflicts, worktreeId } from "../shared/model";
 import type { ListedWorktree } from "../shared/timber-ls";
+import { syncTargetOf } from "../shared/sync-actions";
 import { type ConfiguredBaseReader, createConfiguredBaseReader } from "./configured-base";
 import { commonDirectory, readBaseCounts, readBranchUpstreams, readConflicts, readRemoteDefaults, readRemoteNames, readRewriter, readUnpushedCount } from "./git-engine";
 import { type ReviewRoundsReader, createReviewRoundsReader, readReviewRemote } from "./review-rounds";
@@ -136,6 +137,34 @@ export async function findRewritten(
 	});
 }
 
+/** Where a diverged branch's upstream has the branch's own name on its remote, which is what `timber publish` replaces. */
+function ownUpstream({ branch, sync }: { branch: string | null; sync: SyncState | null }): { remote: string; upstreamRef: string } | null {
+	if (branch === null || sync?.kind !== "tracking" || sync.ahead === 0 || sync.behind === 0) return null;
+	const target = syncTargetOf(sync);
+	return target !== null && target.upstreamRef === `refs/remotes/${target.remote}/${branch}` ? target : null;
+}
+
+/**
+ * The sync states with `forcePushable` on each branch Force push may update,
+ * in the order given: diverged, with an upstream of its own name that is not
+ * the remote's cached default branch. The defaults are read only when a branch
+ * needs them, and nothing is marked when Git cannot say them.
+ */
+export async function findForcePushable(
+	commonGitDir: string,
+	listed: readonly { branch: string | null; sync: SyncState | null }[],
+	remotes?: readonly string[] | null,
+	read: typeof readRemoteDefaults = readRemoteDefaults,
+): Promise<(SyncState | null)[]> {
+	const own = listed.map(ownUpstream);
+	const defaults = own.some(each => each !== null) ? await read(commonGitDir, remotes) : null;
+	return listed.map(({ sync }, index) => {
+		const target = own[index];
+		if (!target || defaults === null || sync?.kind !== "tracking" || defaults.heads.get(target.remote) === target.upstreamRef) return sync;
+		return { ...sync, forcePushable: true };
+	});
+}
+
 /**
  * The files in conflict in every listed worktree, and the operation that
  * stopped on them, in the order listed (issue 839). Git is asked only about a
@@ -227,7 +256,8 @@ export function createRepositoryReader(
 		]);
 		const branches = upstreams?.sync ?? null;
 		const counted = await countUnpushed(commonGitDir, listing.worktrees.map(listed => ({ head: listed.head, sync: syncOf(listed, branches) })));
-		const syncs = await findRewritten(commonGitDir, listing.worktrees.map(({ branch, head }, index) => ({ branch, head, sync: counted[index] ?? null })));
+		const rewritten = await findRewritten(commonGitDir, listing.worktrees.map(({ branch, head }, index) => ({ branch, head, sync: counted[index] ?? null })));
+		const syncs = await findForcePushable(commonGitDir, listing.worktrees.map(({ branch }, index) => ({ branch, sync: rewritten[index] ?? null })), remotes);
 		const reviews = await readReviews(commonGitDir, primaryWorktreeRoot, setup, status.path, listing.worktrees);
 		const worktrees: Worktree[] = listing.worktrees.map((listed, index) => {
 			const review = listed.branch === null ? undefined : reviews?.get(listed.branch);

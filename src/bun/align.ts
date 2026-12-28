@@ -14,7 +14,7 @@ const asSentence = (text: string) => /[.!?]$/.test(text) ? text : `${text}.`;
 const asStepRun = (run: GitRun): SyncStepRun => ({ exitCode: run.timedOut ? null : run.exitCode, stdout: run.stdout, stderr: run.stderr });
 
 /** Read-only Git in a worktree's folder: what it printed, or null when it failed. */
-const readerIn = (runGit: RunGit, folder: string) => async (args: readonly string[]): Promise<string | null> => {
+export const readerIn = (runGit: RunGit, folder: string) => async (args: readonly string[]): Promise<string | null> => {
 	const run = await runGit(args, { network: false, cwd: folder });
 	return run.exitCode === 0 ? run.stdout : null;
 };
@@ -29,15 +29,20 @@ async function hasChanges(runGit: RunGit, folder: string): Promise<boolean> {
 	return out === null || out.trim() !== "";
 }
 
-/** What the Align dialog shows before anything runs, for a worktree Timber lists. Read-only. */
-export function createAlignReader({ findRepository, runGit }: { findRepository: FindRepository; runGit: RunGit }): (request: AlignReadRequest) => Promise<AlignRead> {
-	return async request => {
+/** What a dialog reads of one worktree's branch before it shows its commands, for a worktree Timber lists. */
+export function createBranchReader<Read>({ findRepository, runGit }: { findRepository: FindRepository; runGit: RunGit }, readBranch: (runGit: RunGit, worktree: Worktree) => Promise<Read>) {
+	return async (request: AlignReadRequest): Promise<Read | { outcome: "failed"; message: string }> => {
 		const { repository, worktree } = (request ?? {}) as Partial<AlignReadRequest>;
 		if (typeof repository !== "string" || typeof worktree !== "string") return { outcome: "failed", message: "The request to read the branch is not complete." };
 		const found = await findListedWorktree(findRepository, repository, worktree, "Nothing was read.");
 		if (!found.ok) return { outcome: "failed", message: found.message };
 		return readBranch(runGit, found.worktree);
 	};
+}
+
+/** What the Align dialog shows before anything runs. Read-only. */
+export function createAlignReader(sources: { findRepository: FindRepository; runGit: RunGit }): (request: AlignReadRequest) => Promise<AlignRead> {
+	return createBranchReader(sources, readBranch);
 }
 
 async function readBranch(runGit: RunGit, { branch, sync, path }: Worktree): Promise<AlignRead> {

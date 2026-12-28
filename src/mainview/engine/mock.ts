@@ -69,7 +69,7 @@ import { type TimberChoice, sameTimberChoice } from "../../shared/timber-choice"
 import { TIMBER_PIN } from "../../shared/timber-pin";
 import { type CommandEnding, actOutNew, actOutOpen, isCommandEnding } from "./mock-commands";
 import { type RebaseEnding, actOutRebase, isRebaseEnding } from "./mock-rebase";
-import { type SyncEnding, actOutSyncAction, actionsOfEnding, isSyncEnding, keptBackup, readMockAlign, withSampleTarget } from "./mock-sync";
+import { type SyncEnding, actOutSyncAction, actionsOfEnding, isSyncEnding, keptBackup, readMockAlign, readMockForcePush, withForcePushable, withSampleTarget } from "./mock-sync";
 import { type SyncActionKind, type SyncActionRequest, isSyncActionKind, syncNotRun } from "../../shared/sync-actions";
 import { actOutSetBase, sampleBaseCounts } from "./mock-base";
 import { type PullRequestEnding, actOutPullRequest, isPullRequestEnding } from "./mock-pr";
@@ -1526,7 +1526,7 @@ export function createMockEngine(
 		const read = asRead(repository);
 		return {
 			...read,
-			worktrees: read.worktrees.map(({ conflicts: _given, ...worktree }) => {
+			worktrees: read.worktrees.map(withForcePushable).map(({ conflicts: _given, ...worktree }) => {
 				const files = (fileChangeLists.get(worktree.path) ?? []).filter(file => file.change.area === "conflicted").length;
 				return files === 0 ? worktree : { ...worktree, conflicts: { files, operation: operations.get(worktree.path) ?? null } };
 			}),
@@ -1659,7 +1659,7 @@ export function createMockEngine(
 	}
 	/** The conflicted files of each worktree whose pretend rebase is paused, by path. */
 	const pausedRebases = new Map<string, readonly string[]>();
-	const syncEndingOf: Record<SyncActionKind, SyncEnding> = { pull: "pulled", push: "pushed", align: "aligned" };
+	const syncEndingOf: Record<SyncActionKind, SyncEnding> = { pull: "pulled", push: "pushed", align: "aligned", "force-push": "force-pushed" };
 	const syncRequests: SyncActionRequest[] = [];
 	let syncGate: PromiseWithResolvers<void> | null = null;
 	const syncHeld = () => syncGate?.promise;
@@ -2240,12 +2240,12 @@ export function createMockEngine(
 			if (!found.ok) return { outcome: "failed", action: request.action, ran: false, failure: { command: null, diagnostic: found.message, output: null } };
 			const repository = current.find(candidate => candidate.path === request.repository)!;
 			const { worktree } = found;
-			if (request.action === "push") {
-				// Push runs Timber, as the main process does, once it found the worktree.
+			if (request.action === "push" || request.action === "force-push") {
+				// Push and Force push run Timber, as the main process does, once it found the worktree.
 				const status = await look();
-				if (status.state !== "ready") return syncNotRun("push", "Timber is not ready.");
+				if (status.state !== "ready") return syncNotRun(request.action, "Timber is not ready.");
 			}
-			const acted = actOutSyncAction[request.action](worktree, request, syncEndingOf[request.action], Date.now());
+			const acted = actOutSyncAction[request.action](worktree, request, syncEndingOf[request.action], Date.now(), mockHash);
 			if (acted.sync !== null && worktree.branch !== null) {
 				const after = acted.sync;
 				if (keptBackup(acted.result)) syncedBases.set(`${repository.path}\0${worktree.branch}`, worktree.sync);
@@ -2256,6 +2256,10 @@ export function createMockEngine(
 		readAlign: request => read(() => {
 			const found = listedHere(request.repository, request.worktree, "Nothing was read.");
 			return found.ok ? readMockAlign(found.worktree, mockHash) : { outcome: "failed", message: found.message };
+		}),
+		readForcePush: request => read(() => {
+			const found = listedHere(request.repository, request.worktree, "Nothing was read.");
+			return found.ok ? readMockForcePush(found.worktree, mockHash) : { outcome: "failed", message: found.message };
 		}),
 		async setWorktreeBase(request) {
 			const refuse = (diagnostic: string): SetBaseResult => ({ outcome: "failed", ran: false, failure: { command: null, diagnostic, output: null } });

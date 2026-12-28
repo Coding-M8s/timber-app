@@ -2,7 +2,8 @@ import { pullsInsteadOfRebase } from "../../shared/fallback-base";
 import type { Repository, Worktree } from "../../shared/model";
 import { type AlignRead, ALIGN_BLOCKED, alignTargetOf } from "../../shared/align";
 import type { UndoSyncBaseRequest } from "../../shared/base-ref";
-import type { ActionTarget, AlignTarget, SyncActionKind, SyncActionResult } from "../../shared/sync-actions";
+import { type ForcePushRead, forcePushTargetOf } from "../../shared/force-push";
+import type { ActionTarget, AlignTarget, ForcePushTarget, SyncActionKind, SyncActionResult } from "../../shared/sync-actions";
 import type { ToastAction } from "../store/state";
 import type { SubmissionOutcome, SubmissionState } from "../store/submission";
 import { type SyncDialogCommands, actionTargetOfWorktree, describeSyncCommands, describeSyncRefusalNote, describeSyncTitle } from "../sync-action-format";
@@ -32,6 +33,14 @@ export type Alignment =
 /** A read as the dialog keeps it, its backup branch named for `at`. */
 export const alignmentOf = (read: AlignRead, at: Date): Alignment => read.outcome === "failed" ? { state: "failed", message: read.message } : { state: "read", read, target: alignTargetOf(read, at) };
 
+/** What Force push's dialog knows of the branch, read once: still being read, unreadable, or read, with the target its command names. */
+export type Replacement =
+	| { state: "reading" }
+	| { state: "failed"; message: string }
+	| { state: "read"; read: Extract<ForcePushRead, { outcome: "read" }>; target: ForcePushTarget };
+
+export const replacementOf = (read: ForcePushRead): Replacement => read.outcome === "failed" ? { state: "failed", message: read.message } : { state: "read", read, target: forcePushTargetOf(read) };
+
 /** Why Align cannot run on the branch as read, or null. */
 export function alignBlocker(alignment: Alignment | null): string | null {
 	if (alignment === null || alignment.state === "reading") return null;
@@ -51,14 +60,15 @@ export function withUndo(presented: SubmissionOutcome, undo: UndoSyncBaseRequest
 	return presented.ok && undo !== null ? { ...presented, action: undoAction(undo) } : presented;
 }
 
-/** What the action's commands name: for Align the branch as read, and otherwise the upstream as the list has it. */
-export function targetOf(action: SyncActionKind, worktree: Worktree | null, alignment: Alignment | null): ActionTarget | null {
+/** What the action's commands name: for Align and Force push the branch as read, and otherwise the upstream as the list has it. */
+export function targetOf(action: SyncActionKind, worktree: Worktree | null, alignment: Alignment | null, replacement: Replacement | null = null): ActionTarget | null {
 	const listed = actionTargetOfWorktree(action, worktree);
-	if (action !== "align" || listed === null) return listed;
-	return alignment?.state === "read" ? alignment.target : null;
+	if (listed === null || (action !== "align" && action !== "force-push")) return listed;
+	const read = action === "align" ? alignment : replacement;
+	return read?.state === "read" ? read.target : null;
 }
 
-export function describeSyncDialog({ action, worktree, path, result, rebaseOffered, alignment = null }: {
+export function describeSyncDialog({ action, worktree, path, result, rebaseOffered, alignment = null, replacement = null }: {
 	action: SyncActionKind;
 	worktree: Worktree | null;
 	path: string;
@@ -66,8 +76,10 @@ export function describeSyncDialog({ action, worktree, path, result, rebaseOffer
 	rebaseOffered: boolean;
 	/** For Align: what was read of the branch. */
 	alignment?: Alignment | null;
+	/** For Force push: what was read of the branch. */
+	replacement?: Replacement | null;
 }): SyncDialogLook {
-	const target = targetOf(action, worktree, alignment);
+	const target = targetOf(action, worktree, alignment, replacement);
 	return {
 		title: worktree ? describeSyncTitle(action, worktree) : `${path} is no longer in the list`,
 		target,

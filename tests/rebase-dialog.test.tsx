@@ -231,6 +231,7 @@ describe("what the Rebase dialog says about the base", () => {
 	test("a force push is named only when commits will move and some are on the upstream", () => {
 		const rewrites = (change: Partial<Worktree> = {}, onto = "origin/main") => describeRewrites(saved(change).sync, rebasePlan(saved(change), typedBase(onto)));
 		expect(rewrites()).toContain("Some are already on origin/feat/github-issue-lookup");
+		expect(rewrites()).toContain("use Force push in the desktop app");
 		const { sync } = saved();
 		if (sync?.kind !== "tracking") throw new Error("unreachable");
 		for (const change of [{ sync: { ...sync, ahead: 4 } }, { sync: { kind: "unpublished" } as const }, { baseCounts: null }, { baseCounts: { kind: "counted", ahead: 4, behind: 0 } as const }]) expect(rewrites(change)).not.toContain("force push");

@@ -55,7 +55,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Align in 
 		await page.until(`document.querySelector("[role=menu]") !== null`, "the menu opened");
 		await page.evaluate(`[...document.querySelectorAll("[role=menuitem]")].find(item => item.textContent.trim() === "Align").click()`);
 		await page.until(READY, "the branch was read");
-		expect((await texts("dialog[open] .align-commits li")).length).toBe(3);
+		expect((await texts("dialog[open] .sync-commits li")).length).toBe(3);
 		expect((await texts("dialog[open] .dialog-command"))[1]).toMatch(/^git branch --no-track backup\/fix\/macos-portability-\d{8}-\d{6} refs\/heads\/fix\/macos-portability$/);
 		expect(await page.evaluate<boolean>(`document.documentElement.scrollHeight <= window.innerHeight`)).toBe(true);
 		await page.click("dialog[open] button[type=submit]");

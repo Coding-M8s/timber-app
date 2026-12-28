@@ -9,6 +9,7 @@ import { textDigest } from "../src/shared/phone/file-saves";
 import type { Engine } from "../src/shared/engine";
 import { MOCK_WORDS } from "../src/mainview/engine/mock-speech";
 import { sampleRepositories } from "../src/mainview/engine/mock";
+import { withForcePushable } from "../src/mainview/engine/mock-sync";
 import { agentsSummary } from "../src/phone/phone-format";
 import { shownStatus } from "../src/shared/session-status";
 
@@ -24,7 +25,8 @@ test("the demo engine lists the sample repositories, with the sample arena's att
 	const isAttempt = (repository: string, worktree: string) => repository === "/work/timber" && arenaPaths.includes(worktree);
 	expect(repositories.map(repository => ({ ...repository, worktrees: repository.worktrees.filter(worktree => !isAttempt(repository.path, worktree.path)) }))).toEqual(sampleRepositories.map(repository => ({
 		...repository,
-		worktrees: repository.worktrees.map(worktree => worktree.path === DEMO_CONFLICT_WORKTREE ? { ...worktree, conflicts: conflicted } : worktree),
+		// A diverged sample branch is listed as one Force push may update, as the main process marks it.
+		worktrees: repository.worktrees.map(withForcePushable).map(worktree => worktree.path === DEMO_CONFLICT_WORKTREE ? { ...worktree, conflicts: conflicted } : worktree),
 	})));
 	expect(repositories.find(repository => repository.path === "/work/timber")!.worktrees.map(worktree => worktree.path).filter(path => isAttempt("/work/timber", path)).sort()).toEqual([...arenaPaths].sort());
 
