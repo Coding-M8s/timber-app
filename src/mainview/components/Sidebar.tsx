@@ -818,6 +818,7 @@ export function Sidebar() {
 			id={SIDEBAR_ID}
 			className="sidebar"
 			aria-label="Worktrees"
+			data-worktree-colors={view.state.preferences.worktreeColors}
 			onKeyDown={event => {
 				if (event.key !== "Escape" || event.defaultPrevented || view.picks === null) return;
 				event.preventDefault();

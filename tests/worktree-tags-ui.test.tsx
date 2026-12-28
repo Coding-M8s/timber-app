@@ -16,10 +16,11 @@ import { paletteEntries } from "../src/mainview/palette";
 import { groupMenuItems, repositoryMenuItems } from "../src/mainview/repository-menu-format";
 import { chooseFromRepositoryMenu } from "../src/mainview/sidebar-groups";
 import { createAppStore } from "../src/mainview/store/store";
-import { MERGED_GROUP_DESCRIPTION, REMOVE_TAG_NOTE, TAGS_SECTION_DESCRIPTION, type TagDraft, WORK_KEPT_NOTE, addTagDraft, editTagDraft, removeTagDraft, tagDraftsOf, tagsDraftModel } from "../src/mainview/tags-settings-format";
+import { MERGED_GROUP_DESCRIPTION, REMOVE_TAG_NOTE, TAGS_SECTION_DESCRIPTION, type TagDraft, WORKTREE_COLORS_LEGEND, WORK_KEPT_NOTE, addTagDraft, editTagDraft, removeTagDraft, tagDraftsOf, tagsDraftModel } from "../src/mainview/tags-settings-format";
 import { tagMenuItems, tagOfMenuItem, worktreeMenuItems, worktreeMenuKeyAction } from "../src/mainview/worktree-menu-format";
 import { createWorktreeDialogController } from "../src/mainview/components/worktree-modes/dialog-controller";
 import { DEFAULT_TAGS, type Tag, emptySidebarTags, worktreeTagId } from "../src/shared/worktree-tags";
+import { WORKTREE_COLORS_TITLE } from "../src/shared/worktree-colors";
 
 const settle = async () => {
 	for (let round = 0; round < 8; round += 1) await Bun.sleep(0);
@@ -28,6 +29,7 @@ const TIMBER = "/work/timber";
 const API_SERVER = sampleRepositories[1]!.path;
 const LOOKUP = "/work/timber-worktrees/feat-github-issue-lookup";
 const BOTS: Tag[] = [...DEFAULT_TAGS, { id: "tag-1", name: "Bots", color: 5 }];
+const CHOICES = { mergedName: "purple", worktreeColors: "full" } as const;
 
 async function startedStore(engine = createMockEngine()) {
 	const store = createAppStore(engine, () => () => {});
@@ -288,7 +290,7 @@ describe("Settings, Tags", () => {
 	});
 
 	test("draws each tag with its five colors in words, its name, and Remove, with Work marked as the default", () => {
-		const markup = renderToStaticMarkup(<TagsSectionView drafts={tagDraftsOf(BOTS)} saved={BOTS} save={{ state: "idle" }} onChange={() => {}} mergedName="purple" savedMergedName="purple" onMergedNameChange={() => {}} onSave={() => {}} />);
+		const markup = renderToStaticMarkup(<TagsSectionView drafts={tagDraftsOf(BOTS)} saved={BOTS} save={{ state: "idle" }} onChange={() => {}} choices={CHOICES} savedChoices={CHOICES} onChoose={() => {}} onSave={() => {}} />);
 		expect(markup).toContain('aria-label="Color of Work"');
 		expect(markup).toContain('aria-label="Color 5"');
 		expect(markup).toContain('aria-label="Name of the default tag"');
@@ -301,11 +303,11 @@ describe("Settings, Tags", () => {
 		for (const word of ["Blue", "Pink", "Yellow", "Green", "No color"]) expect(markup).toContain(`>${word}</option>`);
 	});
 
-	test("shows two labelled groups, Add tag above a card per tag, the Work note in Work's card, and the merged name apart (issue 590)", () => {
-		const view = (drafts: TagDraft[]) => renderToStaticMarkup(<TagsSectionView drafts={drafts} saved={BOTS} save={{ state: "idle" }} onChange={() => {}} mergedName="purple" savedMergedName="purple" onMergedNameChange={() => {}} onSave={() => {}} />);
+	test("shows labelled groups, Add tag above a card per tag, the Work note in Work's card, and the merged name apart (issue 590)", () => {
+		const view = (drafts: TagDraft[]) => renderToStaticMarkup(<TagsSectionView drafts={drafts} saved={BOTS} save={{ state: "idle" }} onChange={() => {}} choices={CHOICES} savedChoices={CHOICES} onChoose={() => {}} onSave={() => {}} />);
 		const markup = view(tagDraftsOf(BOTS));
-		const fields = markup.slice(markup.indexOf("<fieldset"), markup.indexOf("</fieldset>"));
-		expect([...fields.matchAll(/<h4[^>]*>([^<]+)<\/h4>/g)].map(match => match[1])).toEqual(["Tags", "Merged worktrees"]);
+		const fields = markup.slice(markup.indexOf("<fieldset"), markup.lastIndexOf("</fieldset>"));
+		expect([...fields.matchAll(/<h4[^>]*>([^<]+)<\/h4>/g)].map(match => match[1])).toEqual(["Tags", WORKTREE_COLORS_TITLE, "Merged worktrees"]);
 		expect(fields.indexOf(">Add tag</button>")).toBeLessThan(fields.indexOf('<ul class="settings-cards tag-cards" aria-label="Tags">'));
 		const cards = fields.slice(fields.indexOf('<ul class="settings-cards tag-cards"'), fields.indexOf("</ul>")).split('<li class="settings-card">').slice(1);
 		expect(cards).toHaveLength(3);
@@ -340,11 +342,11 @@ describe("Settings, Tags", () => {
 
 	test("each tag offers Custom beside the five colors, and a custom color shows pressed with its swatch (issue 531)", () => {
 		const custom: Tag[] = [{ id: "work", name: "Work", color: "#00ee55" }];
-		const markup = renderToStaticMarkup(<TagsSectionView drafts={tagDraftsOf(custom)} saved={custom} save={{ state: "idle" }} onChange={() => {}} mergedName="purple" savedMergedName="purple" onMergedNameChange={() => {}} onSave={() => {}} />);
+		const markup = renderToStaticMarkup(<TagsSectionView drafts={tagDraftsOf(custom)} saved={custom} save={{ state: "idle" }} onChange={() => {}} choices={CHOICES} savedChoices={CHOICES} onChoose={() => {}} onSave={() => {}} />);
 		expect(markup).toMatch(/<button type="button" class="button quiet tag-color-custom chosen" aria-expanded="false" aria-pressed="true" title="Custom color #00ee55" style="--custom-swatch:#00ee55">Custom<\/button>/);
-		expect(markup).not.toMatch(/type="radio"[^>]*checked=""/);
+		expect(markup.slice(0, markup.indexOf("</ul>"))).not.toMatch(/type="radio"[^>]*checked=""/);
 		// Not picked yet: Custom is not pressed, and one of the five is checked.
-		const plain = renderToStaticMarkup(<TagsSectionView drafts={tagDraftsOf(BOTS)} saved={BOTS} save={{ state: "idle" }} onChange={() => {}} mergedName="purple" savedMergedName="purple" onMergedNameChange={() => {}} onSave={() => {}} />);
+		const plain = renderToStaticMarkup(<TagsSectionView drafts={tagDraftsOf(BOTS)} saved={BOTS} save={{ state: "idle" }} onChange={() => {}} choices={CHOICES} savedChoices={CHOICES} onChoose={() => {}} onSave={() => {}} />);
 		expect(plain).toContain('aria-pressed="false"');
 	});
 
@@ -366,6 +368,20 @@ describe("Settings, Tags", () => {
 		expect(markup).toContain('aria-label="Custom color of the header of timber"');
 		expect(markup).toContain('<button type="submit" class="button primary">Save</button>');
 		expect(view(null, true)).toContain('<button type="submit" class="button primary" disabled="">Save</button>');
+	});
+
+	test("offers Full color and Left edge only, the saved one checked (issue 1414)", () => {
+		const markup = renderToStaticMarkup(<TagsSectionView drafts={tagDraftsOf(BOTS)} saved={BOTS} save={{ state: "idle" }} onChange={() => {}} choices={{ ...CHOICES, worktreeColors: "edge" }} savedChoices={CHOICES} onChoose={() => {}} onSave={() => {}} />);
+		expect(markup).toContain(`>${WORKTREE_COLORS_LEGEND}</legend>`);
+		expect(markup).toMatch(/<input type="radio" name="worktree-colors" checked="" value="edge"\/><span class="check-text">Left edge only<\/span>/);
+		expect(markup).toMatch(/<input type="radio" name="worktree-colors" value="full"\/><span class="check-text">Full color<\/span>/);
+	});
+
+	test("saves how tags and header colors are drawn through the preferences, and the next start reads it", async () => {
+		const { store, engine } = await startedStore();
+		expect((await engine.loadPreferences()).worktreeColors).toBe("full");
+		expect((await store.savePreferences({ worktreeColors: "edge" })).outcome).toBe("saved");
+		expect((await engine.loadPreferences()).worktreeColors).toBe("edge");
 	});
 
 	test("saves the merged worktree's name color through the preferences, and the next start reads it", async () => {

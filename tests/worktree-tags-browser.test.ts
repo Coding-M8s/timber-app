@@ -122,8 +122,86 @@ describe.skipIf(browserPath === null || process.platform === "win32")("worktree 
 				expect(await page.evaluate<string>(`getComputedStyle(${head}).backgroundColor`)).toBe(await page.evaluate<string>(tinted("--tag-3")));
 				expect(await page.evaluate<string>(`getComputedStyle(${head}, "::before").width`)).toBe("3px");
 			});
+
+			test("Left edge only keeps the bars and the selected row's border, and draws no tint; Full color brings it back", async () => {
+				const save = (worktreeColors: string) => page.evaluate(`window.timberTestStore.savePreferences({ worktreeColors: "${worktreeColors}" }).then(() => true)`);
+				const drawn = (element: string) => page.evaluate<string>(`document.querySelector(".sidebar").getAttribute("data-worktree-colors") + " " + getComputedStyle(${element}).backgroundColor`);
+				const header = `document.querySelector('section.group[aria-label="timber"] .group-head')`;
+				const group = `document.querySelector(".repository-group-head.colored")`;
+				/** A row's tint layer: its `--row-tint` as the browser works it out. */
+				const tintOf = (element: string) => page.evaluate<string>(`(() => {
+					const probe = ${element}.appendChild(document.createElement("span"));
+					probe.style.background = "var(--row-tint)";
+					const color = getComputedStyle(probe).backgroundColor;
+					probe.remove();
+					return color;
+				})()`);
+				/** What the ground every repository header has computes to. */
+				const ground = await page.evaluate<string>(`(() => {
+					const probe = document.querySelector(".sidebar").appendChild(document.createElement("div"));
+					probe.style.background = "var(--fill-field)";
+					const color = getComputedStyle(probe).backgroundColor;
+					probe.remove();
+					return color;
+				})()`);
+				const clear = await page.evaluate<string>(`(() => {
+					const probe = document.body.appendChild(document.createElement("div"));
+					probe.style.background = "color-mix(in srgb, red 0%, transparent)";
+					const color = getComputedStyle(probe).backgroundColor;
+					probe.remove();
+					return color;
+				})()`);
+				const transparent = [clear, "rgba(0, 0, 0, 0)"];
+				const tintedHeader = await page.evaluate<string>(`getComputedStyle(${header}).backgroundColor`);
+				const tintedGroup = await page.evaluate<string>(`getComputedStyle(${group}).backgroundColor`);
+				try {
+					// A row in a custom color carries its own tint strength on the element, which must be overridden too.
+					await page.evaluate(`(() => { const row = ${item(SPIKE)}; row.style.setProperty("--tag", "#00ee55"); row.style.setProperty("--tag-tint", "16%"); })()`);
+					await save("edge");
+					await page.until(`document.querySelector('.sidebar[data-worktree-colors="edge"]') !== null`, "the sidebar took Left edge only");
+					await page.hover("main.workspace");
+					for (const path of [MAC, SPIKE, RATE_LIMIT]) {
+						expect(transparent).toContain(await page.evaluate<string>(fill(path)));
+						expect((await page.evaluate<{ content: string }>(stripe(path))).content).toBe('""');
+					}
+					await page.hover(`[data-worktree-path="${SPIKE}"] .row`);
+					expect(transparent).toContain(await tintOf(item(SPIKE)));
+					await page.click(`[data-worktree-path="${LOOKUP}"] .row`);
+					await page.hover("main.workspace");
+					expect(transparent).toContain(await tintOf(item(LOOKUP)));
+					expect(await page.evaluate<string>(`getComputedStyle(${item(LOOKUP)}).boxShadow`)).toContain("inset");
+					expect(await drawn(header)).toBe(`edge ${ground}`);
+					expect(transparent).toContain(await page.evaluate<string>(`getComputedStyle(${group}).backgroundColor`));
+					for (const head of [header, group]) expect(await page.evaluate<string>(`getComputedStyle(${head}, "::before").width`)).toBe("3px");
+
+					await save("full");
+					await page.until(`document.querySelector('.sidebar[data-worktree-colors="full"]') !== null`, "the sidebar took Full color again");
+					await page.hover("main.workspace");
+					expect(await page.evaluate<string>(fill(MAC))).toBe(await page.evaluate<string>(tinted("--tag-3")));
+					expect(transparent).not.toContain(await tintOf(item(LOOKUP)));
+					expect(await page.evaluate<string>(`getComputedStyle(${header}).backgroundColor`)).toBe(tintedHeader);
+					expect(await page.evaluate<string>(`getComputedStyle(${group}).backgroundColor`)).toBe(tintedGroup);
+				} finally {
+					await save("full");
+					await page.evaluate(`(() => { const row = ${item(SPIKE)}; row.style.setProperty("--tag", "var(--tag-1)"); row.style.removeProperty("--tag-tint"); })()`);
+				}
+			});
 		});
 	}
+
+	test("choosing Left edge only in Settings, Tags, and saving it redraws the sidebar", async () => {
+		await page.evaluate(`window.timberTestStore.openDialog({ kind: "settings", section: "tags" })`);
+		const edge = `input[name="worktree-colors"][value="edge"]`;
+		await page.until(`document.querySelector('${edge}') !== null`, "the Tags section showed");
+		try {
+			await page.evaluate(`document.querySelector('${edge}').scrollIntoView({ block: "center" })`);
+			await page.click(edge);
+			await page.evaluate(`document.querySelector('${edge}').closest("form").requestSubmit()`);
+			await page.until(`document.querySelector('.sidebar[data-worktree-colors="edge"]') !== null`, "the sidebar took Left edge only");
+		} finally {
+			await page.evaluate(`window.timberTestStore.savePreferences({ worktreeColors: "full" }).then(() => window.timberTestStore.closeDialog())`);
+		}
+	});
 
 	test("the keyboard opens a row's Tag menu, Right opens the tags, Left goes back, and a pick retags the row", async () => {
 		await page.evaluate(`${item(MAC)}.querySelector(".row").focus()`);

@@ -151,8 +151,8 @@ describe("the stripe, the tint, and the merged name in the stylesheet", () => {
 		// Windows checks the file out with CRLF line ends; the selectors below span a line.
 		const css = desktopStyles();
 		const rule = (selector: string) => new RegExp(`${selector.replace(/[.[\]:]/g, "\\$&")} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
-		expect(rule(".row-item[data-tag]")).toContain("--row-tint: color-mix(in srgb, var(--tag) var(--tag-tint, 16%), transparent);");
-		expect(rule(".row-item[data-tag]")).toContain("background: var(--row-tint);");
+		expect(rule("\n.row-item[data-tag]")).toContain("--row-tint: color-mix(in srgb, var(--tag) var(--tag-tint, 16%), transparent);");
+		expect(rule("\n.row-item[data-tag]")).toContain("background: var(--row-tint);");
 		expect(rule(".row-item[data-tag]::before")).toContain("background: var(--tag);");
 		expect(rule(".row-item[data-tag]::before")).not.toContain("opacity");
 		expect(rule(".row-item.selected[data-tag]")).toContain("box-shadow: inset 0 0 0 2px var(--tag);");

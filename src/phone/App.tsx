@@ -6,7 +6,7 @@ import { OFFER_PATH } from "../shared/phone/offer";
 import { withWaitingOrder } from "../mainview/waiting";
 import { THEME_STYLE_ID } from "../shared/theme";
 import { type PhoneAppearance, appearanceTheme, nextAppearance, phoneThemeStyleSheet, readAppearance, themeColor } from "./appearance";
-import { type WorktreeColors, readWorktreeColors } from "./worktree-colors";
+import { DEFAULT_WORKTREE_COLORS, type WorktreeColors, readWorktreeColors } from "../shared/worktree-colors";
 import type { PhonePlatform } from "./platform";
 import type { PushView } from "./push-state";
 import { type Folds, changedFolds, openAround, readFolded, toggleFolded } from "./folded";
@@ -216,7 +216,7 @@ function usePhoneLooks(platform: PhonePlatform, header: boolean) {
 
 /** How the Workspace list draws tags and header colors (issue 912), kept through the platform. It is this phone's own: nothing is sent to the desktop. */
 function useWorktreeColors(platform: PhonePlatform) {
-	const [colors, setColors] = useState<WorktreeColors>(() => readWorktreeColors(platform.worktreeColors.get()));
+	const [colors, setColors] = useState<WorktreeColors>(() => readWorktreeColors(platform.worktreeColors.get()) ?? DEFAULT_WORKTREE_COLORS);
 	const change = useCallback((next: WorktreeColors) => {
 		platform.worktreeColors.set(next);
 		setColors(next);

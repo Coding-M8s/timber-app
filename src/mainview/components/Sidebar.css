@@ -303,3 +303,19 @@
 	font-size: 12px;
 	color: var(--text-2);
 }
+
+/*
+ * Worktree colors, Left edge only (issue 1414): tagged rows and colored headers keep their bar and take no tint, and
+ * the worktree on screen keeps its border. A repository header goes back to the ground every one has.
+ */
+.sidebar[data-worktree-colors="edge"] .row-item[data-tag] {
+	--row-tint: transparent;
+}
+
+.sidebar[data-worktree-colors="edge"] :is(.repository-group-head, .arena-head-row).colored {
+	background: transparent;
+}
+
+.sidebar[data-worktree-colors="edge"] .group-head.colored {
+	background: var(--fill-field);
+}

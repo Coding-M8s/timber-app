@@ -61,6 +61,13 @@ describe.skipIf(browserPath === null || process.platform === "win32")("an arena 
 		expect(look.fill).not.toBe("rgba(0, 0, 0, 0)");
 		expect(look.content).toBe('""');
 		expect(look.barWidth).toBe("3px");
+		// Left edge only (issue 1414) keeps the bar and takes the tint away, and Full color brings it back.
+		const fill = `getComputedStyle(document.querySelector("${HEAD}.colored")).backgroundColor`;
+		await page.evaluate(`${STORE}.savePreferences({ worktreeColors: "edge" }).then(() => true)`);
+		await page.until(`${fill} === "rgba(0, 0, 0, 0)"`, "the tint went");
+		expect(await page.evaluate<string>(`getComputedStyle(document.querySelector("${HEAD}.colored"), "::before").width`)).toBe("3px");
+		await page.evaluate(`${STORE}.savePreferences({ worktreeColors: "full" }).then(() => true)`);
+		await page.until(`${fill} === ${JSON.stringify(look.fill)}`, "the tint came back");
 		await page.click(`${HEAD} .arena-head`);
 		await page.until(`document.querySelector(".arena-dashboard") !== null`, "the dashboard");
 		expect(await page.evaluate<string | null>(`document.querySelector("${HEAD} .arena-head").getAttribute("aria-current")`)).toBe("true");

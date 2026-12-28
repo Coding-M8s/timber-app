@@ -26,6 +26,7 @@ import { DEFAULT_ZOOM, readZoom } from "./zoom";
 import { DEFAULT_REVIEW_TEXT_SIZE, readReviewTextSize } from "./review-text-size";
 import { DEFAULT_TAGS, type Tag, readTags, salvageTags, sameTags, writeTags } from "./worktree-tags";
 import { DEFAULT_MERGED_NAME_COLOR, type MergedNameColor, readMergedNameColor } from "./merged-name";
+import { DEFAULT_WORKTREE_COLORS, type WorktreeColors, readWorktreeColors } from "./worktree-colors";
 import { type FetchSetting, defaultFetchSetting, readFetchSetting, salvageFetchSetting, sameFetchSetting, writeFetchSetting } from "./fetch-setting";
 import { type PullConfirmSetting, defaultPullConfirmSetting, readPullConfirmSetting, samePullConfirmSetting, writePullConfirmSetting } from "./pull-confirm-setting";
 import { type AgentReviewSetting, defaultAgentReviewSetting, readAgentReviewSetting, sameAgentReviewSetting, writeAgentReviewSetting } from "./agent-review-setting";
@@ -190,6 +191,11 @@ export interface Preferences {
 	 * request is merged (./merged-name.ts). The theme's merged purple by default.
 	 */
 	mergedName: MergedNameColor;
+	/**
+	 * How the sidebar draws tags and header colors (issue 1414, ./worktree-colors.ts): a tint and the bar at the
+	 * left edge, the default, or only the bar. The phone keeps a choice of its own.
+	 */
+	worktreeColors: WorktreeColors;
 	/** The editor that "Open in editor" starts. Null until one is chosen. */
 	editor: EditorSetting | null;
 	/**
@@ -607,6 +613,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 	mergedName: {
 		fallback: () => DEFAULT_MERGED_NAME_COLOR,
 		read: readMergedNameColor,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	worktreeColors: {
+		fallback: () => DEFAULT_WORKTREE_COLORS,
+		read: readWorktreeColors,
 		same: (one, other) => one === other,
 		write: value => value,
 	},

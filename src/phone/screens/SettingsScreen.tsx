@@ -3,7 +3,7 @@ import type { BrowserDictation, TextSizeStore } from "../platform";
 import type { PushView } from "../push-state";
 import { useKeepPlace } from "../use-keep-place";
 import { Chevron, ConnectionStatus, PlanLimitsButton, type Status } from "./parts";
-import type { WorktreeColors } from "../worktree-colors";
+import type { WorktreeColors } from "../../shared/worktree-colors";
 import { ColorsRow } from "./ColorsRow";
 import { DictationRows } from "./DictationRows";
 import { KeyRowRow } from "./KeyRowRow";

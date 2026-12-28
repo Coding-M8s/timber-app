@@ -40,7 +40,7 @@ export interface PhonePlatform {
 		get(): string | null;
 		set(value: string): void;
 	};
-	/** How the Workspace list draws tags and header colors, as `src/phone/worktree-colors.ts` writes it, or null when none is kept (issue 912). Never sent to the desktop. */
+	/** How the Workspace list draws tags and header colors, as `src/shared/worktree-colors.ts` writes it, or null when none is kept (issue 912). Never sent to the desktop. */
 	worktreeColors: {
 		get(): string | null;
 		set(value: string): void;

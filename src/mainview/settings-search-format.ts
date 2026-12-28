@@ -10,6 +10,8 @@ import { SIDE_PANEL_ORDER_LABEL } from "./rail-order";
 import { PLAN_LIMITS_COLOR_LABELS } from "./plan-limits-colors";
 import { AGENTS } from "../shared/agent-registry";
 import { wordsOf } from "../shared/issue-search";
+import { WORKTREE_COLORS_LABELS, WORKTREE_COLORS_TITLE } from "../shared/worktree-colors";
+import { WORKTREE_COLORS_LEGEND } from "./tags-settings-format";
 import { SHORTCUT_LABELS, shortcutGroups } from "../shared/shortcuts";
 import { AGENT_STATUS_LABEL, SETTINGS_NAV_FOOT, SETTINGS_NAV_GROUPS, SETTINGS_SECTION_LABELS } from "./shell";
 import type { SettingsSection } from "./store/state";
@@ -91,7 +93,13 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 		{ label: REMEMBER_DIALOGS_TEXT.group },
 		{ label: REMEMBER_DIALOGS_TEXT.label, group: REMEMBER_DIALOGS_TEXT.group, keywords: ["resize", "position", "reset"] },
 	],
-	tags: [{ label: "Tags" }, ...inGroup("Merged worktrees", ["Merged worktree name"])],
+	tags: [
+		{ label: "Tags" },
+		{ label: WORKTREE_COLORS_TITLE },
+		// Found by its choices' words too.
+		{ label: WORKTREE_COLORS_LEGEND, group: WORKTREE_COLORS_TITLE, keywords: [...Object.values(WORKTREE_COLORS_LABELS), "tint"] },
+		...inGroup("Merged worktrees", ["Merged worktree name"]),
+	],
 	theme: [
 		...inGroup("Appearance", ["Use", "Theme", "When the system is light", "When the system is dark"]),
 		...inGroup("Your themes", ["Start from"]),

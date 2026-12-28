@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { MERGED_NAME_COLORS, MERGED_NAME_COLOR_LABELS, type MergedNameColor } from "../../../shared/merged-name";
+import { WORKTREE_COLORS, WORKTREE_COLORS_LABELS, WORKTREE_COLORS_TITLE } from "../../../shared/worktree-colors";
 import { MAX_TAG_NAME, MAX_TAGS, type Tag, WORK_TAG_ID } from "../../../shared/worktree-tags";
 import { useAppState } from "../../store/react";
-import { MERGED_GROUP_DESCRIPTION, MERGED_NAME_HINT, REMOVE_TAG_NOTE, TAGS_GROUP_DESCRIPTION, TAGS_SECTION_DESCRIPTION, type TagDraft, WORK_KEPT_NOTE, addTagDraft, editTagDraft, removeTagDraft, tagDraftsOf, tagsDraftModel, tagsSectionChange } from "../../tags-settings-format";
+import { MERGED_GROUP_DESCRIPTION, MERGED_NAME_HINT, REMOVE_TAG_NOTE, TAGS_GROUP_DESCRIPTION, TAGS_SECTION_DESCRIPTION, type TagDraft, type TagsChoices, WORKTREE_COLORS_HINT, WORKTREE_COLORS_LEGEND, WORK_KEPT_NOTE, addTagDraft, editTagDraft, removeTagDraft, tagDraftsOf, tagsDraftModel, tagsSectionChange } from "../../tags-settings-format";
 import { TagColorChoice } from "../TagColorPicker";
 import { type SectionSave, SettingsCard, SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from "./SettingsSection";
 
@@ -11,10 +12,10 @@ export interface TagsSectionViewProps {
 	saved: readonly Tag[];
 	save: SectionSave;
 	onChange: (drafts: TagDraft[]) => void;
-	/** The color a merged worktree's name is drawn in, as chosen, and as saved. */
-	mergedName: MergedNameColor;
-	savedMergedName: MergedNameColor;
-	onMergedNameChange: (color: MergedNameColor) => void;
+	/** The merged worktree's name color and how tags and header colors are drawn, as chosen, and as saved. */
+	choices: TagsChoices;
+	savedChoices: TagsChoices;
+	onChoose: (change: Partial<TagsChoices>) => void;
 	onSave: () => void;
 }
 
@@ -65,12 +66,13 @@ function TagCard({ draft, problem, focusName, onEdit, onRemove }: { draft: TagDr
 }
 
 /** The Tags section as drawn from its data, so it can be tested without a window. */
-export function TagsSectionView({ drafts, saved, save, onChange, mergedName, savedMergedName, onMergedNameChange, onSave }: TagsSectionViewProps) {
+export function TagsSectionView({ drafts, saved, save, onChange, choices, savedChoices, onChoose, onSave }: TagsSectionViewProps) {
 	const model = tagsDraftModel(drafts, saved);
 	const added = addTagDraft(drafts, saved);
 	const mergedId = useId();
 	const mergedHintId = useId();
 	const mostId = useId();
+	const colorsHintId = useId();
 	// The tag Add tag added last, whose name takes the keyboard.
 	const [addedId, setAddedId] = useState<string | null>(null);
 	const add = () => {
@@ -78,7 +80,7 @@ export function TagsSectionView({ drafts, saved, save, onChange, mergedName, sav
 		setAddedId(added.at(-1)!.id);
 		onChange(added);
 	};
-	const canSave = tagsSectionChange(drafts, saved, mergedName, savedMergedName) !== null;
+	const canSave = tagsSectionChange(drafts, saved, choices, savedChoices) !== null;
 	return (
 		<SettingsSection title="Tags" description={TAGS_SECTION_DESCRIPTION} save={save} canSave={canSave} onSave={onSave}>
 			<SettingsGroup title="Tags" description={TAGS_GROUP_DESCRIPTION}>
@@ -100,11 +102,27 @@ export function TagsSectionView({ drafts, saved, save, onChange, mergedName, sav
 				</ul>
 				{model.removed.length > 0 && <p className="dialog-note" role="status">{`${REMOVE_TAG_NOTE} Removed: ${model.removed.join(", ")}.`}</p>}
 			</SettingsGroup>
+			<SettingsGroup title={WORKTREE_COLORS_TITLE}>
+				<SettingsRows>
+					<div className="field">
+						<fieldset className="settings-choice" aria-describedby={colorsHintId}>
+							<legend className="field-label">{WORKTREE_COLORS_LEGEND}</legend>
+							{WORKTREE_COLORS.map(colors => (
+								<label key={colors} className="check">
+									<input type="radio" name="worktree-colors" value={colors} checked={choices.worktreeColors === colors} onChange={() => onChoose({ worktreeColors: colors })} />
+									<span className="check-text">{WORKTREE_COLORS_LABELS[colors]}</span>
+								</label>
+							))}
+						</fieldset>
+						<span id={colorsHintId} className="field-hint">{WORKTREE_COLORS_HINT}</span>
+					</div>
+				</SettingsRows>
+			</SettingsGroup>
 			<SettingsGroup title="Merged worktrees" description={MERGED_GROUP_DESCRIPTION}>
 				<SettingsRows>
 					<div className="field">
 						<label className="field-label" htmlFor={mergedId}>Merged worktree name</label>
-						<select id={mergedId} className="field-input" aria-describedby={mergedHintId} value={mergedName} onChange={event => onMergedNameChange(event.target.value as MergedNameColor)}>
+						<select id={mergedId} className="field-input" aria-describedby={mergedHintId} value={choices.mergedName} onChange={event => onChoose({ mergedName: event.target.value as MergedNameColor })}>
 							{MERGED_NAME_COLORS.map(color => <option key={color} value={color}>{MERGED_NAME_COLOR_LABELS[color]}</option>)}
 						</select>
 						<span id={mergedHintId} className="field-hint">{MERGED_NAME_HINT}</span>
@@ -117,18 +135,19 @@ export function TagsSectionView({ drafts, saved, save, onChange, mergedName, sav
 
 /** The Tags section of Settings: the tags, Work first, saved with their own Save. */
 export function TagsSection() {
-	const { tags: saved, mergedName: savedMergedName } = useAppState().preferences;
+	const { tags: saved, mergedName, worktreeColors } = useAppState().preferences;
 	const { draft, save, change, commit, reset } = useDraftSection(tagDraftsOf(saved));
-	// Null follows what is saved, so a choice is only ever what the person picked.
-	const [chosenMergedName, setChosenMergedName] = useState<MergedNameColor | null>(null);
-	const mergedName = chosenMergedName ?? savedMergedName;
-	const onMergedNameChange = (color: MergedNameColor) => {
-		setChosenMergedName(color);
+	// What the person picked. The rest follows what is saved.
+	const [chosen, setChosen] = useState<Partial<TagsChoices>>({});
+	const savedChoices: TagsChoices = { mergedName, worktreeColors };
+	const choices = { ...savedChoices, ...chosen };
+	const onChoose = (next: Partial<TagsChoices>) => {
+		setChosen({ ...chosen, ...next });
 		reset();
 	};
 	const onSave = async () => {
-		const change = tagsSectionChange(draft, saved, mergedName, savedMergedName);
-		if (change !== null) await commit(change, () => setChosenMergedName(null));
+		const change = tagsSectionChange(draft, saved, choices, savedChoices);
+		if (change !== null) await commit(change, () => setChosen({}));
 	};
-	return <TagsSectionView drafts={draft} saved={saved} save={save} onChange={change} mergedName={mergedName} savedMergedName={savedMergedName} onMergedNameChange={onMergedNameChange} onSave={() => void onSave()} />;
+	return <TagsSectionView drafts={draft} saved={saved} save={save} onChange={change} choices={choices} savedChoices={savedChoices} onChoose={onChoose} onSave={() => void onSave()} />;
 }
