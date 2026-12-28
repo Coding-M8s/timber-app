@@ -2349,9 +2349,10 @@ the screen and what was typed. The looks are in [design](design.md#phone).
 - **More columns.** Sideways the phone is wider, so lines are wrapped less
   (issue 1220). The desktop's terminal stays as it was: until issue 1220 the
   phone lent it columns here.
-- **The last lines.** The Terminal screen keeps the last lines in view
-  through a turn, the keyboard, and new output, unless the person scrolled up
-  to read, and through a new text size (see
+- **The last lines.** The Terminal screen shows what was printed last just over
+  the keys (see [Issue 1191](#issue-1191-the-space-over-the-keys)), and keeps the
+  last lines in view through a turn, the keyboard, and new output, unless the
+  person scrolled up to read, and through a new text size (see
   [Issue 811](#issue-811-the-terminals-text-size)). While text is selected
   (issue 810) the pane stays still. The last lines end at the cursor's row or
   the last row with text, whichever is lower.
@@ -6093,3 +6094,29 @@ check, with Claude Code and Codex running:
 - That text reads well on an upright phone, and tables and diffs scroll sideways.
 - That selecting, links, the answer buttons, and tapping to move the cursor work on
   wrapped lines.
+
+## Issue 1191: the space over the keys
+
+On an iPhone a session's text could fill the upper half of the terminal, with
+nothing under it down to the keys. The cause: since issue 1220 the terminal on
+the page had exactly the rows of the program's screen, drawn from the top. A
+session opened from the phone is 80 by 24, which at 12px is well short of the
+pane, and the history above those rows was out of sight. Blank rows under the
+last line counted too, as with an agent just started. The report that it came
+after attaching a photo was not confirmed: the 24 rows explain it without that.
+
+- **What shows stands at the bottom**, also where it is shorter than the pane.
+  Blank rows under the cursor are not drawn.
+- **History fills the space above.** The terminal on the page gets as many whole
+  rows as the pane holds, so it may have more rows than the program's screen. A
+  tap on a line of the history moves no cursor and answers nothing. A full-screen
+  program has no history, so it stands over the keys with the space above.
+- **The pane changes.** With the keyboard, the files attached, or a turn, the
+  rows are counted again. A person reading back stays at the text they read,
+  unless the newest line comes into view, which follows output again.
+- **The desktop** is as before: the phone changes no session's size, so there is
+  no switch.
+
+Checked with the browser tests in headless Chrome and WebKitGTK only. Not tried
+on a real iPhone, in Safari or in the home-screen app, nor with a photo from a
+camera.

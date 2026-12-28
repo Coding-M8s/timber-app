@@ -71,8 +71,9 @@ export function createWrappedPane({ mirror, program, shown, scroller, host, scre
 			const over = (scrollTop - screenTop()) / rowHeight();
 			const viewport = shown.buffer.active.viewportY;
 			const top = viewport + Math.floor(over);
-			// A line a wrap added may show no cell of the program's: the first one under it that does.
-			for (let line = Math.max(0, top); line < top + shown.rows; line += 1) {
+			// A line a wrap added may show no cell of the program's: the first one under it that does. A screen shorter than
+			// the pane stands low in it (issue 1191), so `top` may be rows above the viewport.
+			for (let line = Math.max(viewport, top); line < viewport + shown.rows; line += 1) {
 				const cell = mirror.toSource({ row: line, col: 0 });
 				if (cell !== null) return { cell, line, viewport, below: line - top - (over - Math.floor(over)) };
 			}

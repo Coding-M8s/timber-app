@@ -2011,6 +2011,9 @@ button.status {
 	overflow: auto;
 	overscroll-behavior: contain;
 	background: var(--bg-pane);
+	/* What shows stands at the bottom, over the keys, also where it is shorter than the pane (issue 1191). */
+	display: flex;
+	flex-direction: column;
 	/* A layer of its own: without it Chrome draws the pane's scrollbar over a sheet. */
 	isolation: isolate;
 	/* Text is selected with xterm's own selection and handles (issue 810), never the browser's. */
@@ -2021,15 +2024,19 @@ button.status {
 
 .terminal-host {
 	position: relative;
+	/* An auto margin, and not `justify-content`: a screen taller than the pane is not cut at its top. */
+	flex: none;
+	margin-top: auto;
 	width: max-content;
 	padding: 8px;
 	/* A width set in place of this one ends at the widest line drawn (issue 1220): what is blank past it is cut. */
 	overflow-x: clip;
 }
 
-/* Room under the last row for a handle, while text is selected. */
+/* Room under the last row for a handle, while text is selected. The margin takes it back, so no text moves. */
 .terminal-host[data-selecting] {
 	padding-bottom: 52px;
+	margin-bottom: -44px;
 }
 
 /* No height of its own, over the terminal's edge it stands at: a button in it covers the text and never moves it (issue 1160). */

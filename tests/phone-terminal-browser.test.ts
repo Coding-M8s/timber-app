@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { SESSION_CLOSED_NOTE } from "../src/phone/phone-format";
 import { SCROLLBACK_LIMIT } from "../src/shared/terminal";
+import { LONG_PRESS_MS } from "../src/phone/terminal-select";
 import { browserPath } from "./support/browser";
-import { passRunGuard } from "./support/page-clock";
+import { passClock, passRunGuard, passTime } from "./support/page-clock";
 import { sizesBesideRedraws } from "./support/phone";
 import { repository, terminals, agentId, windowParts, standIns, bridge, phone, stopBridge, seen, setGraphemes, startBridge, onScreen, shownText, showing, agent, showKeyboard, typedUntil, openAgent, setUpPhoneTerminal } from "./support/phone-terminal";
 
@@ -29,6 +30,118 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 		expect(standIn.sizes).toEqual([{ cols: 100, rows: 29 }, { cols: 100, rows: 30 }]);
 		expect(standIn.typed).toEqual([]);
 		await terminals.close(id);
+	});
+
+	describe("the space over the key row (issue 1191)", () => {
+		/** How far the bottom of the last row with text is from the bottom of the pane, in rows. */
+		const gap = `(() => { const rows = [...document.querySelectorAll(".xterm-rows > div")]; const last = rows.findLast(row => row.textContent.trim() !== "").getBoundingClientRect(); return (document.querySelector(".terminal-pane").getBoundingClientRect().bottom - last.bottom) / last.height; })()`;
+		const atBottom = (what: string) => phone!.until(`${gap} < 1.5 && ${gap} >= 0`, what);
+		/** A session as a phone opens one, 80 by 24, which printed `text`. */
+		async function openShort(text: string): Promise<string> {
+			const opened = await terminals.open({ repository: repository.path, worktree: repository.worktrees[1]!.path, cols: 80, rows: 24, agent: "Prober" });
+			if (opened.outcome !== "opened") throw new Error(`The agent did not open: ${opened.outcome}`);
+			standIns.at(-1)!.print(text);
+			await openAgent(startBridge().link, {}, opened.session.id);
+			return opened.session.id;
+		}
+
+		test("a session that printed a little shows it just over the key row, also after the keyboard", async () => {
+			const id = await openShort("welcome\r\n> prompt");
+			await showing("prompt");
+			await atBottom("the prompt stood over the keys");
+			await showKeyboard();
+			await phone!.keyboard(300);
+			await atBottom("the prompt stood over the keys with the keyboard up");
+			await phone!.keyboard(0);
+			await atBottom("the prompt stood over the keys again");
+			await terminals.close(id);
+		});
+
+		test("a long press moves no text of a short screen, and a handle under the last row is scrolled to", async () => {
+			const id = await openShort("alpha bravo\r\nsecond line\r\nthird line\r\nfourth line\r\nlast line");
+			await showing("last line");
+			await atBottom("the last line stood over the keys");
+			const top = () => phone!.evaluate<number>(`document.querySelector(".xterm-screen").getBoundingClientRect().top`);
+			const hold = async (row: number) => {
+				await phone!.finger.down(await phone!.evaluate<{ x: number; y: number }>(`(() => { const box = document.querySelectorAll(".xterm-rows > div")[${row}].getBoundingClientRect(); return { x: box.left + 12, y: box.top + box.height / 2 }; })()`));
+				await passTime(phone!, LONG_PRESS_MS);
+				await phone!.until(`document.querySelectorAll(".select-handle:not([hidden])").length === 2`, "the two handles showed");
+				await phone!.finger.up();
+			};
+			const before = await top();
+			await hold(0);
+			expect(await top()).toBe(before);
+			await phone!.tap(`.selection-bar [data-action="cancel"]`);
+			await phone!.until(`!document.querySelector(".selection-bar")`, "the selection ended");
+			await hold(4);
+			await phone!.until(`(() => { const pane = document.querySelector(".terminal-pane").getBoundingClientRect(); return [...document.querySelectorAll(".select-handle")].every(handle => handle.getBoundingClientRect().bottom <= pane.bottom + 1); })()`, "both handles stood in the pane");
+			await terminals.close(id);
+		});
+
+		test("the history fills the space above the program's screen", async () => {
+			const id = await openShort(Array.from({ length: 100 }, (_, at) => `line-${at + 1}.`).join("\r\n"));
+			await showing("line-100.");
+			await atBottom("the last line stood over the keys");
+			// More than the program's 24 rows, and nothing over the pane's top edge.
+			await phone!.until(`document.querySelectorAll(".xterm-rows > div").length > 24`, "the rows filled the pane");
+			expect(await phone!.evaluate(`(() => { const pane = document.querySelector(".terminal-pane"); const screen = document.querySelector(".xterm-screen").getBoundingClientRect(); return [pane.scrollTop, screen.top >= pane.getBoundingClientRect().top]; })()`)).toEqual([0, true]);
+			expect(terminals.size(id)).toEqual({ cols: 80, rows: 24 });
+			await terminals.close(id);
+		});
+
+		test("a screen the program clears under a person a little way back is followed again", async () => {
+			const id = await openShort(Array.from({ length: 100 }, (_, at) => `line-${at + 1}.`).join("\r\n"));
+			await showing("line-100.");
+			await atBottom("the last line stood over the keys");
+			const box = await phone!.evaluate<{ x: number; y: number }>(`(() => { const pane = document.querySelector(".terminal-pane").getBoundingClientRect(); return { x: pane.left + pane.width / 2, y: pane.top + 100 }; })()`);
+			await phone!.finger.down(box);
+			for (let step = 1; step <= 10; step += 1) await phone!.finger.move({ x: box.x, y: box.y + step * 8 });
+			await passClock(phone!, 200);
+			await phone!.finger.up();
+			await phone!.until(`document.querySelector(".terminal-newest")`, "the newest line went out of view");
+			standIns.at(-1)!.print("\x1b[2J\x1b[Hdone");
+			await showing("done");
+			await phone!.until(`!document.querySelector(".terminal-newest")`, "the newest line was in view, and followed");
+			standIns.at(-1)!.print("\r\nafter-that.");
+			await showing("after-that.");
+			await atBottom("the next output stood over the keys");
+			await terminals.close(id);
+		});
+
+		test("swiping back shows the history, and the keyboard closing there follows new output again", async () => {
+			const id = await openShort(Array.from({ length: 45 }, (_, at) => `line-${at + 1}.`).join("\r\n"));
+			await showing("line-45.");
+			await showKeyboard();
+			await phone!.keyboard(300);
+			await atBottom("the last line stood over the keys with the keyboard up");
+			const box = await phone!.evaluate<{ x: number; y: number }>(`(() => { const pane = document.querySelector(".terminal-pane").getBoundingClientRect(); return { x: pane.left + pane.width / 2, y: pane.top + 40 }; })()`);
+			await phone!.finger.down(box);
+			// Far enough that the newest line is out of view with the keyboard half up, and not so far that it stays out with it down.
+			for (let step = 1; step <= 10; step += 1) await phone!.finger.move({ x: box.x, y: box.y + step * 22 });
+			// Held still past the time a lift's speed is taken from, so nothing glides on.
+			await passClock(phone!, 200);
+			await phone!.finger.up();
+			await phone!.until(`document.querySelector(".terminal-newest")`, "the newest line went out of view");
+			/** The number of the first line that shows whole in the pane. */
+			const top = () => phone!.evaluate<number>(`(() => { const pane = document.querySelector(".terminal-pane").getBoundingClientRect(); const row = [...document.querySelectorAll(".xterm-rows > div")].find(row => row.getBoundingClientRect().top >= pane.top - 1 && row.textContent.includes("line-")); return Number(/line-(\\d+)/.exec(row.textContent)[1]); })()`);
+			const frames = () => phone!.evaluate(`new Promise(done => setTimeout(done, 500))`);
+			// The person stays at the line they read, whatever the keyboard does while the newest line is out of view: by less
+			// than a row, as the pane hides a part of one.
+			await frames();
+			const read = await top();
+			await phone!.keyboard(200);
+			await frames();
+			expect(Math.abs(await top() - read)).toBeLessThanOrEqual(1);
+			await phone!.keyboard(300);
+			await frames();
+			expect(Math.abs(await top() - read)).toBeLessThanOrEqual(1);
+			await phone!.keyboard(0);
+			await phone!.until(`!document.querySelector(".terminal-newest")`, "the newest line came back with the taller pane");
+			standIns.at(-1)!.print("\r\nline-46.");
+			await showing("line-46.");
+			await atBottom("the new line stood over the keys");
+			await terminals.close(id);
+		});
 	});
 
 	test("opens on its scrollback and follows live output, and every key and the keyboard send their bytes, without the pty's size changing", async () => {

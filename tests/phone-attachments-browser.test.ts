@@ -35,8 +35,11 @@ const typed: string[] = [];
 
 /** While set, each part waits here before the store has it, so a test can look at an upload that is going on. */
 let partHeld: (() => void) | null = null;
+/** Prints in the stand-in terminal started last. */
+let print = (_text: string) => {};
 
 const standInTerminal: StartPseudoTerminal = options => {
+	print = text => options.data(text);
 	let ended: { exitCode: number | null; signal: string | null } | null = null;
 	let finish = () => {};
 	const exited = new Promise<void>(done => {
@@ -386,5 +389,17 @@ describe.skipIf(browserPath === null)("attaching files on the phone", () => {
 			expect(await phone!.evaluate(`[...document.querySelectorAll('[data-sheet="attach"] button')].every(each => { const box = each.getBoundingClientRect(); return box.height >= 44 && box.top >= 0 && box.bottom <= innerHeight; })`)).toBe(true);
 			await phone!.tap(`[data-sheet="attach"] [data-action="cancel"]`);
 		}
+	});
+
+	test("the terminal's last line stays over the keys once a photo and a file are chosen (issue 1191)", async () => {
+		await openAgent(startBridge().link);
+		const gap = `(() => { const rows = [...document.querySelectorAll(".xterm-rows > div")]; const last = rows.findLast(row => row.textContent.trim() !== "")?.getBoundingClientRect(); return last ? (document.querySelector(".terminal-pane").getBoundingClientRect().bottom - last.bottom) / last.height : null; })()`;
+		const atBottom = (what: string) => phone!.until(`${gap} !== null && ${gap} >= 0 && ${gap} < 1.5`, what);
+		print("\x1bchello from the agent\r\n> ");
+		await atBottom("the prompt stood over the keys");
+		await pick("camera", [{ name: "photo.png", type: "image/png", bytes: PNG }]);
+		await pick("files", [{ name: "notes.txt", type: "text/plain", bytes: pattern(1_000) }]);
+		await allReady(2);
+		await atBottom("the prompt stood over the keys with the files listed");
 	});
 });

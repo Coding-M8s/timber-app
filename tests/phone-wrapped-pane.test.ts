@@ -78,6 +78,13 @@ describe("the line a person reads at", () => {
 		expect(active.viewportY).toBe(50);
 	});
 
+	test("is found on the viewport's lines where the screen stands low in the pane (issue 1191)", () => {
+		const { pane, scroller } = made();
+		// The screen starts five rows under the pane's edge: line 41 is six rows down.
+		scroller.scrollTop = -80;
+		expect(pane.reading(scroller.scrollTop)).toEqual({ cell: { row: 3, col: 0 }, line: 41, viewport: 40, below: 6 });
+	});
+
 	test("is none where no line shows a cell, and nothing is put back for one the program dropped", () => {
 		const { pane, rows } = made();
 		const reading = pane.reading(0)!;

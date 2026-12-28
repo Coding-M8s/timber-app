@@ -173,6 +173,17 @@ describe("on the screen the phone wraps (issue 1220)", () => {
 		expect(aimed).toEqual([{ x: 29, y: 1.5 }]);
 	});
 
+	test("a tap on history shown above the program's screen sends nothing (issue 1191)", () => {
+		const aimed: unknown[] = [];
+		const moves = onPage({ heard() {}, sent() {}, dispose() {}, caret: () => null, aim: point => (aimed.push(point), [["left", 1]]) }, {
+			source: { buffer: { active: { baseY: 100 } } } as never,
+			display: { cols: 40, rows: 10, buffer: { active: { viewportY: 5, baseY: 5 } } } as never,
+			cells: { toSource: ({ col }) => ({ row: 99, col }), toDisplay: () => null },
+			screen: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 200 }) }) as never,
+		});
+		expect([moves.aim({ x: 53, y: 70 }), aimed]).toEqual([null, []]);
+	});
+
 	test("up in the history there is neither", () => {
 		const { moves } = wrapped(2);
 		expect([moves.aim({ x: 53, y: 70 }), moves.caret()]).toEqual([null, null]);

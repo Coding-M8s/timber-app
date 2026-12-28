@@ -1,5 +1,6 @@
 import type { IBufferCell, IBufferLine, IMarker, Terminal } from "@xterm/xterm";
 import { type Keep, type Line, type ReflowCell, type ReflowOptions, type ReflowRow, type ReflowState, type Spot, reflowBlock, shownAt, sourceOf } from "./reflow";
+import { goToLine } from "./terminal-scroll";
 import { rowOfLine, wordAt } from "./terminal-select";
 
 /**
@@ -10,6 +11,9 @@ import { rowOfLine, wordAt } from "./terminal-select";
  *
  * Rows that left the source's screen are written to the display's scrollback once. The rows on the screen are painted
  * again as they change.
+ *
+ * Where the program's screen is shorter than the page's pane, the display is given as many rows as the pane holds, so
+ * the history shows above that screen (issue 1191). The display's buffer is the history and then the screen either way.
  */
 
 /** Starts and ends a frame the display draws at once. */
@@ -25,6 +29,8 @@ export interface MirrorParts {
 	width(): number | null;
 	/** An agent draws the session: its paragraphs are joined, and its full screen is wrapped too. */
 	agent(): boolean;
+	/** The whole rows the page's pane holds, or 0 while not measured. Left out, the display has the screen's rows only. */
+	rows?(): number;
 }
 
 export interface Mirror {
@@ -118,9 +124,22 @@ export function ansiOf(line: Line, pad = 0): string {
 	return across < pad ? out + " ".repeat(pad - across) : out;
 }
 
+/** Whether the line shows nothing and stands for rows under `cursorRow` only. */
+const blankBelow = (line: Line, cursorRow: number) => line.cells.length === 0 && line.runs.every(run => run.row > cursorRow);
+
+/**
+ * The screen's lines without the blank ones under the cursor, so what was printed last is the last row (issue 1191).
+ * Never fewer than two, which the display needs.
+ */
+function endedAt(lines: Line[], cursorRow: number): Line[] {
+	while (lines.length > 0 && blankBelow(lines.at(-1)!, cursorRow)) lines.pop();
+	while (lines.length < 2) lines.push({ cells: [], runs: [], continues: false });
+	return lines;
+}
+
 const written = (lines: readonly Line[], cols: number): string[] => lines.map((line, at) => ansiOf(line, lines[at + 1]?.continues ? cols : 0));
 
-export function createMirror({ source, display, width, agent }: MirrorParts): Mirror {
+export function createMirror({ source, display, width, agent, rows: room }: MirrorParts): Mirror {
 	/** The lines in the display's scrollback, and those on its screen. Their rows are counted from the first row ever drawn. */
 	let history: Line[] = [];
 	let screen: Line[] = [];
@@ -128,6 +147,10 @@ export function createMirror({ source, display, width, agent }: MirrorParts): Mi
 	let widest = 0;
 	/** What is on the display's screen, or null when it must be painted whole. */
 	let painted: string[] | null = null;
+	/** The row of the display's screen where the program's screen starts: history stands above it. */
+	let top = 0;
+	/** The rows the pane held at the last draw. */
+	let holds = 0;
 	/** The last row of the source that is in the display's scrollback, and its number counted from the first. */
 	let mark: IMarker | null = null;
 	let committed = 0;
@@ -209,8 +232,7 @@ export function createMirror({ source, display, width, agent }: MirrorParts): Mi
 				state = { ...held };
 			} else shown.push(...block.lines);
 		}
-		while (shown.length < 2) shown.push({ cells: [], runs: [], continues: false });
-		return { past, shown, upTo, offset };
+		return { past, shown: endedAt(shown, keep.row + offset), upTo, offset };
 	}
 
 	/** Moves the mark to the last row now in the display's scrollback. */
@@ -225,31 +247,62 @@ export function createMirror({ source, display, width, agent }: MirrorParts): Mi
 	function cursor(offset: number): string {
 		const buffer = source.buffer.active;
 		const spot = shownAt(screen.length, line => screen[line]!, { row: buffer.baseY + buffer.cursorY + offset, col: buffer.cursorX });
-		const place = spot === null ? "" : `\x1b[${spot.line + 1};${Math.min(spot.col, source.cols - 1) + 1}H`;
+		const place = spot === null ? "" : `\x1b[${top + spot.line + 1};${Math.min(spot.col, source.cols - 1) + 1}H`;
 		return `${place}\x1b[?25${cursorShown ? "h" : "l"}`;
+	}
+
+	/** The rows the display gets: the screen's, and what the pane has room for of the `past` lines above it. */
+	function rowsFor(past: number): number {
+		return screen.length + (alternate ? 0 : Math.min(past, Math.max(0, holds - screen.length)));
 	}
 
 	/** Writes only the rows of the screen that changed, when nothing moved. Answers false when the screen must be painted whole. */
 	function repaintRows(next: string[], offset: number, done: () => void): boolean {
 		const before = painted;
-		if (before === null || display.rows !== next.length || display.cols !== source.cols || screen.some(line => line.continues)) return false;
-		const changed = next.map((text, at) => text === before[at] ? "" : `\x1b[${at + 1};1H\x1b[0m\x1b[2K${text}`).join("");
+		if (before === null || before.length !== next.length || display.rows !== rowsFor(history.length) || display.cols !== source.cols || screen.some(line => line.continues)) return false;
+		const changed = next.map((text, at) => text === before[at] ? "" : `\x1b[${top + at + 1};1H\x1b[0m\x1b[2K${text}`).join("");
 		painted = next;
 		display.write(changed + cursor(offset), done);
 		return true;
 	}
 
 	/**
-	 * Home and erase first, so a change of the rows moves nothing into or out of the scrollback; then the size, and the
-	 * lines. All as one synchronized frame, or a screen drawn between them would be blank.
+	 * Sizes the display once all is written and its cursor is on the last line: first up to the cursor, which drops the
+	 * blank rows under it, then to `rows`, which brings lines back from the scrollback. A person reading back stays.
 	 */
-	function repaint(lines: Line[], next: string[], offset: number, done: () => void): void {
-		display.write(`${FRAME}\x1b[0m\x1b[H\x1b[J`, () => {
+	function fit(rows: number): void {
+		const { baseY, cursorY, viewportY } = display.buffer.active;
+		if (display.rows === rows && cursorY === rows - 1) return;
+		let reading = viewportY < baseY ? viewportY : null;
+		// Where the newest line will show, follow it: xterm would go on as if the person still read back.
+		if (reading !== null && baseY + cursorY + 1 - rows <= reading) {
+			display.scrollToBottom();
+			reading = null;
+		}
+		display.resize(source.cols, cursorY + 1);
+		display.resize(source.cols, rows);
+		if (reading !== null) goToLine(display, reading);
+	}
+
+	/**
+	 * Erases from where the screen starts, so the history over it stays, then the lines, then the size. All as one
+	 * synchronized frame, or a screen drawn between them would be blank.
+	 */
+	function repaint(lines: Line[], next: string[], rows: number, offset: number, done: () => void): void {
+		display.write(`${FRAME}\x1b[0m\x1b[${top + 1};1H\x1b[J`, () => {
 			if (gone) return;
-			display.resize(source.cols, next.length);
+			// With no history on the display, as on a full screen and after a reset, it is sized first: what is written then
+			// scrolls into its scrollback by itself, and xterm's viewport knows how far it scrolls. A resize after the writing
+			// tells the viewport only in the next frame, and a scroll to a line before that stops short.
+			display.resize(source.cols, alternate || history.length === 0 ? rows : display.rows);
 			painted = next;
 			const texts = written(lines, source.cols);
-			display.write(`${texts.map((text, at) => at === 0 || lines[at]!.continues ? text : `\r\n${text}`).join("")}${cursor(offset)}${FRAME_END}`, done);
+			display.write(texts.map((text, at) => at === 0 || lines[at]!.continues ? text : `\r\n${text}`).join(""), () => {
+				if (gone) return;
+				if (!alternate) fit(rows);
+				top = display.rows - next.length;
+				display.write(`${cursor(offset)}${FRAME_END}`, done);
+			});
 		});
 	}
 
@@ -261,6 +314,7 @@ export function createMirror({ source, display, width, agent }: MirrorParts): Mi
 		if (whole !== alternate) {
 			alternate = whole;
 			painted = null;
+			top = 0;
 			display.write(whole ? "\x1b[?1049h" : "\x1b[?1049l");
 		}
 		// A resize changes both buffers, so the scrollback behind a full screen is drawn again on the way back.
@@ -269,6 +323,7 @@ export function createMirror({ source, display, width, agent }: MirrorParts): Mi
 		laidOut = layout;
 		rebuild = false;
 		painted = null;
+		top = 0;
 		history = [];
 		screen = [];
 		widest = 0;
@@ -292,6 +347,11 @@ export function createMirror({ source, display, width, agent }: MirrorParts): Mi
 		// scrollback: what was behind it is kept until it goes.
 		const reading = alternate ? behind : readingBack();
 		if (!alternate) behind = reading;
+		// The pane holds another number of rows under a person reading back, as with the keyboard: all is drawn anew, as for
+		// another width. Sized after the writing, xterm's viewport would lose the line.
+		const held = holds;
+		holds = room?.() ?? 0;
+		if (Math.max(holds, screen.length) !== Math.max(held, screen.length) && reading !== null && !alternate) rebuild = true;
 		const wrapAt = width();
 		const all = begin(wrapAt);
 		const whole = alternate;
@@ -308,7 +368,7 @@ export function createMirror({ source, display, width, agent }: MirrorParts): Mi
 					widest = Math.max(widest, line.cells.length);
 				}
 				// The display's scrollback is full: its oldest lines are gone.
-				history.splice(0, Math.max(0, history.length - display.buffer.active.baseY));
+				history.splice(0, Math.max(0, history.length - (display.buffer.active.length - screen.length)));
 			}
 			if (all && reading !== null) {
 				const to = toDisplay(reading);
@@ -317,7 +377,7 @@ export function createMirror({ source, display, width, agent }: MirrorParts): Mi
 			done();
 		};
 		if (laid.past.length === 0 && repaintRows(next, laid.offset, finish)) return;
-		repaint([...laid.past, ...screen], next, laid.offset, finish);
+		repaint([...laid.past, ...screen], next, rowsFor(history.length + laid.past.length), laid.offset, finish);
 	}
 
 	function paint(): void {

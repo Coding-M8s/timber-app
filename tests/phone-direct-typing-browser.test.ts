@@ -163,14 +163,13 @@ const keysOn = () => phone!.until(`document.querySelector(".stop:not(:disabled)"
 const hasKeyboard = () => phone!.evaluate<boolean>(`document.activeElement?.id === "terminal-typing"`);
 const note = (text: string) => phone!.until(`document.querySelector("[data-direct=note]")?.textContent === ${JSON.stringify(text)}`, `it said: ${text}`);
 
-/** Where the terminal shows `text`, in the middle of its first letter, or an empty place under all of it. */
+/** Where the terminal shows `text`, in the middle of its first letter, or an empty place over all of it: a short screen stands low in the pane (issue 1191). */
 const placeOf = (text: string | null) => phone!.evaluate<{ x: number; y: number }>(`(() => {
 	const pane = document.querySelector(".terminal-pane").getBoundingClientRect();
 	const screen = document.querySelector(".xterm-screen").getBoundingClientRect();
 	const rows = [...document.querySelectorAll(".xterm-rows > div")];
-	const row = ${text === null ? "rows[12]" : `rows.find(each => each.textContent.includes(${JSON.stringify(text)}))`};
-	const at = row.getBoundingClientRect();
-	const column = ${text === null ? 10 : `row.textContent.indexOf(${JSON.stringify(text)})`} + 0.5;
+	const at = ${text === null ? "{ top: pane.top + 40, height: 0 }" : `rows.find(each => each.textContent.includes(${JSON.stringify(text)})).getBoundingClientRect()`};
+	const column = ${text === null ? 10 : `rows.find(each => each.textContent.includes(${JSON.stringify(text)})).textContent.indexOf(${JSON.stringify(text)})`} + 0.5;
 	return { x: Math.max(pane.left, screen.left) + column * screen.width / 100, y: at.top + at.height / 2 };
 })()`);
 

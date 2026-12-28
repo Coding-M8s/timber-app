@@ -147,21 +147,20 @@ async function pinch(from: number, to: number, at = MIDDLE): Promise<void> {
 
 /**
  * Watches for the redraw a pinch ends with (issue 1329): called before the pinch, and its answer awaited after it. The
- * new size wraps the lines anew, so xterm is reset, which empties its rows at once, and fills them in a later frame with
- * the place put back by then. Waiting a few frames does not wait for that: a read of the rows then finds the old drawing
- * or none.
+ * new size wraps the lines anew, so xterm's rows come to hold other text, in a later frame and with the place put back
+ * by then. Waiting a few frames does not wait for that: a read of the rows then finds the old drawing.
  */
 async function watchRedraw(): Promise<() => Promise<void>> {
 	await phone!.evaluate(`void (() => {
 		window.redrawn = false;
 		const rows = document.querySelector(".xterm-rows");
-		let blank = false;
+		const drawn = () => [...rows.children].map(row => row.textContent).join("\\n").trimEnd();
+		const before = drawn();
 		new MutationObserver((_, watcher) => {
-			if (rows.textContent.trim() === "") blank = true;
-			else if (blank) {
-				window.redrawn = true;
-				watcher.disconnect();
-			}
+			const now = drawn();
+			if (now === "" || now === before) return;
+			window.redrawn = true;
+			watcher.disconnect();
 		}).observe(rows, { childList: true, subtree: true });
 	})()`);
 	return async () => {
@@ -341,7 +340,8 @@ describe.skipIf(browserPath === null)("one finger that swipes (issue 1160)", () 
 		await openLines();
 		expect(await phone!.evaluate(`getComputedStyle(document.querySelector(".terminal-pane")).touchAction`)).toBe("none");
 		const left = await phone!.evaluate<number>(`document.querySelector(".terminal-pane").scrollLeft`);
-		const [from, row] = [await topLine(), await phone!.evaluate<number>(`document.querySelector(".xterm-screen").getBoundingClientRect().height / 30`)];
+		// The rows of the page's screen, which holds more than the program's where the pane does (issue 1191).
+		const [from, row] = [await topLine(), await phone!.evaluate<number>(`document.querySelector(".xterm-rows > div").getBoundingClientRect().height`)];
 		await drag(200, 40);
 		await drag(200, -40);
 		await drag(200);
