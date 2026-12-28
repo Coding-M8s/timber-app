@@ -3337,7 +3337,9 @@ plan, has a "Race" box.
   - Right click a tab: Split right, Split down, Close others (keeps pinned
     tabs), Close pane (with two or more panes), Rename, Pin tab or Unpin
     tab. Right click in a pane: Copy, Paste, Split right, Split down,
-    Equalize pane sizes, Expand pane or Collapse pane.
+    Equalize pane sizes, Expand pane or Collapse pane. Right click on the
+    rest of a strip, a sleeping tab included, opens no menu, never the
+    webview's own; only the rename field keeps that one, for Copy and Paste.
   - Keys (Linux and Windows / macOS): Ctrl+Shift+D / Cmd+D a new terminal
     in a pane to the right; Alt+Shift+D / Cmd+Shift+D below; Ctrl+Shift+W
     merge this pane's tabs into the pane beside it; Alt+Shift+Arrow

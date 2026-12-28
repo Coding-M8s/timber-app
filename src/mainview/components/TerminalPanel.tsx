@@ -1189,7 +1189,8 @@ function chipStrip(parts: PanelParts, list: WorktreeChip[], activeId: string, sh
 		action();
 	};
 	return (
-		<div className="session-strip" data-strip={group}>
+		// A right click between the tabs opens no menu, not the webview's Reload and Inspect Element (issue 1380). The rename field keeps the webview's Copy and Paste.
+		<div className="session-strip" data-strip={group} onContextMenu={event => { if (!(event.target instanceof HTMLInputElement)) event.preventDefault(); }}>
 				{/* The chips and "+" wrap onto up to three lines, then scroll up and down here. */}
 				<div className="session-chip-area">
 					<div className="session-chips" role="tablist" aria-label="Tabs in this worktree">
