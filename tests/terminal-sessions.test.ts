@@ -2,12 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import type { AsleepWorktree } from "../src/shared/sleeping-sessions";
 import type { OnScreen } from "../src/mainview/on-screen";
-import { type AppState, type Operation, type SavedChip, initialState } from "../src/mainview/store/state";
+import { type AppState, type Operation, type SavedChip, initialState, withTerminal, withoutSession } from "../src/mainview/store/state";
 import { type TerminalSessionsEngine, type TerminalSessionsHost, type TerminalSessionsState, createTerminalSessions, timberSessionStopped } from "../src/mainview/store/terminal-sessions";
+import type { RunChopRequest, RunChopResult } from "../src/shared/chops";
 import type { Repository, Worktree } from "../src/shared/model";
 import type { SavedSessions } from "../src/shared/saved-sessions";
 import type { SleepOutcome, SleepRequest } from "../src/shared/sleep";
-import type { OpenTerminalRequest, OpenTerminalResult, TerminalOutput, TerminalSession } from "../src/shared/terminal";
+import type { OpenTerminalRequest, OpenTerminalResult, PasteResult, TerminalOutput, TerminalSession } from "../src/shared/terminal";
 import type { TimberSettingsReadResult } from "../src/shared/timber-config";
 import { single } from "../src/mainview/tiling/layout";
 import { forgetLayout, getLayout, setLayout } from "../src/mainview/tiling/layout-state";
@@ -79,6 +80,8 @@ function setup(start: Partial<TerminalSessionsState> = {}) {
 		sleepable: [] as string[][],
 		forgottenNow: 0,
 		moved: [] as [string, string][],
+		chops: [] as RunChopRequest[],
+		revealed: [] as string[],
 	};
 	/** Who listens to the engine's terminal output, as `watchTerminal` asks. */
 	const outputListeners = new Set<(part: TerminalOutput) => void>();
@@ -94,6 +97,8 @@ function setup(start: Partial<TerminalSessionsState> = {}) {
 		elsewhere: false,
 		asleep: [] as AsleepWorktree[],
 		settings: settingsWaiting(false),
+		chop: async (run: RunChopRequest): Promise<RunChopResult> => ({ outcome: "opened", session: session(`s${++nextId}`, run.worktree, { name: run.chop }) }),
+		paste: async (): Promise<PasteResult> => ({ outcome: "pasted" }),
 		move: async (): Promise<boolean> => true,
 	};
 	const engine: TerminalSessionsEngine = {
@@ -136,6 +141,11 @@ function setup(start: Partial<TerminalSessionsState> = {}) {
 			return answers.move();
 		},
 		readTimberSettings: async () => answers.settings,
+		runChop: async run => {
+			asked.chops.push(run);
+			return answers.chop(run);
+		},
+		pasteTerminal: async () => answers.paste(),
 	};
 	const update = (patch: Partial<AppState>) => {
 		state = { ...state, ...patch };
@@ -170,13 +180,21 @@ function setup(start: Partial<TerminalSessionsState> = {}) {
 		showWorkspace: () => update({ tab: "workspace" }),
 		listedReported: (repositoryPath, reported) => state.repositories.find(candidate => candidate.path === repositoryPath)?.worktrees.find(candidate => candidate.id === reported.id || candidate.path === reported.path),
 		keepAgentStarts: () => {},
+		revealSession: id => void asked.revealed.push(id),
 	};
 	const sessions = createTerminalSessions(host);
 	const print = (part: TerminalOutput) => {
 		for (const listener of [...outputListeners]) listener(part);
 		sessions.terminalOutput(part);
 	};
-	return { now: () => state, update, asked, answers, sessions, print };
+	/** A change the engine reports, taken into the state and told to the module as the store does. */
+	const hear = (id: string, changed: TerminalSession | null) => {
+		const before = state.terminals.find(candidate => candidate.id === id);
+		if (changed) update({ terminals: withTerminal(state.terminals, id, changed) });
+		else update(withoutSession(state, id));
+		sessions.sessionChanged({ id, session: changed }, before);
+	};
+	return { now: () => state, update, asked, answers, sessions, print, hear };
 }
 
 describe("starting a session in its worktree's turn", () => {
@@ -414,7 +432,7 @@ describe("setup and the agent that waits for it", () => {
 		expect(asked.toasts.map(toast => toast.problem)).toEqual([false]);
 		const ended = { ...now().terminals[0]!, state: { kind: "exited" as const, exitCode: 0, signal: null } };
 		update({ terminals: [ended] });
-		sessions.settleSetupEnding({ id: ended.id, session: ended });
+		sessions.sessionChanged({ id: ended.id, session: ended }, undefined);
 		await settle();
 		expect(asked.opened.map(opened => opened.agent ?? "setup")).toEqual(["setup", "codex"]);
 		expect(now().tab).toBe("workspace");
@@ -427,7 +445,7 @@ describe("setup and the agent that waits for it", () => {
 		sessions.startSessionsIn(REPO, reported, { setup: true, agent: { kind: "saved", name: "codex" } });
 		await settle();
 		const ended = { ...now().terminals[0]!, state: { kind: "exited" as const, exitCode: 2, signal: null } };
-		sessions.settleSetupEnding({ id: ended.id, session: ended });
+		sessions.sessionChanged({ id: ended.id, session: ended }, undefined);
 		await settle();
 		expect(asked.opened).toHaveLength(1);
 		expect(asked.toasts.at(-1)?.problem).toBe(true);
@@ -610,5 +628,302 @@ describe("more of the module's rules", () => {
 		sessions.listed();
 		await settle();
 		expect(asked.selected).toEqual([`id:${FEATURE}`]);
+	});
+});
+
+/** An answer held back until the test lets it go. */
+function held<A extends unknown[], R>(answer: (...args: A) => Promise<R>) {
+	const release = gate();
+	const made: R[] = [];
+	return {
+		made,
+		open: () => release.open(),
+		answer: async (...args: A) => {
+			const result = await answer(...args);
+			made.push(result);
+			await release.promise;
+			return result;
+		},
+	};
+}
+
+/** The session a held answer will bring. */
+function brought(result: OpenTerminalResult | RunChopResult | undefined): TerminalSession {
+	if (result === undefined || (result.outcome !== "opened" && result.outcome !== "sent")) throw new Error("No session was made");
+	return result.session;
+}
+
+describe("a session that goes before its start is answered", () => {
+	test("closed as heard from the engine, it does not come back, and the next one is kept", async () => {
+		const { answers, sessions, now, hear } = setup();
+		const open = answers.open;
+		const late = held(open);
+		answers.open = late.answer;
+		const starting = sessions.openTerminal(request(FEATURE));
+		await settle();
+		const made = brought(late.made[0]);
+		hear(made.id, made);
+		hear(made.id, null);
+		late.open();
+		expect(await starting).toBe(made.id);
+		expect(now().terminals).toEqual([]);
+		expect(now().terminalProblem).toBeNull();
+		answers.open = open;
+		await sessions.openTerminal(request(FEATURE));
+		expect(now().terminals.length).toBe(1);
+	});
+
+	test("closed by the person, it does not come back", async () => {
+		const { answers, sessions, now, hear } = setup();
+		const late = held(answers.open);
+		answers.open = late.answer;
+		const starting = sessions.openTerminal(request(FEATURE));
+		await settle();
+		const made = brought(late.made[0]);
+		hear(made.id, made);
+		await sessions.closeTerminal(made.id);
+		late.open();
+		await starting;
+		expect(now().terminals).toEqual([]);
+	});
+
+	test("a woken chip's session closed before the answer takes its chip with it, and the wake does not count as failed", async () => {
+		const sleeping = chip("saved-0", FEATURE);
+		const { asked, answers, sessions, now, hear } = setup({ savedChips: [sleeping] });
+		const late = held(answers.open);
+		answers.open = late.answer;
+		const waking = sessions.wakeWorktree(`id:${FEATURE}`);
+		await settle();
+		// As the engine tells it: the session first, saying which chip it took.
+		const made = brought(late.made[0]);
+		hear(made.id, { ...made, restored: { worktree: `id:${FEATURE}`, index: 0 } });
+		hear(made.id, null);
+		late.open();
+		expect(await waking).toBeNull();
+		expect(now().terminals).toEqual([]);
+		expect(now().settledChips).toEqual(["saved-0"]);
+		expect(asked.closed).toEqual([]);
+	});
+
+	test("a woken chip's session closed with no chip named still settles the chip", async () => {
+		const sleeping = chip("saved-0", FEATURE);
+		const { answers, sessions, now, hear } = setup({ savedChips: [sleeping] });
+		const late = held(answers.open);
+		answers.open = late.answer;
+		const waking = sessions.wakeChip("saved-0");
+		await settle();
+		hear(brought(late.made[0]).id, null);
+		late.open();
+		await waking;
+		expect(now().settledChips).toEqual(["saved-0"]);
+	});
+
+	test("put to sleep before the answer, its chip still sleeps and no session comes back", async () => {
+		const sleeping = chip("saved-0", FEATURE);
+		const { answers, sessions, now, hear } = setup({ savedChips: [sleeping] });
+		const late = held(answers.open);
+		answers.open = late.answer;
+		const waking = sessions.wakeChip("saved-0");
+		await settle();
+		const made = brought(late.made[0]);
+		hear(made.id, { ...made, restored: { worktree: `id:${FEATURE}`, index: 0 } });
+		sessions.sessionsSlept({ slept: [{ id: made.id, tag: { worktree: `id:${FEATURE}`, index: 0 }, saved: { kind: "terminal" } }], snoozed: null });
+		hear(made.id, null);
+		late.open();
+		await waking;
+		expect(now().terminals).toEqual([]);
+		expect(now().settledChips).toEqual([]);
+		expect(now().savedChips.map(candidate => candidate.id)).toEqual(["saved-0"]);
+	});
+
+	test("setup closed before its answer holds back the agent that waits for it", async () => {
+		const { asked, answers, sessions, now, hear } = setup();
+		answers.settings = settingsWaiting(true);
+		const late = held(answers.open);
+		answers.open = late.answer;
+		sessions.startSessionsIn(REPO, worktree(FEATURE) as { id: string; path: string; branch: string }, { setup: true, agent: { kind: "saved", name: "Claude Code" } });
+		await settle();
+		const made = brought(late.made[0]);
+		hear(made.id, made);
+		hear(made.id, null);
+		late.open();
+		await settle();
+		expect(now().terminals).toEqual([]);
+		expect(asked.opened.length).toBe(1);
+		expect(asked.toasts.at(-1)?.text).toContain("setup was closed or stopped before it finished");
+	});
+});
+
+const chopStart = (name = "Tests") => ({ repository: REPO, worktreeId: `id:${FEATURE}`, worktreePath: FEATURE, name, size: { cols: 80, rows: 24 } });
+
+describe("starting a chop", () => {
+	test("it is refused while another session starts there", async () => {
+		const { asked, answers, sessions } = setup();
+		const late = held(answers.open);
+		answers.open = late.answer;
+		const starting = sessions.openTerminal(request(FEATURE));
+		await settle();
+		expect(await sessions.startChop(chopStart())).toBe("another session is starting there. Run it again in a moment.");
+		expect(asked.chops).toEqual([]);
+		late.open();
+		await starting;
+		expect(await sessions.startChop(chopStart())).toBeNull();
+		expect(asked.chops.length).toBe(1);
+	});
+
+	test("a session closed before the answer does not come back", async () => {
+		const { answers, sessions, now, hear } = setup();
+		const late = held(answers.chop);
+		answers.chop = late.answer;
+		const starting = sessions.startChop(chopStart());
+		await settle();
+		const made = brought(late.made[0]);
+		hear(made.id, made);
+		hear(made.id, null);
+		late.open();
+		await starting;
+		expect(now().terminals).toEqual([]);
+		expect(now().shownSessions).toEqual({});
+	});
+
+	test("an answer that was lost says it may have started", async () => {
+		const { answers, sessions, now } = setup();
+		answers.chop = async () => {
+			throw new Error("gone");
+		};
+		await sessions.startChop(chopStart());
+		expect(now().terminalProblem).toEqual({ worktree: `id:${FEATURE}`, agent: "Tests", message: "The app did not hear whether Tests started: gone", command: null });
+	});
+
+	test("one from the repository asks for approval, never over another dialog", async () => {
+		const { asked, answers, sessions, update, now } = setup();
+		answers.chop = async () => ({ outcome: "needs-approval", chop: { name: "Tests", text: "bun test" }, path: ".timber/chops.json" }) as unknown as RunChopResult;
+		await sessions.startChop(chopStart());
+		expect(now().dialog).toMatchObject({ kind: "approve-chop", worktree: `id:${FEATURE}` });
+		update({ dialog: { kind: "settings" } });
+		await sessions.startChop(chopStart());
+		expect(now().dialog).toEqual({ kind: "settings" });
+		expect(asked.toasts.at(-1)?.text).toBe("Tests comes from the repository and needs your approval. Run it again once this dialog is closed.");
+	});
+
+	test("its session does not clear why setup did not start", async () => {
+		const problem = { worktree: `id:${FEATURE}`, agent: "Setup", message: "Setup did not start", command: null };
+		const { sessions, now } = setup({ terminalProblem: problem });
+		await sessions.startChop(chopStart());
+		expect(now().terminals.length).toBe(1);
+		expect(now().terminalProblem).toEqual(problem);
+	});
+
+	test("sent into an agent that was closed meanwhile, it does not bring the agent back", async () => {
+		const { asked, answers, sessions, now, hear } = setup({ terminals: [session("a1", FEATURE, { kind: "agent" })] });
+		const late = held(async (_run: RunChopRequest) => ({ outcome: "sent", session: session("a1", FEATURE, { kind: "agent" }) }) as RunChopResult);
+		answers.chop = late.answer;
+		const sending = sessions.sendChop({ ...chopStart("Ask"), session: "a1" });
+		await settle();
+		hear("a1", null);
+		late.open();
+		await sending;
+		expect(now().terminals).toEqual([]);
+		expect(asked.toasts.length).toBe(1);
+	});
+
+	test("a send whose answer was lost says it may have been sent", async () => {
+		const { asked, answers, sessions } = setup();
+		answers.chop = async () => {
+			throw new Error("gone");
+		};
+		await sessions.sendChop({ ...chopStart("Ask"), session: "a1" });
+		expect(asked.toasts).toEqual([{ text: "The app did not hear back about the prompt: gone. It may have been sent: look at the agent before you send it again.", problem: true }]);
+	});
+});
+
+const reviewPrompt = (state: "pending" | "sent") => ({ what: "review" as const, state });
+
+describe("starting an agent with a review", () => {
+	const pasteStart = (pasted: () => void = () => {}) => ({
+		repository: REPO, worktree: worktree(FEATURE), agent: "Claude Code", message: "Look again", size: { cols: 80, rows: 24 }, dialog: "send-review" as const, pasted,
+	});
+	/** A setup whose new agents still have the review to paste. */
+	const pending = () => {
+		const made = setup({ dialog: { kind: "send-review", worktree: `id:${FEATURE}` } });
+		let next = 0;
+		made.answers.open = async opened => ({ outcome: "opened", session: session(`r${++next}`, opened.worktree, { kind: "agent", name: "Claude Code", prompt: reviewPrompt("pending") }) });
+		return made;
+	};
+
+	test("what it was given is done with once it pastes", async () => {
+		const { sessions, now, hear } = pending();
+		let pasted = 0;
+		expect(await sessions.startPasteAgent(pasteStart(() => pasted++))).toBeNull();
+		expect(now().dialog).toBeNull();
+		hear("r1", { ...now().terminals[0]!, prompt: reviewPrompt("sent") });
+		expect(pasted).toBe(1);
+	});
+
+	test("pasted before the answer came, also a lost one, what it was given is still done with", async () => {
+		for (const lost of [false, true]) {
+			const { answers, sessions, now, hear } = pending();
+			const open = answers.open;
+			const late = held(open);
+			answers.open = async opened => {
+				const result = await late.answer(opened);
+				if (lost) throw new Error("gone");
+				return result;
+			};
+			let pasted = 0;
+			const starting = sessions.startPasteAgent(pasteStart(() => pasted++));
+			await settle();
+			const made = brought(late.made[0]);
+			hear(made.id, made);
+			hear(made.id, { ...made, prompt: reviewPrompt("sent") });
+			expect(pasted).toBe(0);
+			late.open();
+			const problem = await starting;
+			expect(problem === null).toBe(!lost);
+			expect(pasted).toBe(1);
+			expect(now().terminals[0]?.prompt).toEqual(reviewPrompt("sent"));
+		}
+	});
+
+	test("closed before the answer, it does not come back, and another can start", async () => {
+		const { answers, sessions, now, hear } = pending();
+		const open = answers.open;
+		const late = held(open);
+		answers.open = late.answer;
+		let pasted = 0;
+		const starting = sessions.startPasteAgent(pasteStart(() => pasted++));
+		await settle();
+		const made = brought(late.made[0]);
+		hear(made.id, made);
+		hear(made.id, null);
+		late.open();
+		expect(await starting).toBeNull();
+		expect(now().terminals).toEqual([]);
+		expect(now().dialog).toBeNull();
+		expect(pasted).toBe(0);
+		answers.open = open;
+		expect(await sessions.startPasteAgent(pasteStart())).toBeNull();
+		expect(now().terminals.length).toBe(1);
+	});
+
+	test("none starts while another session starts there, also one that began since the dialog's check", async () => {
+		const { asked, answers, sessions } = pending();
+		const late = held(answers.open);
+		answers.open = late.answer;
+		expect(sessions.whyNoPasteAgentNow(REPO, worktree(FEATURE))).toBeNull();
+		const starting = sessions.openTerminal(request(FEATURE));
+		await settle();
+		expect(await sessions.startPasteAgent(pasteStart())).toBe("Another session is starting there. Send again in a moment.");
+		expect(asked.opened.length).toBe(1);
+		late.open();
+		await starting;
+	});
+
+	test("a paste whose answer was lost says it may have been pasted", async () => {
+		const { answers, sessions } = setup();
+		answers.paste = async () => {
+			throw new Error("gone");
+		};
+		expect(await sessions.pasteInto("a1", "Look again")).toEqual({ outcome: "gone", message: "The app did not hear back about the paste: gone. It may have been pasted: look at the agent before you send it again." });
 	});
 });

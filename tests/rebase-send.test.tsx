@@ -181,6 +181,35 @@ describe("Send to agent", () => {
 		expect(engine.pausedRebaseBackups()).toBe(1);
 	});
 
+	test("a session that starts while the backup is made refuses the new agent, and the next Send reuses the backup", async () => {
+		const { engine, store, message } = await paused();
+		const backUp = engine.backupPausedRebase.bind(engine);
+		const open = engine.openTerminal.bind(engine);
+		let release = () => {};
+		const held = new Promise<void>(resolve => {
+			release = resolve;
+		});
+		engine.openTerminal = async request => {
+			if (request.review === undefined) await held;
+			return open(request);
+		};
+		let other: Promise<void> | undefined;
+		engine.backupPausedRebase = async request => {
+			const made = await backUp(request);
+			other = store.openTerminal({ repository: TIMBER, worktree: FEATURE, ...SIZE });
+			return made;
+		};
+		const before = (await backupsOf(engine)).map(backup => backup.id);
+		const sent = await store.sendRebaseConflicts({ worktree: feature.id, session: null, message, backup: null, size: SIZE });
+		const made = (await backupsOf(engine)).map(backup => backup.id).filter(id => !before.includes(id));
+		expect(sent.problem).toContain("Another session is starting there.");
+		expect(made).toEqual([sent.backup!]);
+		release();
+		await other;
+		expect((await store.sendRebaseConflicts({ worktree: feature.id, session: null, message, backup: sent.backup, size: SIZE })).problem).toBeNull();
+		expect(await backupsOf(engine)).toHaveLength(before.length + 1);
+	});
+
 	test("an engine that does not answer about the backup sends nothing", async () => {
 		const { engine, store, agent, message } = await paused(engine => {
 			engine.backupPausedRebase = async () => {
