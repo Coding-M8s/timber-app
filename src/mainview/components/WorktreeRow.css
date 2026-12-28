@@ -269,8 +269,10 @@
 	color: var(--ahead);
 }
 
-/* Amber, as the rewritten state it answers. */
-.sync.align {
+/* Amber, as the rewritten state they answer. */
+.sync.align,
+.sync.force-push {
+	white-space: nowrap;
 	color: var(--behind);
 }
 
@@ -464,6 +466,16 @@
 /* Beside a Push control, a pull's mark stands left of it. */
 .row-item.with-mark-room.with-sync > .row {
 	padding-right: 74px;
+}
+
+/*
+ * Force push is two words, wider than the room of a removal that failed or of
+ * a running mark, so it comes after both to keep its own. The mark never
+ * stands beside it: the button steps aside while a pull or push runs.
+ */
+.row-item.with-sync.with-force-push > .row,
+.row-item.with-sync.with-force-push > .row-meta {
+	padding-right: 92px;
 }
 
 /* Amber, as the design gives rewritten state (issue 241), and always with its words. Red is for closed pull requests and failing checks. */

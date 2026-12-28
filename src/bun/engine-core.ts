@@ -58,7 +58,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
@@ -145,6 +145,7 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	runSyncAction(request: Parameters<Engine["runSyncAction"]>[0], by: By): ReturnType<Engine["runSyncAction"]>;
 	/** What the Align dialog shows before it runs (see ./align.ts). The window's alone. */
 	readAlign: Engine["readAlign"];
+	readForcePush: Engine["readForcePush"];
 	files: Pick<WorktreeFiles, "read" | "readImage" | "stamp">;
 	folders: Pick<WorktreeFolders, "list">;
 	fileList: Pick<WorktreeFileList, "list">;
@@ -202,6 +203,7 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 		syncBase: request => parts.baseRefs.sync(request),
 		undoSyncBase: request => parts.baseRefs.undo(request),
 		readAlign: request => parts.readAlign(request),
+		readForcePush: request => parts.readForcePush(request),
 		listRepositoryGroups: () => repositories.listGroups(),
 		reorderRepositories: order => repositories.reorder(order),
 		reorderWorktrees: (repository, order) => repositories.reorderWorktrees(repository, order),

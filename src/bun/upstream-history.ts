@@ -66,7 +66,25 @@ export async function readRewrittenBy(read: ReadHistory, { branch, head, upstrea
  * when Git could not say.
  */
 export async function readOwnCommits(read: ReadHistory, commit: string, upstreamRef: string): Promise<OwnCommits | null> {
-	const range = [commit, "--not", upstreamRef, ...new Set(await wereAt(read, upstreamRef)), "--"];
+	return readCommits(read, [commit, "--not", upstreamRef, ...new Set(await wereAt(read, upstreamRef))]);
+}
+
+/**
+ * The commits of `lease`, a branch's upstream, that its branch, at `head`,
+ * does not have now (`replaced`), and those of them it never had (`unseen`):
+ * reachable from nothing its reflog was at either. Null when Git could not say.
+ */
+export async function readReplacedCommits(read: ReadHistory, lease: string, head: string, branch: string): Promise<{ replaced: OwnCommits; unseen: OwnCommits } | null> {
+	const [replaced, unseen] = await Promise.all([
+		readCommits(read, [lease, "--not", head]),
+		wereAt(read, `refs/heads/${branch}`).then(were => readCommits(read, [lease, "--not", head, ...new Set(were)])),
+	]);
+	return replaced === null || unseen === null ? null : { replaced, unseen };
+}
+
+/** The commits of a range of revisions, counted, with the newest named. */
+async function readCommits(read: ReadHistory, revisions: readonly string[]): Promise<OwnCommits | null> {
+	const range = [...revisions, "--"];
 	// A commit the reflog names may be gone from the repository: it is skipped then.
 	const [count, listed] = await Promise.all([
 		read(["rev-list", "--ignore-missing", "--count", ...range]),

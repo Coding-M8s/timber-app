@@ -320,14 +320,14 @@ interface WorktreeRowProps {
 	pickedMenu?: { label: string; items: readonly WorktreeMenuItem[]; onChoose: (id: WorktreeMenuItemId) => void } | undefined;
 }
 
-/** The marker each sync action's control takes the place of: Pull the behind count, Push the ahead count. Align stands beside both counts. */
-export const syncMarker = { pull: "behind", push: "ahead", align: null } as const satisfies Record<SyncActionKind, RowMarkerKind | null>;
+/** The marker each sync action's control takes the place of: Pull the behind count, Push the ahead count. Align and Force push stand beside both counts. */
+export const syncMarker = { pull: "behind", push: "ahead", align: null, "force-push": null } as const satisfies Record<SyncActionKind, RowMarkerKind | null>;
 
-/** The look of each sync action's control: its marker's, or, for Align, that of the rewritten state it answers. */
-const syncClass: Record<SyncActionKind, string> = { pull: markerClass.behind, push: markerClass.ahead, align: "sync align" };
+/** The look of each sync action's control: its marker's, or, for Align and Force push, that of the rewritten state they answer. */
+const syncClass: Record<SyncActionKind, string> = { pull: markerClass.behind, push: markerClass.ahead, align: "sync align", "force-push": "sync force-push" };
 
-/** The arrow each sync action's control draws, as its marker does. Align is a word. */
-const syncArrow: Record<SyncActionKind, "up" | "down" | null> = { pull: "down", push: "up", align: null };
+/** The arrow each sync action's control draws, as its marker does. Align and Force push are words. */
+const syncArrow: Record<SyncActionKind, "up" | "down" | null> = { pull: "down", push: "up", align: null, "force-push": null };
 
 /**
  * A sync action's control: the arrow and count of the marker it replaces, as a
@@ -433,7 +433,7 @@ function describeAwakeRow(p: ResolvedRowProps) {
 		replaced: new Set<RowMarkerKind>(syncControls.filter(isCounted).flatMap(control => syncMarker[control.action] ?? [])),
 		...layOutLead(worktree, markers, pull, progress, pullRequest, pullRequestHost),
 		...rowNaming(p, linked && issueTitlePart(linked)),
-		itemClass: withMarkRoom(p, syncControls, alignRoom(syncControls) + rowItemClass(p.selected, syncControls.some(isCounted), removal, progress, p.actions !== undefined, p.picked === true)),
+		itemClass: withMarkRoom(p, syncControls, wordRoom(syncControls) + rowItemClass(p.selected, syncControls.some(isCounted), removal, progress, p.actions !== undefined, p.picked === true)),
 	};
 }
 
@@ -442,8 +442,11 @@ function isCounted(control: SyncControl): boolean {
 	return control.text !== "";
 }
 
-/** Align's word is wider than a count, so its row keeps more room. */
-const alignRoom = (controls: readonly SyncControl[]) => controls.some(control => control.action === "align") ? "with-align " : "";
+/** Align's and Force push's words are wider than a count, so their row keeps more room. A row never draws both. */
+function wordRoom(controls: readonly SyncControl[]): string {
+	const word = controls.find(control => control.action === "align" || control.action === "force-push");
+	return word === undefined ? "" : `with-${word.action} `;
+}
 
 /**
  * The item's classes, with `with-mark-room` where the first line keeps room

@@ -69,6 +69,13 @@ export type SyncState =
 		 * suggested. It does not need `forcePushed`, which goes once seen.
 		 */
 		rewrittenBy?: "them" | "you";
+		/**
+		 * Set for a diverged branch that `timber publish --force-with-lease` may
+		 * update: its upstream has the branch's own name on its remote and is
+		 * not that remote's default branch, as far as Git's cached default says.
+		 * Timber reads the default branch live and has the last word.
+		 */
+		forcePushable?: true;
 	};
 
 /**

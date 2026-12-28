@@ -821,9 +821,12 @@ has no command for them:
   local branch, a tag, the index, or a working tree.
 - **Sync actions** (see [sync actions](#sync-actions)), started from a
   worktree's row: Pull, which fetches and then fast-forwards the worktree's
-  branch to its upstream, and Push, which runs `timber publish`. Neither
-  creates, rebases, or removes a worktree, makes a merge commit, or
-  rewrites a branch, and Push never force-pushes.
+  branch to its upstream, Push and Force push, which run `timber publish`,
+  and Align, which moves a branch to a rewritten upstream. None creates,
+  rebases, or removes a worktree or makes a merge commit. Push never
+  force-pushes. Only Align rewrites a local branch, keeping its own commits on
+  a backup, and only Force push replaces commits on a remote, over the one
+  commit its dialog showed.
 - **Index writes** (see [staging and unstaging](#staging-and-unstaging)),
   from the Changes view: Stage (`git add`), which also marks a conflict
   resolved, and Unstage (`git restore --staged`, or `git rm --cached -f`
@@ -2927,7 +2930,8 @@ the remote's configured refspecs and may also fetch tags and write
 
 A sync action brings a worktree's branch and its upstream together from the
 worktree's row: Pull for a branch that is behind, Push for one that is
-ahead, Align for one whose upstream was rewritten. Each is one entry in each table below, with its runner, on one
+ahead, Align for one whose upstream was rewritten, Force push for one
+rewritten here. Each is one entry in each table below, with its runner, on one
 engine call, one dialog, and one kind of row control.
 
 - **The table (`src/shared/sync-actions.ts`).** Pure. `SYNC_ACTIONS` gives,
@@ -3025,6 +3029,23 @@ engine call, one dialog, and one kind of row control.
   (`undoSyncBase`). The names and arguments both share are in
   `src/shared/backup-branch.ts`. As with every checkout, Git may replace a
   file it ignores when the upstream has one of that name.
+- **Force push (`src/bun/force-push.ts`, issue 1459).** `timber publish
+  --force-with-lease=<commit>`, so Timber owns every rule about it: the
+  remote must still be at that commit, and it is never the remote's default
+  branch. `Engine.readForcePush` reads what the dialog shows: the branch's
+  commit, the upstream's commit as of the last fetch (the lease), the
+  commits of the upstream the branch does not have, and those of them its
+  reflog never had. It is a request of its own, since it answers what a push
+  would replace, not what Align keeps. The dialog reads once, as it opens,
+  and never again, so a fetch cannot move the lease under what is on screen.
+  The request's target (`ForcePushTarget`) names the branch, its commit, and
+  the lease. The run is in the repository's turn and runs nothing when the
+  branch is not at that commit or the request has no lease; it never becomes
+  a plain Push. The push itself runs as Push's does. A Timber without the
+  option refuses it before anything runs and leaves no result file, which
+  `readPublishResult` tells by Commander's words; no released Timber had the
+  option when this was written (0.5.9), so the required version did not move.
+  `publish.forced` in the record says whether commits were replaced.
 - **Who rewrote it (`src/bun/upstream-history.ts`).** For each listed branch
   with commits its upstream does not have, the list reads the reflogs of
   both (`git log --walk-reflogs`, at most 500 entries, and the first entry's
@@ -3041,7 +3062,17 @@ engine call, one dialog, and one kind of row control.
 - **When it is offered.** `applicableSyncActions` lists Align for a diverged
   branch, whoever rewrote it, and the row keeps it only when `suggestsAlign`
   says "them". A phone is offered, and may ask for, only
-  `PHONE_SYNC_ACTIONS`. Pull is offered for a branch that is behind and not
+  `PHONE_SYNC_ACTIONS`.
+  Force push is listed for a diverged branch with `forcePushable` on its sync
+  state, and the row keeps it only when `suggestsForcePush` says "you". The
+  list sets the flag (`findForcePushable` in
+  `src/bun/repository-reader.ts`) when the upstream has the branch's own name
+  on its remote, which is what `timber publish` replaces, and is not the
+  remote's cached default branch (`refs/remotes/<remote>/HEAD`). With no
+  cached default, or a stale one, the default branch can be offered, and
+  Timber, which reads it live, refuses. A rewrite that only drops commits
+  leaves a branch behind and not ahead: it gets Pull, not Force push.
+  Pull is offered for a branch that is behind and not
   ahead, Push for one that is ahead and not behind, each only when the
   upstream is a remote-tracking branch that was not marked force-pushed.
   Push is offered too for a branch never published that has commits no

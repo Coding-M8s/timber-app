@@ -131,7 +131,7 @@ function describeEmptyOnto(base: SavedBase | null, remotes: readonly string[] | 
  */
 export function describeRewrites(sync: Worktree["sync"], { counts }: Pick<RebasePlan, "counts">): string {
 	if (sync?.kind !== "tracking" || counts === null || counts.behind === 0 || counts.ahead <= sync.ahead) return REBASE_REWRITES;
-	return `Rebasing rewrites this branch's commits. Some are already on ${sync.upstream}, so updating it afterwards takes a force push, which Push here never does.`;
+	return `Rebasing rewrites this branch's commits. Some are already on ${sync.upstream}, so updating it afterwards takes a force push: use Force push in the desktop app.`;
 }
 
 /** The Rebase control's tooltip. */

@@ -394,7 +394,7 @@ function syncEntries(state: AppState, { repository, worktree }: Selection): Pale
 	const listed = syncMenuEntries(worktree, options).filter(entry => pullInstead === null || entry.action !== "pull");
 	const entries = (pullInstead === null ? listed : [pullInstead, ...listed]).map(entry => {
 		const words = SYNC_ACTION_WORDS[entry.action];
-		const listedEntry = actionEntry(inWorktree(entry.action === "push" ? "push" : "fetch", repository), `sync:${entry.action}`, entry.label, syncHint(entry, name),
+		const listedEntry = actionEntry(inWorktree(entry.action === "push" || entry.action === "force-push" ? "push" : "fetch", repository), `sync:${entry.action}`, entry.label, syncHint(entry, name),
 			syncBlockedReason(isBeingRemoved(state, repository.path, worktree.path), entry.busyReason),
 			{ kind: "dialog", request: { kind: "sync-action", action: entry.action, repository: repository.path, worktree: worktree.id } },
 			entry === pullInstead ? [...words.keywords, "rebase"] : words.keywords);

@@ -1,5 +1,5 @@
-/* The commits Align keeps on a backup branch: a list that scrolls by itself, so the commands stay in view. */
-.align-commits {
+/* The commits Align keeps on a backup branch, or Force push replaces: a list that scrolls by itself, so the commands stay in view. */
+.sync-commits {
 	position: relative;
 	max-height: 132px;
 	margin: 0;

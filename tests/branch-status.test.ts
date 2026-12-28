@@ -178,8 +178,8 @@ describe.skipIf(realTimber === null)("branch status with the installed Timber, o
 		expect(revListCounts("behind")).toEqual({ ahead: 0, behind: 3 });
 		expect(revListCounts("both")).toEqual({ ahead: 2, behind: 1 });
 		for (const branch of ["main", "changes", "ahead", "behind", "both"]) {
-			// "both" was at the commit it published, then went back and on another way: you rewrote it.
-			const rewritten = branch === "both" ? { rewrittenBy: "you" } : {};
+			// "both" was at the commit it published, then went back and on another way: you rewrote it, and may force push it.
+			const rewritten = branch === "both" ? { rewrittenBy: "you", forcePushable: true } : {};
 			expect(at(repository, branch).sync).toEqual({ kind: "tracking", upstream: `origin/${branch}`, remote: "origin", upstreamRef: `refs/remotes/origin/${branch}`, ...revListCounts(branch), ...rewritten } as SyncState);
 		}
 		expect(shown(at(repository, "ahead"))).toEqual(["up 2"]);

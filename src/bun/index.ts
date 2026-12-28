@@ -27,6 +27,7 @@ import { createMergeBaseWriter } from "./merge-base";
 import { createFetcher } from "./fetcher";
 import { createSyncActions } from "./sync-actions";
 import { createAlignReader } from "./align";
+import { createForcePushReader } from "./force-push";
 import { createBaseRefs } from "./base-refs";
 import { forgetInheritedHandoff, openHandoffFolder } from "./handoffs";
 import { CREW_VARIABLE } from "../shared/crew";
@@ -1310,6 +1311,7 @@ const engineParts: EngineCoreParts = {
 	createPullRequest: (request, by) => by === "phone" ? createdByPhone(request) : createdByWindow(request),
 	runSyncAction: (request, by) => by === "phone" ? syncedByPhone(request) : syncedByWindow(request),
 	readAlign: createAlignReader({ findRepository: path => repositories.find(path), runGit: gitRunner }),
+	readForcePush: createForcePushReader({ findRepository: path => repositories.find(path), runGit: gitRunner }),
 	files: worktreeFiles,
 	find: listedFinders,
 	folders: worktreeFolders,

@@ -10,23 +10,25 @@ import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "./timber-result"
  * together, started from the worktree's row. Pull fast-forwards a branch that
  * is behind; Push publishes a branch that is ahead, or one that was never
  * published and has commits no remote has; Align moves a branch to an
- * upstream that was rewritten. Each is one entry in
+ * upstream that was rewritten; Force push replaces an upstream with a branch
+ * that was rewritten here. Each is one entry in
  * `SYNC_ACTIONS`. Pure: the interface words the commands from the same
  * functions the main process runs them from (see src/bun/sync-actions.ts), so
  * the commands shown are the commands that run.
  *
  * Pull and Align run Git directly: Timber has no command for them, and they
- * never create, rebase, or remove a worktree. Push runs `timber publish`,
- * which owns every rule about what may be pushed. None ever asks for
- * credentials or creates a merge commit, and Push never force-pushes. Only
- * Align takes commits off a branch: those that were never on the upstream are
- * kept on a backup branch first.
+ * never create, rebase, or remove a worktree. Push and Force push run `timber
+ * publish`, which owns every rule about what may be pushed. None ever asks
+ * for credentials or creates a merge commit, and Push never force-pushes.
+ * Align takes commits off a local branch: those that were never on the
+ * upstream are kept on a backup branch first. Force push alone takes commits
+ * off a remote branch, and only while it is at the commit the dialog showed.
  */
 
-export const SYNC_ACTION_KINDS = ["pull", "push", "align"] as const;
+export const SYNC_ACTION_KINDS = ["pull", "push", "align", "force-push"] as const;
 export type SyncActionKind = typeof SYNC_ACTION_KINDS[number];
 
-/** The sync actions a phone offers and may ask for. Align is the desktop's alone. */
+/** The sync actions a phone offers and may ask for. Align and Force push are the desktop's alone. */
 export const PHONE_SYNC_ACTIONS = ["pull", "push"] as const satisfies readonly SyncActionKind[];
 export type PhoneSyncAction = typeof PHONE_SYNC_ACTIONS[number];
 
@@ -64,10 +66,23 @@ export interface AlignTarget extends SyncTarget {
 	backup: string | null;
 }
 
-/** What a request names: an upstream on a remote, that and what Align needs, or no upstream yet. */
-export type ActionTarget = SyncTarget | AlignTarget | NoUpstreamTarget;
+/**
+ * What Force push names beside the upstream: the branch, its commit when the
+ * dialog opened, and the upstream's commit then, which is all the push may
+ * replace (`--force-with-lease`). Nothing runs when the branch moved since.
+ */
+export interface ForcePushTarget extends SyncTarget {
+	branch: string;
+	commit: string;
+	lease: string;
+}
+
+/** What a request names: an upstream on a remote, that and what Align or Force push needs, or no upstream yet. */
+export type ActionTarget = SyncTarget | AlignTarget | ForcePushTarget | NoUpstreamTarget;
 
 export const isAlignTarget = (target: ActionTarget): target is AlignTarget => "backup" in target;
+
+export const isForcePushTarget = (target: ActionTarget): target is ForcePushTarget => "lease" in target;
 
 export const isNoUpstream = (target: ActionTarget): target is NoUpstreamTarget => "kind" in target && target.kind === "no-upstream";
 
@@ -203,6 +218,29 @@ function pushSteps(_target: ActionTarget, worktree: string): SyncStep[] {
 }
 
 /**
+ * Force push: `timber publish` with the lease the dialog showed. Without one
+ * there is no step, so it never turns into a plain push.
+ */
+function forcePushSteps(target: ActionTarget, worktree: string): SyncStep[] {
+	if (!isForcePushTarget(target)) return [];
+	return [{ program: "timber", args: publishResultArguments(worktree, RESULT_FILE_PLACEHOLDER, target.lease), network: true }];
+}
+
+/**
+ * Force push can be chosen for a diverged branch that Timber may replace
+ * (`forcePushable`), whoever rewrote it.
+ */
+function forcePushApplies(sync: SyncState | null): boolean {
+	if (sync?.kind !== "tracking" || syncTargetOf(sync) === null) return false;
+	return sync.forcePushable === true && sync.ahead > 0 && sync.behind > 0;
+}
+
+/** Whether the row suggests Force push: only when Git's reflogs say the branch was rewritten here. */
+export function suggestsForcePush(sync: SyncState | null): boolean {
+	return forcePushApplies(sync) && sync?.kind === "tracking" && sync.rewrittenBy === "you";
+}
+
+/**
  * Push is offered to a branch that is ahead and not behind, whose upstream
  * was not rewritten: one that is behind or diverged would be refused, and one
  * whose upstream was force-pushed needs a look first. One whose upstream
@@ -225,6 +263,7 @@ export const SYNC_ACTIONS: Readonly<Record<SyncActionKind, SyncActionSpec>> = {
 	pull: { steps: pullSteps, applies: pullApplies },
 	push: { steps: pushSteps, applies: pushApplies },
 	align: { steps: alignSteps, applies: alignApplies },
+	"force-push": { steps: forcePushSteps, applies: forcePushApplies },
 };
 
 /** The steps of an action for a target, in the worktree at this registered path. */
@@ -273,8 +312,9 @@ export type SyncActionResult =
 	 * every commit of its upstream. `fetchFailure` is set when the fetch did
 	 * not work and the branch moved to the commits of the last fetch instead.
 	 * `aligned` is Align's: where the branch is now, and the backup branch it made.
+	 * `replaced` is Force push's: Timber's record says commits on the remote were replaced.
 	 */
-	| { outcome: "done"; action: SyncActionKind; moved: boolean; fetchFailure: FetchFailure | null; aligned?: Aligned }
+	| { outcome: "done"; action: SyncActionKind; moved: boolean; fetchFailure: FetchFailure | null; aligned?: Aligned; replaced?: true }
 	/** Git or Timber refused for a reason it checks before changing anything, so nothing changed. `failure` holds what it said. */
 	| { outcome: "refused"; action: SyncActionKind; reason: SyncRefusal; fetchFailure: FetchFailure | null; failure: TimberFailure }
 	/**

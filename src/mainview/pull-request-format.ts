@@ -97,13 +97,14 @@ export function conflictingPullRequest(entry: PullRequestEntry | null): PullRequ
 /**
  * What to say about a pull request that conflicts with its base, naming the
  * host and the pull request's own base, which may not be the worktree's saved
- * one. A published branch takes a force push after a rebase, which Push here
- * never does, so the next step says so. With `also`, the worktree's own files
+ * one. A published branch takes a force push after a rebase, which is Force
+ * push's in the desktop app, not Push's, so the next step says so: these words
+ * show on a phone too, which has no Force push. With `also`, the worktree's own files
  * in conflict were said first, and come first, so only the fact is added.
  */
 export function describePullRequestConflict(pull: PullRequest, host: PullRequestHost | undefined, also = false): string {
 	const said = `${pullRequestHostName(host)}${also ? " also" : ""} says pull request #${pull.number} conflicts with ${pull.baseBranch}.`;
-	return also ? said : `${said} Rebase this branch onto ${pull.baseBranch}, then force-push it, which Push here never does.`;
+	return also ? said : `${said} Rebase this branch onto ${pull.baseBranch}, then use Force push in the desktop app.`;
 }
 
 /** What "Open pull request" does, for its tooltip. */

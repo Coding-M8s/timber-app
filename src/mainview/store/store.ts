@@ -12,6 +12,7 @@ import type { AddDraft, KeptPlanDraft } from "../crew-plan-format";
 import { type AgentSkillAction, type AgentSkillResult, agentSkillCommand } from "../../shared/agent-skill";
 import type { SaveRecordingResult } from "../../shared/terminal-recording";
 import type { AlignRead, AlignReadRequest } from "../../shared/align";
+import type { ForcePushRead, ForcePushReadRequest } from "../../shared/force-push";
 import type { BaseFetchRequest, BaseFetchResult, BaseRead, BaseReadRequest, SyncBaseRequest, SyncBaseResult, UndoSyncBaseRequest, UndoSyncBaseResult } from "../../shared/base-ref";
 import { describeSynced, describeUndone, undoCommands } from "../base-read-format";
 import { createReviewComments } from "./review-comments";
@@ -1264,6 +1265,8 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	undoAction(request: UndoSyncBaseRequest): ToastAction;
 	/** What the Align dialog shows before it runs (see `Engine.readAlign`). Never throws: a read that is not answered is a failure. */
 	readAlign(request: AlignReadRequest): Promise<AlignRead>;
+	/** What the Force push dialog shows before it runs (see `Engine.readForcePush`). Never throws: a read that is not answered is a failure. */
+	readForcePush(request: ForcePushReadRequest): Promise<ForcePushRead>;
 	/**
 	 * Read a repository's named workflows into `workflowLists`, for the
 	 * Workflows view. The latest read of each repository wins. Never throws.
@@ -4644,7 +4647,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		try {
 			result = await engine.runSyncAction(request);
 		} catch (error) {
-			const diagnostic = `The app did not hear how the ${request.action} ended: ${messageOf(error)}. The engine did not answer, so what ${request.action === "push" ? "Timber" : "Git"} did is unknown. Check the worktree before trying again.`;
+			const diagnostic = `The app did not hear how the ${request.action} ended: ${messageOf(error)}. The engine did not answer, so what ${request.action === "push" || request.action === "force-push" ? "Timber" : "Git"} did is unknown. Check the worktree before trying again.`;
 			result = { outcome: "failed", action: request.action, ran: true, failure: { command: null, diagnostic, output: null } };
 		} finally {
 			await reloadOne(request.repository);
@@ -5685,6 +5688,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		syncBase: request => syncBase(request),
 		undoAction,
 		readAlign: request => engine.readAlign(request),
+		readForcePush: request => engine.readForcePush(request),
 		listWorkflows: repository => engine.listWorkflows(repository),
 		async readWorkflowList(repository) {
 			const reading = workflowListReads.begin(repository);

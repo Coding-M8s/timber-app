@@ -48,6 +48,7 @@ import type { LocalBranchesResult, RepositoryCountsResult, RepositoryFactsReques
 import type { WorktreeTextSearchRequest, WorktreeTextSearchResult } from "./worktree-text-search";
 import type { Layout } from "./layout";
 import type { AlignRead, AlignReadRequest } from "./align";
+import type { ForcePushRead, ForcePushReadRequest } from "./force-push";
 import type { BaseFetchRequest, BaseFetchResult, BaseRead, BaseReadRequest, SyncBaseRequest, SyncBaseResult, UndoSyncBaseRequest, UndoSyncBaseResult } from "./base-ref";
 import type { AddRepositoryResult, BranchSuggestion, IssueTracker, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, ShowInFileManagerRequest, ShowInFileManagerResult, RemoveRepositoryResult, ReorderRepositoriesResult, ReorderWorktreesResult, Repository, RepositoryGroupsResult, SaveLayoutResult, SavePreferencesResult, TimberStatus, WorktreeCommandResult } from "./model";
 import type { Preferences } from "./preferences";
@@ -552,14 +553,17 @@ export interface Engine extends EngineEventSubscriptions {
 	 * and nothing ever prompts. Pull runs Git in the worktree's folder; its
 	 * fetch runs as one fetch of the repository, never beside another, and a
 	 * force-push it brings in is marked. Push runs `timber publish` with a
-	 * result file, never beside a fetch; Timber decides what may be pushed and
-	 * never force-pushes. A Push whose `request.target` is `NO_UPSTREAM`
+	 * result file, never beside a fetch; Timber decides what may be pushed, and
+	 * a Push never forces. A Push whose `request.target` is `NO_UPSTREAM`
 	 * publishes a branch with no upstream yet: Timber picks the remote and
 	 * sets the upstream. Align fetches, keeps the commits that were never on
 	 * the upstream on the backup branch the request names, and moves the
 	 * branch to its upstream; nothing moves when the fetch fails, or with
 	 * uncommitted changes. `undoSyncBase` puts the branch back from the
-	 * backup. Nothing runs when the branch's remote or upstream is
+	 * backup. Force push runs `timber publish` with
+	 * `--force-with-lease=<commit>`, the upstream's commit that
+	 * `readForcePush` answered, and runs nothing when the branch moved from
+	 * the commit named beside it. Nothing runs when the branch's remote or upstream is
 	 * no longer the one in `request.target`, such as a branch shown with no
 	 * upstream that has one now. It runs once and is never retried here. Read
 	 * the list after every outcome.
@@ -572,6 +576,13 @@ export interface Engine extends EngineEventSubscriptions {
 	 * and it fetches nothing.
 	 */
 	readAlign(request: AlignReadRequest): Promise<AlignRead>;
+	/**
+	 * What Force push shows before it runs, for a worktree Timber lists: the
+	 * branch's commit, the upstream's commit as of the last fetch, the commits
+	 * that would be replaced, and which of them were never in the branch as far
+	 * as Git's reflog tells. Read-only, and it fetches nothing.
+	 */
+	readForcePush(request: ForcePushReadRequest): Promise<ForcePushRead>;
 	/**
 	 * Save a worktree's base by running `timber base --set <ref>
 	 * --result-file` in a repository from the list, and answer how it ended as

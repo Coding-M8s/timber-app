@@ -184,10 +184,10 @@ describe("describeRowMarkers", () => {
 		test("shows the red flag for an open or draft one, naming the host and the pull request's base, with what to do next", () => {
 			expect(flag(entry())).toEqual([{
 				kind: "merge-conflicts", place: "state", text: "merge conflicts",
-				tooltip: "GitHub says pull request #42 conflicts with main. Rebase this branch onto main, then force-push it, which Push here never does.",
+				tooltip: "GitHub says pull request #42 conflicts with main. Rebase this branch onto main, then use Force push in the desktop app.",
 			}]);
 			expect(flag(entry({ state: "draft", baseBranch: "develop" }), level, "bitbucket").map(marker => marker.tooltip)).toEqual([
-				"Bitbucket says pull request #42 conflicts with develop. Rebase this branch onto develop, then force-push it, which Push here never does.",
+				"Bitbucket says pull request #42 conflicts with develop. Rebase this branch onto develop, then use Force push in the desktop app.",
 			]);
 		});
 

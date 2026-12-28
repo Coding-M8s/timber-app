@@ -3,25 +3,34 @@ import { type Fields, isFields, isTextOrNull } from "./timber-ls";
 import { type TimberRun, failureOf } from "./timber-result";
 
 /**
- * `timber publish` with a result file, the command behind Push, and what its
- * record means to the interface. Pure: the interface words the command from
+ * `timber publish` with a result file, the command behind Push and Force
+ * push, and what its record means to the interface. Pure: the interface words the command from
  * the same function the main process runs it from (see
  * src/bun/sync-actions.ts), so the command shown is the command that runs.
  *
- * Timber owns every rule about what may be pushed and where: it never
- * force-pushes, never asks for a password, and refuses a remote branch that
- * has moved on. Nothing here repeats one. The record says how the push ended,
- * and this reads it.
+ * Timber owns every rule about what may be pushed and where: it never asks
+ * for a password, refuses a remote branch that has moved on, and forces only
+ * with `--force-with-lease=<commit>`, over that commit, never on a default
+ * branch. Nothing here repeats one. The record says how the push ended, and
+ * this reads it.
  */
 
 /**
  * Everything after `timber`: the result file, then `--`, then the worktree's
  * registered path as one argument, so a path that starts with a dash is never
- * read as an option. `resultFile` is put in as it is.
+ * read as an option. `resultFile` is put in as it is. `lease`, Force push's,
+ * is the commit the remote branch must still be at to be replaced.
  */
-export function publishResultArguments(worktree: string, resultFile: string): string[] {
-	return ["publish", "--result-file", resultFile, "--", worktree];
+export function publishResultArguments(worktree: string, resultFile: string, lease?: string): string[] {
+	const forced = lease === undefined ? [] : [`--force-with-lease=${lease}`];
+	return ["publish", ...forced, "--result-file", resultFile, "--", worktree];
 }
+
+/** What a Timber without the option prints: Commander refuses it, with its value, before anything runs. */
+const LEASE_UNKNOWN_TO_TIMBER = /^error: unknown option '--force-with-lease/m;
+
+/** Why Force push cannot run with a Timber that has no `--force-with-lease`. */
+export const LEASE_UNSUPPORTED_MESSAGE = "This Timber cannot force push: its timber publish has no --force-with-lease. Install a newer Timber, then open Force push again. Nothing was pushed.";
 
 type Kind = "published" | "up-to-date" | "refused" | "failed";
 
@@ -49,12 +58,16 @@ function readKind(value: unknown): Kind | string {
  *   diagnostic says what broke, such as the network or a sign-in. Whether
  *   anything reached the remote is read from Git again afterwards.
  *
- * What Timber printed is passed on for the details area and never read here.
+ * What Timber printed is passed on for the details area. It is read only to
+ * tell that a Timber without `--force-with-lease` refused a Force push, which
+ * leaves no record.
  */
-export function readPublishResult(run: TimberRun, worktreePath: string): SyncActionResult {
+export function readPublishResult(run: TimberRun, worktreePath: string, action: "push" | "force-push" = "push"): SyncActionResult {
 	const { result } = run;
-	const failed = (diagnostic: string): SyncActionResult => ({ outcome: "failed", action: "push", ran: true, failure: { command: run.command, diagnostic, output: run.output } });
-	if (result.outcome === "failed" && result.record === null) return { outcome: "failed", action: "push", ran: true, failure: failureOf(run)! };
+	const failed = (diagnostic: string): SyncActionResult => ({ outcome: "failed", action, ran: true, failure: { command: run.command, diagnostic, output: run.output } });
+	if (result.outcome === "failed" && result.record === null) {
+		return action === "force-push" && LEASE_UNKNOWN_TO_TIMBER.test(run.output.text) ? failed(LEASE_UNSUPPORTED_MESSAGE) : { outcome: "failed", action, ran: true, failure: failureOf(run)! };
+	}
 	const { record } = result;
 	const exitCode = record?.fields.exitCode as number | undefined;
 	const unreadable = (detail: string) => failed(
@@ -70,13 +83,15 @@ export function readPublishResult(run: TimberRun, worktreePath: string): SyncAct
 	const succeeded = result.outcome === "succeeded";
 	if ((kind === "published" || kind === "up-to-date") !== succeeded) return unreadable(`its result "${kind}" does not go with its outcome "${result.outcome}"`);
 	switch (kind as Kind) {
-		case "published":
-			return { outcome: "done", action: "push", moved: true, fetchFailure: null };
+		case "published": {
+			const replaced = (record.fields.publish as Fields).forced === true;
+			return { outcome: "done", action, moved: true, fetchFailure: null, ...(replaced ? { replaced } : {}) };
+		}
 		case "up-to-date":
-			return { outcome: "done", action: "push", moved: false, fetchFailure: null };
+			return { outcome: "done", action, moved: false, fetchFailure: null };
 		case "refused":
-			return { outcome: "refused", action: "push", reason: "timber-refused", fetchFailure: null, failure: failureOf(run)! };
+			return { outcome: "refused", action, reason: "timber-refused", fetchFailure: null, failure: failureOf(run)! };
 		case "failed":
-			return { outcome: "failed", action: "push", ran: true, failure: failureOf(run)! };
+			return { outcome: "failed", action, ran: true, failure: failureOf(run)! };
 	}
 }

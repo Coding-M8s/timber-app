@@ -1,15 +1,18 @@
-import { ALIGN_BLOCKED, type AlignRead } from "../../shared/align";
+import { ALIGN_BLOCKED, type AlignRead, MOST_OWN_COMMITS, type OwnCommits } from "../../shared/align";
+import type { ForcePushRead } from "../../shared/force-push";
+import { LEASE_UNSUPPORTED_MESSAGE } from "../../shared/timber-publish";
 import { isBackupBranchOf } from "../../shared/backup-branch";
 import type { SyncState, Worktree } from "../../shared/model";
 import {
-	type ActionTarget, type SyncActionKind, type SyncActionRequest, type SyncActionResult, type SyncTarget, describeSyncStep, isAlignTarget, isNoUpstream, isPublishable, syncActionSteps, syncNotRun, syncTargetOf,
+	type ActionTarget, SYNC_ACTION_KINDS, type SyncActionKind, type SyncActionRequest, type SyncActionResult, type SyncTarget, describeSyncStep, isAlignTarget, isForcePushTarget, isNoUpstream, isPublishable, syncActionSteps, syncNotRun, syncTargetOf,
 } from "../../shared/sync-actions";
 
 /**
  * How the mock engine acts out a sync action, for the browser build and for
  * tests. Chosen with `timberMock.endSyncActions(...)`. An ending of Pull's
  * decides how pulls end from then on, one of Push's how pushes end, one of
- * Align's how aligns end, and one that several have decides each of them.
+ * Align's how aligns end, one of Force push's how force pushes end, and one
+ * that several have decides each of them.
  */
 export const pullEndings = {
 	"pulled": "The fetch works and the branch fast-forwards",
@@ -36,7 +39,14 @@ export const alignEndings = {
 	"failed": "Git does not finish",
 } as const;
 
-export const syncEndings = { ...pullEndings, ...pushEndings, ...alignEndings } as const;
+export const forcePushEndings = {
+	"force-pushed": "Timber replaces the remote branch",
+	"lease-moved": "Timber refuses: the remote branch is no longer at the commit that was shown",
+	"old-timber": "Timber has no --force-with-lease",
+	"offline": "Timber cannot reach the remote",
+} as const;
+
+export const syncEndings = { ...pullEndings, ...pushEndings, ...alignEndings, ...forcePushEndings } as const;
 
 export type SyncEnding = keyof typeof syncEndings;
 
@@ -44,7 +54,8 @@ export const isSyncEnding = (value: unknown): value is SyncEnding => typeof valu
 
 /** The actions an ending decides. */
 export function actionsOfEnding(ending: SyncEnding): SyncActionKind[] {
-	return [...(Object.hasOwn(pullEndings, ending) ? ["pull" as const] : []), ...(Object.hasOwn(pushEndings, ending) ? ["push" as const] : []), ...(Object.hasOwn(alignEndings, ending) ? ["align" as const] : [])];
+	const endings: Readonly<Record<SyncActionKind, object>> = { pull: pullEndings, push: pushEndings, align: alignEndings, "force-push": forcePushEndings };
+	return SYNC_ACTION_KINDS.filter(action => Object.hasOwn(endings[action], ending));
 }
 
 /** The mock's sample data names upstreams on `origin` only, so their remote and full ref follow from the short name. */
@@ -238,5 +249,57 @@ export function actOutAlign(worktree: Worktree, request: SyncActionRequest, endi
 /** Whether an align kept a backup branch, so its Undo puts the branch back as it was. */
 export const keptBackup = (result: SyncActionResult): boolean => result.outcome === "done" && (result.aligned?.backup ?? null) !== null;
 
-/** What the mock acts out for each sync action. */
-export const actOutSyncAction: Readonly<Record<SyncActionKind, typeof actOutPull>> = { pull: actOutPull, push: actOutPush, align: actOutAlign };
+/**
+ * A diverged pretend branch that Force push may update, marked as the main
+ * process marks it: the sample repositories' default branch is `main`.
+ */
+export function withForcePushable(worktree: Worktree): Worktree {
+	const { sync, branch } = worktree;
+	if (branch === null || branch === "main" || sync?.kind !== "tracking" || sync.ahead === 0 || sync.behind === 0 || sync.upstream !== `origin/${branch}`) return worktree;
+	return { ...worktree, sync: { ...sync, forcePushable: true } };
+}
+
+/** The pretend upstream's commit, which Force push's lease names. */
+const mockLease = (branch: string, commitOf: (name: string) => string) => commitOf(`origin/${branch}`);
+
+/**
+ * What the Force push dialog reads. The pretend upstream has as many commits
+ * to replace as the branch is behind, all of them once the branch's own when it
+ * was rewritten here, and otherwise never in it.
+ */
+export function readMockForcePush(worktree: Worktree, commitOf: (name: string) => string): ForcePushRead {
+	const { branch, head, sync } = worktree;
+	const target = syncTargetOf(sync);
+	if (branch === null || head === null || target === null || sync?.kind !== "tracking") return { outcome: "failed", message: `The branch of ${worktree.path} has no upstream on a remote.` };
+	const commits = (count: number): OwnCommits => ({
+		count,
+		listed: Array.from({ length: Math.min(count, MOST_OWN_COMMITS) }, (_, index) => ({ commit: commitOf(`origin/${branch}~${index}`), subject: `Work on ${branch}, as published, part ${count - index}` })),
+	});
+	return { outcome: "read", branch, commit: head, ...target, lease: mockLease(branch, commitOf), replaced: commits(sync.behind), unseen: commits(sync.rewrittenBy === "you" ? 0 : sync.behind) };
+}
+
+/** What a force push comes to for this worktree, as `timber publish --force-with-lease` would end. */
+export function actOutForcePush(worktree: Worktree, request: SyncActionRequest, ending: SyncEnding, _at: number, commitOf: (name: string) => string): Acted {
+	const checked = checkedTarget(worktree, request);
+	if ("result" in checked) return checked;
+	const { sync } = checked;
+	const { target } = request;
+	const branch = worktree.branch ?? "";
+	if (!isForcePushTarget(target)) return { result: syncNotRun("force-push", "The request does not say which commit Force push replaces."), sync: null };
+	if (target.branch !== branch || target.commit !== worktree.head) return { result: syncNotRun("force-push", `${target.branch} moved since the dialog opened. Close the dialog and open Force push again.`), sync: null };
+	const command = describeSyncStep(syncActionSteps("force-push", target, worktree.path)[0]!);
+	const output = (text: string) => ({ text: `Worktree: ${worktree.path}\nBranch: ${branch}\n${text}`, truncated: false });
+	const refused = (diagnostic: string): Acted => ({ result: { outcome: "refused", action: "force-push", reason: "timber-refused", fetchFailure: null, failure: { command, diagnostic, output: output(`error: ${diagnostic}`) } }, sync: null });
+	const failed = (diagnostic: string, printed: string): Acted => ({ result: { outcome: "failed", action: "force-push", ran: true, failure: { command, diagnostic, output: output(printed) } }, sync: null });
+	if (branch === "main") return refused("main is the default branch of origin, and Timber never force-pushes a default branch. Nothing was pushed.");
+	if (ending === "old-timber") return failed(LEASE_UNSUPPORTED_MESSAGE, `error: unknown option '--force-with-lease=${target.lease}'`);
+	if (ending === "lease-moved" || target.lease !== mockLease(branch, commitOf)) {
+		return refused(`The remote branch ${sync.upstream} is no longer at ${target.lease}: it was updated or deleted. Nothing was pushed and no local ref changed. Fetch and look at the remote commits before publishing again.`);
+	}
+	if (ending === "offline") return failed(`Git push to ${sync.upstream} failed (network, remote, hook or another Git error). Check the remote branch and read Git's output above, then publish again.`, "fatal: unable to access 'https://example.com/timber.git/': Could not resolve host: example.com");
+	const { forcePushed: _seen, rewrittenBy: _by, forcePushable: _may, ...rest } = sync;
+	return { result: { outcome: "done", action: "force-push", moved: true, fetchFailure: null, replaced: true }, sync: { ...rest, ahead: 0, behind: 0 } };
+}
+
+/** What the mock acts out for each sync action. `commitOf` names its pretend commits. */
+export const actOutSyncAction: Readonly<Record<SyncActionKind, (worktree: Worktree, request: SyncActionRequest, ending: SyncEnding, at: number, commitOf: (name: string) => string) => Acted>> = { pull: actOutPull, push: actOutPush, align: actOutAlign, "force-push": actOutForcePush };

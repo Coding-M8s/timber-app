@@ -1423,8 +1423,9 @@ change them here first when they change.
   up arrow and count, drawn the same way. It opens a dialog that shows
   `timber publish --result-file <temporary file> -- <worktree>` before it
   runs, unless the Push setting skips it. Push is also in the row's menu and the command palette while it
-  applies. Neither control shows for a diverged or force-pushed branch, nor
-  Push for one whose upstream dropped commits, which a push would bring back.
+  applies. Neither Pull nor Push shows for a diverged or force-pushed branch,
+  nor Push for one whose upstream dropped commits, which a push would bring
+  back.
 - A branch whose upstream someone else rewrote gets an Align button, the word
   in amber, outlined as the other controls are, beside its two counts, which
   stay. It shows when Git's reflogs say that the upstream was once at the
@@ -1445,6 +1446,27 @@ change them here first when they change.
   words. A toast says "Aligned feat/x with origin/feat/x.", and, when a
   backup was kept, names it and offers Undo for 15 seconds, as Sync base's
   does. The phone does not offer Align.
+- A branch you rebased or amended after publishing it gets a Force push
+  button, the words in amber, outlined as Align is, beside its two counts. It
+  shows when Git's reflogs say that the branch was once at the upstream's
+  commit. The row's menu and the command palette list Force push for every
+  diverged branch whose upstream has the branch's own name, so also one that
+  someone else rewrote, or one the reflogs cannot tell of. It is never offered
+  for the remote's default branch, as far as Git's cached default says;
+  Timber reads it live and refuses one all the same.
+- Force push always opens its dialog, whatever Settings, Pull and push says.
+  It reads the branch once, as it opens, and shows `timber publish
+  --force-with-lease=<commit> --result-file <temporary file> -- <worktree>`
+  with the upstream's commit of then in full, and the commits of the upstream
+  that the push replaces (up to 50, then "and N more", in a list that scrolls
+  by itself). Those that were never in the branch, as far as its reflog goes
+  back, come first, each marked, under a warning that counts them. A fetch
+  made while the dialog is open changes neither the command nor the list, so
+  nothing is replaced that was not on screen. When the remote moved, Timber
+  pushes nothing, and its reason stays in the dialog. A Timber without the
+  option gets "This Timber cannot force push" with what to do. A toast says
+  "Force pushed feat/x to origin/feat/x, replacing commits there." The phone
+  does not offer Force push.
 - A branch never published that has commits no remote has gets the same
   Push control in place of its up arrow and count, in the row's menu and
   the palette too, and beside "Committed a1b2c3d" in the commit box. Its
@@ -1521,7 +1543,7 @@ change them here first when they change.
   (issue 1027), as `timber __app-pr` reports. Its tooltip names the host and the pull request's own base, which
   may not be the worktree's saved base, and says what to do next: "GitHub
   says pull request #42 conflicts with main. Rebase this branch onto main,
-  then force-push it, which Push here never does." When the worktree's own
+  then use Force push in the desktop app." When the worktree's own
   files are in conflict too, the flag shows once, and its tooltip says the
   worktree's sentence first, as that is the next step, then only the fact:
   "Bitbucket also says pull request #42 conflicts with main." An older
@@ -5135,7 +5157,7 @@ plan, has a "Race" box.
   local one. Set base and Set up with Timber have the same Base field. A line under it says
   what the field does when that is not plain: Timber chooses (empty), or
   saves the base given for next time. The warning about rewritten commits
-  names the upstream, and the force push it then takes, when those numbers
+  names the upstream, and the Force push it then takes, when those numbers
   say commits will move and some of them are there. Everything else is under "More about
   rebasing", closed. The command stays in full above the buttons.
 - **Rebase, how it ended:** the dialog says how the rebase ended. One that
