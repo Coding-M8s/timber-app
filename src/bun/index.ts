@@ -825,6 +825,8 @@ const chops = createChops({
 		const saved = await preferences.load();
 		return { play: saved.playChopSounds, file: saved.fileChopSounds };
 	},
+	// The window keeps the recent chops, also those a phone ran (issue 1453).
+	ran: (repository, chop) => events.tell("chopRan", { repository, chop }),
 	// The alerts' player, so its rules hold: one sound at a time, at most 4 seconds. A missing file of one's own plays the chime, as an alert does.
 	playSound: choice => void sounds.play(choice, { fallBackToChime: true }),
 });

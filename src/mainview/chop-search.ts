@@ -1,3 +1,4 @@
+import { recentOf } from "../shared/chop-groups";
 import type { ArrangedChop } from "../shared/chop-order";
 import type { ListedChop } from "../shared/chops";
 import { isWordStart } from "./fuzzy";
@@ -109,11 +110,14 @@ export function chopMatch(chop: Pick<ListedChop, "name" | "text" | "description"
 /**
  * The chops the text typed finds, best first; all of them, as arranged,
  * with nothing typed. `arranged` has the favorites first, then the person's
- * order, and equal matches keep it, so favorites win ties.
+ * order, and equal matches keep it, so favorites win ties; after them the
+ * chops run last do (`recentOf`, from the names in `recent`), the latest first.
  */
-export function searchChops(arranged: readonly ArrangedChop[], query: string): FoundPanelChop[] {
+export function searchChops(arranged: readonly ArrangedChop[], query: string, recent: readonly string[] = []): FoundPanelChop[] {
 	if (query.trim() === "") return arranged.map(chop => ({ ...chop, match: null }));
-	return arranged
+	const lately = recentOf(arranged, recent);
+	const others = arranged.filter(chop => !chop.favorite && !lately.includes(chop));
+	return [...arranged.filter(({ favorite }) => favorite), ...lately, ...others]
 		.flatMap(chop => {
 			const match = chopMatch(chop.chop, query);
 			return match === null ? [] : [{ ...chop, match }];

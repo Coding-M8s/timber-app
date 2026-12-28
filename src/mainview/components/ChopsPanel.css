@@ -17,6 +17,11 @@
 	font-weight: 500;
 }
 
+/* The first heading, right after the empty status region. */
+.chops-panel-none + .chops-panel-section {
+	padding-top: 4px;
+}
+
 /* Moving a chop: the dragged one fades, and a line shows where it will land. */
 .chops-panel-item {
 	position: relative;

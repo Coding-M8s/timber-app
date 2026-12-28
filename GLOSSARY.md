@@ -41,6 +41,16 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Picked chop.** While the chops panel is searched, the result Enter runs: the
   first, until Up or Down picks another (issue 1452). The keyboard stays in the
   search box. `picked` in src/mainview/components/ChopsPanel.tsx.
+- **Tile.** A favorite chop as the chops panel draws it: a button that one
+  click runs (issue 1453). src/mainview/components/ChopTile.tsx.
+- **Recent chop.** One of the last three chops run in a repository, from
+  anywhere, that are no favorites. The chops panel lists them above its groups
+  from 13 chops, and in their own place too. `recentOf` in
+  src/shared/chop-groups.ts, over the names kept in src/shared/recent-chops.ts.
+- **Chop group.** Three or more chops of the panel whose names start with the
+  same word, whatever its case, under a heading that opens and closes. Nobody
+  makes one: it comes from the names, from 13 chops. The ones in no group are
+  under "Other". `chopSections` in src/shared/chop-groups.ts.
 - **Clip.** A short recording given to speech to text: up to a minute of 16 kHz
   mono samples. It is in memory only and gone once its words are answered.
   `transcribeClip` in src/shared/engine.ts; a phone's comes in parts,

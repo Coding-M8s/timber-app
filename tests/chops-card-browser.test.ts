@@ -114,7 +114,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a chop's 
 		expect(await page.evaluate<boolean>(NO_CARD)).toBe(true);
 	}, 30_000);
 
-	test("its star pins the chop, Copy puts its text on the clipboard, Edit opens the form, and Run runs it", async () => {
+	test("its star pins the chop, Copy puts its text on the clipboard, Edit opens the form, and Run runs it, on a tile's card too", async () => {
 		await open("pointer");
 		const show = async (name: string) => {
 			await page.click(ROW(name));
@@ -126,14 +126,20 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a chop's 
 		await page.until(`${STORE}.getState().toasts.some(toast => toast.text === "Copied Hello.")`, "the app said so");
 		await page.click('.chop-card [aria-label="Add to Favorites"]');
 		await page.until(`${STORE}.getState().preferences.chopOrder["/work/timber"]?.favorites.join() === "Hello"`, "Hello was pinned");
-		await show("Hello");
+		// A click on a tile runs it, so its card shows for a resting pointer.
+		const rest = async () => {
+			await page.pointAt({ x: 5, y: 450 });
+			await page.hover(ROW("Hello"));
+			await page.until(CARD_OF("Hello"), "resting on the tile showed its card");
+		};
+		await rest();
 		expect(await page.evaluate<string | null>(`document.querySelector('.chop-card [aria-label="Remove from Favorites"]').getAttribute("aria-pressed")`)).toBe("true");
 		await page.click('.chop-card [aria-label="Edit"]');
 		await page.until(`document.activeElement?.matches(${JSON.stringify(NAME_FIELD)}) === true`, "the form took the keyboard");
 		expect(await page.evaluate<boolean>(NO_CARD)).toBe(true);
 		await page.press("Escape");
-		await page.until(`document.querySelector(${JSON.stringify(ROW("Hello"))}) !== null`, "the row came back");
-		await show("Hello");
+		await page.until(`document.querySelector(${JSON.stringify(ROW("Hello"))}) !== null`, "the tile came back");
+		await rest();
 		await page.click(".chop-card .chop-card-run");
 		await page.until(`${STORE}.getState().terminals.some(session => session.name === "Hello")`, "Hello ran");
 	}, 30_000);

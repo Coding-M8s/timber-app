@@ -25,6 +25,7 @@ import type { AgentSignIn } from "../../shared/agent-sign-in";
 import type { AgentUsage, AgentUsageKeys, UsageResetOutcome } from "../../shared/agent-usage";
 import type { RetiredHookView, StatusHookView } from "../../shared/status-hooks";
 import type { ChopArrangements, ChopRename } from "../../shared/chop-order";
+import type { RecentChops } from "../../shared/recent-chops";
 import type { SuggestedIssue } from "../../shared/issue-search";
 import type { AppUpdateState } from "../../shared/app-update";
 import type { InstallStep } from "../app-update-format";
@@ -949,6 +950,12 @@ export interface AppState {
 	 */
 	chopOrderAim: ChopArrangements | null;
 	/**
+	 * The recent chops with the chop that ran last, shown until their save
+	 * answers. Null when none waits: the saved `preferences.recentChops`
+	 * shows (`shownRecentChops`).
+	 */
+	recentChopsAim: RecentChops | null;
+	/**
 	 * The order of the side panel's views the latest move asked for, shown
 	 * until its save answers, so quick moves add up. Null when none waits: the
 	 * saved `preferences.sidePanelOrder` shows (`shownSidePanelOrder`).
@@ -1343,6 +1350,7 @@ export const initialState: AppState = {
 	retiredHookLater: false,
 	agentSkill: null,
 	chopOrderAim: null,
+	recentChopsAim: null,
 	sidePanelOrderAim: null,
 	changesSectionOrderAim: null,
 	chopRenaming: null,
@@ -1445,6 +1453,11 @@ export function offeredChops(state: AppState): AppState["chops"] {
 /** The chop order the panel shows: the one a waiting save asked for, or the saved one. */
 export function shownChopOrder(state: Pick<AppState, "chopOrderAim" | "preferences">): ChopArrangements {
 	return state.chopOrderAim ?? state.preferences.chopOrder;
+}
+
+/** The chops run lately in each repository: with the one a waiting save adds, or the saved ones. */
+export function shownRecentChops(state: Pick<AppState, "recentChopsAim" | "preferences">): RecentChops {
+	return state.recentChopsAim ?? state.preferences.recentChops;
 }
 
 /** Every view of the side panel in the person's order, offered now or not: the one a waiting save asked for, or the saved one. */

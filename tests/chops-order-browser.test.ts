@@ -14,7 +14,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("moving an
 	let page: BrowserPage;
 	openChopsPage(opened => (page = opened));
 
-	/** Star or unstar a chop from its row's menu. */
+	/** Star a chop from its row's menu. */
 	async function star(name: string) {
 		await page.click(`#chops-panel [data-chop-actions="${name}"]`);
 		await page.until(`document.querySelector('[role="menu"] [role="menuitem"]') !== null`, `the menu of ${name} opened`);
@@ -46,13 +46,13 @@ describe.skipIf(browserPath === null || process.platform === "win32")("moving an
 		await page.until(`${SAID} === "Dev server is already first in Other chops."`, "the panel said it is first");
 	}, 30_000);
 
-	test("Add to Favorites pins a chop from .timber/chops.json at the top, and keeps the keyboard on its actions button", async () => {
+	test("Add to Favorites pins a chop from .timber/chops.json at the top as a tile, which gets the keyboard", async () => {
 		await page.evaluate(`${STORE}.select(${STORE}.getState().repositories[0].worktrees[1].id)`);
 		await page.click(BUTTON);
 		await page.until(`${ROW_NAMES} === "Test,Dev server,Review the diff"`, "the panel listed the file's commands");
 		await star("Dev server");
 		await page.until(`${ROW_NAMES} === "Dev server,Test,Review the diff"`, "Dev server went to the top");
-		await page.until(`document.activeElement?.dataset.chopActions === "Dev server"`, "the keyboard went back to its actions button");
+		await page.until(`document.activeElement?.matches('.chop-tile[data-chop-main="Dev server"]') === true`, "the keyboard went to its tile");
 		expect(await page.evaluate<string>(SAID)).toBe("Dev server, 1 of 1 in Favorites.");
 		await page.until(`${STORE}.getState().preferences.chopOrder["/work/timber"]?.favorites.join(",") === "Dev server"`, "the favorite was saved");
 	}, 30_000);
@@ -142,7 +142,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("moving an
 		// Dev server above Test, within Favorites.
 		let from = await page.middle(`#chops-panel [data-chop-main="Dev server"]`);
 		let target = await page.middle(`#chops-panel [data-chop-row="Test"]`);
-		await page.dragTo(from, { x: from.x, y: target.top + 2 });
+		await page.dragTo(from, { x: target.x - 20, y: target.top + 2 });
 		await page.release();
 		await page.until(`${ROW_NAMES} === "Dev server,Test,Hello,Review the diff"`, "Dev server moved up in Favorites");
 		await page.until(`${STORE}.getState().chopOrderAim === null`, "the order was saved");
@@ -165,7 +165,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("moving an
 		await page.until(`${ROW_NAMES} === "Dev server,Hello,Test,Review the diff"`, "both were pinned");
 		await page.until(`${STORE}.getState().chopOrderAim === null`, "the order was saved");
 		await page.evaluate(`window.chopRowsSeen = new Set(); new MutationObserver(() => window.chopRowsSeen.add(${ROW_NAMES})).observe(document.getElementById("chops-panel"), { subtree: true, childList: true, attributes: true })`);
-		await page.click(`#chops-panel [data-chop-actions="Hello"]`);
+		// A tile has no button for its menu.
+		await page.evaluate(`document.querySelector('#chops-panel [data-chop-main="Hello"]').focus()`);
+		await page.press("F10", "shift");
 		await page.until(`[...document.querySelectorAll('[role="menuitem"]')].some(item => item.textContent.includes("Edit"))`, "the menu opened");
 		await page.evaluate(`[...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent.includes("Edit")).click()`);
 		await page.until(`document.querySelector(${JSON.stringify(NAME_FIELD)}) !== null`, "the form opened");
@@ -181,6 +183,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("moving an
 		await page.evaluate(`${STORE}.savePreferences({ chops: ${JSON.stringify(many)} })`);
 		await page.evaluate(`${STORE}.select(${STORE}.getState().repositories[0].worktrees[1].id)`);
 		await page.click(BUTTON);
+		// With this many the group they share starts closed.
+		await page.until(`document.querySelectorAll("#chops-panel .chops-panel-item").length === 3`, "the panel listed the group closed");
+		await page.click("#chops-panel [data-chop-group]");
 		await page.until(`document.querySelectorAll("#chops-panel .chops-panel-item").length === 33`, "the panel listed every chop");
 		const BODY = `document.querySelector("#chops-panel .chops-panel-body")`;
 		expect(await page.evaluate<boolean>(`${BODY}.scrollHeight > ${BODY}.clientHeight + 100`)).toBe(true);

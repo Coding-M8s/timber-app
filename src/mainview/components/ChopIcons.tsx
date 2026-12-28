@@ -27,3 +27,9 @@ export const EditIcon = () => <svg {...LINE}><path d="M3 13l.6-2.8 7-7 2.2 2.2-7
 export const ViewIcon = () => <svg {...LINE}><path d="M1.8 8s2.2-4 6.2-4 6.2 4 6.2 4-2.2 4-6.2 4-6.2-4-6.2-4z" /><circle cx="8" cy="8" r="1.7" /></svg>;
 
 export const PlusIcon = () => <svg {...LINE} strokeWidth="1.5"><path d="M8 3v10M3 8h10" /></svg>;
+
+/** What a tile shows under the pointer: a click on it runs its chop. */
+export const PlayIcon = () => <svg {...LINE} className="chop-play-icon" fill="currentColor"><path d="M4.5 2.8v10.4L13 8z" /></svg>;
+
+/** Points right at a closed group, and down once it is open. */
+export const ChevronIcon = () => <svg {...LINE} className="chop-group-chevron"><path d="M6 3.5L10.5 8 6 12.5" /></svg>;

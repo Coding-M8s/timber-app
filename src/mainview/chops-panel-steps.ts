@@ -1,7 +1,8 @@
-import { type ChopArrangement, type ChopArrangements, type ChopPlace, type ChopRename, chopArrangementOf, renameInArrangements } from "../shared/chop-order";
+import { type ChopArrangement, type ChopArrangements, type ChopRename, chopArrangementOf, renameInArrangements } from "../shared/chop-order";
 import type { ListedChop, PersonalChop } from "../shared/chops";
 import type { SavePreferencesResult } from "../shared/model";
 import { type ChopForm, type ChopTarget, chopFormOf, chopRenames, chopTargetOf, chopsWithSaved } from "./chop-format";
+import type { ChopDrag } from "./chops-panel-drag";
 import type { ChopOpenMode, ChopsPanelRow } from "./chops-panel-format";
 
 /*
@@ -16,22 +17,16 @@ export interface PanelRepository {
 	name: string;
 }
 
-/** What the panel is making, changing, showing, or asking to delete, with the repository whose list it was opened from. */
+/** What the panel is making, changing, showing, or asking to delete, with the repository whose list it was opened from. `at` is the key of the row or tile it was opened from, as a recent chop is drawn twice. */
 export type Editing =
 	| { mode: "new"; repository: PanelRepository; form: ChopForm }
-	| { mode: "edit"; repository: PanelRepository; target: ChopTarget; form: ChopForm }
-	| { mode: "view"; repository: PanelRepository; name: string }
+	| { mode: "edit"; repository: PanelRepository; target: ChopTarget; form: ChopForm; at: string }
+	| { mode: "view"; repository: PanelRepository; name: string; at: string }
 	/** `from` is the edit form it was asked from, which Cancel goes back to. */
-	| { mode: "delete"; repository: PanelRepository; target: ChopTarget; from?: Extract<Editing, { mode: "edit" }> };
+	| { mode: "delete"; repository: PanelRepository; target: ChopTarget; at: string; from?: Extract<Editing, { mode: "edit" }> };
 
 /** A form of the panel: a new chop's or a changed one's. */
 export type FormEditing = Extract<Editing, { mode: "new" | "edit" }>;
-
-/** A chop dragged by its row, and where it would land. */
-export interface ChopDrag {
-	name: string;
-	place: ChopPlace;
-}
 
 /** The form open in the panel, a new chop's or a changed one's, or null when none is. */
 export function formEditing(editing: Editing | null): FormEditing | null {
@@ -81,20 +76,19 @@ export function openFormControl(editing: Editing | null): "form" | "cancel" | nu
  * (`editBlocked`) or it is no longer saved. Null when nothing opens.
  */
 export function chopOpening(
-	chop: ListedChop, mode: ChopOpenMode, repository: PanelRepository, editBlocked: string | null, saved: readonly PersonalChop[],
+	chop: ListedChop, mode: ChopOpenMode, repository: PanelRepository, editBlocked: string | null, saved: readonly PersonalChop[], at = chop.name,
 ): { next: Editing; aim: "close" | "cancel" | "form" } | null {
-	if (chop.source === "repository-file") return { next: { mode: "view", repository, name: chop.name }, aim: "close" };
+	if (chop.source === "repository-file") return { next: { mode: "view", repository, name: chop.name, at }, aim: "close" };
 	// As the menu's Edit and Delete are off: nothing of the person's can change now.
 	if (editBlocked !== null) return null;
 	const target = chopTargetOf(chop, repository.path)!;
-	if (mode === "delete") return { next: { mode: "delete", repository, target }, aim: "cancel" };
+	if (mode === "delete") return { next: { mode: "delete", repository, target, at }, aim: "cancel" };
 	const form = chopFormOf(saved, target);
-	return form === null ? null : { next: { mode: "edit", repository, target, form }, aim: "form" };
+	return form === null ? null : { next: { mode: "edit", repository, target, form, at }, aim: "form" };
 }
 
-/** The name of the chop a form, view, or delete was opened for, or null for a new chop. */
-function openedName(editing: Editing): string | null {
-	if (editing.mode === "new") return null;
+/** The name of the chop a form, view, or delete was opened for. */
+function openedName(editing: Exclude<Editing, { mode: "new" }>): string {
 	return editing.mode === "view" ? editing.name : editing.target.name;
 }
 
@@ -103,9 +97,9 @@ function openedName(editing: Editing): string | null {
  * form, with what was typed; anything else closes, and the keyboard goes
  * back to the row it was opened from (none for a new chop).
  */
-export function cancelTarget(editing: Editing): { form: Extract<Editing, { mode: "edit" }> } | { back: string | null } {
+export function cancelTarget(editing: Editing): { form: Extract<Editing, { mode: "edit" }> } | { back: { key: string; name: string } | null } {
 	if (editing.mode === "delete" && editing.from) return { form: editing.from };
-	return { back: openedName(editing) };
+	return { back: editing.mode === "new" ? null : { key: editing.at, name: openedName(editing) } };
 }
 
 /** Whether a chop's repository has left the list the app shows. */
@@ -141,7 +135,7 @@ export function arrangementToSave(listed: ChopArrangement, repository: string, r
 
 /** Whether a drag lands where it already did, so the panel keeps the drag it has. */
 export function sameDrag(last: ChopDrag | null, next: ChopDrag): boolean {
-	return last?.name === next.name && last.place.favorite === next.place.favorite && last.place.before === next.place.before;
+	return last?.key === next.key && last.place?.favorite === next.place?.favorite && last.place?.before === next.place?.before;
 }
 
 /** What a file chop's sound save says: a failure, only in the view it was saved from, not in a form opened since. */

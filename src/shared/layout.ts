@@ -4,6 +4,7 @@ import { BOARD_FILTER_LIMIT, FILTER_NAME_LIMIT, type FilterRef, isFilterId } fro
 import { SAVED_FILTER_LIMIT } from "./saved-filters";
 import { type QuickFilters, hasQuickFilters, readQuickFilters, sameQuickFilters } from "./quick-filters";
 import { ISSUE_TRACKERS } from "./issue-trackers";
+import type { ChopGroupChoices } from "./chop-groups";
 import { type RecentFileEntries, recentFilesFrom, withRecentFile } from "./recent-files";
 import { type SidebarFilters, noSidebarFilters, readSidebarFilters, sameSidebarFilters } from "./sidebar-filters";
 import { isMilestoneFilter } from "./issue-milestones";
@@ -122,6 +123,13 @@ export interface Layout {
 	 * (issue 1417), which quick open lists first. The phone keeps its own.
 	 */
 	recentFiles: RecentFileEntries;
+	/**
+	 * The groups of the chops panel the person opened (true) or closed
+	 * (false), by the path of each repository's primary checkout (issue
+	 * 1453). A group not named here was never chosen; `chopGroupOpen` in
+	 * ./chop-groups.ts says how it shows.
+	 */
+	chopGroups: Record<string, ChopGroupChoices>;
 }
 
 /** A section of the Changes view whose fold is kept: every one but Review. */
@@ -196,6 +204,7 @@ export function defaultLayout(): Layout {
 		reviewLogins: {},
 		foldedSections: {},
 		recentFiles: [],
+		chopGroups: {},
 	};
 }
 
@@ -223,7 +232,7 @@ export function clampChopsWidth(width: number): number {
 export function readLayout(value: unknown): Layout {
 	const layout = defaultLayout();
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return layout;
-	const { sidebarWidth, collapsed, setupDismissed, baseChanges, issueLists, issueFilters, savedIssueFilters, issueMilestones, issueViews, quickFilters, collapsedGroups, openAgentLists, pinnedWorktrees, sidebarFilters, chopsOpen, chopsWidth, sidePanel, diffLayout, reviewLogins, foldedSections, recentFiles } = value as Record<string, unknown>;
+	const { sidebarWidth, collapsed, setupDismissed, baseChanges, issueLists, issueFilters, savedIssueFilters, issueMilestones, issueViews, quickFilters, collapsedGroups, openAgentLists, pinnedWorktrees, sidebarFilters, chopsOpen, chopsWidth, sidePanel, diffLayout, reviewLogins, foldedSections, recentFiles, chopGroups } = value as Record<string, unknown>;
 	if (typeof sidebarWidth === "number") layout.sidebarWidth = clampSidebarWidth(sidebarWidth);
 	if (typeof chopsOpen === "boolean") layout.chopsOpen = chopsOpen;
 	if (typeof chopsWidth === "number") layout.chopsWidth = clampChopsWidth(chopsWidth);
@@ -245,7 +254,15 @@ export function readLayout(value: unknown): Layout {
 	layout.reviewLogins = readReviewLogins(reviewLogins);
 	layout.foldedSections = readFoldedSections(foldedSections);
 	layout.recentFiles = [...recentFilesFrom(recentFiles)];
+	layout.chopGroups = readChopGroups(chopGroups);
 	return layout;
+}
+
+/** The groups of chops opened or closed in each repository. A value that is not yes or no is left out, as is a repository with none. */
+function readChopGroups(value: unknown): Record<string, ChopGroupChoices> {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+	const read = Object.entries(value).map(([path, groups]) => [path, Object.fromEntries(Object.entries((groups ?? {}) as object).filter((entry): entry is [string, boolean] => entry[0] !== "" && typeof entry[1] === "boolean"))] as const);
+	return Object.fromEntries(read.filter(([path, groups]) => path !== "" && Object.keys(groups).length > 0));
 }
 
 /** The review login remembered for each repository: one word of printable text, as Timber names a decisions file. Anything else is left out. */
@@ -426,7 +443,23 @@ export function sameLayout(one: Layout, other: Layout): boolean {
 		&& one.diffLayout === other.diffLayout
 		&& sameByPath(one.reviewLogins, other.reviewLogins)
 		&& sameByPath<boolean>(one.foldedSections, other.foldedSections)
-		&& sameRecentFiles(one.recentFiles, other.recentFiles);
+		&& sameRecentFiles(one.recentFiles, other.recentFiles)
+		&& sameChopGroups(one.chopGroups, other.chopGroups);
+}
+
+const sameChopGroups = (one: Layout["chopGroups"], other: Layout["chopGroups"]) =>
+	Object.keys(one).length === Object.keys(other).length && Object.entries(one).every(([path, groups]) => other[path] !== undefined && sameByPath<boolean>(groups, other[path]!));
+
+/** The groups of chops the person opened or closed in a repository. */
+export function chopGroupsIn(layout: Pick<Layout, "chopGroups">, repository: string | null): ChopGroupChoices {
+	return repository !== null && Object.hasOwn(layout.chopGroups, repository) ? layout.chopGroups[repository]! : {};
+}
+
+/** The layout with a group of a repository's chops opened or closed; the same layout when the person left it so already. */
+export function chooseChopGroup(layout: Layout, repository: string, id: string, open: boolean): Layout {
+	const groups = chopGroupsIn(layout, repository);
+	if (Object.hasOwn(groups, id) && groups[id] === open) return layout;
+	return { ...layout, chopGroups: { ...layout.chopGroups, [repository]: { ...groups, [id]: open } } };
 }
 
 /** Whether a part of the Changes view shows only its heading: the graph starts open, and the others folded, so they read nothing until opened. */

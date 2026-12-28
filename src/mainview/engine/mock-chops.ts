@@ -42,6 +42,8 @@ interface ChopsState {
 	approvals: ChopApprovals;
 	/** Say a repository's chops changed, heard after what changed them has answered. */
 	changed: (repository: string) => void;
+	/** Say a chop ran, heard as `changed` is. */
+	ran: (repository: string, chop: string) => void;
 	/** The chop sounds played, oldest first. */
 	played: { chop: string; sound: SoundChoice }[];
 }
@@ -69,9 +71,10 @@ function listChops(state: ChopsState, repository: string, personal: readonly Per
 async function runChop(state: ChopsState, request: RunChopRequest, listed: ChopList, terminals: ChopTerminals, agents: readonly AgentSetting[], locations: readonly AgentLocation[], playChopSounds = true, pick: string | null = null): Promise<RunChopResult> {
 	const result = await startChop(state, request, listed, terminals, agents, locations, pick);
 	if (result.outcome === "opened" || result.outcome === "sent") {
-		const chop = findListedChop(listedChops(listed), request.chop);
-		const sound = chop === null ? null : chopSoundToPlay(chop, playChopSounds);
-		if (sound !== null) state.played.push({ chop: chop!.name, sound: structuredClone(sound) });
+		const chop = findListedChop(listedChops(listed), request.chop)!;
+		state.ran(request.repository, chop.name);
+		const sound = chopSoundToPlay(chop, playChopSounds);
+		if (sound !== null) state.played.push({ chop: chop.name, sound: structuredClone(sound) });
 	}
 	return result;
 }
@@ -120,7 +123,8 @@ async function openChop(request: RunChopRequest, chop: Chop, text: string, agent
 /** The mock's chops: files by main checkout, approvals in memory, and running through the pretend terminals. */
 export function createMockChops(emit: EmitEngineEvent) {
 	const changed = (repository: string) => void Promise.resolve().then(() => emit("chopsChanged", repository));
-	const state: ChopsState = { files: new Map<string, string>(Object.entries(sampleChopsFiles)), approvals: {}, changed, played: [] };
+	const ran = (repository: string, chop: string) => void Promise.resolve().then(() => emit("chopRan", { repository, chop }));
+	const state: ChopsState = { files: new Map<string, string>(Object.entries(sampleChopsFiles)), approvals: {}, changed, ran, played: [] };
 
 	return {
 		list: (repository: string, personal: readonly PersonalChop[], fileSounds?: FileChopSounds): ChopList => listChops(state, repository, personal, fileSounds),

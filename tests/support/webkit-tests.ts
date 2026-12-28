@@ -74,6 +74,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/changes-quiet-long-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/changes-sections-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/chops-card-browser.test.ts": "not tried on WebKit yet: it makes the window 427 pixels wide, which MiniBrowser's window does not go below 447",
+	"tests/chops-groups-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/chops-order-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/chops-panel-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/chops-search-browser.test.ts": NOT_STEADY_IN_CI,

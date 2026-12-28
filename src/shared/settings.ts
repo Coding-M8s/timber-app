@@ -461,6 +461,8 @@ function writeLayout(layout: Layout) {
 		...recordWhenAny("foldedSections", layout.foldedSections),
 		// Written only once a file was opened, so an older file stays as it was.
 		...writeRecentFiles(layout.recentFiles),
+		// Written only once a group of chops was opened or closed, so an older file stays as it was.
+		...recordWhenAny("chopGroups", layout.chopGroups),
 	};
 }
 

@@ -21,7 +21,7 @@ const STARTED = (name: string) => `${STORE}.getState().terminals.filter(session 
 const LISTED = `document.querySelectorAll("#chops-panel .chops-panel-item").length`;
 
 const chop = (name: string, more: object = {}) => ({ name, kind: "command", text: "true", description: "", agent: null, repository: null, sound: null, ...more });
-/** With the sample file's Test, Dev server, and Review the diff, 23 chops: enough that the list scrolls in a low window. */
+/** With the sample file's Test, Dev server, and Review the diff, 23 chops: enough that what a search finds scrolls in a low window, and that the group of fifteen starts closed. */
 const CHOPS = [
 	chop("Logs", { text: "docker compose logs --follow && ssh deploy@staging.example.com" }),
 	chop("Deploy staging", { text: "echo staging" }),
@@ -77,7 +77,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("searching
 		await page.type("dep");
 		await page.until(CARD_OF("Deploy staging"), "the card showed");
 		await page.press("Escape");
-		await page.until(`${QUERY} === "" && ${LISTED} === 23`, "Escape cleared the search");
+		await page.until(`${QUERY} === "" && ${LISTED} === 8`, "Escape cleared the search");
 		await page.until(NO_CARD, "the card went with it");
 		expect(await page.evaluate<boolean>(PANEL_SHOWN)).toBe(true);
 		expect(await page.evaluate<boolean>(IN_BOX)).toBe(true);
@@ -88,10 +88,13 @@ describe.skipIf(browserPath === null || process.platform === "win32")("searching
 	test("Down goes from the empty box into the list and Up goes back; typing on a row, capitals too, starts a search in the box", async () => {
 		await open();
 		await page.press("ArrowDown");
-		expect(await page.evaluate<string>(`document.activeElement.dataset.chopMain`)).toBe("Logs");
+		expect(await page.evaluate<string>(`document.activeElement.dataset.chopMain`)).toBeUndefined();
+		expect(await page.evaluate<string>(`document.activeElement.querySelector(".chop-group-word").textContent`)).toBe("Mine");
 		await page.press("ArrowUp");
 		expect(await page.evaluate<boolean>(IN_BOX)).toBe(true);
 		await page.press("ArrowDown");
+		await page.press("ArrowDown");
+		expect(await page.evaluate<string>(`document.activeElement.dataset.chopMain`)).toBe("Logs");
 		await page.press("D", "shift");
 		await page.until(IN_BOX, "the search box took the keyboard");
 		await page.type("ocs");

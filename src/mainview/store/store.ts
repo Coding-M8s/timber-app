@@ -65,13 +65,14 @@ import { type ListedChop, commandChops, findListedChop, listedChops } from "../.
 import { describePromptCopied, describePromptCopiedNoAgentFound } from "../chop-format";
 import { type Comparison, type FileChange, type FileChangeTarget, sameFileChange } from "../../shared/file-changes";
 import { reorderShown } from "../../shared/own-order";
-import { type DiffLayout, type IssueView, type Layout, type PickedMilestone, type SidePanelView, chooseComparison, chooseIssueView, clampChopsWidth, clampSidebarWidth, choosePinned, chooseSidebarFilters, dismissSetup, forgetGroup, forgetRepository, keepListedPins, pinsOf, rememberRecentFile, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
+import { type DiffLayout, type IssueView, type Layout, type PickedMilestone, type SidePanelView, chooseChopGroup, chooseComparison, chooseIssueView, clampChopsWidth, clampSidebarWidth, choosePinned, chooseSidebarFilters, dismissSetup, forgetGroup, forgetRepository, keepListedPins, pinsOf, rememberRecentFile, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
 import type { SidebarFilters } from "../../shared/sidebar-filters";
 import type { BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, ReportedWorktree, SavePreferencesResult, ShowInFileManagerResult, TimberFailure, TimberStatus, Worktree, WorktreeCommandResult } from "../../shared/model";
 import type { Repository } from "../../shared/model";
 import { type DialogFrames, type DialogKind, type Frame, sameFrame, withDialogFrame } from "../../shared/dialog-frames";
 import { type Preferences, defaultPreferences } from "../../shared/preferences";
 import type { ChopArrangements, ChopRename } from "../../shared/chop-order";
+import { withRecentChop } from "../../shared/recent-chops";
 import type { IssueLookup } from "../../shared/issues";
 import type { BackupCreateResult, BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestoreRequest, BackupRestoreResult } from "../../shared/backups";
 import type { NewArenaRequest, PickArenaRequest, PickArenaResult } from "../../shared/arenas";
@@ -181,7 +182,7 @@ import { unsavedReview, unsavedReviewCount, unsavedWorktrees } from "../review-a
 import { describePathCopied, describePathNotCopied } from "../folder-actions-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type FileView, type Operation, type PullRequestForm, type ReadChangesOptions, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_ACTION_MILLISECONDS, TOAST_MILLISECONDS, type Toast, type ToastAction, initialState, isBeingRemoved, keepLastGood, syncOptionsOf,
-	reconcileSelection, keptMain, botsPanelShown, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownSectionOrder, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, workingSessions, shownSession, timberReady, chipId, chipOverDocs, chipsOf, docById, shownDoc, type SavedChip, staysAsleep, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
+	reconcileSelection, keptMain, botsPanelShown, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownRecentChops, shownSectionOrder, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, workingSessions, shownSession, timberReady, chipId, chipOverDocs, chipsOf, docById, shownDoc, type SavedChip, staysAsleep, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 import { messageOf, notHeard as notHeardMessage } from "../../shared/error-message";
 import type { DispatchFailure, DispatchRequest } from "../../shared/dispatch";
@@ -789,6 +790,8 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	keepDialogFrame(kind: DialogKind, frame: Frame | null): Promise<void>;
 	/** Say that a save about to start renames these chops, so the chops panel keeps their places until the list is read again (`chopRenaming`). */
 	noteChopRenames(renames: readonly ChopRename[]): void;
+	/** Open or close a group of a repository's chops in the chops panel, remembered in the layout by the repository's primary checkout. */
+	setChopGroupOpen(repository: string, id: string, open: boolean): void;
 	/**
 	 * Zoom one step in or out, or back to 100%, from the keyboard, and save it
 	 * as the zoom preference. Steps taken before a save answers count from
@@ -3018,6 +3021,20 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const result = await savePreferences({ ...also, chopOrder });
 		if (save.latest()) update({ chopOrderAim: null });
 		return result;
+	}
+
+	const recentChopSaves = latestRead();
+
+	/** Keep a chop that ran, from the window or a phone, among its repository's recent ones. With the preferences unread nothing is saved, so those in the file are never written over. */
+	async function rememberRanChop({ repository, chop }: { repository: string; chop: string }): Promise<void> {
+		if (state.preferencesAtStart === null || state.preferencesProblem !== null) return;
+		const before = shownRecentChops(state);
+		const recentChops = withRecentChop(before, repository, chop);
+		if (recentChops === before) return;
+		const save = recentChopSaves.begin();
+		update({ recentChopsAim: recentChops });
+		await savePreferences({ recentChops });
+		if (save.latest()) update({ recentChopsAim: null });
 	}
 
 	const sidePanelOrderSaves = latestRead();
@@ -5409,6 +5426,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				engine.onChopsChanged(repository => {
 					if (state.chops?.repository === repository) void readChops(repository);
 				}),
+				engine.onChopRan(ran => void rememberRanChop(ran)),
 				engine.onRepositoryChanged(repositoryChanged),
 				...orchestration.subscribe(),
 				// A folder the file explorer shows changed: read it again, if it still shows.
@@ -5738,6 +5756,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		remembersDialogs,
 		dialogFrame,
 		keepDialogFrame,
+		setChopGroupOpen(repository, id, open) {
+			showLayout(chooseChopGroup(state.layout, repository, id, open));
+		},
 		noteChopRenames(renames) {
 			update({ chopRenaming: renames.length === 0 ? null : { renames, list: state.chops?.list ?? null } });
 		},
