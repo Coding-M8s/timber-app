@@ -13,9 +13,9 @@ const lint: PersonalChop = { name: "Lint", kind: "command", text: "bun run lint"
 const listed = (name: string, source: ListedChop["source"]) => ({ name, kind: "command", text: "x", description: "", agent: null, source, sound: null }) as ListedChop;
 
 const newForm: Editing = { mode: "new", repository, form: blankChopForm("command", REPO) };
-const editForm: Extract<Editing, { mode: "edit" }> = { mode: "edit", repository, target: { name: "Lint", repository: REPO }, form: { ...lint } };
-const view: Editing = { mode: "view", repository, name: "Test" };
-const remove: Editing = { mode: "delete", repository, target: { name: "Lint", repository: REPO } };
+const editForm: Extract<Editing, { mode: "edit" }> = { mode: "edit", repository, target: { name: "Lint", repository: REPO }, form: { ...lint }, at: "Lint" };
+const view: Editing = { mode: "view", repository, name: "Test", at: "recent\nTest" };
+const remove: Extract<Editing, { mode: "delete" }> = { mode: "delete", repository, target: { name: "Lint", repository: REPO }, at: "Lint" };
 const removeFromForm: Editing = { ...remove, from: editForm };
 
 describe("opening a form, a view, or a delete in the chops panel", () => {
@@ -39,23 +39,24 @@ describe("opening a form, a view, or a delete in the chops panel", () => {
 	});
 
 	test("a chop from the repository file opens as a view, also while saves are blocked", () => {
-		expect(chopOpening(listed("Test", "repository-file"), "edit", repository, "blocked", [])).toEqual({ next: { mode: "view", repository, name: "Test" }, aim: "close" });
+		expect(chopOpening(listed("Test", "repository-file"), "edit", repository, "blocked", [])).toEqual({ next: { mode: "view", repository, name: "Test", at: "Test" }, aim: "close" });
+		expect(chopOpening(listed("Test", "repository-file"), "edit", repository, null, [], "recent\nTest")?.next).toEqual(view);
 	});
 
 	test("the person's own chop opens for Delete or Edit, and nothing opens while blocked or once it is gone", () => {
 		const chop = listed("Lint", "personal-repository");
-		expect(chopOpening(chop, "delete", repository, null, [lint])).toEqual({ next: { mode: "delete", repository, target: { name: "Lint", repository: REPO } }, aim: "cancel" });
-		expect(chopOpening(chop, "edit", repository, null, [lint])).toEqual({ next: { mode: "edit", repository, target: { name: "Lint", repository: REPO }, form: { ...lint } }, aim: "form" });
+		expect(chopOpening(chop, "delete", repository, null, [lint])).toEqual({ next: { mode: "delete", repository, target: { name: "Lint", repository: REPO }, at: "Lint" }, aim: "cancel" });
+		expect(chopOpening(chop, "edit", repository, null, [lint])).toEqual({ next: { mode: "edit", repository, target: { name: "Lint", repository: REPO }, form: { ...lint }, at: "Lint" }, aim: "form" });
 		expect(chopOpening(chop, "edit", repository, "Your settings could not be read.", [lint])).toBeNull();
 		expect(chopOpening(chop, "edit", repository, null, [])).toBeNull();
-		expect(chopOpening(listed("Lint", "personal-every"), "delete", repository, null, [])).toEqual({ next: { mode: "delete", repository, target: { name: "Lint", repository: null } }, aim: "cancel" });
+		expect(chopOpening(listed("Lint", "personal-every"), "delete", repository, null, [])).toEqual({ next: { mode: "delete", repository, target: { name: "Lint", repository: null }, at: "Lint" }, aim: "cancel" });
 	});
 
 	test("Cancel goes back to the form a delete was asked from, or to the row it was opened from", () => {
 		expect(cancelTarget(removeFromForm)).toEqual({ form: editForm });
-		expect(cancelTarget(remove)).toEqual({ back: "Lint" });
-		expect(cancelTarget(editForm)).toEqual({ back: "Lint" });
-		expect(cancelTarget(view)).toEqual({ back: "Test" });
+		expect(cancelTarget(remove)).toEqual({ back: { key: "Lint", name: "Lint" } });
+		expect(cancelTarget(editForm)).toEqual({ back: { key: "Lint", name: "Lint" } });
+		expect(cancelTarget(view)).toEqual({ back: { key: "recent\nTest", name: "Test" } });
 		expect(cancelTarget(newForm)).toEqual({ back: null });
 	});
 });
@@ -100,12 +101,14 @@ describe("saving a chop from the panel", () => {
 
 describe("the panel's drag, sound, and run steps", () => {
 	test("a drag landing where it did is the same drag", () => {
-		const drag = { name: "Lint", place: { favorite: true, before: "Test" } };
-		expect(sameDrag(drag, { name: "Lint", place: { favorite: true, before: "Test" } })).toBe(true);
+		const drag = { key: "Lint", name: "Lint", place: { favorite: true, before: "Test" } };
+		expect(sameDrag(drag, { key: "Lint", name: "Lint", place: { favorite: true, before: "Test" } })).toBe(true);
 		expect(sameDrag(null, drag)).toBe(false);
-		expect(sameDrag(drag, { ...drag, name: "Test" })).toBe(false);
-		expect(sameDrag(drag, { name: "Lint", place: { favorite: false, before: "Test" } })).toBe(false);
-		expect(sameDrag(drag, { name: "Lint", place: { favorite: true, before: null } })).toBe(false);
+		expect(sameDrag(drag, { ...drag, key: "Test", name: "Test" })).toBe(false);
+		expect(sameDrag(drag, { key: "Lint", name: "Lint", place: { favorite: false, before: "Test" } })).toBe(false);
+		expect(sameDrag(drag, { key: "Lint", name: "Lint", place: { favorite: true, before: null } })).toBe(false);
+		expect(sameDrag(drag, { ...drag, place: null })).toBe(false);
+		expect(sameDrag({ ...drag, place: null }, { ...drag, place: null })).toBe(true);
 	});
 
 	test("a sound save's failure is said only in the view it was saved from", () => {
@@ -144,7 +147,10 @@ describe("Save in Settings, Chops", () => {
 		const pending = { chops: [{ ...lint, name: "Check" }, saved[1]!] };
 		const { change, renames } = chopsSectionSave(pending, {}, saved, savedDrafts, drafts);
 		expect(renames).toHaveLength(1);
-		expect(change).toBe(pending);
+		expect(change).toEqual(pending);
+		// Its place among the recent chops goes with it, and a deleted one's goes away.
+		expect(chopsSectionSave(pending, {}, saved, savedDrafts, drafts, { [REPO]: ["Lint", "Test"] }).change).toEqual({ ...pending, recentChops: { [REPO]: ["Check", "Test"] } });
+		expect(chopsSectionSave({ chops: [saved[1]!] }, {}, saved, savedDrafts, savedDrafts.slice(1), { [REPO]: ["Lint", "Test"] }).change).toMatchObject({ recentChops: { [REPO]: ["Test"] } });
 	});
 
 	test("renames count as undone only when the chops saved now are not the ones sent", () => {

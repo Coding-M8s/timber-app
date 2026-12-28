@@ -182,6 +182,7 @@ describe.skipIf(windows)("a chop's sound plays as it starts, in the main process
 
 	function setUp(saved: Saved, playSound: (choice: SoundChoice) => void) {
 		const warnings: string[] = [];
+		const ran: [string, string][] = [];
 		const session: TerminalSession = { id: "s1", kind: "terminal", name: "x", repository: checkout, worktree: checkout, path: checkout, shell: "/bin/sh", command: "/bin/sh", state: { kind: "running" }, status: null, children: [] };
 		const runner = createChops({
 			findRepository: async path => path === checkout ? listed() : null,
@@ -196,9 +197,10 @@ describe.skipIf(windows)("a chop's sound plays as it starts, in the main process
 				return { play: saved.play, file: saved.file };
 			},
 			playSound,
+			ran: (repository, chop) => ran.push([repository, chop]),
 			warn: message => warnings.push(message),
 		});
-		return { runner, warnings };
+		return { runner, warnings, ran };
 	}
 
 	const request = () => ({ repository: checkout, worktree: checkout, cols: 80, rows: 24 });
@@ -220,6 +222,19 @@ describe.skipIf(windows)("a chop's sound plays as it starts, in the main process
 		expect((await runner.run({ ...request(), chop: "Ask", session: "s1" })).outcome).toBe("sent");
 		expect((await runner.run({ ...request(), chop: "Ask", session: "gone" })).outcome).toBe("gone");
 		expect(played).toEqual([KNOCK, KNOCK]);
+	});
+
+	test("a chop that started is told by its own name, for the recent ones; one that asks, fails, or could not go is not (issue 1453)", async () => {
+		const saved: Saved = { personal: [mine("Ask", null, { kind: "prompt", agent: "Codex" }), mine("Build")], play: false, file: {}, opens: "failed" };
+		const { runner, ran } = setUp(saved, () => {});
+		await runner.run({ ...request(), chop: "Shared" });
+		await runner.run({ ...request(), chop: "Build" });
+		await runner.run({ ...request(), chop: "Ask", session: "gone" });
+		expect(ran).toEqual([]);
+		saved.opens = "opened";
+		await runner.run({ ...request(), chop: "build" });
+		await runner.run({ ...request(), chop: "Ask", session: "s1" });
+		expect(ran).toEqual([[checkout, "Build"], [checkout, "Ask"]]);
 	});
 
 	test("nothing plays while a chop waits for approval or fails to start, and an approved run plays once", async () => {

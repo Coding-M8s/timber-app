@@ -45,6 +45,8 @@ export interface ChopsDependencies {
 	chopSounds?: () => Promise<{ play: boolean; file: FileChopSounds }>;
 	/** Play a chop's sound as it starts, without waiting, through the app's one sound player. Without it, nothing plays. */
 	playSound?: (choice: SoundChoice) => void;
+	/** Say that a chop ran, by its repository's primary checkout and its name, whoever asked. */
+	ran?: (checkout: string, chop: string) => void;
 	warn?: (message: string) => void;
 }
 
@@ -178,7 +180,7 @@ export async function readChopsFile(checkout: string): Promise<ChopsFileRead> {
  */
 export function createChops({
 	findRepository, personal, approvals = async () => ({}), approve = async () => {}, openTerminal, sendPrompt, session: sessionOf = () => null, agents = async () => [], locate, repositoryAgent = async () => null,
-	chopSounds = async () => ({ play: true, file: {} }), playSound, warn = console.warn,
+	chopSounds = async () => ({ play: true, file: {} }), playSound, ran, warn = console.warn,
 }: ChopsDependencies): Chops {
 	/** The chop sounds as saved, or none with a warning when they cannot be read: a sound never stops a chop. */
 	async function savedSounds(): Promise<{ play: boolean; file: FileChopSounds }> {
@@ -268,6 +270,13 @@ export function createChops({
 		return null;
 	}
 
+	/** The chop started: it is told, and its sound plays, as read with the chop, through the player's own rules (one at a time, at most 4 seconds). */
+	function started(chop: ListedChop, checkout: string, play: boolean): void {
+		ran?.(checkout, chop.name);
+		const sound = chopSoundToPlay(chop, play);
+		if (sound !== null) playSound?.(sound);
+	}
+
 	return {
 		async list(request) {
 			const { list, checkout } = await read(request);
@@ -288,9 +297,7 @@ export function createChops({
 			const unapproved = await approval(request, chop, checkout, listed.path);
 			if (unapproved !== null) return unapproved;
 			const result = await start(request, chop, agent.agent, text);
-			// The chop started: its sound plays, as read with the chop, through the player's own rules (one at a time, at most 4 seconds).
-			const sound = chopSoundToPlay(chop, play);
-			if ((result.outcome === "opened" || result.outcome === "sent") && sound !== null) playSound?.(sound);
+			if (result.outcome === "opened" || result.outcome === "sent") started(chop, checkout, play);
 			return result;
 		},
 	};

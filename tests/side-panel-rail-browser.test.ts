@@ -327,6 +327,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the side 
 		await page.evaluate(`${STORE}.select(${STORE}.getState().repositories[0].worktrees[1].id)`);
 		await page.resize(1400, 600);
 		await page.click(RAIL("chops"));
+		// The group they share starts closed.
+		await page.until(`document.querySelector("#chops-panel [data-chop-group]") !== null`, "the group showed");
+		await page.click("#chops-panel [data-chop-group]");
 		await page.until(`document.querySelectorAll("#chops-panel .chops-panel-item").length >= 60`, "the chops were listed");
 		expect(await page.evaluate<boolean>(`(() => { const body = document.querySelector("#chops-panel .side-panel-body"); return body.scrollHeight > body.clientHeight; })()`)).toBe(true);
 		expect(await page.evaluate<boolean>(WINDOW_STILL)).toBe(true);

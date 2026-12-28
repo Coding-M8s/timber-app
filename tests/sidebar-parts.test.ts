@@ -93,6 +93,14 @@ describe("when a press becomes a drag", () => {
 		}
 	});
 
+	test("sideways only for what says where it was pressed across, as a tile in the chops panel", () => {
+		const { event } = move(100);
+		const across = { ...event, clientX: 60 };
+		expect(dragsNow({ pointerId: 7, startY: 100, dragging: false }, across)).toBe(false);
+		expect(dragsNow({ pointerId: 7, startX: 58, startY: 100, dragging: false }, across)).toBe(false);
+		expect(dragsNow({ pointerId: 7, startX: 50, startY: 100, dragging: false }, across)).toBe(true);
+	});
+
 	test("a drag goes on wherever the pointer is, without taking the pointer again", () => {
 		const press: Press = { pointerId: 7, startY: 100, dragging: true };
 		const { captured, event } = move(100);

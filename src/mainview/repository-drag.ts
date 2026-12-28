@@ -6,11 +6,11 @@
 /** How far, in pixels, the pointer moves before a press on a header becomes a drag instead of a click. */
 export const DRAG_THRESHOLD = 4;
 
-/** A press of the pointer that may become a drag. */
-export type Press = { pointerId: number; startY: number; dragging: boolean };
+/** A press of the pointer that may become a drag. With `startX`, going sideways counts too, as for tiles side by side. */
+export type Press = { pointerId: number; startX?: number | undefined; startY: number; dragging: boolean };
 
 /** What a move of the pointer tells about a press: where it is, and the element that heard it. */
-export type PressMove = { pointerId: number; clientY: number; currentTarget: { setPointerCapture(pointerId: number): void } };
+export type PressMove = { pointerId: number; clientX?: number; clientY: number; currentTarget: { setPointerCapture(pointerId: number): void } };
 
 /**
  * Whether a press drags now. It starts to once the pointer went far enough
@@ -18,7 +18,8 @@ export type PressMove = { pointerId: number; clientY: number; currentTarget: { s
  */
 export function dragsNow(current: Press, event: PressMove): boolean {
 	if (current.dragging) return true;
-	if (Math.abs(event.clientY - current.startY) < DRAG_THRESHOLD) return false;
+	const across = current.startX === undefined || event.clientX === undefined ? 0 : Math.abs(event.clientX - current.startX);
+	if (Math.max(across, Math.abs(event.clientY - current.startY)) < DRAG_THRESHOLD) return false;
 	current.dragging = true;
 	event.currentTarget.setPointerCapture(event.pointerId);
 	return true;

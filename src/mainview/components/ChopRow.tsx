@@ -6,12 +6,65 @@ import { ChopKindIcon } from "./ChopIcons";
 import { MoreIcon } from "./MoreIcon";
 import { Marked } from "./search-box-parts";
 
-/** A chop's name, with what the search found marked in it, or the part of its text it was found in under it. */
-function ChopRowWords({ row: { chop, match } }: { row: ChopsPanelRow }) {
+/** A chop's name, with the word its group shares dimmed (`shared` letters, none in a search), and with what the search found marked in it, or the part of its text it was found in under it. */
+function ChopRowWords({ row: { chop, match }, shared }: { row: ChopsPanelRow; shared: number }) {
 	return (
 		<span className="chop-row-words">
-			<span className="chop-row-name"><Marked text={chop.name} positions={match?.namePositions ?? []} className="chop-mark" /></span>
+			<span className="chop-row-name">
+				{shared > 0 && <span className="chop-row-shared">{chop.name.slice(0, shared)}</span>}
+				<Marked text={chop.name.slice(shared)} positions={match?.namePositions ?? []} className="chop-mark" />
+			</span>
 			{match?.excerpt && <span className="chop-row-excerpt"><Marked {...match.excerpt} className="chop-mark" /></span>}
+		</span>
+	);
+}
+
+interface ChopRowActionsProps {
+	row: ChopsPanelRow;
+	/** Its key in the panel's layout: a recent chop has two rows. */
+	rowKey: string;
+	/** The ids of the row's text, its actions button, and the panel's footer. */
+	ids: { text: string; actions: string; footer: string };
+	menuOpen: boolean;
+	current: boolean;
+	onMenu: (event: MouseEvent<HTMLButtonElement>) => void;
+	onRun: (clicks: number) => void;
+}
+
+/** A row's ⋯ and Run. */
+function ChopRowActions({ row: { chop, blocked, label, word }, rowKey, ids, menuOpen, current, onMenu, onRun }: ChopRowActionsProps) {
+	const tabIndex = current ? 0 : -1;
+	return (
+		<span className="chop-row-actions">
+			<button
+				type="button"
+				id={ids.actions}
+				data-chop-actions={rowKey}
+				className="icon-button chop-row-more"
+				aria-label={chopRowMenuLabel(chop.name)}
+				aria-haspopup="menu"
+				aria-expanded={menuOpen}
+				// No tooltip while its menu is open: it would cover the menu.
+				title={menuOpen ? undefined : chopRowMenuLabel(chop.name)}
+				tabIndex={tabIndex}
+				onClick={onMenu}
+			>
+				<MoreIcon />
+			</button>
+			<button
+				type="button"
+				className="chop-row-run"
+				data-chop-run={rowKey}
+				aria-label={label}
+				// Not `disabled`, so the button keeps the keyboard while a session starts, and says why.
+				aria-disabled={blocked !== null}
+				aria-describedby={`${ids.text} ${ids.footer}`}
+				title={blocked ?? undefined}
+				tabIndex={tabIndex}
+				onClick={event => onRun(event.detail)}
+			>
+				{word}
+			</button>
 		</span>
 	);
 }
@@ -26,21 +79,17 @@ function ChopRowWords({ row: { chop, match } }: { row: ChopsPanelRow }) {
  * shown under it when it is in the text (issue 1452). `on` is what the panel
  * listens for on the row.
  */
-export function ChopRow({ row, ids, open, menuOpen, picked, current, focusTarget, on, onMenu, onRun }: {
-	row: ChopsPanelRow;
-	/** The ids of the row while it is picked, its text, its actions button, and the panel's footer. */
-	ids: { picked: string; text: string; actions: string; footer: string };
+export function ChopRow({ row, rowKey, shared = 0, ids, open, menuOpen, picked, current, focusTarget, on, onMenu, onRun }: ChopRowActionsProps & {
+	/** How many letters its name starts with that its group shares. */
+	shared?: number;
+	/** The id of the row while it is picked. */
+	ids: { picked: string };
 	open: boolean;
-	menuOpen: boolean;
 	picked: boolean;
-	current: boolean;
 	focusTarget: boolean;
-	on: HTMLAttributes<HTMLDivElement>;
-	onMenu: (event: MouseEvent<HTMLButtonElement>) => void;
-	onRun: (clicks: number) => void;
+	on: HTMLAttributes<HTMLElement>;
 }) {
-	const { chop, blocked } = row;
-	const tabIndex = current ? 0 : -1;
+	const { chop } = row;
 	return (
 		<div
 			id={picked ? ids.picked : undefined}
@@ -49,46 +98,16 @@ export function ChopRow({ row, ids, open, menuOpen, picked, current, focusTarget
 			aria-label={`${chop.name}, ${chop.kind}`}
 			aria-describedby={ids.text}
 			aria-keyshortcuts={`Enter Space ${MOVE_REPOSITORY_SHORTCUTS} ${WORKTREE_MENU_SHORTCUTS}`}
-			data-chop-main={chop.name}
+			data-chop-main={rowKey}
 			data-side-panel-focus={focusTarget ? "" : undefined}
-			tabIndex={tabIndex}
+			tabIndex={current ? 0 : -1}
 			{...on}
 		>
 			<ChopKindIcon kind={chop.kind} />
-			<ChopRowWords row={row} />
+			<ChopRowWords row={row} shared={shared} />
 			{/* What runs is said with the row, whether its card shows or not. */}
 			<span id={ids.text} hidden>{chop.text}</span>
-			<span className="chop-row-actions">
-				<button
-					type="button"
-					id={ids.actions}
-					data-chop-actions={chop.name}
-					className="icon-button chop-row-more"
-					aria-label={chopRowMenuLabel(chop.name)}
-					aria-haspopup="menu"
-					aria-expanded={menuOpen}
-					// No tooltip while its menu is open: it would cover the menu.
-					title={menuOpen ? undefined : chopRowMenuLabel(chop.name)}
-					tabIndex={tabIndex}
-					onClick={onMenu}
-				>
-					<MoreIcon />
-				</button>
-				<button
-					type="button"
-					className="chop-row-run"
-					data-chop-run={chop.name}
-					aria-label={row.label}
-					// Not `disabled`, so the button keeps the keyboard while a session starts, and says why.
-					aria-disabled={blocked !== null}
-					aria-describedby={`${ids.text} ${ids.footer}`}
-					title={blocked ?? undefined}
-					tabIndex={tabIndex}
-					onClick={event => onRun(event.detail)}
-				>
-					{row.word}
-				</button>
-			</span>
+			<ChopRowActions row={row} rowKey={rowKey} ids={ids} menuOpen={menuOpen} current={current} onMenu={onMenu} onRun={onRun} />
 		</div>
 	);
 }

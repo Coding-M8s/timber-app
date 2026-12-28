@@ -8,7 +8,7 @@ import { createSavedPreferences } from "../src/bun/preferences";
 import { createSettingsHolder } from "../src/bun/settings";
 import { App } from "../src/mainview/App";
 import { addChopDraft, chopDraftsOf, chopRenames, chopsSectionRenames, editChopDraft, removeChopDraft } from "../src/mainview/chop-format";
-import { CHOPS_DRAG_SCROLL_EDGE, CHOPS_DRAG_SCROLL_STEP, chopDropPlace, chopsDragScroll, chopsPanelModel } from "../src/mainview/chops-panel-format";
+import { CHOPS_DRAG_SCROLL_EDGE, CHOPS_DRAG_SCROLL_STEP, chopsDragScroll, chopsPanelModel } from "../src/mainview/chops-panel-format";
 import { createMockEngine } from "../src/mainview/engine/mock";
 import { createAppStore } from "../src/mainview/store/store";
 import {
@@ -129,32 +129,13 @@ describe("Alt+Up and Alt+Down", () => {
 	});
 
 	test("the live region says where the chop is now, or that it is at the end already", () => {
-		expect(describeChopPlace(commands, "B")).toBe("B, 2 of 2 in Favorites.");
-		expect(describeChopPlace(commands, "c")).toBe("C, 1 of 3 in Other chops.");
-		expect(describeChopAtEnd("A", true, -1)).toBe("A is already first in Favorites.");
-		expect(describeChopAtEnd("D", false, 1)).toBe("D is already last in Other chops.");
-	});
-});
-
-describe("dropping a dragged chop", () => {
-	const slots = [
-		{ name: "A", favorite: true, middle: 10 },
-		{ name: "B", favorite: true, middle: 30 },
-		{ name: "C", favorite: false, middle: 70 },
-		{ name: "D", favorite: false, middle: 90 },
-	];
-
-	test("above a row's middle lands before it, and past the last row of a part at its end", () => {
-		expect(chopDropPlace(slots, 50, 5)).toEqual({ favorite: true, before: "A" });
-		expect(chopDropPlace(slots, 50, 20)).toEqual({ favorite: true, before: "B" });
-		expect(chopDropPlace(slots, 50, 45)).toEqual({ favorite: true, before: null });
-		expect(chopDropPlace(slots, 50, 55)).toEqual({ favorite: false, before: "C" });
-		expect(chopDropPlace(slots, 50, 200)).toEqual({ favorite: false, before: null });
-	});
-
-	test("with no Favorites line, nothing is pinned", () => {
-		const rest = slots.filter(slot => !slot.favorite);
-		expect(chopDropPlace(rest, null, 0)).toEqual({ favorite: false, before: "C" });
+		const section = (label: string, favorite: boolean) => ({ label, chops: commands.filter(row => row.favorite === favorite) });
+		expect(describeChopPlace(section("Favorites", true), "B")).toBe("B, 2 of 2 in Favorites.");
+		expect(describeChopPlace(section("Deploy", false), "c")).toBe("C, 1 of 3 in Deploy.");
+		expect(describeChopPlace(section("Deploy", false), "Nope")).toBe("");
+		expect(describeChopPlace(null, "B")).toBe("");
+		expect(describeChopAtEnd("A", "Favorites", -1)).toBe("A is already first in Favorites.");
+		expect(describeChopAtEnd("D", "Other chops", 1)).toBe("D is already last in Other chops.");
 	});
 });
 

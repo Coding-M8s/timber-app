@@ -267,16 +267,13 @@ export function renameInArrangements(arrangements: ChopArrangements, renames: re
 	return renamed;
 }
 
-/** Where a chop is now, for a screen reader: its place among the rows shown in its part. */
-export function describeChopPlace(rows: readonly ArrangedChop<Pick<ListedChop, "name">>[], name: string): string {
-	const row = rows.find(entry => sameChopName(entry.chop.name, name));
-	if (row === undefined) return "";
-	const part = rows.filter(entry => entry.favorite === row.favorite);
-	const position = part.findIndex(entry => entry === row) + 1;
-	return `${row.chop.name}, ${position} of ${part.length} in ${row.favorite ? "Favorites" : "Other chops"}.`;
+/** Where a chop is now, for a screen reader: its place among the chops shown in its section (`chopSectionOf` in ./chop-groups.ts). */
+export function describeChopPlace(section: { label: string; chops: readonly ArrangedChop<Pick<ListedChop, "name">>[] } | null, name: string): string {
+	const at = section?.chops.findIndex(entry => sameChopName(entry.chop.name, name)) ?? -1;
+	return section === null || at === -1 ? "" : `${section.chops[at]!.chop.name}, ${at + 1} of ${section.chops.length} in ${section.label}.`;
 }
 
 /** What a step that cannot go further says. */
-export function describeChopAtEnd(name: string, favorite: boolean, step: -1 | 1): string {
-	return `${name} is already ${step === -1 ? "first" : "last"} in ${favorite ? "Favorites" : "Other chops"}.`;
+export function describeChopAtEnd(name: string, label: string, step: -1 | 1): string {
+	return `${name} is already ${step === -1 ? "first" : "last"} in ${label}.`;
 }

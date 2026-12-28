@@ -10,6 +10,7 @@ import { MULTIPLEXER_PRESETS, type MultiplexerSetting, readMultiplexerSettings, 
 import type { AgentId } from "./agent-registry";
 import { type AgentSignInKinds, readFollowUpsOff, readSignInKinds, salvageFollowUpsOff, sameFollowUpsOff, sameSignInKinds } from "./agent-rules";
 import { DEFAULT_AGENTS, type AgentSetting, readAgentSettings, sameAgentList, writeAgentSettings } from "./agent";
+import { type RecentChops, readRecentChops, salvageRecentChops, sameRecentChops, writeRecentChops } from "./recent-chops";
 import { type ChopArrangements, readChopArrangements, salvageChopArrangements, sameChopArrangements, writeChopArrangements } from "./chop-order";
 import { type FileChopSounds, readFileChopSounds, salvageFileChopSounds, sameFileChopSounds, writeFileChopSounds } from "./chop-sounds";
 import { type PersonalChop, readPersonalChops, salvagePersonalChops, samePersonalChops, writePersonalChops } from "./chops";
@@ -302,6 +303,12 @@ export interface Preferences {
 	 * panel, never in the repository. None until a chop is moved or starred.
 	 */
 	chopOrder: ChopArrangements;
+	/**
+	 * The chops run lately in each repository, by the primary checkout
+	 * (./recent-chops.ts), which the chops panel lists as Recent. Saved by the
+	 * window as chops run, never in the repository.
+	 */
+	recentChops: RecentChops;
 	/**
 	 * The sounds of chops from `.timber/chops.json`, by the primary checkout
 	 * (./chop-sounds.ts), never in the repository. A personal chop keeps its
@@ -761,6 +768,13 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		same: sameChopArrangements,
 		write: writeChopArrangements,
 		salvage: salvageChopArrangements,
+	},
+	recentChops: {
+		fallback: () => ({}),
+		read: readRecentChops,
+		same: sameRecentChops,
+		write: writeRecentChops,
+		salvage: salvageRecentChops,
 	},
 	fileChopSounds: {
 		fallback: () => ({}),

@@ -580,16 +580,16 @@ change them here first when they change.
   of the panel with more room, or by the row when neither side has enough,
   always inside the window. None shows during a drag or beside an open menu,
   and scrolling the list closes it. The arrows, Home, and End move between
-  rows, Enter runs one, and Tab goes on through the row's ⋯ and Run into its
-  card. With more than seven chops a search box ("Search 12 chops") sits
+  tiles, rows, and group headings, Enter runs a chop, and Tab goes on
+  through the row's ⋯ and Run into its card. With more than seven chops a search box ("Search 12 chops") sits
   under the header, which ends with a button for commands and one for
   prompts, each with its count in its tooltip: pressed, it shows only its
   kind, and pressed again, both. **Searching** (issue 1452) lists the best
   match first, with no headings: names that start with what was typed, then
   names with a word that does, names with it anywhere, names whose words'
   first letters it is ("ds" finds "Deploy staging"), then a match in the
-  text, then in the description. Favorites come first among equals, then
-  the person's order. What matched is bold and underlined in the name; a
+  text, then in the description. Favorites come first among equals, then recent chops, the last run first,
+  then the person's order. What matched is bold and underlined in the name; a
   match in the text shows that part of it, in mono, under the name. The
   first result is picked: Up and Down pick another, Enter runs it, and
   Escape clears the search, all with the keyboard still in the box, and the
@@ -639,17 +639,38 @@ change them here first when they change.
   commands and agent prompts to run in a worktree."), then that there are none and how to
   make one, and offers New chop. Each
   chop's star, in its card and its menu, pins it to
-  Favorites, listed first under a "Favorites" heading, with the rest under
-  "Other chops" (shown with nothing under it only while dragging, as a
-  place to drop); starring puts it last in Favorites, and unstarring puts
-  it first in the rest. Dragging a row moves its chop, with a line where
-  it will land; dropping it above "Other chops", or on the drop zone shown
-  at the top while no favorite shows, pins it, and Escape puts the drag
+  Favorites; starring puts it last there, and unstarring puts it first in
+  the rest. **Tiles, recent chops, and groups** (issue 1453): the favorites
+  are tiles 36px high under a "Favorites" heading, two side by side and
+  never more, or one in a narrow panel. One click runs a tile's chop, and
+  its icon turns into a play mark under the pointer or the keyboard; a
+  chop that asks before its first run still asks. A tile has no ⋯: its menu
+  opens with a right click, Shift+F10, or the menu key, and its card shows
+  on rest or with Space. The rest is under "Other chops". From 13 chops,
+  counted before any kind is chosen, "Recent" follows the favorites: the last
+  three run that are no favorites, wherever they were run from (the panel,
+  the palette, a worktree's menu, or a phone), which keep their place below
+  too. Then "All chops" has a group for each first word three or more chops
+  share, in the alphabet's order, whatever its case, and "Other" the ones
+  without one. A group's heading is its word and its count; its rows hang
+  from a line, with the shared word dimmed, in the person's order. From 21
+  chops the groups start closed. A click, Enter, or Space on a heading opens
+  or closes it, and Right and Left do; that is remembered for each
+  repository. A chop saved into a closed group opens it.
+  Dragging a row or a tile moves its chop, with a line where
+  it will land: beside a tile, between rows, or under the heading of a
+  closed group. Dropped on the tiles, or on the drop zone shown
+  at the top while there is no favorite, it is added to Favorites; a tile
+  dropped below them leaves, into its own group or the rest, and the click
+  that ends a drag runs nothing. A recent chop's row goes only to Favorites.
+  Escape puts the drag
   away. Dragged near the top or bottom of the list, or past it, the list
   scrolls, faster nearer the edge, so a chop can go anywhere in a long
   list. Alt+Up and Alt+Down move
-  the focused row one place within its part, never across it, and the
-  keyboard stays on the control that had it. A screen reader hears the new
+  the focused chop one place within its part (Favorites, its group, or the
+  rest), never across it, as Alt+Left and Alt+Right do on a tile, and the
+  keyboard stays on the control that had it. On a recent chop's row nothing
+  moves, and a screen reader hears why. A screen reader hears the new
   place ("Deploy, 2 of 4 in Favorites."), or that the chop is already
   first or last, also when the same words are said again. Commands and prompts share one order. The order and the
   favorites are kept for each repository in the app's settings, never in

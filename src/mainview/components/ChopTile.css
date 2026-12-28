@@ -1,0 +1,187 @@
+/* The favorites as tiles (ChopTile.tsx) and the headings of the groups (ChopGroupHeading.tsx) in the chops panel, as their approved mock draws them (issue 1453). */
+
+/* Two tiles side by side, never more, or one while the panel is narrow. */
+.chops-view .chops-panel-tiles {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(max(130px, calc(50% - 4px)), 1fr));
+	gap: 6px;
+	padding-bottom: 4px;
+}
+
+/* A form in the place of its tile. */
+.chops-panel-tiles > .chops-panel-item.editing {
+	grid-column: 1 / -1;
+}
+
+.chop-tile {
+	width: 100%;
+	height: 36px;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 0 10px;
+	border: 0;
+	border-radius: 8px;
+	background: var(--fill-hover);
+	color: var(--text);
+	font-size: 13px;
+	font-weight: 500;
+	text-align: left;
+	user-select: none;
+}
+
+.chop-tile:hover,
+.chop-tile.open,
+.chop-tile:focus-visible {
+	background: var(--fill-strong);
+}
+
+.chop-tile:focus-visible,
+.chop-group:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: -2px;
+}
+
+.chop-tile[aria-disabled="true"] {
+	cursor: default;
+}
+
+.chops-panel-item.dragging .chop-tile {
+	cursor: grabbing;
+}
+
+.chop-tile > .chop-kind-icon {
+	color: var(--text-3);
+}
+
+.chop-tile > .chop-play-icon {
+	display: none;
+	flex: none;
+}
+
+.chop-tile[aria-disabled="false"]:is(:hover, :focus-visible) > .chop-play-icon {
+	display: block;
+}
+
+.chop-tile[aria-disabled="false"]:is(:hover, :focus-visible) > .chop-kind-icon {
+	display: none;
+}
+
+.chop-tile-name {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Where a dragged tile lands: a line in the space between two that are side by side. */
+.chops-panel-tiles > .chops-panel-item.drop-before::before,
+.chops-panel-tiles > .chops-panel-item.drop-after::after {
+	top: 0;
+	bottom: 0;
+	left: -4px;
+	right: auto;
+	width: 2px;
+	height: auto;
+}
+
+.chops-panel-tiles > .chops-panel-item.drop-after::after {
+	left: auto;
+	right: -4px;
+}
+
+/* One under the other: the line lies between them, as between rows. */
+.chops-panel-tiles.one-column > .chops-panel-item.drop-before::before,
+.chops-panel-tiles.one-column > .chops-panel-item.drop-after::after {
+	left: 0;
+	right: 0;
+	width: auto;
+	height: 2px;
+}
+
+.chops-panel-tiles.one-column > .chops-panel-item.drop-before::before {
+	top: -4px;
+	bottom: auto;
+}
+
+.chops-panel-tiles.one-column > .chops-panel-item.drop-after::after {
+	top: auto;
+	bottom: -4px;
+}
+
+.chop-group {
+	position: relative;
+	width: 100%;
+	height: 32px;
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	padding: 0 10px 0 8px;
+	border: 0;
+	border-radius: 7px;
+	background: transparent;
+	color: var(--text);
+	font-size: 13px;
+	font-weight: 500;
+	text-align: left;
+}
+
+.chop-group:hover {
+	background: var(--fill-hover);
+}
+
+.chop-group-chevron {
+	flex: none;
+	color: var(--text-3);
+	transition: transform 0.12s;
+}
+
+.chop-group[aria-expanded="true"] > .chop-group-chevron {
+	transform: rotate(90deg);
+}
+
+.chop-group-word {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.chop-group-count {
+	margin-left: auto;
+	color: var(--text-3);
+	font-weight: 400;
+	font-variant-numeric: tabular-nums;
+}
+
+/* A group's rows hang from a line under its chevron. */
+.chops-view .chops-panel-kids {
+	margin-left: 14px;
+	padding-left: 4px;
+	border-left: 1px solid var(--line-raised);
+}
+
+/* The word a group's chops share, which its heading says already. */
+.chop-row-shared {
+	color: var(--text-3);
+}
+
+/* A drag that would land in a closed group. */
+.chops-panel-group.drop-after > .chop-group::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: -1px;
+	height: 2px;
+	border-radius: 1px;
+	background: var(--focus);
+	pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.chop-group-chevron {
+		transition: none;
+	}
+}

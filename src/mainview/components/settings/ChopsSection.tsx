@@ -7,7 +7,7 @@ import {
 	describeOverride, editChopDraft, isBlankChopDraft, removeChopDraft,
 } from "../../chop-format";
 import { useAppState, useStore } from "../../store/react";
-import { selectedWorktree, shownChopOrder } from "../../store/state";
+import { selectedWorktree, shownChopOrder, shownRecentChops } from "../../store/state";
 import { chopKindField } from "../ChopEditor";
 import { usePendingFocus } from "./AgentsSection";
 import { type SectionSave, SettingsCard, SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from "./SettingsSection";
@@ -282,7 +282,7 @@ export function ChopsSection() {
 	const onSave = async () => {
 		if (pending === null) return;
 		// A renamed chop keeps its place and star in the chops panel, saved with it, from the order on screen.
-		const { change: sent, renames } = chopsSectionSave(pending, shownChopOrder(store.getState()), saved, fromSaved, drafts);
+		const { change: sent, renames } = chopsSectionSave(pending, shownChopOrder(store.getState()), saved, fromSaved, drafts, shownRecentChops(store.getState()));
 		store.noteChopRenames(renames);
 		await commit(sent, () => setChosen({}));
 		// Nothing was renamed when the save failed, so the panel keeps the saved order by the names it lists.

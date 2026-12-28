@@ -3537,10 +3537,18 @@ cancels the event it used and is left alone.
   search box finds (`searchChops` in `chop-search.ts`, below), whether there is a
   search box at all (more than `CHOPS_WITHOUT_SEARCH` chops; without one
   nothing left in it counts), what it says when nothing matches, and the
-  footer. A row is `ChopRow.tsx`; the rows are one tab stop, and
-  `rowAfterArrow` moves between them. `searchChops` gives each chop a tier
+  footer. A favorite is `ChopTile.tsx`, any other
+  chop `ChopRow.tsx`, and a group's heading `ChopGroupHeading.tsx`. What is
+  drawn where is `chopsPanelLayout` in `chops-panel-layout.ts`, over the
+  pure grouping in `src/shared/chop-groups.ts` (`chopSections`, issue 1453).
+  A recent chop is drawn twice, so everything drawn has a key: a chop in its
+  own place its name, its recent row and a group's heading one with a line
+  break in it, which no name has. The panel's tab stop, card, menu, and
+  drag go by these keys. All of it is one tab stop, and `listMove` says
+  where an arrow goes; `tileColumns` reads from the drawn grid how many tiles are
+  side by side. `searchChops` gives each chop a tier
   by where it matched and sorts by the tier only, so equals keep the order
-  of `arranged`, favorites first; it is not the chop search dialog's
+  of `arranged`, favorites first, with the recent ones moved up behind them; it is not the chop search dialog's
   `findChops`, which ranks the chop last chosen first and finds scattered
   letters. While searching (`searching` in the model) the rows are one list,
   and the tab stop is also the picked result (`picked`), which every change
@@ -3607,9 +3615,12 @@ cancels the event it used and is left alone.
   (`CHOP_ORDER_LIMIT`). `stepChop` is Alt+Up and Alt+Down: the chop takes
   the place of the row shown next to it in its part, so chops the
   search box hides keep theirs, and a step never stars
-  or unstars. `chopDropPlace` in `chops-panel-format.ts` turns a pointer
-  position into a place, with the "Other chops" heading, or the drop zone
-  while no favorite shows, as the line between the parts.
+  or unstars. `chopDropPlace` in `chops-panel-drag.ts` turns a pointer
+  position into a place, with the bottom of the tiles, or the drop zone
+  while no favorite shows, as the line between the parts: above it, by line
+  and column, among the favorites, and below it among the rows of the chop's
+  own section (`homeNames`), wherever the pointer is. `chopDropMark` says
+  where the line that shows it is.
   `chopsPanelModel` arranges the rows from `shownChopOrder(state)`. The
   panel saves through the store's `saveChopOrder`, which shows the new
   order at once as `chopOrderAim` and calls `savePreferences({ chopOrder
@@ -3716,6 +3727,9 @@ cancels the event it used and is left alone.
   worktree (`foldedSections`, written only once one is chosen; issue 1211),
   and the files opened lately by each worktree's path (`recentFiles`,
   written only once a file is opened; issue 1417),
+  and the groups of the chops panel opened or closed (`chopGroups`, by the
+  path of each repository's primary checkout, each group by its word in
+  lower case, written only once one is chosen; issue 1453),
   are the `layout` part of the settings file (`Layout` in
   `src/shared/layout.ts`). The interface never keeps them itself: it reads them once through `loadLayout` and hands the
   whole layout to `saveLayout`. A file without a `layout` part is valid and
@@ -3982,9 +3996,10 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   Engine contract and `rpc.ts` need no new call: `shortcuts` is a
   preference like the rest. Turning chops off never touches
   `chops`, and turning sounds off keeps each chop's sound. The chops
-  panel's order and favorites (`chopOrder`) and the sounds of
+  panel's order and favorites (`chopOrder`), the chops run last
+  (`recentChops`), and the sounds of
   `.timber/chops.json` chops (`fileChopSounds`) are preferences with no
-  section: the panel saves them (see the chops panel above). Sounds kept
+  section: the window saves them (see the chops panel above). Sounds kept
   for a repository that left the list stay, within the limits, as its
   order does. Fetching: whether the app fetches in
   the background and how often (see [fetching](#fetching)). Pull: "Ask
@@ -4124,6 +4139,15 @@ every machine agrees. The rules are pure, in
   for a repository and 200 repositories are kept: the order of a
   repository that left the list stays, and past 200 the one changed
   longest ago is dropped (`withChopArrangement` keeps them oldest first).
+- **Recent chops** are the `recentChops` preference (issue 1453): for each
+  repository's primary checkout, the names of the chops run last, the last
+  first, at most 30 (`src/shared/recent-chops.ts`). The main process sends
+  `chopRan` once a chop started, from the window or a phone, where its
+  sound would play too, so a chop that waits for approval, failed, or was only
+  copied or inserted is not in it. The window is the only one that writes
+  the list (`rememberRanChop` in the store), and not while the settings
+  could not be read. A save of the chops from the panel or Settings
+  goes with `recentAfterChopsSaved`, which renames and drops names in it.
 - **The repository file** is `.timber/chops.json`, committed with the code,
   and read from the repository's main checkout (its primary checkout) only,
   never from the active worktree, so every worktree of a repository shows

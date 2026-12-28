@@ -1,13 +1,14 @@
 import { type ArrangedChop, type ChopArrangement, type ChopRename, NO_CHOP_ARRANGEMENT, arrangeChops, chopArrangementOf, renameInArrangements } from "../shared/chop-order";
 import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, matchesChord, shortcutChord } from "../shared/shortcuts";
 import { type ChopKind, type ChopList, type ChopSource, type ListedChop, chopAsks, listedChops } from "../shared/chops";
+import { recentChopsOf, renameInRecentChops } from "../shared/recent-chops";
 import { type ChopAction, chopButtonLabel } from "./chop-format";
 import { type FoundPanelChop, chopMatch, searchChops } from "./chop-search";
 import { chopActionNow, promptAgentWords, whyCopied } from "./chop-target";
 import { worktreeLabel } from "./format";
 import { soundName } from "./notifications-format";
 import { NO_WORKTREE_SELECTED, chopBlockedReason, chopPlace } from "./palette";
-import { type AppState, canToggleChopsPanel, offeredChops, selectedWorktree, shownChopOrder } from "./store/state";
+import { type AppState, canToggleChopsPanel, offeredChops, selectedWorktree, shownChopOrder, shownRecentChops } from "./store/state";
 
 /**
  * Words and keys of the chops panel: the title bar's Chops button, the
@@ -125,6 +126,8 @@ export function newNamedChopLabel(query: string): string {
 export const CHOPS_SEARCH_KEYS = [{ keys: "↵", words: "Run" }, { keys: "↑↓", words: "Move" }, { keys: "Esc", words: "Clear" }] as const;
 /** What a screen reader hears for Alt+Up and Alt+Down while searching: the results are in the order they match. */
 export const CHOPS_NO_MOVE_SEARCHING = "Clear the search to move a chop.";
+/** And on a recent chop's row, which is not its place. */
+export const CHOPS_NO_MOVE_RECENT = "Recent chops are in the order they ran.";
 
 /** The visible word of a row's button. Its accessible name is `chopButtonLabel`, which names the chop. */
 export function chopRunWord(action: ChopAction): string {
@@ -174,6 +177,8 @@ export interface ChopsPanelModel {
 	arrangement: ChopArrangement;
 	/** Every chop listed, both kinds, favorites first, in the person's order (`arrangeChops`). */
 	arranged: ArrangedChop[];
+	/** The names of the chops run in the repository, the latest first, also ones no longer listed. */
+	recent: readonly string[];
 	/** The chops the search box finds, best first (`searchChops`), or with nothing typed every one in the person's order: favorites first. */
 	rows: ChopsPanelRow[];
 	/** What the list says when `rows` is empty, or null. */
@@ -244,7 +249,8 @@ export function chopsPanelModel(state: AppState, kind: ChopKind | null, query: s
 	const repository = read?.repository ?? null;
 	const arrangement = repository === null ? NO_CHOP_ARRANGEMENT : listedChopArrangement(state, repository, list);
 	const arranged = arrangeChops(chops, arrangement);
-	const rows = searchChops(arranged.filter(({ chop }) => ofKind(chop, search.kind)), search.query).map(chop => chopsPanelRow(state, chop));
+	const recent = repository === null ? [] : listedRecentChops(state, repository, list);
+	const rows = searchChops(arranged.filter(({ chop }) => ofKind(chop, search.kind)), search.query, recent).map(chop => chopsPanelRow(state, chop));
 	return {
 		repository,
 		list,
@@ -255,6 +261,7 @@ export function chopsPanelModel(state: AppState, kind: ChopKind | null, query: s
 		...search,
 		arrangement,
 		arranged,
+		recent,
 		rows,
 		noMatch: chops.length > 0 && rows.length === 0 ? describeNoMatch(search.kind) : null,
 		footer: panelFooter(state, rows),
@@ -370,29 +377,11 @@ export function chopRowMenuItems({ chop, favorite }: ArrangedChop, editBlocked: 
 
 export const CHOPS_FAVORITES_HEADING = "Favorites";
 export const CHOPS_REST_HEADING = "Other chops";
+export const CHOPS_RECENT_HEADING = "Recent";
+/** Over the groups. */
+export const CHOPS_ALL_HEADING = "All chops";
 /** What the drop zone at the top says while a chop is dragged and no favorite shows. */
-export const CHOPS_FAVORITES_DROP = "Drop here to pin to Favorites";
-
-/** A row the pointer can be over while a chop is dragged, top to bottom as shown: its part and its vertical middle. */
-export interface ChopDropSlot {
-	name: string;
-	favorite: boolean;
-	middle: number;
-}
-
-/**
- * Where a dragged chop lands for a pointer at `y`. `slots` never include
- * the dragged chop. `line` is where Favorites end and the rest begins: the
- * middle of the rest's heading, or the bottom of the drop zone shown while
- * no favorite does; null for no Favorites to drop into. Above it lands in Favorites, which pins the chop;
- * below it, in the rest. Within its part, above a row's middle lands
- * before that row, and past the last row at the end of the part.
- */
-export function chopDropPlace(slots: readonly ChopDropSlot[], line: number | null, y: number): { favorite: boolean; before: string | null } {
-	const favorite = line !== null && y < line;
-	const before = slots.find(slot => slot.favorite === favorite && y < slot.middle);
-	return { favorite, before: before?.name ?? null };
-}
+export const CHOPS_FAVORITES_DROP = "Drop here to add to Favorites";
 
 /** The renames still waiting for the chop list to be read again: the list shown is the one they were saved against. Empty otherwise. */
 export function pendingChopRenames(state: Pick<AppState, "chopRenaming">, list: ChopList | null): readonly ChopRename[] {
@@ -410,8 +399,17 @@ export function listedChopArrangement(state: Pick<AppState, "chopRenaming" | "ch
 	const saved = chopArrangementOf(shownChopOrder(state), repository);
 	const renames = pendingChopRenames(state, list);
 	if (renames.length === 0) return saved;
-	return chopArrangementOf(renameInArrangements({ [repository]: saved }, renames.map(rename => ({ ...rename, from: rename.to, to: rename.from }))), repository);
+	return chopArrangementOf(renameInArrangements({ [repository]: saved }, backRenames(renames)), repository);
 }
+
+/** The names of the chops run in a repository, by the names `list` shows, as `listedChopArrangement` has them. */
+export function listedRecentChops(state: Pick<AppState, "chopRenaming" | "recentChopsAim" | "preferences">, repository: string, list: ChopList | null): readonly string[] {
+	const names = { [repository]: recentChopsOf(shownRecentChops(state), repository) };
+	return recentChopsOf(renameInRecentChops(names, backRenames(pendingChopRenames(state, list))), repository);
+}
+
+/** Each rename the other way, from the name saved to the one still listed. */
+const backRenames = (renames: readonly ChopRename[]): ChopRename[] => renames.map(rename => ({ ...rename, from: rename.to, to: rename.from }));
 
 /** How near, in pixels, to the top or bottom of the panel's list a dragged chop scrolls it. */
 export const CHOPS_DRAG_SCROLL_EDGE = 32;

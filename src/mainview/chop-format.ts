@@ -2,6 +2,7 @@ import {
 	CHOP_LIMIT, type ChopKind, type ChopList, type ChopSource, type ChopsFileState, type ListedChop, type PersonalChop, chopProblem, commandChops, listedChops, normalizeChopText, readPersonalChops,
 	sameChopName, samePersonalChops,
 } from "../shared/chops";
+import { type RecentChops, recentAfterChopsSaved, sameRecentChops } from "../shared/recent-chops";
 import { type ChopArrangement, type ChopArrangements, type ChopRename, arrangeChops, renameInArrangements, sameChopArrangements } from "../shared/chop-order";
 import { type NoDefaultAgent, describeMissingPick, describeNoDefaultAgent } from "../shared/agent-lookup";
 import type { SoundChoice } from "../shared/sound-setting";
@@ -162,14 +163,16 @@ function renamedChopOrder(order: ChopArrangements, renames: readonly ChopRename[
 /**
  * What Save in Settings, Chops sends, and the renames it makes: a renamed
  * chop keeps its place and star in the chops panel, saved with it, from the
- * order on screen (`order`).
+ * order on screen (`order`), and its place among the recent chops
+ * (`recent`), which a deleted one leaves.
  */
 export function chopsSectionSave<Change extends { chops?: PersonalChop[] }>(
-	pending: Change, order: ChopArrangements, saved: readonly PersonalChop[], savedDrafts: readonly ChopDraft[], drafts: readonly ChopDraft[],
-): { change: Change & { chopOrder?: ChopArrangements }; renames: ChopRename[] } {
+	pending: Change, order: ChopArrangements, saved: readonly PersonalChop[], savedDrafts: readonly ChopDraft[], drafts: readonly ChopDraft[], recent: RecentChops = {},
+): { change: Change & { chopOrder?: ChopArrangements; recentChops?: RecentChops }; renames: ChopRename[] } {
 	const renames = pending.chops === undefined ? [] : chopsSectionRenames(saved, savedDrafts, drafts);
 	const chopOrder = renamedChopOrder(order, renames);
-	return { renames, change: chopOrder === null ? pending : { ...pending, chopOrder } };
+	const recentChops = pending.chops === undefined ? recent : recentAfterChopsSaved(recent, saved, pending.chops, renames);
+	return { renames, change: { ...pending, ...(chopOrder === null ? {} : { chopOrder }), ...(sameRecentChops(recent, recentChops) ? {} : { recentChops }) } };
 }
 
 /** Whether a save that renamed chops failed: the chops saved now are not the ones it sent, so nothing was renamed. */

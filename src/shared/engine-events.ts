@@ -135,6 +135,13 @@ export const ENGINE_EVENTS = {
 	 */
 	chopsChanged: { audience: "both", open: ({ repository }: { repository: string }) => repository },
 	/**
+	 * A chop ran: its command started, or its prompt was sent or started an
+	 * agent, from the window or a phone (issue 1453). The window keeps it
+	 * among the repository's recent chops. Named by the primary checkout and
+	 * the chop's name as listed.
+	 */
+	chopRan: { audience: "window", open: asIs<{ repository: string; chop: string }>() },
+	/**
 	 * The copy that owned the saved sessions quit, and this one took them
 	 * over (issue 903): `takeSavedSessions` answers what that copy saved,
 	 * once, to show as sleeping chips without changing the selection.

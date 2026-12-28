@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { blankChopForm } from "../src/mainview/chop-format";
 import type { ChopsPanelModel, ChopsPanelRow } from "../src/mainview/chops-panel-format";
 import { formEditing } from "../src/mainview/chops-panel-steps";
-import { editedParts, offersEmptyNew, rowClass, rowContextMenuAction, rowKeyAction, rowParts, saidText, underBox } from "../src/mainview/components/ChopsPanel";
+import { editedParts, offersEmptyNew, rowClass, rowContextMenuAction, rowKeyAction, saidText, underBox } from "../src/mainview/components/ChopsPanel";
+import type { PlacedChop } from "../src/mainview/chops-panel-layout";
 import type { PersonalChop } from "../src/shared/chops";
 
 type Editing = NonNullable<Parameters<typeof formEditing>[0]>;
@@ -14,9 +15,11 @@ const row = (name: string, favorite = false, source: ChopsPanelRow["chop"]["sour
 	({ chop: { name, kind: "command", text: "x", description: "", agent: null, source, sound: null }, favorite }) as ChopsPanelRow;
 
 const newForm: Editing = { mode: "new", repository, form: blankChopForm("command", REPO) };
-const editForm: Editing = { mode: "edit", repository, target: { name: "Lint", repository: REPO }, form: { ...blankChopForm("command", REPO), name: "Lint", text: "bun run lint" } };
-const view: Editing = { mode: "view", repository, name: "Test" };
-const remove: Editing = { mode: "delete", repository, target: { name: "Lint", repository: REPO } };
+const editForm: Editing = { mode: "edit", repository, target: { name: "Lint", repository: REPO }, form: { ...blankChopForm("command", REPO), name: "Lint", text: "bun run lint" }, at: "Lint" };
+const view: Editing = { mode: "view", repository, name: "Test", at: "Test" };
+const remove: Editing = { mode: "delete", repository, target: { name: "Lint", repository: REPO }, at: "Lint" };
+/** Rows as drawn, each in its place. */
+const drawn = (...rows: ChopsPanelRow[]): PlacedChop[] => rows.map(each => ({ key: each.chop.name, row: each, part: "other", shared: 0 }));
 
 describe("the chops panel's parts", () => {
 	test("only a new chop's or a changed chop's form counts as a form", () => {
@@ -28,52 +31,41 @@ describe("the chops panel's parts", () => {
 	});
 
 	test("with nothing open, no form, no problem, and no row is taken", () => {
-		expect(editedParts(null, [saved], { rows: [row("Lint")], repository: REPO })).toEqual({ formOpen: false, original: null, problem: null, editedIndex: -1, editorOnTop: false });
+		expect(editedParts(null, [saved], { repository: REPO }, drawn(row("Lint")))).toEqual({ formOpen: false, original: null, problem: null, editedKey: null, editorOnTop: false });
 	});
 
 	test("a new chop's form goes above the list and says what its chop lacks", () => {
-		const parts = editedParts(newForm, [saved], { rows: [row("Lint")], repository: REPO });
-		expect(parts).toMatchObject({ formOpen: true, original: null, editedIndex: -1, editorOnTop: true });
+		const parts = editedParts(newForm, [saved], { repository: REPO }, drawn(row("Lint")));
+		expect(parts).toMatchObject({ formOpen: true, original: null, editedKey: null, editorOnTop: true });
 		expect(parts.problem).not.toBeNull();
 	});
 
 	test("a changed chop's form takes its row's place and keeps what it changes", () => {
-		const parts = editedParts(editForm, [saved], { rows: [row("Test"), row("Lint")], repository: REPO });
-		expect(parts).toEqual({ formOpen: true, original: { name: "Lint", repository: REPO }, problem: null, editedIndex: 1, editorOnTop: false });
+		const parts = editedParts(editForm, [saved], { repository: REPO }, drawn(row("Test"), row("Lint")));
+		expect(parts).toEqual({ formOpen: true, original: { name: "Lint", repository: REPO }, problem: null, editedKey: "Lint", editorOnTop: false });
 	});
 
 	test("a delete asked for a chop of another repository's list goes above the list", () => {
-		expect(editedParts(remove, [saved], { rows: [row("Lint")], repository: "/work/other" })).toMatchObject({ formOpen: false, editedIndex: -1, editorOnTop: true });
+		expect(editedParts(remove, [saved], { repository: "/work/other" }, drawn(row("Lint")))).toMatchObject({ formOpen: false, editedKey: null, editorOnTop: true });
 	});
 
-	test("the rows split into favorites and the rest, and a drag after the rest's heading needs the rest empty", () => {
-		const rows = [row("A", true), row("B")];
-		const parts = rowParts(rows, null);
-		expect(parts.favoriteRows.map(each => each.chop.name)).toEqual(["A"]);
-		expect(parts.otherRows.map(each => each.chop.name)).toEqual(["B"]);
-		expect(parts.dropAfterHeading).toBe(false);
-		const toRest = { name: "A", place: { favorite: false, before: null } };
-		expect(rowParts(rows, toRest).dropAfterHeading).toBe(false);
-		expect(rowParts([row("A", true)], toRest).dropAfterHeading).toBe(true);
-		expect(rowParts([row("A", true)], { name: "A", place: { favorite: true, before: null } }).dropAfterHeading).toBe(false);
+	test("a recent chop, drawn twice, is changed where it was opened, or in its place once that is not drawn", () => {
+		const placed = drawn(row("Lint"));
+		const recent: PlacedChop = { ...placed[0]!, key: "recent\nLint", part: "recent" };
+		expect(editedParts(editForm, [saved], { repository: REPO }, [recent, ...placed]).editedKey).toBe("Lint");
+		expect(editedParts({ ...editForm, at: recent.key }, [saved], { repository: REPO }, [recent, ...placed]).editedKey).toBe(recent.key);
+		expect(editedParts({ ...editForm, at: recent.key }, [saved], { repository: REPO }, placed).editedKey).toBe("Lint");
 	});
 
-	test("while searching the rows are one list, best match first, with the favorites among them", () => {
-		const parts = rowParts([row("B"), row("A", true)], null, true);
-		expect(parts.favoriteRows).toEqual([]);
-		expect(parts.otherRows.map(each => each.chop.name)).toEqual(["B", "A"]);
-	});
-
-	test("a row's class marks the chop dragged and where it would land", () => {
-		const favoriteRows = [row("A", true), row("B", true)];
-		const otherRows = [row("C")];
-		const at = (favorite: boolean, before: string | null) => ({ favoriteRows, otherRows, drag: { name: "A", place: { favorite, before } } });
-		expect(rowClass({ favoriteRows, otherRows, drag: null }, favoriteRows[0]!)).toBe("chops-panel-item");
-		expect(rowClass(at(true, "b"), favoriteRows[0]!)).toBe("chops-panel-item dragging");
-		expect(rowClass(at(true, "b"), favoriteRows[1]!)).toBe("chops-panel-item drop-before");
-		expect(rowClass(at(true, null), favoriteRows[1]!)).toBe("chops-panel-item drop-after");
-		expect(rowClass(at(false, null), otherRows[0]!)).toBe("chops-panel-item drop-after");
-		expect(rowClass(at(false, null), favoriteRows[1]!)).toBe("chops-panel-item");
+	test("a row's class marks the chop dragged, the one changed, and where a drag would land", () => {
+		const drag = { key: "A", name: "A", place: { favorite: true, before: "b" } };
+		const none = { drag: null, dropMark: null, editedKey: null };
+		expect(rowClass(none, "A")).toBe("chops-panel-item");
+		expect(rowClass({ ...none, editedKey: "A" }, "A")).toBe("chops-panel-item editing");
+		expect(rowClass({ ...none, drag }, "A")).toBe("chops-panel-item dragging");
+		expect(rowClass({ ...none, drag, dropMark: { key: "b", side: "before" } }, "B")).toBe("chops-panel-item drop-before");
+		expect(rowClass({ ...none, drag, dropMark: { key: "B", side: "after" } }, "B")).toBe("chops-panel-item drop-after");
+		expect(rowClass({ ...none, drag, dropMark: { heading: true } }, "B")).toBe("chops-panel-item");
 	});
 
 	test("the empty panel offers New chop only when nothing is read, blocked, or open", () => {
@@ -95,17 +87,17 @@ describe("the chops panel's parts", () => {
 describe("what a row does with a contextmenu event", () => {
 	test("nothing on the row being edited", () => {
 		expect(rowContextMenuAction(true, null, "Lint")).toBe("none");
-		expect(rowContextMenuAction(true, { name: "Lint", byKey: true }, "Lint")).toBe("none");
+		expect(rowContextMenuAction(true, { key: "Lint", byKey: true }, "Lint")).toBe("none");
 	});
 
 	test("keeps the menu Shift+F10 opened on the same row", () => {
-		expect(rowContextMenuAction(false, { name: "Lint", byKey: true }, "Lint")).toBe("keep");
+		expect(rowContextMenuAction(false, { key: "Lint", byKey: true }, "Lint")).toBe("keep");
 	});
 
 	test("opens the menu at the pointer otherwise", () => {
 		expect(rowContextMenuAction(false, null, "Lint")).toBe("open");
-		expect(rowContextMenuAction(false, { name: "Lint", byKey: false }, "Lint")).toBe("open");
-		expect(rowContextMenuAction(false, { name: "Test", byKey: true }, "Lint")).toBe("open");
+		expect(rowContextMenuAction(false, { key: "Lint", byKey: false }, "Lint")).toBe("open");
+		expect(rowContextMenuAction(false, { key: "Test", byKey: true }, "Lint")).toBe("open");
 	});
 });
 

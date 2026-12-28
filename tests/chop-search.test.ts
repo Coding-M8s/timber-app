@@ -29,6 +29,11 @@ describe("which chops the search finds, and in which order (issue 1452)", () => 
 		expect(names(searchChops(list, "test"))).toEqual(["Test unit", "Test all", "My test"]);
 	});
 
+	test("recent chops win ties after the favorites, the last run first, and never a better match", () => {
+		const list = [{ chop: chop("Test all"), favorite: false }, { chop: chop("Test unit"), favorite: true }, { chop: chop("My test"), favorite: false }, { chop: chop("Test e2e"), favorite: false }, { chop: chop("Test fast"), favorite: false }];
+		expect(names(searchChops(list, "test", ["My test", "test fast", "Test e2e", "Gone"]))).toEqual(["Test unit", "Test fast", "Test e2e", "Test all", "My test"]);
+	});
+
 	test("with nothing typed every chop is listed as arranged, with no match", () => {
 		expect(searchChops(arranged(chop("B"), chop("A")), "  ")).toEqual([{ chop: chop("B"), favorite: false, match: null }, { chop: chop("A"), favorite: false, match: null }]);
 	});
