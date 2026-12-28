@@ -389,11 +389,17 @@ function keyRun(event: KeyLike, mac: boolean): KeyRun | null {
 	}
 }
 
-/** Runs a tiling key. True when the key is one, so the caller keeps it from the program. */
+/**
+ * Runs a tiling key. True when the key is one, so the caller keeps it from the program.
+ * Alt+Shift+Arrow (Option on macOS) focuses the pane that way only when there is one.
+ * With no pane in that direction the key is left alone, so on macOS the terminal can select by word (issue 1379).
+ */
 export function handleKey(event: KeyLike, mac = isMac()): boolean {
 	const run = keyRun(event, mac);
 	if (run === null) return false;
 	const layout = current();
+	const direction = event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey ? ARROWS[event.key] : undefined;
+	if (direction && (!layout || !neighbour(layout.tree, layout.focus, direction))) return false;
 	if (layout) run(layout);
 	return true;
 }

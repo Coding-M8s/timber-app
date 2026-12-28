@@ -12416,7 +12416,10 @@ pane looks as the tab did before.
   - `TerminalPanel.tsx` wires them to the chips, the "+" menu, and the
     session list; `terminal-view.ts` gives the pane menu each session's
     xterm Terminal (`sessionTerminal`) and lets the tiling keys take a key
-    before the program gets it (`tilingKeyHook`).
+    before the program gets it (`tilingKeyHook`). `handleKey` takes
+    Alt+Shift+Arrow only when a pane is that way. With no pane that way the
+    key is left alone, and on macOS the terminal selects by word
+    (issue 1379).
 - **Data flow.** The session list stays the store's. `reconcile` fits the
   layout to it each render: a new session joins the focused group, or the
   group a new-pane key asked for (`takeAsk`, which lapses after 15

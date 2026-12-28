@@ -3354,7 +3354,11 @@ plan, has a "Race" box.
   - Keys (Linux and Windows / macOS): Ctrl+Shift+D / Cmd+D a new terminal
     in a pane to the right; Alt+Shift+D / Cmd+Shift+D below; Ctrl+Shift+W
     merge this pane's tabs into the pane beside it; Alt+Shift+Arrow
-    (Option on macOS) focus the pane that way; Ctrl+Alt+Shift+Arrow
+    (Option on macOS) focus the pane that way when there is one, and
+    when there is no pane in that direction the key is left alone, so on
+    macOS Option+Shift+Left and Option+Shift+Right select by word in the
+    terminal (issue 1379); when a pane is that way the chord still
+    focuses it, including from a terminal; Ctrl+Alt+Shift+Arrow
     (Ctrl+Option+Shift) swap panes; Alt+Shift+= and Alt+Shift+- grow or
     shrink the pane; Alt+Shift+0 equalize; Ctrl+Shift+Enter expand or
     restore the pane; Ctrl+Shift+PageUp and PageDown move the tab; Alt+1 to

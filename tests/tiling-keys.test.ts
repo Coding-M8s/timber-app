@@ -45,11 +45,40 @@ test("on macOS: Cmd+D and Cmd+Shift+D open a pane, Ctrl+digit shows a tab, and t
 
 test("the keys that are the same everywhere work on both", () => {
 	for (const mac of [false, true]) {
+		const tree = splitLeaf(single("g1", ["a", "b", "c"]).tree, "g1", "row", "after", leaf("g2", ["d"]), "s1");
+		setLayout("w", { tree, focus: "g1" });
 		expect(handleKey(press("ArrowRight", { alt: true, shift: true }), mac)).toBe(true);
 		expect(handleKey(press("Enter", { ctrl: true, shift: true }), mac)).toBe(true);
 		expect(handleKey(press("Tab", { ctrl: true }), mac)).toBe(true);
 	}
 	expect(getLayout("w")).toBeDefined();
+});
+
+test("Alt+Shift+Arrow focuses a neighbour, and is left alone when there is no pane that way", () => {
+	for (const mac of [false, true]) {
+		const tree = splitLeaf(single("g1", ["a", "b", "c"]).tree, "g1", "row", "after", leaf("g2", ["d"]), "s1");
+		setLayout("w", { tree, focus: "g1" });
+		// g1 has a pane to the right and none to the left, up, or down.
+		expect(handleKey(press("ArrowLeft", { alt: true, shift: true }), mac)).toBe(false);
+		expect(handleKey(press("ArrowUp", { alt: true, shift: true }), mac)).toBe(false);
+		expect(handleKey(press("ArrowDown", { alt: true, shift: true }), mac)).toBe(false);
+		expect(getLayout("w")!.focus).toBe("g1");
+		expect(handleKey(press("ArrowRight", { alt: true, shift: true }), mac)).toBe(true);
+		expect(getLayout("w")!.focus).toBe("g2");
+		// g2 is the rightmost pane, so the same chord is left alone there.
+		expect(handleKey(press("ArrowRight", { alt: true, shift: true }), mac)).toBe(false);
+		expect(getLayout("w")!.focus).toBe("g2");
+		expect(handleKey(press("ArrowLeft", { alt: true, shift: true }), mac)).toBe(true);
+		expect(getLayout("w")!.focus).toBe("g1");
+	}
+});
+
+test("with one pane, Alt+Shift+Arrow is left alone in every direction", () => {
+	setLayout("w", { tree: single("g1", ["a"]).tree, focus: "g1" });
+	for (const key of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) {
+		expect(handleKey(press(key, { alt: true, shift: true }), true)).toBe(false);
+	}
+	expect(getLayout("w")!.focus).toBe("g1");
 });
 
 test("Settings lists the keys of this platform", () => {
