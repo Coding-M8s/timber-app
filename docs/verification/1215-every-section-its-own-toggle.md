@@ -39,6 +39,8 @@ Showing or hiding a section in the ⋯ menu now leaves it open, with the keyboar
 - `bun run test tests/changes-sections.test.tsx tests/changes-panel.test.tsx tests/bots-panel.test.tsx tests/theme.test.ts tests/commit-graph-render.test.tsx`: 111 pass, 0 fail.
 - `bun run typecheck`: no errors.
 
+Rebased again onto `816e3993` (issue 1213). `tests/screens/diff.png` was taken again and looked at, and `tests/theme.test.ts` lists both changes' properties. On Chrome, one file each: `tests/changes-sections-browser.test.ts` 13 pass, `tests/review-panel-browser.test.ts` 6 pass, `tests/commit-box-browser.test.ts` 8 pass, `tests/commit-graph-browser.test.ts` 12 pass, `tests/diff-edit-browser.test.ts` 18 pass; 0 fail in each.
+
 ## Not tried
 
 - The built desktop app, macOS, and Windows.
