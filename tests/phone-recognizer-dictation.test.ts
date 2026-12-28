@@ -244,8 +244,9 @@ describe("dictation with the phone's recognizer (issue 1358)", () => {
 		const screen = at.open();
 		at.browser.abortThrows = true;
 		screen.toggle();
+		at.rec().say("keep me");
 		screen.toggle();
-		expect(screen.state()).toEqual(idle(null));
+		expect([screen.state(), at.field.text]).toEqual([idle(null), "keep me"]);
 		screen.toggle();
 		at.pass(END_LIMIT_MS);
 		expect(at.made.length).toBe(2);
@@ -310,6 +311,21 @@ describe("dictation with the phone's recognizer (issue 1358)", () => {
 		at.rec().say("two");
 		at.pass(1000);
 		expect([screen.state(), at.field.text]).toEqual([idle(null), "one two"]);
+	});
+
+	test("one begun again that is refused is told, with the words kept, and the next tap works", () => {
+		const at = scene();
+		const screen = at.open();
+		screen.toggle();
+		at.rec().sound();
+		at.rec().say("kept");
+		at.browser.refuses = true;
+		at.rec().end();
+		expect([screen.state(), at.field.text]).toEqual([idle(STOPPED), "kept"]);
+		at.browser.refuses = false;
+		screen.toggle();
+		at.rec().sound();
+		expect(step(screen)).toBe("listening");
 	});
 
 	test("one that keeps ending with no word comes to a stop when the wait for a word runs out", () => {

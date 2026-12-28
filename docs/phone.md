@@ -3798,7 +3798,7 @@ copies its path, and goes to its diff.
   folder read of issue 822 and not the phone page, and is not changed here. The
   numbers move with what else the computer is doing: an earlier set of three runs
   on a busier machine had an open of 765 ms (660 to 1,053 ms) and a longest gap of
-  35 ms (28 to 63 ms). What the tests check is deterministic: a tree of a few hundred
+  35 ms (28 to 63 ms). What the tests check is deterministic: a tree of 1,000
   rows holds a bounded number of row nodes with the whole scroll height, scrolling to
   the end draws the last row, and the page does not scroll
   (`tests/phone-files-search-browser.test.ts`); that 20,000 rows draw a bounded count

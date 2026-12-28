@@ -75,8 +75,8 @@ export const PAGE_TIMERS = `(() => {
 
 /**
  * Move the page's clock on by `milliseconds`, and run each timeout that comes due on the way, in the order they are
- * due, those they set themselves included. What a test passes in all must stay under the 15 seconds a request to the
- * desktop may take, or a request still waiting is given up.
+ * due, those they set themselves included. What a test passes while one request to the desktop waits must stay under
+ * the 15 seconds it may take, or the request is given up.
  */
 export async function passTime(page: ClockedPage, milliseconds: number): Promise<void> {
 	await page.evaluate(`window.timberTestPassTime(${milliseconds})`);

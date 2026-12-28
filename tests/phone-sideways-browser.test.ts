@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { sampleRepositories } from "../src/mainview/engine/mock";
@@ -18,7 +18,6 @@ import { phonePageFolder } from "./support/phone-page-build";
 
 setDefaultTimeout(90_000);
 
-const projectRoot = resolve(import.meta.dirname, "..");
 const timber = sampleRepositories[0]!;
 const worktreeAt = (branch: string) => timber.worktrees.find(worktree => worktree.branch === branch)!;
 const BRANCH = "feat/github-issue-lookup";
@@ -134,11 +133,6 @@ const PROBLEMS = `(() => {
 const fits = async (what: string) => expect([what, await phone!.evaluate<string[]>(PROBLEMS)]).toEqual([what, []]);
 
 describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
-	test("the manifest sets no orientation, so it does not hold the home-screen app upright", () => {
-		const manifest = JSON.parse(readFileSync(join(projectRoot, "src/phone/public/manifest.webmanifest"), "utf8")) as Record<string, unknown>;
-		expect("orientation" in manifest).toBe(false);
-	});
-
 	test.each([["844 by 390", false], ["568 by 320", true]] as const)("at %s Welcome and Confirm show every button without scrolling, clear of the notch", async (_size, small) => {
 		await open(undefined, small);
 		await screen("welcome");
@@ -157,7 +151,7 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		}
 	});
 
-	test.each([["844 by 390", false], ["568 by 320", true]] as const)("at %s Workspace, Settings, the four tabs of a worktree, a file, the Branch and Rebase sheets, Terminal, Diff, Commit, New worktree, and the issues with their sheets stay clear of the notch and the home bar", async (_size, small) => {
+	test.each([["844 by 390", false], ["568 by 320", true]] as const)("at %s Workspace, Settings, the four tabs of a worktree, a file, the Branch and Rebase sheets, Terminal, Diff, Commit, New worktree, and the issues with their sheets stay clear of the notch and the home bar, and the key bar fits", async (_size, small) => {
 		await openDemo(small);
 		await fits("workspace");
 		await tap("[data-open=settings]");
@@ -276,6 +270,34 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		await tap(".text-size-open");
 		await phone!.until(`document.querySelector("#text-size-row")`, "the text size row opened");
 		await fits("terminal with the text size row");
+
+		// The key bar, with the keyboard button pinned at its end, fits the terminal's bottom row, also with the keyboard up.
+		await tap(".text-size-open");
+		await phone!.until(`!document.querySelector("#text-size-row")`, "the text size row closed");
+		const boxes = () => phone!.evaluate<{ barLeft: number; barRight: number; toggleLeft: number; toggleRight: number; toggleWidth: number; toggleHeight: number; rowRight: number; rowWidth: number; inputRight: number; pageWidth: number; innerWidth: number; inputOverflow: number }>(`(() => {
+			const box = selector => document.querySelector(selector).getBoundingClientRect();
+			const bar = box(".key-bar"), toggle = box(".keyboard-toggle"), input = box(".terminal-input");
+			return {
+				barLeft: bar.left, barRight: bar.right, toggleLeft: toggle.left, toggleRight: toggle.right, toggleWidth: toggle.width, toggleHeight: toggle.height,
+				rowRight: box(".key-row").right, rowWidth: box(".key-row").width, inputRight: input.right,
+				pageWidth: document.documentElement.scrollWidth, innerWidth, inputOverflow: document.querySelector(".terminal-input").scrollWidth - document.querySelector(".terminal-input").clientWidth,
+			};
+		})()`);
+		for (const keyboard of [0, 150]) {
+			await phone!.keyboard(keyboard);
+			await phone!.until(`(document.querySelector("[data-screen=terminal]").dataset.keyboard === "open") === ${keyboard > 0}`, "the keyboard state showed");
+			const now = await boxes();
+			// The button is inside the bar, and the keys left of it.
+			expect(now.toggleRight).toBeLessThanOrEqual(now.barRight + 0.5);
+			expect(now.rowRight).toBeLessThanOrEqual(now.toggleLeft + 0.5);
+			expect(now.toggleWidth).toBeGreaterThanOrEqual(44);
+			expect(now.toggleHeight).toBeGreaterThanOrEqual(44);
+			// The keys have all the rest of the width, and nothing overflows the page or the input area.
+			expect(now.rowWidth).toBeGreaterThanOrEqual(now.toggleLeft - now.barLeft - 12);
+			expect(now.pageWidth).toBeLessThanOrEqual(now.innerWidth);
+			expect(now.inputOverflow).toBeLessThanOrEqual(0);
+			expect(now.inputRight).toBeLessThanOrEqual(now.innerWidth);
+		}
 	});
 
 	test("the check itself sees text under the notch and the home bar", async () => {
@@ -291,7 +313,7 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		expect((await phone!.evaluate<string[]>(PROBLEMS)).length).toBe(3);
 	});
 
-	test("the Terminal screen, the commit message and the new worktree's name, and the screen itself, survive a turn and back", async () => {
+	test("the Terminal screen, the commit message and the new worktree's name, and the screen itself, survive a turn and back; Mark read is clear of the notch, and the diff shows more of a long line sideways", async () => {
 		await openDemo();
 		await openWorktree(1);
 		await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
@@ -328,10 +350,10 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 			await phone!.turn(way);
 			expect(await phone!.evaluate(`[document.querySelector("[data-screen]").dataset.screen, document.querySelector("[data-field=name] input").value]`)).toEqual(["new-worktree", "kept-name"]);
 		}
-	});
 
-	test("Mark read sits between the row and the x sideways, and the x ends clear of the notch (issue 815)", async () => {
-		await openDemo();
+		// Mark read sits between the row and the x sideways, and the x ends clear of the notch (issue 815).
+		await tap("button[aria-label=Back]");
+		await screen("workspace");
 		const api = sampleRepositories.find(repository => repository.name === "api-server")!;
 		await tap(`button[data-path="${api.worktrees[0]!.path}"]`);
 		await screen("worktree");
@@ -343,10 +365,10 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 			return { row: mark.previousElementSibling.getBoundingClientRect().right <= box.left, close: box.right <= close.left, clear: window.innerWidth - close.right };
 		})()`);
 		expect(ends).toEqual({ row: true, close: true, clear: 47 + 8 });
-	});
 
-	test("the diff shows more of a long line sideways, since its pane is wider", async () => {
-		await openDemo();
+		// The diff shows more of a long line sideways, since its pane is wider.
+		await tap("button[aria-label='Back to Workspace']");
+		await screen("workspace");
 		await phone!.turn("upright");
 		await openWorktree(2);
 		await phone!.until(`document.querySelector("[data-file-path]")`, "the changes showed");
@@ -406,17 +428,23 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 			return chosen;
 		})()`);
 
+		/** Four animation frames: the page has put the place back, and heard of the browser's own late clamp. */
+		const settled = () => phone!.evaluate(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))))`);
+
 		/** Turns sideways, upright, and sideways again: the item stays at the top of the view each time, unless the list was too short to allow that. */
 		const lost: string[] = [];
 		async function keepsPlace(what: string, scroller: string, items: string): Promise<boolean> {
 			await phone!.turn("sideways", true);
-			await phone!.evaluate(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))`);
+			await settled();
 			const index = await scrollToAnItem(scroller, items);
 			if (index === null) return false;
-			await Bun.sleep(100);
-			for (const way of ["upright", "sideways", "upright", "sideways"] as const) {
+			await settled();
+			const turns = ["upright", "sideways", "upright", "sideways"] as const;
+			for (const [turn, way] of turns.entries()) {
 				await phone!.turn(way, true);
-				await phone!.evaluate(`new Promise(done => setTimeout(done, 300))`);
+				await settled();
+				// After the last turn, past anything that would move the list later.
+				if (turn === turns.length - 1) await phone!.evaluate(`new Promise(done => setTimeout(done, 300))`);
 				const found = await where(scroller, items, index);
 				// Too short to scroll that far: it then rests at the end.
 				const allowed = found.offset <= 2 && found.offset >= -2 || found.top >= found.max - 1;
@@ -518,41 +546,6 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		await phone!.evaluate(`new Promise(done => setTimeout(done, 300))`);
 		expect(await phone!.evaluate(`document.querySelector(".terminal-pane").scrollTop`)).toBe(0);
 	});
-
-	for (const small of [false, true]) {
-		test(`the key bar, with the keyboard button pinned at its end, fits the terminal's bottom row ${small ? "on the smallest phone (568 by 320)" : "(844 by 390)"}`, async () => {
-			await openDemo(small);
-			await openWorktree(1);
-			await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
-			await tap("[data-session]");
-			await screen("terminal");
-			await phone!.until(`document.querySelector("[data-key=enter]:not(:disabled)")`, "the keys turned on");
-			const boxes = () => phone!.evaluate<{ barLeft: number; barRight: number; toggleLeft: number; toggleRight: number; toggleWidth: number; toggleHeight: number; rowRight: number; rowWidth: number; inputRight: number; pageWidth: number; innerWidth: number; inputOverflow: number }>(`(() => {
-				const box = selector => document.querySelector(selector).getBoundingClientRect();
-				const bar = box(".key-bar"), toggle = box(".keyboard-toggle"), input = box(".terminal-input");
-				return {
-					barLeft: bar.left, barRight: bar.right, toggleLeft: toggle.left, toggleRight: toggle.right, toggleWidth: toggle.width, toggleHeight: toggle.height,
-					rowRight: box(".key-row").right, rowWidth: box(".key-row").width, inputRight: input.right,
-					pageWidth: document.documentElement.scrollWidth, innerWidth, inputOverflow: document.querySelector(".terminal-input").scrollWidth - document.querySelector(".terminal-input").clientWidth,
-				};
-			})()`);
-			for (const keyboard of [0, 150]) {
-				await phone!.keyboard(keyboard);
-				await phone!.until(`(document.querySelector("[data-screen=terminal]").dataset.keyboard === "open") === ${keyboard > 0}`, "the keyboard state showed");
-				const now = await boxes();
-				// The button is inside the bar, and the keys left of it.
-				expect(now.toggleRight).toBeLessThanOrEqual(now.barRight + 0.5);
-				expect(now.rowRight).toBeLessThanOrEqual(now.toggleLeft + 0.5);
-				expect(now.toggleWidth).toBeGreaterThanOrEqual(44);
-				expect(now.toggleHeight).toBeGreaterThanOrEqual(44);
-				// The keys have all the rest of the width, and nothing overflows the page or the input area.
-				expect(now.rowWidth).toBeGreaterThanOrEqual(now.toggleLeft - now.barLeft - 12);
-				expect(now.pageWidth).toBeLessThanOrEqual(now.innerWidth);
-				expect(now.inputOverflow).toBeLessThanOrEqual(0);
-				expect(now.inputRight).toBeLessThanOrEqual(now.innerWidth);
-			}
-		});
-	}
 
 	test("with the keyboard up sideways the header is hidden, and the keys and the last lines are in the visible part", async () => {
 		await openDemo();

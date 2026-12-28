@@ -13,6 +13,13 @@ describe("the sideways query", () => {
 
 });
 
+describe("the home-screen app's manifest", () => {
+	test("sets no orientation, so it does not hold the app upright", () => {
+		const manifest = JSON.parse(readFileSync(join(import.meta.dirname, "../src/phone/public/manifest.webmanifest"), "utf8")) as Record<string, unknown>;
+		expect("orientation" in manifest).toBe(false);
+	});
+});
+
 describe("the home-screen app's height (issue 1187)", () => {
 	test("is 100vh on the root, only where the browser is iOS's and the page is an app, and the screens stay 100dvh", () => {
 		expect(appRule().replace(/\s+/g, " ").trim()).toBe("html, body { height: 100vh; overflow: hidden; }");

@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { DiffLine, DiffSection, FileChange } from "../src/shared/file-changes";
+import { type DiffLine, type DiffSection, type FileChange, MAX_DIFF_LINES } from "../src/shared/file-changes";
 import type { PhoneEngine } from "../src/shared/phone/methods";
 import { createMockEngine } from "../src/mainview/engine/mock";
+import { OPEN_AT_A_TIME, TOO_MANY_LINES } from "../src/phone/diff-fold";
 import { DiffPane } from "../src/phone/screens/DiffPane";
 import { DiffScreen } from "../src/phone/screens/DiffScreen";
 
@@ -45,6 +46,16 @@ describe("the diff pane as it first draws", () => {
 		expect(markup).toContain("line 6<");
 		expect(markup).not.toContain("line 14<");
 		expect(markup.match(/data-gap="\d"/g)).toEqual(['data-gap="1"']);
+	});
+
+	test("a gap opened in part says how many lines are left, and with no room every row is off and says why", () => {
+		const late: DiffSection = { header: [], hunks: [{ header: "@@ -5997,7 +5997,7 @@", lines: [context(5997), context(5998), context(5999), context(6000), context(6001), context(6002), context(6003)] }] };
+		const long = Array.from({ length: 6010 }, (_, at) => `line ${at + 1}`);
+		const rows = (opened: number) => pane({ sections: [late], unchanged: { lines: long, opened: { 0: opened }, reading: null, problem: null, open: ignore } })
+			.match(/<button[^>]*class="diff-gap"[^>]*>.*?<\/button>/g)!
+			.map(row => [row.replace(/<[^>]*>/g, ""), row.includes('disabled=""')]);
+		expect(rows(OPEN_AT_A_TIME)).toEqual([[`Show ${5996 - OPEN_AT_A_TIME} more unchanged lines`, false], ["Show 7 unchanged lines", false]]);
+		expect(rows(MAX_DIFF_LINES - late.hunks[0]!.lines.length)).toEqual([[TOO_MANY_LINES, true], [TOO_MANY_LINES, true]]);
 	});
 
 	test("a diff that cannot be unfolded has no rows", () => {

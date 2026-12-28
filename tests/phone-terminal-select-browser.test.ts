@@ -10,6 +10,9 @@ import type { Repository, Worktree } from "../src/shared/model";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { quietTable } from "./support/phone-page";
 import { phonePageFolder } from "./support/phone-page-build";
+import { PAGE_TIMERS, passTime } from "./support/page-clock";
+import { LONG_PRESS_MS } from "../src/phone/terminal-select";
+import { COPIED_MS } from "../src/phone/use-terminal-selection";
 
 /*
  * Issue 810 end to end: selecting and copying text in the phone's terminal, with real touches in headless Chrome, over
@@ -123,23 +126,22 @@ const RECORD = `
 		const field = document.activeElement;
 		window.commandCopied.push(field && typeof field.value === "string" ? field.value.slice(field.selectionStart, field.selectionEnd) : String(getSelection()));
 	}, true);`;
-/** A secure page's clipboard that takes the text, or refuses it. */
+/** A secure page's clipboard that takes the text. */
 const clipboardTaking = `Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async text => { window.copied.push(text); } } });`;
-const clipboardRefusing = `Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => { throw new DOMException("refused", "NotAllowedError"); } } });`;
 
 const onScreen = (name: string) => phone!.until(`document.querySelector("[data-screen=${name}]")`, `the ${name} screen showed`);
 const shownText = () => phone!.evaluate<string>(`document.querySelector(".xterm-rows")?.textContent ?? ""`);
 const showing = (text: string) => phone!.until(`(document.querySelector(".xterm-rows")?.textContent ?? "").includes(${JSON.stringify(text)})`, `the terminal showed ${text}`);
 
 /** Open the terminal of the agent: pair from the link (named, over plain http), the worktree, the session. */
-async function openTerminal(options: { before?: string; flags?: string[]; sideways?: "big" | "small" } = {}, named?: string): Promise<void> {
+async function openTerminal(options: { before?: string; flags?: string[] } = {}, named?: string): Promise<void> {
 	let { link } = startBridge();
 	if (named !== undefined) {
 		const payload = JSON.parse(Buffer.from(link.split("#")[1]!, "base64url").toString("utf8"));
 		const host = `${named}:${bridge!.port}`;
 		link = `http://${host}/#${Buffer.from(JSON.stringify({ ...payload, endpoint: host })).toString("base64url")}`;
 	}
-	phone = await openPhonePage(link, { before: RECORD + (options.before ?? ""), ...(options.flags === undefined ? {} : { flags: options.flags }) });
+	phone = await openPhonePage(link, { before: PAGE_TIMERS + RECORD + (options.before ?? ""), ...(options.flags === undefined ? {} : { flags: options.flags }) });
 	await onScreen("confirm");
 	await phone.tap(".button-main");
 	await onScreen("workspace");
@@ -151,7 +153,6 @@ async function openTerminal(options: { before?: string; flags?: string[]; sidewa
 	await phone.tap(`[data-session="${agentId}"]`);
 	await onScreen("terminal");
 	await phone.until(`!document.querySelector(".stop").disabled`, "the keys turned on once the session was followed");
-	if (options.sideways !== undefined) await phone.turn("sideways", options.sideways === "small");
 }
 
 interface Point { x: number; y: number }
@@ -183,17 +184,24 @@ async function charAt(word: string, offset = 0): Promise<Point> {
 }
 
 const handlesShown = () => phone!.until(`document.querySelectorAll(".select-handle:not([hidden])").length === 2`, "the two handles showed");
-const noSelection = () => phone!.until(`!document.querySelector(".selection-bar") && document.querySelectorAll(".select-handle:not([hidden])").length === 0`, "the selection ended");
+/** Waits until there is no selection, nor its bar, which after a copy stays to say so for a while of the page's clock. */
+const noSelection = async () => {
+	await passTime(phone!, COPIED_MS);
+	await phone!.until(`!document.querySelector(".selection-bar") && document.querySelectorAll(".select-handle:not([hidden])").length === 0`, "the selection ended");
+};
 const handleCentre = (which: "start" | "end") => phone!.evaluate<Point>(`(() => {
 	const box = document.querySelector('.select-handle[data-handle="${which}"]').getBoundingClientRect();
 	return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
 })()`);
 
-/** A long press on a point, held until the handles show. The finger stays down. */
+/** A long press on a point, held until the handles show, the page's clock moved on rather than waited for. The finger stays down. */
 async function holdOn(point: Point): Promise<void> {
 	await phone!.finger.down(point);
+	await passTime(phone!, LONG_PRESS_MS);
 	await handlesShown();
 }
+
+const forgetCopies = () => phone!.evaluate(`window.copied.length = 0; window.commandCopied.length = 0`);
 
 /** Copy takes what is selected: the texts the clipboard stand-in was given. */
 async function copyNow(): Promise<string[]> {
@@ -206,13 +214,15 @@ const lines = (...text: string[]) => `\x1bc${text.join("\r\n")}\r\n`;
 const typedBefore = () => typed.length;
 
 describe.skipIf(browserPath === null)("selecting text in the phone's terminal", () => {
-	test("a long press selects the word, with handles, over a bar, and Copy copies exactly it and ends the selection", async () => {
+	test("a long press selects the word, with handles, over a bar; a drag on and either handle move its ends, and Copy copies exactly it and ends the selection", async () => {
 		print(lines("alpha bravo-charlie delta", "second line here", "third-line"));
 		await openTerminal({ before: clipboardTaking });
 		await showing("bravo-charlie");
 		const sent = typedBefore();
 
-		await holdOn(await charAt("bravo-charlie", 3));
+		// Held for as long as a long press takes, with the page's clock left alone.
+		await phone!.finger.down(await charAt("bravo-charlie", 3));
+		await handlesShown();
 		// The finger is still down; lifting it must keep the selection.
 		await phone!.finger.up();
 		await handlesShown();
@@ -228,14 +238,9 @@ describe.skipIf(browserPath === null)("selecting text in the phone's terminal", 
 		await noSelection();
 		expect(await phone!.evaluate(`!!document.querySelector(".terminal-foot > div[inert]")`)).toBe(false);
 		expect(typed.length).toBe(sent);
-	});
 
-	test("dragging on without lifting extends the selection, and a handle moves an end, across lines", async () => {
-		print(lines("alpha bravo-charlie delta", "second line here", "third-line"));
-		await openTerminal({ before: clipboardTaking });
-		await showing("bravo-charlie");
-		const sent = typedBefore();
-
+		// Dragging on without lifting extends the selection, and a handle moves an end, across lines.
+		await forgetCopies();
 		await holdOn(await charAt("bravo-charlie", 3));
 		await phone!.finger.move(await charAt("delta", 4));
 		await phone!.finger.up();
@@ -252,57 +257,64 @@ describe.skipIf(browserPath === null)("selecting text in the phone's terminal", 
 		await phone!.finger.move({ x: grab.x + (to.x - from.x), y: grab.y + (to.y - from.y) });
 		await phone!.finger.up();
 		expect(await copyNow()).toEqual(["bravo-charlie delta\nsecond"]);
+
+		// A handle dragged past the other swaps the ends.
+		await forgetCopies();
+		await holdOn(await charAt("bravo-charlie", 3));
+		await phone!.finger.up();
+		const end = await handleCentre("end");
+		const last = await charAt("bravo-charlie", 12);
+		const before = await charAt("alpha", 2);
+		await phone!.finger.down(end);
+		await phone!.finger.move({ x: end.x + (before.x - last.x), y: end.y + (before.y - last.y) });
+		await phone!.finger.up();
+		expect(await copyNow()).toEqual(["pha b"]);
+
+		// A clipboard that refuses the write falls back to the copy command.
+		await noSelection();
+		await forgetCopies();
+		await phone!.evaluate(`navigator.clipboard.writeText = async () => { throw new DOMException("refused", "NotAllowedError"); }`);
+		await holdOn(await charAt("bravo-charlie", 3));
+		await phone!.finger.up();
+		expect(await copyNow()).toEqual(["bravo-charlie"]);
+		expect(await phone!.evaluate(`window.copied.length`)).toBe(0);
+
+		// A still tap on a handle, over the cursor's row where xterm's own field takes the touch, keeps the selection. The
+		// cursor waits at the start of the row under the word, where xterm keeps its field, under the start handle.
+		await noSelection();
+		await phone!.evaluate(`navigator.clipboard.writeText = async text => { window.copied.push(text); }`);
+		await forgetCopies();
+		print(lines("alpha", "bravo-charlie"));
+		await phone!.until(`(document.querySelector(".xterm-rows > div").textContent ?? "").trim() === "alpha"`, "the new lines showed");
+		await holdOn(await charAt("bravo-charlie", 3));
+		await phone!.finger.up();
+		const at = await handleCentre("start");
+		await phone!.finger.down(at);
+		await phone!.finger.up();
+		await Bun.sleep(300);
+		expect(await phone!.evaluate(`document.querySelectorAll(".select-handle:not([hidden])").length`)).toBe(2);
+		expect(await copyNow()).toEqual(["bravo-charlie"]);
 		expect(typed.length).toBe(sent);
 	});
 
-	test("a handle dragged past the other swaps the ends", async () => {
-		print(lines("alpha bravo-charlie delta", "second line here", "third-line"));
-		await openTerminal({ before: clipboardTaking });
-		await showing("bravo-charlie");
-		await holdOn(await charAt("bravo-charlie", 3));
-		await phone!.finger.up();
-		const grab = await handleCentre("start");
-		const from = await charAt("bravo-charlie", 0);
-		const to = await charAt("alpha", 2);
-		await phone!.finger.down(grab);
-		await phone!.finger.move({ x: grab.x + (to.x - from.x), y: grab.y + (to.y - from.y) });
-		await phone!.finger.up();
-		expect(await copyNow()).toEqual(["pha bravo-charlie"]);
-	});
-
-	test("a handle held at the top edge reaches lines above the screen, and the copied text has them", async () => {
-		const numbered = Array.from({ length: 80 }, (_, index) => `line-${String(index + 1).padStart(2, "0")}`);
-		print(lines(...numbered));
-		await openTerminal({ before: clipboardTaking });
-		await showing("line-80");
-		const firstShown = () => phone!.evaluate<string>(`(document.querySelector(".xterm-rows > div").textContent ?? "").trim()`);
-		const first = await firstShown();
-		const above = `line-${String(Number(first.slice(5)) - 1).padStart(2, "0")}`;
-		expect(await shownText()).not.toContain(above);
-
-		await holdOn(await charAt("line-80", 3));
-		await phone!.finger.up();
-		const grab = await handleCentre("start");
-		const edge = await phone!.evaluate<Point>(`(() => { const box = document.querySelector(".terminal-pane").getBoundingClientRect(); return { x: box.left + 8, y: box.top + 6 }; })()`);
-		await phone!.finger.down(grab);
-		await phone!.finger.move(edge);
-		await phone!.until(`(document.querySelector(".xterm-rows")?.textContent ?? "").includes(${JSON.stringify(above)})`, "the scrollback scrolled into view under the finger");
-		await phone!.finger.up();
-		const [copied] = await copyNow();
-		expect(copied).toContain(above);
-		expect(copied).toContain("line-79");
-		expect(copied!.endsWith("line-80")).toBe(true);
-		// The screen is back at the last lines once selecting is over.
-		await noSelection();
-		await showing("line-80");
-	});
-
-	test("output that arrives while the finger is down, and while selected, changes neither the selection nor the copied text, and shows after Cancel", async () => {
+	test("an ordinary swipe or tap starts nothing; output waits while selected; a tap outside ends the selection; more output than is kept is dropped", async () => {
 		print(lines("alpha bravo-charlie delta", "second line here", "third-line"));
 		await openTerminal({ before: clipboardTaking });
 		await showing("bravo-charlie");
 		const sent = typedBefore();
+		await phone!.pullDown(".terminal-pane", 60);
+		await phone!.tap(".terminal-pane");
+		await passTime(phone!, 700);
+		expect(await phone!.evaluate(`[document.querySelectorAll(".select-handle:not([hidden])").length, !!document.querySelector(".selection-bar")]`)).toEqual([0, false]);
+		// A finger that rests but drifts past the slop is a pan, not a press.
+		const at = await charAt("second", 1);
+		await phone!.finger.down(at);
+		await phone!.finger.move({ x: at.x + 30, y: at.y });
+		await passTime(phone!, 700);
+		await phone!.finger.up();
+		expect(await phone!.evaluate(`[document.querySelectorAll(".select-handle:not([hidden])").length, !!document.querySelector(".selection-bar")]`)).toEqual([0, false]);
 
+		// Output that arrives while the finger is down, and while selected, changes neither the selection nor the copied text.
 		await holdOn(await charAt("bravo-charlie", 3));
 		// Finger down: a full-screen redraw with cursor moves, and a reset.
 		print("\x1b[2J\x1b[H\x1b[3;5HREDRAWN-A\x1b[1;1Hnew top row\x1b[10;1Hmore");
@@ -334,14 +346,12 @@ describe.skipIf(browserPath === null)("selecting text in the phone's terminal", 
 		await Bun.sleep(300);
 		expect(await copyNow()).toEqual(["two-words"]);
 		await showing("more output");
-		expect(typed.length).toBe(sent);
-	});
 
-	test("a tap on the terminal outside the handles ends the selection, and a new long press starts a new one", async () => {
+		// A tap on the terminal outside the handles ends the selection, and a new long press starts a new one.
+		await noSelection();
+		await forgetCopies();
 		print(lines("alpha bravo-charlie delta", "second line here", "third-line"));
-		await openTerminal({ before: clipboardTaking });
-		await showing("bravo-charlie");
-		const sent = typedBefore();
+		await showing("third-line");
 		await holdOn(await charAt("bravo-charlie", 3));
 		await phone!.finger.up();
 		// A tap high in the pane's right-hand side, away from the text and the handles.
@@ -355,33 +365,70 @@ describe.skipIf(browserPath === null)("selecting text in the phone's terminal", 
 		await phone!.finger.up();
 		// While "second" is selected, a long press on another row, clear of the handles, selects that word instead.
 		await phone!.finger.down(await charAt("alpha", 1));
-		await Bun.sleep(700);
+		await passTime(phone!, 700);
 		await phone!.finger.up();
 		await handlesShown();
 		expect(await copyNow()).toEqual(["alpha"]);
-		expect(typed.length).toBe(sent);
-	});
 
-	test("an ordinary swipe or tap starts nothing and types nothing", async () => {
+		// More output than the screen keeps while text is selected is dropped, and the latest line shows after Cancel.
+		await noSelection();
 		print(lines("alpha bravo-charlie delta", "second line here"));
-		await openTerminal({ before: clipboardTaking });
 		await showing("bravo-charlie");
-		const sent = typedBefore();
-		await phone!.pullDown(".terminal-pane", 60);
-		await phone!.tap(".terminal-pane");
-		await Bun.sleep(700);
-		expect(await phone!.evaluate(`[document.querySelectorAll(".select-handle:not([hidden])").length, !!document.querySelector(".selection-bar")]`)).toEqual([0, false]);
-		// A finger that rests but drifts past the slop is a pan, not a press.
-		const at = await charAt("second", 1);
-		await phone!.finger.down(at);
-		await phone!.finger.move({ x: at.x + 30, y: at.y });
-		await Bun.sleep(700);
+		await holdOn(await charAt("bravo-charlie", 3));
 		await phone!.finger.up();
-		expect(await phone!.evaluate(`[document.querySelectorAll(".select-handle:not([hidden])").length, !!document.querySelector(".selection-bar")]`)).toEqual([0, false]);
+		const chunk = `${"x".repeat(65_534)}\r\n`;
+		for (let part = 0; part < 70; part += 1) print(chunk);
+		print("LATEST-LINE-AFTER-THE-FLOOD\r\n");
+		await Bun.sleep(1500);
+		expect(await shownText()).toContain("bravo-charlie");
+		await phone!.tap(`.selection-bar [data-action="cancel"]`);
+		await noSelection();
+		await showing("LATEST-LINE-AFTER-THE-FLOOD");
 		expect(typed.length).toBe(sent);
 	});
 
-	test("over plain http the copy command copies the text, and Copy says so", async () => {
+	test("a handle held at the top edge reaches lines above the screen; a long press inside the edge zone, dragged along the row, scrolls nothing", async () => {
+		const numbered = Array.from({ length: 80 }, (_, index) => `line-${String(index + 1).padStart(2, "0")}`);
+		print(lines(...numbered));
+		await openTerminal({ before: clipboardTaking });
+		await showing("line-80");
+		const firstShown = () => phone!.evaluate<string>(`(document.querySelector(".xterm-rows > div").textContent ?? "").trim()`);
+		const first = await firstShown();
+		const above = `line-${String(Number(first.slice(5)) - 1).padStart(2, "0")}`;
+		expect(await shownText()).not.toContain(above);
+
+		await holdOn(await charAt("line-80", 3));
+		await phone!.finger.up();
+		const grab = await handleCentre("start");
+		const edge = await phone!.evaluate<Point>(`(() => { const box = document.querySelector(".terminal-pane").getBoundingClientRect(); return { x: box.left + 8, y: box.top + 6 }; })()`);
+		await phone!.finger.down(grab);
+		await phone!.finger.move(edge);
+		await phone!.until(`(document.querySelector(".xterm-rows")?.textContent ?? "").includes(${JSON.stringify(above)})`, "the scrollback scrolled into view under the finger");
+		await phone!.finger.up();
+		const [copied] = await copyNow();
+		expect(copied).toContain(above);
+		expect(copied).toContain("line-79");
+		expect(copied!.endsWith("line-80")).toBe(true);
+		// The screen is back at the last lines once selecting is over.
+		await noSelection();
+		await showing("line-80");
+
+		await forgetCopies();
+		const view = () => phone!.evaluate<string>(`JSON.stringify([document.querySelector(".xterm-rows > div").textContent.trim(), document.querySelector(".terminal-pane").scrollTop])`);
+		const before = await view();
+		const top = JSON.parse(before)[0] as string;
+		const row = await charAt(top, 2);
+		await holdOn(row);
+		await phone!.finger.move({ x: row.x + 20, y: row.y });
+		await phone!.finger.move({ x: row.x + 120, y: row.y + 1 });
+		// The edge scrolls by an interval, which the page's clock does not move: several of its steps are waited for.
+		await Bun.sleep(300);
+		await phone!.finger.up();
+		expect(await view()).toBe(before);
+		expect(await copyNow()).toEqual([top]);
+	});
+
+	test("over plain http the copy command copies the text, and when the browser blocks that it shows in a box to copy by hand", async () => {
 		print(lines("alpha bravo-charlie delta", "second line here"));
 		await openTerminal({ flags: ["--host-resolver-rules=MAP timber.test 127.0.0.1"] }, "timber.test");
 		expect(await phone!.evaluate(`[isSecureContext, typeof navigator.clipboard]`)).toEqual([false, "undefined"]);
@@ -392,22 +439,8 @@ describe.skipIf(browserPath === null)("selecting text in the phone's terminal", 
 		await noSelection();
 		// The field it copied from is gone, and the page has no field in focus.
 		expect(await phone!.evaluate(`document.querySelectorAll("textarea").length - document.querySelectorAll(".xterm-helper-textarea, #terminal-typing").length`)).toBe(0);
-	});
 
-	test("a clipboard that refuses the write falls back to the copy command", async () => {
-		print(lines("alpha bravo-charlie delta"));
-		await openTerminal({ before: clipboardRefusing });
-		await showing("bravo-charlie");
-		await holdOn(await charAt("bravo-charlie", 3));
-		await phone!.finger.up();
-		expect(await copyNow()).toEqual(["bravo-charlie"]);
-		expect(await phone!.evaluate(`window.copied.length`)).toBe(0);
-	});
-
-	test("when the browser blocks copying the text shows in a box to copy by hand, and Close ends the selection", async () => {
-		print(lines("alpha bravo-charlie delta", "second line here"));
-		await openTerminal({ before: "document.execCommand = () => false;", flags: ["--host-resolver-rules=MAP timber.test 127.0.0.1"] }, "timber.test");
-		await showing("bravo-charlie");
+		await phone!.evaluate(`document.execCommand = () => false`);
 		await holdOn(await charAt("bravo-charlie", 3));
 		await phone!.finger.up();
 		await phone!.tap(`.selection-bar [data-action="copy"]`);
@@ -422,7 +455,7 @@ describe.skipIf(browserPath === null)("selecting text in the phone's terminal", 
 		await noSelection();
 	});
 
-	test("the handles stay at the edges of the drawn selection when the phone turns, and turns back", async () => {
+	test("the handles stay at the edges of the drawn selection when the phone turns, and the bar fits sideways at 844 by 390 and 568 by 320", async () => {
 		print(lines("alpha bravo-charlie delta", "second line here"));
 		await openTerminal({ before: clipboardTaking });
 		await showing("bravo-charlie");
@@ -449,54 +482,33 @@ describe.skipIf(browserPath === null)("selecting text in the phone's terminal", 
 		await Bun.sleep(300);
 		await fits();
 		expect(await copyNow()).toEqual(["bravo-charlie"]);
-	});
 
-	test("a still tap on a handle, over the cursor's row where xterm's own field takes the touch, keeps the selection and Copy still copies it", async () => {
-		// The cursor waits at the start of the row under the word, where xterm keeps its field, under the start handle.
-		print(lines("alpha", "bravo-charlie"));
-		await openTerminal({ before: clipboardTaking });
-		await showing("bravo-charlie");
-		await holdOn(await charAt("bravo-charlie", 3));
-		await phone!.finger.up();
-		const at = await handleCentre("start");
-		await phone!.finger.down(at);
-		await phone!.finger.up();
-		await Bun.sleep(300);
-		expect(await phone!.evaluate(`document.querySelectorAll(".select-handle:not([hidden])").length`)).toBe(2);
-		expect(await copyNow()).toEqual(["bravo-charlie"]);
-	});
-
-	test("a long press on the first row, inside the edge zone, dragged along the row scrolls nothing and copies only that row", async () => {
-		print(lines(...Array.from({ length: 80 }, (_, index) => `line-${String(index + 1).padStart(2, "0")}`)));
-		await openTerminal({ before: clipboardTaking });
-		await showing("line-80");
-		const view = () => phone!.evaluate<string>(`JSON.stringify([document.querySelector(".xterm-rows > div").textContent.trim(), document.querySelector(".terminal-pane").scrollTop])`);
-		const before = await view();
-		const first = JSON.parse(before)[0] as string;
-		const row = await charAt(first, 2);
-		await holdOn(row);
-		await phone!.finger.move({ x: row.x + 20, y: row.y });
-		await phone!.finger.move({ x: row.x + 120, y: row.y + 1 });
-		await Bun.sleep(700);
-		await phone!.finger.up();
-		expect(await view()).toBe(before);
-		expect(await copyNow()).toEqual([first]);
-	});
-
-	test("more output than the screen keeps while text is selected is dropped, and the latest line shows after Cancel", async () => {
-		print(lines("alpha bravo-charlie delta", "second line here"));
-		await openTerminal({ before: clipboardTaking });
-		await showing("bravo-charlie");
-		await holdOn(await charAt("bravo-charlie", 3));
-		await phone!.finger.up();
-		const chunk = `${"x".repeat(65_534)}\r\n`;
-		for (let part = 0; part < 70; part += 1) print(chunk);
-		print("LATEST-LINE-AFTER-THE-FLOOD\r\n");
-		await Bun.sleep(1500);
-		expect(await shownText()).toContain("bravo-charlie");
-		await phone!.tap(`.selection-bar [data-action="cancel"]`);
-		await noSelection();
-		await showing("LATEST-LINE-AFTER-THE-FLOOD");
+		// The bar fits sideways on both phones, and the terminal above it does not move.
+		for (const size of ["big", "small"] as const) {
+			await noSelection();
+			await forgetCopies();
+			await phone!.turn("sideways", size === "small");
+			const paneBefore = await phone!.evaluate(`JSON.stringify(document.querySelector(".terminal-pane").getBoundingClientRect())`);
+			await holdOn(await charAt("bravo-charlie", 3));
+			await phone!.finger.up();
+			expect(await phone!.evaluate(`JSON.stringify(document.querySelector(".terminal-pane").getBoundingClientRect())`)).toBe(paneBefore);
+			const fit = await phone!.evaluate<{ inside: boolean; tall: boolean; noteFits: boolean; clearOfInsets: boolean; opaque: boolean }>(`(() => {
+				const bar = document.querySelector(".selection-bar").getBoundingClientRect();
+				const parts = [...document.querySelectorAll(".selection-bar > *")].map(part => part.getBoundingClientRect());
+				const buttons = [...document.querySelectorAll(".selection-bar button")];
+				const note = document.querySelector(".selection-note");
+				const insets = size => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(size)) || 0;
+				return {
+					inside: bar.left >= 0 && bar.right <= innerWidth && bar.bottom <= innerHeight && parts.every(box => box.left >= bar.left && box.right <= bar.right + 0.5 && box.top >= bar.top - 0.5 && box.bottom <= bar.bottom + 0.5),
+					tall: buttons.length === 2 && buttons.every(button => button.getBoundingClientRect().height >= 44),
+					noteFits: note.scrollWidth <= note.clientWidth + 1 && note.scrollHeight <= note.clientHeight + 1,
+					clearOfInsets: parts.every(box => box.left >= ${size === "big" ? 47 : 0} - 0.5 && box.right <= innerWidth - ${size === "big" ? 47 : 0} + 0.5),
+					opaque: getComputedStyle(document.querySelector(".selection-bar")).backgroundColor !== "rgba(0, 0, 0, 0)",
+				};
+			})()`);
+			expect(fit).toEqual({ inside: true, tall: true, noteFits: true, clearOfInsets: true, opaque: true });
+			expect(await copyNow()).toEqual(["bravo-charlie"]);
+		}
 	});
 
 	test("a full-screen program, on the alternate screen with mouse tracking where xterm turns its own selection off, can still be selected and copied", async () => {
@@ -528,32 +540,4 @@ describe.skipIf(browserPath === null)("selecting text in the phone's terminal", 
 			print("\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?1049l");
 		}
 	});
-
-	for (const size of ["big", "small"] as const) {
-		test(`the bar fits sideways at ${size === "big" ? "844 by 390" : "568 by 320"}, and the terminal above it does not move`, async () => {
-			print(lines("alpha bravo-charlie delta", "second line here"));
-			await openTerminal({ before: clipboardTaking, sideways: size });
-			await showing("bravo-charlie");
-			const paneBefore = await phone!.evaluate(`JSON.stringify(document.querySelector(".terminal-pane").getBoundingClientRect())`);
-			await holdOn(await charAt("bravo-charlie", 3));
-			await phone!.finger.up();
-			expect(await phone!.evaluate(`JSON.stringify(document.querySelector(".terminal-pane").getBoundingClientRect())`)).toBe(paneBefore);
-			const fit = await phone!.evaluate<{ inside: boolean; tall: boolean; noteFits: boolean; clearOfInsets: boolean; opaque: boolean }>(`(() => {
-				const bar = document.querySelector(".selection-bar").getBoundingClientRect();
-				const parts = [...document.querySelectorAll(".selection-bar > *")].map(part => part.getBoundingClientRect());
-				const buttons = [...document.querySelectorAll(".selection-bar button")];
-				const note = document.querySelector(".selection-note");
-				const insets = size => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(size)) || 0;
-				return {
-					inside: bar.left >= 0 && bar.right <= innerWidth && bar.bottom <= innerHeight && parts.every(box => box.left >= bar.left && box.right <= bar.right + 0.5 && box.top >= bar.top - 0.5 && box.bottom <= bar.bottom + 0.5),
-					tall: buttons.length === 2 && buttons.every(button => button.getBoundingClientRect().height >= 44),
-					noteFits: note.scrollWidth <= note.clientWidth + 1 && note.scrollHeight <= note.clientHeight + 1,
-					clearOfInsets: parts.every(box => box.left >= ${size === "big" ? 47 : 0} - 0.5 && box.right <= innerWidth - ${size === "big" ? 47 : 0} + 0.5),
-					opaque: getComputedStyle(document.querySelector(".selection-bar")).backgroundColor !== "rgba(0, 0, 0, 0)",
-				};
-			})()`);
-			expect(fit).toEqual({ inside: true, tall: true, noteFits: true, clearOfInsets: true, opaque: true });
-			expect(await copyNow()).toEqual(["bravo-charlie"]);
-		});
-	}
 });
