@@ -55,6 +55,8 @@ cases are not skipped and pass, so that account may make symbolic links.
   failures were cases over their 60 seconds, one in `tests/done.test.ts` and
   one in the contract's dispatch suite. Each passes when run again with fewer
   files beside it, so both got a longer limit on Windows.
+- The second `git push`, with those limits: the hook passed. `check:audit` had
+  10094 pass, 1289 skip, 0 fail in 858 seconds, and no Fallow finding.
 
 ## Not covered
 
