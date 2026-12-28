@@ -78,7 +78,7 @@ describe("the graph's words and colors (issue 836)", () => {
 		expect(graphReadKey({ scope: "branch", ref: null }, repository.worktrees, 1, 1)).not.toBe(key);
 	});
 
-	test("the trial sections say a branch's sync and a size in short", () => {
+	test("the sections under the graph say a branch's sync and a size in short", () => {
 		expect(shortSync(null)).toBe("");
 		expect(shortSync({ kind: "unpublished" })).toBe("local");
 		expect(shortSync({ kind: "gone", upstream: "origin/x" })).toBe("gone");

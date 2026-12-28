@@ -50,7 +50,7 @@ import { MERGING, OVERLAPPING, SCENE, type Scene, makeScene, removeScene, sceneF
 export type ContractEngine = Pick<Engine,
 	| "listRepositories" | "loadRepository" | "listBranches" | "readFileChanges" | "readFileDiff" | "readFileOverlaps" | "stageFiles" | "unstageFiles"
 	| "resolveConflict" | "finishOperation" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff"
-	| "readTrialSections" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "saveTerminalRecording" | "closeTerminal" | "answerTerminal" | "planWithOrchestrator" | "listSleepingSessions" | "listSleepingWorktrees" | "readSleepingSaved" | "wakeSession"
+	| "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "saveTerminalRecording" | "closeTerminal" | "answerTerminal" | "planWithOrchestrator" | "listSleepingSessions" | "listSleepingWorktrees" | "readSleepingSaved" | "wakeSession"
 	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "readMergedName" | "readPlanLimits" | "changeDispatchQueue"
 	| "savePreferences" | "readDispatchAgents" | "listArenaModels" | "listArenaTools" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys"
 	| "readBackups" | "deleteBackup" | "readCrewQuestions" | "answerCrewQuestion" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readOrchestratorSwitch" | "changeOrchestrator" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard"
@@ -303,8 +303,8 @@ export interface HeardTerminalChanges {
  * src/bun/index.ts builds them (src/bun/engine-parts.ts), answered by the one
  * built handler set (`createEngineCore`). The window's build, or a phone's
  * (`by: "phone"`), which answers the requests a phone may ask from the phone's
- * build and the three it may not (`readTrialSections`, `renameTerminal`,
- * `shareBotOverview`) from the window's: the suites call `Engine`'s signatures,
+ * build and those it may not (`WINDOW_ONLY`, such as
+ * `renameTerminal`) from the window's: the suites call `Engine`'s signatures,
  * so a phone's params checks (src/shared/phone/) are tests/phone-bridge.test.ts's.
  * Left out here: the repository watch and the listing pace of the recent
  * listings, so `findKnown` always reads again and the kept-listing path of issue
@@ -530,7 +530,7 @@ const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
 const noTracker = async () => ({ ok: false as const, unsupported: false as const, message: "The scene has no tracker." });
 
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "changeCrewWorkers", "readFollowUps", "changeFollowUp", "readWorkerLimits", "changeWorkerLimit", "readSleepingSaved", "readOrchestratorSwitch", "changeOrchestrator", "readReviewLoops", "changeReviewLoop", "readScorecard", "clearScorecard"] as const;
+const WINDOW_ONLY = ["readLocalBranches", "readStashes", "readRepositoryCounts", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "changeCrewWorkers", "readFollowUps", "changeFollowUp", "readWorkerLimits", "changeWorkerLimit", "readSleepingSaved", "readOrchestratorSwitch", "changeOrchestrator", "readReviewLoops", "changeReviewLoop", "readScorecard", "clearScorecard"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;

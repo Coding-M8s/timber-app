@@ -138,7 +138,8 @@ import type { FileJump, JumpPlace } from "../jump-history";
 import { unlistedDropped } from "./changes-read";
 import { createChangesView } from "./changes-view";
 import { createReviewTabs } from "./review-tabs";
-import { CHANGES_SECTIONS, type ChangesSection } from "../changes-sections-format";
+import type { ChangesSection } from "../../shared/changes-sections";
+import { CHANGES_SECTIONS } from "../changes-sections-format";
 import { type CommitGraphStore, createCommitGraph } from "./commit-graph";
 import { createReviewLinks } from "./review-links";
 import type { ReviewLinkPlace, ReviewLinkResolution } from "../review-link-format";
@@ -3199,7 +3200,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (patch) update(patch);
 	}
 
-	// The Changes view's commit graph, its trial sections, and the commits' diff tabs (issue 836).
+	// The Changes view's commit graph, the sections under it, and the commits' diff tabs (issue 836).
 	const commitGraph = createCommitGraph({
 		showGraph: () => void setChangesSectionShown("graph", true),
 		engine,

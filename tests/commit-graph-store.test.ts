@@ -29,7 +29,7 @@ async function firstPage(store: Awaited<ReturnType<typeof started>>["store"]) {
 }
 
 describe("the commit graph in the store (issue 836)", () => {
-	test("the graph starts open on This branch, and the trial sections folded; both are kept as chosen", async () => {
+	test("the graph starts open on This branch, and the sections under it folded; both are kept as chosen", async () => {
 		const { store } = await started();
 		expect(store.getState().graphChoices[FEATURE.id]).toBeUndefined();
 		expect(sectionFolded(store.getState().layout, "graph")).toBe(false);
@@ -94,7 +94,8 @@ describe("the commit graph in the store (issue 836)", () => {
 		const asked = engine.historyRequests().length;
 		expect(await store.readHistory("gone", BRANCH_GRAPH, null, 0)).toMatchObject({ outcome: "not-listed" });
 		expect(await store.readCommitFiles("gone", "a".repeat(40))).toMatchObject({ outcome: "not-listed" });
-		expect((await store.readTrialSections("gone")).sections).toMatchObject({ outcome: "not-listed" });
+		for (const read of [store.readLocalBranches("gone"), store.readStashes("gone"), store.readRemotes("gone"), store.readRepositoryCounts("gone")]) expect(await read).toMatchObject({ outcome: "not-listed" });
+		expect(engine.factsRequests()).toEqual([]);
 		expect(engine.historyRequests()).toHaveLength(asked);
 	});
 
@@ -166,14 +167,22 @@ describe("the commit graph in the store (issue 836)", () => {
 		expect(shownDoc(store.getState(), FEATURE.id)).toBeNull();
 	});
 
-	test("the trial sections read the branches, stashes, counts, and remotes", async () => {
-		const { store } = await started();
-		const { sections, remotes } = await store.readTrialSections(FEATURE.id);
-		expect(sections.outcome).toBe("read");
-		if (sections.outcome !== "read") return;
-		expect(sections.branches.map(branch => branch.name)).toContain(FEATURE.branch!);
-		expect(sections.stashes.length).toBeGreaterThan(0);
-		expect(sections.counts.localBranches).toBe(sections.branches.length);
-		expect(Array.isArray(remotes)).toBe(true);
+	test("Branches, Stashes, Remotes, and Repository are each read by themselves", async () => {
+		const { engine, store } = await started();
+		const branches = await store.readLocalBranches(FEATURE.id);
+		if (branches.outcome !== "read") throw new Error(branches.message);
+		expect(branches.branches.map(branch => branch.name)).toContain(FEATURE.branch!);
+		expect(engine.factsRequests()).toEqual(["readLocalBranches"]);
+		const stashes = await store.readStashes(FEATURE.id);
+		expect(stashes.outcome === "read" && stashes.stashes.length).toBeGreaterThan(0);
+		expect(await store.readRepositoryCounts(FEATURE.id)).toMatchObject({ outcome: "read", counts: { localBranches: branches.branches.length } });
+		expect(await store.readRemotes(FEATURE.id)).toMatchObject({ outcome: "read", remotes: expect.any(Array) });
+		expect(engine.factsRequests()).toEqual(["readLocalBranches", "readStashes", "readRepositoryCounts"]);
+	});
+
+	test("remotes that could not be read say why, not that there are none", async () => {
+		const { engine, store } = await started();
+		engine.listRemotes = async () => { throw new Error("Git is missing"); };
+		expect(await store.readRemotes(FEATURE.id)).toEqual({ outcome: "failed", message: expect.stringContaining("Git is missing") });
 	});
 });

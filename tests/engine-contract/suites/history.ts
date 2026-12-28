@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { CommitHistoryRequest, CommitHistoryResult, CommitRef } from "../../../src/shared/commit-history";
 import type { CommitFileDiffResult } from "../../../src/shared/commit-history";
-import type { TrialSectionsResult } from "../../../src/shared/trial-sections";
 import { type EngineFactory, onScene } from "../engines";
 import { SCENE } from "../scene";
 
@@ -19,14 +18,7 @@ function diffPart(result: CommitFileDiffResult) {
 	return { outcome: result.outcome, lines: result.diff.kind === "text" ? result.diff.sections.flatMap(section => section.hunks.flatMap(hunk => hunk.lines.map(line => `${line.kind} ${line.text}`))) : result.diff.kind };
 }
 
-/** The trial sections without what depends on the disk and the clock: the size, the fetch time, and the commit times. */
-function trialPart(result: TrialSectionsResult) {
-	if (result.outcome !== "read") return { outcome: result.outcome };
-	const { localBranches, remoteBranches, tags } = result.counts;
-	return { outcome: result.outcome, branches: result.branches.map(branch => branch.name).sort(), stashes: result.stashes, counts: { localBranches, remoteBranches, tags } };
-}
-
-/** The Changes view's commit graph and trial sections (issue 836): `readCommitHistory`, `readCommitFiles`, `readCommitFileDiff`, and `readTrialSections`. */
+/** The Changes view's commit graph and the sections under it (issue 836): `readCommitHistory`, `readCommitFiles`, `readCommitFileDiff`, `readLocalBranches`, `readStashes`, and `readRepositoryCounts`. */
 export function historySuite(engineName: string, factory: EngineFactory): void {
 	describe(`${engineName}: history`, () => {
 		const { scene, engine, readOnly } = onScene(factory);
@@ -61,10 +53,13 @@ export function historySuite(engineName: string, factory: EngineFactory): void {
 			expect(diffPart(diff)).toEqual({ outcome: "read", lines: ["added one"] });
 		});
 
-		test("readTrialSections lists every branch, no stash, and the counts", async () => {
-			const read = await readOnly(() => engine().readTrialSections({ repository: scene().primary, worktree: scene().linked }));
-			expect(trialPart(read)).toEqual({ outcome: "read", branches: [...SCENE.branches].sort(), stashes: [], counts: { localBranches: 3, remoteBranches: 0, tags: 0 } });
-			expect(trialPart(await engine().readTrialSections({ repository: scene().unlisted, worktree: scene().unlisted }))).toEqual({ outcome: "not-listed" });
+		test("readLocalBranches lists every branch, readStashes no stash, and readRepositoryCounts the counts", async () => {
+			const place = { repository: scene().primary, worktree: scene().linked };
+			const branches = await readOnly(() => engine().readLocalBranches(place));
+			expect(branches.outcome === "read" && branches.branches.map(branch => branch.name).sort()).toEqual([...SCENE.branches].sort());
+			expect(await readOnly(() => engine().readStashes(place))).toEqual({ outcome: "read", stashes: [] });
+			// The size and the last fetch depend on the disk and the clock.
+			expect(await readOnly(() => engine().readRepositoryCounts(place))).toMatchObject({ outcome: "read", counts: { localBranches: 3, remoteBranches: 0, tags: 0 } });
 		});
 	});
 }

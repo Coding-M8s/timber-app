@@ -1,4 +1,4 @@
-import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, createContext, useContext, useEffect } from "react";
+import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, createContext, useContext, useEffect } from "react";
 import { MAX_CHOPS_WIDTH, MIN_CHOPS_WIDTH, type SidePanelView } from "../../shared/layout";
 import type { SidePanelSide } from "../../shared/preferences";
 import { CHOPS_PANEL_ID } from "../chops-panel-format";
@@ -209,6 +209,8 @@ export interface SidePanelShellProps {
 	className: string;
 	/** Extra classes on the body. */
 	bodyClassName?: string;
+	/** What the view's own styles ask of the panel, such as how many sections its footer holds. */
+	style?: CSSProperties;
 	titleId: string;
 	/** What the view is about, in muted text after the title, cut with an ellipsis: the worktree or the repository. */
 	context?: string | null;
@@ -267,7 +269,7 @@ function OverlayNote() {
  * rail, with a shadow and a line that says so; Escape, a press outside it,
  * Close, or its rail button hides it then.
  */
-export function SidePanelShell({ view, className, bodyClassName, titleId, context, actions, closeLabel, toolbar, pinned, footer, onBodyScroll, extra, children }: SidePanelShellProps) {
+export function SidePanelShell({ view, className, bodyClassName, style, titleId, context, actions, closeLabel, toolbar, pinned, footer, onBodyScroll, extra, children }: SidePanelShellProps) {
 	const store = useStore();
 	const { side, overlay } = useContext(SidePanelPlace);
 	useOverlayDismiss(store, overlay);
@@ -278,7 +280,7 @@ export function SidePanelShell({ view, className, bodyClassName, titleId, contex
 		hideSidePanel(store);
 	};
 	return (
-		<aside id={CHOPS_PANEL_ID} className={classes} data-view={view} aria-labelledby={titleId} tabIndex={-1} onKeyDown={onKeyDown}>
+		<aside id={CHOPS_PANEL_ID} className={classes} style={style} data-view={view} aria-labelledby={titleId} tabIndex={-1} onKeyDown={onKeyDown}>
 			<SidePanelHead view={view} titleId={titleId} context={context} actions={actions} closeLabel={closeLabel} onClose={() => hideSidePanel(store)} />
 			{overlay && <OverlayNote />}
 			<SidePanelParts toolbar={toolbar} pinned={pinned} bodyClassName={bodyClassName} footer={footer} onBodyScroll={onBodyScroll}>{children}</SidePanelParts>

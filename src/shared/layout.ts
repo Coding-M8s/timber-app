@@ -8,7 +8,7 @@ import { type RecentFileEntries, recentFilesFrom, withRecentFile } from "./recen
 import { type SidebarFilters, noSidebarFilters, readSidebarFilters, sameSidebarFilters } from "./sidebar-filters";
 import { isMilestoneFilter } from "./issue-milestones";
 import type { IssueTracker } from "./model";
-import { TRIAL_SECTIONS, type TrialSection } from "./trial-sections";
+import { CHANGES_SECTION_ORDER, type ChangesSection } from "./changes-sections";
 
 /**
  * How the person arranged the window: the part of the layout that is
@@ -124,9 +124,9 @@ export interface Layout {
 	recentFiles: RecentFileEntries;
 }
 
-/** A part of the Changes view that folds: the graph or a trial section. */
-export type FoldingSection = "graph" | TrialSection;
-const FOLDING_SECTIONS: readonly FoldingSection[] = ["graph", ...TRIAL_SECTIONS];
+/** A section of the Changes view whose fold is kept: every one but Review. */
+export type FoldingSection = Exclude<ChangesSection, "review">;
+const FOLDING_SECTIONS = CHANGES_SECTION_ORDER.filter(section => section !== "review");
 
 /**
  * A milestone picked on the issues board: its tracker, Timber's ID for
@@ -429,7 +429,7 @@ export function sameLayout(one: Layout, other: Layout): boolean {
 		&& sameRecentFiles(one.recentFiles, other.recentFiles);
 }
 
-/** Whether a part of the Changes view shows only its heading: the graph starts open, and the trial sections folded, so they read nothing until opened. */
+/** Whether a part of the Changes view shows only its heading: the graph starts open, and the others folded, so they read nothing until opened. */
 export function sectionFolded(layout: Pick<Layout, "foldedSections">, section: FoldingSection): boolean {
 	return layout.foldedSections[section] ?? section !== "graph";
 }

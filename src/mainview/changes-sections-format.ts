@@ -1,52 +1,34 @@
 /**
  * The sections at the foot of the Changes view that a person can hide
- * (issue 1110): what each is called, the preference that keeps the choice,
- * and the list both menus draw. Pure, so it is tested without a window. A
- * section kept later, such as a trial one, is one more row here with its
- * preference.
+ * (issues 1110 and 1215): what each is called, the preference that keeps the
+ * choice, and the list the view's ⋯ menu and the headings' menu draw. Their
+ * order is `CHANGES_SECTION_ORDER`. Pure, so it is tested without a window.
  */
+import { CHANGES_SECTION_ORDER, type ChangesSection } from "../shared/changes-sections";
 import { GRAPH_TITLE } from "./commit-graph-format";
 import { describeNoteCount } from "./review-format";
 import type { AppState } from "./store/state";
-
-export type ChangesSection = "graph" | "review";
 
 export const REVIEW_TITLE = "Review";
 
 interface ChangesSectionText {
 	/** The section's heading, and its entry in the menus. */
 	title: string;
-	preference: "changesGraph" | "changesReview";
-	/** Its switch in Settings, Layout, Changes. */
-	label: string;
-	hint: string;
-	/** Other words the Settings search finds the switch by. */
-	keywords: readonly string[];
+	preference: "changesGraph" | "changesBranches" | "changesStashes" | "changesRemotes" | "changesRepository" | "changesReview";
 }
 
 export const CHANGES_SECTIONS: Readonly<Record<ChangesSection, ChangesSectionText>> = {
-	graph: {
-		title: GRAPH_TITLE,
-		preference: "changesGraph",
-		label: "Show Graph",
-		hint: "The worktree's commits, under the changed files. Hidden, it reads nothing from Git. Also in the Changes view's ⋯ menu. Applied at once.",
-		keywords: ["commit graph", "history"],
-	},
-	review: {
-		title: REVIEW_TITLE,
-		preference: "changesReview",
-		label: "Show Review",
-		hint: "Your review notes and Send review, under the changed files. Hiding it deletes no notes. Also in the Changes view's ⋯ menu. Applied at once.",
-		keywords: ["review notes", "send review"],
-	},
+	graph: { title: GRAPH_TITLE, preference: "changesGraph" },
+	branches: { title: "Branches", preference: "changesBranches" },
+	stashes: { title: "Stashes", preference: "changesStashes" },
+	remotes: { title: "Remotes", preference: "changesRemotes" },
+	repository: { title: "Repository", preference: "changesRepository" },
+	review: { title: REVIEW_TITLE, preference: "changesReview" },
 };
-
-/** The sections, top to bottom as the Changes view shows them. */
-export const CHANGES_SECTION_ORDER = Object.keys(CHANGES_SECTIONS) as ChangesSection[];
 
 type SectionsState = Pick<AppState, "preferences" | "preferencesAtStart">;
 
-/** Whether the Changes view shows a section. None before the saved preferences were read, so a hidden Graph never reads Git as the app starts. */
+/** Whether the Changes view shows a section. None before the saved preferences were read, so a hidden section never reads Git as the app starts. */
 export function changesSectionShown(state: SectionsState, section: ChangesSection): boolean {
 	return state.preferencesAtStart !== null && state.preferences[CHANGES_SECTIONS[section].preference];
 }
@@ -64,7 +46,7 @@ export interface ChangesSectionEntry {
 	count?: MenuCount;
 }
 
-/** The list in the Changes view's ⋯ menu and in the menu of either heading. A hidden Review says how many notes it holds. */
+/** The list in the Changes view's ⋯ menu and in the menu of each heading. A hidden Review says how many notes it holds. */
 export function changesSectionEntries(state: SectionsState, notes: number): ChangesSectionEntry[] {
 	return CHANGES_SECTION_ORDER.map(id => {
 		const checked = changesSectionShown(state, id);

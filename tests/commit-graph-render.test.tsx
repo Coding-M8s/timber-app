@@ -7,14 +7,13 @@ import { StoreProvider } from "../src/mainview/store/react";
 import { type GraphContext, refColorFor } from "../src/mainview/commit-graph-format";
 import { NO_PAGES, pagesAfter } from "../src/mainview/commit-graph-pages";
 import { GraphList, graphNote, type Opened, type RowParts } from "../src/mainview/components/CommitGraph";
-import { type Read, sectionBody } from "../src/mainview/components/TrialSections";
+import { type FactsAnswer, factsBody, readFacts } from "../src/mainview/components/FactsSection";
 import { CommitDiffLines } from "../src/mainview/components/CommitDiffTab";
-import { TRIAL_SECTIONS } from "../src/shared/trial-sections";
 import { emptySidebarTags } from "../src/shared/worktree-tags";
 
 /**
  * The commit graph's parts drawn once, without a window (issue 836): the
- * rows with an opened commit, the trial sections' bodies, and a commit
+ * rows with an opened commit, the bodies of the sections under it, and a commit
  * diff's lines. The browser test clicks through them; this one checks what
  * each draws for every answer it can be given.
  */
@@ -131,24 +130,27 @@ describe("the commit graph's note, drawn", () => {
 	});
 });
 
-describe("the trial sections' bodies, drawn", () => {
-	let store: Store;
-	const draw = (node: ReturnType<typeof sectionBody>) => renderToStaticMarkup(<StoreProvider store={store}>{node}</StoreProvider>);
+describe("the bodies of the sections under it, drawn", () => {
+	const SECTIONS = ["branches", "stashes", "remotes", "repository"] as const;
+	const draw = (store: Store, answer: FactsAnswer | null) => renderToStaticMarkup(<StoreProvider store={store}>{factsBody(answer, { repository: REPOSITORY, worktree: FEATURE })}</StoreProvider>);
 
 	test("every section draws its rows from the mock repository's answer", async () => {
-		store = await started();
-		const read: Read = await store.readTrialSections(FEATURE.id);
-		expect(read.sections.outcome).toBe("read");
-		for (const section of TRIAL_SECTIONS) expect(draw(sectionBody(section, read, REPOSITORY, FEATURE))).not.toBe("");
-		expect(draw(sectionBody("remotes", read, REPOSITORY, FEATURE))).toContain(read.remotes[0]?.name ?? "No remotes.");
+		const store = await started();
+		const drawn = await Promise.all(SECTIONS.map(async section => draw(store, await readFacts(store, section, FEATURE.id))));
+		expect(drawn[0]).toContain('aria-label="Branches without a worktree"');
+		expect(drawn[1]).toContain('aria-label="Stashes"');
+		expect(drawn[2]).toMatch(/aria-label="Remotes"|No remotes\./);
+		expect(drawn[3]).toContain("<dt>Local branches</dt>");
 	});
 
-	test("while reading each says so; after a failure each but Remotes says why", async () => {
-		store = await started();
-		for (const section of TRIAL_SECTIONS) expect(draw(sectionBody(section, null, REPOSITORY, FEATURE))).toContain("Reading");
-		const failed: Read = { sections: { outcome: "failed", message: "Git is missing" }, remotes: [] };
-		for (const section of TRIAL_SECTIONS.filter(section => section !== "remotes")) expect(draw(sectionBody(section, failed, REPOSITORY, FEATURE))).toContain("Git is missing");
-		expect(draw(sectionBody("remotes", failed, REPOSITORY, FEATURE))).toContain("No remotes.");
+	test("while reading a section says so, and after a failure why", async () => {
+		const store = await started();
+		expect(draw(store, null)).toContain("Reading");
+		for (const section of SECTIONS) {
+			const answer = await readFacts(store, section, "gone");
+			expect(answer).toHaveProperty("problem");
+			expect(draw(store, answer)).toContain('role="alert"');
+		}
 	});
 });
 

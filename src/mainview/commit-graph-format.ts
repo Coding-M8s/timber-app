@@ -15,9 +15,6 @@ import { worktreeLabel } from "./format";
 
 export const GRAPH_TITLE = "Graph";
 
-/** The setting that shows the trial sections, in Settings, Layout, "Changes". */
-export const TRIAL_SECTIONS_LABEL = "Show trial sections under the graph";
-
 export const SCOPE_LABELS: Record<Exclude<HistoryScope, "ref">, string> = { branch: "This branch", all: "All" };
 
 /** The tooltip of each choice of the switch: what it shows. */

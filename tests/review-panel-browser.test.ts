@@ -88,7 +88,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Chang
 		await page.until(`document.querySelectorAll(".diff-line.shown").length === 0`, "the mark went after a moment");
 	}, 30_000);
 
-	test("the review folds to one line, and the commit box above the files and the review's heading stay in sight in a short window; Send review… is Send… below 300 pixels (issues 757, 908)", async () => {
+	test("the review folds to one line, and the commit box above the files stays in sight in a short window, with the review's heading in reach; Send review… is Send… below 300 pixels (issues 757, 908)", async () => {
 		const box = (selector: string) => page.evaluate<{ top: number; bottom: number }>(`(() => { const { top, bottom } = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { top, bottom }; })()`);
 		// Eight notes, more than the review's 168 pixels hold, so its list scrolls.
 		await page.evaluate(`(() => {
@@ -104,7 +104,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Chang
 		const commit = await box(".changes-panel .commit-box");
 		expect(commit.bottom).toBeLessThanOrEqual(520);
 		expect(commit.bottom).toBeLessThanOrEqual((await box(".changes-panel-body")).top + 1);
-		expect((await box(".changes-panel .review-head")).bottom).toBeLessThanOrEqual(520);
+		// Six headings do not fit under them here, so the foot scrolls to the review's (issue 1215).
+		await page.evaluate(`document.querySelector(".review-head").scrollIntoView({ block: "nearest" })`);
+		expect((await box(".changes-panel .review-head")).bottom).toBeLessThanOrEqual(521);
 		expect(await page.evaluate<boolean>(`document.scrollingElement.scrollHeight <= window.innerHeight`)).toBe(true);
 		await page.click(".review-fold");
 		await page.until(`document.querySelector(".review-fold").getAttribute("aria-expanded") === "false"`, "the review folded");
@@ -126,7 +128,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Chang
 		await page.until(`document.activeElement?.classList.contains("change-file") === true`, "the selected file took the keyboard");
 		await page.click('[aria-label="More changes actions"]');
 		await page.until(`document.querySelector('.side-panel-menu [role="menuitem"]') === document.activeElement`, "the menu opened with its first entry");
-		expect(await page.evaluate<string[]>(`[...document.querySelectorAll('.side-panel-menu [role^="menuitem"] .session-menu-label, .side-panel-menu [role="menuitem"]')].map(item => item.textContent)`)).toEqual(["Change base…", "Discard all…", "Graph", "Review"]);
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll('.side-panel-menu [role^="menuitem"] .session-menu-label, .side-panel-menu [role="menuitem"]')].map(item => item.textContent)`)).toEqual(["Change base…", "Discard all…", "Graph", "Branches", "Stashes", "Remotes", "Repository", "Review"]);
 		await page.press("Escape");
 		await page.until(`document.querySelector(".side-panel-menu") === null`, "Escape closed the menu");
 		expect(await page.evaluate<string>(ACTIVE)).toBe("More changes actions");

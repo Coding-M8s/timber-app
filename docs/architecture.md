@@ -298,9 +298,10 @@ its own scene, since some cases write.
   `index.ts` adds to the shown list (`shown`).
 - **The phone's path.** `bun.test.ts` runs the suites over the phone's build
   too (`phoneEngine`), with `Engine`'s signatures, so a phone's params checks
-  stay with `tests/phone-bridge.test.ts`. The three requests of the suites a
-  phone may not ask (`readTrialSections`, `renameTerminal`,
-  `shareBotOverview`) are the window build's there. The terminal suite also
+  stay with `tests/phone-bridge.test.ts`. The requests of the suites a
+  phone may not ask (`readLocalBranches`, `readStashes`,
+  `readRepositoryCounts`, `renameTerminal`, and `shareBotOverview` among
+  them) are the window build's there. The terminal suite also
   checks, for both builds, that a session's changes reach the save of the
   sessions and the phones' alerts (`HeardTerminalChanges`).
 - **What is compared.** Only the parts both engines must agree on
@@ -343,7 +344,8 @@ what came of `openTerminal`, for one) did not reach the phone's. Now
 built handler set:
 
 - **The window's build** (`by: "window"`) answers every request a phone may
-  ask (`PhoneEngineMethod`) and the window's `readTrialSections`,
+  ask (`PhoneEngineMethod`) and the window's `readLocalBranches`,
+  `readStashes`, `readRepositoryCounts`,
   `renameTerminal`, `shareBotOverview`, and `savePreferences`, plus the
   glue of the window's messages that is a decision: `writeTerminal`,
   `attend` (the saved sessions, the alerts, what is watched, and the
@@ -3659,7 +3661,7 @@ cancels the event it used and is left alone.
   (`sidebarFilters`, written only while one is on), whether the side panel shows, its width, and whether it shows
   the chops or the files (`chopsOpen`, `chopsWidth`, and `sidePanel`, each
   written only once it differs from its default), and the parts of the
-  Changes view folded or opened, the graph and the trial sections, for every
+  Changes view folded or opened, every section but Review, for every
   worktree (`foldedSections`, written only once one is chosen; issue 1211),
   and the files opened lately by each worktree's path (`recentFiles`,
   written only once a file is opened; issue 1417),
@@ -3824,8 +3826,11 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   branch; a saved `"left"`, the old Top left, is salvaged as
   `"after-name"`), where the plan limits show, "Show ignored files" (`showIgnoredFiles`, on
   by default; see [the file explorer](#the-file-explorer)), whether the
-  Changes view shows Graph and Review (`changesGraph` and `changesReview`,
-  on by default, issue 1110; see [the commit graph](#the-commit-graph)), "Show
+  Changes view shows each section at its foot (`changesGraph`,
+  `changesBranches`, `changesStashes`, `changesRemotes`, `changesRepository`,
+  and `changesReview`, all on by default, issues 1110 and 1215, chosen in the
+  view's ⋯ menu and not in Settings; see
+  [the commit graph](#the-commit-graph)), "Show
   commit details on hover" (`commitDetailsOnHover`, on by default, issue
   1214; see the same), the zoom
   (see [interface zoom](#interface-zoom)), "Review text size"
@@ -9173,12 +9178,12 @@ The Changes view's footer shows the worktree's commits above Review (issue
 read-only: nothing in it writes to Git, so staging and committing are as
 they were.
 
-- **The capabilities.** Four reads on the `Engine` contract, each acting
+- **The capabilities.** Six reads on the `Engine` contract, each acting
   only on a worktree Timber lists (`findListedWorktree`), with
   `GIT_OPTIONAL_LOCKS=0` through `readGit`. The types and pure parsers are in
-  `src/shared/commit-history.ts` and `src/shared/trial-sections.ts`; the main
+  `src/shared/commit-history.ts` and `src/shared/repository-facts.ts`; the main
   process side is `src/bun/commit-history.ts` and
-  `src/bun/trial-sections.ts`, built in `createSessionParts`
+  `src/bun/repository-facts.ts`, built in `createSessionParts`
   (`src/bun/engine-parts.ts`) and answered by `createEngineCore`; the mock is
   `src/mainview/engine/mock-history.ts`. The contract suite
   `tests/engine-contract/suites/history.ts` runs them against both engines.
@@ -9200,12 +9205,13 @@ they were.
     `--numstat` (Git 2.31 or later), and `git show --no-patch --format=%B`.
   - `readCommitFileDiff({ ..., file })`: one file's diff in that commit, the
     same `FileDiffResult` the Changes diffs read.
-  - `readTrialSections({ repository, worktree })`: every local branch with
-    its sync and the time of its commit, the stashes, and counts of
-    branches, remote branches, and tags, the size of the objects
-    (`count-objects -v`), and the newest `FETCH_HEAD` of the repository and its
-    worktrees. The remotes come
-    from `listRemotes`, which already takes credentials out.
+  - `readLocalBranches({ repository, worktree })`: every local branch with its
+    sync and the time of its commit.
+  - `readStashes({ repository, worktree })`: the stashes.
+  - `readRepositoryCounts({ repository, worktree })`: counts of branches,
+    remote branches, and tags, the size of the objects (`count-objects -v`),
+    and the newest `FETCH_HEAD` of the repository and its worktrees.
+    The remotes come from `listRemotes`, which already takes credentials out.
 - **Lanes.** `layOutPage` in `src/mainview/commit-graph-lanes.ts` lays out
   each page after the lanes the page before left open, so a later page goes
   on where the last one ended. A parent already laid out opens no lane, as
@@ -9225,8 +9231,8 @@ they were.
   changes: the choice, any worktree's branch, `HEAD`, or sync, the
   repository's last fetch, or the count of the view's refreshes
   (`useRefreshCount` in `ChangesList.tsx`), so a commit, a checkout, a push,
-  a fetch, or Refresh shows and a saved file does not. The trial sections
-  read again on the same key. A folded graph reads nothing. The next page is read when the
+  a fetch, or Refresh shows and a saved file does not. An open Branches,
+  Stashes, Remotes, or Repository reads again on the same key. A folded graph reads nothing. The next page is read when the
   line under the rows comes within ten rows of sight
   (`IntersectionObserver`), and only the newest read counts. Rows off
   screen are not laid out (`content-visibility: auto`).
@@ -9253,37 +9259,42 @@ they were.
   beside file and diff tabs (see [File and diff tabs](#file-and-diff-tabs)).
   It is read-only, one column, with Previous file and Next file through the
   commit's files, and is not kept across a restart.
-- **Trial sections.** Branches, Stashes, Remotes, and Repository, under the
-  graph when the `changesTrialSections` preference is on (off by default).
-  Each folds and starts folded until the person opens it, which is kept
-  across restarts, and nothing is read until one is open. A click on a branch
-  reads it into the graph (scope "ref").
-- **Showing and hiding Graph and Review** (issue 1110). The preferences
-  `changesGraph` and `changesReview`, both on by default, for every
-  worktree. They are two switches, not one list, so each save changes one
-  and two quick choices both hold. `CHANGES_SECTIONS` in
-  `src/mainview/changes-sections-format.ts` names each section, its
-  preference, and its words in Settings: a section kept later is one more
-  row there. `changesSectionEntries` is the one list that the view's ⋯ menu
-  (`PanelMenu`) and the headings' menu (`useSectionMenu` in
+- **Branches, Stashes, Remotes, and Repository.** Each is a `FactsSection`
+  (`src/mainview/components/FactsSection.tsx`), a section like Graph. It
+  starts folded until the person opens it, which is kept across restarts. Its
+  read is its own request (`SECTION_READS`), made by the body, which is drawn
+  only while the section is open, so a folded or hidden one runs no Git and
+  an open one only its own. A click on a branch reads it into the graph
+  (scope "ref").
+- **The six sections, shown and hidden** (issues 1110 and 1215).
+  `CHANGES_SECTION_ORDER` in `src/shared/changes-sections.ts` is the one list
+  of them: the view draws them, the menus list them, and the saved folds name
+  them in its order. `CHANGES_SECTIONS` in
+  `src/mainview/changes-sections-format.ts` gives each its title and its
+  preference, on by default, for every worktree. They are six switches, not
+  one list, so each save changes one and two quick choices both hold.
+  `changesSectionEntries` is what the view's ⋯ menu (`PanelMenu`) and the
+  headings' menu (`useSectionMenu` in
   `src/mainview/components/ChangesSectionMenu.tsx`, a `WorktreeMenu`) both
-  draw, and the switches in Settings, Layout, Changes are saved at once by
-  the same `setChangesSectionShown`, so the three always agree. A choice
-  that could not be saved changes nothing and shows a toast.
+  draw. A choice that could not be saved changes nothing and shows a toast.
+  The one switch an older app saved for the four between Graph and Review is
+  not read, so they show once after the update.
   - A hidden section is not drawn (`changesFooter` in `ChangesList.tsx`), so
-    a hidden graph reads nothing. `changesSectionShown` answers no until the
-    saved preferences were read, so it does not read as the app starts
-    either. With nothing to show there is no footer.
-  - `showBranchInGraph`, a click on a branch of the trial sections, unfolds
-    the graph, which is then kept open, and shows a hidden one again. Hiding
-    and showing the graph leave its fold as it was.
+    it reads nothing. `changesSectionShown` answers no until the saved
+    preferences were read, so it does not read as the app starts either. With
+    nothing to show there is no footer.
+  - `showBranchInGraph`, a click on a branch in Branches, unfolds the graph,
+    which is then kept open, and shows a hidden one again. Hiding and showing
+    the graph leave its fold as it was.
   - Hiding Review only stops drawing it: the notes are in the store's
     `reviews`. The entry of a hidden Review counts them, and the diff tab's
     Review button (`showReviewSection` in `DiffTab.tsx`) shows whenever the
     section is not on screen, and shows the view and the section.
-  - The footer's styles for a hidden section are in `ChangesList.css`. With
-    Review hidden the files start taller by an empty Review's height, so
-    they take its room and an open graph keeps its own.
+  - The footer is a grid (`ChangesList.css`): each section's row starts as its
+    heading and grows evenly with the others up to its content, and the
+    section's body scrolls in it. `--sections`, set by `ChangesList.tsx`, is
+    how many show, so the styles know the room their headings need. In a
+    window too short for those the footer scrolls.
   - A menu in the panel asks where the engine counts a fixed box from: the
     panel, a size container, or the window (`fixedOrigin` in
     `WorktreeMenu.tsx`, for `PanelMenu` and every `WorktreeMenu`). Engines

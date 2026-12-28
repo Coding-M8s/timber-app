@@ -46,9 +46,9 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   src/mainview/components/CommitCard.tsx.
 - **Commit graph.** The Changes view's list of the worktree's commits, in its
   footer above Review, with their lanes, badges, author, and time; interface
-  text calls it "Graph". It can be hidden, as Review can (issue 1110).
+  text calls it "Graph". It can be hidden, as every section there can.
   "This branch" reads from the worktree's HEAD, "All"
-  from every branch, and a branch chosen in the trial sections from that
+  from every branch, and a branch chosen in Branches from that
   branch. Read-only. Resting on a commit shows its commit card. A click on
   one of a commit's files opens it in a commit's diff tab (`CommitDiffTab` in
   src/mainview/store/state.ts). The phone shows the same commits as a plain
@@ -572,11 +572,6 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   in a development build started with TIMBER_APP_TEST_CONTROL; never in a
   stable or canary build. `startTestControlFor` in src/bun/test-control.ts;
   the launcher in tests/support/desktop-app.ts.
-- **Trial sections.** Branches, Stashes, Remotes, and Repository, under the
-  commit graph when Settings, Layout, "Show trial sections under the graph"
-  is on (off by default). A trial, to learn which earn a place: each one is
-  kept, made default, or dropped by a later decision on issue 836.
-  `readTrialSections` on the `Engine`; src/mainview/components/TrialSections.tsx.
 - **Unheard.** An engine call that failed or never answered, so the app
   learned nothing from it, and keeps what it showed. `unheard` in
   src/mainview/store/store.ts; `unheardRead` in

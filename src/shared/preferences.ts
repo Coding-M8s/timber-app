@@ -165,14 +165,16 @@ export interface Preferences {
 	 * count the old way.
 	 */
 	terminalGraphemes: boolean;
-	/**
-	 * Whether the Changes view shows the trial sections under its graph
-	 * (issue 836): Branches, Stashes, Remotes, and Repository, tried to learn
-	 * whether each earns a place. Off by default.
-	 */
-	changesTrialSections: boolean;
 	/** Whether the Changes view shows the commit graph at its foot (issue 1110). On by default. Hidden, it reads nothing from Git. */
 	changesGraph: boolean;
+	/** Whether the Changes view shows its Branches section (issue 1215). On by default, as are the three after it. Hidden or folded, each reads nothing from Git. */
+	changesBranches: boolean;
+	/** The same for the Stashes section. */
+	changesStashes: boolean;
+	/** The same for the Remotes section. */
+	changesRemotes: boolean;
+	/** The same for the Repository section. */
+	changesRepository: boolean;
 	/** Whether the Changes view shows the Review section at its foot (issue 1110). On by default. Hiding it keeps the notes. */
 	changesReview: boolean;
 	/**
@@ -579,13 +581,31 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		same: (one, other) => one === other,
 		write: value => value,
 	},
-	changesTrialSections: {
-		fallback: () => false,
+	changesGraph: {
+		fallback: () => true,
 		read: value => typeof value === "boolean" ? value : undefined,
 		same: (one, other) => one === other,
 		write: value => value,
 	},
-	changesGraph: {
+	changesBranches: {
+		fallback: () => true,
+		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	changesStashes: {
+		fallback: () => true,
+		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	changesRemotes: {
+		fallback: () => true,
+		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	changesRepository: {
 		fallback: () => true,
 		read: value => typeof value === "boolean" ? value : undefined,
 		same: (one, other) => one === other,

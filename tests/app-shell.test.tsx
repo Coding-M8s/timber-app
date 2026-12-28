@@ -585,7 +585,7 @@ describe("settings dialog", () => {
 			at(">Files</h4>"),
 			at(">Show ignored files<"),
 			at(">Changes</h4>"),
-			at(">Show trial sections under the graph<"),
+			at(">Show commit details on hover<"),
 			at(">Issues board</h4>"),
 			at(">Show the new worktree after Start work<"),
 			at(">Workspace</h4>"),

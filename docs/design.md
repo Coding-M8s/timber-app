@@ -3843,26 +3843,31 @@ plan, has a "Race" box.
   header the worktree's name, Refresh, which turns while it reads, and ⋯
   with "Change base…" and "Discard all…" (Uncommitted only, every file that
   can be discarded, asked first as the group's Discard all is), then, after
-  a line, Graph and Review, each with a check mark while it shows; under the
+  a line, the six sections at its foot, each with a check mark while it
+  shows; under the
   header a full-width Uncommitted or Base switch, whose name "Compare with" is spoken but not shown, and a
   "Filter files" box; pinned under those, above the files, the commit box
   in Uncommitted or Commit… in Base (issue 908), with the side panel on
   either side of the window; in its body the compared
   base with "Change base…", the counts with the lines added and removed in
-  all, and the changed files in their groups; and pinned at its foot the
-  commit graph (below), the trial sections when they are turned on, and the
-  Review section (see Review notes). Review's heading
+  all, and the changed files in their groups; and pinned at its foot six
+  sections, Graph (the commit graph, below), Branches, Stashes, Remotes,
+  Repository, and Review (see Review notes). Review's heading
   folds it to one line with its count, and "Send review…" sits on that
   line ("Send…" below 300 pixels); unfolded, its notes scroll within 168
   pixels with Discard and Copy review under them. The footer takes at most
-  45% of the panel, and the files start from 200 pixels and share what is
-  left with an open graph. In a short window the
-  footer and then the files give way before the commit box, which stays in
-  sight: the files keep at least 72 pixels, the graph and the review keep
-  their headings and their rows, hint, or notes scroll in what is left, and only when the window
-  is too short for those does the commit box scroll inside its place, so
-  nothing runs under anything else. Below 280 pixels a row's
-  folder goes, and stays in its tooltip. Shown by its key or the palette,
+  45% of the panel, and less where the files would have under 160 pixels.
+  Each open section scrolls its own rows, and the open ones share the
+  footer's room evenly, none taking more than it needs, so one never pushes
+  another's heading out of sight; a Review with notes keeps room for one. In
+  a window 800 pixels tall or less an open section keeps about two rows, and
+  the footer scrolls to the sections that do not fit. There the footer gives
+  way first, then the files, and the commit box last, which stays in sight:
+  the files keep 130 pixels, a first file, until the footer is at 66, and 72
+  at the least. Only when the window is too short for those does the commit
+  box scroll inside its place, so nothing runs under anything else. Below
+  280 pixels a row's folder goes, and stays in its tooltip. Shown by its key
+  or the palette,
   the view gives the keyboard to the selected file. With no worktree
   selected it says to pick one, and a failed read is a red note with the
   reason and Retry. Create pull request stays at the top of the commit box. A
@@ -3879,19 +3884,18 @@ plan, has a "Race" box.
   comparison lists other files.
   Each worktree keeps its own diff tabs. A
   layout saved before the Changes view moved here reads as it was.
-- **Graph and Review can be hidden** (issue 1110), each by itself and for
-  every worktree. Choosing one in the ⋯ menu hides it, heading included, or
-  shows it, and closes the menu; the keyboard goes back to ⋯. A right-click
-  on either heading, or Shift+F10 or the Menu key in it, opens the same list
-  alone; the keyboard goes back to the heading, or to ⋯ when that heading
-  went. Both are switches in Settings, Layout, Changes too, "Show Graph" and
-  "Show Review", saved at once, and both are on by default. The files take
-  the room: hiding Review leaves an open graph as tall as it was, and with
-  nothing left the footer goes. A hidden Graph reads nothing; a branch
-  clicked in the trial sections, which keep their own setting, shows it
-  again. Hiding Review deletes no notes: while there are some, its entry in
-  the list says how many, and the diff tab's Review button shows the section
-  again.
+- **Each of the six sections can be hidden** (issues 1110 and 1215), by
+  itself and for every worktree. All six show by default. Choosing one in the
+  ⋯ menu hides it, heading included, or shows it, and closes the menu; the
+  keyboard goes back to ⋯. A right-click on any of the headings, or Shift+F10
+  or the Menu key in it, opens the same list alone; the keyboard goes back to
+  the heading, or to ⋯ when that heading went. The menus are the only place
+  to choose: Settings has no switch for them. The files take the room: hiding
+  Review leaves an open graph as tall as it was, and with nothing left the
+  footer goes. A hidden or folded section reads nothing; a branch clicked in
+  Branches shows a hidden Graph again. Hiding Review deletes no notes: while
+  there are some, its entry in the list says how many, and the diff tab's
+  Review button shows the section again.
 - The commit graph sits in the Changes view's footer above Review (issue
   836), under a "Graph" heading that folds it to one line, slimmer than
   Review's (28 pixels). Folded, it reads nothing. On that line a small
@@ -3947,18 +3951,17 @@ plan, has a "Race" box.
   Next file, which go round the commit's files, the kind letter, the file,
   the commit's short hash and subject, the counts, and Close. It has no
   notes, Viewed, or Split, and it is not kept across a restart.
-- The trial sections, Branches, Stashes, Remotes, and Repository, sit
-  between the graph and Review when Settings, Layout, "Show trial sections
-  under the graph" is on; it is off by default. Each has a heading that
-  folds it, starts folded, and reads nothing until one is opened; together
-  they scroll in at most 40% of the footer and give way first. Branches
+- Branches, Stashes, Remotes, and Repository sit between the graph and
+  Review, each a section of its own with a heading as slim as Graph's. Each
+  starts folded, keeps its fold across a restart, and reads only its own
+  rows, and only while it is open. Branches
   lists the local branches no worktree has checked out, with "↑2 ↓1",
   "local", or "gone", and how long since their last commit; a click shows
   that branch in the graph, named beside the switch with an × to go back
   to This branch. Stashes lists each stash's line and age. Remotes lists
   each remote and its address, without any credentials. Repository counts
   local branches, remote branches, and tags, the size on disk, and the
-  last fetch. They are a trial: issue 836 records which earn a place.
+  last fetch.
 - With Uncommitted the groups are Merge conflicts, Staged, Unstaged, and
   Untracked; with Base, Merge conflicts, Changed, and Untracked. A group
   shows only when it has files. A new file is never listed under Unstaged,
@@ -5530,10 +5533,8 @@ plan, has a "Race" box.
   then Side panel side, then Side panel order, then Agent status, then Zoom, then Review text size), "Plan limits" ("Where the limits
   show": in the title bar or at the foot of the sidebar, and "Usage colors", with one picker for each
   range and "Restore default colors"), "Files" (Show ignored files),
-  "Changes" (Show Graph and Show Review, issue 1110, both on by default and
-  saved as they are clicked, then Show commit details on hover, issue 1214,
-  on by default and saved the same way, then Show trial sections under the
-  graph),
+  "Changes" (Show commit details on hover, issue 1214, on by default and
+  saved as it is clicked),
   "Issues board" (Show the new worktree after Start work, issue 701),
   "Workspace" (Copy text when it is selected, issue 415, on by default,
   then Copy text when it is selected in file tabs, issue 997, off by

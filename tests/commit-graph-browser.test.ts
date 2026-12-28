@@ -7,7 +7,7 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
  * (issue 836): rows with lanes and badges, more read as the list scrolls, a
  * click opens a commit's files and a click on a file its diff in a commit's
  * diff tab, resting on a row shows its commit card (issue 1214), All and a
- * branch from the trial sections change what is read, and the window never
+ * branch from Branches change what is read, and the window never
  * scrolls. The store is tested without a window in
  * ./commit-graph-store.test.ts, and Git itself in ./commit-history.test.ts.
  */
@@ -98,15 +98,13 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the commi
 		expect(await page.evaluate<number>(`${ENGINE}.commits().length`)).toBe(0);
 	}, 30_000);
 
-	test("All reads every branch, and a branch from the trial sections shows that branch until cleared; folded, the graph reads nothing", async () => {
+	test("All reads every branch, and a branch from Branches shows that branch until cleared; folded, the graph reads nothing", async () => {
 		await page.evaluate(`[...document.querySelectorAll(".graph-head .mode-option")].find(option => option.textContent === "All").click()`);
 		await page.until(`${ENGINE}.historyRequests().at(-1).scope === "all"`, "All was read");
-		await page.evaluate(`${STORE}.savePreferences({ changesTrialSections: true })`);
-		await page.until(`document.querySelector(".trial-sections") !== null`, "the trial sections showed");
-		await page.evaluate(`[...document.querySelectorAll(".trial-head .section-fold")].find(button => button.textContent === "Branches").click()`);
-		await page.until(`document.querySelector(".trial-row") !== null`, "the branches showed");
-		const branch = await page.evaluate<string>(`document.querySelector(".trial-row .trial-name").textContent`);
-		await page.click(".trial-row");
+		await page.evaluate(`document.querySelector('[data-section-head="branches"] .section-fold').click()`);
+		await page.until(`document.querySelector(".facts-row") !== null`, "the branches showed");
+		const branch = await page.evaluate<string>(`document.querySelector(".facts-row .facts-name").textContent`);
+		await page.click(".facts-row");
 		await page.until(`${ENGINE}.historyRequests().at(-1).ref === ${JSON.stringify(branch)}`, "the branch was read");
 		expect(await page.evaluate<string>(`document.querySelector(".graph-ref-name").textContent`)).toBe(branch);
 		await page.click(".graph-ref-clear");
@@ -272,12 +270,14 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the commi
 		expect(notes).toEqual(["Every commit the current branch contains.", "Also the commits of every other local branch, remote branch, tag, and worktree."]);
 	}, 30_000);
 
-	test("in a short window the graph gives way to its heading, Review keeps its heading, and the window never scrolls", async () => {
+	test("in a short window the graph's heading stays in sight, the foot scrolls to Review's, and the window never scrolls", async () => {
 		await page.resize(1400, 420);
 		await page.until(`window.innerHeight === 420`, "the window was short");
 		const boxes = await page.evaluate<{ graph: number; review: number; panel: number; files: number }>(`(() => {
 			const box = selector => document.querySelector(selector).getBoundingClientRect();
-			return { graph: box(".graph-head").bottom, review: box(".review-panel .review-head").bottom, panel: box(".changes-panel").bottom, files: box(".changes-panel-body").height };
+			const graph = box(".graph-head").bottom;
+			document.querySelector(".review-head").scrollIntoView({ block: "nearest" });
+			return { graph, review: box(".review-panel .review-head").bottom, panel: box(".changes-panel").bottom, files: box(".changes-panel-body").height };
 		})()`);
 		expect(boxes.graph).toBeLessThanOrEqual(boxes.panel);
 		expect(boxes.review).toBeLessThanOrEqual(boxes.panel + 1);

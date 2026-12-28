@@ -1,31 +1,36 @@
 /*
- * The Changes view's commit graph and trial sections (CommitGraph.tsx,
- * TrialSections.tsx, issue 836), in the footer above Review, and a commit's
+ * The Changes view's commit graph (CommitGraph.tsx, issue 836) and the
+ * sections under it (FactsSection.tsx), in the footer above Review, and a commit's
  * diff tab (CommitDiffTab.tsx), drawn as the Changes diffs are (DiffView.css).
  */
 
 /*
- * The graph takes what the footer has after the trial sections and Review,
- * not the height of its rows, so Review's notes keep their room; folded,
- * only its heading. Its rows scroll in it, so the footer, and so the
- * window, keeps its height (docs/decision-window-never-scrolls.md).
+ * Each section is a row of the footer's grid (ChangesList.css): never lower
+ * than its heading, and its body scrolls in what the row gives it, so the
+ * footer, and so the window, keeps its height
+ * (docs/decision-window-never-scrolls.md).
  */
-.graph-panel {
-	flex: 1 1 0;
-	min-height: 29px;
+.graph-panel,
+.facts-panel {
+	min-width: 0;
 	display: flex;
 	flex-direction: column;
 	overflow: hidden;
 	background: var(--bg-main);
 }
 
-.graph-panel:has(> .graph-body[hidden]) {
-	flex: none;
+.graph-panel {
+	min-height: 29px;
+}
+
+.facts-panel {
+	min-height: 30px;
+	border-top: 1px solid var(--line);
 }
 
 /* The headings fold as Review's does (ReviewNotes.css). */
 .graph-head,
-.trial-head {
+.facts-head {
 	flex: none;
 	display: flex;
 	align-items: center;
@@ -36,7 +41,7 @@
 }
 
 .graph-head .change-group-title,
-.trial-head .change-group-title {
+.facts-head .change-group-title {
 	flex: 1 1 auto;
 	min-width: 0;
 	margin: 0;
@@ -61,13 +66,15 @@
 	outline-offset: 1px;
 }
 
-/* Slimmer than Review's, so the footer's two headings leave the commit box its room. */
-.graph-head {
+/* Slimmer than Review's, so the footer's headings leave the commit box its room. */
+.graph-head,
+.facts-head {
 	min-height: 28px;
 	padding: 0 6px 0 12px;
 }
 
-.trial-section:not(:has(> .trial-body:not([hidden]))) > .trial-head {
+.facts-panel:has(> .facts-body[hidden]) > .facts-head,
+.graph-panel:not(:last-child):has(> .graph-body[hidden]) > .graph-head {
 	border-bottom: 0;
 }
 
@@ -83,8 +90,9 @@
 	font-size: 11.5px;
 }
 
+/* It asks for all the room it could use, read or not, so the files do not move as its rows arrive. */
 .graph-body {
-	flex: 1 1 auto;
+	flex: 1 1 100vh;
 	min-height: 0;
 	display: flex;
 	flex-direction: column;
@@ -104,7 +112,7 @@
 
 .graph-rows,
 .graph-files,
-.trial-rows {
+.facts-rows {
 	margin: 0;
 	padding: 0;
 	list-style: none;
@@ -242,7 +250,7 @@
 
 .graph-opened-note,
 .graph-note,
-.trial-note {
+.facts-note {
 	margin: 0;
 	padding: 6px 12px;
 	font-size: 12px;
@@ -255,7 +263,7 @@
 
 .graph-note.problem,
 .graph-opened-note.problem,
-.trial-note.problem {
+.facts-note.problem {
 	color: var(--error);
 }
 
@@ -267,25 +275,26 @@
 	color: var(--text-3);
 }
 
-/* The trial sections give way before the graph and Review: they scroll as one. */
-.trial-sections {
-	flex: 0 1 auto;
+.facts-body {
+	flex: 1 1 auto;
 	min-height: 0;
-	max-height: 40%;
 	position: relative;
 	overflow-y: auto;
-	background: var(--bg-main);
 }
 
-.trial-section {
-	border-top: 1px solid var(--line);
-}
-
-.trial-body[hidden] {
+.facts-body[hidden] {
 	display: none;
 }
 
-.trial-row {
+/* In a short window an open section keeps two rows, and the footer scrolls to the sections that no longer fit. */
+@media (max-height: 800px) {
+	.graph-panel:has(> .graph-body:not([hidden])),
+	.facts-panel:has(> .facts-body:not([hidden])) {
+		min-height: 78px;
+	}
+}
+
+.facts-row {
 	width: 100%;
 	min-height: 22px;
 	display: flex;
@@ -301,42 +310,42 @@
 	white-space: nowrap;
 }
 
-button.trial-row:hover {
+button.facts-row:hover {
 	background: var(--fill-hover);
 }
 
-button.trial-row:focus-visible {
+button.facts-row:focus-visible {
 	outline: 2px solid var(--focus);
 	outline-offset: -2px;
 }
 
-.trial-name {
+.facts-name {
 	flex: 1 1 auto;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
 
-.trial-meta {
+.facts-meta {
 	flex: none;
 	font-size: 11.5px;
 	color: var(--text-3);
 }
 
-.trial-url {
+.facts-url {
 	flex: 0 1 auto;
 	max-width: 60%;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
 
-.trial-counts {
+.facts-counts {
 	margin: 0;
 	padding: 2px 10px 6px 28px;
 	font-size: 12.5px;
 }
 
-.trial-count {
+.facts-count {
 	display: flex;
 	justify-content: space-between;
 	gap: 8px;
@@ -344,11 +353,11 @@ button.trial-row:focus-visible {
 	align-items: center;
 }
 
-.trial-count dt {
+.facts-count dt {
 	color: var(--text-3);
 }
 
-.trial-count dd {
+.facts-count dd {
 	margin: 0;
 }
 

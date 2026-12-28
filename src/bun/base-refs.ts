@@ -8,7 +8,7 @@ import { messageOf } from "../shared/error-message";
 import { parseBranchSync } from "../shared/git-parse";
 import { readFetchFailure, withoutCredentials } from "../shared/git-fetch";
 import { isCommitHash } from "../shared/file-changes";
-import { branchSyncArguments } from "../shared/trial-sections";
+import { branchSyncArguments } from "../shared/repository-facts";
 import { FETCH_MILLISECONDS, type GitRun, type RunGit } from "./fetch-git";
 import type { RepositoryTurns } from "./repository-turns";
 

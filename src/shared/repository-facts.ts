@@ -1,35 +1,27 @@
 /**
- * What the Changes view's trial sections show (issue 836): the branches no
- * worktree has checked out, the stashes, and a few counts of the repository.
- * The remotes come from `Engine.listRemotes`. Pure: the main process asks Git
- * (see src/bun/trial-sections.ts), and the mock engine and the tests use
- * these too.
+ * What the Changes view's Branches, Stashes, and Repository sections show
+ * (issues 836 and 1215): the local branches, the stashes, and a few counts of
+ * the repository. Each is read by itself. The remotes come from
+ * `Engine.listRemotes`. Pure: the main process asks Git (see
+ * src/bun/repository-facts.ts), and the mock engine and the tests use these too.
  */
 
 import { BRANCH_SYNC_FORMAT } from "./git-parse";
 import type { SyncState } from "./model";
 
-/** The four sections the setting turns on, in the order they show under the graph. */
-export type TrialSection = "branches" | "stashes" | "remotes" | "repository";
-
-export const TRIAL_SECTIONS: readonly TrialSection[] = ["branches", "stashes", "remotes", "repository"];
-
-export const TRIAL_SECTION_TITLES: Record<TrialSection, string> = {
-	branches: "Branches",
-	stashes: "Stashes",
-	remotes: "Remotes",
-	repository: "Repository",
-};
-
-export interface TrialSectionsRequest {
+/** The worktree a section asks from. */
+export interface RepositoryFactsRequest {
 	/** The path of the repository's primary checkout, as in the app's list. */
 	repository: string;
 	/** The worktree's registered path, exactly as Timber lists it. */
 	worktree: string;
 }
 
+/** Why a section has nothing to show. */
+export type FactsProblem = { outcome: "not-listed"; message: string } | { outcome: "failed"; message: string };
+
 /** A local branch: how it stands against its upstream, and when its last commit was made. */
-export interface TrialBranch {
+export interface LocalBranch {
 	name: string;
 	/** Null when Git did not say. */
 	sync: SyncState | null;
@@ -56,14 +48,13 @@ export interface RepositoryCounts {
 	fetchedAt: number | null;
 }
 
-export type TrialSectionsResult =
-	/** Every local branch, by name; the window leaves out the ones a worktree has checked out. */
-	| { outcome: "read"; branches: TrialBranch[]; stashes: Stash[]; counts: RepositoryCounts }
-	| { outcome: "not-listed"; message: string }
-	| { outcome: "failed"; message: string };
+/** Every local branch, newest commit first; the window leaves out the ones a worktree has checked out. */
+export type LocalBranchesResult = { outcome: "read"; branches: LocalBranch[] } | FactsProblem;
+export type StashesResult = { outcome: "read"; stashes: Stash[] } | FactsProblem;
+export type RepositoryCountsResult = { outcome: "read"; counts: RepositoryCounts } | FactsProblem;
 
 /** At most this many stashes and branches are listed. */
-export const MAX_TRIAL_ROWS = 500;
+export const MAX_LISTED_ROWS = 500;
 
 // `git stash list` is a log: no signatures checked, so gpg never runs nor adds lines.
 const QUIET = ["-c", "core.fsmonitor=false", "-c", "log.showSignature=false"];
@@ -98,19 +89,19 @@ export function parseRefDates(output: string): { dates: Map<string, number>; loc
 	return { dates, localBranches, remoteBranches, tags };
 }
 
-/** The local branches, newest commit first, at most `MAX_TRIAL_ROWS`. */
-export function trialBranches(dates: ReadonlyMap<string, number>, syncs: ReadonlyMap<string, SyncState>): TrialBranch[] {
-	return [...dates].map(([name, at]) => ({ name, sync: syncs.get(name) ?? null, at })).sort((one, other) => other.at - one.at).slice(0, MAX_TRIAL_ROWS);
+/** The local branches, newest commit first, at most `MAX_LISTED_ROWS`. */
+export function localBranches(dates: ReadonlyMap<string, number>, syncs: ReadonlyMap<string, SyncState>): LocalBranch[] {
+	return [...dates].map(([name, at]) => ({ name, sync: syncs.get(name) ?? null, at })).sort((one, other) => other.at - one.at).slice(0, MAX_LISTED_ROWS);
 }
 
-/** The stashes of `stashArguments`' output, at most `MAX_TRIAL_ROWS`. A line that does not fit is left out. */
+/** The stashes of `stashArguments`' output, at most `MAX_LISTED_ROWS`. A line that does not fit is left out. */
 export function parseStashes(output: string): Stash[] {
 	return output.split("\n").flatMap(line => {
 		const [name, seconds, ...message] = line.split("\0");
 		const index = /^stash@\{(\d+)\}$/.exec(name ?? "")?.[1];
 		if (index === undefined || seconds === undefined || !/^\d+$/.test(seconds)) return [];
 		return [{ index: Number(index), message: message.join(" "), at: Number(seconds) * 1000 }];
-	}).slice(0, MAX_TRIAL_ROWS);
+	}).slice(0, MAX_LISTED_ROWS);
 }
 
 /** The size of the repository's objects in kibibytes, loose and packed, from `git count-objects -v`. Null when neither is there. */

@@ -44,7 +44,7 @@ import type { ShownFileWatch } from "./shown-files";
 import type { WorktreeFilesRequest, WorktreeFilesResult } from "./worktree-file-list";
 import type { LineBlameRequest, LineBlameResult } from "./line-blame";
 import type { CommitFileDiffRequest, CommitFileDiffResult, CommitFilesRequest, CommitFilesResult, CommitHistoryRequest, CommitHistoryResult } from "./commit-history";
-import type { TrialSectionsRequest, TrialSectionsResult } from "./trial-sections";
+import type { LocalBranchesResult, RepositoryCountsResult, RepositoryFactsRequest, StashesResult } from "./repository-facts";
 import type { WorktreeTextSearchRequest, WorktreeTextSearchResult } from "./worktree-text-search";
 import type { Layout } from "./layout";
 import type { BaseFetchRequest, BaseFetchResult, BaseRead, BaseReadRequest, SyncBaseRequest, SyncBaseResult, UndoSyncBaseRequest, UndoSyncBaseResult } from "./base-ref";
@@ -1598,13 +1598,19 @@ export interface Engine extends EngineEventSubscriptions {
 	 */
 	readCommitFileDiff(request: CommitFileDiffRequest): Promise<CommitFileDiffResult>;
 	/**
-	 * What the Changes view's trial sections show (issue 836): every local
-	 * branch with how it stands against its upstream and its commit's time,
-	 * the stashes, and the repository's branch, tag, and size counts with the
-	 * time of the last fetch. The remotes come from `listRemotes`. Writes
-	 * nothing. Safe to call again.
+	 * What the Changes view's Branches section shows (issue 836): every local
+	 * branch with how it stands against its upstream and its commit's time.
+	 * Writes nothing. Safe to call again.
 	 */
-	readTrialSections(request: TrialSectionsRequest): Promise<TrialSectionsResult>;
+	readLocalBranches(request: RepositoryFactsRequest): Promise<LocalBranchesResult>;
+	/** What the Changes view's Stashes section shows: the stashes, newest first. Writes nothing. Safe to call again. */
+	readStashes(request: RepositoryFactsRequest): Promise<StashesResult>;
+	/**
+	 * What the Changes view's Repository section shows: the branch, tag, and
+	 * size counts, and the time of the last fetch. The remotes come from
+	 * `listRemotes`. Writes nothing. Safe to call again.
+	 */
+	readRepositoryCounts(request: RepositoryFactsRequest): Promise<RepositoryCountsResult>;
 	/**
 	 * Stage files of the Uncommitted list: `git add -- <paths>`, which for a
 	 * conflicted file marks it resolved. Only files listed now as unstaged,
