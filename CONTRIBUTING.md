@@ -111,7 +111,7 @@ On Linux x64, run `bun run fetch:chrome` once first: without the
 ```bash
 bun run test                          # every file, in parallel workers
 bun run test tests/terminals.test.ts  # one file, or a few
-bun run test:serial                   # one process, for debugging
+bun run test:serial                   # one process, files still isolated, for debugging
 bun run test:desktop                  # the built app: restart, pane menu, and tab drag (Linux)
 bun run fetch:chrome                  # the pinned Chrome of the screenshot tests (Linux x64)
 bun run test:screens:update           # write the screenshot tests' kept images (Linux x64)

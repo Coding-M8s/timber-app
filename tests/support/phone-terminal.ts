@@ -251,7 +251,7 @@ export function setUpPhoneTerminal(): void {
 	setDefaultTimeout(60_000);
 
 	beforeAll(async () => {
-		// With one process (test:serial) this module is shared, and the last file's stand-ins are dead.
+		// Under a plain `bun test`, one process without isolation runs every file, this module is shared, and the last file's stand-ins are dead.
 		standIns.length = 0;
 		windowParts.length = 0;
 		stores = 0;

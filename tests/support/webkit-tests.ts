@@ -153,6 +153,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/phone-row-layout-browser.test.ts": PHONE,
 	"tests/phone-screens-browser.test.ts": PHONE,
 	"tests/phone-settings-gear-browser.test.ts": PHONE,
+	"tests/phone-shared-chrome-browser.test.ts": PHONE,
 	"tests/phone-sideways-browser.test.ts": PHONE,
 	"tests/phone-tap-browser.test.ts": PHONE,
 	"tests/phone-tap-choice-browser.test.ts": PHONE,

@@ -447,37 +447,17 @@ function notWhileNavigating<Value>(value: Value): (error: unknown) => Value {
  */
 const PAGE_LOAD_WAIT = 20_000;
 
-interface StartedBrowser {
-	send: Send;
+interface Tab extends Pick<Protocol, "send" | "disconnect"> {
 	evaluate<Value>(expression: string): Promise<Value>;
 	accessibleName(selector: string): Promise<string>;
 	until(expression: string, what: string, patient?: boolean): Promise<void>;
 	/** Open `url` in the tab and wait until `ready` is true in it, navigating again when the network change dropped part of the load. */
 	navigate(url: string, ready: string, what: string): Promise<void>;
-	close(): Promise<void>;
 }
 
-/**
- * A headless browser with one blank tab, over its debugging protocol. It is
- * ended and its folders removed when starting it fails. `still` starts the
- * pinned Chrome with the flags of a page held still.
- */
-async function startBrowser(flags: string[], still: boolean): Promise<StartedBrowser> {
-	const executable = still ? stillChromePath : chromePath;
-	if (executable === null) throw new Error(still ? screensProblem("missing", false)! : "Chrome is not installed.");
-	const profile = await mkdtemp(join(tmpdir(), "timber-app-browser-"));
-	const browser = spawn(executable, [
-		"--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--window-size=1300,900",
-		"--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-component-update",
-		"--disable-sync", "--disable-extensions", "--no-sandbox", ...still ? STILL_FLAGS : [], ...flags, "about:blank",
-	], { stdio: ["ignore", "ignore", "pipe"] });
-	const stop = () => stopBrowser(browser, profile, resolve(tmpdir()));
-	try {
-		return await connect(browser, stop);
-	} catch (error) {
-		await stop();
-		throw error;
-	}
+/** A tab and how to be done with it, and with the browser when that is its own. */
+interface StartedBrowser extends Tab {
+	close(): Promise<void>;
 }
 
 /** How long a browser gets to say where it listens. On a new CI runner a step starts Chrome once before the tests, so this need not cover a cold disk. */
@@ -530,42 +510,94 @@ async function helpersEnded(profile: string): Promise<void> {
 	}
 }
 
-/** Reach the started browser over its debugging protocol, with one blank tab. `stop` ends it. */
-async function connect(browser: ChildProcessByStdio<null, null, Readable>, stop: () => Promise<void>): Promise<StartedBrowser> {
-	const debugUrl = await new Promise<string>((found, failed) => {
+/** A Chrome that was started: its process, where its debugging protocol listens, and how to end it. */
+interface LaunchedBrowser {
+	process: ChildProcess;
+	debugUrl: string;
+	/** End it and remove its folders (see `stopBrowser`). Every call answers the same one ending. */
+	stop(): Promise<void>;
+}
+
+/**
+ * A headless Chrome, started and listening. It is ended and its folders
+ * removed when starting it fails. `still` starts the pinned Chrome with the
+ * flags of a page held still.
+ */
+async function launchBrowser(flags: string[], still: boolean): Promise<LaunchedBrowser> {
+	const executable = still ? stillChromePath : chromePath;
+	if (executable === null) throw new Error(still ? screensProblem("missing", false)! : "Chrome is not installed.");
+	// The temporary folder it was started with: a test may have named another by the time it is ended.
+	const temporary = resolve(tmpdir());
+	const profile = await mkdtemp(join(temporary, "timber-app-browser-"));
+	const browser = spawn(executable, [
+		"--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--window-size=1300,900",
+		"--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-component-update",
+		"--disable-sync", "--disable-extensions", "--no-sandbox", ...still ? STILL_FLAGS : [], ...flags, "about:blank",
+	], { stdio: ["ignore", "ignore", "pipe"] });
+	let stopped: Promise<void> | undefined;
+	const stop = () => stopped ??= stopBrowser(browser, profile, temporary);
+	try {
+		return { process: browser, debugUrl: await listening(browser), stop };
+	} catch (error) {
+		await stop();
+		throw error;
+	}
+}
+
+/** Where the started browser says its debugging protocol listens. */
+function listening(browser: ChildProcessByStdio<null, null, Readable>): Promise<string> {
+	return new Promise<string>((found, failed) => {
 		let seen = "";
 		const timer = setTimeout(() => failed(new Error(`The browser did not start in ${BROWSER_START_WAIT / 1000} seconds: ${seen.slice(-600)}`)), BROWSER_START_WAIT);
-		browser.stderr.on("data", (chunk: Buffer) => {
+		const read = (chunk: Buffer) => {
 			seen += chunk.toString();
 			const match = /DevTools listening on (ws:\/\/\S+)/.exec(seen);
 			if (!match) return;
 			clearTimeout(timer);
+			// The rest is read and dropped: a browser a whole test file shares says a lot.
+			browser.stderr.off("data", read);
+			browser.stderr.resume();
 			found(match[1]!);
-		});
+		};
+		browser.stderr.on("data", read);
 		browser.once("exit", () => failed(new Error(`The browser ended early: ${seen.slice(-600)}`)));
 	});
-	const port = new URL(debugUrl).port;
-	const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json() as { webSocketDebuggerUrl: string };
-	const socket = new WebSocket(target.webSocketDebuggerUrl);
+}
+
+/** One connection to Chrome's debugging protocol: to the browser itself, or to one tab. */
+interface Protocol {
+	send: Send;
+	/**
+	 * Close it from this side. A call still waiting is then left as it is,
+	 * never answered: a test may have one nothing awaits. When the other side
+	 * closes it, as when Chrome crashes, each call waiting and each one made
+	 * after fails.
+	 */
+	disconnect(): void;
+}
+
+/** Open a connection; `heard` gets every event, and `lost` is told when the other side closes it. */
+async function openProtocol(url: string, heard: (message: { method?: string; params?: { errorText?: string } }) => void, lost: () => void = () => {}): Promise<Protocol> {
+	const socket = new WebSocket(url);
 	await new Promise<void>((opened, failed) => {
 		socket.addEventListener("open", () => opened(), { once: true });
 		socket.addEventListener("error", () => failed(new Error("Could not reach the browser.")), { once: true });
 	});
 
 	let lastId = 0;
-	/**
-	 * Requests Chrome gave up with ERR_NETWORK_CHANGED. Chrome drops every
-	 * request in flight, even to 127.0.0.1, when the machine's network
-	 * interfaces change (a VPN, Docker, a new IPv6 address). Every browser of a
-	 * test run sees the same change, so several test files failed at once,
-	 * each with a page whose script never ran.
-	 */
-	let droppedByNetworkChange = 0;
+	let disconnected = false;
+	let gone: Error | null = null;
 	const waiting = new Map<number, { done: (value: unknown) => void; failed: (error: Error) => void }>();
+	socket.addEventListener("close", () => {
+		if (disconnected) return;
+		gone = new Error("The browser closed its connection.");
+		for (const entry of waiting.values()) entry.failed(gone);
+		waiting.clear();
+		lost();
+	});
 	socket.addEventListener("message", event => {
 		const message = JSON.parse(String(event.data)) as { id?: number; method?: string; params?: { errorText?: string }; result?: unknown; error?: { message: string } };
-		if (message.method === "Network.loadingFailed" && message.params?.errorText === "net::ERR_NETWORK_CHANGED") droppedByNetworkChange += 1;
-		if (message.id === undefined) return;
+		if (message.id === undefined) return heard(message);
 		const entry = waiting.get(message.id);
 		if (!entry) return;
 		waiting.delete(message.id);
@@ -577,10 +609,32 @@ async function connect(browser: ChildProcessByStdio<null, null, Readable>, stop:
 			else entry.done(message.result);
 		});
 	});
-	const send = <Result = unknown>(method: string, params: Record<string, unknown> = {}) => new Promise<Result>((done, failed) => {
-		lastId += 1;
-		waiting.set(lastId, { done: done as (value: unknown) => void, failed });
-		socket.send(JSON.stringify({ id: lastId, method, params }));
+	return {
+		send: <Result = unknown>(method: string, params: Record<string, unknown> = {}) => new Promise<Result>((done, failed) => {
+			if (gone !== null) return failed(gone);
+			lastId += 1;
+			waiting.set(lastId, { done: done as (value: unknown) => void, failed });
+			socket.send(JSON.stringify({ id: lastId, method, params }));
+		}),
+		disconnect() {
+			disconnected = true;
+			socket.close();
+		},
+	};
+}
+
+/** One tab, driven over its own connection. */
+async function openTab(url: string): Promise<Tab> {
+	/**
+	 * Requests Chrome gave up with ERR_NETWORK_CHANGED. Chrome drops every
+	 * request in flight, even to 127.0.0.1, when the machine's network
+	 * interfaces change (a VPN, Docker, a new IPv6 address). Every browser of a
+	 * test run sees the same change, so several test files failed at once,
+	 * each with a page whose script never ran.
+	 */
+	let droppedByNetworkChange = 0;
+	const { send, disconnect } = await openProtocol(url, message => {
+		if (message.method === "Network.loadingFailed" && message.params?.errorText === "net::ERR_NETWORK_CHANGED") droppedByNetworkChange += 1;
 	});
 
 	async function evaluate<Value>(expression: string): Promise<Value> {
@@ -619,13 +673,121 @@ async function connect(browser: ChildProcessByStdio<null, null, Readable>, stop:
 		throw new Error(`Never happened: ${what}`);
 	}
 
-	async function close(): Promise<void> {
-		openBrowsers.delete(close);
-		socket.close();
-		await stop();
+	return { send, evaluate, accessibleName, until, navigate, disconnect };
+}
+
+/** A headless browser of the caller's own with one blank tab; `close` ends it. */
+async function startBrowser(flags: string[], still: boolean): Promise<StartedBrowser> {
+	const chrome = await launchBrowser(flags, still);
+	try {
+		const port = new URL(chrome.debugUrl).port;
+		const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json() as { webSocketDebuggerUrl: string };
+		const tab = await openTab(target.webSocketDebuggerUrl);
+		const close = async () => {
+			openBrowsers.delete(close);
+			tab.disconnect();
+			await chrome.stop();
+		};
+		openBrowsers.add(close);
+		return { ...tab, close };
+	} catch (error) {
+		await chrome.stop();
+		throw error;
 	}
+}
+
+/**
+ * The one Chrome that a test file's phone pages share (issue 1421), from its
+ * launch until it is closed or ends. It is among `openBrowsers` for that
+ * long, so it is closed after the file.
+ */
+interface SharedBrowser {
+	/** Its own connection, for browser contexts, and the port its tabs are reached on. */
+	ready: Promise<{ control: Protocol; port: string }>;
+	close(): Promise<void>;
+}
+
+let sharedBrowser: SharedBrowser | null = null;
+
+function shareBrowser(): SharedBrowser {
+	const launched = launchBrowser([], false);
+	const close = async () => {
+		// Before anything is waited for: the next page starts a new one, and a late word from this one leaves that alone.
+		if (sharedBrowser === browser) sharedBrowser = null;
+		const chrome = await launched.catch(() => null);
+		await chrome?.stop();
+		openBrowsers.delete(close);
+	};
+	const ready = launched.then(async chrome => {
+		chrome.process.once("exit", () => void close());
+		const control = await openProtocol(chrome.debugUrl, () => {}, () => void close());
+		return { control, port: new URL(chrome.debugUrl).port };
+	});
+	ready.catch(() => void close());
+	const browser: SharedBrowser = { ready, close };
 	openBrowsers.add(close);
-	return { send, evaluate, accessibleName, until, navigate, close };
+	return browser;
+}
+
+/** How long a page that is closing gets to hang up: one that is frozen or showing a dialog answers nothing. */
+const HANG_UP_WAIT = 1000;
+
+/**
+ * Close the page's WebSockets and wait until the other side has answered, so a
+ * server in the test has heard of it when the page's `close` returns, as it had
+ * when closing a page ended its Chrome. A context dropped with a socket open is
+ * heard of some milliseconds later, after the test has gone on.
+ */
+async function hangUp(send: Send): Promise<void> {
+	const { result } = await send<{ result: { objectId: string } }>("Runtime.evaluate", { expression: "WebSocket.prototype" });
+	const { objects } = await send<{ objects: { objectId: string } }>("Runtime.queryObjects", { prototypeObjectId: result.objectId });
+	await send("Runtime.callFunctionOn", {
+		objectId: objects.objectId,
+		awaitPromise: true,
+		functionDeclaration: `function () {
+			return Promise.all(this.filter(socket => socket.readyState !== WebSocket.CLOSED).map(socket => new Promise(done => {
+				socket.addEventListener("close", done);
+				socket.close();
+			})));
+		}`,
+	});
+}
+
+/**
+ * A blank tab of the shared Chrome in a browser context of its own, so it
+ * starts with no storage, caches, or service workers, and `close` drops the
+ * context with all its tabs. Chrome gives each context a window of its own,
+ * so two pages open at once are both in front. A shared Chrome that ended
+ * before that was heard of is replaced, once.
+ */
+async function openSharedTab(again = true): Promise<StartedBrowser> {
+	const browser = sharedBrowser ??= shareBrowser();
+	const { control, port } = await browser.ready;
+	try {
+		const { browserContextId } = await control.send<{ browserContextId: string }>("Target.createBrowserContext");
+		// Fails only when Chrome is gone, and the context with it.
+		const dispose = () => control.send("Target.disposeBrowserContext", { browserContextId }).then(() => {}, () => {});
+		try {
+			const { targetId } = await control.send<{ targetId: string }>("Target.createTarget", { url: "about:blank", browserContextId });
+			const tab = await openTab(`ws://127.0.0.1:${port}/devtools/page/${targetId}`);
+			let closed: Promise<void> | undefined;
+			const end = async () => {
+				// Fails when Chrome is gone, and its sockets with it.
+				await Promise.race([hangUp(tab.send).catch(() => {}), Bun.sleep(HANG_UP_WAIT)]);
+				tab.disconnect();
+				await dispose();
+			};
+			return { ...tab, close: () => closed ??= end() };
+		} catch (error) {
+			await dispose();
+			throw error;
+		}
+	} catch (error) {
+		const answers = await control.send("Browser.getVersion").then(() => true, () => false);
+		if (answers || !again) throw error;
+		await browser.close();
+		return openSharedTab(false);
+	}
 }
 
 /**
@@ -741,11 +903,11 @@ export const PHONE_USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Ma
 interface PhoneOptions {
 	/** Script run before the page's own. */
 	before?: string;
-	/** More command line flags for Chrome. */
+	/** More command line flags for Chrome. A page with any has a Chrome of its own. */
 	flags?: string[];
 	/** The phone's pixels to a CSS pixel: 3, as an iPhone has, unless given. */
 	scale?: number;
-	/** Hold the page still for a screenshot (./still.ts). */
+	/** Hold the page still for a screenshot (./still.ts), in a Chrome of its own. */
 	still?: boolean;
 	/** Run after the browser is closed, such as stopping the server that served the page. */
 	onClose?: () => Promise<void>;
@@ -768,35 +930,42 @@ export async function openPhoneTestPage(page: string, options: Omit<PhoneOptions
 }
 
 /**
- * Open `url` as a phone would (`flags` are more command line flags for Chrome,
+ * Open `url` as a phone would, in a browser context of the test file's shared
+ * Chrome, or with `flags` or `still` in a Chrome of its own (`flags` are more command line flags for Chrome,
  * such as `--ignore-certificate-errors` for a test's own certificate): 390 by 844, mobile, touch, a phone's user
  * agent, and with `crypto.subtle` and `crypto.randomUUID` taken off
  * Crypto.prototype before any script of the page runs, as on a phone's plain
  * http page. (A test's 127.0.0.1 counts as secure, so they are there otherwise.)
  */
 export async function openPhonePage(url: string, options: PhoneOptions = {}): Promise<PhonePage> {
-	const { send, evaluate, until, navigate, close: closeBrowser } = await startBrowser(options.flags ?? [], options.still === true);
+	const flags = options.flags ?? [];
+	const own = flags.length > 0 || options.still === true;
+	const { send, evaluate, until, navigate, close: closeBrowser } = own ? await startBrowser(flags, options.still === true) : await openSharedTab();
 	const close = async () => {
 		await closeBrowser();
 		await options.onClose?.();
 	};
 	const scale = options.scale ?? 3;
-	await send("Page.enable");
-	await send("Runtime.enable");
-	if (options.still) await holdStill(send);
-	await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: scale, mobile: true });
-	await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
-	await send("Emulation.setUserAgentOverride", { userAgent: PHONE_USER_AGENT, platform: "iPhone" });
-	await send("Page.addScriptToEvaluateOnNewDocument", {
-		// Also keeps every text frame the page sends on a WebSocket, in window.sentFrames, for tests of what crosses the wire.
-		source: `delete Crypto.prototype.subtle; delete Crypto.prototype.randomUUID;
-			window.sentFrames = [];
-			const realSend = WebSocket.prototype.send;
-			WebSocket.prototype.send = function (data) { window.sentFrames.push(String(data)); return realSend.call(this, data); };
-			${TAP_GUARD}`,
-	});
-	// Script that runs before the page's own, when a test needs to watch what the page does (a WebSocket, say).
-	if (options.before !== undefined) await send("Page.addScriptToEvaluateOnNewDocument", { source: options.before });
+
+	/** Make the blank tab a phone's, before it opens anything. */
+	async function emulatePhone(): Promise<void> {
+		await send("Page.enable");
+		await send("Runtime.enable");
+		if (options.still) await holdStill(send);
+		await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: scale, mobile: true });
+		await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+		await send("Emulation.setUserAgentOverride", { userAgent: PHONE_USER_AGENT, platform: "iPhone" });
+		await send("Page.addScriptToEvaluateOnNewDocument", {
+			// Also keeps every text frame the page sends on a WebSocket, in window.sentFrames, for tests of what crosses the wire.
+			source: `delete Crypto.prototype.subtle; delete Crypto.prototype.randomUUID;
+				window.sentFrames = [];
+				const realSend = WebSocket.prototype.send;
+				WebSocket.prototype.send = function (data) { window.sentFrames.push(String(data)); return realSend.call(this, data); };
+				${TAP_GUARD}`,
+		});
+		// Script that runs before the page's own, when a test needs to watch what the page does (a WebSocket, say).
+		if (options.before !== undefined) await send("Page.addScriptToEvaluateOnNewDocument", { source: options.before });
+	}
 
 	async function open(address: string): Promise<void> {
 		await navigate(address, `document.readyState === "complete"`, `${address} loaded`);
@@ -834,6 +1003,7 @@ export async function openPhonePage(url: string, options: PhoneOptions = {}): Pr
 	}
 
 	try {
+		await emulatePhone();
 		await open(url);
 	} catch (error) {
 		await close();
