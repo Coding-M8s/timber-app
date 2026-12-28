@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import type { AgentSetting } from "../../../shared/agent";
-import { CHOP_DESCRIPTION_LIMIT, CHOP_TEXT_LIMIT, type ChopList, type ListedChop, type PersonalChop, chopKindWord } from "../../../shared/chops";
+import { CHOP_DESCRIPTION_LIMIT, CHOP_KINDS, CHOP_TEXT_LIMIT, type ChopKind, type ChopList, type ListedChop, type PersonalChop, chopKindWord } from "../../../shared/chops";
 import { SESSION_NAME_LIMIT } from "../../../shared/terminal";
 import {
 	CHOPS_SECTION_TEXT, type ChopDraft, type ChopDraftChange, type ChopsSwitches, addChopDraft, chopAgentOptions, chopRenamesUndone, chopsSectionChange, chopsSectionSave, chopDraftsOf, chopScopeOptions, chopsDraftModel, describeChopSource, describeChopsFile,
@@ -8,7 +8,6 @@ import {
 } from "../../chop-format";
 import { useAppState, useStore } from "../../store/react";
 import { selectedWorktree, shownChopOrder, shownRecentChops } from "../../store/state";
-import { chopKindField } from "../ChopEditor";
 import { usePendingFocus } from "./AgentsSection";
 import { type SectionSave, SettingsCard, SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from "./SettingsSection";
 
@@ -132,7 +131,12 @@ function ChopCard({ draft, index, problem, idPrefix, removeId, repositories, age
 						onChange={event => onEdit({ name: event.target.value })}
 					/>
 				</div>
-				{chopKindField("field chop-kind", id, draft.kind, kind => onEdit({ kind }))}
+				<div className="field chop-kind">
+					<label className="field-label" htmlFor={id("kind")}>Kind</label>
+					<select id={id("kind")} className="field-input" value={draft.kind} onChange={event => onEdit({ kind: event.target.value as ChopKind })}>
+						{CHOP_KINDS.map(choice => <option key={choice} value={choice}>{chopKindWord(choice)}</option>)}
+					</select>
+				</div>
 				<div className="field chop-scope">
 					<label className="field-label" htmlFor={id("scope")}>For</label>
 					<select id={id("scope")} className="field-input" value={draft.repository ?? ""} onChange={event => onEdit({ repository: event.target.value === "" ? null : event.target.value })}>

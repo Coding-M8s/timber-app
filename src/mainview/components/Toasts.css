@@ -3,7 +3,8 @@
 	position: fixed;
 	right: 16px;
 	bottom: 16px;
-	z-index: 10;
+	/* Over the side panel's rail, which covered the end of a toast. */
+	z-index: 40;
 	display: flex;
 	flex-direction: column;
 	align-items: flex-end;

@@ -1,35 +1,88 @@
-/* Making, changing, or deleting a chop in the panel: above the list, or in place of its row. */
+/* Making, changing, or viewing a chop, in the place of the chops panel's list, as its approved mock draws it (issue 1454). A new workflow's form (NewWorkflowForm.tsx) shares its column and its buttons. */
 .chop-editor {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
-	margin: 0 0 12px;
-	padding: 10px;
-	border: 1px solid var(--line);
-	border-radius: 8px;
-	background: var(--bg-pane);
 }
 
-.chops-panel-item .chop-editor {
-	margin: 0;
+.chops-view .chops-panel-body.chop-form-body {
+	padding: 0;
 }
 
-.chop-editor-title {
-	margin: 0;
+.chop-form {
+	gap: 13px;
+	padding: 4px 12px 16px;
+}
+
+.chop-form .field-label {
 	font-size: 12.5px;
-	font-weight: 600;
-	overflow-wrap: anywhere;
 }
 
-.chop-editor-pair {
+.chop-form .field-input {
+	height: 34px;
+	border-color: var(--line-raised);
+	font-size: 13px;
+}
+
+.chop-form .field-input.mono {
+	height: auto;
+	min-height: 104px;
+	padding: 7px 9px;
+	font-size: 12.5px;
+	line-height: 1.55;
+	resize: vertical;
+}
+
+.chop-form .button {
+	margin-top: 0;
+}
+
+/* Command or Prompt. */
+.chop-form-kinds {
 	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
+	padding: 2px;
+	border-radius: 8px;
+	background: var(--fill-hover);
 }
 
-.chop-editor-pair > .field {
-	flex: 1 1 120px;
-	min-width: 0;
+.chop-form-kind {
+	flex: 1;
+	height: 28px;
+	padding: 0 10px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--text-2);
+	font-size: 13px;
+	font-weight: 500;
+}
+
+.chop-form-kind:hover:enabled {
+	color: var(--text);
+}
+
+.chop-form-kind[aria-pressed="true"],
+.chop-form-kind[aria-pressed="true"]:hover:enabled {
+	background: var(--text);
+	color: var(--bg-app);
+}
+
+.chop-form-kind:disabled {
+	cursor: default;
+}
+
+.chop-form-more > summary {
+	padding: 2px 0;
+	color: var(--text-2);
+	font-size: 13px;
+	cursor: pointer;
+}
+
+.chop-form-fields {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	margin-top: 10px;
 }
 
 /* A chop's sound: the picker, then Play and Choose file, wrapping in a narrow panel. */
@@ -51,19 +104,4 @@
 	justify-content: flex-end;
 	align-items: center;
 	gap: 8px;
-}
-
-.chop-editor-delete {
-	margin-right: auto;
-}
-
-.chop-editor-delete[aria-disabled="true"] {
-	opacity: 0.5;
-	cursor: default;
-}
-
-.chop-delete-question {
-	margin: 0;
-	font-size: 12.5px;
-	overflow-wrap: anywhere;
 }

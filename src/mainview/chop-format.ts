@@ -556,12 +556,6 @@ export function chopFormNotes(form: ChopForm, list: ChopList | null | undefined,
 	return notes;
 }
 
-/** What the panel says before a chop is deleted. */
-export function describeChopDelete(target: ChopTarget, repositoryName: string): string {
-	const where = target.repository === null ? "every repository" : repositoryName;
-	return `Delete ${target.name}? It goes from your chops for ${where}, here and in Settings.`;
-}
-
 /** Why the panel cannot change chops now, or null: the saved settings could not be read, so saving would write the defaults over them. */
 export function chopEditBlockedReason(preferencesProblem: string | null): string | null {
 	return preferencesProblem === null ? null : "The saved settings could not be read, so chops cannot be changed here. Open Settings to see why.";
@@ -569,12 +563,12 @@ export function chopEditBlockedReason(preferencesProblem: string | null): string
 
 /** The choices of the panel form's "For" field: every repository, or the repository it was opened for. */
 export function panelChopScopeOptions(repository: { path: string; name: string }): ChopScopeOption[] {
-	return [{ value: repository.path, label: `This repository (${repository.name})` }, { value: "", label: "Every repository" }];
+	return [{ value: repository.path, label: repository.name }, { value: "", label: "Every repository" }];
 }
 
 /** What the read-only view of a chop from the repository file says. */
 export function describeFileChopView(path: string): string {
-	return `From ${path}, which the app only reads. To change it here, make your own chop with the same name: it takes the place of this one.`;
+	return `This chop comes from ${path}, which the app only reads. To change it here, make your own chop with the same name: it takes the place of this one.`;
 }
 
 /** What the approval dialog says above the text the person edited for this run. */

@@ -256,7 +256,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("tiles, re
 		await page.press("F10", "shift");
 		await page.until(`document.querySelector('[role="menu"]') !== null`, "its menu opened");
 		await page.evaluate(`[...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent.includes("Edit")).click()`);
-		await page.until(`document.querySelector(${JSON.stringify(NAME_FIELD)}) !== null`, "the form opened in the recent row's place");
+		await page.until(`document.querySelector(${JSON.stringify(NAME_FIELD)}) !== null`, "the form opened");
 		expect(await page.evaluate<number>(`document.querySelectorAll("#chops-panel .chop-editor").length`)).toBe(1);
 		await page.evaluate(SET_VALUE(NAME_FIELD, "Ship"));
 		await page.press("Enter");
@@ -265,8 +265,6 @@ describe.skipIf(browserPath === null || process.platform === "win32")("tiles, re
 		await page.press("F10", "shift");
 		await page.until(`document.querySelector('[role="menu"]') !== null`, "the menu opened");
 		await page.evaluate(`[...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent.includes("Delete")).click()`);
-		await page.until(`[...document.querySelectorAll("#chops-panel button")].some(button => /^Delete/.test(button.textContent))`, "it asked");
-		await page.evaluate(`[...document.querySelectorAll("#chops-panel button")].find(button => /^Delete/.test(button.textContent)).click()`);
 		await page.until(`${RECENT} === "Ship"`, "the deleted chop left");
 	}, 30_000);
 

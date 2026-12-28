@@ -381,10 +381,10 @@ describe("choosing a chop's sound", () => {
 	test("the panel's form has a Sound field with Play, whose buttons never submit the form, and saving keeps the sound", () => {
 		const props = {
 			idBase: "f", scopeOptions: panelChopScopeOptions({ path: REPO, name: "timber" }), agents: [], problem: null, tried: false, notes: [], failure: null, blocked: null, saving: false,
-			soundProblem: "The sound file is not there any more. Choose it again.", customSoundPath: "/home/me/bell.ogg", onChange: () => {}, onChooseSoundFile: () => {}, onPlaySound: () => {}, onSave: () => {}, onCancel: () => {},
+			soundProblem: "The sound file is not there any more. Choose it again.", customSoundPath: "/home/me/bell.ogg", more: true, onMore: () => {}, onChange: () => {}, onChooseSoundFile: () => {}, onPlaySound: () => {}, onSave: () => {}, onCancel: () => {},
 		};
 		const form = { ...blankChopForm("command", REPO), name: "Lint", text: "bun run lint", sound: { kind: "custom" as const, path: "/home/me/bell.ogg" } };
-		const markup = renderToStaticMarkup(<ChopFormView {...props} mode="new" form={form} />);
+		const markup = renderToStaticMarkup(<ChopFormView {...props} form={form} />);
 		expect(markup).toContain('for="f-sound">Sound</label>');
 		expect(markup).toContain('<option value="custom" selected="">Your own file: bell.ogg</option>');
 		expect(markup).toContain('<button type="button" class="button quiet" aria-label="Play sound: Lint">Play</button>');
@@ -399,14 +399,13 @@ describe("choosing a chop's sound", () => {
 
 	test("a .timber chop's view offers only its sound, which says where it is kept, and none while settings cannot be changed", () => {
 		const chop = { name: "Dev", kind: "command" as const, text: "bun run dev", description: "", agent: null, source: "repository-file" as const, sound: PING };
-		const props = { idBase: "v", chop, path: "/r/.timber/chops.json", saving: false, blocked: null, soundProblem: null, customSoundPath: undefined, onClose: () => {}, onPickSound: () => {}, onChooseSoundFile: () => {}, onPlaySound: () => {} };
+		const props = { idBase: "v", chop, path: "/r/.timber/chops.json", saving: false, blocked: null, soundProblem: null, customSoundPath: undefined, more: true, onMore: () => {}, onClose: () => {}, onPickSound: () => {}, onChooseSoundFile: () => {}, onPlaySound: () => {} };
 		const markup = renderToStaticMarkup(<FileChopView {...props} />);
 		expect(markup).toContain('<option value="bundled:ping" selected="">Ping</option>');
 		// Every sound that comes with the app is offered, in order.
 		expect([...markup.matchAll(/<option value="bundled:([a-z-]+)"[^>]*>([^<]+)<\/option>/g)].map(match => [match[1], match[2]])).toEqual(BUNDLED_SOUNDS.map(name => [name, BUNDLED_SOUND_LABELS[name]]));
 		expect(markup).toContain("Kept in the app&#x27;s settings, never in the file.");
-		expect(markup).not.toContain("<input");
-		expect(markup).not.toContain("<textarea");
+		expect([...markup.matchAll(/<(?:input|textarea)[^>]*>/g)].every(([tag]) => /readonly/i.test(tag))).toBe(true);
 		const blocked = renderToStaticMarkup(<FileChopView {...props} blocked="Blocked." />);
 		expect(blocked).toMatch(/<select[^>]*disabled=""/);
 		expect(renderToStaticMarkup(<FileChopView {...props} saving />)).toContain("Saving the sound");

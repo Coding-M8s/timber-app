@@ -1,7 +1,8 @@
 /* A worktree row's menu, opened by a right-click or Shift+F10. Fixed, so the scrolling sidebar does not clip it. */
 .worktree-menu {
 	position: fixed;
-	z-index: 30;
+	/* Over the side panel's rail, which covered the end of a menu beside it. */
+	z-index: 40;
 	min-width: 180px;
 	max-width: min(320px, 80vw);
 	display: flex;
@@ -20,6 +21,10 @@
 
 .worktree-menu-item {
 	width: 100%;
+}
+
+.worktree-menu-item.danger:not([aria-disabled="true"]) {
+	color: var(--error);
 }
 
 .worktree-menu-item[aria-disabled="true"] {

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { CHOPS_LIMITS, MAX_CHOPS_WIDTH, MIN_CHOPS_WIDTH } from "../src/shared/layout";
 import { SIDE_PANEL_BIG_STEP, SIDEBAR_KEY_STEP, chopsWidthAfterDrag, chopsWidthAfterKey } from "../src/mainview/shell";
 import {
-	MIN_WORKSPACE_WIDTH, RAIL_WIDTH, panelMenuPlace, ariaKeys, bodyArrangement, describeRailCount, moveSidePanelLabel, otherSide, panelGeometry,
+	MIN_WORKSPACE_WIDTH, RAIL_WIDTH, panelMenuPlace, ariaKeys, bodyArrangement, describeRailCount, moveSidePanelLabel, otherSide, panelEscape, panelGeometry,
 	railBadge, railButtonId, railButtonName, railKey, railTabStop, sidePanelAction, sidePanelButtonHint,
 } from "../src/mainview/side-panel-format";
 
@@ -153,4 +153,14 @@ describe("where a view's menu goes (issue 757)", () => {
 		expect(panelMenuPlace({ top: 100, bottom: 124, right: 1250 }, 90, window, frame)).toEqual({ position: "fixed", top: 98, right: 6, left: "auto" });
 		expect(panelMenuPlace({ top: 340, bottom: 364, right: 1250 }, 90, window, frame)).toEqual({ position: "fixed", bottom: 44, top: "auto", right: 6, left: "auto" });
 	});
+});
+
+test("Escape goes back from a form inside the panel, else hides a panel that lies on top", () => {
+	const escape = { key: "Escape", defaultPrevented: false };
+	expect(panelEscape(escape, false, true)).toBe("back");
+	expect(panelEscape(escape, true, true)).toBe("back");
+	expect(panelEscape(escape, true, false)).toBe("hide");
+	expect(panelEscape(escape, false, false)).toBeNull();
+	expect(panelEscape({ ...escape, defaultPrevented: true }, true, true)).toBeNull();
+	expect(panelEscape({ ...escape, key: "a" }, true, true)).toBeNull();
 });

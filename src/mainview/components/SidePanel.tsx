@@ -1,13 +1,14 @@
-import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, createContext, useContext, useEffect } from "react";
+import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref, createContext, useContext, useEffect } from "react";
 import { MAX_CHOPS_WIDTH, MIN_CHOPS_WIDTH, type SidePanelView } from "../../shared/layout";
 import type { SidePanelSide } from "../../shared/preferences";
 import { CHOPS_PANEL_ID } from "../chops-panel-format";
 import { isMac } from "../platform";
-import { OVERLAY_NOTE, SIDE_PANEL_VIEW_LABELS, railButtonId, takesSidePanelKey } from "../side-panel-format";
+import { OVERLAY_NOTE, SIDE_PANEL_VIEW_LABELS, panelEscape, railButtonId, takesSidePanelKey } from "../side-panel-format";
 import { chopsWidthAfterDrag, chopsWidthAfterKey } from "../shell";
 import { useAppState, useStore } from "../store/react";
 import { sidePanelShown, sidePanelView } from "../store/state";
 import type { AppStore } from "../store/store";
+import { BackIcon } from "./ChopIcons";
 import { useEdgeDrag } from "./edge-drag";
 
 /*
@@ -202,6 +203,17 @@ export function SidePanelResizer() {
 	);
 }
 
+/** What a view opened in its own place. */
+export interface SidePanelInside {
+	title: string;
+	/** The words of the button that goes back. */
+	backLabel: string;
+	backRef?: Ref<HTMLButtonElement>;
+	/** Whether the button takes the keyboard when the view's key shows the panel. */
+	focusTarget?: boolean;
+	onBack: () => void;
+}
+
 /** What a view draws in the shell. */
 export interface SidePanelShellProps {
 	view: SidePanelView;
@@ -218,6 +230,8 @@ export interface SidePanelShellProps {
 	actions?: ReactNode;
 	/** The words of Close, which only hides the panel. */
 	closeLabel: string;
+	/** While something the view opened stands in its place, such as a form: its title, and the way back to the view. The header holds only these then, and Escape in the panel goes back too. */
+	inside?: SidePanelInside | undefined;
 	/** The row under the header: a mode switch, then a filter. */
 	toolbar?: ReactNode;
 	/** What sits pinned above the body, under the toolbar, such as Changes' commit box. It scrolls by itself only when the window leaves the body less than its smallest height. */
@@ -231,14 +245,20 @@ export interface SidePanelShellProps {
 	children: ReactNode;
 }
 
+function PanelTitle({ titleId, title, context }: { titleId: string; title: string; context: string | null | undefined }) {
+	return (
+		<div className="side-panel-title">
+			<h2 id={titleId} className="chops-panel-title">{title}</h2>
+			{context && <span className="side-panel-context" title={context}>{context}</span>}
+		</div>
+	);
+}
+
 /** The panel's header: the view's name, what it is about, its own buttons, and Close. */
-function SidePanelHead({ view, titleId, context, actions, closeLabel, onClose }: { view: SidePanelView; titleId: string; context: string | null | undefined; actions: ReactNode; closeLabel: string; onClose: () => void }) {
+function SidePanelHead({ view, titleId, context, actions, closeLabel, onClose }: { view: SidePanelView; titleId: string; context?: string | null; actions?: ReactNode; closeLabel: string; onClose: () => void }) {
 	return (
 		<div className="chops-panel-head side-panel-head">
-			<div className="side-panel-title">
-				<h2 id={titleId} className="chops-panel-title">{SIDE_PANEL_VIEW_LABELS[view]}</h2>
-				{context && <span className="side-panel-context" title={context}>{context}</span>}
-			</div>
+			<PanelTitle titleId={titleId} title={SIDE_PANEL_VIEW_LABELS[view]} context={context} />
 			{actions}
 			{actions && <span className="side-panel-divider" aria-hidden="true" />}
 			<button type="button" className="icon-button chops-panel-close" aria-label={closeLabel} title={closeLabel} onClick={onClose}>
@@ -246,6 +266,18 @@ function SidePanelHead({ view, titleId, context, actions, closeLabel, onClose }:
 					<path d="M4 4l8 8M12 4l-8 8" />
 				</svg>
 			</button>
+		</div>
+	);
+}
+
+/** The header of what a view opened in its own place: the way back, then its title. */
+function SidePanelInsideHead({ titleId, context, inside: { title, backLabel, backRef, focusTarget, onBack } }: { titleId: string; context: string | null | undefined; inside: SidePanelInside }) {
+	return (
+		<div className="chops-panel-head side-panel-head inside">
+			<button ref={backRef} type="button" className="icon-button" aria-label={backLabel} title={backLabel} data-side-panel-focus={focusTarget ? "" : undefined} onClick={onBack}>
+				<BackIcon />
+			</button>
+			<PanelTitle titleId={titleId} title={title} context={context} />
 		</div>
 	);
 }
@@ -263,39 +295,58 @@ function OverlayNote() {
 	);
 }
 
+const panelClasses = (...more: (string | undefined)[]) => ["chops-panel", "side-panel", ...more].filter(Boolean).join(" ");
+
+/** Do what Escape does in the panel. */
+function onPanelEscape(event: ReactKeyboardEvent<HTMLElement>, store: AppStore, overlay: boolean, inside: SidePanelInside | undefined): void {
+	const act = panelEscape(event, overlay, inside !== undefined);
+	if (act === null) return;
+	event.preventDefault();
+	if (act === "hide") return hideSidePanel(store);
+	// The form's own key, so nothing behind it takes the Escape too.
+	event.stopPropagation();
+	inside?.onBack();
+}
+
 /**
  * The frame every view of the side panel draws in. While the window is too
  * narrow for the panel beside the workspace, it lies on top, next to the
  * rail, with a shadow and a line that says so; Escape, a press outside it,
  * Close, or its rail button hides it then.
  */
-export function SidePanelShell({ view, className, bodyClassName, style, titleId, context, actions, closeLabel, toolbar, pinned, footer, onBodyScroll, extra, children }: SidePanelShellProps) {
+export function SidePanelShell({ className, style, inside, toolbar, pinned, bodyClassName, footer, onBodyScroll, extra, children, ...head }: SidePanelShellProps) {
 	const store = useStore();
 	const { side, overlay } = useContext(SidePanelPlace);
 	useOverlayDismiss(store, overlay);
-	const classes = ["chops-panel", "side-panel", className, overlay ? `overlay at-${side}` : ""].filter(Boolean).join(" ");
-	const onKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
-		if (!overlay || event.key !== "Escape" || event.defaultPrevented) return;
-		event.preventDefault();
-		hideSidePanel(store);
-	};
+	const classes = panelClasses(className, overlay ? `overlay at-${side}` : "");
 	return (
-		<aside id={CHOPS_PANEL_ID} className={classes} style={style} data-view={view} aria-labelledby={titleId} tabIndex={-1} onKeyDown={onKeyDown}>
-			<SidePanelHead view={view} titleId={titleId} context={context} actions={actions} closeLabel={closeLabel} onClose={() => hideSidePanel(store)} />
+		<aside id={CHOPS_PANEL_ID} className={classes} style={style} data-view={head.view} aria-labelledby={head.titleId} tabIndex={-1} onKeyDown={event => onPanelEscape(event, store, overlay, inside)}>
+			<SidePanelTop {...head} inside={inside} onClose={() => hideSidePanel(store)} />
 			{overlay && <OverlayNote />}
-			<SidePanelParts toolbar={toolbar} pinned={pinned} bodyClassName={bodyClassName} footer={footer} onBodyScroll={onBodyScroll}>{children}</SidePanelParts>
+			<SidePanelParts isInside={inside !== undefined} toolbar={toolbar} pinned={pinned} bodyClassName={bodyClassName} footer={footer} onBodyScroll={onBodyScroll}>{children}</SidePanelParts>
 			{extra}
 		</aside>
 	);
 }
 
-/** Under the header: the toolbar, the part pinned above the body, the body, and the footer, each only when the view has one. */
-function SidePanelParts({ toolbar, pinned, bodyClassName, footer, onBodyScroll, children }: { toolbar: ReactNode; pinned: ReactNode; bodyClassName: string | undefined; footer: ReactNode; onBodyScroll: (() => void) | undefined; children: ReactNode }) {
+/** The view's header, or the way back while a form is open inside it. */
+function SidePanelTop({ inside, ...head }: Parameters<typeof SidePanelHead>[0] & { inside: SidePanelInside | undefined }) {
+	if (inside === undefined) return <SidePanelHead {...head} />;
+	return <SidePanelInsideHead titleId={head.titleId} context={head.context} inside={inside} />;
+}
+
+/**
+ * Under the header: the toolbar, the part pinned above the body, the body,
+ * and the footer, each only when the view has one. A form inside the view
+ * has a body of its own: in one they shared, WebKit scrolled the list to its
+ * top just after the form's field with the keyboard was taken away.
+ */
+function SidePanelParts({ isInside, toolbar, pinned, bodyClassName, footer, onBodyScroll, children }: { isInside: boolean; toolbar: ReactNode; pinned: ReactNode; bodyClassName: string | undefined; footer: ReactNode; onBodyScroll: (() => void) | undefined; children: ReactNode }) {
 	return (
 		<>
 			{toolbar && <div className="side-panel-toolbar">{toolbar}</div>}
 			{pinned && <div className="side-panel-pinned">{pinned}</div>}
-			<div className={["chops-panel-body", "side-panel-body", bodyClassName].filter(Boolean).join(" ")} onScroll={onBodyScroll}>{children}</div>
+			<div key={isInside ? "inside" : "view"} className={["chops-panel-body", "side-panel-body", bodyClassName].filter(Boolean).join(" ")} onScroll={onBodyScroll}>{children}</div>
 			{footer && <div className="side-panel-footer">{footer}</div>}
 		</>
 	);
