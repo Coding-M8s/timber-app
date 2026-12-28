@@ -77,6 +77,25 @@ describe.skipIf(browserPath === null || process.platform === "win32")("discardin
 		expect(await page.evaluate<unknown[]>(`${ENGINE}.indexWrites()`)).toEqual([]);
 	}, 30_000);
 
+	test("Cancel pressed with the mouse leaves the file's counts showing, not its buttons (issue 1517)", async () => {
+		await page.hover(`.change-file[title="src/total.ts"]`);
+		await page.click(`.change-file-action[aria-label="Discard src/total.ts"]`);
+		await page.until(`document.activeElement?.textContent === "Cancel"`, "the dialog opened with the keyboard on Cancel");
+		const cancel = await page.evaluate<{ x: number; y: number }>(`(() => {
+			const box = document.activeElement.getBoundingClientRect();
+			return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+		})()`);
+		await page.clickAt(cancel);
+		await page.until(`!(${DIALOG_OPEN})`, "Cancel closed the dialog");
+		await page.pointAt({ x: 500, y: 500 });
+		const shows = (part: string) => `(() => {
+			const style = getComputedStyle(${ROW("src/total.ts")}.querySelector("${part}"));
+			return style.visibility === "visible" && style.opacity !== "0";
+		})()`;
+		await page.until(`${shows(".change-counts")} && !${shows(".change-file-actions")}`, "the counts came back in place of the buttons");
+		expect(await page.evaluate<unknown[]>(`${ENGINE}.indexWrites()`)).toEqual([]);
+	}, 30_000);
+
 	test("Delete on a file asks, Discard deletes it, and the keyboard goes to the file that took its place", async () => {
 		await page.evaluate(`${ROW("src/total.ts")}.querySelector(".change-file").focus()`);
 		await page.press("Delete");
