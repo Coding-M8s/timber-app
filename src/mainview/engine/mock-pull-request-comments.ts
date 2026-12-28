@@ -1,4 +1,5 @@
 import type { Engine } from "../../shared/engine";
+import type { ListedIn } from "../../shared/listed-worktree";
 import type { Repository, TimberStatus } from "../../shared/model";
 import { type PullRequestComment, type PullRequestComments, commentText } from "../../shared/pull-request-comments";
 import type { PullRequestEntry } from "../../shared/pull-requests";
@@ -68,12 +69,14 @@ function sampleCommentsAnswer(entry: PullRequestEntry | null, branch: string | n
  * Review comments acted out from sample data, for the browser build and
  * tests. As the main process does, the repository must be in the list,
  * Timber ready, and the worktree listed; the answer follows the worktree's
- * pull request as the mock's `__app-pr` would answer it.
+ * pull request as the mock's `__app-pr` would answer it. `listedWorktree` is
+ * the mock's own check of a listed worktree, as the app makes it.
  */
 export function createMockPullRequestComments(
 	listed: (path: string) => Repository | undefined,
 	timber: () => TimberStatus,
 	entryOf: (repository: string, worktree: string) => PullRequestEntry | null,
+	listedWorktree: (repository: string, worktree: string, consequence: string) => ListedIn,
 ): PullRequestCommentCapabilities & PullRequestCommentControls {
 	const chosen = new Map<string, PullRequestComments>();
 	const reads = new Map<string, number>();
@@ -81,10 +84,10 @@ export function createMockPullRequestComments(
 		async readPullRequestComments(request) {
 			const allowed = worktreeReadRefusal(request, "review comments", listed, timber, reads);
 			if ("message" in allowed) return { ok: false, message: allowed.message };
-			const worktree = allowed.repository.worktrees.find(candidate => candidate.path === request.worktree);
-			if (!worktree) return { ok: false, message: `${request.worktree} is not a worktree Timber lists for ${request.repository}. No review comments were read.` };
+			const found = listedWorktree(request.repository, request.worktree, "No review comments were read.");
+			if (!found.ok) return { ok: false, message: found.message };
 			const answer = chosen.get(request.worktree);
-			return structuredClone(answer ?? sampleCommentsAnswer(entryOf(request.repository, request.worktree), worktree.branch));
+			return structuredClone(answer ?? sampleCommentsAnswer(entryOf(request.repository, request.worktree), found.worktree.branch));
 		},
 		setPullRequestComments(worktree, answer) {
 			if (answer === null) chosen.delete(worktree);
