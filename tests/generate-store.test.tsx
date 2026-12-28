@@ -124,7 +124,7 @@ describe("generating a commit message", () => {
 		const { engine, store } = await started();
 		engine.setOperation(FEATURE.path, "merge");
 		await store.readChanges(TIMBER, FEATURE.id);
-		expect(render(store)).toContain(`title="A merge is in progress. Finish it in the terminal, then commit." aria-disabled="true"`);
+		expect(render(store)).toContain(`title="A merge is in progress. Finish it, then commit." aria-disabled="true"`);
 		expect(commitBlockerOf(generatorOf(store.getState()), { staged: 1, operation: null, detached: false, message: "" }, true)).toBe("A commit is running.");
 	});
 

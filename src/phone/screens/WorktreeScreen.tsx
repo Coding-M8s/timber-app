@@ -19,7 +19,7 @@ import { fileSteps } from "../file-order";
 import type { RecentFilesView } from "../use-recent-files";
 import { useFileChange } from "../use-file-change";
 import { useFileIcons } from "../use-file-icons";
-import { finishSheet, resolveSheet } from "../conflict-plan";
+import { finishSheet, resolveSheet } from "../../shared/conflict-sheets";
 import { useConflicts } from "../use-conflicts";
 import type { FileDrafts } from "../file-drafts";
 import { useFiles } from "../use-files";

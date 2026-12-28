@@ -282,6 +282,15 @@
 	visibility: hidden;
 }
 
+/* A conflicted file's Ours, Theirs, and Mark resolved: three would cover its name, so they have their own line, always shown. */
+.change-row:has([data-side]) .change-file-actions {
+	position: static;
+	justify-content: flex-end;
+	padding: 0 8px 4px;
+	transform: none;
+	visibility: visible;
+}
+
 .change-files {
 	margin: 0;
 	padding: 0 4px;
@@ -539,4 +548,40 @@
 	.change-file-folder {
 		display: none;
 	}
+}
+
+/* What Ours and Theirs are, under the Merge conflicts heading. */
+.change-sides {
+	margin: 0 12px 4px;
+	color: var(--text-3);
+	font-size: 11px;
+}
+
+/* A merge or rebase in progress: where it stands, and Continue and Abort. */
+.changes-finish {
+	margin: 4px 8px;
+	padding: 8px 10px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+}
+
+.changes-finish-text {
+	margin: 0;
+	color: var(--text-2);
+	font-size: 12px;
+}
+
+.changes-finish-actions {
+	display: flex;
+	gap: 8px;
+	margin-top: 8px;
+}
+
+.changes-finish .changes-abort {
+	color: var(--error);
+}
+
+.changes-finish [aria-disabled="true"] {
+	opacity: 0.55;
+	cursor: default;
 }

@@ -6,7 +6,8 @@ import { createFileChanges } from "../src/bun/file-changes";
 import { createGitWrites } from "../src/bun/git-writes";
 import { createRepositoryTurns } from "../src/bun/repository-turns";
 import type { ReadChanges } from "../src/phone/commit-plan";
-import { type ConflictSheet, finishSheet, finishState, resolveSheet, runConflict } from "../src/phone/conflict-plan";
+import { runConflict } from "../src/phone/conflict-plan";
+import { type ConflictSheet, finishSheet, finishState, resolveSheet } from "../src/shared/conflict-sheets";
 import type { ConflictSide, FinishAction } from "../src/shared/conflicts";
 import type { Repository } from "../src/shared/model";
 import { PHONE_METHODS, type PhoneEngine, type PhoneEngineMethod } from "../src/shared/phone/methods";
@@ -16,7 +17,7 @@ import { git } from "./support/timber";
 
 /*
  * Resolving merge conflicts from the phone (issue 817) against real temporary repositories. Each request is built by
- * the phone's own sheets (src/phone/conflict-plan.ts), checked as the bridge checks it, and run by the handler table
+ * the phone's own sheets (src/shared/conflict-sheets.ts), checked as the bridge checks it, and run by the handler table
  * the app builds, over the real Changes code.
  */
 
@@ -112,7 +113,7 @@ describe.skipIf(windows)("the phone resolves merge conflicts", () => {
 		attempt(it.linked, "rebase", "main");
 		const before = await it.read();
 		expect(before.files.map(file => [file.area, file.path])).toEqual([["conflicted", "[x]*.txt"], ["conflicted", "a b.txt"]]);
-		expect(finishState(before)).toMatchObject({ operation: "rebase", ready: false, text: expect.stringContaining("2 files in conflict") });
+		expect(finishState(before, "on the desktop")).toMatchObject({ operation: "rebase", ready: false, text: expect.stringContaining("2 files in conflict") });
 
 		const ours = await it.sideSheet("a b.txt", "ours");
 		expect(ours.commands).toEqual(["git checkout --ours -- 'a b.txt'", "git add -- 'a b.txt'"]);
@@ -131,7 +132,7 @@ describe.skipIf(windows)("the phone resolves merge conflicts", () => {
 
 		expect(await it.keep("[x]*.txt", "theirs")).toMatchObject({ done: true });
 		expect(it.text("[x]*.txt")).toBe("topic\n");
-		expect(finishState(await it.read())).toMatchObject({ ready: true });
+		expect(finishState(await it.read(), "on the desktop")).toMatchObject({ ready: true });
 		expect(await it.finish("continue")).toEqual({ done: true, note: "The rebase is finished." });
 		expect(git(it.linked, "log", "--format=%s", "-2").trim().split("\n")).toEqual(["Topic 1", "Main"]);
 		expect(git(it.linked, "symbolic-ref", "--short", "HEAD").trim()).toBe("topic");
@@ -199,6 +200,18 @@ describe.skipIf(windows)("the phone resolves merge conflicts", () => {
 		expect(it.text("new.txt")).toBe("untracked\n");
 	});
 
+	test("aborting a merge loses other staged changes, as its sheet says", async () => {
+		const it = sample({ base: { "a.txt": "base\n", "other.txt": "other\n" }, main: { "a.txt": "main\n" }, topic: [{ "a.txt": "topic\n" }] });
+		attempt(it.linked, "merge", "main");
+		writeFileSync(join(it.linked, "other.txt"), "staged\n");
+		writeFileSync(join(it.linked, "new.txt"), "new\n");
+		git(it.linked, "add", "other.txt", "new.txt");
+		expect(await it.keep("a.txt", "ours")).toMatchObject({ done: true });
+		expect(finishSheet(it.place, "merge", "abort").notes[0]).toContain("So is every other staged change, and a file that was added with it is deleted.");
+		expect(await it.finish("abort")).toMatchObject({ done: true });
+		expect([it.text("other.txt"), existsSync(join(it.linked, "new.txt"))]).toEqual(["other\n", false]);
+	});
+
 	test("aborting a rebase resets other edits to tracked files, as its sheet says; a merge's keeps them", async () => {
 		for (const [operation, kept] of [["rebase", false], ["merge", true]] as const) {
 			const it = sample({ base: { "a.txt": "base\n", "other.txt": "other\n" }, main: { "a.txt": "main\n" }, topic: [{ "a.txt": "topic\n" }] });
@@ -239,7 +252,7 @@ describe.skipIf(windows)("the phone resolves merge conflicts", () => {
 		commit(it.linked, { "a.txt": "committed\n" }, "Edit");
 		attempt(it.linked, "stash", "pop");
 		const read = await it.read();
-		expect([read.operation, finishState(read)]).toEqual([null, null]);
+		expect([read.operation, finishState(read, "on the desktop")]).toEqual([null, null]);
 		expect(await it.keep("a.txt", "theirs")).toMatchObject({ done: true });
 		expect(it.text("a.txt")).toBe("stashed\n");
 	});

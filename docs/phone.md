@@ -4602,9 +4602,10 @@ on; it is on at first (issue 1223).
 - **Continue and Abort.** A bar over the list says which operation is in
   progress and how many files are in conflict. Once none is, it offers both,
   each with its command in a sheet, such as `git rebase --continue`. Abort is
-  in the error color and says that every conflict resolved so far is lost, and
-  for a rebase, every other uncommitted change to a tracked file too, since
-  `git rebase --abort` resets them. A
+  in the error color and says that every conflict resolved so far is lost. For
+  a rebase so is every other uncommitted change to a tracked file, since `git
+  rebase --abort` resets them; for a merge, cherry-pick, or revert so is every
+  other staged change, and a file added with it is deleted (issue 1416). A
   list too long to read whole offers neither. A stash that conflicts has sides
   to keep and nothing to continue.
 - **Git, not Timber.** Timber leaves a paused rebase to Git and has no command

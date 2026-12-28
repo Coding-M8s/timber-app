@@ -8,6 +8,7 @@ import { CheckOutPullRequestDialog } from "../src/mainview/components/CheckOutPu
 import { CleanUpMergedDialog } from "../src/mainview/components/CleanUpMergedDialog";
 import { CommandPalette } from "../src/mainview/components/CommandPalette";
 import { dialogFor } from "../src/mainview/components/Dialogs";
+import { ConflictDialog } from "../src/mainview/components/ConflictDialog";
 import { DiscardFilesDialog } from "../src/mainview/components/DiscardFilesDialog";
 import { DoneDialog } from "../src/mainview/components/DoneDialog";
 import { GeneratePullRequestDialog } from "../src/mainview/components/GeneratePullRequestDialog";
@@ -44,6 +45,7 @@ describe("the dialog for a request", () => {
 			[{ kind: "set-tag", repository: R, worktree: "w" }, SetTagDialog, `${R}\nw`],
 			[{ kind: "unsaved-file", file: "doc-1", then: { kind: "close" } }, UnsavedFileDialog, `doc-1\n{"kind":"close"}`],
 			[{ kind: "discard-files", repository: R, worktree: "w", files: [] }, DiscardFilesDialog, "w\n[]"],
+			[{ kind: "conflict-action", repository: R, worktree: "w", sheet: { action: null } }, ConflictDialog, "w\nnull"],
 			[{ kind: "send-review", worktree: "w" }, SendReviewDialog, "w"],
 			[{ kind: "send-prompt", worktree: "w", chop: "c" }, SendPromptDialog, "w\nc"],
 		];

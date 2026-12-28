@@ -21,6 +21,8 @@ import { type AppState, type ChangesView, changesBusy, fileViewed, selectedWorkt
 import { type ChangeRow, type ChangesListing, type WorktreeChangesLook, changeRowKey, describeChangeRow, describeWorktreeChanges, filesIn } from "./changes-list-parts";
 import type { AppStore } from "../store/store";
 import { StatusGlyph } from "./StatusGlyph";
+import { ConflictBar, ConflictSideButtons, useConflictFocus } from "./ChangesConflicts";
+import { describeSides } from "../../shared/conflicts";
 import { CommitBox, CommitFromBase } from "./CommitBox";
 import { useHandHeight } from "./fitted-message-box";
 import { KindLetter, fileKey } from "./KindLetter";
@@ -223,6 +225,14 @@ function discardButton({ state, view, setFocused, actions }: FileListParts, row:
 	);
 }
 
+/** A conflicted file's Ours and Theirs, with Uncommitted. */
+function sideButtons({ state, view, writable, setFocused }: FileListParts, row: ChangeRow, file: FileChange) {
+	const path = selectedWorktree(state)?.worktree.path;
+	return writable && file.area === "conflicted" && path !== undefined && (
+		<ConflictSideButtons view={view} path={path} file={file} waits={writesWait(state, view)} tabIndex={row.tabIndex} onFocus={() => setFocused(row.key)} />
+	);
+}
+
 function fileRow(parts: FileListParts, file: FileChange) {
 	const { state, view, writable, tabStop } = parts;
 	const viewed = fileViewed(state, view.worktree, view.compared, file);
@@ -234,6 +244,7 @@ function fileRow(parts: FileListParts, file: FileChange) {
 			{fileButton(parts, row, file, comments)}
 			{(row.own !== null || row.discards) && (
 				<span className="change-file-actions">
+					{sideButtons(parts, row, file)}
 					{stageButton(parts, row, file)}
 					{discardButton(parts, row, file)}
 				</span>
@@ -287,6 +298,7 @@ function changeGroup(parts: FileListParts, group: FileGroup) {
 				{discardAllButton(parts, group, discardable)}
 				{groupIndexButton(parts, group, all)}
 			</div>
+			{writable && group.area === "conflicted" && <p className="change-sides">{describeSides(view.operation)}</p>}
 			<ul className="change-files">
 				{group.files.map(file => fileRow(parts, file))}
 			</ul>
@@ -302,7 +314,8 @@ function changeGroup(parts: FileListParts, group: FileGroup) {
  * file shows the icon the Files panel shows for its name.
  *
  * With Uncommitted, each file has Stage, Unstage, or Mark resolved, shown on
- * hover and keyboard focus, and Space on the file does the same; each group
+ * hover and keyboard focus, and Space on the file does the same; a conflicted
+ * file has Ours and Theirs too. Each group
  * has Stage all, Unstage all, or Mark all resolved, for the files it shows.
  * Above the groups, the bar with the counts has one more Stage all, for
  * every file shown in Unstaged and Untracked (see `stageAllButton`).
@@ -373,6 +386,13 @@ function useCommitFocus(message: string) {
 	const [wanted, setWanted] = useState(false);
 	const focused = useCallback(() => setWanted(false), []);
 	return { wanted, setWanted, focused, hand: useHandHeight(message) };
+}
+
+/** The files' part of the view, which takes the keyboard back after a conflict action. */
+function useListRef(dialog: AppState["dialog"]) {
+	const list = useRef<HTMLDivElement>(null);
+	useConflictFocus(dialog, list);
+	return list;
 }
 
 function useChangesIds() {
@@ -548,6 +568,12 @@ const LISTINGS: Record<NonNullable<ChangesListing>, (look: WorktreeChangesLook) 
 	files: look => <FileList view={{ ...look.view!, files: look.shownFiles! }} dimmed={look.dimmed} />,
 };
 
+/** The merge or rebase in progress, over the list: it shows with no file left to list too. Base is review only. */
+function conflictBar({ worktree, look, waits }: ChangesParts) {
+	const { view } = look;
+	return view?.compared === "uncommitted" && view.files !== null && <ConflictBar view={{ ...view, files: view.files }} worktree={worktree} waits={waits} />;
+}
+
 function changesFiles(parts: ChangesParts) {
 	const { ids, list, look } = parts;
 	return (
@@ -558,6 +584,7 @@ function changesFiles(parts: ChangesParts) {
 			{changesBar(parts)}
 			{readProblem(parts)}
 			{writeProblem(parts)}
+			{conflictBar(parts)}
 			{look.listing !== null && LISTINGS[look.listing](look)}
 			{look.more && <p className="changes-more">{MORE_FILES_NOTE}</p>}
 		</div>
@@ -652,7 +679,7 @@ function WorktreeChanges({ repository, worktree, titleId }: { repository: Reposi
 	const listed = state.changes?.worktree === worktree.id && state.changes.files !== null;
 	const overList = useRefreshSpan(worktree.id, refreshing, listed).overList;
 	const refreshed = useRefreshCount(refreshing);
-	const list = useRef<HTMLDivElement>(null);
+	const list = useListRef(state.dialog);
 	const commit = useCommitFocus(state.commitMessages[worktree.id] ?? "");
 	const notes = state.reviews[worktree.id]?.length ?? 0;
 	const sections = useSectionMenu(notes);

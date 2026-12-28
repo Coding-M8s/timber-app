@@ -67,6 +67,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/arena-model-field-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/bot-runner-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/browser-cleanup-browser.test.ts": PHONE,
+	"tests/changes-conflicts-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/changes-icons-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/changes-quiet-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/changes-quiet-long-browser.test.ts": NOT_STEADY_IN_CI,

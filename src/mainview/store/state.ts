@@ -1,4 +1,5 @@
 import { type RemovalRow, removalOf } from "../../shared/removals";
+import type { ConflictSheet } from "../../shared/conflict-sheets";
 import type { CheckReturnView } from "../../shared/check-return";
 import type { FollowUpView } from "../../shared/follow-up";
 import type { OrchestratorSwitch } from "../../shared/orchestrator-switch";
@@ -599,6 +600,8 @@ export type DialogRequest =
 	 * editing. `file` is the file tab's id.
 	 */
 	| { kind: "unsaved-file"; file: string; then: UnsavedFileStep }
+	/** The question before a side of a conflict is kept, or a merge or rebase is continued or aborted. `worktree` is `Worktree.id`. */
+	| { kind: "conflict-action"; repository: string; worktree: string; sheet: ConflictSheet }
 	/**
 	 * Discard the changes of files of one group of a worktree's Uncommitted
 	 * list, after asking. `worktree` is `Worktree.id`; `files` are as the list

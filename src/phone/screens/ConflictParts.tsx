@@ -3,7 +3,7 @@ import type { GitOperation } from "../../shared/commit-staged";
 import type { FileChange } from "../../shared/file-changes";
 import { PERMISSION_REFUSED } from "../../shared/phone/settings";
 import type { ReadChanges } from "../commit-plan";
-import { type FinishState, finishState, sideLabel } from "../conflict-plan";
+import { type FinishState, finishState, sideLabel } from "../../shared/conflict-sheets";
 
 /** What the Changes tab needs to offer the conflict actions (issue 817). */
 export interface ConflictActions {
@@ -17,7 +17,7 @@ export interface ConflictActions {
 
 /** Over the list: what the last action said, and where a merge or rebase in progress stands. `read` is the list, or null while there is none. */
 export function ConflictStatus({ read, conflicts }: { read: ReadChanges | null; conflicts: ConflictActions }) {
-	const finish = read === null ? null : finishState(read);
+	const finish = read === null ? null : finishState(read, "on the desktop");
 	return (
 		<>
 			{conflicts.note !== null && <p className="commit-note" role="status" data-note="conflicts">{conflicts.note}</p>}

@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import type { PhoneEngine } from "../shared/phone/methods";
 import type { ActionOutcome } from "./action-plan";
-import { type ConflictSheet, runConflict } from "./conflict-plan";
+import type { ConflictSheet } from "../shared/conflict-sheets";
+import { runConflict } from "./conflict-plan";
 import type { Status } from "./screens/parts";
 import { useBackCloses } from "./use-back-closes";
 import { usePermissions } from "./use-permissions";

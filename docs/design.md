@@ -1413,7 +1413,7 @@ change them here first when they change.
   HEAD", and it comes before the pull request's words, such as "checks
   fail". Its tooltip says what stopped, on how many files, and what to do
   next, the same on the phone, which finishes with buttons, and on the
-  desktop, which finishes in a terminal: "A rebase stopped on conflicts in
+  desktop, whose Changes view does too: "A rebase stopped on conflicts in
   2 files. Resolve them in Changes, then go on with git rebase --continue,
   or undo the rebase with git rebase --abort." A merge, cherry-pick, or
   revert names its own commands; files in conflict with nothing in progress,
@@ -3942,7 +3942,8 @@ plan, has a "Race" box.
   file of Unstaged or Untracked has Stage, a file of Staged has Unstage,
   and a file of Merge conflicts has "Mark resolved", since that is what
   `git add` does to it. The button shows over the end of the row, in place
-  of its counts, while the pointer is on the row or the keyboard is on it;
+  of its counts, while the pointer is on the row or the keyboard is on it
+  (a conflicted file's buttons have their own line, below);
   Tab goes from the file to its button. Space on a file does the same as
   its button, and Enter still opens its diff. Each group's heading ends
   with Stage all, Unstage all, or Mark all resolved, for the files the
@@ -3960,6 +3961,22 @@ plan, has a "Race" box.
   `index.lock`, an alert under the counts says "Could not stage" or "Could
   not unstage" with the command and Git's message, and the list is as it
   was. Base is review only and has no write buttons.
+- **Merge conflicts (issue 1416):** with Uncommitted, each conflicted file
+  has Ours, Theirs, and Mark resolved on a line under its name, always shown,
+  and under the group's heading a line says what Ours and Theirs are, which
+  depends on what stopped (during a rebase, Ours is the base). A submodule's
+  Ours and Theirs are off, with the reason as their tooltip. While a merge,
+  rebase, cherry-pick, or revert is in progress, a box over the list, shown
+  also when no file is left to list, says where it stands, and once no file
+  is in conflict, whatever the filter shows, has Continue and Abort. All four
+  ask first, in a dialog with every command, and each button's tooltip has
+  them too. Keeping a side says that hand edits to the file are lost; Abort
+  says that resolved conflicts are lost, with what else goes, is red, and its
+  dialog starts on Cancel. The words are the phone's
+  (`src/shared/conflict-sheets.ts`). When an action takes away the button
+  that asked, the keyboard goes to the list, else to Continue, else to the
+  panel. Base has none of this. An unsaved edit in an open file tab is kept:
+  the tab then says the file changed on disk, as for any outside change.
 - With Uncommitted, each file of Unstaged, Staged, and Untracked also has
   Discard, beside its Stage or Unstage, and each of those groups Discard
   all; Delete on a file does the same as its Discard. Merge conflicts has

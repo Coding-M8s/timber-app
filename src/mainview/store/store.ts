@@ -169,6 +169,7 @@ import { commitStateOf } from "../commit-format";
 import { commitBlockerOf, generatorOf, pullRequestBlockerOf } from "../generate-format";
 import { type GenerateKind, type GenerateTextResult, type GeneratedText, describeGenerateCommand, generateCommand } from "../../shared/generate-text";
 import type { IndexAction, IndexWriteResult } from "../../shared/index-writes";
+import type { FinishOperationRequest, FinishOperationResult, ResolveConflictRequest, ResolveConflictResult } from "../../shared/conflicts";
 import type { DiscardResult } from "../../shared/discard-files";
 import type { FileEditMemory } from "../text-editor-format";
 import { canEditFile, editableFileText, hasUnsavedEdits, pathInWorktree, settleTabs, unsavedFileCount, shownTextForGit } from "../file-view-format";
@@ -919,6 +920,16 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 * or when it was for another worktree.
 	 */
 	takeKeyboard(): FileChangeTarget | null;
+	/**
+	 * Keep one side of a conflicted file of the worktree the Changes view
+	 * shows, as `Engine.resolveConflict` does, then read the list and the
+	 * repository again. The conflict dialog calls it once the person
+	 * confirmed. Does nothing (null) outside Uncommitted, while another write
+	 * runs, or for another worktree. Never throws.
+	 */
+	resolveConflict(request: ResolveConflictRequest): Promise<ResolveConflictResult | null>;
+	/** Continue or abort the merge or rebase in progress, as `Engine.finishOperation` does; otherwise as `resolveConflict`. */
+	finishOperation(request: FinishOperationRequest): Promise<FinishOperationResult | null>;
 	/** Keep what is typed in the commit message box of a worktree, until a commit is made there. */
 	setCommitMessage(worktreeId: string, text: string): void;
 	/**
@@ -5727,6 +5738,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		writeIndex,
 		discardFiles,
 		takeKeyboard: changesView.takeKeyboard,
+		resolveConflict: request => changesView.resolveConflict(request, () => reloadOne(request.repository)),
+		finishOperation: request => changesView.finishOperation(request, () => reloadOne(request.repository)),
 		compareChanges,
 		chooseDiffLayout,
 		...reviewComments,

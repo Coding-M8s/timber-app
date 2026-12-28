@@ -21,9 +21,9 @@ describe("when Commit may run", () => {
 	});
 
 	test("says why not, an operation in progress first, then a detached HEAD, nothing staged, and an empty message", () => {
-		expect(commitBlocker({ ...ready, operation: "merge", staged: 0, message: "" })).toBe("A merge is in progress. Finish it in the terminal, then commit.");
-		expect(commitBlocker({ ...ready, operation: "rebase" })).toBe("A rebase is in progress. Finish it in the terminal, then commit.");
-		expect(commitBlocker({ ...ready, operation: "cherry-pick" })).toBe("A cherry-pick is in progress. Finish it in the terminal, then commit.");
+		expect(commitBlocker({ ...ready, operation: "merge", staged: 0, message: "" })).toBe("A merge is in progress. Finish it, then commit.");
+		expect(commitBlocker({ ...ready, operation: "rebase" })).toBe("A rebase is in progress. Finish it, then commit.");
+		expect(commitBlocker({ ...ready, operation: "cherry-pick" })).toBe("A cherry-pick is in progress. Finish it, then commit.");
 		expect(commitBlocker({ ...ready, detached: true, staged: 0 })).toBe("HEAD is detached, so there is no branch to commit on. Commit in the terminal.");
 		expect(commitBlocker({ ...ready, staged: 0, message: "" })).toBe("Nothing is staged. Stage the files to commit first.");
 		expect(commitBlocker({ ...ready, message: " \n\t\n" })).toBe("Write a commit message first.");
@@ -254,7 +254,7 @@ describe.skipIf(windows)("committing in real repositories", () => {
 		git(sampled.linked, "add", "keep.txt");
 		expect(await read()).toEqual({ operation: "merge", detached: false });
 		let before = snapshot(sampled.linked);
-		expect(await sampled.commit("Merge")).toEqual({ outcome: "refused", message: "A merge is in progress. Finish it in the terminal, then commit. Nothing was committed." });
+		expect(await sampled.commit("Merge")).toEqual({ outcome: "refused", message: "A merge is in progress. Finish it, then commit. Nothing was committed." });
 		expect(snapshot(sampled.linked)).toBe(before);
 		git(sampled.linked, "merge", "--abort");
 
@@ -263,7 +263,7 @@ describe.skipIf(windows)("committing in real repositories", () => {
 		git(sampled.linked, "add", "keep.txt");
 		expect(await read()).toEqual({ operation: "rebase", detached: true });
 		before = snapshot(sampled.linked);
-		expect(await sampled.commit("Mid rebase")).toEqual({ outcome: "refused", message: "A rebase is in progress. Finish it in the terminal, then commit. Nothing was committed." });
+		expect(await sampled.commit("Mid rebase")).toEqual({ outcome: "refused", message: "A rebase is in progress. Finish it, then commit. Nothing was committed." });
 		expect(snapshot(sampled.linked)).toBe(before);
 		git(sampled.linked, "rebase", "--abort");
 

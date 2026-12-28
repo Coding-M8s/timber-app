@@ -96,8 +96,8 @@ describe("the plan for the boxes", () => {
 
 	test("each reason Commit may not run comes out as the desktop's own words", () => {
 		const blocker = (changes: ReadChanges, message = "Fix") => commitPlan(place, changes, none, message).blocker;
-		expect(blocker(read([staged], { operation: "merge" }))).toBe("A merge is in progress. Finish it in the terminal, then commit.");
-		expect(blocker(read([staged], { operation: "rebase" }))).toBe("A rebase is in progress. Finish it in the terminal, then commit.");
+		expect(blocker(read([staged], { operation: "merge" }))).toBe("A merge is in progress. Finish it, then commit.");
+		expect(blocker(read([staged], { operation: "rebase" }))).toBe("A rebase is in progress. Finish it, then commit.");
 		expect(blocker(read([staged], { detached: true }))).toBe("HEAD is detached, so there is no branch to commit on. Commit in the terminal.");
 		expect(blocker(read([unstaged]))).toBe("Nothing is staged. Stage the files to commit first.");
 		expect(blocker(read([staged]), "  \n ")).toBe("Write a commit message first.");
