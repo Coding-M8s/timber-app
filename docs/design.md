@@ -1214,7 +1214,8 @@ change them here first when they change.
   ("Tag: Review") and at the end of its description, so it is never told by
   color alone, and the stripe has no shape or word of its own, so it never
   reads as a status: flags, counts, and pull request marks are words,
-  letters, and shapes. The row is also tinted in its tag's color, and a
+  letters, and shapes. The row is also tinted in its tag's color, unless
+  Settings, Tags, "Worktree colors" is Left edge only (issue 1414), and a
   merged pull request draws the row's name in the merged purple (see Look).
 - The row's menu (a right-click, Shift+F10, or the context menu key) has
   "Tag" before Done. It opens the tags beside the menu, each with its color
@@ -5432,8 +5433,10 @@ plan, has a "Race" box.
   person changes it, and again once it is put back to what is saved, so a
   zoom the zoom keys save while Settings is open is kept by a later Save
   of another choice.
-  Settings, Tags (issue 590) has two groups: "Tags" (Add tag, then a card
-  per tag in a list named "Tags", then the note on removed tags) and
+  Settings, Tags (issue 590) has three groups: "Tags" (Add tag, then a card
+  per tag in a list named "Tags", then the note on removed tags),
+  "Worktree colors" (issue 1414: Full color, the default, or Left edge only,
+  with a note that the phone has its own choice), and
   "Merged worktrees" (Merged worktree name, in a panel of its own). A tag
   just added takes the keyboard in its name, so its card, under the others,
   comes into view. One exception to the keyboard order: a tag's color
@@ -6985,6 +6988,13 @@ Solarized Dark, 6% in Solarized Light, and 16% in Catppuccin Mocha; a theme whos
 words fail even at 4% gets 4%, and its contrast check names each tint.
 Hover and selection draw their fills over the tint, and the worktree on
 screen keeps its tint under the selected fill.
+
+Settings, Tags, "Worktree colors" (issue 1414) has two choices, the words
+of the phone's setting. Full color, the default, is the above. Left edge
+only draws no tint: a tagged row keeps its stripe, a colored header its
+bar on the ground every header of its kind has, and the worktree on screen
+keeps its border all around in its tag color in place of a stripe, over
+the plain selected fill. The phone keeps its own choice.
 
 A custom color (issue 531) has no tint chosen for it by a theme, so it
 takes its own in each theme: the strongest, from the theme's strength down

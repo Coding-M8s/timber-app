@@ -3020,7 +3020,7 @@ color picker; none is copied into `src/phone`).
 "Worktree colors" on the Settings screen has two choices: **Full color**, the
 default, and **Left edge only**. It is kept on the phone in `localStorage`
 (`timber-phone-worktree-colors`, through `PhonePlatform.worktreeColors`, read
-by `readWorktreeColors` in `src/phone/worktree-colors.ts`: any value that is
+by `readWorktreeColors` in `src/shared/worktree-colors.ts`: any value that is
 not a choice is Full color), changes the list at once, and is never sent to the
 desktop or to another phone. Disconnect does not forget it, as it does not
 forget the theme, and the demo keeps it too. The list's scroller has

@@ -4,7 +4,7 @@ import { readKeyRow } from "./key-row";
 import type { PhonePlatform } from "./platform";
 import type { PushRow } from "./push-state";
 import { readSwitch, writeSwitch } from "./terminal-switches";
-import type { WorktreeColors } from "./worktree-colors";
+import type { WorktreeColors } from "../shared/worktree-colors";
 
 /** What the page holds in memory of its switches and looks; the rest is read from the phone's own stores. */
 export interface ShownSwitches {

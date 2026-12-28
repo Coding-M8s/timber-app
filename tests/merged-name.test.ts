@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_MERGED_NAME_COLOR, MERGED_NAME_COLORS, MERGED_NAME_COLOR_LABELS, mergedNameValue, readMergedNameColor } from "../src/shared/merged-name";
+import { DEFAULT_MERGED_NAME_COLOR, MERGED_NAME_COLORS, MERGED_NAME_COLOR_LABELS, type MergedNameColor, mergedNameValue, readMergedNameColor } from "../src/shared/merged-name";
 import { applyPreferenceChange, defaultPreferences, readPreferences } from "../src/shared/preferences";
 import { DEFAULT_TAGS, writeTags } from "../src/shared/worktree-tags";
 import { applyMergedName } from "../src/mainview/merged-name-apply";
@@ -42,15 +42,16 @@ describe("applying the merged name's color to the page", () => {
 describe("what a Save of the Tags section saves", () => {
 	const saved = writeTags(DEFAULT_TAGS);
 	const drafts = tagDraftsOf(saved);
+	const choices = (mergedName: MergedNameColor) => ({ mergedName, worktreeColors: "full" as const });
 	test("nothing while nothing changed, the color alone, the tags alone, or both", () => {
-		expect(tagsSectionChange(drafts, saved, "purple", "purple")).toBeNull();
-		expect(tagsSectionChange(drafts, saved, "green", "purple")).toEqual({ mergedName: "green" });
+		expect(tagsSectionChange(drafts, saved, choices("purple"), choices("purple"))).toBeNull();
+		expect(tagsSectionChange(drafts, saved, choices("green"), choices("purple"))).toEqual({ mergedName: "green" });
 		const renamed = editTagDraft(drafts, "work", { name: "Mine" });
-		expect(tagsSectionChange(renamed, saved, "purple", "purple")).toEqual({ tags: [{ ...saved[0]!, name: "Mine" }, ...saved.slice(1)] });
-		expect(tagsSectionChange(renamed, saved, "blue", "purple")).toEqual({ tags: [{ ...saved[0]!, name: "Mine" }, ...saved.slice(1)], mergedName: "blue" });
+		expect(tagsSectionChange(renamed, saved, choices("purple"), choices("purple"))).toEqual({ tags: [{ ...saved[0]!, name: "Mine" }, ...saved.slice(1)] });
+		expect(tagsSectionChange(renamed, saved, choices("blue"), choices("purple"))).toEqual({ tags: [{ ...saved[0]!, name: "Mine" }, ...saved.slice(1)], mergedName: "blue" });
 	});
 
 	test("nothing while a tag has a problem, even when the color changed", () => {
-		expect(tagsSectionChange(editTagDraft(drafts, "work", { name: "" }), saved, "green", "purple")).toBeNull();
+		expect(tagsSectionChange(editTagDraft(drafts, "work", { name: "" }), saved, choices("green"), choices("purple"))).toBeNull();
 	});
 });

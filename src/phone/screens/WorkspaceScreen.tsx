@@ -25,7 +25,7 @@ import { useSyncActions } from "../use-sync-actions";
 import { type PhoneAppearance, appearanceLabel, appearanceTheme } from "../appearance";
 import { useMedia } from "../use-media";
 import { useListPress } from "../use-list-press";
-import type { WorktreeColors } from "../worktree-colors";
+import type { WorktreeColors } from "../../shared/worktree-colors";
 import { ConnectionStatus, GearIcon, PlanLimitsButton, PullStrip, type Status, SunIcon, logo } from "./parts";
 import type { KeepOutcome } from "../arena-view";
 import type { PhoneRemovalsView } from "../use-removals";

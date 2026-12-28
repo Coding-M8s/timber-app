@@ -1,5 +1,8 @@
 import { ModeSwitch } from "../../mainview/components/worktree-modes/ModeSwitch";
-import { WORKTREE_COLORS, WORKTREE_COLORS_LABELS, WORKTREE_COLORS_NOTE, WORKTREE_COLORS_TITLE, type WorktreeColors } from "../worktree-colors";
+import { WORKTREE_COLORS, WORKTREE_COLORS_LABELS, WORKTREE_COLORS_TITLE, type WorktreeColors } from "../../shared/worktree-colors";
+
+/** The note under the switch: what it changes, what a press does, and that it stays on this phone. */
+export const WORKTREE_COLORS_NOTE = "Press and hold a worktree or a header in the list to pick its tag or color. This choice stays on this phone.";
 
 /**
  * "Worktree colors" (issue 912), a row of the Settings screen: the Workspace list's rows and headers in the desktop's

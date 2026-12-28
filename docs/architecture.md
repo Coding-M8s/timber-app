@@ -2282,6 +2282,13 @@ The app keeps its own list of repositories, so it is the same after a restart.
   and by the header color dialog (`HeaderColorDialog.tsx`), which a
   header's Color menu opens from Custom...; its square and hue strip are
   painted inline, as the stylesheet holds only theme colors.
+  Settings, Tags, "Worktree colors" (issue 1414) is the preference
+  `worktreeColors`: `full`, the default, or `edge`, with the words and values
+  of the phone's setting (`src/shared/worktree-colors.ts`). The phone keeps a
+  choice of its own and never reads this one. The sidebar carries it as
+  `data-worktree-colors`, and in `edge` `Sidebar.css` takes the tint off
+  tagged rows and colored headers, whatever strength their color has, and
+  leaves the bars and the selected row's border.
   A worktree's tag is kept beside its saved repository, as `worktreeTags`
   by the worktree's path as Git registered it, and a header's color as
   `color` on the saved repository or group, each written only once set, so
